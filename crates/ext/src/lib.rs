@@ -16,6 +16,7 @@ pub mod hui;
 pub mod index;
 pub mod keybinding;
 pub mod library_host;
+pub mod library_structure;
 pub mod library_views;
 pub mod lists;
 pub mod manager;

@@ -22,6 +22,8 @@ use super::art_write::ART_FIELD_PREFIX;
 use super::history_write::PLAYTIME_FIELD;
 use super::library_host::{AppLibraryHost, METADATA_FIELDS};
 use super::store_emulated::{emulated_store_game, launch_record, public_cover, EmulatedStoreGame, EXT_LAUNCH_KEY};
+use super::structure_write::STRUCTURE_PREFIX;
+use super::view_follow::ViewFollow;
 
 /// The most games one `store.sync` call may write.
 const MAX_SYNC_GAMES: usize = 5_000;
@@ -197,6 +199,7 @@ fn current(g: &CollectionGame, field: &str, cats: &Categories, ratings: &HashMap
     match field {
         "status" => g.status_raw.clone().map_or(Value::Null, Value::String),
         "favourite" => Value::Bool(g.favourite),
+        "hidden" => Value::Bool(g.hidden),
         "categories" => {
             let mut names: Vec<&str> = cats.of_game(&g.runner, &g.app_name);
             names.sort_unstable();
@@ -212,6 +215,15 @@ fn current(g: &CollectionGame, field: &str, cats: &Categories, ratings: &HashMap
                 .unwrap_or(Value::Null)
         }
     }
+}
+
+/// What an undo took back that others must know of.
+#[derive(Debug, Default)]
+pub(super) struct Reverted {
+    /// The achievements service's keys of the games whose imported achievements it took back.
+    pub achievements: Vec<String>,
+    /// How the Collection's view state follows the library's structure put back.
+    pub follows: Vec<ViewFollow>,
 }
 
 /// One value to write: the game, the field ([`FieldDelta::field`]) and the value.
@@ -233,6 +245,9 @@ impl AppLibraryHost {
             }
             if let Some(fav) = change.favourite {
                 wanted.push(("favourite".into(), Value::Bool(fav)));
+            }
+            if let Some(hidden) = change.hidden {
+                wanted.push(("hidden".into(), Value::Bool(hidden)));
             }
             if !change.add_categories.is_empty() || !change.remove_categories.is_empty() {
                 let mut names: Vec<String> = cats.of_game(&g.runner, &g.app_name).into_iter().map(str::to_owned).collect();
@@ -280,15 +295,24 @@ impl AppLibraryHost {
         })
     }
 
-    /// Writes back what `entry` changed (each field's value before, the play history it imported taken back, the pictures it gave replaced by the ones before); gives the achievements service's keys of the games whose imported achievements it took back.
-    pub(super) fn revert_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<Vec<String>, String> {
+    /// Writes back what `entry` changed (each field's value before, the play history it imported taken back, the pictures it gave replaced by the ones before, the library's structure as it was).
+    pub(super) fn revert_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<Reverted, String> {
         if entry.ext_id != ext_id {
             return Err("this change was made by another extension".into());
         }
-        let (imports, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = entry.changes.iter().partition(|d| d.field == ACHIEVEMENTS_FIELD);
+        let (structure, changes): (Vec<&FieldDelta>, Vec<&FieldDelta>) =
+            entry.changes.iter().partition(|d| d.field.starts_with(STRUCTURE_PREFIX));
+        let follows = self.revert_structure(ext_id, &structure)?;
+        let achievements = self.revert_changes(ext_id, &entry.id, changes)?;
+        Ok(Reverted { achievements, follows })
+    }
+
+    /// [`Self::revert_batch`] for the changes that name a game; gives the achievements service's keys of the games whose imported achievements it took back.
+    fn revert_changes(&self, ext_id: &str, entry_id: &str, changes: Vec<&FieldDelta>) -> Result<Vec<String>, String> {
+        let (imports, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = changes.into_iter().partition(|d| d.field == ACHIEVEMENTS_FIELD);
         let (history, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = fields.into_iter().partition(|d| d.field == PLAYTIME_FIELD);
         let (art, fields): (Vec<&FieldDelta>, Vec<&FieldDelta>) = fields.into_iter().partition(|d| d.field.starts_with(ART_FIELD_PREFIX));
-        self.revert_history(ext_id, &entry.id, &history)?;
+        self.revert_history(ext_id, entry_id, &history)?;
         self.revert_art(ext_id, &art)?;
         let achievements = self.revert_achievements(ext_id, &imports)?;
         if fields.is_empty() {
@@ -317,6 +341,7 @@ impl AppLibraryHost {
         let mut status_writes = Vec::new();
         let mut favourites = Vec::new();
         let mut categories = Vec::new();
+        let mut hidden = Vec::new();
         let mut details: BTreeMap<String, (Arc<CollectionGame>, serde_json::Map<String, Value>)> = BTreeMap::new();
         for (g, field, value) in sets {
             match field.as_str() {
@@ -325,6 +350,7 @@ impl AppLibraryHost {
                     status_writes.push((g.app_name.clone(), id, extras_of(g)));
                 }
                 "favourite" => favourites.push((g.app_name.clone(), g.title.clone(), value.as_bool().unwrap_or(false))),
+                "hidden" => hidden.push((g.app_name.clone(), g.title.clone(), value.as_bool().unwrap_or(false))),
                 "categories" => {
                     let names =
                         value.as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
@@ -355,6 +381,7 @@ impl AppLibraryHost {
             heronite_data::status::set_games_status(&self.paths, &status_writes).map_err(err)?;
         }
         heronite_data::config_games::set_favourites(&self.paths, &favourites).map_err(err)?;
+        heronite_data::config_games::set_hidden(&self.paths, &hidden).map_err(err)?;
         if !categories.is_empty() {
             heronite_data::categories::restore_categories(&self.paths, &categories).map_err(err)?;
         }

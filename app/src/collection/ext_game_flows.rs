@@ -1,8 +1,9 @@
-//! `launch.install` and `launch.uninstall`: an extension starts what Install
-//! on a game's page and Uninstall in its menu start, and the user decides in
-//! Heronite's own dialogs. The broker already checked the permission, the
-//! user's action and that the extension may see the game; the answers here
-//! are for the extension's author.
+//! `launch.install`, `launch.uninstall` and `app.removeGame`: an extension
+//! starts what Install on a game's page, and Uninstall and Remove from
+//! Collection in its menu, start, and the user decides in Heronite's own
+//! dialogs. The broker already checked the permission, the user's action and
+//! that the extension may see the game; the answers here are for the
+//! extension's author.
 
 use gpui_kit::*;
 use heronite_data::collection::Game;
@@ -32,6 +33,19 @@ fn uninstall_refusal(title: &str, installed: bool, offered: bool) -> Option<Stri
         Some(format!("{title} is not installed"))
     } else if !offered {
         Some(format!("{title} has no Uninstall in Heronite"))
+    } else {
+        None
+    }
+}
+
+/// Why "Remove from Collection" cannot open for a game titled `title`: it
+/// comes from a store account (`removable` is false), or it runs now. The
+/// reasons the dialog itself gives for the games of a selection it leaves.
+fn remove_refusal(title: &str, removable: bool, running: bool) -> Option<String> {
+    if !removable {
+        Some(format!("{title} comes from a store account: games from a store account cannot be removed from the Collection"))
+    } else if running {
+        Some(format!("{title} is running: running games cannot be removed from the Collection"))
     } else {
         None
     }
@@ -81,6 +95,18 @@ impl CollectionView {
         Ok(())
     }
 
+    /// `app.removeGame`: the "Remove from Collection" of the game's menu,
+    /// which the user confirms or cancels.
+    pub(super) fn remove_for_ext(&mut self, key: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let game = self.game_for_ext(key)?;
+        let running = self.playing.contains_key(&game.app_name);
+        if let Some(why) = remove_refusal(&game.title, game.runner == "sideload", running) {
+            return Err(why);
+        }
+        self.open_remove_game(key, cx);
+        Ok(())
+    }
+
     /// Install of a store extension's game with a download plan queues it
     /// with no question: asked for by an extension, the user confirms it
     /// first, in a dialog that names the game and the extension.
@@ -120,7 +146,7 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use super::{install_refusal, uninstall_refusal};
+    use super::{install_refusal, remove_refusal, uninstall_refusal};
 
     #[test]
     fn install_is_refused_for_a_game_installed_or_running() {
@@ -134,5 +160,18 @@ mod tests {
         assert_eq!(uninstall_refusal("Hades", false, false).as_deref(), Some("Hades is not installed"));
         assert_eq!(uninstall_refusal("Hades", true, false).as_deref(), Some("Hades has no Uninstall in Heronite"));
         assert_eq!(uninstall_refusal("Hades", true, true), None);
+    }
+
+    #[test]
+    fn remove_is_refused_for_a_store_account_s_game_or_a_running_one() {
+        assert_eq!(
+            remove_refusal("Hades", false, false).as_deref(),
+            Some("Hades comes from a store account: games from a store account cannot be removed from the Collection")
+        );
+        assert_eq!(
+            remove_refusal("Celeste", true, true).as_deref(),
+            Some("Celeste is running: running games cannot be removed from the Collection")
+        );
+        assert_eq!(remove_refusal("Celeste", true, false), None);
     }
 }

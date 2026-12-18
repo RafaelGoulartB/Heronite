@@ -419,6 +419,24 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   `art.json` comes before metadata in every chain, so no refresh replaces
   them. The undo puts back the address before where the picture is still the
   call's; the file a call replaced is kept until that kind is given again.
+- **The library's structure from extensions** (`games.createCategory` and
+  the other calls of the docs' section, `heronite_ext::library_structure`
+  for names and a smart category's rule, read whole by
+  `heronite_data::smart_groups::Rule`;
+  `app/src/services/extensions/structure_write.rs`): written through the
+  same `heronite_data::categories`, `smart_groups` and `status` functions as
+  Manage categories, the smart category editor and Manage statuses. Each
+  call is one undo entry whose change has a `library.*` field and no game
+  (`library.category`, `library.smartGroup`, `library.status`), keeping
+  what the undo needs: a deleted category's game refs and where it was
+  picked, a rename's rules before and after. The view state
+  (`ui-state.json`: the filter, the saved views, a category's look) follows
+  through `ExtAppAction::FollowViews` (`view_follow.rs`), sent before the
+  library is read again, applied to the Collection's copy and saved, or to
+  the file when there is no window. A smart category an extension made has
+  `"extension": "<id>"` in `smart-groups.json`. `hidden` of
+  `games.applyBatch` writes `games.hidden` of the store config, and
+  `app.removeGame` opens the game's `RemoveGameDialog` from the Collection.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile, or

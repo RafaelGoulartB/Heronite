@@ -72,14 +72,15 @@ Unknown keys are refused, so a typo is an error, not a silent no-op.
 Every host call needs the permission that covers it; the installer lists
 them in plain words. Most are ordinary and shown without any mark; only
 sensitive ones (accounts, changing or deleting the user's files, adding
-programs that run, running during games, personal library data together
-with the internet) get a "Sensitive access" badge. Ask only for what you use.
+programs that run, running during games, hiding games or showing hidden
+ones, personal library data together with the internet) get a "Sensitive
+access" badge. Ask only for what you use.
 
 | Table | Keys |
 | --- | --- |
 | `[permissions.network]` | `hosts = ["api.example.org", "*.example.org"]`, `rate = "2/s"`, `cookies`, `local = { origins_from = ["serverUrl"], tls = "pin-first-use" }` |
 | `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose, grant = "self"\|"parent" }]`, `export` |
-| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements","playtime","art"]`, `create = ["sideload"]`, `store` |
+| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements","playtime","art","hidden","structure"]` (`"hidden"` only with `read = ["hidden"]`, and Sensitive access; `"structure"`: the categories, smart categories and statuses themselves), `create = ["sideload"]`, `store`, `remove` (`app.removeGame`) |
 | `[permissions.launch]` | `observe`, `hook`, `veto`, `control` |
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
@@ -746,16 +747,18 @@ it, a hidden game is not there at all: queries, events and calls that name
 its key act as if the library had no such game. While hidden games are locked
 behind a PIN that was not typed this run, `read = ["hidden"]` sees none of
 them either. Hiding or showing a game is a `games.changed` with `"hidden"` in
-`changed`.
+`changed`. An extension hides and shows games itself with `write = ["hidden"]`
+(see [The library's structure](#the-librarys-structure)).
 
 Host calls (the permission each needs is in the table above):
 `games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/addSessions/setArt/addLocal/findByPath/selected`,
+`games.createCategory/renameCategory/deleteCategory/createSmartGroup/deleteSmartGroup/createStatus`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readBytes/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop/install/uninstall/running`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
-`app.info/navigate/openMetadataEditor/openCovers/openGameSettings`, `log.info/warn/error/debug`.
+`app.info/navigate/openMetadataEditor/openCovers/openGameSettings/removeGame`, `log.info/warn/error/debug`.
 A few of them in more detail:
 
 | Call | Arguments | Answer |
@@ -768,13 +771,15 @@ A few of them in more detail:
 | `games.setAchievements` (or `library.setAchievements`) | `{ key, achievements, label? }`, or `{ games: [{ key, achievements }], label? }` for up to 200 games (needs `write = ["achievements"]`, no user action) | `{ total, unlocked }`, or `{ games: [{ key, total, unlocked }] }`. See [Achievements a game has no source for](#achievements-a-game-has-no-source-for) |
 | `games.addSessions` (or `library.addSessions`) | `{ games: [{ key, sessions?, playtimeMins?, lastPlayed?, added? }], label? }` for up to 200 games (needs `write = ["playtime"]`, no user action) | `{ games: [{ key, added, skipped, playtimeMins }] }`. See [A game's play history](#a-games-play-history) |
 | `games.setArt` (or `library.setArt`) | `{ games: [{ key, cover?, coverSquare?, coverWide?, hero?, logo? }], label? }` for up to 100 games, each picture `{ handle, rel }` or `null` (needs `write = ["art"]`, no user action) | `{ games: [{ key, set, removed, skipped: [{ kind, why }] }] }`. See [A game's pictures](#a-games-pictures) |
-| `games.applyBatch` (or `library.applyBatch`) | `{ changes: [{ gameKey, status?, addCategories?, removeCategories?, favourite?, rating?, notes?, metadata? }], label? }` (each part needs its `write` scope, no user action) | the undo entry it made. What `metadata` may hold: [Details an extension may write](#details-an-extension-may-write) |
+| `games.applyBatch` (or `library.applyBatch`) | `{ changes: [{ gameKey, status?, addCategories?, removeCategories?, favourite?, rating?, notes?, metadata?, hidden? }], label? }` (each part needs its `write` scope, no user action; `hidden` needs `read = ["hidden"]` too and is refused while the hidden games are locked) | the undo entry it made. What `metadata` may hold: [Details an extension may write](#details-an-extension-may-write) |
+| `games.createCategory`, `games.renameCategory`, `games.deleteCategory`, `games.createSmartGroup`, `games.deleteSmartGroup`, `games.createStatus` (or `library.*`) | see [The library's structure](#the-librarys-structure) (`write = ["structure"]`, `createCategory` also `write = ["categories"]`; renaming and deleting a category need a user action) | `{ name }`, `{ name }`, `true`/`false`, `{ id }`, `true`/`false`, `{ id, name }` |
 | `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
 | `launch.install` | `{ key }` (needs `[permissions.launch] control`, and a user action) | `true` once Heronite started what Install on the game's page starts, for this very game: its store's install dialog (where to install it), Steam's own install window, the manual install, the store client that installs it, the download queue, or the message that says why it cannot be installed ("… cannot be started from Heronite"). The user decides there: the extension cannot choose the folder, skip the dialog or confirm for the user. A store extension's download, which Install queues at once, is asked first ("<extension> asks to download …", Download or Cancel). `true` does not mean installed: `game.installed` tells that. Refused for a game that is installed ("Hades is already installed"), one that starts or runs, one hidden to the extension, and a hidden game while the Collection does not show hidden games |
 | `launch.uninstall` | `{ key }` (needs `[permissions.launch] control`, and a user action) | `true` once Heronite opened the Uninstall of the game's menu: its own confirmation, with its options (the game's files, its Wine prefix, its settings and log), or the one that offers to open the store's client or Steam, which uninstall it there. The user confirms or cancels it; nothing is deleted without that. Refused for a game that is not installed ("Hades is not installed"), one whose menu has no Uninstall ("… has no Uninstall in Heronite"), one hidden to the extension, and a hidden game while the Collection does not show hidden games |
+| `app.removeGame` | `{ key }` (needs `[permissions.library] remove`, and a user action) | `true` once Heronite opened "Remove from Collection" for the game, as its menu opens it. See [The library's structure](#the-librarys-structure) |
 | `launch.running` | none (needs `[permissions.launch] observe`, no user action) | `{ keys }`: the games running now, those `game.started` told and `game.stopped` did not yet, also for an extension started after them. Hidden games are left out without `read = ["hidden"]`, as the events leave them out |
 
 | `emulators.list` | none (needs `read = ["emulators"]`) | `[{ id, name, definitionId, profiles: [{ id, name, platformId, platformName, extensions }] }]`: the emulators the user has (those Heronite found installed and those added by hand on the Emulators page, not every emulator Heronite knows of), each with its profiles, one system each. `definitionId` is the catalog's emulator (`retroarch`, `pcsx2`, `custom` for one added by hand); `platformId` is one of the app's platform ids (`nintendo_super_nes`), `null` for a profile for no system in particular; `extensions` are the file types the profile opens (`["sfc", "smc"]`). Nothing in it says where an emulator, a core or a game is, nor names the user or the computer |
@@ -843,11 +848,29 @@ without the scope (and without the pictures) until that release is out.
 know the call and throws: call it in a `try` and read the file with
 `files.readText` there when it is text.
 
+`write = ["hidden"]`, `[permissions.library] remove`, the calls of [The
+library's structure](#the-librarys-structure) (`games.createCategory`,
+`renameCategory`, `deleteCategory`, `createSmartGroup`, `deleteSmartGroup`,
+`createStatus`) and `app.removeGame` are new in the Heronite release after
+2.2. An older release refuses the unknown scope and the unknown key in the
+manifest, so the extension does not install there: ship a version without
+them until that release is out. `games.createCategory` needs no new scope
+(`write = ["categories"]` allows it), but an older release does not know it
+and throws: call it in a `try` and, when it throws, put the first game in the
+category with `games.applyBatch` (`addCategories`), which makes it there too.
+An extension that keeps `write = ["structure"]` out of a version for older
+releases tells the user in a toast what to do in Manage categories or Manage
+statuses instead. An older release
+ignores a change's `hidden` in `games.applyBatch` (it writes the rest of the
+change), so read `hidden` back with `games.get` before telling the user a
+game is hidden.
+
 Calls that open something or act for the user (`ui.openSurface`,
 `ui.confirm`, `ui.prompt`, `ui.choose`, `files.pick`, `files.saveAs`,
 `launch.start`, `launch.stop`, `launch.install`, `launch.uninstall`,
-`app.*` but `app.info`, `auth.*`) only work while answering something the
-user did (a click, a command).
+`games.renameCategory`, `games.deleteCategory`, `app.*` but `app.info`,
+`auth.*`) only work while answering something the user did (a click, a
+command).
 
 ### Asking the user a quick question
 
@@ -930,7 +953,7 @@ text or list.
 
 The texts of `websites` and `descriptors` are checked as a surface's are:
 control or invisible characters are refused. Anything else in `metadata`
-(the pictures, which [`games.setArt`](#a-games-pictures) gives, whether a game is hidden, what runs it) fails the whole call
+(the pictures, which [`games.setArt`](#a-games-pictures) gives, whether a game is hidden, which a change's own `hidden` sets, what runs it) fails the whole call
 with "metadata.<field> cannot be written", and nothing of the call is
 written. A value of the wrong shape fails it the same way, saying which
 field and why (`metadata.ageRatings: PEGI has no rating "13" (it has 3, 7,
@@ -1222,6 +1245,180 @@ for (let i = 0; i < games.length; i += 25) {
 
 The undo history keeps an extension's last five entries, so only the last
 five calls of a long import can be undone from it.
+
+### The library's structure
+
+An organiser, or an extension that brings a library over from another
+program, sorts games into categories and statuses (`games.applyBatch`) and
+can also shape what they sort into: the categories themselves, smart
+categories, statuses of the user's own, which games are hidden, and which
+leave the library. Each is done as the user's own editors do it, and the user
+stays in charge: what deletes or renames something the user made waits for
+something the user did, and every change but a removal (which the user
+confirms in Heronite's own dialog) is one entry of the extension's undo
+history (Settings → Extensions → the extension → UI & Activity), named by the
+call's `label` or by what it did ("Renamed category “Shelf” to “Later”").
+
+```toml
+[permissions.library]
+read = ["games", "hidden"]
+write = ["categories", "status", "structure", "hidden"]
+remove = true
+```
+
+The categories, smart categories and statuses themselves are a scope of
+their own, `write = ["structure"]` (the installer: "Adds, renames and deletes
+categories, smart categories and statuses", without the Sensitive mark):
+`write = ["categories"]` and `["status"]` change games' categories and
+statuses only, as before, so an extension installed with them gains nothing
+it did not ask for. `games.createCategory` is the one call both
+`["categories"]` and `["structure"]` allow: adding a game to a category that
+is not there makes one under `["categories"]` already.
+
+**Categories** (`write = ["structure"]`; `createCategory` also `["categories"]`):
+
+```js
+await ctx.call("games.createCategory", { name: "Climbing" });                  // { name: "Climbing" }, no user action
+await ctx.call("games.renameCategory", { from: "Shelf", to: "Later" });        // { name: "Later" }, a user action
+await ctx.call("games.deleteCategory", { name: "Later" });                     // true, or false when there is none; a user action
+```
+
+- `createCategory` makes an empty category, as "New category" in Manage
+  categories does. Putting a game in a category that is not there
+  (`addCategories` of `games.applyBatch`) still makes it, as before.
+- `renameCategory` and `deleteCategory` work on any category, the user's
+  own too, but only while answering something the user did (a click, a
+  command). A rename carries the category's games along, and the smart
+  categories' rules, the filter on screen, the saved views and its colour
+  and pin follow it, as when the user renames one. A delete keeps its games
+  in the library and drops it from the filter and the saved views, as when
+  the user removes one; the smart categories' rules keep naming it (Manage
+  categories shows such a rule's category as missing), as they do then.
+- Names are one line of at most 64 characters, checked as a surface's text,
+  and follow the category editor's rules: not empty, not the reserved
+  `:uncategorized`. A name another category has, whatever its case, is
+  refused ("a category named “Later” exists already"): an extension never
+  merges two categories. `from` and `name` take the category's name as it is,
+  of any length.
+- Undo: a category made goes away again while it is empty (one the user put
+  games in stays). A rename is renamed back, with the games put in it since;
+  a smart category's rule gets back what it had, or, when the user edited it
+  since, keeps the edit with the name renamed back in it. When the user made
+  another category with the old name since, the undo is refused with why, and
+  nothing is merged. A deleted category comes back with every game it held
+  (also ones no longer in the library), its colour and pin, and picked again
+  in the filter and the saved views that picked it.
+
+**Smart categories** (`write = ["structure"]`, no user action):
+
+```js
+const { id } = await ctx.call("games.createSmartGroup", {
+  name: "Long ones",
+  rule: { field: "playtime", op: "gt", value: 10 },   // more than 10 hours played
+  pinned: true,                                         // shown in the Collection's header; false by default
+});
+await ctx.call("games.deleteSmartGroup", { id });       // true, or false when there is none any more
+```
+
+`games.smartGroups` lists it with its `id` and `name`, and
+`games.query({ smartGroup: id })` gives its games. `deleteSmartGroup` deletes
+only a smart category this extension created (Heronite marks it so);
+another one is refused ("… was not created by this extension: only the user
+deletes it, in Manage categories"). The user may edit or delete it in
+Heronite: one they deleted answers `false`. Undo of a creation takes it away
+unless the user changed it since (then it is theirs); undo of a deletion
+puts it back in its place in the list, picked again where it was.
+
+A rule is the JSON Heronite keeps for a smart category: a condition
+`{ field, op, value }`, or a list of rules that must all match
+(`{ all: [...] }`), any of them (`{ any: [...] }`), or a rule that must not
+(`{ not: rule }`). An empty `all` or `any` matches every game. The editor
+shows the shape "these conditions, all or any, except these" (`{ all:
+[conditions..., { not: { any: [exceptions...] } }] }`); a rule nested
+otherwise works the same and the editor keeps it as it is.
+
+| `field` | `op` and `value` | |
+| --- | --- | --- |
+| `installed`, `favourite`, `hidden`, `hasNotes`, `hasUpdate`, `runsOffline`, `alsoOnSteam`, `familyShared`, `played` | `is`, `true` or `false` | `hidden` matches only while hidden games are shown; `played`: any time played or a last play |
+| `status` | `in`, a list of status ids (`games.statuses`) | any of them |
+| `category` | `in`, a list of category names (`":uncategorized"`: in none) | any of them |
+| `store`, `series`, `developer`, `publisher`, `genre`, `theme`, `feature`, `gameMode`, `tag`, `platform` | `in`, a list of names | any of them, whatever their case |
+| `system`, `emulator` | `in`, a list of names | an emulated game's system or emulator |
+| `playtime` | `lt`, `gt` or `eq`, a number | hours played |
+| `recentPlaytime` | as above | hours played in the last 30 days |
+| `timesPlayed` | as above | sessions |
+| `sessionLength` | as above | the average session, in minutes |
+| `lastPlayed`, `firstPlayed`, `dateAdded` | as above | days ago |
+| `releaseYear` | as above | the year |
+| `rating` | as above | the user's stars, 1 to 5 |
+| `criticScore` | as above | 0 to 100 |
+| `ageRating` | as above | the youngest age the game's rating is for |
+| `installSize` | as above | GB on disk, installed games |
+| `hltb`, `progress` | as above | HowLongToBeat's main story in hours; time played against it, in percent |
+
+A rule is read whole or refused, saying where (`rule.all[1]: "deckVerified"
+is not a field Heronite knows`): every part must be one Heronite knows, a
+condition has only `field`, `op` and `value`, an `in` list holds 1 to 100
+texts of at most 120 characters, a rule nests `all`, `any` and `not` at most
+6 levels deep and holds at most 50 conditions. The name is one line of at
+most 64 characters; one another smart category has, whatever its case, is
+refused.
+
+**Statuses** (`write = ["structure"]`, no user action):
+
+```js
+const shelved = await ctx.call("games.createStatus", { name: "Shelved" });   // { id: "custom_…", name: "Shelved" }
+await ctx.call("games.applyBatch", { changes: [{ gameKey: key, status: shelved.id }] });
+```
+
+Heronite's statuses are the user's own list (Manage statuses), which starts
+with the built-in ones: an extension adds one as the user adds one there, a
+name only, after the others. The name is one line of at most 40 characters;
+one a status has, whatever its case, is refused. It does not rename,
+reorder or delete statuses. Undo takes the status away while no game is on
+it; one a game is on stays (the user removes it in Manage statuses, which
+moves its games to another status).
+
+**Hiding games** (`write = ["hidden"]`, no user action):
+
+```js
+await ctx.call("games.applyBatch", { changes: [{ gameKey: key, hidden: true }], label: "Hide the demos" });
+```
+
+A change's `hidden` hides a game (`true`) or shows a hidden one again
+(`false`), as Hide and Unhide in the game's menu do, for that one game (the
+menu does it for every copy of a game grouped with others). It needs
+`read = ["hidden"]` as well: a manifest with `write = ["hidden"]` without it
+is refused, as an extension that does not see the hidden games must not
+probe them or flip a game it cannot tell is hidden. While the hidden games
+are locked behind a PIN that was not typed since Heronite started, the call
+is refused ("the hidden games are locked behind a PIN…"), and a hidden game
+is not there at all. The installer shows `write = ["hidden"]` as **Sensitive
+access** ("Hides games and shows hidden ones again"): showing a game the user
+hid is a matter of privacy. It is undone with the rest of the batch. The
+other extensions get a `games.changed` with `"hidden"`; the one that hid it
+does not get it back. A game hidden leaves the Collection while "Show hidden
+games" is off.
+
+**Removing a game** (`[permissions.library] remove = true`, a user action):
+
+```js
+await ctx.call("app.removeGame", { key });   // true once Heronite's own dialog is open
+```
+
+It opens Heronite's own "Remove from Collection" for that game, as its menu's
+item does: the same dialog, which says what goes (its time played, status
+and Collection images; the game is not uninstalled) and which the user
+confirms or cancels. Nothing is removed without that, there is no form for
+several games, and the call answers once the dialog is open, not when the
+game is gone (`games.changed` with `"removed"` tells that). A removal is the
+user's, so it is not in the extension's undo history. Refused, with the
+dialog's own reason, for a game from a store account ("Hades comes from a
+store account: games from a store account cannot be removed from the
+Collection") and a running one, for a game hidden to the extension, and for
+a hidden game while the Collection does not show hidden games. The installer
+lists it as "Opens Remove from Collection for a game", without the Sensitive
+mark: the user confirms each one.
 
 ## Publishing data
 

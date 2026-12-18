@@ -270,6 +270,19 @@ pub struct LibraryChange {
     pub notes: Option<Option<String>>,
     #[serde(default)]
     pub metadata: BTreeMap<String, Value>,
+    /// Hides the game (`true`) or shows it again (`false`).
+    #[serde(default)]
+    pub hidden: Option<bool>,
+}
+
+/// A smart category an extension creates (`games.createSmartGroup`),
+/// checked by the broker: its name is clean and its rule one Heronite reads
+/// whole, within [`crate::library_structure`]'s limits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewSmartGroup {
+    pub name: String,
+    pub rule: heronite_data::smart_groups::Rule,
+    pub pinned: bool,
 }
 
 /// Specification for adding a local/sideloaded game inside a user-granted handle.
@@ -615,7 +628,55 @@ pub trait LibraryHost: Send + Sync {
         Err("set_art unavailable".into())
     }
 
+    // -- The library's structure (each change one entry the user can undo, `label` naming it) --
+
+    /// Creates the empty category `name` (checked by the broker); refused
+    /// when the category editor would refuse it, or one has that name
+    /// whatever its case. Gives the name as written.
+    fn create_category(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, String), String> {
+        let _ = (ext_id, label, name);
+        Err("create_category unavailable".into())
+    }
+    /// Renames category `from` to `to`, as the category editor renames it
+    /// (its games, the smart categories' rules and the saved views follow);
+    /// refused when another category has the name `to` whatever its case.
+    fn rename_category(&self, ext_id: &str, label: &str, from: &str, to: &str) -> Result<(UndoEntry, String), String> {
+        let _ = (ext_id, label, from, to);
+        Err("rename_category unavailable".into())
+    }
+    /// Deletes category `name` (its games stay in the library); `None` when
+    /// there is no such category.
+    fn delete_category(&self, ext_id: &str, label: &str, name: &str) -> Result<Option<UndoEntry>, String> {
+        let _ = (ext_id, label, name);
+        Err("delete_category unavailable".into())
+    }
+    /// Creates a smart category, marked as `ext_id`'s; gives its id.
+    fn create_smart_group(&self, ext_id: &str, label: &str, group: NewSmartGroup) -> Result<(UndoEntry, String), String> {
+        let _ = (ext_id, label, group);
+        Err("create_smart_group unavailable".into())
+    }
+    /// Deletes the smart category `id` that `ext_id` created; `None` when
+    /// there is none with that id (the user deleted it), refused for one
+    /// `ext_id` did not create.
+    fn delete_smart_group(&self, ext_id: &str, label: &str, id: &str) -> Result<Option<UndoEntry>, String> {
+        let _ = (ext_id, label, id);
+        Err("delete_smart_group unavailable".into())
+    }
+    /// Adds a status named `name` to the user's statuses, as Manage statuses
+    /// adds one; refused when one has that name whatever its case.
+    fn create_status(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, NamedItem), String> {
+        let _ = (ext_id, label, name);
+        Err("create_status unavailable".into())
+    }
+
     // -- App Actions --
+    /// Opens Heronite's own "Remove from Collection" for game `key`, which the
+    /// user confirms or cancels; refused, with the reason, for a game it
+    /// cannot remove.
+    fn remove_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        let _ = (ext_id, key);
+        Err("remove_game unavailable".into())
+    }
     fn open_metadata_editor(&self, key: &str) -> Result<(), String>;
     fn open_covers(&self, key: &str) -> Result<(), String>;
     fn open_game_settings(&self, key: &str) -> Result<(), String>;

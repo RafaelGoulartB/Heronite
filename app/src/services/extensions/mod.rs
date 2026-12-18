@@ -21,7 +21,9 @@ mod settings;
 mod store_covers;
 mod store_download;
 mod store_emulated;
+mod structure_write;
 mod surfaces;
+mod view_follow;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -61,6 +63,7 @@ pub use store_download::{
 };
 pub(crate) use store_emulated::{missing_emulator, store_rom_present};
 pub use surfaces::{ActiveSurface, ActiveSurfaceId};
+pub use view_follow::ViewFollow;
 
 /// Heronite's own list of general extensions (`HERONITE_GENERAL_EXTENSIONS_INDEX` replaces it, see [`lists`]).
 pub const HERONITE_GENERAL_EXTENSIONS_LIST: &str = heronite_ext::lists::HERONITE_LIST;
@@ -150,6 +153,19 @@ pub enum ExtAppAction {
         key: String,
         reply: Reply<Result<(), String>>,
     },
+    /// `app.removeGame` (checked by the broker): the Collection opens the
+    /// game's "Remove from Collection", which the user confirms or cancels,
+    /// and answers `reply`, or why it cannot.
+    RemoveGame {
+        ext_id: String,
+        key: String,
+        reply: Reply<Result<(), String>>,
+    },
+    /// An extension renamed or deleted a category or a smart category, or an
+    /// undo put one back: the filter on screen and the saved views follow, as
+    /// they follow the user's own edits. Sent before the library is read
+    /// again.
+    FollowViews(ViewFollow),
     /// An extension changed the library: read it again.
     ReloadLibrary,
     /// An extension imported achievements for these games (`runner_appName`), or an undo took them back: the achievements service reads their copies again.
@@ -554,8 +570,20 @@ impl ExtensionsService {
             ExtAppAction::AskUser { reply, .. } if !crate::system::has_window(cx) => {
                 reply.send(Err("Heronite has no window open to ask the user in".to_owned()));
             }
-            ExtAppAction::Install { reply, .. } | ExtAppAction::Uninstall { reply, .. } if !crate::system::has_window(cx) => {
+            ExtAppAction::Install { reply, .. } | ExtAppAction::Uninstall { reply, .. } | ExtAppAction::RemoveGame { reply, .. }
+                if !crate::system::has_window(cx) =>
+            {
                 reply.send(Err("Heronite has no window open to show it in".to_owned()));
+            }
+            // No Collection to follow it: its file does, as the Collection would save it.
+            ExtAppAction::FollowViews(follow) if !crate::system::has_window(cx) => {
+                let app_paths = heronite_data::AppPaths::for_data(self.data_paths());
+                let mut ui = heronite_data::ui_state::UiState::load(&app_paths);
+                if follow.apply(&mut ui) {
+                    if let Err(e) = ui.save(&app_paths) {
+                        log::warn!("saving ui-state.json after an extension's change to the categories: {e:#}");
+                    }
+                }
             }
             other => cx.emit(ExtensionsEvent::Action(other)),
         }

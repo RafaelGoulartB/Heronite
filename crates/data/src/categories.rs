@@ -66,6 +66,13 @@ impl Categories {
         self.map.iter().filter(|(_, g)| g.contains(&key)).map(|(n, _)| n.as_str()).collect()
     }
 
+    /// The games written in category `name`, as [`game_ref`] writes them
+    /// (some may no longer be in the library); empty when there is no such
+    /// category.
+    pub fn games_in(&self, name: &str) -> Vec<String> {
+        self.map.get(name).map(|g| g.iter().cloned().collect()).unwrap_or_default()
+    }
+
     /// Games written in a category (some may no longer be in the library).
     pub fn len_of(&self, name: &str) -> usize {
         self.map.get(name).map_or(0, BTreeSet::len)
@@ -114,6 +121,12 @@ fn clean(name: &str) -> Result<String> {
         bail!("{}", heronite_i18n::tr!("That name is reserved"));
     }
     Ok(name.to_owned())
+}
+
+/// `name` as a category takes it (trimmed), or why it cannot: empty, or
+/// reserved. What the category editor refuses.
+pub fn checked_name(name: &str) -> Result<String> {
+    clean(name)
 }
 
 /// A new, empty category (an existing one is kept as is).
@@ -213,6 +226,27 @@ pub fn restore_categories(paths: &DataPaths, games: &[(String, String, Vec<Strin
     })
 }
 
+/// Puts category `name` back with the games `games` held ([`game_ref`]s, as
+/// [`Categories::games_in`] gave them): made again when it is gone, and its
+/// games added to the ones it has when it is there.
+pub fn put_back_category(paths: &DataPaths, name: &str, games: &[String]) -> Result<()> {
+    let name = clean(name)?;
+    update(paths, |cats| {
+        let list = cats.entry(name).or_insert_with(|| Value::Array(Vec::new()));
+        if !list.is_array() {
+            *list = Value::Array(Vec::new());
+        }
+        let list = list.as_array_mut().expect("array");
+        for game in games {
+            let game = Value::String(game.clone());
+            if !list.contains(&game) {
+                list.push(game);
+            }
+        }
+        Ok(())
+    })
+}
+
 fn put_in_category(cats: &mut serde_json::Map<String, Value>, name: &str, runner: &str, app_name: &str, on: bool) {
     let key = Value::String(game_ref(runner, app_name));
     if !on {
@@ -289,5 +323,21 @@ mod tests {
         let c = Categories::load(&paths);
         assert_eq!(c.of_game("gog", "a"), ["RPG"]);
         assert_eq!(c.of_game("gog", "b"), ["Co-op", "New"]);
+    }
+
+    #[test]
+    fn a_category_put_back_has_its_games_again_and_keeps_the_ones_it_has() {
+        let (_d, paths) = setup(r#"{"games":{"customCategories":{"RPG":["a_gog","gone_epic"]}}}"#);
+        let games = Categories::load(&paths).games_in("RPG");
+        assert_eq!(games, ["a_gog", "gone_epic"], "a game no longer in the library is kept too");
+        remove_category(&paths, "RPG").unwrap();
+        put_back_category(&paths, "RPG", &games).unwrap();
+        assert_eq!(Categories::load(&paths).games_in("RPG"), games);
+        set_in_category(&paths, "RPG", "gog", "b", true).unwrap();
+        set_in_category(&paths, "RPG", "gog", "a", false).unwrap();
+        put_back_category(&paths, "RPG", &games).unwrap();
+        assert_eq!(Categories::load(&paths).games_in("RPG"), ["a_gog", "b_gog", "gone_epic"]);
+        assert!(Categories::load(&paths).games_in("Missing").is_empty());
+        assert!(put_back_category(&paths, UNCATEGORIZED, &games).is_err());
     }
 }

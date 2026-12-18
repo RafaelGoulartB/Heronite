@@ -1014,7 +1014,8 @@ pub struct CategoryLook {
 }
 
 impl CategoryLook {
-    fn from_value(v: &Value) -> Option<Self> {
+    /// A look as `categoryLooks` keeps it; `None` for one that is not an object.
+    pub fn from_value(v: &Value) -> Option<Self> {
         let obj = v.as_object()?;
         let colour = obj.get("colour").and_then(Value::as_str).filter(|c| crate::smart_groups::is_hex_colour(c)).map(str::to_owned);
         let pinned = obj.get("pinned").and_then(Value::as_bool).unwrap_or(false);
@@ -1022,7 +1023,7 @@ impl CategoryLook {
         Some(Self { colour, pinned, extra })
     }
 
-    fn to_value(&self) -> Value {
+    pub fn to_value(&self) -> Value {
         let mut obj = self.extra.clone();
         if let Some(c) = &self.colour {
             obj.insert("colour".into(), json!(c));

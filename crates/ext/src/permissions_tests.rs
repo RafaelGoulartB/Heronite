@@ -345,3 +345,53 @@ fn collections_filters_and_sorts_are_contributions_that_need_no_approval() {
     assert_eq!(risk_level(&m), RiskLevel::Low);
     assert!(!PermissionDiff::between(&parse(base).unwrap(), &m).needs_approval(), "they read only what the extension publishes already");
 }
+
+const ORGANISER: &str = "api = 1\nid = \"organiser\"\nname = \"Organiser\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                         [permissions.library]\nread = [\"games\"]\nwrite = [\"categories\", \"status\"]\n";
+
+fn line_of(m: &Manifest, key: &str) -> PermissionItem {
+    summary(m).into_iter().find(|i| i.key == key).unwrap_or_else(|| panic!("no line {key}"))
+}
+
+#[test]
+fn hiding_games_is_sensitive_access_and_waits_for_the_user() {
+    let m =
+        edit(ORGANISER, "read = [\"games\"]\nwrite = [\"categories\", \"status\"]", "read = [\"games\", \"hidden\"]\nwrite = [\"hidden\"]");
+    let hidden = line_of(&m, "library.write.hidden");
+    assert_eq!((hidden.title.as_str(), hidden.level), ("Hides games and shows hidden ones again", RiskLevel::High));
+    assert!(hidden.detail.contains("locked behind a PIN"), "{}", hidden.detail);
+    assert_eq!(risk_level(&m), RiskLevel::High, "the installer marks it Sensitive access");
+    let with_hidden = "read = [\"games\", \"hidden\"]\nwrite = [\"categories\", \"status\", \"hidden\"]";
+    let (keys, needs) = added(ORGANISER, "read = [\"games\"]\nwrite = [\"categories\", \"status\"]", with_hidden);
+    assert!(keys.contains(&"library.write.hidden".to_owned()) && needs, "{keys:?}");
+}
+
+#[test]
+fn remove_from_collection_is_a_medium_line_without_the_sensitive_mark() {
+    let m = edit(ORGANISER, "write = [\"categories\", \"status\"]", "remove = true");
+    let remove = line_of(&m, "library.remove");
+    assert_eq!((remove.title.as_str(), remove.level), ("Opens Remove from Collection for a game", RiskLevel::Medium));
+    assert!(remove.detail.contains("you confirm each one"), "{}", remove.detail);
+    assert_eq!(risk_level(&m), RiskLevel::Medium);
+    assert!(granted_modules(&m).contains(&"games".to_owned()), "remove alone opens the library's module");
+    assert!(m.permissions.keys().contains(&"library.remove".to_owned()), "it may be asked at run time");
+    let (keys, needs) = added(ORGANISER, "write = [\"categories\", \"status\"]", "write = [\"categories\", \"status\"]\nremove = true");
+    assert_eq!((keys.as_slice(), needs), (["library.remove".to_owned()].as_slice(), true));
+}
+
+#[test]
+fn the_library_s_structure_is_a_scope_of_its_own_and_waits_for_the_user() {
+    let m = parse(ORGANISER).unwrap();
+    assert_eq!(line_of(&m, "library.write.categories").title, "Changes games' categories");
+    assert_eq!(line_of(&m, "library.write.status").title, "Changes games' statuses");
+    let with = "write = [\"categories\", \"status\", \"structure\"]";
+    let structure = line_of(&edit(ORGANISER, "write = [\"categories\", \"status\"]", with), "library.write.structure");
+    assert_eq!(
+        (structure.title.as_str(), structure.level),
+        ("Adds, renames and deletes categories, smart categories and statuses", RiskLevel::Medium)
+    );
+    assert!(structure.detail.contains("only from something you click") && structure.detail.contains("undone"), "{}", structure.detail);
+    let (keys, needs) = added(ORGANISER, "write = [\"categories\", \"status\"]", with);
+    assert_eq!((keys.as_slice(), needs), (["library.write.structure".to_owned()].as_slice(), true));
+    assert_eq!(risk_level(&m), RiskLevel::Medium);
+}

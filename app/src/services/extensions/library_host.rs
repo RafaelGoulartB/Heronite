@@ -13,8 +13,9 @@ use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
     AchievementImport, AchievementRecord, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, EmulatorInfo, GameQuery, GameRecord,
-    GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NotificationRequest, PeriodStats,
-    PermissionRequest, PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec, WebLoginRequest,
+    GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NewSmartGroup, NotificationRequest,
+    PeriodStats, PermissionRequest, PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec,
+    WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -97,6 +98,18 @@ impl AppLibraryHost {
             Ok(answer) => Ok(Some(answer)),
             Err(Unanswered::Dismissed) => Ok(None),
             Err(Unanswered::TimedOut) => Err("the user did not answer in time".to_owned()),
+        }
+    }
+
+    /// After a change to the library's structure, already written: the
+    /// Collection's view state follows (before the library is read again,
+    /// which drops what names a category or a smart category that is gone),
+    /// then the library is read again. The call succeeded even if the app is
+    /// closing.
+    fn written(&self, ext_id: &str, follow: Option<super::view_follow::ViewFollow>) {
+        let sent = follow.map_or(Ok(()), |f| self.send(ExtAppAction::FollowViews(f))).and_then(|()| self.send(ExtAppAction::ReloadLibrary));
+        if sent.is_err() {
+            log::debug!("extension {ext_id}: its change to the library's categories shows at the next start");
         }
     }
 
@@ -467,9 +480,13 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn undo_batch(&self, ext_id: &str, entry: &UndoEntry) -> Result<(), String> {
-        let achievements = self.revert_batch(ext_id, entry)?;
-        if !achievements.is_empty() {
-            self.send(ExtAppAction::AchievementsChanged(achievements))?;
+        let reverted = self.revert_batch(ext_id, entry)?;
+        if !reverted.achievements.is_empty() {
+            self.send(ExtAppAction::AchievementsChanged(reverted.achievements))?;
+        }
+        // Before the library is read again, which drops what names a category or a smart category that is gone.
+        for follow in reverted.follows {
+            self.send(ExtAppAction::FollowViews(follow))?;
         }
         self.send(ExtAppAction::ReloadLibrary)
     }
@@ -500,6 +517,48 @@ impl LibraryHost for AppLibraryHost {
             log::debug!("extension {ext_id}: the pictures it gave show at the next start");
         }
         Ok((entry, outcomes))
+    }
+
+    fn create_category(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, String), String> {
+        let made = self.write_new_category(ext_id, label, name)?;
+        self.written(ext_id, None);
+        Ok(made)
+    }
+
+    fn rename_category(&self, ext_id: &str, label: &str, from: &str, to: &str) -> Result<(UndoEntry, String), String> {
+        let (entry, follow) = self.write_category_rename(ext_id, label, from, to)?;
+        self.written(ext_id, Some(follow));
+        Ok((entry, to.trim().to_owned()))
+    }
+
+    fn delete_category(&self, ext_id: &str, label: &str, name: &str) -> Result<Option<UndoEntry>, String> {
+        let Some((entry, follow)) = self.write_category_delete(ext_id, label, name)? else { return Ok(None) };
+        self.written(ext_id, Some(follow));
+        Ok(Some(entry))
+    }
+
+    fn create_smart_group(&self, ext_id: &str, label: &str, group: NewSmartGroup) -> Result<(UndoEntry, String), String> {
+        let made = self.write_new_smart_group(ext_id, label, group)?;
+        self.written(ext_id, None);
+        Ok(made)
+    }
+
+    fn delete_smart_group(&self, ext_id: &str, label: &str, id: &str) -> Result<Option<UndoEntry>, String> {
+        let Some((entry, follow)) = self.write_smart_group_delete(ext_id, label, id)? else { return Ok(None) };
+        self.written(ext_id, Some(follow));
+        Ok(Some(entry))
+    }
+
+    fn create_status(&self, ext_id: &str, label: &str, name: &str) -> Result<(UndoEntry, NamedItem), String> {
+        let made = self.write_new_status(ext_id, label, name)?;
+        self.written(ext_id, None);
+        Ok(made)
+    }
+
+    fn remove_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
+        self.game(key)?;
+        let answer = self.ask(|reply| ExtAppAction::RemoveGame { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        answer.unwrap_or_else(|| Err("Heronite could not show Remove from Collection".to_owned()))
     }
 
     fn add_local_game(&self, ext_id: &str, spec: SideloadSpec) -> Result<String, String> {

@@ -222,6 +222,17 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         let what = match scope {
             LibraryWriteScope::Status => "games' statuses",
             LibraryWriteScope::Categories => "games' categories",
+            // The library's own lists, not a game's: renaming or deleting asks
+            // for something the user clicked, and each change can be undone.
+            LibraryWriteScope::Structure => {
+                out.push(item(
+                    key,
+                    Medium,
+                    "Adds, renames and deletes categories, smart categories and statuses",
+                    "renames and deletes only from something you click; each change can be undone",
+                ));
+                continue;
+            }
             LibraryWriteScope::Metadata => "games' details (titles, descriptions, genres)",
             LibraryWriteScope::Favourite => "which games are favourites",
             LibraryWriteScope::Rating => "games' ratings",
@@ -259,6 +270,16 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
                 ));
                 continue;
             }
+            // Sensitive: showing a game the user hid is a matter of privacy.
+            LibraryWriteScope::Hidden => {
+                out.push(item(
+                    key,
+                    High,
+                    "Hides games and shows hidden ones again",
+                    "never while your hidden games are locked behind a PIN; each change can be undone",
+                ));
+                continue;
+            }
         };
         out.push(item(key, Medium, format!("Changes {what}"), "never what runs a game; each change can be undone"));
     }
@@ -268,6 +289,16 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             High,
             "Adds games to your library",
             "only programs inside folders you picked, each confirmed by you",
+        ));
+    }
+    // Nothing leaves the library without the user's yes in Heronite's own
+    // dialog, so it is not sensitive.
+    if p.library.remove {
+        out.push(item(
+            "library.remove",
+            Medium,
+            "Opens Remove from Collection for a game",
+            "you confirm each one in Heronite; only from something you click",
         ));
     }
     if p.library.store {
@@ -580,7 +611,7 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
         out.push("files");
         out.push("fs");
     }
-    if !p.library.read.is_empty() || !p.library.write.is_empty() || !p.library.create.is_empty() {
+    if !p.library.read.is_empty() || !p.library.write.is_empty() || !p.library.create.is_empty() || p.library.remove {
         out.push("library");
         out.push("games");
         out.push("stats");

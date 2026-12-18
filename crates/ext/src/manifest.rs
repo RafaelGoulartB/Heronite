@@ -368,6 +368,15 @@ pub enum LibraryWriteScope {
     /// Games' pictures (`games.setArt`): covers, backgrounds and logos read
     /// from a folder the user granted, copied into Heronite's art store.
     Art,
+    /// Which games are hidden (`games.applyBatch`'s `hidden`): only with
+    /// [`LibraryReadScope::Hidden`] too, and never while the hidden games are
+    /// locked behind a PIN.
+    Hidden,
+    /// The library's own lists (`games.renameCategory`, `deleteCategory`,
+    /// `createSmartGroup`, `deleteSmartGroup`, `createStatus`, and
+    /// `createCategory` as `categories` allows it too), apart from the
+    /// scopes that change games.
+    Structure,
 }
 
 /// What an extension may add to the library.
@@ -389,11 +398,15 @@ pub struct LibraryPermission {
     pub create: Vec<LibraryCreateScope>,
     #[serde(default)]
     pub store: bool,
+    /// `app.removeGame`: opens Heronite's own "Remove from Collection" for a
+    /// game, which the user confirms or cancels.
+    #[serde(default)]
+    pub remove: bool,
 }
 
 impl LibraryPermission {
     pub fn is_empty(&self) -> bool {
-        self.read.is_empty() && self.write.is_empty() && self.create.is_empty() && !self.store
+        self.read.is_empty() && self.write.is_empty() && self.create.is_empty() && !self.store && !self.remove
     }
 }
 
@@ -510,6 +523,9 @@ impl Permissions {
         keys.extend(self.library.create.iter().map(|s| format!("library.create.{}", enum_text(s))));
         if self.library.store {
             keys.push("library.store".to_owned());
+        }
+        if self.library.remove {
+            keys.push("library.remove".to_owned());
         }
         for (on, name) in [
             (self.launch.observe, "launch.observe"),
@@ -1390,6 +1406,13 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
     let mut library = raw.library.unwrap_or_default();
     for list in [&mut library.read as &mut dyn SortDedup, &mut library.write, &mut library.create] {
         list.sort_dedup();
+    }
+    // Hiding and showing games is for an extension that sees them: one that
+    // could not would probe them, or flip a game it cannot tell is hidden.
+    if library.write.contains(&LibraryWriteScope::Hidden) && !library.read.contains(&LibraryReadScope::Hidden) {
+        return Err(err(
+            "permissions.library write = [\"hidden\"] needs read = [\"hidden\"] too: an extension hides and shows only games it can see",
+        ));
     }
 
     let auth = match raw.auth {

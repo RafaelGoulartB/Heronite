@@ -340,7 +340,7 @@ pub(super) fn library_changes(old: &Library, new: &Library, cause_of: &dyn Fn(&s
             note(cause_of(&g.key, "title"), &g.key, "title");
         }
         if o.hidden != g.hidden {
-            note(EventCause::User, &g.key, "hidden");
+            note(cause_of(&g.key, "hidden"), &g.key, "hidden");
         }
         if o.playtime_minutes != g.playtime_minutes || o.last_played != g.last_played {
             note(cause_of(&g.key, "playtime"), &g.key, "playtime");

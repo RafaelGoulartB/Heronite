@@ -25,6 +25,7 @@ use crate::library_host::{
     PermissionRequest, PickRequest, PictureSource, Question, QuestionAnswer, QuestionChoice, QuestionKind, SaveAsRequest, SideloadSpec,
     WebLoginRequest, MAX_QUERY_LIMIT,
 };
+use crate::library_structure as structure;
 use crate::manifest::{DataScope, FileGrantTarget, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
 use crate::net_broker::{
     CallBudget, CookieJarStore, HttpMethod, HttpRequest, LocalHttpBroker, PublicHttpBroker, RedirectMode, SecretBackend,
@@ -111,6 +112,9 @@ const MAX_CHOICES: usize = 50;
 const MAX_CHOICE_ID: usize = 64;
 const MAX_CHOICE_LABEL: usize = 120;
 const MAX_CHOICE_DESCRIPTION: usize = 240;
+/// A category the user named may be longer than one an extension names
+/// ([`structure::MAX_NAME`]): renaming or deleting it takes its name as it is.
+const MAX_EXISTING_NAME: usize = 1024;
 
 /// Routes all guest host calls (`ctx.*` / `heronite:<module>`) to their
 /// respective brokers with full permission, scope, gesture, and budget checks.
@@ -387,6 +391,25 @@ impl RuntimeBroker {
             return Err(format!("{key} permission is not granted"));
         }
         self.gate(ctx, call, key)
+    }
+
+    fn need_write(&self, ctx: &ExtRuntimeContext, call: &CallCtx, scope: LibraryWriteScope) -> Result<(), String> {
+        let key = format!("library.write.{}", crate::manifest::enum_text(&scope));
+        self.need(ctx, call, ctx.manifest.permissions.library.write.contains(&scope), &key)
+    }
+
+    /// Hiding or showing a game: `library.write.hidden` was checked; the
+    /// extension must see the hidden games now as well (`library.read.hidden`
+    /// in force, and the games not locked behind the PIN).
+    fn need_hidden_writable(&self, ctx: &ExtRuntimeContext, call: &CallCtx) -> Result<(), String> {
+        self.need_read(ctx, call, LibraryReadScope::Hidden)?;
+        if self.library.hidden_locked() {
+            return Err(
+                "the hidden games are locked behind a PIN that was not typed since Heronite started: no game is hidden or shown until the user unlocks them"
+                    .into(),
+            );
+        }
+        Ok(())
     }
 
     fn need_read(&self, ctx: &ExtRuntimeContext, call: &CallCtx, scope: LibraryReadScope) -> Result<(), String> {
@@ -718,8 +741,10 @@ impl RuntimeBroker {
                     self.need_visible(ctx, &change.game_key)?;
                 }
                 for scope in needed_write_scopes(&changes) {
-                    let key = format!("library.write.{}", crate::manifest::enum_text(&scope));
-                    self.need(ctx, call, ctx.manifest.permissions.library.write.contains(&scope), &key)?;
+                    self.need_write(ctx, call, scope)?;
+                }
+                if changes.iter().any(|c| c.hidden.is_some()) {
+                    self.need_hidden_writable(ctx, call)?;
                 }
                 let undo = self.library.apply_batch(ext_id, label, changes)?;
                 ctx.undo.push(undo.clone()).map_err(|e| e.to_string())?;
@@ -781,6 +806,63 @@ impl RuntimeBroker {
                     ctx.undo.push(undo).map_err(|e| e.to_string())?;
                 }
                 Ok(crate::art_import::answer(&outcomes))
+            }
+            "games.createCategory" | "library.createCategory" => {
+                // No new power under `categories`: adding a game to a new name makes one too.
+                let declared = &ctx.manifest.permissions.library.write;
+                let scope = if declared.contains(&LibraryWriteScope::Categories) || !declared.contains(&LibraryWriteScope::Structure) {
+                    LibraryWriteScope::Categories
+                } else {
+                    LibraryWriteScope::Structure
+                };
+                self.need_write(ctx, call, scope)?;
+                let name = structure::name_of(&args, "name", structure::MAX_NAME)?;
+                let label = structure::label_of(&args, || format!("New category “{name}”"))?;
+                let (undo, name) = self.library.create_category(ext_id, &label, &name)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!({ "name": name }))
+            }
+            "games.renameCategory" | "library.renameCategory" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                // Any category the user has, whatever its name's length; the new name within the limit.
+                let from = structure::name_of(&args, "from", MAX_EXISTING_NAME)?;
+                let to = structure::name_of(&args, "to", structure::MAX_NAME)?;
+                let label = structure::label_of(&args, || format!("Renamed category “{from}” to “{to}”"))?;
+                let (undo, name) = self.library.rename_category(ext_id, &label, &from, &to)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!({ "name": name }))
+            }
+            "games.deleteCategory" | "library.deleteCategory" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let name = structure::name_of(&args, "name", MAX_EXISTING_NAME)?;
+                let label = structure::label_of(&args, || format!("Deleted category “{name}”"))?;
+                let Some(undo) = self.library.delete_category(ext_id, &label, &name)? else { return Ok(json!(false)) };
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!(true))
+            }
+            "games.createSmartGroup" | "library.createSmartGroup" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let group = structure::smart_group_of(&args)?;
+                let label = structure::label_of(&args, || format!("New smart category “{}”", group.name))?;
+                let (undo, id) = self.library.create_smart_group(ext_id, &label, group)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!({ "id": id }))
+            }
+            "games.deleteSmartGroup" | "library.deleteSmartGroup" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let id = structure::name_of(&args, "id", structure::MAX_NAME)?;
+                let label = structure::label_of(&args, || "Deleted a smart category".to_owned())?;
+                let Some(undo) = self.library.delete_smart_group(ext_id, &label, &id)? else { return Ok(json!(false)) };
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                Ok(json!(true))
+            }
+            "games.createStatus" | "library.createStatus" => {
+                self.need_write(ctx, call, LibraryWriteScope::Structure)?;
+                let name = structure::name_of(&args, "name", structure::MAX_STATUS_NAME)?;
+                let label = structure::label_of(&args, || format!("New status “{name}”"))?;
+                let (undo, status) = self.library.create_status(ext_id, &label, &name)?;
+                ctx.undo.push(undo).map_err(|e| e.to_string())?;
+                serde_json::to_value(status).map_err(|e| e.to_string())
             }
             "games.addLocal" | "library.addLocal" => {
                 self.need(
@@ -1008,6 +1090,14 @@ impl RuntimeBroker {
                 let key = req_str(&args, "key")?;
                 self.need_visible(ctx, key)?;
                 self.library.fetch_metadata(key)?;
+                Ok(json!(true))
+            }
+            "app.removeGame" => {
+                self.need(ctx, call, ctx.manifest.permissions.library.remove, "library.remove")?;
+                let key = req_str(&args, "key")?;
+                self.need_visible(ctx, key)?;
+                self.library.get_game(key)?.ok_or_else(|| format!("no game {key} in the library"))?;
+                self.library.remove_game(ext_id, key)?;
                 Ok(json!(true))
             }
             "app.navigate" => {
@@ -1387,6 +1477,11 @@ fn needs_gesture(op: &str) -> bool {
             | "launch.stop"
             | "launch.install"
             | "launch.uninstall"
+            | "games.renameCategory"
+            | "library.renameCategory"
+            | "games.deleteCategory"
+            | "library.deleteCategory"
+            | "app.removeGame"
             | "ui.openSurface"
             | "ui.confirm"
             | "ui.prompt"
@@ -1681,6 +1776,9 @@ fn needed_write_scopes(changes: &[LibraryChange]) -> BTreeSet<LibraryWriteScope>
         if !ch.metadata.is_empty() {
             out.insert(LibraryWriteScope::Metadata);
         }
+        if ch.hidden.is_some() {
+            out.insert(LibraryWriteScope::Hidden);
+        }
     }
     out
 }
@@ -1688,3 +1786,7 @@ fn needed_write_scopes(changes: &[LibraryChange]) -> BTreeSet<LibraryWriteScope>
 #[cfg(test)]
 #[path = "broker_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "broker_structure_tests.rs"]
+mod structure_tests;

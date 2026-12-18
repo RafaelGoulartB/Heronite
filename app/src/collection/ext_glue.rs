@@ -115,6 +115,13 @@ impl CollectionView {
             }
             ExtAppAction::Install { ext_id, key, reply } => reply.send(self.install_for_ext(&ext_id, &key, window, cx)),
             ExtAppAction::Uninstall { key, reply, .. } => reply.send(self.uninstall_for_ext(&key, window, cx)),
+            ExtAppAction::RemoveGame { key, reply, .. } => reply.send(self.remove_for_ext(&key, cx)),
+            // The library read again next shows it.
+            ExtAppAction::FollowViews(follow) => {
+                if follow.apply(&mut self.ui) {
+                    self.save_ui();
+                }
+            }
             ExtAppAction::ReloadLibrary => self.reload(cx),
             ExtAppAction::BootMomentEnded => self.end_boot_cover(cx),
             ExtAppAction::OpenSurface(surface_id) => self.open_ext_surface(surface_id, window, cx),
