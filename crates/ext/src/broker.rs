@@ -14,7 +14,7 @@ use heronite_package::net::scrub;
 use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
 
-use crate::data_store::ExtDataStore;
+use crate::data_store::{DataBatch, ExtDataStore};
 use crate::fs_broker::{
     parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, DEFAULT_PROGRAM_DEPTH, DEFAULT_PROGRAM_RESULTS,
     MAX_READ_CHUNK, MAX_WRITE_BYTES,
@@ -670,6 +670,28 @@ impl RuntimeBroker {
                     .collect::<Result<_, _>>()?;
                 let epoch = self.data_store.publish_list(ext_id, list, keys).map_err(|e| e.to_string())?;
                 Ok(json!({ "epoch": epoch }))
+            }
+            "data.setMany" => {
+                let batch = data_batch(&args)?;
+                let m = &ctx.manifest;
+                let global: Vec<(String, Value)> =
+                    batch.global.iter().filter(|(k, _)| is_synced(m, k, DataScope::Global)).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let games: Vec<(String, String, Value)> = batch
+                    .games
+                    .iter()
+                    .flat_map(|(g, values)| values.iter().map(move |(k, v)| (g, k, v)))
+                    .filter(|(_, k, _)| is_synced(m, k, DataScope::Game))
+                    .map(|(g, k, v)| (g.clone(), k.clone(), v.clone()))
+                    .collect();
+                let replace: Vec<String> = batch.replace.iter().filter(|k| is_synced(m, k, DataScope::Game)).cloned().collect();
+                let (epoch, changed) = self.data_store.set_many(ext_id, batch).map_err(|e| e.to_string())?;
+                if !global.is_empty() || !games.is_empty() || !replace.is_empty() {
+                    let global: Vec<(&str, &Value)> = global.iter().map(|(k, v)| (k.as_str(), v)).collect();
+                    let games: Vec<(&str, &str, &Value)> = games.iter().map(|(g, k, v)| (g.as_str(), k.as_str(), v)).collect();
+                    let replace: Vec<&str> = replace.iter().map(String::as_str).collect();
+                    ctx.synced.apply(&global, &games, &replace).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({ "epoch": epoch, "changed": changed }))
             }
 
             "games.get" | "library.get" => {
@@ -1681,6 +1703,41 @@ fn describe_key(m: &Manifest, key: &str) -> (String, RiskLevel) {
 
 fn is_synced(m: &Manifest, key: &str, scope: DataScope) -> bool {
     m.data_key(key).is_some_and(|d| d.sync && d.scope == scope)
+}
+
+/// The arguments of `data.setMany` as a [`DataBatch`]: `global`, `games`,
+/// `lists` and `replace`, each optional.
+fn data_batch(args: &Value) -> Result<DataBatch, String> {
+    let field = |name: &str| args.get(name).filter(|v| !v.is_null());
+    let object = |name: &str, v: &Value| -> Result<BTreeMap<String, Value>, String> {
+        let map = v.as_object().ok_or_else(|| format!("data.setMany: \"{name}\" is an object"))?;
+        Ok(map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+    };
+    let mut batch = DataBatch::default();
+    if let Some(v) = field("global") {
+        batch.global = object("global", v)?;
+    }
+    if let Some(v) = field("games") {
+        for (game_key, values) in object("games", v)? {
+            let at = format!("games[\"{}\"]", crate::manifest::shown(&game_key));
+            batch.games.insert(game_key, object(&at, &values)?);
+        }
+    }
+    if let Some(v) = field("lists") {
+        for (list, keys) in object("lists", v)? {
+            let at = || format!("data.setMany: lists[\"{}\"] is a list of game keys", crate::manifest::shown(&list));
+            let keys =
+                keys.as_array().ok_or_else(at)?.iter().map(|k| k.as_str().map(str::to_owned).ok_or_else(at)).collect::<Result<_, _>>()?;
+            batch.lists.insert(list, keys);
+        }
+    }
+    if let Some(v) = field("replace") {
+        let keys = v.as_array().ok_or("data.setMany: \"replace\" is a list of keys")?;
+        for key in keys {
+            batch.replace.insert(key.as_str().ok_or("data.setMany: \"replace\" is a list of keys")?.to_owned());
+        }
+    }
+    Ok(batch)
 }
 
 fn clip(text: &str, max: usize) -> String {

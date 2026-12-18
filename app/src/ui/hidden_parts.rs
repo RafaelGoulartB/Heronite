@@ -49,7 +49,7 @@ pub fn ext_bits(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs: &BTr
             if let Some(expr) = &h.when {
                 let data = data.get_or_insert_with(|| ExtThemeData {
                     installed: snapshot.installed_ids.clone(),
-                    global: snapshot.global.clone(),
+                    global: (*snapshot.global).clone(),
                     ..ExtThemeData::default()
                 });
                 if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {
@@ -252,7 +252,7 @@ mod tests {
         let mut s = ExtSnapshot::default();
         for (k, v) in values {
             s.installed_ids.insert(k.split('.').next().unwrap().to_owned());
-            s.global.insert((*k).to_owned(), v.clone());
+            std::sync::Arc::make_mut(&mut s.global).insert((*k).to_owned(), v.clone());
         }
         s
     }

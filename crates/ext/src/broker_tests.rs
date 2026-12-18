@@ -1334,3 +1334,81 @@ fn set_art_leaves_out_a_link_without_following_it() {
         .unwrap();
     assert_eq!(got["games"][0]["skipped"][0]["why"], "covers/link.png is a symbolic link, which Heronite does not follow");
 }
+
+const PUBLISHES: &str = r#"
+[[data]]
+key = "tier"
+scope = "game"
+type = "string"
+
+[[data]]
+key = "rank"
+scope = "game"
+type = "string"
+sync = true
+
+[[data]]
+key = "ready"
+scope = "global"
+type = "bool"
+sync = true
+"#;
+
+#[test]
+fn set_many_publishes_a_batch_and_keeps_its_synced_values_once() {
+    let r = rig(PUBLISHES);
+    let synced_file = r.dir.path().join("data").join(crate::synced::SYNCED_FILE);
+    let out = r
+        .call(
+            "data.setMany",
+            json!({
+                "global": { "ready": true },
+                "games": { "g1": { "tier": "gold", "rank": "S" }, "g2": { "rank": "A" } },
+                "lists": { "plan": ["g2", "g1"] },
+            }),
+            1,
+        )
+        .unwrap();
+    assert_eq!(out["changed"], json!(5));
+    let snap = r.broker.data_store.snapshot();
+    assert_eq!(out["epoch"], json!(snap.epoch));
+    assert_eq!(snap.get_game("g1", "gate-demo", "tier"), Some(&json!("gold")));
+    assert_eq!(snap.get_list("gate-demo", "plan"), Some(&["g2".to_owned(), "g1".to_owned()][..]));
+    let kept = crate::synced::SyncedStore::open(&r.dir.path().join("data")).snapshot();
+    assert_eq!(kept.global["ready"], json!(true));
+    assert_eq!(kept.games["g2"]["rank"], json!("A"));
+    assert!(!kept.games["g1"].contains_key("tier"), "a key without sync is not kept");
+
+    // The same batch again changes nothing and writes no file.
+    std::fs::remove_file(&synced_file).unwrap();
+    let again = r.call("data.setMany", json!({ "global": { "ready": true }, "games": { "g2": { "rank": "A" } } }), 1).unwrap();
+    assert_eq!(again, json!({ "epoch": snap.epoch, "changed": 0 }));
+    assert!(!synced_file.exists(), "nothing changed: no save");
+
+    // `replace` clears the synced key of the games not named, on disk too.
+    let out = r.call("data.setMany", json!({ "games": { "g1": { "rank": "S" } }, "replace": ["rank"] }), 1).unwrap();
+    assert_eq!(out["changed"], json!(1));
+    assert!(r.broker.data_store.snapshot().get_game("g2", "gate-demo", "rank").is_none());
+    let kept = crate::synced::SyncedStore::open(&r.dir.path().join("data")).snapshot();
+    assert_eq!(kept.games["g1"]["rank"], json!("S"));
+    assert!(!kept.games.contains_key("g2"));
+}
+
+#[test]
+fn set_many_refuses_a_bad_batch_whole() {
+    let r = rig(PUBLISHES);
+    let before = r.broker.data_store.snapshot();
+    for args in [
+        json!({ "games": { "g1": { "tier": "gold" }, "g2": { "tier": 3 } } }),
+        json!({ "games": { "g1": { "tier": "gold" } }, "replace": ["ready"] }),
+        json!({ "games": { "g1": "gold" } }),
+        json!({ "global": { "ready": true }, "lists": { "plan": [1] } }),
+        json!({ "replace": "rank" }),
+    ] {
+        assert!(r.call("data.setMany", args.clone(), 1).is_err(), "{args}");
+    }
+    let err = r.call("data.setMany", json!({ "games": { "g1": { "tier": "gold" }, "g2": { "tier": 3 } } }), 1).unwrap_err();
+    assert!(err.contains("games[\"g2\"].tier"), "{err}");
+    assert!(Arc::ptr_eq(&before, &r.broker.data_store.snapshot()));
+    assert!(!r.dir.path().join("data").join(crate::synced::SYNCED_FILE).exists());
+}

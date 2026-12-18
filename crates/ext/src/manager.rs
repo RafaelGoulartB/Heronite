@@ -660,7 +660,7 @@ impl ExtManager {
                     }
                     DataScope::Game => {
                         let dotted = format!("{id}.{}", d.key);
-                        for ((game, key), v) in &snapshot.game {
+                        for ((game, key), v) in snapshot.game.iter() {
                             if *key == dotted {
                                 out.per_game.entry(game.clone()).or_default().insert(full.clone(), v.clone());
                             }

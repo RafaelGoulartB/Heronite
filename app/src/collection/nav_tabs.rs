@@ -83,7 +83,7 @@ pub(super) fn plan(
             if let Some(expr) = &t.when {
                 let data = data.get_or_insert_with(|| ExtThemeData {
                     installed: snapshot.installed_ids.clone(),
-                    global: snapshot.global.clone(),
+                    global: (*snapshot.global).clone(),
                     ..ExtThemeData::default()
                 });
                 if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {
@@ -416,7 +416,7 @@ mod tests {
         assert!(plan(&[], &m, &ExtSnapshot::default(), &none(), Hidden::default(), everywhere).is_empty());
         let mut ready = ExtSnapshot::default();
         ready.installed_ids.insert("top-bar".into());
-        ready.global.insert("top-bar.ready".into(), serde_json::json!(true));
+        std::sync::Arc::make_mut(&mut ready.global).insert("top-bar.ready".into(), serde_json::json!(true));
         assert_eq!(pages(&plan(&[], &m, &ready, &none(), Hidden::default(), everywhere)), [Page::Collection, Page::Downloads]);
     }
 

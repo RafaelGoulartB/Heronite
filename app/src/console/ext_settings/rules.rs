@@ -154,7 +154,7 @@ fn setting_name(key: &str) -> String {
 
 /// Evaluates a `visible` / `enabled` expression over `setting.<key>` (the draft's values) and `ext.<id>.*` (what the extension published).
 pub(super) fn eval_when(expr: &str, ext_id: &str, values: &BTreeMap<String, Value>, snapshot: &ExtSnapshot) -> bool {
-    let mut global = snapshot.global.clone();
+    let mut global = (*snapshot.global).clone();
     for (key, value) in values {
         global.insert(format!("{ext_id}.{}", setting_name(key)), value.clone());
     }

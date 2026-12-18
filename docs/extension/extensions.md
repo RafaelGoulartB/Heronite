@@ -572,12 +572,17 @@ The script feeds them as it feeds the rest of what it publishes:
 export async function onEvent({ name }, ctx) {
   if (name !== "startup") return;
   const plan = await myBacklog(ctx);                     // [{ key, hours, handheld, coop }, ...]
-  await ctx.call("data.publishList", { list: "plan", gameKeys: plan.map((g) => g.key) });
+  const games = {};
   for (const g of plan) {
-    await ctx.call("data.setGame", { gameKey: g.key, key: "hours", value: g.hours ?? null });
-    await ctx.call("data.setGame", { gameKey: g.key, key: "handheld", value: g.handheld ?? null });
-    await ctx.call("data.setGame", { gameKey: g.key, key: "coop", value: g.coop === true });
+    games[g.key] = { hours: g.hours ?? null, handheld: g.handheld ?? null, coop: g.coop === true };
   }
+  // One call for the list and every game's values; the games left out of
+  // `games` lose the values they had for these keys.
+  await ctx.call("data.setMany", {
+    lists: { plan: plan.map((g) => g.key) },
+    games,
+    replace: ["hours", "handheld", "coop"],
+  });
 }
 ```
 
@@ -814,7 +819,7 @@ Host calls (the permission each needs is in the table above):
 `games.createCategory/renameCategory/deleteCategory/createSmartGroup/deleteSmartGroup/createStatus`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readBytes/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
-`secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
+`secrets.get/set/delete/has`, `data.set/setGame/setMany/publishList`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop/install/uninstall/running`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.copy`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
 `app.info/navigate/openMetadataEditor/openCovers/openGameSettings/removeGame`, `log.info/warn/error/debug`.
@@ -1561,19 +1566,55 @@ sync = true          # optional
 | `sync` | `false` by default. `true`: the value is kept on this computer and published again when Heronite starts, before the script runs, and Heronite's sync carries it to the user's other computers |
 | `expose` | read, but it changes nothing yet: every value is readable as below, whatever it says |
 
-Up to 64 keys. The script publishes with three calls; none needs a
-permission, and each answers `{ epoch }`:
+Up to 64 keys. The script publishes with four calls; none needs a
+permission:
 
-- `data.set({ key, value })`: a `global` key.
+- `data.set({ key, value })`: a `global` key. Answers `{ epoch }`.
 - `data.setGame({ gameKey, key, value })`: a `game` key, for the game
-  `gameKey` (at most 256 characters).
+  `gameKey` (at most 256 characters). Answers `{ epoch }`.
 - `data.publishList({ list, gameKeys })`: an ordered list of game keys
   under the id `list` (lowercase letters, digits, `-`, `_` and `.`, 64
-  characters at most; up to 500 keys). An empty list removes it.
+  characters at most; up to 500 keys). An empty list removes it. Answers
+  `{ epoch }`.
+- `data.setMany({ global, games, lists, replace })`: many of them in one
+  call (below). Answers `{ epoch, changed }`.
 
 A `value` of `null`, or none, clears it. A key not declared, one of the
 other scope, a value not of its type and a value over 64 KiB as JSON are
-refused, with a message that says which. Values live for the run: when
+refused, with a message that says which. Publishing a value that is
+already there, clearing one that is not, or publishing the same list again
+changes nothing: Heronite redraws nothing for it. An extension keeps at
+most 100,000 `game` values at a time; a call that would publish more is
+refused.
+
+`data.setMany` publishes values and lists of many games at once, which is
+much faster than a call per value for a large library:
+
+```js
+await ctx.call("data.setMany", {
+  global: { ready: true },                              // global keys
+  games: { [gameKey]: { tier: "gold", hours: 12 } },    // game keys, per game key
+  lists: { plan: [gameKey, otherKey] },                 // as data.publishList takes them
+  replace: ["tier", "hours"],                           // see below
+}); // { epoch, changed }
+```
+
+- Each part is optional. `null` clears a value and an empty list removes
+  it, as in the single calls.
+- `replace` names `game` keys whose values are cleared for every game that
+  `games` does not give that key: publish the whole set of games, and the
+  ones gone from it lose their old values.
+- It is all or nothing: every value is checked first, as the single calls
+  check it, and when one is refused nothing is published. The message says
+  which (`games["steam:620"].tier: …`).
+- At most 20,000 values in one call (each global value, game value and list
+  entry counts); split a larger set into several calls.
+- `changed` is how many values and lists the call changed (0 when all of it
+  was already there).
+
+`data.setMany` is new in the Heronite release after 2.2. On an older one
+the call is unknown and throws: call it in a `try` and publish with
+`data.setGame` in a loop there. Values live for the run: when
 Heronite starts, only the `sync` ones are there until the script publishes
 the others again (with `on = ["startup"]`, say). When the extension is
 turned off or removed, everything it published goes at once, and with

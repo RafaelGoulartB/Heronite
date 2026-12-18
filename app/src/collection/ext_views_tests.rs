@@ -191,7 +191,7 @@ fn an_empty_or_unpublished_list_is_a_collection_of_no_games() {
     assert!(!later.offered, "its when does not hold yet");
     let (manifests, snapshot) = library_views();
     let mut ready = (*snapshot).clone();
-    ready.global.insert(format!("{EXT}.ready"), json!(true));
+    std::sync::Arc::make_mut(&mut ready.global).insert(format!("{EXT}.ready"), json!(true));
     assert!(build(&manifests, &ready, &BTreeMap::new(), &|_| true).collection(&later.id).unwrap().offered);
 }
 

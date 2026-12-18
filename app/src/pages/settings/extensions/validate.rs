@@ -891,7 +891,7 @@ mod tests {
         vals.insert("mode".into(), json!("auto"));
         vals.insert("enabled".into(), json!(true));
         let mut snap = ExtSnapshot::default();
-        snap.global.insert("demo.signed_in".into(), json!(false));
+        std::sync::Arc::make_mut(&mut snap.global).insert("demo.signed_in".into(), json!(false));
 
         assert!(eval_when("!ext.demo.signed_in", "demo", &vals, &snap));
         assert!(eval_when("setting.mode == 'auto' && setting.enabled", "demo", &vals, &snap));

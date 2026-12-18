@@ -60,7 +60,7 @@ pub(super) fn active(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot, prefs:
             if let Some(expr) = &b.when {
                 let data = data.get_or_insert_with(|| ExtThemeData {
                     installed: snapshot.installed_ids.clone(),
-                    global: snapshot.global.clone(),
+                    global: (*snapshot.global).clone(),
                     ..ExtThemeData::default()
                 });
                 if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {
@@ -210,7 +210,7 @@ mod tests {
         assert!(active(&m, &ExtSnapshot::default(), &BTreeMap::new()).is_empty());
         let mut ready = ExtSnapshot::default();
         ready.installed_ids.insert("aa".into());
-        ready.global.insert("aa.ready".into(), serde_json::json!(true));
+        std::sync::Arc::make_mut(&mut ready.global).insert("aa.ready".into(), serde_json::json!(true));
         assert_eq!(owner(&active(&m, &ready, &BTreeMap::new()), &ks("e", Modifiers::control())), Some("aa"));
     }
 

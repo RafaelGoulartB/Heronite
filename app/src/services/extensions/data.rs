@@ -16,7 +16,8 @@ const CACHED_GAMES: usize = 32;
 
 #[derive(Default)]
 struct Cache {
-    epoch: u64,
+    /// The global and game scopes' epochs the cached data was made at.
+    epoch: (u64, u64),
     by_game: HashMap<Option<String>, Arc<ExtThemeData>>,
 }
 
@@ -38,6 +39,12 @@ pub fn epoch() -> u64 {
     ACTIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.epoch())
 }
 
+/// The epoch of the last change to global values and colours (`0` with
+/// extensions off), for what reads only those (a card's plan).
+pub fn global_epoch() -> u64 {
+    ACTIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.global_epoch())
+}
+
 /// What `$ext.*`, `{ext.*}` and `ext.*` read: every extension's global values and colours, with those of the game `game_key` over them.
 pub fn theme_data(game_key: Option<&str>) -> Option<Arc<ExtThemeData>> {
     let snap = snapshot()?;
@@ -46,8 +53,10 @@ pub fn theme_data(game_key: Option<&str>) -> Option<Arc<ExtThemeData>> {
     }
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if cache.epoch != snap.epoch {
-            cache.epoch = snap.epoch;
+        // Theme data reads global and game values only, not the lists.
+        let epoch = (snap.global_epoch, snap.game_epoch);
+        if cache.epoch != epoch {
+            cache.epoch = epoch;
             cache.by_game.clear();
         }
         let key = game_key.map(str::to_owned);
@@ -67,7 +76,7 @@ pub fn theme_data(game_key: Option<&str>) -> Option<Arc<ExtThemeData>> {
 pub(super) fn to_theme_data(snap: &ExtSnapshot, game_key: Option<&str>) -> ExtThemeData {
     ExtThemeData {
         installed: snap.installed_ids.clone(),
-        global: snap.global.clone(),
+        global: (*snap.global).clone(),
         game: game_key.map(|k| snap.game_values_for(k)).unwrap_or_default(),
         colors: snap.colors_for(game_key),
     }
@@ -232,11 +241,11 @@ label = "Small page"
     fn a_theme_reads_every_global_value_and_those_of_its_game_only() {
         let mut snap = ExtSnapshot::default();
         snap.installed_ids.insert("capability-test".into());
-        snap.global.insert("capability-test.ready".into(), json!(true));
-        snap.colors.insert("capability-test.accent".into(), "#ff5a36".into());
-        snap.game.insert(("sideload_a".into(), "capability-test.tier".into()), json!("gold"));
-        snap.game.insert(("sideload_b".into(), "capability-test.tier".into()), json!("silver"));
-        snap.game_colors.insert(("sideload_b".into(), "capability-test.tint".into()), "#112233".into());
+        std::sync::Arc::make_mut(&mut snap.global).insert("capability-test.ready".into(), json!(true));
+        std::sync::Arc::make_mut(&mut snap.colors).insert("capability-test.accent".into(), "#ff5a36".into());
+        std::sync::Arc::make_mut(&mut snap.game).insert(("sideload_a".into(), "capability-test.tier".into()), json!("gold"));
+        std::sync::Arc::make_mut(&mut snap.game).insert(("sideload_b".into(), "capability-test.tier".into()), json!("silver"));
+        std::sync::Arc::make_mut(&mut snap.game_colors).insert(("sideload_b".into(), "capability-test.tint".into()), "#112233".into());
 
         let a = to_theme_data(&snap, Some("sideload_a"));
         assert!(a.is_installed("capability-test"));

@@ -92,7 +92,7 @@ impl CardPlanCache {
         // Cards share one plan, so they read only the extensions' global values.
         let key = (
             theme::pack::epoch(),
-            crate::services::extensions::epoch(),
+            crate::services::extensions::global_epoch(),
             crate::ui::hidden_parts::epoch(),
             drawn.scheme,
             card_w.to_bits(),

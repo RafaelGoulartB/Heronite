@@ -59,6 +59,7 @@ pub const OPS: &[&str] = &[
     "data.set",
     "data.setGame",
     "data.publishList",
+    "data.setMany",
     "games.get",
     "games.query",
     "games.statuses",
