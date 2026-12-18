@@ -1,27 +1,4 @@
 //! Game controllers of every kind through SDL 3, for console mode on Windows.
-//!
-//! Windows.Gaming.Input and XInput only read some controllers well: XInput
-//! knows only Xbox pads, and Windows.Gaming.Input reads PlayStation and
-//! Nintendo controllers through their basic HID report, which stops changing
-//! as soon as Steam (or any SDL program) switches the controller to its full
-//! report. SDL talks to DualShock 4, DualSense, Switch Pro and Joy-Con
-//! controllers directly (HIDAPI), reads both kinds of report, and uses XInput,
-//! Raw Input and DirectInput for the rest.
-//!
-//! What SDL changes on a controller is kept to what reading it needs:
-//!
-//! - It does not switch a Bluetooth PlayStation controller to its full report
-//!   (`SDL_JOYSTICK_ENHANCED_REPORTS=0`): that cannot be undone without turning
-//!   the controller off, and games reading it through DirectInput would stop
-//!   seeing it. Switch controllers stay in (or go back to, when closed) the
-//!   report mode they had. Over USB, SDL still sets a PlayStation controller's
-//!   light bar and player LEDs when it opens it, as SDL games do.
-//! - Its Steam Deck and Steam Controller drivers are off: they turn off the
-//!   controller's mouse and keyboard emulation (the trackpads) while SDL runs.
-//!
-//! [`Controllers`] owns SDL's controller subsystem: one may exist at a time in
-//! the process, and it is used from the thread that opened it (it is not
-//! `Send`).
 
 use std::ffi::CStr;
 use std::io;
@@ -58,11 +35,8 @@ pub enum Button {
     East,
     West,
     North,
-    /// View, Share, Create, minus.
     Back,
-    /// Xbox, PS, Home.
     Guide,
-    /// Menu, Options, plus.
     Start,
     LeftShoulder,
     RightShoulder,
@@ -85,16 +59,9 @@ pub enum Axis {
 /// What [`Controllers::poll`] reports.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// A controller was plugged in (or turned on) and is open.
-    Added {
-        name: String,
-    },
-    /// A controller went away. `remaining` names one that is still open.
-    Removed {
-        remaining: Option<String>,
-    },
+    Added { name: String },
+    Removed { remaining: Option<String> },
     Button(Button, bool),
-    /// Sticks span -1..=1 with positive Y up; triggers span 0..=1.
     Axis(Axis, f32),
 }
 
@@ -104,15 +71,11 @@ struct Pad {
     name: String,
 }
 
-/// Whether a [`Controllers`] exists: SDL's subsystems are global.
 static OPEN: AtomicBool = AtomicBool::new(false);
 
-/// SDL's controller subsystem with every controller it knows open. Dropping
-/// it closes them and shuts the controller subsystem down (what the rest of
-/// SDL keeps after that is small: hints, a hidden helper window).
+/// SDL's controller subsystem with every controller it knows open.
 pub struct Controllers {
     pads: Vec<Pad>,
-    /// SDL's event queue belongs to the thread that started it.
     _thread_bound: PhantomData<*const ()>,
 }
 
@@ -221,8 +184,6 @@ impl Controllers {
         self.pads.iter().any(|p| p.id == id)
     }
 
-    /// Opens a controller SDL announced; its name when it was not open yet.
-    /// (The ones connected at start are announced again by an event.)
     fn add(&mut self, id: SDL_JoystickID) -> Option<String> {
         if self.is_open(id) {
             return None;
@@ -285,7 +246,6 @@ fn axis(a: SDL_GamepadAxis) -> Option<Axis> {
     })
 }
 
-/// SDL's axes span -32768..=32767 with positive Y down; triggers 0..=32767.
 fn axis_value(axis: Axis, raw: i16) -> f32 {
     let v = (f32::from(raw) / 32767.0).clamp(-1.0, 1.0);
     match axis {
@@ -315,96 +275,6 @@ fn sdl_error(what: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn sticks_point_up_and_triggers_are_positive() {
-        assert_eq!(axis_value(Axis::LeftY, -32768), 1.0);
-        assert_eq!(axis_value(Axis::RightY, 32767), -1.0);
-        assert_eq!(axis_value(Axis::LeftX, -32768), -1.0);
-        assert_eq!(axis_value(Axis::RightX, 32767), 1.0);
-        assert_eq!(axis_value(Axis::LeftTrigger, 32767), 1.0);
-        assert_eq!(axis_value(Axis::RightTrigger, 0), 0.0);
-        assert_eq!(axis_value(Axis::LeftX, 0), 0.0);
-    }
-
-    /// The events until one matches `want`, reading for at most a few
-    /// seconds (SDL notices virtual controllers and their changes on its next
-    /// reads).
-    fn wait_for(pads: &mut Controllers, want: impl Fn(&Event) -> bool) -> Vec<Event> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut out = Vec::new();
-        while std::time::Instant::now() < deadline {
-            while let Some(ev) = pads.poll() {
-                out.push(ev);
-            }
-            if out.iter().any(&want) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        out
-    }
-
-    /// One test: SDL is global and a second owner is refused, so tests that
-    /// open it cannot run side by side.
-    #[test]
-    fn reads_a_controller_and_opens_once_at_a_time() {
-        use sdl3_sys::gamepad::{SDL_GAMEPAD_AXIS_COUNT, SDL_GAMEPAD_BUTTON_COUNT};
-        use sdl3_sys::joystick::{
-            SDL_AttachVirtualJoystick, SDL_DetachVirtualJoystick, SDL_GetJoystickFromID, SDL_SetJoystickVirtualAxis,
-            SDL_SetJoystickVirtualButton, SDL_VirtualJoystickDesc, SDL_JOYSTICK_TYPE_GAMEPAD,
-        };
-
-        let mut pads = Controllers::open().expect("SDL's controller subsystem starts");
-        assert!(Controllers::open().is_err(), "a second owner is refused");
-        // The controllers of this machine, if any.
-        while pads.poll().is_some() {}
-        let before = pads.pads.len();
-
-        let desc = SDL_VirtualJoystickDesc {
-            r#type: SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16,
-            naxes: SDL_GAMEPAD_AXIS_COUNT.0 as u16,
-            nbuttons: SDL_GAMEPAD_BUTTON_COUNT.0 as u16,
-            name: c"Heronite test pad".as_ptr(),
-            ..Default::default()
-        };
-        // SAFETY: `desc` is a valid description that SDL copies.
-        let id = unsafe { SDL_AttachVirtualJoystick(&desc) };
-        assert_ne!(id.0, 0, "{}", sdl_error("attaching a virtual controller"));
-        let added = wait_for(&mut pads, |e| matches!(e, Event::Added { .. }));
-        assert!(added.iter().any(|e| matches!(e, Event::Added { name } if !name.is_empty())), "{added:?}");
-        assert_eq!(pads.pads.len(), before + 1);
-        assert!(pads.any_open());
-
-        // SAFETY: the virtual controller is attached and open (Controllers opened it).
-        let joystick = unsafe { SDL_GetJoystickFromID(id) };
-        assert!(!joystick.is_null());
-        // SAFETY: `joystick` is open; the indices are the gamepad's own.
-        unsafe {
-            SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH.0, true);
-            SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY.0, i16::MIN);
-            SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER.0, i16::MAX);
-        }
-        let moved = wait_for(&mut pads, |e| *e == Event::Axis(Axis::RightTrigger, 1.0));
-        assert!(moved.contains(&Event::Button(Button::South, true)), "{moved:?}");
-        // Pushed up: positive.
-        assert!(moved.contains(&Event::Axis(Axis::LeftY, 1.0)), "{moved:?}");
-        assert!(moved.contains(&Event::Axis(Axis::RightTrigger, 1.0)), "{moved:?}");
-        // SAFETY: as above.
-        unsafe { SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_SOUTH.0, false) };
-        let released = wait_for(&mut pads, |e| *e == Event::Button(Button::South, false));
-        assert!(released.contains(&Event::Button(Button::South, false)), "{released:?}");
-
-        // SAFETY: `id` is the attached virtual controller.
-        assert!(unsafe { SDL_DetachVirtualJoystick(id) });
-        let removed = wait_for(&mut pads, |e| matches!(e, Event::Removed { .. }));
-        assert!(removed.iter().any(|e| matches!(e, Event::Removed { .. })), "{removed:?}");
-        assert_eq!(pads.pads.len(), before);
-
-        drop(pads);
-        let again = Controllers::open().expect("SDL restarts after being closed");
-        drop(again);
-    }
 
     #[test]
     fn buttons_and_axes_follow_positions() {

@@ -1,6 +1,3 @@
-//! `List` and `Table` field renderers for the `Configuration` tab of
-//! [`ExtensionSettingsPanel`].
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::schema::{FieldKind, OptionsSource, SettingField};

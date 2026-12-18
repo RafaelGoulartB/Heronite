@@ -1,24 +1,4 @@
 //! Why a game closed right after starting, and what fixes it.
-//!
-//! [`diagnose`] is pure: it reads the run's launch log (the game's output
-//! after `Game Output:`), the game's settings, the DLLs its executable
-//! imports ([`pe::imports`]), the winetricks components of its prefix, its
-//! AreWeAntiCheatYet entry and a few facts about the computer
-//! ([`System::read`]). Each [`Finding`] names a known problem, the log lines
-//! that show it and the [`Fix`]es that solve it, the one to offer first at
-//! the front. Nothing here changes anything: the app applies the fixes.
-//!
-//! Two kinds of findings: [`Finding::actionable`] ones (the cause is shown
-//! and a fix solves it) are worth interrupting the player right after a
-//! failed start ([`opens_by_itself`]); the others (a crash the log does not
-//! explain, a likely cause, an anti-cheat that refuses Linux) are only for
-//! the player who asks ("Troubleshoot"), whenever the game ended.
-//!
-//! The log-based findings need the launch log, which `verboseLogs: false`
-//! turns off (then [`Problem::LogsOff`] asks to turn it on). With the log on,
-//! Wine's "DLL not found" errors reach it: through `+fixme` with verbose
-//! logs, through [`crate::env::QUIET_WINEDEBUG`] for a Proton game whose
-//! settings leave the key out.
 
 mod dlls;
 mod log;
@@ -67,16 +47,14 @@ pub enum AntiCheatStatus {
 /// A problem the analysis recognises.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
-    /// DLLs the game needs are missing from the prefix, as written in the
-    /// log (`MSVCP140.dll`). `verbs`: the winetricks components that bring
-    /// them; DLLs no component brings are only named.
+    /// DLLs the game needs are missing from the prefix, as written in the log (`MSVCP140.dll`).
     MissingDlls { dlls: Vec<String>, verbs: Vec<String> },
     /// The game runs on .NET and Wine Mono could not run it.
     DotNet,
     /// A DirectX 12 game through plain Wine without VKD3D-Proton.
     Dx12WithoutVkd3d,
-    /// A DirectX 9-11 game through plain Wine without DXVK whose log shows
-    /// Wine's own Direct3D failing.
+    /// A DirectX 9-11 game through plain Wine without DXVK whose log shows Wine's own Direct3D
+    /// failing.
     Direct3dWithoutDxvk,
     /// The game uses an anti-cheat (`names`, as AreWeAntiCheatYet writes them).
     AntiCheat { names: Vec<String>, status: AntiCheatStatus },
@@ -87,7 +65,6 @@ pub enum Problem {
     /// `vm.max_map_count` is below what many games need.
     MaxMapCount { current: u64 },
     /// Linux libraries the game (or Wine) needs are not installed.
-    /// `bits32`: the 32-bit ones are the missing part.
     MissingLibs { libs: Vec<String>, bits32: bool },
     /// Wine cannot find the game's executable.
     ExecutableMissing,
@@ -106,15 +83,15 @@ pub enum Fix {
     Winetricks(Vec<String>),
     /// Changes these keys of the game's settings (`GamesConfig/<app>.json`).
     Settings(Vec<(&'static str, Value)>),
-    /// Runs the game with the best Proton on this computer (the newest
-    /// GE-Proton first), then changes these keys too.
+    /// Runs the game with the best Proton on this computer (the newest GE-Proton first), then
+    /// changes these keys too.
     UseProton(Vec<(&'static str, Value)>),
     /// Runs the game with another Proton than the one it has.
     OtherProton,
     /// Ends the wineserver left on the prefix.
     StopWineserver,
-    /// Raises `vm.max_map_count` to [`MAX_MAP_COUNT`] now and for good
-    /// (through polkit, [`max_map_count_script`]).
+    /// Raises `vm.max_map_count` to [`MAX_MAP_COUNT`] now and for good (through polkit,
+    /// [`max_map_count_script`]).
     RaiseMaxMapCount,
     /// A command for the user to run in a terminal (installing packages).
     Terminal(String),
@@ -127,11 +104,10 @@ pub struct Finding {
     pub problem: Problem,
     /// The log lines (or facts) that show it, as written, at most a few.
     pub evidence: Vec<String>,
-    /// The fixes, the one to offer first at the front. Empty: nothing the
-    /// app can do (a denied anti-cheat).
+    /// The fixes, the one to offer first at the front.
     pub fixes: Vec<Fix>,
-    /// The cause is known: shown by the log or by the game's data, not
-    /// merely likely (a crash alone never says its cause).
+    /// The cause is known: shown by the log or by the game's data, not merely likely (a crash alone
+    /// never says its cause).
     pub sure: bool,
 }
 
@@ -144,7 +120,7 @@ impl Finding {
 
 /// What [`diagnose`] reads.
 pub struct Inputs<'a> {
-    /// The run's launch log (or its end). `None`: no log.
+    /// The run's launch log (or its end).
     pub log: Option<&'a str>,
     pub kind: RunKind,
     pub settings: &'a GameSettings,
@@ -160,7 +136,6 @@ pub struct Inputs<'a> {
     pub can_repair: bool,
 }
 
-/// Lines kept as evidence of one problem.
 const EVIDENCE: usize = 4;
 
 /// The problems of a run, most likely cause first.
@@ -202,13 +177,12 @@ pub fn diagnose(i: &Inputs<'_>) -> Vec<Finding> {
     found
 }
 
-/// Whether the dialog should open by itself after a failed start: only for
-/// a known cause with a fix. Anything else waits for "Troubleshoot".
+/// Whether the dialog should open by itself after a failed start: only for a known cause with a
+/// fix.
 pub fn opens_by_itself(findings: &[Finding]) -> bool {
     findings.iter().any(Finding::actionable)
 }
 
-/// `(key, true)` settings changes.
 fn on(keys: &[&'static str]) -> Vec<(&'static str, Value)> {
     keys.iter().map(|k| (*k, Value::Bool(true))).collect()
 }
@@ -263,9 +237,9 @@ fn missing_dlls(i: &Inputs<'_>, out: &str) -> Option<Finding> {
             }
         }
     }
-    // A component already in the prefix that still misses its DLL was
-    // installed for the other architecture or got damaged: installing it
-    // again (`winetricks -q --force`) is not something to do blindly.
+    // A component already in the prefix that still misses its DLL was installed for the other
+    // architecture or got damaged: installing it again (`winetricks -q --force`) is not something
+    // to do blindly.
     verbs.retain(|v| !i.winetricks.iter().any(|w| w == v));
     let mut fixes = Vec::new();
     if !verbs.is_empty() {
@@ -350,15 +324,10 @@ fn anticheat(i: &Inputs<'_>) -> Option<Finding> {
     Some(Finding { problem: Problem::AntiCheat { names, status }, evidence, fixes: vec![fix], sure: true })
 }
 
-/// Whether turning `tool` on changes anything for the game's Wine (not
-/// for CrossOver, nor DXVK for Game Porting Toolkit or `-DXMT` builds).
 fn tool_applies(i: &Inputs<'_>, tool: Tool) -> bool {
     crate::dxvk::toggle_action(tool, &i.settings.wine_version, true).is_some()
 }
 
-/// Importing `d3d12.dll` alone is no proof: Wine has its own Direct3D 12,
-/// and many games load DirectX 11 when 12 fails. Only the log's errors make
-/// it the known cause.
 fn dx12(i: &Inputs<'_>, out: &str) -> Option<Finding> {
     if i.kind != RunKind::Wine
         || i.settings.auto_install_vkd3d
@@ -391,8 +360,6 @@ fn direct3d(i: &Inputs<'_>, out: &str) -> Option<Finding> {
     Some(Finding { problem: Problem::Direct3dWithoutDxvk, evidence, fixes: vec![Fix::Settings(on(&["autoInstallDxvk"]))], sure: true })
 }
 
-/// Proton writes its warning only with `PROTON_LOG`; otherwise a low value
-/// is a likely cause of a crash the log does not explain.
 fn max_map_count(i: &Inputs<'_>, out: &str, explained: bool) -> Option<Finding> {
     let current = i.system.max_map_count.filter(|n| *n < MAX_MAP_COUNT)?;
     let evidence = log::lines(out, log::MAX_MAP_COUNT, 1);
@@ -414,8 +381,7 @@ fn crash(i: &Inputs<'_>, out: &str) -> Option<Finding> {
     Some(Finding { problem: Problem::Crash, evidence, fixes, sure: false })
 }
 
-/// How the run was started, from its log's header (`Native? true`) and the
-/// game's Wine. `None`: a Steam game (Steam started it) or no header.
+/// How the run was started, from its log's header (`Native? true`) and the game's Wine.
 pub fn run_kind(log: &str, settings: &GameSettings) -> Option<RunKind> {
     if log.contains("Steam game, opened through") {
         return None;

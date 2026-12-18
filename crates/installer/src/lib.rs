@@ -1,18 +1,3 @@
-//! Installs games from YAML (or JSON) install scripts: a list of files to
-//! fetch, the steps that set the game up (run a setup program in a Wine
-//! prefix, extract archives, write config files, install Winetricks verbs...)
-//! and how the installed game starts. The result is an ordinary local game
-//! (`sideload`) of the Collection, with its Wine settings, environment and
-//! extra launch entries (the game's own actions).
-//!
-//! * [`script`] reads a script file into [`Script`]s (a file may hold several).
-//! * [`check`] says before anything runs what the script needs and what this
-//!   app cannot do (an unknown step, a missing tool, an unsupported runner).
-//! * [`engine::install`] runs it on the calling thread, reporting through a
-//!   [`Host`] (progress, questions to the user, cancellation).
-//!
-//! Every function here blocks; the app calls them from a worker thread.
-
 pub mod archive;
 pub mod check;
 pub mod engine;

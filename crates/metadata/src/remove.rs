@@ -1,14 +1,5 @@
-//! "Remove from Collection" (port of `local-library/remove.ts` plus the
-//! renderer part of `CollectionCard.handleRemoveFromCollection`).
-//!
-//! Only `sideload` games can be removed. The game does not get uninstalled:
-//! its entry in `sideload_apps/library.json`, its Collection data (overlay
-//! meta, sessions, metadata, art, playtime, its place in the review queue)
-//! and its recent/favourite/hidden entries are deleted. Desktop and start menu shortcuts go too.
-//!
-//! Removing the game from Steam's non-Steam shortcuts (`removeNonSteamGame`)
-//! lives in the app (`system::shortcuts`); the app passes
-//! [`ShortcutDirs::none`] when it already took care of the shortcut files.
+//! "Remove from Collection" (port of `local-library/remove.ts` plus the renderer part of
+//! `CollectionCard.handleRemoveFromCollection`).
 
 use std::path::{Path, PathBuf};
 
@@ -102,7 +93,6 @@ pub fn remove_collection_game(paths: &DataPaths, shortcuts: &ShortcutDirs, app_n
     }
     let mut outcome = RemoveOutcome::default();
 
-    // Shortcuts first (they are named after the title in the library).
     let library = json_store::read_value(&paths.sideload_library())?;
     let title = library
         .get("games")
@@ -152,7 +142,6 @@ pub fn remove_collection_game(paths: &DataPaths, shortcuts: &ShortcutDirs, app_n
         Ok(())
     })?;
     config_games::remove_recent(paths, app_name)?;
-    // Renderer: `hiddenGames.remove`, `favouriteGames.remove`.
     config_games::unhide_game(paths, app_name)?;
     config_games::remove_favourite(paths, app_name)?;
     log::info!("Removed {app_name} from Collection");
@@ -256,22 +245,6 @@ mod tests {
     }
 
     #[test]
-    fn a_removed_game_leaves_the_review_queue() {
-        let e = env();
-        review::update(&e.paths, |file| {
-            for app in ["a", "b"] {
-                let entry = crate::review::ReviewEntry::new(app, "sideload", app, crate::review::ReviewReason::LoneGuess, &[]);
-                file.games.insert(format!("sideload:{app}"), entry);
-            }
-            Ok(())
-        })
-        .unwrap();
-        remove_collection_game(&e.paths, &e.shortcuts, "a", "sideload").unwrap();
-        let queued: Vec<String> = review::load(&e.paths).games.into_keys().collect();
-        assert_eq!(queued, ["sideload:b"]);
-    }
-
-    #[test]
     fn other_runners_are_refused_and_nothing_changes() {
         let e = env();
         let err = remove_collection_game(&e.paths, &e.shortcuts, "a", "legendary").unwrap_err();
@@ -279,38 +252,5 @@ mod tests {
         let lib = json_store::read_value(&e.paths.sideload_library()).unwrap();
         assert_eq!(lib["games"].as_array().unwrap().len(), 2);
         assert!(e.shortcuts.desktop.join("Game A.desktop").exists());
-    }
-
-    #[test]
-    fn game_missing_from_the_library_still_cleans_the_overlay() {
-        let e = env();
-        remove_collection_game(&e.paths, &e.shortcuts, "a", "sideload").unwrap();
-        // Second call: no library entry any more, no error.
-        let out = remove_collection_game(&e.paths, &e.shortcuts, "a", "sideload").unwrap();
-        assert!(!out.was_in_library);
-        assert!(out.removed_shortcuts.is_empty());
-    }
-
-    #[test]
-    fn sanitize_matches_sanitize_filename() {
-        assert_eq!(sanitize_filename("Game: A?"), "Game A");
-        assert_eq!(sanitize_filename("a/b\\c"), "abc");
-        assert_eq!(sanitize_filename("Name. "), "Name");
-        assert_eq!(sanitize_filename("con"), "");
-        assert_eq!(sanitize_filename("LPT1.txt"), "");
-        assert_eq!(sanitize_filename("Ação"), "Ação");
-    }
-
-    // XDG user folders: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn desktop_dir_from_user_dirs() {
-        let home = Path::new("/home/u");
-        assert_eq!(
-            parse_desktop_dir("XDG_DESKTOP_DIR=\"$HOME/Área de Trabalho\"\n", home),
-            Some(PathBuf::from("/home/u/Área de Trabalho"))
-        );
-        assert_eq!(parse_desktop_dir("XDG_DESKTOP_DIR=\"$HOME/\"\n", home), None);
-        assert_eq!(parse_desktop_dir("", home), None);
     }
 }

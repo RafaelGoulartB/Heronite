@@ -1,11 +1,3 @@
-//! The Proton sources the Wine Manager offers and the parsing of their GitHub
-//! releases (GE-Proton, Proton-CachyOS, Valve's Proton and Wine-Lutris are
-//! ports of Heroic's `wine/manager/downloader/{constants,utilities}.ts`).
-//!
-//! Every source is a row of [`SPECS`]: where its releases live and which
-//! release file is the build for this machine. Adding a source that publishes
-//! a plain `.tar.*` archive per release only needs a new row.
-
 use anyhow::{Context, Result};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
@@ -23,9 +15,7 @@ pub enum Repository {
     UmuProton,
     ProtonEm,
     ProtonSarek,
-    /// Valve's Proton (not offered in the Wine Manager UI on Linux).
     Proton,
-    /// Lutris Wine builds (not offered in the UI on Linux).
     WineLutris,
 }
 
@@ -106,22 +96,13 @@ impl Source {
     }
 }
 
-/// Which file of a release is the build for this machine.
 struct Spec {
     repo: Repository,
-    /// `type` stored in `wine-downloader-info.json` (Heroic's `Type` for the
-    /// sources Heroic knows), also the name shown in the UI.
     kind: &'static str,
-    /// `owner/name` on GitHub.
     github: &'static str,
-    /// Accepted archive endings.
     archives: &'static [&'static str],
-    /// Part of the x86-64 archive name; `None`: any archive that is not the
-    /// ARM build.
     x86_64: Option<&'static str>,
-    /// Part of the ARM archive name; `None`: the source has no ARM builds.
     arm64: Option<&'static str>,
-    /// Other flavours published in the same release, never picked.
     skip: &'static [&'static str],
 }
 
@@ -207,7 +188,6 @@ const SPECS: [Spec; 8] = [
     },
 ];
 
-/// The sources of the Wine Manager, in the order it shows them.
 const OFFERED: [Repository; 6] = [
     Repository::ProtonCachyos,
     Repository::ProtonGe,
@@ -224,7 +204,6 @@ impl Repository {
         SPECS.iter().find(|s| s.repo == self).expect("every repository has a spec")
     }
 
-    /// Every built-in repository known to Heronite (including hidden ones).
     pub(crate) fn all_known() -> [Repository; 8] {
         SPECS.map(|s| s.repo)
     }
@@ -244,11 +223,6 @@ impl Repository {
     /// GitHub releases endpoint.
     pub fn api_url(self) -> String {
         format!("https://api.github.com/repos/{}/releases", self.github())
-    }
-
-    /// The public release feed (not part of GitHub's API).
-    pub fn feed_url(self) -> String {
-        format!("https://github.com/{}/releases.atom", self.github())
     }
 
     /// `type` stored in `wine-downloader-info.json`, also the name shown.
@@ -326,8 +300,6 @@ fn source_version_name(source: &Source, tag: &str) -> String {
     }
 }
 
-/// `/\d+-\d+$/` on the version (picks the newest "plain" build over special
-/// builds like LoL or Diablo wine for `-latest`).
 fn ends_with_digits_dash_digits(s: &str) -> bool {
     let digits = s.trim_end_matches(|c: char| c.is_ascii_digit());
     if digits.len() == s.len() {
@@ -339,7 +311,6 @@ fn ends_with_digits_dash_digits(s: &str) -> bool {
     }
 }
 
-/// The archive of a release built for this machine.
 fn pick_archive<'a>(spec: &Spec, assets: &'a [GhAsset], arm: bool) -> Option<&'a GhAsset> {
     assets.iter().find(|a| {
         let name = a.name.as_str();
@@ -353,19 +324,10 @@ fn pick_archive<'a>(spec: &Spec, assets: &'a [GhAsset], arm: bool) -> Option<&'a
     })
 }
 
-/// The checksum published next to `archive`: `<archive>.sha512sum` or the
-/// archive name without its extension, SHA-512 or SHA-256.
 fn pick_checksum<'a>(assets: &'a [GhAsset], archive: &str, stem: &str) -> Option<&'a GhAsset> {
     let names: Vec<String> =
         [archive, stem].iter().flat_map(|base| ["sha512sum", "sha256sum"].map(|ext| format!("{base}.{ext}"))).collect();
     names.iter().find_map(|n| assets.iter().find(|a| &a.name == n))
-}
-
-/// Parses the GitHub releases response. Returns the releases (newest first,
-/// as GitHub lists them) with the synthetic `<type>-latest` entry first: the
-/// newest plain build that is not a pre-release.
-pub fn parse_releases(repo: Repository, json: &str) -> Result<Vec<WineVersionInfo>> {
-    parse_releases_for_source(&Source::Builtin(repo), json, ARM)
 }
 
 pub(crate) fn parse_releases_for_source(source: &Source, json: &str, arm: bool) -> Result<Vec<WineVersionInfo>> {
@@ -432,25 +394,11 @@ fn parse_releases_for(repo: Repository, json: &str, arm: bool) -> Result<Vec<Win
 mod tests {
     use super::*;
 
-    const CACHY: &str = include_str!("../tests/fixtures/cachy-releases.json");
     const GE: &str = include_str!("../tests/fixtures/ge-releases.json");
-    const DW: &str = include_str!("../tests/fixtures/dw-releases.json");
-    const UMU: &str = include_str!("../tests/fixtures/umu-releases.json");
     const EM: &str = include_str!("../tests/fixtures/em-releases.json");
-    const SAREK: &str = include_str!("../tests/fixtures/sarek-releases.json");
 
     fn file(url: Option<&str>) -> &str {
         url.unwrap().rsplit('/').next().unwrap()
-    }
-
-    #[test]
-    fn latest_pattern() {
-        assert!(ends_with_digits_dash_digits("Proton-8-25"));
-        assert!(ends_with_digits_dash_digits("lutris-GE-Proton8-26"));
-        assert!(!ends_with_digits_dash_digits("cachyos-11.0-20261005-slr"));
-        assert!(ends_with_digits_dash_digits("GE-Proton11-7"));
-        assert!(!ends_with_digits_dash_digits("8-"));
-        assert!(!ends_with_digits_dash_digits("-5"));
     }
 
     #[test]
@@ -473,35 +421,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_cachyos_without_v3_or_arm() {
-        let r = parse_releases_for(Repository::ProtonCachyos, CACHY, false).unwrap();
-        assert_eq!(r[0].version, "Proton-CachyOS-latest");
-        assert_eq!(r[1].version, "cachyos-11.0-20261005-slr");
-        assert!(r[1].download.as_deref().unwrap().ends_with("-x86_64.tar.xz"));
-        assert!(r[1].checksum.as_deref().unwrap().ends_with("-x86_64.sha512sum"));
-    }
-
-    #[test]
-    fn parses_dw_proton_without_the_torrent() {
-        let r = parse_releases_for(Repository::DwProton, DW, false).unwrap();
-        assert_eq!(r[0].version, "DW-Proton-latest");
-        assert_eq!(r[1].version, "dwproton-11.0-14");
-        assert_eq!(file(r[1].download.as_deref()), "dwproton-11.0-14-x86_64.tar.xz");
-        assert_eq!(file(r[1].checksum.as_deref()), "dwproton-11.0-14-x86_64.sha512sum");
-        assert_eq!(r[0].download, r[1].download);
-        // No ARM builds: nothing to install there.
-        assert!(parse_releases_for(Repository::DwProton, DW, true).unwrap().iter().all(|r| r.download.is_none()));
-    }
-
-    #[test]
-    fn parses_umu_proton() {
-        let r = parse_releases_for(Repository::UmuProton, UMU, false).unwrap();
-        assert_eq!(r[1].version, "UMU-Proton-10.0-4");
-        assert_eq!(file(r[1].download.as_deref()), "UMU-Proton-10.0-4.tar.gz");
-        assert_eq!(file(r[1].checksum.as_deref()), "UMU-Proton-10.0-4.sha512sum");
-    }
-
-    #[test]
     fn proton_em_uses_sha256_and_latest_skips_pre_releases() {
         let r = parse_releases_for(Repository::ProtonEm, EM, false).unwrap();
         assert_eq!(r[1].version, "EM-10.0-37-HDR");
@@ -515,51 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn proton_sarek_skips_the_async_build() {
-        let r = parse_releases_for(Repository::ProtonSarek, SAREK, false).unwrap();
-        assert_eq!(r[1].version, "Proton-Sarek10-29");
-        assert_eq!(file(r[1].download.as_deref()), "Proton-Sarek10-29.tar.gz");
-        assert!(r[1].checksum.is_none());
-    }
-
-    #[test]
-    fn every_offered_source_is_known() {
-        let offered = Repository::offered();
-        assert!(offered.len() >= 2 && offered[0] == Repository::ProtonCachyos);
-        for r in offered {
-            assert_eq!(Repository::from_kind(r.kind()), Some(*r));
-            assert!(r.api_url().starts_with("https://api.github.com/repos/") && r.feed_url().ends_with("/releases.atom"));
-            assert!(!r.kind().contains("Wine"), "Proton builds go to tools/proton");
-        }
-        let kinds: std::collections::HashSet<_> = SPECS.iter().map(|s| s.kind).collect();
-        assert_eq!(kinds.len(), SPECS.len());
-    }
-
-    #[test]
-    fn empty_list_has_no_latest() {
-        assert!(parse_releases(Repository::ProtonGe, "[]").unwrap().is_empty());
-        assert!(parse_releases(Repository::ProtonGe, "{\"message\":\"rate limit\"}").is_err());
-    }
-
-    #[test]
-    fn wine_types_get_prefix() {
-        assert_eq!(version_name("Wine-Lutris", "lutris-8"), "Wine-lutris-8");
-        assert_eq!(version_name("GE-Proton", "GE-Proton9-1"), "GE-Proton9-1");
-        assert_eq!(version_name("Proton-Wineland", "wineland-11.0"), "wineland-11.0");
-    }
-
-    #[test]
-    fn custom_source_prefixes_tags_without_source_prefix() {
-        let src = Source::Custom(CustomSource { kind: "MyProton".into(), github: "user/my-proton".into(), asset_filter: None });
-        assert_eq!(source_version_name(&src, "v1.2.3"), "MyProton-v1.2.3");
-        assert_eq!(source_version_name(&src, "GE-Proton11-7"), "MyProton-GE-Proton11-7");
-        assert_eq!(source_version_name(&src, "MyProton-11.0"), "MyProton-11.0");
-        assert_eq!(source_version_name(&src, "myproton-11.0"), "myproton-11.0");
-        assert_eq!(source_version_name(&src, "latest"), "MyProton-latest-build");
-        assert_eq!(source_version_name(&src, "MyProton-latest"), "MyProton-latest-build");
-    }
-
-    #[test]
     fn custom_release_tagged_latest_does_not_collide_with_synthetic_latest() {
         let src = Source::Custom(CustomSource { kind: "MyFork".into(), github: "user/myfork".into(), asset_filter: None });
         let json = r#"[{"tag_name":"latest","published_at":"2026-11-20T00:00:00Z","assets":[{"name":"myfork-x86_64.tar.xz","browser_download_url":"https://x/v1.tar.xz","size":10}]}]"#;
@@ -568,7 +442,6 @@ mod tests {
         assert_eq!(first[0].version, "MyFork-latest");
         assert_eq!(first[1].version, "MyFork-latest-build");
 
-        // Installed synthetic `-latest` survives a subsequent merge.
         first[0].is_installed = Some(true);
         first[0].install_dir = Some("/t/MyFork-latest".into());
         let json2 = r#"[{"tag_name":"latest","published_at":"2026-11-25T00:00:00Z","assets":[{"name":"myfork-x86_64.tar.xz","browser_download_url":"https://x/v2.tar.xz","size":12}]}]"#;

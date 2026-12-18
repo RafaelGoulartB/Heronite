@@ -1,9 +1,3 @@
-//! "Removed games" (Settings → Library): the games of a store or launcher
-//! the user took out of the Collection, each with "Restore" to bring it back
-//! (`heronite_data::removed_games`). A launcher's, store client's or the Xbox
-//! app's game comes back with its source's sync, started at once; a Steam
-//! game's entry is written again (`heronite_steam::library::restore`).
-
 use std::collections::BTreeSet;
 
 use gpui_kit::prelude::*;
@@ -20,11 +14,8 @@ use crate::ui::fields::{meta_text, paragraph};
 
 pub struct RestoreRemovedDialog {
     paths: DataPaths,
-    /// `None` while the list is read.
     games: Option<Vec<RemovedGame>>,
-    /// App names being restored now.
     restoring: BTreeSet<String>,
-    /// What the last restore did (`true`: it failed).
     notice: Option<(SharedString, bool)>,
     console_list: crate::console::list::ListNav,
 }
@@ -35,13 +26,10 @@ pub fn title() -> &'static str {
     tr!("Removed games")
 }
 
-/// What the list shows for `game`: its title, else its app name.
 fn shown_title(game: &RemovedGame) -> &str {
     game.title.as_deref().unwrap_or(&game.app_name)
 }
 
-/// The list, with the titles of games taken out before they were kept
-/// looked up in their launcher or store client. Blocking: small files.
 fn load(paths: &DataPaths) -> Vec<RemovedGame> {
     let mut games = removed_games::list(paths);
     let untitled = |g: &RemovedGame| g.title.is_none();
@@ -74,15 +62,12 @@ fn load(paths: &DataPaths) -> Vec<RemovedGame> {
     games
 }
 
-/// Gives the untitled games of `origin` their title from `titles` (app
-/// name, title).
 fn fill(games: &mut [RemovedGame], origin: &Origin, titles: &[(String, String)]) {
     for g in games.iter_mut().filter(|g| g.title.is_none() && &g.origin == origin) {
         g.title = titles.iter().find(|(app, t)| *app == g.app_name && !t.trim().is_empty()).map(|(_, t)| t.trim().to_string());
     }
 }
 
-/// Lets `game` back in. Blocking.
 fn restore_blocking(paths: &DataPaths, game: &RemovedGame) -> anyhow::Result<()> {
     if let Origin::Steam(app_id) = &game.origin {
         // The `steam` command the library import gives its entries.
@@ -157,7 +142,6 @@ impl RestoreRemovedDialog {
     }
 }
 
-/// Tells the game's source it may bring the game in again, now.
 fn bring_back(game: &RemovedGame, cx: &mut App) {
     match game.origin {
         Origin::Launcher(launcher) => {

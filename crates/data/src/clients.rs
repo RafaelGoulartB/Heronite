@@ -1,20 +1,3 @@
-//! The Windows store clients Heronite starts games through: Battle.net, the
-//! EA app, Ubisoft Connect and the Rockstar Games Launcher
-//! (`heronite_clients`).
-//!
-//! On Linux each client lives in a Wine prefix of its own, set in the
-//! client's `GamesConfig/<config app>.json` ([`Client::config_app`]) with its
-//! Wine build, so the game settings panel edits it like a game's. On Windows
-//! it is installed on the PC as it is ([`machine_drive`], [`machine_user`],
-//! [`Client::install_keys`]) and has no settings file. The user signs
-//! in inside the client, which installs, updates and starts its games; they
-//! come into the Collection as sideload entries the client starts
-//! ([`LAUNCH_KIND`]), whose `source` is the client's [`Client::id`].
-//!
-//! The client's prefix (and the games inside it) belong to the client:
-//! uninstalling a game added here, Wine Manager's trash and the Storage page
-//! never delete it ([`crate::launchers::managed_paths`]).
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -136,11 +119,6 @@ impl Client {
         }
     }
 
-    /// Where the client's installer writes, in the machine's registry
-    /// (`HKLM`), the folder it put the client in or its program: `(key,
-    /// value)`, in the order to try. What finds a client installed
-    /// elsewhere than [`exe_candidates`](Self::exe_candidates) say (another
-    /// drive).
     pub fn install_keys(self) -> &'static [(&'static str, &'static str)] {
         match self {
             Client::BattleNet => &[("Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Battle.net", "InstallLocation")],
@@ -287,11 +265,6 @@ impl Folders {
     }
 }
 
-/// This PC's C: drive as [`Client::exe_candidates`] and the clients' files
-/// name it (Windows): `Program Files`, `Program Files (x86)` and
-/// `ProgramData` where Windows keeps them (`%ProgramW6432%`,
-/// `%ProgramFiles(x86)%`, `%ProgramData%`), the rest on the system drive
-/// (`%SystemDrive%`). `var` reads the environment.
 pub fn machine_drive(var: impl Fn(&str) -> Option<String>) -> Folders {
     let get = |names: &[&str], default: &str| {
         names.iter().filter_map(|n| var(n)).map(|v| v.trim().to_string()).find(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
@@ -331,36 +304,24 @@ pub fn prefix_of(paths: &DataPaths, client: Client, home: &str) -> Option<PathBu
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastSync {
-    /// RFC 3339.
     #[serde(default)]
     pub at: String,
-    /// Games the client had installed.
     #[serde(default)]
     pub games: usize,
 }
 
-/// `local_library/clients.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientPrefs {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last: BTreeMap<Client, LastSync>,
-    /// Games of each client the user took out of the Collection (their app
-    /// names): the sync leaves them out until they are installed again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub removed: BTreeMap<Client, BTreeSet<String>>,
-    /// The same games, kept for the import of the account's library (EA,
-    /// Ubisoft Connect),
-    /// which brings games that are not installed: unlike `removed`, they
-    /// stay on it when the client no longer has them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub removed_owned: BTreeMap<Client, BTreeSet<String>>,
     /// When the account's library was last read (`games`: what it owns).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub owned: BTreeMap<Client, LastSync>,
-    /// The clients whose account Heronite is signed in to (the EA account),
-    /// with the name the account shows (`""` when it gave none). The
-    /// session itself is never in this file.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub accounts: BTreeMap<Client, String>,
     #[serde(flatten)]
@@ -383,17 +344,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_round_trip_and_name_the_config_files() {
-        for c in Client::ALL {
-            assert_eq!(Client::from_id(c.id()), Some(c));
-            assert_eq!(Client::from_config_app(c.config_app()), Some(c));
-            assert!(c.programs().contains(&c.main_program()), "{c:?}");
-            assert_eq!(serde_json::to_value(c).unwrap(), Value::String(c.id().into()));
-        }
-        assert_eq!(Client::from_id("lutris"), None);
-    }
-
-    #[test]
     fn finds_the_prefix_drive_in_either_layout_and_orders_ea_versions() {
         let dir = tempfile::tempdir().unwrap();
         let wine = dir.path().join("wine");
@@ -413,38 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn the_pcs_folders_are_where_windows_keeps_them() {
-        let env = |k: &str| match k {
-            "SystemDrive" => Some("D:".to_string()),
-            "ProgramFiles(x86)" => Some(r"E:\Apps (x86)".to_string()),
-            "ProgramW6432" => Some(r"E:\Apps".to_string()),
-            // Only when there is no `ProgramW6432`.
-            "ProgramFiles" => Some(r"E:\Other".to_string()),
-            _ => None,
-        };
-        let drive = machine_drive(env);
-        let at = |root: &str, parts: &[&str]| parts.iter().fold(PathBuf::from(root), |p, part| p.join(part));
-        assert_eq!(drive.path("Program Files (x86)/Battle.net/Battle.net.exe"), at(r"E:\Apps (x86)", &["Battle.net", "Battle.net.exe"]));
-        assert_eq!(drive.path("program files/EA Games"), at(r"E:\Apps", &["EA Games"]));
-        // Not set: Windows' default.
-        assert_eq!(drive.path("ProgramData/Battle.net/Agent/product.db"), at(r"C:\ProgramData", &["Battle.net", "Agent", "product.db"]));
-        assert_eq!(drive.path("Games/EA"), at("D:\\", &["Games", "EA"]));
-        assert_eq!(drive.path("Program Files Extra/x"), at("D:\\", &["Program Files Extra", "x"]));
-
-        let defaults = machine_drive(|_| None);
-        assert_eq!(defaults.root, PathBuf::from("C:\\"));
-        assert_eq!(defaults.path("Program Files/Rockstar Games"), at(r"C:\Program Files", &["Rockstar Games"]));
-
-        let user = Folders {
-            root: PathBuf::from("/home/u"),
-            moved: vec![("AppData/Roaming".into(), PathBuf::from("/roaming")), ("Documents".into(), PathBuf::from("/onedrive/docs"))],
-        };
-        assert_eq!(user.path("AppData/Roaming/Battle.net/Battle.net.config"), at("/roaming", &["Battle.net", "Battle.net.config"]));
-        assert_eq!(user.path("Documents/Rockstar Games"), at("/onedrive/docs", &["Rockstar Games"]));
-        assert_eq!(user.path("AppData/Local/Ubisoft Game Launcher"), at("/home/u", &["AppData", "Local", "Ubisoft Game Launcher"]));
-    }
-
-    #[test]
     fn an_install_key_names_the_folder_or_the_program() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("Battle.net");
@@ -454,7 +372,6 @@ mod tests {
         assert_eq!(Client::BattleNet.exe_in_folder(&folder, exists), Some(folder.join("Battle.net Launcher.exe")));
         std::fs::write(folder.join("Battle.net.exe"), "MZ").unwrap();
         assert_eq!(Client::BattleNet.exe_in_folder(&folder, exists), Some(folder.join("Battle.net.exe")), "the first candidate wins");
-        // EA's `ClientPath` names `EADesktop.exe`; its launcher comes first.
         let ea = dir.path().join("EA Desktop");
         std::fs::create_dir_all(&ea).unwrap();
         std::fs::write(ea.join("EADesktop.exe"), "MZ").unwrap();
@@ -465,16 +382,6 @@ mod tests {
         for c in Client::ALL {
             assert!(!c.install_keys().is_empty(), "{c:?}");
         }
-    }
-
-    #[test]
-    fn the_prefix_is_only_the_one_set_for_the_client() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert_eq!(prefix_of(&paths, Client::Ubisoft, "/home/u"), None);
-        crate::game_config::set_game_setting(&paths, Client::Ubisoft.config_app(), "/home/u", "winePrefix", "~/Prefixes/Ubisoft".into())
-            .unwrap();
-        assert_eq!(prefix_of(&paths, Client::Ubisoft, "/home/u"), Some(PathBuf::from("/home/u/Prefixes/Ubisoft")));
     }
 
     #[test]

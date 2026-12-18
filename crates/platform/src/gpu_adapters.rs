@@ -1,8 +1,5 @@
 //! The graphics adapters DXGI lists, in the order it gives them for a GPU
-//! preference (`IDXGIFactory6::EnumAdapterByGpuPreference`). The first one of
-//! each order is the card Windows gives a game set to "Power saving" or to
-//! "High performance" in Settings → Display → Graphics (the per-program
-//! `GpuPreference` value).
+//! preference (`IDXGIFactory6::EnumAdapterByGpuPreference`).
 
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory6, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE,
@@ -12,22 +9,16 @@ use windows::Win32::Graphics::Dxgi::{
 /// One hardware adapter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Adapter {
-    /// The driver's description without the (R) / (TM) marks:
-    /// "NVIDIA GeForce RTX 4070 Laptop GPU".
     pub name: String,
-    /// PCI ids.
     pub vendor_id: u32,
     pub device_id: u32,
-    /// Video memory of its own, in bytes (0 for most integrated cards).
     pub dedicated_memory: u64,
 }
 
 /// The adapters in the two orders of a GPU preference.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Adapters {
-    /// Integrated first, where there is one.
     pub power_saving: Vec<Adapter>,
-    /// The fastest first.
     pub high_performance: Vec<Adapter>,
 }
 
@@ -44,8 +35,6 @@ impl Adapters {
     }
 }
 
-/// The hardware adapters in `preference`'s order: WARP and the virtual
-/// displays some apps add are left out.
 fn ordered(factory: &IDXGIFactory6, preference: DXGI_GPU_PREFERENCE) -> Vec<Adapter> {
     let mut out = Vec::new();
     for index in 0.. {
@@ -74,8 +63,6 @@ fn ordered(factory: &IDXGIFactory6, preference: DXGI_GPU_PREFERENCE) -> Vec<Adap
 mod tests {
     use super::*;
 
-    /// Reads the real adapters (nothing is changed): both orders hold the
-    /// same cards, and none is a software one.
     #[test]
     fn both_orders_list_the_same_hardware_adapters() {
         let a = Adapters::detect();

@@ -1,6 +1,3 @@
-//! The desktop editors of the lists: tabs (with the layouts as small
-//! pictures), shelves and menu items (reorder, switch, add).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{Layout, MAX_TABS};
@@ -157,7 +154,6 @@ pub(super) fn shelves(d: &mut SettingsPage, window: &mut Window, cx: &mut Contex
                     }))),
             );
     }
-    // Add: the kinds the theme does not have yet, by group.
     let kinds = {
         let s = d.console_mode.as_ref().expect("checked above");
         theme_rows::addable_kinds(&s.theme.ctx())
@@ -192,7 +188,6 @@ pub(super) fn shelves(d: &mut SettingsPage, window: &mut Window, cx: &mut Contex
         },
     );
     col = col.child(div().w(px(300.)).pt(px(6.)).child(add));
-    // Covers per shelf and dimming.
     let rows = card_rows(d, Card::Shelves);
     for r in rows {
         col = col.child(div().child(option_row(d, &r, window, cx)));

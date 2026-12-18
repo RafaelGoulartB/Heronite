@@ -1,7 +1,3 @@
-//! Fullscreen screenshot viewer (zoom, pan, fit, delete) and the keyboard
-//! handling of the gallery/viewer. Port of the viewer half of
-//! `CollectionScreenshots.tsx`.
-
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -21,8 +17,6 @@ const ZOOM_STEP: f32 = 1.12;
 const POINTER_STOP: Duration = Duration::from_millis(500);
 
 impl CollectionView {
-    /// Keeps the viewer's full-resolution image loaded (decoded at the size
-    /// it is shown, bigger once the user zooms).
     pub(super) fn sync_viewer(&mut self, window: &mut Window, _cx: &mut Context<Self>) {
         let Some(i) = self.shots.view else {
             if self.shots.full.is_some() {
@@ -189,8 +183,7 @@ impl CollectionView {
         .detach();
     }
 
-    /// Esc / arrows while the gallery or viewer is open. Returns whether the
-    /// key was consumed.
+    /// Esc / arrows while the gallery or viewer is open.
     pub(super) fn shots_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         if !self.shots.is_open() {
             return false;

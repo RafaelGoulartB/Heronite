@@ -1,12 +1,3 @@
-//! The game page as Showcase: the game full screen over the theme's
-//! background, its logo (or name), Play / Options / ♥, its facts and genres,
-//! and under them the sections of Spotlight's page (`layouts/spotlight`:
-//! the store's and the player's screenshots, About this game, Achievements,
-//! Details, How Long To Beat, More like this...) on panels of frosted glass,
-//! with the same focus, the same viewers and the same section switches
-//! (`layouts.spotlightSections`). Options lists the game's actions in a
-//! sheet; B goes back to the screen it was opened from, as it was.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

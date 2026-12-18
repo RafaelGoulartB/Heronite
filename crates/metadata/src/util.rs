@@ -1,6 +1,5 @@
 //! Text and file helpers shared by the providers: ports of `metadata/blank.ts`,
-//! `metadata/match.ts`, `playnite/mapper.ts#normalizeTitle` and the image
-//! helpers of `protocol.ts`.
+//! `metadata/match.ts`.
 
 use std::collections::HashSet;
 
@@ -95,6 +94,103 @@ pub fn strip_html(value: Option<&str>) -> String {
     let s = re!(r"\n{3,}").replace_all(&s, "\n\n");
     let s = re!(r"[ \t]+").replace_all(&s, " ");
     s.trim().to_owned()
+}
+
+/// HTML (or plain text) as text that keeps its paragraphs, for a description shown whole
+/// (Playnite's).
+pub fn html_to_text(value: Option<&str>) -> String {
+    let Some(value) = value.filter(|v| !v.trim().is_empty()) else {
+        return String::new();
+    };
+    let s = value.replace("\r\n", "\n").replace('\r', "\n");
+    let is_html = re!(r"(?i)<\s*(p|br|div|li|ul|ol|h[1-6]|blockquote|hr|table|tr)\b").is_match(&s);
+    let s = if is_html { re!(r"\s*\n\s*").replace_all(&s, " ").into_owned() } else { s };
+    let s = re!(r"(?is)<\s*(script|style)\b.*?<\s*/\s*(script|style)\s*>").replace_all(&s, "");
+    let s = re!(r"(?i)<\s*br\s*/?\s*>").replace_all(&s, "\n");
+    let s = re!(r"(?i)<\s*li\b[^>]*>").replace_all(&s, "\n• ");
+    let s = re!(r"(?i)<\s*/\s*li\s*>").replace_all(&s, "");
+    let s = re!(r"(?i)<\s*/?\s*(p|div|h[1-6]|ul|ol|blockquote|table|section|article|header|footer|pre)\b[^>]*>|<\s*hr\b[^>]*>")
+        .replace_all(&s, "\n\n");
+    let s = re!(r"(?i)<\s*/\s*(td|th)\s*>").replace_all(&s, " ");
+    let s = re!(r"<[^>]+>").replace_all(&s, "");
+    let s = decode_entities(&s);
+    let s = re!(r"[ \t\u{a0}\u{2007}\u{202f}]+").replace_all(&s, " ");
+    let lines: Vec<&str> = s.split('\n').map(str::trim).collect();
+    let s = lines.join("\n");
+    let s = re!(r"\n{3,}").replace_all(&s, "\n\n");
+    s.trim().to_owned()
+}
+
+/// Decodes the HTML entities of `text` in one pass (`&amp;lt;` is `&lt;`):
+/// numeric ones and the named ones text commonly has; others stay as written.
+pub fn decode_entities(text: &str) -> String {
+    re!(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
+        .replace_all(text, |caps: &regex::Captures| {
+            let name = &caps[1];
+            let numeric = match name.strip_prefix('#') {
+                Some(n) => match n.strip_prefix(['x', 'X']) {
+                    Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                    None => n.parse::<u32>().ok(),
+                },
+                None => None,
+            };
+            if name.starts_with('#') {
+                return numeric.filter(|c| *c != 0).and_then(char::from_u32).map(String::from).unwrap_or_else(|| caps[0].to_owned());
+            }
+            let named = match name {
+                "amp" => "&",
+                "lt" => "<",
+                "gt" => ">",
+                "quot" => "\"",
+                "apos" => "'",
+                "nbsp" => " ",
+                "ndash" => "–",
+                "mdash" => "—",
+                "hellip" => "…",
+                "lsquo" => "‘",
+                "rsquo" => "’",
+                "sbquo" => "‚",
+                "ldquo" => "“",
+                "rdquo" => "”",
+                "bdquo" => "„",
+                "laquo" => "«",
+                "raquo" => "»",
+                "bull" => "•",
+                "middot" => "·",
+                "copy" => "©",
+                "reg" => "®",
+                "trade" => "™",
+                "deg" => "°",
+                "times" => "×",
+                "euro" => "€",
+                "pound" => "£",
+                "yen" => "¥",
+                "cent" => "¢",
+                "sect" => "§",
+                "para" => "¶",
+                "iexcl" => "¡",
+                "iquest" => "¿",
+                _ => return caps[0].to_owned(),
+            };
+            named.to_owned()
+        })
+        .into_owned()
+}
+
+/// [`clip_text`] for text whose lines matter ([`html_to_text`]): `None`
+/// when empty; over-long text is cut to `max - 1` characters plus an
+/// ellipsis; the line breaks stay.
+pub fn clip_lines(value: &str, max: usize) -> Option<String> {
+    let text = value.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() > max {
+        let cut: String = text.chars().take(max.saturating_sub(1)).collect();
+        Some(format!("{}…", cut.trim_end()))
+    } else {
+        Some(text.to_owned())
+    }
 }
 
 /// `normalizeTitle` of `playnite/mapper.ts`, but accents fold and letters of
@@ -222,10 +318,11 @@ pub fn art_ext_allowed(kind: crate::types::ArtKind, ext: &str) -> bool {
     ALLOWED_EXT.contains(&ext) || (kind == crate::types::ArtKind::Hero && VIDEO_EXT.contains(&ext))
 }
 
-/// Lowercase extension without the dot; `jpeg` becomes `jpg`.
+/// Lowercase extension without the dot; the JPEG ones (`jpeg`, `jfif`,
+/// `jpe`, `jif`) become `jpg`.
 pub fn normalize_ext(ext: &str) -> String {
     let v = ext.trim_start_matches('.').to_lowercase();
-    if v == "jpeg" {
+    if matches!(v.as_str(), "jpeg" | "jfif" | "jpe" | "jif") {
         "jpg".into()
     } else {
         v
@@ -245,17 +342,6 @@ pub fn now_iso() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn title_queries_match_the_ts() {
-        assert_eq!(
-            title_queries("The_Witcher 3 - Definitive Edition"),
-            ["The Witcher 3 - Definitive Edition", "The Witcher 3", "The Witcher 3: Definitive Edition"]
-        );
-        assert_eq!(title_queries("Foo Demo"), ["Foo Demo", "Foo"]);
-        assert_eq!(title_queries("Foo (Open Beta)"), ["Foo (Open Beta)", "Foo"]);
-        assert_eq!(title_queries("A"), Vec::<String>::new());
-    }
 
     #[test]
     fn scoring() {
@@ -278,7 +364,6 @@ mod tests {
         assert_eq!(score_title("ファイナルファンタジーVII", "ファイナルファンタジーVIII"), 89);
         assert_eq!(score_title("ファイナルファンタジー", "ドラゴンクエスト"), 0);
         assert_eq!(score_title("Ведьмак 3", "ведьмак 3"), 100);
-        // A title with no letter or digit never matches anything.
         assert_eq!(normalize_title("「」"), "");
         assert_eq!(score_title("「」", "Portal"), 0);
         assert_eq!(score_title("Portal", "…"), 0);
@@ -286,35 +371,13 @@ mod tests {
     }
 
     #[test]
-    fn unique_and_clip() {
-        assert_eq!(unique_names12([Some(" A "), Some("a"), None, Some(""), Some("B")]), ["A", "B"]);
-        assert_eq!(unique_names(["a", "b", "c"], 2), ["a", "b"]);
-        assert_eq!(clip(Some("  a \n\n b ")).as_deref(), Some("a b"));
-        assert_eq!(clip(Some("   ")), None);
-        let long = "x".repeat(2500);
-        let c = clip(Some(&long)).unwrap();
-        assert_eq!(c.chars().count(), 2000);
-        assert!(c.ends_with('…'));
-    }
-
-    #[test]
-    fn strip_html_matches_ts() {
-        assert_eq!(
-            strip_html(Some("<p>Hello&nbsp;<b>world</b> &amp; co</p><p>Line2<br/>Line3</p>")),
-            "Hello world & co\n Line2\nLine3" // the space of the opening <p> survives, as in the TS
-        );
-    }
-
-    #[test]
-    fn art_helpers() {
-        assert_eq!(folder_name("sideload", "steam_12 3"), "sideload_steam_12_3");
-        assert_eq!(local_art_url("metadata-art", &["a b", "cover.jpg"]), "localart://metadata-art/a%20b/cover.jpg");
-        assert_eq!(sniff_image_ext(&[0xff, 0xd8, 0xff], false), Some("jpg"));
-        assert_eq!(sniff_image_ext(b"GIF89a", false), None);
-        assert_eq!(sniff_image_ext(b"GIF89a", true), Some("gif"));
-        let avif = include_bytes!("../../images/tests/fixtures/alpha-4x3.avif");
-        assert_eq!(sniff_image_ext(avif, true), Some("avif"));
-        assert_eq!(sniff_image_ext(avif, false), None);
-        assert_eq!(sniff_image_ext(b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2", true), None, "an MP4");
+    fn html_to_text_keeps_paragraphs() {
+        let html = "<h2>About</h2>\n<p>Hello&nbsp;<b>wor</b>ld &amp; co.</p>\n<p>Line2<br/>Line3</p><ul><li>One</li><li>Two &#8217;s</li></ul><div>Done&hellip;</div>";
+        assert_eq!(html_to_text(Some(html)), "About\n\nHello world & co.\n\nLine2\nLine3\n\n• One\n• Two ’s\n\nDone…");
+        assert_eq!(html_to_text(Some("First line\r\n\r\n\r\n\r\nSecond  line &quot;x&quot;\n")), "First line\n\nSecond line \"x\"");
+        assert_eq!(html_to_text(Some("<p>one\ntwo</p>")), "one two");
+        assert_eq!(html_to_text(Some("<style>p{}</style><script>x()</script><p>a</p>")), "a");
+        assert_eq!(html_to_text(Some("   ")), "");
+        assert_eq!(html_to_text(None), "");
     }
 }

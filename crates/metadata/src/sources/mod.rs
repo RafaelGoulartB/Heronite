@@ -1,29 +1,4 @@
-//! Metadata sources: what each one is ([`SourceDescriptor`]), how a details
-//! source is asked about a game ([`MetadataSource`]) and the built-in ones in
-//! one place ([`SourceRegistry`]).
-//!
-//! Details sources have a lookup and feed the merge. A source may be asked
-//! only as a fallback ([`Asked`]; the rule is `service/gather`'s), and may
-//! flag the pictures it gives as adult: they are dropped unless the user
-//! allows adult covers (`settings.metadata.allowAdultCovers`). A source may
-//! need a database downloaded first ([`download`]: the descriptor's
-//! [`SourceDownload`], the trait's `download_state` / `download` /
-//! `remove_download`); it is not asked until it has it. Pictures and extras
-//! sources (SteamGridDB, web images, HowLongToBeat, Steam tags, ProtonDB) are
-//! registered as descriptors only: they still run on their own paths, which
-//! ask [`is_on`] first.
-//!
-//! What the user set per source (on or off, options, order, fields switched
-//! off) is stored by `heronite_data::source_prefs`; [`options`] reads and
-//! writes the options, [`order`] gives the order of each field and
-//! [`rows`] the read model of Settings → Metadata.
-//!
-//! Extensions (`heronite-metadata-ext`) are sources too: their descriptor
-//! carries [`ExtensionInfo`], their [`MetadataSource`] runs a script, and
-//! the service adds and removes them at runtime
-//! ([`SourceRegistry::with_source`]). An extension never takes a built-in
-//! id. A source that failed to load or keeps failing says so through
-//! [`MetadataSource::health`] and is not asked.
+//! Metadata sources: what each one is ([`SourceDescriptor`]).
 
 mod builtin;
 mod descriptor;
@@ -89,8 +64,6 @@ pub enum SourceHealth {
     /// It could not be loaded (an extension whose files are broken or need
     /// a newer app); the text says why, for the log and the details.
     LoadFailed(String),
-    /// It failed too many times in a row and is not asked until it is
-    /// switched on again or updated; the text is the last failure.
     Failing(String),
 }
 
@@ -106,77 +79,50 @@ impl SourceHealth {
 pub trait MetadataSource: Send + Sync {
     fn descriptor(&self) -> &SourceDescriptor;
 
-    /// Only called for games the descriptor's `applies_to` matches.
-    /// [`Lookup::Skipped`] when it cannot be asked (no credentials, no id).
     fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate>;
 
-    /// Its game `id` (a search hit's, or one the user pinned), as the
-    /// candidate for `game` ([`MatchedBy::SourceId`](crate::types::MatchedBy)).
-    /// Only for sources whose descriptor is `searchable`.
     fn lookup_id(&self, _ctx: &SourceContext<'_>, _game: &SourceGame, _id: &str) -> Lookup<MetadataCandidate> {
         Lookup::Skipped
     }
 
-    /// Its games whose name is like `query`, best first. Only for sources
-    /// whose descriptor is `searchable`; [`Lookup::Skipped`] when it cannot
-    /// be asked (no key).
     fn search(&self, _ctx: &SourceContext<'_>, _query: &str) -> Lookup<Vec<SourceHit>> {
         Lookup::Skipped
     }
 
-    /// Whether `game` carries what names one of its games for sure (an
-    /// extension's `[ids] pattern`: exactly one code in the title or file
-    /// name). A fallback source that claims a game is asked with the others,
-    /// as when the game is of its [`GameKind`]. Cheap (no network): every
-    /// gather asks it.
     fn claims(&self, _game: &SourceGame) -> bool {
         false
     }
 
-    /// Whether [`test`](Self::test) does something.
     fn has_test(&self) -> bool {
         false
     }
 
-    /// Checks that the source can be asked with what the user set (keys,
-    /// sign-in). Blocking. `None` when it has no test.
     fn test(&self, _ctx: &SourceContext<'_>) -> Option<SourceTest> {
         None
     }
 
-    /// Where its database stands, for a source whose descriptor has a
-    /// `download`. Cheap (a file's metadata, no network): rows and every
-    /// gather ask it.
     fn download_state(&self, _paths: &DataPaths) -> DownloadState {
         DownloadState::default()
     }
 
-    /// Downloads (or refreshes) its database, reporting to `progress` and
-    /// stopping when it is cancelled ([`download::Cancelled`]). The copy in
-    /// use stays until the new one is complete and checked. Blocking.
     fn download(&self, _ctx: &SourceContext<'_>, _progress: &DownloadProgress) -> anyhow::Result<()> {
         anyhow::bail!("{} downloads nothing", self.descriptor().id)
     }
 
-    /// Frees the space its database takes; the source needs a download again.
     fn remove_download(&self, _ctx: &SourceContext<'_>) -> anyhow::Result<()> {
         Ok(())
     }
 
-    /// Whether it can be asked; a source that is not ok is not asked.
     fn health(&self) -> SourceHealth {
         SourceHealth::Ok
     }
 
-    /// Forgets the failures that put it in [`SourceHealth::Failing`] (the
-    /// user switched it on again).
     fn reset_health(&self) {}
 }
 
 #[derive(Clone)]
 enum Entry {
     Lookup(Arc<dyn MetadataSource>),
-    /// Known (listed, has settings) but fetched elsewhere.
     DescriptorOnly(Arc<SourceDescriptor>),
 }
 
@@ -397,7 +343,6 @@ pub fn steam_by_name(paths: &DataPaths) -> bool {
 
 const STEAM: &str = "steam";
 
-/// The audience `d`'s option adds, while that option is on.
 fn also_for_on<'d>(paths: &DataPaths, m: &MetadataSettings, d: &'d SourceDescriptor) -> Option<&'d AppliesTo> {
     let also = d.also_for.as_ref()?;
     let opt = d.options.iter().find(|o| o.key == also.option)?;

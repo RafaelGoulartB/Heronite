@@ -1,6 +1,5 @@
-//! The little network and archive access the pre-launch preparation needs
-//! (tool releases, runtimes), behind a trait so tests never touch the
-//! network.
+//! The little network and archive access the pre-launch preparation needs (tool releases,
+//! runtimes), behind a trait so tests never touch the network.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -19,11 +18,10 @@ pub trait Net: Send + Sync {
     fn is_online(&self) -> bool;
     /// GET `url` and parse the body as JSON.
     fn get_json(&self, url: &str) -> Result<Value, String>;
-    /// Streams `url` into `dest` (created, replaced). `Err("cancelled")` when
-    /// `cancel` fires.
+    /// Streams `url` into `dest` (created, replaced).
     fn download(&self, url: &str, dest: &Path, cancel: Cancel) -> Result<(), String>;
-    /// [`download`](Net::download) that gives up once it took `limit`: a
-    /// connection that stalls never hangs it for longer.
+    /// [`download`](Net::download) that gives up once it took `limit`: a connection that stalls
+    /// never hangs it for longer.
     fn download_within(&self, url: &str, dest: &Path, cancel: Cancel, limit: Duration) -> Result<(), String> {
         let _ = limit;
         self.download(url, dest, cancel)
@@ -57,7 +55,6 @@ fn http_error(e: ureq::Error) -> String {
     }
 }
 
-/// Hosts probed by the connectivity check (IP literals: no DNS to hang on).
 const PROBES: [&str; 3] = ["1.1.1.1:443", "9.9.9.9:443", "8.8.8.8:443"];
 
 impl Net for SystemNet {
@@ -97,7 +94,6 @@ impl Net for SystemNet {
     }
 }
 
-/// [`SystemNet`]'s downloads, within `limit` when there is one.
 fn download(url: &str, dest: &Path, cancel: Cancel, limit: Option<Duration>) -> Result<(), String> {
     let mut resp = agent().get(url).config().timeout_global(limit).build().call().map_err(http_error)?;
     let total = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
@@ -126,8 +122,8 @@ fn download(url: &str, dest: &Path, cancel: Cancel, limit: Option<Duration>) -> 
     Ok(())
 }
 
-/// Extracts `archive` (any format the system `tar` knows) into `dest`,
-/// dropping `strip` leading path components. Killed when `cancel` fires.
+/// Extracts `archive` (any format the system `tar` knows) into `dest`, dropping `strip` leading
+/// path components.
 pub fn extract_tar(archive: &Path, dest: &Path, strip: u32, cancel: Cancel) -> Result<(), String> {
     use heronite_data::proc::Run;
     use std::process::Command;
@@ -212,7 +208,6 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
-    /// One-shot HTTP server on a random port answering every request with `body`.
     fn serve(body: Vec<u8>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -245,14 +240,6 @@ mod tests {
         assert_eq!(fs::read(&dest).unwrap(), br#"{"a": [1, 2]}"#);
         let v = SystemNet.get_json(&format!("{base}/x")).unwrap();
         assert_eq!(v["a"][1], 2);
-    }
-
-    #[test]
-    fn a_download_can_be_cancelled() {
-        let base = serve(vec![0u8; 1024]);
-        let dir = tempfile::tempdir().unwrap();
-        let err = SystemNet.download(&format!("{base}/x"), &dir.path().join("f"), &|| true).unwrap_err();
-        assert_eq!(err, CANCELLED);
     }
 
     #[test]

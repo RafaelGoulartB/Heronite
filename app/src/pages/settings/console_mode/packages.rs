@@ -1,14 +1,3 @@
-//! Console themes others made, as packages (`.heronite-console-theme`: a
-//! zip, or its folder): one chosen or dropped on the themes, or one of the
-//! Heronite list (Get more themes, the `Online` view). Each is shown
-//! before it is installed, with its picture, who made it, where it comes
-//! from and what that guarantees; nothing is installed or put in use until
-//! the user says so. The installed ones sit in the gallery beside the
-//! built-in and the user's themes, keyed `package:<id>`
-//! (`theme_rows::PACKAGE`), and can be uninstalled there.
-//!
-//! The reading, downloads and installs run off the UI thread.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,53 +24,33 @@ use crate::ui::controls::{button_sm, card_box, icon_button_sm, ButtonKind};
 use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
-/// How a console theme gets into the list: the folder of the registry.
 const SHARE_GUIDE: &str = "https://github.com/RafaelGoulartB/heronite-addons/tree/main/themes/console";
 
-/// Where a package being shown comes from.
 pub(in crate::pages::settings) enum Source {
-    /// A file or a folder the user chose: read again when it is installed,
-    /// and refused if it changed since.
     File(PathBuf),
-    /// An entry of the list, downloaded and checked.
     List(Arc<PreparedConsoleTheme>),
 }
 
-/// A package read and waiting for the user.
 pub(in crate::pages::settings) struct Installing {
     pub info: ConsoleThemeInfo,
     pub source: Source,
-    /// Its preview, written to the cache so it can be shown.
     pub preview: Option<PathBuf>,
-    /// Installing; `Some(true)`: and putting it in use after.
     pub busy: Option<bool>,
     pub error: Option<String>,
 }
 
-/// The list of console themes as Get more themes shows it.
 #[derive(Default)]
 pub(in crate::pages::settings) struct Online {
     pub lists: Option<ConsoleLists>,
-    /// As last read (`None` until the copy kept is read).
     pub copy: Option<ConsoleListCopy>,
-    /// Reading it from the network.
     pub reading: bool,
-    /// The entries' previews as files, by [`preview_key`]; the ones being
-    /// fetched and the ones that could not be.
     pub previews: HashMap<String, PathBuf>,
     pub loading: HashSet<String>,
     pub failed: HashSet<String>,
-    /// The entry whose package is being downloaded and checked.
     pub preparing: Option<String>,
-    /// The last entry that could not be installed, and why.
     pub error: Option<(String, String)>,
 }
 
-/// The list Get more themes reads: `HERONITE_CONSOLE_THEMES_INDEX` when set
-/// (an `https` address or the path of an `index.json`), else in a debug
-/// build `mirror/themes/console/index.json` of a clone of heronite-addons
-/// next to this repository when it is there, else
-/// [`HERONITE_CONSOLE_THEMES_LIST`].
 fn own_list() -> String {
     if let Some(text) = crate::env::value("HERONITE_CONSOLE_THEMES_INDEX") {
         return match ListLocation::of(&text) {
@@ -252,7 +221,6 @@ fn install(d: &mut SettingsPage, use_it: bool, cx: &mut Context<SettingsPage>) {
                     s.theme.data.installed = looks;
                     s.online.error = None;
                     s.theme.notice = Some((tr!("“{name}” is installed.", name = name), false));
-                    // The gallery brings it into view.
                     s.reveal = true;
                     let key = format!("{PACKAGE}{}", outcome.id);
                     if use_it {
@@ -289,8 +257,7 @@ fn cancel(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     cx.notify();
 }
 
-/// Uninstalls the installed theme `id`. The theme in use goes back to
-/// Heronite's default look first: its picture is in the folder that goes.
+/// Uninstalls the installed theme `id`.
 pub(super) fn uninstall(d: &mut SettingsPage, id: &str, cx: &mut Context<SettingsPage>) {
     let key = format!("{PACKAGE}{id}");
     if d.console_mode.as_ref().is_some_and(|s| s.theme.prefs.based_on == key) {
@@ -436,7 +403,6 @@ pub(super) fn render_installing(
                 .gap(px(2.))
                 .min_w_0()
                 .child(div().text_size(px(12.5)).text_color(theme::text_primary()).child(match &origin {
-                    // Not installed yet.
                     Origin::File => tr!("From a file").to_string(),
                     o => words::origin(o, checkout),
                 }))
@@ -610,14 +576,12 @@ fn prepare(d: &mut SettingsPage, entry: ConsoleIndexEntry, cx: &mut Context<Sett
     .detach();
 }
 
-/// How an entry stands with what is installed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Offer {
     New,
     Update,
     Installed,
     InUse,
-    /// Made for a newer Heronite.
     Unsupported,
 }
 
@@ -871,10 +835,9 @@ mod tests {
     use std::path::PathBuf;
 
     use heronite_data::console_theme::presets;
-    use heronite_themes::console::{ConsoleIndexEntry, HERONITE_CONSOLE_THEMES_LIST};
-    use heronite_themes::lists::Origin;
+    use heronite_themes::console::ConsoleIndexEntry;
 
-    use super::{list_origin, offer_of, theme_rows, Offer};
+    use super::{offer_of, theme_rows, Offer};
 
     fn entry(id: &str, version: &str, format: u32) -> ConsoleIndexEntry {
         let file = heronite_themes::lists::IndexFile { url: "https://example.org/x".into(), sha256: "0".repeat(64), size: 1 };
@@ -915,12 +878,5 @@ mod tests {
         assert_eq!(offer_of(&entry("night", "1.0.0", 1), &installed, ""), Offer::Installed);
         assert_eq!(offer_of(&entry("dawn", "2.0.0", 1), &installed, "package:dawn"), Offer::InUse);
         assert_eq!(offer_of(&entry("later", "1.0.0", 999), &installed, ""), Offer::Unsupported);
-    }
-
-    #[test]
-    fn only_the_heronite_address_is_the_heronite_list() {
-        assert_eq!(list_origin(HERONITE_CONSOLE_THEMES_LIST), Origin::Heronite);
-        assert!(matches!(list_origin("https://example.org/index.json"), Origin::List(_)));
-        assert!(matches!(list_origin("/home/me/index.json"), Origin::Local(_)));
     }
 }

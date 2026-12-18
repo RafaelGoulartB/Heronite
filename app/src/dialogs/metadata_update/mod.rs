@@ -1,17 +1,3 @@
-//! "Update metadata": updating several games in three steps of one dialog,
-//! with a stepper at the top (a step done can be clicked again).
-//!
-//! 1. Games (`games.rs`): the selection, the games on screen, the whole
-//!    Collection or the games that need attention.
-//! 2. What to update (`what.rs`): how (fill / refresh / replace), which
-//!    fields and from which sources.
-//! 3. Update (`results.rs`): the job's progress and each game's result, with
-//!    Stop, Undo and "Update again".
-//!
-//! The job itself belongs to [`hub::MetadataHub`]: hiding the dialog leaves
-//! it running (the header pill shows it), and the dialog opened while a job
-//! runs goes straight to step 3 of that job.
-
 mod fake;
 pub mod families;
 pub mod family_notice;
@@ -22,13 +8,12 @@ pub mod source_downloads;
 mod what;
 pub(crate) mod words;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::CoverFamily;
 use heronite_i18n::tr;
-use heronite_images::ImageRef;
 use heronite_metadata::{BulkItem, GameCounts, SourceDescriptor, UpdateMode};
 
 use self::hub::{hub, HubEvent, MetadataHub};
@@ -49,8 +34,8 @@ pub struct UpdateGames {
     pub all: Vec<BulkItem>,
     /// The list's search and filters as words, when any is on.
     pub filters: Option<String>,
-    /// Cover chains by metadata key (`runner:appName`).
-    pub covers: HashMap<String, Vec<ImageRef>>,
+    /// Computes a game's cover chain on demand.
+    pub art: crate::images::ArtChains,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -73,24 +58,16 @@ pub struct MetadataUpdate {
     step: Step,
     games: UpdateGames,
     scope: Scope,
-    /// The games that need attention among all, once read.
     attention: Option<Vec<BulkItem>>,
-    /// Counts of the whole Collection, once read.
     all_counts: Option<GameCounts>,
-    /// Counts of the chosen games, once read. Read again, with the two
-    /// above, when the data changed (a job ended, an undo).
     counts: Option<(Scope, GameCounts)>,
-    /// The sources a job may ask, in the user's order, once read.
     sources: Option<Vec<SourceDescriptor>>,
-    /// The cover families this installation keeps (a tick each), once read.
     kept: Vec<CoverFamily>,
     mode: UpdateMode,
     fields_off: HashSet<String>,
     sources_off: HashSet<String>,
-    /// Replace everything is asked about before it starts (once).
     confirm_replace: bool,
     replace_ok: bool,
-    /// The job this dialog started (step 3 follows it while it waits).
     started: Option<u64>,
     filter: Option<Bucket>,
     confirm_undo: bool,
@@ -148,8 +125,6 @@ impl MetadataUpdate {
         this
     }
 
-    /// Reads, off the UI thread, what step 1 shows of the whole Collection
-    /// and the sources a job may ask; then the chosen games' counts.
     fn load(&mut self, cx: &mut Context<Self>) {
         let service = self.hub.read(cx).service.clone();
         let all = self.games.all.clone();
@@ -179,7 +154,6 @@ impl MetadataUpdate {
         self.count_chosen(cx);
     }
 
-    /// The games of `scope` (none while the ones needing attention load).
     fn games_of(&self, scope: Scope) -> &[BulkItem] {
         match scope {
             Scope::Selected => self.games.selected.as_deref().unwrap_or_default(),
@@ -193,8 +167,6 @@ impl MetadataUpdate {
         self.games_of(self.scope)
     }
 
-    /// The chosen games' counts (missing fields, each source's reach), read
-    /// off the UI thread when the choice changes.
     fn count_chosen(&mut self, cx: &mut Context<Self>) {
         if self.counts.as_ref().is_some_and(|(s, _)| *s == self.scope) {
             return;
@@ -238,12 +210,10 @@ impl MetadataUpdate {
         cx.notify();
     }
 
-    /// Whether step 3 has a job to show.
     fn has_job(&self, cx: &App) -> bool {
         self.started.is_some() || self.hub.read(cx).progress.job != 0
     }
 
-    /// Hides the dialog; a running job goes on (the header pill shows it).
     fn hide(&mut self, cx: &mut Context<Self>) {
         cx.emit(DialogEvent::Close);
     }
@@ -291,8 +261,6 @@ impl MetadataUpdate {
         cx.notify();
     }
 
-    /// The stepper: three numbered pills; a step can be clicked when it can
-    /// be shown.
     fn render_stepper(&self, cx: &mut Context<Self>) -> Div {
         let steps = [(Step::Games, tr!("Games")), (Step::What, tr!("What to update")), (Step::Update, tr!("Update"))];
         let has_job = self.has_job(cx);
@@ -359,7 +327,6 @@ impl Render for MetadataUpdate {
     }
 }
 
-/// A round tick: filled with a check when on, an empty ring when off.
 fn tick(on: bool) -> Div {
     let d = div().size(px(18.)).flex_none().rounded_full().flex().items_center().justify_center().border_1();
     if on {
@@ -369,7 +336,6 @@ fn tick(on: bool) -> Div {
     }
 }
 
-/// The footer's left side: a muted line that takes the room left.
 fn footer_note(text: impl Into<SharedString>) -> Div {
     div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme::text_dim()).child(text.into())
 }

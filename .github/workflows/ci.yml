@@ -21,13 +21,18 @@ env:
   # name the functions.
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  # Required for sccache and avoids incremental overhead on ephemeral runners.
+  # Avoids incremental overhead on ephemeral runners.
   CARGO_INCREMENTAL: "0"
+  # Without incremental builds Cargo uses only 16 codegen units per crate;
+  # more units spread the big crates' codegen across every runner core.
+  CARGO_PROFILE_DEV_CODEGEN_UNITS: "256"
+  CARGO_PROFILE_TEST_CODEGEN_UNITS: "256"
 
 jobs:
-  # Determines which crates need checking on pull requests (changed crates plus
-  # their transitive reverse dependents). Pushes to main, workflow_dispatch, and
-  # workspace-wide edits always check `--workspace`.
+  # Determines which crates need checking on pull requests: clippy covers the
+  # changed crates plus their transitive reverse dependents, tests cover only
+  # the changed crates (plus heronite-i18n for Rust edits). Pushes to main,
+  # workflow_dispatch, and workspace-wide edits always use `--workspace`.
   plan:
     name: Plan CI scope
     runs-on: ubuntu-24.04
@@ -37,8 +42,10 @@ jobs:
       test_args: ${{ steps.affected.outputs.test_args }}
       scope: ${{ steps.affected.outputs.scope }}
       reason: ${{ steps.affected.outputs.reason }}
+      clippy_reason: ${{ steps.affected.outputs.clippy_reason }}
+      test_reason: ${{ steps.affected.outputs.test_reason }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # On pull_request, HEAD is the merge commit (HEAD^1 = base, HEAD^2 = PR).
           fetch-depth: 2
@@ -54,7 +61,7 @@ jobs:
     if: needs.plan.outputs.run_rust == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: System packages
         run: scripts/ci-deps.sh
       - uses: dtolnay/rust-toolchain@stable
@@ -67,41 +74,32 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Formatting
         run: cargo fmt --all -- --check
-      - name: Clippy (${{ needs.plan.outputs.reason }})
-        run: cargo clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
+      - name: Clippy (${{ needs.plan.outputs.clippy_reason }})
+        # Override Cargo.toml's `[profile.dev.package."*"] opt-level = 2` so
+        # cold builds (e.g. Cargo.lock changes) do not optimize ~700 deps.
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
 
   linux-tests:
     name: Tests (Linux)
     needs: plan
     if: needs.plan.outputs.run_rust == 'true'
     runs-on: ubuntu-24.04
-    env:
-      SCCACHE_GHA_ENABLED: "true"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: System packages
         run: scripts/ci-deps.sh
       - uses: dtolnay/rust-toolchain@stable
-      - name: Setup sccache
-        uses: mozilla-actions/sccache-action@v0.0.11
-      # sccache will not start while the Actions cache does not answer (a 503
-      # from its storage failed every rustc call), so build without it then.
-      # Decided before rust-cache, whose key includes RUSTC_WRAPPER.
-      - name: Use sccache if the Actions cache answers
-        run: |
-          if sccache --start-server; then
-            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-          else
-            echo "::warning::sccache could not reach the Actions cache; building without it"
-          fi
+      # No sccache: rust-cache already restores main's target/, so sccache
+      # only saw the pull request's own crates (2-11% hit rate), added an HTTP
+      # round trip per rustc call, and competed for the 10 GB cache quota.
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          env-vars: RUSTC_WRAPPER
-      - name: Tests (${{ needs.plan.outputs.reason }})
+      - name: Tests (${{ needs.plan.outputs.test_reason }})
         # --lib --bins --tests skips 30+ empty rustdoc --test invocations
-        # (the workspace has no doctests).
-        run: cargo test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
+        # (the workspace has no doctests). Overriding dep opt-level keeps cold
+        # builds fast without affecting local dev builds.
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
 
   # Keep the Windows port building: the same clippy and tests on Windows
   # (formatting is the same on both, the Linux job checks it). Clippy and the
@@ -117,7 +115,7 @@ jobs:
       # proc macros here). .cargo/config.toml does the same on Linux.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Exclude build paths from Windows Defender
         shell: pwsh
         run: |
@@ -132,8 +130,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Clippy (${{ needs.plan.outputs.reason }})
-        run: cargo clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
+      - name: Clippy (${{ needs.plan.outputs.clippy_reason }})
+        # Override Cargo.toml's `[profile.dev.package."*"] opt-level = 2` so
+        # cold builds (e.g. Cargo.lock changes) do not optimize ~700 deps.
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" clippy ${{ needs.plan.outputs.clippy_args }} --all-targets -- -D warnings
 
   windows-tests:
     name: Tests (Windows)
@@ -143,11 +143,9 @@ jobs:
     env:
       # With link.exe, linking test programs took about half of the test build.
       # Releases still link with link.exe (scripts/windows/package.ps1).
-      # sccache is Linux-only: on Windows, flattening Cargo's @responsefile
-      # exceeds CreateProcessW's 32 KB command-line limit (exit 0xfffffffe).
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Exclude build paths from Windows Defender
         shell: pwsh
         run: |
@@ -160,5 +158,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Tests (${{ needs.plan.outputs.reason }})
-        run: cargo test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
+      - name: Tests (${{ needs.plan.outputs.test_reason }})
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast

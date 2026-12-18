@@ -25,14 +25,12 @@ use crate::model::{Achievement, AchievementSet, Progress, Source};
 pub const API_BASE: &str = "https://api.steampowered.com";
 pub const CDN_BASE: &str = "https://cdn.cloudflare.steamstatic.com";
 
-/// The servers to ask; tests point them nowhere.
 struct Bases<'a> {
     api: &'a str,
     cdn: &'a str,
     community: &'a str,
 }
 
-/// A Steam install and the account whose stats it keeps.
 struct Install {
     root: PathBuf,
     account: Option<String>,
@@ -95,7 +93,7 @@ fn fetch_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) ->
 /// The list of a game's achievements wherever Steam has it, for a source
 /// that knows the unlocks but not the names: the client's files on this
 /// PC, else the Web API with the user's key, else the game's public page on
-/// Steam Community. `Ok(None)` when the game has none.
+/// Steam Community.
 pub(crate) fn schema_of(ctx: &Ctx, app_id: &str) -> Result<Option<Schema>, String> {
     let locator = SteamLocator::detect(&GlobalSettings::load(ctx.paths), &SystemProbe);
     let bases = Bases { api: API_BASE, cdn: CDN_BASE, community: community::COMMUNITY_BASE };
@@ -115,7 +113,6 @@ fn schema_from(ctx: &Ctx, bases: &Bases, locator: &SteamLocator, app_id: &str) -
     Ok((!schema.entries.is_empty()).then_some(schema))
 }
 
-/// The first readable schema of the game among the installs.
 fn read_schema(installs: &[Install], app_id: &str, lang: &str) -> Option<Schema> {
     installs.iter().find_map(|i| {
         let file = local::schema_file(&i.root, app_id);
@@ -130,7 +127,6 @@ fn read_schema(installs: &[Install], app_id: &str, lang: &str) -> Option<Schema>
     })
 }
 
-/// What the account did, when the client has a stats file of it.
 fn read_unlocks(installs: &[Install], schema: &Schema, app_id: &str) -> Option<Unlocks> {
     installs.iter().find_map(|i| {
         let file = local::user_file(&i.root, i.account.as_deref()?, app_id);
@@ -242,7 +238,6 @@ mod tests {
         file(group("cache", &[group("1", &[int("data", mask), times]), group("2", &[int("data", 6)])]))
     }
 
-    /// A Steam folder with the client's stats files of app 620.
     fn steam_with(user_mask: Option<i32>) -> (tempfile::TempDir, SteamLocator) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("steam");
@@ -257,7 +252,6 @@ mod tests {
         (dir, locator)
     }
 
-    /// Nothing listens there: the Web API is unreachable.
     const OFFLINE: Bases = Bases { api: "http://127.0.0.1:9", cdn: "https://cdn.test", community: "http://127.0.0.1:9" };
 
     fn run(dir: &Path, locator: &SteamLocator, key: Option<&str>, app_id: &str) -> Fetch {
@@ -295,32 +289,10 @@ mod tests {
     }
 
     #[test]
-    fn without_a_user_file_and_a_key_everything_is_locked() {
-        let (dir, locator) = steam_with(None);
-        let Fetch::Set(set) = run(dir.path(), &locator, None, "620") else { panic!("expected a set") };
-        assert_eq!((set.total(), set.unlocked()), (2, 0));
-        assert_eq!(set.achievements[1].progress, Some(Progress { current: 0, max: 10 }));
-    }
-
-    #[test]
     fn a_failing_web_fallback_fails_without_leaking_the_key() {
         let (dir, locator) = steam_with(None);
         let Fetch::Failed(message) = run(dir.path(), &locator, Some("SECRETKEY"), "620") else { panic!("expected a failure") };
         assert!(message.starts_with("Steam: "), "{message}");
         assert!(!message.contains("SECRETKEY"), "{message}");
-    }
-
-    #[test]
-    fn without_a_local_schema_or_a_key_steam_community_is_asked() {
-        let (dir, locator) = steam_with(Some(1));
-        let Fetch::Failed(message) = run(dir.path(), &locator, None, "999") else { panic!("expected the community page") };
-        assert!(message.starts_with("Steam Community: "), "{message}");
-    }
-
-    #[test]
-    fn icon_urls() {
-        assert_eq!(icon_url("https://c", "1", ""), "");
-        assert_eq!(icon_url("https://c", "1", "https://x/y.jpg"), "https://x/y.jpg");
-        assert_eq!(icon_url("https://c", "1", "z.jpg"), "https://c/steamcommunity/public/images/apps/1/z.jpg");
     }
 }

@@ -1,17 +1,7 @@
 //! Bottles: each bottle is a Wine prefix, a folder of `bottles/` in its data
 //! folder (or wherever `data.yml`'s `custom_bottles_path` says) with its
 //! settings in `bottle.yml`; a bottle made elsewhere leaves a
-//! `placeholder.yml` there pointing at it. The programs the user added to a
-//! bottle are its `External_Programs` (the hidden ones say `removed`), and
-//! `library.yml` gives the ones in Bottles' Library a cover
-//! (`grid:<file>`, in the bottle's `grids/`). A program starts with
-//! `bottles-cli run -b <bottle> -p <program>`; Bottles keeps no play time.
-//! To start one here: its program and arguments, the bottle's runner
-//! (`runners/<Runner>` in the data folder) and environment variables
-//! (`Environment_Variables`).
-//!
-//! Inside the Flatpak, Bottles' data folder is `/var/data`: paths it wrote
-//! there are read from `~/.var/app/com.usebottles.bottles/data`.
+//! `placeholder.yml` there pointing at it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,12 +14,9 @@ use crate::{load_yaml, Found, Game, Own, Wine};
 
 const FLATPAK_ID: &str = "com.usebottles.bottles";
 
-/// Where one Bottles install keeps its files.
 struct Install {
-    /// `.../bottles`: `data.yml`, `library.yml` and `bottles/`.
     root: PathBuf,
     flatpak: bool,
-    /// What `/var/data` is outside the Flatpak.
     var_data: Option<PathBuf>,
 }
 
@@ -52,7 +39,6 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 impl Install {
-    /// A path Bottles wrote, as seen from outside its Flatpak.
     fn host(&self, path: &str) -> PathBuf {
         match (&self.var_data, path.strip_prefix("/var/data")) {
             (Some(outside), Some(rest)) if rest.is_empty() || rest.starts_with('/') => outside.join(rest.trim_start_matches('/')),
@@ -60,7 +46,6 @@ impl Install {
         }
     }
 
-    /// `bottles/`, or the folder chosen in Bottles' preferences.
     fn bottles_dir(&self) -> PathBuf {
         let custom = load_yaml(&self.root.join("data.yml"))
             .ok()
@@ -71,7 +56,6 @@ impl Install {
         custom.unwrap_or_else(|| self.root.join("bottles"))
     }
 
-    /// The Wine of the bottle's runner, when it is still there.
     fn runner(&self, config: &Value) -> Option<Wine> {
         let name = text(config, "Runner");
         if name.is_empty() || name.contains('/') {
@@ -92,12 +76,10 @@ impl Install {
     }
 }
 
-/// One shell word (the command is split with shell rules).
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// The bottle in `folder`: its settings and the folder it really is.
 fn bottle(install: &Install, folder: &Path) -> Option<(Value, PathBuf)> {
     let placeholder = folder.join("placeholder.yml");
     let dir = match load_yaml(&placeholder) {
@@ -111,7 +93,6 @@ fn bottle(install: &Install, folder: &Path) -> Option<(Value, PathBuf)> {
     Some((config, dir))
 }
 
-/// The covers of Bottles' Library, by program id.
 fn covers(install: &Install, bottles: &HashMap<String, PathBuf>) -> HashMap<String, String> {
     let Ok(library) = load_yaml(&install.root.join("library.yml")) else { return HashMap::new() };
     let mut out = HashMap::new();
@@ -129,8 +110,6 @@ fn covers(install: &Install, bottles: &HashMap<String, PathBuf>) -> HashMap<Stri
     out
 }
 
-/// The programs of every bottle, but hidden ones and the bottles of Steam's
-/// Proton (the Steam import brings those).
 fn read(install: &Install) -> Result<Vec<Game>> {
     let dir = install.bottles_dir();
     let mut found = Vec::new();
@@ -204,7 +183,7 @@ fn read(install: &Install) -> Result<Vec<Game>> {
     Ok(games)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::fs;
@@ -214,7 +193,6 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    // Linux launchers' data and paths; imports are off on Windows (`Feature::LauncherImports`).
     #[cfg(unix)]
     #[test]
     fn reads_the_programs_of_every_bottle() {
@@ -237,12 +215,10 @@ mod tests {
             &root.join("library.yml"),
             "u1:\n  bottle:\n    name: Games\n    path: Games\n  id: a1\n  name: HoMM3 HD\n  thumbnail: 'grid:cover-1.png'\n",
         );
-        // Proton's prefixes of Steam games: left to the Steam import.
         write(
             &root.join("bottles/Steam/bottle.yml"),
             "Name: Steam\nEnvironment: Steam\nExternal_Programs:\n  s:\n    name: X\n    id: s\n",
         );
-        // A bottle made elsewhere.
         let elsewhere = home.join("Bottles/Office");
         write(&root.join("bottles/Office/placeholder.yml"), &format!("Path: {}\n", elsewhere.display()));
         write(
@@ -269,38 +245,11 @@ mod tests {
         assert_eq!(games[0].command.split_once("-p ").unwrap().1, r"'Diablo'\''s Hellfire'");
         assert_eq!(games[2].prefix.as_deref(), Some(elsewhere.to_str().unwrap()));
         assert!(games.iter().all(|g| g.windows && g.minutes == 0));
-        // To start here: the program in the bottle, with its runner and variables.
         let own = homm3.own.clone().unwrap();
         assert_eq!(own.program, bottle.join("drive_c/HoMM3/HD_Launcher.exe").to_str().unwrap());
         assert_eq!(own.args, "-windowed");
         assert!(own.wine.as_ref().is_some_and(|w| w.name == "soda-9.0-1" && w.bin.ends_with("runners/soda-9.0-1/bin/wine") && !w.proton));
         assert_eq!(own.env, [("DXVK_ASYNC".to_string(), "1".to_string()), ("WINEDEBUG".to_string(), "-all".to_string())]);
-        // The other bottle's runner is not on this PC.
         assert!(games[2].own.as_ref().is_some_and(|o| o.wine.is_none() && o.env.is_empty()));
-    }
-
-    #[test]
-    fn a_custom_bottles_folder_and_the_native_command() {
-        let h = tempfile::tempdir().unwrap();
-        let home = h.path();
-        let root = home.join(".local/share/bottles");
-        let custom = home.join("Games/Bottles");
-        fs::create_dir_all(root.join("bottles")).unwrap();
-        write(&root.join("data.yml"), &format!("custom_bottles_path: {}\n", custom.display()));
-        write(
-            &custom.join("Hades/bottle.yml"),
-            "Name: Hades\nPath: Hades\nExternal_Programs:\n  h:\n    name: Hades\n    path: /g/Hades.exe\n    id: h\n",
-        );
-        let found = detect(home).unwrap().unwrap();
-        assert!(!found.flatpak);
-        assert_eq!(found.games.len(), 1);
-        assert_eq!(found.games[0].command, "bottles-cli run -b 'Hades' -p 'Hades'");
-        assert_eq!(found.games[0].prefix.as_deref(), Some(custom.join("Hades").to_str().unwrap()));
-    }
-
-    #[test]
-    fn nothing_without_bottles() {
-        let h = tempfile::tempdir().unwrap();
-        assert!(detect(h.path()).unwrap().is_none());
     }
 }

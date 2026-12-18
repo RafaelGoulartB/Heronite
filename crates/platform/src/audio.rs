@@ -1,10 +1,4 @@
-//! Blocking Windows Core Audio controls. Every call joins COM on the calling
-//! worker for its duration and owns its interfaces; only plain snapshot data
-//! leaves it.
-//!
-//! Changing the default device has no documented API: [`set_default_device`]
-//! uses IPolicyConfig ([`policy`]), what Windows' own sound settings call and what
-//! EarTrumpet, SoundSwitch and AudioDeviceCmdlets use, unchanged since Vista.
+//! Blocking Windows Core Audio controls.
 
 use std::io;
 use std::ptr;
@@ -46,8 +40,7 @@ pub struct Snapshot {
 }
 
 /// Output sessions, playing or silent for now (as Windows' Volume Mixer
-/// lists them), and the default multimedia endpoints. `processes` (a
-/// [`crate::process::snapshot`]) names the sessions' executables.
+/// lists them), and the default multimedia endpoints.
 pub fn read(processes: &[ProcessEntry]) -> io::Result<Snapshot> {
     with_audio(|enumerator| {
         let output = default_device(enumerator, eRender)?;
@@ -75,15 +68,12 @@ pub fn read(processes: &[ProcessEntry]) -> io::Result<Snapshot> {
     })
 }
 
-/// The capture side of [`read`].
 struct Microphone {
     muted: Option<bool>,
     inputs: Vec<Device>,
     default: Option<String>,
 }
 
-/// The capture side, read apart from the outputs: what fails here counts as
-/// no microphone (logged), so the output controls keep working.
 fn microphone(enumerator: &IMMDeviceEnumerator) -> Microphone {
     let input = default_device(enumerator, eCapture).unwrap_or_else(|error| {
         log::warn!("Core Audio: reading the default microphone: {error}");
@@ -149,8 +139,7 @@ pub fn set_mic_muted(muted: bool) -> io::Result<()> {
 
 /// Makes the endpoint `id` (a [`Device::id`] of [`Snapshot::outputs`] or
 /// [`Snapshot::inputs`]) the default for every role, as the sound settings
-/// do: games, media and calls follow it. Streams playing on the old default
-/// move with it, unless their app picked a device itself.
+/// do: games, media and calls follow it.
 pub fn set_default_device(id: &str) -> io::Result<()> {
     let id: Vec<u16> = id.encode_utf16().chain(Some(0)).collect();
     with_com(|| {
@@ -167,8 +156,7 @@ pub fn set_default_device(id: &str) -> io::Result<()> {
 }
 
 /// The undocumented policy interface of the audio service, in its Windows 7+
-/// layout. Only `SetDefaultEndpoint` is called; the other methods keep its
-/// place in the vtable.
+/// layout.
 #[allow(dead_code, non_snake_case)]
 mod policy {
     use std::ffi::c_void;
@@ -177,7 +165,6 @@ mod policy {
     use windows::Win32::Media::Audio::ERole;
     use windows_core::{interface, IUnknown, IUnknown_Vtbl};
 
-    /// CPolicyConfigClient, the class behind [`IPolicyConfig`].
     pub(super) const CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
     #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]

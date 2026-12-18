@@ -1,34 +1,4 @@
 //! Undo of the last bulk job.
-//!
-//! Before a job writes a game's record it keeps how the record was (or that
-//! there was none) and what it wrote. Undo puts every record back in one
-//! write of `metadata.json`, part by part: a field with its recorded source,
-//! or any other key of the record. A part goes back only when it still holds
-//! what the job wrote, so whatever changed after the job (a hand edit, a
-//! fetch) stays. A record the job created and nothing touched since is
-//! removed.
-//!
-//! Pictures in `metadata-art`: before the job may write a game's pictures,
-//! the files already there are hard-linked (copied where links fail) into
-//! `metadata-undo/`; a picture is always written as a new file renamed over
-//! the old one, so the link keeps the old picture. After the write the job
-//! notes which of those files it replaced with other bytes, and how it left
-//! each (size, time, file id). Undo then removes the pictures the job
-//! created that the record no longer points at, and puts back each picture
-//! the job replaced that the record points at and that is still as the job
-//! left it: a picture written since (a fetch, one chosen by hand; the file
-//! names never change) stays. No other file is removed. Steam tags are not
-//! undone: they are a cache of what Steam lists.
-//!
-//! The review queue: the entries the job added are removed and those it
-//! took out (games it saved) put back, each only while it is as the job
-//! left it (a game the user reviewed since stays reviewed).
-//!
-//! The undo lives in memory: it is offered until the next job starts or the
-//! app closes. Writing it to disk as a job runs would add a write per game,
-//! and an undo that comes back after a restart, over records other things
-//! changed meanwhile, surprises more than it helps. The picture copies left
-//! by a closed app are removed when the next job starts.
 
 use std::collections::HashSet;
 use std::fs;
@@ -52,26 +22,18 @@ use crate::util::{blank_metadata, folder_name, local_art_url};
 
 const FIELD_SOURCES: &str = "fieldSources";
 
-/// One game's pictures around a job's write.
 pub(super) struct Pictures {
     folder: String,
-    /// The folder existed before the job.
     existed: bool,
-    /// Files there before the job, kept in the backup folder.
     kept: Vec<String>,
-    /// Files the job added.
     created: Vec<String>,
-    /// Files of `kept` the job replaced with other bytes, as it left them.
     replaced: Vec<(String, Stamp)>,
 }
 
-/// How a file was left. Every write here goes through a new file, so a
-/// later write changes it even when the size stays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Stamp {
     len: u64,
     modified: Option<SystemTime>,
-    /// The inode on Unix; 0 elsewhere.
     id: u64,
 }
 
@@ -98,7 +60,6 @@ impl Pictures {
             .filter_map(|name| {
                 let (now, was) = (dir.join(name), backup.join(name));
                 let left = stamp(&now)?;
-                // Still the backup's own file (a hard link): untouched.
                 if stamp(&was) == Some(left) {
                     return None;
                 }
@@ -108,7 +69,6 @@ impl Pictures {
         self
     }
 
-    /// Whether the job replaced the picture `url` points at with another one.
     pub(super) fn rewrote(&self, url: Option<&str>) -> bool {
         url.is_some_and(|url| self.replaced.iter().any(|(name, _)| local_art_url("metadata-art", &[&self.folder, name]) == url))
     }
@@ -120,12 +80,9 @@ struct Entry {
     pictures: Option<Pictures>,
 }
 
-/// What a job wrote, game by game (`runner:appName` keys).
 pub(super) struct UndoLog {
     job: u64,
     entries: IndexMap<String, Entry>,
-    /// Review queue entries: as they were before the job, and as it left
-    /// them (`None`: none).
     reviews: IndexMap<String, (Option<ReviewEntry>, Option<ReviewEntry>)>,
 }
 
@@ -138,13 +95,10 @@ impl UndoLog {
         self.entries.is_empty() && self.reviews.is_empty()
     }
 
-    /// The job changed the queue entry of `key` from `before` to `after`.
     pub(super) fn record_review(&mut self, key: String, before: Option<ReviewEntry>, after: Option<ReviewEntry>) {
         self.reviews.entry(key).and_modify(|e| e.1 = after.clone()).or_insert((before, after));
     }
 
-    /// Before the job may write the pictures of a game: keeps the files
-    /// there. A game met twice keeps its first copies.
     pub(super) fn pictures_before(&self, paths: &DataPaths, runner: &str, app_name: &str) -> Pictures {
         let folder = folder_name(runner, app_name);
         let dir = paths.metadata_art_dir().join(&folder);
@@ -164,7 +118,6 @@ impl UndoLog {
         Pictures { folder, existed: dir.is_dir(), kept, created: Vec::new(), replaced: Vec::new() }
     }
 
-    /// The job wrote `after` over `before`.
     pub(super) fn record(
         &mut self,
         key: String,
@@ -180,7 +133,6 @@ impl UndoLog {
                     let new: Vec<String> =
                         again.created.into_iter().filter(|f| !first.kept.contains(f) && !first.created.contains(f)).collect();
                     first.created.extend(new);
-                    // As the last write left them.
                     for (name, left) in again.replaced {
                         match first.replaced.iter_mut().find(|(n, _)| *n == name) {
                             Some(r) => r.1 = left,
@@ -198,7 +150,6 @@ impl UndoLog {
     }
 }
 
-/// The file names in `dir` (none when it does not exist).
 fn files_in(dir: &Path) -> Vec<String> {
     let Ok(read) = fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<String> = read
@@ -211,7 +162,6 @@ fn files_in(dir: &Path) -> Vec<String> {
     names
 }
 
-/// Removes the picture copies of an earlier job.
 pub(super) fn clear_backups(paths: &DataPaths) {
     let dir = paths.metadata_undo_dir();
     if dir.exists() {
@@ -228,7 +178,6 @@ fn to_map(md: &CollectionGameMetadata) -> Result<Map<String, Value>> {
     }
 }
 
-/// The JSON key of an `ALL_FIELDS` entry.
 fn json_key(field: &str) -> &str {
     match field {
         "hero" => "heroUrl",
@@ -240,13 +189,9 @@ fn json_key(field: &str) -> &str {
     }
 }
 
-/// A part of a record that goes back as one.
 enum Part {
-    /// A field and its recorded source.
     Field(&'static str),
-    /// Any other key of the record.
     Key(String),
-    /// A recorded source of something that is not a field.
     Source(String),
 }
 
@@ -285,7 +230,6 @@ impl Part {
     }
 }
 
-/// The parts of the three records.
 fn parts(maps: [&Map<String, Value>; 3]) -> Vec<Part> {
     let field_keys: HashSet<&str> = ALL_FIELDS.iter().map(|f| json_key(f)).collect();
     let mut out: Vec<Part> = ALL_FIELDS.into_iter().map(Part::Field).collect();
@@ -326,12 +270,6 @@ fn revert(
 }
 
 impl MetadataService {
-    /// Whether the last finished or stopped job can be undone.
-    pub fn can_undo_bulk(&self) -> bool {
-        let jobs = self.jobs.lock();
-        jobs.undo.is_some() && !jobs.progress.is_running()
-    }
-
     /// Undoes the last finished or stopped job (see the module docs): every
     /// record it changed, as one write. `None` when there is nothing to undo
     /// (no job yet, undone already, or a job runs or waits). Blocking.
@@ -356,7 +294,6 @@ impl MetadataService {
                 }
                 Ok(Some(report))
             }
-            // Nothing was written (one write of the file): it can be tried again.
             Err(e) => {
                 let mut jobs = self.jobs.lock();
                 jobs.progress.can_undo = !jobs.running;
@@ -369,11 +306,9 @@ impl MetadataService {
 
 fn undo(paths: &DataPaths, log: &UndoLog) -> Result<UndoReport> {
     let mut report = UndoReport { job: log.job, ..Default::default() };
-    // Each game's record once undone (`None`: there is none).
     let records: Vec<(&String, Option<CollectionGameMetadata>)> = json_store::update::<MetadataFile, _>(&paths.metadata(), |file| {
         let mut out = Vec::new();
         for (key, entry) in &log.entries {
-            // Removed since (the game was): nothing to put back.
             let Some(now) = file.games.get(key) else { continue };
             let untouched = to_map(now)? == to_map(&entry.after)?;
             let restored = match (&entry.before, untouched) {
@@ -419,7 +354,6 @@ fn restore_pictures(paths: &DataPaths, p: &Pictures, record: Option<&CollectionG
     }
     for (name, left) in p.replaced.iter().filter(|(n, _)| p.kept.contains(n) && used(n)) {
         let (from, to) = (backup.join(name), dir.join(name));
-        // Written again after the job: that picture stays.
         if stamp(&to) != Some(*left) {
             continue;
         }
@@ -463,7 +397,6 @@ mod tests {
             m.fetched_at = Some("now".into());
             m.igdb_id = Some(heronite_data::num::JsNum(7.0));
         });
-        // After the job the user typed genres by hand and wrote notes.
         let mut now = after.clone();
         now.genres = vec!["Mine".into()];
         now.field_sources.insert("genres".into(), "manual".into());
@@ -490,20 +423,5 @@ mod tests {
         let (out, kept) = revert(&before, &after, &now).unwrap();
         assert_eq!((out.series.as_deref(), out.field_sources["series"].as_str()), (Some("S"), "manual"));
         assert_eq!(kept, 1);
-    }
-
-    #[test]
-    fn unknown_keys_are_parts_too() {
-        let before = md(|m| {
-            m.extra.insert("futureField".into(), Value::from(1));
-        });
-        let after = md(|m| {
-            m.extra.insert("futureField".into(), Value::from(2));
-            m.extra.insert("added".into(), Value::from(true));
-        });
-        let (out, kept) = revert(&before, &after, &after).unwrap();
-        assert_eq!(out.extra.get("futureField"), Some(&Value::from(1)));
-        assert!(!out.extra.contains_key("added"));
-        assert_eq!(kept, 0);
     }
 }

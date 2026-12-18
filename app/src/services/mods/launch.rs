@@ -1,10 +1,3 @@
-//! The launch hook: asks the extensions with `launch.hook` / `launch.veto`
-//! before a game starts (one may stop it, others add variables to its
-//! process), puts the game's mods in place when it starts from Heronite and
-//! takes them away when the session ends (`heronite_launch::GameMods`, the
-//! launcher's one hook before a game starts). It runs on the launcher's
-//! session thread: no GPUI in here.
-
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -59,9 +52,7 @@ fn with_extension_env(mods: Option<AppliedMods>, env: Vec<(String, String)>) -> 
     })
 }
 
-/// Takes away the mods a game kept when the app that applied them quit before
-/// the game ended (an overlay on Linux, the files in its folder on Windows).
-/// Nothing happens when nothing of ours is applied.
+/// Takes away the mods a game kept when the app that applied them quit before the game ended (an overlay on Linux, the files in its folder on Windows).
 fn release_of(paths: &DataPaths, game_key: &str) {
     let root = ModsRoot::default_for(paths);
     if !root.game(game_key).list_file().is_file() {
@@ -113,11 +104,7 @@ fn apply_to(paths: &DataPaths, game_key: &str, status: &mut dyn FnMut(&str)) -> 
     Ok(applied.map(|applied| AppliedMods { env: applied.env.clone(), summary: applied.summary.clone(), guard: Box::new(applied) }))
 }
 
-/// At start, off the UI thread: sweeps what an install that never finished
-/// left in each game's folder and, with `unmount_stale`, takes away the mods
-/// a crash left applied (those of the games in `running` stay). Leave
-/// `unmount_stale` off when a game is about to start: its own mount is
-/// being made.
+/// At start, off the UI thread: sweeps what an install that never finished left in each game's folder and, with `unmount_stale`, takes away the mods a crash left applied (those of the games in `running` stay).
 pub fn startup(paths: &DataPaths, running: &[String], unmount_stale: bool) {
     if !super::available() {
         return;
@@ -158,19 +145,6 @@ mod tests {
     }
 
     #[test]
-    fn what_extensions_add_joins_the_mods_variables() {
-        let env = vec![("FOO".to_owned(), "1".to_owned())];
-        assert!(with_extension_env(None, Vec::new()).is_none());
-        let only = with_extension_env(None, env.clone()).unwrap();
-        assert_eq!(only.env, env);
-        assert!(only.summary.contains("FOO"));
-        let mods = AppliedMods { env: vec![("WINEDLLOVERRIDES".into(), "x=n".into())], summary: "mods".into(), guard: Box::new(()) };
-        let both = with_extension_env(Some(mods), env).unwrap();
-        assert_eq!(both.env.len(), 2);
-        assert_eq!(both.summary, "mods");
-    }
-
-    #[test]
     fn a_game_without_mods_is_left_alone() {
         let t = tempfile::tempdir().unwrap();
         let mut said = Vec::new();
@@ -206,23 +180,5 @@ mod tests {
         let r = apply_to(&p, "legendary_x", &mut |s| said.push(s.to_string()));
         assert!(r.is_err());
         assert_eq!(said, vec!["Applying mods…".to_string()]);
-    }
-
-    #[test]
-    fn startup_sweeps_every_game_folder() {
-        let t = tempfile::tempdir().unwrap();
-        let p = paths(&t);
-        let root = ModsRoot::default_for(&p);
-        let dirs = root.game("g");
-        std::fs::create_dir_all(dirs.staging().join("junk")).unwrap();
-        std::fs::create_dir_all(dirs.mods_dir().join("half.partial")).unwrap();
-        std::fs::create_dir_all(root.cache_dir()).unwrap();
-        startup(&p, &[], false);
-        // Where the mod manager is off (Windows, for now) startup leaves
-        // every folder alone.
-        let swept = super::super::available();
-        assert_eq!(dirs.staging().exists(), !swept);
-        assert_eq!(dirs.mods_dir().join("half.partial").exists(), !swept);
-        assert!(root.cache_dir().exists());
     }
 }

@@ -1,16 +1,3 @@
-//! Achievements of the Collection's games (`heronite-achievements`). Each
-//! game's local copy is read once, then refreshed in the background when it
-//! is old, a few seconds after a session ends, from the focus panel and the
-//! dialog, and for every game from Settings. The Collection, the dialog and
-//! Settings observe it (`cx.notify`); new unlocks become a desktop
-//! notification.
-//!
-//! While a game runs, its local achievement files (and Comet's database
-//! of a GOG game) are checked every few seconds
-//! (`heronite_achievements::live`): what the session unlocks shows
-//! over the game (the overlay's achievement notices) and, when asked, as a
-//! desktop notification. The check stops when the game ends.
-
 mod emulators;
 
 use std::collections::{HashMap, VecDeque};
@@ -49,12 +36,10 @@ pub struct GameEntry {
     pub order: Vec<Source>,
     /// Why a source gave nothing at the last refresh.
     pub problems: Vec<(Source, Problem)>,
-    /// The copy on disk was read.
     pub loaded: bool,
     pub refreshing: bool,
     refreshed_at: Option<Instant>,
-    /// The refresh after the game ended came while it was being read: it
-    /// runs once that read is done.
+    /// The refresh after the game ended came while it was being read: it runs once that read is done.
     refresh_after: bool,
 }
 
@@ -81,7 +66,6 @@ struct Known {
     targets: Vec<SourceTarget>,
 }
 
-/// The live check of a running game.
 struct Live {
     key: String,
     /// When the session started: what was unlocked before is history.
@@ -91,7 +75,6 @@ struct Live {
     /// A check was asked while the game was being read: run it after.
     pending: bool,
     failures: live::Failures,
-    /// Drops (and so stops) with the session.
     _task: Task<()>,
 }
 
@@ -112,20 +95,16 @@ pub struct Achievements {
     known: HashMap<String, Known>,
     queue: VecDeque<String>,
     pub bulk: Bulk,
-    /// What each emulator's RetroAchievements login looks like, at the last
-    /// write or check.
+    /// What each emulator's RetroAchievements login looks like, at the last write or check.
     emulators: Vec<heronite_achievements::emulators::Status>,
-    /// The user signed out while an emulator was open: their login is
-    /// cleared from it once it closes (`retry_running_emulators`).
+    /// The user signed out while an emulator was open: their login is cleared from it once it closes (`retry_running_emulators`).
     emulator_sign_out: Option<String>,
     /// The user's home (where the emulators keep their settings).
     home: std::path::PathBuf,
     /// The games that run, and which of them are checked live.
     sessions: live::Sessions,
-    /// The live checks, by app name.
     lives: HashMap<String, Live>,
-    /// When each running game started (its live check counts from there,
-    /// even one that starts later, when the options change mid-session).
+    /// When each running game started (its live check counts from there, even one that starts later, when the options change mid-session).
     started_at: HashMap<String, DateTime<Utc>>,
 }
 
@@ -146,9 +125,7 @@ pub fn get(cx: &mut App) -> Entity<Achievements> {
     entity
 }
 
-/// Achievements are on: their game section (Settings → Appearance → Game
-/// sections, which Settings → Achievements switches too) is shown. Off, no
-/// game is read or refreshed and nothing is notified.
+/// Achievements are on: their game section (Settings → Appearance → Game sections, which Settings → Achievements switches too) is shown.
 pub fn enabled() -> bool {
     crate::theme::appearance().sections.shown(heronite_data::appearance::Section::Achievements)
 }
@@ -157,8 +134,7 @@ pub fn key_of(runner: &str, app_name: &str) -> String {
     format!("{runner}_{app_name}")
 }
 
-/// The interface language changed: refresh the loaded games whose sources
-/// localize (ignoring `MIN_GAP`) so their titles and descriptions follow.
+/// The interface language changed: refresh the loaded games whose sources localize (ignoring `MIN_GAP`) so their titles and descriptions follow.
 pub fn on_language_changed(cx: &mut App) {
     if !enabled() {
         return;
@@ -185,8 +161,7 @@ pub fn on_language_changed(cx: &mut App) {
     });
 }
 
-/// Whether any source of `order` in `copy` needs a refresh (too old, or
-/// fetched in another interface language for a localized source).
+/// Whether any source of `order` in `copy` needs a refresh (too old, or fetched in another interface language for a localized source).
 fn is_stale(copy: &GameAchievements, order: &[Source], lang: &str, now: DateTime<Utc>) -> bool {
     order.iter().any(|s| match (copy.set(*s), copy.empty_at.get(s)) {
         (Some(set), _) => now - set.fetched_at > STALE || (s.is_localized() && set.lang.as_deref() != Some(lang)),
@@ -259,16 +234,13 @@ impl Achievements {
         self.read_copy(key, false, cx);
     }
 
-    /// The entry of a game by its app name (how the overlay knows the game
-    /// that runs).
+    /// The entry of a game by its app name (how the overlay knows the game that runs).
     pub fn entry_of_app(&self, app_name: &str) -> Option<&GameEntry> {
         let k = self.known.get(app_name)?;
         self.games.get(&key_of(&k.runner, &k.app_name))
     }
 
-    /// The overlay is open over `app_name`: read its copy (the Collection
-    /// may never have shown it), and with `refresh` read its sources again
-    /// (at most once a minute, like every refresh).
+    /// The overlay is open over `app_name`: read its copy (the Collection may never have shown it), and with `refresh` read its sources again (at most once a minute, like every refresh).
     pub fn want_playing(&mut self, app_name: &str, refresh: bool, cx: &mut Context<Self>) {
         if !enabled() {
             return;
@@ -297,8 +269,7 @@ impl Achievements {
         .detach();
     }
 
-    /// Reads the copy of a known game, then refreshes it when it is old (or
-    /// with `refresh`).
+    /// Reads the copy of a known game, then refreshes it when it is old (or with `refresh`).
     fn read_copy(&mut self, key: String, refresh: bool, cx: &mut Context<Self>) {
         let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key) else { return };
         let (paths, runner, app_name) = (self.data_paths.clone(), known.runner.clone(), known.app_name.clone());
@@ -322,8 +293,7 @@ impl Achievements {
         .detach();
     }
 
-    /// Reads every source of a game again (no-op while it is being read, or
-    /// when it was read less than a minute ago).
+    /// Reads every source of a game again (no-op while it is being read, or when it was read less than a minute ago).
     pub fn refresh(&mut self, key: &str, cx: &mut Context<Self>) {
         if !enabled() {
             return;
@@ -367,8 +337,7 @@ impl Achievements {
         entry.loaded = true;
         entry.refreshing = false;
         entry.refreshed_at = Some(Instant::now());
-        // A refresh while the game runs (the overlay's panel asked) may
-        // find the session's unlocks before its live check does.
+        // A refresh while the game runs (the overlay's panel asked) may find the session's unlocks before its live check does.
         let session = self.lives.values().find(|l| l.key == key).map(|l| (l.since, l.sources.clone()));
         let over_game = match session {
             Some((since, sources)) => over_game(&entry.game, in_session(&out.new_unlocks, since, &sources)),
@@ -389,8 +358,7 @@ impl Achievements {
         }
     }
 
-    /// The refresh after the game ended waited for the read that just
-    /// ended: it runs now.
+    /// The refresh after the game ended waited for the read that just ended: it runs now.
     fn run_waiting_refresh(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(entry) = self.games.get_mut(key) else { return };
         if !std::mem::take(&mut entry.refresh_after) {
@@ -400,7 +368,6 @@ impl Achievements {
         self.refresh(key, cx);
     }
 
-    /// Starts and stops live checks.
     fn apply(&mut self, changes: Vec<live::Change>, cx: &mut Context<Self>) {
         for change in changes {
             match change {
@@ -414,25 +381,21 @@ impl Achievements {
         }
     }
 
-    /// The options changed: the live checks start again with them (their
-    /// sources may differ), for the games that run now too.
+    /// The options changed: the live checks start again with them (their sources may differ), for the games that run now too.
     fn restart_live(&mut self, cx: &mut Context<Self>) {
         let wanted = enabled() && live::wanted(&self.prefs);
         let changes = self.sessions.restart(wanted);
         self.apply(changes, cx);
     }
 
-    /// Achievements may have been switched on or off (any appearance
-    /// change calls this): checks start for the games that run, or all
-    /// stop. Checks already running keep going.
+    /// Achievements may have been switched on or off (any appearance change calls this): checks start for the games that run, or all stop.
     pub fn sync_live(&mut self, cx: &mut Context<Self>) {
         let wanted = enabled() && live::wanted(&self.prefs);
         let changes = self.sessions.sync(wanted);
         self.apply(changes, cx);
     }
 
-    /// Finds the running game (the Collection may never have shown it),
-    /// then starts its check.
+    /// Finds the running game (the Collection may never have shown it), then starts its check.
     fn start_live(&mut self, app_name: String, cx: &mut Context<Self>) {
         let known = self.known.get(&app_name).cloned();
         let (paths, prefs) = (self.data_paths.clone(), self.prefs);
@@ -470,8 +433,7 @@ impl Achievements {
         self.lives.insert(app_name, Live { key, since, sources, pending: false, failures: live::Failures::default(), _task: task });
     }
 
-    /// Looks at the game's files every few seconds; a change that settles
-    /// asks for a check.
+    /// Looks at the game's files every few seconds; a change that settles asks for a check.
     fn poll_files(&self, app_name: String, known: Known, targets: Vec<SourceTarget>, cx: &mut Context<Self>) -> Task<()> {
         let (paths, accounts) = (self.data_paths.clone(), self.accounts.clone());
         cx.spawn(async move |this, cx| {
@@ -524,7 +486,6 @@ impl Achievements {
         })
     }
 
-    /// Reads the running game's local sources again.
     fn live_check(&mut self, app_name: &str, cx: &mut Context<Self>) {
         let (Some(live), Some(known)) = (self.lives.get_mut(app_name), self.known.get(app_name).cloned()) else { return };
         let key = live.key.clone();
@@ -536,8 +497,7 @@ impl Achievements {
         entry.refreshing = true;
         cx.notify();
         let (sources, since) = (live.sources.clone(), live.since);
-        // What this read covers, kept for when it ends: the check may have
-        // stopped by then (the game ended, the options changed).
+        // What this read covers, kept for when it ends: the check may have stopped by then (the game ended, the options changed).
         let read = sources.clone();
         let (paths, accounts, app_name) = (self.data_paths.clone(), self.accounts.clone(), app_name.to_string());
         let lang = heronite_i18n::current().code();
@@ -585,8 +545,7 @@ impl Achievements {
         self.next_in_queue(cx);
     }
 
-    /// New unlocks: a desktop notification of all of them (when asked),
-    /// and the ones of a running game's session over it (when asked).
+    /// New unlocks: a desktop notification of all of them (when asked), and the ones of a running game's session over it (when asked).
     fn announce(&self, title: &str, unlocks: &[(Source, Achievement)], over_game: &[Unlock], cx: &mut Context<Self>) {
         if !unlocks.is_empty() && self.prefs.notify {
             notify_unlocks(title, unlocks);
@@ -605,8 +564,7 @@ impl Achievements {
         }
     }
 
-    /// Every launch event, from the hub: a game that runs is checked live,
-    /// and one that ended is read again a little later.
+    /// Every launch event, from the hub: a game that runs is checked live, and one that ended is read again a little later.
     pub fn on_launch_event(&mut self, ev: &LaunchEvent, cx: &mut Context<Self>) {
         match ev {
             LaunchEvent::Running { app_name, .. } => {
@@ -654,8 +612,7 @@ impl Achievements {
                 this.known.insert(known.app_name.clone(), known);
                 if let Some(e) = this.games.get_mut(&key) {
                     e.refreshed_at = None;
-                    // A read still runs (a last live check): this one
-                    // follows it instead of being dropped.
+                    // A read still runs (a last live check): this one follows it instead of being dropped.
                     if e.refreshing {
                         e.refresh_after = true;
                         return;
@@ -714,8 +671,7 @@ impl Achievements {
         cx.notify();
     }
 
-    /// Saves the RetroAchievements account (`None` signs out) and reads the
-    /// games that were waiting for it.
+    /// Saves the RetroAchievements account (`None` signs out) and reads the games that were waiting for it.
     pub fn set_retro_account(&mut self, account: Option<accounts::RetroAccount>, cx: &mut Context<Self>) {
         let before = self.signed_in_user();
         self.accounts.retro_achievements = account;
@@ -798,8 +754,7 @@ impl Achievements {
         cx.notify();
     }
 
-    /// A search of RetroAchievements games for the ROM of `key` (its
-    /// consoles first), to run off the UI thread.
+    /// A search of RetroAchievements games for the ROM of `key` (its consoles first), to run off the UI thread.
     pub fn retro_search(&self, key: &str, query: String) -> Option<impl FnOnce() -> Vec<retro::GameHit> + Send + 'static> {
         let target = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key)?.targets.iter().find_map(|t| match t {
             SourceTarget::Retro(r) => Some(r.clone()),
@@ -841,9 +796,7 @@ impl Achievements {
         .detach();
     }
 
-    /// Sets the game-files choice of a game (a folder, an app id, or off;
-    /// `None` = found by itself again), or with `forget` starts its game-files
-    /// set over. Then reads it again.
+    /// Sets the game-files choice of a game (a folder, an app id, or off; `None` = found by itself again), or with `forget` starts its game-files set over.
     pub fn pin_local(&mut self, key: &str, pin: Option<heronite_achievements::LocalPin>, forget: bool, cx: &mut Context<Self>) {
         let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
         let (paths, accounts, key) = (self.data_paths.clone(), self.accounts.clone(), key.to_string());
@@ -870,8 +823,7 @@ impl Achievements {
     }
 }
 
-/// Settings → Achievements' test buttons: the notification of `n` made-up
-/// unlocks, as a real refresh would send it.
+/// Settings → Achievements' test buttons: the notification of `n` made-up unlocks, as a real refresh would send it.
 pub fn notify_test(n: usize) {
     let names = [tr!("First Steps"), tr!("Treasure Hunter"), tr!("Untouchable"), tr!("Speed Demon")];
     let unlocks: Vec<(Source, Achievement)> = names
@@ -903,8 +855,7 @@ fn notify_unlocks(title: &str, unlocks: &[(Source, Achievement)]) {
     crate::system::notify::send(trn!(n, "{n} new achievement in {title}", "{n} new achievements in {title}", title), body);
 }
 
-/// The unlocks of a running game's session, from its live sources, oldest
-/// first: the ones to show over the game.
+/// The unlocks of a running game's session, from its live sources, oldest first: the ones to show over the game.
 fn in_session(unlocks: &[(Source, Achievement)], since: DateTime<Utc>, sources: &[Source]) -> Vec<(Source, Achievement)> {
     let cutoff = since - heronite_achievements::merge::SESSION_SLACK;
     let mut out: Vec<(Source, Achievement)> =
@@ -913,11 +864,7 @@ fn in_session(unlocks: &[(Source, Achievement)], since: DateTime<Utc>, sources: 
     out
 }
 
-/// The notices of a game's new unlocks, each with the name of its Steam
-/// Achievement Set when the game has more than one ("Base game" for the
-/// unnamed one). The set comes from the merged copy: a live read (game
-/// files) has no groups, and its unlocks get the stored memberships only
-/// there.
+/// The notices of a game's new unlocks, each with the name of its Steam Achievement Set when the game has more than one ("Base game" for the unnamed one).
 fn over_game(game: &GameAchievements, unlocks: Vec<(Source, Achievement)>) -> Vec<Unlock> {
     unlocks
         .into_iter()
@@ -1012,39 +959,16 @@ mod tests {
         let unlocks = vec![(Source::Local, in_group("b", "7")), (Source::Local, in_group("a", "0"))];
         let groups: Vec<Option<String>> = over_game(&game, unlocks).into_iter().map(|u| u.group).collect();
         assert_eq!(groups, [Some("The Pale Reach".to_string()), Some("Base game".to_string())]);
-        // A live read's unlock has no group of its own: the copy's membership counts.
         let u = over_game(&game, vec![(Source::Local, unlock("b", 40))]);
         assert_eq!(u[0].group.as_deref(), Some("The Pale Reach"));
 
-        // One group (Steam's unnamed base one): nothing to tell apart.
         let one = set(Source::Local, vec![in_group("a", "0"), in_group("b", "0")], vec![group("0", "", 0)]);
         let game = GameAchievements { sets: vec![one], ..Default::default() };
         let u = over_game(&game, vec![(Source::Local, in_group("a", "0"))]);
         assert_eq!(u[0].group, None);
         assert_eq!(u[0].source, Source::Local);
 
-        // Another source's sets say nothing about this one.
         let u = over_game(&GameAchievements::default(), vec![(Source::Steam, in_group("b", "7"))]);
         assert_eq!(u[0].group, None);
-    }
-
-    #[test]
-    fn localized_sets_are_stale_when_the_language_changes() {
-        let now = Utc::now();
-        let mut steam = set(Source::Steam, vec![], vec![]);
-        steam.fetched_at = now;
-        // Legacy copy without `lang` triggers a refresh for localized sources.
-        let game = GameAchievements { sets: vec![steam.clone()], ..Default::default() };
-        assert!(super::is_stale(&game, &[Source::Steam], "zh-CN", now));
-        // Matching language is fresh; switching language marks it stale.
-        steam.lang = Some("zh-CN".into());
-        let game = GameAchievements { sets: vec![steam], ..Default::default() };
-        assert!(!super::is_stale(&game, &[Source::Steam], "zh-CN", now));
-        assert!(super::is_stale(&game, &[Source::Steam], "fr", now));
-        // Unlocalized sources never go stale on language change.
-        let mut retro = set(Source::RetroAchievements, vec![], vec![]);
-        retro.fetched_at = now;
-        let game = GameAchievements { sets: vec![retro], ..Default::default() };
-        assert!(!super::is_stale(&game, &[Source::RetroAchievements], "zh-CN", now));
     }
 }

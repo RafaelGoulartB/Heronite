@@ -12,7 +12,6 @@
   "Linux programs do not run on Windows": "Linux 程序无法在 Windows 上运行",
   "Maximize": "最大化",
   "Minimize": "最小化",
-  "Runs the program from its folder.": "从程序所在的文件夹运行该程序。",
   "This shortcut does not start a program. Choose the program it opens instead.": "此快捷方式不会启动程序。请改为选择它打开的程序。",
   "What Steam adds to the game's command, however the game starts (Properties → General in Steam), like -novid or -dx11.": "无论游戏如何启动，Steam 都会追加到游戏命令后的内容（Steam 中“属性 → 常规”），例如 -novid 或 -dx11。",
   "Windows or browser": "Windows 或浏览器",

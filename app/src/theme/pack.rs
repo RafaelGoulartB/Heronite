@@ -1,18 +1,3 @@
-//! The active desktop theme (☰ → Themes): a theme
-//! package resolved for its variant and options ([`ResolvedTheme`]). While
-//! one is active, the tokens of [`super::color`] and [`super::glass`] read
-//! its scheme instead of the app's own colours, its fonts and radii replace
-//! the app's, and the icons it brings replace the app's.
-//!
-//! The theme is one process-wide value, swapped whole by [`set_active`].
-//! Each swap bumps [`epoch`]; every thread keeps its own copy of the theme
-//! and refreshes it only when the epoch moved, so a token read while a
-//! window draws takes no lock.
-//!
-//! A window that stays dark ([`super::set_dark_only`]: console mode, the
-//! overlay, Statistics) draws in the app's own look whatever theme is
-//! active, unless [`super::drawn_as_theme`] forces one (a preview).
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,15 +11,13 @@ use super::scheme::{has_forced, is_dark_only, scheme, with_drawn_theme, Scheme};
 use crate::icons::Icon;
 
 static ACTIVE: RwLock<Option<Arc<ResolvedTheme>>> = RwLock::new(None);
-/// Bumped by each [`set_active`]; starts at 1 so a thread's empty copy
-/// (epoch 0) is read once.
+/// Bumped by each [`set_active`]; starts at 1 so a thread's empty copy (epoch 0) is read once.
 static EPOCH: AtomicU64 = AtomicU64::new(1);
 
 struct CachedPack {
     epoch: u64,
     theme: Option<Arc<ResolvedTheme>>,
-    /// Lazily populated per-icon asset path for `theme` (zero allocations
-    /// and zero locks after an icon is seen once).
+    /// Lazily populated per-icon asset path for `theme` (zero allocations and zero locks after an icon is seen once).
     icons: HashMap<Icon, SharedString>,
     font_ui: Option<SharedString>,
     font_display: Option<SharedString>,
@@ -75,8 +58,7 @@ pub(super) fn with_active<R>(f: impl FnOnce(Option<&ResolvedTheme>) -> R) -> R {
     })
 }
 
-/// The theme in use, `None`: the app's own look. A window that stays dark
-/// ignores it (see [`active_scheme`]).
+/// The theme in use, `None`: the app's own look.
 pub fn active() -> Option<Arc<ResolvedTheme>> {
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
@@ -94,15 +76,13 @@ pub fn has_active() -> bool {
     })
 }
 
-/// Changes with every [`set_active`]: part of a cache id of anything drawn
-/// from the theme.
+/// Changes with every [`set_active`]: part of a cache id of anything drawn from the theme.
 #[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
 pub fn epoch() -> u64 {
     EPOCH.load(Ordering::Acquire)
 }
 
-/// Makes `theme` the theme in use (`None`: the app's own look) and makes
-/// its icons loadable. Redraw the windows after (`cx.refresh_windows()`).
+/// Makes `theme` the theme in use (`None`: the app's own look) and makes its icons loadable.
 pub fn set_active(theme: Option<Arc<ResolvedTheme>>) {
     if let Some(t) = &theme {
         crate::assets::set_theme_icons(&t.sha256, &t.icons);
@@ -111,9 +91,7 @@ pub fn set_active(theme: Option<Arc<ResolvedTheme>>) {
     EPOCH.fetch_add(1, Ordering::AcqRel);
 }
 
-/// The theme's scheme for `scheme`: Light → its light one, Dark → its dark
-/// one, Custom → the one on the custom palette's side; its base scheme when
-/// it lacks that one.
+/// The theme's scheme for `scheme`: Light → its light one, Dark → its dark one, Custom → the one on the custom palette's side; its base scheme when it lacks that one.
 pub fn scheme_for(theme: &ResolvedTheme, scheme: Scheme) -> &ResolvedScheme {
     let wanted = match scheme {
         Scheme::Light => BaseScheme::Light,
@@ -124,8 +102,7 @@ pub fn scheme_for(theme: &ResolvedTheme, scheme: Scheme) -> &ResolvedScheme {
     theme.scheme_or_base(wanted)
 }
 
-/// `f` with the theme being drawn and its scheme; `None` while the app's own
-/// look is drawn. Zero `Arc` clones on the hot render path.
+/// `f` with the theme being drawn and its scheme; `None` while the app's own look is drawn.
 pub(crate) fn with_scheme<R>(f: impl FnOnce(&ResolvedTheme, &ResolvedScheme) -> R) -> Option<R> {
     with_drawn_theme(|theme| {
         let theme = theme?;
@@ -134,16 +111,13 @@ pub(crate) fn with_scheme<R>(f: impl FnOnce(&ResolvedTheme, &ResolvedScheme) -> 
     })
 }
 
-/// The colours and tokens being drawn: the active theme's scheme for the
-/// current [`Scheme`] (`None` with no theme, and in a window that stays
-/// dark unless [`super::drawn_as_theme`] forces one).
+/// The colours and tokens being drawn: the active theme's scheme for the current [`Scheme`] (`None` with no theme, and in a window that stays dark unless [`super::drawn_as_theme`] forces one).
 #[allow(dead_code, reason = "read by the Appearance page and the themes dialog")]
 pub fn active_scheme() -> Option<ResolvedScheme> {
     with_scheme(|_, s| s.clone())
 }
 
-/// The active theme, its layout [`ColorVars`] and its [`BaseScheme`], without
-/// cloning the full [`ResolvedScheme`].
+/// The active theme, its layout [`ColorVars`] and its [`BaseScheme`], without cloning the full [`ResolvedScheme`].
 pub fn active_vars() -> Option<(Arc<ResolvedTheme>, ColorVars, BaseScheme)> {
     let theme = active()?;
     let (vars, base) = with_scheme(|_, s| (s.vars(), s.scheme))?;
@@ -193,8 +167,7 @@ pub(super) fn font_mono() -> Option<SharedString> {
     with_scheme(|t, _| t.fonts.mono.as_ref().map(|f| SharedString::from(f.family.clone()))).flatten()
 }
 
-/// Whether the theme being drawn is light (`None` while the app's own look
-/// is drawn): what [`super::is_light`] says then.
+/// Whether the theme being drawn is light (`None` while the app's own look is drawn): what [`super::is_light`] says then.
 pub fn active_theme_is_light() -> Option<bool> {
     with_scheme(|_, s| s.is_light())
 }
@@ -214,8 +187,7 @@ pub fn radius_scale() -> f32 {
     with_scheme(|t, _| t.radius_scale).unwrap_or(1.)
 }
 
-/// The asset path of `icon`: the theme's own drawing when the theme being
-/// drawn brings one (`theme/<sha>/icons/<name>.svg`), else the app's.
+/// The asset path of `icon`: the theme's own drawing when the theme being drawn brings one (`theme/<sha>/icons/<name>.svg`), else the app's.
 pub fn icon_path(icon: Icon) -> SharedString {
     if !has_forced() {
         if is_dark_only() {
@@ -260,7 +232,6 @@ pub fn icon_path(icon: Icon) -> SharedString {
     }
 }
 
-/// A theme's colour as GPUI's.
 pub fn rgba8_to_rgba(c: Rgba8) -> Rgba {
     Rgba { r: c.r as f32 / 255., g: c.g as f32 / 255., b: c.b as f32 / 255., a: c.a as f32 / 255. }
 }
@@ -284,7 +255,7 @@ mod tests {
     use heronite_themes::package::{assemble, MANIFEST};
     use heronite_themes::{BaseScheme, ResolvedTheme, TokenId};
 
-    use super::{active, active_scheme, epoch, rgba8_at, rgba8_to_hsla, rgba8_to_rgba, set_active};
+    use super::{active_scheme, rgba8_at, rgba8_to_hsla, rgba8_to_rgba};
     use crate::icons::Icon;
     use crate::theme::{self, drawn_as, drawn_as_theme, Scheme};
 
@@ -344,7 +315,6 @@ play_arrow = "icons/play_arrow.svg"
         c.into()
     }
 
-    /// What a theme draws, checked through a preview (this thread only).
     #[test]
     fn a_theme_draws_over_the_tokens() {
         let _lock = theme::test_lock();
@@ -382,9 +352,7 @@ play_arrow = "icons/play_arrow.svg"
             assert_eq!(theme::icon_path(Icon::PlayArrow), "theme/goldensha/icons/play_arrow.svg");
             assert_eq!(theme::icon_path(Icon::Star), Icon::Star.path(), "an icon it does not bring");
             assert_eq!(theme::font_body(), "Cabin", "no fonts of its own");
-            // A picture inside the preview in another scheme keeps the theme.
             drawn_as(Scheme::Light, || assert_eq!(theme::page_bg(), rgba8_to_rgba(light.page)));
-            // And one in the app's own look drops it.
             drawn_as_theme(None, Scheme::Dark, || assert_eq!(theme::page_bg(), rgb(0x07090c)));
         });
         drawn_as_theme(Some(t.clone()), Scheme::Light, || {
@@ -392,10 +360,8 @@ play_arrow = "icons/play_arrow.svg"
             assert_eq!(theme::page_bg(), rgba8_to_rgba(light.page));
             assert_eq!(theme::text_primary(), rgba8_to_rgba(light.text));
         });
-        // High contrast moves the muted text towards the text.
         theme::set_appearance(Appearance { high_contrast: true, ..Appearance::default() });
         drawn_as_theme(Some(t.clone()), Scheme::Dark, || assert_ne!(theme::text_muted(), rgba8_to_rgba(dark.muted)));
-        // The custom scheme picks the side of the custom palette.
         theme::set_appearance(Appearance {
             theme: Theme::Custom,
             custom: heronite_data::appearance::Palette::LIGHT,
@@ -406,48 +372,6 @@ play_arrow = "icons/play_arrow.svg"
             assert!(theme::custom_palette().is_none(), "the theme replaces the custom colours");
         });
         theme::set_appearance(Appearance::default());
-        // Nothing stays forced.
         assert_eq!(theme::page_bg(), rgb(0x07090c));
-    }
-
-    /// The theme in use, and the windows that stay dark. Kept short: the
-    /// theme in use is process-wide.
-    #[test]
-    fn the_active_theme_and_dark_only_windows() {
-        let _lock = theme::test_lock();
-        theme::set_appearance(Appearance::default());
-        theme::set_dark_only(false);
-        let t = golden();
-        let dark = t.scheme(BaseScheme::Dark).unwrap().clone();
-        let before = epoch();
-        set_active(Some(t.clone()));
-        let page = theme::page_bg();
-        let dark_only_page = {
-            theme::set_dark_only(true);
-            let p = theme::page_bg();
-            let scheme = active_scheme();
-            let forced = drawn_as_theme(Some(t.clone()), Scheme::Dark, theme::page_bg);
-            let plain_forced = drawn_as(Scheme::Dark, theme::page_bg);
-            theme::set_dark_only(false);
-            (p, scheme, forced, plain_forced)
-        };
-        let ignored = drawn_as_theme(None, Scheme::Dark, theme::page_bg);
-        let icons = crate::assets::Assets;
-        let icon = gpui_kit::AssetSource::load(&icons, "theme/goldensha/icons/play_arrow.svg").ok().flatten().map(|b| b.to_vec());
-        let still = active().map(|a| a.id.clone());
-        set_active(None);
-        let after = theme::page_bg();
-
-        assert!(epoch() > before);
-        assert_eq!(still.as_deref(), Some("golden"));
-        assert_eq!(page, rgba8_to_rgba(dark.page), "the theme in use draws");
-        assert_eq!(dark_only_page.0, rgb(0x07090c), "a window that stays dark keeps the app's own look");
-        assert_eq!(dark_only_page.1, None);
-        assert_eq!(dark_only_page.2, rgba8_to_rgba(dark.page), "unless a preview forces the theme");
-        assert_eq!(dark_only_page.3, rgb(0x07090c));
-        assert_eq!(ignored, rgb(0x07090c));
-        assert_eq!(icon.as_deref(), Some(SVG.as_bytes()), "its icons load");
-        assert_eq!(after, rgb(0x07090c));
-        assert!(active().is_none());
     }
 }

@@ -1,30 +1,3 @@
-//! Settings → Console mode, in three views:
-//! - Home (`home.rs`): the themes as cards with a picture of each, the
-//!   theme in use with a few quick changes beside its picture, and the
-//!   startup options of this PC;
-//! - the editor (`editor.rs`, a studio in a wide window): every option of
-//!   the theme in use in the groups of the console's Customize panel, each
-//!   with a ↺ while it differs from the theme it started from, a search
-//!   across them, Undo / Redo, and beside them the live picture of the
-//!   screen being changed with the theme's name, author, description and
-//!   version;
-//! - New theme (`editor.rs`): where to start from and a name;
-//! - Get more themes (`packages.rs`): the console themes of the Heronite
-//!   list, to install; a theme package chosen or dropped is shown there
-//!   or on Home before it is installed.
-//!
-//! The options are the console rows of `console::theme_rows`, drawn here as
-//! cards (`form.rs`) and on the TV as one list, so each is written once; the
-//! tabs, shelves and menu have their own editors (`editors.rs`, `thumbs.rs`),
-//! the colours theirs (`colours.rs`: sets, pickers, contrast), a theme file
-//! is looked at before it is imported (`import.rs`) and the pictures are
-//! drawn by `preview/`.
-//!
-//! The state exists only once the section was shown: a user who never opens
-//! it reads no `console.json` and no library for it. Every change goes
-//! through `console::themes::update`, which saves off the UI thread and
-//! updates the console on screen.
-
 mod colours;
 mod editor;
 mod editors;
@@ -57,7 +30,6 @@ use crate::services::widgets::Covers;
 use crate::ui::controls::{caption, card, card_box};
 use crate::ui::fields::new_input;
 
-/// Which of the section's views is on screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum View {
     Home,
@@ -69,54 +41,32 @@ pub(super) enum View {
 pub struct State {
     pub(super) theme: ThemeState,
     pub(super) fields: HashMap<String, form::Field>,
-    /// The select whose list is open.
     pub(super) open: Option<String>,
-    /// Name, author, description and version of the theme being saved or created.
     pub(super) name: Entity<InputState>,
     pub(super) author: Entity<InputState>,
     pub(super) description: Entity<InputState>,
     pub(super) version: Entity<InputState>,
-    /// The saved theme whose details the fields hold (`Some("")`: a theme
-    /// not saved yet, so they start empty).
     pub(super) details_of: Option<String>,
-    /// The editor's search across every group.
     pub(super) search: Entity<InputState>,
-    /// What the editor's picture shows.
     pub(super) screen: Shown,
-    /// The colour whose picker is open (a row id: `colors.text`,
-    /// `interface.accent`), and the picker.
     pub(super) colour_open: Option<String>,
     pub(super) picker: Option<Entity<crate::ui::colour_picker::ColourPicker>>,
-    /// The gallery of themes on Home: its row, which themes it shows, and
-    /// whether it should bring the theme in use into view (opened, filtered).
     pub(super) gallery: ScrollHandle,
     pub(super) gallery_filter: home::Gallery,
     pub(super) reveal: bool,
-    /// The gallery sliding to another page.
     pub(super) slide: home::SlideCell,
-    /// A theme file read and shown before it is imported.
     pub(super) importing: Option<import::Import>,
-    /// A console theme package read and shown before it is installed.
     pub(super) installing: Option<packages::Installing>,
-    /// Get more themes: the list and its pictures.
     pub(super) online: packages::Online,
     pub(super) view: View,
-    /// A theme clicked while the one in use has changes no saved theme
-    /// holds: it waits for "Switch anyway".
     pub(super) pending: Option<String>,
-    /// The saved theme whose delete waits for a second click.
     pub(super) confirm_delete: Option<String>,
-    /// The editor's group of cards (an index of `theme_rows::PANEL`).
     pub(super) group: usize,
-    /// New theme: the id of the theme it starts from (`None` = the one in use).
     pub(super) start_from: Option<String>,
-    /// The games whose art the pictures use.
     samples: Vec<preview::Sample>,
-    /// The pictures' textures, freed while the section is not on screen.
     covers: Option<Covers>,
 }
 
-/// The screen of the theme the editor's picture shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Shown {
     Tab(usize),
@@ -164,8 +114,6 @@ impl State {
     }
 }
 
-/// A console theme package handed over before the section shows
-/// ([`request_package`]).
 struct PendingPackage(PathBuf);
 impl Global for PendingPackage {}
 
@@ -175,9 +123,6 @@ pub(super) fn request_package(path: PathBuf, cx: &mut App) {
     cx.set_global(PendingPackage(path));
 }
 
-/// The section is on screen: creates the state (once) and reads the saved
-/// themes and the library's names for the pickers, off the UI thread; a
-/// package handed over goes to the installer.
 pub(super) fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     create(d, window, cx);
     if cx.has_global::<PendingPackage>() {
@@ -247,7 +192,7 @@ fn create(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPa
 
 /// The Collection handed over its library: the pictures pick their games again.
 pub(super) fn library_changed(d: &mut SettingsPage) {
-    let samples = d.storage.library_art().map(|(lib, chains, stages, wide)| preview::samples(lib, chains, stages, wide));
+    let samples = d.storage.library_art().map(|(lib, art)| preview::samples(lib, art));
     if let (Some(s), Some(samples)) = (d.console_mode.as_mut(), samples) {
         s.samples = samples;
     }
@@ -329,8 +274,7 @@ impl Host for SettingsPage {
 }
 
 /// Runs an outcome of a row (a click on the desktop, a press on the TV) and
-/// shows an error the way the other sections do. The editor's picture turns
-/// to the screen the option changes.
+/// shows an error the way the other sections do.
 pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, cx: &mut Context<SettingsPage>) {
     if matches!(&outcome, Outcome::Changed(id, _) if id.as_ref() == "bg-animated") {
         super::appearance::console_apply(d, outcome, window, cx);
@@ -393,8 +337,7 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
 }
 
 /// The cards of `cards` as the desktop draws them: the editors of the lists,
-/// the other options as rows. Options that no tab of the theme uses are left
-/// out; `hidden` counts them.
+/// the other options as rows.
 pub(super) fn cards(d: &mut SettingsPage, cards: &[Card], window: &mut Window, cx: &mut Context<SettingsPage>) -> (Div, usize) {
     let mut col = div().flex().flex_col().gap(px(12.));
     let mut hidden = 0;
@@ -426,9 +369,6 @@ pub(super) fn cards(d: &mut SettingsPage, cards: &[Card], window: &mut Window, c
     (col, hidden)
 }
 
-/// Whether the desktop shows the option row `r`: options no tab uses are
-/// left out, the focus colour's picker stands for its hex row, and the
-/// picture's file matters only while the picture is the theme's own.
 pub(super) fn shows(r: &Row, theme: &heronite_data::console_theme::ConsoleTheme) -> bool {
     let own_picture = theme.background.source == heronite_data::console_theme::BackgroundSource::Image;
     theme_rows::applies(&r.id, theme) && r.id.as_ref() != "interface.accent_hex" && (own_picture || r.id.as_ref() != "background.image")
@@ -439,7 +379,6 @@ pub(super) fn column_width(window: &Window) -> f32 {
     room(window).clamp(480., 880.)
 }
 
-/// The editor's column is wider: the options and the picture side by side.
 pub(super) const STUDIO_MAX_W: f32 = 1720.;
 
 /// The window's room for the editor's column.
@@ -480,7 +419,6 @@ pub(super) fn console_rows(d: &SettingsPage) -> Vec<Row> {
     }
 }
 
-/// A tab moved up or removed (its rows are named by its place).
 #[derive(Clone, Copy)]
 enum TabMove {
     Up(usize),
@@ -553,7 +491,6 @@ fn group_tabs(rows: Vec<Row>) -> Vec<Row> {
         match tab_of(&r.id) {
             Some(n) => {
                 if current.as_deref() != Some(n.as_str()) {
-                    // The heading before the tab's rows becomes its group.
                     if out.last().is_some_and(|h| h.value == crate::console::list::Value::Header) {
                         out.pop();
                     }
@@ -577,7 +514,6 @@ fn group_tabs(rows: Vec<Row>) -> Vec<Row> {
             }
         }
     }
-    // The group says the tab's name, layout and games.
     for i in 0..out.len() {
         if out[i].parent.is_none() && out[i].id.starts_with("tab.") && i + 1 < out.len() && out[i + 1].parent.as_ref() == Some(&out[i].id) {
             let kids: Vec<String> = out[i + 1..]

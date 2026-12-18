@@ -34,7 +34,6 @@ use crate::ui::icon;
 /// How often Steam is checked while the welcome shows.
 const STEAM_POLL: Duration = Duration::from_secs(4);
 const LEFT_W: f32 = 620.;
-/// Below this width the shelf is left out.
 const WIDE: f32 = 1180.;
 
 #[derive(Default)]
@@ -122,8 +121,6 @@ impl CollectionView {
         self.welcome.watch = Some((task, sub));
     }
 
-    /// Registers the emulators of this PC and imports the usual ROM folders
-    /// (`heronite_emulation::setup`), once per run.
     fn start_emulation_setup(&mut self, cx: &mut Context<Self>) {
         if self.welcome.emulation_started {
             return;
@@ -349,9 +346,6 @@ impl CollectionView {
             )
     }
 
-    /// The stores that run their own program (under Wine on Linux:
-    /// Battle.net, the EA app, Ubisoft Connect, Rockstar Games): "Set up",
-    /// or "Ready" once they are. A click opens their page.
     fn client_tiles(&self, cx: &mut Context<Self>) -> Div {
         let svc = crate::services::clients_started(cx);
         let tiles = Client::ALL.into_iter().map(|client| {
@@ -370,9 +364,6 @@ impl CollectionView {
         div().mt(px(10.)).flex().gap(px(8.)).children(tiles)
     }
 
-    /// The launchers on this PC with games to bring in (Lutris, Bottles,
-    /// Faugus; Heroic only from Settings): a click turns the import on, and
-    /// the games come in.
     fn launcher_tiles(&self, cx: &mut Context<Self>) -> Option<Div> {
         if !crate::services::launcher_imports::OFFERED_ELSEWHERE {
             return None;

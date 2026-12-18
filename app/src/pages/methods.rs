@@ -1,14 +1,3 @@
-//! The layout of a store Heronite reads in two ways (Steam, Xbox): a strip
-//! with what the library holds, then two cards side by side.
-//!
-//! - Method 1, **local**: what is on this PC, with no login (the Steam
-//!   client signed in already, the Xbox app's packages).
-//! - Method 2, **online**, optional: the store account, after a sign-in.
-//!
-//! Each card says which kind it is (its eyebrow and first pill), what it
-//! brings and what it needs (its facts), what is wrong or what to do now
-//! (its notice) and the buttons for it. Narrow windows stack the cards.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -17,7 +6,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// The colour of a pill or a notice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
     Neutral,
@@ -37,7 +25,6 @@ impl Tone {
     }
 }
 
-/// One line of what a method brings (`good`) or needs.
 pub struct Fact {
     good: bool,
     text: SharedString,
@@ -53,27 +40,17 @@ pub fn needs(text: impl Into<SharedString>) -> Fact {
     Fact { good: false, text: text.into() }
 }
 
-/// What a method card shows.
 pub struct Method {
-    /// [`local_eyebrow`] or [`online_eyebrow`].
     pub eyebrow: &'static str,
     pub icon: Icon,
     pub title: SharedString,
-    /// What the method asks of the user ("No login needed").
     pub badge: (SharedString, Tone),
-    /// Where it stands now ("Port in use", "Signed in as …").
     pub status: Option<(SharedString, Tone)>,
     pub facts: Vec<Fact>,
-    /// What is wrong, or what to do now.
     pub notice: Option<(String, Tone)>,
-    /// More content after the notice (a sign-in form).
     pub body: Vec<AnyElement>,
-    /// Buttons, at the bottom of the card.
     pub actions: Vec<AnyElement>,
-    /// The outcome of the last thing asked here (`true`: an error).
     pub message: Option<(String, bool)>,
-    /// A second way to do the same, under the buttons (the sign-in through
-    /// the browser).
     pub footer: Vec<AnyElement>,
 }
 

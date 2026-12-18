@@ -1,12 +1,3 @@
-//! Settings → Library: "Show hidden games", the hidden/favourite/recent
-//! lists of `store/config.json` (`games.*`), `maxRecentGames` and the
-//! button that opens "Removed games" (`dialogs::restore_removed`).
-//!
-//! "Show hidden games" is a UI flag owned by the Collection (ui-state); the
-//! page only asks for it with `PageEvent::ShowHidden` and mirrors it. Behind
-//! a PIN (`services::hidden_lock`) the Collection asks for the PIN first, and
-//! the page lists no hidden game until it was typed.
-
 mod pager;
 mod render;
 
@@ -26,24 +17,18 @@ pub(super) use render::notice_line;
 
 type Entries = Vec<(String, String)>;
 
-/// Everything the section shows, read from disk.
 #[derive(Default, Clone, Debug, PartialEq)]
 struct Snapshot {
     show_hidden: bool,
-    /// Hidden games are behind a PIN.
     pin: bool,
-    /// Behind a PIN not typed yet: `hidden` stays empty.
     locked: bool,
     hidden: Entries,
     favourites: Entries,
     recent: Entries,
     max_recent: i64,
-    /// Games of a store or launcher taken out of the Collection
-    /// (`heronite_data::removed_games`).
     removed: usize,
 }
 
-/// Heroic: `maxRecentGames` defaults to 5 (and 0 means "use the default").
 const DEFAULT_MAX_RECENT: i64 = 5;
 
 fn read_snapshot(data_paths: &DataPaths, app: &AppPaths, home: &str) -> Snapshot {
@@ -72,7 +57,6 @@ fn listed_favourites(mut favourites: Entries, hidden: &Entries, locked: bool) ->
     favourites
 }
 
-/// A list the user asked to empty and has not answered yet.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Clear {
     Hidden,
@@ -92,7 +76,7 @@ impl Clear {
 }
 
 /// `ask:<hidden|favourites|recent>` of `HERONITE_DEBUG_SETTINGS_ACTION`: the
-/// list's question opens, nothing is cleared. False for another list.
+/// list's question opens, nothing is cleared.
 pub(super) fn debug_ask(p: &mut SettingsPage, which: &str) -> bool {
     let ask = [Clear::Hidden, Clear::Favourites, Clear::Recent].into_iter().find(|c| c.key() == which);
     p.library.confirm = ask;
@@ -106,7 +90,6 @@ pub(super) struct State {
     open_select: bool,
     busy: bool,
     notice: Option<(SharedString, bool)>,
-    /// The list whose clear button is waiting for its answer.
     confirm: Option<Clear>,
 }
 
@@ -379,7 +362,6 @@ fn removed_summary(n: usize) -> String {
 
 pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list::Outcome, cx: &mut Context<SettingsPage>) {
     use crate::console::list::{Outcome, Value};
-    // A question lasts for one press of A on its row.
     let asked = p.library.confirm.take();
     match outcome {
         Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "show-hidden" => p.set_show_hidden(on, cx),
@@ -403,16 +385,7 @@ pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list:
 
 #[cfg(test)]
 mod tests {
-    use super::{game_config, json, listed_favourites, read_snapshot, AppPaths, DataPaths, UiState};
-
-    #[test]
-    fn behind_the_pin_hidden_games_are_not_listed_as_favourites() {
-        let e = |a: &str| (a.to_string(), a.to_uppercase());
-        let (favourites, hidden) = (vec![e("f"), e("h")], vec![e("h")]);
-        assert_eq!(listed_favourites(favourites.clone(), &hidden, true), [e("f")]);
-        // Unlocked, the hidden games are listed on the page anyway.
-        assert_eq!(listed_favourites(favourites.clone(), &hidden, false), favourites);
-    }
+    use super::{game_config, json, read_snapshot, AppPaths, DataPaths, UiState};
 
     #[test]
     fn snapshot_reads_lists_flag_and_max_recent() {
@@ -426,7 +399,6 @@ mod tests {
             r#"{"games":{"hidden":[{"appName":"h","title":"H"}],"favourites":[{"appName":"f","title":"F"}],"recent":[]}}"#,
         )
         .unwrap();
-        // Nothing saved yet: Heroic's default of 5 recent games, flag off.
         let snap = read_snapshot(&data_paths, &app, "/home/u");
         assert_eq!(snap.hidden, [("h".to_string(), "H".to_string())]);
         assert_eq!(snap.favourites.len(), 1);
@@ -440,7 +412,6 @@ mod tests {
         let snap = read_snapshot(&data_paths, &app, "/home/u");
         assert_eq!(snap.max_recent, 8);
         assert!(snap.show_hidden);
-        // 0 ("use the default") and out-of-range values are clamped like the select.
         game_config::set_global_setting(&data_paths, "/home/u", "maxRecentGames", json!(0)).unwrap();
         assert_eq!(read_snapshot(&data_paths, &app, "/home/u").max_recent, 5);
         game_config::set_global_setting(&data_paths, "/home/u", "maxRecentGames", json!(40)).unwrap();

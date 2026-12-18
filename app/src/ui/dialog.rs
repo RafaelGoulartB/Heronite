@@ -1,10 +1,3 @@
-//! Glass modal and drawer. The Collection stays visible behind a dark veil;
-//! the panel is a glass surface (see `ui::glass`) with a round close button.
-//!
-//! * [`dialog`]: centred modal, radius 26, title Rubik 22, padding 28.
-//! * [`drawer`]: right-hand sheet inset 10px, radius 24, with header and
-//!   footer slots (game settings).
-
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -16,9 +9,7 @@ use crate::theme;
 use crate::ui::controls::{close_button, dialog_title};
 use crate::ui::{glass, icon};
 
-/// Element id of the round X of dialog `id`. Footer buttons need other ids:
-/// two elements with one id share GPUI's click state, so a footer "Close"
-/// with this id never fires.
+/// Element id of the round X of dialog `id`.
 pub fn close_id(id: &str) -> SharedString {
     SharedString::from(format!("{id}-close"))
 }
@@ -28,13 +19,10 @@ pub struct DialogProps {
     pub title: SharedString,
     /// Card width in px (Collection dialogs override it, e.g. settings 840px).
     pub width: f32,
-    /// Optional fixed content height (scrolls inside).
     pub height: Option<f32>,
 }
 
-/// Wraps `body` and `footer` into the modal. `on_close` runs for the X button
-/// and backdrop clicks. Render it as the last child of the root so it paints
-/// on top.
+/// Wraps `body` and `footer` into the modal.
 pub fn dialog(
     props: DialogProps,
     body: AnyElement,
@@ -45,9 +33,6 @@ pub fn dialog(
 }
 
 /// [`dialog`] whose body shows a draggable scrollbar while it overflows.
-/// The caller keeps `scroll` between frames; its size is only known after a
-/// first layout, so the caller draws once more when `scroll.bounds()` is
-/// still empty.
 pub fn dialog_scrolled(
     props: DialogProps,
     scroll: &ScrollHandle,
@@ -58,8 +43,7 @@ pub fn dialog_scrolled(
     build(props, Some(scroll), body, footer, None, on_close)
 }
 
-/// [`dialog_scrolled`] with a round back arrow before the title: a dialog
-/// showing a step of another one (`on_back` returns to it).
+/// [`dialog_scrolled`] with a round back arrow before the title: a dialog showing a step of another one (`on_back` returns to it).
 pub fn dialog_scrolled_with_back(
     props: DialogProps,
     scroll: &ScrollHandle,
@@ -216,10 +200,7 @@ fn drawer_scroll(id: &SharedString) -> ScrollHandle {
     DRAWER_SCROLLS.with(|s| s.borrow_mut().entry(id.clone()).or_insert_with(ScrollHandle::new).clone())
 }
 
-/// Scrolls the drawer showing `target` (window coordinates, as laid out
-/// now) so all of it is in view, its top first when it is taller than the
-/// drawer, or (`top`) with its top near the drawer's. Call it from a
-/// prepaint and draw again on the next frame: the new offset applies then.
+/// Scrolls the drawer showing `target` (window coordinates, as laid out now) so all of it is in view, its top first when it is taller than the drawer, or (`top`) with its top near the drawer's.
 pub fn reveal_in_drawer(target: Bounds<Pixels>, top_first: bool) {
     const MARGIN: f32 = 12.;
     let handles: Vec<ScrollHandle> = DRAWER_SCROLLS.with(|s| s.borrow().values().cloned().collect());
@@ -244,10 +225,7 @@ pub fn reveal_in_drawer(target: Bounds<Pixels>, top_first: bool) {
     h.set_offset(point(offset.x, (offset.y - delta).clamp(-max, px(0.))));
 }
 
-/// Right-hand glass drawer (inset 10px, radius 24) over a dark veil. `header`
-/// and `footer` are fixed slots (build the header with `controls::kicker`,
-/// `dialog_title`, `close_button`...); `body` scrolls and gets padding 16/20.
-/// A veil click or `on_close` closes it. Render it last in the root.
+/// Right-hand glass drawer (inset 10px, radius 24) over a dark veil.
 pub fn drawer(
     props: DrawerProps,
     header: AnyElement,
@@ -322,10 +300,7 @@ pub fn drawer(
     .into_any_element()
 }
 
-// ---------------------------------------------------------------------------
-// The add-on dialogs (Themes, Extensions, Get more sources) share one look:
-// one width, one height whatever their tab shows (switching tabs or dialogs
-// never makes them jump), and a "Make your own …" link beside their tabs.
+// --------------------------------------------------------------------------- The add-on dialogs (Themes, Extensions, Get more sources) share one look: one width, one height whatever their tab shows (switching tabs or dialogs never makes them jump), and a "Make your own …" link beside their tabs.
 
 /// Their width (narrower windows take 96 % of theirs).
 pub const ADDONS_DIALOG_WIDTH: f32 = 1060.;
@@ -337,8 +312,7 @@ pub fn addons_list_height(vh: f32) -> f32 {
     (vh * 0.62).clamp(340., 580.)
 }
 
-/// A tab's whole area: always as tall as a list with its search row above,
-/// so a short tab (a few installed themes) keeps the dialog's size.
+/// A tab's whole area: always as tall as a list with its search row above, so a short tab (a few installed themes) keeps the dialog's size.
 pub fn addons_tab_area(vh: f32, content: impl IntoElement) -> Div {
     div().h(px(addons_area_height(vh))).min_h_0().flex().flex_col().overflow_hidden().child(content)
 }
@@ -348,8 +322,7 @@ pub fn addons_area_height(vh: f32) -> f32 {
     addons_list_height(vh) + ADDONS_SEARCH_ROW
 }
 
-/// The row of tabs (and "Make your own …") above a tab's area: one height
-/// in every add-on dialog, with tabs or without.
+/// The row of tabs (and "Make your own …") above a tab's area: one height in every add-on dialog, with tabs or without.
 pub fn addons_top_row() -> Div {
     div().h(px(36.)).flex_none().flex().items_center().gap(px(12.))
 }

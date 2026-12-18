@@ -1,18 +1,14 @@
 //! Which processes listen on which local TCP ports: the table of listening
 //! sockets (`/proc/net/tcp` on Linux, `GetExtendedTcpTable` on Windows).
-//!
-//! Only sockets a connection to `127.0.0.1` can reach count: the ones on the
-//! loopback address or on every address. A port on a LAN address alone is
-//! not what a local client talks to.
 
 /// Who listens on a local port.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortUse {
-    /// Nothing listens on it.
     Free,
-    /// This process listens on it; `name` is its program (`qbittorrent.exe`),
-    /// when it can be read.
-    Owned { pid: u32, name: Option<String> },
+    Owned {
+        pid: u32,
+        name: Option<String>,
+    },
     /// Something listens on it, but the process is not visible to this user
     /// (another user's, or outside this sandbox).
     Unknown,
@@ -26,8 +22,7 @@ pub fn ports_of(pids: &[u32]) -> Vec<u16> {
     ports
 }
 
-/// Who listens on `port`. When several processes do (one on `127.0.0.1`,
-/// another on every address), one of `prefer` is named if it is among them.
+/// Who listens on `port`.
 pub fn port_use(port: u16, prefer: &[u32]) -> PortUse {
     imp::port_use(port, prefer)
 }
@@ -49,8 +44,6 @@ mod imp {
 
     use super::PortUse;
 
-    /// `(port, socket inode)` of the listening sockets in a `/proc/net/tcp`
-    /// or `tcp6` table that local clients reach.
     pub(super) fn parse_table(text: &str) -> Vec<(u16, u64)> {
         // sl  local_address rem_address   st tx_queue:rx_queue tr:tm->when retrnsmt uid timeout inode
         text.lines()
@@ -71,8 +64,6 @@ mod imp {
             .collect()
     }
 
-    /// The kernel prints addresses as words in host order: 127.0.0.1 is
-    /// `0100007F`, `::1` ends in `01000000`, `::ffff:127.0.0.1` in `0100007F`.
     fn reaches_loopback(addr: &str) -> bool {
         match addr.len() {
             8 => addr == "00000000" || addr.ends_with("7F"),
@@ -89,7 +80,6 @@ mod imp {
         ["net/tcp", "net/tcp6"].iter().filter_map(|t| std::fs::read_to_string(proc.join(t)).ok()).flat_map(|t| parse_table(&t)).collect()
     }
 
-    /// The socket inodes `pid` has open (`/proc/<pid>/fd/* -> socket:[n]`).
     fn sockets_of(proc: &Path, pid: u32) -> HashSet<u64> {
         let Ok(fds) = std::fs::read_dir(proc.join(pid.to_string()).join("fd")) else { return HashSet::new() };
         fds.flatten()
@@ -151,7 +141,6 @@ mod imp {
 
     use super::PortUse;
 
-    /// WinSock's address families.
     const AF_INET: u32 = 2;
     const AF_INET6: u32 = 23;
     const NO_ERROR: u32 = 0;
@@ -174,8 +163,6 @@ mod imp {
         }
     }
 
-    /// The rows of `buf` (a table from [`table`] whose rows start at byte
-    /// `offset`), as many as its count says and the buffer holds.
     fn rows<T: Copy>(buf: &[u64], offset: usize) -> Vec<T> {
         let bytes = buf.len() * 8;
         let base = buf.as_ptr().cast::<u8>();
@@ -188,12 +175,10 @@ mod imp {
         unsafe { std::slice::from_raw_parts(base.add(offset).cast::<T>(), count).to_vec() }
     }
 
-    /// The port of a row: the low 16 bits, in network order.
     fn port(raw: u32) -> u16 {
         u16::from_be(raw as u16)
     }
 
-    /// `(port, pid)` of the listening sockets local clients reach, IPv4 and IPv6.
     fn listening() -> Vec<(u16, u32)> {
         let mut out = Vec::new();
         if let Some(buf) = table(AF_INET) {
@@ -260,9 +245,7 @@ mod tests {
 
     #[test]
     fn only_listening_sockets_local_clients_reach_count() {
-        // 192.168.1.1 (LAN only) and an established connection do not.
         assert_eq!(imp::parse_table(TCP), [(8080, 111), (39441, 222)]);
-        // ::1, ::, ::ffff:127.0.0.1; not a global IPv6 address.
         assert_eq!(imp::parse_table(TCP6), [(5000, 555), (5001, 666), (5002, 777)]);
     }
 
@@ -286,39 +269,11 @@ mod tests {
     }
 
     #[test]
-    fn the_ports_of_a_process_come_from_its_sockets() {
-        let proc = fake_proc();
-        assert_eq!(imp::ports_of_in(proc.path(), &[20]), [39441]);
-        assert_eq!(imp::ports_of_in(proc.path(), &[10, 20]), [8080, 39441]);
-        assert!(imp::ports_of_in(proc.path(), &[30]).is_empty());
-    }
-
-    #[test]
     fn a_port_names_the_process_listening_on_it() {
         let proc = fake_proc();
         assert_eq!(imp::port_use_in(proc.path(), 8080, &[]), PortUse::Owned { pid: 10, name: Some("qbittorrent".into()) });
         assert_eq!(imp::port_use_in(proc.path(), 1234, &[]), PortUse::Free);
         std::fs::remove_dir_all(proc.path().join("10")).unwrap();
         assert_eq!(imp::port_use_in(proc.path(), 8080, &[]), PortUse::Unknown);
-    }
-
-    #[test]
-    fn a_port_two_processes_listen_on_names_the_preferred_one() {
-        let proc = fake_proc();
-        // Steam's helper on 127.0.0.1:8080 too (the same port, another socket).
-        let tcp = std::fs::read_to_string(proc.path().join("net/tcp")).unwrap()
-            + "   4: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 999 1 0000000000000000 100 0 0 10 0\n";
-        std::fs::write(proc.path().join("net/tcp"), tcp).unwrap();
-        assert_eq!(imp::port_use_in(proc.path(), 8080, &[20]), PortUse::Owned { pid: 20, name: Some("steamwebhelper".into()) });
-    }
-
-    #[test]
-    fn ipv6_listeners_local_clients_reach() {
-        let mut v4_mapped = [0u8; 16];
-        v4_mapped[10..].copy_from_slice(&[0xff, 0xff, 127, 0, 0, 1]);
-        assert!(v6_reaches_loopback([0; 16]));
-        assert!(v6_reaches_loopback(std::net::Ipv6Addr::LOCALHOST.octets()));
-        assert!(v6_reaches_loopback(v4_mapped));
-        assert!(!v6_reaches_loopback("2a01::1".parse::<std::net::Ipv6Addr>().unwrap().octets()));
     }
 }

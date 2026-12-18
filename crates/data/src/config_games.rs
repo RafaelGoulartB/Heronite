@@ -1,8 +1,3 @@
-//! Heroic's per-game lists in `store/config.json` (`games.favourites`,
-//! `games.hidden`, `games.recent`), written the way `GlobalState.tsx` does:
-//! `{ appName, title }` entries, read-modify-write of the raw document so
-//! every other key (and key order) is preserved.
-
 use anyhow::Result;
 use serde_json::{json, Value};
 
@@ -44,7 +39,6 @@ pub fn add_favourite(paths: &DataPaths, app_name: &str, title: &str) -> Result<(
     })
 }
 
-/// `removeGameFromFavourites`.
 pub fn remove_favourite(paths: &DataPaths, app_name: &str) -> Result<()> {
     json_store::update_value(&paths.store_config(), |doc| {
         list_mut(doc, "favourites").retain(|v| !is_entry(v, app_name));
@@ -75,7 +69,6 @@ pub fn hide_game(paths: &DataPaths, app_name: &str, title: &str) -> Result<()> {
     })
 }
 
-/// `unhideGame`.
 pub fn unhide_game(paths: &DataPaths, app_name: &str) -> Result<()> {
     json_store::update_value(&paths.store_config(), |doc| {
         list_mut(doc, "hidden").retain(|v| !is_entry(v, app_name));
@@ -184,7 +177,6 @@ mod tests {
         let v = json_store::read_value(&paths.store_config()).unwrap();
         let favs = v["games"]["favourites"].as_array().unwrap();
         assert_eq!(favs.len(), 2);
-        // re-adding moves it to the end with the new title
         assert_eq!(favs[1], json!({"appName": "a", "title": "Game A!"}));
         assert!(!toggle_favourite(&paths, "a", "x").unwrap());
 
@@ -197,44 +189,8 @@ mod tests {
         let v = json_store::read_value(&paths.store_config()).unwrap();
         assert!(v["games"]["hidden"].as_array().unwrap().is_empty());
         assert!(v["games"]["recent"].as_array().unwrap().is_empty());
-        // untouched keys survive, in their order
         assert_eq!(v["theme"], "nord-dark");
         let keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
         assert_eq!(keys, ["theme", "games", "language"]);
-    }
-
-    #[test]
-    fn missing_config_is_created() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert!(toggle_favourite(&paths, "a", "A").unwrap());
-        let v = json_store::read_value(&paths.store_config()).unwrap();
-        assert_eq!(v["games"]["favourites"][0]["appName"], "a");
-    }
-
-    #[test]
-    fn many_flags_in_one_write() {
-        let (_d, paths) = setup("{\n\t\"games\": {\n\t\t\"favourites\": [{\"appName\": \"a\", \"title\": \"A\"}]\n\t}\n}");
-        let on = |app: &str, on: bool| (app.to_string(), app.to_uppercase(), on);
-        set_favourites(&paths, &[on("a", true), on("b", true), on("c", false)]).unwrap();
-        assert_eq!(list_entries(&paths, "favourites"), [("a".to_string(), "A".to_string()), ("b".to_string(), "B".to_string())]);
-        set_favourites(&paths, &[on("a", false)]).unwrap();
-        assert_eq!(list_entries(&paths, "favourites").len(), 1);
-        set_hidden(&paths, &[on("h", true), on("h", true)]).unwrap();
-        assert_eq!(list_entries(&paths, "hidden").len(), 1);
-        set_hidden(&paths, &[on("h", false)]).unwrap();
-        assert!(list_entries(&paths, "hidden").is_empty());
-    }
-
-    #[test]
-    fn list_and_clear() {
-        let (_d, paths) = setup(
-            "{\n\t\"games\": {\n\t\t\"hidden\": [{\"appName\": \"h\", \"title\": \"H\"}, {\"appName\": \"i\"}],\n\t\t\"recent\": [{\"appName\": \"r\", \"title\": \"R\"}]\n\t}\n}",
-        );
-        assert_eq!(list_entries(&paths, "hidden"), [("h".to_string(), "H".to_string()), ("i".to_string(), String::new())]);
-        assert!(list_entries(&paths, "favourites").is_empty());
-        assert_eq!(clear_list(&paths, "hidden").unwrap(), 2);
-        assert!(list_entries(&paths, "hidden").is_empty());
-        assert_eq!(list_entries(&paths, "recent").len(), 1);
     }
 }

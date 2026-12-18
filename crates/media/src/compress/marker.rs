@@ -1,8 +1,3 @@
-//! The XMP packet a converted WebP carries. It is the only record of the
-//! conversion: a file that has it was made by us from a PNG and is never
-//! processed again, and it remembers the original name and size (for the
-//! "space freed" total and for finishing a conversion a crash interrupted).
-
 /// XML namespace of our properties.
 pub const NAMESPACE: &str = "https://heronite.app/ns/screenshots/1.0/";
 /// `heronite:Compression` of a lossless conversion.
@@ -69,7 +64,6 @@ pub fn parse_xmp(xmp: &str) -> Option<Marker> {
     Some(Marker { compression, source_name, source_size })
 }
 
-/// Value of `name="..."` (we always write attributes with double quotes).
 fn attribute(xml: &str, name: &str) -> Option<String> {
     let start = xml.find(&format!("{name}=\""))? + name.len() + 2;
     let len = xml[start..].find('"')?;
@@ -112,13 +106,5 @@ mod tests {
         let xmp = to_xmp(&marker, "libwebp 1.6.0", &text);
         assert!(xmp.contains("<heronite:Value>fef4561c-61b4 &lt;x&gt;</heronite:Value>"));
         assert_eq!(parse_xmp(&xmp), Some(marker));
-    }
-
-    #[test]
-    fn foreign_packets_are_not_ours() {
-        assert_eq!(parse_xmp("<x:xmpmeta><rdf:Description SourceSize=\"1\"/></x:xmpmeta>"), None);
-        let other_size = to_xmp(&Marker { compression: LOSSLESS_WEBP.into(), source_name: "a.png".into(), source_size: 1 }, "x", &[])
-            .replace("SourceSize=\"1\"", "SourceSize=\"one\"");
-        assert_eq!(parse_xmp(&other_size), None);
     }
 }

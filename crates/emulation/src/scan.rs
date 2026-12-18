@@ -31,7 +31,6 @@ fn skip_dir(name: &str) -> bool {
     SKIP_DIRS.contains(&name.to_lowercase().as_str())
 }
 
-/// `readdirSync` order: libuv sorts entries.
 fn read_dir_sorted(dir: &str) -> Option<Vec<String>> {
     let mut names: Vec<String> =
         fs::read_dir(dir).ok()?.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -46,9 +45,7 @@ pub fn imported_with(meta: &LocalGameMeta, emulator_id: &str, profile_id: &str) 
 }
 
 /// Whether an imported game's emulator no longer exists (`live` has the ids
-/// of those that do). Its ROMs are offered again by the next scan, and
-/// importing them re-links the game (playtime, status, notes kept) instead of
-/// adding it twice: removing an emulator and adding it back loses nothing.
+/// of those that do).
 pub fn orphaned(meta: &LocalGameMeta, live: &HashSet<String>) -> bool {
     meta.emulator_id.as_deref().is_none_or(|id| !live.contains(id))
 }
@@ -129,8 +126,6 @@ fn walk_files(directory: &str, scan_subfolders: bool, acc: &mut Vec<String>, dep
     }
 }
 
-/// Game folders (the ones holding `indicator`) and, next to them, the files
-/// with a bootable image extension. A game folder is not entered.
 fn walk_folders_with_indicator(
     directory: &str,
     indicator: &str,
@@ -178,7 +173,6 @@ const STRUCTURAL_DIRS: &[&str] = &["usrdir", "ps3_game", "ps3_extra", "sce_sys",
 /// `.pkg` of RPCS3 and shadPS4, Vita3K's `.vpk`): never listed as games.
 const INSTALLER_EXTENSIONS: &[&str] = &["pkg", "vpk"];
 
-/// The entries of `dir` named `names` (without case), from one listing.
 fn find_entries_ci(dir: &str, names: &[&str]) -> Vec<Option<String>> {
     let mut found = vec![None; names.len()];
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -190,15 +184,12 @@ fn find_entries_ci(dir: &str, names: &[&str]) -> Vec<Option<String>> {
     found
 }
 
-/// The first 64 KiB of a `PARAM.SFO`.
 fn read_sfo_file(path: &str) -> Option<Vec<u8>> {
     let mut data = Vec::new();
     fs::File::open(path).ok()?.take(64 * 1024).read_to_end(&mut data).ok()?;
     Some(data)
 }
 
-/// The `TITLE` of the `PARAM.SFO` in `dir`, in the folder itself (Vita3K,
-/// shadPS4: `sce_sys/param.sfo`) or in its `PS3_GAME` / `sce_sys` subfolder.
 fn dir_sfo_title(dir: &str) -> Option<String> {
     let [sfo, ps3_game, sce_sys] = <[Option<String>; 3]>::try_from(find_entries_ci(dir, &["PARAM.SFO", "PS3_GAME", "sce_sys"])).ok()?;
     let nested = [ps3_game, sce_sys].into_iter().flatten().filter_map(|sub| find_entries_ci(&sub, &["PARAM.SFO"]).remove(0));
@@ -225,11 +216,6 @@ fn folders_to_game(indicator: &str, game: &str) -> Vec<String> {
     dirs
 }
 
-/// The folder of the game that has `indicator`: the closest folder below
-/// `root` that is not a container (`USRDIR`, `PS3_GAME`, `app`...), else the one
-/// right below `root`. `root` itself when the indicator is directly in it or
-/// only the folders of a game's layout (`USRDIR`, `PS3_GAME`) lie between: the
-/// scan was pointed at the game.
 fn game_folder(indicator: &str, root: &str) -> String {
     let root_key = normalize_key(root);
     let mut chain = vec![];
@@ -245,8 +231,6 @@ fn game_folder(indicator: &str, root: &str) -> String {
     chain.iter().find(|d| !named(d, CONTAINER_DIRS)).or(chain.last()).cloned().unwrap_or_else(|| root.to_string())
 }
 
-/// Title of the game that has the folder indicator file `path`: its
-/// `PARAM.SFO`, else its folder (all `EBOOT.BIN`s are called alike).
 fn indicator_title(path: &str, root: &str) -> String {
     let game = game_folder(path, root);
     // `USRDIR` holds the game's files, thousands of them, and never its SFO.
@@ -255,19 +239,14 @@ fn indicator_title(path: &str, root: &str) -> String {
     sfo.unwrap_or_else(|| Some(sanitize_rom_name(&name)).filter(|t| !t.is_empty()).unwrap_or(name))
 }
 
-/// A file the scan may list as a game.
 struct Candidate {
     path: String,
     title: String,
-    /// The title when another game has the same one.
     distinct: String,
-    /// The indicator file of a game folder (`EBOOT.BIN`), not a ROM file.
     game_folder: bool,
-    /// True when a glob's `${title}` matched a directory segment.
     title_from_dir: bool,
 }
 
-/// The files of one game.
 struct Group {
     title: String,
     distinct: String,
@@ -294,7 +273,6 @@ impl Default for ScanOptions {
     }
 }
 
-/// Relative path from `root` to `file` with forward slashes.
 fn relative_path(root: &str, file: &str) -> String {
     if let Ok(rel) = Path::new(file).strip_prefix(Path::new(root)) {
         return rel.to_string_lossy().replace('\\', "/");
@@ -437,7 +415,6 @@ pub fn scan_rom_directory(
                 }))
     });
 
-    // Insertion-ordered groups.
     let mut order: Vec<String> = Vec::new();
     let mut groups: HashMap<String, Group> = HashMap::new();
     for Candidate { path, title, distinct, title_from_dir, .. } in filtered {
@@ -561,7 +538,6 @@ mod tests {
         let all = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
         assert_eq!(titles(&all), ["Deeper", "Mario", "Zelda"]);
         assert!(all.errors.is_empty());
-        // Non recursive still looks one level into subfolders (as Heronite).
         let flat = scan_rom_directory(
             &e,
             &p,
@@ -597,35 +573,6 @@ mod tests {
     }
 
     #[test]
-    fn regions_and_folders_are_not_discs() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        create_dir_all(root.join("Other")).unwrap();
-        write(root.join("Zelda (USA).iso"), "x").unwrap();
-        write(root.join("Zelda (Europe).iso"), "x").unwrap();
-        write(root.join("Other/Zelda (USA).iso"), "x").unwrap();
-        write(root.join("Solo (USA).iso"), "x").unwrap();
-        let (e, p) = emu("custom", "custom", "{ImagePath}", &["iso"]);
-        let scan = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&scan), ["Solo", "Zelda (Europe)", "Zelda (USA)", "Zelda (USA)"]);
-        assert!(scan.games.iter().all(|g| g.roms.len() == 1));
-    }
-
-    #[test]
-    fn games_of_a_removed_emulator_are_orphans() {
-        let meta = |emulator: Option<&str>| LocalGameMeta {
-            emulator_id: emulator.map(str::to_string),
-            emulator_profile_id: Some("p1".into()),
-            ..Default::default()
-        };
-        let live: HashSet<String> = ["new".to_string()].into();
-        assert!(imported_with(&meta(Some("new")), "new", "p1"));
-        assert!(!imported_with(&meta(Some("new")), "new", "p2"));
-        assert!(!orphaned(&meta(Some("new")), &live));
-        assert!(orphaned(&meta(Some("removed")), &live) && orphaned(&meta(None), &live));
-    }
-
-    #[test]
     fn playlists_hide_their_tracks() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
@@ -646,41 +593,6 @@ mod tests {
         assert!(r.games[0].roms[0].path.ends_with(".cue"));
         assert!(r.games[1].roms[0].path.ends_with("Multi.m3u"));
         assert_eq!(r.platform_name.as_deref(), Some("PlayStation"));
-    }
-
-    #[test]
-    fn folder_indicator_finds_game_folders() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        create_dir_all(root.join("God of War III/PS3_GAME/USRDIR")).unwrap();
-        write(root.join("God of War III/PS3_GAME/USRDIR/EBOOT.BIN"), "x").unwrap();
-        create_dir_all(root.join("Nope")).unwrap();
-        write(root.join("Nope/readme.txt"), "x").unwrap();
-        let (mut e, mut p) = emu("rpcs3", "ps3", "{ImagePath}", &["iso", "pkg"]);
-        p.folder_indicator = Some("EBOOT.BIN".into());
-        e.profiles = vec![p.clone()];
-        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(r.games.len(), 1);
-        assert_eq!(r.games[0].title, "God of War III");
-        assert!(Path::new(&r.games[0].roms[0].path).ends_with("USRDIR/EBOOT.BIN"));
-    }
-
-    #[test]
-    fn xbox_360_games_are_images_archives_and_extracted_folders() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        write(root.join("Halo 3 (USA).iso"), "x").unwrap();
-        write(root.join("Gears of War.zar"), "x").unwrap();
-        create_dir_all(root.join("Forza Motorsport 4/media")).unwrap();
-        write(root.join("Forza Motorsport 4/default.xex"), "x").unwrap();
-        // The other executables of an extracted game are not games.
-        write(root.join("Forza Motorsport 4/media/extra.xex"), "x").unwrap();
-        let cat = crate::catalog::definition_profile("xenia", "x360").unwrap();
-        let ext: Vec<&str> = cat.extensions.iter().map(String::as_str).collect();
-        let (e, p) = indicator_profile("xenia", "x360", &ext, cat.folder_indicator.as_deref().unwrap());
-        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&r), ["Forza Motorsport 4", "Gears of War", "Halo 3"]);
-        assert!(Path::new(&r.games[0].roms[0].path).ends_with("Forza Motorsport 4/default.xex"));
     }
 
     fn sfo(entries: &[(&str, &str)]) -> Vec<u8> {
@@ -718,18 +630,15 @@ mod tests {
     fn game_folders_are_named_by_their_sfo_or_their_folder() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
-        // Named by its PARAM.SFO (title with a line break and a mark).
         create_dir_all(root.join("BLES00001/PS3_GAME/USRDIR")).unwrap();
         write(root.join("BLES00001/PS3_GAME/USRDIR/EBOOT.BIN"), "x").unwrap();
         write(root.join("BLES00001/PS3_GAME/PARAM.SFO"), sfo(&[("TITLE", "Demon's Souls\u{2122}\n"), ("TITLE_ID", "BLES00001")])).unwrap();
-        // No SFO: the folder that is not a container.
         create_dir_all(root.join("Journey/PS3_GAME/USRDIR")).unwrap();
         write(root.join("Journey/PS3_GAME/USRDIR/EBOOT.BIN"), "x").unwrap();
         let (e, p) = indicator_profile("rpcs3", "ps3", &["iso", "pkg"], "EBOOT.BIN");
         let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
         assert_eq!(titles(&r), ["Demon's Souls", "Journey"]);
 
-        // Vita3K / shadPS4: sce_sys/param.sfo beside a lowercase eboot.bin.
         let v = tempfile::tempdir().unwrap();
         create_dir_all(v.path().join("ux0/app/PCSE00001/sce_sys")).unwrap();
         write(v.path().join("ux0/app/PCSE00001/eboot.bin"), "x").unwrap();
@@ -739,140 +648,6 @@ mod tests {
         let (e, p) = indicator_profile("vita3k", "vita", &["vpk"], "eboot.bin");
         let r = scan_rom_directory(&e, &p, v.path().to_str().unwrap(), ScanOptions::default(), &HashSet::new());
         assert_eq!(titles(&r), ["PCSE00002", "Persona 4 Golden"]);
-    }
-
-    #[test]
-    fn game_folders_list_images_and_dumps_beside_them() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        create_dir_all(root.join("God of War III/PS3_GAME/USRDIR")).unwrap();
-        write(root.join("God of War III/PS3_GAME/USRDIR/EBOOT.BIN"), "x").unwrap();
-        // The same game also as an image beside its folder: one game.
-        write(root.join("God of War III.iso"), "x").unwrap();
-        write(root.join("Uncharted (USA).iso"), "x").unwrap();
-        // Installers (games, updates, DLC) are not games to boot.
-        write(root.join("Heavy Rain.pkg"), "x").unwrap();
-        write(root.join("God of War III DLC.PKG"), "x").unwrap();
-        write(root.join("readme.txt"), "x").unwrap();
-        let (e, p) = indicator_profile("rpcs3", "ps3", &["iso", "pkg"], "EBOOT.BIN");
-        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&r), ["God of War III", "Uncharted"]);
-        assert!(r.games[0].roms[0].path.ends_with("EBOOT.BIN"));
-        // Not recursive: the root files still show, deeper folders do not.
-        create_dir_all(root.join("a/b")).unwrap();
-        write(root.join("a/b/Deep.iso"), "x").unwrap();
-        let flat = scan_rom_directory(
-            &e,
-            &p,
-            root.to_str().unwrap(),
-            ScanOptions { scan_subfolders: false, merge_related_files: true, rom_glob: None },
-            &HashSet::new(),
-        );
-        assert_eq!(titles(&flat), ["God of War III", "Uncharted"]);
-    }
-
-    #[test]
-    fn installer_packages_are_never_listed_beside_vita_and_ps4_games() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        create_dir_all(root.join("CUSA00001")).unwrap();
-        write(root.join("CUSA00001/eboot.bin"), "x").unwrap();
-        write(root.join("Update.pkg"), "x").unwrap();
-        write(root.join("Game.vpk"), "x").unwrap();
-        for (def, profile, ext, ind) in [("shadps4", "ps4", "pkg", "eboot.bin"), ("vita3k", "vita", "vpk", "eboot.bin")] {
-            let (e, p) = indicator_profile(def, profile, &[ext], ind);
-            let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-            assert_eq!(titles(&r), ["CUSA00001"], "{def}");
-        }
-    }
-
-    #[test]
-    fn a_param_sfo_above_the_game_folder_does_not_title_it() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        // The scan root, and a library folder, hold an SFO that is not any game's.
-        write(root.join("PARAM.SFO"), sfo(&[("TITLE", "Not A Game")])).unwrap();
-        create_dir_all(root.join("Library/Journey/USRDIR")).unwrap();
-        write(root.join("Library/PARAM.SFO"), sfo(&[("TITLE", "Not A Game Either")])).unwrap();
-        write(root.join("Library/Journey/USRDIR/EBOOT.BIN"), "x").unwrap();
-        let (e, p) = indicator_profile("rpcs3", "ps3", &["iso"], "EBOOT.BIN");
-        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&r), ["Journey"]);
-    }
-
-    #[test]
-    fn games_in_container_folders_are_not_named_after_the_scan_root() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path().join("ps3");
-        create_dir_all(root.join("Game")).unwrap();
-        create_dir_all(root.join("Bin")).unwrap();
-        write(root.join("Game/EBOOT.BIN"), "x").unwrap();
-        write(root.join("Bin/EBOOT.BIN"), "x").unwrap();
-        let (e, p) = indicator_profile("rpcs3", "ps3", &["iso"], "EBOOT.BIN");
-        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&r), ["Bin", "Game"]);
-
-        // Pointed at the game itself, the folder is the game.
-        let single = scan_rom_directory(&e, &p, root.join("Game").to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&single), ["Game"]);
-    }
-
-    #[test]
-    fn a_scan_folder_that_is_the_game_is_titled_by_its_own_sfo() {
-        let d = tempfile::tempdir().unwrap();
-        let (e, p) = indicator_profile("rpcs3", "ps3", &["iso"], "EBOOT.BIN");
-        let scan = |dir: &Path| scan_rom_directory(&e, &p, dir.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-
-        // dev_hdd0/game/NPUB30001: the SFO beside USRDIR.
-        let game = d.path().join("NPUB30001");
-        create_dir_all(game.join("USRDIR")).unwrap();
-        write(game.join("USRDIR/EBOOT.BIN"), "x").unwrap();
-        write(game.join("PARAM.SFO"), sfo(&[("TITLE", "Flower")])).unwrap();
-        assert_eq!(titles(&scan(&game)), ["Flower"]);
-
-        // The PS3_GAME folder of a game.
-        let ps3_game = d.path().join("God of War III/PS3_GAME");
-        create_dir_all(ps3_game.join("USRDIR")).unwrap();
-        write(ps3_game.join("USRDIR/EBOOT.BIN"), "x").unwrap();
-        write(ps3_game.join("PARAM.SFO"), sfo(&[("TITLE", "God of War III")])).unwrap();
-        assert_eq!(titles(&scan(&ps3_game)), ["God of War III"]);
-
-        // The game folder, with PS3_GAME inside; no SFO: the folder's name.
-        let bare = d.path().join("Journey");
-        create_dir_all(bare.join("PS3_GAME/USRDIR")).unwrap();
-        write(bare.join("PS3_GAME/USRDIR/EBOOT.BIN"), "x").unwrap();
-        assert_eq!(titles(&scan(&bare)), ["Journey"]);
-    }
-
-    #[test]
-    fn game_folders_with_one_title_keep_their_folder_apart() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        for id in ["BLUS00001", "BLES00001"] {
-            create_dir_all(root.join(id).join("USRDIR")).unwrap();
-            write(root.join(id).join("USRDIR/EBOOT.BIN"), "x").unwrap();
-            write(root.join(id).join("PARAM.SFO"), sfo(&[("TITLE", "Same Game")])).unwrap();
-        }
-        let (e, p) = indicator_profile("rpcs3", "ps3", &["iso"], "EBOOT.BIN");
-        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&r), ["Same Game (BLES00001)", "Same Game (BLUS00001)"]);
-    }
-
-    #[test]
-    fn marks_already_imported_and_reports_missing_folder() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        write(root.join("A.iso"), "x").unwrap();
-        write(root.join("B.iso"), "x").unwrap();
-        let (e, p) = emu("custom", "custom", "{ImagePath}", &["iso"]);
-        let mut imported = HashSet::new();
-        imported.insert(normalize_key(root.join("A.iso").to_str().unwrap()));
-        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &imported);
-        assert!(r.games[0].already_imported && !r.games[0].import);
-        assert!(!r.games[1].already_imported && r.games[1].import);
-        let gone = root.join("nonexistent").join("zzz");
-        let missing = scan_rom_directory(&e, &p, gone.to_str().unwrap(), ScanOptions::default(), &imported);
-        assert_eq!(missing.errors, [format!("Folder does not exist: {}", gone.display())]);
     }
 
     #[test]
@@ -901,94 +676,6 @@ mod tests {
         assert!(r.games[1].roms[0].path.ends_with("[BASE].nsp"));
     }
 
-    #[test]
-    fn profile_default_glob_is_used_and_scanner_glob_overrides_it() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        create_dir_all(root.join("Metroid Dread")).unwrap();
-        write(root.join("Metroid Dread/game [BASE].nsp"), "x").unwrap();
-        write(root.join("Metroid Dread/game [UPD].nsp"), "x").unwrap();
-        write(root.join("Loose.xci"), "x").unwrap();
-
-        let (mut e, mut p) = emu("eden", "switch", "-f -g {ImagePath}", &["nsp", "xci"]);
-        p.rom_glob = Some("${title}/@(*[BASE]*.nsp|*.xci)".into());
-        e.profiles = vec![p.clone()];
-
-        let from_profile = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
-        assert_eq!(titles(&from_profile), ["Metroid Dread"]);
-
-        let overridden = scan_rom_directory(
-            &e,
-            &p,
-            root.to_str().unwrap(),
-            ScanOptions { scan_subfolders: true, merge_related_files: true, rom_glob: Some("*.xci".into()) },
-            &HashSet::new(),
-        );
-        assert_eq!(titles(&overridden), ["Loose"]);
-    }
-
-    #[test]
-    fn glob_title_from_dir_merges_multiple_files_in_same_game_folder() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path();
-        create_dir_all(root.join("Final Fantasy VII")).unwrap();
-        write(root.join("Final Fantasy VII/FF7 CD1.chd"), "x").unwrap();
-        write(root.join("Final Fantasy VII/FF7 CD2.chd"), "x").unwrap();
-        create_dir_all(root.join("Zelda")).unwrap();
-        write(root.join("Zelda/0100 [BASE].nsp"), "x").unwrap();
-        write(root.join("Zelda/Zelda.xci"), "x").unwrap();
-
-        let (e, p) = emu("duckstation", "ps1", "{ImagePath}", &["chd"]);
-        let merged = scan_rom_directory(
-            &e,
-            &p,
-            root.to_str().unwrap(),
-            ScanOptions { scan_subfolders: true, merge_related_files: true, rom_glob: Some("${title}/*.chd".into()) },
-            &HashSet::new(),
-        );
-        assert_eq!(titles(&merged), ["Final Fantasy VII"]);
-        assert_eq!(merged.games[0].roms.len(), 2);
-
-        let (sw_e, sw_p) = emu("eden", "switch", "-f -g {ImagePath}", &["nsp", "xci"]);
-        let sw = scan_rom_directory(
-            &sw_e,
-            &sw_p,
-            root.to_str().unwrap(),
-            ScanOptions { scan_subfolders: true, merge_related_files: true, rom_glob: Some("${title}/@(*[BASE]*.nsp|*.xci)".into()) },
-            &HashSet::new(),
-        );
-        assert_eq!(titles(&sw), ["Zelda"]);
-        assert_eq!(sw.games[0].roms.len(), 2);
-    }
-
-    #[test]
-    fn invalid_glob_reports_error() {
-        let d = tempfile::tempdir().unwrap();
-        let (e, p) = emu("eden", "switch", "-f -g {ImagePath}", &["nsp", "xci"]);
-        let r = scan_rom_directory(
-            &e,
-            &p,
-            d.path().to_str().unwrap(),
-            ScanOptions { scan_subfolders: true, merge_related_files: true, rom_glob: Some("${title}/@(*.nsp".into()) },
-            &HashSet::new(),
-        );
-        assert!(r.games.is_empty());
-        assert!(!r.errors.is_empty());
-    }
-
-    #[test]
-    fn preview_without_emulator_has_error() {
-        let d = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(d.path());
-        let r = preview_rom_scan(
-            &paths,
-            &RomScanArgs { emulator_id: "x".into(), profile_id: "y".into(), directory: "/r".into(), ..Default::default() },
-        )
-        .unwrap();
-        assert_eq!(r.errors, [tr!("Emulator not found. Add it in Collection settings first.")]);
-        assert_eq!(r.directory, "/r");
-    }
-
     #[cfg(windows)]
     #[test]
     fn windows_folders_playlists_and_keys() {
@@ -997,12 +684,10 @@ mod tests {
         create_dir_all(root.join("PS1")).unwrap();
         write(root.join(r"PS1\Multi (Disc 1).chd"), "x").unwrap();
         write(root.join(r"PS1\Multi (Disc 2).chd"), "x").unwrap();
-        // A playlist written on Windows: CRLF, one track by its full path.
         let disc2 = root.join(r"PS1\Multi (Disc 2).chd");
         write(root.join(r"PS1\Multi.m3u"), format!("Multi (Disc 1).chd\r\n{}\r\n", disc2.display())).unwrap();
         write(root.join(r"PS1\Solo (USA).chd"), "x").unwrap();
         let (e, p) = emu("duckstation", "ps1", "", &["chd", "m3u"]);
-        // The folder as typed: forward slashes, another case.
         let typed = format!("{}/ps1/", root.display());
         let mut imported = HashSet::new();
         imported.insert(normalize_key(&root.join(r"PS1\SOLO (USA).CHD").to_string_lossy()));

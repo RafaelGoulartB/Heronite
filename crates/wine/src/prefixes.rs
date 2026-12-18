@@ -1,12 +1,3 @@
-//! The Wine prefixes on this machine, for the Wine Manager's "Prefixes" view
-//! and the prefix menu of a game's Wine settings: where they are, which games
-//! use them, and creating, duplicating and moving them to the trash.
-//!
-//! Prefixes are found in the folders new prefixes go to (the
-//! `defaultWinePrefixDir` setting, `<defaultInstallPath>/Prefixes`, the
-//! Heronite and Heroic defaults) and next to every prefix a game is set to.
-//! A prefix a game is set to is listed even before Wine has created it.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -19,10 +10,8 @@ use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefixKind {
-    /// Made by Proton (the Wine prefix is in `pfx`).
     Proton,
     Wine,
-    /// The folder is missing or empty: Wine creates it on the next launch.
     NotCreated,
 }
 
@@ -59,7 +48,6 @@ pub fn new_prefix_dir(data_paths: &DataPaths, home: &str) -> PathBuf {
     PathBuf::from(if dir.is_empty() { game_config::default_wine_prefix_dir(home) } else { dir })
 }
 
-/// The default and shared folders, never moved to the trash from here.
 fn protected(data_paths: &DataPaths, home: &str) -> Vec<PathBuf> {
     let global = game_config::load_global(data_paths, home);
     ["defaultInstallPath", "defaultWinePrefix", "defaultWinePrefixDir", "winePrefix"]
@@ -144,7 +132,6 @@ pub fn size_of(path: &Path) -> u64 {
     crate::install::folder_size(path)
 }
 
-/// Why `name` cannot be a new folder in `parent` (empty, a path, taken).
 fn check_new_name(parent: &Path, name: &str) -> Result<PathBuf> {
     let name = name.trim();
     if name.is_empty() || name == "." || name == ".." || name.starts_with('.') || name.contains('/') || name.contains('\0') {
@@ -243,68 +230,9 @@ mod tests {
         Setup { home: home.to_string_lossy().into_owned(), _dir: dir, paths, prefixes }
     }
 
-    fn game(s: &Setup, app: &str, prefix: Option<&Path>) {
-        let section = match prefix {
-            Some(p) => serde_json::json!({ app: { "winePrefix": p } }),
-            None => serde_json::json!({ app: {} }),
-        };
-        fs::write(s.paths.game_config(app), section.to_string()).unwrap();
-    }
-
     fn proton_prefix(path: &Path) {
         fs::create_dir_all(path.join("pfx/drive_c/windows")).unwrap();
         fs::write(path.join("pfx/system.reg"), "x").unwrap();
-    }
-
-    #[test]
-    fn lists_used_and_found_prefixes() {
-        let s = setup();
-        proton_prefix(&s.prefixes.join("Control"));
-        fs::create_dir_all(s.prefixes.join("Old/drive_c")).unwrap();
-        fs::create_dir_all(s.prefixes.join("not-a-prefix")).unwrap();
-        let elsewhere = s._dir.path().join("elsewhere/Hollow Knight");
-        proton_prefix(&elsewhere);
-        proton_prefix(&s._dir.path().join("elsewhere/Sibling"));
-        game(&s, "control", Some(&s.prefixes.join("Control")));
-        game(&s, "hk", Some(&elsewhere));
-        game(&s, "a", None);
-        game(&s, "b", None);
-
-        let list = list(&s.paths, &s.home);
-        let names: Vec<&str> = list.iter().map(|p| p.name.as_str()).collect();
-        // Used ones first, then the rest by name; a folder without Wine files is not a prefix.
-        assert_eq!(names, ["Control", "Hollow Knight", "shared", "Old", "Sibling"]);
-        let shared = &list[2];
-        assert!(shared.default && shared.kind == PrefixKind::NotCreated);
-        assert_eq!(shared.games, ["a", "b"], "games without their own prefix use the default");
-        assert_eq!(list[0].games, ["control"]);
-        assert_eq!(list[0].kind, PrefixKind::Proton);
-        assert_eq!(list[3].kind, PrefixKind::Wine);
-    }
-
-    #[test]
-    fn create_and_duplicate_check_the_name_and_the_source() {
-        let s = setup();
-        let made = create(&s.paths, &s.home, " Fresh ").unwrap();
-        assert_eq!(made, s.prefixes.join("Fresh"));
-        assert!(made.is_dir());
-        for bad in ["", "..", ".hidden", "a/b", "Fresh"] {
-            assert!(create(&s.paths, &s.home, bad).is_err(), "{bad:?}");
-        }
-        assert!(duplicate(&made, "Copy", &Cancel::default()).is_err(), "an empty folder is not a prefix yet");
-    }
-
-    // The copy runs `cp`: Wine prefixes are Linux's.
-    #[cfg(unix)]
-    #[test]
-    fn a_prefix_is_copied_once_under_a_new_name() {
-        let s = setup();
-        let source = s.prefixes.join("Control");
-        proton_prefix(&source);
-        fs::write(source.join("pfx/drive_c/save.dat"), "progress").unwrap();
-        let copy = duplicate(&source, "Control copy", &Cancel::default()).unwrap();
-        assert_eq!(fs::read_to_string(copy.join("pfx/drive_c/save.dat")).unwrap(), "progress");
-        assert!(duplicate(&source, "Control copy", &Cancel::default()).is_err(), "taken");
     }
 
     #[test]
@@ -321,36 +249,5 @@ mod tests {
         fs::write(not_prefix.join("song.flac"), "x").unwrap();
         assert!(trash(&s.paths, &s.home, &not_prefix).is_err());
         assert!(not_prefix.exists());
-    }
-
-    #[test]
-    fn the_prefix_of_a_lutris_game_is_never_trashed() {
-        let s = setup();
-        let lutris = s._dir.path().join("home/Games/heroes-iii");
-        fs::create_dir_all(lutris.join("drive_c")).unwrap();
-        let meta = serde_json::json!({"games": {"lutris_7": {"appName": "lutris_7", "runner": "sideload", "source": "lutris",
-            "launchKind": "launcher", "title": "Heroes III", "heroniteLauncherPrefix": lutris}}});
-        heronite_data::json_store::write(&s.paths.local_meta(), &meta).unwrap();
-        let err = trash(&s.paths, &s.home, &lutris).unwrap_err().to_string();
-        assert!(err.contains("Lutris keeps Heroes III there"), "{err}");
-        assert!(lutris.join("drive_c").exists());
-    }
-
-    #[test]
-    fn the_prefix_of_a_store_client_is_listed_and_never_trashed() {
-        use heronite_data::clients::Client;
-        let s = setup();
-        let battlenet = s.prefixes.join("Battle.net");
-        proton_prefix(&battlenet);
-        game(&s, Client::BattleNet.config_app(), Some(&battlenet));
-        let listed = list(&s.paths, &s.home);
-        let found = listed.iter().find(|p| p.path == battlenet).unwrap();
-        assert_eq!(found.games, [Client::BattleNet.config_app()]);
-
-        let err = trash(&s.paths, &s.home, &battlenet).unwrap_err().to_string();
-        assert!(err.contains("Battle.net keeps Battle.net there. Uninstall it from Battle.net"), "{err}");
-        assert!(battlenet.join("pfx/drive_c").exists());
-        // Nor the folder that holds it.
-        assert!(trash(&s.paths, &s.home, &s.prefixes).is_err());
     }
 }

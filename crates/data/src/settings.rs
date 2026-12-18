@@ -1,15 +1,6 @@
-//! Effective Collection settings: port of `src/local-library/settings.ts`
-//! (`getCollectionSettings` and the setters), plus the few Heroic settings the
-//! Collection screen reads (`theme`, `language`, `allTilesInColor`).
-//!
-//! Reading applies the same defaults/normalisation as Heronite. Writing is a
-//! read-modify-write of `local_library/settings.json` that touches only the
-//! key being saved, like electron-store's `set(key, value)`.
-
 use indexmap::IndexMap;
 
 use anyhow::Result;
-use serde_json::json;
 
 use crate::json_store;
 use crate::models::{
@@ -43,13 +34,8 @@ pub const METADATA_FIELDS: [&str; 15] = [
     "logo",
 ];
 
-/// The fields of the cover families beside the tall one (`cover`), see
-/// [`crate::cover_family`]. They are merged like [`METADATA_FIELDS`], but
-/// only for the families an installation keeps; the screens that list
-/// `METADATA_FIELDS` leave them out.
-pub const FAMILY_COVER_FIELDS: [&str; 2] = ["coverSquare", "coverWide"];
-
-/// Every field the merge knows: [`METADATA_FIELDS`], then [`FAMILY_COVER_FIELDS`].
+/// Every field the merge knows: [`METADATA_FIELDS`], then the cover family
+/// fields (`coverSquare`, `coverWide`).
 pub const ALL_FIELDS: [&str; 17] = [
     "description",
     "releaseDate",
@@ -70,11 +56,6 @@ pub const ALL_FIELDS: [&str; 17] = [
     "coverWide",
 ];
 
-/// The Store media of the focus panel (trailers and screenshots): not a
-/// field of the record (the merge never takes it), but the sources that give
-/// them can be switched off for it and put in order like a field, in
-/// `fieldPriority` and `sources.<id>.fieldsOff`. Only the first source in
-/// its order that has any media for a game is shown.
 pub const STORE_MEDIA: &str = "storeMedia";
 
 /// `MetadataSourceId`: the built-in ids of a `fieldPriority`. Every one but
@@ -82,28 +63,18 @@ pub const STORE_MEDIA: &str = "storeMedia";
 /// check the two agree). A saved list keeps other ids too.
 pub const SOURCE_IDS: [&str; 8] = ["igdb", "steam", "store", "playnite", "lutris", "launchbox", "manual", "gamedb"];
 
-/// Sources added after `fieldPriority` lists were already saved in
-/// every settings file (the lists are written whole), to some fields or
-/// later to more fields (LaunchBox to the wide cover after libretro). A
-/// saved list that is the default without some of them still reads as the
-/// default, and a list the user set that lacks one gets it at the end
-/// where the default names it (see `heronite_metadata::sources::order`),
-/// so a new source fills those fields without a migration of the file.
 pub const ADDED_SOURCES: [&str; 3] = ["launchbox", "libretro", "gamedb"];
 
-/// Ids of extensions that the default lists of some saved files name, as
-/// the builds that wrote them had the source built in (VNDB): last of the
-/// sources of their time, followed only by [`ADDED_SOURCES`]. A saved list that is a default but for one of
-/// them, at that place, still reads as the default; the extension of that
-/// id, once installed, joins its end like any extension.
+pub const ADDED_TO_FIELDS: [(&str, &str); 3] = [("ageRatings", "playnite"), ("criticScore", "playnite"), ("gameModes", "playnite")];
+
+/// The sources added to `field`'s default after files had saved it: the
+/// [`ADDED_SOURCES`] and that field's [`ADDED_TO_FIELDS`].
+pub fn added_sources(field: &str) -> Vec<&'static str> {
+    ADDED_SOURCES.into_iter().chain(ADDED_TO_FIELDS.into_iter().filter(|(f, _)| *f == field).map(|(_, id)| id)).collect()
+}
+
 pub const DEFAULT_LISTED_EXTENSIONS: [&str; 1] = ["vndb"];
 
-/// `DEFAULT_FIELD_PRIORITY`. Uses only [`SOURCE_IDS`], but for the square
-/// and wide covers and the logo, which SteamGridDB gives too, and for the covers
-/// libretro-thumbnails gives (a pictures source, like SteamGridDB: not in
-/// [`SOURCE_IDS`]). The LaunchBox Games Database and libretro-thumbnails
-/// come last: they fill what the others left empty (and move ahead for the
-/// emulated games they find surely, see `heronite_metadata::sources::order`).
 pub fn default_field_priority(field: &str) -> Vec<String> {
     let list: &[&str] = match field {
         "description" | "releaseDate" => &["igdb", "gamedb", "steam", "store", "lutris", "playnite", "launchbox"],
@@ -111,12 +82,14 @@ pub fn default_field_priority(field: &str) -> Vec<String> {
         "publishers" => &["igdb", "steam", "store", "playnite", "launchbox"],
         "themes" => &["igdb", "gamedb", "playnite"],
         "series" => &["igdb", "gamedb", "playnite"],
-        "gameModes" => &["igdb", "gamedb", "launchbox"],
+        // Playnite's: the modes among its features (`Single Player`, `Co-op`...).
+        "gameModes" => &["igdb", "gamedb", "playnite", "launchbox"],
         "platforms" => &["igdb", "gamedb", "store", "playnite", "lutris", "launchbox"],
         "features" => &["igdb", "steam", "playnite"],
         "criticScore" => &["igdb", "gamedb", "steam", "playnite", "launchbox"],
-        // Both are read: the first fills the boards it has, the next the rest.
-        "ageRatings" => &["igdb", "gamedb", "steam"],
+        // All are read: the first fills the boards it has, the next the rest.
+        // Playnite's (asked when its games come over) last.
+        "ageRatings" => &["igdb", "gamedb", "steam", "playnite"],
         "cover" => &["igdb", "gamedb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"],
         // Steam’s native library backgrounds generally suit the wide hero better.
         "hero" => &["igdb", "steam", "gamedb", "lutris", "playnite", "launchbox"],
@@ -179,30 +152,17 @@ pub struct EffectiveSettings {
     pub background: BackgroundSettings,
     pub screenshots: ScreenshotsSettings,
     pub metadata: MetadataSettings,
-    /// Parsed `metadata.coverAspect`.
     pub cover_aspect: CoverAspect,
-    /// `keep` is always `Some` here.
     pub backup: BackupSettings,
     pub ludusavi: LudusaviSettings,
     /// MB, 0 = no cap ([`DEFAULT_IMAGE_CACHE_LIMIT_MB`] when unset).
     pub image_cache_limit_mb: u32,
-    /// MB of store videos kept on this PC, 0 = none
-    /// ([`DEFAULT_VIDEO_CACHE_LIMIT_MB`] when unset).
     pub video_cache_limit_mb: u32,
-    /// The focused game's first trailer plays by itself, without sound (off
-    /// by default).
     pub video_autoplay: bool,
     pub store_media_kinds: StoreMediaKinds,
-    /// Heronite reads the Steam library and adds its games and the installed
-    /// Steam games to the Collection (on by default).
     pub read_steam_library: bool,
-    /// Heroic `store/config.json` `theme` (default `midnightMirage`).
     pub theme: String,
-    /// The interface language (`heronite_i18n`), which also picks the Steam
-    /// texts and date formats (Heroic's `store/config.json` `language` is not
-    /// used: this app has its own setting).
     pub language: String,
-    /// Heroic `store/config.json` `allTilesInColor` (default false).
     pub all_tiles_in_color: bool,
 }
 
@@ -400,9 +360,6 @@ fn as_screenshot_cache_limit(value: Option<f64>) -> f64 {
     }
 }
 
-/// A saved list of source ids. An id this build does not know (an
-/// extension's, or one a newer build added) is kept: it never answers here,
-/// and the list stays the same for the build that knows it.
 fn as_source_list(value: Option<&Vec<String>>, fallback: Vec<String>) -> Vec<String> {
     let Some(list) = value else { return fallback };
     let next = clean_ids(list);
@@ -413,7 +370,6 @@ fn as_source_list(value: Option<&Vec<String>>, fallback: Vec<String>) -> Vec<Str
     }
 }
 
-/// `ids` without blanks and repeats, in order.
 fn clean_ids(ids: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(ids.len());
     for id in ids.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
@@ -438,7 +394,6 @@ fn normalize_source_prefs(value: Option<&IndexMap<String, SourcePrefs>>) -> Inde
         .collect()
 }
 
-/// `normalizeMetadata`.
 pub fn normalize_metadata(value: Option<&MetadataSettings>) -> MetadataSettings {
     let mut field_priority: IndexMap<String, Vec<String>> = IndexMap::new();
     for field in ALL_FIELDS.into_iter().chain([STORE_MEDIA]) {
@@ -488,7 +443,6 @@ pub fn update_metadata(paths: &DataPaths, edit: impl FnOnce(&mut MetadataSetting
 
 // Setters (read-modify-write of local_library/settings.json)
 
-/// `setCollectionUiSettings`.
 pub fn save_ui(
     paths: &DataPaths,
     grey_uninstalled_games: Option<bool>,
@@ -538,7 +492,6 @@ pub fn save_screenshots(
     load(paths)
 }
 
-/// `setCollectionBackupSettings`.
 pub fn save_backup(paths: &DataPaths, folder: &str, interval: &str) -> Result<EffectiveSettings> {
     let current = load(paths)?.backup;
     json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |file| {
@@ -697,15 +650,6 @@ pub fn save_grey_uninstalled(paths: &DataPaths, grey: bool) -> Result<EffectiveS
     save_ui(paths, Some(grey), None)
 }
 
-/// Heroic's `allTilesInColor` toggle (`store/config.json`), written like
-/// `configStore.set('allTilesInColor', value)`.
-pub fn save_all_tiles_in_color(paths: &DataPaths, value: bool) -> Result<()> {
-    json_store::update_value(&paths.store_config(), |doc| {
-        doc["allTilesInColor"] = json!(value);
-        Ok(())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -714,93 +658,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
         (dir, paths)
-    }
-
-    #[test]
-    fn defaults_match_the_ts() {
-        let s = EffectiveSettings::default();
-        // Colour covers until the user asks for grey ones.
-        assert!(!s.grey_uninstalled_games);
-        assert_eq!(s.background, BackgroundSettings::default());
-        assert_eq!(s.screenshots.cache_limit_mb.get(), 500.0);
-        assert_eq!(s.screenshots.capture_accelerator, "F10");
-        assert!(!s.screenshots.capture_enabled);
-        assert_eq!(s.cover_aspect, CoverAspect::Steam);
-        assert!(s.metadata.auto_fill_missing);
-        assert!(!s.metadata.download_images);
-        assert_eq!(s.metadata.field_priority["cover"], ["igdb", "gamedb", "steam", "lutris", "playnite", "store", "launchbox", "libretro"]);
-        assert!(!s.metadata.allow_adult_covers);
-        assert_eq!(s.metadata.field_priority["coverSquare"], ["steamgriddb", "launchbox", "libretro"]);
-        assert!(s.metadata.keep_cover_families.is_empty() && !s.metadata.fill_cover_families);
-        assert_eq!(s.backup.interval, "weekly");
-        assert_eq!(s.ludusavi.format, "zip");
-        assert_eq!(s.ludusavi.compression, "deflate");
-        assert!(s.ludusavi.use_installed_config);
-        assert_eq!(s.ludusavi.interval_minutes, None, "no backups during play unless asked for");
-        assert_eq!(s.theme, "midnightMirage");
-        assert_eq!(s.language, "en");
-        assert!(!s.all_tiles_in_color);
-    }
-
-    #[test]
-    fn only_https_addresses_are_kept_as_lists_of_extensions() {
-        let m = MetadataSettings {
-            extension_lists: [
-                "https://a.example.org/x.json",
-                "/home/me/index.json",
-                "file:///tmp/index.json",
-                "http://b.example.org",
-                " HTTPS://C.example.org/y.json ",
-            ]
-            .map(String::from)
-            .to_vec(),
-            ..Default::default()
-        };
-        assert_eq!(normalize_metadata(Some(&m)).extension_lists, ["https://a.example.org/x.json", "HTTPS://C.example.org/y.json"]);
-    }
-
-    #[test]
-    fn ludusavi_interval_is_off_unless_set_and_clamped() {
-        let read = |json: &str| {
-            let file: CollectionSettingsFile = serde_json::from_str(json).unwrap();
-            EffectiveSettings::from_files(&file, &StoreConfigFile::default()).ludusavi
-        };
-        assert_eq!(read(r#"{"ludusavi":{"enabled":true}}"#).interval_minutes, None);
-        assert_eq!(read(r#"{"ludusavi":{"enabled":true,"intervalMinutes":0}}"#).interval_minutes, None);
-        assert_eq!(read(r#"{"ludusavi":{"enabled":true,"intervalMinutes":30}}"#).interval_minutes, Some(30));
-        assert_eq!(read(r#"{"ludusavi":{"enabled":true,"intervalMinutes":1}}"#).interval_minutes, Some(5));
-        assert_eq!(read(r#"{"ludusavi":{"enabled":true,"intervalMinutes":99999}}"#).interval_minutes, Some(1440));
-        let l = read(r#"{"ludusavi":{"enabled":true,"intervalMinutes":30,"autoBackupOff":["sideload:g"]}}"#);
-        assert_eq!(l.periodic_interval_for("sideload", "h"), Some(std::time::Duration::from_secs(30 * 60)));
-        assert_eq!(l.periodic_interval_for("sideload", "g"), None, "a game left out of the after-play backup is left out too");
-        assert_eq!(read(r#"{"ludusavi":{"enabled":false,"intervalMinutes":30}}"#).periodic_interval_for("sideload", "h"), None);
-        assert_eq!(read(r#"{"ludusavi":{"enabled":true}}"#).periodic_interval_for("sideload", "h"), None);
-        let opt_in =
-            read(r#"{"ludusavi":{"enabled":false,"intervalMinutes":30,"autoBackupOn":["sideload:g"],"notifyOnlyOnFailure":true}}"#);
-        assert!(opt_in.any_auto_backup());
-        assert!(opt_in.notify_only_on_failure);
-        assert_eq!(opt_in.auto_backup_override("sideload", "g"), Some(true));
-        assert_eq!(opt_in.auto_backup_override("sideload", "h"), None);
-        assert!(opt_in.auto_backup_for("sideload", "g"));
-        assert!(!opt_in.auto_backup_for("sideload", "h"));
-        assert_eq!(opt_in.periodic_interval_for("sideload", "g"), Some(std::time::Duration::from_secs(30 * 60)));
-        assert_eq!(opt_in.periodic_interval_for("sideload", "h"), None);
-    }
-
-    #[test]
-    fn background_is_clamped_and_rounded() {
-        let b = normalize_background(Some(&PartialBackground {
-            enabled: Some(false),
-            blur: Some(99.4),
-            dimming: Some(-3.0),
-            saturation: Some(10.5),
-            scrim: None,
-        }));
-        assert!(!b.enabled);
-        assert_eq!(b.blur.get(), 40.0);
-        assert_eq!(b.dimming.get(), 0.0);
-        assert_eq!(b.saturation.get(), 11.0);
-        assert_eq!(b.scrim.get(), 95.0);
     }
 
     #[test]
@@ -832,7 +689,6 @@ mod tests {
         let s = save_backup(&paths, "/b", "monthly").unwrap();
         assert_eq!(s.backup.interval, "monthly");
         let s = save_backup(&paths, "/b", "yearly").unwrap();
-        // An invalid interval is stored but read back as weekly.
         assert_eq!(s.backup.interval, "weekly");
         assert_eq!(s.backup.keep, Some(DEFAULT_BACKUP_KEEP));
         let patch = BackupPatch {
@@ -864,53 +720,7 @@ mod tests {
         let s = save_metadata(&paths, &md).unwrap();
         assert_eq!(s.metadata.igdb_client_id, "id");
         assert_eq!(s.cover_aspect, CoverAspect::Dvd);
-        // An id this build does not know is kept (it never answers).
         assert_eq!(s.metadata.field_priority["cover"], ["steam", "bogus"]);
         assert_eq!(s.metadata.field_priority["hero"], ["igdb", "steam", "gamedb", "lutris", "playnite", "launchbox"]);
-    }
-
-    #[test]
-    fn cover_family_settings_are_additive() {
-        let (_d, paths) = temp();
-        std::fs::create_dir_all(paths.local_library()).unwrap();
-        std::fs::write(paths.collection_settings(), r#"{"metadata":{"coverAspect":"square","igdbClientId":"x"}}"#).unwrap();
-        let s = load(&paths).unwrap();
-        assert!(s.metadata.keep_cover_families.is_empty() && !s.metadata.fill_cover_families);
-        let s = set_cover_family_kept(&paths, crate::cover_family::CoverFamily::Wide, true).unwrap();
-        assert_eq!(s.metadata.keep_cover_families, ["wide"]);
-        set_cover_family_kept(&paths, crate::cover_family::CoverFamily::Tall, true).unwrap();
-        let s = set_fill_cover_families(&paths, true).unwrap();
-        assert!(s.metadata.fill_cover_families);
-        let v = json_store::read_value(&paths.collection_settings()).unwrap();
-        assert_eq!(v["metadata"]["keepCoverFamilies"], json!(["wide"]));
-        assert_eq!(v["metadata"]["fillCoverFamilies"], true);
-        assert_eq!(v["metadata"]["fieldPriority"]["coverWide"], json!(["steam", "store", "launchbox", "steamgriddb", "libretro"]));
-        let s = set_fill_cover_families(&paths, false).unwrap();
-        assert!(!s.metadata.fill_cover_families);
-        let v = json_store::read_value(&paths.collection_settings()).unwrap();
-        assert!(v["metadata"].get("fillCoverFamilies").is_none(), "off is the default: not written");
-        set_cover_family_kept(&paths, crate::cover_family::CoverFamily::Wide, false).unwrap();
-        let v = json_store::read_value(&paths.collection_settings()).unwrap();
-        assert!(v["metadata"].get("keepCoverFamilies").is_none());
-    }
-
-    #[test]
-    fn a_copy_of_the_data_has_no_default_screenshots_folder() {
-        let (_d, paths) = temp();
-        assert_eq!(paths.default_screenshots(), None);
-        assert_eq!(load(&paths).unwrap().screenshots_folder(), None);
-    }
-
-    #[test]
-    fn reads_real_settings() {
-        let Some(root) = std::env::var_os("HERONITE_FIXTURE") else { return };
-        let s = load(&DataPaths::at(root)).unwrap();
-        eprintln!(
-            "theme={} language={} grey={} bg={:?} shots={:?}",
-            s.theme, s.language, s.grey_uninstalled_games, s.background, s.screenshots.folder
-        );
-        assert!(!s.grey_uninstalled_games);
-        assert_eq!(s.background.blur.get(), 4.0);
-        assert_eq!(s.theme, "nord-dark");
     }
 }

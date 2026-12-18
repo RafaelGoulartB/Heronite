@@ -1,7 +1,3 @@
-//! A colour picker the classic way: a saturation / brightness square and a
-//! hue strip to click or drag on, and a hex field. An entity; its owner
-//! subscribes to [`PickerEvent`] and moves it with [`ColourPicker::set`].
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -17,12 +13,10 @@ use crate::ui::NoDragView;
 /// Height of the square and of the hue strip, px.
 const SQUARE_H: f32 = 150.;
 const STRIP_H: f32 = 14.;
-/// The hue strip's colours, one band between two of them (GPUI gradients
-/// take two stops).
+/// The hue strip's colours, one band between two of them (GPUI gradients take two stops).
 const HUES: [f32; 7] = [0., 60., 120., 180., 240., 300., 360.];
 
 pub enum PickerEvent {
-    /// The colour moves (a drag).
     Change(Rgb),
     /// The colour is chosen: the drag ended, a click, a hex typed.
     Commit(Rgb),
@@ -39,16 +33,14 @@ struct HueDrag {
 }
 
 pub struct ColourPicker {
-    /// Hue 0..360, saturation and value 0..=1: kept apart from the colour so
-    /// the hue survives dragging to white or black.
+    /// Hue 0..360, saturation and value 0..=1: kept apart from the colour so the hue survives dragging to white or black.
     hsv: (f32, f32, f32),
     hex: Entity<InputState>,
     square: Rc<Cell<Bounds<Pixels>>>,
     strip: Rc<Cell<Bounds<Pixels>>>,
     /// A drag started in this picker: its mouse-up commits the colour.
     dragging: bool,
-    /// Set while the hex field is moved to the colour, so its own event does
-    /// not write it back.
+    /// Set while the hex field is moved to the colour, so its own event does not write it back.
     syncing: bool,
 }
 

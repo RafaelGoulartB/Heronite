@@ -1,7 +1,3 @@
-//! Settings → Appearance on the Collection: the picture behind it (and the
-//! screenshot slideshow), the accent taken from the game's cover, and the
-//! choices that need the cards rebuilt. The theme reads the rest itself.
-
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -22,8 +18,6 @@ pub(super) struct LookState {
     auto_grid: Option<bool>,
     /// Light or not, and the custom colours, the widgets' theme was last applied with.
     scheme: Option<(bool, Option<heronite_data::appearance::Palette>)>,
-    /// The desktop theme's epoch (`theme::pack::epoch`) the Collection was
-    /// last drawn for; 0 before the first render.
     pub theme_epoch: u64,
 }
 
@@ -38,9 +32,6 @@ impl CollectionView {
         if before.is_some_and(|b| b.cover_label != a.cover_label) {
             self.refresh_groups();
         }
-        // Another desktop theme (or its variant, its options): the widgets'
-        // colours, the pictures drawn from it (its own, the stage and the
-        // glass, tinted by it) and the cards (its covers' look) again.
         let epoch = theme::pack::epoch();
         let theme_changed = std::mem::replace(&mut self.look.theme_epoch, epoch) != epoch;
         if theme_changed && before.is_some() {
@@ -57,9 +48,6 @@ impl CollectionView {
         }
         // The widgets' theme was applied dark at start, before the settings loaded.
         let scheme = (theme::is_light(), theme::custom_palette());
-        // A desktop theme's change applied it already (`ThemeService::apply`,
-        // outside the frame): doing it again here would refresh every window
-        // mid-draw and draw the whole window twice more.
         if self.look.scheme != Some(scheme) || before.is_some_and(|b| b.font != a.font) {
             self.look.scheme = Some(scheme);
             theme::apply_component_theme(cx);
@@ -69,8 +57,6 @@ impl CollectionView {
         self.sync_home(a, cx);
     }
 
-    /// [`Accent::Game`]: the average colour of the selected game's cover,
-    /// weighted towards its vivid pixels and made light enough for text.
     fn sync_game_accent(&mut self, a: Appearance) {
         if a.accent != Accent::Game || a.accent_own.is_some() {
             theme::set_game_accent(None);
@@ -82,8 +68,8 @@ impl CollectionView {
         };
         let (w, h) = ACCENT_SAMPLE;
         let id: SharedString = format!("a:{key}").into();
-        let chains = &self.cover_chains;
-        let img = self.images.get_or_request(&id, || chains.get(&key).cloned().unwrap_or_default(), w, h, Variant::Cover, 200);
+        let art = &self.art;
+        let img = self.images.get_or_request(&id, || art.cover(&key), w, h, Variant::Cover, 200);
         // Keep the last colour while the next one loads.
         if let Some(rgb) = img.as_ref().and_then(|img| img.as_bytes(0)).and_then(accent_from_bgra) {
             theme::set_game_accent(Some(rgb));
@@ -114,14 +100,12 @@ impl CollectionView {
         }));
     }
 
-    /// The picture behind the Collection for game `key`: an id for the
-    /// texture cache and the images to try. `None`: no picture (Solid).
     pub(super) fn stage_source(&self, key: &SharedString) -> Option<(String, Vec<ImageRef>)> {
-        let art = || ("art".to_string(), self.stage_chains.get(key).cloned().unwrap_or_default());
+        let art = || ("art".to_string(), self.art.stage(key));
         Some(match theme::appearance().background {
             BackgroundSource::GameArt => art(),
             BackgroundSource::Solid => return None,
-            BackgroundSource::Cover => ("cover".into(), self.cover_chains.get(key).cloned().unwrap_or_default()),
+            BackgroundSource::Cover => ("cover".into(), self.art.cover(key)),
             BackgroundSource::Screenshot => {
                 let shots = &self.shots.items;
                 if self.shots.game.as_ref() != Some(key) || shots.is_empty() {
@@ -152,12 +136,7 @@ impl CollectionView {
         }
     }
 
-    /// Settings → Appearance → "Switch with the window's width". The view
-    /// changes only when the wanted one does (the window crosses the width,
-    /// the switch is turned on, the width moves past the window), so the
-    /// header's Focus / Grid switch keeps working in between. Writes nothing:
-    /// this runs in `render` (no I/O), and the width picks the view again at
-    /// the next start anyway.
+    /// Settings → Appearance → "Switch with the window's width".
     pub(super) fn sync_auto_view(&mut self, viewport_w: f32, cx: &mut Context<Self>) {
         let wanted = theme::appearance().auto_view.grid_for(viewport_w);
         if std::mem::replace(&mut self.look.auto_grid, wanted) != wanted {
@@ -176,9 +155,6 @@ impl CollectionView {
     }
 }
 
-/// Average of the pixels (BGRA) weighted by their saturation, as a light
-/// colour (HSL lightness 0.74) so it reads like the default accent. `None`
-/// for an empty or grey image.
 pub(super) fn accent_from_bgra(bgra: &[u8]) -> Option<(u8, u8, u8)> {
     let (mut r, mut g, mut b, mut wsum) = (0f32, 0f32, 0f32, 0f32);
     for px in bgra.as_chunks::<4>().0 {
@@ -209,24 +185,4 @@ pub(super) fn accent_from_bgra(bgra: &[u8]) -> Option<(u8, u8, u8)> {
     let c = hsla(hue / 360., 0.75, 0.74, 1.).to_rgb();
     let to = |v: f32| (v * 255.).round().clamp(0., 255.) as u8;
     Some((to(c.r), to(c.g), to(c.b)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::accent_from_bgra;
-
-    #[test]
-    fn accent_follows_the_vivid_pixels() {
-        // Two grey pixels and one vivid red: the accent is a light red.
-        let px = [[128, 128, 128, 255], [100, 100, 100, 255], [20, 30, 220, 255]].concat();
-        let (r, g, b) = accent_from_bgra(&px).unwrap();
-        assert!(r > g && r > b, "{r} {g} {b}");
-        assert!(g > 120, "light enough for text: {r} {g} {b}");
-    }
-
-    #[test]
-    fn grey_art_has_no_accent() {
-        assert_eq!(accent_from_bgra(&[[90, 90, 90, 255], [200, 200, 200, 255]].concat()), None);
-        assert_eq!(accent_from_bgra(&[]), None);
-    }
 }

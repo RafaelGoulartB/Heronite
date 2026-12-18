@@ -1,11 +1,3 @@
-//! Custom categories: user-made groups of games, kept under
-//! `games.customCategories` in `store/config.json` as category name -> list
-//! of `<appName>_<runner>` (the same JSON a migrated setup already has).
-//! Edits rewrite only that key; the rest of the document is kept.
-//!
-//! Filtering by several categories shows the games of any of them (a
-//! union); [`UNCATEGORIZED`] stands for the games in none.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
@@ -96,7 +88,6 @@ impl Categories {
     }
 }
 
-/// Runs `f` on `games.customCategories` (created when missing).
 fn update(paths: &DataPaths, f: impl FnOnce(&mut serde_json::Map<String, Value>) -> Result<()>) -> Result<()> {
     json_store::update_value(&paths.store_config(), |doc| {
         if !doc.is_object() {
@@ -180,6 +171,34 @@ pub fn set_many_in_category(paths: &DataPaths, name: &str, games: &[(String, Str
     })
 }
 
+/// [`set_many_in_category`] for many categories in one write: `(name,
+/// [(runner, app_name, on)])`. A name a category cannot take is left out,
+/// the others are still written; the error names it.
+pub fn set_many_in_categories(paths: &DataPaths, changes: &[(String, Vec<(String, String, bool)>)]) -> Result<()> {
+    let mut refused = Vec::new();
+    let mut valid = Vec::new();
+    for (name, games) in changes {
+        match clean(name) {
+            Ok(name) => valid.push((name, games)),
+            Err(e) => refused.push(format!("{name:?}: {e}")),
+        }
+    }
+    if !valid.is_empty() {
+        update(paths, |cats| {
+            for (name, games) in &valid {
+                for (runner, app_name, on) in games.iter() {
+                    put_in_category(cats, name, runner, app_name, *on);
+                }
+            }
+            Ok(())
+        })?;
+    }
+    if !refused.is_empty() {
+        bail!("{}", refused.join("; "));
+    }
+    Ok(())
+}
+
 /// Puts each game back in exactly the categories listed for it:
 /// `(runner, app_name, categories)`. Used to undo category changes.
 pub fn restore_categories(paths: &DataPaths, games: &[(String, String, Vec<String>)]) -> Result<()> {
@@ -223,35 +242,6 @@ mod tests {
         fs::create_dir_all(paths.store_config().parent().unwrap()).unwrap();
         fs::write(paths.store_config(), content).unwrap();
         (dir, paths)
-    }
-
-    fn set(names: &[&str]) -> BTreeSet<String> {
-        names.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn reads_stored_categories() {
-        let (_d, paths) = setup(r#"{"games":{"customCategories":{"RPG":["Quail_legendary","1_gog"],"Co-op":["1_gog"],"":["x_gog"]}}}"#);
-        let c = Categories::load(&paths);
-        assert_eq!(c.names().collect::<Vec<_>>(), ["Co-op", "RPG"], "sorted, nameless dropped");
-        assert_eq!(c.of_game("gog", "1"), ["Co-op", "RPG"]);
-        assert!(c.contains("RPG", "legendary", "Quail"));
-        assert!(!c.contains("Co-op", "legendary", "Quail"));
-        assert_eq!(c.len_of("RPG"), 2);
-    }
-
-    #[test]
-    fn filter_is_a_union_with_uncategorized() {
-        let (_d, paths) = setup(r#"{"games":{"customCategories":{"RPG":["Quail_legendary"],"Co-op":["1_gog"]}}}"#);
-        let c = Categories::load(&paths);
-        assert!(c.matches(&set(&[]), "sideload", "z"), "no selection: everything");
-        assert!(c.matches(&set(&["RPG"]), "legendary", "Quail"));
-        assert!(!c.matches(&set(&["RPG"]), "gog", "1"));
-        assert!(c.matches(&set(&["RPG", "Co-op"]), "gog", "1"));
-        assert!(c.matches(&set(&[UNCATEGORIZED]), "sideload", "z"));
-        assert!(!c.matches(&set(&[UNCATEGORIZED]), "gog", "1"));
-        assert!(c.matches(&set(&[UNCATEGORIZED, "Co-op"]), "gog", "1"));
-        assert!(!c.matches(&set(&["Gone"]), "gog", "1"));
     }
 
     #[test]

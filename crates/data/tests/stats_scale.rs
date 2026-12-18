@@ -1,10 +1,3 @@
-//! The statistics on a library far bigger than a real one. The page runs
-//! these off the UI thread when the period changes, so a period should take
-//! a few tens of milliseconds at most; the per-game lookups (asked many
-//! times per frame) must be next to free. Ignored by default (it times, it
-//! does not check behaviour); run with
-//! `cargo test --release -p heronite-data --features manual-tests --test stats_scale -- --ignored --nocapture`.
-
 use std::time::{Duration as StdDuration, Instant};
 
 use chrono::{Duration, FixedOffset, NaiveDate, NaiveDateTime};
@@ -14,17 +7,13 @@ use heronite_data::stats::{
 };
 use heronite_data::JsNum;
 
-/// Budget (ms) of everything a period computes off the UI thread.
 const PERIOD_MS: u64 = 60;
-/// Budget (ms) of asking every game once (render-time lookups).
 const LOOKUP_MS: u64 = 1;
 
-/// Games, years of history and sessions per game (on average).
 const GAMES: usize = 3000;
 const YEARS: i64 = 12;
 const SESSIONS: usize = 60;
 
-/// Small deterministic generator (no `rand` in the data crate).
 struct Lcg(u64);
 
 impl Lcg {

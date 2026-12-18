@@ -1,8 +1,3 @@
-//! SteamGridDB's style filter in the image searches (the Covers dialog and
-//! Game settings → Search images): a pill per style its pictures have, with
-//! how many, after "All". Only pictures with a style (SteamGridDB's) are
-//! filtered; a style no picture has any more is no filter.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -10,8 +5,6 @@ use heronite_metadata::WebImage;
 
 use crate::theme;
 
-/// SteamGridDB's styles in the order its site lists them (grids, heroes,
-/// then logos); a style it adds later comes after them.
 const ORDER: [&str; 9] = ["alternate", "blurred", "white_logo", "material", "no_logo", "official", "white", "black", "custom"];
 
 /// The name of a SteamGridDB style; one not known is shown as SteamGridDB names it.
@@ -145,10 +138,6 @@ mod tests {
         let both = [img("no_logo"), img("material")];
         let order: Vec<String> = super::counts(&both).into_iter().map(|(s, _)| s).collect();
         assert_eq!(order, ["material", "no_logo"]);
-    }
-
-    #[test]
-    fn a_style_no_picture_has_is_no_filter() {
         let images = [img("alternate"), img("material")];
         assert_eq!(shown(&images, Some("material")), Some("material"));
         assert_eq!(shown(&images, Some("blurred")), None);

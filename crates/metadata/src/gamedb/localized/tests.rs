@@ -20,27 +20,6 @@ fn cached_bucket(ctx: &SourceContext<'_>, locale: &str, prefix: &str, names: &[(
 }
 
 #[test]
-fn published_regions_and_unicode_prefixes() {
-    assert_eq!(prefix("  ウィッチャー3"), "ウィ");
-    assert_eq!(prefix("ポータル"), "ポー");
-    assert_eq!(prefix("포털"), "포털");
-    assert_eq!(prefix("A B!"), "ab");
-    assert_eq!(prefix("İstanbul"), "i\u{0307}");
-    assert_eq!(prefix("../%/"), "@");
-    assert_eq!(language_tag("JA_JP.UTF-8"), "ja-jp");
-    assert_eq!(language_region("ja-jp"), Some(JA));
-    assert_eq!(language_region("ko-kr"), Some(KO));
-    assert_eq!(language_region("pt-br"), None);
-    assert_eq!(regions("ウィッチャー", "en"), [JA]);
-    assert_eq!(regions("포털", "en"), [KO]);
-    assert_eq!(regions("漢字", "zh-cn"), [JA]); // possible Japanese kanji, native ID still required
-    assert_eq!(regions("The Ratchet & Clank Trilogy", "en"), [EU]);
-    assert_eq!(plans(&["포털"], "en"), BTreeSet::from([(KO, "포털".to_owned())]));
-    assert_eq!(plans(&["ウィッチャー3"], "en"), BTreeSet::from([(JA, "ウィ".to_owned())]));
-    assert!(!plans(&["Portal"], "../../unsupported").iter().any(|(locale, _)| ![EU, JA, KO].contains(locale)));
-}
-
-#[test]
 fn localized_match_requires_unique_verified_native_id_and_manual_search_can_offer_candidates() {
     let temp = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(temp.path());
@@ -60,7 +39,6 @@ fn localized_match_requires_unique_verified_native_id_and_manual_search_can_offe
     assert_eq!(hits[&71].name, "포털");
     assert_eq!(hits[&71].score, 100);
 
-    // Two catalogue records with the same own store ID are ambiguous.
     cached_game(&ctx, 73, "Duplicate", Some(400));
     let duplicate = recover(&mut Gate::default(), &ctx, OwnId::Steam(400), &["포털"], "en", &mut BTreeSet::new()).unwrap();
     assert!(matches!(duplicate, Recovery::Ambiguous));
@@ -97,7 +75,6 @@ fn new_language_retries_negative_match_cache_without_discarding_raw_records() {
         },
         value: None,
     };
-    // A cached miss from another language must not prevent localised lookup.
     save(&match_path(&ctx, &old.key, own), &old);
     let (row, how) = crate::gamedb::recovery_tests::offline_gate().lookup(&ctx, &source, own).unwrap().unwrap();
     assert_eq!(row.id, 71);

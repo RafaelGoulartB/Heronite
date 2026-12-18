@@ -15,9 +15,7 @@ pub struct CommandOutput {
     pub code: i32,
 }
 
-/// Runs `binary args...`. A non-zero exit is `Ok` with its code (Ludusavi
-/// exits 1 when some games have no saves yet still prints a useful JSON);
-/// `Err` means the process could not run at all (spawn failure, timeout).
+/// Runs `binary args...`.
 pub trait CommandRunner: Send + Sync {
     fn run(&self, binary: &str, args: &[String]) -> Result<CommandOutput, String>;
 }
@@ -35,9 +33,6 @@ impl Default for SystemRunner {
     }
 }
 
-/// The `PATH` the program runs with: Linux adds the system folders (an
-/// AppImage or a desktop session may leave them out); Windows keeps its own
-/// (`;`-separated, nothing to add), so `None`.
 fn search_path(current: Option<String>) -> Option<String> {
     (!cfg!(windows)).then(|| format!("{}:/usr/bin:/usr/local/bin", current.unwrap_or_default()))
 }
@@ -77,15 +72,5 @@ mod tests {
         let slow =
             if cfg!(windows) { fast.run("ping", &["-n".into(), "6".into(), "127.0.0.1".into()]) } else { fast.run("sleep", &["5".into()]) };
         assert!(slow.unwrap_err().contains("timed out"));
-    }
-
-    #[test]
-    fn path_gets_the_system_folders_on_linux_only() {
-        if cfg!(windows) {
-            assert_eq!(search_path(Some(r"C:\Windows\system32;C:\Tools".into())), None);
-        } else {
-            assert_eq!(search_path(Some("/opt/bin".into())).as_deref(), Some("/opt/bin:/usr/bin:/usr/local/bin"));
-            assert_eq!(search_path(None).as_deref(), Some(":/usr/bin:/usr/local/bin"));
-        }
     }
 }

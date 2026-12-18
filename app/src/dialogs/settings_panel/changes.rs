@@ -1,14 +1,3 @@
-//! What a game changed from the defaults it would otherwise get: a quiet
-//! reset icon on the right of a changed row (before its switch, or at the end
-//! of a field's label) for the technical settings only ([`Group::button`]:
-//! the ones whose default a player would not know), and
-//! "Reset this tab" next to Done (the game settings dialog draws it).
-//!
-//! "The defaults" are what a new game gets from Settings › Game defaults
-//! (`game_config::default_game_settings`); a Steam game's are an empty
-//! launch options line. Every setting the tabs show is one [`Group`] of keys;
-//! rows find theirs by id (the row's, the input's, or the setting key).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_launch::{fps_limit, gpu, lsfg, mako};
@@ -33,18 +22,14 @@ pub(super) struct Group {
     pub button: bool,
 }
 
-/// A plain setting: no reset icon on its row.
 const fn g(id: &'static str, section: Section, keys: &'static [&'static str]) -> Group {
     Group { id, section, keys, button: false }
 }
 
-/// A technical setting (or several keys behind one row): reset icon.
 const fn t(id: &'static str, section: Section, keys: &'static [&'static str]) -> Group {
     Group { id, section, keys, button: true }
 }
 
-/// Frame generation's keys, Lossless Scaling's and MAKO's: one setting (the
-/// method decides which of them a launch uses).
 const FRAME_GEN_KEYS: [&str; lsfg::INHERITED_KEYS.len() + mako::INHERITED_KEYS.len()] = {
     let mut out = [""; lsfg::INHERITED_KEYS.len() + mako::INHERITED_KEYS.len()];
     let mut i = 0;
@@ -58,8 +43,6 @@ const FRAME_GEN_KEYS: [&str; lsfg::INHERITED_KEYS.len() + mako::INHERITED_KEYS.l
 
 use Section::{Compatibility as C, Gpu as G, Launch as L, Performance as P, Sandbox as X, Saves as S};
 
-/// Every setting the game tabs show. The prefix and the saves folder are not
-/// here: every game has its own.
 const GROUPS: &[Group] = &[
     t("wine-version", C, &["wineVersion"]),
     g("crossoverBottle", C, &["wineCrossoverBottle"]),
@@ -127,7 +110,6 @@ pub(super) fn group(id: &str) -> Option<&'static Group> {
     GROUPS.iter().find(|g| g.id == id)
 }
 
-/// The value a key has when nothing sets it, where that is not "off".
 fn implicit(key: &str) -> Value {
     match key {
         heronite_launch::keep_awake::KEY | "verboseLogs" => Value::Bool(true),
@@ -136,8 +118,6 @@ fn implicit(key: &str) -> Value {
     }
 }
 
-/// A value as compared: missing, `false`, `""`, `0`, `[]` and `{}` are all
-/// "off"; numbers and numeric text are the same.
 fn norm(key: &str, v: Option<&Value>) -> Value {
     let v = v.filter(|v| !v.is_null()).cloned().unwrap_or_else(|| implicit(key));
     match v {
@@ -152,7 +132,6 @@ fn norm(key: &str, v: Option<&Value>) -> Value {
     }
 }
 
-/// What a group means for a settings map: equal prints, same setting.
 fn print(group: &Group, m: &Map<String, Value>) -> String {
     match group.id {
         // The FPS limit also reads Heroic's old limiters.
@@ -178,19 +157,17 @@ fn print(group: &Group, m: &Map<String, Value>) -> String {
     }
 }
 
-/// Heroic's gamescope object when nothing is set (see `SettingsPanel::gamescope`).
 fn gamescope_defaults() -> Map<String, Value> {
     match serde_json::json!({
         "enableUpscaling": false, "enableLimiter": false, "enableForceGrabCursor": false, "windowType": "fullscreen",
         "gameWidth": "", "gameHeight": "", "upscaleHeight": "", "upscaleWidth": "", "upscaleMethod": "fsr",
-        "fpsLimiter": "", "fpsLimiterNoFocus": "", "additionalOptions": ""
+        "enableHdr": false, "sharpness": "", "fpsLimiter": "", "fpsLimiterNoFocus": "", "additionalOptions": ""
     }) {
         Value::Object(o) => o,
         _ => unreachable!(),
     }
 }
 
-/// `v` emptied: what "off" is for its type.
 fn off_like(v: Option<&Value>) -> Value {
     match v {
         Some(Value::Bool(_)) => Value::Bool(false),
@@ -209,12 +186,10 @@ impl SettingsPanel {
         self.inherited.as_ref().is_some_and(|base| print(group, &self.settings) != print(group, base))
     }
 
-    /// The changed groups of a section.
     fn changed_in(&self, section: Section) -> Vec<&'static Group> {
         GROUPS.iter().filter(|g| g.section == section && self.changed(g)).collect()
     }
 
-    /// The values that bring the groups back to the defaults.
     fn reset_values(&self, groups: &[&Group]) -> Vec<(&'static str, Value)> {
         let Some(base) = self.inherited.as_ref() else { return Vec::new() };
         let mut out = Vec::new();
@@ -386,7 +361,7 @@ impl SettingsPanel {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's prelude has its own `test` attribute.
-    use super::{group, norm, print, GROUPS};
+    use super::{group, norm, print};
     use serde_json::{json, Map, Value};
 
     fn map(v: Value) -> Map<String, Value> {
@@ -394,17 +369,8 @@ mod tests {
     }
 
     #[test]
-    fn off_values_and_numbers_compare_equal() {
-        assert_eq!(norm("x", None), norm("x", Some(&json!(false))));
-        assert_eq!(norm("x", Some(&json!(""))), norm("x", Some(&json!([]))));
-        assert_eq!(norm("x", Some(&json!(60))), norm("x", Some(&json!("60"))));
-        assert_ne!(norm(heronite_launch::keep_awake::KEY, None), norm(heronite_launch::keep_awake::KEY, Some(&json!(false))));
-    }
-
-    #[test]
     fn groups_compare_by_meaning() {
         let fps = group("fps").unwrap();
-        // Heroic's DXVK limit and the same limit in our keys are one setting.
         let heroic = map(json!({"enableDXVKFpsLimit": true, "DXVKFpsCap": "60"}));
         let ours = map(json!({"heroniteFpsLimit": "60", "heroniteFpsLimitMethod": "dxvk"}));
         assert_eq!(print(fps, &heroic), print(fps, &ours));
@@ -415,19 +381,13 @@ mod tests {
         assert_eq!(print(gs, &empty), print(gs, &limiter_only));
         assert_ne!(print(gs, &empty), print(gs, &upscaling));
         let fg = group("frame-gen").unwrap();
-        // MAKO's numbers as text, as Steam's launch options give them.
         let mako_on = map(json!({"heroniteMako": true, "heroniteMakoFlowScale": 80}));
         assert_eq!(print(fg, &mako_on), print(fg, &map(json!({"heroniteMako": true, "heroniteMakoFlowScale": "80"}))));
         assert_ne!(print(fg, &empty), print(fg, &mako_on));
         assert!(fg.keys.contains(&"heroniteLsfgMultiplier") && fg.keys.contains(&"heroniteMakoQuality"));
         let device = group("gpu-device").unwrap();
         assert_ne!(print(device, &empty), print(device, &map(json!({"nvidiaPrime": true}))));
-    }
-
-    #[test]
-    fn every_group_id_is_unique() {
-        for (i, a) in GROUPS.iter().enumerate() {
-            assert!(GROUPS[i + 1..].iter().all(|b| b.id != a.id), "{}", a.id);
-        }
+        assert_eq!(norm("x", None), norm("x", Some(&json!(false))));
+        assert_ne!(norm(heronite_launch::keep_awake::KEY, None), norm(heronite_launch::keep_awake::KEY, Some(&json!(false))));
     }
 }

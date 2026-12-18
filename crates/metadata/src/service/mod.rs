@@ -1,10 +1,4 @@
-//! The metadata service: provider orchestration, preview/apply, bulk jobs and
-//! idle auto-fill. Port of `metadata/fetch.ts` plus thin entry points for
-//! everything else the Collection UI calls (art, Steam details/heroes,
-//! covers, web image search, HowLongToBeat).
-//!
-//! Everything is blocking. Run calls on worker threads; the service is
-//! `Send + Sync`, keep it in an `Arc`.
+//! The metadata service: provider orchestration, preview/apply, bulk jobs and idle auto-fill.
 
 mod age_fill;
 mod attention;
@@ -16,6 +10,7 @@ mod gather;
 mod job_run;
 mod launchbox_art;
 mod picture_sizes;
+mod playnite_seed;
 mod record_edits;
 mod review;
 mod source_settings;
@@ -27,10 +22,10 @@ pub use attention::Attention;
 pub use bulk::AUTO_FILL_BATCH;
 pub use families::FamilyLack;
 pub use fetch::{is_sent_to_review, SentToReview};
+pub use playnite_seed::{needs_playnite_fill, PLAYNITE_CORE_FIELDS, PLAYNITE_FILLED};
 pub use launchbox_art::PhysicalMediaLookup;
 pub use review::{MatchUnavailable, Resolution, Resolved, SourceSearch};
 
-/// The `fetchError` of a game no source had.
 const NO_DATA: &str = "No metadata sources returned data";
 
 /// No online provider could be reached, so nothing was saved: the game stays
@@ -55,11 +50,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 
 use anyhow::Result;
-use heronite_data::field_names::NameRules;
 use heronite_data::models::{CollectionGameArt, CollectionGameMetadata, MetadataSettings};
 use heronite_data::paths::DataPaths;
 use heronite_i18n::tr;
-use indexmap::IndexMap;
 use parking_lot::{Mutex, RwLock};
 
 use crate::art;
@@ -67,12 +60,11 @@ use crate::edit;
 use crate::hltb::{self, HltbClient, HltbLookup, HltbQuery, HowLongToBeat, SearchHit};
 use crate::http::{Endpoints, Http};
 use crate::igdb::{Igdb, IgdbCredentials};
-use crate::merge::{merge_metadata, MergeArgs, MergeCandidate};
-use crate::providers::{metadata_from_playnite_game, PlayniteGame, PlayniteSource, StoreLibraries};
+use crate::providers::{PlayniteSource, StoreLibraries};
 use crate::sources::rows::TestResults;
 use crate::sources::{self, ids, Shared, SourceRegistry};
 use crate::steam::{self, SteamAppDetails, SteamState};
-use crate::store::{as_runner, get_game_metadata, list_game_metadata};
+use crate::store::{as_runner, get_game_metadata};
 use crate::types::*;
 use crate::{covers, web_images};
 
@@ -81,33 +73,26 @@ pub struct MetadataService {
     pub http: Http,
     igdb: Arc<Igdb>,
     steam: Arc<SteamState>,
+    stores: Arc<StoreLibraries>,
     gamedb: Arc<crate::gamedb::GameDbState>,
     hltb: HltbClient,
     playnite: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
-    /// Swapped whole when an extension is added or removed; readers keep
-    /// the one they took.
     sources: RwLock<Arc<SourceRegistry>>,
     tests: TestResults,
-    /// Bulk jobs: progress, queue and the last one's undo.
     jobs: Mutex<bulk::Jobs>,
-    /// The id of the job asked to stop (ids start at 1).
     stop_job: AtomicU64,
     /// Held by an Undo while it writes and by a job while it starts, so
     /// the two never overlap.
     undo_gate: Mutex<()>,
     filling: AtomicBool,
     rating_fill: AtomicBool,
-    /// Bumped on every change of the review queue this service makes.
     review_revision: AtomicU64,
-    /// The Steam tags file, read when a fallback source looks for its kind of game.
     steam_tags: gather::SteamTagsCache,
-    /// The sources' downloads running now, by source id.
+    local_meta: gather::LocalMetaCache,
     downloads: source_settings::Downloads,
     /// A re-enabled lookup waits for its cancelled predecessor to release the source.
     physical_upgrade: Mutex<()>,
-    /// LaunchBox's index, shared with its source: the Covers dialog asks it too.
     launchbox: Arc<crate::launchbox::LaunchBox>,
-    /// The picture sizes read for the dialogs.
     sizes: picture_sizes::Sizes,
 }
 
@@ -120,13 +105,14 @@ impl MetadataService {
     pub fn with_endpoints(paths: DataPaths, endpoints: Endpoints) -> Self {
         let igdb = Arc::new(Igdb::new());
         let steam = Arc::new(SteamState::default());
+        let stores = Arc::new(StoreLibraries::default());
         let gamedb = Arc::new(crate::gamedb::GameDbState::default());
         let playnite = Arc::new(RwLock::new(None));
         let launchbox = Arc::new(crate::launchbox::LaunchBox::new());
         let sources = SourceRegistry::builtin(Shared {
             igdb: igdb.clone(),
             steam: steam.clone(),
-            stores: Arc::new(StoreLibraries::default()),
+            stores: stores.clone(),
             playnite: playnite.clone(),
             launchbox: launchbox.clone(),
             gamedb: gamedb.clone(),
@@ -136,6 +122,7 @@ impl MetadataService {
             http: Http::new(endpoints),
             igdb,
             steam,
+            stores,
             gamedb,
             hltb: HltbClient::new(),
             playnite,
@@ -148,11 +135,27 @@ impl MetadataService {
             rating_fill: AtomicBool::new(false),
             review_revision: AtomicU64::new(0),
             steam_tags: Default::default(),
+            local_meta: Default::default(),
             downloads: Default::default(),
             physical_upgrade: Mutex::new(()),
             launchbox,
             sizes: Default::default(),
         }
+    }
+
+    /// Releases large file/catalogue caches retained during bulk or idle passes
+    /// so an idle app does not pin tens of megabytes of parsed JSON.
+    pub fn clear_idle_caches(&self) {
+        self.stores.clear();
+        *self.steam_tags.lock() = None;
+        *self.local_meta.lock() = None;
+        self.gamedb.clear_cache();
+    }
+
+    /// True while a bulk job or idle fill pass is actively writing metadata.
+    pub fn is_busy(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        self.filling.load(Ordering::SeqCst) || self.rating_fill.load(Ordering::SeqCst) || tag_fill::running() || self.job_pending()
     }
 
     /// Where the Playnite candidate reads its data (`getCachedPlayniteDump`).
@@ -186,11 +189,6 @@ impl MetadataService {
         self.igdb.test_credentials(&self.http, &self.credentials())
     }
 
-    /// Same with credentials typed in the settings dialog (not saved).
-    pub fn test_igdb_credentials_with(&self, client_id: &str, client_secret: &str) -> IgdbCredentialTest {
-        self.igdb.test_credentials(&self.http, &IgdbCredentials::new(client_id, client_secret))
-    }
-
     /// `searchGameMetadata`: IGDB title search for the manual picker.
     pub fn search_game_metadata(&self, title: &str) -> Vec<MetadataSearchHit> {
         self.igdb.search(&self.http, &self.credentials(), title)
@@ -201,105 +199,9 @@ impl MetadataService {
         get_game_metadata(&self.paths, as_runner(runner), app_name)
     }
 
-    /// `getAllCollectionMetadata`: every record without description, notes and
-    /// websites.
-    pub fn all_metadata(&self) -> Result<IndexMap<String, CollectionGameMetadata>> {
-        list_game_metadata(&self.paths)
-    }
-
-    /// `seedPlayniteMetadata`: first import of a Playnite game's own metadata
-    /// (skipped when the game already has field sources).
-    pub fn seed_playnite_metadata(
-        &self,
-        app_name: &str,
-        runner: &str,
-        game: &PlayniteGame,
-        library_path: &std::path::Path,
-    ) -> Result<CollectionGameMetadata> {
-        self.seed_playnite_games(&[(app_name, runner, game, library_path)])?;
-        let runner = as_runner(runner);
-        Ok(get_game_metadata(&self.paths, runner, app_name)?.unwrap_or_else(|| crate::util::blank_metadata(app_name, runner)))
-    }
-
-    /// [`Self::seed_playnite_metadata`] for many games `(app name, runner,
-    /// game, library folder)`: one read and one write of the records, however
-    /// many games a first import brings.
-    pub fn seed_playnite_games(&self, games: &[(&str, &str, &PlayniteGame, &std::path::Path)]) -> Result<()> {
-        let all = crate::store::get_all_game_metadata(&self.paths)?;
-        let settings = self.metadata_settings();
-        let priority = self.sources().field_orders(&settings);
-        let names = NameRules::load(&self.paths);
-        let mut seeded = Vec::new();
-        for (app_name, runner, game, library_path) in games {
-            let runner = as_runner(runner);
-            let existing = all.get(&heronite_data::library::metadata_key(runner, app_name));
-            if existing.is_some_and(|e| !e.field_sources.is_empty()) {
-                continue;
-            }
-            let from_playnite = MetadataCandidate::new(
-                "playnite",
-                metadata_from_playnite_game(app_name, runner, game, library_path),
-                Some(MatchedBy::SourceId),
-            );
-            let usable = Self::usable(&settings, std::slice::from_ref(&from_playnite));
-            let Some((_, from_playnite)) = usable.first() else { continue };
-            let mut merged = merge_metadata(MergeArgs {
-                app_name,
-                runner,
-                current: existing,
-                candidates: &[MergeCandidate { source: "playnite", metadata: from_playnite }],
-                priority: &priority,
-                overwrite_existing: false,
-                preserve_manual: true,
-                field_picks: None,
-                fields: None,
-            });
-            names.apply_metadata(&mut merged);
-            for field in existing.map(crate::record::locked_fields).unwrap_or_default() {
-                crate::merge::copy_field(existing, &mut merged, &field);
-            }
-            // Links are not a merged field: Playnite's are kept when there are none.
-            if merged.websites.is_empty() {
-                merged.websites = from_playnite.websites.clone();
-            }
-            seeded.push(self.persist_images(merged, false));
-        }
-        if seeded.is_empty() {
-            return Ok(());
-        }
-        heronite_data::json_store::update::<heronite_data::models::MetadataFile, _>(&self.paths.metadata(), |file| {
-            for md in seeded {
-                let key = heronite_data::library::metadata_key(&md.runner, &md.app_name);
-                // A fetch stored while the pictures were copied wins.
-                if file.games.get(&key).is_none_or(|e| e.field_sources.is_empty()) {
-                    file.games.insert(key, md);
-                }
-            }
-            Ok(())
-        })
-    }
-
     /// `updateCollectionGameDetails`.
     pub fn update_game_details(&self, patch: &DetailsPatch) -> Result<DetailsResult> {
         edit::update_collection_game_details(&self.paths, patch)
-    }
-
-    /// Notes only (`updateCollectionGameDetails({ notes })`).
-    pub fn set_notes(&self, runner: &str, app_name: &str, notes: &str) -> Result<DetailsResult> {
-        self.update_game_details(&DetailsPatch {
-            app_name: app_name.into(),
-            runner: runner.into(),
-            notes: Some(notes.into()),
-            ..Default::default()
-        })
-    }
-
-    pub fn get_collection_art(&self, runner: &str, app_name: &str) -> Result<CollectionGameArt> {
-        art::get_collection_game_art(&self.paths, runner, app_name)
-    }
-
-    pub fn all_collection_art(&self) -> Result<IndexMap<String, CollectionGameArt>> {
-        art::get_all_collection_art(&self.paths)
     }
 
     /// Custom art from a local file (or a screenshot): `kind` is the
@@ -363,28 +265,14 @@ impl MetadataService {
         web_images::search_web_images_shaped(&self.http, query, transparent, family)
     }
 
-    /// The art picker's image search: SteamGridDB's art when it is on and an
-    /// API key is set (not for transparent images, which it does not have,
-    /// but for its logos) and the web's (when on), apart. A failing SteamGridDB only leaves its part empty; the web's
-    /// results leave out the images SteamGridDB already gave. `kind` names
-    /// the cover family ([`ArtKind::cover`]): SteamGridDB gives grids of
-    /// that shape and the web search favours it.
-    pub fn search_art_images(&self, query: &str, kind: ArtKind, transparent: bool) -> Result<ArtImages> {
-        self.search_art_images_of(None, query, kind, transparent)
-    }
-
-    /// [`search_art_images`](Self::search_art_images) for `game`: while the
-    /// query is for its title, SteamGridDB's art is of the SteamGridDB game it
-    /// was matched with, else of its Steam app id, before a search by title.
+    /// The art picker's image search for `game`: SteamGridDB's art when it is on and an API key
+    /// is set (not for transparent images, which it does not have, but for its logos) and the
+    /// web's (when on), apart. While the query is for its title, SteamGridDB's art is of the
+    /// SteamGridDB game it was matched with, else of its Steam app id, before a search by title.
     pub fn search_game_images(&self, game: &MetadataApplyArgs, query: &str, kind: ArtKind, transparent: bool) -> Result<ArtImages> {
         self.search_art_images_of(Some(game), query, kind, transparent)
     }
 
-    /// What the SteamGridDB search knows of `game`: its title, Steam app id
-    /// and the SteamGridDB game its record was surely matched with (not a
-    /// fuzzy title guess, which a Steam id beats). A game unlinked from Steam
-    /// is not known by a Steam id that is not its own: its pictures would be
-    /// another game's.
     fn steamgrid_hint(&self, game: &MetadataApplyArgs) -> covers::SteamGridHint {
         let current = get_game_metadata(&self.paths, &game.runner, &game.app_name).ok().flatten();
         let sources = self.sources();
@@ -403,7 +291,6 @@ impl MetadataService {
         let key = if transparent && kind != ArtKind::Logo { None } else { covers::steamgrid_key_if_on(&self.paths) };
         let title = web_images::title_of_query(query);
         let hint = key.as_ref().and(game).map(|g| self.steamgrid_hint(g));
-        // Adult pictures only where the settings keep them.
         let adult = key.is_some() && self.metadata_settings().allow_adult_covers;
         let (sgdb, web) = std::thread::scope(|s| {
             let sgdb = s.spawn(|| match key.as_deref() {

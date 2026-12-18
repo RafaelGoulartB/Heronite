@@ -1,8 +1,3 @@
-//! ☰ → Customize: the console theme's options as a side panel over the live
-//! screen (each change shows at once behind it). The rows are the ones of
-//! Settings → Console mode (`console::theme_rows`); LB / RB switch the group,
-//! Y hides the panel to see the whole screen, B closes it.
-
 use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
@@ -30,7 +25,6 @@ pub(super) struct CustomizeNav {
     group: usize,
     list: ListNav,
     state: ThemeState,
-    /// Hidden with Y, to see the screen.
     pub(super) peek: bool,
 }
 
@@ -107,7 +101,6 @@ impl Host for CollectionView {
     }
 }
 
-/// Width of the panel, design px.
 const PANEL_W: f32 = 470.;
 /// Width of the ‹ / › beside the groups when some are out of view.
 const MORE_W: f32 = 18.;
@@ -115,14 +108,9 @@ const MORE_W: f32 = 18.;
 const STRIP_GAP: f32 = 10.;
 /// The least room between two groups' names.
 const LABEL_GAP: f32 = 18.;
-/// Room for the groups' names: the panel without its padding (18 + 8 on each
-/// side), LB and RB (~30 each), the ‹ / › slots and the gaps between them.
 const STRIP_ROOM: f32 = PANEL_W - 2. * (18. + 8.) - 2. * (30. + STRIP_GAP) - 2. * (MORE_W + STRIP_GAP);
 
 impl CollectionView {
-    /// Opens the panel: reads the saved and the installed themes (a few
-    /// small files each) and takes the names the pickers offer from the
-    /// loaded library.
     pub(super) fn open_console_customize(&mut self) {
         let mut state = ThemeState::new(&self.app_paths);
         state.data.saved = store::list(&self.app_paths);
@@ -139,11 +127,6 @@ impl CollectionView {
         let rows = theme_rows::group_rows(nav.group, &nav.state.ctx());
         let groups: Vec<SharedString> = PANEL.iter().map(|(g, _)| SharedString::from(tr(g))).collect();
         let n = groups.len();
-        // LB and RB at the edges, a slot for ‹ / › inside each (kept while
-        // empty, so nothing moves from one group to the next), and between
-        // them as many groups as fit around the current one, spread over
-        // the whole width. A ‹ / › says groups are hidden on that side; the
-        // dots below count them all.
         let widths: Vec<f32> = groups.iter().map(|g| kit::text_w(g.chars().count(), 14.)).collect();
         let (first, last) = kit::fit_row(&widths, LABEL_GAP, nav.group, STRIP_ROOM);
         let more = |icon_name: Icon, to: Option<usize>| {

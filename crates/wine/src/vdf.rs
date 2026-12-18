@@ -1,5 +1,3 @@
-//! Minimal Valve KeyValues (VDF) reader, enough for `libraryfolders.vdf`.
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Vdf {
     Str(String),

@@ -1,23 +1,10 @@
-//! "Found as": the game most sources found (its title and year, once), then
-//! a line per details source with only what differs from it: how it found
-//! that game, or the name it found, and the whole match in its tooltip. A
-//! match the merge left out (another game than the others found) is amber;
-//! a pinned one has a pin; "Change" searches the source for another game. A source
-//! asked only as a fallback, which the others made unnecessary, keeps its
-//! row with "Search"; the other sources that were not asked fold into one
-//! muted line per reason. A source the game can be linked to by hand (Steam,
-//! for a game that is not on it) keeps its row too, "Not linked" with "Link".
-//! Below, "Search
-//! every source again"; above, the busy line, the offline line and the hint
-//! of a missing IGDB key.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::source_prefs::ids::GAMEDB;
 use heronite_i18n::tr;
 use heronite_metadata::{MetadataPreview, NotAsked, SourceAnswer, SourceState};
 
-use super::{Busy, MetadataDialog};
+use super::{Busy, MetadataDialog, STORE_SOURCE};
 use crate::dialogs::metadata_update::words;
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
@@ -35,7 +22,6 @@ pub(super) struct Agreed {
     year: Option<i32>,
 }
 
-/// A title as compared: its letters and digits, lower case.
 fn title_key(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -57,20 +43,16 @@ impl Agreed {
         Some(Self { title: best.title.clone()?, year })
     }
 
-    /// Whether `hit` is that game: the same title, and the same year when both have one.
     fn is(&self, hit: &heronite_metadata::SourceHit) -> bool {
         hit.title.as_deref().is_some_and(|t| title_key(t) == title_key(&self.title))
             && (hit.year.is_none() || self.year.is_none() || hit.year == self.year)
     }
 }
 
-/// A muted line, or an accent link, in the column.
 fn line(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(text.into())
 }
 
-/// Credit candidate data even when it is left out of the proposal, and
-/// saved GameDB fields even when the provider is off or unreachable.
 fn shows_gamedb_data(p: &MetadataPreview) -> bool {
     p.sources.iter().any(|s| s.source == GAMEDB && matches!(s.answer, SourceAnswer::Found { .. }))
         || p.current.iter().chain(std::iter::once(&p.proposed)).any(|md| md.field_sources.values().any(|id| id == GAMEDB))
@@ -99,7 +81,7 @@ impl MetadataDialog {
     /// found. The whole of it (title, year, platform, how) in the tooltip.
     fn source_row(&self, state: &SourceState, agreed: Option<&Agreed>, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = state.source.clone();
-        let name = words::source_name(&self.service, &id);
+        let name = self.source_name(&id);
         let sources = self.service.sources();
         let descriptor = sources.get(&id);
         let searchable = descriptor.is_some_and(|d| d.searchable);
@@ -155,6 +137,12 @@ impl MetadataDialog {
             ),
             // Folded into the line under the rows.
             SourceAnswer::NotAsked { .. } => (String::new(), String::new(), false, None),
+        };
+        // The game's own store entry is always this game: it says so, and why it has no Unlink.
+        let (how, full) = match &state.answer {
+            SourceAnswer::Found { .. } if id == STORE_SOURCE && !amber => (tr!("This game's own entry").into(), self.store_row_tip()),
+            _ if id == STORE_SOURCE => (how, self.store_row_tip()),
+            _ => (how, full),
         };
         let pinned = self.pinned(&id);
         let found = matches!(state.answer, SourceAnswer::Found { .. });
@@ -214,14 +202,21 @@ impl MetadataDialog {
             .children(action.map(|label| self.link(SharedString::from(format!("md-change-{id}")), label, id.clone(), cx)))
     }
 
-    /// The sources not asked, one line per reason ("Off: Lutris").
+    /// The tooltip of the "Store" row: what it is, and why it cannot be unlinked.
+    fn store_row_tip(&self) -> String {
+        tr!(
+            "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings \u{2192} Metadata.",
+            store = self.game.source_label
+        )
+    }
+
     fn not_asked(&self) -> Vec<Div> {
         let Some(p) = &self.preview else { return Vec::new() };
         let names = |why: NotAsked| {
             p.sources
                 .iter()
                 .filter(|s| matches!(s.answer, SourceAnswer::NotAsked { why: w } if w == why))
-                .map(|s| words::source_name(&self.service, &s.source))
+                .map(|s| self.source_name(&s.source))
                 .collect::<Vec<_>>()
         };
         [NotAsked::NotForThisGame, NotAsked::Off, NotAsked::NeedsKey, NotAsked::NeedsDownload, NotAsked::Failing, NotAsked::NotChosen]
@@ -394,12 +389,10 @@ mod tests {
         };
         assert!(!shows_gamedb_data(&p));
 
-        // Even a candidate not picked by the merge is displayed in Found as.
         let hit = serde_json::from_value(serde_json::json!({"source": GAMEDB})).unwrap();
         p.sources[0].answer = SourceAnswer::Found { hit, pinned: false, used: false };
         assert!(shows_gamedb_data(&p));
 
-        // The record may retain fields after GameDB is switched off.
         p.sources.clear();
         p.proposed.field_sources.insert("series".into(), "steam".into());
         assert!(!shows_gamedb_data(&p));

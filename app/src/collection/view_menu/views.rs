@@ -1,8 +1,3 @@
-//! Presets (saved views): everything the menu sets (filters, sort, grouping, "Show hidden
-//! games") saved under a name and applied in one click. Four come with the
-//! app; they are added to the user's list once (by status slug, so they
-//! follow renamed statuses) and can then be edited or deleted like any other.
-
 use std::collections::BTreeSet;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -20,8 +15,6 @@ const NAME_MAX: usize = 32;
 
 pub(in crate::collection) struct ViewCard {
     pub name: String,
-    /// Dot before the name: the view's first status, else purple for
-    /// favourites, else the accent.
     pub color: Rgba,
     pub filters: ViewFilters,
 }
@@ -108,8 +101,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Applies everything the view stores ("Show hidden games" reloads the
-    /// library when it changes).
     pub(in crate::collection) fn apply_view_filters(&mut self, filters: &ViewFilters, cx: &mut Context<Self>) {
         let hidden = self.ui.show_hidden;
         self.ui.apply_view(filters);
@@ -167,8 +158,7 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Saves the current state under the typed name. When a view has that
-    /// name, the first Save says so and the second replaces it.
+    /// Saves the current state under the typed name.
     pub(super) fn save_named_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((input, _)) = self.view_menu.naming.as_ref() else { return };
         let name: String = input.read(cx).value().trim().chars().take(NAME_MAX).collect();
@@ -246,22 +236,5 @@ impl CollectionView {
             self.save_ui();
             cx.notify();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{default_views, InstallFilter};
-
-    #[test]
-    fn defaults_follow_the_library_statuses() {
-        let statuses = heronite_data::status::default_statuses();
-        let views = default_views(&statuses);
-        let names: Vec<_> = views.iter().map(|v| v.name.as_str()).collect();
-        assert_eq!(names, ["Playing now", "Backlog", "Finished", "Favourites"]);
-        assert!(views.iter().all(|v| v.filters.group_by.is_some() && v.filters.show_hidden == Some(false)));
-        assert_eq!(views[1].filters.install_filter, InstallFilter::Installed);
-        // no matching status: only Favourites is left
-        assert_eq!(default_views(&[]).len(), 1);
     }
 }

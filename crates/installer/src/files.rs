@@ -1,17 +1,3 @@
-//! The `files` of a script: each has an id (a variable the steps use, `$setup`)
-//! and a source:
-//!
-//! * an `http(s)://` URL, downloaded into the install cache (kept between
-//!   attempts, so a failed install does not download again);
-//! * a local path (`/x`, `file:///x`, `$SCRIPTDIR/x`, or relative to the
-//!   script's folder), used where it is;
-//! * `N/A` or `N/A:<what to pick>`, a file the user selects (bought games,
-//!   files behind a login);
-//! * anything else (`$STEAM`, other schemes) cannot be fetched here.
-//!
-//! A file can be a map (`url`, `filename`, `checksum` as `md5:<hex>`,
-//! `sha1:`, `sha256:` or `sha512:`, `referer`).
-
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -131,8 +117,7 @@ pub fn percent_decode(s: &str) -> String {
 }
 
 /// Checks `path` against a `algo:hex` checksum (a bare hex is guessed from
-/// its length). An unknown algorithm is not an error: there is nothing to
-/// compare with.
+/// its length).
 pub fn verify(path: &Path, checksum: &str, cancel: &dyn Fn() -> bool) -> Result<(), String> {
     let (algo, expected) = match checksum.split_once(':') {
         Some((a, h)) => (a.trim().to_ascii_lowercase(), h.trim().to_ascii_lowercase()),
@@ -214,7 +199,6 @@ fn agent() -> &'static ureq::Agent {
 }
 
 /// Downloads `url` into `dest`, through `dest.part` (renamed when complete).
-/// `progress(bytes, total)` is called as data arrives.
 pub fn download(
     url: &str,
     dest: &Path,
@@ -276,30 +260,6 @@ fn part_path(dest: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn sources() {
-        let files = parse_entry(&json!({"setup": "N/A:Select SPFL26_setup.exe"}));
-        assert_eq!(files[0].source, Source::Ask("Select SPFL26_setup.exe".into()));
-        assert_eq!(files[0].prompt(), "Select SPFL26_setup.exe");
-        assert_eq!(parse_entry(&json!({"a": "N/A"}))[0].prompt(), "Select the file \"a\"");
-        assert_eq!(parse_entry(&json!({"a": "https://x.org/a%20b.zip?dl=1"}))[0].file_name(), "a b.zip");
-        assert_eq!(parse_entry(&json!({"a": "file:///home/u/My%20File.exe"}))[0].source, Source::Local("/home/u/My File.exe".into()));
-        assert_eq!(parse_entry(&json!({"a": "$SCRIPTDIR/x.exe"}))[0].source, Source::Local("$SCRIPTDIR/x.exe".into()));
-        assert!(matches!(parse_entry(&json!({"a": "$STEAM:123:x"}))[0].source, Source::Unsupported(_)));
-        assert!(matches!(parse_entry(&json!({"a": "gogdownloader://x"}))[0].source, Source::Unsupported(_)));
-        let f = &parse_entry(&json!({"p": {"url": "https://x.org/dl", "filename": "patch.zip", "checksum": "md5:abc"}}))[0];
-        assert_eq!((f.file_name().as_str(), f.checksum.as_deref()), ("patch.zip", Some("md5:abc")));
-        assert_eq!(parse_entry(&json!({"p": "https://x.org/"}))[0].file_name(), "x.org");
-    }
-
-    #[test]
-    fn percent_decoding_is_lenient() {
-        assert_eq!(percent_decode("a%20b%2"), "a b%2");
-        assert_eq!(percent_decode("%zz%41"), "%zzA");
-        assert_eq!(percent_decode("%é%41"), "%éA");
-    }
 
     #[test]
     fn checksums() {

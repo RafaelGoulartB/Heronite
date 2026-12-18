@@ -1,10 +1,3 @@
-//! The launcher's keyboard shortcut, registered while the app runs (in the
-//! tray too) the way the overlay's and the replay's are: `RegisterHotKey` on
-//! Windows, a temporary bind on Hyprland, the GlobalShortcuts portal
-//! elsewhere. None unless set in Settings → Quick launcher. With "Disable the
-//! shortcut while a game is running" on, it is let go while a game Heronite
-//! started runs (the game gets those keys) and taken again when the last ends.
-
 use std::sync::Arc;
 
 use futures::channel::mpsc::unbounded;
@@ -21,15 +14,12 @@ use crate::overlay::HotkeyState;
 pub struct QuickLaunchService {
     app_paths: AppPaths,
     prefs: QuickLaunchPrefs,
-    /// The shortcut wanted, and its registration once started (`None` while
-    /// it waits for `removed`).
+    /// The shortcut wanted, and its registration once started (`None` while it waits for `removed`).
     hotkey: Option<(String, Option<Registration>)>,
     hotkey_state: HotkeyState,
     /// Bumped per registration, so a late answer of an old one is ignored.
     hotkey_epoch: u64,
-    /// Ends once every shortcut let go so far is removed. A registration
-    /// waits for it: the same keys taken again too early would fail on
-    /// Windows, or lose their bind to a late unbind on Hyprland.
+    /// Ends once every shortcut let go so far is removed.
     removed: Option<Shared<oneshot::Receiver<()>>>,
     /// The app is quitting: nothing is registered any more.
     stopped: bool,
@@ -37,8 +27,7 @@ pub struct QuickLaunchService {
 
 struct Registration {
     hotkey: GlobalHotkey,
-    /// Ends once `on_ready` ran or was dropped. On Hyprland a bind dropped
-    /// while it was being made is removed only then.
+    /// Ends once `on_ready` ran or was dropped.
     settled: oneshot::Receiver<()>,
 }
 
@@ -69,8 +58,7 @@ pub fn get(cx: &App) -> Option<Entity<QuickLaunchService>> {
     cx.try_global::<ServiceGlobal>().map(|g| g.0.clone())
 }
 
-/// The app is quitting: the shortcut, for the caller to drop off the UI
-/// thread (a Hyprland bind would otherwise outlive the app).
+/// The app is quitting: the shortcut, for the caller to drop off the UI thread (a Hyprland bind would otherwise outlive the app).
 pub fn take_hotkey(cx: &mut App) -> Option<GlobalHotkey> {
     let service = get(cx)?;
     service.update(cx, |s, _| {
@@ -82,7 +70,6 @@ pub fn take_hotkey(cx: &mut App) -> Option<GlobalHotkey> {
 }
 
 impl QuickLaunchService {
-    /// The shortcut (Electron-style), empty for none.
     pub fn accelerator(&self) -> &str {
         &self.prefs.keyboard_accelerator
     }
@@ -100,8 +87,7 @@ impl QuickLaunchService {
         !self.prefs.keyboard_accelerator.trim().is_empty() && wanted_accelerator(&self.prefs, game_running(cx)).is_none()
     }
 
-    /// Settings turned "Disable the shortcut while a game is running" on or
-    /// off: saved, and applied now.
+    /// Settings turned "Disable the shortcut while a game is running" on or off: saved, and applied now.
     pub fn set_pause_while_playing(&mut self, on: bool, cx: &mut Context<Self>) {
         self.prefs.pause_while_playing = on;
         if let Err(e) = self.prefs.save(&self.app_paths) {
@@ -111,9 +97,7 @@ impl QuickLaunchService {
         cx.notify();
     }
 
-    /// A game started or ended: the shortcut is let go or taken again. Only
-    /// when that changes, so a shortcut that failed is not tried again on
-    /// every game.
+    /// A game started or ended: the shortcut is let go or taken again.
     pub fn running_changed(&mut self, cx: &mut Context<Self>) {
         let wanted = wanted_accelerator(&self.prefs, game_running(cx));
         if wanted.as_deref() != self.hotkey.as_ref().map(|(a, _)| a.as_str()) {
@@ -227,8 +211,7 @@ impl QuickLaunchService {
         .detach();
     }
 
-    /// Removes `old` off the UI thread (it waits for hyprctl / the portal),
-    /// after the removals before it.
+    /// Removes `old` off the UI thread (it waits for hyprctl / the portal), after the removals before it.
     fn remove(&mut self, old: Registration, cx: &mut Context<Self>) {
         let before = self.removed.take();
         let (done_tx, done) = oneshot::channel::<()>();
@@ -249,8 +232,7 @@ fn game_running(cx: &App) -> bool {
     !crate::system::running_games(cx).is_empty()
 }
 
-/// The shortcut to register: none when unset, or while a game runs with
-/// `pause_while_playing` on.
+/// The shortcut to register: none when unset, or while a game runs with `pause_while_playing` on.
 fn wanted_accelerator(prefs: &QuickLaunchPrefs, game_running: bool) -> Option<String> {
     let accelerator = prefs.keyboard_accelerator.trim();
     (!accelerator.is_empty() && !(prefs.pause_while_playing && game_running)).then(|| accelerator.to_string())

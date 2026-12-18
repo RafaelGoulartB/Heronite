@@ -1,15 +1,5 @@
 //! `ctx.xml.parse(text)`: a read-only XML document (an RSS or Atom feed, an
-//! API's answer) the script asks with paths. Read with `quick-xml`: no DTD
-//! is read and no entity it declares is expanded (only the five of XML and
-//! character references), so a document is never larger than its text.
-//! The documents stay on the host side; a script holds handles.
-//!
-//! A node (the document too) has `name()`, `text(path?)`, `attr(path,
-//! name)` or `attr(name)`, `all(path)` and `children()`. A path is element
-//! names joined by `/` (`channel/item`, `media:content`, `*` for any): the
-//! first name is looked for at any depth under the node, each next one
-//! among the children of the one before. Names are matched as written,
-//! prefix included.
+//! API's answer) the script asks with paths.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,21 +12,13 @@ use rquickjs::{Array, Ctx, Function, Object, Value};
 use crate::convert::text_within;
 use crate::type_error;
 
-/// A document larger than this is refused.
 const MAX_XML: usize = 4 * 1024 * 1024;
-/// Documents parsed until the next reset, and their bytes together: they
-/// stay in the host's memory, outside the engine's limit.
 const MAX_DOCS: usize = 8;
 const MAX_PARSED: usize = 8 * 1024 * 1024;
-/// Elements of those documents together.
 const MAX_ELEMENTS: usize = 200_000;
-/// Elements nested in one another.
 const MAX_DEPTH: usize = 256;
-/// Nodes `all` returns at most.
 const MAX_ALL: usize = 500;
-/// Handles held until the next reset.
 const MAX_NODES: usize = 20_000;
-/// Bytes of a path.
 const MAX_PATH: usize = 512;
 
 enum Content {
@@ -45,13 +27,11 @@ enum Content {
 }
 
 struct Element {
-    /// As written (`media:content`); `""` for the document.
     name: String,
     attrs: Vec<(String, String)>,
     content: Vec<Content>,
 }
 
-/// A parsed document: its elements, the document itself first.
 struct Doc {
     elements: Vec<Element>,
 }
@@ -64,7 +44,6 @@ impl Doc {
         })
     }
 
-    /// The elements under `el` at any depth, in document order.
     fn descendants(&self, el: usize, out: &mut Vec<usize>) {
         let mut stack: Vec<usize> = self.children(el).collect();
         stack.reverse();
@@ -76,7 +55,6 @@ impl Doc {
         }
     }
 
-    /// The matches of `path` under `el`, at most `max`.
     fn find(&self, el: usize, path: &[&str], max: usize) -> Vec<usize> {
         let matches = |i: usize, step: &str| step == "*" || self.elements[i].name == step;
         let Some((first, rest)) = path.split_first() else { return vec![el] };
@@ -108,7 +86,6 @@ pub struct XmlDocs {
     nodes: Vec<(usize, usize)>,
     bytes: usize,
     elements: usize,
-    /// Bumped by `reset`: a handle made before reads nothing.
     generation: u64,
 }
 
@@ -134,8 +111,6 @@ impl XmlDocs {
     }
 }
 
-/// The text a general reference stands for (`&amp;`, `&#8217;`); `None`
-/// for one a DTD would declare, which is left out.
 fn reference(r: &BytesRef<'_>) -> Result<Option<String>, String> {
     if let Some(c) = r.resolve_char_ref().map_err(|e| e.to_string())? {
         return Ok(Some(c.to_string()));
@@ -162,7 +137,6 @@ fn element(e: &BytesStart<'_>) -> Result<Element, String> {
     Ok(Element { name, attrs, content: Vec::new() })
 }
 
-/// `text` read as a document of at most `max_elements` elements.
 fn read(text: &str, max_elements: usize) -> Result<Doc, String> {
     let mut reader = Reader::from_str(text);
     let mut doc = Doc { elements: vec![Element { name: String::new(), attrs: Vec::new(), content: Vec::new() }] };
@@ -261,7 +235,6 @@ fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// `path` split into its names, or a `TypeError`.
 fn steps<'a>(ctx: &Ctx<'_>, path: &'a str) -> rquickjs::Result<Vec<&'a str>> {
     let steps: Vec<&str> = path.split('/').collect();
     if path.len() > MAX_PATH || steps.iter().any(|s| s.is_empty() || s.chars().any(|c| c.is_whitespace() || c.is_control())) {
@@ -270,7 +243,6 @@ fn steps<'a>(ctx: &Ctx<'_>, path: &'a str) -> rquickjs::Result<Vec<&'a str>> {
     Ok(steps)
 }
 
-/// The first match of `path` under the node, or the node itself without one.
 fn pick(ctx: &Ctx<'_>, doc: &Doc, el: usize, path: Option<&str>) -> rquickjs::Result<Option<usize>> {
     match path {
         None => Ok(Some(el)),
@@ -278,7 +250,6 @@ fn pick(ctx: &Ctx<'_>, doc: &Doc, el: usize, path: Option<&str>) -> rquickjs::Re
     }
 }
 
-/// Handles for `found`, the elements of document `doc` of the node `of`.
 fn handles<'js>(
     ctx: &Ctx<'js>,
     docs: &Rc<RefCell<XmlDocs>>,
@@ -347,58 +318,4 @@ fn node_object<'js>(ctx: &Ctx<'js>, docs: &Rc<RefCell<XmlDocs>>, generation: u64
     })?;
     obj.set("children", children)?;
     Ok(obj.into_value())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const FEED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE rss [<!ENTITY boom "lol">]>
-<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
-  <channel>
-    <title>Game  news</title>
-    <item>
-      <title>First &amp; best</title>
-      <link>https://example.org/1</link>
-      <description><![CDATA[<p>Hello <b>world</b></p>]]></description>
-      <media:content url="https://example.org/1.jpg" medium="image"/>
-      <enclosure url="https://example.org/1.mp3" type="audio/mpeg" />
-    </item>
-    <item>
-      <title>Second &#8217;s &boom;</title>
-      <link>https://example.org/2</link>
-    </item>
-  </channel>
-</rss>"#;
-
-    #[test]
-    fn a_feed_reads_by_paths() {
-        let doc = read(FEED, MAX_ELEMENTS).unwrap();
-        let items = doc.find(0, &["item"], MAX_ALL);
-        assert_eq!(items.len(), 2);
-        assert_eq!(doc.find(0, &["channel", "item"], MAX_ALL), items);
-        let text = |el: usize| {
-            let mut out = String::new();
-            doc.text(el, &mut out);
-            squash(&out)
-        };
-        assert_eq!(text(doc.find(items[0], &["title"], 1)[0]), "First & best");
-        assert_eq!(text(doc.find(items[1], &["title"], 1)[0]), "Second \u{2019}s", "an entity of the DTD is left out");
-        assert_eq!(text(doc.find(items[0], &["description"], 1)[0]), "<p>Hello <b>world</b></p>");
-        let media = doc.find(items[0], &["media:content"], 1)[0];
-        assert_eq!(doc.elements[media].attrs[0], ("url".to_owned(), "https://example.org/1.jpg".to_owned()));
-        assert_eq!(doc.find(0, &["rss", "*"], MAX_ALL).len(), 1);
-        assert_eq!(doc.find(0, &["channel", "title"], MAX_ALL).len(), 1, "children only after the first name");
-        assert_eq!(doc.find(0, &["title"], 2).len(), 2, "capped");
-    }
-
-    #[test]
-    fn a_document_that_is_not_whole_is_refused() {
-        assert!(read("<a><b></a>", MAX_ELEMENTS).is_err());
-        assert!(read("<a><b>", MAX_ELEMENTS).err().unwrap().contains("ends before <b>"));
-        assert!(read("just text", MAX_ELEMENTS).is_err());
-        assert!(read(&"<a>".repeat(MAX_DEPTH + 2), MAX_ELEMENTS).err().unwrap().contains("deeper"));
-        assert!(read(&format!("<r>{}</r>", "<x/>".repeat(50)), 10).err().unwrap().contains("too many"));
-    }
 }

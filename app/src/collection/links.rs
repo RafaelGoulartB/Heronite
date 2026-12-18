@@ -1,11 +1,3 @@
-//! "Links" in the focus panel's side column and the grid's drawer: one
-//! icon per store page or site of the focused game
-//! (`heronite_data::game_links`), its name on hover, opened in the browser.
-//! Its title is a menu like Details' ("Add links…" opens the game's links
-//! in `dialogs/game_links.rs`), so a game without a link still shows the
-//! section.
-//! Off until turned on in Settings → Appearance → Game sections.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::Section;
@@ -112,8 +104,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The section for the game `key` (`None` when it is off); its title
-    /// opens "Add links…".
     pub(super) fn links_section(&self, key: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !theme::appearance().sections.shown(Section::Links) {
             return None;

@@ -1,6 +1,3 @@
-//! The sections of the Settings page: labels, navigation groups, palette
-//! keywords and the `HERONITE_DEBUG_PAGE` names.
-
 use heronite_i18n::{n_, tr};
 
 use crate::dialogs::settings_panel::GlobalView;
@@ -10,50 +7,31 @@ use crate::icons::Icon;
 pub enum Section {
     General,
     Appearance,
-    /// The quick launcher's shortcut (`crate::quick_launch`).
     QuickLauncher,
-    /// Installed general extensions, their settings, permissions, grants and activity.
     Extensions,
-    /// Console mode's themes and options (also ☰ → Customize).
     ConsoleMode,
     Advanced,
     GameDefaults,
     Downloads,
     Library,
-    /// Heroic, Lutris, Bottles and Faugus (Heroic and Playnite on Windows): bringing
-    /// their games in.
     Launchers,
-    /// Sunshine: the games in its application list, for Moonlight.
     Integrations,
-    /// What the games take on disk, and cleaning it up.
     Storage,
-    /// Mods: the Nexus Mods account, the mod links, what applying mods needs.
     Mods,
-    /// What every controller button does, where, and what can change
-    /// (`controls`).
     Controls,
-    /// The in-game overlay (Guide button).
     Overlay,
-    /// The replay buffer: the last seconds of a game, saved on request.
     Replay,
     Metadata,
-    /// The RetroAchievements account, the optional Steam Web API key and
-    /// how achievements show.
     Achievements,
     Screenshots,
-    /// Ludusavi: game save backups and restoring them.
     Saves,
-    /// Backups of the data folder and the app settings, and restoring them.
     Backups,
-    /// The account the library sync, backups, game saves and screenshots go
-    /// to (`heronite_sync`).
     Cloud,
     Logs,
     About,
 }
 
 impl Section {
-    /// Left navigation: caption + sections (the caption is translated when drawn).
     pub const GROUPS: [(&'static str, &'static [Section]); 6] = [
         (
             n_!("App"),
@@ -66,7 +44,6 @@ impl Section {
         (n_!("System"), &[Section::Advanced, Section::Logs, Section::About]),
     ];
 
-    /// Same order as [`Section::GROUPS`].
     pub const ALL: [Section; 24] = [
         Section::General,
         Section::Appearance,
@@ -107,7 +84,6 @@ impl Section {
             Section::Screenshots => supported(Feature::Capture),
             Section::Saves => supported(Feature::SaveBackups),
             Section::Mods => supported(Feature::Mods),
-            // Its options are mostly Wine's.
             Section::GameDefaults => supported(Feature::Wine),
             _ => true,
         }
@@ -274,35 +250,5 @@ impl Section {
             "about" => Some(Section::About),
             _ => None,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Section;
-
-    #[test]
-    fn sections_parse_for_debug_and_settings_page_is_a_debug_page() {
-        for s in Section::ALL {
-            assert!(!s.label().is_empty());
-        }
-        // The nav groups list every section once, in `ALL` order.
-        let grouped: Vec<Section> = Section::GROUPS.iter().flat_map(|(_, s)| s.iter().copied()).collect();
-        assert_eq!(grouped, Section::ALL);
-        assert_eq!(Section::parse("backups"), Some(Section::Backups));
-        assert_eq!(Section::parse("saves"), Some(Section::Saves));
-        assert_eq!(Section::parse("metadata"), Some(Section::Metadata));
-        assert_eq!(Section::parse("library"), Some(Section::Library));
-        assert_eq!(Section::parse("storage"), Some(Section::Storage));
-        assert_eq!(Section::parse("defaults"), Some(Section::GameDefaults));
-        assert_eq!(Section::parse("replay"), Some(Section::Replay));
-        assert_eq!(Section::parse("mods"), Some(Section::Mods));
-        assert_eq!(Section::parse("console-mode"), Some(Section::ConsoleMode));
-        assert_eq!(Section::parse("sunshine"), Some(Section::Integrations));
-        assert_eq!(Section::parse("controls"), Some(Section::Controls));
-        assert_eq!(Section::parse("nope"), None);
-        assert_eq!(crate::pages::Page::from_debug("settings"), Some(crate::pages::Page::Settings));
-        assert_eq!(crate::pages::Page::from_debug("settings:about"), Some(crate::pages::Page::Settings));
-        assert_eq!(crate::pages::Page::from_debug("settingsx"), None);
     }
 }

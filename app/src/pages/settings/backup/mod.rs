@@ -1,8 +1,3 @@
-//! Settings → Backups: the backup of the data folder and the app settings
-//! (`heronite_backup`): where, how often, how many are kept and what goes in;
-//! "Back up now" (run by `services::upkeep`, which runs the schedule too);
-//! then the backups of the folder and restoring one (`restore.rs`).
-
 mod console;
 mod restore;
 
@@ -32,16 +27,13 @@ const INTERVALS: [(&str, &str); 4] = [
     ("monthly", n_!("Once a month")),
     ("never", n_!("Only when I click Back up now")),
 ];
-/// Backups kept; 0 = all.
 const KEEP: [u32; 6] = [3, 5, 10, 20, 50, 0];
 
 pub struct State {
     folder: Entity<InputState>,
     interval_open: bool,
     keep_open: bool,
-    /// Size of each part and of what is left out (measured when shown).
     usage: Option<Usage>,
-    /// Whether the upkeep service was backing up at its last change.
     was_running: bool,
     restore: restore::State,
 }

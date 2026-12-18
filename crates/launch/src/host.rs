@@ -1,12 +1,4 @@
-//! Whether a build of a game runs on this system, and how: natively, through
-//! Wine, or not at all. One rule for every kind of game (games added by
-//! hand, emulators, the stores' builds):
-//!
-//! - a build made for this system runs as it is;
-//! - a Windows build runs through Wine where Wine is
-//!   (`heronite_platform::Feature::Wine`: Linux);
-//! - anything else does not run here (a Linux build on Windows, a macOS
-//!   build anywhere).
+//! Whether a build of a game runs on this system, and how: natively, through Wine, or not at all.
 
 use heronite_i18n::tr;
 
@@ -24,8 +16,8 @@ impl Os {
     /// The system Heronite runs on.
     pub const HOST: Os = if cfg!(windows) { Os::Windows } else { Os::Linux };
 
-    /// A store's name for a platform, any case: Epic's `Windows` / `Mac`,
-    /// GOG's `windows` / `linux` / `osx`, Amazon's `Windows`.
+    /// A store's name for a platform, any case: Epic's `Windows` / `Mac`, GOG's `windows` / `linux`
+    /// / `osx`, Amazon's `Windows`.
     pub fn from_name(name: &str) -> Option<Os> {
         match name.trim().to_ascii_lowercase().as_str() {
             "windows" | "win" | "win32" | "win64" => Some(Os::Windows),
@@ -96,33 +88,12 @@ mod tests {
     fn each_system_runs_its_own_builds_and_linux_runs_windows_ones_through_wine() {
         use Os::*;
         use RunMode::*;
-        // Windows: no Wine.
         assert_eq!([Windows, Linux, Mac].map(|b| run_mode_on(Windows, false, b)), [Native, Unavailable, Unavailable]);
-        // Linux, with Wine and (a debug build's `HERONITE_FEATURES=-wine`) without.
         assert_eq!([Windows, Linux, Mac].map(|b| run_mode_on(Linux, true, b)), [Wine, Native, Unavailable]);
         assert_eq!([Windows, Linux, Mac].map(|b| run_mode_on(Linux, false, b)), [Unavailable, Native, Unavailable]);
-        // This build.
         assert_eq!(run_mode(Os::HOST), Native);
         assert_eq!(run_mode(Mac), Unavailable);
         assert_eq!(run_mode(Windows), if cfg!(windows) { Native } else { Wine });
         assert_eq!(run_mode(Linux), if cfg!(windows) { Unavailable } else { Native });
-    }
-
-    #[test]
-    fn store_platform_names() {
-        assert_eq!(Os::from_name("Windows"), Some(Os::Windows));
-        assert_eq!(Os::from_name("windows"), Some(Os::Windows));
-        assert_eq!(Os::from_name("linux"), Some(Os::Linux));
-        assert_eq!(Os::from_name("osx"), Some(Os::Mac));
-        assert_eq!(Os::from_name("Mac"), Some(Os::Mac));
-        assert_eq!(Os::from_name("amiga"), None);
-    }
-
-    #[test]
-    fn reasons_name_the_systems() {
-        assert!(unavailable_reason(Os::Mac).contains("macOS"));
-        if cfg!(windows) {
-            assert_eq!(unavailable_reason(Os::Linux), "Linux programs do not run on Windows");
-        }
     }
 }

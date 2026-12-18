@@ -1,13 +1,3 @@
-//! "Change": which game of one source this is. A search of that source only
-//! (by the game's title to start, Enter searches again) and its hits;
-//! picking one pins it and asks the sources again with that game. Above
-//! the hits, "Automatic" (a pinned game) lets the source find the game by
-//! itself again, and "Unlink" (a game matched or pinned) says the game is
-//! not on that source: it is left out until one of its games is picked.
-//! For a source the game is only linked to by hand (Steam, for a game that
-//! is not on it) the search also reads a store address or an app id, and
-//! only "Unlink" is offered. A game is never unlinked from its own Steam id.
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -17,7 +7,6 @@ use heronite_metadata::{SourceAnswer, SourceHit};
 
 use super::found_as::busy_line;
 use super::MetadataDialog;
-use crate::dialogs::metadata_update::words;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::fields::{new_input, search_box};
@@ -101,14 +90,11 @@ impl MetadataDialog {
         not_steam && !emulated && sources.get(source).is_some_and(|d| d.link_for.is_some())
     }
 
-    /// Whether the game can be unlinked from `source`: any source but
-    /// Steam for a game with a Steam id of its own (its library entry's).
     fn unlinkable(&self, source: &str) -> bool {
         let own_steam = self.game.meta.as_deref().and_then(|m| m.steam_app_id.as_deref()).is_some_and(|id| !id.is_empty());
         source != "steam" || !own_steam
     }
 
-    /// The id of the game `source` matched in the preview.
     fn matched_id(&self, source: &str) -> Option<String> {
         let p = self.preview.as_ref()?;
         p.sources.iter().find(|s| s.source == source).and_then(|s| match &s.answer {
@@ -156,7 +142,7 @@ impl MetadataDialog {
     pub(super) fn render_change(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(change) = &self.change else { return div() };
         let source = change.source.clone();
-        let name = words::source_name(&self.service, &source);
+        let name = self.source_name(&source);
         let (input, searching, hits, note) = (change.input.clone(), change.searching, change.hits.clone(), change.note.clone());
         let current = self.matched_id(&source);
         let pinned = self.pinned(&source);
@@ -223,8 +209,6 @@ impl MetadataDialog {
     }
 }
 
-/// An entry above the hits ("Automatic", "Unlink"): an icon, a name and a
-/// line under it.
 fn option_row(id: &'static str, ic: Icon, title: &'static str, line: String) -> Stateful<Div> {
     div()
         .id(id)

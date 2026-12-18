@@ -1,7 +1,3 @@
-//! Interactive HUI input controls (`TextInput`, `Search`, `Number`, `Switch`,
-//! `Select`, `Segmented`, `Checkbox`, `FolderPicker`, `FilePicker`, `Button`,
-//! `Link`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::hui::{ButtonVariant, HuiNode};

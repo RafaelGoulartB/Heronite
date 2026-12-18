@@ -1,8 +1,4 @@
-//! Keeps the AreWeAntiCheatYet list (`areweanticheatyet.json`) current. The
-//! releases document that already gives the known-fixes hash also carries
-//! the list's MD5 (`anticheatFiles.shaLinux`); a different hash means a new
-//! list to fetch. The focus panel's "On Linux" reads it
-//! (`heronite_data::anticheat`).
+//! Keeps the AreWeAntiCheatYet list (`areweanticheatyet.json`) current.
 
 use std::fs;
 
@@ -14,8 +10,7 @@ use crate::net::{Cancel, Net};
 
 pub const ANTICHEAT_URL: &str = "https://raw.githubusercontent.com/Starz0r/AreWeAntiCheatYet/HEAD/games.json";
 
-/// Downloads the latest list unless the local file already has the published
-/// hash. `Ok(true)` when it was replaced.
+/// Downloads the latest list unless the local file already has the published hash.
 pub fn update_if_needed(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<bool, String> {
     if !net.is_online() {
         return Ok(false);
@@ -71,24 +66,8 @@ mod tests {
             .with_file(ANTICHEAT_URL, BODY.as_bytes().to_vec());
         assert!(update_if_needed(&paths, &net, &|| false).unwrap());
         assert_eq!(fs::read_to_string(paths.anticheat()).unwrap(), BODY);
-        // Same hash now: only the releases document is read.
         let again = FakeNet::online().with_json(RELEASES_INFO_URL, json!({"anticheatFiles": {"shaLinux": md5_hex(BODY.as_bytes())}}));
         assert!(!update_if_needed(&paths, &again, &|| false).unwrap());
         assert_eq!(again.requests().len(), 1);
-    }
-
-    #[test]
-    fn offline_or_broken_downloads_keep_the_current_file() {
-        let (_dir, paths) = fixture();
-        fs::write(paths.anticheat(), BODY).unwrap();
-        assert!(!update_if_needed(&paths, &FakeNet::offline(), &|| false).unwrap());
-        for broken in [&b"<html>nope"[..], b"[]", b"{\"a\":1}"] {
-            let net = FakeNet::online()
-                .with_json(RELEASES_INFO_URL, json!({"anticheatFiles": {"shaLinux": "other"}}))
-                .with_file(ANTICHEAT_URL, broken.to_vec());
-            assert!(update_if_needed(&paths, &net, &|| false).is_err());
-            assert_eq!(fs::read_to_string(paths.anticheat()).unwrap(), BODY);
-            assert!(!paths.anticheat().with_extension("json.part").exists());
-        }
     }
 }

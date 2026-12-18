@@ -1,6 +1,3 @@
-//! Why a game cannot be launched right now. The Play button and the launches
-//! that have no window (tray, `heronite://`, Steam shortcuts) share it.
-
 use std::path::PathBuf;
 
 use gpui_kit::*;
@@ -11,13 +8,11 @@ use heronite_i18n::tr;
 /// What stands between a game and its launch.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Blocker {
-    /// In the download queue.
     Queued,
     /// An install, update, verification or move is running; its label.
     Busy(String),
     /// The storage drive/mount holding the game is disconnected or unreadable.
     StorageUnavailable(Option<PathBuf>),
-    /// The install folder is gone.
     FolderMissing,
     /// The install folder exists, but the game's essential files are missing.
     FilesIncomplete,
@@ -31,8 +26,7 @@ impl Blocker {
         matches!(self, Blocker::Queued | Blocker::Busy(_))
     }
 
-    /// What to tell the user when nobody can be asked (no window): `None` for
-    /// an update, which does not stop a launch there.
+    /// What to tell the user when nobody can be asked (no window): `None` for an update, which does not stop a launch there.
     pub fn refusal(&self, title: &str) -> Option<String> {
         match self {
             Blocker::Queued => Some(tr!("{title} is waiting in the download queue", title)),
@@ -45,9 +39,7 @@ impl Blocker {
     }
 }
 
-/// Returns the cached presence of `game` without doing blocking I/O on the UI
-/// thread when `InstallHealth` is running (falling back to a single stat in
-/// one-shot/headless mode).
+/// Returns the cached presence of `game` without doing blocking I/O on the UI thread when `InstallHealth` is running (falling back to a single stat in one-shot/headless mode).
 pub fn game_presence(cx: &App, game: &CollectionGame) -> InstallPresence {
     if !game.installed {
         return InstallPresence::Present;
@@ -62,8 +54,7 @@ pub fn game_presence(cx: &App, game: &CollectionGame) -> InstallPresence {
     }
 }
 
-/// Fresh single-game presence check for the Play click / launch path (never
-/// called during `render`). Updates the `InstallHealth` cache when started.
+/// Fresh single-game presence check for the Play click / launch path (never called during `render`).
 fn check_presence_fresh(cx: &mut App, game: &CollectionGame) -> InstallPresence {
     if !game.installed {
         return InstallPresence::Present;
@@ -80,10 +71,7 @@ fn check_presence_fresh(cx: &mut App, game: &CollectionGame) -> InstallPresence 
     presence
 }
 
-/// The first thing that stops `game` from launching, in the order the Play
-/// button deals with them. Performs a fresh presence check for this single
-/// game so an external uninstall within the focus cooldown is caught before
-/// launching.
+/// The first thing that stops `game` from launching, in the order the Play button deals with them.
 pub fn launch_blocker(cx: &mut App, game: &CollectionGame) -> Option<Blocker> {
     let is_store = matches!(game.runner.as_str(), "legendary" | "gog" | "nile" | "itch");
     let downloads = is_store.then(|| super::try_downloads(cx)).flatten();

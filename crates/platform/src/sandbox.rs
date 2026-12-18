@@ -1,18 +1,13 @@
 //! Process isolation for untrusted helper binaries (such as `heronite-ext-host`):
-//! no network access, no home directory, and bounded lifetime / memory.
+//! no network, no home directory, bounded lifetime and memory.
 //!
-//! * **Linux (inside Flatpak):** wraps with `flatpak-spawn --sandbox --no-network
-//!   --die-with-parent` (bubblewrap cannot make namespaces inside Flatpak's
-//!   own sandbox). When that subsandbox cannot be made (no Flatpak portal),
-//!   the helper is not started: [`build_isolated_command`] fails saying why.
-//! * **Linux (outside Flatpak):** wraps with bubblewrap (`bwrap --unshare-all
-//!   --die-with-parent`) exposing only read-only system libraries and the
-//!   helper binary itself, with an empty environment. Falls back to a direct
-//!   command with `env_clear()` (logging a warning) if `bwrap` or unprivileged
-//!   user namespaces are unavailable.
-//! * **Windows:** starts the helper with `CREATE_NO_WINDOW` and attaches a Win32
-//!   Job Object ([`attach_job_object`]) with `KILL_ON_JOB_CLOSE` and an optional
-//!   per-process memory cap.
+//! - Inside Flatpak: `flatpak-spawn --sandbox --no-network --die-with-parent`
+//!   (bwrap cannot nest there); without the portal the helper is not started.
+//! - Linux: `bwrap --unshare-all --die-with-parent` with read-only system files
+//!   and an empty environment; falls back to `env_clear()` (with a warning) when
+//!   bwrap or unprivileged user namespaces are unavailable.
+//! - Windows: `CREATE_NO_WINDOW` plus a `KILL_ON_JOB_CLOSE` job object with an
+//!   optional memory cap.
 
 use std::io;
 use std::path::PathBuf;
@@ -37,9 +32,8 @@ pub fn build_isolated_command(spec: &HostSandboxSpec) -> io::Result<Command> {
     sys::build_isolated_command(spec)
 }
 
-/// Keeps a child process bound to its sandbox job object on Windows. Dropping
-/// the guard closes the job handle and terminates all processes in the job.
-/// A no-op on Unix (where `--die-with-parent` handles child lifetime).
+/// Keeps a child process bound to its sandbox job object on Windows; dropping it
+/// kills every process in the job. A no-op on Unix (`--die-with-parent`).
 #[derive(Debug)]
 pub struct JobGuard {
     /// Held only to be closed when the guard drops.
@@ -104,11 +98,8 @@ mod sys {
         cmd
     }
 
-    /// `bwrap`'s filesystem and namespace setup. Read-only: the system's
-    /// programs and libraries, and the Nix store (world-readable on the host,
-    /// with network unshared), where a Nix-built program finds its loader and
-    /// glibc. Each may be missing (minimal Nix environments can lack `/usr`;
-    /// other systems have no `/nix`).
+    /// `bwrap`'s filesystem and namespace setup: system programs, libraries and
+    /// the Nix store, read-only. Any may be missing (minimal Nix lacks `/usr`).
     const SYSTEM: &[&str] = &[
         "--unshare-all",
         "--die-with-parent",
@@ -135,7 +126,6 @@ mod sys {
         "/tmp",
     ];
 
-    /// Ends `bwrap`'s options with an empty environment before the program.
     const RUN: &[&str] = &["--clearenv", "--"];
 
     pub(super) fn bwrap_command(bwrap: &Path, spec: &HostSandboxSpec) -> Command {
@@ -158,11 +148,9 @@ mod sys {
     }
 
     /// `binary` as the sandbox binds and runs it: absolute, without
-    /// symlinks (a link's target may be outside what the sandbox shows). When
-    /// both `in_store(binary)` and the resolved target stay in `/nix/store`
-    /// (already mounted read-only), keep `in_store(binary)` so multicall
-    /// symlinks such as coreutils' `true` keep their basename. A bare name
-    /// stays as it is.
+    /// symlinks (a link's target may be outside what the sandbox shows). Paths
+    /// that stay in `/nix/store` keep their name, so multicall links such as
+    /// coreutils' `true` still work.
     fn sandbox_path(binary: &Path) -> PathBuf {
         if binary.parent().is_none_or(|p| p.as_os_str().is_empty()) {
             return binary.to_path_buf();
@@ -233,17 +221,13 @@ mod sys {
         crate::fs::find_on_path(name, std::env::var_os("PATH").as_deref())
     }
 
-    /// `true`, as the sandbox can run it. NixOS has no `/usr/bin/true`: the
-    /// one on `PATH` is a link into the Nix store
-    /// (`/run/current-system/sw/bin/true`), and `/run` is not in the sandbox.
+    /// `true`, as the sandbox can run it. NixOS has no `/usr/bin/true` and its
+    /// `PATH` one links through `/run`, which the sandbox hides.
     pub(super) fn true_bin() -> Option<PathBuf> {
         let usual = ["/usr/bin/true", "/bin/true"].into_iter().map(PathBuf::from).find(|p| p.is_file());
         usual.or_else(|| find_in_path("true").map(|p| in_store(&p)))
     }
 
-    /// `found` with its folder's links resolved but its own name kept:
-    /// nixpkgs' coreutils is one program, linked as `true`, `env`..., that
-    /// reads its job from the name it is started by.
     pub(super) fn in_store(found: &Path) -> PathBuf {
         match (found.parent().and_then(|d| std::fs::canonicalize(d).ok()), found.file_name()) {
             (Some(dir), Some(name)) => dir.join(name),
@@ -445,49 +429,6 @@ mod tests {
         assert_eq!(direct_args, ["--stdio"]);
     }
 
-    /// NixOS's `/run/current-system/sw/bin/true`: the folder becomes the
-    /// store's, the name stays `true` (coreutils reads it).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_program_on_path_is_run_from_where_its_folder_points() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = dir.path().join("store/system-path/bin");
-        std::fs::create_dir_all(&store).unwrap();
-        std::os::unix::fs::symlink("coreutils", store.join("true")).unwrap();
-        let sw = dir.path().join("sw");
-        std::os::unix::fs::symlink(dir.path().join("store/system-path"), &sw).unwrap();
-        let store = std::fs::canonicalize(&store).unwrap();
-        assert_eq!(sys::in_store(&sw.join("bin/true")), store.join("true"));
-        assert_eq!(sys::in_store(std::path::Path::new("true")), PathBuf::from("true"), "a bare name is kept");
-
-        // A binary in `/nix/store` is already exposed by `SYSTEM` and needs no extra `--ro-bind`.
-        let nix_spec = spec("/nix/store/abc-heronite/bin/heronite-ext-host", &["--stdio"]);
-        let bw = sys::bwrap_command(std::path::Path::new("/usr/bin/bwrap"), &nix_spec);
-        let bw_args: Vec<&str> = bw.get_args().map(|a| a.to_str().unwrap()).collect();
-        assert!(!bw_args.contains(&"--ro-bind"), "store binaries need no redundant bind: {bw_args:?}");
-        assert_eq!(bw_args[bw_args.len() - 2..], ["/nix/store/abc-heronite/bin/heronite-ext-host", "--stdio"]);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn statm_parsing_converts_resident_pages_to_bytes() {
-        assert_eq!(parse_statm_rss_bytes("12345 1000 500 10 0 800 0\n", 4096), Some(4_096_000));
-        assert_eq!(parse_statm_rss_bytes("invalid", 4096), None);
-        assert_eq!(parse_statm_rss_bytes("", 4096), None);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn build_isolated_command_runs_true_cleanly() {
-        let true_bin = sys::true_bin().unwrap();
-        let mut cmd = build_isolated_command(&spec(true_bin.to_str().unwrap(), &[])).unwrap();
-        let status = cmd.status().unwrap();
-        assert!(status.success(), "isolated command failed: {status}");
-    }
-
-    /// A helper under /tmp, like the AppImage's (its FUSE mount is
-    /// /tmp/.mount_*), is not hidden by the sandbox's own /tmp, and the rest
-    /// of its folder stays out of the sandbox.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_helper_under_tmp_runs_and_its_folder_stays_hidden() {

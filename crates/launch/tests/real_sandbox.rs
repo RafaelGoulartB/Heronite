@@ -1,15 +1,3 @@
-//! A real game in the sandbox, through real Proton: Wine's Notepad plays the
-//! game and Wine's Task Manager the program alongside it. Checks that the game
-//! runs in its own namespaces, without the network and without the real home,
-//! that the program alongside joins its sandbox, and that stopping the game
-//! ends everything, holding nothing big in memory; with umu wanted or not,
-//! Proton runs directly there. Built only with `--features manual-tests` and
-//! ignored by default (opens windows, needs bubblewrap and a Proton build).
-//! Run with a Proton folder:
-//!   HERONITE_REAL_PROTON=~/.local/share/Steam/compatibilitytools.d/UMU-Proton-10.0-4 \
-//!   cargo test -p heronite-launch --features manual-tests --test real_sandbox -- --ignored --nocapture --test-threads=1
-
-// bubblewrap and real Proton: Linux only.
 #![cfg(unix)]
 
 use std::sync::mpsc::channel;
@@ -34,7 +22,6 @@ fn proton() -> Option<String> {
     std::env::var("HERONITE_REAL_PROTON").ok().filter(|p| std::path::Path::new(p).join("proton").exists())
 }
 
-/// Pid of the Windows program `name` running in `prefix`.
 fn windows_pid(prefix: &str, name: &str) -> Option<u32> {
     std::fs::read_dir("/proc").ok()?.flatten().find_map(|e| {
         let pid: u32 = e.file_name().to_str()?.parse().ok()?;
@@ -46,7 +33,6 @@ fn windows_pid(prefix: &str, name: &str) -> Option<u32> {
     })
 }
 
-/// How many processes run in `prefix` (Wine's own included).
 fn in_prefix(prefix: &str) -> usize {
     let Ok(dir) = std::fs::read_dir("/proc") else { return 0 };
     dir.flatten()
@@ -58,7 +44,6 @@ fn in_prefix(prefix: &str) -> usize {
         .count()
 }
 
-/// Waits for `f`; the game's log is shown when it does not happen.
 fn wait_for(what: &str, secs: u64, log: &std::path::Path, mut f: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(secs);
     while Instant::now() < deadline {
@@ -70,29 +55,23 @@ fn wait_for(what: &str, secs: u64, log: &std::path::Path, mut f: impl FnMut() ->
     panic!("timed out waiting for {what}:\n{}", std::fs::read_to_string(log).unwrap_or_default());
 }
 
-/// Shared memory in use on the machine (`Shmem`, KiB): what tmpfs layers hold.
 fn shmem_kib() -> u64 {
     let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     info.lines().find_map(|l| l.strip_prefix("Shmem:")).and_then(|v| v.split_whitespace().next()?.parse().ok()).unwrap_or(0)
 }
 
-/// Whether `path` exists for the process `pid` (through its root).
 fn sees(pid: u32, path: &std::path::Path) -> bool {
     std::path::Path::new(&format!("/proc/{pid}/root")).join(path.strip_prefix("/").unwrap()).exists()
 }
 
 fn run(proton: &str, umu: bool) {
-    // On disk: in a `/tmp` held in memory the new prefix (Proton copies its
-    // default one, hundreds of MiB) would count as the sandbox's memory.
     let cache = home().join(".cache");
     std::fs::create_dir_all(&cache).unwrap();
     let dir = tempfile::Builder::new().prefix("heronite-sandbox-test").tempdir_in(&cache).unwrap();
     let paths = DataPaths::at(dir.path().join("data"));
-    // The umu this app downloads, without downloading it again.
     let umu_dir = paths.tools_dir().join("runtimes");
     std::fs::create_dir_all(&umu_dir).unwrap();
     std::os::unix::fs::symlink(home().join(".local/share/heronite/tools/runtimes/umu"), umu_dir.join("umu")).unwrap();
-    // Something of the real home the game must not see.
     let secret = home().join(".cache/heronite-sandbox-test-secret");
     std::fs::write(&secret, "secret").unwrap();
 
@@ -114,7 +93,6 @@ fn run(proton: &str, umu: bool) {
     let plan = build_plan_with_settings(&ctx, &heronite_launch::SystemProbe, &game, None, &settings, &LaunchOptions::default());
     let process = plan.process().unwrap_or_else(|| panic!("{plan:?}"));
     assert!(process.sandboxed, "{plan:?}");
-    // umu wanted or not, Proton runs directly in the sandbox.
     assert!(matches!(plan, heronite_launch::LaunchPlan::Wine { runtime: heronite_launch::WineRuntime::Proton, .. }), "{plan:?}");
     eprintln!("[umu={umu}] notes: {:?}", process.notes);
 
@@ -131,8 +109,6 @@ fn run(proton: &str, umu: bool) {
     let log_file = paths.root.join("logs/games/notepad_sideload/launch.log");
     wait_for("the game", 240, &log_file, || windows_pid(&prefix, "notepad.exe").is_some());
     eprintln!("[umu={umu}] game up after {:?}", started.elapsed());
-    // Nothing big is held in memory: umu's container in a throwaway layer
-    // held a copy of its Steam runtime there (about 700 MiB per container).
     let grown = shmem_kib().saturating_sub(shmem_before) / 1024;
     eprintln!("[umu={umu}] shared memory grew by {grown} MiB");
     if std::env::var("HERONITE_TMP_INSPECT").is_ok() {
@@ -152,10 +128,8 @@ fn run(proton: &str, umu: bool) {
     wait_for("the program alongside", 60, &log_file, || windows_pid(&prefix, "taskmgr.exe").is_some());
     eprintln!("[umu={umu}] program alongside up after {:?}", started.elapsed());
     let trainer_pid = windows_pid(&prefix, "taskmgr.exe").unwrap();
-    // Its own sandbox would have its own `/tmp` and wineserver: same mounts.
     let mnt = |pid: u32| std::fs::read_link(format!("/proc/{pid}/ns/net")).unwrap();
     assert_eq!(mnt(trainer_pid), mnt(game_pid), "it joined the game's sandbox");
-    // A Wine tool of the prefix while the game plays joins its sandbox.
     let mut tool = run_tool(&ctx, &settings, &prefix);
     wait_for("winecfg beside the game", 60, &log_file, || windows_pid(&prefix, "winecfg.exe").is_some());
     assert_eq!(mnt(windows_pid(&prefix, "winecfg.exe").unwrap()), mnt(game_pid), "winecfg joined the game's sandbox");
@@ -165,7 +139,6 @@ fn run(proton: &str, umu: bool) {
     std::thread::sleep(Duration::from_secs(2));
     assert!(launcher.is_running("notepad"));
 
-    // Stop: everything in the sandbox ends with the session.
     let stopped = Instant::now();
     assert!(launcher.stop("notepad"));
     loop {
@@ -180,7 +153,6 @@ fn run(proton: &str, umu: bool) {
     let log = std::fs::read_to_string(&log_file).unwrap_or_default();
     assert!(log.contains("heronite-sandbox"), "{log}");
 
-    // Alone, a tool gets a sandbox of its own.
     let mut tool = run_tool(&ctx, &settings, &prefix);
     wait_for("winecfg alone", 120, &log_file, || windows_pid(&prefix, "winecfg.exe").is_some());
     let alone = windows_pid(&prefix, "winecfg.exe").unwrap();
@@ -193,7 +165,6 @@ fn run(proton: &str, umu: bool) {
     let _ = std::fs::remove_file(&secret);
 }
 
-/// Winecfg of the prefix, started as the game settings start it.
 fn run_tool(ctx: &PlanContext, settings: &GameSettings, prefix: &str) -> std::process::Child {
     use heronite_launch::wine_tools::{build_tool_command, WineTool};
     let built = build_tool_command(ctx, &heronite_launch::SystemProbe, settings, &WineTool::Winecfg).unwrap();

@@ -1,8 +1,3 @@
-//! The dashed row under the sources: "Get more sources" opens the gallery,
-//! and says how many more the lists offer once a copy of them was read
-//! ("Get more sources · 2 more from the Heronite list"); "Install from a
-//! file…" beside it goes straight to the file chooser.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -18,9 +13,6 @@ use crate::theme;
 use crate::ui::controls::{icon_action_button, ButtonKind};
 use crate::ui::icon;
 
-/// "2 more from the Heronite list", "5 more from your lists", "2 more from
-/// this copy of the repository" (a debug build's own list), or nothing
-/// without a copy of a list.
 fn count_line(cx: &App) -> Option<String> {
     if !cx.has_global::<HubGlobal>() {
         return None;

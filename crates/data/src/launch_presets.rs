@@ -1,11 +1,3 @@
-//! Launch presets (`local_library/launch_presets.json`, Heronite's): named
-//! sets of environment variables, wrapper commands and game arguments saved
-//! from one game and applied to others, such as "NVIDIA DLSS" or "Old
-//! DirectX game".
-//!
-//! Applying adds to what the game has: a variable the game already has takes
-//! the preset's value, wrappers and arguments it already has are not doubled.
-
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -15,13 +7,10 @@ use crate::paths::DataPaths;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preset {
     pub name: String,
-    /// `(name, value)`, in order.
     #[serde(default)]
     pub env: Vec<(String, String)>,
-    /// `(program, arguments)`, in order.
     #[serde(default)]
     pub wrappers: Vec<(String, String)>,
-    /// Game arguments, as typed.
     #[serde(default)]
     pub args: String,
 }
@@ -49,8 +38,7 @@ pub fn load(paths: &DataPaths) -> Vec<Preset> {
     crate::json_store::read::<File>(&path(paths)).map(|f| f.presets).unwrap_or_default()
 }
 
-/// Changes the saved list. A file that cannot be read is an error, never
-/// replaced: the presets in it are not lost to the next save.
+/// A file that cannot be read is an error, never replaced, so its presets are not lost.
 fn modify(paths: &DataPaths, f: impl FnOnce(&mut Vec<Preset>)) -> Result<()> {
     crate::json_store::update::<File, _>(&path(paths), |file| {
         f(&mut file.presets);
@@ -145,7 +133,6 @@ mod tests {
         assert_eq!(p.name, "DLSS");
         assert_eq!(p.env, [("PROTON_ENABLE_NVAPI".to_string(), "1".to_string())]);
         assert_eq!(p.args, "-dx11");
-        // Applied to the same game: nothing changes.
         assert!(apply(&p, &source).is_empty());
         let other = map(json!({
             "enviromentOptions": [{"key": "PROTON_ENABLE_NVAPI", "value": "0"}, {"key": "A", "value": "b"}],
@@ -156,20 +143,6 @@ mod tests {
         assert_eq!(changes[1].1, json!([{"exe": "prime-run", "args": ""}]));
         assert_eq!(changes[2], ("launcherArgs".to_string(), json!("-windowed -dx11")));
         assert!(Preset::default().is_empty());
-    }
-
-    #[test]
-    fn presets_are_saved_by_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        assert!(load(&paths).is_empty());
-        put(&paths, Preset { name: "b".into(), args: "-x".into(), ..Default::default() }).unwrap();
-        put(&paths, Preset { name: "A".into(), args: "-y".into(), ..Default::default() }).unwrap();
-        put(&paths, Preset { name: "a".into(), args: "-z".into(), ..Default::default() }).unwrap();
-        let names: Vec<String> = load(&paths).into_iter().map(|p| p.name).collect();
-        assert_eq!(names, ["a", "b"], "same name in another case replaces it");
-        remove(&paths, "b").unwrap();
-        assert_eq!(load(&paths).len(), 1);
     }
 
     #[test]

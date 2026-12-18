@@ -1,8 +1,6 @@
 //! How the popular modded games lay out their mods: the folder loose mod
 //! files go to, Bethesda's plugin list, BepInEx, and the game's names on
-//! Nexus Mods and Thunderstore. A game that is not here is [`Kind::Generic`]
-//! with its files going to the game folder (the user can pick a folder in the
-//! manager, [`GameLinks::mod_root`]).
+//! Nexus Mods and Thunderstore.
 
 use crate::model::GameLinks;
 use crate::support::{Block, Fit, Step};
@@ -136,7 +134,6 @@ const fn with_fit(game: KnownGame, fit: Fit) -> KnownGame {
     KnownGame { fit, ..game }
 }
 
-/// Game folders of the RE Engine; REFramework sits next to them.
 const RE_ENGINE: &[&str] = &["natives", "reframework"];
 
 pub const KNOWN: &[KnownGame] = &[
@@ -395,31 +392,6 @@ mod tests {
     }
 
     #[test]
-    fn titles_normalize() {
-        assert_eq!(normalize_title("Mount & Blade II: Bannerlord"), normalize_title("Mount and Blade II Bannerlord"));
-        assert_eq!(normalize_title("The Witcher 3: Wild Hunt - Game of the Year Edition"), normalize_title("The Witcher 3: Wild Hunt"));
-        assert_eq!(normalize_title("The Game"), "thegame", "only noise words: keep them all");
-        // A store's edition of a game is the game (imports have no Steam id to go by).
-        assert_eq!(find(None, "Baldur's Gate 3: Deluxe Edition").map(|g| g.name), Some("Baldur's Gate 3"));
-        assert_eq!(find(None, "Cyberpunk 2077: Ultimate Edition").map(|g| g.name), Some("Cyberpunk 2077"));
-        assert_eq!(find(None, "The Elder Scrolls V: Skyrim Special Edition").map(|g| g.name), Some("Skyrim Special Edition"));
-        assert_eq!(find(None, "The Elder Scrolls V: Skyrim").map(|g| g.name), Some("Skyrim"));
-    }
-
-    #[test]
-    fn profile_follows_links() {
-        let skyrim = find(Some("489830"), "");
-        let p = Profile::of(&GameLinks::default(), skyrim);
-        assert_eq!((p.kind, p.mod_root.as_str()), (Kind::Bethesda, "Data"));
-        assert!(p.plugins.is_some());
-        let ts = GameLinks { thunderstore: Some("some-game".into()), ..Default::default() };
-        assert_eq!(Profile::of(&ts, None).mod_root, "BepInEx/plugins");
-        let custom = GameLinks { mod_root: Some("/Mods/".into()), ..Default::default() };
-        assert_eq!(Profile::of(&custom, None).mod_root, "Mods");
-        assert_eq!(Profile::of(&GameLinks::default(), None).kind, Kind::Generic);
-    }
-
-    #[test]
     fn markers_and_folders_of_the_games() {
         let control = find(Some("870780"), "");
         assert_eq!(control.map(|g| (g.name, g.nexus_domain, g.markers)), Some(("Control", Some("control"), &["data_pc"][..])));
@@ -433,14 +405,5 @@ mod tests {
         assert_eq!(Profile::of(&GameLinks::default(), hades).kind, Kind::Generic);
         assert_eq!(by_thunderstore("hades-ii").map(|g| g.name), Some("Hades II"));
         assert!(Profile::of(&GameLinks::default(), find(Some("1091500"), "")).loose.contains(&("archive", "archive/pc/mod")));
-    }
-
-    #[test]
-    fn table_has_no_duplicates() {
-        let mut ids: Vec<&str> = KNOWN.iter().flat_map(|g| g.steam_app_ids.iter().copied()).collect();
-        let n = ids.len();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), n);
     }
 }

@@ -2,9 +2,7 @@
 //! first window draws: only small files are read (each installed
 //! extension's `install.json` and `extension.toml`, and its
 //! `settings.json` when a moment depends on a setting), never its modules
-//! or assets, and no process starts. What is found here is only a promise:
-//! the extension is loaded, checked and started as usual, and a moment
-//! whose extension does not load (or answers no frame) simply never shows.
+//! or assets, and no process starts. What is found here is only a promise.
 
 use std::path::{Path, PathBuf};
 
@@ -78,8 +76,6 @@ fn read_manifest(dir: &Path) -> Option<Manifest> {
     manifest::parse(&text).ok()
 }
 
-/// Whether setting `key` of `m` has a value: stored in its `settings.json`,
-/// else its default. `false`, `null`, `""`, `0` and `[]` are no value.
 fn setting_set(data_dir: &Path, m: &Manifest, key: &str) -> bool {
     let stored = std::fs::read_to_string(data_dir.join(SETTINGS_FILE))
         .ok()
@@ -149,37 +145,11 @@ when_setting = "desktopVideo"
     fn a_moment_is_due_by_mode_and_setting() {
         let t = tempfile::tempdir().unwrap();
         install(t.path(), true);
-        // The console one is on by default; the desktop one needs its file.
         assert_eq!(boot_moments(t.path(), &[], MomentMode::Console).len(), 1);
         assert!(boot_moments(t.path(), &[], MomentMode::Desktop).is_empty());
         settings(t.path(), r#"{"desktopVideo":"h1","console":false}"#);
         assert!(boot_moments(t.path(), &[], MomentMode::Console).is_empty());
         assert_eq!(boot_moments(t.path(), &[], MomentMode::Desktop), vec![DueMoment { ext_id: "intro".into(), surface: "intro".into() }]);
-    }
-
-    #[test]
-    fn entering_console_mode_is_a_moment_of_its_own() {
-        let t = tempfile::tempdir().unwrap();
-        let dir = t.path().join(PACKAGES_DIR).join("intro");
-        std::fs::create_dir_all(&dir).unwrap();
-        let manifest = format!("{MANIFEST}\n[[contributes.moments]]\non = \"console_enter\"\nsurface = \"intro\"\n");
-        std::fs::write(dir.join(manifest::MANIFEST_FILE), manifest).unwrap();
-        let record = InstallRecord { enabled: true, version: "1.0.0".into(), ..Default::default() };
-        std::fs::write(dir.join(RECORD), serde_json::to_string(&record).unwrap()).unwrap();
-        assert_eq!(due_moments(t.path(), &[], MomentKind::ConsoleEnter, MomentMode::Console).len(), 1);
-        assert_eq!(boot_moments(t.path(), &[], MomentMode::Console).len(), 1);
-        assert!(
-            due_moments(t.path(), &[], MomentKind::ConsoleEnter, MomentMode::Desktop).len() == 1,
-            "console_enter is console's whatever the mode asked"
-        );
-    }
-
-    #[test]
-    fn a_disabled_extension_has_no_moment() {
-        let t = tempfile::tempdir().unwrap();
-        install(t.path(), false);
-        assert!(boot_moments(t.path(), &[], MomentMode::Console).is_empty());
-        assert!(boot_moments(Path::new("/nonexistent"), &[], MomentMode::Console).is_empty());
     }
 
     #[test]

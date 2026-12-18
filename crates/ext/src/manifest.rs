@@ -1,30 +1,5 @@
 //! `extension.toml`: what a general extension is and what it asks for,
 //! read and checked before anything of it runs.
-//!
-//! Fail-closed: an unknown key is refused everywhere (the top level,
-//! `[permissions]` and every table in it, `[contributes]`, `[[data]]`,
-//! `[library]`, `[activation]`, `[platforms]` and the settings), so a
-//! manifest never asks for something this build would not show the user.
-//!
-//! ```toml
-//! api = 1
-//! id = "custom-importer"
-//! name = "Custom Importer"
-//! version = "1.0.0"
-//! author = "Someone"
-//! main = "main.js"
-//!
-//! [activation]
-//! on = ["command:import-game"]
-//!
-//! [permissions.files]
-//! pick = [{ id = "source", kind = "folder", access = "read+trash", purpose = "Scan downloads" }]
-//! ```
-//!
-//! The settings ([`crate::schema`]) are `[[settings]]` (a list of fields)
-//! or, with pages and sections, `[settings]` holding `[[settings.pages]]`,
-//! `[[settings.sections]]` and `[[settings.fields]]` (TOML cannot have
-//! `[[settings]]` and `[[settings.pages]]` side by side).
 
 use std::time::Duration;
 
@@ -60,27 +35,20 @@ const MAX_DATA: usize = 64;
 const MAX_ENUM_VALUES: usize = 32;
 const MAX_ACTIVATION: usize = 32;
 
-// ---------------------------------------------------------------------------
-// Shared checks (also used by the settings schema).
-
 pub(crate) fn err(msg: impl Into<String>) -> ExtError {
     ExtError::Manifest(msg.into())
 }
 
-/// Author text of 1..=`max` characters on one line (trimmed).
 pub(crate) fn line(field: &str, value: &str, max: usize) -> Result<String, ExtError> {
     let value = value.trim();
     check_text(field, value, max, false).map_err(err)?;
     Ok(value.to_owned())
 }
 
-/// An optional [`line`].
 pub(crate) fn opt_line(field: &str, value: Option<&str>, max: usize) -> Result<Option<String>, ExtError> {
     value.map(|v| line(field, v, max)).transpose()
 }
 
-/// A handler, command or action name: `[A-Za-z0-9._:-]`, 1 to 128 bytes
-/// (the names the engine accepts for operations and events).
 pub(crate) fn handler_name(field: &str, value: &str) -> Result<String, ExtError> {
     let ok = !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b));
     if ok {
@@ -90,8 +58,6 @@ pub(crate) fn handler_name(field: &str, value: &str) -> Result<String, ExtError>
     }
 }
 
-/// An id inside the manifest (a menu item, a page, a pick): letters,
-/// digits, `-` and `_`, 1 to 40 bytes, starting with a letter or digit.
 pub(crate) fn local_id(field: &str, value: &str) -> Result<String, ExtError> {
     let ok = !value.is_empty()
         && value.len() <= 40
@@ -104,7 +70,6 @@ pub(crate) fn local_id(field: &str, value: &str) -> Result<String, ExtError> {
     }
 }
 
-/// An icon name: lowercase letters, digits and `-`, 1 to 40 bytes.
 pub(crate) fn icon(field: &str, value: Option<&str>) -> Result<Option<String>, ExtError> {
     let Some(value) = value else { return Ok(None) };
     let ok = !value.is_empty() && value.len() <= 40 && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
@@ -121,13 +86,10 @@ pub(crate) fn expression(field: &str, value: Option<&str>) -> Result<Option<Stri
     opt_line(field, value, 200)
 }
 
-/// Author text as it may appear in an error: one line, at most 80
-/// characters.
 pub(crate) fn shown(text: &str) -> String {
     heronite_package::id::one_line(&text.chars().take(80).collect::<String>())
 }
 
-/// Ids given twice in `ids`, as an error naming `field`.
 pub(crate) fn unique<'a>(field: &str, ids: impl IntoIterator<Item = &'a str>) -> Result<(), ExtError> {
     let mut seen = std::collections::HashSet::new();
     for id in ids {
@@ -137,9 +99,6 @@ pub(crate) fn unique<'a>(field: &str, ids: impl IntoIterator<Item = &'a str>) ->
     }
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// The checked manifest.
 
 /// The systems an extension runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -165,13 +124,9 @@ impl Os {
 /// What starts an extension's process (`[activation] on`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActivationEvent {
-    /// A while after the first frame.
     Startup,
-    /// `command:<name>`: one of its commands is run.
     Command(String),
-    /// `event:<name>`: an event it listens for happens.
     Event(String),
-    /// A `heronite://ext/<id>/...` address is opened.
     Uri,
 }
 
@@ -266,7 +221,6 @@ impl Rate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TlsPolicy {
-    /// The system's certificate authorities (or plain `http`).
     #[default]
     System,
     /// A self-signed certificate is shown to the user and its SHA-256 kept
@@ -278,7 +232,6 @@ pub enum TlsPolicy {
 /// network, only the ones the user types into the named settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalNetwork {
-    /// Keys of `local-origin` settings.
     pub origins_from: Vec<String>,
     pub tls: TlsPolicy,
 }
@@ -286,10 +239,8 @@ pub struct LocalNetwork {
 /// `[permissions.network]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetworkPermission {
-    /// Public hosts (the rules of `heronite_package::net`).
     pub hosts: Vec<HostRule>,
     pub rate: Rate,
-    /// A cookie jar of its own, kept sealed by the host.
     pub cookies: bool,
     pub local: Option<LocalNetwork>,
 }
@@ -313,7 +264,6 @@ pub enum PickKind {
 pub enum FileAccess {
     #[serde(rename = "read")]
     Read,
-    /// Read, write, create and move inside it.
     #[serde(rename = "read-write")]
     ReadWrite,
     /// Read, and send to the trash (never delete).
@@ -357,7 +307,6 @@ pub struct FilePick {
     pub kind: PickKind,
     pub access: FileAccess,
     pub purpose: String,
-    /// Only on a `file` pick (checked when the manifest is read).
     #[serde(default)]
     pub grant: FileGrantTarget,
 }
@@ -376,7 +325,6 @@ impl FilePick {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FilesPermission {
     pub pick: Vec<FilePick>,
-    /// `ctx.files.saveAs`: the user picks where each file goes.
     pub export: bool,
 }
 
@@ -415,7 +363,6 @@ pub enum LibraryWriteScope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LibraryCreateScope {
-    /// A game whose executable is inside a handle the user granted.
     Sideload,
 }
 
@@ -429,8 +376,6 @@ pub struct LibraryPermission {
     pub write: Vec<LibraryWriteScope>,
     #[serde(default)]
     pub create: Vec<LibraryCreateScope>,
-    /// A store (library plugin): its games under `ext:<store>` (see
-    /// [`LibraryPlugin`]).
     #[serde(default)]
     pub store: bool,
 }
@@ -445,7 +390,6 @@ impl LibraryPermission {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LaunchPermission {
-    /// Games started and stopped, sessions recorded.
     #[serde(default)]
     pub observe: bool,
     /// Runs before a game starts (safe environment, companions): the
@@ -457,11 +401,8 @@ pub struct LaunchPermission {
     /// `XDG_*`). It has 3 seconds, and never holds the launch back.
     #[serde(default)]
     pub hook: bool,
-    /// May cancel a launch (asked separately; needs `hook`): its
-    /// `onBeforeLaunch` answers `{ cancel: true, reason: "..." }`.
     #[serde(default)]
     pub veto: bool,
-    /// Starts and stops games.
     #[serde(default)]
     pub control: bool,
 }
@@ -472,11 +413,8 @@ pub struct LaunchPermission {
 #[serde(deny_unknown_fields)]
 pub struct WebLoginSpec {
     pub id: String,
-    /// The page the window opens (`https`).
     pub start: String,
-    /// Reaching an address that starts with this ends the sign-in.
     pub done: String,
-    /// The host its session's cookies are sent to.
     pub session_for: String,
 }
 
@@ -484,7 +422,6 @@ pub struct WebLoginSpec {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthPermission {
     pub web_login: Vec<WebLoginSpec>,
-    /// Keeps secrets in the system's keyring.
     pub secrets: bool,
     pub oauth: bool,
 }
@@ -502,9 +439,7 @@ pub struct ImagesPermission {
 /// `[permissions.background]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackgroundPermission {
-    /// At least [`MIN_BACKGROUND_EVERY`].
     pub every: Duration,
-    /// Also while a game runs (off by default).
     pub while_playing: bool,
 }
 
@@ -512,7 +447,6 @@ pub struct BackgroundPermission {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiPermission {
-    /// Changes layout settings of the library (grid policy).
     #[serde(default)]
     pub layout: bool,
 }
@@ -521,8 +455,6 @@ pub struct UiPermission {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SystemPermission {
-    /// `system.hardware`: what the computer is (its processor, memory,
-    /// graphics cards and operating system), nothing that names the user.
     #[serde(default)]
     pub hardware: bool,
 }
@@ -539,8 +471,6 @@ pub struct Permissions {
     pub background: Option<BackgroundPermission>,
     pub ui: UiPermission,
     pub system: SystemPermission,
-    /// Permissions asked at run time, when the user uses the feature
-    /// (`auth.web_login.<id>`, `files.pick.<id>`, `network.local`...).
     pub optional: Vec<String>,
 }
 
@@ -604,7 +534,6 @@ impl Permissions {
     }
 }
 
-/// A serde enum's name as written (`"games"`).
 pub(crate) fn enum_text<T: Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(s)) => s,
@@ -647,8 +576,7 @@ pub struct NavPage {
     pub surface: String,
 }
 
-/// `[contributes] game_menu`: an item of a game's context menu. It runs a
-/// command, or opens one level of sub-items (which cannot open more).
+/// `[contributes] game_menu`: an item of a game's context menu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MenuItem {
@@ -661,7 +589,6 @@ pub struct MenuItem {
     /// Shown only when this is true.
     #[serde(default)]
     pub when: Option<String>,
-    /// Drawn with a check mark when this is true.
     #[serde(default)]
     pub checked: Option<String>,
     #[serde(default)]
@@ -686,7 +613,6 @@ pub struct Widget {
     #[serde(default)]
     pub label: Option<String>,
     pub targets: Vec<WidgetTarget>,
-    /// `after:<region>` or `before:<region>` (a theme may move it).
     #[serde(default)]
     pub default_anchor: Option<String>,
     #[serde(default)]
@@ -720,7 +646,6 @@ pub enum Tone {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardBadge {
-    /// A `[[data]]` key with `scope = "game"`.
     pub from: String,
     #[serde(default)]
     pub when: Option<String>,
@@ -735,10 +660,7 @@ pub struct CardBadge {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MomentKind {
-    /// The app starts: before its first window shows anything else.
     Boot,
-    /// Console mode is entered while the app runs (a controller connected,
-    /// the menu's switch); at startup in console mode it is `boot`'s.
     #[serde(rename = "console_enter")]
     ConsoleEnter,
 }
@@ -763,21 +685,14 @@ pub enum MomentMode {
 
 /// `[[contributes.moments]]`: a time in the app's life when the host opens
 /// one of the extension's surfaces by itself (an `overlay` frame covers the
-/// whole window). At `boot` the window shows nothing but black until the
-/// surface's first frame, so the app never flashes before it; a surface
-/// that answers no frame in time, or closes, lets the app show.
+/// whole window).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Moment {
     pub on: MomentKind,
-    /// The surface opened (`onSurface` with `props.moment` and `props.mode`).
     pub surface: String,
-    /// Only in these interfaces; empty: both.
     #[serde(default)]
     pub modes: Vec<MomentMode>,
-    /// Only when this setting has a value (a switch that is on, a text or a
-    /// file that is set), its default counting: the host checks it without
-    /// starting the extension.
     #[serde(default)]
     pub when_setting: Option<String>,
 }
@@ -811,7 +726,6 @@ pub struct Contributes {
     pub console_shelves: Vec<ConsoleShelf>,
     #[serde(default)]
     pub card_badges: Vec<CardBadge>,
-    /// Handles `heronite://ext/<id>/...`.
     #[serde(default)]
     pub uri: bool,
     #[serde(default)]
@@ -842,8 +756,6 @@ pub enum DataType {
     Enum,
     Color,
     List,
-    /// `{ tone, text }`: a banner (a `status` setting binds to one). `tone` is
-    /// neutral, accent, info, success, warning, danger or muted.
     Status,
 }
 
@@ -856,13 +768,10 @@ pub struct DataKey {
     pub scope: DataScope,
     #[serde(rename = "type")]
     pub kind: DataType,
-    /// The values of an `enum`.
     #[serde(default)]
     pub values: Vec<String>,
-    /// Synced between computers (`heronite-sync`).
     #[serde(default)]
     pub sync: bool,
-    /// Offered to themes and smart groups as a field.
     #[serde(default)]
     pub expose: bool,
 }
@@ -871,7 +780,6 @@ pub struct DataKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaytimePolicy {
-    /// Raised when the store's is larger.
     #[default]
     Raise,
     /// Taken only for a game never played.
@@ -882,9 +790,7 @@ pub enum PlaytimePolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InstallMethod {
-    /// Downloaded by Heronite's queue.
     Download,
-    /// Handed to the store's own program.
     Handoff,
 }
 
@@ -892,7 +798,6 @@ pub enum InstallMethod {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryPlugin {
-    /// Its games' source is `ext:<store>`.
     pub store: String,
     pub name: String,
     #[serde(default)]
@@ -912,16 +817,11 @@ pub struct Manifest {
     pub license: Option<String>,
     pub homepage: Option<String>,
     pub description: Option<String>,
-    /// The entry module, a path in the package.
     pub main: String,
-    /// The engine's memory limit, bytes.
     pub memory: u64,
-    /// Empty: every system.
     pub platforms: Vec<Os>,
     pub activation: Vec<ActivationEvent>,
     pub permissions: Permissions,
-    /// `[permissions]` as written, as JSON (`{}` when absent): what
-    /// [`crate::permissions::permissions_digest`] hashes.
     pub permissions_json: serde_json::Value,
     pub contributes: Contributes,
     pub data: Vec<DataKey>,
@@ -944,9 +844,6 @@ impl Manifest {
         self.activation.contains(event)
     }
 }
-
-// ---------------------------------------------------------------------------
-// Reading.
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1102,7 +999,6 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
     Some(Duration::from_secs(total))
 }
 
-/// `memory`: `"32MB"` (or `MiB`, `M`) or a number of megabytes.
 fn parse_memory(value: &toml::Value) -> Result<u64, ExtError> {
     let bad = || err(format!("memory must be a size such as \"32MB\", from {} to {} MB", MIN_MEMORY / MB, MAX_MEMORY / MB));
     let mb = match value {
@@ -1125,8 +1021,6 @@ fn parse_memory(value: &toml::Value) -> Result<u64, ExtError> {
     Ok(bytes)
 }
 
-/// The `api` key alone, read before anything else: a manifest for a newer
-/// contract is told as such, whatever else it holds.
 fn api_of(table: &toml::Table) -> Result<u32, ExtError> {
     match table.get("api") {
         Some(toml::Value::Integer(n)) if *n >= 1 => {
@@ -1390,7 +1284,6 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
     Ok(permissions)
 }
 
-/// Sorting and deduplicating a list of scopes, whatever its type.
 trait SortDedup {
     fn sort_dedup(&mut self);
 }
@@ -1561,8 +1454,6 @@ fn check_contributes(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> 
     Ok(())
 }
 
-/// Every `status` setting binds to a global `[[data]]` key (`data:<key>`) of
-/// type `status` (a `{ tone, text }`) or `string` (the text, neutral).
 fn check_status_binds(settings: &SettingsSchema, data: &[DataKey]) -> Result<(), ExtError> {
     for f in settings.all_fields() {
         let schema::FieldKind::Status { bind } = &f.kind else { continue };
@@ -1581,13 +1472,8 @@ fn check_status_binds(settings: &SettingsSchema, data: &[DataKey]) -> Result<(),
     Ok(())
 }
 
-/// What ties permissions and settings: every local origin a setting, every
-/// `local-origin` setting covered by `[permissions.network] local`.
-/// The most moments a manifest may declare.
 const MAX_MOMENTS: usize = 4;
 
-/// Each moment names a surface and, with `when_setting`, a setting that has a
-/// value; one moment per time and interface.
 fn check_moments(c: &Contributes, settings: &SettingsSchema) -> Result<(), ExtError> {
     if c.moments.len() > MAX_MOMENTS {
         return Err(err(format!("contributes.moments lists more than {MAX_MOMENTS} moments")));

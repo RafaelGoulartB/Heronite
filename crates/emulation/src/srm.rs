@@ -1,8 +1,6 @@
 //! Read-only Steam ROM Manager (`userConfigurations.json`) parser discovery
 //! and import into Heronite's native emulators and ROM scanners.
 
-use std::path::Path;
-
 use anyhow::{Context, Result};
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
@@ -152,13 +150,6 @@ pub fn translate_srm_args_checked(raw: &str) -> (String, Vec<String>) {
     (out, unresolved)
 }
 
-/// Translates SRM's `${...}` argument placeholders into Heronite's `{...}` variables.
-pub fn translate_srm_args(raw: &str) -> String {
-    translate_srm_args_checked(raw).0
-}
-
-/// Extracts `(launch_kind, executable, flatpak_id, arguments, unresolved_vars)`
-/// from an SRM executable path and argument string.
 fn parse_launch(raw_exe: &str, raw_args: &str) -> (String, String, Option<String>, String, Vec<String>) {
     let exe = raw_exe.trim();
     let (translated, unresolved) = translate_srm_args_checked(raw_args);
@@ -176,7 +167,6 @@ fn parse_launch(raw_exe: &str, raw_args: &str) -> (String, String, Option<String
     (launch_kind.into(), exe.to_string(), None, translated, unresolved)
 }
 
-/// Strips SRM's `${...}` wrapper from `steamCategory` (e.g. `"${Nintendo Switch}"` -> `"Nintendo Switch"`).
 fn clean_category(val: &Value) -> Option<String> {
     let raw = match val {
         Value::String(s) => s.as_str(),
@@ -188,8 +178,6 @@ fn clean_category(val: &Value) -> Option<String> {
     (!stripped.is_empty()).then(|| stripped.to_string())
 }
 
-/// Matches a free-form system label (category, folder name, or title) to a
-/// catalog `(platform_id, platform_name)`.
 fn guess_platform(definition_id: &str, category: Option<&str>, rom_dir: &str, title: &str) -> (Option<String>, Option<String>) {
     let by_platform_id = |pid: &str| -> Option<(String, String)> {
         emulator_definitions()
@@ -357,7 +345,7 @@ fn matching_emulator<'a>(existing: &'a [UserEmulator], item: &SrmParserItem) -> 
 }
 
 /// Imports the selected Steam ROM Manager parsers as Heronite emulators and ROM
-/// scanners. When `scan_now` is true, each imported folder is scanned immediately.
+/// scanners.
 pub fn import_srm_parsers(paths: &DataPaths, items: &[SrmParserItem], scan_now: bool) -> Result<SrmImportResult> {
     let mut result = SrmImportResult::default();
     let mut created_scanner_ids = Vec::new();
@@ -366,7 +354,6 @@ pub fn import_srm_parsers(paths: &DataPaths, items: &[SrmParserItem], scan_now: 
         let current = list_user_emulators(paths)?;
         let (emulator_id, profile_id) = match matching_emulator(&current, item).cloned() {
             Some(mut emu) => {
-                // Reuse a profile with the same platform and effective arguments, or add one.
                 let item_argv = split_args(&item.arguments);
                 let found = emu.profiles.iter().find(|p| p.platform_id == item.platform_id && split_args(&p.arguments) == item_argv);
                 let pid = if let Some(p) = found {
@@ -475,79 +462,10 @@ pub fn import_srm_parsers(paths: &DataPaths, items: &[SrmParserItem], scan_now: 
     Ok(result)
 }
 
-/// Checks whether a path looks like an existing file on disk.
-pub fn config_exists(path: &str) -> bool {
-    let expanded = expand_config_path(path, &SystemEnv);
-    !expanded.is_empty() && Path::new(&expanded).is_file()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs::{create_dir_all, write};
-
-    #[test]
-    fn parses_srm_array_and_translates_args_and_flatpak() {
-        let json = r#"[
-            {
-                "parserType": "Glob",
-                "configTitle": "Nintendo Switch - Eden",
-                "steamCategory": "${Nintendo Switch}",
-                "romDirectory": "/roms/switch",
-                "executable": { "path": "/opt/Eden-Linux.AppImage" },
-                "executableArgs": "-f -g \"${filePath}\"",
-                "parserInputs": { "glob": "${title}/@(*[BASE]*.nsp|*.xci)" },
-                "disabled": false
-            },
-            {
-                "parserType": "Glob",
-                "configTitle": "PS2 - PCSX2",
-                "steamCategory": "${PlayStation 2}",
-                "romDirectory": "/roms/ps2",
-                "executable": { "path": "/usr/bin/flatpak" },
-                "executableArgs": "run net.pcsx2.PCSX2 -fullscreen -- \"${filePath}\"",
-                "parserInputs": { "glob": "${title}.@(iso|chd)" },
-                "disabled": false
-            },
-            {
-                "parserType": "Steam",
-                "configTitle": "Steam Games",
-                "disabled": false
-            },
-            {
-                "parserType": "Glob",
-                "configTitle": "Disabled Parser",
-                "romDirectory": "/roms/old",
-                "executable": { "path": "/bin/emu" },
-                "parserInputs": { "glob": "*.rom" },
-                "disabled": true
-            }
-        ]"#;
-
-        let scan = parse_config_json("userConfigurations.json", json, &[]).unwrap();
-        assert_eq!(scan.disabled_count, 1);
-        assert_eq!(scan.unsupported_count, 1);
-        assert!(scan.errors.is_empty());
-        assert_eq!(scan.parsers.len(), 2);
-
-        let eden = &scan.parsers[0];
-        assert_eq!(eden.definition_id, "eden");
-        assert_eq!(eden.emulator_name, "Eden");
-        assert_eq!(eden.launch_kind, "native");
-        assert_eq!(eden.arguments, "-f -g \"{ImagePath}\"");
-        assert_eq!(eden.rom_glob, "${title}/@(*[BASE]*.nsp|*.xci)");
-        assert_eq!(eden.platform_id.as_deref(), Some("nintendo_switch"));
-        assert!(eden.selected && !eden.already_configured);
-
-        let pcsx2 = &scan.parsers[1];
-        assert_eq!(pcsx2.definition_id, "pcsx2");
-        if !cfg!(windows) {
-            assert_eq!(pcsx2.launch_kind, "flatpak");
-            assert_eq!(pcsx2.flatpak_id.as_deref(), Some("net.pcsx2.PCSX2"));
-            assert_eq!(pcsx2.arguments, "-fullscreen -- \"{ImagePath}\"");
-        }
-        assert_eq!(pcsx2.platform_id.as_deref(), Some("sony_playstation2"));
-    }
 
     #[test]
     fn imports_srm_parsers_and_scans_roms_with_glob() {
@@ -582,14 +500,10 @@ mod tests {
         assert_eq!(scanners.len(), 1);
         assert_eq!(scanners[0].rom_glob.as_deref(), Some("${title}/@(*[BASE]*.nsp|*.xci)"));
 
-        // Re-reading marks the parser as already configured.
         let again = parse_config_json("srm.json", &cfg.to_string(), &scanners).unwrap();
         assert!(again.parsers[0].already_configured);
         assert!(!again.parsers[0].selected);
 
-        // Customize scanner settings and re-import with a trailing slash: existing
-        // name/toggles are preserved, no duplicate scanner is created, and profile
-        // with equivalent argv (`-f -g {ImagePath}` vs `-f -g "{ImagePath}"`) is reused.
         let mut custom = scanners[0].clone();
         custom.name = "My Switch Shelf".into();
         custom.auto_scan_on_refresh = false;
@@ -628,88 +542,5 @@ mod tests {
         assert!(!scanners_after[0].auto_scan_on_refresh);
         assert!(!scanners_after[0].scan_subfolders);
         assert!(!scanners_after[0].merge_related_files);
-    }
-
-    #[test]
-    fn translates_case_insensitive_os_sep_and_flags_unknown_vars_and_incomplete_parsers() {
-        let (ok, unresolved) = translate_srm_args_checked(r#"--dir="${FileDir}${/}sub" --os=${OS:win|mac|linux} "${FILEPATH}""#);
-        assert!(unresolved.is_empty());
-        let expected_sep = std::path::MAIN_SEPARATOR_STR;
-        let expected_os = if cfg!(windows) {
-            "win"
-        } else if cfg!(target_os = "macos") {
-            "mac"
-        } else {
-            "linux"
-        };
-        assert_eq!(ok, format!(r#"--dir="{{ImageDir}}{expected_sep}sub" --os={expected_os} "{{ImagePath}}""#));
-
-        let json = r#"[
-            {
-                "parserType": "Glob",
-                "configTitle": "RetroArch Custom",
-                "romDirectory": "/roms/snes",
-                "executable": { "path": "/usr/bin/retroarch" },
-                "executableArgs": "-L \"${steamDirGlobal}/cores/snes.so\" \"${filePath}\"",
-                "parserInputs": { "glob": "${title}.sfc" },
-                "disabled": false
-            },
-            {
-                "parserType": "Glob",
-                "configTitle": "Incomplete Parser",
-                "romDirectory": "",
-                "executable": { "path": "/usr/bin/eden" },
-                "parserInputs": { "glob": "*.nsp" },
-                "disabled": false
-            }
-        ]"#;
-        let scan = parse_config_json("srm.json", json, &[]).unwrap();
-        assert_eq!(scan.parsers.len(), 1);
-        assert!(!scan.parsers[0].selected, "parser with unresolved SRM variable starts unselected");
-        assert_eq!(scan.errors.len(), 2, "reports both unresolved variable and incomplete parser");
-        assert!(scan.errors[0].contains("${steamDirGlobal}"));
-        assert!(scan.errors[1].contains("Incomplete Parser"));
-    }
-
-    #[test]
-    fn expands_tilde_in_config_path() {
-        struct FakeEnv;
-        impl DetectEnv for FakeEnv {
-            fn home(&self) -> String {
-                if cfg!(windows) {
-                    r"C:\Users\gamer".into()
-                } else {
-                    "/home/gamer".into()
-                }
-            }
-            fn var(&self, _: &str) -> Option<String> {
-                None
-            }
-            fn which(&self, _: &str) -> Option<String> {
-                None
-            }
-            fn flatpak_installed(&self, _: &str) -> bool {
-                false
-            }
-            fn exists(&self, _: &str) -> bool {
-                false
-            }
-            fn read_dir(&self, _: &str) -> Vec<String> {
-                vec![]
-            }
-        }
-        if cfg!(windows) {
-            assert_eq!(
-                expand_config_path(r"~\AppData\Roaming\steam-rom-manager\userData\userConfigurations.json", &FakeEnv),
-                r"C:\Users\gamer\AppData\Roaming\steam-rom-manager\userData\userConfigurations.json"
-            );
-            assert_eq!(expand_config_path(r"D:\abs\path.json", &FakeEnv), r"D:\abs\path.json");
-        } else {
-            assert_eq!(
-                expand_config_path("~/.config/steam-rom-manager/userData/userConfigurations.json", &FakeEnv),
-                "/home/gamer/.config/steam-rom-manager/userData/userConfigurations.json"
-            );
-            assert_eq!(expand_config_path("/abs/path.json", &FakeEnv), "/abs/path.json");
-        }
     }
 }

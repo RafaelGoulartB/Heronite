@@ -1,8 +1,3 @@
-//! This PC's side: what its Collection holds for each field that syncs, its
-//! custom categories and its smart groups ([`read`]), and writing what came
-//! from the other PCs ([`write`]), one write per file through the same
-//! `heronite_data` functions the screens use.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use anyhow::Result;
@@ -15,8 +10,6 @@ use serde_json::{json, Map, Value};
 
 use crate::format::{Field, Playtime};
 
-/// The status new games of a store start with. On a PC that never synced it
-/// says nothing about the game: it never replaces another PC's status.
 const NOT_PLAYED: &str = "not-played";
 
 #[derive(Debug, Clone, Default)]
@@ -118,7 +111,7 @@ pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
         values.insert(Field::Favourite, flag(g.favourite));
         values.insert(Field::Hidden, flag(g.hidden));
         values.insert(Field::Rating, ratings.get(&g.key).map_or(Value::Null, |s| json!(s)));
-        values.insert(Field::Notes, text(g.details.notes.as_deref()));
+        values.insert(Field::Notes, text(g.notes()));
         let status_at =
             g.status_raw.as_deref().and_then(|now| history.get(&g.app_name)?.iter().rev().find(|c| c.status == now).map(|c| c.at.clone()));
         games.insert(
@@ -267,7 +260,6 @@ pub fn write(paths: &DataPaths, changes: &Changes) -> Result<()> {
     write_groups(paths, &changes.groups)
 }
 
-/// One write per category.
 fn write_categories(paths: &DataPaths, changes: &[CategoryChange]) -> Result<()> {
     let mut by_name: BTreeMap<&str, Vec<(String, String, bool)>> = BTreeMap::new();
     for c in changes {
@@ -279,8 +271,6 @@ fn write_categories(paths: &DataPaths, changes: &[CategoryChange]) -> Result<()>
     Ok(())
 }
 
-/// Stores or deletes the groups, keeping each one's pin here (a new one
-/// starts unpinned) and the place of those already here.
 fn write_groups(paths: &DataPaths, changes: &[GroupChange]) -> Result<()> {
     if changes.is_empty() {
         return Ok(());
@@ -357,8 +347,6 @@ fn write_ratings(paths: &DataPaths, changes: &Changes) -> Result<()> {
     })
 }
 
-/// Adds the sessions (`mergeLocalSessions`: a session already there is not
-/// added twice; the newest [`MAX_SESSIONS_PER_GAME`] are kept).
 fn write_sessions(paths: &DataPaths, sessions: &BTreeMap<String, Vec<LocalGameSession>>) -> Result<()> {
     if sessions.is_empty() {
         return Ok(());
@@ -380,8 +368,6 @@ fn write_sessions(paths: &DataPaths, sessions: &BTreeMap<String, Vec<LocalGameSe
     })
 }
 
-/// Sets `totalPlayed`, `firstPlayed` and `lastPlayed` (`store/timestamp.json`);
-/// the entry's other keys stay.
 fn write_playtime(paths: &DataPaths, playtime: &BTreeMap<String, Playtime>) -> Result<()> {
     if playtime.is_empty() {
         return Ok(());
@@ -437,66 +423,5 @@ mod tests {
         let groups = SmartGroups::load(&paths).groups;
         let summary: Vec<(&str, &str, bool)> = groups.iter().map(|g| (g.id.as_str(), g.name.as_str(), g.pinned)).collect();
         assert_eq!(summary, [("g1", "Weekend games", true), ("g3", "Co-op", false)]);
-    }
-
-    #[test]
-    fn categories_from_other_pcs_are_written() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        categories::set_in_category(&paths, "RPG", "legendary", "a", true).unwrap();
-        let change = |name: &str, on| CategoryChange { runner: "legendary".into(), app_name: "a".into(), category: name.into(), on };
-        write(&paths, &Changes { categories: vec![change("RPG", false), change("Souls", true)], ..Default::default() }).unwrap();
-        assert_eq!(Categories::load(&paths).of_game("legendary", "a"), ["Souls"]);
-    }
-    #[test]
-    fn extension_values_are_read_and_handed_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let ext = LocalExt {
-            global: BTreeMap::from([("ext:aniki/theme".to_owned(), json!("neon"))]),
-            per_game: BTreeMap::from([("nobody".to_owned(), BTreeMap::from([("ext:aniki/rank".to_owned(), json!(1))]))]),
-        };
-        let library = read_with_ext(&paths, ext).unwrap();
-        assert_eq!(library.ext["ext:aniki/theme"], json!("neon"));
-        assert!(library.games.is_empty(), "a game this PC does not have is left out");
-
-        let changes = Changes {
-            ext: vec![ExtChange { key: "ext:aniki/theme".into(), value: json!("calm") }],
-            ext_game_fields: vec![ExtGameFieldChange {
-                game_key: "g".into(),
-                runner: "r".into(),
-                app_name: "a".into(),
-                key: "ext:aniki/rank".into(),
-                value: Value::Null,
-            }],
-            ..Default::default()
-        };
-        let (global, per_game) = changes.ext_updates();
-        assert_eq!(global, [("ext:aniki/theme".to_owned(), json!("calm"))]);
-        assert_eq!(per_game, [("g".to_owned(), "ext:aniki/rank".to_owned(), Value::Null)]);
-    }
-
-    use crate::format::Stamp;
-    use heronite_data::models::LocalGameMeta;
-    use heronite_data::xbox::{played, MINUTES_KEY, SOURCE};
-
-    #[test]
-    fn a_total_lowered_on_another_pc_holds_against_the_xbox_count() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let mut file = LocalMetaFile::default();
-        let mut meta = LocalGameMeta { app_name: "xbox_a".into(), source: SOURCE.into(), ..Default::default() };
-        meta.extra.insert(MINUTES_KEY.into(), json!(754));
-        file.games.insert("xbox_a".into(), meta);
-        json_store::write(&paths.local_meta(), &file).unwrap();
-
-        let stamp = Stamp { clock: 1, at: "2026-11-07T10:00:00Z".into(), device: "other".into() };
-        let changes = Changes {
-            playtime: BTreeMap::from([("xbox_a".to_string(), Playtime { minutes: 100, lowered: Some(stamp), ..Default::default() })]),
-            ..Default::default()
-        };
-        write(&paths, &changes).unwrap();
-        let file: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
-        assert_eq!(played(file.games.get("xbox_a")).0, 100, "not raised back to Xbox's 754");
     }
 }

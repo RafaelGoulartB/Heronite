@@ -1,22 +1,3 @@
-//! A Proton to run Windows games with when this PC has none: the first time
-//! an install dialog finds no Wine or Proton, the newest GE-Proton is
-//! downloaded and installed on its own, and becomes the default
-//! (`heronite_wine::default::ensure_default`, run by the install). The dialogs
-//! show its progress and pick it once it is there.
-//!
-//! It also keeps the installed `-latest` builds up to date (Wine Manager's
-//! "Keep the -latest builds up to date", `autoUpdateLatestProton`, on unless
-//! turned off): a few minutes after the start and then every
-//! [`UPDATE_EVERY`], only the sources that have one are checked
-//! (`heronite_wine::auto`), which reads their release feed and calls GitHub's
-//! API only when something was published. A new release downloads in the
-//! background, never while a game runs: a game starting meanwhile stops the
-//! download, which tries again later.
-//!
-//! The service owns the app's `WineManager`, which the Wine Manager page
-//! shares: the page shows the download, and neither can start it twice.
-//! `HERONITE_WINE_OFFLINE=1` keeps it from asking the network.
-
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -25,20 +6,17 @@ use heronite_wine::{CheckMode, JobPhase, WineConfig, WineManager};
 
 /// After the start, before the first look for new `-latest` releases.
 const FIRST_UPDATE_CHECK: Duration = Duration::from_secs(3 * 60);
-/// Between two looks; the release feeds are not read more often anyway
-/// (`heronite_wine::checks::AUTO_EVERY`).
+/// Between two looks; the release feeds are not read more often anyway (`heronite_wine::checks::AUTO_EVERY`).
 const UPDATE_EVERY: Duration = heronite_wine::checks::AUTO_EVERY;
 /// While a game runs, the update waits this long and tries again.
 const WHILE_PLAYING: Duration = Duration::from_secs(10 * 60);
 /// How often a check or a download in progress is looked at.
 const POLL: Duration = Duration::from_millis(500);
 
-/// Where the automatic GE-Proton is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Setup {
     /// Not asked for, or a Wine or Proton is already there.
     Idle,
-    /// Looking for the newest release.
     Looking,
     Downloading {
         version: String,
@@ -48,7 +26,6 @@ pub enum Setup {
     Unzipping {
         version: String,
     },
-    /// Installed and made the default.
     Ready {
         version: String,
     },
@@ -56,7 +33,6 @@ pub enum Setup {
 }
 
 impl Setup {
-    /// Looking, downloading or unzipping.
     pub fn busy(&self) -> bool {
         matches!(self, Setup::Looking | Setup::Downloading { .. } | Setup::Unzipping { .. })
     }
@@ -71,7 +47,6 @@ pub struct ProtonSetup {
 struct ProtonSetupGlobal(Entity<ProtonSetup>);
 impl Global for ProtonSetupGlobal {}
 
-/// The service, created on first use.
 pub fn get(cx: &mut App) -> Entity<ProtonSetup> {
     if let Some(g) = cx.try_global::<ProtonSetupGlobal>() {
         return g.0.clone();
@@ -83,8 +58,7 @@ pub fn get(cx: &mut App) -> Entity<ProtonSetup> {
     entity
 }
 
-/// Starts the service and the automatic update of the installed `-latest`
-/// builds. Called by the hub at start.
+/// Starts the service and the automatic update of the installed `-latest` builds.
 pub fn init(cx: &mut App) {
     let entity = get(cx);
     if !cfg!(target_os = "linux") || crate::env::flag("HERONITE_WINE_OFFLINE") {
@@ -100,8 +74,7 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
-/// One look for new releases of the installed `-latest` builds, and their
-/// downloads; gives the time until the next look.
+/// One look for new releases of the installed `-latest` builds, and their downloads; gives the time until the next look.
 async fn update_latest(entity: &Entity<ProtonSetup>, cx: &mut AsyncApp) -> Duration {
     let (paths, manager) = cx.update(|cx| {
         let s = entity.read(cx);
@@ -137,8 +110,7 @@ async fn update_latest(entity: &Entity<ProtonSetup>, cx: &mut AsyncApp) -> Durat
         log::info!("proton update: {version} has a new release, downloading it");
         manager.start_install(info);
         while let Some(job) = manager.job(&version) {
-            // The build may be in use: a game starting stops a download (not
-            // the unpacking, which takes seconds), tried again later.
+            // The build may be in use: a game starting stops a download (not the unpacking, which takes seconds), tried again later.
             if matches!(job.phase, JobPhase::Starting | JobPhase::Downloading { .. }) && playing(cx) {
                 log::info!("proton update: a game started, {version} waits");
                 manager.cancel(&version);
@@ -158,13 +130,11 @@ pub fn manager(cx: &mut App) -> WineManager {
     get(cx).read(cx).manager.clone()
 }
 
-/// Where it is, without creating the service.
 pub fn state(cx: &App) -> Setup {
     cx.try_global::<ProtonSetupGlobal>().map(|g| g.0.read(cx).state.clone()).unwrap_or(Setup::Idle)
 }
 
-/// Downloads the newest GE-Proton when there is no Wine or Proton (an
-/// install dialog found none). Nothing happens while it runs or once done.
+/// Downloads the newest GE-Proton when there is no Wine or Proton (an install dialog found none).
 pub fn ensure(cx: &mut App) {
     get(cx).update(cx, |s, cx| s.ensure(cx));
 }

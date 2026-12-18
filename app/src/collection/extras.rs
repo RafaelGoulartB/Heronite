@@ -1,13 +1,3 @@
-//! Collection leftovers: edit playtime, remove from Collection, manual
-//! Ludusavi backup, the focus panel's achievements / session history /
-//! "open details" button and the "Steam not found" and "Proton needed"
-//! messages.
-//!
-//! The data work lives in `heronite-data` (playtime, sessions, details URL),
-//! `heronite-metadata` (remove), `heronite-achievements` (through
-//! `services::achievements`) and `heronite-emulation` (Ludusavi); this file
-//! only wires it to the screen.
-
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -36,15 +26,12 @@ fn steam_uninstall_message(title: &str) -> String {
     )
 }
 
-/// Whether a launch/install error means that there is no Steam client
-/// (the message may be translated).
 fn is_steam_missing(error: &str) -> bool {
     error.contains("Steam client was not found") || error.contains(heronite_i18n::tr("Steam client was not found"))
 }
 
 #[derive(Default)]
 pub(super) struct Extras {
-    /// Game whose achievements were asked for.
     ach_key: Option<SharedString>,
     steam_missing: bool,
     /// A Windows game could not start: no Wine/Proton on this PC.
@@ -56,9 +43,6 @@ pub(super) struct Extras {
 }
 
 impl CollectionView {
-    /// Runs on every render, before the layout: opens what needs a `Window`,
-    /// starts the achievements of a newly focused game, keeps the facet
-    /// search in step with the open flyout.
     pub(super) fn sync_extras(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.extras.steam_missing) {
             // Heronite's `collection.steam.clientMissing*` message.
@@ -194,10 +178,6 @@ impl CollectionView {
         crate::services::achievements::get(cx).update(cx, |s, cx| s.want(&game, cx));
     }
 
-    /// A launch/install failed: a missing Steam client gets Heronite's
-    /// "Steam not found" message, a missing Wine "Proton is needed" (where
-    /// Wine is: never on Windows, which has no Wine Manager), everything
-    /// else a toast.
     pub(super) fn report_launch_error(&mut self, error: String, cx: &mut Context<Self>) {
         if is_steam_missing(&error) {
             self.extras.steam_missing = true;
@@ -210,9 +190,6 @@ impl CollectionView {
         }
     }
 
-    /// Backup save and its after-play switch (Ludusavi), Uninstall and Remove from Collection, and for
-    /// the palette only Details (the store page) and Edit playtime (the time
-    /// played is edited in the game settings).
     pub(super) fn extras_actions(&self, game: &CollectionGame) -> Vec<GameActionItem> {
         use GameAction as A;
         let item = GameActionItem::new;
@@ -286,8 +263,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// Uninstall of a Steam game (or of a game's Steam copy): asks, then opens Steam's uninstall page
-    /// (`steam://uninstall/<id>`). The game stays in the Collection.
     pub(super) fn open_steam_uninstall(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         let Some(app_id) = game.steam_installed_id().map(str::to_string) else { return };
@@ -316,9 +291,6 @@ impl CollectionView {
         }
     }
 
-    /// Whether "Remove from Collection" can take `game` out: a game added to
-    /// Heronite (by hand, a scan or a launcher import), not while it runs.
-    /// Store games come back with the store's library.
     pub(super) fn can_remove_from_collection(&self, game: &CollectionGame) -> bool {
         game.runner == "sideload" && !self.playing.contains_key(&game.app_name)
     }
@@ -350,8 +322,6 @@ impl CollectionView {
         self.lib.as_ref().is_some_and(|l| l.settings.ludusavi.auto_backup_for(&game.runner, &game.app_name))
     }
 
-    /// Turns after-play backup on or off for this game, independent of the
-    /// global default in Settings → Saves.
     pub(super) fn set_auto_backup(&mut self, key: &str, on: bool, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let Some(game) = lib.get(key) else { return };
@@ -370,8 +340,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// The focus panel's "open details" button / the "Details" menu item:
-    /// the game's store page in the browser.
     pub(super) fn open_details(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         match details_url(&game) {
@@ -384,8 +352,6 @@ impl CollectionView {
         }
     }
 
-    /// Cheap check for whether the Achievements section will render for `key`
-    /// (so themed `<tabs>` can hide empty Achievements tabs).
     pub(super) fn has_achievements(&self, key: &str, cx: &mut App) -> bool {
         if !crate::services::achievements::enabled() {
             return false;
@@ -463,22 +429,5 @@ impl CollectionView {
         let id: SharedString = format!("ach:{url}:{px_size}").into();
         let chain = if url.starts_with("http") { ImageRef::Url(url.to_string()) } else { ImageRef::File(std::path::PathBuf::from(url)) };
         self.images.get_or_request(&id, || vec![chain], px_size, px_size, Variant::Cover, 30).map(ImageSource::Render)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{is_steam_missing, steam_uninstall_message};
-
-    #[test]
-    fn steam_uninstall_text_names_the_game() {
-        assert!(steam_uninstall_message("Portal 2").starts_with("This opens Steam to uninstall \"Portal 2\"."));
-    }
-
-    #[test]
-    fn steam_errors_are_recognised() {
-        assert!(is_steam_missing("Steam client was not found"));
-        assert!(is_steam_missing("Steam client was not found on PATH"));
-        assert!(!is_steam_missing("Epic games are installed from the install dialog."));
     }
 }

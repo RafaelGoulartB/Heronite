@@ -9,38 +9,38 @@ description = "Collection screenshots backend for Heronite: folder matching, lis
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
 heronite-images = { path = "../images" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-log = "0.4"
-regex = "1"
-sha2 = "0.10"
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+regex = { workspace = true }
+sha2 = { workspace = true }
 # Same line as heronite-images (JPEG encode for the cache, decode of cached previews).
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { workspace = true, features = ["jpeg", "png", "webp"] }
 # Lossless WebP encoding of the captures (`compress`): libwebp, built from its
 # vendored sources. `png` reads the chunks `image` does not expose.
 libwebp-sys = "0.14"
 png = "0.18"
 crc32fast = "1"
-trash = "5"
+trash = { workspace = true }
 sanitize-filename = "0.6"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 heronite-platform = { path = "../platform" }
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "screenshot"] }
+ashpd = { workspace = true, features = ["async-io", "global_shortcuts", "screenshot"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 futures-channel = "0.3"
-pollster = "0.4"
+pollster = { workspace = true }
 # Deadlines for the portal's answers (zbus already runs on it).
 async-io = "2"
-signal-hook = "0.3"
-notify-rust = "4"
+signal-hook = { workspace = true }
+notify-rust = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 heronite-platform = { path = "../platform" }
 # Desktop Duplication (DXGI / Direct3D 11) captures, the `RegisterHotKey`
 # thread, the on-screen notice and the HDR white level (DisplayConfig).
-windows = { version = "0.62", features = [
+windows = { workspace = true, features = [
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
@@ -55,7 +55,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
-notify-rust = "4"
+notify-rust = { workspace = true }
 
 [features]
 # Opt-in tests against real data, real tools or the network, and benchmarks:
@@ -64,8 +64,8 @@ notify-rust = "4"
 manual-tests = []
 
 [dev-dependencies]
-tempfile = "3"
-serde_json = "1"
+tempfile = { workspace = true }
+serde_json = { workspace = true }
 
 [[test]]
 name = "compress_real"

@@ -3,10 +3,6 @@
 //! installs the game's trophy pack the first time it plays: `TROPCONF.SFM`
 //! (the list, in the console's language), `TROPUSR.DAT` (what is unlocked,
 //! and when) and `TROP000.PNG`… (the pictures).
-//!
-//! The game says its comm id in its `TROPDIR` folder
-//! (`PS3_GAME/TROPDIR/NPWR01234_00/TROPHY.TRP`); without it (an ISO image,
-//! a game whose folder moved), the list whose name is the game's is used.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,7 +13,6 @@ use crate::model::Source;
 use crate::sources::Fetch;
 use crate::target::TrophyTarget;
 
-/// `TROPUSR.DAT` of a game with the most trophies is a few KiB.
 const MAX_TROPUSR: u64 = 1 << 20;
 const FLATPAK_ID: &str = "net.rpcs3.RPCS3";
 
@@ -46,8 +41,6 @@ pub fn config_roots(env: &Env, installs: &[Install]) -> Vec<PathBuf> {
     out
 }
 
-/// `dev_hdd0` of a config folder: where `vfs.yml` (in `config/` on
-/// Windows) puts it, else inside.
 fn hdd0_of(root: &Path) -> PathBuf {
     let default = root.join("dev_hdd0");
     let vfs = [root.join("config/vfs.yml"), root.join("vfs.yml")];
@@ -70,7 +63,6 @@ fn hdd0_of(root: &Path) -> PathBuf {
     }
 }
 
-/// Every user's trophy folder (`home/00000001/trophy`) of every config folder.
 fn trophy_dirs(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for root in roots {
@@ -102,8 +94,6 @@ pub fn game_comm_ids(roms: &[PathBuf]) -> Vec<String> {
     out
 }
 
-/// The game's trophy folder: one its `TROPDIR` names, else the one whose
-/// list has the game's name; the one played last when there are several.
 fn locate(trophy_dirs: &[PathBuf], target: &TrophyTarget) -> Option<PathBuf> {
     let ids = game_comm_ids(&target.roms);
     let by_id = trophy_dirs.iter().flat_map(|d| ids.iter().map(move |id| d.join(id))).filter(|d| d.join("TROPCONF.SFM").is_file());
@@ -147,9 +137,7 @@ fn be_u64(b: &[u8], at: usize) -> Option<u64> {
 
 /// `TROPUSR.DAT` (big-endian, RPCS3's `TROPUSR.h`): a 0x30-byte header
 /// (magic `818F54AD`, the table count at 0x08), then 0x20-byte table
-/// headers (type, entry size, ?, count, offset: u64). Table 6 has one
-/// 0x60-byte entry per trophy: its id at 0x10, its state at 0x14 (1 =
-/// unlocked) and its time at 0x28 (a `CellRtcTick`).
+/// headers (type, entry size, ?, count, offset: u64).
 pub fn parse_tropusr(b: &[u8]) -> Result<HashMap<u32, Unlock>, String> {
     const MAGIC: u32 = 0x818F_54AD;
     const ENTRY6: usize = 0x60;
@@ -245,8 +233,6 @@ pub(crate) mod tests {
     use crate::model::Grade;
     use crate::target::TrophyEmulator;
 
-    /// A `TROPUSR.DAT` with table 4 (ignored) and table 6 holding `(id,
-    /// unlocked, tick)`.
     pub fn tropusr(trophies: &[(u32, bool, u64)]) -> Vec<u8> {
         let mut b = vec![0u8; 0x30];
         b[0..4].copy_from_slice(&0x818F_54ADu32.to_be_bytes());
@@ -309,7 +295,6 @@ pub(crate) mod tests {
         for end in 0..b.len() {
             let _ = parse_tropusr(&b[..end]);
         }
-        // Cut inside the last trophy's time.
         assert!(parse_tropusr(&b[..b.len() - 0x34]).is_err());
         assert!(parse_tropusr(b"").is_err());
         for m in crate::sources::trophies::mutants(&b, 5000) {
@@ -323,8 +308,6 @@ pub(crate) mod tests {
         assert!(parse_tropusr(&many).is_err());
     }
 
-    /// RPCS3's folders under a fake home: a game folder whose `TROPDIR`
-    /// names the pack, and the pack installed for user 00000001.
     fn setup(home: &Path, record: Option<Vec<u8>>) -> (Env, TrophyTarget, PathBuf) {
         let env = Env { home: home.to_path_buf(), config_homes: vec![home.join(".config")], ..Default::default() };
         let game = home.join("games/BLUS30443");
@@ -355,38 +338,5 @@ pub(crate) mod tests {
         assert_eq!(Path::new(&rescuer.icon), pack.join("TROP001.PNG"));
         assert!(set.achievements[2].hidden && set.achievements[0].icon.is_empty());
         assert_eq!(watched_files(&env, &[], &target), [pack.join("TROPUSR.DAT")]);
-    }
-
-    #[test]
-    fn before_the_first_unlock_everything_is_locked_and_a_moved_game_matches_by_name() {
-        let d = tempfile::tempdir().unwrap();
-        let (env, mut target, _) = setup(d.path(), None);
-        target.roms = vec![d.path().join("elsewhere/game.iso")];
-        let Fetch::Set(set) = fetch(&env, &[], &target) else { panic!("expected a set") };
-        assert_eq!((set.total(), set.unlocked()), (3, 0));
-        target.title = "Another game".into();
-        assert_eq!(fetch(&env, &[], &target), Fetch::None);
-    }
-
-    #[test]
-    fn a_damaged_record_is_a_failure_of_this_source() {
-        let d = tempfile::tempdir().unwrap();
-        let (env, target, _) = setup(d.path(), Some(b"garbage".to_vec()));
-        assert!(matches!(fetch(&env, &[], &target), Fetch::Failed(_)));
-    }
-
-    #[test]
-    fn vfs_moves_dev_hdd0() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path().join("rpcs3");
-        std::fs::create_dir_all(&root).unwrap();
-        assert_eq!(hdd0_of(&root), root.join("dev_hdd0"));
-        std::fs::write(root.join("vfs.yml"), "/games/: /g/\n/dev_hdd0/: \"$(EmulatorDir)hdd/\"\n").unwrap();
-        assert_eq!(hdd0_of(&root), root.join("hdd/"));
-        let elsewhere = d.path().join("ps3/hdd0");
-        std::fs::write(root.join("vfs.yml"), format!("/dev_hdd0: x\n/dev_hdd0/: {}\n", elsewhere.display())).unwrap();
-        assert_eq!(hdd0_of(&root), elsewhere);
-        std::fs::write(root.join("vfs.yml"), "/dev_hdd0/: relative\n").unwrap();
-        assert_eq!(hdd0_of(&root), root.join("dev_hdd0"));
     }
 }

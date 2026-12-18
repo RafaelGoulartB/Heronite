@@ -1,9 +1,4 @@
 //! The throwaway Ludusavi config folder of one restore (`--config <dir>`).
-//!
-//! Ludusavi reads YAML, and JSON is YAML, so the file is written with
-//! serde_json; every key left out takes Ludusavi's default. No manifest is
-//! needed to restore a game by its backup name, so none is copied and the
-//! commands run with `--no-manifest-update`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -12,14 +7,11 @@ use serde_json::{json, Map, Value};
 
 use super::plan::Redirect;
 
-/// Removed with its folder when dropped.
 pub(super) struct TempConfig {
     dir: PathBuf,
 }
 
 impl TempConfig {
-    /// `redirects` apply on restore; `skipped` are target paths of `game`
-    /// to leave out (`restore.toggledPaths`).
     pub(super) fn write(game: &str, redirects: &[Redirect], skipped: &[&str]) -> std::io::Result<Self> {
         let dir = std::env::temp_dir().join(format!("heronite-ludusavi-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&dir)?;
@@ -33,7 +25,6 @@ impl TempConfig {
         &self.dir
     }
 
-    /// `--config <dir> --no-manifest-update`, before the subcommand.
     pub(super) fn args(&self) -> Vec<String> {
         vec!["--config".into(), self.dir.to_string_lossy().into_owned(), "--no-manifest-update".into()]
     }

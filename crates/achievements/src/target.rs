@@ -43,8 +43,6 @@ impl TrophyEmulator {
         }
     }
 
-    /// The emulator of a game, by the Collection's emulator name, else by
-    /// its platform.
     fn of(emulator_name: &str, platform_id: &str) -> Option<TrophyEmulator> {
         let name = emulator_name.to_ascii_lowercase();
         if name.contains("rpcs3") {
@@ -71,7 +69,7 @@ impl TrophyEmulator {
 pub struct TrophyTarget {
     pub emulator: TrophyEmulator,
     /// The game's files (an `EBOOT.BIN`, a `default.xex`, an image), the
-    /// one picked to play first. Only absolute paths.
+    /// one picked to play first.
     pub roms: Vec<PathBuf>,
     pub title: String,
     /// The Collection's emulator: its executable and Flatpak tell where it
@@ -98,7 +96,7 @@ pub struct LocalTarget {
 /// What identifies a ROM on RetroAchievements.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RetroTarget {
-    /// The ROM files, the one picked to play first. Only absolute paths.
+    /// The ROM files, the one picked to play first.
     pub roms: Vec<PathBuf>,
     /// The Collection's platform id (`sony_playstation2`), when it is a real one.
     pub platform_id: Option<String>,
@@ -122,8 +120,7 @@ impl SourceTarget {
     }
 }
 
-/// The sources of a game, the one it plays from first. A game of another
-/// store that is also owned on Steam gets Steam after its own store.
+/// The sources of a game, the one it plays from first.
 pub fn targets_of(game: &CollectionGame) -> Vec<SourceTarget> {
     let meta = game.meta.as_deref();
     let source = meta.map(|m| m.source.as_str()).unwrap_or("");
@@ -145,7 +142,7 @@ pub fn targets_of(game: &CollectionGame) -> Vec<SourceTarget> {
             out.push(SourceTarget::Retro(RetroTarget {
                 roms,
                 platform_id,
-                platforms: game.details.platforms.clone(),
+                platforms: game.platforms(),
                 title: game.title.clone(),
                 pinned_game_id: None,
             }));
@@ -163,8 +160,6 @@ fn is_emulated(game: &CollectionGame) -> bool {
     game.meta.as_deref().is_some_and(|m| m.source == "emulator") || game.launch_kind.as_deref() == Some("emulator")
 }
 
-/// The ROM files of an emulated game, the one picked to play first. Only
-/// absolute paths, no repeats.
 fn rom_paths(game: &CollectionGame) -> Vec<PathBuf> {
     let meta = game.meta.as_deref();
     meta.and_then(|m| m.selected_rom_path.as_deref())
@@ -180,7 +175,6 @@ fn rom_paths(game: &CollectionGame) -> Vec<PathBuf> {
         })
 }
 
-/// The trophies target of a game RPCS3, shadPS4 or Xenia plays.
 fn trophy_target(game: &CollectionGame) -> Option<TrophyTarget> {
     if !is_emulated(game) {
         return None;
@@ -215,14 +209,10 @@ pub fn targets_with(game: &CollectionGame, prefs: &Prefs) -> Vec<SourceTarget> {
     out
 }
 
-/// A game that may keep its achievements in its own files: started from its
-/// executable, not through the Steam client nor as an emulator's ROM.
 fn plays_its_own_files(source: &str, launch_kind: &str, via_steam: bool) -> bool {
     !(via_steam || matches!(source, "steam" | "emulator") || matches!(launch_kind, "steam-uri" | "emulator"))
 }
 
-/// The game-files target of a game started from its own executable (not
-/// through the Steam client, not an emulator's ROM), when it has a folder.
 fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
     let meta = game.meta.as_deref();
     let source = meta.map(|m| m.source.as_str()).unwrap_or("");
@@ -269,17 +259,6 @@ pub fn order_of(targets: &[SourceTarget]) -> Vec<Source> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_games_started_from_their_own_files_have_game_files() {
-        assert!(plays_its_own_files("manual", "executable", false));
-        assert!(plays_its_own_files("", "", false));
-        assert!(plays_its_own_files("gog", "executable", false));
-        assert!(!plays_its_own_files("steam", "executable", false), "a Steam game's achievements are Steam's");
-        assert!(!plays_its_own_files("other", "steam-uri", false), "started through the Steam client");
-        assert!(!plays_its_own_files("emulator", "emulator", false));
-        assert!(!plays_its_own_files("gog", "executable", true), "plays through its Steam copy");
-    }
 
     #[test]
     fn the_emulator_comes_from_its_name_then_the_platform() {

@@ -1,7 +1,3 @@
-//! Settings → Screenshots: folder (and the space it uses), in-game capture
-//! shortcut, the controller's (the overlay's Guide + RB, shared with
-//! Settings → Overlay), lossless compression, preview cache.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -26,16 +22,12 @@ pub struct State {
     folder: Entity<InputState>,
     limit: Entity<InputState>,
     hotkey: FocusHandle,
-    /// Why the combination last pressed in the shortcut field was refused.
     hotkey_refused: Option<String>,
     cache: ThumbnailCache,
     info: Option<CacheInfo>,
     busy: bool,
     message: Option<SharedString>,
-    /// The background compression service (absent in a one-shot launch).
     compression: Option<Entity<Compression>>,
-    /// What a key bound in the desktop's settings runs to capture (Linux,
-    /// where a desktop may offer apps no global shortcut).
     capture_command: Option<String>,
 }
 
@@ -145,8 +137,6 @@ fn files_text(n: u64) -> String {
     trn!(n, "{count} file", "{count} files", count = format_count(n))
 }
 
-/// Share of the PNG bytes a conversion frees, for the estimate shown before
-/// it runs (measured on real game captures: 44-46%).
 const EXPECTED_SAVING: f64 = 0.44;
 
 /// The "Space used" row: value on the right, details below the label.
@@ -261,7 +251,6 @@ fn refresh_info(cache: &ThumbnailCache, cx: &mut Context<SettingsPage>) {
 }
 
 /// `persistScreenshots`: writes the settings with some fields replaced.
-/// The capture shortcut as set (the default unless changed).
 pub(super) fn accelerator(d: &SettingsPage) -> String {
     let s = &d.settings.screenshots;
     if s.capture_accelerator.is_empty() {
@@ -565,8 +554,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     col.into_any_element()
 }
 
-/// The status line while the shortcut is registered. `desktop_trigger`:
-/// [`heronite_media::capture::CaptureStatus::desktop_trigger`].
+/// The status line while the shortcut is registered.
 fn registered_text(desktop_trigger: Option<&str>) -> SharedString {
     if cfg!(windows) {
         return tr!("Shortcut registered with Windows and ready. The game's monitor is captured with DXGI Desktop Duplication.").into();
@@ -587,7 +575,6 @@ fn shortcut_note() -> Option<&'static str> {
     })
 }
 
-/// Shortcuts offered in console mode (a controller cannot record one).
 const CONSOLE_SHORTCUTS: [&str; 5] = ["F12", "Shift+F12", "CommandOrControl+F12", "Alt+F12", "CommandOrControl+Shift+S"];
 
 fn console_shortcuts(current: &str) -> Vec<String> {

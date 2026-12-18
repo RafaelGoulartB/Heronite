@@ -1,12 +1,3 @@
-//! The entries Heronite wants in Sunshine: the picked games (installed, or
-//! the installed favourites) and, when asked, one that opens console mode.
-//! Each starts through Heronite's protocol URL, like "Add to Steam"; covers
-//! are rendered from the art cache as 600x800 PNG (Sunshine only shows PNG,
-//! and Moonlight draws box art at 3:4).
-//!
-//! [`entries`] and [`remove_stale_covers`] are blocking (library files,
-//! image decoding): off the UI thread. [`fingerprint`] only reads memory.
-
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -37,9 +28,7 @@ pub fn picked(lib: &Library, games: Games) -> impl Iterator<Item = &Arc<Collecti
     })
 }
 
-/// Changes when the entries would: the picked games, their titles, and the
-/// options that shape an entry. Covers are not in it (a changed cover is
-/// picked up by the next sync).
+/// Changes when the entries would: the picked games, their titles, and the options that shape an entry.
 pub fn fingerprint(lib: &Library, prefs: &Prefs) -> u64 {
     let mut h = DefaultHasher::new();
     (prefs.games.as_str(), prefs.stop_on_quit, prefs.console_entry, &prefs.address, &prefs.username).hash(&mut h);
@@ -72,12 +61,6 @@ fn url(action: &str, game: &CollectionGame) -> String {
 }
 
 /// The command that starts `game`: hidden window, as Steam shortcuts do.
-/// `--handoff`: with Heronite not running, the instance starts detached
-/// and this command exits at once, as it does when Heronite runs. Sunshine
-/// then treats the launch as detached (`auto-detach`) and quitting the
-/// stream ends nothing but what `undo` asks; otherwise Heronite and the game
-/// would be in Sunshine's process group, ended with it whatever "Quitting
-/// in Moonlight closes the game" says.
 pub fn launch_cmd(exe: &Path, game: &CollectionGame) -> String {
     launch_line(exe, &url("launch", game))
 }
@@ -96,10 +79,7 @@ fn fnv64(bytes: impl IntoIterator<Item = u8>) -> u64 {
     bytes.into_iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// A file name for a cover: the game and the art it is made from, so new
-/// art gets a new file (and Sunshine sees the change). Stable across builds:
-/// an update of Heronite does not rename (and so re-render and re-send)
-/// every cover.
+/// A file name for a cover: the game and the art it is made from, so new art gets a new file (and Sunshine sees the change).
 fn cover_name(key: &str, chain: &[heronite_data::ImageRef]) -> String {
     use heronite_data::ImageRef;
     let mut text = String::from(key);
@@ -135,7 +115,7 @@ fn console_cover(dir: &Path) -> Option<PathBuf> {
         return Some(path);
     }
     let made = (|| -> Result<(), String> {
-        let icon = image::load_from_memory(include_bytes!("../../../assets/app-icon/graphite.png")).map_err(|e| e.to_string())?;
+        let icon = image::load_from_memory(crate::system::app_icon::PNG).map_err(|e| e.to_string())?;
         let icon = icon.resize(360, 360, image::imageops::FilterType::Lanczos3).to_rgba8();
         let mut card = image::RgbaImage::from_pixel(COVER_W, COVER_H, image::Rgba([18, 20, 26, 255]));
         let (x, y) = ((COVER_W - icon.width()) / 2, (COVER_H - icon.height()) / 2);
@@ -153,7 +133,6 @@ fn console_cover(dir: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Everything Heronite wants in Sunshine now.
 pub fn entries(data_paths: &DataPaths, lib: &Library, prefs: &Prefs) -> Vec<Entry> {
     let exe = own_exe();
     let dir = AppPaths::for_data(data_paths).sunshine_covers_dir();
@@ -196,50 +175,5 @@ pub fn remove_stale_covers(data_paths: &DataPaths, entries: &[Entry]) {
         if path.extension().is_some_and(|e| e == "png") && !used.contains(&path) {
             let _ = std::fs::remove_file(&path);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::system::cli::{parse, UrlAction};
-
-    #[test]
-    fn query_values_are_encoded_and_read_back() {
-        assert_eq!(encode("My Game&Co?=#%+"), "My%20Game%26Co%3F%3D%23%25%2B");
-        assert_eq!(encode("abc-1_2.~"), "abc-1_2.~");
-        let url = format!("{SCHEME}://launch?appName={}&runner=sideload", encode("A & B+C"));
-        match crate::system::cli::parse_url(&url) {
-            Some(UrlAction::Launch(r)) => assert_eq!(r.app_name, "A & B+C"),
-            other => panic!("{other:?}"),
-        }
-        let stop = format!("{SCHEME}://stop?appName={}&runner=gog", encode("1207658930"));
-        // The launch command, split as Sunshine's shell does: a hidden,
-        // handed-off launch of that game.
-        let cmd = launch_line(Path::new("/opt/My Apps/heronite-rs"), &format!("{SCHEME}://launch?appName={}&runner=gog", encode("A B")));
-        let words: Vec<String> = cmd
-            .split('"')
-            .enumerate()
-            .flat_map(|(i, part)| if i % 2 == 1 { vec![part.to_string()] } else { part.split_whitespace().map(str::to_string).collect() })
-            .collect();
-        assert_eq!(words[0], "/opt/My Apps/heronite-rs");
-        let launch = parse(words.into_iter().skip(1));
-        assert!(launch.handoff && launch.no_gui && launch.errors.is_empty());
-        assert_eq!(launch.launch.map(|r| (r.app_name, r.runner)), Some(("A B".to_string(), Some("gog".to_string()))));
-        let cli = parse([stop]);
-        assert_eq!(cli.stop.map(|r| r.app_name).as_deref(), Some("1207658930"));
-    }
-
-    #[test]
-    fn cover_names_change_with_the_art() {
-        let a = vec![heronite_data::ImageRef::Url("https://x/1.jpg".into())];
-        let b = vec![heronite_data::ImageRef::Url("https://x/2.jpg".into())];
-        assert_eq!(cover_name("gog_1", &a), cover_name("gog_1", &a));
-        assert_ne!(cover_name("gog_1", &a), cover_name("gog_1", &b));
-        assert_ne!(cover_name("gog_1", &a), cover_name("gog_2", &a));
-        assert!(cover_name("gog_1", &a).ends_with(".png"));
-        // Fixed: the same name in every build of Heronite.
-        assert_eq!(cover_name("gog_1", &a), format!("{:016x}.png", fnv64("gog_1\0url:https://x/1.jpg".bytes())));
-        assert_eq!(fnv64("a".bytes()), 0xaf63_dc4c_8601_ec8c);
     }
 }

@@ -1,8 +1,3 @@
-//! The game's ProtonDB tier next to the Proton picker, and the build that
-//! fits it: Steam's default for games that run well, the newest GE-Proton
-//! (where the community's fixes land) for the rest and for games run
-//! through Wine.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::settings;
@@ -16,14 +11,10 @@ use crate::theme;
 /// What ProtonDB says about the game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) enum ProtonDb {
-    /// No Steam id to ask with, the game runs natively, or ProtonDB is off
-    /// in Settings → Metadata.
     #[default]
     Off,
     Loading,
-    /// Lowercase tier: `platinum`, `gold`, `silver`, `bronze`, `borked`, `pending`.
     Tier(String),
-    /// ProtonDB has no reports, or the game was not found on Steam.
     NotFound,
 }
 
@@ -54,7 +45,6 @@ pub(super) fn not_found_text() -> &'static str {
     tr!("ProtonDB has no reports for this game, or it was not found on Steam under this name.")
 }
 
-/// `Gold`, `Silver`...
 pub(super) fn tier_name(tier: &str) -> String {
     let mut name = tier.to_string();
     if let Some(first) = name.get_mut(0..1) {

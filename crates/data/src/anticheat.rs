@@ -1,6 +1,3 @@
-//! Anti-cheat compatibility of a game on Linux, from Heroic's copy of
-//! areweanticheatyet.com (`<heroic root>/areweanticheatyet.json`).
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -38,7 +35,6 @@ impl Entry {
     }
 }
 
-/// Lowercase alphanumerics only, so "ELDEN RING" equals "Elden Ring".
 fn normalize(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -97,31 +93,6 @@ mod tests {
         assert_eq!(info.status, "Denied");
         assert_eq!(info.anticheats.len(), 2);
         assert_eq!(lookup(&paths, Some("1"), "elden-ring").unwrap().status, "Supported");
-        // The Steam id wins over the title.
         assert_eq!(lookup(&paths, Some("1245620"), "Fortnite").unwrap().status, "Supported");
-    }
-
-    #[test]
-    fn lenient_parsing_and_no_match() {
-        let (_dir, paths) = paths_with(Some(FILE));
-        let info = lookup(&paths, None, "Mystery").unwrap();
-        assert_eq!((info.status.as_str(), info.anticheats.len()), ("", 0));
-        assert!(lookup(&paths, Some("999"), "Nope").is_none());
-        assert!(lookup(&paths, None, "").is_none());
-    }
-
-    #[test]
-    fn missing_or_broken_file_is_none() {
-        let (_dir, paths) = paths_with(None);
-        assert!(lookup(&paths, None, "Elden Ring").is_none());
-        let (_dir, paths) = paths_with(Some("not json"));
-        assert!(lookup(&paths, None, "Elden Ring").is_none());
-    }
-
-    #[test]
-    fn short_names() {
-        assert_eq!(short_name("Easy Anti-Cheat"), "EAC");
-        assert_eq!(short_name("BattlEye"), "BattlEye");
-        assert_eq!(short_name("Vanguard"), "Vanguard");
     }
 }

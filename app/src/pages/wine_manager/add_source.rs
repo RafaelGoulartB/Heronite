@@ -1,7 +1,3 @@
-//! "Add source" panel and custom source actions in the Wine Manager:
-//! probe a GitHub repository's releases, pick a name and optional archive
-//! variant, save it to `store/wine-sources.json`, or remove a custom source.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -18,16 +14,12 @@ pub(super) struct AddSourceState {
     pub(super) url: Entity<InputState>,
     pub(super) name: Entity<InputState>,
     pub(super) probing: bool,
-    /// Bumped when starting a probe, editing the URL, or closing the form so
-    /// stale in-flight probe replies are discarded.
     pub(super) probe_seq: u64,
     pub(super) saving: bool,
     pub(super) probe: Option<ProbeResult>,
     pub(super) variant: usize,
     pub(super) error: Option<String>,
-    /// Suggested name waiting to be written into `name` once on the next render.
     pub(super) pending_name: Option<String>,
-    /// Custom source `kind` whose removal awaits confirmation.
     pub(super) confirm_remove: Option<String>,
 }
 

@@ -1,16 +1,3 @@
-//! "Review matches": one game at a time, the user says which game of the
-//! sources it is. A strip of the games of this review on top; the game on
-//! the left (`game.rs`: cover, title, where it comes from, why it is asked);
-//! on the right the games the sources proposed, as radio cards, and a search
-//! of every source by another name (`choices.rs`); Skip, "In no source" and
-//! "Use this match" below, with ↑ ↓ / Enter / S. Loading a game's
-//! proposals, searching and saving run off the UI thread (`actions.rs`).
-//!
-//! A queued game opens with what the sources proposed when it was queued (no
-//! network); a game that is not queued ("Fix matches…") asks the sources
-//! live. While jobs are made up (`HERONITE_DEBUG_METADATA_JOB`) or through
-//! `HERONITE_DEBUG_DIALOG=review…`, everything is made up (`fake.rs`).
-
 mod actions;
 mod choices;
 mod fake;
@@ -47,7 +34,6 @@ pub struct ReviewGame {
     pub origin: String,
 }
 
-/// What became of a game of this review.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Answer {
     Matched,
@@ -57,7 +43,6 @@ enum Answer {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Busy {
-    /// "Use this match" fetches and saves.
     Use,
     InNoSource,
 }
@@ -67,26 +52,19 @@ pub struct MetadataReview {
     games: Vec<ReviewGame>,
     answers: Vec<Option<Answer>>,
     at: usize,
-    /// Every game was answered or skipped: the end state.
     finished: bool,
-    /// Why the game shown is asked; `None` while it loads.
     reason: Option<ReviewReason>,
-    /// The game's proposals are being read (asked live when not queued).
     loading: bool,
     load_error: Option<String>,
     choices: Vec<MatchChoice>,
     picked: Option<usize>,
     search: Entity<InputState>,
     searching: bool,
-    /// After a search: sources that did not answer, or that nothing was found.
     search_note: Option<String>,
-    /// The search field is emptied at the next frame (a game changed off
-    /// the UI thread, where the field cannot be touched).
     clear_search: bool,
     busy: Option<Busy>,
     error: Option<String>,
     covers: Covers,
-    /// Made up: nothing is asked or written (`fake.rs`).
     fake: Option<fake::FakeReview>,
     load_task: Option<Task<()>>,
     search_task: Option<Task<()>>,
@@ -220,7 +198,6 @@ impl MetadataReview {
         }
     }
 
-    /// The end state: what this review did, and Done.
     fn render_end(&self) -> Div {
         let count = |a: Answer| self.answers.iter().filter(|x| **x == Some(a)).count();
         let (matched, none, skipped) = (count(Answer::Matched), count(Answer::InNoSource), count(Answer::Skipped));
@@ -311,10 +288,7 @@ impl MetadataReview {
     }
 }
 
-/// Height of the body under the strip, so the dialog keeps its size from
-/// one game to the next.
 const BODY_H: f32 = 430.;
-/// Height of the end state.
 const END_H: f32 = 220.;
 
 impl Render for MetadataReview {

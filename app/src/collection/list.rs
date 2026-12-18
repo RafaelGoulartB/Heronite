@@ -1,5 +1,3 @@
-//! Group header row (`.collection__groupToggle`) and the sticky overlay.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -8,9 +6,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// `.collection__groupToggle`: 13px/600, .78 white, 7px dot, count pill;
-/// then `extra` (the "Select group" chip) and, while the group is folded, a
-/// chevron at the end of the line saying it opens.
 pub(super) fn group_header(g: &GroupVm, extra: Option<impl IntoElement>) -> Div {
     div()
         .relative()
@@ -46,8 +41,6 @@ pub(super) fn group_header(g: &GroupVm, extra: Option<impl IntoElement>) -> Div 
         .when(g.collapsed, |d| d.child(div().flex_1()).child(icon(Icon::ExpandMore, px(18.), theme::ink_a(0.55))))
 }
 
-/// `.is-stuck::before`: the shade behind the pinned header, across the whole
-/// list column and 12px below the row (blur approximated by the gradient).
 pub(super) fn stuck_scrim(grid: bool) -> Div {
     let shade = |from: f32, to: f32| {
         linear_gradient(180., linear_color_stop(theme::stage_ink_a(from), 0.), linear_color_stop(theme::stage_ink_a(to), 1.))
@@ -55,7 +48,6 @@ pub(super) fn stuck_scrim(grid: bool) -> Div {
     let scrim = div().absolute().top_0().left_0().right_0().bottom(px(-12.));
     if !grid {
         // CSS: rgba(7,9,12,.32)→.14→0 over a 7px backdrop blur.
-        // Without the blur a darker ramp keeps the label legible.
         return scrim.bg(shade(0.78, 0.));
     }
     // The grid has no column background under it: a shade that starts dark
@@ -68,8 +60,6 @@ pub(super) fn stuck_scrim(grid: bool) -> Div {
         .child(div().flex_1().bg(shade(0.5, 0.)))
 }
 
-/// [`stuck_scrim`] over the Focus list's rows: their titles would read
-/// through the header's label, so the shade stays dense under it.
 pub(super) fn stuck_scrim_rows() -> Div {
     let dense = theme::stage_ink_a(0.92);
     div().absolute().top_0().left_0().right_0().bottom(px(-10.)).flex().flex_col().child(div().flex_1().bg(dense)).child(
@@ -77,9 +67,6 @@ pub(super) fn stuck_scrim_rows() -> Div {
     )
 }
 
-/// [`stuck_scrim`] over a desktop theme's solid library panel: covers the
-/// header cleanly in the panel's own colour so scrolling covers never bleed
-/// through the group title.
 pub(super) fn stuck_scrim_themed() -> Div {
     let solid: Hsla = theme::background().into();
     let clear = Hsla { a: 0., ..solid };
@@ -99,8 +86,6 @@ pub(super) fn stuck_scrim_themed() -> Div {
         )))
 }
 
-/// [`stuck_scrim`] over a desktop theme's frosted `<glass>` library rail:
-/// keeps the glass tint translucent instead of stamping an opaque `$panel` band.
 pub(super) fn stuck_scrim_glass() -> Div {
     let tint: Hsla = theme::glass_fill();
     let top = Hsla { a: (tint.a + 0.14).min(0.92), ..tint };

@@ -1,8 +1,3 @@
-//! The screenshot viewer of the Statistics page: one capture as large as
-//! the window allows, its game and moment, arrows (and ← →) through the list
-//! it came from, Esc or a click outside closes it. It opens from the Album,
-//! the game sheet and the month cards.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -16,7 +11,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// A capture of the album: game, when, file.
 #[derive(Clone, Debug)]
 pub(super) struct Photo {
     pub game: usize,
@@ -24,7 +18,6 @@ pub(super) struct Photo {
     pub path: PathBuf,
 }
 
-/// What the viewer shows: a list of captures and the one open.
 pub(super) struct Lightbox {
     pub photos: Arc<Vec<Photo>>,
     pub index: usize,
@@ -50,9 +43,7 @@ impl StatsPage {
         }
     }
 
-    /// Opens the viewer on every capture of `game`, at the one at `path`. The
-    /// list is made on the click: built while rendering it cost a copy of
-    /// every capture of the game on each frame.
+    /// Opens the viewer on every capture of `game`, at the one at `path`.
     pub(super) fn open_game_photo(&mut self, game: usize, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let photos = self.game_photos(game);
         let at = photos.iter().position(|p| p.path == path).unwrap_or(0);
@@ -78,7 +69,6 @@ impl StatsPage {
         let (vw, vh) = (f32::from(vp.width) - 220., f32::from(vp.height) - 220.);
         let (w, h) = if vw / vh > 16. / 9. { (vh * 16. / 9., vh) } else { (vw, vw * 9. / 16.) };
         let src = self.covers.get_file(&p.path, w, h, window.scale_factor());
-        // The small preview while the full image loads.
         let src = src.or_else(|| self.shot(&p.path, w, h, window, cx));
         let arrow = |id: &'static str, ic: Icon, delta: isize| {
             div()

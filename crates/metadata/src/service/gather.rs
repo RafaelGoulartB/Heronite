@@ -1,19 +1,5 @@
-//! Asking the sources about one game ([`MetadataService::gather`]): which
-//! are asked (on, chosen, for this game, and for a fallback source, needed),
-//! all at once on their own threads, then the fallback sources the first
-//! answers call for; the pictures flagged adult are dropped here unless the
-//! user allows them.
-//!
-//! A fallback source ([`Asked::AsFallback`], an extension such as VNDB) is
-//! asked with the others when the game is identified with it (a pinned or
-//! stored match), when the request names it, when the record or the game's Steam tags say the
-//! game is of its kind ([`GameKind`]), or when it claims the game
-//! ([`MetadataSource::claims`]: an extension's code in the title or file
-//! name). Otherwise it waits for the others:
-//! it is asked after them when none of the online details sources found
-//! the game for sure, or when one of their candidates says the game is of
-//! its kind. A game the others identify costs no request to it, and when
-//! they could not be reached it is not asked either (the fetch is offline).
+//! Asking the sources about one game ([`MetadataService::gather`]): which are asked (on, chosen,
+//! for this game, and for a fallback source, needed).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -32,59 +18,42 @@ use crate::sources::{is_on, GameKind, MetadataSource, Needs, SourceContext, Sour
 use crate::store::{as_runner, get_game_metadata};
 use crate::types::*;
 
-/// What the providers returned and whether the online ones answered at all.
 pub(super) struct Gathered {
     pub(super) candidates: Vec<MetadataCandidate>,
     pub(super) offline: bool,
-    /// Some source was asked (not every one off, left out or not for this game).
     pub(super) asked: bool,
-    /// Every source with a lookup, in registry order (hidden ones only when
-    /// they found the game).
     pub(super) states: Vec<SourceState>,
-    /// The registry the sources were asked from: what is decided about
-    /// their answers reads their kinds there, whatever was installed or
-    /// removed meanwhile.
     pub(super) sources: Arc<SourceRegistry>,
     /// The online sources asked that did not answer (offline, or throttled).
     pub(super) unreachable: Vec<String>,
 }
 
 impl Gathered {
-    /// Whether a source that could have answered a fetch of `fields` did
-    /// not answer ([`missed`]).
     pub(super) fn missed(&self, fields: Option<&[String]>) -> bool {
         missed(&self.sources, &self.unreachable, fields)
     }
 }
 
-/// What a preview passes on of its gather to the fetch that saves it.
 pub(super) struct Asked {
-    /// Some source was asked.
     pub(super) any: bool,
     pub(super) sources: Arc<SourceRegistry>,
     pub(super) unreachable: Vec<String>,
-    /// The decision uses some candidate.
     pub(super) used: bool,
 }
 
 impl Asked {
-    /// See [`missed`].
     pub(super) fn missed(&self, fields: Option<&[String]>) -> bool {
         missed(&self.sources, &self.unreachable, fields)
     }
 }
 
-/// Whether one of `unreachable` could have answered a fetch of `fields`: a
-/// details source for a fetch of the details ([`asks_details`]), any source
-/// for one of pictures only. A pictures source that did not answer does not
-/// keep a game from being marked as found in no source.
 fn missed(sources: &SourceRegistry, unreachable: &[String], fields: Option<&[String]>) -> bool {
     let details = asks_details(fields);
     unreachable.iter().any(|id| !details || !is_picture_source(sources, id))
 }
 
-/// `store_cache/steam_tags.json` as last read, with its modification time.
 pub(super) type SteamTagsCache = parking_lot::Mutex<Option<(Option<SystemTime>, Arc<SteamTagsFile>)>>;
+pub(super) type LocalMetaCache = parking_lot::Mutex<Option<(Option<(SystemTime, u64)>, Arc<LocalMetaFile>)>>;
 
 /// The games of each source the lookups must use: the record's pinned
 /// ones, changed by the arguments' `pins` and `unlinks`.
@@ -102,30 +71,34 @@ fn pins(args: &MetadataApplyArgs, current: Option<&CollectionGameMetadata>) -> I
 
 /// How one source is asked, or why it is not.
 enum Plan<'a> {
-    /// Its lookup of the game, or of this game of it.
     Ask(Option<&'a str>),
-    /// A fallback source waiting for the others' answers.
     Later,
     Not(NotAsked),
 }
 
-/// Whether `record`'s genres or themes say it is a game of `kind`.
 fn kind_in(kind: &GameKind, md: &CollectionGameMetadata) -> bool {
     kind.said_by(md.genres.iter().chain(&md.themes))
 }
 
 impl MetadataService {
-    /// The fields of `fields` a pictures source is asked for: those it gives
-    /// and is in the order of.
     fn picture_fields(sources: &SourceRegistry, d: &SourceDescriptor, fields: &[String], settings: &MetadataSettings) -> Vec<String> {
         fields.iter().filter(|f| d.provides(f) && sources.field_order(settings, f).contains(&d.id)).cloned().collect()
     }
 
-    /// `game` as the sources see it. The overlay is read only when needed:
-    /// for the Steam id the arguments lack, or for a source's audience (an
-    /// emulated game's platform and ROM). `current`: its record, whose
-    /// platforms are the last word on an emulated game's platform and which
-    /// gives the release year.
+    fn local_meta_file(&self) -> Option<Arc<LocalMetaFile>> {
+        let path = self.paths.local_meta();
+        let stamp = std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+        let mut cache = self.local_meta.lock();
+        if let Some((saved, file)) = cache.as_ref() {
+            if *saved == stamp {
+                return Some(file.clone());
+            }
+        }
+        let file = Arc::new(json_store::read::<LocalMetaFile>(&path).ok()?);
+        *cache = Some((stamp, file.clone()));
+        Some(file)
+    }
+
     pub(super) fn source_game(
         &self,
         sources: &SourceRegistry,
@@ -133,11 +106,9 @@ impl MetadataService {
         current: Option<&CollectionGameMetadata>,
     ) -> SourceGame {
         let has_steam_id = args.steam_app_id.as_deref().is_some_and(|s| !s.is_empty());
-        let overlay = (!has_steam_id || sources.needs_overlay())
-            .then(|| json_store::read::<LocalMetaFile>(&self.paths.local_meta()).ok())
-            .flatten()
-            .and_then(|mut file| file.games.shift_remove(&args.app_name));
-        let mut game = SourceGame::new(args, overlay.as_ref(), current.map_or(&[], |md| md.platforms.as_slice()));
+        let file = (!has_steam_id || sources.needs_overlay()).then(|| self.local_meta_file()).flatten();
+        let overlay = file.as_deref().and_then(|f| f.games.get(&args.app_name));
+        let mut game = SourceGame::new(args, overlay, current.map_or(&[], |md| md.platforms.as_slice()));
         game.year = current.and_then(|md| release_year(md.release_date.as_deref()));
         game
     }
@@ -151,15 +122,6 @@ impl MetadataService {
         self.source_game(sources, &bare, None).steam_app_id.is_some()
     }
 
-    /// `gatherCandidates`: asks every provider that is on and applies to the
-    /// game at once (IGDB calls queue among themselves) and keeps those that
-    /// answered, in provider order.
-    pub fn gather_candidates(&self, game: &MetadataApplyArgs) -> Vec<MetadataCandidate> {
-        self.gather(game).candidates
-    }
-
-    /// The names of the Steam tags of `steam_app_id` in every language
-    /// cached (no network; the file is read again only when it changed).
     fn steam_tag_names(&self, steam_app_id: &str) -> Vec<String> {
         let path = self.paths.steam_tags();
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -183,13 +145,11 @@ impl MetadataService {
     /// the record has, unless the arguments unpin them, and a fallback
     /// source from the match the record has.
     pub(super) fn gather(&self, game: &MetadataApplyArgs) -> Gathered {
-        // One registry for the whole gather, whatever is installed meanwhile.
         let registry = self.sources();
         let sources = registry.as_ref();
         let current = get_game_metadata(&self.paths, as_runner(&game.runner), &game.app_name).ok().flatten();
         let pins = pins(game, current.as_ref());
         let unpinned = |source: &str| game.pins.as_ref().is_some_and(|p| p.get(source).is_some_and(Option::is_none));
-        // The record's id of a source is not used once the game is unpinned or unlinked from it.
         let keeps = |source: &str| !unpinned(source) && !game.unlinking(source);
         let mut with_ids = game.clone();
         with_ids.igdb_id =
@@ -198,25 +158,19 @@ impl MetadataService {
             game.lutris_slug.clone().or_else(|| current.as_ref().and_then(|c| c.lutris_slug.clone()).filter(|_| keeps("lutris")));
         let mut game_view = self.source_game(sources, &with_ids, current.as_ref());
         // Whether the game is not on `source` (unlinked from it, here or before): it is not asked
-        // until one of its games is pinned. A game's own Steam id (its library entry's, not a
-        // Steam copy it joined) is never unlinked.
+        // until one of its games is pinned.
         let own_steam = std::cell::OnceCell::new();
         let own = || *own_steam.get_or_init(|| self.has_own_steam_id(sources, game));
         let said_not_on = |source: &str| {
             (game.unlinking(source) || current.as_ref().is_some_and(|md| record::is_not_on(md, source)))
                 && (source != record::STEAM || !own())
         };
-        // Nor is it known by that Steam id to the others (SteamGridDB's pictures of that Steam game).
         if said_not_on(record::STEAM) {
             game_view.steam_app_id = None;
         }
-        // An unlinked IGDB record is not identity evidence for GameDB either,
-        // even if its old id is still present in the request.
         if said_not_on("igdb") {
             game_view.igdb_id = None;
         }
-        // A game pinned on IGDB is that game, not the one the record matched
-        // before (GameDB takes the IGDB id as a sure match).
         if let Some(pin) = pins.get("igdb") {
             game_view.igdb_id = pin.parse().ok();
         }
@@ -224,7 +178,6 @@ impl MetadataService {
         let ctx = SourceContext::new(&self.paths, &self.http);
         let settings = ctx.settings();
         let fields = self.fetch_fields(game);
-        // A pictures source sees the game with the fields asked of it.
         let views: Vec<Option<SourceGame>> = sources
             .lookups()
             .map(|source| {
@@ -233,8 +186,6 @@ impl MetadataService {
                     .then(|| SourceGame { fields: Some(Self::picture_fields(sources, d, &fields, settings)), ..game_view.clone() })
             })
             .collect();
-        // The match a fallback source has in the record (not unpinned): it
-        // is asked for that game again.
         let stored: IndexMap<String, String> = current
             .as_ref()
             .map(record::source_matches)
@@ -244,7 +195,6 @@ impl MetadataService {
             .map(|(source, m)| (source, m.id))
             .collect();
         let record_year = current.as_ref().and_then(|md| release_year(md.release_date.as_deref()));
-        // The game of a source a search by name found (not pinned), kept in the record.
         let remembered: IndexMap<String, String> = current
             .as_ref()
             .map(record::source_matches)
@@ -255,7 +205,6 @@ impl MetadataService {
                     && m.matched_by == Some(MatchedBy::ExactTitle)
                     && sources.get(source).is_some_and(|d| d.link_for.is_some())
                     && !unpinned(source)
-                    // Not after a rename, or once a year says it is another game.
                     && crate::steam_name::match_is_current(m, &game.title, record_year)
             })
             .map(|(source, m)| (source, m.id))
@@ -281,7 +230,6 @@ impl MetadataService {
                     return Plan::Not(NotAsked::NotChosen);
                 }
                 let linkable = d.searchable && d.link_for.as_ref().is_some_and(|a| a.matches(game_view));
-                // "Automatic" for a source the game is only linked to by hand unlinks it too.
                 let not_on = d.searchable && (said_not_on(&d.id) || (linkable && unpinned(&d.id) && (d.id != record::STEAM || !own())));
                 if pin.is_none() && (not_on || !sources.applies(&self.paths, settings, d, game_view)) {
                     return Plan::Not(if linkable || not_on { NotAsked::NotLinked } else { NotAsked::NotForThisGame });
@@ -290,7 +238,6 @@ impl MetadataService {
                 if !sources.downloaded(&self.paths, &d.id) {
                     return Plan::Not(NotAsked::NeedsDownload);
                 }
-                // Found by its name before: asked for that game again, not searched again.
                 if let Some(id) = remembered.get(&d.id).filter(|_| pin.is_none() && linkable && game_view.steam_app_id.is_none()) {
                     return Plan::Ask(Some(id));
                 }
@@ -321,8 +268,6 @@ impl MetadataService {
         let mut answers: Vec<Option<Lookup<MetadataCandidate>>> = vec![None; lookups.len()];
         self.ask(&ctx, &lookups, &first, &view_of, &game.title, &mut answers);
 
-        // The fallback sources that waited: asked now when the others did
-        // not identify the game, or say it is of their kind.
         let later: Vec<usize> = plans.iter().enumerate().filter(|(_, p)| matches!(p, Plan::Later)).map(|(i, _)| i).collect();
         let mut called: HashSet<usize> = HashSet::new();
         if !later.is_empty() && !Self::all_unreachable(&lookups, &answers) {
@@ -362,8 +307,6 @@ impl MetadataService {
                 (source.descriptor(), why, answer.unwrap_or(Lookup::Skipped))
             })
             .collect();
-        // A game found by name whose year is not the year of another sure candidate's is
-        // another game of the same title (Doom, 1993 and 2016): it is left out.
         let year_of = |c: &MetadataCandidate| c.match_year.or_else(|| release_year(c.metadata.release_date.as_deref()));
         let others: Vec<i32> = lookups_done
             .iter()
@@ -389,7 +332,6 @@ impl MetadataService {
                 }
             }
         }
-        // Offline: every online provider that was asked failed to connect.
         let mut asked = lookups_done.iter().filter(|(s, _, l)| s.network && !matches!(l, Lookup::Skipped)).peekable();
         let offline = asked.peek().is_some() && asked.all(|(_, _, l)| matches!(l, Lookup::Unreachable));
         let any_asked = lookups_done.iter().any(|(_, _, l)| !matches!(l, Lookup::Skipped));
@@ -414,17 +356,17 @@ impl MetadataService {
                     }),
                 },
             };
-            // The per-game dialog lists the details sources: a pictures
-            // source has no match to show or change.
-            if d.kind == SourceKind::Details && (!d.hidden || matches!(answer, SourceAnswer::Found { .. })) {
+            // A source of pictures the user can pick a game in (SteamGridDB) has its row too, to
+            // change or unlink its game, while the fields asked are some it fills (#527).
+            let row =
+                d.kind == SourceKind::Details || (d.searchable && !matches!(answer, SourceAnswer::NotAsked { why: NotAsked::NotChosen }));
+            if row && (!d.hidden || matches!(answer, SourceAnswer::Found { .. })) {
                 states.push(SourceState { source: d.id.clone(), answer });
             }
         }
         Gathered { candidates, offline, asked: any_asked, states, sources: registry.clone(), unreachable }
     }
 
-    /// Runs the lookups of `which` (source index, the game of it to look
-    /// up) at once and stores their answers.
     fn ask<'a>(
         &self,
         ctx: &SourceContext<'_>,
@@ -465,7 +407,6 @@ impl MetadataService {
         }
     }
 
-    /// Whether every online source asked so far could not be reached.
     fn all_unreachable(lookups: &[&dyn MetadataSource], answers: &[Option<Lookup<MetadataCandidate>>]) -> bool {
         let mut asked = lookups
             .iter()
@@ -475,8 +416,6 @@ impl MetadataService {
         asked.peek().is_some() && asked.all(|(_, a)| matches!(a, Some(Lookup::Unreachable)))
     }
 
-    /// Whether the arguments' `only_sources` and `only_fields` leave `d` to
-    /// ask; a pictures source only for the fields of its `view`.
     fn wanted(d: &SourceDescriptor, args: &MetadataApplyArgs, view: &SourceGame) -> bool {
         let fields = match &view.fields {
             Some(fields) => !fields.is_empty(),
@@ -495,11 +434,9 @@ mod tests {
         let sources = SourceRegistry::for_tests_with_fallback();
         let ids = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let pictures = ["coverSquare".to_string()];
-        // A fetch of the details: a details source, not a pictures one.
         assert!(missed(&sources, &ids(&[crate::sources::TEST_FALLBACK]), None));
         assert!(!missed(&sources, &ids(&["steamgriddb", "libretro"]), None));
         assert!(!missed(&sources, &[], None));
-        // A fetch of pictures only: any source.
         assert!(missed(&sources, &ids(&["steamgriddb"]), Some(&pictures)));
     }
 }

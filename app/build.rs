@@ -1,13 +1,3 @@
-//! Windows resources of `heronite-rs.exe`: the icon (Explorer, the title bar
-//! and the taskbar) and the version information (file properties, the
-//! uninstall entry, SmartScreen). Nothing on other systems.
-//!
-//! GPUI's Windows platform loads the window class icon from resource id 1 of
-//! the program (`LoadImageW(module, 1, IMAGE_ICON)`), so the icon is `1`.
-//! GPUI already embeds the application manifest (DPI awareness, common
-//! controls), so this file has none. `packaging/windows/heronite.ico` is made
-//! by `scripts/windows/make-icon.py`.
-
 use std::path::Path;
 
 fn main() {
@@ -29,8 +19,7 @@ fn main() {
     embed_resource::compile(&rc, embed_resource::NONE).manifest_required().unwrap_or_else(|e| panic!("heronite.rc: {e}"));
 }
 
-/// `0.18.0` -> `0,18,0,0`; a pre-release or build suffix (`1.2.3-rc.1`) is
-/// left out of the numeric version, the text versions keep it.
+/// `0.18.0` -> `0,18,0,0`; a pre-release or build suffix (`1.2.3-rc.1`) is left out of the numeric version, the text versions keep it.
 fn numeric_version(version: &str) -> String {
     let mut parts: Vec<u16> = version.split(['-', '+']).next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).take(4).collect();
     parts.resize(4, 0);
@@ -38,9 +27,7 @@ fn numeric_version(version: &str) -> String {
 }
 
 fn resource_script(version: &str, icon: &Path) -> String {
-    // The resource compiler reads backslashes in strings as escapes; forward
-    // slashes work as path separators and need none. `\\?\` (from
-    // canonicalize) is not a path it understands.
+    // The resource compiler reads backslashes in strings as escapes; forward slashes work as path separators and need none.
     let icon = icon.display().to_string();
     let icon = icon.strip_prefix(r"\\?\").unwrap_or(&icon).replace('\\', "/");
     let numeric = numeric_version(version);

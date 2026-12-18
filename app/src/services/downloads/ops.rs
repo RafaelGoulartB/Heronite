@@ -1,6 +1,3 @@
-//! One-off operations on a game (verify, uninstall, move, import, cloud saves)
-//! and the machinery that runs them on a worker thread.
-
 use std::sync::Arc;
 
 use futures::channel::mpsc::{unbounded, UnboundedSender};
@@ -40,8 +37,7 @@ impl Downloads {
         self.run_op_then(app_name, label, cancellable, cx, work, |_, _, _| {});
     }
 
-    /// [`run_op`](Self::run_op) that also calls `then` with the result on the
-    /// UI thread, after the toast and the library reload.
+    /// [`run_op`](Self::run_op) that also calls `then` with the result on the UI thread, after the toast and the library reload.
     pub(super) fn run_op_then(
         &mut self,
         app_name: &str,
@@ -64,9 +60,7 @@ impl Downloads {
         );
     }
 
-    /// Whether the game's files are in use (it is running, or its download is
-    /// queued): a verify, move or install-location change must not start; a
-    /// toast says why. The menus hide these already, this is the backstop.
+    /// Whether the game's files are in use (it is running, or its download is queued): a verify, move or install-location change must not start; a toast says why.
     pub(super) fn files_in_use(&mut self, app_name: &str, cx: &mut Context<Self>) -> bool {
         let reason = if self.playing.contains(app_name) {
             tr!("The game is running: close it first")
@@ -79,8 +73,7 @@ impl Downloads {
         true
     }
 
-    /// Runs `work` for a game on a worker thread: the game shows as busy
-    /// (with the percents `work` reports) until it ends with a toast.
+    /// Runs `work` for a game on a worker thread: the game shows as busy (with the percents `work` reports) until it ends with a toast.
     pub(super) fn run_task_then(
         &mut self,
         app_name: &str,
@@ -191,9 +184,7 @@ impl Downloads {
         });
     }
 
-    /// Finishes the install move an earlier run was interrupted in (see
-    /// `heronite_epic::moves`). `true` when one is being finished: the game shows
-    /// as busy and the download queue starts when it is done.
+    /// Finishes the install move an earlier run was interrupted in (see `heronite_epic::moves`).
     pub(super) fn resume_interrupted_move(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(journal) = heronite_epic::moves::pending_move(&self.data_paths) else { return false };
         self.run_op_then(
@@ -250,16 +241,14 @@ impl Downloads {
         });
     }
 
-    /// Windows: takes in the games the Epic Games Launcher installed on this
-    /// PC, without downloading them (see `heronite_epic::egl`).
+    /// Windows: takes in the games the Epic Games Launcher installed on this PC, without downloading them (see `heronite_epic::egl`).
     pub fn import_from_launcher(&mut self, cx: &mut Context<Self>) {
         self.run_op(LAUNCHER_IMPORT, tr!("Importing from the Epic Games Launcher"), false, cx, |data_paths, lg, _, _| {
             heronite_epic::egl::import(data_paths, lg)
         });
     }
 
-    /// Cloud saves: syncs with the folder in the game settings (detecting it
-    /// when empty) and shows legendary's output.
+    /// Cloud saves: syncs with the folder in the game settings (detecting it when empty) and shows legendary's output.
     pub fn sync_saves(&mut self, app_name: &str, title: &str, cx: &mut Context<Self>) {
         let (app, title_owned) = (app_name.to_string(), title.to_string());
         let (tx, mut rx) = unbounded::<Result<String, String>>();

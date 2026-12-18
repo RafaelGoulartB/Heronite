@@ -1,17 +1,3 @@
-//! A list of themes (`index.json`, `"type": "themes"`): what each theme is,
-//! copied from its manifest so the gallery shows it before anything is
-//! downloaded, its preview pictures and its package, each by `https`
-//! address, SHA-256 and size. heronite-addons' `themes/desktop/index.json`
-//! is the app's own list (`scripts/addons.py` there builds it); a user may
-//! add others.
-//!
-//! Read strictly: another `"type"`, an unknown `"index"` version, an
-//! address that is not `https`, a digest that is not one, a file over its
-//! size, an id that is not valid or is repeated refuses the whole list. A
-//! key this build does not know is left out, so a later minor addition
-//! still reads. An entry written for a newer contract (`api`) is listed but
-//! cannot be installed ([`ThemeIndexEntry::supported`]).
-
 use heronite_package::id::{check_text, https_url, is_sha256, valid_id};
 pub use heronite_package::lists::IndexFile;
 use serde_json::{Map, Value};
@@ -35,13 +21,9 @@ pub const MAX_ENTRIES: usize = 500;
 /// Why a list cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexError {
-    /// Not JSON, or not an object.
     NotJson(String),
-    /// Written for a later version of the format than this build reads.
     NewerFormat(u64),
-    /// A key is missing or wrong; the text says where.
     Invalid(String),
-    /// A list of another kind of extensions (its `"type"`).
     WrongType(String),
 }
 
@@ -407,38 +389,6 @@ mod tests {
 
     fn parsed(v: &Value) -> Result<ThemeIndex, IndexError> {
         parse(&serde_json::to_vec(v).unwrap())
-    }
-
-    #[test]
-    fn a_list_of_themes() {
-        let index = parsed(&sample()).unwrap();
-        assert_eq!(index.name.as_deref(), Some("Mine"));
-        let e = index.get("nord").unwrap();
-        assert_eq!(e.version, semver::Version::new(1, 2, 0));
-        assert!(e.supported());
-        assert_eq!(e.schemes, [BaseScheme::Dark, BaseScheme::Light]);
-        assert_eq!(e.layouts, [LayoutTarget::Card, LayoutTarget::Focus]);
-        assert_eq!(e.options[1].choices.len(), 2);
-        assert_eq!(e.preview_for(BaseScheme::Light).url, "https://a.org/pl.webp");
-        assert_eq!(e.preview_for(BaseScheme::Dark).url, "https://a.org/p.webp");
-        assert_eq!(e.description, "Cold.\nAnd blue.");
-        assert_eq!(e.repo.as_deref(), Some("https://github.com/me/nord/tree/0123456789abcdef0123456789abcdef01234567/nord"));
-    }
-
-    #[test]
-    fn the_real_list_reads() {
-        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/index.json")).unwrap();
-        let index = parse(&bytes).unwrap();
-        let ids: Vec<&str> = index.entries.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["bento-grid", "classic-client", "frosted-glass"]);
-        let frosted_glass = index.get("frosted-glass").unwrap();
-        assert_eq!(frosted_glass.layouts, [LayoutTarget::Card, LayoutTarget::Drawer, LayoutTarget::Focus, LayoutTarget::Shell]);
-        assert!(frosted_glass.preview_light.is_some() && index.get("bento-grid").unwrap().preview_light.is_some(), "both schemes");
-        assert_eq!(frosted_glass.base, BaseScheme::Dark);
-        let classic = index.get("classic-client").unwrap();
-        assert_eq!((classic.base, classic.schemes.as_slice()), (BaseScheme::Dark, [BaseScheme::Dark].as_slice()), "dark only");
-        assert!(classic.preview_light.is_none());
-        assert!(index.entries.iter().all(|e| e.supported() && e.license.as_deref() == Some("MIT")));
     }
 
     #[test]

@@ -1,6 +1,3 @@
-//! The ROM folder dialog in console mode: emulator and profile as choices,
-//! the folder picked with the console browser, the scan options as switches.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

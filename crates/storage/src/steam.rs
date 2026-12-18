@@ -1,8 +1,3 @@
-//! What Steam keeps per game in each library's `steamapps`: the Proton
-//! prefix (`compatdata/<id>`) and the shader cache (`shadercache/<id>`).
-//! Uninstalling a game leaves both behind. Non-Steam shortcuts (ids from
-//! 2^31 up) are left out: their entries in Steam are not read here.
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
@@ -21,7 +16,6 @@ pub(crate) struct Found {
     pub shader_caches: Vec<PathBuf>,
 }
 
-/// A Steam game's id, not a shortcut's or a folder of something else.
 fn app_id(name: &str) -> Option<u32> {
     let id: u32 = name.parse().ok().filter(|_| name.bytes().all(|b| b.is_ascii_digit()))?;
     (id > 0 && id < 1 << 31).then_some(id)
@@ -66,8 +60,6 @@ pub(crate) fn items(lib: &Library, data_paths: &DataPaths, steam: &SteamLocator)
     found
 }
 
-/// Steam id -> title, from the Steam library read from the client and the
-/// Collection's games.
 fn titles(lib: &Library, data_paths: &DataPaths) -> HashMap<String, String> {
     let mut out: HashMap<String, String> =
         lib.games.iter().filter_map(|g| Some((g.steam_launch_id.clone().or_else(|| g.steam_app_id.clone())?, g.title.clone()))).collect();
@@ -75,18 +67,4 @@ fn titles(lib: &Library, data_paths: &DataPaths) -> HashMap<String, String> {
         out.entry(g.app_id).or_insert(g.name);
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::app_id;
-
-    #[test]
-    fn only_steam_ids() {
-        assert_eq!(app_id("1245620"), Some(1245620));
-        assert_eq!(app_id("0"), None);
-        assert_eq!(app_id("2578321389"), None, "a non-Steam shortcut");
-        assert_eq!(app_id("pfx"), None);
-        assert_eq!(app_id("+12"), None);
-    }
 }

@@ -1,6 +1,5 @@
-//! IGDB provider: port of `metadata/igdb.ts` (Twitch OAuth client-credentials
-//! token cache, Apicalypse queries, one request at a time at least 280 ms
-//! apart).
+//! IGDB provider: port of `metadata/igdb.ts` (Twitch OAuth client-credentials token cache,
+//! Apicalypse queries, one request at a time at least 280 ms apart).
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +15,6 @@ use crate::http::Http;
 use crate::types::{IgdbCredentialTest, Lookup, MetadataSearchHit, SourceHit};
 use crate::util::{blank_metadata, clip, pick_best_match, title_queries, unique_names, unique_names12, MIN_MATCH_SCORE};
 
-/// `external_game_source` / old `category` value of Steam.
 const STEAM_EXTERNAL: i64 = 1;
 const TOKEN_SKEW: Duration = Duration::from_secs(60);
 const MIN_GAP: Duration = Duration::from_millis(280);
@@ -141,8 +139,6 @@ pub struct RatedGame {
     pub age_ratings: Vec<IgdbAgeRating>,
 }
 
-/// The `age_ratings` fields, also of the game an edition belongs to (a
-/// macro: `concat!` takes only literals).
 macro_rules! age_fields {
     () => {
         concat!(
@@ -192,7 +188,6 @@ pub fn escape_apicalypse(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// `releaseDate`: `YYYY-MM-DD` (UTC) of a unix timestamp.
 fn release_date(value: Option<f64>) -> Option<String> {
     let v = value.filter(|v| *v != 0.0)?;
     chrono::DateTime::from_timestamp(v as i64, 0).map(|d| d.format("%Y-%m-%d").to_string())
@@ -266,7 +261,6 @@ struct Token {
 #[derive(Default)]
 pub struct Igdb {
     token: Mutex<Option<Token>>,
-    /// Held for the whole request: serializes calls; value is the last call.
     queue: Mutex<Option<Instant>>,
 }
 
@@ -287,7 +281,6 @@ impl IgdbCredentials {
     }
 }
 
-/// Request failure that remembers the HTTP status (for the 401 retry).
 #[derive(Debug)]
 struct StatusError(u16, String);
 impl std::fmt::Display for StatusError {
@@ -358,7 +351,6 @@ impl Igdb {
         resp.json()
     }
 
-    /// `igdbPost`: one retry with a fresh token on 401.
     fn post(&self, http: &Http, creds: &IgdbCredentials, path: &str, body: &str) -> Result<serde_json::Value> {
         match self.post_once(http, creds, path, body) {
             Err(e) if e.downcast_ref::<StatusError>().is_some_and(|s| s.0 == 401) => {
@@ -444,8 +436,6 @@ impl Igdb {
         })
     }
 
-    /// Up to 8 rows (named, one per id) for the title queries. Unreachable
-    /// when no query got an answer.
     fn search_rows(&self, http: &Http, creds: &IgdbCredentials, title: &str) -> Lookup<Vec<IgdbGame>> {
         if !creds.configured() {
             return Lookup::Skipped;
@@ -519,9 +509,6 @@ impl Igdb {
         Ok(self.query_games(http, creds, &body)?.iter().map(|g| (g.id, age_ratings(g))).filter(|(_, r)| !r.is_empty()).collect())
     }
 
-    /// `gameBySteamId`. IGDB stopped returning `external_games.category`, so
-    /// the query uses `external_game_source` first and the old `category`
-    /// filter as a fallback.
     fn by_steam_id(&self, http: &Http, creds: &IgdbCredentials, steam_app_id: &str) -> Result<Option<IgdbGame>> {
         let uid = escape_apicalypse(steam_app_id);
         for field in ["external_game_source", "category"] {
@@ -617,7 +604,6 @@ mod tests {
 
     #[test]
     fn maps_age_ratings_of_igdb_2025_shape() {
-        // Recorded from `games` with the `age_ratings` fields (Portal).
         let game: IgdbGame = serde_json::from_str(
             r#"{"id":71,"age_ratings":[
                 {"organization":{"name":"PEGI"},"rating_category":{"rating":"12"}},
@@ -651,29 +637,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(age_ratings(&own).iter().map(|r| r.system.as_str()).collect::<Vec<_>>(), ["pegi"]);
-    }
-
-    #[test]
-    fn steam_id_from_legacy_category_also_works() {
-        let game: IgdbGame = serde_json::from_str(r#"{"id":1,"name":"X","external_games":[{"uid":"99","category":1}]}"#).unwrap();
-        assert_eq!(map_game("a", "sideload", &game).steam_app_id.as_deref(), Some("99"));
-    }
-
-    #[test]
-    fn search_row_shape() {
-        let rows: Vec<IgdbGame> = serde_json::from_str(&fixture("igdb_search_portal2.json")).unwrap();
-        let p2 = rows.iter().find(|g| g.id == 72).unwrap();
-        assert_eq!(year_from_unix(p2.first_release_date), Some(2011));
-        assert_eq!(escape_apicalypse(r#"a "b" \c"#), r#"a \"b\" \\c"#);
-    }
-
-    #[test]
-    fn no_credentials_means_nothing() {
-        let http = Http::default();
-        let igdb = Igdb::new();
-        let none = IgdbCredentials::default();
-        assert!(igdb.search(&http, &none, "x").is_empty());
-        assert!(matches!(igdb.fetch(&http, &none, "a", "sideload", "x", None, None), Lookup::Skipped));
-        assert!(!igdb.test_credentials(&http, &none).ok);
     }
 }

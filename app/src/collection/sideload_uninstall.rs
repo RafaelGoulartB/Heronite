@@ -1,8 +1,3 @@
-//! "Uninstall" of a game added by hand (sideload with an executable): asks
-//! which of its install folder and its own Wine/Proton prefix to delete, then
-//! does it off the UI thread. The game stays in the Collection, not
-//! installed. The checks live in `heronite_data::sideload_uninstall`.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -41,10 +36,6 @@ impl Job {
     }
 }
 
-/// A sideloaded program installed from files on this computer (not a Steam,
-/// emulated or browser entry, nor one another launcher has), or an installed
-/// game of a store client or of the Xbox app, whose uninstall is theirs
-/// ([`CollectionView::open_sideload_uninstall`] sends the user there).
 pub(super) fn can_uninstall_local(game: &CollectionGame) -> bool {
     if game.client().is_some() || game.is_xbox() {
         return game.installed;
@@ -65,13 +56,11 @@ fn executable(game: &CollectionGame) -> Option<String> {
         .filter(|e| Path::new(e.trim()).is_absolute())
 }
 
-/// The folders and executables of every other game (a folder holding one of
-/// them is never deleted).
 fn other_paths(lib: &Library, app_name: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for g in lib.games.iter().filter(|g| g.app_name != app_name) {
         let raw = [
-            g.details.install_path.as_deref(),
+            g.install_path(),
             g.game.install.install_path.as_deref(),
             g.game.folder_name.as_deref(),
             g.game.install.executable.as_deref(),

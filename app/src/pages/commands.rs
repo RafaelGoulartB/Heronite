@@ -1,13 +1,3 @@
-//! Commands a page offers to the command palette (Ctrl K): "Pause
-//! downloads", "Install the latest GE-Proton", "Sign in to Epic Games"...
-//!
-//! Each page implements [`PaletteCommands`] in its own `palette.rs`, with
-//! access to its private state. The Collection lists the commands every time
-//! the palette opens, also for pages that were not shown yet (`page` is
-//! `None` then: list from the services and the [`CommandCtx`], so no page is
-//! created just to be listed), and runs the chosen one on the page, creating
-//! it first when needed.
-
 use gpui_kit::*;
 use heronite_data::settings::EffectiveSettings;
 
@@ -15,13 +5,10 @@ use crate::icons::Icon;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageCommand {
-    /// Handed back to [`PaletteCommands::run_palette_command`]; stable, as
-    /// the palette keeps it in its history.
     pub id: String,
     pub title: String,
     pub subtitle: String,
     pub icon: Icon,
-    /// Extra search words.
     pub keywords: &'static str,
     /// Why it cannot run now: listed dimmed with this text instead of hidden,
     /// so the command can still be found.
@@ -52,10 +39,7 @@ impl PageCommand {
     }
 }
 
-/// What the Collection knows that the commands of a page not created yet
-/// may need.
 pub struct CommandCtx<'a> {
-    /// `local_library/settings.json` as the Collection loaded it.
     pub settings: Option<&'a EffectiveSettings>,
 }
 
@@ -64,8 +48,7 @@ pub trait PaletteCommands: Sized + 'static {
     /// shown.
     fn palette_commands(page: Option<&Self>, ctx: &CommandCtx, cx: &App) -> Vec<PageCommand>;
 
-    /// Runs `id` (one of the listed commands). A page that has not loaded
-    /// its data yet keeps the command and runs it once it has.
+    /// Runs `id` (one of the listed commands).
     fn run_palette_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>);
 
     /// A dialog or question of the page is open: global shortcuts and the
@@ -74,16 +57,12 @@ pub trait PaletteCommands: Sized + 'static {
         false
     }
 
-    /// Esc: closes the page's dialog or question when one is open. True when
-    /// it used the key (the page then stays on screen).
+    /// Esc: closes the page's dialog or question when one is open.
     fn close_modal(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
         false
     }
 }
 
-/// [`PaletteCommands::close_modal`] of a page that hosts one dialog: the
-/// dialog may answer Esc itself (a question about unsaved input), else it
-/// closes.
 pub fn close_dialog(dialog: &mut Option<AnyView>, sub: &mut Option<Subscription>, window: &mut Window, cx: &mut App) -> bool {
     let Some(view) = dialog.clone() else { return false };
     if !crate::dialogs::handle_escape(&view, window, cx) {

@@ -1,7 +1,3 @@
-//! Command palette commands of Settings (see `pages/commands.rs`): the
-//! Appearance toggles and the app updates, run on their section so the
-//! change shows.
-
 use gpui_kit::*;
 
 use super::{appearance, updates, Section, SettingsPage};

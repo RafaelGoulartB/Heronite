@@ -1,12 +1,3 @@
-//! Debug only: a manager with content when the service is a stub or has no
-//! data folder to read.
-//!
-//! `HERONITE_DEBUG_MODS_FIXTURE=1` (or a `,`-separated list of `nodir`,
-//! `steam`, `account`, `premium`, `fuse`, `jobs`, `running`, `native`,
-//! `anticheat`, `deleted`, `misplaced`, `warned`, `loader`, `loader-on`, `loader-steam`) shows the
-//! `mods.json` of the game under the data folder, with invented conflicts, an
-//! overwrite folder and jobs, for as long as the service has not loaded the game.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -125,7 +116,6 @@ fn jobs(key: &str) -> Vec<Job> {
     ]
 }
 
-/// A script extender in the first mod, in the state the flags ask for.
 fn loaders(has: &dyn Fn(&str) -> bool) -> Vec<LoaderCard> {
     if !(has("loader") || has("loader-on") || has("loader-steam")) {
         return Vec::new();

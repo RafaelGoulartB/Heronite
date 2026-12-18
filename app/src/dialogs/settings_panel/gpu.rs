@@ -1,17 +1,3 @@
-//! "GPU" tab: which card draws the game, then what the cards of this
-//! computer offer (`heronite_launch::gpu`): the NVIDIA driver's features,
-//! the upscaler upgrades of GE-Proton and Proton-CachyOS, Mesa's switches,
-//! and what DirectX games are told about the card. Only the options of the
-//! card that draws the game show (a launch leaves the others out too, see
-//! `Gpu::for_card`).
-//!
-//! On Windows the tab has one row: the card Windows gives the game's program
-//! (`heronite_launch::gpu::preference`), written right before the game starts
-//! and put back after it.
-//!
-//! The rows are built once ([`SettingsPanel::gpu_rows`]) and drawn by the
-//! desktop tab here and by the console list (`console/gpu.rs`).
-
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -27,7 +13,6 @@ use super::parts::{column, heading, help, rows, Rows};
 use super::SettingsPanel;
 use crate::ui::fields::SelectOption;
 
-/// The cards do not change while the app runs: looked at once.
 static MACHINE: OnceLock<Arc<Machine>> = OnceLock::new();
 
 pub(super) type Pick = Rc<dyn Fn(&mut SettingsPanel, usize, &mut Context<SettingsPanel>)>;
@@ -40,11 +25,8 @@ pub(super) enum GpuRow {
         label: &'static str,
         desc: String,
         enabled: bool,
-        /// Why it is locked: a tooltip on the desktop, the description in
-        /// console mode (no pointer to hover with).
         tip: Option<String>,
     },
-    /// `options`: `(label, note)`.
     Choice {
         id: &'static str,
         label: &'static str,
@@ -125,14 +107,10 @@ impl SettingsPanel {
         gpu_target(m, &g).is_none_or(|c| c.vendor_id == gpu::NVIDIA)
     }
 
-    /// Whether the game runs through Wine / Proton (Steam games too), where
-    /// the Proton and DXVK rows apply.
     fn gpu_windows(&self) -> bool {
         !self.native()
     }
 
-    /// The game's Proton has the upscaler upgrades (`None`: not known: a
-    /// Steam game, the global defaults, or still being read).
     fn gpu_proton(&self) -> Option<ProtonFeatures> {
         if self.is_steam() || !self.is_game() {
             return None;
@@ -285,7 +263,6 @@ impl SettingsPanel {
         v
     }
 
-    /// `vendor`: the maker of the card that draws the game (`None`: unknown).
     fn gpu_upscaler_rows(&self, vendor: Option<u16>, g: &Gpu, disabled: bool) -> Vec<GpuRow> {
         let proton = self.gpu_proton();
         let has = proton.is_none_or(|f| f.upgrades);
@@ -464,8 +441,6 @@ impl SettingsPanel {
     }
 }
 
-/// Windows: the card Windows gives the game's program. Each choice notes the
-/// card DXGI picks for it on this computer.
 fn gpu_preference_row(m: &Machine, g: &Gpu, disabled: bool) -> GpuRow {
     let cards = &m.preference_cards;
     let names = [

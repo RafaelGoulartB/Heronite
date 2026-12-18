@@ -1,9 +1,3 @@
-//! An open source row: a line about it, its database when it downloads one
-//! (`download.rs`), its options as the descriptor lists them (text and
-//! secret inputs, selects, switches, with their help and link), "Test"
-//! where it has one, and "Fills": a chip per field, which a click switches
-//! off for this source where the merge honours it.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::source_prefs::ids::GAMEDB;
@@ -18,9 +12,7 @@ use crate::ui::controls::{action_button, toggle_row, ButtonKind};
 use crate::ui::fields::{field_label, input_box, labeled, meta_text, select_field};
 use crate::ui::icon;
 
-/// The narrowest a text field or a select gets before the next one wraps.
 const FIELD_MIN_W: f32 = 220.;
-/// The widest a text field gets, so a lone key does not span the card.
 const FIELD_MAX_W: f32 = 420.;
 
 pub(super) fn body(d: &SettingsPage, r: &SourceRow, indent: f32, cx: &mut Context<SettingsPage>) -> Div {
@@ -68,7 +60,6 @@ pub(super) fn body(d: &SettingsPage, r: &SourceRow, indent: f32, cx: &mut Contex
         col = col.child(test_line(d, id, cx));
     }
     let extension = extension::block(d, r, cx);
-    // An extension that could not be read has no field to list.
     col.when(!r.fields.is_empty(), |c| c.child(fills(r, cx))).children(extension)
 }
 

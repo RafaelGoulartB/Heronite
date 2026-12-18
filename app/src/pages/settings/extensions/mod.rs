@@ -1,7 +1,3 @@
-//! Settings → Extensions: hosts the standardized [`ExtensionSettingsPanel`]
-//! for every installed general extension, with a sidebar/selector to switch
-//! between them.
-
 mod activity_tab;
 mod config_collections;
 mod config_tab;
@@ -102,7 +98,6 @@ pub(super) fn render(page: &mut SettingsPage, window: &mut Window, cx: &mut Cont
     }
 
     if installed.is_empty() {
-        // The way to the gallery, right here.
         return card([div()
             .flex()
             .items_center()

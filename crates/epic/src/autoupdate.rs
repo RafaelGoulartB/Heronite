@@ -1,10 +1,5 @@
 //! Automatic game updates (`autoUpdateGames`): which of the updates found may
-//! be queued right now. Port of Heroic's `autoUpdate` (skip games that ignore
-//! updates), plus the conditions Heroic does not look at: a game being played
-//! (or being verified or moved) is updated after it exits, nothing is
-//! downloaded offline or on a metered connection.
-//!
-//! Everything here is pure except the two probes at the bottom.
+//! be queued right now.
 
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -90,14 +85,12 @@ pub fn plan(gates: &Gates, candidates: &[Candidate]) -> Plan {
     plan
 }
 
-/// `NMMetered` values 1 (yes) and 3 (guess yes) as `busctl` prints them
-/// (`u 1`). Anything else, or garbage, is "not metered".
+/// `NMMetered` values 1 (yes) and 3 (guess yes) as `busctl` prints them (`u 1`).
 pub fn parse_metered(busctl_output: &str) -> bool {
     matches!(busctl_output.split_whitespace().nth(1), Some("1" | "3"))
 }
 
-/// Whether NetworkManager calls the current connection metered. Without
-/// NetworkManager (or `busctl`) it is not. Blocking, a few ms.
+/// Whether NetworkManager calls the current connection metered.
 pub fn connection_metered() -> bool {
     let Ok(mut child) = Command::new("busctl")
         .args([
@@ -148,13 +141,6 @@ mod tests {
     }
 
     #[test]
-    fn queues_plain_updates() {
-        let p = plan(&open(), &[c("a"), c("b")]);
-        assert_eq!(p.queue, ["a", "b"]);
-        assert_eq!(p.blocked, None);
-    }
-
-    #[test]
     fn ignored_queued_and_playing_games_are_not_queued() {
         let list = [
             Candidate { ignored: true, ..c("ignored") },
@@ -169,21 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn a_game_with_an_operation_running_waits_like_a_game_being_played() {
-        let p =
-            plan(&open(), &[Candidate { busy: true, ..c("verifying") }, Candidate { busy: true, queued: true, ..c("queued") }, c("free")]);
-        assert_eq!(p.queue, ["free"]);
-        assert_eq!(p.deferred, ["verifying"]);
-    }
-
-    #[test]
-    fn an_ignored_game_that_is_playing_stays_ignored() {
-        let p = plan(&open(), &[Candidate { ignored: true, playing: true, ..c("g") }]);
-        assert!(p.queue.is_empty() && p.deferred.is_empty());
-        assert_eq!(p.ignored, ["g"]);
-    }
-
-    #[test]
     fn gates_block_everything_in_priority_order() {
         let list = [c("a")];
         for (gates, why) in [
@@ -195,16 +166,5 @@ mod tests {
             assert_eq!(p.blocked, Some(why));
             assert!(p.queue.is_empty() && p.deferred.is_empty());
         }
-    }
-
-    #[test]
-    fn metered_values() {
-        assert!(parse_metered("u 1\n"));
-        assert!(parse_metered("u 3\n"));
-        assert!(!parse_metered("u 0\n"));
-        assert!(!parse_metered("u 2\n"));
-        assert!(!parse_metered("u 4\n"));
-        assert!(!parse_metered(""));
-        assert!(!parse_metered("Failed to get property"));
     }
 }

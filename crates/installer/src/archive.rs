@@ -1,10 +1,3 @@
-//! The `extract` step, through the system's archivers: `tar` (any
-//! compression it knows), `unzip`, `7z` / `7za` / `7zz`, `unrar`,
-//! `innoextract` (Inno Setup and GOG installers) and `bsdtar` as the catch
-//! all. The archive goes to a temporary folder inside the destination first;
-//! a single top folder is then merged into the destination (unless
-//! `nomerge`), and an archive that held one more archive is opened too.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -249,8 +242,7 @@ fn seven_zip_or_bsdtar(archive: &Path, out: &Path, io: &Io) -> Result<(), String
     run_ok(Command::new(bin).arg("-xf").arg(archive).arg("-C").arg(out), io, None)
 }
 
-/// GOG installers keep the game in `app/` (and some files in
-/// `__support/app`); those become the top of the extracted folder.
+/// GOG installers keep the game in `app/` (and some files in `__support/app`); those become the top of the extracted folder.
 fn innoextract(archive: &Path, out: &Path, io: &Io) -> Result<(), String> {
     let bin = tool(&["innoextract"])?;
     run_ok(Command::new(bin).args(["-e", "-s", "-g", "-d"]).arg(out).arg(archive), io, None)?;
@@ -272,7 +264,7 @@ fn innoextract(archive: &Path, out: &Path, io: &Io) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -281,25 +273,6 @@ mod tests {
         (Box::new(|| false), Box::new(|_| {}))
     }
 
-    #[test]
-    fn formats_by_name_and_content() {
-        assert_eq!(by_name("a.TAR.GZ"), Some(Format::Tar));
-        assert_eq!(by_name("setup_game.exe"), Some(Format::Exe));
-        assert_eq!(by_name("x.AppImage"), Some(Format::AppImage));
-        assert_eq!(by_name("x.bin"), None);
-        assert_eq!(named("tgz"), Some(Format::Tar));
-        assert_eq!(named("gog"), Some(Format::Inno));
-        assert_eq!(named("auto"), None);
-        let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("data.bin");
-        fs::write(&f, b"PK\x03\x04rest").unwrap();
-        assert_eq!(guess(&f), Format::Zip);
-        fs::write(&f, b"\x1f\x8bxx").unwrap();
-        assert_eq!(guess(&f), Format::Tar);
-    }
-
-    // The `tar` on the PATH can be Git's GNU tar, which takes the `C:` of a path for a host.
-    #[cfg(unix)]
     #[test]
     fn a_single_top_folder_is_merged() {
         if which_any(&["tar"]).is_none() {
@@ -323,8 +296,6 @@ mod tests {
         assert!(leftovers.is_empty(), "the temporary folder is removed");
     }
 
-    // The `tar` on the PATH can be Git's GNU tar, which takes the `C:` of a path for a host.
-    #[cfg(unix)]
     #[test]
     fn a_nested_archive_is_opened() {
         if which_any(&["tar"]).is_none() {

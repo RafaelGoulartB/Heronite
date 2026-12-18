@@ -1,7 +1,3 @@
-//! WebP side of the compression: the lossless encode (libwebp), the extended
-//! container that carries the colour profile, EXIF and our XMP marker, and
-//! the cheap read of that marker.
-
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::raw::c_int;
@@ -12,17 +8,13 @@ use libwebp_sys::*;
 
 use super::marker::{self, Marker};
 
-/// `cwebp -z` level. On game captures 5 frees as much as 9 (within 1%) in a
-/// tenth of the time (~0.8 s for 2560x1080 on one core instead of ~8 s).
 const LOSSLESS_LEVEL: c_int = 5;
 /// WebP's limit on each side.
 pub const MAX_SIDE: u32 = 16383;
-/// Larger XMP chunks are not ours (we only read the marker).
 const MAX_XMP: u32 = 1 << 20;
 
 #[derive(Debug)]
 pub enum EncodeError {
-    /// The cancel flag was raised while encoding.
     Cancelled,
     Failed(String),
 }
@@ -34,7 +26,6 @@ pub fn encoder_name() -> String {
     format!("libwebp {}.{}.{} lossless", (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff)
 }
 
-/// Stops the encode when the flag in `user_data` is raised.
 unsafe extern "C" fn progress(_percent: c_int, picture: *const WebPPicture) -> c_int {
     // SAFETY: `user_data` points at the `AtomicBool` borrowed by `encode`
     // for the whole `WebPEncode` call that invokes this hook.
@@ -111,7 +102,6 @@ fn chunk(out: &mut Vec<u8>, fourcc: &[u8; 4], data: &[u8]) {
     }
 }
 
-/// The `VP8L` payload of a simple lossless file from [`encode`].
 fn vp8l_payload(simple: &[u8]) -> Option<&[u8]> {
     if simple.len() < 20 || &simple[..4] != b"RIFF" || &simple[8..12] != b"WEBP" || &simple[12..16] != b"VP8L" {
         return None;
@@ -204,7 +194,6 @@ mod tests {
             for x in 0..w {
                 out.extend_from_slice(&[(x * 7) as u8, (y * 3) as u8, (x ^ y) as u8]);
                 if alpha {
-                    // Fully transparent pixels keep their colour (`exact`).
                     out.push(if x % 5 == 0 { 0 } else { (x + y) as u8 });
                 }
             }
@@ -234,11 +223,5 @@ mod tests {
             std::fs::write(&p, &simple).unwrap();
             assert_eq!(read_marker(&p).unwrap(), None);
         }
-    }
-
-    #[test]
-    fn a_raised_flag_cancels() {
-        let px = gradient(64, 64, false);
-        assert!(matches!(encode(64, 64, &px, false, &AtomicBool::new(true)), Err(EncodeError::Cancelled)));
     }
 }

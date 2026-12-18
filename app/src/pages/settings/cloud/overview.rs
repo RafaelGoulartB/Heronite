@@ -1,8 +1,4 @@
-//! Settings → Cloud: the card at the top. Before an account is connected,
-//! what the cloud does and the three steps to it, the first one lit; after,
-//! where things go, how much is up (one line for everything: all sent, what
-//! is not, the upload running with Stop, or why uploads wait), "Account"
-//! (the page unfolds the account under it) and "Send everything now".
+//! Settings → Cloud: the card at the top.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;

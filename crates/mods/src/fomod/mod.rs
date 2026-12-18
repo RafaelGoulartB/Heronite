@@ -1,9 +1,5 @@
 //! FOMOD installers: the `fomod/ModuleConfig.xml` most Nexus Mods archives of
-//! Bethesda games (and others) ship. [`load`] reads one into an [`Installer`];
-//! a [`Wizard`] walks the user through it and ends in the [`CopyRule`]s to
-//! apply (MO2 and Vortex behave the same way).
-//!
-//! [`CopyRule`]: crate::CopyRule
+//! Bethesda games (and others) ship.
 
 mod deps;
 mod parse;
@@ -42,14 +38,12 @@ fn find_with(content: &Path, has: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     None
 }
 
-/// The single folder inside `dir`, loose files aside.
 fn only_subfolder(dir: &Path) -> Option<PathBuf> {
     let mut folders = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir());
     let first = folders.next()?;
     folders.next().is_none().then_some(first)
 }
 
-/// The entry of `dir` called `name`, ignoring case.
 fn child_named(dir: &Path, name: &str) -> Option<PathBuf> {
     // Windows answers `exists` for any case; the entries tell the spelling.
     if cfg!(not(windows)) {
@@ -63,7 +57,7 @@ fn child_named(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// `rel` (`\` or `/` separated, any case) inside `content_root`, as it is
-/// spelled on disk. `None` when it is not there or leaves the folder.
+/// spelled on disk.
 pub fn resolve(content_root: &Path, rel: &str) -> Option<PathBuf> {
     let mut path = content_root.to_path_buf();
     for part in rel.split(['/', '\\']).map(str::trim).filter(|p| !p.is_empty() && *p != ".") {

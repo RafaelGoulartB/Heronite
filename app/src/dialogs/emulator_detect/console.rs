@@ -1,6 +1,3 @@
-//! Detect emulators in console mode: the emulators found as switches (Y adds
-//! the ticked ones), plus scanning a folder with the console browser.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

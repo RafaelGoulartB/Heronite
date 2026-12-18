@@ -1,6 +1,3 @@
-//! Long-lived tasks of the Collection view: decoded images, launch events and
-//! the watch on the library files.
-
 use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedReceiver;
@@ -51,7 +48,14 @@ impl CollectionView {
     pub(super) fn spawn_disk_watch(&self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(2)).await;
-            let Ok(changed) = this.update(cx, |this, _| !this.refreshing && this.lib.as_ref().is_some_and(|l| l.changed_on_disk())) else {
+            let Ok(changed) = this.update(cx, |this, cx| {
+                // While a bulk or idle metadata pass is writing game-by-game,
+                // wait for `HubEvent::DataChanged` at the end instead of
+                // triggering a full library reload every 2 seconds.
+                let meta_busy =
+                    cx.try_global::<crate::dialogs::metadata_update::hub::HubGlobal>().is_some_and(|h| h.0.read(cx).service.is_busy());
+                !this.refreshing && !meta_busy && this.lib.as_ref().is_some_and(|l| l.changed_on_disk())
+            }) else {
                 break;
             };
             if changed && this.update(cx, |this, cx| this.reload(cx)).is_err() {

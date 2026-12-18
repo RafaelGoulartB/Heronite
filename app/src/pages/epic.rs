@@ -1,6 +1,3 @@
-//! Epic Games page: log in (embedded login window, or the browser + pasted
-//! code), account, library refresh and importing an installed game.
-
 mod console;
 mod palette;
 
@@ -31,18 +28,13 @@ pub struct EpicPage {
     svc: Entity<Downloads>,
     code: Entity<InputState>,
     confirm_logout: bool,
-    /// "Are you sure you want to uninstall the EOS Overlay?" is showing.
     confirm_eos_remove: bool,
-    /// The embedded login window is open.
     window_open: bool,
-    /// Windows: the Epic Games Launcher is on this PC (its manifests folder).
     launcher: bool,
     notice: Option<(SharedString, bool)>,
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
-    /// Where new Epic games go.
     folder: Entity<StoreFolder>,
-    /// Console mode: focused row and the open sheet / keyboard.
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
 }
@@ -102,7 +94,6 @@ impl EpicPage {
             if matches!(ev, DialogEvent::Close | DialogEvent::ChangedAndClose) {
                 this.dialog = None;
                 this.dialog_sub = None;
-                // The import picker hands over the chosen game.
                 if let Ok(picker) = view.clone().into_any().downcast::<EpicImportPicker>() {
                     if let Some(game) = picker.update(cx, |p, _| p.picked.take()) {
                         let (data_paths, app) = (this.ctx.data_paths.clone(), this.ctx.app.clone());
@@ -158,7 +149,6 @@ impl EpicPage {
             })));
         }
         let mut rows = vec![row(eos_main_text(eos.installed, working), desc.as_deref(), actions).into_any_element()];
-        // Windows: on or off for every game at once.
         if let Some(on) = eos.enabled.filter(|_| services::downloads::eos_global()) {
             let switch = crate::ui::controls::toggle("eos-global", on, working).on_click(cx.listener(move |this, _, _, cx| {
                 this.svc.update(cx, |s, cx| s.eos_set_global(!on, cx));
@@ -256,7 +246,6 @@ impl EpicPage {
                     Ok(o) if cfg!(windows) && o.status.code() == Some(super::store::LOGIN_NO_WEBVIEW) => {
                         this.notice = Some((super::store::no_webview_notice(), true));
                     }
-                    // `CLOSED` of the helper: the user closed the window.
                     Ok(o) if o.status.code() == Some(4) => {}
                     Ok(o) => {
                         log::warn!("the login window stopped ({}): {}", o.status, String::from_utf8_lossy(&o.stderr).trim());

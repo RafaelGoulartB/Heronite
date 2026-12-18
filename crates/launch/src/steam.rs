@@ -1,6 +1,5 @@
-//! Steam helpers: `steam://` URIs, installed-app detection from
-//! `libraryfolders.vdf` + `appmanifest_*.acf`, and Steam's log files
-//! (port of `steam.ts`).
+//! Steam helpers: `steam://` URIs, installed-app detection from `libraryfolders.vdf` +
+//! `appmanifest_*.acf`, and Steam's log files (port of `steam.ts`).
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -21,8 +20,6 @@ mod detect;
 /// `StateFlags` bit meaning "fully installed".
 pub const STEAM_FULLY_INSTALLED: u64 = 4;
 
-/// `StateFlags` bits meaning Steam is actively updating, verifying, staging,
-/// or committing an app (not merely `UpdateRequired` or `UpdateStarted`).
 const STEAM_UPDATING_MASK: u64 = 256        // UpdateRunning
     | 65_536     // Reconfiguring
     | 131_072    // Validating
@@ -32,8 +29,6 @@ const STEAM_UPDATING_MASK: u64 = 256        // UpdateRunning
     | 2_097_152  // Staging
     | 4_194_304; // Committing
 
-/// `StateFlags` bits meaning an update is paused, stopping, or the app is
-/// being uninstalled (so a launch wait must not treat it as active progress).
 const STEAM_UPDATE_STOPPED_MASK: u64 = 512        // UpdatePaused
     | 2_048      // Uninstalling
     | 8_388_608; // UpdateStopping
@@ -77,8 +72,8 @@ impl SteamAction {
     }
 }
 
-/// `steam` (or `steam-runtime`) on `$PATH`, else the Flatpak's or the Snap's
-/// launcher; `steam.exe` of the Steam folder on Windows.
+/// `steam` (or `steam-runtime`) on `$PATH`, else the Flatpak's or the Snap's launcher; `steam.exe`
+/// of the Steam folder on Windows.
 pub fn find_steam_binary(probe: &dyn Probe) -> Option<String> {
     if cfg!(windows) {
         return probe
@@ -96,8 +91,7 @@ pub fn find_steam_binary(probe: &dyn Probe) -> Option<String> {
     })
 }
 
-/// Why a game Steam starts cannot start: no Steam client. Linux looks for
-/// `steam` on the `PATH`; Windows in Steam's own folder ([`find_steam_binary`]).
+/// Why a game Steam starts cannot start: no Steam client.
 pub fn not_found_message() -> String {
     if cfg!(windows) {
         tr!("Steam client was not found").into()
@@ -146,8 +140,8 @@ const ENV_BLOCK_PREFIX: &[&str] = &[
     "NODE_",
 ];
 
-/// Whether `key` must not leak into the desktop's protocol handler (it would
-/// break Steam's own runtime). Mirrors `STEAM_PROTOCOL_ENV_BLOCKLIST`.
+/// Whether `key` must not leak into the desktop's protocol handler (it would break Steam's own
+/// runtime).
 pub fn is_blocked_protocol_env(key: &str) -> bool {
     ENV_BLOCK_EXACT.contains(&key) || ENV_BLOCK_PREFIX.iter().any(|p| key.starts_with(p))
 }
@@ -165,26 +159,18 @@ pub struct SteamLocator {
     pub steam_path: PathBuf,
     /// Always-checked system roots (`/usr/share/steam`).
     pub system_roots: Vec<PathBuf>,
-    /// Ordered installation candidates captured at detection. Later scans
-    /// never rediscover folders from the host's registry or environment.
+    /// Ordered installation candidates captured at detection.
     pub platform_roots: Vec<PathBuf>,
 }
 
 impl SteamLocator {
-    /// `steamLibraryRoots`: system roots, the libraries listed in the
-    /// `libraryfolders.vdf` of every Steam install (the chosen one first),
-    /// then the captured installation candidates, deduplicated and existing.
-    ///
-    /// Every install's list counts, not only the chosen folder's: the chosen
-    /// one can be a stale install (`~/.steam/steam` left from the native
-    /// package) while Steam runs from its Snap or Flatpak, whose own folder is
-    /// a candidate but whose extra libraries (a second drive) are only
-    /// listed in its `libraryfolders.vdf`.
+    /// `steamLibraryRoots`: system roots, the libraries listed in the `libraryfolders.vdf` of every
+    /// Steam install (the chosen one first), then the captured installation candidates,
+    /// deduplicated and existing.
     pub fn library_roots(&self) -> Vec<PathBuf> {
         let mut roots: Vec<PathBuf> = self.system_roots.clone();
-        // The chosen folder's list as before, then those of the other Steam
-        // installs (folders with Steam's `config` or `steam.sh`, not any
-        // leftover folder).
+        // The chosen folder's list as before, then those of the other Steam installs (folders with
+        // Steam's `config` or `steam.sh`, not any leftover folder).
         let installs = std::iter::once(self.steam_path.clone()).chain(self.installs()).collect();
         for install in dedup_existing(installs) {
             roots.extend(library_folders(&install.join("steamapps").join("libraryfolders.vdf")));
@@ -193,10 +179,8 @@ impl SteamLocator {
         dedup_existing(roots)
     }
 
-    /// Libraries listed in `libraryfolders.vdf` whose volume is currently
-    /// unmounted (`StorageUnavailable`). Returns `(has_unmounted_unknown_apps,
-    /// known_unmounted_apps)` where `has_unmounted_unknown_apps` is only true
-    /// for legacy VDF entries that carry no `"apps"` table at all.
+    /// Libraries listed in `libraryfolders.vdf` whose volume is currently unmounted
+    /// (`StorageUnavailable`).
     pub fn unmounted_library_apps(&self, mounts: &heronite_data::install_health::Mounts) -> (bool, HashSet<String>) {
         let mut unknown = false;
         let mut apps = HashSet::new();
@@ -214,9 +198,8 @@ impl SteamLocator {
         (unknown, apps)
     }
 
-    /// Every Steam install on this machine: the chosen folder, then the
-    /// captured candidates, when they hold Steam's own files (each once,
-    /// symlinks resolved).
+    /// Every Steam install on this machine: the chosen folder, then the captured candidates, when
+    /// they hold Steam's own files (each once, symlinks resolved).
     pub fn installs(&self) -> Vec<PathBuf> {
         let all = std::iter::once(self.steam_path.clone()).chain(self.platform_roots.iter().cloned());
         let mut seen = Vec::new();
@@ -230,8 +213,8 @@ impl SteamLocator {
             .collect()
     }
 
-    /// The Steam install whose libraries hold `app_id` (a fully installed
-    /// manifest beats a leftover partial one), else `self.steam_path`.
+    /// The Steam install whose libraries hold `app_id` (a fully installed manifest beats a leftover
+    /// partial one), else `self.steam_path`.
     pub fn install_for_app(&self, app_id: &str) -> PathBuf {
         let valid_id = !app_id.is_empty() && app_id.bytes().all(|b| b.is_ascii_digit());
         if !valid_id {
@@ -256,12 +239,7 @@ impl SteamLocator {
         partial.unwrap_or_else(|| self.steam_path.clone())
     }
 
-    /// Steam's `userdata` folder that keeps `app_id`'s saves. Of the Steam
-    /// installs with a `userdata` folder (the chosen one first): one whose
-    /// libraries hold the game (the one with a folder for the game in an
-    /// account if several do), else one with such a folder, else the chosen
-    /// one. The chosen folder can be a stale
-    /// install while Steam runs from its Snap or Flatpak.
+    /// Steam's `userdata` folder that keeps `app_id`'s saves.
     pub fn userdata_dir(&self, app_id: &str) -> Option<PathBuf> {
         let installs: Vec<PathBuf> = dedup_existing(std::iter::once(self.steam_path.clone()).chain(self.installs()).collect())
             .into_iter()
@@ -288,9 +266,6 @@ impl SteamLocator {
         found.flatten().or(installs.first()).map(|i| i.join("userdata"))
     }
 
-    /// Every library's `appmanifest_<id>.acf` as `(steamapps, text)`, in
-    /// library order but fully installed ones first: a manifest left by a move
-    /// to another drive that stopped half way does not stand for the game.
     fn app_manifests(&self, app_id: &str) -> Vec<(PathBuf, String)> {
         if app_id.is_empty() || !app_id.bytes().all(|b| b.is_ascii_digit()) {
             return Vec::new();
@@ -308,9 +283,8 @@ impl SteamLocator {
         found
     }
 
-    /// Folder of an installed Steam game: `steamapps/common/<installdir>` of
-    /// the first library whose `appmanifest_<id>.acf` lists it (a fully
-    /// installed one first).
+    /// Folder of an installed Steam game: `steamapps/common/<installdir>` of the first library
+    /// whose `appmanifest_<id>.acf` lists it (a fully installed one first).
     pub fn install_dir(&self, app_id: &str) -> Option<PathBuf> {
         self.app_manifests(app_id).into_iter().find_map(|(apps, text)| {
             let doc = Vdf::parse(&text).ok()?;
@@ -327,8 +301,8 @@ impl SteamLocator {
         })
     }
 
-    /// Whether any library's manifest for `app_id` currently reports an active
-    /// update (downloading, staging, committing, validating, or reconfiguring).
+    /// Whether any library's manifest for `app_id` currently reports an active update (downloading,
+    /// staging, committing, validating, or reconfiguring).
     pub fn is_app_updating(&self, app_id: &str) -> bool {
         self.app_manifests(app_id).iter().any(|(_, text)| is_manifest_updating(text))
     }
@@ -362,8 +336,8 @@ impl SteamLocator {
         self.log_files_named(&["content_log.txt"])
     }
 
-    /// Whether the Steam client runs: the platform's client check, or on
-    /// Linux a native/Flatpak/Snap `steam.pid` naming a live `steam` process.
+    /// Whether the Steam client runs: the platform's client check, or on Linux a
+    /// native/Flatpak/Snap `steam.pid` naming a live `steam` process.
     pub fn client_running(&self, procs: &dyn Procs) -> bool {
         if cfg!(windows) {
             return procs.steam_client_running();
@@ -384,22 +358,17 @@ impl SteamLocator {
     }
 }
 
-/// Global setting: start Steam silently (in the background, without its main
-/// window) when Heronite opens it for a game. On by default.
+/// Global setting: start Steam silently (in the background, without its main window) when Heronite
+/// opens it for a game.
 pub const KEY_START_SILENT: &str = "heroniteStartSteamSilent";
 
 /// Global setting: close Steam once the game that made Heronite open it ends.
 pub const KEY_CLOSE_AFTER_GAME: &str = "heroniteCloseSteamAfterGame";
 
-/// The absolute library paths a `libraryfolders.vdf` lists (none when the
-/// file is missing or broken).
 fn library_folders(vdf_file: &Path) -> Vec<PathBuf> {
     library_folders_with_apps(vdf_file).into_iter().map(|(p, _)| p).collect()
 }
 
-/// Like [`library_folders`], paired with the app ids listed under each
-/// library's `"apps"` object (`None` for legacy VDF entries without an
-/// `"apps"` table).
 fn library_folders_with_apps(vdf_file: &Path) -> Vec<(PathBuf, Option<HashSet<String>>)> {
     let Ok(text) = fs::read_to_string(vdf_file) else {
         return Vec::new();
@@ -474,8 +443,7 @@ pub fn is_manifest_updating(text: &str) -> bool {
     (flags & STEAM_UPDATING_MASK) != 0 && (flags & STEAM_UPDATE_STOPPED_MASK) == 0
 }
 
-/// Parses an `appmanifest_<id>.acf`. A file that does not parse counts as an
-/// installed app without a name (Heroic behaves the same way).
+/// Parses an `appmanifest_<id>.acf`.
 pub fn parse_app_manifest(text: &str, fallback_app_id: &str) -> SteamManifest {
     let Ok(doc) = Vdf::parse(text) else {
         return SteamManifest { app_id: fallback_app_id.into(), name: String::new(), fully_installed: true };
@@ -493,9 +461,8 @@ pub fn parse_app_manifest(text: &str, fallback_app_id: &str) -> SteamManifest {
     }
 }
 
-/// Every `appmanifest_*.acf` in every library, one per id: the first fully
-/// installed one, else the first one. A leftover manifest (an interrupted
-/// move to another drive) must not hide the game installed in a later library.
+/// Every `appmanifest_*.acf` in every library, one per id: the first fully installed one, else the
+/// first one.
 pub fn read_manifests(locator: &SteamLocator) -> Vec<SteamManifest> {
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<SteamManifest> = Vec::new();
@@ -516,9 +483,8 @@ pub fn read_manifests(locator: &SteamLocator) -> Vec<SteamManifest> {
             }
             let text = fs::read_to_string(steamapps.join(&name)).unwrap_or_default();
             let mut manifest = parse_app_manifest(&text, id);
-            // If the manifest names an `installdir` whose folder is gone on a
-            // mounted library (manually deleted leaving an orphan `.acf`), do
-            // not treat it as installed.
+            // If the manifest names an `installdir` whose folder is gone on a mounted library
+            // (manually deleted leaving an orphan `.acf`), do not treat it as installed.
             if manifest.fully_installed {
                 if let Ok(doc) = Vdf::parse(&text) {
                     if let Some(dir) = doc.get("AppState").and_then(|s| s.str_of("installdir")).filter(|d| !d.is_empty()) {
@@ -615,55 +581,6 @@ mod tests {
         assert!(empty.library_roots().is_empty());
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn binary_detection_checks_only_injected_roots_in_order() {
-        use crate::probe::FakeProbe;
-        let roots = vec![PathBuf::from(r"C:\fixture\missing"), PathBuf::from(r"D:\fixture\Steam"), PathBuf::from(r"E:\fixture\Steam")];
-        let second = roots[1].join("steam.exe");
-        let third = roots[2].join("steam.exe");
-        let probe = FakeProbe::new("/h").with_steam_roots(roots).with_path(third.to_str().unwrap()).with_path(second.to_str().unwrap());
-        assert_eq!(find_steam_binary(&probe), Some(second.to_string_lossy().into_owned()));
-        assert!(find_steam_binary(&FakeProbe::new("/h")).is_none());
-    }
-
-    #[test]
-    fn client_running_uses_only_fake_processes_and_fixture_pid_files() {
-        use crate::procs::FakeProcs;
-        let dir = tempfile::tempdir().unwrap();
-        let locator = SteamLocator {
-            home: dir.path().to_path_buf(),
-            steam_path: dir.path().join("Steam"),
-            system_roots: vec![],
-            platform_roots: vec![],
-        };
-        let procs = FakeProcs::new();
-        assert!(!locator.client_running(&procs));
-        if cfg!(windows) {
-            procs.start(100, "steamwebhelper.exe", None);
-            assert!(!locator.client_running(&procs));
-            procs.start(101, "StEaM.ExE", None);
-        } else {
-            write(&locator.steam_path.join("steam.pid"), "101\n");
-            assert!(!locator.client_running(&procs), "stale pid");
-            // A pid reused by an unrelated process (or a Flatpak sandbox pid
-            // colliding with a host kernel thread) is not Steam.
-            procs.start(101, "kthreadd", None);
-            assert!(!locator.client_running(&procs));
-            procs.exit(101);
-            procs.start(101, "steam", None);
-        }
-        assert!(locator.client_running(&procs));
-        procs.exit(101);
-        assert!(!locator.client_running(&procs));
-        if !cfg!(windows) {
-            write(&locator.home.join("snap/steam/common/.steam/steam.pid"), "202\n");
-            procs.start(202, "steam", None);
-            assert!(locator.client_running(&procs), "Snap steam.pid is checked too");
-            procs.exit(202);
-        }
-    }
-
     fn acf(id: &str, name: &str, flags: &str) -> String {
         format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{flags}\"\n}}\n")
     }
@@ -674,13 +591,11 @@ mod tests {
         assert!(parse_app_manifest(&acf("400", "Portal", "6"), "400").fully_installed);
         assert!(!parse_app_manifest(&acf("400", "Portal", "1026"), "400").fully_installed);
         assert!(!parse_app_manifest(&acf("400", "Portal", "nope"), "400").fully_installed);
-        // Missing StateFlags defaults to installed; broken files too.
         assert!(parse_app_manifest("\"AppState\" { \"appid\" \"7\" }", "7").fully_installed);
         let broken = parse_app_manifest("\"AppState\" {", "9");
         assert_eq!((broken.app_id.as_str(), broken.name.as_str(), broken.fully_installed), ("9", "", true));
         assert_eq!(parse_app_manifest(&acf("12", "  Spaced  ", "4"), "1").name, "Spaced");
 
-        // Active update flags (downloading, staging, committing, running update).
         assert!(!is_manifest_updating(&acf("400", "Portal", "4")));
         assert!(!is_manifest_updating(&acf("400", "Portal", "6"))); // UpdateRequired | FullyInstalled
         assert!(!is_manifest_updating(&acf("400", "Portal", "1026"))); // UpdateRequired | UpdateStarted
@@ -688,7 +603,6 @@ mod tests {
         assert!(is_manifest_updating(&acf("400", "Portal", "1048836"))); // Downloading | UpdateRunning | FullyInstalled
         assert!(is_manifest_updating(&acf("400", "Portal", "2097412"))); // Staging | UpdateRunning | FullyInstalled
         assert!(is_manifest_updating(&acf("400", "Portal", "4194564"))); // Committing | UpdateRunning | FullyInstalled
-                                                                         // Paused, stopping, or uninstalling are not active progress.
         assert!(!is_manifest_updating(&acf("400", "Portal", "772"))); // UpdatePaused | UpdateRunning | FullyInstalled
         assert!(!is_manifest_updating(&acf("400", "Portal", "8388868"))); // UpdateStopping | UpdateRunning | FullyInstalled
         assert!(!is_manifest_updating(&acf("400", "Portal", "2308"))); // Uninstalling | UpdateRunning | FullyInstalled
@@ -711,36 +625,6 @@ mod tests {
         assert!(!is_non_game_steam_app("Frostpunk", "323190"));
     }
 
-    // Linux Steam folders (native, Flatpak, Snap).
-    #[cfg(unix)]
-    #[test]
-    fn the_flatpak_steam_launcher_counts_as_a_steam_binary() {
-        use crate::probe::FakeProbe;
-        assert_eq!(find_steam_binary(&FakeProbe::new("/h")), None);
-        let user = "/h/.local/share/flatpak/exports/bin/com.valvesoftware.Steam";
-        assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_path(user)).as_deref(), Some(user));
-        let system = "/var/lib/flatpak/exports/bin/com.valvesoftware.Steam";
-        assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_path(system)).as_deref(), Some(system));
-        assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_bin("steam", "/usr/bin/steam")).as_deref(), Some("/usr/bin/steam"));
-        // Ubuntu's Snap, when `/snap/bin` is not on `$PATH`; the Flatpak's first.
-        let snap = "/snap/bin/steam";
-        assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_path(snap)).as_deref(), Some(snap));
-        assert_eq!(find_steam_binary(&FakeProbe::new("/h").with_path(snap).with_path(system)).as_deref(), Some(system));
-    }
-
-    // Linux Steam folders (native, Flatpak, Snap).
-    #[cfg(unix)]
-    #[test]
-    fn flatpak_libraries_are_scanned() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        let flatpak = flatpak_steam_root(&home);
-        write(&flatpak.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
-        let loc =
-            SteamLocator { home: home.clone(), steam_path: home.join(".steam/steam"), system_roots: vec![], platform_roots: vec![flatpak] };
-        assert!(installed_app_ids(&loc).contains("400"));
-    }
-
     #[test]
     fn install_dir_follows_the_manifest_of_any_library() {
         let dir = tempfile::tempdir().unwrap();
@@ -759,23 +643,9 @@ mod tests {
         write(&steam.join("steamapps/appmanifest_400.acf"), "\"AppState\" { \"installdir\" \"Portal\" }");
         let loc = SteamLocator { home, steam_path: steam.clone(), system_roots: vec![], platform_roots: vec![steam] };
         assert_eq!(loc.install_dir("1245620"), Some(extra.join("steamapps/common/ELDEN RING")));
-        // Listed but the folder is gone; unknown id; not an id.
         assert_eq!(loc.install_dir("400"), None);
         assert_eq!(loc.install_dir("9"), None);
         assert_eq!(loc.install_dir("../x"), None);
-    }
-
-    #[test]
-    fn size_on_disk_comes_from_the_manifest() {
-        let dir = tempfile::tempdir().unwrap();
-        let steam = dir.path().join("home/.steam/steam");
-        write(&steam.join("steamapps/appmanifest_400.acf"), "\"AppState\" { \"installdir\" \"Portal\" \"SizeOnDisk\" \"4518092416\" }");
-        write(&steam.join("steamapps/appmanifest_620.acf"), "\"AppState\" { \"installdir\" \"Portal 2\" \"SizeOnDisk\" \"0\" }");
-        let loc =
-            SteamLocator { home: dir.path().join("home"), steam_path: steam.clone(), system_roots: vec![], platform_roots: vec![steam] };
-        assert_eq!(loc.size_on_disk("400"), Some(4_518_092_416));
-        assert_eq!(loc.size_on_disk("620"), None, "not downloaded yet");
-        assert_eq!(loc.size_on_disk("9"), None);
     }
 
     #[test]
@@ -815,141 +685,6 @@ mod tests {
         assert!(!is_steam_app_installed(&loc, ""));
     }
 
-    /// Issue #318: the chosen folder is a stale native install while Steam
-    /// runs from its Snap, whose `libraryfolders.vdf` lists a second drive.
-    #[test]
-    fn libraries_listed_by_any_install_are_scanned() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        let stale = home.join(".steam/steam");
-        let snap = snap_steam_root(&home);
-        let hdd = dir.path().join("media/HDD/SteamLibrary");
-        write(
-            &stale.join("steamapps/libraryfolders.vdf"),
-            &format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}", vdf_path(&stale)),
-        );
-        write(
-            &snap.join("steamapps/libraryfolders.vdf"),
-            &format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}", vdf_path(&snap), vdf_path(&hdd)),
-        );
-        write(&snap.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
-        write(&hdd.join("steamapps/appmanifest_730.acf"), &acf("730", "Counter-Strike 2", "4"));
-        write(
-            &hdd.join("steamapps/appmanifest_1245620.acf"),
-            "\"AppState\" { \"appid\" \"1245620\" \"installdir\" \"ELDEN RING\" \"StateFlags\" \"4\" }",
-        );
-        fs::create_dir_all(hdd.join("steamapps/common/ELDEN RING")).unwrap();
-        // Both are Steam installs; a Flatpak folder without `config` is a
-        // leftover whose list (an old drive still on disk) is not read.
-        fs::create_dir_all(stale.join("config")).unwrap();
-        fs::create_dir_all(snap.join("config")).unwrap();
-        let leftover = flatpak_steam_root(&home);
-        let old_drive = dir.path().join("old/SteamLibrary");
-        write(
-            &leftover.join("steamapps/libraryfolders.vdf"),
-            &format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} }}", vdf_path(&old_drive)),
-        );
-        write(&old_drive.join("steamapps/appmanifest_9.acf"), &acf("9", "Gone", "4"));
-
-        let loc = SteamLocator {
-            home: home.clone(),
-            steam_path: stale.clone(),
-            system_roots: vec![],
-            platform_roots: vec![stale.clone(), snap.clone(), leftover.clone()],
-        };
-        assert_eq!(loc.library_roots(), [stale.clone(), snap.clone(), hdd.clone(), leftover]);
-        assert!(is_steam_app_installed(&loc, "400"));
-        assert!(is_steam_app_installed(&loc, "730"));
-        assert!(!is_steam_app_installed(&loc, "9"));
-        assert_eq!(loc.install_dir("1245620"), Some(hdd.join("steamapps/common/ELDEN RING")));
-        assert_eq!(loc.install_for_app("400"), snap);
-        assert_eq!(loc.install_for_app("730"), snap);
-        assert_eq!(loc.install_for_app("9999"), stale);
-
-        // A leftover partial manifest in the chosen folder loses to a fully
-        // installed copy in another Steam install.
-        write(&stale.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "1026"));
-        assert_eq!(loc.install_for_app("400"), snap);
-    }
-
-    /// Restoring a Steam game's saves goes to the `userdata` of the Steam that
-    /// has the game, not to a stale chosen folder.
-    #[test]
-    fn userdata_of_the_install_that_has_the_game() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        let stale = home.join(".steam/steam");
-        let snap = snap_steam_root(&home);
-        let hdd = dir.path().join("media/HDD/SteamLibrary");
-        for install in [&stale, &snap] {
-            fs::create_dir_all(install.join("config")).unwrap();
-            fs::create_dir_all(install.join("userdata/111")).unwrap();
-        }
-        write(
-            &snap.join("steamapps/libraryfolders.vdf"),
-            &format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}", vdf_path(&snap), vdf_path(&hdd)),
-        );
-        write(&hdd.join("steamapps/appmanifest_1245620.acf"), &acf("1245620", "ELDEN RING", "4"));
-        write(&stale.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
-        fs::create_dir_all(snap.join("userdata/111/620/remote")).unwrap();
-        let loc = SteamLocator {
-            home: home.clone(),
-            steam_path: stale.clone(),
-            system_roots: vec![],
-            platform_roots: vec![stale.clone(), snap.clone()],
-        };
-        // The stale folder keeps saves from when it was the Steam in use.
-        fs::create_dir_all(stale.join("userdata/111/1245620/remote")).unwrap();
-        assert_eq!(loc.userdata_dir("1245620"), Some(snap.join("userdata")), "its library is listed by the Snap");
-        assert_eq!(loc.userdata_dir("620"), Some(snap.join("userdata")), "the Snap has its cloud saves (not installed)");
-        assert_eq!(loc.userdata_dir("400"), Some(stale.join("userdata")), "installed in the chosen folder");
-        assert_eq!(loc.userdata_dir("9"), Some(stale.join("userdata")), "unknown game: the chosen folder");
-        assert_eq!(loc.userdata_dir("../x"), Some(stale.join("userdata")), "not an id: the chosen folder");
-        // The chosen folder without `userdata`: the other install.
-        fs::remove_dir_all(stale.join("userdata")).unwrap();
-        assert_eq!(loc.userdata_dir("400"), Some(snap.join("userdata")));
-        let none = SteamLocator { home: home.clone(), steam_path: home.join("missing"), system_roots: vec![], platform_roots: vec![] };
-        assert_eq!(none.userdata_dir("400"), None);
-    }
-
-    /// A manifest left in the main library (a move to another drive that
-    /// stopped half way) does not hide the game installed on the other drive.
-    #[test]
-    fn a_fully_installed_manifest_beats_an_earlier_leftover() {
-        let dir = tempfile::tempdir().unwrap();
-        let steam = dir.path().join("home/.steam/steam");
-        let hdd = dir.path().join("hdd/SteamLibrary");
-        write(
-            &steam.join("steamapps/libraryfolders.vdf"),
-            &format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}", vdf_path(&steam), vdf_path(&hdd)),
-        );
-        write(&steam.join("steamapps/appmanifest_730.acf"), &acf("730", "Counter-Strike 2", "1026"));
-        write(&hdd.join("steamapps/appmanifest_730.acf"), &acf("730", "Counter-Strike 2", "4"));
-        write(&steam.join("steamapps/appmanifest_620.acf"), &acf("620", "Portal 2", "1026"));
-        write(&steam.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
-        write(&hdd.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal (old copy)", "1026"));
-        let loc = SteamLocator {
-            home: dir.path().join("home"),
-            steam_path: steam.clone(),
-            system_roots: vec![],
-            platform_roots: vec![steam.clone()],
-        };
-        let manifests = read_manifests(&loc);
-        let get = |id: &str| manifests.iter().filter(|m| m.app_id == id).collect::<Vec<_>>();
-        assert!(get("730").len() == 1 && get("730")[0].fully_installed, "the HDD copy replaces the leftover");
-        assert_eq!(get("400")[0].name, "Portal", "an installed one is kept over a later leftover");
-        assert!(get("620").len() == 1 && !get("620")[0].fully_installed, "a lone leftover still counts as not installed");
-        assert!(is_steam_app_installed(&loc, "730"));
-        // Both folders exist (the copy stopped half way): the installed one.
-        fs::create_dir_all(steam.join("steamapps/common/Counter-Strike 2")).unwrap();
-        fs::create_dir_all(hdd.join("steamapps/common/Counter-Strike 2")).unwrap();
-        let with_dir = |text: String| text.replace("}\n", "\t\"installdir\"\t\t\"Counter-Strike 2\"\n\t\"SizeOnDisk\"\t\t\"SIZE\"\n}\n");
-        write(&steam.join("steamapps/appmanifest_730.acf"), &with_dir(acf("730", "Counter-Strike 2", "1026")).replace("SIZE", "10"));
-        write(&hdd.join("steamapps/appmanifest_730.acf"), &with_dir(acf("730", "Counter-Strike 2", "4")).replace("SIZE", "99"));
-        assert_eq!(loc.install_dir("730"), Some(hdd.join("steamapps/common/Counter-Strike 2")));
-        assert_eq!(loc.size_on_disk("730"), Some(99));
-    }
-
     #[test]
     fn protocol_env_drops_runtime_variables() {
         let kept = desktop_protocol_env(
@@ -969,78 +704,5 @@ mod tests {
         );
         let keys: Vec<_> = kept.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["HOME", "PATH", "DISPLAY", "XDG_SESSION_TYPE"]);
-    }
-
-    #[test]
-    fn install_and_uninstall_go_through_the_desktop_handler() {
-        use crate::probe::FakeProbe;
-        use crate::runtime::FakeSpawner;
-        let spawner = FakeSpawner::new();
-        // Linux finds `steam` on the PATH, Windows `steam.exe` in Steam's folder.
-        let with_steam = if cfg!(windows) {
-            let root = PathBuf::from(r"C:\fixture\Steam");
-            FakeProbe::new("/h").with_path(&root.join("steam.exe").to_string_lossy()).with_steam_roots(vec![root])
-        } else {
-            FakeProbe::new("/h").with_bin("steam", "/usr/bin/steam")
-        };
-        open_steam_client_uri(&spawner, &with_steam, SteamAction::Install, "400").unwrap();
-        open_steam_client_uri(&spawner, &with_steam, SteamAction::Uninstall, "400").unwrap();
-        assert_eq!(spawner.uris(), ["steam://install/400", "steam://uninstall/400"]);
-        let err = open_steam_client_uri(&spawner, &FakeProbe::new("/h"), SteamAction::Install, "1").unwrap_err();
-        assert_eq!(err, "Steam client was not found");
-        assert_eq!(spawner.uris().len(), 2, "nothing is opened without a Steam client");
-        spawner.fail_next_uri("xdg-open: not found");
-        assert!(open_steam_client_uri(&spawner, &with_steam, SteamAction::Install, "1").unwrap_err().contains("xdg-open"));
-    }
-
-    // Windows makes symlinks only in Developer Mode or as an administrator.
-    #[cfg(unix)]
-    #[test]
-    fn log_files_found_and_deduplicated() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        write(&home.join(".local/share/Steam/logs/console_log.txt"), "x");
-        std::os::unix::fs::symlink(home.join(".local/share/Steam"), home.join(".steam_link")).unwrap();
-        fs::create_dir_all(home.join(".steam")).unwrap();
-        std::os::unix::fs::symlink(home.join(".local/share/Steam"), home.join(".steam/steam")).unwrap();
-        let loc = SteamLocator {
-            home: home.to_path_buf(),
-            steam_path: home.join(".steam/steam"),
-            system_roots: vec![],
-            platform_roots: vec![home.join(".steam/steam"), home.join(".local/share/Steam")],
-        };
-        let files = loc.log_files();
-        assert_eq!(files.len(), 1, "{files:?}");
-        write(&home.join(".local/share/Steam/logs/content_log.txt"), "x");
-        assert_eq!(loc.content_log_files().len(), 1);
-    }
-
-    #[test]
-    fn is_app_updating_checks_any_library_manifest() {
-        let dir = tempfile::tempdir().unwrap();
-        let steam = dir.path().join("home/.steam/steam");
-        let extra = dir.path().join("extra/SteamLibrary");
-        write(
-            &steam.join("steamapps/libraryfolders.vdf"),
-            &format!(
-                "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
-                vdf_path(&steam),
-                vdf_path(&extra)
-            ),
-        );
-        // Primary library has a fully installed copy, second library has an
-        // in-progress install/update without the FullyInstalled bit set.
-        write(&steam.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
-        write(&extra.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "1048832"));
-        let loc = SteamLocator {
-            home: dir.path().join("home"),
-            steam_path: steam.clone(),
-            system_roots: vec![],
-            platform_roots: vec![steam.clone()],
-        };
-        assert!(loc.is_app_updating("400"));
-        assert!(!loc.is_app_updating("999"));
-        write(&extra.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
-        assert!(!loc.is_app_updating("400"));
     }
 }

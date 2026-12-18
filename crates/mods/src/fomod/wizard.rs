@@ -36,30 +36,23 @@ pub struct PluginView {
     pub state: PluginType,
     pub selected: bool,
     /// False when the user cannot change it: required, not usable, or in a
-    /// group that takes all. `Wizard::select` can still refuse a change that
-    /// would break the group's rule.
+    /// group that takes all.
     pub enabled: bool,
 }
 
 pub struct Wizard {
     installer: Installer,
     file_state: Box<dyn Fn(&str) -> FileState + Send>,
-    /// Answers of `file_state`, which cannot change while the wizard is open.
     file_cache: Mutex<HashMap<String, FileState>>,
     previous: Option<FomodChoices>,
-    /// `[step][group][plugin]`, for every step of the installer.
     picked: Vec<Vec<Vec<bool>>>,
-    /// Steps whose defaults were already applied.
     started: Vec<bool>,
-    /// Indexes of the steps shown, in order; the last is the current one.
     path: Vec<usize>,
-    /// Set by the selected plugins of the steps on `path`.
     flags: Flags,
 }
 
 impl Wizard {
     /// `file_state` answers `fileDependency` (`Skyrim.esm`, `SKSE/…`).
-    /// `previous` preselects the options of an earlier run by name.
     pub fn new(installer: Installer, file_state: Box<dyn Fn(&str) -> FileState + Send>, previous: Option<&FomodChoices>) -> Wizard {
         let picked = installer.steps.iter().map(|s| s.groups.iter().map(|g| vec![false; g.plugins.len()]).collect()).collect();
         let started = vec![false; installer.steps.len()];
@@ -232,7 +225,7 @@ impl Wizard {
     /// The copies the choices make, lowest priority first: the required
     /// files, the files of the options picked in the steps shown (plus those
     /// that install regardless), then the conditional installs the flags
-    /// satisfy. Call it once the last step is reached.
+    /// satisfy.
     pub fn files(&self) -> Vec<CopyRule> {
         let mut items: Vec<&FileItem> = self.installer.required.iter().collect();
         for &si in &self.path {
@@ -308,8 +301,6 @@ impl Wizard {
         self.settle();
     }
 
-    /// Sets the defaults of a step shown for the first time: what the earlier
-    /// run picked when the names match, else the types' suggestions.
     fn start_step(&mut self, si: usize) {
         let name = self.installer.steps[si].name.clone();
         let earlier = self.previous.as_ref().and_then(|p| p.steps.iter().find(|s| s.step == name)).cloned();
@@ -332,8 +323,6 @@ impl Wizard {
         }
     }
 
-    /// Applies what locks the current step's options (types that changed with
-    /// the flags) until it stops changing.
     fn settle(&mut self) {
         self.recompute_flags();
         let Some(si) = self.current() else { return };
@@ -391,7 +380,6 @@ impl Wizard {
     }
 }
 
-/// Options the user cannot toggle.
 fn is_locked(kind: GroupKind, state: PluginType) -> bool {
     kind == GroupKind::SelectAll || matches!(state, PluginType::Required | PluginType::NotUsable)
 }

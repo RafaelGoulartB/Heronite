@@ -7,7 +7,6 @@ description = "Metadata sources the community writes: manifest, package, sandbox
 
 [dependencies]
 heronite-data = { path = "../data" }
-heronite-platform = { path = "../platform" }
 # Ids, safe zips, atomic installs and lists, shared with the desktop themes.
 heronite-package = { path = "../package" }
 heronite-metadata = { path = "../metadata" }
@@ -16,24 +15,23 @@ heronite-metadata = { path = "../metadata" }
 heronite-images = { path = "../images" }
 # The sandbox (QuickJS) every call of a script runs in.
 heronite-ext-runtime = { path = "../ext-runtime" }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-anyhow = "1"
-log = "0.4"
-parking_lot = "0.12"
-url = "2"
-rquickjs = { version = "=0.14.0", default-features = false, features = ["std"] }
-toml = "0.8"
-zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-sha2 = "0.10"
-semver = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+parking_lot = { workspace = true }
+url = { workspace = true }
+rquickjs = { workspace = true }
+toml = { workspace = true }
+zip = { workspace = true }
+sha2 = { workspace = true }
+semver = { workspace = true }
 # `[ids] pattern`: checked through its syntax tree, then matched.
-regex = "1"
-regex-syntax = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+regex = { workspace = true }
+regex-syntax = { workspace = true }
+chrono = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }
 
 [features]
 # Opt-in tests against the real services (`tests/live.rs`): built only

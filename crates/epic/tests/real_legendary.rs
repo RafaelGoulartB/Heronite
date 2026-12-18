@@ -1,9 +1,4 @@
-//! Opt-in checks against the real legendary and the real Epic account
-//! (READ-ONLY commands: `list`, `info`). Needs a data folder whose
-//! `legendaryConfig` is a symlink to the real one (legendary rotates its login
-//! token, so it must never run on a copy). Built only with
-//! `--features manual-tests`:
-//!
+//! Opt-in, read-only checks against the real legendary and Epic account; `legendaryConfig` must be a symlink to the real one.
 //! `HERONITE_EPIC_FIXTURE=/tmp/heronite-fixture-epic cargo test -p heronite-epic --features manual-tests --test real_legendary -- --nocapture`
 
 use heronite_data::DataPaths;
@@ -31,7 +26,6 @@ fn account_library_refresh_and_info() {
     assert!(r.games > 0);
     println!("updates available: {:?}", library::updates_available(&data_paths));
 
-    // An owned game that is not installed: sizes come from the manifest.
     let games = library::build_library(&data_paths);
     let game = games.iter().find(|g| g["is_installed"] == false && g["install"]["is_dlc"] == false).expect("a game that is not installed");
     let app = game["app_name"].as_str().unwrap();
@@ -39,7 +33,6 @@ fn account_library_refresh_and_info() {
     println!("{app}: download {} disk {} dlc {}", i.download_size(), i.disk_size(), i.owned_dlc().len());
     assert!(i.download_size() > 0.);
 
-    // The legendary API overrides (and SDL of a game that has any).
     match info::game_override(&data_paths) {
         Ok(over) => {
             let with_sdl = over["sdl_config"].as_object().and_then(|m| m.keys().next().cloned());

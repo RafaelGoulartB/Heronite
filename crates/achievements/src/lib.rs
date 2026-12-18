@@ -2,10 +2,6 @@
 //! on this PC), GOG and Epic (the signed-in accounts) and RetroAchievements
 //! (ROMs, with the user's account), and the trophies RPCS3, shadPS4 and
 //! Xenia keep of console games.
-//!
-//! The app keeps its own copy of them (`store`), merged so it only grows
-//! (`merge`): history survives a store going away, a reinstall or a new PC.
-//! Every function here is blocking; the app calls them from worker threads.
 
 pub mod accounts;
 pub mod emulators;

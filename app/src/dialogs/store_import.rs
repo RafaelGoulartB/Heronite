@@ -1,7 +1,3 @@
-//! "Import game" for GOG and Amazon Games: pick one of the owned, not
-//! installed games; the caller then opens the install dialog in import mode
-//! for it.
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,7 +20,6 @@ pub struct StoreImportPicker {
     /// Chosen game (read by the host after `DialogEvent::Close`).
     pub picked: Option<Value>,
     console_list: crate::console::list::ListNav,
-    /// Console mode: search typed on the on-screen keyboard.
     console_query: String,
     layer: crate::console::Layer,
 }
@@ -35,7 +30,6 @@ fn title_of(g: &Value) -> String {
     g.get("title").and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The store's games that are not installed, by title.
 fn importable(paths: &DataPaths, store: Store) -> Vec<Value> {
     let mut list = match store {
         Store::Gog => heronite_gog::library::not_installed(paths),

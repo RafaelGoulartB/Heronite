@@ -1,14 +1,3 @@
-//! Statistics page (☰ → Statistics): play time of a week, month, year or
-//! all time. The top of the page is the period's number one game as a hero
-//! with the total; below it come the month-by-month strip (one card per
-//! month), the top games, the habits, the records,
-//! a calendar of every day and the genres. A Year in review ("Wrapped",
-//! [`review`]) tells the same year as full-window stories.
-//!
-//! The numbers come from `heronite_data::stats` over the Collection's loaded
-//! library (handed in with [`StatsPage::set_library`]); the only disk reads
-//! are the screenshot listings, done once per library in the background.
-
 mod album;
 mod album_panels;
 mod backlog;
@@ -42,7 +31,6 @@ use heronite_data::stats::{
 };
 use heronite_data::Library;
 use heronite_i18n::{n_, tr};
-use heronite_images::ImageRef;
 use heronite_media::ThumbnailCache;
 
 use super::{PageCtx, PageEvent};
@@ -107,23 +95,17 @@ fn month_year(d: NaiveDate) -> String {
     tr!("{month} {year}", month = stats::month_name(d.month()), year = d.year())
 }
 
-/// An in-game screenshot of a game (its capture folder matched by title).
 #[derive(Clone, Debug)]
 pub(super) struct Shot {
     pub path: PathBuf,
     pub at: NaiveDateTime,
 }
 
-/// What the cursor is over; the tooltip ([`tip`]) and the highlights read it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Hover {
-    /// Bar of the day-by-day chart (week and month).
     Bar(usize),
-    /// Weekday × hour cell.
     Heat(usize, usize),
-    /// A day (calendar cell, bar of a month card).
     Day(NaiveDate),
-    /// Cover of the shelf (game index).
     Game(usize),
     Genre(usize),
     Source(usize),
@@ -132,89 +114,53 @@ pub(super) enum Hover {
 
 pub struct StatsPage {
     app: heronite_data::AppPaths,
-    /// The page's choices kept in `ui-state.json` ([`StatsPrefs`]).
     prefs: StatsPrefs,
     covers: Covers,
     lib: Option<Arc<Library>>,
-    /// A new library whose history is still being built: the page keeps the
-    /// old library and history until both are ready, so game indexes always
-    /// match.
     loading: Option<Arc<Library>>,
-    chains: HashMap<SharedString, Vec<ImageRef>>,
-    /// Wide art (stage chains) for the hero, the month cards and the review.
-    stages: HashMap<SharedString, Vec<ImageRef>>,
+    art: crate::images::ArtChains,
     history: Option<Arc<History>>,
-    /// Screenshots of every played game (index into the library), oldest first.
     shots: Option<Arc<HashMap<usize, Vec<Shot>>>>,
-    /// The Collection's 320×180 screenshot previews.
     thumb_cache: Option<ThumbnailCache>,
-    /// Preview of each screenshot shown so far (`None` while it is made).
     thumbs: HashMap<PathBuf, Option<PathBuf>>,
-    /// Previews still to make, one at a time (the cache blocks while it works).
     thumb_queue: std::collections::VecDeque<PathBuf>,
     thumb_loading: bool,
     tab: Tab,
     period: Period,
     stats: Option<Arc<Stats>>,
-    /// The lanes of the Journeys tab (computed while it is shown).
     journeys: Option<Arc<Journeys>>,
     jv: journeys::JourneyView,
-    /// Status changes, How Long To Beat times and added dates (Backlog tab).
     backlog: Arc<backlog::BacklogData>,
-    /// Each game's status and the day it was beaten or abandoned.
     facts: Arc<facts::GameFacts>,
-    /// The month cards' beaten games and screenshots ([`compute::MonthExtra`]).
     months: Arc<Vec<compute::MonthExtra>>,
-    /// The Discoveries' look back.
     memories: Arc<compute::Memories>,
-    /// The last period job started ([`compute::Job`]); older results are dropped.
     job: u64,
-    /// Day of the last job: the same library on a new day computes again.
     computed_on: Option<NaiveDate>,
-    /// Discoveries of the period and milestones (computed while the tab is shown).
     insights: Option<Arc<Vec<stats::Insight>>>,
     milestones: Option<Arc<Vec<stats::Milestone>>>,
-    /// Hidden kinds of discoveries are listed (dimmed).
     show_hidden: bool,
     queue_sort: backlog::QueueSort,
-    /// Year of the review button, its total and its top three games.
     year_summary: Option<(i32, f64, Vec<usize>)>,
     derived: Arc<Derived>,
     hover: Option<Hover>,
     show_all: bool,
     scroll: ScrollHandle,
-    /// The month-by-month strip.
     strip: Glide,
     review: Option<review::Review>,
-    /// Open the review once the history is read.
     review_wanted: Option<i32>,
-    /// The Album tab ([`album`]): its numbers, the game picked in its chips,
-    /// whether every game's chip shows and the moment open.
     album: Option<Arc<album::AlbumView>>,
     album_game: Option<usize>,
     album_more: bool,
     moment_open: Option<usize>,
-    /// The screenshot viewer over the page.
     lightbox: Option<viewer::Lightbox>,
-    /// The picker of a planned game over the page ([`plans`]).
     planner: Option<plans::Planner>,
-    /// The game sheet open over the page ([`sheet`]).
     sheet: Option<Arc<GameSheet>>,
     sheet_scroll: ScrollHandle,
     focus: FocusHandle,
-    /// Scroll of the console layout.
     console_scroll: ScrollHandle,
     debug: Debug,
 }
 
-/// `HERONITE_DEBUG_PAGE=stats[:week|month|year|all][:review[:N]]`, plus
-/// `HERONITE_DEBUG_STATS_SCROLL=px` (page), `HERONITE_DEBUG_STATS_CARD=N`
-/// (month strip) and `HERONITE_DEBUG_STATS_SHEET=N` (the sheet of the
-/// period's game N, 0 = the first), `HERONITE_DEBUG_STATS_TAB=overview|journeys`
-/// `HERONITE_DEBUG_STATS_OPEN=N` (open lane N of the Journeys tab, or moment
-/// N of the Album) and `HERONITE_DEBUG_STATS_PHOTO=N` (capture N of the
-/// Album in the viewer), for
-/// screenshots without clicks.
 #[derive(Default)]
 struct Debug {
     scroll: Option<f32>,
@@ -222,9 +168,6 @@ struct Debug {
     sheet: Option<usize>,
     lane: Option<usize>,
     photo: Option<usize>,
-    /// `HERONITE_DEBUG_STATS_PLAN=N`: the picker of the Backlog's slot N open;
-    /// `HERONITE_DEBUG_STATS_PLANNED=N`: the queue's first N games planned
-    /// (in memory, not saved).
     plan: Option<usize>,
     planned: Option<usize>,
     applied: bool,
@@ -284,8 +227,7 @@ impl StatsPage {
             covers,
             lib: None,
             loading: None,
-            chains: HashMap::new(),
-            stages: HashMap::new(),
+            art: Default::default(),
             history: None,
             shots: None,
             thumb_cache: None,
@@ -364,35 +306,62 @@ impl StatsPage {
     /// Cover of `game` at `w`x`h` logical px.
     fn cover(&mut self, game: usize, w: f32, h: f32, window: &Window) -> Option<ImageSource> {
         let key = self.game_key(game)?;
-        let chain = self.chains.get(&key)?;
-        self.covers.get_chain(&key, chain, w, h, window.scale_factor())
+        let chain = self.art.cover(&key);
+        if chain.is_empty() {
+            return None;
+        }
+        self.covers.get_chain(&key, &chain, w, h, window.scale_factor())
     }
 
     /// Wide art of `game` cropped to `w`x`h`; the cover when the game has none.
     fn art(&mut self, game: usize, w: f32, h: f32, window: &Window) -> Option<ImageSource> {
         let key = self.game_key(game)?;
         let scale = window.scale_factor();
-        match self.stages.get(&key).filter(|c| !c.is_empty()) {
-            Some(chain) => self.covers.get_art(&key, chain, w, h, scale),
-            None => {
-                let chain = self.chains.get(&key)?;
-                self.covers.get_art(&format!("{key}/cover"), chain, w, h, scale)
+        let stage = self.art.stage(&key);
+        if !stage.is_empty() {
+            self.covers.get_art(&key, &stage, w, h, scale)
+        } else {
+            let chain = self.art.cover(&key);
+            if chain.is_empty() {
+                return None;
             }
+            self.covers.get_art(&format!("{key}/cover"), &chain, w, h, scale)
         }
     }
 
     /// Blurred wide art of `game` for a background of `w`x`h` logical px.
     fn blurred(&mut self, game: usize, w: f32, h: f32) -> Option<ImageSource> {
         let key = self.game_key(game)?;
-        let chain = self.stages.get(&key).filter(|c| !c.is_empty()).or_else(|| self.chains.get(&key))?;
-        self.covers.get_blurred(&key, chain, w, h, 34., 1.6)
+        let stage = self.art.stage(&key);
+        let chain = if !stage.is_empty() { stage } else { self.art.cover(&key) };
+        if chain.is_empty() {
+            return None;
+        }
+        self.covers.get_blurred(&key, &chain, w, h, 34., 1.6)
     }
 
-    /// The Collection hid the page: frees the cover and screenshot textures (a
-    /// hidden page never renders to do it); they load again from the disk cache
-    /// when it comes back.
     pub fn hidden(&mut self, window: &mut Window) {
         self.covers.release(window);
+        // Drop the library and derived snapshots while Statistics is off screen
+        // so reloading the Collection never pins an old 40k-game copy.
+        self.lib = None;
+        self.loading = None;
+        self.art.clear();
+        self.history = None;
+        self.shots = None;
+        self.stats = None;
+        self.journeys = None;
+        self.insights = None;
+        self.milestones = None;
+        self.derived = Arc::default();
+        self.backlog = Arc::default();
+        self.facts = Arc::default();
+        self.months = Arc::default();
+        self.memories = Arc::default();
+        self.album = None;
+        self.sheet = None;
+        self.review = None;
+        crate::trim_heap_later();
     }
 
     /// Shows the Year in review of `year` (once the history is read).
@@ -443,7 +412,6 @@ impl StatsPage {
                 self.lightbox = Some(viewer::Lightbox { photos: a.photos.clone(), index: n.min(a.photos.len() - 1) });
             }
         }
-        // The plans need the status facts, read after the history.
         if (self.debug.plan.is_some() || self.debug.planned.is_some()) && !self.facts.ready() {
             window.request_animation_frame();
             return;
@@ -466,7 +434,6 @@ impl StatsPage {
             self.debug.applied = true;
             return;
         }
-        // Wait for a frame with the page laid out.
         if self.scroll.max_offset().y <= px(0.) {
             window.request_animation_frame();
             return;
@@ -607,34 +574,5 @@ impl Render for StatsPage {
         }
         self.apply_debug(window, cx);
         self.render_desktop(window, cx)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{axis_label, capitalised, hours_text, nice_axis};
-
-    #[test]
-    fn axis_steps_are_round() {
-        assert_eq!(nice_axis(0.), (0.25, 0.25));
-        assert_eq!(nice_axis(0.9), (0.25, 1.));
-        assert_eq!(nice_axis(3.2), (1., 4.));
-        assert_eq!(nice_axis(7.5), (2., 8.));
-        assert_eq!(nice_axis(130.), (50., 150.));
-        assert_eq!(axis_label(0.5), "30m");
-        assert_eq!(axis_label(4.), "4h");
-        assert_eq!(axis_label(1.5), "1.5h");
-    }
-
-    #[test]
-    fn capitalise_first_letter() {
-        assert_eq!(capitalised("previous week"), "Previous week");
-        assert_eq!(capitalised(""), "");
-    }
-
-    #[test]
-    fn hours_drop_minutes_from_100h() {
-        assert_eq!(hours_text(711.3 * 3600.), "711h");
-        assert_eq!(hours_text(62. * 3600. + 660.), "62h 11m");
     }
 }

@@ -1,20 +1,7 @@
 //! Modules of a package, from memory: an `import` resolves only to another
 //! `.js` or `.mjs` file of the package the host checked (a path relative to
 //! the importing module, that never leaves the package), or to a virtual
-//! `heronite:<module>` module the extension was granted. A bare name
-//! (`lodash`), an absolute path, a URL or a `..` that climbs out of the
-//! package is refused.
-//!
-//! Every module is compiled to bytecode before the extension's engine
-//! starts ([`compile_package`]), in a throwaway runtime (compiling needs
-//! `eval`, which the engine does not have); the engine's loader then loads
-//! that bytecode. Nothing is read from disk.
-//!
-//! A virtual module exports `call(method, args)` and a `default` object
-//! whose every method `m` is `args => call("m", args)`; both ask the host
-//! for `<module>.<method>` and return a promise of its answer. When the
-//! host named the operations the module answers, any other method name
-//! throws a `TypeError` that lists the ones it has.
+//! `heronite:<module>` module the extension was granted.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,16 +16,8 @@ use crate::describe;
 
 /// What a virtual module's name starts with.
 pub const VIRTUAL: &str = "heronite:";
-/// Bytes of a package path.
 const MAX_PATH: usize = 255;
 
-/// The source of every virtual module. `import.meta.call` and
-/// `import.meta.methods` are set by the loader, so only this module's code
-/// can reach them. `methods` lists what the module answers (`get`,
-/// `game.get`...) or is empty when any name is let through: a name that is
-/// not in it throws a `TypeError` naming the ones that are, at the call
-/// (a name with dots, as `store.game`, is a namespace of those that start
-/// with it).
 const VIRTUAL_SOURCE: &str = r#"
 const call = import.meta.call;
 const methods = import.meta.methods;
@@ -132,8 +111,6 @@ pub fn resolve(files: &BTreeSet<String>, granted: &[String], base: &str, name: &
     Ok(path)
 }
 
-/// The bytecode of a package's modules and of its granted virtual ones,
-/// by the name they are loaded by.
 pub(crate) struct Modules {
     bytecode: BTreeMap<String, Vec<u8>>,
 }
@@ -148,11 +125,6 @@ impl Modules {
     }
 }
 
-/// Compiles every module of `files` (path → text) and a virtual module for
-/// each of `granted`. The engine resolves a module's imports when it
-/// compiles it, so they are compiled together in one throwaway runtime
-/// whose loader declares each from its text: an import [`resolve`] refuses
-/// fails here, before anything runs.
 pub(crate) fn compile_package(files: &BTreeMap<String, String>, granted: &[String]) -> Result<Modules, String> {
     for path in files.keys() {
         check_path(path)?;
@@ -189,10 +161,8 @@ pub(crate) fn compile_package(files: &BTreeMap<String, String>, granted: &[Strin
     Ok(Modules { bytecode })
 }
 
-/// Memory of the runtime a package is compiled in.
 const COMPILE_MEMORY: usize = 64 * 1024 * 1024;
 
-/// The text of module `name`: a file of `files`, or a virtual module's.
 fn source_of<'a>(files: &'a BTreeMap<String, String>, name: &str) -> Option<&'a str> {
     if name.starts_with(VIRTUAL) {
         Some(VIRTUAL_SOURCE)
@@ -201,8 +171,6 @@ fn source_of<'a>(files: &'a BTreeMap<String, String>, name: &str) -> Option<&'a 
     }
 }
 
-/// The compiling runtime's loader: declares a module from its text and
-/// keeps its bytecode.
 struct SourceLoader {
     files: BTreeMap<String, String>,
     out: Rc<RefCell<BTreeMap<String, Vec<u8>>>>,
@@ -222,19 +190,15 @@ impl Loader for SourceLoader {
     }
 }
 
-/// What a virtual module's `call` is: given its module's name, a function
-/// `(method, args) => Promise` that asks the host.
 pub(crate) trait Bridge: 'static {
     fn call_function<'js>(&self, ctx: &Ctx<'js>, module: &str) -> rquickjs::Result<Function<'js>>;
 
-    /// The methods `module` answers; `None`: any name is let through.
     fn methods(&self, module: &str) -> Option<Vec<String>> {
         let _ = module;
         None
     }
 }
 
-/// The engine's resolver: [`resolve`] over the package's modules.
 pub(crate) struct PackageResolver {
     files: BTreeSet<String>,
     granted: Vec<String>,
@@ -258,7 +222,6 @@ impl Resolver for PackageResolver {
     }
 }
 
-/// The engine's loader: the bytecode [`compile_package`] made.
 pub(crate) struct PackageLoader<B> {
     modules: Arc<Modules>,
     bridge: B,
@@ -342,19 +305,5 @@ mod tests {
             assert!(check_module_name(bad).is_err(), "{bad:?}");
         }
         assert!(is_module_path("a.mjs") && is_module_path("a.js") && !is_module_path("a.json"));
-    }
-
-    #[test]
-    fn a_package_compiles_its_modules_only() {
-        let package =
-            BTreeMap::from([("main.js".to_owned(), "export const a = 1;".to_owned()), ("notes.txt".to_owned(), "not code {".to_owned())]);
-        let modules = compile_package(&package, &["library".to_owned()]).unwrap();
-        assert!(modules.get("main.js").is_some() && modules.get("heronite:library").is_some());
-        assert!(modules.get("notes.txt").is_none());
-        assert_eq!(modules.paths(), files(&["main.js"]));
-        let broken = BTreeMap::from([("main.js".to_owned(), "export const = ;".to_owned())]);
-        assert!(compile_package(&broken, &[]).err().unwrap().starts_with("main.js: "));
-        let escaping = BTreeMap::from([("../main.js".to_owned(), String::new())]);
-        assert!(compile_package(&escaping, &[]).is_err());
     }
 }

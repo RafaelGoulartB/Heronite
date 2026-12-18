@@ -1,7 +1,3 @@
-//! The first view: the three cards (your games, your look, while you play)
-//! and the tips to discover later. Each step not settled yet offers "Not
-//! used"; a step marked so shows it dimmed, with "Undo".
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{presets, Corners, StartView};
@@ -18,12 +14,9 @@ use crate::theme;
 use crate::ui::controls::{button_sm, toggle, ButtonKind};
 use crate::ui::icon;
 
-/// Height of the pictures on top of the cards.
 const VISUAL_H: f32 = 150.;
-/// Width the pictures are drawn at (a card is about this wide plus padding).
 const VISUAL_W: f32 = 340.;
 
-/// A card: picture on top, title, then its rows.
 fn card(id: &'static str, visual: impl IntoElement, title: SharedString, trailing: Option<Div>, rows: Vec<AnyElement>) -> Stateful<Div> {
     div()
         .id(id)
@@ -56,7 +49,6 @@ fn card(id: &'static str, visual: impl IntoElement, title: SharedString, trailin
         )
 }
 
-/// A row of a card: icon, label, and what goes on the right.
 fn line(ic: Icon, label: impl Into<SharedString>, right: impl IntoElement) -> Div {
     div()
         .flex()
@@ -75,7 +67,6 @@ fn dim(text: impl Into<SharedString>) -> Div {
     div().text_size(px(12.5)).text_color(theme::text_dim()).child(text.into())
 }
 
-/// A small text that acts ("Not used", "Undo"), dim until hovered.
 fn text_link(id: impl Into<ElementId>, text: &'static str) -> Stateful<Div> {
     div()
         .id(id)
@@ -87,7 +78,6 @@ fn text_link(id: impl Into<ElementId>, text: &'static str) -> Stateful<Div> {
         .child(text)
 }
 
-/// The picture of a card, cut to its height (wider boards show their top).
 fn framed(picture: Div) -> Div {
     div().absolute().top(px(10.)).left_0().right_0().flex().justify_center().child(picture)
 }
@@ -109,10 +99,6 @@ impl OnboardingDialog {
             .child(self.render_tips(cx))
     }
 
-    /// The right side of a counted step's row: `control` with "Not used"
-    /// beside it (after it with `link_after`) until the step is done, or
-    /// "Not used · Undo" once marked so. A click on a link stays on it (the
-    /// row or the card may have their own).
     fn settled(&self, step: Step, control: AnyElement, link_after: bool, cx: &mut Context<Self>) -> Div {
         let f = &self.facts;
         let id = |what: &str| SharedString::from(format!("onb-{what}-{}", step.id()));
@@ -138,7 +124,6 @@ impl OnboardingDialog {
         }
     }
 
-    /// A source of the games card: its games, or a hint until it brings some.
     fn source_line(&self, step: Step, hint: &'static str, cx: &mut Context<Self>) -> AnyElement {
         let f = &self.facts;
         let control = match (f.count_line(step), f.found_line(step)) {
@@ -189,9 +174,6 @@ impl OnboardingDialog {
         .on_click(cx.listener(|this, _, _, cx| this.open(View::Games, cx)))
     }
 
-    /// The other launchers (Heroic, Lutris and more; Heroic and Playnite on Windows):
-    /// the games brought in from them, and a click to Settings → Other
-    /// launchers.
     fn launchers_line(&self, cx: &mut Context<Self>) -> AnyElement {
         let n: usize = crate::services::launcher_imports(cx).read(cx).in_collection.values().sum();
         let right = if n > 0 {
@@ -260,7 +242,6 @@ impl OnboardingDialog {
         .on_click(cx.listener(|this, _, _, cx| this.open(View::Look, cx)))
     }
 
-    /// A row of the third card that a click switches.
     fn switch_line(&self, step: Step, label: impl Into<SharedString>, extra: Option<Div>, cx: &mut Context<Self>) -> AnyElement {
         let on = self.facts.is_done(step);
         let control = toggle(SharedString::from(format!("onb-sw-{}", step.id())), on, false).into_any_element();
@@ -390,7 +371,6 @@ impl OnboardingDialog {
     }
 }
 
-/// "Proton-CachyOS-latest" → "Proton-CachyOS", to fit the row.
 fn short_proton(name: &str) -> String {
     name.strip_suffix("-latest").unwrap_or(name).to_owned()
 }

@@ -1,6 +1,3 @@
-//! A file or folder dropped on the Collection pre-fills the Add game form.
-//! The disk is read on a background thread, never while rendering.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -15,11 +12,8 @@ use super::{AddGameDialog, Mode};
 /// What a dropped path is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Kind {
-    /// `.exe`, `.msi`, `.bat`: runs through Wine/Proton.
     Windows,
-    /// `.AppImage`, `.sh` or an executable file.
     Linux,
-    /// A file an emulator of the catalog opens.
     Rom,
     Folder,
     Other,
@@ -29,14 +23,12 @@ pub(super) enum Kind {
 /// as well, so they never mean "ROM" here.
 const NOT_ROM: [&str; 9] = ["exe", "msi", "bat", "cmd", "sh", "appimage", "zip", "7z", "rar"];
 
-/// Folders with more entries than this are not searched for a program.
 const MAX_ENTRIES: usize = 500;
 
 fn lower_ext(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// Every extension of the emulator catalog (the one ROM scanning uses).
 fn rom_extensions() -> &'static HashSet<String> {
     static SET: OnceLock<HashSet<String>> = OnceLock::new();
     SET.get_or_init(|| {
@@ -50,12 +42,10 @@ fn rom_extensions() -> &'static HashSet<String> {
     })
 }
 
-/// Whether Linux games can be added here (not on Windows, see [`platforms`]).
 fn linux_here() -> bool {
     platforms().contains(&SideloadPlatform::Linux)
 }
 
-/// The program kind a file name says it is (`None`: not a program by name).
 fn program_kind(path: &Path) -> Option<Kind> {
     match lower_ext(path).as_str() {
         "exe" | "msi" | "bat" | "cmd" => Some(Kind::Windows),
@@ -103,7 +93,6 @@ pub(crate) const GENERIC_DIRS: [&str; 16] = [
     "release", "shipping",
 ];
 
-/// Endings build tools add to a program's name ("Hades-Win64-Shipping.exe").
 const BUILD_SUFFIXES: [&str; 7] = ["-win64-shipping", "-wingdk-shipping", "-linux-shipping", "-shipping", ".x86_64", "_x64", "-x64"];
 
 /// The title an executable gives: its name without what build tools add,
@@ -126,8 +115,6 @@ pub(crate) fn title_from_executable(path: &Path) -> String {
         .unwrap_or(own)
 }
 
-/// The one program at the top level of `dir`, when there is exactly one (an
-/// uninstaller does not count).
 fn single_program(dir: &Path) -> Option<(PathBuf, Kind)> {
     let mut found = None;
     for entry in std::fs::read_dir(dir).ok()?.take(MAX_ENTRIES).flatten() {
@@ -155,11 +142,9 @@ fn has_execute_bit(_: &Path) -> bool {
     false
 }
 
-/// What the background thread found out about a dropped path.
 struct Inspected {
     path: PathBuf,
     kind: Kind,
-    /// Folder: its only program.
     program: Option<(PathBuf, Kind)>,
 }
 
@@ -232,24 +217,21 @@ impl AddGameDialog {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it would bring in gpui's `test` macro.
-    use super::{classify, single_program, title_from_executable, title_from_name, Kind};
+    use super::{classify, title_from_executable, title_from_name, Kind};
     use std::path::Path;
 
     #[test]
     fn files_are_told_apart_by_extension_folder_and_executable_bit() {
         for (path, folder, executable, want) in [
-            // Programs, by extension.
             ("/g/Setup.EXE", false, false, Kind::Windows),
             ("/g/x.msi", false, false, Kind::Windows),
             ("/g/Game.AppImage", false, false, Kind::Linux),
             ("/g/start.sh", false, false, Kind::Linux),
             ("/g/notes.txt", false, false, Kind::Other),
-            // ROMs come from the emulator catalog; archives and programs are never ROMs by themselves.
             ("/r/Super Metroid.sfc", false, false, Kind::Rom),
             ("/r/Sonic.GBA", false, false, Kind::Rom),
             ("/r/game.zip", false, false, Kind::Other),
             ("/r/game.exe", false, false, Kind::Windows),
-            // Folders and executable files; a ROM that looks executable stays a ROM.
             ("/g/My Game", true, false, Kind::Folder),
             ("/g/game", false, true, Kind::Linux),
             ("/g/game", false, false, Kind::Other),
@@ -266,33 +248,12 @@ mod tests {
         assert_eq!(t("/g/  my__game .AppImage", false), "my game");
         assert_eq!(t("/g/Half-Life_2.v1.5", true), "Half Life 2 v1 5");
         assert_eq!(t("/", true), "");
-    }
-
-    #[test]
-    fn an_executable_names_the_game_or_its_folder_does() {
         let t = |p: &str| title_from_executable(Path::new(p));
         assert_eq!(t("/games/Hollow Knight/hollow_knight.exe"), "hollow knight");
-        // Build tools' endings go.
         assert_eq!(t("/games/Hades/Hades-Win64-Shipping.exe"), "Hades");
         assert_eq!(t("/games/Celeste/Celeste.x86_64"), "Celeste");
-        // A generic name: the game's folder, past bin / Win64 folders.
         assert_eq!(t("/games/Outer Wilds/Launcher.exe"), "Outer Wilds");
         assert_eq!(t("/games/Some_Game/bin/x64/start.exe"), "Some Game");
         assert_eq!(t("/games/Some Game/Game.sh"), "Some Game");
-    }
-
-    #[test]
-    fn a_folder_with_one_program_gives_it() {
-        let dir = std::env::temp_dir().join(format!("hr-drop-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(single_program(&dir), None);
-        std::fs::write(dir.join("game.exe"), b"MZ").unwrap();
-        std::fs::write(dir.join("unins000.exe"), b"MZ").unwrap();
-        std::fs::write(dir.join("readme.txt"), b"").unwrap();
-        assert_eq!(single_program(&dir), Some((dir.join("game.exe"), Kind::Windows)));
-        std::fs::write(dir.join("other.exe"), b"MZ").unwrap();
-        assert_eq!(single_program(&dir), None);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

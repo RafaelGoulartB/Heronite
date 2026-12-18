@@ -1,15 +1,3 @@
-//! The mods service (`docs/MODS.md`): one entity, kept in a global, that owns
-//! everything about mods that outlives a dialog: each game's mod list as last
-//! loaded, the downloads and installs in progress, the FOMOD installer and the
-//! game picker waiting for the user, the Nexus Mods account, and the launch
-//! hook that mounts a game's mods while it runs.
-//!
-//! Views read it and call its methods; it never opens a view. What needs the
-//! user arrives as [`ModsEvent`]s, which the Collection turns into dialogs.
-//!
-//! The public items of this file are what the views use; the bodies live in
-//! the sibling modules.
-
 mod account;
 mod edit;
 mod facts;
@@ -45,14 +33,12 @@ use heronite_mods::{GameLinks, ModList, ModsRoot, Progress};
 #[derive(Clone, Debug)]
 pub struct GameModInfo {
     pub title: String,
-    /// The folder the overlay mounts over; `None` = not found on this
-    /// computer (mods cannot be applied, the manager says so).
+    /// The folder the overlay mounts over; `None` = not found on this computer (mods cannot be applied, the manager says so).
     pub game_dir: Option<PathBuf>,
     /// The Wine prefix (the folder holding `drive_c`), for `Plugins.txt`.
     pub prefix: Option<PathBuf>,
     pub steam_app_id: Option<String>,
-    /// Launched through Steam (`steam://`): environment variables cannot be
-    /// added to the launch, they go in Steam's launch options.
+    /// Launched through Steam (`steam://`): environment variables cannot be added to the launch, they go in Steam's launch options.
     pub through_steam: bool,
     /// A Linux build: no Wine, no DLL overrides, no `Plugins.txt`.
     pub native: bool,
@@ -65,8 +51,7 @@ pub struct GameModInfo {
     pub anticheat: Vec<String>,
 }
 
-/// A script extender or mod loader that an enabled mod brings, and whether
-/// the game starts through it (`heronite_mods::loaders`).
+/// A script extender or mod loader that an enabled mod brings, and whether the game starts through it (`heronite_mods::loaders`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoaderCard {
     pub name: &'static str,
@@ -74,7 +59,6 @@ pub struct LoaderCard {
     pub file: String,
     /// Where it is, relative to the game's folder.
     pub rel: String,
-    /// The mod that brings it.
     pub mod_name: String,
     /// Needs arguments besides the executable (ModEngine 2).
     pub needs_arguments: bool,
@@ -83,16 +67,14 @@ pub struct LoaderCard {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoaderStart {
-    /// The game starts through its own executable.
     Off,
-    /// The game's alternative executable is the loader.
     On,
-    /// Steam starts the game itself; `line` is what to paste in its launch
-    /// options (`None`: the loader has no one-line replacement).
-    Steam { line: Option<String> },
+    /// Steam starts the game itself; `line` is what to paste in its launch options (`None`: the loader has no one-line replacement).
+    Steam {
+        line: Option<String>,
+    },
 }
 
-/// One game as the manager shows it.
 #[derive(Clone, Debug)]
 pub struct GameMods {
     pub info: GameModInfo,
@@ -103,15 +85,13 @@ pub struct GameMods {
     pub overwrite: Written,
     /// Loaders of the enabled mods and whether the game starts through them.
     pub loaders: Vec<LoaderCard>,
-    /// Steam game whose enabled mods need `WINEDLLOVERRIDES` that its Steam
-    /// launch options do not have yet: the value to add (`winhttp=n,b`).
+    /// Steam game whose enabled mods need `WINEDLLOVERRIDES` that its Steam launch options do not have yet: the value to add (`winhttp=n,b`).
     pub steam_overrides_missing: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobStage {
     Waiting,
-    /// fuse-overlayfs being fetched (first use).
     Tool,
     Downloading,
     Extracting,
@@ -134,16 +114,13 @@ pub struct Job {
     pub progress: Progress,
     /// Translated reason when `Failed`.
     pub error: Option<String>,
-    /// `Done`, but the mod will likely not work: the translated reason. The
-    /// job stays in the list until it is dismissed.
+    /// `Done`, but the mod will likely not work: the translated reason.
     pub warning: Option<String>,
     /// Thunderstore dependencies installed along ("+2 dependencies").
     pub dependencies: usize,
 }
 
-/// A FOMOD installer waiting for the user's choices. The wizard dialog drives
-/// `wizard` and answers with [`ModsService::finish_fomod`] or
-/// [`ModsService::cancel_fomod`].
+/// A FOMOD installer waiting for the user's choices.
 #[derive(Clone)]
 pub struct FomodRequest {
     pub job_id: u64,
@@ -165,19 +142,17 @@ pub struct LinkRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandlerState {
     Unknown,
-    /// Heronite opens them.
     Ours,
     /// Another program does (Vortex in Wine, r2modman…).
     Other,
-    /// Nothing does.
     None,
 }
 
 #[derive(Clone, Debug)]
 pub enum ModsEvent {
-    /// A game's list, conflicts or overwrite changed.
-    Changed { game_key: String },
-    /// Jobs started, moved on or ended.
+    Changed {
+        game_key: String,
+    },
     Jobs,
     /// A FOMOD installer waits ([`ModsService::fomod`]).
     Fomod,
@@ -186,9 +161,15 @@ pub enum ModsEvent {
     /// The Nexus account or the link handlers changed.
     Account,
     /// Show the manager of this game (a link was accepted for it).
-    OpenManager { game_key: String },
+    OpenManager {
+        game_key: String,
+    },
     /// A job ended: a short line for a toast ("SkyUI installed for Skyrim").
-    Notice { game_key: String, message: String, error: bool },
+    Notice {
+        game_key: String,
+        message: String,
+        error: bool,
+    },
 }
 
 pub struct ModsService {
@@ -223,7 +204,6 @@ impl EventEmitter<ModsEvent> for ModsService {}
 struct ModsGlobal(Entity<ModsService>);
 impl Global for ModsGlobal {}
 
-/// The service, created on first use.
 pub fn service(cx: &mut App) -> Entity<ModsService> {
     if let Some(g) = cx.try_global::<ModsGlobal>() {
         return g.0.clone();
@@ -234,15 +214,11 @@ pub fn service(cx: &mut App) -> Entity<ModsService> {
     entity
 }
 
-/// The service if something already created it.
 pub fn started(cx: &App) -> Option<Entity<ModsService>> {
     cx.try_global::<ModsGlobal>().map(|g| g.0.clone())
 }
 
-/// Whether this system can apply mods (`Feature::Mods`: not in a Flatpak,
-/// where nothing can be laid over a game's folder). Without it the manager
-/// and Settings → Mods are not shown, links are dropped and games start as
-/// they are.
+/// Whether this system can apply mods (`Feature::Mods`: not in a Flatpak, where nothing can be laid over a game's folder).
 pub fn available() -> bool {
     heronite_platform::supported(heronite_platform::Feature::Mods)
 }
@@ -298,15 +274,12 @@ impl ModsService {
         self.games.get(game_key)
     }
 
-    /// Mods of the game flagged "Check files" (installed, but their files do
-    /// not look like they belong in the game's folders).
+    /// Mods of the game flagged "Check files" (installed, but their files do not look like they belong in the game's folders).
     pub fn misplaced(&self, game_key: &str) -> HashSet<String> {
         self.flagged.get(game_key).cloned().unwrap_or_default()
     }
 
-    /// Number of mods and of enabled mods of a game whose list is loaded
-    /// (the Focus panel's row; `None` = not loaded or no mods). Before
-    /// [`load`](Self::load), the numbers [`load_counts`](Self::load_counts) read.
+    /// Number of mods and of enabled mods of a game whose list is loaded (the Focus panel's row; `None` = not loaded or no mods).
     pub fn counts(&self, game_key: &str) -> Option<(usize, usize)> {
         let counted = match self.games.get(game_key) {
             Some(g) => (g.list.mods.len(), g.list.mods.iter().filter(|m| m.enabled).count()),
@@ -332,7 +305,6 @@ impl ModsService {
         self.account.as_ref()
     }
 
-    /// fuse-overlayfs / FUSE availability, once checked.
     pub fn support(&self) -> Option<&Support> {
         self.support.as_ref()
     }
@@ -343,15 +315,12 @@ impl ModsService {
 
     // ---- Loading ----
 
-    /// Loads (or reloads) the game's list, resolves its folder, prefix and
-    /// links, then computes conflicts and the overwrite size; emits
-    /// `Changed` as each part lands. Also checks [`support`](Self::support).
+    /// Loads (or reloads) the game's list, resolves its folder, prefix and links, then computes conflicts and the overwrite size; emits `Changed` as each part lands.
     pub fn load(&mut self, game: &CollectionGame, cx: &mut Context<Self>) {
         self.load_game(game, cx);
     }
 
-    /// Reads the counts of every game with a `mods.json` (Focus panel rows)
-    /// without resolving folders.
+    /// Reads the counts of every game with a `mods.json` (Focus panel rows) without resolving folders.
     pub fn load_counts(&mut self, cx: &mut Context<Self>) {
         self.read_counts(cx);
     }
@@ -363,19 +332,16 @@ impl ModsService {
         self.start_path_install(game_key, path, cx);
     }
 
-    /// A Nexus mod from the Browse tab (premium accounts: the main file, or
-    /// `file_id`).
+    /// A Nexus mod from the Browse tab (premium accounts: the main file, or `file_id`).
     pub fn install_nexus(&mut self, game_key: &str, mod_id: u64, file_id: Option<u64>, cx: &mut Context<Self>) {
         self.start_nexus_install(game_key, mod_id, file_id, cx);
     }
 
-    /// A Thunderstore package with its dependencies.
     pub fn install_thunderstore(&mut self, game_key: &str, namespace: &str, name: &str, cx: &mut Context<Self>) {
         self.start_thunderstore_install(game_key, namespace, name, cx);
     }
 
-    /// An `nxm://` / `ror2mm://` link: finds the game (or asks with
-    /// `PickGame`), then downloads and installs.
+    /// An `nxm://` / `ror2mm://` link: finds the game (or asks with `PickGame`), then downloads and installs.
     pub fn open_link(&mut self, link: String, cx: &mut Context<Self>) {
         self.receive_link(link, cx);
     }
@@ -385,14 +351,12 @@ impl ModsService {
         self.pick_link_game(id, game_key, cx);
     }
 
-    /// The FOMOD wizard is done: installs `wizard.files()` and remembers
-    /// `wizard.choices()`.
+    /// The FOMOD wizard is done: installs `wizard.files()` and remembers `wizard.choices()`.
     pub fn finish_fomod(&mut self, job_id: u64, cx: &mut Context<Self>) {
         self.answer_fomod(job_id, jobs::Answer::Finish, cx);
     }
 
-    /// The FOMOD wizard was closed: `plain` installs the archive as it is
-    /// instead (scripted installers, or the user's choice), else the job ends.
+    /// The FOMOD wizard was closed: `plain` installs the archive as it is instead (scripted installers, or the user's choice), else the job ends.
     pub fn cancel_fomod(&mut self, job_id: u64, plain: bool, cx: &mut Context<Self>) {
         self.answer_fomod(job_id, if plain { jobs::Answer::Plain } else { jobs::Answer::Cancel }, cx);
     }
@@ -430,8 +394,7 @@ impl ModsService {
         self.edit_remove(game_key, mod_id, cx);
     }
 
-    /// Installs the mod again from its kept archive (FOMOD: the wizard opens
-    /// with the previous choices).
+    /// Installs the mod again from its kept archive (FOMOD: the wizard opens with the previous choices).
     pub fn reinstall(&mut self, game_key: &str, mod_id: &str, cx: &mut Context<Self>) {
         self.start_reinstall(game_key, mod_id, cx);
     }
@@ -441,8 +404,7 @@ impl ModsService {
         self.start_update(game_key, mod_id, cx);
     }
 
-    /// Checks the site for newer versions of the game's mods (Nexus needs the
-    /// account); results land in each `ModEntry::update`.
+    /// Checks the site for newer versions of the game's mods (Nexus needs the account); results land in each `ModEntry::update`.
     pub fn check_updates(&mut self, game_key: &str, cx: &mut Context<Self>) {
         self.look_for_updates(game_key, cx);
     }
@@ -462,8 +424,7 @@ impl ModsService {
         self.write_steam_overrides(game_key, cx);
     }
 
-    /// Starts the game through the loader at `rel` (`on`), or back through
-    /// its own executable.
+    /// Starts the game through the loader at `rel` (`on`), or back through its own executable.
     pub fn start_through(&mut self, game_key: &str, rel: &str, on: bool, cx: &mut Context<Self>) {
         self.set_start_through(game_key, rel, on, cx);
     }
@@ -484,8 +445,7 @@ impl ModsService {
 
     // ---- Account and links ----
 
-    /// Checks the key with Nexus Mods and keeps it when valid; `Account`
-    /// event either way, the error as a `Notice`.
+    /// Checks the key with Nexus Mods and keeps it when valid; `Account` event either way, the error as a `Notice`.
     pub fn set_api_key(&mut self, key: String, cx: &mut Context<Self>) {
         self.validate_key(key, cx);
     }
@@ -504,8 +464,7 @@ impl ModsService {
         self.write_handlers(cx);
     }
 
-    /// Downloads fuse-overlayfs now (Settings → Mods), instead of at the
-    /// first modded launch.
+    /// Downloads fuse-overlayfs now (Settings → Mods), instead of at the first modded launch.
     pub fn fetch_tool(&mut self, cx: &mut Context<Self>) {
         self.download_tool(cx);
     }

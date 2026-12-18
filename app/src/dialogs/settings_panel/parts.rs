@@ -1,5 +1,3 @@
-//! Row widgets shared by the tabs.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -10,7 +8,6 @@ use crate::theme;
 use crate::ui::controls::{action_button, caption, card, row, toggle, ButtonKind};
 use crate::ui::fields::{choose_path, field_label, input_box, path_field, select_field, select_menu_field, SelectOption};
 
-/// Menus longer than this get a search box.
 const SEARCH_FROM: usize = 8;
 
 /// Info callout (`.defaults-hint`): a quiet glass box.
@@ -159,8 +156,6 @@ impl SettingsPanel {
         row.into_any_element()
     }
 
-    /// A field with its reset button on the label line; one without a label
-    /// has it on the caption of its card instead (`marked_heading`).
     fn marked_field(&self, id: &str, labeled: bool, field: impl IntoElement, cx: &mut Context<Self>) -> Div {
         if labeled {
             self.marked(id, field, cx)
@@ -197,6 +192,29 @@ impl SettingsPanel {
             .child(input_box(&self.input(id), false))
             .children(help_text.map(|t| help(t).pt(px(5.))));
         self.marked_field(id, label.is_some(), field, cx)
+    }
+
+    /// [`Self::text_row`] whose setting is empty by default: "Restore default"
+    /// beside the field empties it, while it holds something.
+    pub(super) fn text_row_restore(&self, id: &'static str, label: &str, help_text: &str, cx: &mut Context<Self>) -> Div {
+        let filled = !self.input_text(id, cx).trim().is_empty();
+        let input = div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(input_box(&self.input(id), false))).when(
+            filled,
+            |d| {
+                d.child(action_button(
+                    SharedString::from(format!("{id}-restore")),
+                    ButtonKind::Glass,
+                    tr!("Restore default"),
+                    true,
+                    cx.listener(move |this, _, window, cx| {
+                        this.set_input(id, "", window, cx);
+                        this.commit(id, cx);
+                    }),
+                ))
+            },
+        );
+        let field = div().flex().flex_col().child(field_label(label.to_string())).child(input).child(help(help_text).pt(px(5.)));
+        self.marked_field(id, true, field, cx)
     }
 
     /// `PathSelectionBox`: input + folder/clear icon. `deletable`: the icon

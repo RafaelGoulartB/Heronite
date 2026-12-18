@@ -1,14 +1,3 @@
-//! Windows: backs up, lists, restores and undoes a save with the real
-//! `ludusavi.exe`, through the code the app runs, then restores a backup
-//! made on Linux (in a Proton prefix) into this user's folder.
-//!
-//! Needs `HERONITE_LUDUSAVI_EXE` (the program of Ludusavi's `-win64.zip`);
-//! skipped otherwise. The program is copied into a temp folder as a portable
-//! copy (`ludusavi.portable` next to it), so its config, the "game" (a custom
-//! game whose save is a temp file), the backups and Heronite's data folder
-//! are all temporary: `%APPDATA%\ludusavi` and real saves are never touched.
-//! Run with
-//! `cargo test -p heronite-emulation --features manual-tests --test real_windows -- --nocapture`.
 #![cfg(windows)]
 
 use std::fs;
@@ -29,14 +18,11 @@ fn slashes(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
 }
 
-/// A portable Ludusavi in `dir` whose only game is [`GAME`], saved at `save`.
 fn portable_ludusavi(exe: &Path, dir: &Path, save: &Path, backups: &Path) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
     let copy = dir.join("ludusavi.exe");
     fs::copy(exe, &copy).unwrap();
     fs::write(dir.join("ludusavi.portable"), "").unwrap();
-    // JSON is YAML. No manifest (no download), no update check, no roots:
-    // the custom game is all it knows.
     let config = serde_json::json!({
         "manifest": {"enable": false},
         "release": {"check": false},
@@ -70,7 +56,6 @@ fn backs_up_restores_and_undoes_with_the_real_program() {
     assert_eq!(detected.config_path.as_deref().map(|p| p.replace('\\', "/")), Some(slashes(&tmp.path().join(r"ludusavi\config.yaml"))));
     assert_eq!(detected.backup_path.as_deref(), Some(slashes(&backups).as_str()));
 
-    // Heronite's settings: Ludusavi's own config (the portable one).
     let paths = DataPaths::at(tmp.path().join("data"));
     fs::create_dir_all(paths.local_library()).unwrap();
     let settings = serde_json::json!({"ludusavi": {
@@ -80,7 +65,6 @@ fn backs_up_restores_and_undoes_with_the_real_program() {
     let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &SystemProbe };
     let game = LudusaviGame { app_name: "htest".into(), title: GAME.into(), runner: "sideload".into(), ..Default::default() };
 
-    // By hand.
     let r = backup_for_game(&env, &game, BackupReason::Manual);
     eprintln!("manual backup: {r:#?}");
     assert!(r.ran, "{r:?}");
@@ -89,13 +73,11 @@ fn backs_up_restores_and_undoes_with_the_real_program() {
     let last = last_backup(&paths, GAME, None, None, None).expect("the last backup is found in the folder");
     assert_eq!(last.game_name, GAME);
 
-    // After play (a session long enough).
     fs::write(&save, "second").unwrap();
     let play = AfterPlay { app_name: "htest".into(), title: GAME.into(), runner: "sideload".into(), elapsed_seconds: 60 };
     let r = backup_after_play(&env, &play).expect("a backup after play");
     assert!(r.ran, "{r:?}");
 
-    // List, then restore the newest ("second") over a changed save.
     fs::write(&save, "changed").unwrap();
     let tool = Tool::resolve(&env).unwrap();
     let listed = list_backups(&env, &tool, &game, None);
@@ -103,7 +85,6 @@ fn backs_up_restores_and_undoes_with_the_real_program() {
     let source = listed.iter().find(|s| !s.backups.is_empty()).expect("backups listed");
     let newest = &source.backups[0];
     assert_eq!(newest.os.as_deref(), Some("windows"));
-    // This user's folder: the save (in the temp folder) is in it.
     let target = RestoreTarget { user_home: heronite_platform::dirs::home(), ..Default::default() };
     let request = RestoreRequest {
         source_root: source.source.root.clone(),
@@ -125,7 +106,6 @@ fn backs_up_restores_and_undoes_with_the_real_program() {
     assert_eq!(undo::undo(&record).unwrap(), 1);
     assert_eq!(fs::read_to_string(&save).unwrap(), "changed");
 
-    // A backup made on Linux, in a Proton prefix: lands in this user's folder.
     let linux_root = tmp.path().join("linux-backups");
     let pfx = "/home/u/.local/share/Steam/steamapps/compatdata/42/pfx";
     let stored = format!("{pfx}/drive_c/users/steamuser/AppData/Roaming/HT/slot1.sav");
@@ -140,7 +120,6 @@ fn backs_up_restores_and_undoes_with_the_real_program() {
     let listed = list_backups(&env, &tool, &game, Some(&linux_root));
     let source = listed.iter().find(|s| s.source.root == linux_root).unwrap();
     assert_eq!(source.backups[0].os.as_deref(), Some("linux"));
-    // A stand-in for this user's folder, so nothing lands in the real one.
     let home = tmp.path().join(r"Users\me");
     let target = RestoreTarget { user_home: Some(home.clone()), ..Default::default() };
     let request = RestoreRequest { source_root: linux_root.clone(), game_name: GAME.into(), backup_id: ".".into(), target };
@@ -153,7 +132,6 @@ fn backs_up_restores_and_undoes_with_the_real_program() {
     let outcome = apply_restore(&env, &tool, &plan, &undo_root, "htest").unwrap();
     assert_eq!(outcome.written, 1, "{outcome:?}");
     assert_eq!(fs::read_to_string(&landed).unwrap(), "from linux");
-    // Undo removes what the restore created.
     assert_eq!(undo::undo(&outcome.undo.unwrap()).unwrap(), 1);
     assert!(!landed.exists());
 }

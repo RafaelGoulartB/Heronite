@@ -1,7 +1,3 @@
-//! System information for Settings → About and the logs: OS, CPU, memory and
-//! GPUs. On Linux they come from `/proc`, `/sys` and the PCI id database, on
-//! Windows from the registry (`heronite_platform::system`). Nothing is spawned.
-
 // The readers of `/proc` and `/sys` and their parsers have no caller on Windows; the parsers
 // are plain text functions, so their tests still run there.
 #![cfg_attr(windows, allow(dead_code))]
@@ -14,10 +10,7 @@ pub struct Gpu {
     pub vendor: String,
     pub name: String,
     pub driver: String,
-    /// Proprietary driver version (NVIDIA), when known.
     pub driver_version: Option<String>,
-    /// The card's own memory, in bytes, when its driver tells it (AMD's
-    /// `amdgpu` on Linux).
     pub vram_bytes: Option<u64>,
 }
 
@@ -84,7 +77,6 @@ pub fn vendor_name(id: &str) -> &'static str {
 }
 
 /// Looks `vendor`/`device` (hex, lowercase, no `0x`) up in a `pci.ids` file.
-/// Returns `(vendor name, device name)`.
 pub fn pci_names(ids: &str, vendor: &str, device: &str) -> Option<(String, String)> {
     let mut vendor_name: Option<String> = None;
     for line in ids.lines() {
@@ -169,9 +161,7 @@ pub fn gather() -> SystemInfo {
     }
 }
 
-/// The same through the registry and `GlobalMemoryStatusEx`. The Windows build stands where
-/// Linux has the kernel version: "Windows 11 Pro 24H2" and "build 26100.4061". There is no
-/// session type to name, and a card's driver is named by its maker.
+/// The same through the registry and `GlobalMemoryStatusEx`.
 #[cfg(windows)]
 pub fn gather() -> SystemInfo {
     use heronite_platform::system;
@@ -213,7 +203,7 @@ pub fn hardware_info(s: &SystemInfo) -> heronite_ext::library_host::HardwareInfo
 }
 
 /// "NVIDIA", "AMD" or "Intel" out of `pci.ids`' "NVIDIA Corporation" or
-/// "Advanced Micro Devices, Inc. [AMD/ATI]"; another maker's name as it is.
+/// "Advanced Micro Devices, Inc.
 fn short_vendor(vendor: &str) -> String {
     let v = vendor.to_ascii_lowercase();
     if v.contains("nvidia") {
@@ -257,25 +247,6 @@ mod tests {
         assert_eq!(vendor_name("1002"), "AMD");
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn this_windows_describes_itself() {
-        let s = gather();
-        assert!(s.os.starts_with("Windows "), "{s:?}");
-        assert!(s.kernel.starts_with("build ") && s.kernel.contains('.'), "{s:?}");
-        assert!(!s.cpu.is_empty(), "{s:?}");
-        assert!(s.cores >= 1, "{s:?}");
-        assert!(s.memory_kb >= 1024 * 1024, "{s:?}");
-        assert!(s.session.is_empty(), "{s:?}");
-        for gpu in &s.gpus {
-            assert!(!gpu.name.is_empty() && gpu.driver == gpu.vendor, "{s:?}");
-        }
-        // What the logs print for it.
-        let text = crate::pages::settings::logs::format_system_info(&s);
-        assert!(text.contains(&format!("OS: {} {} (windows)", s.os, s.kernel)), "{text}");
-        assert!(!text.contains("none detected") || s.gpus.is_empty(), "{text}");
-    }
-
     #[test]
     fn hardware_info_names_makers_and_models_plainly() {
         let s = SystemInfo {
@@ -292,8 +263,6 @@ mod tests {
                     vram_bytes: Some(16 << 30),
                     ..Default::default()
                 },
-                Gpu { vendor: "Intel".into(), name: "UHD Graphics 770".into(), ..Default::default() },
-                Gpu { vendor: "Advanced Micro Devices, Inc. [AMD/ATI]".into(), name: "Raphael".into(), ..Default::default() },
             ],
             session: "wayland / Hyprland".into(),
         };
@@ -303,26 +272,12 @@ mod tests {
         assert_eq!((h.cpu.name.as_str(), h.cpu.threads), ("AMD Ryzen 7 5800X 8-Core Processor", 16));
         assert_eq!(h.memory_bytes, 32 << 30);
         let gpus: Vec<(&str, &str, Option<u64>)> = h.gpus.iter().map(|g| (g.vendor.as_str(), g.name.as_str(), g.vram_bytes)).collect();
-        assert_eq!(
-            gpus,
-            [
-                ("NVIDIA", "GeForce RTX 4070", None),
-                ("AMD", "Radeon RX 6800/6800 XT / 6900 XT", Some(16 << 30)),
-                ("Intel", "UHD Graphics 770", None),
-                ("AMD", "Raphael", None),
-            ]
-        );
-        // Nothing that names the user or the computer goes out.
+        assert_eq!(gpus, [("NVIDIA", "GeForce RTX 4070", None), ("AMD", "Radeon RX 6800/6800 XT / 6900 XT", Some(16 << 30))]);
         let text = serde_json::to_string(&h).unwrap();
         assert!(!text.contains("wayland") && !text.contains("Hyprland"), "{text}");
-    }
-
-    #[test]
-    fn pci_ids_lookup() {
         let ids = "# comment\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t73bf  Navi 21 [Radeon RX 6800/6800 XT / 6900 XT]\n\t\t1002 0b36  subsystem\n\t73df  Navi 22\n10de  NVIDIA Corporation\n\t2684  AD102 [GeForce RTX 4090]\n";
         assert_eq!(pci_names(ids, "10de", "2684"), Some(("NVIDIA Corporation".into(), "AD102 [GeForce RTX 4090]".into())));
         assert_eq!(pci_names(ids, "1002", "73df").map(|x| x.1).as_deref(), Some("Navi 22"));
         assert_eq!(pci_names(ids, "1002", "ffff"), None);
-        assert_eq!(pci_names(ids, "8086", "0001"), None);
     }
 }

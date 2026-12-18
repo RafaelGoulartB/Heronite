@@ -11,7 +11,6 @@ use heronite_i18n::tr;
 use crate::fsutil::remove_any;
 
 const BACKUP_SUFFIX: &str = ".heronite-backup";
-/// Left when there was no file before ours, so a crash can be undone.
 const NEW_SUFFIX: &str = ".heronite-new";
 
 /// Puts the user's file back when dropped.
@@ -49,8 +48,7 @@ impl Swap {
         Ok(())
     }
 
-    /// `file` now holds `content`. `original` is what [`Swap::recover`] left
-    /// there (`None`: no file).
+    /// `file` now holds `content`.
     pub(crate) fn replace(file: &Path, original: Option<&[u8]>, content: &[u8]) -> Result<Swap, String> {
         let mut swap = Swap {
             file: file.to_path_buf(),

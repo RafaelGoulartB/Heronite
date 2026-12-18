@@ -1,8 +1,3 @@
-//! Game settings in console mode: full screen, the game's art
-//! on top with its cover and title, tabs on LB / RB, one focused row at a
-//! time. The Heroic tabs are the settings panel's console rows; Launch,
-//! Details and Images have their own rows here.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{n_, tr};
@@ -24,7 +19,6 @@ use crate::theme;
 const RUN_AS: [(&str, &str); 3] =
     [("auto", n_!("Automatic (from the file)")), ("linux", n_!("Linux native")), ("windows", n_!("Windows (Wine / Proton)"))];
 
-/// Which text field a keyboard edit goes to.
 #[derive(Clone, Copy)]
 enum Field {
     Name,
@@ -66,6 +60,7 @@ impl GameSettingsDialog {
                 if self.actions.editor.is_none() {
                     rows.push(Row::header(tr!("Play")));
                     rows.extend(if self.launch.is_some() { self.console_local_play_rows(cx) } else { vec![self.console_play_row()] });
+                    rows.extend(self.console_own_rows(cx));
                 }
                 rows.extend(self.console_action_rows(cx));
                 rows
@@ -74,7 +69,6 @@ impl GameSettingsDialog {
         }
     }
 
-    /// How a local game starts: an executable and "run as", or a command.
     fn console_local_play_rows(&self, cx: &App) -> Vec<Row> {
         {
             {
@@ -222,8 +216,6 @@ impl GameSettingsDialog {
         self.layer.open(&osk, sub);
     }
 
-    /// "Change pictures…": the Covers dialog over this page. What it saves
-    /// shows in the rows at once and reaches the Collection.
     fn console_find_pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (ctx, game) = (self.ctx.clone(), self.game.clone());
         let view = cx.new(|cx| CoversDialog::new(ctx, game, None, window, cx));

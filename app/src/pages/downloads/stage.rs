@@ -1,7 +1,3 @@
-//! The top of the Downloads page: the running element over its wide art
-//! (progress, speeds, when it ends, the speed chart, pause and stop), the
-//! game that just finished installing, or what to do when nothing runs.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::manager::DmState;
@@ -17,7 +13,6 @@ use crate::theme;
 use crate::ui::controls::{button_sm, icon_button_sm, ButtonKind};
 use crate::ui::{icon, tooltip};
 
-/// Height the wide art is requested at (the stage grows with its content).
 const ART_H: f32 = 230.;
 /// A finished install keeps the stage this long while nothing else runs.
 const READY_FOR_MS: u64 = 30 * 60 * 1000;

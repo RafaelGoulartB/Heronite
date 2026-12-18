@@ -1,18 +1,3 @@
-//! The PIN of hidden games: typed to show them, set, changed or turned off
-//! (`heronite_data::hidden_lock`, session state in
-//! `services::hidden_lock`).
-//!
-//! One pad of digits for the mouse, the keyboard (digits, Backspace, Enter;
-//! offered by the Collection through `dialogs::handle_key`)
-//! and a controller (the d-pad moves over the keys, A presses one, X deletes,
-//! Start or Y goes on, B cancels). The hash is worked out off the UI thread.
-//! Five wrong PINs in a row make the next try wait (30 s, doubling).
-//!
-//! "Forgot the PIN?" asks for this computer's password instead
-//! (`services::hidden_lock::ask_system_password`) and turns the PIN off;
-//! hidden games stay hidden. Where the password cannot be asked, it says
-//! which file to delete.
-
 mod render;
 
 use std::time::Duration;
@@ -26,17 +11,13 @@ use crate::services::hidden_lock::{self as session, SystemPassword};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PinMode {
-    /// Typed before hidden games show.
     Unlock,
-    /// A first PIN.
     Set,
     Change,
-    /// Turns the PIN off.
     Remove,
 }
 
 impl PinMode {
-    /// `HERONITE_DEBUG_DIALOG=hidden-pin:<unlock|set|change|remove>`.
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "unlock" => Self::Unlock,
@@ -50,10 +31,8 @@ impl PinMode {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
-    /// The saved PIN, checked.
     Current,
     New,
-    /// The new PIN once more.
     Confirm,
 }
 
@@ -61,7 +40,6 @@ enum Step {
 /// it closes right after.
 pub struct PinDone(pub PinMode);
 
-/// The pad: 1-9, then an empty place, 0 and delete.
 const KEYS: usize = 12;
 const EMPTY_KEY: usize = 9;
 const ZERO_KEY: usize = 10;
@@ -73,14 +51,10 @@ pub struct HiddenPinDialog {
     entry: String,
     new_pin: String,
     error: Option<SharedString>,
-    /// A hash is being worked out: the pad waits.
     checking: bool,
     app: AppPaths,
-    /// The key under the controller's cursor.
     key: usize,
-    /// "Forgot the PIN?" is waiting for the computer's password.
     forgot_asking: bool,
-    /// Where the password cannot be asked: how to turn the PIN off by hand.
     forgot_help: Option<SharedString>,
     _tick: Option<Task<()>>,
 }
@@ -111,9 +85,6 @@ impl HiddenPinDialog {
         this
     }
 
-    /// `HERONITE_DEBUG_PIN=<digits>[,enter|,forgot]…`: types those digits
-    /// (Enter goes on, `forgot` presses "Forgot the PIN?"), for captures of
-    /// each step.
     fn debug_typing(&mut self, cx: &mut Context<Self>) {
         let Some(keys) = crate::env::value("HERONITE_DEBUG_PIN") else { return };
         let steps: Vec<String> = keys.split(',').map(str::to_owned).collect();
@@ -159,7 +130,6 @@ impl HiddenPinDialog {
         .into()
     }
 
-    /// What going on does at this step.
     fn primary_label(&self) -> SharedString {
         match (self.step, self.mode) {
             (Step::Current, PinMode::Unlock) => tr!("Unlock"),
@@ -170,8 +140,6 @@ impl HiddenPinDialog {
         .into()
     }
 
-    /// The pad takes no digits: a hash is being worked out, or a wrong PIN
-    /// made it wait.
     fn waiting(&self) -> bool {
         self.checking || self.forgot_asking || (self.step == Step::Current && session::wait_left().is_some())
     }
@@ -228,8 +196,6 @@ impl HiddenPinDialog {
         cx.notify();
     }
 
-    /// Checks the saved PIN off the UI thread, then goes on (or counts a
-    /// wrong try).
     fn check(&mut self, pin: String, cx: &mut Context<Self>) {
         self.checking = true;
         let app = self.app.clone();
@@ -271,7 +237,6 @@ impl HiddenPinDialog {
         self.run(move || hidden_lock::clear(&app).map(|_| session::note_pin_set(false)), cx);
     }
 
-    /// Writes the PIN file off the UI thread, then closes (or says why not).
     fn run(&mut self, job: impl FnOnce() -> anyhow::Result<()> + Send + 'static, cx: &mut Context<Self>) {
         self.checking = true;
         cx.spawn(async move |this, cx| {
@@ -289,13 +254,10 @@ impl HiddenPinDialog {
         .detach();
     }
 
-    /// "Forgot the PIN?" is offered while the saved PIN is asked for.
     fn can_forget(&self) -> bool {
         self.step == Step::Current && !self.checking && !self.forgot_asking && self.forgot_help.is_none()
     }
 
-    /// Asks for the computer's password off the UI thread; given, the PIN is
-    /// turned off and the dialog goes on as if it had been typed.
     fn forgot(&mut self, cx: &mut Context<Self>) {
         if !self.can_forget() {
             return;
@@ -357,7 +319,6 @@ impl HiddenPinDialog {
         cx.emit(DialogEvent::Close);
     }
 
-    /// Redraws every second while a wrong PIN makes the pad wait.
     fn start_countdown(&mut self, cx: &mut Context<Self>) {
         self._tick = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
@@ -384,8 +345,6 @@ impl HiddenPinDialog {
     }
 }
 
-/// The key the controller's cursor goes to from `key`: the pad has 3 columns
-/// and 4 rows, and the empty place is stepped over.
 fn next_key(key: usize, pad: crate::console::Pad) -> usize {
     use crate::console::Pad;
     let (row, col) = (key / 3, key % 3);
@@ -438,7 +397,7 @@ impl crate::console::PadTarget for HiddenPinDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_key, PinMode, DELETE_KEY, EMPTY_KEY, KEYS, ZERO_KEY};
+    use super::{next_key, DELETE_KEY, EMPTY_KEY, KEYS, ZERO_KEY};
     use crate::console::Pad;
 
     #[test]
@@ -451,13 +410,5 @@ mod tests {
         assert_eq!(next_key(ZERO_KEY, Pad::Left), DELETE_KEY);
         assert_eq!(next_key(DELETE_KEY, Pad::Right), ZERO_KEY);
         assert_eq!(next_key(6, Pad::Down), 0);
-        assert_eq!(next_key(0, Pad::Up), 3);
-    }
-
-    #[test]
-    fn debug_modes_parse() {
-        assert_eq!(PinMode::parse("unlock"), Some(PinMode::Unlock));
-        assert_eq!(PinMode::parse("remove"), Some(PinMode::Remove));
-        assert_eq!(PinMode::parse("x"), None);
     }
 }

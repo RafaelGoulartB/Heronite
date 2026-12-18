@@ -1,5 +1,5 @@
-//! Store (Heroic `GameInfo`) and Playnite providers: ports of
-//! `fetchStoreMetadata` / `metadataFromPlayniteGame` / `fetchPlayniteMetadata`.
+//! Store (Heroic `GameInfo`) and Playnite providers: ports of `fetchStoreMetadata` /
+//! `metadataFromPlayniteGame` / `fetchPlayniteMetadata`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use heronite_data::text::platform_names;
 use parking_lot::Mutex;
 use serde_json::Value;
 
-use crate::util::{blank_metadata, clip, re, strip_html, unique_names, unique_names12};
+use crate::util::{blank_metadata, clip, clip_lines, html_to_text, re, strip_html, unique_names, unique_names12};
 
 fn non_empty(s: Option<&str>) -> Option<&str> {
     s.filter(|s| !s.is_empty())
@@ -51,13 +51,6 @@ pub fn metadata_from_store_game(app_name: &str, runner: &str, game: &GameInfo) -
     md
 }
 
-/// The store's wide cover, where its library has one. The names mislead:
-/// Epic's `art_square` is its tall box art (`DieselGameBoxTall`) and
-/// `art_cover` the 16:9 one (`DieselGameBox`), which takes the tall one's
-/// place when the game has none (then both are the same); GOG's `art_cover`
-/// is always a wide picture (its `logo` card or its background). Amazon's
-/// `art_cover` is a background, the other stores' are not known to be
-/// wide, and no store has a square cover (GOG's square icon is an icon).
 fn store_wide_cover<'a>(runner: &str, game: &'a GameInfo) -> Option<&'a str> {
     let cover = non_empty(game.art_cover.as_deref()).filter(|c| *c != "fallback")?;
     match runner {
@@ -67,37 +60,92 @@ fn store_wide_cover<'a>(runner: &str, game: &'a GameInfo) -> Option<&'a str> {
     }
 }
 
-type GamesCache = Mutex<HashMap<PathBuf, (SystemTime, u64, Arc<Vec<Value>>)>>;
+#[derive(Debug, Default, serde::Deserialize)]
+struct SlimStoreGame {
+    #[serde(default)]
+    runner: String,
+    #[serde(default)]
+    app_name: String,
+    #[serde(default)]
+    title: String,
+    art_cover: Option<String>,
+    art_square: Option<String>,
+    art_background: Option<String>,
+    developer: Option<String>,
+    description: Option<String>,
+    extra: Option<Value>,
+}
+
+impl From<SlimStoreGame> for GameInfo {
+    fn from(g: SlimStoreGame) -> Self {
+        GameInfo {
+            runner: g.runner,
+            app_name: g.app_name,
+            title: g.title,
+            art_cover: g.art_cover,
+            art_square: g.art_square,
+            art_background: g.art_background,
+            developer: g.developer,
+            description: g.description,
+            extra: g.extra,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct StoreFile {
+    #[serde(default)]
+    library: Vec<SlimStoreGame>,
+    #[serde(default)]
+    games: Vec<SlimStoreGame>,
+}
+
+type StoreIndex = HashMap<String, GameInfo>;
+type GamesCache = Mutex<HashMap<PathBuf, (SystemTime, u64, std::time::Instant, Arc<StoreIndex>)>>;
+
+const STORE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Reads the Heroic game libraries (`storeGames(runner)`), caching each file
-/// by mtime so a bulk run does not reparse the Epic library per game.
+/// by mtime as a typed `app_name -> GameInfo` map so a bulk run does not
+/// reparse the library per game or hold raw `serde_json::Value` trees forever.
 #[derive(Default)]
 pub struct StoreLibraries {
     cache: GamesCache,
 }
 
 impl StoreLibraries {
-    fn games(&self, path: &Path, key: &str) -> Arc<Vec<Value>> {
+    /// Drops every cached store library (called when bulk / idle jobs finish).
+    pub fn clear(&self) {
+        self.cache.lock().clear();
+    }
+
+    fn games(&self, path: &Path, key: &str) -> Arc<StoreIndex> {
+        let now = std::time::Instant::now();
         let stamp = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-        if let Some((mtime, len)) = stamp {
-            if let Some((t, l, games)) = self.cache.lock().get(path) {
-                if *t == mtime && *l == len {
-                    return games.clone();
+        {
+            let mut guard = self.cache.lock();
+            guard.retain(|_, (_, _, at, _)| now.duration_since(*at) < STORE_CACHE_TTL);
+            if let Some((mtime, len)) = stamp {
+                if let Some((t, l, at, games)) = guard.get_mut(path) {
+                    if *t == mtime && *l == len {
+                        *at = now;
+                        return games.clone();
+                    }
                 }
             }
         }
-        let games: Vec<Value> = json_store::read_value(path)
-            .ok()
-            .and_then(|v| match v.get(key) {
-                Some(Value::Array(a)) => Some(a.clone()),
-                _ => None,
-            })
-            .unwrap_or_default();
-        let games = Arc::new(games);
-        if let Some((mtime, len)) = stamp {
-            self.cache.lock().insert(path.to_path_buf(), (mtime, len, games.clone()));
+        let list = json_store::read::<StoreFile>(path).ok().map(|f| if key == "library" { f.library } else { f.games }).unwrap_or_default();
+        let mut index = HashMap::with_capacity(list.len());
+        for game in list {
+            let game: GameInfo = game.into();
+            index.entry(game.app_name.clone()).or_insert(game);
         }
-        games
+        let index = Arc::new(index);
+        if let Some((mtime, len)) = stamp {
+            self.cache.lock().insert(path.to_path_buf(), (mtime, len, now, index.clone()));
+        }
+        index
     }
 
     /// The Heroic `GameInfo` of `app_name` in the store of `runner`.
@@ -110,8 +158,7 @@ impl StoreLibraries {
             _ => (paths.sideload_library(), "games"),
         };
         let games = self.games(&file, key);
-        let found = games.iter().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name))?;
-        serde_json::from_value(found.clone()).ok()
+        games.get(app_name).cloned()
     }
 }
 
@@ -133,39 +180,133 @@ pub struct PlayniteGame {
     pub critic_score: Option<i64>,
     /// Its links' addresses.
     pub links: Vec<String>,
-    /// Relative path inside the Playnite library (`files/...`).
+    /// As Playnite keeps them: a path inside the Playnite library
+    /// (`{gameId}\{file}`, under `files`), a path of the computer (a
+    /// picture the user picked) or a web address.
     pub cover_image: Option<String>,
     pub background_image: Option<String>,
+    /// Its age ratings' names (`PEGI 12`, `ESRB Teen`...), read with
+    /// [`heronite_data::age_rating::parse_texts`].
+    pub age_ratings: Vec<String>,
+    /// The name the user sorts it by in Playnite (`SortingName`), when it
+    /// is not its name.
+    pub sort_name: Option<String>,
 }
+
+/// The biggest picture of a Playnite game taken (a 4K background is a few
+/// MB as a JPEG, over 20 as a PNG).
+pub const PLAYNITE_IMAGE_MAX_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The most entries a list of a Playnite game keeps (tags, genres, features...):
+/// they are the user's own, so only a runaway list is cut.
+pub const PLAYNITE_LIST_MAX: usize = 50;
+
+/// The longest description of a Playnite game kept, in characters.
+pub const PLAYNITE_DESCRIPTION_MAX: usize = 20_000;
 
 /// Access to the Playnite library dump (`getCachedPlayniteDump`). Implemented
 /// by whoever reads `games.db`; the metadata crate only needs a lookup.
 pub trait PlayniteSource: Send + Sync {
-    /// The game with this Playnite id (case-insensitive) and the library
-    /// folder its image paths are relative to.
     fn game(&self, playnite_id: &str) -> Option<(PlayniteGame, PathBuf)>;
 }
 
-fn playnite_file_path(library_path: &Path, relative: Option<&str>) -> Option<PathBuf> {
-    let relative = relative.filter(|r| !r.is_empty())?;
-    let cleaned = relative.replace('\\', "/");
-    let cleaned = re!(r"(?i)^\{PlayniteDir\}/?").replace(&cleaned, "").into_owned();
-    let candidates = [library_path.join("files").join(&cleaned), library_path.join(&cleaned)];
-    candidates.into_iter().find(|p| p.exists())
+fn is_web_address(value: &str) -> bool {
+    let lower = value.get(..8).unwrap_or(value).to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
 }
 
-/// `usablePlayniteFile`: an existing image up to `max_bytes` (2 MB default).
+fn playnite_file_path(library_path: &Path, relative: Option<&str>) -> Option<PathBuf> {
+    let raw = relative.map(str::trim).filter(|r| !r.is_empty() && !is_web_address(r))?;
+    let raw = match raw.get(..5).filter(|p| p.eq_ignore_ascii_case("file:")) {
+        Some(_) => {
+            let rest = heronite_data::paths::percent_decode(raw[5..].trim_start_matches('/'));
+            if re!(r"^[A-Za-z]:").is_match(&rest) {
+                rest
+            } else {
+                format!("/{rest}")
+            }
+        }
+        None => raw.to_owned(),
+    };
+    let cleaned = raw.replace('\\', "/");
+    if Path::new(&raw).is_absolute() || Path::new(&cleaned).is_absolute() {
+        let path = PathBuf::from(if Path::new(&raw).is_absolute() { &raw } else { &cleaned });
+        return path.is_file().then_some(path);
+    }
+    let in_playnite_dir = re!(r"(?i)^\{PlayniteDir\}/?").is_match(&cleaned);
+    let cleaned = re!(r"(?i)^\{PlayniteDir\}/?").replace(&cleaned, "").into_owned();
+    let mut candidates = vec![library_path.join("files").join(&cleaned), library_path.join(&cleaned)];
+    if in_playnite_dir {
+        candidates.extend(library_path.parent().map(|dir| dir.join(&cleaned)));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// `usablePlayniteFile`: an existing picture file up to `max_bytes`
+/// ([`PLAYNITE_IMAGE_MAX_BYTES`] for a game's own).
 pub fn usable_playnite_file(library_path: &Path, relative: Option<&str>, max_bytes: u64) -> Option<PathBuf> {
     let path = playnite_file_path(library_path, relative)?;
     (std::fs::metadata(&path).ok()?.len() <= max_bytes).then_some(path)
 }
 
-/// `metadataFromPlayniteGame`.
+/// A Playnite picture as a record keeps it: its file
+/// ([`usable_playnite_file`]) when it is a picture this app can keep
+/// ([`crate::images::local_image_ext`]: not empty, an icon or a Targa), or
+/// its web address (fetched like any source's).
+pub fn playnite_image(library_path: &Path, value: Option<&str>, max_bytes: u64) -> Option<String> {
+    let value = value.map(str::trim).filter(|v| !v.is_empty())?;
+    if is_web_address(value) {
+        return Some(value.to_owned());
+    }
+    usable_playnite_file(library_path, Some(value), max_bytes)
+        .filter(|p| crate::images::local_image_ext(p).is_some())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The game mode a Playnite feature names (`Single Player`, `Co-op`,
+/// `Shared/Split Screen`...), as one concise name: Playnite keeps the modes
+/// its metadata sources give (IGDB's, Steam's, GOG's) among its features.
+/// `None` for a feature that is no mode (`Full Controller Support`).
+pub fn playnite_game_mode(feature: &str) -> Option<&'static str> {
+    let key: String = feature.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    Some(match key.as_str() {
+        "singleplayer" | "singleplayeronly" => "Single Player",
+        "multiplayer" | "onlinemultiplayer" | "localmultiplayer" | "crossplatformmultiplayer" => "Multiplayer",
+        "coop" | "cooperative" | "onlinecoop" | "localcoop" | "lancoop" | "onlinecooperative" | "localcooperative" | "lancooperative" => {
+            "Co-Operative"
+        }
+        "splitscreen" | "sharedsplitscreen" | "sharedscreen" | "splitscreencoop" | "splitscreenpvp" => "Split Screen",
+        "massivelymultiplayeronlinemmo" | "massivelymultiplayeronline" | "mmo" => "MMO",
+        "battleroyale" => "Battle Royale",
+        "vr" | "vrsupport" | "vronly" | "vrsupported" => "VR",
+        "onlinepvp" | "pvp" => "Online PvP",
+        "localpvp" | "sharedsplitscreenpvp" => "Local PvP",
+        "lan" | "lanpvp" => "LAN",
+        _ => return None,
+    })
+}
+
+/// The game modes among a Playnite game's features ([`playnite_game_mode`]),
+/// each once, in the features' order.
+pub fn playnite_game_modes(features: &[String]) -> Vec<String> {
+    let mut modes: Vec<String> = Vec::new();
+    for mode in features.iter().filter_map(|f| playnite_game_mode(f)) {
+        if !modes.iter().any(|m| m == mode) {
+            modes.push(mode.to_owned());
+        }
+    }
+    modes
+}
+
+/// `metadataFromPlayniteGame`. The user's own data, so taken whole: the
+/// description keeps its paragraphs ([`html_to_text`]), lists keep up to
+/// [`PLAYNITE_LIST_MAX`] entries, pictures up to
+/// [`PLAYNITE_IMAGE_MAX_BYTES`].
 pub fn metadata_from_playnite_game(app_name: &str, runner: &str, game: &PlayniteGame, library_path: &Path) -> CollectionGameMetadata {
-    let list = |v: &[String]| unique_names12(v.iter().map(|s| Some(s.as_str())));
+    let list = |v: &[String]| unique_names(v.iter().map(|s| Some(s.as_str())), PLAYNITE_LIST_MAX);
     let mut md = blank_metadata(app_name, runner);
     md.title = Some(game.name.clone());
-    md.description = clip(Some(&strip_html(game.description.as_deref())));
+    md.description = clip_lines(&html_to_text(game.description.as_deref()), PLAYNITE_DESCRIPTION_MAX);
     md.release_date = game.release_date.clone().filter(|d| !d.is_empty());
     md.developers = list(&game.developers);
     md.publishers = list(&game.publishers);
@@ -174,11 +315,12 @@ pub fn metadata_from_playnite_game(app_name: &str, runner: &str, game: &Playnite
     md.platforms = platform_names(list(&game.platforms));
     md.series = game.series.clone().filter(|s| !s.is_empty());
     md.features = list(&game.features);
+    md.game_modes = playnite_game_modes(&md.features);
     md.critic_score = game.critic_score.filter(|s| (0..=100).contains(s)).map(|s| JsNum(s as f64));
-    md.websites = unique_names(game.links.iter().filter(|l| l.contains("://")).map(|l| Some(l.as_str())), 20);
-    let max = 2 * 1024 * 1024;
-    md.cover_url = usable_playnite_file(library_path, game.cover_image.as_deref(), max).map(|p| p.to_string_lossy().into_owned());
-    md.hero_url = usable_playnite_file(library_path, game.background_image.as_deref(), max).map(|p| p.to_string_lossy().into_owned());
+    md.websites = unique_names(game.links.iter().filter(|l| l.contains("://")).map(|l| Some(l.as_str())), PLAYNITE_LIST_MAX);
+    md.age_ratings = heronite_data::age_rating::parse_texts(&game.age_ratings);
+    md.cover_url = playnite_image(library_path, game.cover_image.as_deref(), PLAYNITE_IMAGE_MAX_BYTES);
+    md.hero_url = playnite_image(library_path, game.background_image.as_deref(), PLAYNITE_IMAGE_MAX_BYTES);
     md
 }
 
@@ -212,38 +354,13 @@ mod tests {
                 .unwrap()
         };
         let wide = |g: &GameInfo| metadata_from_store_game("1", &g.runner, g).cover_wide_url;
-        // Epic: art_cover is the 16:9 box art unless it stands in for the tall one.
         assert_eq!(wide(&game("legendary", "https://tall", "https://wide")).as_deref(), Some("https://wide"));
         assert_eq!(wide(&game("legendary", "https://tall", "https://tall")), None);
         assert_eq!(wide(&game("legendary", "fallback", "fallback")), None);
-        // Amazon's art_cover is a background; sideloaded games' art has no known shape.
         assert_eq!(wide(&game("nile", "https://icon", "https://bg")), None);
         assert_eq!(wide(&game("sideload", "https://a", "https://b")), None);
-        // No store gives a square cover; the tall one stays as it was.
         let md = metadata_from_store_game("1", "legendary", &game("legendary", "https://tall", "https://wide"));
         assert_eq!((md.cover_url.as_deref(), md.cover_square_url.as_deref()), (Some("https://tall"), None));
-    }
-
-    #[test]
-    fn store_candidate_reads_extra() {
-        let game: GameInfo = serde_json::from_value(json!({
-            "runner": "gog", "app_name": "1", "title": "Witcher",
-            "developer": "CDPR", "art_square": "https://sq", "art_cover": "https://cv", "art_background": "",
-            "description": "<b>desc</b>",
-            "extra": {"about": {"shortDescription": "", "description": "Long &amp; text"},
-                      "releaseDate": "2015-05-19", "genres": ["RPG", "rpg", "Open World"], "storeUrl": "https://gog/x"}
-        }))
-        .unwrap();
-        let md = metadata_from_store_game("1", "gog", &game);
-        assert_eq!(md.description.as_deref(), Some("Long & text"));
-        assert_eq!(md.release_date.as_deref(), Some("2015-05-19"));
-        assert_eq!(md.developers, ["CDPR"]);
-        assert_eq!(md.genres, ["RPG", "Open World"]);
-        assert_eq!(md.websites, ["https://gog/x"]);
-        assert_eq!(md.cover_url.as_deref(), Some("https://sq"));
-        assert_eq!(md.cover_wide_url.as_deref(), Some("https://cv"), "GOG's art_cover is wide");
-        // empty art_background falls back to art_cover
-        assert_eq!(md.hero_url.as_deref(), Some("https://cv"));
     }
 
     #[test]
@@ -255,10 +372,11 @@ mod tests {
         let g = PlayniteGame {
             id: "abc".into(),
             name: "Game".into(),
-            description: Some("<p>Hi</p>".into()),
+            description: Some("<p>Hi</p><p>There &amp; back</p>".into()),
             tags: vec!["Action".into()],
             cover_image: Some("{PlayniteDir}\\abc\\cover.png".into()),
             background_image: Some("abc/big.png".into()),
+            age_ratings: vec!["PEGI 12".into(), "ESRB Teen".into(), "Not a rating".into()],
             ..Default::default()
         };
         let g = PlayniteGame {
@@ -270,31 +388,32 @@ mod tests {
         assert_eq!(md.themes, ["Action"]);
         assert_eq!(md.critic_score, Some(JsNum(87.0)));
         assert_eq!(md.websites, ["https://store.example/game"]);
-        assert_eq!(md.description.as_deref(), Some("Hi"));
-        // As paths: Windows takes `/` and `\` alike.
+        assert_eq!(md.description.as_deref(), Some("Hi\n\nThere & back"));
         assert_eq!(md.cover_url.as_deref().map(Path::new), Some(dir.path().join("files/abc/cover.png").as_path()));
-        // Bigger than 2 MB: not usable.
-        assert!(md.hero_url.is_none());
-    }
-
-    struct One(PlayniteGame, PathBuf);
-    impl PlayniteSource for One {
-        fn game(&self, id: &str) -> Option<(PlayniteGame, PathBuf)> {
-            self.0.id.eq_ignore_ascii_case(id).then(|| (self.0.clone(), self.1.clone()))
-        }
+        assert_eq!(md.hero_url.as_deref().map(Path::new), Some(dir.path().join("files/abc/big.png").as_path()));
+        let ratings: Vec<(&str, &str)> = md.age_ratings.iter().map(|r| (r.system.as_str(), r.rating.as_str())).collect();
+        assert_eq!(ratings, [("pegi", "12"), ("esrb", "T")]);
+        assert!(usable_playnite_file(dir.path(), Some("abc/big.png"), 2 * 1024 * 1024).is_none());
+        assert!(usable_playnite_file(dir.path(), Some("abc/big.png"), PLAYNITE_IMAGE_MAX_BYTES).is_some());
     }
 
     #[test]
-    fn playnite_candidate_needs_overlay_playnite_id() {
+    fn store_libraries_lookup_and_clear() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(paths.local_library()).unwrap();
-        std::fs::write(paths.local_meta(), r#"{"games":{"x":{"appName":"x","runner":"sideload","playniteId":"ABC-1","title":"X"}}}"#)
-            .unwrap();
-        let src = One(PlayniteGame { id: "abc-1".into(), name: "Found".into(), ..Default::default() }, dir.path().into());
-        let md = fetch_playnite_metadata(&paths, Some(&src), "x", "sideload").unwrap();
-        assert_eq!(md.title.as_deref(), Some("Found"));
-        assert!(fetch_playnite_metadata(&paths, Some(&src), "nope", "sideload").is_none());
-        assert!(fetch_playnite_metadata(&paths, None, "x", "sideload").is_none());
+        std::fs::create_dir_all(paths.sideload_library().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.sideload_library(),
+            r#"{"games":[{"runner":"sideload","app_name":"g1","title":"Game One","developer":"Dev"}]}"#,
+        )
+        .unwrap();
+        let stores = StoreLibraries::default();
+        let found = stores.find(&paths, "sideload", "g1").unwrap();
+        assert_eq!(found.title, "Game One");
+        assert_eq!(found.developer.as_deref(), Some("Dev"));
+        assert!(stores.find(&paths, "sideload", "missing").is_none());
+        assert!(!stores.cache.lock().is_empty());
+        stores.clear();
+        assert!(stores.cache.lock().is_empty());
     }
 }

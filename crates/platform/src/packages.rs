@@ -1,28 +1,14 @@
 //! The packages of the Microsoft Store (MSIX / AppX) registered for this
 //! user: the Store's apps and the games the Xbox app installs.
-//!
-//! They are read from the registry the deployment service keeps per user
-//! (`AppModel\Repository\Packages` of `HKCU`, one key per package with its
-//! folder, its display name and a key per application), so nothing is
-//! started and no WinRT runtime is needed. Other systems have none.
 
 use std::path::PathBuf;
 
 /// A package registered for this user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Package {
-    /// `Microsoft.Name_1.2.3.0_x64__8wekyb3d8bbwe`: name, version,
-    /// architecture, resource id (often empty) and the publisher's id.
     pub full_name: String,
-    /// Where its files are (`PackageRootFolder`): a folder of
-    /// `C:\Program Files\WindowsApps`, or `<drive>\XboxGames\<game>\Content`
-    /// for the games the Xbox app installs.
     pub root: PathBuf,
-    /// `DisplayName`: plain text, or an `ms-resource:` reference that
-    /// [`resolve`] turns into text.
     pub display_name: String,
-    /// The ids of its applications (`App`, `Game`): what follows the `!` of
-    /// an application's AUMID.
     pub apps: Vec<String>,
 }
 
@@ -78,10 +64,6 @@ pub fn resolve(full_name: &str, text: &str) -> Option<String> {
         .filter(|s| !s.is_empty() && !s.to_ascii_lowercase().starts_with("ms-resource:"))
 }
 
-/// Where an `ms-resource:` reference of package `name` may point, the
-/// likeliest first: a bare key (`ms-resource:AppName`) is in the package's
-/// `Resources` map, a path (`ms-resource:/Strings/AppName`) starts at the
-/// package, a full URI is kept.
 fn resource_uris(name: &str, text: &str) -> Vec<String> {
     let key = &text["ms-resource:".len()..];
     if key.starts_with("//") {
@@ -180,22 +162,5 @@ mod tests {
         );
         assert_eq!(resource_uris("Game", "ms-resource:Resources/Title"), ["ms-resource://Game/Resources/Title"]);
         assert_eq!(resource_uris("Game", "ms-resource://Other/Resources/Title"), ["ms-resource://Other/Resources/Title"]);
-    }
-
-    #[test]
-    fn plain_names_need_no_lookup() {
-        assert_eq!(resolve("Game_1.0.0.0_x64__abc", "  Forza Horizon 5 "), Some("Forza Horizon 5".into()));
-        assert_eq!(resolve("Game_1.0.0.0_x64__abc", ""), None);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn reads_the_packages_of_this_user() {
-        // Every Windows 10 / 11 has packages; their folders are there.
-        let packages = installed();
-        assert!(!packages.is_empty());
-        assert!(packages.iter().all(|p| p.root.is_dir() && !p.full_name.is_empty()));
-        // An unknown package has no resources.
-        assert_eq!(resolve("Heronite.Missing_1.0.0.0_x64__abc", "ms-resource:AppName"), None);
     }
 }

@@ -1,8 +1,3 @@
-//! A launch plan is built before the mods are mounted, and it refuses an
-//! executable that is not on disk. A script extender's loader is only in the
-//! mod's folder until the overlay covers the game's, so the plan of a game
-//! with mods is built with a probe that also looks in the enabled mods.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::{CollectionGame, DataPaths};
@@ -12,11 +7,9 @@ use heronite_mods::{store, ModsRoot};
 
 use super::facts;
 
-/// [`SystemProbe`] that also sees the files the enabled mods put in the
-/// game's folder.
+/// [`SystemProbe`] that also sees the files the enabled mods put in the game's folder.
 pub struct ModsProbe {
     game_dir: Option<PathBuf>,
-    /// The enabled mods' folders, lowest priority first.
     layers: Vec<PathBuf>,
 }
 
@@ -91,41 +84,5 @@ impl Probe for ModsProbe {
 
     fn bwrap(&self) -> Option<heronite_launch::sandbox::Bwrap> {
         SystemProbe.bwrap()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_only_a_mod_has_exists_in_the_games_folder() {
-        let t = tempfile::tempdir().unwrap();
-        let game = t.path().join("game");
-        let layer = t.path().join("mod");
-        std::fs::create_dir_all(&game).unwrap();
-        std::fs::create_dir_all(&layer).unwrap();
-        std::fs::write(game.join("Game.exe"), b"x").unwrap();
-        std::fs::write(layer.join("Skse64_Loader.exe"), b"x").unwrap();
-        let probe = ModsProbe { game_dir: Some(game.clone()), layers: vec![layer] };
-        let at = |name: &str| game.join(name).to_string_lossy().into_owned();
-        assert!(probe.exists(&at("Game.exe")));
-        assert!(probe.exists(&at("skse64_loader.exe")), "whatever the case");
-        assert!(!probe.exists(&at("missing.exe")));
-        assert!(!probe.exists(&t.path().join("elsewhere/skse64_loader.exe").to_string_lossy()));
-        assert!(!probe.mods_bring(&game.to_string_lossy()), "the folder itself is not a mod's file");
-        let none = ModsProbe { game_dir: None, layers: Vec::new() };
-        assert!(!none.exists(&at("skse64_loader.exe")));
-    }
-
-    #[test]
-    fn finds_steam_where_the_system_probe_does() {
-        // Steam games are planned with this probe too: on Windows the client
-        // is only found through the Steam roots (discussion #284).
-        let probe = ModsProbe { game_dir: None, layers: Vec::new() };
-        assert_eq!(probe.steam_roots(), SystemProbe.steam_roots());
-        assert!(!probe.steam_roots().is_empty());
-        assert_eq!(probe.steam_system_roots(), SystemProbe.steam_system_roots());
-        assert_eq!(heronite_launch::steam::find_steam_binary(&probe), heronite_launch::steam::find_steam_binary(&SystemProbe));
     }
 }

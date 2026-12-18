@@ -1,12 +1,3 @@
-//! `console.json` at run time: read once when first needed (console mode
-//! starting, its Settings section shown), changed in memory, and written off
-//! the UI thread (the latest version wins; writes never overlap).
-//!
-//! [`update`] is the one way to change the theme in use: it also installs it
-//! in [`super::look`] while console mode is on, so the screen follows at once.
-//! The controller's options (`controller`) are installed in `look` whatever
-//! the mode, and mirrored in `ui-state.json` for the next start.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -28,8 +19,7 @@ pub fn read<R>(app: &AppPaths, f: impl FnOnce(&ConsolePrefs) -> R) -> R {
     f(cur.get_or_insert_with(|| loaded(app)))
 }
 
-/// The prefs from disk, their controller options installed (they may differ
-/// from the mirror read at start: a file from before them, or edited).
+/// The prefs from disk, their controller options installed (they may differ from the mirror read at start: a file from before them, or edited).
 fn loaded(app: &AppPaths) -> ConsolePrefs {
     let p = ConsolePrefs::load(app);
     install_controls(app, p.controller);
@@ -48,8 +38,7 @@ fn install_controls(app: &AppPaths, c: ControllerPrefs) {
     }
 }
 
-/// Keeps `tab` as the one console mode reopens on. Unlike [`update`] it leaves
-/// the theme in use alone (installing it again would restart the screen's animations).
+/// Keeps `tab` as the one console mode reopens on.
 pub fn remember_tab(app: &AppPaths, tab: usize) {
     let next = {
         let mut cur = PREFS.lock().unwrap_or_else(|e| e.into_inner());
@@ -63,8 +52,7 @@ pub fn remember_tab(app: &AppPaths, tab: usize) {
     save(app, next);
 }
 
-/// Keeps the filters console mode starts with next time (like
-/// [`remember_tab`], the theme in use is left alone).
+/// Keeps the filters console mode starts with next time (like [`remember_tab`], the theme in use is left alone).
 pub fn remember_filters(app: &AppPaths, filters: KeptFilters) {
     let next = {
         let mut cur = PREFS.lock().unwrap_or_else(|e| e.into_inner());

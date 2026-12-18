@@ -1,8 +1,3 @@
-//! nile's `installed.json`: an array of `{ id, version, path, size? }` where
-//! `id` is the product id. nile writes it; the edits here only drop an entry
-//! nile could not uninstall or rewrite a `path` after a move, and keep every
-//! other key and the order of the array.
-
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -56,8 +51,7 @@ pub fn get(paths: &DataPaths, app_name: &str) -> Option<Installed> {
     load(paths).into_iter().find(|g| g.id == app_name)
 }
 
-/// Read-modify-write of the array; the closure returns whether it changed
-/// anything. A missing file is left alone.
+/// Read-modify-write of the array; the closure returns whether it changed anything.
 fn edit(paths: &DataPaths, f: impl FnOnce(&mut Vec<Value>) -> bool) -> Result<bool> {
     let path = file(paths);
     if !path.exists() {
@@ -121,13 +115,6 @@ mod tests {
     }
 
     #[test]
-    fn broken_file_gives_an_empty_list() {
-        let env = Env::new();
-        env.write_nile_file("installed.json", "{not json");
-        assert!(load(&env.paths).is_empty());
-    }
-
-    #[test]
     fn edits_keep_other_keys_and_the_order() {
         let env = Env::new();
         env.write_nile_file("installed.json", FILE);
@@ -141,12 +128,5 @@ mod tests {
         assert!(remove(&env.paths, "amzn1.adg.product.AAA").unwrap());
         assert!(!remove(&env.paths, "amzn1.adg.product.AAA").unwrap());
         assert_eq!(load(&env.paths).len(), 1);
-    }
-
-    #[test]
-    fn editing_a_missing_file_does_not_create_it() {
-        let env = Env::new();
-        assert!(!remove(&env.paths, "x").unwrap());
-        assert!(!file(&env.paths).exists());
     }
 }

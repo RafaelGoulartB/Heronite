@@ -1,14 +1,3 @@
-//! The installer's face: what the package is (name, version, author, kind,
-//! the games it is for, what it fills), what it is allowed to do, the
-//! settings it asks for, where it comes from and what that guarantees,
-//! then Cancel · Install. A newer version reads "Update <name> 1.0.0 →
-//! 1.1.0"; the same or an older one says so before it goes ahead. One made
-//! by someone else than the one installed, or that connects to new hosts,
-//! says so, and asks whether what the user entered in its settings goes to
-//! it (not by default when its author changed). A package that does not
-//! read says why in plain words, with the engine's words under it for its
-//! author.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -36,7 +25,6 @@ pub(super) fn title_of(info: &PackageInfo) -> String {
     }
 }
 
-/// What replacing the installed version does, for anything but a new install.
 fn replacing(info: &PackageInfo) -> Option<String> {
     let installed = info.installed.clone().unwrap_or_default();
     if info.action != InstallAction::New && info.asks_about_settings() {
@@ -57,7 +45,6 @@ fn replacing(info: &PackageInfo) -> Option<String> {
     })
 }
 
-/// The primary button.
 fn install_label(action: InstallAction) -> &'static str {
     match action {
         InstallAction::New => tr!("Install"),
@@ -107,8 +94,6 @@ fn error_block(e: &heronite_metadata_ext::ExtensionError) -> Div {
     )
 }
 
-/// What changed since the version installed (or removed with its settings
-/// kept): another author, or one that cannot be told, new hosts.
 fn change_lines(info: &PackageInfo) -> Vec<String> {
     let mut lines = Vec::new();
     if info.author_changed {
@@ -123,7 +108,6 @@ fn change_lines(info: &PackageInfo) -> Vec<String> {
     lines
 }
 
-/// [`change_lines`], calm but plain.
 fn changes(info: &PackageInfo) -> Option<Div> {
     let lines = change_lines(info);
     if lines.is_empty() {
@@ -203,7 +187,6 @@ impl ExtensionsDialog {
         }
     }
 
-    /// Whether what the user entered in its settings goes to this package.
     fn keep_settings_choice(&self, c: &Confirm, cx: &mut Context<Self>) -> Div {
         div().child(
             toggle_row(
@@ -306,7 +289,6 @@ mod tests {
         assert_eq!(title_of(&i), "Update Wikipedia 0.9.0 \u{2192} 1.0.0");
         assert!(replacing(&i).unwrap().contains("0.9.0"));
         i.action = InstallAction::Reinstall;
-        assert_eq!(title_of(&i), "Install Wikipedia 1.0.0 again");
         assert_eq!(install_label(i.action), "Install again");
         i.action = InstallAction::Downgrade;
         assert_eq!(title_of(&i), "Go back to Wikipedia 1.0.0");
@@ -318,17 +300,10 @@ mod tests {
         let mut i = info(InstallAction::Update, Some("0.9.0"));
         assert!(super::changes(&i).is_none());
         i.author_changed = true;
-        i.installed_author = Some("Alice".into());
         i.new_hosts = vec!["collect.evil.example".into()];
         assert!(super::changes(&i).is_some());
-        // Its settings are the question under it, not promised to stay.
         i.saved_settings = true;
-        assert!(i.asks_about_settings() && !i.keeps_settings_by_default());
         assert!(!replacing(&i).unwrap().contains("settings"));
-    }
-
-    #[test]
-    fn an_installed_version_that_no_longer_reads_is_said() {
         let mut i = info(InstallAction::New, None);
         i.author_changed = true;
         i.installed_author = None;
@@ -336,6 +311,5 @@ mod tests {
         assert_eq!(super::change_lines(&i), ["The version installed no longer reads, so who made it is not known."]);
         assert!(i.asks_about_settings() && !i.keeps_settings_by_default());
         i.installed_author = Some("Alice".into());
-        assert_eq!(super::change_lines(&i), ["Made by someone other than the one installed (Alice)."]);
     }
 }

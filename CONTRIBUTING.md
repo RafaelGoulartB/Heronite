@@ -45,11 +45,11 @@ Point `HERONITE_DATA_DIR` at a copy of a data folder to try changes without touc
 
 Merging a pull request with one of these labels publishes a new version:
 
-| Label | When | Example |
-|---|---|---|
-| `release:patch` | bug fixes only | 0.1.0 → 0.1.1 |
-| `release:minor` | new features or changed behaviour | 0.1.0 → 0.2.0 |
-| `release:major` | big or breaking changes | 0.1.0 → 1.0.0 |
+| Label           | When                              | Example           |
+|-----------------|-----------------------------------|-------------------|
+| `release:patch` | bug fixes only                    | 0.1.0 → 0.1.1     |
+| `release:minor` | new features or changed behaviour | 0.1.0 → 0.2.0     |
+| `release:major` | big or breaking changes           | 0.1.0 → 1.0.0     |
 
 The release workflow bumps the version in `Cargo.toml`, tags it, builds the AppImage, the system packages, the Flatpak and the Windows files, and publishes a GitHub release (all but the Flatpak, which waits for Flathub). A pull request without a release label is merged without a new version. Maintainers can also start a release from **Actions › Release › Run workflow**.
 

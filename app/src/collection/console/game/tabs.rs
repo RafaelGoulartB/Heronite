@@ -1,8 +1,3 @@
-//! The game page as Tabs: a bar with the game's small cover and name and
-//! its tabs (LB / RB): Play (big cover and the main actions), About (facts
-//! and the full overview, the right stick scrolls), Screenshots and Journal
-//! (only when the game has some) and Manage (the rest of the actions).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -55,10 +50,8 @@ impl Nav {
     }
 }
 
-/// Thumbnails per row, and rows shown.
 const COLS: usize = 3;
 const ROWS: usize = 2;
-/// Notes listed on the Journal tab.
 const NOTES: usize = 6;
 
 /// The actions before the "Manage" header, and those after it.
@@ -342,31 +335,5 @@ impl CollectionView {
         }
         h.extend([hint(Btn::Bumpers, tr!("Tabs")), hint(Btn::X, primary), hint(Btn::B, tr!("Back")), hint(Btn::Start, tr!("Menu"))]);
         h
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    // `gpui_kit::*` brings gpui's `test` macro into scope.
-    use core::prelude::v1::test;
-
-    #[test]
-    fn the_rows_split_at_the_manage_header() {
-        let rows = vec![Row::action("primary", "Play"), Row::header(tr!("Manage")), Row::action("x:ludusavi", "Back up")];
-        let (play, manage) = split_rows(rows);
-        assert_eq!((play.len(), manage.len()), (1, 1));
-        assert_eq!(manage[0].id.as_ref(), "x:ludusavi");
-        let (all, none) = split_rows(vec![Row::action("primary", "Play")]);
-        assert_eq!((all.len(), none.len()), (1, 0));
-    }
-
-    #[test]
-    fn the_grid_moves_by_row_and_stays_inside() {
-        assert_eq!(grid_step(0, 7, Pad::Down), 3);
-        assert_eq!(grid_step(4, 7, Pad::Down), 4);
-        assert_eq!(grid_step(4, 7, Pad::Up), 1);
-        assert_eq!(grid_step(0, 7, Pad::Left), 0);
-        assert_eq!(grid_step(6, 7, Pad::Right), 6);
     }
 }

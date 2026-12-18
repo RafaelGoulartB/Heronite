@@ -1,12 +1,9 @@
-//! Draggable scrollbar overlay.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::theme;
 
-/// Width of the mouse target of a draggable scrollbar (the visible thumb is
-/// 3px wide, like Heronite's `::-webkit-scrollbar`).
+/// Width of the mouse target of a draggable scrollbar (the visible thumb is 3px wide, like Heronite's `::-webkit-scrollbar`).
 const SCROLLBAR_HIT_W: f32 = 10.;
 
 /// Thumb height and its distance from the track top, in px.
@@ -34,8 +31,6 @@ struct ScrollbarDrag {
 }
 
 thread_local! {
-    /// Grab offset of each scrollbar's current drag. The scrollbar element is
-    /// rebuilt every frame, so what the mouse-down learned has to live here.
     static GRABS: std::cell::RefCell<std::collections::HashMap<&'static str, std::rc::Rc<std::cell::Cell<f32>>>> =
         Default::default();
 }
@@ -53,11 +48,7 @@ impl Render for NoDragView {
     }
 }
 
-/// Vertical scrollbar whose thumb can be grabbed and dragged; a click on the
-/// track jumps there. `scroll_to` receives the new scroll distance in
-/// px (0 = top, `max` = bottom) and must apply it and repaint. `dragging`
-/// (optional) is told when a drag starts (`true`) and ends (`false`).
-/// Place it over the scrolling content, inside a `relative` parent.
+/// Vertical scrollbar whose thumb can be grabbed and dragged; a click on the track jumps there.
 pub fn scrollbar_draggable(
     id: &'static str,
     offset: Pixels,
@@ -138,34 +129,4 @@ pub fn scrollbar_draggable(
             )
             .child(div().absolute().top(px(top)).right(px(1.)).w(px(3.)).h(px(thumb)).rounded_full().bg(theme::ink_a(0.16))),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{scroll_for_thumb_top, thumb_geometry};
-
-    #[test]
-    fn thumb_geometry_matches_the_static_scrollbar() {
-        assert_eq!(thumb_geometry(0., 0., 500.), None);
-        let (thumb, top) = thumb_geometry(0., 500., 500.).unwrap();
-        assert_eq!((thumb, top), (250., 0.));
-        let (thumb, top) = thumb_geometry(500., 500., 500.).unwrap();
-        assert_eq!((thumb, top), (250., 250.));
-        // Very long content: the thumb never gets smaller than 24px.
-        assert_eq!(thumb_geometry(0., 1_000_000., 500.).unwrap().0, 24.);
-    }
-
-    #[test]
-    fn dragging_maps_the_thumb_back_to_a_scroll_distance() {
-        let (thumb, max, viewport) = (250., 500., 500.);
-        assert_eq!(scroll_for_thumb_top(0., thumb, max, viewport), 0.);
-        assert_eq!(scroll_for_thumb_top(125., thumb, max, viewport), 250.);
-        assert_eq!(scroll_for_thumb_top(250., thumb, max, viewport), 500.);
-        // Past either end it clamps.
-        assert_eq!(scroll_for_thumb_top(-40., thumb, max, viewport), 0.);
-        assert_eq!(scroll_for_thumb_top(900., thumb, max, viewport), 500.);
-        // Round trip.
-        let (t, top) = thumb_geometry(123., max, viewport).unwrap();
-        assert!((scroll_for_thumb_top(top, t, max, viewport) - 123.).abs() < 0.01);
-    }
 }

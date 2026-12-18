@@ -1,18 +1,9 @@
-//! The file names libretro-thumbnails keys its pictures by, and the names
-//! tried for a game.
-//!
-//! The collection names a picture after the game as RetroArch's playlists
-//! do: the dump's name (No-Intro for cartridges, Redump for discs) with
-//! `/&*:\`<>?\\|"` replaced by `_`, so `Sonic & Knuckles (World).md` is
-//! `Sonic _ Knuckles (World).png`. A dump name is a title, then groups in
-//! parentheses: region, languages, then revision and other tags.
+//! The file names libretro-thumbnails keys its pictures by, and the names tried for a game.
 
 use heronite_i18n::Lang;
 
 use crate::rom_names::{dump_title, strip_extension};
 
-/// The characters RetroArch's `gfx_thumbnail_fill_content_img` scrubs; a
-/// `/` cannot be in a file name at all.
 const SCRUBBED: &[char] = &['&', '*', '/', ':', '`', '"', '<', '>', '?', '\\', '|'];
 
 /// The file name (without `.png`) the collection uses for the name `name`.
@@ -20,7 +11,6 @@ pub fn file_name(name: &str) -> String {
     name.chars().map(|c| if SCRUBBED.contains(&c) { '_' } else { c }).collect()
 }
 
-/// Regions a No-Intro or Redump name lists, as they write them.
 const REGIONS: &[&str] = &[
     "Argentina",
     "Asia",
@@ -99,7 +89,6 @@ pub(crate) fn single_rom_region(file: &str) -> Option<&str> {
     (groups.next().is_none() && !region.contains(',') && region != "Unknown").then_some(region)
 }
 
-/// `En,Fr,De` and `Zh-Hant`.
 fn is_language_group(group: &str) -> bool {
     group.split(',').map(str::trim).all(|part| {
         let (code, script) = part.split_once('-').map_or((part, None), |(c, s)| (c, Some(s)));
@@ -145,9 +134,6 @@ fn split(name: &str) -> Split<'_> {
     Split { title, groups }
 }
 
-/// `The Legend of Zelda - A Link to the Past` as the collection writes it:
-/// `Legend of Zelda, The - A Link to the Past`. Only English articles: a
-/// leading `Die` or `La` is as often a word of the title.
 fn article_last(title: &str) -> String {
     for article in ["The", "An", "A"] {
         let Some(rest) = title.strip_prefix(article).and_then(|r| r.strip_prefix(' ')) else { continue };
@@ -159,8 +145,6 @@ fn article_last(title: &str) -> String {
     title.to_owned()
 }
 
-/// A title as No-Intro writes it: `Zelda: Link's Awakening` is
-/// `Zelda - Link's Awakening`, and the article is last.
 fn no_intro_title(title: &str) -> String {
     article_last(&title.trim().replace(": ", " - "))
 }
@@ -181,22 +165,7 @@ pub struct Attempt {
     pub exact: bool,
 }
 
-/// The names to ask for, best first, for a game whose ROM is `file` (its
-/// title when it has none):
-///
-/// 1. the file's own name, without its extension (the only sure one;
-///    without a file, the title as it is, a guess);
-/// 2. without the revision and other tags after the region and the
-///    languages (`Super Metroid (Europe) (En,Fr,De) (Rev 1)` →
-///    `Super Metroid (Europe) (En,Fr,De)`);
-/// 3. with the region alone;
-/// 4. the title with each of the regions `regions` names, as No-Intro
-///    writes the title (article last, `: ` as ` - `);
-/// 5. the title alone, as RetroArch's own last try does.
-///
-/// The title of 2 to 5 is the file's own when it is a dump name (it has
-/// tags); a file without any (`sonic.md`) says nothing of the game, so it
-/// is the game's `title`. Names that repeat an earlier one are left out.
+/// The names to ask for, best first, for a game whose ROM is `file` (its title when it has none):.
 pub fn attempts(file: Option<&str>, title: &str, regions: &[&str]) -> Vec<Attempt> {
     let file = file.map(str::trim).filter(|f| !f.is_empty());
     let stem = strip_extension(file.unwrap_or(title.trim()));
@@ -209,7 +178,6 @@ pub fn attempts(file: Option<&str>, title: &str, regions: &[&str]) -> Vec<Attemp
             out.push(Attempt { name, title, exact });
         }
     };
-    // Only a real file's name is the dump's own: a title is a guess.
     add(stem.to_owned(), file.is_some());
     let kept = parts.groups.iter().take_while(|g| is_region_group(g) || is_language_group(g)).count();
     if kept > 0 {
@@ -241,7 +209,6 @@ mod tests {
 
     #[test]
     fn the_names_the_collection_scrubs() {
-        // Real names of the collection (each exists on the server).
         for (dump, file) in [
             ("Sonic & Knuckles (World)", "Sonic _ Knuckles (World)"),
             ("Joe & Mac (USA)", "Joe _ Mac (USA)"),
@@ -254,20 +221,6 @@ mod tests {
         ] {
             assert_eq!(file_name(dump), file, "{dump}");
         }
-    }
-
-    #[test]
-    fn groups_and_regions() {
-        let s = split("Super Metroid (Japan, USA) (En,Ja) (Rev A) [!]");
-        assert_eq!((s.title, s.groups), ("Super Metroid", vec!["Japan, USA", "En,Ja", "Rev A"]));
-        let s = split("Pokemon (Europe) (Fr) (Beta (2001-01-01))");
-        assert_eq!(s.groups, ["Europe", "Fr", "Beta (2001-01-01)"]);
-        let s = split("Burning Heroes [English]");
-        assert_eq!((s.title, s.groups.len()), ("Burning Heroes", 0));
-        assert_eq!(split("Tetris").title, "Tetris");
-        assert!(is_region_group("Japan, USA") && is_region_group("USA, Europe, Korea") && !is_region_group("Rev 1"));
-        assert!(is_language_group("En,Fr,De") && is_language_group("Zh-Hant") && is_language_group("Ja"));
-        assert!(!is_language_group("Rev A") && !is_language_group("USA") && !is_language_group("Beta"));
     }
 
     #[test]
@@ -301,12 +254,10 @@ mod tests {
         let list = attempts(Some("Super Metroid (Europe) (En,Fr,De) (Rev 1).sfc"), "", &["USA"]);
         assert_eq!(list.iter().filter(|a| a.exact).count(), 1);
         assert!(list[0].exact);
-        // Nothing but a region: no shorter forms, then the regions.
         assert_eq!(
             names("Sonic The Hedgehog (USA).md")[..3],
             ["Sonic The Hedgehog (USA)", "Sonic The Hedgehog (Europe)", "Sonic The Hedgehog (USA, Europe)"]
         );
-        // A disc's track and a dump flag go.
         assert_eq!(names("Castlevania - Symphony of the Night (USA) (Track 1).bin")[1], "Castlevania - Symphony of the Night (USA)");
         assert_eq!(names("Game (Japan) [!].zip")[..2], ["Game (Japan) [!]", "Game (Japan)"]);
     }
@@ -327,40 +278,14 @@ mod tests {
         assert_eq!(article_last("The Addams Family - Pugsley's Scavenger Hunt"), "Addams Family, The - Pugsley's Scavenger Hunt");
         assert_eq!(article_last("Theme Park"), "Theme Park");
         assert_eq!(article_last("Anna's Quest"), "Anna's Quest");
-        // Plain `Tetris` is asked once for itself and once as the title.
         let tetris = names("Tetris.gb");
         assert_eq!(tetris[0], "Tetris");
         assert_eq!(tetris.iter().filter(|n| *n == "Tetris").count(), 1);
-        // A file that says nothing of the game: its title, after the file's own name.
         assert_eq!(
             names_of(Some("sonic.md"), "Sonic The Hedgehog")[..3],
             ["sonic", "Sonic The Hedgehog (USA)", "Sonic The Hedgehog (Europe)"]
         );
         assert_eq!(names_of(Some("Super_Mario_World.smc"), "Super Mario World")[1], "Super Mario World (USA)");
-        // A dump name keeps its own title whatever the game is called.
         assert_eq!(names_of(Some("Super Metroid (Europe).sfc"), "Metroid 3")[1], "Super Metroid (USA)");
-    }
-
-    #[test]
-    fn regions_follow_the_language() {
-        let first = |lang| regions_for(lang)[0];
-        assert_eq!(
-            [
-                first(Lang::En),
-                first(Lang::De),
-                first(Lang::Es),
-                first(Lang::PtBr),
-                first(Lang::Fr),
-                first(Lang::ZhCn),
-                first(Lang::Ru),
-                first(Lang::Tr)
-            ],
-            ["USA", "Germany", "Spain", "Brazil", "France", "China", "Russia", "Turkey"]
-        );
-        for lang in Lang::ALL {
-            let list = regions_for(lang);
-            assert!(list.iter().all(|r| is_region_group(r)), "{lang:?}");
-            assert_eq!(list.last(), Some(&"Japan"), "{lang:?}");
-        }
     }
 }

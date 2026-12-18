@@ -1,7 +1,3 @@
-//! The installed games and their size: the store's number, Steam's manifest,
-//! the ROM files of an emulated game, an AppImage's file, a size walked
-//! before (`install-sizes.json`), else a walk of the game folder later.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::install_size::{parse_store_size, rom_bytes, walkable, SizeCache};
@@ -26,8 +22,6 @@ pub(crate) fn items(lib: &Library, steam: &SteamLocator, walked: &SizeCache) -> 
     out
 }
 
-/// The game's folder (a ROM's folder, an AppImage), its size when known
-/// without walking, and whether the folder may be walked.
 fn locate(
     g: &CollectionGame,
     lib: &Library,
@@ -50,7 +44,7 @@ fn locate(
         return Some((PathBuf::from(exe), Some(meta.len()), false));
     }
     let dir = install_dir(g)?;
-    let store = g.details.install_size.as_deref().and_then(parse_store_size);
+    let store = g.install_size().and_then(parse_store_size);
     let size = store.or_else(|| walked.get(&dir));
     let walk = walkable(&dir, home) && !holds_other_games(&dir, g, lib);
     Some((dir, size, walk))
@@ -66,20 +60,17 @@ fn rom_paths(g: &CollectionGame) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The game's install folder, when it exists.
 pub(crate) fn install_dir(g: &CollectionGame) -> Option<PathBuf> {
-    [g.details.install_path.as_deref(), g.game.install.install_path.as_deref()]
+    [g.install_path(), g.game.install.install_path.as_deref()]
         .into_iter()
         .flatten()
         .map(|p| PathBuf::from(p.trim()))
         .find(|p| p.is_absolute() && p.is_dir())
 }
 
-/// A folder that holds (or is) another game's folder is a games folder, not
-/// this game's.
 fn holds_other_games(dir: &Path, game: &CollectionGame, lib: &Library) -> bool {
     lib.games.iter().filter(|g| g.key != game.key).any(|g| {
-        [g.details.install_path.as_deref(), g.game.install.install_path.as_deref()]
+        [g.install_path(), g.game.install.install_path.as_deref()]
             .into_iter()
             .flatten()
             .filter(|p| !p.trim().is_empty())

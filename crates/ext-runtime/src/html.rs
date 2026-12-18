@@ -1,9 +1,5 @@
 //! `ctx.html.parse(text)`: a read-only document (`dom_query`, html5ever and
-//! the CSS selectors of Servo) the script asks with CSS selectors. The
-//! documents stay on the host side; a script holds handles.
-//!
-//! A node (the document too) has `text(selector?)`, `attr(selector, name)`
-//! or `attr(name)`, `all(selector)` and `html()`.
+//! the CSS selectors of Servo) the script asks with CSS selectors.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,32 +11,20 @@ use rquickjs::{Array, Ctx, Function, Object, Value};
 use crate::convert::text_within;
 use crate::type_error;
 
-/// A document larger than this is refused (what the call downloaded is
-/// capped anyway; this bounds a string the script built).
 const MAX_HTML: usize = 4 * 1024 * 1024;
-/// Documents one call may parse, and their bytes together: they stay in the
-/// host's memory, outside the engine's limit, until the call ends.
 const MAX_DOCS: usize = 8;
 const MAX_PARSED: usize = 8 * 1024 * 1024;
-/// Tags (`<`) of the documents of one call together: what bounds their
-/// nodes, a few hundred bytes each (`"<br>".repeat(1e6)` is a million).
 const MAX_TAGS: usize = 200_000;
-/// Nodes `all` returns at most.
 const MAX_ALL: usize = 500;
-/// Handles one call may hold.
 const MAX_NODES: usize = 20_000;
 
 /// The documents of the current call and the nodes handed to the script.
-/// A one-shot session starts each call with a new one; a persistent engine
-/// [`Docs::reset`]s it when it is idle.
 #[derive(Default)]
 pub struct Docs {
     docs: Vec<Document>,
     nodes: Vec<(usize, NodeId)>,
-    /// Bytes and tags parsed in the call.
     bytes: usize,
     tags: usize,
-    /// Bumped by `reset`: a handle made before reads nothing.
     generation: u64,
 }
 
@@ -103,7 +87,6 @@ fn parse<'js>(ctx: &Ctx<'js>, docs: &Rc<RefCell<Docs>>, text: &rquickjs::String<
     }
 }
 
-/// The first match of `selector` under `node`, or `node` itself without one.
 fn pick<'a>(ctx: &Ctx<'_>, node: Selection<'a>, selector: Option<&str>) -> rquickjs::Result<Option<Selection<'a>>> {
     match selector {
         None => Ok(Some(node)),

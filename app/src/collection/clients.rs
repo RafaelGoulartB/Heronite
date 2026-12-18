@@ -1,8 +1,3 @@
-//! The Collection's side of the store clients (`services::clients`): the
-//! service starts with the app, and the Collection reloads when the games of
-//! a client come in or go. The welcome and the ☰ menu read its state, so
-//! they repaint when what they show of it changes.
-
 use gpui_kit::*;
 use heronite_data::clients::Client;
 use heronite_i18n::trn;
@@ -45,8 +40,6 @@ impl CollectionView {
     }
 }
 
-/// What the welcome and the ☰ menu show of the clients: which are set up,
-/// and how many are signed in.
 fn shown_facts(svc: &Clients) -> ([bool; 4], usize) {
     (Client::ALL.map(|c| svc.state(c).installed()), svc.signed_in())
 }

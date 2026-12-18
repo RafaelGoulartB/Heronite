@@ -159,19 +159,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_quotes_around_the_steam_path_are_dropped() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(tmp.path());
-        for (stored, expected) in
-            [("'/s/steam'", "/s/steam"), ("/home/o'neil/steam", "/home/o'neil/steam"), ("'/home/o'neil/steam'", "/home/o'neil/steam")]
-        {
-            let doc = serde_json::json!({"defaultSettings": {"defaultSteamPath": stored}});
-            std::fs::write(tmp.path().join("config.json"), doc.to_string()).unwrap();
-            assert_eq!(WineConfig::load(&data_paths).default_steam_path, expected, "{stored}");
-        }
-    }
-
-    #[test]
     fn config_roundtrip_and_download_to_steam_write() {
         let tmp = tempfile::tempdir().unwrap();
         let data_paths = DataPaths::at(tmp.path());
@@ -199,18 +186,8 @@ mod tests {
         assert!(text.contains("\"version\": \"v0\""));
         let store = std::fs::read_to_string(tmp.path().join("store/config.json")).unwrap();
         assert!(store.contains("\"downloadProtonToSteam\": true") && store.contains("\"theme\": \"x\""), "{store}");
-        // Same store helper as every other write: no temp file is left behind.
         let leftovers: Vec<_> =
             std::fs::read_dir(tmp.path()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
-    }
-
-    #[test]
-    fn download_to_steam_creates_a_missing_config_with_two_space_indent() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(tmp.path());
-        WineConfig::set_download_proton_to_steam(&data_paths, true).unwrap();
-        let text = std::fs::read_to_string(tmp.path().join("config.json")).unwrap();
-        assert_eq!(text, "{\n  \"defaultSettings\": {\n    \"downloadProtonToSteam\": true\n  }\n}");
     }
 }

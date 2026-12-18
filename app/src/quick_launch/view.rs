@@ -1,62 +1,42 @@
-//! The launcher's root view: the palette in `Mode::Launcher`, fed with the
-//! pages and actions at once and the library's games once it is read (off
-//! the UI thread), and the keys of its window.
-
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::ui_state::UiState;
-use heronite_data::{art, AppPaths, ArtContext, DataPaths, Library};
+use heronite_data::{AppPaths, DataPaths, Library};
 use heronite_i18n::tr;
-use heronite_images::ImageRef;
 
 use super::run;
 use crate::collection::palette::launcher::{chosen, Chosen};
 use crate::collection::palette::{self, global_entries, library_entries, Act, Mode, PaletteEvent, PaletteView, Setup};
-use crate::images::to_chain;
+use crate::images::ArtChains;
 use crate::theme;
 use crate::ui::controls::{button_sm, kbd, ButtonKind};
 
 pub(super) struct QuickLauncher {
     palette: Entity<PaletteView>,
     data_paths: DataPaths,
-    /// The library, once read.
     lib: Option<Arc<Library>>,
     /// The games running when the rows were made (Play or Stop, Enter).
     running: HashSet<String>,
-    /// The game whose actions were last asked for (key and title), to make
-    /// them again when it starts or ends.
+    /// The game whose actions were last asked for (key and title), to make them again when it starts or ends.
     game_shown: Option<(String, SharedString)>,
     /// Whether it ever had the keyboard: leaving it after that closes it.
     was_active: bool,
     opened: std::time::Instant,
-    /// Enter pressed before the games were listed: run once they are, on
-    /// what is then first.
+    /// Enter pressed before the games were listed: run once they are, on what is then first.
     pending_enter: Option<Keystroke>,
-    /// Reading the library failed: no games are listed, Enter is not held
-    /// for them, and Ctrl R (or the notice's button) reads it again.
+    /// Reading the library failed: no games are listed, Enter is not held for them, and Ctrl R (or the notice's button) reads it again.
     load_failed: bool,
-    /// What reading it again needs.
     include_hidden: bool,
     debug_keys: Option<String>,
     _subs: Vec<Subscription>,
 }
 
-/// What reading the library gives.
-struct Loaded {
-    lib: Library,
-    covers: HashMap<SharedString, Vec<ImageRef>>,
-}
-
-fn load(paths: &DataPaths, include_hidden: bool) -> anyhow::Result<Loaded> {
-    let lib = Library::load_with(paths, include_hidden)?;
-    let shots = (!lib.settings.screenshots.folder.is_empty()).then(|| std::path::PathBuf::from(&lib.settings.screenshots.folder));
-    let ctx = ArtContext::new(paths, shots.as_deref());
-    let covers = lib.games.iter().map(|g| (SharedString::from(g.key.clone()), to_chain(&art::card_cover(&ctx, g)))).collect();
-    Ok(Loaded { lib, covers })
+fn load(paths: &DataPaths, include_hidden: bool) -> anyhow::Result<Library> {
+    Library::load_with(paths, include_hidden)
 }
 
 impl QuickLauncher {
@@ -72,7 +52,7 @@ impl QuickLauncher {
         let setup = Setup {
             entries: Rc::new(global_entries(cx)),
             recent: Rc::new(recent),
-            covers: Rc::default(),
+            art: ArtChains::default(),
             data_paths: data_paths.clone(),
             mode: Mode::Launcher,
         };
@@ -135,8 +115,7 @@ impl QuickLauncher {
         .detach();
     }
 
-    /// No games: an Enter held for them is dropped (it would run whatever
-    /// page or action is first instead), and the notice says why.
+    /// No games: an Enter held for them is dropped (it would run whatever page or action is first instead), and the notice says why.
     fn on_load_failed(&mut self, e: anyhow::Error, cx: &mut Context<Self>) {
         log::warn!("quick launcher: cannot read the library: {e:#}");
         self.load_failed = true;
@@ -150,13 +129,14 @@ impl QuickLauncher {
         Self::spawn_load(self.data_paths.clone(), self.include_hidden, window, cx);
     }
 
-    fn apply_loaded(&mut self, l: Loaded, keys: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        log::info!("quick launcher: {} games listed {:?} after opening", l.lib.games.len(), self.opened.elapsed());
+    fn apply_loaded(&mut self, lib: Library, keys: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        log::info!("quick launcher: {} games listed {:?} after opening", lib.games.len(), self.opened.elapsed());
         self.running = crate::system::running_games(cx);
-        let entries = self.entries_for(&l.lib, cx);
-        self.lib = Some(Arc::new(l.lib));
-        let covers = Rc::new(l.covers);
-        self.palette.update(cx, |p, cx| p.set_entries(Rc::new(entries), covers, cx));
+        let entries = self.entries_for(&lib, cx);
+        let lib = Arc::new(lib);
+        let art = ArtChains::new(lib.clone());
+        self.lib = Some(lib);
+        self.palette.update(cx, |p, cx| p.set_entries(Rc::new(entries), art, cx));
         if let Some(ks) = self.pending_enter.take() {
             self.key(&ks, window, cx);
         }
@@ -165,16 +145,14 @@ impl QuickLauncher {
         self.feed_keys(keys, window, cx);
     }
 
-    /// The pages, the actions and `lib`'s games, as Play or Stop by
-    /// [`Self::running`].
+    /// The pages, the actions and `lib`'s games, as Play or Stop by [`Self::running`].
     fn entries_for(&self, lib: &Library, cx: &App) -> Vec<palette::Entry> {
         let mut entries = global_entries(cx);
         entries.extend(library_entries(lib, &|app_name| self.running.contains(app_name)));
         entries
     }
 
-    /// A game started or ended while the launcher is open: its row, the
-    /// actions shown for it, the footer and Enter follow.
+    /// A game started or ended while the launcher is open: its row, the actions shown for it, the footer and Enter follow.
     pub(super) fn set_running(&mut self, running: HashSet<String>, cx: &mut Context<Self>) {
         if running == self.running {
             return;
@@ -192,13 +170,11 @@ impl QuickLauncher {
         });
     }
 
-    /// Debug keys, one per cycle, so what a key asks for (a game's actions)
-    /// is there before the next.
+    /// Debug keys, one per cycle, so what a key asks for (a game's actions) is there before the next.
     fn feed_keys(&mut self, mut keys: std::collections::VecDeque<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(k) = keys.pop_front() else { return };
         if let Ok(ks) = Keystroke::parse(&k) {
-            // What the palette does not take is typed, as a real key would be
-            // (outside this update: the keys come back through `key`).
+            // What the palette does not take is typed, as a real key would be (outside this update: the keys come back through `key`).
             if !self.key(&ks, window, cx) {
                 let handle = window.window_handle();
                 cx.defer(move |cx| {
@@ -251,9 +227,7 @@ impl QuickLauncher {
         self.palette.update(cx, |p, cx| p.show_game(title, entries, window, cx));
     }
 
-    /// Gives the focus to the running game's window, and closes; when it has
-    /// none (or it cannot be found), its actions are shown instead, Stop
-    /// among them.
+    /// Gives the focus to the running game's window, and closes; when it has none (or it cannot be found), its actions are shown instead, Stop among them.
     fn back_to_game(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         let pid = self.lib.as_ref().and_then(|l| l.get(&key)).and_then(|g| crate::system::game_pid(cx, &g.app_name));
         let Some(pid) = pid else {
@@ -290,8 +264,7 @@ impl Render for QuickLauncher {
     }
 }
 
-/// Over the bottom of the list, above the footer: the library could not be
-/// read, so only pages and actions are listed; Ctrl R or the button tries again.
+/// Over the bottom of the list, above the footer: the library could not be read, so only pages and actions are listed; Ctrl R or the button tries again.
 fn load_error_notice(cx: &mut Context<QuickLauncher>) -> Stateful<Div> {
     let row = div()
         .flex()

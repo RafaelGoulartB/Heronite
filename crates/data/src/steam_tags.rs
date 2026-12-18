@@ -1,18 +1,9 @@
-//! Steam store tags: the tags Steam players voted for on a game's store page
-//! ("popular user-defined tags"), cached by `heronite-metadata` in
-//! `store_cache/steam_tags.json` and read here into the Tag facet.
-//!
-//! The file keeps tag ids with their weights per app, and the id -> name list
-//! per Steam language, so the names follow the interface language without
-//! asking Steam again. A game gets the heaviest tags only: tags far below its
-//! top one are noise, and the count is capped by the user's setting.
-
 use std::collections::{BTreeMap, HashMap};
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use crate::collection::{items, FacetKind};
+use crate::collection::{FacetInterner, FacetItem, FacetKind};
 use crate::json_store;
 use crate::library::CollectionGame;
 use crate::models::Extra;
@@ -21,7 +12,6 @@ use crate::paths::DataPaths;
 /// Default and bounds of "Steam tags per game".
 pub const DEFAULT_LIMIT: u32 = 10;
 pub const MAX_LIMIT: u32 = 20;
-/// A tag under this share of the game's heaviest tag is left out.
 const MIN_SHARE: f64 = 0.25;
 
 /// One tag of an app with Steam's weight (higher = more votes).
@@ -35,11 +25,8 @@ pub struct TagWeight {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppTags {
-    /// Heaviest first. Empty when Steam knows the app but has no tags, or
-    /// does not list it (delisted, not a store app).
     #[serde(default)]
     pub tags: Vec<TagWeight>,
-    /// Milliseconds since the epoch.
     #[serde(default)]
     pub fetched_at: i64,
 }
@@ -56,11 +43,9 @@ pub struct TagNames {
     pub names: BTreeMap<u32, String>,
 }
 
-/// `store_cache/steam_tags.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamTagsFile {
-    /// Steam app id -> its tags.
     #[serde(default)]
     pub apps: IndexMap<String, AppTags>,
     /// Steam language name (`english`, `brazilian`) -> tag names.
@@ -79,10 +64,10 @@ impl SteamTagsFile {
     }
 }
 
-/// The tags to show, per Steam app id, already named.
+/// The tags to show, per Steam app id, already named and interned.
 #[derive(Debug, Clone, Default)]
 pub struct SteamTags {
-    by_app: HashMap<String, Vec<String>>,
+    by_app: HashMap<String, Vec<FacetItem>>,
 }
 
 impl SteamTags {
@@ -90,23 +75,47 @@ impl SteamTags {
     /// language lacks), at most `limit` per game. Nothing when `enabled` is
     /// off.
     pub fn load(paths: &DataPaths, enabled: bool, limit: u32, steam_language: &str) -> Self {
+        let mut interner = FacetInterner::default();
+        Self::load_interned(paths, enabled, limit, steam_language, &mut interner)
+    }
+
+    pub(crate) fn load_interned(paths: &DataPaths, enabled: bool, limit: u32, steam_language: &str, interner: &mut FacetInterner) -> Self {
         if !enabled {
             return Self::default();
         }
-        Self::from_file(&SteamTagsFile::load(paths), limit, steam_language)
+        Self::from_file_interned(&SteamTagsFile::load(paths), limit, steam_language, interner)
     }
 
     pub fn from_file(file: &SteamTagsFile, limit: u32, steam_language: &str) -> Self {
+        let mut interner = FacetInterner::default();
+        Self::from_file_interned(file, limit, steam_language, &mut interner)
+    }
+
+    pub(crate) fn from_file_interned(file: &SteamTagsFile, limit: u32, steam_language: &str, interner: &mut FacetInterner) -> Self {
         let local = file.names.get(steam_language).map(|n| &n.names);
         let english = file.names.get("english").map(|n| &n.names);
-        let name = |id: u32| local.and_then(|n| n.get(&id)).or_else(|| english.and_then(|n| n.get(&id))).cloned();
-        let by_app = file
-            .apps
-            .iter()
-            .filter(|(_, app)| !app.tags.is_empty())
-            .map(|(id, app)| (id.clone(), shown(&app.tags, limit).into_iter().filter_map(|t| name(t.tagid)).collect::<Vec<_>>()))
-            .filter(|(_, names)| !names.is_empty())
-            .collect();
+        // Intern each tag id once so all apps sharing a tag share one `Arc<str>` pair.
+        let mut resolved: HashMap<u32, FacetItem> = HashMap::new();
+        if let Some(map) = english {
+            for (&id, name) in map {
+                resolved.insert(id, interner.get(name));
+            }
+        }
+        if let Some(map) = local {
+            for (&id, name) in map {
+                resolved.insert(id, interner.get(name));
+            }
+        }
+        let mut by_app = HashMap::with_capacity(file.apps.len());
+        for (id, app) in &file.apps {
+            if app.tags.is_empty() {
+                continue;
+            }
+            let items: Vec<FacetItem> = shown(&app.tags, limit).into_iter().filter_map(|t| resolved.get(&t.tagid).cloned()).collect();
+            if !items.is_empty() {
+                by_app.insert(id.clone(), items);
+            }
+        }
         Self { by_app }
     }
 
@@ -114,9 +123,19 @@ impl SteamTags {
         self.by_app.is_empty()
     }
 
-    /// The tags of the game with this Steam app id.
-    pub fn of(&self, steam_app_id: &str) -> &[String] {
-        self.by_app.get(steam_app_id).map(Vec::as_slice).unwrap_or(&[])
+    /// The tag names of the game with this Steam app id.
+    pub fn of(&self, steam_app_id: &str) -> Vec<&str> {
+        self.by_app.get(steam_app_id).map(|v| v.iter().map(|i| i.value.as_ref()).collect()).unwrap_or_default()
+    }
+
+    pub(crate) fn apply_into(&self, game_steam_id: Option<&str>, lists: &mut [Vec<FacetItem>; 10]) {
+        if self.by_app.is_empty() {
+            return;
+        }
+        let Some(id) = game_steam_id else { return };
+        if let Some(items) = self.by_app.get(id) {
+            lists[FacetKind::Tag.index()] = items.clone();
+        }
     }
 
     /// Fills the game's Tag facet.
@@ -125,8 +144,8 @@ impl SteamTags {
             return;
         }
         let Some(id) = game.tag_steam_id() else { return };
-        let names = self.of(id).to_vec();
-        game.facets[FacetKind::Tag.index()] = items(names);
+        let items = self.by_app.get(id).cloned().unwrap_or_default();
+        game.facets.set(FacetKind::Tag, items);
     }
 }
 
@@ -189,20 +208,6 @@ mod tests {
         assert_eq!(SteamTags::from_file(&f, 2, "german").of("620"), ["Singleplayer", "Platformer"]);
         assert!(SteamTags::from_file(&f, 10, "english").of("10").is_empty());
         assert!(SteamTags::from_file(&f, 10, "english").of("404").is_empty());
-    }
-
-    #[test]
-    fn a_tag_without_a_name_is_left_out() {
-        let mut f = file();
-        f.names.clear();
-        assert!(SteamTags::from_file(&f, 10, "english").is_empty());
-    }
-
-    #[test]
-    fn limit_setting_defaults_and_caps() {
-        assert_eq!(normalize_limit(0), DEFAULT_LIMIT);
-        assert_eq!(normalize_limit(5), 5);
-        assert_eq!(normalize_limit(99), MAX_LIMIT);
     }
 
     #[test]

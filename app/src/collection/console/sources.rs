@@ -1,10 +1,3 @@
-//! What a console tab shows: its games (`TabSpec::source`) and, for the
-//! layouts that have them, the theme's shelves (`ConsoleTheme::shelves`).
-//! Both are kept in a small cache ([`SourceCache`]) shared by the frame, the
-//! controller presses and the hints, and rebuilt when anything they read
-//! changes (the library, the theme, the categories, the day...), so a theme
-//! edit shows at once without a filter and a sort over the library per call.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -31,14 +24,10 @@ pub(crate) struct Shelf {
     pub total: usize,
     /// What it shows (`ShelfSpec::kind`, `statuses` already split into `status:<id>`).
     pub kind: SharedString,
-    /// An extension shelf's surface `(extension id, surface)`: its last tile
-    /// opens it.
     pub surface: Option<(String, String)>,
 }
 
 impl Shelf {
-    /// A last tile follows its games: the theme's limit left some out, or
-    /// the extension has a surface for more.
     pub fn cut(&self) -> bool {
         self.total > self.keys.len() || self.surface.is_some()
     }
@@ -84,17 +73,10 @@ fn today() -> i64 {
     i64::from(chrono::Local::now().date_naive().num_days_from_ce())
 }
 
-/// A number per game that changes every day, for the daily pick: the lowest
-/// is the pick.
 pub(super) fn daily_rank(key: &str, day: u64) -> u64 {
     fxhash(key) ^ day.wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }
 
-/// The library as the console's lists see it: with "Group copies of a
-/// game", dated by each game's latest play ([`CopyGroups::with_latest_play`]),
-/// so its default copy can stand for it in a row of recent games.
-///
-/// [`CopyGroups::with_latest_play`]: heronite_data::copies::CopyGroups::with_latest_play
 fn console_view(lib: &Library, group_copies: bool) -> Vec<Arc<CollectionGame>> {
     if group_copies {
         lib.copies.with_latest_play(&lib.games)
@@ -103,8 +85,6 @@ fn console_view(lib: &Library, group_copies: bool) -> Vec<Arc<CollectionGame>> {
     }
 }
 
-/// Everything the games and shelves of a source read; they are rebuilt when
-/// any of it differs from what the cached ones were built from.
 struct Inputs {
     lib: Arc<Library>,
     extras: Arc<GameExtras>,
@@ -128,15 +108,24 @@ pub(super) struct SourceCache {
     view: Option<Arc<Vec<Arc<CollectionGame>>>>,
     games: HashMap<String, Arc<Vec<Arc<CollectionGame>>>>,
     shelves: HashMap<String, Arc<Vec<Shelf>>>,
-    /// Lists worked out from a source's games (the Filters panel's stores,
-    /// systems and genres), by a key naming the list and the source.
     values: HashMap<String, Arc<Vec<String>>>,
 }
 
+impl super::ConsoleUi {
+    pub(in crate::collection) fn clear_sources(&self) {
+        self.sources.borrow_mut().clear();
+    }
+}
+
 impl SourceCache {
-    /// Keeps the entries only while the inputs are what they were built from
-    /// (the libraries and caches are compared by identity, held so that an
-    /// address cannot be reused while it is remembered).
+    fn clear(&mut self) {
+        self.built_from = None;
+        self.view = None;
+        self.games.clear();
+        self.shelves.clear();
+        self.values.clear();
+    }
+
     fn check(&mut self, view: &CollectionView, lib: &Arc<Library>) {
         let (epoch, day, ext) = (crate::console::look::epoch(), today(), cached_snapshot());
         let same = self.built_from.as_ref().is_some_and(|b| {
@@ -209,8 +198,6 @@ impl CollectionView {
         }
     }
 
-    /// The games of `source`, in library order: a game with copies once
-    /// while they are grouped (see [`console_view`]).
     pub(super) fn console_games(&self, source: &str) -> Vec<Arc<CollectionGame>> {
         self.cached_games(source).to_vec()
     }
@@ -229,15 +216,10 @@ impl CollectionView {
         games
     }
 
-    /// Every copy of the games of `source` (see [`Self::source_copies`]), for
-    /// a layout that filters them further and then shows each game once
-    /// ([`Self::collapse_copies`] / [`Self::collapse_keys`]).
     pub(in crate::collection::console) fn console_copies(&self, source: &str) -> Vec<Arc<CollectionGame>> {
         self.lib.as_ref().map(|lib| self.source_copies(lib, source)).unwrap_or_default()
     }
 
-    /// Every copy of the games of `source`, before a group shows once: a
-    /// shelf picks its games among them, so "Store: GOG" still finds a GOG copy.
     fn source_copies(&self, lib: &Arc<Library>, source: &str) -> Vec<Arc<CollectionGame>> {
         let view = {
             let mut cache = self.console.sources.borrow_mut();
@@ -247,8 +229,6 @@ impl CollectionView {
         view.iter().filter(|g| self.console_in_source(lib, g, source)).cloned().collect()
     }
 
-    /// When `g`'s game was last played: on any of its copies while they are
-    /// grouped, as its rows sort it ([`console_view`]).
     pub(in crate::collection::console) fn console_last_played(&self, g: &CollectionGame) -> Option<String> {
         match self.lib.as_ref().filter(|_| self.ui.group_copies) {
             Some(lib) if lib.copies.get(&g.key).is_some() => {
@@ -266,8 +246,6 @@ impl CollectionView {
         }
     }
 
-    /// Each game with copies once, by its first copy in `games` in the
-    /// group's order (the default first), as the Collection shows them.
     pub(in crate::collection::console) fn collapse_copies<G: std::borrow::Borrow<CollectionGame>>(
         &self,
         lib: &Library,
@@ -290,8 +268,6 @@ impl CollectionView {
         keys.into_iter().filter(|k| kept.contains(k.as_ref())).collect()
     }
 
-    /// `build`'s list, kept under `key` while the games of the sources stay
-    /// the same ([`SourceCache`]).
     pub(super) fn cached_values(&self, key: String, build: impl FnOnce() -> Vec<String>) -> Arc<Vec<String>> {
         let Some(lib) = self.lib.as_ref() else { return Arc::default() };
         {

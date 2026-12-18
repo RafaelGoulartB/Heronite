@@ -1,12 +1,3 @@
-//! The editor (every option of the theme in use, in the groups of the
-//! console's Customize panel, beside the live picture of the screen being
-//! changed and the theme's details) and New theme (where to start from, a
-//! name).
-//!
-//! In a wide window it is a studio filling the page's height: the options
-//! scroll on the left while the picture stays in view on the right. A
-//! narrower one stacks everything in one scrolling column.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{presets, ConsoleTheme};
@@ -21,7 +12,6 @@ use crate::theme;
 use crate::ui::controls::{button, button_sm, caption, card_box, dialog_title, help_text, icon_button, icon_button_sm, tabs, ButtonKind};
 use crate::ui::fields::{input_box, labeled, meta_text, search_box_with};
 
-/// Below this width the editor is one column.
 const STUDIO_MIN_W: f32 = 1040.;
 
 /// Opens the editor on the theme in use.
@@ -37,9 +27,6 @@ pub(super) fn open(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<S
     cx.notify();
 }
 
-/// Puts the details of the saved theme the one in use is based on in the
-/// fields (empty for a built-in one), once per theme: also when the saved
-/// themes arrive after the editor opened, or a save gave the theme an id.
 fn fill_details(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let Some(st) = Status::of(d) else { return };
     let Some(s) = d.console_mode.as_mut() else { return };
@@ -306,7 +293,6 @@ fn found(d: &mut SettingsPage, query: &str, window: &mut Window, cx: &mut Contex
     for (_, list) in PANEL.iter() {
         for c in editable(list) {
             if matches!(c, Card::Tabs | Card::Menu | Card::Colours) {
-                // Lists and colours are found by their card's title.
                 if !heronite_data::fuzzy::fold(c.title()).contains(&q) {
                     continue;
                 }

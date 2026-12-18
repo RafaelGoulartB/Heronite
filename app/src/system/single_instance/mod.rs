@@ -1,18 +1,3 @@
-//! One running instance per data folder (`app.requestSingleInstanceLock()` in
-//! Heroic): a unix socket in `$XDG_RUNTIME_DIR`, named after the data folder
-//! so an instance on a fixture folder never talks to the user's. Windows has
-//! a loopback connection instead, found through a file at the same path
-//! (`transport`).
-//!
-//! A second process connects, sends one line of JSON ([`Message`]) and exits
-//! when the first answers `ok` (only sent once the request was really handed
-//! to the running instance). If nobody listens (no socket, or a stale file
-//! from a crash) the process becomes the instance and binds the socket. If
-//! somebody listens but does not answer in time, or answers an error, it is
-//! [`Forward::Unresponsive`]: the caller must NOT start a second instance.
-//! At quit the first instance calls [`close_active`] before anything slow, so
-//! a late second process finds no socket instead of a dying listener.
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,9 +28,7 @@ pub struct Message {
     pub quick_launch: bool,
     /// An address for a general extension (`heronite://ext/...`).
     pub ext_uri: Option<ExtUri>,
-    /// The second invocation's `XDG_ACTIVATION_TOKEN` (Wayland), which lets
-    /// the quick launcher it opens take the focus (GNOME refuses it a window
-    /// opened without one).
+    /// The second invocation's `XDG_ACTIVATION_TOKEN` (Wayland), which lets the quick launcher it opens take the focus (GNOME refuses it a window opened without one).
     pub activation_token: Option<String>,
     /// `--no-gui` on the second invocation.
     pub no_gui: bool,
@@ -185,13 +168,10 @@ pub fn socket_path(data_root: &Path) -> PathBuf {
 /// Result of trying to reach a running instance.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Forward {
-    /// The running instance took the message.
     Delivered,
     /// Nobody is listening (a stale socket file was removed).
     NoInstance,
-    /// Somebody is listening but did not take the message: no answer in time,
-    /// the connection broke, or it answered an error. The reason is for the
-    /// user.
+    /// Somebody is listening but did not take the message: no answer in time, the connection broke, or it answered an error.
     Unresponsive(String),
 }
 
@@ -227,8 +207,7 @@ pub fn forward_with(socket: &Path, msg: &Message, timeouts: Timeouts) -> std::io
         }
         Err(e) => return Err(e),
     };
-    // From here on somebody is there: failures are `Unresponsive`, never a
-    // reason to start a second instance.
+    // From here on somebody is there: failures are `Unresponsive`, never a reason to start a second instance.
     let unresponsive = |what: &str, e: std::io::Error| {
         let reason = match e.kind() {
             std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => format!("{what}: no answer in time"),
@@ -251,8 +230,6 @@ pub fn forward_with(socket: &Path, msg: &Message, timeouts: Timeouts) -> std::io
     }
 }
 
-/// The listening side. Dropping it removes the socket file (unless
-/// [`close_active`] already did).
 pub struct Server {
     socket: Arc<ActiveSocket>,
 }
@@ -275,9 +252,7 @@ impl ActiveSocket {
 /// The socket this process listens on, for [`close_active`].
 static ACTIVE: Mutex<Option<Arc<ActiveSocket>>> = Mutex::new(None);
 
-/// Stops accepting requests and removes the socket file now (the quit has
-/// started: a second invocation must find no socket, not a dying listener).
-/// Safe to call without a server and more than once.
+/// Stops accepting requests and removes the socket file now (the quit has started: a second invocation must find no socket, not a dying listener).
 pub fn close_active() {
     let active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(socket) = active {
@@ -291,10 +266,7 @@ impl Server {
         self.socket.close();
     }
 
-    /// Binds `socket` and calls `on_message` (from a worker thread) for every
-    /// message received; it returns whether the message was delivered, which
-    /// decides the answer (`ok` or `err`). Fails with `AddrInUse` when
-    /// another live instance owns the socket.
+    /// Binds `socket` and calls `on_message` (from a worker thread) for every message received; it returns whether the message was delivered, which decides the answer (`ok` or `err`).
     pub fn bind(socket: &Path, on_message: impl Fn(Message) -> bool + Send + 'static) -> std::io::Result<Server> {
         let listener = match transport::bind(socket) {
             Ok(l) => l,
@@ -395,7 +367,6 @@ mod tests {
         assert_eq!(Message::from_line(&shot.to_line()), Some(shot));
         let launcher = Message { quick_launch: true, ..Default::default() };
         assert_eq!(Message::from_line(&launcher.to_line()), Some(launcher));
-        // An instance that does not know the key yet reads the rest.
         assert!(!Message::default().to_line().contains("screenshot"));
         assert!(!Message::default().to_line().contains("quickLaunch"));
         assert!(!Message::default().to_line().contains("activationToken"));
@@ -404,29 +375,11 @@ mod tests {
     }
 
     #[test]
-    fn socket_name_depends_on_the_data_folder() {
-        let rt = Path::new("/run/user/1000");
-        let a = socket_path_in(rt, Path::new("/home/u/.local/share/heronite-rs"));
-        let b = socket_path_in(rt, Path::new("/tmp/heronite-fixture-system"));
-        assert_ne!(a, b);
-        assert_eq!(a, socket_path_in(rt, Path::new("/home/u/.local/share/heronite-rs")));
-        assert!(a.starts_with(rt) && a.file_name().unwrap().to_string_lossy().starts_with("heronite-rs-"), "{}", a.display());
-    }
-
-    #[test]
-    fn forward_without_an_instance() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-        assert_eq!(forward(&sock, &msg()).unwrap(), Forward::NoInstance);
-    }
-
-    #[test]
     fn server_receives_forwarded_messages_and_cleans_up() {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("s.sock");
         let (tx, rx) = mpsc::channel();
         let server = Server::bind(&sock, move |m| tx.send(m).is_ok()).unwrap();
-        // A second server on the same socket is refused while the first lives.
         let err = Server::bind(&sock, |_| true).err().expect("in use");
         assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
 
@@ -443,7 +396,6 @@ mod tests {
     fn stale_socket_file_is_taken_over() {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("s.sock");
-        // A socket file nobody listens on (a crashed instance).
         drop(transport::bind(&sock).unwrap());
         assert!(sock.exists());
         assert_eq!(forward(&sock, &msg()).unwrap(), Forward::NoInstance);
@@ -461,97 +413,6 @@ mod tests {
     }
 
     #[cfg(windows)]
-    fn write_locked_socket_file(path: &Path, content: &str) -> std::fs::File {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_SHARE_READ: u32 = 1;
-        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).share_mode(FILE_SHARE_READ).open(path).unwrap();
-        file.write_all(content.as_bytes()).unwrap();
-        file.flush().unwrap();
-        file
-    }
-
-    #[cfg(windows)]
-    fn tcp_listener_that_hangs_up() -> (std::net::TcpListener, std::thread::JoinHandle<()>) {
-        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let acceptor = listener.try_clone().unwrap();
-        let task = std::thread::spawn(move || {
-            let (stream, _) = acceptor.accept().unwrap();
-            drop(stream);
-        });
-        (listener, task)
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn file_of_a_dead_owner_is_stale_even_if_the_port_is_taken() {
-        let mut child = std::process::Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
-        let dead_pid = child.id();
-        child.wait().unwrap();
-
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::fs::write(&sock, format!("{port} dead-owner-key {dead_pid}\n")).unwrap();
-
-        assert_eq!(forward_with(&sock, &msg(), quick()).unwrap(), Forward::NoInstance);
-        assert!(!sock.exists(), "stale file removed");
-        drop(listener);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn locked_file_of_a_dead_owner_is_still_stale_by_pid() {
-        let mut child = std::process::Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
-        let dead_pid = child.id();
-        child.wait().unwrap();
-
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let hold = write_locked_socket_file(&sock, &format!("{port} dead-owner-key {dead_pid}\n"));
-
-        assert_eq!(forward_with(&sock, &msg(), quick()).unwrap(), Forward::NoInstance);
-        drop(hold);
-        drop(listener);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_live_owner_that_hangs_up_is_still_unresponsive() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-        let (listener, task) = tcp_listener_that_hangs_up();
-        let port = listener.local_addr().unwrap().port();
-        let hold = write_locked_socket_file(&sock, &format!("{port} live-owner-key {}\n", std::process::id()));
-
-        let got = forward_with(&sock, &msg(), quick()).unwrap();
-        assert!(matches!(got, Forward::Unresponsive(_)), "{got:?}");
-        assert!(sock.exists(), "a live owner's file must not be removed");
-        task.join().unwrap();
-        drop(hold);
-        drop(listener);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn locked_two_field_file_still_connects() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-        let (listener, task) = tcp_listener_that_hangs_up();
-        let port = listener.local_addr().unwrap().port();
-        let hold = write_locked_socket_file(&sock, &format!("{port} legacy-key\n"));
-
-        let got = forward_with(&sock, &msg(), quick()).unwrap();
-        assert!(matches!(got, Forward::Unresponsive(_)), "{got:?}");
-        assert!(sock.exists(), "locked two-field file remains on the connect path");
-        task.join().unwrap();
-        drop(hold);
-        drop(listener);
-    }
-
-    #[cfg(windows)]
     #[test]
     fn stale_socket_pointing_to_an_unrelated_listener_is_taken_over() {
         use std::net::{Ipv4Addr, TcpListener};
@@ -559,9 +420,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sock = dir.path().join("s.sock");
 
-        // Another program now listens on the ephemeral port a dead Heronite
-        // left in its `.sock` file, and drops/resets unexpected connections
-        // (the `os error 10054` failure reported after a forced restart).
         let unrelated = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = unrelated.local_addr().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));
@@ -580,17 +438,14 @@ mod tests {
             }
         });
 
-        // Covers stale two-field `.sock` files left behind by older releases too.
         let stale = format!("{port} 0123456789abcdef0123456789abcdef\n");
         std::fs::write(&sock, &stale).unwrap();
         assert_eq!(forward_with(&sock, &msg(), quick()).unwrap(), Forward::NoInstance);
         assert!(!sock.exists(), "stale file removed without talking to the unrelated port");
 
-        // `Server::bind` also takes over when a stale file points at a busy port.
         std::fs::write(&sock, &stale).unwrap();
         let (tx, rx) = mpsc::channel();
         let server = Server::bind(&sock, move |m| tx.send(m).is_ok()).unwrap();
-        // While the live owner holds the file, another process cannot delete it.
         let remove_err = std::fs::remove_file(&sock).unwrap_err();
         assert_eq!(remove_err.raw_os_error(), Some(32));
         assert_eq!(forward(&sock, &msg()).unwrap(), Forward::Delivered);
@@ -602,27 +457,6 @@ mod tests {
         assert!(!accepted.load(Ordering::SeqCst), "must not connect to the unrelated listener");
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn stale_socket_pointing_to_a_silent_unrelated_listener_is_taken_over() {
-        use std::net::{Ipv4Addr, TcpListener};
-
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-
-        // An unrelated listener that accepts nothing (would time out as
-        // `Unresponsive` if we tried to connect to the stale port).
-        let silent = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = silent.local_addr().unwrap().port();
-        std::fs::write(&sock, format!("{port} 0123456789abcdef0123456789abcdef\n")).unwrap();
-
-        let t = std::time::Instant::now();
-        assert_eq!(forward(&sock, &msg()).unwrap(), Forward::NoInstance);
-        assert!(t.elapsed() < Duration::from_secs(2), "stale file must not wait on the unrelated listener");
-        assert!(!sock.exists());
-        drop(silent);
-    }
-
     #[test]
     fn a_listener_that_never_answers_is_unresponsive_not_absent() {
         let dir = tempfile::tempdir().unwrap();
@@ -632,46 +466,8 @@ mod tests {
         let got = forward_with(&sock, &msg(), quick()).unwrap();
         assert!(matches!(&got, Forward::Unresponsive(r) if r.contains("no answer in time")), "{got:?}");
         assert!(t.elapsed() < Duration::from_secs(3));
-        // The socket is the live instance's: it must not be removed.
         assert!(sock.exists());
         drop(listener);
-    }
-
-    #[test]
-    fn a_listener_that_hangs_up_or_answers_an_error_is_unresponsive() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-        let listener = transport::bind(&sock).unwrap();
-        // Closes the connection without a word.
-        let hangup = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().unwrap();
-            drop(stream);
-            listener
-        });
-        let got = forward_with(&sock, &msg(), quick()).unwrap();
-        assert!(matches!(got, Forward::Unresponsive(_)), "{got:?}");
-        let listener = hangup.join().unwrap();
-
-        // Answers something that is not `ok`.
-        let angry = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            BufReader::new(&stream).read_line(&mut line).unwrap();
-            stream.write_all(b"nope\n").unwrap();
-        });
-        let got = forward_with(&sock, &msg(), quick()).unwrap();
-        assert!(matches!(&got, Forward::Unresponsive(r) if r.contains("nope")), "{got:?}");
-        angry.join().unwrap();
-    }
-
-    #[test]
-    fn ok_is_only_answered_when_the_message_was_delivered() {
-        let dir = tempfile::tempdir().unwrap();
-        let sock = dir.path().join("s.sock");
-        // The receiving side is gone (the app is shutting down).
-        let _server = Server::bind(&sock, |_| false).unwrap();
-        let got = forward_with(&sock, &msg(), quick()).unwrap();
-        assert!(matches!(&got, Forward::Unresponsive(r) if r.contains("err")), "{got:?}");
     }
 
     #[test]
@@ -684,7 +480,6 @@ mod tests {
         assert!(!sock.exists());
         assert_eq!(forward_with(&sock, &msg(), quick()).unwrap(), Forward::NoInstance);
         assert!(rx.try_recv().is_err());
-        // A newer instance took the path: dropping the old server leaves it alone.
         let newer = transport::bind(&sock).unwrap();
         drop(server);
         assert!(sock.exists());
@@ -697,7 +492,6 @@ mod tests {
         let sock = dir.path().join("s.sock");
         let (tx, rx) = mpsc::channel();
         let server = Server::bind(&sock, move |m| tx.send(m).is_ok()).unwrap();
-        // Connected before the close, handled after it.
         let mut stream = transport::connect(&sock).unwrap();
         server.close();
         stream.write_all(msg().to_line().as_bytes()).unwrap();

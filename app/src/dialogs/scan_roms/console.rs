@@ -1,8 +1,3 @@
-//! "Add emulated games" in console mode: emulator, profile and folder as
-//! rows, "Scan folder", then the games found as switches (Y imports the
-//! ticked ones). Adding a custom emulator by hand stays on the desktop (the
-//! Emulators page adds one with its own console form).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};

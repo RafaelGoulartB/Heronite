@@ -1,5 +1,4 @@
-//! LizardByte's static IGDB-derived catalogue. Native store IDs are preferred;
-//! an unambiguous exact PC title can supplement stores without an ID mapping.
+//! LizardByte's static IGDB-derived catalogue.
 
 mod aliases;
 mod bucket_cache;
@@ -46,8 +45,6 @@ struct BucketHit {
 
 type Bucket = BTreeMap<u64, BucketHit>;
 
-/// Same bucket as GameDB's generator: first two characters, non-alphanumerics
-/// removed, then lowercase ASCII. The `@` bucket holds the other names.
 fn bucket_of(title: &str) -> String {
     let bucket: String = title.chars().take(2).filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
     if !bucket.is_empty() && bucket.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -70,9 +67,6 @@ fn roman_number(word: &str) -> Option<usize> {
     ROMAN.iter().position(|r| *r == word).map(|at| at + 1)
 }
 
-/// A secondary key only. Single-letter numerals are ambiguous words or
-/// brands (Mega Man X is not Mega Man 10); those aliases require an ID or a
-/// deliberate search. Even a unique multi-letter alias is a fuzzy match.
 fn numeral_key(key: &str, single_letters: bool) -> Cow<'_, str> {
     let number = |word: &str| (single_letters || word.len() > 1).then(|| roman_number(word)).flatten();
     if !key.split_whitespace().any(|word| number(word).is_some()) {
@@ -83,8 +77,6 @@ fn numeral_key(key: &str, single_letters: bool) -> Cow<'_, str> {
     )
 }
 
-/// A leading numeral changes the catalogue's prefix bucket. Add only its
-/// counterpart to the ordinary raw/normalized buckets (at most three).
 fn title_buckets(title: &str) -> BTreeSet<String> {
     let key = normalize_title(title);
     let mut buckets = BTreeSet::from([bucket_of(title), bucket_of(&key)]);
@@ -101,8 +93,6 @@ fn title_buckets(title: &str) -> BTreeSet<String> {
     buckets
 }
 
-/// Explicit edition suffixes and numeral spellings are available while
-/// searching for a native ID. Only that ID can select these aliases as sure.
 fn title_keys(title: &str) -> HashSet<String> {
     let key = normalize_title(title);
     let mut keys = HashSet::new();
@@ -137,8 +127,6 @@ fn title_keys(title: &str) -> HashSet<String> {
     keys
 }
 
-/// Explicit searches can show ambiguous numeral aliases, ranked just below
-/// exact titles. The user chooses the catalogue record, not the alias key.
 fn search_score(query: &str, name: &str) -> i32 {
     let exact = score_title(query, name);
     if exact == 100 {
@@ -182,9 +170,6 @@ fn cached_steam_title(ctx: &SourceContext<'_>, game: &SourceGame, own: Option<Ow
     })
 }
 
-/// A same-game library label may still name an expansion after Steam's
-/// current store title has become the parent title. Keep its raw spelling
-/// for bucket lookup, and use it only to discover a verified native ID.
 fn alternate_overlay_title<'a>(game: &'a SourceGame, own: Option<OwnId>, steam_title: Option<&str>) -> Option<&'a str> {
     own?;
     game.overlay_title
@@ -206,22 +191,13 @@ fn compatible_year(game: &SourceGame, candidate: &Game) -> bool {
     }
 }
 
-/// Unlike decorative punctuation, '+' can distinguish a port or collection
-/// from its base game (Cave Story+, DOOM + DOOM II). Without an ID, preserve
-/// those boundaries even when the shared title key regards them as spaces.
 fn compatible_plus(a: &str, b: &str) -> bool {
     let parts =
         |title: &str| title.split(['+', '＋']).map(|part| numeral_key(&normalize_title(part), false).into_owned()).collect::<Vec<_>>();
     !(a.contains(['+', '＋']) || b.contains(['+', '＋'])) || parts(a) == parts(b)
 }
 
-/// The caller has fetched the bounded candidate set. Prefer a unique actual
-/// store ID, then a previously matched official IGDB ID, then a unique exact
-/// PC title, then a fuzzy multi-letter numeral alias. If a game has its own
-/// store ID, title-only matches are guesses, not native proof; the regular
-/// confidence rule requires corroboration or review. A contradictory ID
-/// from the same store never becomes a title match, and a release-year
-/// conflict needs a deliberate source selection.
+/// The caller has fetched the bounded candidate set.
 fn choose(game: &SourceGame, own: Option<OwnId>, rows: &[Game]) -> Option<Decision> {
     if let Some(own) = own {
         let mut matches = rows.iter().filter(|row| own.matches(row));
@@ -239,10 +215,8 @@ fn choose(game: &SourceGame, own: Option<OwnId>, rows: &[Game]) -> Option<Decisi
     if title.is_empty() {
         return None;
     }
-    // A same-name row tied to another product ID is important evidence
-    // against an otherwise plausible title-only row. The Steam catalogue
-    // can name a parent and several expansions identically. Don't choose an
-    // unlinked parent/sibling just because it is the remaining exact name.
+    // A same-name row tied to another product ID is important evidence against an otherwise
+    // plausible title-only row.
     if let Some(id) = own {
         let keys = title_keys(&game.title);
         if rows.iter().any(|row| id.contradicts(row) && !keys.is_disjoint(&title_keys(&row.name))) {
@@ -256,15 +230,10 @@ fn choose(game: &SourceGame, own: Option<OwnId>, rows: &[Game]) -> Option<Decisi
     };
     let mut exact = eligible().filter(|row| normalize_title(&row.name) == title);
     if let Some(row) = exact.next() {
-        // Store names can describe bundles or be renamed without a catalogue
-        // link. Never save those independently as a sure title match when a
-        // native ID is available. For other stores keep the exact-title rule.
+        // Store names can describe bundles or be renamed without a catalogue link.
         let how = if own.is_some() { MatchedBy::FuzzyTitle } else { MatchedBy::ExactTitle };
         return exact.next().is_none().then_some(Decision { id: row.id, how });
     }
-    // Only multi-character Roman/Arabic differences can become candidates
-    // without an exact store ID. Let the existing fuzzy-match review rule
-    // decide whether other sources corroborate them.
     let key = numeral_key(&title, false);
     let mut aliases = eligible().filter(|row| numeral_key(&normalize_title(&row.name), false) == key);
     let row = aliases.next()?;
@@ -274,15 +243,12 @@ fn choose(game: &SourceGame, own: Option<OwnId>, rows: &[Game]) -> Option<Decisi
 #[derive(PartialEq, Eq, Deserialize, Serialize)]
 struct MatchKey {
     identity: String,
-    /// The raw punctuation matters to bucket selection and acronym aliases.
     title: String,
     year: Option<i32>,
     igdb_id: Option<i64>,
     /// A newly available authoritative title must invalidate an earlier miss.
     steam_title: Option<String>,
-    /// The existing library's own label can differ from both store and metadata.
     overlay_title: Option<String>,
-    /// Localised buckets depend on the effective catalogue/UI language.
     localized_language: String,
 }
 
@@ -293,13 +259,10 @@ struct MatchCache {
 }
 
 fn root(ctx: &SourceContext<'_>) -> PathBuf {
-    // Raw typed records are shared by metadata, media and age ratings.
     ctx.paths.source_cache_dir(ID).join("v1")
 }
 
 fn match_path(ctx: &SourceContext<'_>, key: &MatchKey, own: Option<OwnId>) -> PathBuf {
-    // Stable hash, like the Steam title cache. The full key in the document
-    // checks collisions and no library title/app name is used as a path.
     let name = own.map(OwnId::cache_key).unwrap_or_else(|| {
         let hash = key.identity.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3));
         format!("pc-{hash:016x}")
@@ -394,8 +357,6 @@ impl Gate {
             bail!("Invalid GameDB localized title bucket");
         }
         let path = root(ctx).join("buckets/localized").join(locale).join(format!("{bucket}.json"));
-        // No spaces or path separators survive validation; UTF-8 bytes
-        // are encoded (including the dot from lowercasing Turkish İ).
         let segment: String = url::form_urlencoded::byte_serialize(bucket.as_bytes()).collect();
         self.cached_bucket(ctx, path, &format!("/buckets/localized/{locale}/{segment}.json"))
     }
@@ -439,17 +400,12 @@ impl Gate {
         own: Option<OwnId>,
         accept: impl Fn(&str) -> bool,
     ) -> Result<Game> {
-        // A verified native ID is stronger than either cached spelling.
         let matches = |row: &Game| own.is_some_and(|id| id.matches(row)) || accept(&row.name);
         let path = detail_path(ctx, id);
         if let Some(cached) = fresh::<Game>(&path, FRESH).filter(|row| row.id == id) {
             if matches(&cached) {
                 return Ok(cached);
             }
-            // Buckets refresh after seven days, details after thirty. A
-            // renamed bucket row can invalidate an older detail. Refresh
-            // it once; if the newer record still disagrees, do not hammer
-            // the same endpoint until its bucket changes again.
             let bucket = root(ctx).join("buckets").join(format!("{}.json", bucket_of(&hit.name)));
             let modified = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
             if modified(&path).zip(modified(&bucket)).is_some_and(|(detail, bucket)| detail >= bucket) {
@@ -471,8 +427,6 @@ impl Gate {
         if let Some(cached) = fresh(&path, FRESH) {
             return cached;
         }
-        // A single small index: individual platform endpoints contain all
-        // their game IDs and can be tens of megabytes.
         match self.json::<Platforms>(ctx, "/platforms/all.json", 2 * 1024 * 1024) {
             Ok(Some(value)) => {
                 save(&path, &value);
@@ -482,9 +436,6 @@ impl Gate {
         }
     }
 
-    /// Fetch a complete bounded set, not an arbitrarily truncated prefix of
-    /// it, and inspect ONLY the native ID. No secondary title is eligible as
-    /// exact/fuzzy fallback, even when it has no conflicting store links.
     fn recover_in(
         &mut self,
         ctx: &SourceContext<'_>,
@@ -538,8 +489,6 @@ impl Gate {
         language: &str,
         seen: &mut BTreeSet<u64>,
     ) -> Result<Recovery> {
-        // A second, directly observed title is more useful than guessing
-        // which of many possible expansions the game is.
         if let Some(title) = direct_title {
             let keys = title_keys(title);
             let accept = |name: &str| !keys.is_disjoint(&title_keys(name));
@@ -555,9 +504,6 @@ impl Gate {
             }
         }
 
-        // Prefer the localised index for Japanese/Korean-script names, but
-        // supplement the already useful canonical aliases for Latin names
-        // only afterwards. A failed optional index is not a cached miss.
         let early = localized::prefers_early(titles);
         let mut locale_error = None;
         if early {
@@ -578,18 +524,10 @@ impl Gate {
             }
         }
 
-        // The last resort is a literal whole-word prefix of the title in
-        // its own raw bucket--not the much broader folded acronym buckets.
-        // For the F.E.A.R. expansions, this keeps the scan in "f", not "fe".
         let buckets = titles.iter().map(|title| bucket_of(title)).collect();
         let accept = |name: &str| titles.iter().any(|title| aliases::related(title, name));
         let hits = self.candidates_in(ctx, buckets, accept)?;
         let recovery = if hits.keys().filter(|id| !seen.contains(*id)).count() > MAX_RELATED {
-            // Common franchises can have more than 24 related names. An
-            // explicit subtitle delimiter narrows that entire set (e.g.
-            // DOOM II: ...), rather than arbitrarily taking its first 24.
-            // Inspect every member of the narrowed tier or none; only the
-            // native ID can verify it, and duplicates remain ambiguous.
             let delimited = |name: &str| titles.iter().any(|title| aliases::explicit_delimiter_related(title, name));
             let hits: Bucket = hits.into_iter().filter(|(_, hit)| delimited(&hit.name)).collect();
             if hits.len() > MAX_RELATED {
@@ -635,20 +573,14 @@ impl Gate {
     ) -> Result<Recovery> {
         let overlay_title = alternate_overlay_title(game, Some(own), steam_title);
         if let Some(title) = overlay_title {
-            // Keep this separate from the existing primary/store-title
-            // search so a third spelling cannot overflow its bucket cap
-            // or enlarge its earlier candidate sets.
+            // Keep this separate from the existing primary/store-title search so a third spelling
+            // cannot overflow its bucket cap or enlarge its earlier candidate sets.
             match self.recover_titles(ctx, own, Some(title), &[title], language, seen)? {
                 Recovery::Missing => {}
                 result => return Ok(result),
             }
         }
 
-        // The provider puts names starting with accented/non-ASCII letters
-        // in the special @ bucket, even if their ordinary normalized name
-        // is ASCII (Ōkami HD / Okami HD). Inspect only exact normalized
-        // names, not related titles or edition aliases in this bucket;
-        // examine the complete capped set and require an own store ID.
         let names: HashSet<_> = std::iter::once(game.title.as_str())
             .chain(steam_title)
             .chain(overlay_title)
@@ -676,9 +608,8 @@ impl Gate {
         let mut rows = Vec::new();
         if let Some(id) = known_id {
             if let Some(row) = self.detail(ctx, id)? {
-                // The known catalogue ID suffices without a native store ID,
-                // or when it confirms that ID. Otherwise search the title
-                // bucket so an exact native ID can outrank the old match.
+                // The known catalogue ID suffices without a native store ID, or when it confirms
+                // that ID.
                 if own.is_none_or(|own| own.matches(&row)) {
                     let how = own.filter(|own| own.matches(&row)).map_or(MatchedBy::SourceId, OwnId::matched_by);
                     return Ok(Some((row, how)));
@@ -686,9 +617,6 @@ impl Gate {
                 rows.push(row);
             }
         }
-        // The store index names the record of a native ID directly, without
-        // the title buckets. A uid the complete index lacks is on no record,
-        // so the native-ID recovery below could not verify one either.
         let mut unindexed = false;
         if let Some(own) = own {
             match self.indexed(ctx, own) {
@@ -706,7 +634,6 @@ impl Gate {
                     if let Some(row) = found {
                         return Ok(Some((row, own.matched_by())));
                     }
-                    // An index older than its records: search as without one.
                 }
                 Indexed::Absent => unindexed = true,
                 Indexed::Ids(_) | Indexed::Unknown => {}
@@ -729,8 +656,6 @@ impl Gate {
         };
         let hits = self.candidates(ctx, &game.title, accept)?;
         let mut seen: BTreeSet<_> = rows.iter().map(|row| row.id).collect();
-        // A huge strict set cannot provide safe title fallbacks, but an
-        // authoritative cached store title can still narrow a native search.
         if hits.len() <= MAX_CANDIDATES {
             for (id, hit) in hits {
                 if rows.iter().any(|row| row.id == id) {
@@ -741,10 +666,8 @@ impl Gate {
                 rows.push(row);
             }
         } else if let Some(own) = own_recovery {
-            // A crowded catalogue title such as DOOM can exceed the usual
-            // eight candidates even before aliases. Retry the full literal
-            // normalized-title set up to a hard cap; unlike the ordinary
-            // candidate set, none of these rows are used for title guesses.
+            // A crowded catalogue title such as DOOM can exceed the usual eight candidates even
+            // before aliases.
             match self.recover_exact_native(ctx, own, &game.title, hits, &mut seen)? {
                 Recovery::Missing => {}
                 Recovery::Found(row) => return Ok(Some((*row, own.matched_by()))),
@@ -766,9 +689,6 @@ impl Gate {
                     Ok(Recovery::Ambiguous) => return Ok(None),
                     Err(e) => {
                         // The new supplementary lookup is incomplete.
-                        // Keep an existing authoritative catalogue ID,
-                        // but never cache a miss or a title guess from
-                        // only part of the native-ID recovery.
                         if !choose(game, Some(own), &rows).is_some_and(|found| found.how == MatchedBy::SourceId) {
                             return Err(e);
                         }
@@ -830,6 +750,10 @@ pub(crate) struct GameDbState {
 }
 
 impl GameDbState {
+    pub(crate) fn clear_cache(&self) {
+        self.gate.lock().title_cache.clear();
+    }
+
     pub(crate) fn media(&self, ctx: &SourceContext<'_>, id: u64) -> Lookup<StoreMedia> {
         if id == 0 {
             return Lookup::Skipped;
@@ -893,10 +817,6 @@ impl MetadataSource for GameDbSource {
             let buckets = aliases::native_buckets(query);
             let buckets = if buckets.len() <= MAX_ALIAS_BUCKETS { buckets } else { title_buckets(query) };
             let hits = gate.candidates_in(ctx, buckets, |name| aliases::manual_score(query, name) >= MIN_MATCH_SCORE)?;
-            // Reserve some of the one detail-fetch budget for localized
-            // names. Fetch canonical results first so an optional locale
-            // outage cannot throw them away. The remaining slots are
-            // ranked across both indexes, deduplicated by catalogue ID.
             let mut ranked: BTreeMap<u64, (i32, Option<String>)> =
                 hits.into_iter().map(|(id, hit)| (id, (aliases::manual_score(query, &hit.name), None))).collect();
             let language = localized::language_tag(heronite_i18n::current().code());

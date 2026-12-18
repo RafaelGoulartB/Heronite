@@ -1,8 +1,4 @@
 //! The lines of a launch log that tell a known problem.
-//!
-//! A pattern is a list of alternatives; an alternative matches a line holding
-//! all of its words (lowercase, any case in the log). Wine's thread ids
-//! (`0024:err:module:...`) and DXVK's levels stay in the lines kept.
 
 use std::sync::LazyLock;
 
@@ -55,11 +51,10 @@ pub(super) const CRASH: &Pattern = &[
     &["unhandled privileged instruction"],
 ];
 
-/// How long a line may be once kept.
 const LINE_MAX: usize = 240;
 
-/// What the game itself wrote: the log after its last `Game Output:` line
-/// (the whole text when the header is not in it).
+/// What the game itself wrote: the log after its last `Game Output:` line (the whole text when the
+/// header is not in it).
 pub(super) fn game_output(log: &str) -> &str {
     match log.rfind("Game Output:") {
         Some(at) => &log[at + "Game Output:".len()..],
@@ -104,13 +99,10 @@ pub(super) fn lines(out: &str, pattern: &Pattern, max: usize) -> Vec<String> {
     found
 }
 
-/// `err:module:import_dll Library MSVCP140.dll (which is needed by
-/// L"C:\\game\\game.exe") not found`, as Wine 5 and later write it.
 static IMPORT_DLL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)import_dll\s+Library\s+([^\s(]+)\s+\(which is needed by\s+L?"[^"]*"\)\s+not found"#).unwrap());
 
-/// The DLLs the loader could not find (as written, first seen first) and
-/// the line that said so.
+/// The DLLs the loader could not find (as written, first seen first) and the line that said so.
 pub(super) fn missing_dlls(out: &str) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
     for line in out.lines() {
@@ -123,8 +115,6 @@ pub(super) fn missing_dlls(out: &str) -> Vec<(String, String)> {
     found
 }
 
-/// `./game: error while loading shared libraries: libGL.so.1: cannot open
-/// shared object file: No such file or directory` (the Linux loader).
 static SHARED_LIB: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"error while loading shared libraries:\s+([^\s:]+):\s+(cannot open shared object file|wrong ELF class: ELFCLASS(?:32|64))")
         .unwrap()

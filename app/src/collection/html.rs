@@ -1,7 +1,3 @@
-//! Steam store descriptions: a tiny HTML subset parser (what
-//! `sanitizeSteamDescription` lets through and Steam actually uses) turned
-//! into blocks the focus panel renders.
-
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Span {
     pub text: String,
@@ -228,11 +224,9 @@ mod tests {
 
     #[test]
     fn decodes_entities_across_utf8_boundaries() {
-        // Unescaped '&' where byte offset 12 falls inside '–' (bytes 11..14).
         let html = "<p>A & something–more &ndash; done</p>";
         assert_eq!(parse(html), vec![Block::Para(vec![Span { text: "A & something–more – done".into(), bold: false, italic: false }])]);
 
-        // Unrecognized sequence with multi-byte UTF-8 and ';' within 12 bytes, plus 2-byte/4-byte chars across offset 12.
         let html = "<p>&foo–; & 123456789é & 123456789🎮</p>";
         assert_eq!(
             parse(html),

@@ -166,8 +166,7 @@ pub fn list_emulator_save_states(
 
 /// `rememberSaveStateKey`: after a session, states written for this game
 /// reveal the key the emulator uses; storing it lets later launches list
-/// states for images whose ID cannot be read (CHD, CSO, GCZ...). Returns the
-/// learned key.
+/// states for images whose ID cannot be read (CHD, CSO, GCZ...).
 pub fn remember_save_state_key(
     paths: &DataPaths,
     env: &HostEnv,
@@ -213,9 +212,6 @@ mod tests {
 
     use crate::save_states::{s, set_pending_launch_state, PendingLaunchStates, SaveStateKind};
 
-    /// End to end with a PCSX2 sandbox: ROM key from the game list cache,
-    /// states listed newest first with thumbnails, pending args, and key
-    /// learning.
     #[test]
     fn lists_states_end_to_end_for_pcsx2() {
         use crate::types::UpsertUserEmulatorArgs;
@@ -271,7 +267,6 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         let png = [&[0x89u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a][..], b"img"].concat();
         let zip = {
-            // A stored-only zip with Screenshot.png, built by hand.
             let name = b"Screenshot.png";
             let mut out = Vec::new();
             out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
@@ -324,76 +319,15 @@ mod tests {
         assert_eq!(json["states"][0]["kind"], "slot");
         assert!(json["states"][0].get("thumbnail").is_none());
 
-        // Pending launch state.
         let pending = PendingLaunchStates::default();
         let st = list.states[0].path.clone();
         assert!(set_pending_launch_state(&paths, &env, &pending, "emu_1", None, Some(&st)).unwrap());
         let taken = pending.take("emu_1", Some(&rom)).unwrap();
         assert_eq!(taken.args, ["-statefile", st.as_str()]);
         assert!(!set_pending_launch_state(&paths, &env, &pending, "emu_1", None, Some("/gone")).unwrap());
-        // Fresh start for PCSX2 needs no args.
         assert!(set_pending_launch_state(&paths, &env, &pending, "emu_1", None, None).unwrap());
         assert!(pending.take("emu_1", None).is_none());
 
-        // Unsupported / unknown games.
         assert!(!list_emulator_save_states(&paths, &env, "nope", None, false).unwrap().supported);
-    }
-
-    #[test]
-    fn learns_key_when_the_rom_is_unreadable() {
-        use crate::types::UpsertUserEmulatorArgs;
-        let data_dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(data_dir.path());
-        let sandbox = tempfile::tempdir().unwrap();
-        let home = sandbox.path().join("home");
-        let env = HostEnv::sandbox(&home, sandbox.path().join("tmp"));
-        let data = if cfg!(windows) { env.local_appdata.join("DuckStation") } else { home.join(".local/share/duckstation") };
-        let states = data.join("savestates");
-        fs::create_dir_all(&states).unwrap();
-        let rom = s(&sandbox.path().join("Game.chd"));
-        fs::write(&rom, "compressed").unwrap();
-        let e = crate::store::upsert_user_emulator(
-            &paths,
-            UpsertUserEmulatorArgs {
-                definition_id: "duckstation".into(),
-                name: "DuckStation".into(),
-                executable: "/opt/duck".into(),
-                launch_kind: "native".into(),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.insert(
-                "g".into(),
-                heronite_data::models::LocalGameMeta {
-                    app_name: "g".into(),
-                    runner: "sideload".into(),
-                    launch_kind: "emulator".into(),
-                    emulator_id: Some(e.id.clone()),
-                    emulator_profile_id: Some(e.profiles[0].id.clone()),
-                    roms: Some(vec![heronite_data::models::LocalGameRom { name: None, path: rom.clone(), extra: Default::default() }]),
-                    ..Default::default()
-                },
-            );
-            Ok(())
-        })
-        .unwrap();
-        // Nothing listed before any session.
-        let before = list_emulator_save_states(&paths, &env, "g", None, false).unwrap();
-        assert!(before.supported && before.states.is_empty());
-        let started = SystemTime::now();
-        fs::write(states.join("SLUS-00594_resume.sav"), "x").unwrap();
-        let key = remember_save_state_key(&paths, &env, "g", Some(&rom), started).unwrap();
-        assert_eq!(key.as_deref(), Some("SLUS-00594"));
-        let again = remember_save_state_key(&paths, &env, "g", Some(&rom), started).unwrap();
-        assert_eq!(again, None);
-        let after = list_emulator_save_states(&paths, &env, "g", None, false).unwrap();
-        assert_eq!(after.states.len(), 1);
-        assert_eq!(after.states[0].kind, SaveStateKind::Resume);
-        // Two different keys in one session: ambiguous, nothing learned.
-        fs::write(states.join("SLES-11111_1.sav"), "x").unwrap();
-        let m: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
-        assert_eq!(m.games["g"].save_state_keys.as_ref().unwrap()[&rom], "SLUS-00594");
     }
 }

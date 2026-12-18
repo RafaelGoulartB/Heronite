@@ -1,6 +1,3 @@
-//! Step 1, which games: a radio card per set with its count, then a strip of
-//! the first covers.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -10,7 +7,6 @@ use crate::dialogs::pick_rom::radio;
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
 
-/// Covers in the strip under the cards.
 const STRIP: usize = 10;
 
 impl MetadataUpdate {
@@ -54,7 +50,6 @@ impl MetadataUpdate {
             .on_click(cx.listener(move |this, _, _, cx| this.set_scope(scope, cx)))
     }
 
-    /// What "needs attention" counts, as chips ("No details 14").
     fn attention_chips(&self) -> Option<Div> {
         let c = self.all_counts.as_ref()?;
         let chip = |label: String| {
@@ -78,14 +73,14 @@ impl MetadataUpdate {
         (c.needs_attention > 0).then(|| row.children(chips.into_iter().filter(|(n, _)| *n > 0).map(|(_, label)| chip(label))))
     }
 
-    /// The first covers of the chosen games and how many there are.
     fn strip(&mut self, window: &Window) -> Div {
         let scale = window.scale_factor();
         let keys: Vec<String> =
             self.chosen().iter().take(STRIP).map(|g| heronite_data::library::metadata_key(&g.runner, &g.app_name)).collect();
         let mut row = div().flex().items_center().gap(px(5.));
         for key in keys {
-            let src = self.games.covers.get(&key).and_then(|chain| self.covers.get_chain(&format!("mu:{key}"), chain, 24., 32., scale));
+            let chain = self.games.art.cover_by_metadata_key(&key);
+            let src = (!chain.is_empty()).then(|| self.covers.get_chain(&format!("mu:{key}"), &chain, 24., 32., scale)).flatten();
             row = row.child(crate::services::widgets::cover_box(src, 24., 32.).rounded(px(4.)));
         }
         let n = self.chosen().len();

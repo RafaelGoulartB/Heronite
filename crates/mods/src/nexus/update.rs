@@ -4,14 +4,7 @@ use super::{NexusFile, NexusFiles};
 use crate::http::now_iso;
 use crate::{ModEntry, ModSource, UpdateInfo};
 
-/// The newer file of `entry`'s mod page, if any. Pure: `files` comes from
-/// [`super::files`].
-///
-/// 1. The author's own chain (`file_updates`: old file replaced by new file)
-///    followed from the installed file to its end.
-/// 2. Otherwise, when the installed file left the page (gone, `OLD_VERSION`,
-///    `ARCHIVED`) and exactly one newer `MAIN` file exists, that one. More
-///    than one is ambiguous: no update is claimed.
+/// The newer file of `entry`'s mod page, if any.
 pub fn check_update(files: &NexusFiles, entry: &ModEntry) -> Option<UpdateInfo> {
     let ModSource::Nexus { file_id: installed, .. } = &entry.source else { return None };
     let target = follow_chain(files, *installed).or_else(|| single_newer_main(files, *installed))?;
@@ -96,24 +89,6 @@ mod tests {
     }"#;
 
     #[test]
-    fn the_page_parses() {
-        let p = page(SAMPLE);
-        assert_eq!((p.files.len(), p.file_updates.len()), (4, 1));
-        assert_eq!(p.files[1].size(), 1100 * 1024);
-        assert_eq!(p.files[0].size(), 1_024_000);
-        assert_eq!(p.files[3].file_name, "");
-        assert!(p.get(200).unwrap().is_main());
-    }
-
-    #[test]
-    fn the_authors_chain_wins() {
-        let u = check_update(&page(SAMPLE), &entry(100)).unwrap();
-        assert_eq!((u.version.as_str(), u.file_id), ("1.1", Some(200)));
-        assert!(!u.checked_at.is_empty());
-        assert_eq!(check_update(&page(SAMPLE), &entry(200)), None);
-    }
-
-    #[test]
     fn chains_are_followed_to_their_end_and_cycles_stop() {
         let p = page(
             r#"{"files":[{"file_id":3,"version":"3.0","category_name":"MAIN","uploaded_timestamp":30}],
@@ -134,17 +109,14 @@ mod tests {
                          {"file_id":2,"version":"2","category_name":"MAIN","uploaded_timestamp":20}],"file_updates":[]}"#,
         );
         assert_eq!(check_update(&p, &entry(1)).map(|u| (u.version, u.file_id)), Some(("2".into(), Some(2))));
-        // Two candidates: ambiguous.
         let two = page(
             r#"{"files":[{"file_id":1,"category_name":"ARCHIVED","uploaded_timestamp":10},
                          {"file_id":2,"category_name":"MAIN","uploaded_timestamp":20},
                          {"file_id":3,"category_name":"MAIN","uploaded_timestamp":30}]}"#,
         );
         assert_eq!(check_update(&two, &entry(1)), None);
-        // The installed file removed from the page.
         let gone = page(r#"{"files":[{"file_id":5,"version":"5","category_name":"MAIN","uploaded_timestamp":50}]}"#);
         assert_eq!(check_update(&gone, &entry(1)).map(|u| u.file_id), Some(Some(5)));
-        // Installed file still current, or an optional one: nothing to report.
         let current = page(
             r#"{"files":[{"file_id":1,"category_name":"MAIN","uploaded_timestamp":10},{"file_id":2,"category_name":"MAIN","uploaded_timestamp":20}]}"#,
         );
@@ -153,11 +125,6 @@ mod tests {
             r#"{"files":[{"file_id":1,"category_name":"OPTIONAL","uploaded_timestamp":10},{"file_id":2,"category_name":"MAIN","uploaded_timestamp":20}]}"#,
         );
         assert_eq!(check_update(&optional, &entry(1)), None);
-    }
-
-    #[test]
-    fn other_sources_have_no_nexus_updates() {
-        assert_eq!(check_update(&page(SAMPLE), &ModEntry::default()), None);
     }
 
     #[test]

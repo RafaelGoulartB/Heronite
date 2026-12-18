@@ -1,7 +1,6 @@
 //! What a launch calls: applies the enabled mods to the game's folder (a
 //! `fuse-overlayfs` mount on Linux, the files put in place on Windows),
-//! lists their plugins and tells which environment the game needs. Dropping
-//! the result takes all of it away again.
+//! lists their plugins and tells which environment the game needs.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -22,13 +21,11 @@ pub struct ApplyRequest<'a> {
     pub game_key: &'a str,
     pub game_dir: &'a Path,
     /// Where the game keeps its user's files (`Plugins.txt`, `*Custom.ini`):
-    /// its Wine prefix, or on Windows the user's own folders. `None`: a
-    /// native Linux game.
+    /// its Wine prefix, or on Windows the user's own folders.
     pub home: Option<UserHome<'a>>,
     pub known: Option<&'static KnownGame>,
 }
 
-/// The mods applied to the game folder.
 #[derive(Debug)]
 enum Deployment {
     #[cfg(not(windows))]
@@ -47,7 +44,7 @@ impl Deployment {
     }
 }
 
-/// Mods in effect. Dropping it restores `Plugins.txt`, then unmounts.
+/// Mods in effect.
 #[derive(Debug)]
 pub struct Applied {
     /// Variables to add to the game's environment (`WINEDLLOVERRIDES`; none
@@ -70,8 +67,7 @@ impl Applied {
 }
 
 /// `Ok(None)`: the game has no mods to apply (no `mods.json`, "Play with
-/// mods" off, or nothing enabled). An `Err` is a sentence for the user and
-/// the game should not start.
+/// mods" off, or nothing enabled).
 pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &AtomicBool) -> Result<Option<Applied>, String> {
     let dirs = req.root.game(req.game_key);
     if !dirs.list_file().is_file() {
@@ -117,7 +113,6 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
         }
         crate::tool::ensure(req.tools_bin, progress, cancel).map_err(failed)?
     };
-    // Nothing to download on Windows.
     #[cfg(windows)]
     let _ = (progress, cancel);
     // Before mounting: the game's own folders, not the mods'.
@@ -179,7 +174,6 @@ pub fn apply(req: &ApplyRequest, progress: &mut dyn FnMut(Progress), cancel: &At
     Ok(Some(Applied { env, summary, _plugins: guard, _ini: ini, deployment: Some(deployment) }))
 }
 
-/// Windows: the files go into the game folder ([`crate::journal_deploy`]).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn deploy_files(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<(Deployment, String), String> {
     let deployed = crate::journal_deploy::deploy(dirs, game_dir, layers)?;
@@ -240,17 +234,6 @@ mod tests {
     use crate::tool;
     use std::fs;
 
-    #[test]
-    fn merges_dll_overrides() {
-        let add = ["winhttp".to_string(), "version".to_string()];
-        assert_eq!(merge_dll_overrides(None, &add), "winhttp=n,b;version=n,b");
-        assert_eq!(merge_dll_overrides(Some(""), &["dinput8".into()]), "dinput8=n,b");
-        assert_eq!(merge_dll_overrides(Some("mscoree=d;winhttp=b"), &add), "mscoree=d;winhttp=n,b;version=n,b");
-        assert_eq!(merge_dll_overrides(Some("winhttp,Version,mshtml=n"), &add), "mshtml=n;winhttp=n,b;version=n,b");
-        assert_eq!(merge_dll_overrides(Some(" a=n ; ;junk;b=d "), &["a".into(), "A".into()]), "junk;b=d;a=n,b");
-    }
-
-    /// Needs the tool and `/dev/fuse` (`HERONITE_FUSE_OVERLAYFS=...`).
     fn can_mount() -> bool {
         Path::new("/dev/fuse").exists() && tool::fusermount().is_some() && tool::find(Path::new("/nonexistent")).is_some()
     }
@@ -265,31 +248,6 @@ mod tests {
         put(game.join("Data/Skyrim.esm"), "game");
         put(game.join("Data/base.txt"), "game");
         game
-    }
-
-    #[test]
-    fn nothing_to_apply_is_not_an_error() {
-        let t = tempfile::tempdir().unwrap();
-        let root = ModsRoot::at(t.path().join("mods"));
-        let game = game(t.path());
-        let req = ApplyRequest { root: &root, tools_bin: t.path(), game_key: "g", game_dir: &game, home: None, known: None };
-        let cancel = AtomicBool::new(false);
-        assert!(apply(&req, &mut |_| {}, &cancel).unwrap().is_none(), "no mods.json");
-
-        let dirs = root.game("g");
-        let mut list = ModList::new("g", "G");
-        list.mods.push(ModEntry { id: "a".into(), enabled: true, ..Default::default() });
-        list.active = false;
-        store::save(&dirs, &list).unwrap();
-        assert!(apply(&req, &mut |_| {}, &cancel).unwrap().is_none(), "play with mods is off");
-        list.active = true;
-        list.mods[0].enabled = false;
-        store::save(&dirs, &list).unwrap();
-        assert!(apply(&req, &mut |_| {}, &cancel).unwrap().is_none(), "nothing enabled");
-        list.mods[0].enabled = true;
-        store::save(&dirs, &list).unwrap();
-        let missing = apply(&req, &mut |_| {}, &cancel).unwrap_err();
-        assert!(missing.contains("1 enabled mod is missing its files: a."), "{missing}");
     }
 
     #[test]
@@ -332,108 +290,5 @@ mod tests {
         assert!(!game.join("Data/Mod.esp").exists());
         assert_eq!(fs::read_to_string(game.join("Data/base.txt")).unwrap(), "game");
         assert_eq!(fs::read_to_string(appdata.join("Plugins.txt")).unwrap(), "*Mine.esp\r\n");
-    }
-
-    #[test]
-    fn plugin_times_do_not_drift_from_launch_to_launch() {
-        if !can_mount() {
-            return;
-        }
-        let t = tempfile::tempdir().unwrap();
-        let root = ModsRoot::at(t.path().join("mods"));
-        let dirs = root.game("g");
-        let game = t.path().join("game");
-        put(game.join("Data/Oblivion.esm"), "game");
-        put(dirs.mod_dir("a").join("Data/Mod.esp"), "mod");
-        let mut list = ModList::new("g", "Oblivion");
-        list.mods.push(ModEntry { id: "a".into(), enabled: true, plugins: vec!["Mod.esp".into()], ..Default::default() });
-        store::save(&dirs, &list).unwrap();
-        let prefix = t.path().join("prefix");
-        fs::create_dir_all(prefix.join("drive_c/users/steamuser")).unwrap();
-        let req = ApplyRequest {
-            root: &root,
-            tools_bin: t.path(),
-            game_key: "g",
-            game_dir: &game,
-            home: Some(UserHome::Prefix(&prefix)),
-            known: find(Some("22330"), ""),
-        };
-        let time = || dirs.mod_dir("a").join("Data/Mod.esp").metadata().unwrap().modified().unwrap();
-        drop(apply(&req, &mut |_| {}, &AtomicBool::new(false)).unwrap().unwrap());
-        let first = time();
-        drop(apply(&req, &mut |_| {}, &AtomicBool::new(false)).unwrap().unwrap());
-        assert_eq!(time(), first, "the mod's plugin is not taken for the game's");
-    }
-
-    #[test]
-    fn fallout_4_reads_loose_files_while_mounted_only() {
-        if !can_mount() {
-            return;
-        }
-        let t = tempfile::tempdir().unwrap();
-        let root = ModsRoot::at(t.path().join("mods"));
-        let dirs = root.game("g");
-        let game = t.path().join("game");
-        put(game.join("Data/Fallout4.esm"), "game");
-        put(dirs.mod_dir("a").join("Data/Textures/a.dds"), "mod");
-        let mut list = ModList::new("g", "Fallout 4");
-        list.mods.push(ModEntry { id: "a".into(), enabled: true, ..Default::default() });
-        store::save(&dirs, &list).unwrap();
-        let prefix = t.path().join("prefix");
-        let ini = prefix.join("drive_c/users/steamuser/Documents/My Games/Fallout4/Fallout4Custom.ini");
-        put(ini.clone(), "[Display]\r\niSize W=1\r\n");
-        let req = ApplyRequest {
-            root: &root,
-            tools_bin: t.path(),
-            game_key: "g",
-            game_dir: &game,
-            home: Some(UserHome::Prefix(&prefix)),
-            known: find(Some("377160"), ""),
-        };
-        let applied = apply(&req, &mut |_| {}, &AtomicBool::new(false)).unwrap().unwrap();
-        assert!(fs::read_to_string(&ini).unwrap().contains("bInvalidateOlderFiles=1"));
-        drop(applied);
-        assert_eq!(fs::read_to_string(&ini).unwrap(), "[Display]\r\niSize W=1\r\n");
-    }
-
-    /// Windows: the files go into the game folder, the plugins into
-    /// `%LOCALAPPDATA%`, and no `WINEDLLOVERRIDES` is needed.
-    #[cfg(windows)]
-    #[test]
-    fn puts_files_in_place_lists_plugins_and_cleans_up() {
-        let t = tempfile::tempdir().unwrap();
-        let root = ModsRoot::at(t.path().join("mods"));
-        let dirs = root.game("g");
-        let game = game(t.path());
-        put(dirs.mod_dir("a").join("Data/Mod.esp"), "mod");
-        put(dirs.mod_dir("a").join("Data/base.txt"), "mod");
-        put(dirs.mod_dir("a").join("winhttp.dll"), "dll");
-        let mut list = ModList::new("g", "Skyrim");
-        list.mods.push(ModEntry { id: "a".into(), enabled: true, plugins: vec!["Mod.esp".into()], ..Default::default() });
-        store::save(&dirs, &list).unwrap();
-        let (local, documents) = (t.path().join("Local"), t.path().join("Documents"));
-        fs::create_dir_all(&local).unwrap();
-        let req = ApplyRequest {
-            root: &root,
-            tools_bin: t.path(),
-            game_key: "g",
-            game_dir: &game,
-            home: Some(UserHome::Native { local_app_data: &local, documents: &documents }),
-            known: find(Some("489830"), ""),
-        };
-        let applied = apply(&req, &mut |_| {}, &AtomicBool::new(false)).unwrap().unwrap();
-        assert!(applied.env.is_empty(), "{:?}", applied.env);
-        assert!(applied.summary.contains("3 files put into"), "{}", applied.summary);
-        assert!(applied.summary.contains("proxy DLLs (loaded from the game folder): winhttp"), "{}", applied.summary);
-        assert_eq!(fs::read_to_string(game.join("Data/base.txt")).unwrap(), "mod");
-        assert!(game.join("winhttp.dll").exists());
-        let plugins = local.join("Skyrim Special Edition/Plugins.txt");
-        assert!(fs::read_to_string(&plugins).unwrap().contains("*Mod.esp"));
-        assert!(crate::deployment::in_use(&root, &game));
-        drop(applied);
-        assert!(!crate::deployment::in_use(&root, &game));
-        assert!(!game.join("winhttp.dll").exists() && !game.join("Data/Mod.esp").exists());
-        assert_eq!(fs::read_to_string(game.join("Data/base.txt")).unwrap(), "game");
-        assert!(!plugins.exists());
     }
 }

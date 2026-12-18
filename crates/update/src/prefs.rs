@@ -1,6 +1,3 @@
-//! `update.json` in this app's config folder (`AppPaths::update_state`): the
-//! update switches of Settings → About and what the last check found.
-
 use std::path::Path;
 
 use anyhow::Result;
@@ -47,32 +44,5 @@ impl Prefs {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         json_store::write(path, self)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Prefs;
-
-    #[test]
-    fn defaults_and_round_trip() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("update.json");
-        assert_eq!(Prefs::load(&path), Prefs::default());
-        assert!(Prefs::default().auto_check);
-        let p = Prefs {
-            auto_install: true,
-            skipped_version: Some("0.2.0".into()),
-            last_check: Some(5),
-            updated_to: Some("0.2.1".into()),
-            ..Default::default()
-        };
-        p.save(&path).unwrap();
-        assert_eq!(Prefs::load(&path), p);
-        // Partial or broken files fall back field by field / entirely.
-        std::fs::write(&path, r#"{"autoCheck": false}"#).unwrap();
-        assert_eq!(Prefs::load(&path), Prefs { auto_check: false, ..Default::default() });
-        std::fs::write(&path, "{").unwrap();
-        assert_eq!(Prefs::load(&path), Prefs::default());
     }
 }

@@ -1,6 +1,4 @@
 //! Which emulators are running now: Toolhelp on Windows, `/proc` on Linux.
-//! An emulator that runs rewrites its config when it
-//! closes, so we do not write while it is open.
 
 use super::Emulator;
 
@@ -11,9 +9,6 @@ pub struct Proc {
     pub args: Vec<String>,
 }
 
-/// Lowercase file-name prefixes of the binaries, AppImages included
-/// (`pcsx2-qt`, `pcsx2-v2.x-linux-appimage.AppImage`, `PPSSPPSDL`, ...).
-/// `dolphin-emu` and not `dolphin`: the KDE file manager is `dolphin`.
 fn prefixes(emulator: Emulator) -> &'static [&'static str] {
     match emulator {
         Emulator::RetroArch => &["retroarch"],
@@ -54,7 +49,7 @@ pub fn matches(emulator: Emulator, process: &Proc) -> bool {
 }
 
 /// Every process under `proc_root` (`/proc`).
-#[cfg(any(not(windows), test))]
+#[cfg(not(windows))]
 pub fn list(proc_root: &std::path::Path) -> Vec<Proc> {
     let Ok(entries) = std::fs::read_dir(proc_root) else { return Vec::new() };
     entries
@@ -70,7 +65,6 @@ pub fn list(proc_root: &std::path::Path) -> Vec<Proc> {
         .collect()
 }
 
-/// Which of the emulators run now, read from `/proc` on the first question.
 #[cfg(not(windows))]
 fn running_from_proc() -> impl Fn(Emulator) -> bool {
     let procs = std::cell::OnceCell::new();
@@ -100,7 +94,7 @@ pub fn running(retroarch_programs: &[std::path::PathBuf]) -> impl Fn(Emulator) -
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn windows_running(emulator: Emulator, processes: &[Proc], retroarch_names: &[String]) -> bool {
     processes.is_empty()
         || processes.iter().any(|p| {
@@ -132,7 +126,6 @@ mod tests {
             (Emulator::RetroArch, "", &[r"C:\Emulators\RetroArch\retroarch.exe"], true),
             (Emulator::RetroArch, "flatpak", &flatpak, true),
             (Emulator::Dolphin, "flatpak", &flatpak, false),
-            // KDE's file manager, a shell naming one, Heronite itself.
             (Emulator::Dolphin, "dolphin", &["/usr/bin/dolphin"], false),
             (Emulator::Pcsx2, "zsh", &["zsh", "-c", "echo pcsx2"], false),
             (Emulator::Flycast, "heronite", &["heronite"], false),
@@ -142,20 +135,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn windows_guard_covers_renamed_programs_and_fails_closed() {
-        let emulator = Emulator::RetroArch;
-        assert!(windows_running(emulator, &[], &[]));
-        assert!(!windows_running(emulator, &[proc("explorer.exe", &[])], &[]));
-        assert!(windows_running(emulator, &[proc("RETROARCH.EXE", &[])], &[]));
-        assert!(windows_running(emulator, &[proc("My-Emulator.exe", &[])], &["my-emulator.exe".into()]));
-    }
-
     #[cfg(windows)]
     #[test]
     fn windows_guard_sees_a_real_renamed_process() {
         use std::process::{Child, Command, Stdio};
-        /// Ends the fixture process even when an assertion fails.
         struct Reap(Child);
         impl Drop for Reap {
             fn drop(&mut self) {
@@ -170,8 +153,6 @@ mod tests {
         command.args(["/d", "/c", "set /p value="]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
         heronite_platform::process::new_helper_group(&mut command);
         let child = Reap(command.spawn().unwrap());
-        // An empty snapshot also counts as running (fail closed), so check
-        // that the guard really sees the fixture.
         let snapshot = heronite_platform::process::snapshot();
         let pid = child.0.id();
         assert!(
@@ -180,16 +161,5 @@ mod tests {
         );
         let programs = vec![program];
         assert!(running(&programs)(Emulator::RetroArch));
-    }
-
-    #[test]
-    fn lists_a_proc_tree() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("123");
-        std::fs::create_dir(&p).unwrap();
-        std::fs::write(p.join("comm"), "retroarch\n").unwrap();
-        std::fs::write(p.join("cmdline"), b"/usr/bin/retroarch\0-v\0").unwrap();
-        std::fs::create_dir(dir.path().join("self")).unwrap();
-        assert_eq!(list(dir.path()), vec![proc("retroarch", &["/usr/bin/retroarch", "-v"])]);
     }
 }

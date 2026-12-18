@@ -1,10 +1,3 @@
-//! Opening "Review matches" (`dialogs/metadata_review`) from the
-//! Collection: on the whole queue (the header pill, the palette, Settings →
-//! Metadata), on a job's games sent to review (its results), or on the
-//! selection ("Fix matches…": the queued ones first, the others asked
-//! live). Also the debug openers of the review and of the one-game dialog's
-//! made-up states.
-
 use std::collections::HashMap;
 
 use gpui_kit::*;
@@ -33,7 +26,7 @@ impl CollectionView {
         }
         ReviewGame {
             queued: queued(&key),
-            cover: self.cover_chains.get(ckey.as_ref()).cloned().unwrap_or_default(),
+            cover: self.art.cover(ckey.as_ref()),
             origin: game.map(|g| origin(g)).unwrap_or_default(),
             key,
             item,
@@ -87,8 +80,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// "Fix matches…" on the selection: the games waiting for review first,
-    /// then the others (whose proposals are asked live).
     pub(super) fn fix_selection_matches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !cx.has_global::<HubGlobal>() {
             return;

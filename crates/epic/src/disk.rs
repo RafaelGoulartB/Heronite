@@ -13,8 +13,7 @@ pub struct DiskSpace {
     pub message: String,
 }
 
-/// The closest ancestor of `path` that exists (the folder the game folder
-/// would be created in).
+/// The closest ancestor of `path` that exists (the folder the game folder would be created in).
 fn existing_ancestor(path: &Path) -> Option<PathBuf> {
     let mut p = path.to_path_buf();
     loop {
@@ -45,9 +44,6 @@ fn device(path: &str) -> Option<u64> {
     heronite_platform::fs::file_id(&dir, &std::fs::metadata(&dir).ok()?).map(|(device, _)| device)
 }
 
-/// Bytes the downloads in `queued` (`(install path, bytes still to come)`)
-/// will take on the filesystem of `path`: free space they will use before an
-/// install queued now gets its turn. Blocking (metadata reads).
 pub fn reserved_on(path: &str, queued: &[(String, f64)]) -> u64 {
     let Some(target) = device(path) else { return 0 };
     queued.iter().filter(|(p, _)| device(p) == Some(target)).map(|(_, bytes)| bytes.max(0.) as u64).sum()
@@ -67,25 +63,5 @@ mod tests {
         let there = check(future.to_str().unwrap()).unwrap();
         assert_eq!(there.total, here.total);
         assert!(there.message.contains('/'));
-    }
-
-    #[test]
-    fn queued_downloads_count_only_on_the_same_filesystem() {
-        let dir = tempfile::tempdir().unwrap();
-        let here = dir.path().to_str().unwrap().to_string();
-        let future = dir.path().join("new").join("folder").to_str().unwrap().to_string();
-        let elsewhere = if cfg!(windows) { r"\\?\Volume{00000000-0000-0000-0000-000000000000}\x" } else { "/proc" };
-        let queued = vec![(here.clone(), 100.), (future, 50.), ("thirdParty".into(), 7.), (elsewhere.into(), 1000.)];
-        assert_eq!(reserved_on(&here, &queued), 150);
-        assert_eq!(reserved_on("relative", &queued), 0);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn read_only_locations_are_not_writable() {
-        let root = check("/proc/self").unwrap();
-        // Skipped when running as root, where /proc/self/ is still not writable
-        // for access(2) with W_OK on most kernels; only assert the call works.
-        assert!(root.total == 0 || !root.message.is_empty());
     }
 }

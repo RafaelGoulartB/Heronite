@@ -1,35 +1,3 @@
-//! The in-game overlay (off by default; Settings → Overlay): a panel
-//! the controller's Guide button (or a keyboard shortcut, Super + G unless
-//! changed) opens over a game launched by the app, plus two shortcuts that
-//! work without opening it (Guide + RB, or the button chosen: screenshot;
-//! Guide + ↑ / ↓: volume).
-//!
-//! The service follows the launch events (from the hub, like the post-game
-//! work), so it works with the main window closed to the tray. While a game
-//! runs and the overlay is on, `heronite_overlay::input` reads the
-//! controllers on its own thread. Linux grabs them while the panel is open
-//! or Guide is held. Windows uses Back+Start as Guide through XInput, which
-//! has no grab: the open panel takes the foreground instead, and most games
-//! stop reading the controller in the background.
-//!
-//! Settings can let it open with no game running too ("without a game"):
-//! then the input thread and the shortcut run while the app does, and the
-//! panel shows what has no game (volume, controllers, Heronite).
-//!
-//! Guide + Y marks a moment in the game's journal (`moment`); the panel's
-//! Notes tab writes it. Guide + X saves the replay (the last seconds of the
-//! game, `services::replay`) and marks it as a moment too (`replay`).
-//!
-//! The keyboard shortcut is registered with the desktop only while such a
-//! game runs (or always, without a game) (a temporary Hyprland bind, else the GlobalShortcuts portal,
-//! as the screenshot shortcut). Opened from the keyboard, the panel takes
-//! the keyboard until it closes, so it can be driven without a controller.
-//!
-//! Windows uses native topmost tool windows over borderless/windowed games,
-//! not exclusive fullscreen. Its keyboard default is Ctrl+Shift+G; the panel
-//! takes the foreground however it opened, notices never activate. Linux uses Wayland layer-shell surfaces ([`window`]);
-//! desktops without layer-shell (GNOME, X11) cannot show them.
-
 mod debug;
 pub mod labels;
 mod moment;
@@ -67,8 +35,7 @@ const HIDE_BEFORE_CAPTURE: Duration = Duration::from_millis(300);
 const ICON_PX: f32 = 44.;
 /// An achievement's notice waits this long at most for its icon.
 const ICON_WAIT: Duration = Duration::from_millis(1500);
-/// Windows: how long after the panel opens it checks that it still has the
-/// foreground ([`heronite_platform::overlay_window::FocusReturn::hold`]).
+/// Windows: how long after the panel opens it checks that it still has the foreground ([`heronite_platform::overlay_window::FocusReturn::hold`]).
 #[cfg(windows)]
 const FOREGROUND_CHECK: Duration = Duration::from_millis(250);
 
@@ -76,15 +43,12 @@ const FOREGROUND_CHECK: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug)]
 pub struct RunningGame {
     pub app_name: String,
-    /// Process (group leader) once known.
     pub pid: Option<u32>,
     pub started: Instant,
 }
 
-/// The keyboard shortcut, for Settings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum HotkeyState {
-    /// Not registered: off, or no game running.
     #[default]
     Idle,
     Registering,
@@ -107,8 +71,7 @@ pub struct LiveNow {
     pub live: LiveFps,
     /// `0` = none.
     pub limit: u32,
-    /// MangoHud's HUD shows; `None` when it cannot be shown or hidden from
-    /// here (gamescope).
+    /// MangoHud's HUD shows; `None` when it cannot be shown or hidden from here (gamescope).
     pub hud: Option<bool>,
 }
 
@@ -125,12 +88,10 @@ impl GameNow {
     }
 }
 
-/// Whether the panel is open, for the thread that watches which window has
-/// the focus ([`panel_open`]).
+/// Whether the panel is open, for the thread that watches which window has the focus ([`panel_open`]).
 static PANEL_OPEN: AtomicBool = AtomicBool::new(false);
 
-/// Whether the in-game overlay's panel is open: it takes the focus from the
-/// game, and is still the game being played.
+/// Whether the in-game overlay's panel is open: it takes the focus from the game, and is still the game being played.
 pub fn panel_open() -> bool {
     PANEL_OPEN.load(Ordering::Relaxed)
 }
@@ -159,8 +120,7 @@ pub struct OverlayService {
     debug_live_fps: Option<LiveFps>,
     /// FPS limits (and MangoHud's HUD) set from the panel, by game, while it runs.
     live_changes: HashMap<String, LiveChange>,
-    /// MangoHud config files of the user's the panel showed or hid the HUD
-    /// in, by game (see `heronite_overlay::mangohud`): restored when it ends.
+    /// MangoHud config files of the user's the panel showed or hid the HUD in, by game (see `heronite_overlay::mangohud`): restored when it ends.
     hud_files: HashMap<String, Vec<std::path::PathBuf>>,
     /// The keyboard shortcut registered (and its accelerator) while a game runs.
     hotkey: Option<(String, GlobalHotkey)>,
@@ -210,8 +170,7 @@ pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
     debug::start(&entity, cx);
 }
 
-/// Whether this desktop can draw the overlay over games: it needs Wayland's
-/// layer-shell, which GNOME does not have.
+/// Whether this desktop can draw the overlay over games: it needs Wayland's layer-shell, which GNOME does not have.
 pub fn desktop_status() -> (String, bool) {
     if cfg!(windows) {
         return (tr!("Supported over windowed and borderless games. Exclusive fullscreen is not supported.").into(), true);
@@ -231,9 +190,7 @@ pub fn mangohud_record(data_paths: &DataPaths) -> std::path::PathBuf {
     AppPaths::for_data(data_paths).config.join("mangohud-overlay-files")
 }
 
-/// The app is quitting: the list of MangoHud config files to restore, for
-/// the caller to restore off the UI thread
-/// (`heronite_overlay::mangohud::restore_recorded`).
+/// The app is quitting: the list of MangoHud config files to restore, for the caller to restore off the UI thread (`heronite_overlay::mangohud::restore_recorded`).
 pub fn take_mangohud_record(cx: &mut App) -> Option<std::path::PathBuf> {
     let service = get(cx)?;
     Some(service.update(cx, |s, _| {
@@ -246,9 +203,7 @@ pub fn get(cx: &App) -> Option<Entity<OverlayService>> {
     cx.try_global::<OverlayGlobal>().map(|g| g.0.clone())
 }
 
-/// The app is quitting: the keyboard shortcut, for the caller to drop off
-/// the UI thread (that removes it from the desktop; a Hyprland bind would
-/// otherwise outlive the app).
+/// The app is quitting: the keyboard shortcut, for the caller to drop off the UI thread (that removes it from the desktop; a Hyprland bind would otherwise outlive the app).
 pub fn take_hotkey(cx: &mut App) -> Option<GlobalHotkey> {
     let service = get(cx)?;
     service.update(cx, |s, _| {
@@ -259,7 +214,6 @@ pub fn take_hotkey(cx: &mut App) -> Option<GlobalHotkey> {
 }
 
 impl OverlayService {
-    /// Settings changed them (already saved).
     pub fn set_prefs(&mut self, prefs: OverlayPrefs, cx: &mut Context<Self>) {
         if let Some(w) = &self.watcher {
             w.set_options(options(&prefs, self.games.is_empty()));
@@ -278,7 +232,6 @@ impl OverlayService {
         &self.hotkey_state
     }
 
-    /// Every launch event, from the hub.
     pub fn on_launch_event(&mut self, ev: &LaunchEvent, cx: &mut Context<Self>) {
         match ev {
             LaunchEvent::Running { app_name, pid } => {
@@ -306,8 +259,7 @@ impl OverlayService {
         }
     }
 
-    /// The process of [`current`](Self::current)'s game, once known: the
-    /// overlay shows on its window's monitor.
+    /// The process of [`current`](Self::current)'s game, once known: the overlay shows on its window's monitor.
     fn game_pid(&self) -> Option<u32> {
         self.games.last().and_then(|g| g.pid)
     }
@@ -326,8 +278,7 @@ impl OverlayService {
         Some(GameNow { game, info, fps })
     }
 
-    /// The panel showed or hid MangoHud's HUD through the user's config
-    /// `files` (restored when the game ends).
+    /// The panel showed or hid MangoHud's HUD through the user's config `files` (restored when the game ends).
     pub fn hud_edited(&mut self, app_name: &str, files: Vec<std::path::PathBuf>) {
         let list = self.hud_files.entry(app_name.to_string()).or_default();
         for f in files {
@@ -337,8 +288,7 @@ impl OverlayService {
         }
     }
 
-    /// A HUD change through the user's config `files` finished: when the
-    /// game ended meanwhile, they are restored again (its end came first).
+    /// A HUD change through the user's config `files` finished: when the game ended meanwhile, they are restored again (its end came first).
     pub fn hud_settled(&mut self, app_name: &str, files: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
         if self.games.iter().any(|g| g.app_name == app_name) {
             return;
@@ -348,14 +298,12 @@ impl OverlayService {
         cx.background_spawn(async move { heronite_overlay::mangohud::restore_files(&files, &record) }).detach();
     }
 
-    /// The panel changed the running game's FPS limit or MangoHud's HUD
-    /// (kept for this session).
+    /// The panel changed the running game's FPS limit or MangoHud's HUD (kept for this session).
     pub fn live_changed(&mut self, app_name: &str, change: LiveChange) {
         self.live_changes.insert(app_name.to_string(), change);
     }
 
-    /// What the watcher does with Guide follows the games and
-    /// `console::summon`'s options.
+    /// What the watcher does with Guide follows the games and `console::summon`'s options.
     fn send_options(&self) {
         if let Some(w) = &self.watcher {
             w.set_options(options(&self.prefs, self.games.is_empty()));
@@ -369,9 +317,7 @@ impl OverlayService {
         }
     }
 
-    /// Whether the Guide button is the overlay's now (its input thread runs:
-    /// a game runs, or it may open without one). The button held to enter
-    /// console mode keeps off it then (`console::summon`).
+    /// Whether the Guide button is the overlay's now (its input thread runs: a game runs, or it may open without one).
     pub fn listening(cx: &App) -> bool {
         cx.try_global::<OverlayGlobal>().is_some_and(|g| g.0.read(cx).watcher.is_some())
     }
@@ -381,8 +327,7 @@ impl OverlayService {
         self.prefs.enabled && (!self.games.is_empty() || self.prefs.without_game)
     }
 
-    /// The input thread runs, and the keyboard shortcut is registered,
-    /// while it can open.
+    /// The input thread runs, and the keyboard shortcut is registered, while it can open.
     fn sync_watcher(&mut self, cx: &mut Context<Self>) {
         self.sync_hotkey(cx);
         let wanted = self.active();
@@ -603,9 +548,7 @@ impl OverlayService {
                                 })
                                 .unwrap_or(false);
                             drop(focus);
-                            // Something can take the foreground back right after
-                            // (the main window, when the shortcut was pressed
-                            // in it): once more, the keys then reach the panel.
+                            // Something can take the foreground back right after (the main window, when the shortcut was pressed in it): once more, the keys then reach the panel.
                             if kept {
                                 cx.background_executor().timer(FOREGROUND_CHECK).await;
                                 this.update(cx, |s, _| {
@@ -654,8 +597,7 @@ impl OverlayService {
             #[cfg(windows)]
             {
                 let focus = self.focus_return.take();
-                // Focus restoration also sends native messages; do it outside
-                // the App borrow, before GPUI destroys the panel's HWND.
+                // Focus restoration also sends native messages; do it outside the App borrow, before GPUI destroys the panel's HWND.
                 cx.spawn(async move |_, cx| {
                     drop(focus);
                     let _ = handle.update(cx, |_, window, _| window.remove_window());
@@ -729,12 +671,7 @@ impl OverlayService {
         self.show_notice(notice, !self.debug_window, cx);
     }
 
-    /// Shows a new achievement over the game, after the ones already
-    /// waiting, with the lines of `fields` its source gives. Its icon (a URL
-    /// or a file; may be empty) is loaded first, for at most a moment: the
-    /// notice never waits long for it. `false` when the overlay is off,
-    /// cannot draw here or the game is in exclusive fullscreen (Windows),
-    /// for the caller to notify the desktop instead.
+    /// Shows a new achievement over the game, after the ones already waiting, with the lines of `fields` its source gives.
     pub fn show_achievement(&mut self, unlock: Unlock, fields: NoticeFields, cx: &mut Context<Self>) -> bool {
         // The debug window shows it whatever the saved options say.
         if !(self.prefs.enabled || self.debug_window) || !self.can_notify() {
@@ -775,7 +712,6 @@ impl OverlayService {
         true
     }
 
-    /// Ends the game the panel is about.
     pub fn stop_game(&mut self, app_name: &str, cx: &mut Context<Self>) {
         self.close_panel(cx);
         log::info!("overlay: stopping {app_name}");

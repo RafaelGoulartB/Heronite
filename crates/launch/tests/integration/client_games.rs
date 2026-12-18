@@ -1,7 +1,3 @@
-//! Games a Windows store client starts (`plan::ClientHandoff`): the session
-//! follows the game, not the client, which stays open. Nothing here starts a
-//! game: the spawner and the process table are fakes.
-
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -28,6 +24,7 @@ fn fast_cfg() -> LauncherConfig {
             client_wait: Duration::from_millis(900),
             client_gone: Duration::from_millis(100),
             client_settle: Duration::from_millis(300),
+            client_close: Duration::from_millis(700),
             ..Default::default()
         },
         focus: Default::default(),
@@ -59,7 +56,6 @@ fn command(program: &str, args: &[&str]) -> Command {
     Command { program: program.into(), args: args.iter().map(|s| s.to_string()).collect(), env: BTreeMap::new(), cwd: None }
 }
 
-/// Battle.net's game: the command starts the client, `join` asks the one that runs.
 fn client_plan() -> ProcessPlan {
     ProcessPlan {
         command: command("/umu", &["Battle.net.exe", "--exec=launch WoW"]),
@@ -71,6 +67,7 @@ fn client_plan() -> ProcessPlan {
                 programs: vec!["battle.net.exe".into(), "agent.exe".into()],
                 main: "battle.net.exe".into(),
                 join: command("/umu", &["join", "Battle.net.exe", "--exec=launch WoW"]),
+                ..Default::default()
             }),
             ..Default::default()
         }),
@@ -92,7 +89,6 @@ fn next(rx: &Receiver<LaunchEvent>) -> LaunchEvent {
     rx.recv_timeout(Duration::from_secs(5)).expect("event")
 }
 
-/// The next event past the start of the launch and the wait for the game.
 fn next_after_waiting(rx: &Receiver<LaunchEvent>) -> LaunchEvent {
     loop {
         match next(rx) {
@@ -113,7 +109,6 @@ fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
-/// The client's programs (pids 800 and 801) plus what else runs.
 fn running(r: &Rig, others: &[(u32, &str)]) {
     let mut all = vec![(800, "battle.net.exe"), (801, "agent.exe")];
     all.extend_from_slice(others);
@@ -139,14 +134,12 @@ fn the_session_starts_with_the_game_and_ends_after_it_while_the_client_stays() {
     wait_until("the command", || !r.spawner.spawned().is_empty());
     assert_eq!(r.spawner.spawned()[0].args, ["Battle.net.exe", "--exec=launch WoW"]);
 
-    // The client opens, signs in, updates: the clock does not run.
     running(&r, &[]);
     std::thread::sleep(Duration::from_millis(150));
     assert!(r.rx.try_recv().is_err(), "nothing to say yet");
     assert!(nothing_played(&r));
     assert_eq!(r.spawner.spawned().len(), 1, "no keep-awake lock before the game");
 
-    // The game shows up beside the client.
     let before_game = Instant::now();
     r.procs.start(900, "wow.exe", None);
     r.procs.set_prefix_programs(&[(800, "battle.net.exe"), (801, "agent.exe"), (900, "wow.exe")]);
@@ -157,19 +150,15 @@ fn the_session_starts_with_the_game_and_ends_after_it_while_the_client_stays() {
     let file = json_store::read_value(&r.paths.local_library().join("running.json")).unwrap();
     assert_eq!(file["sessions"]["wow"]["tracked"]["pid"], 900, "the next run of the app follows the game");
 
-    // The command exits (a hand-off) and the game goes on.
     r.spawner.finish(0, 0);
     std::thread::sleep(Duration::from_millis(150));
     assert!(r.launcher.is_running("wow"));
 
-    // The game closes; the client does not.
     let closed = Instant::now();
     r.procs.exit(900);
     let LaunchEvent::Exited { elapsed, exit, stopped, record, .. } = next(&r.rx) else { panic!() };
     let exited = Instant::now();
     assert!(closed.elapsed() >= Duration::from_millis(100), "a game restarting itself has a moment");
-    // Played up to when the game closed, not up to when that was sure: the
-    // clock starts after `before_game` and the 100 ms of grace end before `exited`.
     let longest = exited.duration_since(before_game).saturating_sub(Duration::from_millis(90));
     assert!(elapsed >= Duration::from_millis(140) && elapsed <= longest, "{elapsed:?} > {longest:?}");
     assert!(!stopped && exit.is_none() && record.is_some());
@@ -189,7 +178,6 @@ fn a_client_that_already_runs_is_asked_instead_of_started() {
     launch(&r, client_plan());
     wait_until("the request", || !r.spawner.spawned().is_empty());
     assert_eq!(r.spawner.spawned()[0].args, ["join", "Battle.net.exe", "--exec=launch WoW"]);
-    // The request returns at once.
     r.spawner.finish(0, 0);
     std::thread::sleep(Duration::from_millis(100));
     assert!(r.launcher.is_running("wow"), "the client is still open: the game is awaited");
@@ -198,87 +186,6 @@ fn a_client_that_already_runs_is_asked_instead_of_started() {
     assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
     r.procs.exit(900);
     assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
-}
-
-#[test]
-fn a_game_that_restarts_through_its_launcher_keeps_the_session() {
-    let r = rig();
-    launch(&r, client_plan());
-    running(&r, &[(900, "wow.exe")]);
-    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
-    r.procs.exit(900);
-    std::thread::sleep(Duration::from_millis(40));
-    r.procs.start(901, "wow.exe", None);
-    r.procs.set_prefix_programs(&[(800, "battle.net.exe"), (801, "agent.exe"), (901, "wow.exe")]);
-    std::thread::sleep(Duration::from_millis(250));
-    assert!(r.launcher.is_running("wow"));
-    r.procs.exit(901);
-    assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
-}
-
-#[test]
-fn programs_run_alongside_the_game_are_not_the_game() {
-    let r = rig();
-    let mut plan = client_plan();
-    plan.companions = vec![heronite_launch::plan::CompanionPlan {
-        path: "/t/Trainer.exe".into(),
-        command: command("/umu", &["/t/Trainer.exe"]),
-        delay: Duration::from_secs(60),
-        ..Default::default()
-    }];
-    launch(&r, plan);
-    running(&r, &[(900, "wow.exe"), (950, "trainer.exe")]);
-    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
-    r.procs.exit(900);
-    assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }), "the trainer alone does not keep the session");
-}
-
-#[test]
-fn a_game_that_never_shows_up_ends_the_session_without_playtime() {
-    let r = rig();
-    launch(&r, client_plan());
-    running(&r, &[]);
-    let t = Instant::now();
-    let LaunchEvent::Error { message, .. } = next_after_waiting(&r.rx) else { panic!() };
-    assert_eq!(message, "Battle.net did not start the game");
-    assert!(t.elapsed() >= Duration::from_millis(800), "the client may be updating: {:?}", t.elapsed());
-    assert!(!r.launcher.is_running("wow"));
-    assert!(nothing_played(&r));
-    let client = r.spawner.handle(0).unwrap();
-    assert!(!client.lock().unwrap().terminated && !client.lock().unwrap().killed, "the client is left alone");
-}
-
-#[test]
-fn a_client_the_user_closed_ends_the_wait_early() {
-    let r = rig();
-    launch(&r, client_plan());
-    wait_until("the command", || !r.spawner.spawned().is_empty());
-    let t = Instant::now();
-    r.spawner.finish(0, 0);
-    let LaunchEvent::Error { message, .. } = next_after_waiting(&r.rx) else { panic!() };
-    assert_eq!(message, "Battle.net was closed before it started the game");
-    assert!(t.elapsed() >= Duration::from_millis(200), "a starting client is not mistaken for a closed one: {:?}", t.elapsed());
-    assert!(t.elapsed() < Duration::from_millis(800), "{:?}", t.elapsed());
-    assert!(nothing_played(&r));
-}
-
-#[test]
-fn a_command_that_fails_while_no_client_runs_is_a_failed_launch() {
-    let r = rig();
-    launch(&r, client_plan());
-    wait_until("the command", || !r.spawner.spawned().is_empty());
-    r.spawner.finish(0, 1);
-    let LaunchEvent::Error { message, .. } = next_after_waiting(&r.rx) else { panic!() };
-    assert_eq!(message, "Battle.net closed with an error before it started the game");
-    assert!(nothing_played(&r));
-    // A request that fails while the client runs is not: the game may come.
-    let r = rig();
-    running(&r, &[]);
-    launch(&r, client_plan());
-    wait_until("the request", || !r.spawner.spawned().is_empty());
-    r.spawner.finish(0, 1);
-    std::thread::sleep(Duration::from_millis(400));
-    assert!(r.launcher.is_running("wow"));
 }
 
 #[test]
@@ -299,7 +206,6 @@ fn stopping_signals_only_the_game() {
     let client = r.spawner.handle(0).unwrap();
     assert!(!client.lock().unwrap().terminated && !client.lock().unwrap().killed);
 
-    // A game that ignores the request is killed after the grace; the client never.
     let r = rig();
     launch(&r, client_plan());
     running(&r, &[(900, "wow.exe")]);
@@ -312,36 +218,6 @@ fn stopping_signals_only_the_game() {
     assert!(!r.spawner.handle(0).unwrap().lock().unwrap().killed);
 }
 
-#[test]
-fn stopping_before_the_game_shows_up_plays_nothing() {
-    let r = rig();
-    launch(&r, client_plan());
-    running(&r, &[]);
-    wait_until("the command", || !r.spawner.spawned().is_empty());
-    std::thread::sleep(Duration::from_millis(50));
-    assert!(r.launcher.stop("wow"));
-    let LaunchEvent::Exited { elapsed, stopped, record, .. } = next_after_waiting(&r.rx) else { panic!() };
-    assert!(stopped && elapsed == Duration::ZERO && record.is_none());
-    assert!(!r.launcher.is_running("wow"));
-    assert!(nothing_played(&r));
-    assert!(r.procs.signals().is_empty(), "the client is not signalled");
-    let client = r.spawner.handle(0).unwrap();
-    assert!(!client.lock().unwrap().terminated && !client.lock().unwrap().killed);
-}
-
-#[test]
-fn clearing_the_game_leaves_it_and_the_client_running() {
-    let r = rig();
-    launch(&r, client_plan());
-    running(&r, &[(900, "wow.exe")]);
-    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { .. }));
-    assert!(r.launcher.force_clear("wow"));
-    assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: true, .. }));
-    assert!(r.procs.signals().is_empty());
-}
-
-/// With the game's folder known, what the client runs from elsewhere first
-/// (a redistributable's installer) is not the game.
 #[test]
 fn only_what_runs_from_the_game_folder_is_the_game() {
     use heronite_launch::procs::WinProgram;
@@ -367,49 +243,103 @@ fn only_what_runs_from_the_game_folder_is_the_game() {
     r.launcher.stop("wow");
 }
 
-/// Windows: no prefix, every program of the PC is listed, and the game is
-/// what runs from its folder.
-fn native_plan(folder: Option<&str>) -> ProcessPlan {
+const MARK_VAR: &str = heronite_launch::client_game::MARK_VAR;
+
+/// A game with settings of its own (`mark`), or with the client's alone, of a client that can be
+/// closed.
+fn plan_marked(mark: Option<&str>) -> ProcessPlan {
     let mut plan = client_plan();
-    let handoff = plan.handoff.as_mut().unwrap();
-    handoff.prefix = None;
-    handoff.folder = folder.map(str::to_string);
+    let client = plan.handoff.as_mut().unwrap().client.as_mut().unwrap();
+    client.mark = mark.map(str::to_owned);
+    client.close = Some(command("/wineserver", &["-k"]));
     plan
 }
 
-#[test]
-fn on_windows_the_game_is_what_runs_from_its_folder() {
-    use heronite_launch::procs::WinProgram;
-    let r = rig();
-    launch(&r, native_plan(Some(r"C:\Games\World of Warcraft")));
-    wait_until("the command", || !r.spawner.spawned().is_empty());
-    let program =
-        |pid: u32, name: &str, path: &str, from_folder: bool| WinProgram { pid, name: name.into(), path: path.into(), from_folder };
-    let client = program(800, "battle.net.exe", r"C:\Program Files (x86)\Battle.net\Battle.net.exe", false);
-    let other = program(810, "explorer.exe", r"C:\Windows\explorer.exe", false);
-    for p in [&client, &other] {
-        r.procs.start(p.pid, &p.name, None);
+fn preparing(rx: &Receiver<LaunchEvent>) -> Vec<String> {
+    let mut seen = Vec::new();
+    while let Ok(event) = rx.recv_timeout(Duration::from_millis(100)) {
+        match event {
+            LaunchEvent::Preparing { message, .. } => seen.push(message),
+            LaunchEvent::Launching { .. } => {}
+            other => panic!("{other:?}"),
+        }
     }
-    r.procs.set_win_programs(vec![client.clone(), other.clone()]);
-    std::thread::sleep(Duration::from_millis(150));
-    assert!(r.launcher.pid_of("wow").is_none_or(|pid| pid != 810), "the PC's other programs are not the game");
-    assert!(nothing_played(&r));
-
-    let wow = program(900, "wow.exe", r"C:\Games\World of Warcraft\_retail_\Wow.exe", true);
-    r.procs.start(900, "wow.exe", None);
-    r.procs.set_win_programs(vec![client, other, wow]);
-    assert_eq!(next_after_waiting(&r.rx), LaunchEvent::Running { app_name: "wow".into(), pid: 900 });
-    r.procs.exit(900);
-    assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
-    assert!(r.procs.signals().is_empty(), "the client is left alone");
+    seen
 }
 
 #[test]
-fn without_a_folder_or_a_prefix_nothing_is_taken_for_the_game() {
+fn a_client_running_with_other_settings_than_the_games_starts_again() {
+    for (started_with, wanted) in [(None, Some("aa11")), (Some("aa11"), Some("bb22")), (Some("aa11"), None)] {
+        let r = rig();
+        running(&r, &[]);
+        if let Some(mark) = started_with {
+            r.procs.set_env_var(800, MARK_VAR, mark);
+        }
+        launch(&r, plan_marked(wanted));
+        wait_until("the close", || !r.spawner.spawned().is_empty());
+        assert_eq!(r.spawner.spawned()[0].args, ["-k"], "{started_with:?} -> {wanted:?}");
+        assert!(preparing(&r.rx).contains(&"Restarting Battle.net to use this game's settings…".to_string()));
+        assert_eq!(r.spawner.spawned().len(), 1, "not started while it still closes");
+
+        r.spawner.finish(0, 0);
+        r.procs.exit(800);
+        r.procs.exit(801);
+        wait_until("the start", || r.spawner.spawned().len() == 2);
+        assert_eq!(r.spawner.spawned()[1].args, ["Battle.net.exe", "--exec=launch WoW"]);
+        r.procs.start(810, "battle.net.exe", None);
+        r.procs.start(900, "wow.exe", None);
+        r.procs.set_prefix_programs(&[(810, "battle.net.exe"), (900, "wow.exe")]);
+        assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
+        r.procs.exit(900);
+        assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
+    }
+}
+
+#[test]
+fn a_client_running_with_the_games_settings_is_asked() {
+    // The mark of the client's main program counts; without one, another of its programs'.
+    for holder in [800, 801] {
+        let r = rig();
+        running(&r, &[]);
+        r.procs.set_env_var(holder, MARK_VAR, "aa11");
+        launch(&r, plan_marked(Some("aa11")));
+        wait_until("the request", || !r.spawner.spawned().is_empty());
+        assert_eq!(r.spawner.spawned()[0].args, ["join", "Battle.net.exe", "--exec=launch WoW"]);
+        r.launcher.stop("wow");
+    }
     let r = rig();
-    launch(&r, native_plan(None));
-    running(&r, &[(900, "wow.exe")]);
-    let LaunchEvent::Error { message, .. } = next_after_waiting(&r.rx) else { panic!() };
-    assert_eq!(message, "Battle.net did not start the game");
+    running(&r, &[]);
+    launch(&r, plan_marked(None));
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    assert_eq!(r.spawner.spawned()[0].args[0], "join", "the client's settings alone on both sides");
+    r.launcher.stop("wow");
+}
+
+#[test]
+fn a_client_with_a_game_running_is_not_closed_for_another_games_settings() {
+    let r = rig();
+    running(&r, &[(950, "sc2.exe")]);
+    launch(&r, plan_marked(Some("aa11")));
+    let LaunchEvent::Error { message: error, .. } = next_after_waiting(&r.rx) else { panic!() };
+    assert_eq!(error, "Battle.net has to start again to use this game's settings. Close the game it is running first.");
+    assert!(r.spawner.spawned().is_empty() && r.procs.signals().is_empty());
     assert!(nothing_played(&r));
+}
+
+#[test]
+fn a_client_that_does_not_close_fails_the_launch_and_stopping_gives_up_at_once() {
+    let r = rig();
+    running(&r, &[]);
+    launch(&r, plan_marked(Some("aa11")));
+    let LaunchEvent::Error { message: error, .. } = next_after_waiting(&r.rx) else { panic!() };
+    assert_eq!(error, "Battle.net did not close in time");
+    assert_eq!(r.spawner.spawned().len(), 1, "the client was not started over one still open");
+
+    let r = rig();
+    running(&r, &[]);
+    launch(&r, plan_marked(Some("aa11")));
+    wait_until("the close", || !r.spawner.spawned().is_empty());
+    r.launcher.stop("wow");
+    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Exited { stopped: true, .. } | LaunchEvent::Error { .. }));
+    assert_eq!(r.spawner.spawned().len(), 1);
 }

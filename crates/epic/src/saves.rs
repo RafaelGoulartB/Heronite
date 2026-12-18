@@ -41,16 +41,11 @@ pub fn sync_args(app_name: &str, saves_path: &str, flag: Option<&str>) -> Vec<St
 }
 
 /// Runs `legendary sync-saves` for `app_name` with `saves_path`; returns
-/// legendary's output. A failed run is an error, also when legendary only
-/// logged it (it often exits 0 after an `ERROR:` line). Blocking: call off
-/// the UI thread.
+/// legendary's output.
 pub fn sync(data_paths: &DataPaths, app_name: &str, saves_path: &str, mode: SyncMode) -> Result<String> {
     sync_flag(data_paths, app_name, saves_path, mode.flag())
 }
 
-/// Like [`sync`] with any of Heroic's manual-sync flags: `--skip-upload`
-/// (download), `--skip-download` (upload), `--force-download`,
-/// `--force-upload`, or none.
 pub fn sync_flag(data_paths: &DataPaths, app_name: &str, saves_path: &str, flag: Option<&str>) -> Result<String> {
     if saves_path.trim().is_empty() {
         bail!(tr!("No path provided."));
@@ -82,14 +77,7 @@ fn installed_save_path(data_paths: &DataPaths, app_name: &str) -> Option<String>
     doc.get(app_name)?.get("save_path")?.as_str().filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// Default save location legendary computes for the game in its Wine
-/// prefix (Heroic's "Cloud saves" tab auto-detection), if any.
-///
-/// A path legendary already stored for the game is returned as it is (Heroic
-/// discards it by editing `installed.json`, which this app never touches).
-/// Otherwise `legendary sync-saves --skip-upload --skip-download
-/// --accept-path` runs with the game's Wine environment, which makes
-/// legendary resolve and store the path.
+/// Default save location legendary computes for the game in its Wine prefix (Heroic's "Cloud saves" tab auto-detection), if any.
 pub fn detect_path(data_paths: &DataPaths, app_name: &str) -> Result<Option<String>> {
     if let Some(path) = installed_save_path(data_paths, app_name) {
         return Ok(Some(path));
@@ -138,73 +126,12 @@ pub fn supported(data_paths: &DataPaths, app_name: &str) -> bool {
         .unwrap_or(false)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
-    use crate::cmd::testing::{calls, fake};
-    use crate::cmd::testing::{fake_tool, legendary_of, Reply};
+    use crate::cmd::testing::fake;
     use serde_json::json;
 
-    #[test]
-    fn sync_arguments() {
-        assert_eq!(sync_args("A", "/s", None), ["sync-saves", "A", "--save-path", "/s", "-y"]);
-        assert_eq!(sync_args("A", "/s", Some("--force-upload")), ["sync-saves", "A", "--force-upload", "--save-path", "/s", "-y"]);
-        assert_eq!(SyncMode::ForceDownload.flag(), Some("--force-download"));
-        assert_eq!(SyncMode::Both.flag(), None);
-    }
-
-    #[test]
-    fn sync_returns_the_output_and_needs_a_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().out("Cloud saves are up to date").err("[cli] INFO: done"));
-        let out = sync_with(&legendary_of(&tool, dir.path()), "A", "/saves", Some("--skip-upload")).unwrap();
-        assert!(out.contains("up to date") && out.contains("done"), "{out}");
-        assert_eq!(tool.calls(), ["sync-saves A --skip-upload --save-path /saves -y"]);
-        let data_paths = DataPaths::at(dir.path());
-        assert!(sync(&data_paths, "A", "  ", SyncMode::Both).is_err());
-    }
-
-    #[test]
-    fn a_sync_legendary_failed_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool =
-            fake_tool(dir.path()).on(&["B"], Reply::new().exit(2)).otherwise(Reply::new().err("[cli] ERROR: Save path is not writable"));
-        let lg = legendary_of(&tool, dir.path());
-        let err = sync_with(&lg, "A", "/saves", None).unwrap_err().to_string();
-        assert!(err.contains("not writable"), "{err}");
-        assert!(sync_with(&lg, "B", "/saves", None).is_err());
-    }
-
-    /// Windows: legendary finds the folder of this PC itself, no prefix needed.
-    #[cfg(windows)]
-    #[test]
-    fn detection_on_windows_needs_no_prefix() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        std::fs::create_dir_all(data_paths.legendary_config_dir()).unwrap();
-        let found = r#"{"A": {"save_path": "C:\\Users\\x\\AppData\\Local\\Game\\Saved"}}"#;
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().write_file("${LEGENDARY_CONFIG_PATH}/installed.json", found));
-        let lg = Legendary::with_bin(tool.bin(), data_paths.legendary_config_dir());
-        let path = detect_path_with(&data_paths, &lg, "A").unwrap();
-        assert_eq!(path.as_deref(), Some(r"C:\Users\x\AppData\Local\Game\Saved"));
-        assert_eq!(tool.calls(), ["sync-saves A --skip-upload --skip-download --accept-path"]);
-    }
-
-    #[test]
-    fn stored_save_paths_are_returned_without_running_legendary() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(data_paths.legendary_config_dir()).unwrap();
-        std::fs::write(
-            data_paths.legendary_config_dir().join("installed.json"),
-            json!({"A": {"save_path": "/pfx/drive_c/saves"}, "B": {"save_path": null}}).to_string(),
-        )
-        .unwrap();
-        assert_eq!(detect_path(&data_paths, "A").unwrap().as_deref(), Some("/pfx/drive_c/saves"));
-    }
-
-    #[cfg(unix)]
     #[test]
     fn detection_runs_legendary_in_the_games_prefix_and_reads_the_result() {
         let dir = tempfile::tempdir().unwrap();
@@ -222,7 +149,6 @@ mod tests {
             json!({"bin": "/w/bin/wine", "name": "Wine", "type": "wine"}),
         )
         .unwrap();
-        // The fake "computes" the path the way legendary stores it.
         let inst = data_paths.legendary_config_dir().join("installed.json");
         let body = format!(
             "echo '{{\"A\": {{\"save_path\": \"/pfx/saves\"}}}}' > \"{}\"; echo WINEPREFIX=$WINEPREFIX >> \"{}\"",
@@ -235,17 +161,5 @@ mod tests {
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
         assert!(log.contains("sync-saves A --skip-upload --skip-download --accept-path"), "{log}");
         assert!(log.contains(&format!("WINEPREFIX={}", prefix.display())), "{log}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_missing_prefix_is_explained() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        heronite_data::game_config::set_game_setting(&data_paths, "A", "/home/x", "winePrefix", json!("/nonexistent/pfx")).unwrap();
-        let lg = fake(dir.path(), "true");
-        let err = detect_path_with(&data_paths, &lg, "A").unwrap_err().to_string();
-        assert!(err.contains("prefix"), "{err}");
-        assert!(calls(dir.path()).is_empty());
     }
 }

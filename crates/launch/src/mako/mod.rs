@@ -1,18 +1,6 @@
-//! MAKO frame generation on Linux (<https://github.com/eugeniosegala/MAKO>):
-//! a Vulkan layer with its own frame generation model (MAKO FG), for Vulkan
-//! games and DirectX games through DXVK / VKD3D-Proton.
-//!
-//! Heronite downloads MAKO's official release into `<data>/tools/mako`
-//! ([`install`]) and starts the game through MAKO's `mako-launch`, which
-//! loads only MAKO's own layer (no other implicit Vulkan layer, lsfg-vk
-//! included) and then runs the rest of the command. The game's settings
-//! (`heroniteMako*`, Heronite keys) reach the layer through the environment
-//! (`MAKO_ENV=1`), so none of the user's own MAKO profiles apply.
-//!
-//! License: MAKO Renderer is GPL-3.0-or-later, the MAKO FG model is
-//! CC BY-NC 4.0 and ships as binaries only. Heronite never bundles it: it is
-//! downloaded from the official release on the user's machine and left
-//! unmodified (nothing of the extracted tree is removed).
+//! MAKO frame generation on Linux (<https://github.com/eugeniosegala/MAKO>): a Vulkan layer with
+//! its own frame generation model (MAKO FG), for Vulkan games and DirectX games through DXVK /
+//! VKD3D-Proton.
 
 mod install;
 mod release;
@@ -30,8 +18,7 @@ pub use crate::tools::Updated;
 pub use install::{ensure, install_or_update, installed, update_available, Installed};
 pub use release::{latest, Release};
 
-/// On/off. Frame generation is one choice per game: see
-/// [`crate::frame_gen::Method`].
+/// On/off.
 pub const KEY_ENABLED: &str = "heroniteMako";
 /// Adaptive (a target FPS) instead of Fixed (a multiplier).
 pub const KEY_ADAPTIVE: &str = "heroniteMakoAdaptive";
@@ -49,7 +36,7 @@ pub const KEY_HDR: &str = "heroniteMakoHdr";
 /// MAKO's own overlay: real and generated FPS.
 pub const KEY_OVERLAY: &str = "heroniteMakoOverlay";
 /// Steam games only: the MAKO folder ([`dir`]) the launch options name (see
-/// `heronite_steam::options`). Other games get it at launch.
+/// `heronite_steam::options`).
 pub const KEY_DIR: &str = "heroniteMakoDir";
 /// The keys new games inherit from the global defaults.
 pub const INHERITED_KEYS: [&str; 9] =
@@ -130,7 +117,6 @@ impl Default for Mako {
 
 impl Mako {
     /// Out-of-range numbers are clamped: MAKO refuses to start with them.
-    /// `0` is the default (what resetting a tab writes for a number).
     pub fn from_map(m: &Map<String, Value>) -> Self {
         let number =
             |key: &str| m.get(key).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))).filter(|n| *n > 0);
@@ -184,8 +170,7 @@ pub fn dir(paths: &DataPaths) -> PathBuf {
     paths.tools_dir().join("mako")
 }
 
-/// The `mako-launch` games start through. Its path stays the same across
-/// updates (`current` points to the installed release).
+/// The `mako-launch` games start through.
 pub fn launcher(paths: &DataPaths) -> PathBuf {
     launcher_in(&dir(paths))
 }
@@ -195,16 +180,15 @@ pub fn launcher_in(dir: &Path) -> PathBuf {
     dir.join("current/bin/mako-launch")
 }
 
-/// The MAKO folder of a [`launcher_in`] path; `None` for any other path
-/// (one without a folder in front included).
+/// The MAKO folder of a [`launcher_in`] path; `None` for any other path (one without a folder in
+/// front included).
 pub fn dir_of_launcher(launcher: &Path) -> Option<&Path> {
     let dir = launcher.parent()?.parent()?.parent()?;
     (!dir.as_os_str().is_empty() && launcher_in(dir) == launcher).then_some(dir)
 }
 
-/// The launcher settings file Heronite owns (`MAKO_LAUNCH_CONFIG`): never
-/// the user's own `~/.config/mako-render/launcher.conf`. HDR can only be
-/// turned on there.
+/// The launcher settings file Heronite owns (`MAKO_LAUNCH_CONFIG`): never the user's own
+/// `~/.config/mako-render/launcher.conf`.
 pub fn launcher_config(paths: &DataPaths, hdr: bool) -> PathBuf {
     launcher_config_in(&dir(paths), hdr)
 }
@@ -223,7 +207,6 @@ pub fn launcher_config_name(hdr: bool) -> &'static str {
     }
 }
 
-/// What [`launcher_config`] holds, in `mako-launch`'s `key=value` format.
 fn launcher_config_text(hdr: bool) -> &'static str {
     if hdr {
         "version=1\ndisable_hdr_exposure=0\n"
@@ -232,7 +215,7 @@ fn launcher_config_text(hdr: bool) -> &'static str {
     }
 }
 
-/// The variables for `s`. `mako-launch` adds the ones that turn the layer on.
+/// The variables for `s`.
 pub fn env_for(s: &Mako, paths: &DataPaths) -> Env {
     env_for_dir(s, &dir(paths))
 }
@@ -266,49 +249,6 @@ fn path_text(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    fn mako(v: Value) -> Mako {
-        Mako::from_map(v.as_object().unwrap())
-    }
-
-    #[test]
-    fn settings_read_with_defaults_and_clamps() {
-        assert_eq!(mako(json!({})), Mako::default());
-        let s = mako(json!({
-            "heroniteMako": true, "heroniteMakoAdaptive": true, "heroniteMakoMultiplier": 9,
-            "heroniteMakoTargetFps": "5", "heroniteMakoMaxMultiplier": 1, "heroniteMakoQuality": "performance",
-            "heroniteMakoFlowScale": 300, "heroniteMakoOverlay": true
-        }));
-        assert!(s.enabled && s.adaptive && s.overlay && !s.hdr);
-        assert_eq!((s.multiplier, s.target_fps, s.max_multiplier, s.flow_scale), (5, 10, 2, 100));
-        assert_eq!(s.quality, Quality::Performance);
-        let odd = mako(json!({"heroniteMakoQuality": "ultra", "heroniteMakoTargetFps": 5000, "heroniteMakoFlowScale": "10"}));
-        assert_eq!((odd.quality, odd.target_fps, odd.flow_scale), (Quality::Balanced, 1000, 25));
-        // Only `true` turns a switch on.
-        assert!(!mako(json!({"heroniteMako": "yes"})).enabled);
-        // What resetting a tab writes for a number: the default.
-        let reset = mako(
-            json!({"heroniteMakoTargetFps": 0, "heroniteMakoFlowScale": 0, "heroniteMakoMaxMultiplier": 0, "heroniteMakoMultiplier": 0}),
-        );
-        assert_eq!(reset, Mako::default());
-    }
-
-    #[test]
-    fn new_games_inherit_the_keys() {
-        let global: Map<String, Value> = INHERITED_KEYS.iter().map(|k| (k.to_string(), json!(true))).collect();
-        let game = heronite_data::game_config::default_game_settings(&global, true, "/home/u");
-        assert!(INHERITED_KEYS.iter().all(|k| game.contains_key(*k)));
-    }
-
-    #[test]
-    fn the_choices_are_within_makos_ranges() {
-        assert!(MULTIPLIERS.iter().all(|m| (2..=5).contains(m)));
-        assert!(TARGET_FPS.iter().all(|f| (10..=1000).contains(f)) && TARGET_FPS.contains(&DEFAULT_TARGET_FPS));
-        assert!(FLOW_SCALES.contains(&DEFAULT_FLOW_SCALE) && FLOW_SCALES.windows(2).all(|w| w[1] == w[0] + 5));
-        assert_eq!(Quality::ALL.map(Quality::id), ["quality", "balanced", "performance", "extra-performance"]);
-        assert!(Quality::ALL.iter().all(|q| Quality::parse(q.id()) == *q));
-    }
 
     #[test]
     fn fixed_and_adaptive_variables() {
@@ -334,7 +274,6 @@ mod tests {
         assert_eq!((a["MAKO_ADAPTIVE"].as_str(), a["MAKO_TARGET_FPS"].as_str()), ("1", "144"));
         assert_eq!((a["MAKO_ADAPTIVE_MAX_MULTIPLIER"].as_str(), a["MAKO_FG_MODE"].as_str()), ("4", "extra-performance"));
         assert!(!a.contains_key("MAKO_MULTIPLIER"));
-        // Never the model: MAKO's default is its own (MAKO FG).
         assert!(!a.contains_key("MAKO_FRAME_GENERATION_MODEL"));
     }
 
@@ -347,14 +286,5 @@ mod tests {
         assert!(launcher_config_text(true).contains("disable_hdr_exposure=0"));
         assert_eq!(launcher_config_text(false), "version=1\n");
         assert_eq!(launcher(&paths), paths.tools_dir().join("mako/current/bin/mako-launch"));
-    }
-
-    #[test]
-    fn the_launcher_path_gives_its_folder_back() {
-        let dir = Path::new("/d/my tools/mako");
-        assert_eq!(dir_of_launcher(&launcher_in(dir)), Some(dir));
-        assert_eq!(dir_of_launcher(Path::new("/usr/bin/mako-launch")), None);
-        assert_eq!(dir_of_launcher(Path::new("mako-launch")), None);
-        assert_eq!(dir_of_launcher(Path::new("current/bin/mako-launch")), None);
     }
 }

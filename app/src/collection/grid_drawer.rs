@@ -1,8 +1,3 @@
-//! The grid view's body and its drawer: the selected game in a glass sheet on
-//! the right, with the art on top, the cover next to the title, the controls
-//! of the focus panel's left column, the play numbers and the details in one
-//! scrolling column. "Open game page" goes back to the Focus view.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -75,8 +70,6 @@ impl CollectionView {
         })
     }
 
-    /// The drawer for the active theme's `layouts/drawer.xml`, `width` wide
-    /// in a window `vw` wide.
     #[allow(clippy::too_many_arguments, reason = "the drawer's sizes, as `render_grid_drawer` has them")]
     fn render_theme_drawer(
         &mut self,
@@ -126,8 +119,6 @@ impl CollectionView {
         div().relative().flex().flex_col().flex_1().min_h_0().child(el).into_any_element()
     }
 
-    /// The app's own drawer: the art and the title, then everything in one
-    /// scrolling column.
     fn drawer_content(&mut self, vm: FocusVm, width: f32, vh: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
         // The extensions' drawer widgets, interactive, after the details; by
         // id, as Settings lists those never placed.
@@ -225,8 +216,6 @@ impl CollectionView {
         vec![head.into_any_element(), body.into_any_element()]
     }
 
-    /// The game's art with a close button, then the cover reaching into it
-    /// next to the title and the meta line.
     pub(super) fn drawer_head(&mut self, vm: &FocusVm, width: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Div {
         let r = px(theme::r_drawer());
         let hero = self.drawer_art(&vm.key, width, hero_h, scale);
@@ -332,10 +321,8 @@ impl CollectionView {
     pub(super) fn drawer_art(&mut self, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
         let id = drawer_art_id(key, pw, ph);
-        let chains = &self.stage_chains;
-        self.images
-            .get_or_request(&id, || chains.get(key).cloned().unwrap_or_default(), pw, ph, Variant::Cover, 300)
-            .map(ImageSource::Render)
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Cover, 300).map(ImageSource::Render)
     }
 
     /// Played, last played and sessions, as three tiles.

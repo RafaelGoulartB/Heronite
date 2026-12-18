@@ -1,7 +1,3 @@
-//! `PickRomDialog` ("Choose disc"): a title with several ROMs asks which one
-//! to launch. The same list asks which version to play of a group of ROM
-//! copies (romhacks, regions, revisions: "Choose version").
-
 mod console;
 
 use std::rc::Rc;
@@ -16,7 +12,6 @@ use crate::ui::controls::{action_button, button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::paragraph;
 
-/// What the dialog picks: one ROM of a game, or one copy of a group.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PickKind {
     Disc,
@@ -26,9 +21,7 @@ enum PickKind {
 pub struct PickRomDialog {
     title: String,
     kind: PickKind,
-    /// `(name, id)`: a ROM's path, or a copy's Collection key.
     roms: Vec<(String, String)>,
-    /// The second line of each row: a ROM's path, or a copy's emulator and playtime.
     descs: Vec<String>,
     selected: Option<String>,
     on_play: Rc<dyn Fn(String, &mut App)>,

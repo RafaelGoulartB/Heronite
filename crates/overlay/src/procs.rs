@@ -1,7 +1,5 @@
 //! The game's processes, from `/proc`.
 
-/// Whether `pid` is the game, in its process group (the launcher starts each
-/// game as its own group) or descends from it.
 pub(crate) fn belongs_to(pid: u32, game_pid: u32) -> bool {
     let mut current = pid;
     for _ in 0..64 {
@@ -20,12 +18,10 @@ pub(crate) fn belongs_to(pid: u32, game_pid: u32) -> bool {
     false
 }
 
-/// `(ppid, pgrp)` of a process.
 fn proc_stat(pid: u32) -> Option<(u32, u32)> {
     parse_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
-/// Fields after the command name, which may hold spaces and parentheses.
 fn parse_stat(text: &str) -> Option<(u32, u32)> {
     let rest = &text[text.rfind(')')? + 1..];
     let mut fields = rest.split_whitespace();
@@ -35,17 +31,11 @@ fn parse_stat(text: &str) -> Option<(u32, u32)> {
     Some((ppid, pgrp))
 }
 
-/// The game's processes (group, descendants), every live pid
-/// that [`belongs_to`] the game.
 pub(crate) fn game_processes(game_pid: u32) -> Vec<u32> {
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
     dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).filter(|p| belongs_to(*p, game_pid)).collect()
 }
 
-/// The processes of the Steam game `app_id`: the `reaper SteamLaunch
-/// AppId=<id>` Steam starts it under, and what descends from it. Steam
-/// names another process as the game (its runtime's launch client), apart
-/// from them.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn steam_game_processes(app_id: &str) -> Vec<u32> {
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
@@ -55,7 +45,6 @@ pub(crate) fn steam_game_processes(app_id: &str) -> Vec<u32> {
     pids.into_iter().filter(|p| reapers.iter().any(|r| belongs_to(*p, *r))).collect()
 }
 
-/// Whether a `cmdline` is Steam's `reaper SteamLaunch AppId=<app_id> ...`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn is_steam_reaper(cmdline: &[u8], app_id: &str) -> bool {
     let mut args = cmdline.split(|b| *b == 0);
@@ -66,7 +55,6 @@ fn is_steam_reaper(cmdline: &[u8], app_id: &str) -> bool {
     program_is_reaper && ours.contains(&b"SteamLaunch".as_slice()) && ours.contains(&app.as_bytes())
 }
 
-/// One variable of a process's environment.
 pub(crate) fn env_of(pid: u32, key: &str) -> Option<String> {
     let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
     environ_value(&raw, key)

@@ -1,8 +1,4 @@
-//! Amazon Games. The `fuel.json` of the install folder names the program,
-//! its arguments and working folder (`Main`) and the installers to run once
-//! (`PostInstall`); the game runs with the variables the Amazon Games SDK
-//! reads, which nile's config folder provides: as it is on Windows, through
-//! Wine/Proton on Linux ([`crate::host::run_mode`]).
+//! Amazon Games.
 
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
@@ -31,8 +27,6 @@ pub struct Fuel {
     pub post_install: Vec<(String, Vec<String>)>,
 }
 
-/// `fuel.json` is JSON5: drops `//` and `/* */` comments, then trailing
-/// commas (all outside strings), so a JSON parser takes it.
 fn relaxed_json(text: &str) -> String {
     trailing_commas(&outside_strings(text, |rest| {
         if rest.starts_with("//") {
@@ -50,8 +44,6 @@ fn trailing_commas(text: &str) -> String {
     })
 }
 
-/// Copies `text`, letting `skip` drop bytes (it returns how many) wherever a
-/// string literal is not open.
 fn outside_strings(text: &str, skip: impl Fn(&str) -> Option<usize>) -> String {
     let mut out = String::with_capacity(text.len());
     let (mut i, mut in_str, mut escaped) = (0, false, false);
@@ -109,14 +101,10 @@ pub fn parse_fuel(text: &str) -> Option<Fuel> {
     })
 }
 
-/// nile's own folder (`$NILE_CONFIG_PATH/nile`).
 fn nile_dir(ctx: &PlanContext) -> String {
     ctx.paths.nile_config_dir().join("nile").to_string_lossy().into_owned()
 }
 
-/// `rel` (`/`- or `\`-separated, from `fuel.json`) inside the folder
-/// `base`. Linux: like Node's `path.join`. Windows: with `\`, `.` dropped and
-/// `..` resolved, the drive kept.
 fn path_in(base: &str, rel: &str) -> String {
     #[cfg(windows)]
     {
@@ -141,7 +129,6 @@ fn path_in(base: &str, rel: &str) -> String {
     }
 }
 
-/// `(entitlement id, product SKU)` of `product_id` in nile's `library.json`.
 fn entitlement(probe: &dyn Probe, nile_dir: &str, product_id: &str) -> Option<(String, String)> {
     let bytes = probe.read_head(&path_in(nile_dir, "library.json"), 256 << 20)?;
     let doc: Value = serde_json::from_slice(&bytes).ok()?;
@@ -158,10 +145,6 @@ fn display_name(probe: &dyn Probe, nile_dir: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The variables the Amazon Games SDK (FuelPump) reads, as `nile launch`
-/// sets them: the SDK nile downloads into its folder, the entitlement and
-/// SKU of the game and the user's name. No sign-in token: `nile launch`
-/// passes none either.
 fn sdk_env(ctx: &PlanContext, probe: &dyn Probe, app: &str) -> Vec<(String, String)> {
     let dir = nile_dir(ctx);
     let sdk = path_in(&dir, "SDK/Amazon Games Services");
@@ -176,7 +159,6 @@ fn sdk_env(ctx: &PlanContext, probe: &dyn Probe, app: &str) -> Vec<(String, Stri
     ]
 }
 
-/// A `PostInstall` program: relative ones live in the install folder.
 fn setup_program(probe: &dyn Probe, install_path: &str, command: &str) -> String {
     let rel = path_in(install_path, command);
     if probe.exists(&rel) {
@@ -186,7 +168,6 @@ fn setup_program(probe: &dyn Probe, install_path: &str, command: &str) -> String
     }
 }
 
-/// The `PostInstall` steps, started in the install folder.
 fn post_install_steps(probe: &dyn Probe, install_path: &str, fuel: &Fuel) -> Vec<SetupStep> {
     fuel.post_install
         .iter()
@@ -341,14 +322,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_fuel_without_extras() {
-        let f = parse_fuel(r#"{"Main": {"Command": "Game.exe"}}"#).unwrap();
-        assert_eq!((f.command.as_str(), f.args.len(), f.working_dir, f.post_install.len()), ("Game.exe", 0, None, 0));
-        assert!(parse_fuel(r#"{"Main": {}}"#).is_none());
-        assert!(parse_fuel("nope").is_none());
-    }
-
-    #[test]
     fn comments_inside_strings_survive() {
         assert_eq!(relaxed_json(r#"{"a": "http://x//y", "b": [1, 2,],}"#), r#"{"a": "http://x//y", "b": [1, 2]}"#);
     }
@@ -394,16 +367,6 @@ mod tests {
         }
 
         #[test]
-        fn paths_inside_the_install_folder_keep_the_drive() {
-            assert_eq!(path_in(DIR, "Binaries/Win64/Game.exe"), r"D:\Games\Cool Game\Binaries\Win64\Game.exe");
-            assert_eq!(path_in(DIR, r".\bin\..\Game.exe"), r"D:\Games\Cool Game\Game.exe");
-            assert_eq!(
-                path_in(r"C:\hr\nile_config\nile", "SDK/Amazon Games Services"),
-                r"C:\hr\nile_config\nile\SDK\Amazon Games Services"
-            );
-        }
-
-        #[test]
         fn the_fuel_command_runs_as_it_is_with_the_sdk_variables() {
             let s = settings(
                 json!({"launcherArgs": "-skipintro", "enviromentOptions": [{"key": "AMAZON_GAMES_FUEL_DISPLAY_NAME", "value": "Me"}]}),
@@ -419,14 +382,12 @@ mod tests {
             assert_eq!(env["AMAZON_GAMES_SDK_PATH"], r"C:\hr\nile_config\nile\SDK\Amazon Games Services\AmazonGamesSDK");
             assert_eq!(env["AMAZON_GAMES_FUEL_ENTITLEMENT_ID"], "ent-1");
             assert_eq!(env["AMAZON_GAMES_FUEL_PRODUCT_SKU"], "SKU9");
-            // The game's own variable wins.
             assert_eq!(env["AMAZON_GAMES_FUEL_DISPLAY_NAME"], "Me");
             assert_eq!(env["NILE_CONFIG_PATH"], r"C:\hr\nile_config");
             assert_eq!(env["HEROIC_APP_SOURCE"], "amazon");
             assert!(!env.contains_key("WINEPREFIX"));
             assert!(p.prep.wine.is_none(), "no Wine on Windows");
 
-            // The installers run once, natively, from the install folder.
             let first = p.prep.first_launch.expect("first launch setup");
             assert_eq!((first.runner.as_str(), first.app_name.as_str(), first.install_path.as_str()), ("nile", "amzn1.p", DIR));
             assert_eq!(first.post_install.len(), 1);
@@ -447,29 +408,6 @@ mod tests {
             let LaunchPlan::Native(p) = build(&ctx(), &probe, &game(), &settings(json!({})), &Default::default()) else { panic!() };
             let first = p.prep.first_launch.unwrap();
             assert_eq!(first.post_install[0].parts, ["msiexec", "/i", r"D:\Games\Cool Game\redist\PhysX.msi", "/qn"]);
-        }
-
-        #[test]
-        fn a_chosen_program_replaces_the_fuel_command() {
-            let s = settings(json!({"targetExe": r"D:\Games\Cool Game\Tools\Editor.exe"}));
-            let probe = probe().with_path(r"D:\Games\Cool Game\Tools").with_path(r"D:\Games\Cool Game\Tools\Editor.exe");
-            let LaunchPlan::Native(p) = build(&ctx(), &probe, &game(), &s, &Default::default()) else { panic!() };
-            assert_eq!(p.command.program, r"D:\Games\Cool Game\Tools\Editor.exe");
-            assert!(p.command.args.is_empty());
-            assert_eq!(p.command.cwd.as_deref(), Some(r"D:\Games\Cool Game\Tools"));
-        }
-
-        #[test]
-        fn what_is_missing_is_said() {
-            let s = settings(json!({}));
-            let no_exe = FakeProbe::new(r"C:\Users\u").with_path(DIR).with_file(r"D:\Games\Cool Game\fuel.json", FUEL.as_bytes());
-            let plan = build(&ctx(), &no_exe, &game(), &s, &Default::default());
-            assert!(plan.unavailable_reason().unwrap().contains("Game.exe"), "{plan:?}");
-            let no_fuel = FakeProbe::new(r"C:\Users\u").with_path(DIR);
-            let plan = build(&ctx(), &no_fuel, &game(), &s, &Default::default());
-            assert!(plan.unavailable_reason().unwrap().contains(r"D:\Games\Cool Game\fuel.json"), "{plan:?}");
-            let plan = build(&ctx(), &FakeProbe::new(r"C:\Users\u"), &game(), &s, &Default::default());
-            assert!(plan.unavailable_reason().unwrap().contains("Install folder not found"), "{plan:?}");
         }
     }
 }

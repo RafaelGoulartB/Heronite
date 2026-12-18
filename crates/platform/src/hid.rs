@@ -1,13 +1,5 @@
 //! A thin layer over Windows' HID API, for the battery drivers
 //! (`pad_battery`): the HID collections present, and one opened for reports.
-//!
-//! Report buffers follow hidapi's conventions, as the protocols the drivers
-//! come from are written with them:
-//! - [`Device::write`], [`Device::set_feature`]: `data[0]` is the report id
-//!   (0 when the collection does not number its reports), and the buffer is
-//!   padded with zeros to the report's length;
-//! - [`Device::read`]: a leading 0 report id is dropped, so `report[0]` is
-//!   the first byte of an unnumbered report, the id of a numbered one.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -18,8 +10,8 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
 };
 use windows_sys::Win32::Devices::HumanInterfaceDevice::{
-    HidD_FlushQueue, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetFeature, HidD_GetHidGuid, HidD_GetInputReport,
-    HidD_GetPreparsedData, HidD_SetFeature, HidP_GetCaps, HIDD_ATTRIBUTES, HIDP_CAPS, HIDP_STATUS_SUCCESS,
+    HidD_FlushQueue, HidD_FreePreparsedData, HidD_GetAttributes, HidD_GetHidGuid, HidD_GetPreparsedData, HidP_GetCaps, HIDD_ATTRIBUTES,
+    HIDP_CAPS, HIDP_STATUS_SUCCESS,
 };
 use windows_sys::Win32::Foundation::{
     GetLastError, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
@@ -34,15 +26,12 @@ use windows_sys::Win32::System::IO::{CancelIo, GetOverlappedResult, OVERLAPPED};
 /// path that opens it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Collection {
-    /// NUL-terminated, for CreateFileW.
     path: Vec<u16>,
     pub vendor: u16,
     pub product: u16,
-    /// The USB interface (`MI_xx` in the path), when the path says.
     pub interface: Option<u8>,
     pub usage_page: u16,
     pub usage: u16,
-    /// Report lengths in bytes, the report id included.
     pub input_len: usize,
     pub output_len: usize,
     pub feature_len: usize,
@@ -68,13 +57,11 @@ impl Collection {
     }
 }
 
-/// Every HID collection present. Each is opened without access to read its
-/// ids and capabilities: nothing is sent to the devices.
+/// Every HID collection present.
 pub fn collections() -> io::Result<Vec<Collection>> {
     Ok(paths()?.into_iter().filter_map(describe).collect())
 }
 
-/// The device paths of every HID collection present.
 fn paths() -> io::Result<Vec<Vec<u16>>> {
     let mut guid = windows_sys::core::GUID::from_u128(0);
     // SAFETY: `guid` is writable.
@@ -125,8 +112,6 @@ fn paths() -> io::Result<Vec<Vec<u16>>> {
     Ok(paths)
 }
 
-/// The ids and capabilities of the collection at `path`; `None` when it
-/// cannot be opened even without access (gone since).
 fn describe(path: Vec<u16>) -> Option<Collection> {
     let handle = open(&path, 0, 0).ok()?;
     let raw = handle.as_raw_handle() as HANDLE;
@@ -162,7 +147,6 @@ fn describe(path: Vec<u16>) -> Option<Collection> {
     })
 }
 
-/// The USB interface number in a HID path (`…&mi_01&col04…`).
 fn interface_of(path: &str) -> Option<u8> {
     let lower = path.to_ascii_lowercase();
     let at = lower.find("&mi_")? + 4;
@@ -181,14 +165,12 @@ fn open(path: &[u16], access: u32, flags: u32) -> io::Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
-/// An opened collection. Closing it (dropping) is what ends a stream some
-/// requests start.
+/// An opened collection.
 pub struct Device {
     handle: OwnedHandle,
     event: OwnedHandle,
     input_len: usize,
     output_len: usize,
-    feature_len: usize,
 }
 
 impl Device {
@@ -216,7 +198,6 @@ impl Device {
             event: unsafe { OwnedHandle::from_raw_handle(event) },
             input_len: collection.input_len,
             output_len: collection.output_len,
-            feature_len: collection.feature_len,
         })
     }
 
@@ -248,7 +229,6 @@ impl Device {
     }
 
     /// The next input report, waiting up to `timeout`: `None` when none came.
-    /// A leading 0 report id is dropped (see the module).
     pub fn read(&self, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
         if self.input_len == 0 {
             return Ok(None);
@@ -266,43 +246,6 @@ impl Device {
         Ok((!report.is_empty()).then_some(report))
     }
 
-    /// Reads feature report `id`: the report, `[0]` being its id.
-    pub fn get_feature(&self, id: u8) -> io::Result<Vec<u8>> {
-        let mut report = vec![0u8; self.feature_len.max(1)];
-        report[0] = id;
-        // SAFETY: the handle is open; `report` is writable for its length.
-        if !unsafe { HidD_GetFeature(self.raw(), report.as_mut_ptr().cast(), report.len() as u32) } {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(report)
-    }
-
-    /// Sends feature report `data` (`data[0]` its id), padded to its length.
-    pub fn set_feature(&self, data: &[u8]) -> io::Result<()> {
-        let mut report = vec![0u8; self.feature_len.max(data.len())];
-        report[..data.len()].copy_from_slice(data);
-        // SAFETY: the handle is open; `report` is readable for its length.
-        if !unsafe { HidD_SetFeature(self.raw(), report.as_ptr().cast(), report.len() as u32) } {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    }
-
-    /// The current input report `id` through the control pipe (without
-    /// waiting for the device to send one): `[0]` is its id.
-    pub fn get_input_report(&self, id: u8) -> io::Result<Vec<u8>> {
-        let mut report = vec![0u8; self.input_len.max(1)];
-        report[0] = id;
-        // SAFETY: the handle is open; `report` is writable for its length.
-        if !unsafe { HidD_GetInputReport(self.raw(), report.as_mut_ptr().cast(), report.len() as u32) } {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(report)
-    }
-
-    /// Starts an overlapped operation and waits for it: the bytes moved,
-    /// `None` after `timeout` (it is then cancelled, and waited for; one that
-    /// ended meanwhile still counts).
     fn run(&self, timeout: Duration, start: impl FnOnce(*mut OVERLAPPED) -> i32) -> io::Result<Option<usize>> {
         let file = self.raw();
         let mut ov = OVERLAPPED { hEvent: self.event.as_raw_handle() as HANDLE, ..Default::default() };

@@ -1,5 +1,3 @@
-//! The names of the option values, English keys translated when drawn.
-
 use heronite_data::console_theme::*;
 use heronite_i18n::{n_, tr, tr_ctx};
 

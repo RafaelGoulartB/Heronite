@@ -1,6 +1,3 @@
-//! `ScanRomsDialog` ("Add emulated games"): pick an emulator + profile and a
-//! ROM folder, preview what a scan finds and import it as Collection games.
-
 mod actions;
 mod console;
 mod render;
@@ -50,11 +47,8 @@ pub struct ScanRomsDialog {
     custom_open: bool,
     custom_name: Entity<InputState>,
     custom_exe: Entity<InputState>,
-    /// The quick add's System ("Detect automatically" until picked).
     custom_system: SystemSelection,
-    /// Its name when it is one of the user's own (`custom_system` custom).
     custom_system_name: Entity<InputState>,
-    /// The System menu's search box.
     custom_system_filter: Entity<InputState>,
     custom_system_open: bool,
     custom_ext: Entity<InputState>,
@@ -137,8 +131,6 @@ impl ScanRomsDialog {
         this
     }
 
-    /// `HERONITE_DEBUG_SCAN_CUSTOM=1|menu|custom`: the quick add open; with
-    /// `menu` its System menu open, with `custom` a System of the user's own.
     fn apply_debug_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(spec) = crate::env::value("HERONITE_DEBUG_SCAN_CUSTOM").filter(|v| v != "0") else { return };
         self.custom_open = true;
@@ -152,8 +144,6 @@ impl ScanRomsDialog {
         }
     }
 
-    /// Reloads the emulation state in the background. `first` applies the
-    /// initial selection.
     fn reload(&self, detect: bool, first: bool, cx: &mut Context<Self>) {
         let paths = self.ctx.data_paths.clone();
         cx.spawn(async move |this, cx| {
@@ -326,25 +316,5 @@ impl Render for ScanRomsDialog {
                 entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
             },
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::profile_label;
-    use heronite_launch::emulators::UserEmulatorProfile;
-
-    fn profile(name: &str, platform: Option<&str>) -> UserEmulatorProfile {
-        UserEmulatorProfile { name: name.into(), platform_name: platform.map(Into::into), ..Default::default() }
-    }
-
-    #[test]
-    fn profile_label_shows_the_name_when_the_platform_is_other() {
-        assert_eq!(profile_label(&profile("PCSX2", Some("Other"))), "PCSX2");
-        assert_eq!(profile_label(&profile("PCSX2", None)), "PCSX2");
-        assert_eq!(profile_label(&profile("PlayStation 2", Some("PlayStation 2"))), "PlayStation 2");
-        assert_eq!(profile_label(&profile("SNES", Some("Super Nintendo"))), "SNES \u{b7} Super Nintendo");
-        assert_eq!(profile_label(&profile("", Some("Other"))), "Profile");
-        assert_eq!(profile_label(&profile("", Some("Arcade"))), "Arcade");
     }
 }

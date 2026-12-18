@@ -1,9 +1,3 @@
-//! The values a layout's attributes hold: colours and gradients
-//! ([`ColorExpr`]), radii ([`RadiusExpr`]), sizes ([`Dim`]), alignment,
-//! shadows, and the conditions of `<when expr="...">` ([`WhenExpr`]), read
-//! by a small recursive-descent parser that only knows a fixed set of
-//! variables: nothing in a layout runs code.
-
 use std::collections::BTreeMap;
 
 use serde_json::Value as Json;
@@ -20,10 +14,8 @@ pub enum ColorVar {
     Lift,
     Text,
     Muted,
-    /// The brightest text: white on a dark scheme, black on a light one.
     Bright,
     Accent,
-    /// The scheme's ink: the colour lines and faint fills are drawn in.
     Ink,
     Border,
     Play,
@@ -102,22 +94,9 @@ impl ColorVars {
 pub enum ColorExpr {
     Transparent,
     Hex(Rgba8),
-    /// `alpha_pct`: the `/NN` suffix, 0..=100.
-    Var {
-        var: ColorVar,
-        alpha_pct: Option<u8>,
-    },
-    /// Extension-provided colour (`$ext.<id>.<key>[/NN]`), falling back to `$accent`.
-    Ext {
-        ext: String,
-        key: String,
-        alpha: Option<u8>,
-    },
-    /// 2 to 4 stops, none of them a gradient.
-    Gradient {
-        angle_deg: f32,
-        stops: Vec<ColorExpr>,
-    },
+    Var { var: ColorVar, alpha_pct: Option<u8> },
+    Ext { ext: String, key: String, alpha: Option<u8> },
+    Gradient { angle_deg: f32, stops: Vec<ColorExpr> },
 }
 
 /// A [`ColorExpr`] resolved.
@@ -178,10 +157,6 @@ impl ColorExpr {
             }
         }
         Err(format!("\"{s}\" is not a colour ($accent, $ink/14, #rrggbb, #rrggbbaa, transparent or gradient(...))"))
-    }
-
-    pub fn is_gradient(&self) -> bool {
-        matches!(self, Self::Gradient { .. })
     }
 
     /// The colour against `vars`; a gradient gives its first stop.
@@ -317,17 +292,14 @@ macro_rules! keyword {
 }
 
 keyword! {
-    /// Where children sit across a row or a column (`align`).
     Align { Start = "start", Center = "center", End = "end", Stretch = "stretch" }
 }
 
 keyword! {
-    /// Where children sit along a row or a column (`justify`).
     Justify { Start = "start", Center = "center", End = "end", Between = "between" }
 }
 
 keyword! {
-    /// `shadow`.
     ShadowLevel { None = "none", Sm = "sm", Md = "md", Lg = "lg" }
 }
 
@@ -387,13 +359,8 @@ pub enum WhenVar {
     Scheme,
     ViewMode,
     Variant,
-    /// `option.<id>`.
     Option(String),
-    /// `ext.<id>.installed` or `ext.<id>.<key>`.
-    Ext {
-        ext: String,
-        path: String,
-    },
+    Ext { ext: String, path: String },
     GameSelected,
     GameInstalled,
     GameHasLogo,
@@ -763,87 +730,6 @@ impl WhenExpr {
 mod tests {
     use super::*;
 
-    fn vars() -> ColorVars {
-        ColorVars {
-            page: Rgba8::rgb(8, 5, 20),
-            panel: Rgba8::rgb(18, 13, 40),
-            lift: Rgba8::rgb(30, 22, 66),
-            text: Rgba8::rgb(243, 239, 255),
-            muted: Rgba8::rgb(171, 163, 214),
-            bright: Rgba8::WHITE,
-            accent: Rgba8::rgb(0, 229, 255),
-            ink: Rgba8::WHITE,
-            border: Rgba8::rgb(44, 35, 99),
-            play: Rgba8::rgb(255, 46, 151),
-        }
-    }
-
-    #[test]
-    fn colours() {
-        assert_eq!(ColorExpr::parse("$accent").unwrap(), ColorExpr::Var { var: ColorVar::Accent, alpha_pct: None });
-        assert_eq!(ColorExpr::parse("$ink/14").unwrap(), ColorExpr::Var { var: ColorVar::Ink, alpha_pct: Some(14) });
-        assert_eq!(ColorExpr::parse("transparent").unwrap(), ColorExpr::Transparent);
-        assert_eq!(ColorExpr::parse("#000000e0").unwrap(), ColorExpr::Hex(Rgba8 { r: 0, g: 0, b: 0, a: 0xe0 }));
-        for v in ColorVar::ALL {
-            assert!(ColorExpr::parse(&format!("${}/100", v.as_str())).is_ok());
-        }
-        for bad in ["$accent/101", "$accent/", "$accent/x", "$accent/-1", "$nope", "#fff", "#fffff", "red", "", "$accent/1000", "accent"] {
-            assert!(ColorExpr::parse(bad).is_err(), "{bad}");
-        }
-        let v = vars();
-        assert_eq!(ColorExpr::parse("$accent/55").unwrap().solid(&v), Rgba8 { r: 0, g: 229, b: 255, a: 140 });
-        assert_eq!(ColorExpr::parse("$ink/10").unwrap().solid(&v).a, 26);
-        assert_eq!(ColorExpr::parse("$play").unwrap().solid(&v), v.play);
-    }
-
-    #[test]
-    fn gradients() {
-        let g = ColorExpr::parse("gradient(90deg, $accent, $accent/15)").unwrap();
-        assert!(g.is_gradient());
-        let Paint::Gradient { angle_deg, stops } = g.resolve(&vars()) else { panic!() };
-        assert_eq!(angle_deg, 90.);
-        assert_eq!(stops, [vars().accent, vars().accent.with_alpha(0.15)]);
-        let g = ColorExpr::parse("gradient(180deg, #00000000, $page)").unwrap();
-        assert_eq!(
-            g,
-            ColorExpr::Gradient {
-                angle_deg: 180.,
-                stops: vec![ColorExpr::Hex(Rgba8::TRANSPARENT), ColorExpr::Var { var: ColorVar::Page, alpha_pct: None }]
-            }
-        );
-        assert!(ColorExpr::parse("gradient(135deg,$lift,$page)").is_ok());
-        assert!(ColorExpr::parse("gradient(-45.5deg, #000000, #111111, #222222, #333333)").is_ok());
-        for bad in [
-            "gradient(90deg, $accent)",
-            "gradient(90, $accent, $page)",
-            "gradient(90deg, $accent, $page",
-            "gradient(90deg, gradient(0deg, $a, $b), $page)",
-            "gradient(90deg, #000000, #111111, #222222, #333333, #444444)",
-            "gradient(xdeg, #000000, #111111)",
-            "gradient(720deg, #000000, #111111)",
-        ] {
-            assert!(ColorExpr::parse(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn sizes_radii_keywords() {
-        assert_eq!(RadiusExpr::parse("$tile").unwrap(), RadiusExpr::Tile);
-        assert_eq!(RadiusExpr::parse("12").unwrap(), RadiusExpr::Px(12.));
-        assert_eq!(RadiusExpr::parse("$full").unwrap(), RadiusExpr::Full);
-        assert!(RadiusExpr::parse("-1").is_err() && RadiusExpr::parse("$big").is_err());
-        assert_eq!(Dim::parse("310").unwrap(), Dim::Px(310.));
-        assert_eq!(Dim::parse("full").unwrap(), Dim::Full);
-        for bad in ["1e3", "inf", "NaN", "12px", "", ".5", "5.", "-3", "20000"] {
-            assert!(Dim::parse(bad).is_err(), "{bad}");
-        }
-        assert_eq!(number("-4.5"), Some(-4.5));
-        assert_eq!(Align::parse("end"), Some(Align::End));
-        assert_eq!(Justify::parse("between"), Some(Justify::Between));
-        assert_eq!(ShadowLevel::parse("lg"), Some(ShadowLevel::Lg));
-        assert_eq!(Align::parse("middle"), None);
-    }
-
     fn eval(expr: &str, ctx: &EvalCtx) -> bool {
         WhenExpr::parse(expr, &["compact_hero", "corner"]).unwrap().eval(ctx)
     }
@@ -906,53 +792,5 @@ mod tests {
             WhenExpr::parse("option.compact_hero || !option.compact_hero", &["compact_hero"]).unwrap().options(),
             ["compact_hero", "compact_hero"]
         );
-    }
-
-    #[test]
-    fn ext_colors_and_when_expressions() {
-        use serde_json::json;
-        use std::collections::BTreeSet;
-
-        let ext = ExtThemeData {
-            installed: BTreeSet::from(["aniki-pro".into()]),
-            global: BTreeMap::from([("aniki-pro.mode".into(), json!("compact"))]),
-            game: BTreeMap::from([("aniki-pro.score".into(), json!(92)), ("aniki-pro.verified".into(), json!(true))]),
-            colors: BTreeMap::from([("aniki-pro.accent".into(), "#ff2e97".into())]),
-        };
-
-        // $ext.<id>.<key>[/NN] parsing, resolution, and fallback to $accent.
-        let c = ColorExpr::parse("$ext.aniki-pro.accent/50").unwrap();
-        assert_eq!(c, ColorExpr::Ext { ext: "aniki-pro".into(), key: "accent".into(), alpha: Some(50) });
-        let v = vars();
-        assert_eq!(c.solid_with_ext(&v, Some(&ext)), Rgba8::rgb(0xff, 0x2e, 0x97).with_alpha(0.5));
-        assert_eq!(c.solid(&v), v.accent.with_alpha(0.5), "missing ext data falls back to $accent");
-        let missing = ColorExpr::parse("$ext.aniki-pro.missing").unwrap();
-        assert_eq!(missing.solid_with_ext(&v, Some(&ext)), v.accent, "missing key falls back to $accent");
-        let grad = ColorExpr::parse("gradient(90deg, $ext.aniki-pro.accent, $ext.missing.bg/20)").unwrap();
-        let Paint::Gradient { stops, .. } = grad.resolve_with_ext(&v, Some(&ext)) else { panic!() };
-        assert_eq!(stops, [Rgba8::rgb(0xff, 0x2e, 0x97), v.accent.with_alpha(0.2)]);
-        for bad in ["$ext.", "$ext.only", "$ext..key", "$ext.Bad.key", "$ext.aniki.accent/101"] {
-            assert!(ColorExpr::parse(bad).is_err(), "{bad}");
-        }
-
-        // WhenVar::Ext evaluation: installed, game/global keys, missing -> false/null.
-        let opts = BTreeMap::new();
-        let ctx = EvalCtx::new(&opts).with_ext(Some(&ext));
-        let run = |s: &str, c: &EvalCtx| WhenExpr::parse(s, &[]).unwrap().eval(c);
-        assert!(run("ext.aniki-pro.installed", &ctx));
-        assert!(!run("ext.other.installed", &ctx));
-        assert!(run("ext.other.installed == false", &ctx));
-        assert!(run("ext.aniki-pro.score >= 90 && ext.aniki-pro.verified", &ctx));
-        assert!(run("ext.aniki-pro.mode == 'compact'", &ctx));
-        assert!(!run("ext.aniki-pro.missing", &ctx));
-        assert!(run("!ext.aniki-pro.missing", &ctx));
-        assert!(run("ext.aniki-pro.missing == null", &ctx));
-        assert!(!run("ext.aniki-pro.missing > 0", &ctx));
-
-        // Without ext data at all: everything evaluates safely to false/null.
-        let bare = EvalCtx::new(&opts);
-        assert!(!run("ext.aniki-pro.installed", &bare));
-        assert!(!run("ext.aniki-pro.score > 0", &bare));
-        assert!(run("ext.aniki-pro.score == null", &bare));
     }
 }

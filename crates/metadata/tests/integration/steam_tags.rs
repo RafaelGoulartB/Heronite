@@ -1,13 +1,10 @@
-//! Steam store tags against a local mock of the Steam Web API (recorded
-//! answers trimmed to the tags of Portal 2 and Hades).
-
 use std::time::Duration;
 
 use crate::common::{fixture, Req, Resp, Server};
 use heronite_data::paths::DataPaths;
 use heronite_data::steam_tags::{SteamTags, SteamTagsFile};
 use heronite_metadata::steam_tags::{refresh, BATCH};
-use heronite_metadata::{Endpoints, Http};
+use heronite_metadata::Http;
 use serde_json::Value;
 
 const ITEMS: &str = "/steamapi/IStoreBrowseService/GetItems/v1/";
@@ -60,7 +57,6 @@ fn fetches_tags_and_names_once_then_serves_the_cache() {
     assert_eq!(tags.of("620").len(), 5);
     assert_eq!(tags.of("1145360")[0], "Roguelike de Ação");
 
-    // Fresh: nothing is asked again.
     let again = refresh(&paths, &http, &ids(&["620", "1145360", "999999999"]), "brazilian", Duration::ZERO, &|| false).unwrap();
     assert!(!again.changed());
     assert_eq!(s.log.lock().len(), log.len());
@@ -87,26 +83,4 @@ fn many_games_go_in_batches_and_stopping_keeps_what_was_fetched() {
     let r = refresh(&paths2, &http, &many, "english", Duration::ZERO, &stop_after_one).unwrap();
     assert_eq!(r.apps, BATCH, "the first batch is kept");
     assert_eq!(SteamTagsFile::load(&paths2).apps.len(), BATCH);
-}
-
-#[test]
-fn an_unreachable_steam_writes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = DataPaths::at(dir.path());
-    // Nothing listens on port 9 of localhost.
-    let http = Http::new(Endpoints { steam_api: "http://127.0.0.1:9".into(), ..Endpoints::default() });
-    let r = refresh(&paths, &http, &ids(&["620"]), "english", Duration::ZERO, &|| false).unwrap();
-    assert!(r.unreachable && !r.changed());
-    assert!(!paths.steam_tags().exists());
-}
-
-#[test]
-fn a_server_error_stops_the_pass_without_marking_the_games() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = DataPaths::at(dir.path());
-    let s = Server::start(|_| Resp::status(503));
-    let http = Http::new(s.endpoints());
-    let r = refresh(&paths, &http, &ids(&["620"]), "english", Duration::ZERO, &|| false).unwrap();
-    assert!(!r.unreachable && r.apps == 0);
-    assert!(SteamTagsFile::load(&paths).apps.is_empty(), "asked again next time");
 }

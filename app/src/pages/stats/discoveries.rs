@@ -1,7 +1,4 @@
-//! The Discoveries tab: the period told in sentences instead of charts. The
-//! most surprising fact leads (as the hero), the rest follow as cards that can
-//! be pinned or hidden by kind and that link to where the numbers come from;
-//! then the milestones of the whole history and memories of a year before.
+//! The Discoveries tab: the period told in sentences instead of charts.
 
 use std::sync::Arc;
 
@@ -20,7 +17,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Where a discovery's "See" link goes.
 #[derive(Clone, Copy)]
 enum Link {
     Game(usize),
@@ -509,7 +505,6 @@ impl StatsPage {
         for m in all.iter() {
             let title = m.game.map(|g| self.game_title(g)).unwrap_or_default();
             if let Some((step, day)) = m.reached {
-                // All time holds every day: nothing is new there.
                 let new = st.period.span != Span::All && st.period.contains(day);
                 let art = m.game.filter(|_| m.kind == MilestoneKind::GameHours).and_then(|g| self.cover(g, 52., 52., window));
                 let ic = match m.kind {
@@ -628,7 +623,6 @@ impl StatsPage {
         // Room inside one of the three cards: covers and captures fill it.
         let inner = ((col_w - 48. - 2. * GAP) / 3. - 40.).floor();
         let (cw, pw) = (((inner - 4. * 8.) / 5.).floor(), ((inner - 8.) / 2.).floor());
-        // This month a year ago.
         if let Some(then) = &mem.month_ago {
             let covers: Vec<AnyElement> = then
                 .top
@@ -660,11 +654,9 @@ impl StatsPage {
                 div().flex().gap(px(8.)).children(covers),
             ));
         }
-        // Screenshots of the same week a year ago.
         if !mem.week_shots.is_empty() {
             let week = Period::of(Span::Week, today() - Duration::days(364));
             let list = Arc::new(mem.week_shots.clone());
-            // Two by two, each opening in the viewer.
             let thumbs: Vec<Stateful<Div>> = (0..list.len())
                 .map(|i| {
                     self.photo_tile(
@@ -690,7 +682,6 @@ impl StatsPage {
                 div().grid().grid_cols(2).gap(px(8.)).children(thumbs),
             ));
         }
-        // Where the history begins.
         if let Some((since, first_game)) = mem.first {
             let game = first_game.map(|g| self.game_title(g)).unwrap_or_default();
             let (secs, sessions, games) = mem.all;
@@ -700,7 +691,6 @@ impl StatsPage {
                 sessions = trn!(sessions, "{n} session", "{n} sessions"),
                 games = trn!(games, "{n} game", "{n} games")
             ));
-            // The first game's cover, as big as the month's covers.
             let cover = first_game.map(|g| {
                 let src = self.cover(g, cw, cw * 4. / 3., window);
                 div()

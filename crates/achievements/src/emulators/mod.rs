@@ -1,15 +1,7 @@
 //! Signs the user in to RetroAchievements in every installed emulator that
 //! supports it, from the one login the app holds (a username and the Connect
 //! token, the one `dorequest.php?r=login2` gives), so nobody signs in inside
-//! each emulator. Signing out clears it again.
-//!
-//! The login goes into the emulator's own config file, edited in place (see
-//! `ini`), for the native install and the Flatpak when both exist. A config
-//! file that does not exist is never created: the emulator was not opened yet.
-//! An emulator that runs is left alone: it rewrites its config when it
-//! closes and would undo the change.
-//!
-//! The token is never logged.
+//! each emulator.
 
 mod file;
 mod ini;
@@ -75,8 +67,7 @@ pub enum State {
     Failed(String),
 }
 
-/// The outcome for one config file. An emulator with a native and a Flatpak
-/// install has one `Status` for each.
+/// The outcome for one config file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
     pub emulator: Emulator,
@@ -90,8 +81,7 @@ pub fn apply(configs: &ConfigPaths, login: Option<&Login>) -> Vec<Status> {
     apply_to(configs, &Emulator::ALL, login)
 }
 
-/// Like `apply`, for the listed emulators only. To clear just one account,
-/// use [`sign_out`] instead of passing `None`.
+/// Like `apply`, for the listed emulators only.
 pub fn apply_to(configs: &ConfigPaths, only: &[Emulator], login: Option<&Login>) -> Vec<Status> {
     run(configs, only, login, &procs::running(&configs.retroarch_programs), now(), &secret::machine_key, None)
 }
@@ -104,7 +94,7 @@ pub fn sign_out(configs: &ConfigPaths, username: &str) -> Vec<Status> {
 
 /// What each emulator's file holds now for `username`: `SignedIn` when it
 /// has that login (same username, a token, achievements on), `SignedOut`
-/// otherwise, whatever else the file holds. Writes nothing.
+/// otherwise, whatever else the file holds.
 pub fn status(configs: &ConfigPaths, username: Option<&str>) -> Vec<Status> {
     check(configs, username, &secret::machine_key)
 }
@@ -113,14 +103,11 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// The config files that exist for `emulator`, each once however it is
-/// spelled (`C:\RetroArch` and `c:\retroarch` are one folder on Windows).
 fn found(configs: &ConfigPaths, emulator: Emulator) -> Vec<PathBuf> {
     let mut seen = std::collections::HashSet::new();
     configs.candidates(emulator).into_iter().filter(|path| path.is_file() && seen.insert(paths::same_file(path))).collect()
 }
 
-/// A config that discovery left out (see [`ConfigPaths`]), as a failure.
 fn skipped(configs: &ConfigPaths, emulator: Emulator) -> impl Iterator<Item = Status> + '_ {
     configs.skipped(emulator).map(move |why| Status { emulator, config: None, state: State::Failed(why.to_string()) })
 }

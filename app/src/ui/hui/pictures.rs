@@ -1,14 +1,4 @@
-//! The pictures of HUI frames (an `Image`, an `ExternalGrid` item, a
-//! `GameGrid` cover): one texture store for every surface, so a picture is
-//! decoded once and the render path never reads a file or the network, it
-//! only asks (`get`) and draws what is ready.
-//!
-//! A game's cover comes from the Collection's chains, which the Collection
-//! hands over each frame ([`sync_library`]): the pointer check makes that free
-//! when nothing changed.
-
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use futures::StreamExt;
@@ -17,17 +7,16 @@ use heronite_data::{AppPaths, Library};
 use heronite_images::{ImageRef, Variant};
 
 use super::image::{self, HuiImageSource};
-use crate::images::ImageStore;
+use crate::images::{ArtChains, ImageStore};
 
 /// Cover of a `GameGrid` card, logical px.
 pub const GAME_COVER_W: f32 = 36.;
 pub const GAME_COVER_H: f32 = 48.;
 
-/// See the module.
 pub struct HuiPictures {
     store: ImageStore,
     scale: f32,
-    chains: Rc<HashMap<SharedString, Vec<ImageRef>>>,
+    art: ArtChains,
     lib: Option<Arc<Library>>,
     /// `ext_id|src` resolved once (resolving an asset looks at the disk).
     resolved: HashMap<String, HuiImageSource>,
@@ -36,8 +25,7 @@ pub struct HuiPictures {
 struct PicturesGlobal(Entity<HuiPictures>);
 impl Global for PicturesGlobal {}
 
-/// The shared store, started on first use (`None` while extensions are not
-/// started: there is nothing to draw then).
+/// The shared store, started on first use (`None` while extensions are not started: there is nothing to draw then).
 pub fn pictures(cx: &mut App) -> Option<Entity<HuiPictures>> {
     if let Some(g) = cx.try_global::<PicturesGlobal>() {
         return Some(g.0.clone());
@@ -50,13 +38,12 @@ pub fn pictures(cx: &mut App) -> Option<Entity<HuiPictures>> {
     Some(entity)
 }
 
-/// The Collection hands over its library and cover chains (cheap: nothing
-/// is copied when they are the ones it handed last).
-pub fn sync_library(lib: Option<&Arc<Library>>, chains: &Rc<HashMap<SharedString, Vec<ImageRef>>>, cx: &mut App) {
+/// The Collection hands over its library and cover chains (cheap: nothing is copied when they are the ones it handed last).
+pub fn sync_library(lib: Option<&Arc<Library>>, art: &ArtChains, cx: &mut App) {
     let Some(p) = pictures(cx) else { return };
     let same = {
         let read = p.read(cx);
-        Rc::ptr_eq(&read.chains, chains)
+        read.art.same_as(art)
             && match (&read.lib, lib) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -65,7 +52,7 @@ pub fn sync_library(lib: Option<&Arc<Library>>, chains: &Rc<HashMap<SharedString
     };
     if !same {
         p.update(cx, |p, _| {
-            p.chains = chains.clone();
+            p.art = art.clone();
             p.lib = lib.cloned();
         });
     }
@@ -94,11 +81,10 @@ impl HuiPictures {
             }
         })
         .detach();
-        Self { store, scale: 1., chains: Rc::default(), lib: None, resolved: HashMap::new() }
+        Self { store, scale: 1., art: ArtChains::default(), lib: None, resolved: HashMap::new() }
     }
 
-    /// Call from a view's `render` (needs the window for the scale and for
-    /// freeing the textures that left).
+    /// Call from a view's `render` (needs the window for the scale and for freeing the textures that left).
     pub fn frame(&mut self, window: &mut Window) {
         self.scale = window.scale_factor();
         self.store.drop_evicted(window);
@@ -109,8 +95,7 @@ impl HuiPictures {
         self.lib.as_ref().and_then(|l| l.get(key)).map(|g| g.title.clone())
     }
 
-    /// The texture of `source` fitted to `w`x`h` logical px: `None` while it
-    /// loads, when it failed, or when there is nothing to draw.
+    /// The texture of `source` fitted to `w`x`h` logical px: `None` while it loads, when it failed, or when there is nothing to draw.
     pub fn get(&mut self, source: &HuiImageSource, w: f32, h: f32) -> Option<ImageSource> {
         let (pw, ph) = ((w * self.scale).round().max(1.) as u32, (h * self.scale).round().max(1.) as u32);
         let (id, chain): (String, Box<dyn FnOnce() -> Vec<ImageRef>>) = match source {
@@ -129,8 +114,9 @@ impl HuiPictures {
                 }),
             ),
             HuiImageSource::GameArt(key) => {
-                let chain = self.chains.get(key.as_str()).cloned().unwrap_or_default();
-                (format!("hg:{key}"), Box::new(move || chain))
+                let art = self.art.clone();
+                let k = key.clone();
+                (format!("hg:{key}"), Box::new(move || art.cover(&k)))
             }
             HuiImageSource::None => return None,
         };
@@ -139,8 +125,7 @@ impl HuiPictures {
     }
 }
 
-/// What a frame's pictures resolved to, keyed by [`key`]: built by the view
-/// before it draws, read by the (context free) node renderers.
+/// What a frame's pictures resolved to, keyed by [`key`]: built by the view before it draws, read by the (context free) node renderers.
 #[derive(Default)]
 pub struct FramePictures {
     ready: HashMap<String, ImageSource>,

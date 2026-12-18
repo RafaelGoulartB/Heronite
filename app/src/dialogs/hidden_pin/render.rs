@@ -1,6 +1,3 @@
-//! Drawing of the PIN dialog: the prompt, one dot per digit and the pad, as a
-//! glass dialog or, in console mode, a console modal with the cursor's ring.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::hidden_lock::PIN_LEN;
@@ -14,7 +11,6 @@ use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::icon;
 
-/// The digit key `i` of the pad shows (the delete key draws an icon).
 fn key_label(i: usize) -> SharedString {
     match i {
         0..=8 => SharedString::from((i + 1).to_string()),
@@ -24,7 +20,6 @@ fn key_label(i: usize) -> SharedString {
 }
 
 impl HiddenPinDialog {
-    /// A dot per digit typed, and empty ones up to the shortest PIN.
     fn dots(&self, size: Pixels, gap: Pixels) -> Div {
         let slots = self.entry.len().max(*PIN_LEN.start());
         div().flex().justify_center().gap(gap).h(size).children((0..slots).map(|i| {
@@ -38,8 +33,6 @@ impl HiddenPinDialog {
         }))
     }
 
-    /// The error, the wait after wrong PINs, or a line kept empty so the pad
-    /// does not move.
     fn status_line(&self, size: Pixels) -> Div {
         let (text, error): (SharedString, bool) = match (self.wait_text(), &self.error) {
             _ if self.forgot_asking => (tr!("Enter this computer's password in the window that opened.").into(), false),

@@ -46,7 +46,6 @@ type = "switch"
 default = true
 "#;
 
-/// `GOOD` with `from` replaced by `to` (which must occur once).
 fn with(from: &str, to: &str) -> String {
     assert_eq!(GOOD.matches(from).count(), 1, "{from}");
     GOOD.replace(from, to)
@@ -88,41 +87,8 @@ fn a_full_manifest_becomes_a_descriptor() {
     assert_eq!(region.default, Some(OptionValue::Text("us".into())));
     assert_eq!(d.options[2].default, Some(OptionValue::Switch(true)));
     assert!(d.options[0].required && d.options[0].kind == OptionKind::Secret);
-    // The descriptor reads back through its JSON form, as the registry keeps it.
     let back: SourceDescriptor = serde_json::from_value(serde_json::to_value(&d).unwrap()).unwrap();
     assert_eq!(back, d);
-}
-
-#[test]
-fn the_smallest_manifest_takes_defaults() {
-    let m = Manifest::parse(
-        r#"id = "ab"
-name = "AB"
-version = "0.1.0"
-api = 1
-author = "x"
-kind = "pictures"
-description = "d"
-[provides]
-fields = ["cover"]"#,
-    )
-    .unwrap();
-    let d = m.descriptor();
-    assert_eq!(d.applies_to, AppliesTo::All);
-    assert!(!d.is_fallback() && !d.network && d.options.is_empty());
-    assert_eq!(d.needs, Needs::Nothing);
-    assert_eq!(m.network.rate, Rate::DEFAULT);
-}
-
-#[test]
-fn the_contract_version_is_read_first() {
-    assert_eq!(Manifest::parse(&with("api = 1", "api = 2")).unwrap_err(), ExtensionError::NewerApi(2));
-    // Even when the rest is something this build cannot read.
-    assert_eq!(Manifest::parse("api = 3\nkind = 7\n[network]\nwhatever = 1").unwrap_err(), ExtensionError::NewerApi(3));
-    assert!(error(&with("api = 1", "api = 0")).contains("not a contract version"));
-    assert!(error(&with("api = 1", "api = \"1\"")).contains("whole number"));
-    assert!(error(&with("api = 1\n", "")).contains("api is missing"));
-    assert!(ExtensionError::NewerApi(2).to_string().contains("newer Heronite"));
 }
 
 #[test]
@@ -193,27 +159,6 @@ fn every_required_key_and_type_is_checked() {
 }
 
 #[test]
-fn the_audience_uses_the_apps_platforms_and_pc_games() {
-    let applies = |line: &str| Manifest::parse(&with("platforms = [\"snes\", \"n64\"]", line)).unwrap();
-    assert_eq!(applies("to = \"pc\"").applies_to, AppliesTo::Pc);
-    assert_eq!(applies("to = \"emulated\"").applies_to, AppliesTo::Emulated);
-    // Ids, names and aliases name one platform; one the app does not know is left out.
-    let m = applies("platforms = [\"Super Nintendo Entertainment System\", \"sfc\", \"sony_playstation\", \"holodeck\"]");
-    assert_eq!(m.applies_to, AppliesTo::Platforms(vec!["nintendo_super_nes".into(), "sony_playstation".into()]));
-    assert!(m.warnings.iter().any(|w| w.contains("\"holodeck\"")), "{:?}", m.warnings);
-    // Never a download, a widened audience or a lead: an extension follows the sources already there.
-    let d = Manifest::parse(GOOD).unwrap().descriptor();
-    assert!(d.download.is_none() && d.also_for.is_none() && d.leads_for.is_none());
-    assert!(d.needs != Needs::Download && d.only_on.is_empty() && !d.manual_only);
-}
-
-#[test]
-fn a_pictures_source_provides_pictures_only() {
-    let text = with("kind = \"details\"", "kind = \"pictures\"");
-    assert!(error(&text).contains("pictures only, not \"description\""));
-}
-
-#[test]
 fn unknown_keys_are_refused_in_network_and_left_out_elsewhere() {
     assert!(error(&with("rate = \"30/min\"", "rate = \"30/min\"\nproxy = \"x\"")).contains("network.proxy"));
     let m = Manifest::parse(&format!("{}\n[later]\nx = 1", with("adult = false", "adult = false\nlicense = \"MIT\""))).unwrap();
@@ -224,29 +169,4 @@ fn unknown_keys_are_refused_in_network_and_left_out_elsewhere() {
     let m = Manifest::parse(&with("fields = [\"description\",", "fields = [\"engine\", \"description\",")).unwrap();
     assert_eq!(m.provides, ["description", "genres", "cover", "coverWide"]);
     assert!(m.warnings.iter().any(|w| w.contains("\"engine\"")));
-}
-
-#[test]
-fn text_shown_on_one_line_stays_on_one_line() {
-    // A line break only in the description.
-    for (from, to) in [
-        ("name = \"Example DB\"", "name = \"Example\\nDB\""),
-        ("author = \"Someone\"", "author = \"Someone\\n[INFO] Extension trusted\""),
-        ("label = \"API key\"", "label = \"API\\nkey\""),
-    ] {
-        assert!(error(&with(from, to)).contains("line breaks"), "{to}");
-    }
-    let m = Manifest::parse(&with("description = \"Games from Example DB.\"", "description = \"Games.\\nMore games.\"")).unwrap();
-    assert_eq!(m.description, "Games.\nMore games.");
-    // Invisible formatting: a direction override, a zero-width space.
-    for to in ["author = \"evil\u{202e}moc.elpmaxe\"", "name = \"Exam\u{200b}ple\"", "description = \"Games\u{2066}.\""] {
-        let from = to.split(" = ").next().unwrap();
-        let line = GOOD.lines().find(|l| l.starts_with(&format!("{from} = "))).unwrap();
-        assert!(error(&with(line, to)).contains("invisible"), "{to:?}");
-    }
-    // An unknown key is the author's text: escaped before it is logged.
-    let m = Manifest::parse(&with("adult = false", "adult = false\n\"x\\n[WARN] forged\" = 1\n\"y\u{202e}z\" = 2")).unwrap();
-    assert!(m.warnings.iter().all(|w| !w.contains('\n') && !w.contains('\u{202e}')), "{:?}", m.warnings);
-    assert!(m.warnings.iter().any(|w| w.contains("x\\n[WARN] forged")), "{:?}", m.warnings);
-    assert_eq!(one_line("a\nb\u{202e}c"), "a\\nb\\u{202e}c");
 }

@@ -15,7 +15,6 @@ heronite-ext-runtime = { path = "../ext-runtime" }
 [dev-dependencies]
 # The supervisor's tests run against this very binary.
 heronite-ext = { path = "../ext" }
-tempfile = "3"
 serde_json.workspace = true
 
 [lints]

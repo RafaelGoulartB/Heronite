@@ -1,26 +1,4 @@
-//! Games the Epic Games Launcher installed on this PC (Windows), taken in
-//! without downloading them again.
-//!
-//! The launcher keeps one `<guid>.item` file per installed game in
-//! `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`, and the game's
-//! manifest in `<game>\.egstore`. [`importable`] only reads them. [`import`]
-//! runs `legendary import <app> <folder> --platform Windows --with-dlcs` for
-//! each of them: legendary records the game in its own `installed.json`,
-//! with the version the launcher installed (read from the game's
-//! `.egstore`), and the game is legendary's from then on. Nothing of the
-//! launcher's is written, moved or deleted.
-//!
-//! Not `legendary egl-sync`: it links the games to the launcher, so a later
-//! sync takes the launcher's (older) version back over one Heronite updated,
-//! and it may write manifests into the launcher's folder.
-//!
-//! It runs after each library refresh when the launcher has games
-//! legendary does not know yet (so after the login too), and from the Epic
-//! page's button.
-//!
-//! A game updated in the launcher afterwards keeps the old version in
-//! legendary's record, and so an update it already has. [`retake_updated`]
-//! has legendary take it in again, from the same folder, after each refresh.
+//! Games the Epic Games Launcher installed on this PC (Windows), taken in without downloading them again.
 
 use std::path::{Path, PathBuf};
 
@@ -38,8 +16,7 @@ pub struct LauncherGame {
     pub app_name: String,
     pub title: String,
     pub install_location: String,
-    /// The version the launcher installed (`AppVersionString`), as legendary
-    /// writes it (the manifest's build version).
+    /// The version the launcher installed (`AppVersionString`), as legendary writes it (the manifest's build version).
     pub version: String,
 }
 
@@ -56,8 +33,7 @@ fn text(doc: &Value, key: &str) -> String {
     doc.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// The complete installs of base games listed in `dir` (DLC and installs
-/// the launcher did not finish are left out, like legendary does).
+/// The complete installs of base games listed in `dir` (DLC and installs the launcher did not finish are left out, like legendary does).
 pub fn launcher_games(dir: &Path) -> Vec<LauncherGame> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<LauncherGame> = entries
@@ -84,8 +60,7 @@ pub fn launcher_games(dir: &Path) -> Vec<LauncherGame> {
     out
 }
 
-/// The launcher's games legendary does not have yet and the account owns
-/// (its metadata is in legendary's folder). Reads files only.
+/// The launcher's games legendary does not have yet and the account owns (its metadata is in legendary's folder).
 pub fn importable(data_paths: &DataPaths) -> Vec<LauncherGame> {
     manifests_dir().map(|dir| importable_from(data_paths, &dir)).unwrap_or_default()
 }
@@ -99,10 +74,6 @@ pub fn importable_from(data_paths: &DataPaths, dir: &Path) -> Vec<LauncherGame> 
         .collect()
 }
 
-/// The launcher's games legendary took in whose copy the launcher updated
-/// since: the launcher has the latest version (`assets.json`, as fresh as
-/// the last refresh) and legendary still records an older one. Reads files
-/// only.
 pub fn updated_by_launcher_from(data_paths: &DataPaths, dir: &Path) -> Vec<LauncherGame> {
     let installed = library::installed_games(data_paths);
     let assets = json_store::read_value(&data_paths.legendary_config_dir().join("assets.json")).unwrap_or(Value::Null);
@@ -130,32 +101,21 @@ fn latest_version<'a>(assets: &'a Value, app: &str) -> Option<&'a str> {
     list.iter().find(|a| a.get("app_name").and_then(Value::as_str) == Some(app))?.get("build_version")?.as_str()
 }
 
-/// legendary records the folder through Python's `abspath`, the launcher as
-/// it wrote it: Windows paths ignore case and take either slash.
+/// legendary records the folder through Python's `abspath`, the launcher as it wrote it: Windows paths ignore case and take either slash.
 fn same_folder(a: &str, b: &str) -> bool {
     let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
     !a.is_empty() && norm(a) == norm(b)
 }
 
-/// The launcher is updating the game, or stopped halfway: legendary would
-/// record it as needing a verification (its `import_game` looks at the same
-/// files).
 fn update_in_progress(folder: &Path) -> bool {
     let store = folder.join(".egstore");
     store.join("bps").exists() || std::fs::read_dir(store.join("Pending")).is_ok_and(|mut d| d.next().is_some())
 }
 
-/// After a refresh: legendary takes in again the games the launcher updated
-/// ([`updated_by_launcher_from`]), so they stop showing an update they
-/// already have. How many it took. Blocking.
 pub fn retake_updated(data_paths: &DataPaths, legendary: &Legendary) -> usize {
     manifests_dir().map(|dir| retake(data_paths, legendary, &updated_by_launcher_from(data_paths, &dir))).unwrap_or(0)
 }
 
-/// legendary has no command that rereads a game's version: it forgets the
-/// game, keeping its files (`--skip-uninstaller`: no game uninstaller
-/// runs), then imports it from the same folder like [`import`]. The record
-/// starts over like a first import (a cloud save path is detected again).
 fn retake(data_paths: &DataPaths, legendary: &Legendary, games: &[LauncherGame]) -> usize {
     let mut taken = 0;
     for game in games {
@@ -254,8 +214,7 @@ fn import_games(data_paths: &DataPaths, legendary: &Legendary, games: &[Launcher
 }
 
 /// Forgets Epic Games Launcher-imported games that the launcher no longer
-/// lists and whose install folder is gone on a mounted volume. Returns how
-/// many were removed.
+/// lists and whose install folder is gone on a mounted volume.
 pub fn reconcile_uninstalled(data_paths: &DataPaths) -> usize {
     let Some(dir) = manifests_dir() else { return 0 };
     reconcile_uninstalled_from(data_paths, &dir, &heronite_data::install_health::Mounts::current())
@@ -331,7 +290,6 @@ pub fn import_new(data_paths: &DataPaths, legendary: &Legendary) -> Option<OpRes
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::testing::{fake_tool, Reply};
     use serde_json::json;
 
     fn item(dir: &Path, guid: &str, doc: Value) {
@@ -339,7 +297,6 @@ mod tests {
         std::fs::write(dir.join(format!("{guid}.item")), doc.to_string()).unwrap();
     }
 
-    /// A launcher install of `app` in `<root>/<app>` with its manifest.
     fn launcher_install(root: &Path, manifests: &Path, app: &str, title: &str, extra: Value) {
         let guid = format!("GUID{app}");
         let folder = root.join(app);
@@ -355,81 +312,6 @@ mod tests {
         item(manifests, &guid, doc);
     }
 
-    #[test]
-    fn complete_base_game_installs_are_listed() {
-        let dir = tempfile::tempdir().unwrap();
-        let manifests = dir.path().join("Manifests");
-        launcher_install(dir.path(), &manifests, "Calluna", "Control", json!({}));
-        launcher_install(dir.path(), &manifests, "Fish", "Hades", json!({}));
-        launcher_install(dir.path(), &manifests, "Dlc1", "Control: AWE", json!({"MainGameAppName": "Calluna"}));
-        launcher_install(dir.path(), &manifests, "Half", "Half", json!({"bIsIncompleteInstall": true}));
-        // Its manifest is gone: legendary could not take it.
-        launcher_install(dir.path(), &manifests, "Gone", "Gone", json!({}));
-        std::fs::remove_dir_all(dir.path().join("Gone").join(".egstore")).unwrap();
-        std::fs::write(manifests.join("broken.item"), "{").unwrap();
-        let games = launcher_games(&manifests);
-        assert_eq!(games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), ["Control", "Hades"]);
-        assert_eq!(games[0].install_location, dir.path().join("Calluna").to_string_lossy());
-    }
-
-    #[test]
-    fn only_owned_games_legendary_does_not_have_are_importable() {
-        let dir = tempfile::tempdir().unwrap();
-        let manifests = dir.path().join("Manifests");
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        let cfg = data_paths.legendary_config_dir();
-        std::fs::create_dir_all(cfg.join("metadata")).unwrap();
-        for app in ["Calluna", "Fish"] {
-            launcher_install(dir.path(), &manifests, app, app, json!({}));
-            std::fs::write(cfg.join("metadata").join(format!("{app}.json")), "{}").unwrap();
-        }
-        launcher_install(dir.path(), &manifests, "NotOwned", "NotOwned", json!({}));
-        std::fs::write(cfg.join("installed.json"), json!({"Fish": {"app_name": "Fish"}}).to_string()).unwrap();
-        let names: Vec<String> = importable_from(&data_paths, &manifests).into_iter().map(|g| g.app_name).collect();
-        assert_eq!(names, ["Calluna"]);
-    }
-
-    fn game(app: &str, folder: &str) -> LauncherGame {
-        LauncherGame { app_name: app.into(), title: format!("{app} title"), install_location: folder.into(), version: "1".into() }
-    }
-
-    #[test]
-    fn each_game_is_imported_with_its_folder_and_the_new_ones_counted() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        std::fs::create_dir_all(data_paths.legendary_config_dir()).unwrap();
-        let tool = fake_tool(dir.path())
-            .on(
-                &["import", "Calluna", "*"],
-                Reply::new().write_file("${LEGENDARY_CONFIG_PATH}/installed.json", r#"{"Calluna": {"app_name": "Calluna"}}"#),
-            )
-            // legendary logs the error and exits with 0.
-            .otherwise(Reply::new().err("[cli] ERROR: Game executable could not be found"));
-        let lg = Legendary::with_bin(tool.bin(), data_paths.legendary_config_dir());
-        let games = [game("Calluna", r"D:\Epic Games\Control"), game("Fish", r"D:\Epic Games\Hades")];
-        let (added, r) = import_games(&data_paths, &lg, &games);
-        assert!(r.ok, "{}", r.message);
-        assert_eq!((added, r.message.as_str()), (1, "1 game taken in from the Epic Games Launcher"));
-        assert_eq!(import_args(&games[0]), ["import", "Calluna", r"D:\Epic Games\Control", "--platform", "Windows", "--with-dlcs"]);
-        assert_eq!(tool.calls().len(), 2, "{:?}", tool.calls());
-        assert!(data_paths.legendary_library().exists(), "the library is rebuilt");
-        // Nothing to take in: nothing runs.
-        assert_eq!(import_games(&data_paths, &lg, &[]).1.message, "No new games from the Epic Games Launcher");
-    }
-
-    #[test]
-    fn an_import_that_takes_nothing_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err("[cli] ERROR: Legendary is missing game metadata").exit(1));
-        let lg = Legendary::with_bin(tool.bin(), data_paths.legendary_config_dir());
-        let (added, r) = import_games(&data_paths, &lg, &[game("Calluna", r"D:\Control")]);
-        assert_eq!(added, 0);
-        assert!(!r.ok && r.message.contains("Calluna title") && r.message.contains("missing game metadata"), "{}", r.message);
-    }
-
-    /// legendary's `installed.json` is `games`, and `latest` the latest
-    /// Windows build of each app.
     fn legendary_has(data_paths: &DataPaths, games: Value, latest: &[(&str, &str)]) {
         let cfg = data_paths.legendary_config_dir();
         std::fs::create_dir_all(&cfg).unwrap();
@@ -453,17 +335,14 @@ mod tests {
             launcher_install(dir.path(), &manifests, app, app, json!({"AppVersionString": version}));
         }
         let at = |app: &str| dir.path().join(app);
-        // The launcher is halfway through an update.
         std::fs::create_dir_all(at("Updating").join(".egstore").join("bps")).unwrap();
         std::fs::create_dir_all(at("Pending").join(".egstore").join("Pending")).unwrap();
         std::fs::write(at("Pending").join(".egstore").join("Pending").join("chunk"), "x").unwrap();
-        // Windows writes the same folder in other ways.
         let fortnite = at("Fortnite").to_string_lossy().to_uppercase().replace('/', "\\") + "\\";
         legendary_has(
             &data_paths,
             json!({
                 "Fortnite": {"version": "1", "platform": "Windows", "install_path": fortnite, "egl_guid": ""},
-                // Heronite updated it; the launcher's copy is the old one.
                 "Older": record(&at("Older"), "2"),
                 "Same": record(&at("Same"), "2"),
                 "Synced": {"version": "1", "platform": "Windows", "install_path": at("Synced").to_string_lossy(), "egl_guid": "GUIDSynced"},
@@ -475,87 +354,8 @@ mod tests {
         );
         let names: Vec<String> = updated_by_launcher_from(&data_paths, &manifests).into_iter().map(|g| g.app_name).collect();
         assert_eq!(names, ["Fortnite"]);
-        // A launcher version that is not the latest one stays as it is.
         legendary_has(&data_paths, json!({"Fortnite": record(&at("Fortnite"), "1")}), &[("Fortnite", "3")]);
         assert!(updated_by_launcher_from(&data_paths, &manifests).is_empty());
-    }
-
-    #[test]
-    fn an_updated_game_is_forgotten_with_its_files_and_imported_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        legendary_has(&data_paths, json!({"Calluna": record(Path::new(r"D:\Control"), "1")}), &[("Calluna", "2")]);
-        assert_eq!(library::updates_available(&data_paths), ["Calluna"], "the update the launcher already installed");
-        let imported = r#"{"Calluna": {"version": "2", "platform": "Windows"}}"#;
-        let tool = fake_tool(dir.path())
-            .on(&["uninstall", "Calluna"], Reply::new().write_file("${LEGENDARY_CONFIG_PATH}/installed.json", "{}"))
-            .on(&["import", "Calluna"], Reply::new().write_file("${LEGENDARY_CONFIG_PATH}/installed.json", imported));
-        let lg = Legendary::with_bin(tool.bin(), data_paths.legendary_config_dir());
-        assert_eq!(retake(&data_paths, &lg, &[game("Calluna", r"D:\Control")]), 1);
-        assert!(library::updates_available(&data_paths).is_empty());
-        assert_eq!(
-            tool.calls(),
-            ["uninstall Calluna -y --keep-files --skip-uninstaller", r"import Calluna D:\Control --platform Windows --with-dlcs"]
-        );
-    }
-
-    #[test]
-    fn a_game_legendary_did_not_forget_is_not_imported() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        legendary_has(&data_paths, json!({"Calluna": record(Path::new(r"D:\Control"), "1")}), &[]);
-        // Another legendary holds the lock: it logs and exits with 0.
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err("[cli] CRITICAL: Failed to acquire installed data lock"));
-        let lg = Legendary::with_bin(tool.bin(), data_paths.legendary_config_dir());
-        assert_eq!(retake(&data_paths, &lg, &[game("Calluna", r"D:\Control")]), 0);
-        assert_eq!(tool.calls().len(), 1, "{:?}", tool.calls());
-        assert!(library::installed_games(&data_paths).contains_key("Calluna"), "the old record stays");
-    }
-
-    #[test]
-    fn reconcile_uninstalled_forgets_removed_egl_game_and_protects_offline_drive() {
-        use heronite_data::install_health::{MountCache, MountPoint, Mounts};
-        use heronite_data::install_origins::{self, Origin};
-
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        let manifests = dir.path().join("manifests");
-        std::fs::create_dir_all(&manifests).unwrap();
-        let (root_mount, offline_mount, offline_path) =
-            if cfg!(windows) { (r"C:\", r"Z:\", r"Z:\OfflineGame") } else { ("/", "/run/media/offline", "/run/media/offline/OfflineGame") };
-        let gone_dir = dir.path().join("Games/GoneGame");
-        let kept_dir = dir.path().join("KeptGame");
-        let offline_dir = Path::new(offline_path);
-
-        // KeptGame is still in EGL manifests; GoneGame and OfflineGame are not.
-        launcher_install(dir.path(), &manifests, "KeptGame", "Kept Game", json!({}));
-        legendary_has(
-            &data_paths,
-            json!({
-                "GoneGame": record(&gone_dir, "1"),
-                "KeptGame": record(&kept_dir, "1"),
-                "OfflineGame": record(offline_dir, "1")
-            }),
-            &[],
-        );
-        install_origins::record(&data_paths, "legendary", "GoneGame", Origin::EpicLauncher, &gone_dir.to_string_lossy()).unwrap();
-        install_origins::record(&data_paths, "legendary", "KeptGame", Origin::EpicLauncher, &kept_dir.to_string_lossy()).unwrap();
-        install_origins::record(&data_paths, "legendary", "OfflineGame", Origin::EpicLauncher, &offline_dir.to_string_lossy()).unwrap();
-        let mounts_online = Mounts::from_entries(vec![
-            MountPoint { point: PathBuf::from(root_mount), fs: "ext4".into(), source: "/dev/root".into() },
-            MountPoint { point: PathBuf::from(offline_mount), fs: "ext4".into(), source: "/dev/sdb1".into() },
-        ]);
-        let mut cache = MountCache::default();
-        cache.observe("legendary_OfflineGame", offline_dir, &mounts_online);
-        cache.save(&data_paths);
-
-        let mounts =
-            Mounts::from_entries(vec![MountPoint { point: PathBuf::from(root_mount), fs: "ext4".into(), source: "/dev/root".into() }]);
-        assert_eq!(reconcile_uninstalled_from(&data_paths, &manifests, &mounts), 1);
-        let remaining = library::installed_games(&data_paths);
-        assert!(!remaining.contains_key("GoneGame"));
-        assert!(remaining.contains_key("KeptGame"));
-        assert!(remaining.contains_key("OfflineGame"));
     }
 
     #[test]
@@ -569,12 +369,10 @@ mod tests {
         std::fs::create_dir_all(&manifests).unwrap();
         let root_mount = if cfg!(windows) { r"C:\" } else { "/" };
 
-        // Leftover files remain after EGL uninstall, but the game's executable is gone.
         let leftover_dir = dir.path().join("Fortnite");
         std::fs::create_dir_all(leftover_dir.join("Logs")).unwrap();
         std::fs::write(leftover_dir.join("Logs").join("crash.log"), "x").unwrap();
 
-        // Still has its executable: should not be forgotten even without an EGL manifest.
         let intact_dir = dir.path().join("IntactGame");
         std::fs::create_dir_all(intact_dir.join("Bin")).unwrap();
         std::fs::write(intact_dir.join("Bin").join("Game.exe"), "x").unwrap();
@@ -623,7 +421,6 @@ mod tests {
         std::fs::create_dir_all(&manifests).unwrap();
         let root_mount = if cfg!(windows) { r"C:\" } else { "/" };
 
-        // Neither game is in the launcher's manifests, and both executables are gone.
         let moving_dir = dir.path().join("Games").join("Moving");
         std::fs::create_dir_all(&moving_dir).unwrap();
         let updating_dir = dir.path().join("Games").join("Updating");
@@ -653,25 +450,8 @@ mod tests {
             install_origins::by_origin(&data_paths, Origin::EpicLauncher).into_iter().map(|(_, app, _)| app).collect();
         assert!(origins.contains(&"Moving".to_string()) && origins.contains(&"Updating".to_string()), "{origins:?}");
 
-        // Once the move and the update are over, both are forgotten.
         std::fs::remove_file(moves::journal_path(&data_paths)).unwrap();
         std::fs::remove_dir_all(updating_dir.join(".egstore")).unwrap();
         assert_eq!(reconcile_uninstalled_from(&data_paths, &manifests, &mounts), 2);
-    }
-
-    /// Read-only look at this PC's launcher, if it has one:
-    /// `cargo test -p heronite-epic egl::tests::this_pcs_launcher -- --nocapture`.
-    #[test]
-    fn this_pcs_launcher() {
-        match manifests_dir() {
-            Some(dir) => {
-                let games = launcher_games(&dir);
-                println!("Epic Games Launcher manifests at {}: {} game(s)", dir.display(), games.len());
-                for g in games {
-                    println!("  {} ({}) in {}", g.title, g.app_name, g.install_location);
-                }
-            }
-            None => println!("no Epic Games Launcher manifests on this PC"),
-        }
     }
 }

@@ -1,0 +1,29 @@
+{
+  "Items": [
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Play",
+      "IdConfiguration": 0,
+      "DateSession": "2022-03-01T18:00:00.0000000Z",
+      "ElapsedSeconds": 10800
+    },
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Play",
+      "IdConfiguration": 0,
+      "DateSession": "2023-08-09T19:00:00.0000000Z",
+      "ElapsedSeconds": 7200
+    }
+  ],
+  "ItemsDetails": {
+    "Items": {
+      "2022-03-01T18:00:00Z": [{"Datelog": "2022-03-01T18:01:00Z", "FPS": 59, "CPU": 20, "GPU": 40, "RAM": 33}]
+    }
+  },
+  "DateLastRefresh": "2026-12-01T12:00:00.0000000Z",
+  "Id": "0228b6ae-8638-4ea7-b6eb-a9114f428edd",
+  "Name": "Gran Saga Trilogy",
+  "IsSaved": true
+}

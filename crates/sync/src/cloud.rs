@@ -1,21 +1,3 @@
-//! The account (or folder) everything goes to, with one sign-in, and what
-//! goes there besides the library sync:
-//!
-//! ```text
-//! <root>/Sync/devices/<id>/state.json        the library sync (transport)
-//! <root>/Backups/<PC>/heronite-<date>.zip     each backup, without sign-ins
-//! <root>/Backups/<PC>/art, metadata-art       the artwork, sent once
-//! <root>/Saves/<PC>/<game>/…                  Ludusavi's backups, mirrored
-//! <root>/Screenshots/<game>/…                 the captures, one file each
-//! ```
-//!
-//! A backup goes up as one zip (hundreds of small files would take far
-//! longer); the artwork, which barely changes and does not compress, goes
-//! next to it as files, so only new pictures are sent. Ludusavi's backups
-//! already are a zip per game. The screenshots are WebP already: a zip would
-//! save nothing and send a month again for each new capture, so they go one
-//! by one, several at a time, and only the ones not there yet.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -35,9 +17,6 @@ pub const BACKUPS_DIR: &str = "Backups";
 pub const SAVES_DIR: &str = "Saves";
 pub const CAPTURES_DIR: &str = "Screenshots";
 
-/// Ludusavi backups the mirror may delete in one go (its retention removes
-/// old ones); more means the local folder is not what it was, and nothing
-/// is deleted.
 const MAX_SAVES_DELETED: &str = "50";
 
 /// What goes up besides the library sync.
@@ -86,8 +65,6 @@ pub fn root(data: &DataPaths, app: &AppPaths, p: &SyncPrefs) -> Result<(Rclone, 
     })
 }
 
-/// The settings, when `upload` may run now (asked by the user: `manual`)
-/// and has somewhere to go.
 fn prefs_for(app: &AppPaths, upload: Upload, manual: bool) -> Result<SyncPrefs, SyncError> {
     let p = prefs::load(app).map_err(|e| SyncError::Data(format!("{e:#}")))?;
     if !upload.mode(&p).allows(manual) || !p.ready() {
@@ -96,7 +73,6 @@ fn prefs_for(app: &AppPaths, upload: Upload, manual: bool) -> Result<SyncPrefs, 
     Ok(p)
 }
 
-/// This PC's folder name in the account, fixed the first time it is asked.
 fn pc_folder(app: &AppPaths, p: &SyncPrefs) -> String {
     if !p.device_folder.is_empty() {
         return p.device_folder.clone();
@@ -121,7 +97,6 @@ fn cloud_error(e: RcloneError) -> SyncError {
     }
 }
 
-/// Keeps how `upload` went in `sync.json` (not when it was off or stopped).
 fn record(app: &AppPaths, upload: Upload, result: &Result<(), SyncError>) {
     if matches!(result, Err(SyncError::Off | SyncError::Cancelled)) {
         return;
@@ -184,7 +159,6 @@ pub fn upload_backup(data: &DataPaths, app: &AppPaths, backup: &Path, keep: u32,
     result
 }
 
-/// The artwork as the backups send it: `art/…`, `metadata-art/…` → bytes.
 fn art_files(data: &DataPaths) -> BTreeMap<String, u64> {
     let mut files = BTreeMap::new();
     for dir in ["art", "metadata-art"] {
@@ -195,14 +169,12 @@ fn art_files(data: &DataPaths) -> BTreeMap<String, u64> {
     files
 }
 
-/// Records what an upload sent; a failure only costs the green dot.
 fn keep_sent(app: &AppPaths, p: &SyncPrefs, f: impl FnOnce(&mut sent::Sent)) {
     if let Err(e) = sent::update(app, &p.destination(), f) {
         log::warn!("cloud: saving what was sent: {e:#}");
     }
 }
 
-/// Zips a stopped upload left behind (the app closed while sending).
 fn clear_stale_zips(outbox: &Path) {
     for e in fs::read_dir(outbox).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -212,7 +184,6 @@ fn clear_stale_zips(outbox: &Path) {
     }
 }
 
-/// Keeps the newest `keep` backup zips in `dest` (0: all).
 fn prune_backups(rc: &Rclone, dest: &str, keep: u32) -> Result<(), SyncError> {
     if keep == 0 {
         return Ok(());
@@ -232,9 +203,6 @@ fn prune_backups(rc: &Rclone, dest: &str, keep: u32) -> Result<(), SyncError> {
     Ok(())
 }
 
-/// The backup's Collection and app settings in one zip, with a manifest of
-/// only them: a restore of it checks what is there and leaves the artwork
-/// and the sign-ins of the PC alone.
 fn backup_zip(backup: &Path, out: &Path) -> anyhow::Result<()> {
     let mut manifest = Manifest::read(backup)?;
     let kept = |part: Part| matches!(part, Part::Collection | Part::Settings);
@@ -489,8 +457,6 @@ pub fn download_captures(
     Ok(())
 }
 
-/// Unpacks a backup zip as `into/<name>` (through `<name>.partial`, which
-/// the backup list skips).
 fn unpack_backup(zip: &Path, into: &Path, name: &str) -> anyhow::Result<()> {
     let partial: PathBuf = into.join(format!("{name}.partial"));
     let _ = fs::remove_dir_all(&partial);

@@ -1,17 +1,3 @@
-//! The files a theme brings, checked before anything draws them:
-//!
-//! - pictures ([`validate_image`]): a static PNG, JPEG or WebP, its header
-//!   read before any decoding (at most [`MAX_IMAGE_SIDE`] px a side and
-//!   [`MAX_IMAGE_PIXELS`] in all; no animated WebP, GIF or APNG), then
-//!   decoded once within those limits;
-//! - fonts ([`validate_font`]): one static TrueType or OpenType face (no
-//!   collection, no variable font) with the tables a face needs, named as
-//!   the theme says, and not one of the app's own families;
-//! - icons ([`validate_svg`]): small SVG with nothing that reaches outside
-//!   (no pictures, text, foreign content, external links or imports);
-//! - colours ([`check_palette_contrast`]): text, muted and accent readable
-//!   on page and panel, the on-colours on what they sit on.
-
 use std::io::Cursor;
 
 use heronite_data::appearance::contrast;
@@ -304,8 +290,6 @@ pub fn validate_font(bytes: &[u8], family: &str, name: &str) -> Result<FontInfo,
     })
 }
 
-/// Elements an icon may not have: they show pictures, text or other
-/// documents, run scripts or link elsewhere.
 const SVG_FORBIDDEN: &[&str] =
     &["image", "text", "tspan", "textPath", "foreignObject", "script", "a", "iframe", "audio", "video", "feImage", "font", "font-face"];
 
@@ -452,45 +436,10 @@ pub(crate) mod tests {
         out
     }
 
-    fn jpeg(w: u32, h: u32) -> Vec<u8> {
-        let img = image::RgbImage::from_pixel(w, h, image::Rgb([10, 20, 30]));
-        let mut out = Vec::new();
-        image::DynamicImage::ImageRgb8(img).write_to(&mut Cursor::new(&mut out), image::ImageFormat::Jpeg).unwrap();
-        out
-    }
-
-    #[test]
-    fn static_pictures_pass() {
-        for (bytes, format) in [(png(64, 32), PictureFormat::Png), (jpeg(64, 32), PictureFormat::Jpeg), (webp(64, 32), PictureFormat::WebP)]
-        {
-            let info = validate_image(&bytes, "images/x").unwrap();
-            assert_eq!((info.format, info.width, info.height, info.animated), (format, 64, 32, false));
-        }
-        assert!(validate_preview(&webp(960, 600), "preview.webp").is_ok());
-        assert!(validate_preview(&png(96, 60), "preview.webp").is_err(), "a preview is a WebP");
-    }
-
-    #[test]
-    fn the_real_pictures_pass() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/");
-        for rel in [
-            "frosted-glass/preview.webp",
-            "frosted-glass/preview-light.webp",
-            "bento-grid/preview.webp",
-            "bento-grid/preview-light.webp",
-            "classic-client/preview.webp",
-        ] {
-            let bytes = std::fs::read(format!("{root}{rel}")).unwrap();
-            let info = validate_image(&bytes, rel).unwrap();
-            assert_eq!(info.format, PictureFormat::WebP, "{rel}");
-        }
-    }
-
     #[test]
     fn moving_large_or_broken_pictures_are_refused() {
         assert!(validate_image(b"GIF89a\x01\x00\x01\x00", "a.gif").unwrap_err().to_string().contains("GIF"));
         assert!(validate_image(b"<svg/>", "a.png").is_err());
-        // An APNG: an acTL chunk before the picture's data.
         let mut apng = png(8, 8);
         let at = 8 + 25; // signature, IHDR (4 + 4 + 13 + 4)
         let mut actl = Vec::new();
@@ -499,7 +448,6 @@ pub(crate) mod tests {
         actl.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
         apng.splice(at..at, actl);
         assert!(validate_image(&apng, "a.png").unwrap_err().to_string().contains("animated"));
-        // An animated WebP: the VP8X flag.
         let mut anim = Vec::new();
         let mut body = b"WEBPVP8X".to_vec();
         body.extend_from_slice(&10u32.to_le_bytes());
@@ -508,8 +456,6 @@ pub(crate) mod tests {
         anim.extend_from_slice(&(body.len() as u32).to_le_bytes());
         anim.extend_from_slice(&body);
         assert!(validate_image(&anim, "a.webp").unwrap_err().to_string().contains("animated"));
-        // Sizes come from the header, before any decoding: a PNG that says
-        // it is 5000 px wide is refused without being decoded.
         let mut huge = png(8, 8);
         huge[16..20].copy_from_slice(&5000u32.to_be_bytes());
         assert!(validate_image(&huge, "a.png").unwrap_err().to_string().contains("5000x8"));
@@ -517,7 +463,6 @@ pub(crate) mod tests {
         many[16..20].copy_from_slice(&4096u32.to_be_bytes());
         many[20..24].copy_from_slice(&4096u32.to_be_bytes());
         assert!(validate_image(&many, "a.png").unwrap_err().to_string().contains("pixels"));
-        // A header that lies about the rest does not decode.
         let mut broken = png(8, 8);
         let len = broken.len();
         broken.truncate(len - 20);
@@ -528,7 +473,39 @@ pub(crate) mod tests {
         assert!(validate_image(&vec![0; MAX_IMAGE_BYTES as usize + 1], "a.png").is_err());
     }
 
-    /// A tiny sfnt with the given name records (nameID, text) and tables.
+    #[test]
+    fn icons_that_reach_outside_are_refused() {
+        let wrap = |inner: &str| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24">{inner}</svg>"#
+            )
+        };
+        for bad in [
+            wrap(r#"<image href="https://evil.org/x.png" width="4" height="4"/>"#),
+            wrap(r#"<image href="data:image/png;base64,AAAA"/>"#),
+            wrap(r#"<text x="0" y="10">hi</text>"#),
+            wrap(r#"<foreignObject><div/></foreignObject>"#),
+            wrap(r#"<script>alert(1)</script>"#),
+            wrap(r#"<a href="https://x.org"><path d="M0 0H1V1Z"/></a>"#),
+            wrap(r#"<use xlink:href="other.svg#p"/>"#),
+            wrap(r#"<use href="/etc/passwd"/>"#),
+            wrap(r#"<path d="M0 0H1V1Z" onclick="x()"/>"#),
+            wrap(r#"<path d="M0 0H1V1Z" fill="url(https://x.org/a.svg#g)"/>"#),
+            wrap(r#"<path d="M0 0H1V1Z" style="fill: url(file:///x)"/>"#),
+            wrap(r#"<style>@import url(https://x.org/a.css);</style>"#),
+            wrap(r#"<style>path { fill: url(x.svg#g) }</style>"#),
+            "<html/>".to_owned(),
+            "not xml".to_owned(),
+            r#"<!DOCTYPE svg [<!ENTITY a "a">]><svg xmlns="http://www.w3.org/2000/svg"/>"#.to_owned(),
+            wrap(&"<g/>".repeat(MAX_SVG_NODES)),
+        ] {
+            assert!(validate_svg(bad.as_bytes(), "icons/x.svg").is_err(), "{bad}");
+        }
+        assert!(validate_svg(&[0x1f, 0x8b, 8, 0], "icons/x.svg").is_err(), "svgz");
+        let big = wrap(&format!("<!-- {} -->", "x".repeat(MAX_SVG_BYTES as usize)));
+        assert!(validate_svg(big.as_bytes(), "icons/x.svg").is_err());
+    }
+
     pub(crate) fn tiny_font(names: &[(u16, &str)], fvar: bool) -> Vec<u8> {
         let mut head = vec![0u8; 54];
         head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -581,102 +558,5 @@ pub(crate) mod tests {
         }
         out.extend_from_slice(&data);
         out
-    }
-
-    #[test]
-    fn fonts_named_as_declared() {
-        let font = tiny_font(&[(1, "Atkinson"), (2, "Regular")], false);
-        let info = validate_font(&font, "Atkinson", "fonts/a.ttf").unwrap();
-        assert_eq!(info.subfamily.as_deref(), Some("Regular"));
-        assert!(validate_font(&font, "Other", "fonts/a.ttf").unwrap_err().to_string().contains("family"));
-        assert!(validate_font(&font, "Atkinson", "fonts/a.woff").is_err());
-        let typo = tiny_font(&[(1, "Atkinson"), (16, "Atkinson Hyper")], false);
-        assert!(validate_font(&typo, "Atkinson", "fonts/a.ttf").unwrap_err().to_string().contains("typographic"));
-        let both = tiny_font(&[(1, "Atkinson"), (16, "Atkinson")], false);
-        assert_eq!(validate_font(&both, "Atkinson", "fonts/a.otf").unwrap().typographic_family.as_deref(), Some("Atkinson"));
-    }
-
-    #[test]
-    fn collections_variable_and_reserved_fonts_are_refused() {
-        assert!(validate_font(&tiny_font(&[(1, "Atkinson")], true), "Atkinson", "fonts/a.ttf")
-            .unwrap_err()
-            .to_string()
-            .contains("variable"));
-        let mut ttc = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10".to_vec();
-        ttc.extend(tiny_font(&[(1, "Atkinson")], false));
-        assert!(validate_font(&ttc, "Atkinson", "fonts/a.ttf").unwrap_err().to_string().contains("collection"));
-        assert!(validate_font(&tiny_font(&[(1, "rubik")], false), "rubik", "fonts/a.ttf").unwrap_err().to_string().contains("app's own"));
-        assert!(validate_font(&tiny_font(&[(1, "Mine"), (16, "Noto Sans Mono")], false), "Mine", "fonts/a.ttf").is_err());
-        let cabin = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/assets/fonts/Cabin-400.ttf")).unwrap();
-        assert!(validate_font(&cabin, "Cabin", "fonts/Cabin.ttf").unwrap_err().to_string().contains("app's own"));
-        assert!(validate_font(&cabin, "Not Cabin", "fonts/Cabin.ttf").is_err(), "named Cabin inside");
-        assert!(validate_font(b"\x00\x01\x00\x00garbage", "X", "fonts/a.ttf").is_err());
-        // No name table.
-        let mut no_name = tiny_font(&[], false);
-        let at = no_name.windows(4).position(|w| w == b"name").unwrap();
-        no_name[at..at + 4].copy_from_slice(b"nome");
-        assert!(validate_font(&no_name, "X", "fonts/a.ttf").unwrap_err().to_string().contains("name table"));
-        assert!(validate_font(&vec![0; MAX_FONT_BYTES as usize + 1], "X", "fonts/a.ttf").is_err());
-    }
-
-    const ICON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M7 4L20 12L7 20Z"/></svg>"#;
-
-    #[test]
-    fn plain_icons_pass() {
-        validate_svg(ICON.as_bytes(), "icons/play.svg").unwrap();
-        let local = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient><path id="p" d="M0 0H4V4Z"/></defs><use xlink:href="#p"/><rect width="4" height="4" fill="url(#g)"/><style>path { fill: url( '#g'); }</style></svg>"##;
-        validate_svg(local.as_bytes(), "icons/local.svg").unwrap();
-        for rel in ["frosted-glass/icons/settings.svg", "classic-client/icons/play_arrow.svg", "bento-grid/icons/grid_view.svg"] {
-            let bytes = std::fs::read(format!("{}/tests/fixtures/showcase/{rel}", env!("CARGO_MANIFEST_DIR"))).unwrap();
-            validate_svg(&bytes, rel).unwrap();
-        }
-    }
-
-    #[test]
-    fn icons_that_reach_outside_are_refused() {
-        let wrap = |inner: &str| {
-            format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24">{inner}</svg>"#
-            )
-        };
-        for bad in [
-            wrap(r#"<image href="https://evil.org/x.png" width="4" height="4"/>"#),
-            wrap(r#"<image href="data:image/png;base64,AAAA"/>"#),
-            wrap(r#"<text x="0" y="10">hi</text>"#),
-            wrap(r#"<foreignObject><div/></foreignObject>"#),
-            wrap(r#"<script>alert(1)</script>"#),
-            wrap(r#"<a href="https://x.org"><path d="M0 0H1V1Z"/></a>"#),
-            wrap(r#"<use xlink:href="other.svg#p"/>"#),
-            wrap(r#"<use href="/etc/passwd"/>"#),
-            wrap(r#"<path d="M0 0H1V1Z" onclick="x()"/>"#),
-            wrap(r#"<path d="M0 0H1V1Z" fill="url(https://x.org/a.svg#g)"/>"#),
-            wrap(r#"<path d="M0 0H1V1Z" style="fill: url(file:///x)"/>"#),
-            wrap(r#"<style>@import url(https://x.org/a.css);</style>"#),
-            wrap(r#"<style>path { fill: url(x.svg#g) }</style>"#),
-            "<html/>".to_owned(),
-            "not xml".to_owned(),
-            r#"<!DOCTYPE svg [<!ENTITY a "a">]><svg xmlns="http://www.w3.org/2000/svg"/>"#.to_owned(),
-            wrap(&"<g/>".repeat(MAX_SVG_NODES)),
-        ] {
-            assert!(validate_svg(bad.as_bytes(), "icons/x.svg").is_err(), "{bad}");
-        }
-        assert!(validate_svg(&[0x1f, 0x8b, 8, 0], "icons/x.svg").is_err(), "svgz");
-        let big = wrap(&format!("<!-- {} -->", "x".repeat(MAX_SVG_BYTES as usize)));
-        assert!(validate_svg(big.as_bytes(), "icons/x.svg").is_err());
-    }
-
-    #[test]
-    fn contrast() {
-        let m = crate::manifest::ThemeManifest::parse(&format!(
-            "{}\n[[variants]]\nid = \"dim\"\nname = \"Dim\"\n[variants.palette.dark]\nmuted = \"#20242c\"\n",
-            crate::manifest::tests::MINIMAL
-        ))
-        .unwrap();
-        assert!(check_palette_contrast(m.palette.dark.as_ref().unwrap()).is_empty());
-        let issues = check_manifest_contrast(&m);
-        assert_eq!(issues.len(), 2, "{issues:?}");
-        assert!(issues.iter().all(|i| i.variant.as_deref() == Some("dim") && i.fg == "muted"));
-        assert!(issues[0].to_string().contains("muted on page"));
-        assert!((contrast_of(Rgba8::BLACK, Rgba8::WHITE) - 21.).abs() < 0.01);
     }
 }

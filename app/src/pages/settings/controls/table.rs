@@ -1,13 +1,3 @@
-//! The shortcuts of Settings → Controller for the tab shown: the action, the
-//! controller's buttons and the keyboard's keys. Every shortcut that can
-//! change is a chip with a chevron; a click opens its popover under it (one
-//! at a time): the screenshot's button, the button held for console mode,
-//! a key recorded in place, or only the on/off of a fixed button. A shortcut
-//! that is off is a dashed chip that says so. In "Overlay open" and
-//! "Console mode" the confirm and back rows pick which button confirms (the
-//! controller's option, as at the top of the page); "Console mode" also
-//! changes what A does on a cover (its theme's). The rest is fixed.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{AButton, ConsoleButton};
@@ -27,33 +17,20 @@ use crate::ui::controls::{button_sm, mini_checkbox, ButtonKind};
 use crate::ui::fields::{hotkey_press, needs_modifier_text, HotkeyPress};
 use crate::ui::icon;
 
-/// Widths of the controller and keyboard columns.
 const PAD_W: f32 = 236.;
 const KEY_W: f32 = 236.;
-/// Below this width the table has no columns (see [`render`]).
 const NARROW_BELOW: f32 = 720.;
-/// The popovers' width.
 const POP_W: f32 = 330.;
 
-/// A popover of the table: what it changes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Edit {
-    /// The button held with Guide for the screenshot.
     ShotButton,
-    /// The on/off of a shortcut whose button is fixed.
     Fixed(Fixed),
-    /// A keyboard shortcut, recorded in the popover.
     Key(Key),
-    /// The button held to enter console mode.
     ConsoleButton,
-    /// What console mode's A does on a cover (X does the other), from its
-    /// A row or its X row.
     ConsoleA,
     ConsoleX,
-    /// How the buttons are drawn (the top of the page).
     Glyphs,
-    /// Which button confirms, from the chip of that id (the top of the
-    /// page, a confirm or back row).
     Confirm(&'static str),
 }
 
@@ -62,7 +39,6 @@ pub(super) enum Fixed {
     Replay,
     Moment,
     Volume,
-    /// The overlay opens outside games too.
     Anywhere,
 }
 
@@ -73,15 +49,11 @@ pub(super) enum Key {
     Replay,
 }
 
-/// A row of the table.
 struct Line {
-    /// The button it lights on the drawing.
     part: Option<Part>,
-    /// The other button of a pair (LB of LB / RB): picking it lights the row too.
     also: Option<Part>,
     action: &'static str,
     note: Option<String>,
-    /// Under the action (the volume's steps).
     extra: Option<AnyElement>,
     pad: AnyElement,
     key: AnyElement,
@@ -160,14 +132,10 @@ fn keys_or(keys: &[&str]) -> Div {
     row
 }
 
-/// How a chip looks.
 #[derive(Clone, Copy, Default)]
 pub(super) struct ChipState {
-    /// Its popover is open.
     pub open: bool,
-    /// The shortcut is off.
     pub off: bool,
-    /// It waits for something (the overlay): drawn faded.
     pub waits: bool,
 }
 
@@ -417,9 +385,6 @@ fn key_chip(d: &SettingsPage, id: &'static str, key: Key, waits: bool, cx: &mut 
     with_popover(d, c, pop, cx)
 }
 
-/// The popover of a keyboard shortcut: a box that records the next keys
-/// (Esc cancels; Backspace removes the replay's), what clashes, and the
-/// key's on switch or "Remove the key".
 fn key_popover(d: &SettingsPage, key: Key, cx: &mut Context<SettingsPage>) -> Div {
     let title = match key {
         Key::Overlay => tr!("Open the overlay"),
@@ -569,9 +534,6 @@ fn fixed_popover(d: &SettingsPage, fixed: Fixed, cx: &mut Context<SettingsPage>)
     }
 }
 
-/// The popover of the screenshot's button: the buttons this system allows,
-/// X and Y off limits while the replay and the moment use them (unless the
-/// screenshot already has one), "Reset to RB" and the on switch.
 fn shot_popover(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let p = &d.overlay.prefs;
     let current = overlay::screenshot_button(p);

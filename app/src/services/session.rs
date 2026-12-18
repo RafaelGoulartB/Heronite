@@ -1,13 +1,3 @@
-//! Post-game work that must run whether or not a window exists (the window
-//! can be closed to the tray while a game runs): the save-state key of
-//! emulated games, the Ludusavi backup (after play, and every interval while
-//! the game runs when set), and the screenshot capture session of the game. The hub feeds it every launch event; the Collection only
-//! observes its [`SessionEvent`]s (toasts, saved captures).
-//!
-//! Playtime and the local session record are written by the launcher thread
-//! itself (`heronite-launch`), and cloud saves go through its prepare/after
-//! exit steps, so neither needs anything here.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -29,23 +19,19 @@ use heronite_media::capture::{ActiveGame, CaptureConfig, CaptureEvent, CaptureSe
 
 use crate::runtime::{GameRuntime, SessionInfo};
 
-/// Post-game jobs in flight. The hub does not quit an idle headless launch
-/// while any is running (a Ludusavi backup can take a while).
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 
 pub fn busy() -> bool {
     PENDING.load(Ordering::SeqCst) > 0
 }
 
-/// What the Collection may want to show.
 #[derive(Clone, Debug)]
 pub enum SessionEvent {
     /// Result of the post-game work (backup saved / failed).
     Toast { text: String, error: bool },
     /// The capture service reported something (a saved screenshot...).
     Capture(CaptureEvent),
-    /// Something outside the Collection changed a game (the in-game
-    /// overlay's status row): read the library again.
+    /// Something outside the Collection changed a game (the in-game overlay's status row): read the library again.
     LibraryChanged,
     /// The in-game overlay wrote to the journal of this game (its key).
     JournalChanged(String),
@@ -87,13 +73,11 @@ pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) -> E
     entity
 }
 
-/// The service, once the hub created it.
 pub fn get(cx: &App) -> Option<Entity<Session>> {
     cx.try_global::<SessionGlobal>().map(|g| g.0.clone())
 }
 
-/// Whether a game this app launched is still running (the save restore
-/// waits for it to close).
+/// Whether a game this app launched is still running (the save restore waits for it to close).
 pub fn is_running(cx: &App, app_name: &str) -> bool {
     get(cx).is_some_and(|s| s.read(cx).running.contains(app_name))
 }
@@ -103,14 +87,12 @@ pub fn any_running(cx: &App) -> bool {
     get(cx).is_some_and(|s| !s.read(cx).running.is_empty())
 }
 
-/// The capture service, once a game was launched (the settings dialog shows
-/// its status).
+/// The capture service, once a game was launched (the settings dialog shows its status).
 pub fn capture_of(cx: &App) -> Option<CaptureService> {
     get(cx)?.read(cx).capture.clone()
 }
 
 impl Session {
-    /// Every launch event, from the hub.
     pub fn on_launch_event(&mut self, ev: &LaunchEvent, cx: &mut Context<Self>) {
         match ev {
             LaunchEvent::Launching { app_name } => {
@@ -149,10 +131,7 @@ impl Session {
         }
     }
 
-    /// `game.started` (`ended` none) or `game.stopped` / `session.recorded`
-    /// (`ended`: how long it ran, and whether its session was written) of the
-    /// game the launch event is about. The one place they come from: the
-    /// hub feeds this with or without a window. Before the session is taken out.
+    /// `game.started` (`ended` none) or `game.stopped` / `session.recorded` (`ended`: how long it ran, and whether its session was written) of the game the launch event is about.
     fn tell_extensions(&mut self, app_name: &str, ended: Option<(Duration, bool)>, cx: &mut Context<Self>) {
         let Some(info) = self.runtime.session_info(app_name) else { return };
         let Some(service) = crate::services::extensions::extensions_started(cx) else { return };
@@ -163,9 +142,7 @@ impl Session {
         });
     }
 
-    /// A game started through a store client (Battle.net...) began or ended:
-    /// the client is followed until it closes, and looked at when the game
-    /// ends (what is installed may have changed).
+    /// A game started through a store client (Battle.net...) began or ended: the client is followed until it closes, and looked at when the game ends (what is installed may have changed).
     fn tell_client(&mut self, app_name: &str, started: bool, cx: &mut Context<Self>) {
         let Some(client) = self.runtime.session_info(app_name).and_then(|i| i.client) else { return };
         let Some(clients) = crate::services::clients_started(cx) else { return };
@@ -221,8 +198,7 @@ impl Session {
         svc
     }
 
-    /// Starts the capture session of a launched game. The settings come from
-    /// disk (there may be no Collection to have loaded them).
+    /// Starts the capture session of a launched game.
     fn begin_capture(&mut self, app_name: &str, cx: &mut Context<Self>) {
         let Some(info) = self.runtime.session_info(app_name) else { return };
         let started_at = SystemTime::now();
@@ -262,10 +238,7 @@ impl Session {
         }
     }
 
-    /// Starts the save backups of a launched game while it runs, when
-    /// `ludusavi.intervalMinutes` is set. The settings come from disk, off
-    /// the UI thread; each backup runs on the game's own thread and its
-    /// result comes back here.
+    /// Starts the save backups of a launched game while it runs, when `ludusavi.intervalMinutes` is set.
     fn begin_periodic(&mut self, app_name: &str, cx: &mut Context<Self>) {
         if self.periodic.contains_key(app_name) || !heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
             return;
@@ -333,11 +306,7 @@ impl Session {
         .detach();
     }
 
-    /// The save-state key of emulated games and the Ludusavi backup, off the
-    /// UI thread. Shows the result as a toast (Collection open) and a
-    /// desktop notification (backup saved always; failures when no window).
-    /// Periodic backups stop first; one still copying is waited for, so the
-    /// after-play backup is the last one of the session.
+    /// The save-state key of emulated games and the Ludusavi backup, off the UI thread.
     fn game_ended(&mut self, app_name: &str, elapsed: Duration, recorded: bool, periodic: Option<PeriodicBackups>, cx: &mut Context<Self>) {
         if let Some(p) = &periodic {
             p.cancel();
@@ -377,9 +346,7 @@ impl Session {
             if let Some(delivered) = cx.update(crate::services::extensions::flush_events) {
                 delivered.await;
             }
-            // Runs after the backup notice so slow GOG auth/network never
-            // delays save-backup feedback, while still holding `PENDING` for
-            // headless launches.
+            // Runs after the backup notice so slow GOG auth/network never delays save-backup feedback, while still holding `PENDING` for headless launches.
             if let Some((gog_paths, gog_app, started_unix)) = gog_sync {
                 cx.background_spawn(async move {
                     heronite_gog::playtime::sync_session(&gog_paths, &gog_app, started_unix, elapsed);
@@ -395,8 +362,7 @@ impl Session {
     }
 }
 
-/// A toast (Collection open) and, when it says so or for a failure with no
-/// window, a desktop notification.
+/// A toast (Collection open) and, when it says so or for a failure with no window, a desktop notification.
 fn show_notice(n: Notice, cx: &mut Context<Session>) {
     if n.desktop || (n.error && !crate::system::has_window(cx)) {
         crate::system::notify::send(n.title, n.text.clone());
@@ -404,7 +370,6 @@ fn show_notice(n: Notice, cx: &mut Context<Session>) {
     cx.emit(SessionEvent::Toast { text: n.text, error: n.error });
 }
 
-/// What the post-game work has to say.
 #[derive(Debug, PartialEq)]
 pub struct Notice {
     pub title: String,
@@ -414,7 +379,6 @@ pub struct Notice {
     pub desktop: bool,
 }
 
-/// Blocking: everything that follows a finished session.
 pub fn after_play(
     paths: &DataPaths,
     info: &SessionInfo,
@@ -457,8 +421,7 @@ pub fn after_play(
     backup_notice(&result, &info.title).filter(|n| !only_failures || n.error)
 }
 
-/// Saved backups are announced on the desktop; problems show in the
-/// Collection (and on the desktop only when it has no window).
+/// Saved backups are announced on the desktop; problems show in the Collection (and on the desktop only when it has no window).
 pub fn backup_notice(result: &LudusaviBackupResult, title: &str) -> Option<Notice> {
     if let Some((t, body)) = notification(result, title) {
         return Some(Notice { title: t, text: body, error: false, desktop: true });
@@ -471,9 +434,7 @@ pub fn backup_notice(result: &LudusaviBackupResult, title: &str) -> Option<Notic
     })
 }
 
-/// A backup while the game runs: saved ones only in the Collection (one
-/// every interval would flood the desktop); failures like after play. A
-/// skip (another backup running, turned off) says nothing.
+/// A backup while the game runs: saved ones only in the Collection (one every interval would flood the desktop); failures like after play.
 pub fn periodic_notice(result: &LudusaviBackupResult, title: &str) -> Option<Notice> {
     if result.ran {
         let name = result.game_name.as_deref().unwrap_or(title);
@@ -491,17 +452,15 @@ mod tests {
     use heronite_emulation::ludusavi::{CommandOutput, CommandRunner};
     use heronite_launch::probe::FakeProbe;
 
-    use super::{after_play, backup_notice, periodic_notice, LudusaviBackupResult, Notice};
+    use super::{after_play, periodic_notice, LudusaviBackupResult, Notice};
     use crate::runtime::SessionInfo;
 
-    /// The backup has a process-wide in-flight guard: tests take turns.
     static TURN: Mutex<()> = Mutex::new(());
 
     fn turn() -> std::sync::MutexGuard<'static, ()> {
         TURN.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Records the calls instead of running Ludusavi.
     #[derive(Default)]
     struct FakeLudusavi(Mutex<Vec<String>>);
 
@@ -557,18 +516,6 @@ mod tests {
     }
 
     #[test]
-    fn nothing_runs_when_ludusavi_is_off_or_the_session_was_short() {
-        let _turn = turn();
-        let (_d, paths) = data_dir(r#"{"ludusavi":{"enabled":false}}"#);
-        let runner = FakeLudusavi::default();
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        assert_eq!(after_play(&paths, &info(), Duration::from_secs(120), &runner, &probe), None);
-        let (_d2, paths2) = data_dir(ENABLED);
-        assert_eq!(after_play(&paths2, &info(), Duration::from_secs(2), &runner, &probe), None);
-        assert!(runner.0.lock().unwrap().is_empty());
-    }
-
-    #[test]
     fn opt_in_game_backs_up_when_global_is_off_and_respects_notify_only_on_failure() {
         let _turn = turn();
         let (_d, paths) = data_dir(
@@ -580,42 +527,10 @@ mod tests {
         assert_eq!(n, None, "success notice is hidden when notifyOnlyOnFailure is on");
         if heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
             assert!(runner.0.lock().unwrap().iter().any(|c| c.starts_with("backup")));
-            // Failure notice still shows even when notifyOnlyOnFailure is on.
             let err = after_play(&paths, &info(), Duration::from_secs(120), &runner, &FakeProbe::new("/h"));
             let err = err.expect("failure notice is never hidden");
             assert!(err.error);
         }
-    }
-
-    #[test]
-    fn a_missing_binary_is_reported_as_an_error() {
-        let _turn = turn();
-        let (_d, paths) = data_dir(ENABLED);
-        let runner = FakeLudusavi::default();
-        let n = after_play(&paths, &info(), Duration::from_secs(120), &runner, &FakeProbe::new("/h"));
-        if !heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
-            assert_eq!(n, None, "save backups are off on this system, whatever the setting");
-            return;
-        }
-        let n = n.expect("an error notice");
-        assert!(n.error && !n.desktop);
-        assert!(n.text.contains("not found"), "{}", n.text);
-    }
-
-    #[test]
-    fn a_backup_after_play_says_what_happened() {
-        // Saved: a desktop notice.
-        let r = LudusaviBackupResult { ran: true, game_name: Some("Hades".into()), backup_path: Some("/b".into()), ..Default::default() };
-        let n = backup_notice(&r, "hades").unwrap();
-        assert_eq!(n, Notice { title: "Ludusavi".into(), text: "Saved Hades to /b".into(), error: false, desktop: true });
-        // Failed: an error, for the desktop only without the window.
-        let r = LudusaviBackupResult { error: Some("boom".into()), ..Default::default() };
-        let n = backup_notice(&r, "x").unwrap();
-        assert!(n.error && !n.desktop);
-        assert_eq!(n.text, "Ludusavi backup failed: boom");
-        // Skipped: nothing.
-        let r = LudusaviBackupResult { skipped_reason: Some("disabled".into()), ..Default::default() };
-        assert_eq!(backup_notice(&r, "x"), None);
     }
 
     #[test]

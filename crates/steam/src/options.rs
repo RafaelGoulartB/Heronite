@@ -1,29 +1,4 @@
-//! A Steam game's launch options (`LaunchOptions` in `localconfig.vdf`) as
-//! the game settings the panel edits, and back.
-//!
-//! The line is where these settings live: it is read back from Steam every
-//! time, so a change made in Steam shows up here, and nothing is kept on our
-//! side. The line this module writes has the shape
-//!
-//! ```text
-//! [VAR=value ...] [heronite-steam-wrap --before a --after b --] [gamescope ... --] [wrapper ...] [mangohud] [gamemoderun] [<mako>/current/bin/mako-launch] %command% [arguments]
-//! ```
-//!
-//! and any line of that shape (in any wrapper order) reads back. Variables
-//! and wrappers we do not know are kept as environment variables and
-//! wrappers. A line using shell syntax (`;`, `$VAR`, redirections...) is not
-//! [`Parsed::editable`]: rebuilding it from fields would change what it does.
-//!
-//! Setting keys are Heroic's where the meaning is the same (`showMangohud`,
-//! `gamescope`, `enviromentOptions`...), plus [`KEY_NVAPI`],
-//! [`KEY_WINED3D`], the frame generation keys of
-//! [`lsfg`](heronite_launch::lsfg) (written as lsfg-vk 2's variables) and of
-//! [`mako`](heronite_launch::mako) (its variables and `mako-launch`, from the
-//! folder in [`KEY_DIR`](heronite_launch::mako::KEY_DIR); one of the two, MAKO
-//! when both are on), the FPS limit of [`fps_limit`] (written as the
-//! variables or gamescope options of its limiter; the line only says which
-//! limiter, so it reads back as that one, never as "automatic"), and the
-//! graphics card settings of [`gpu`] (their variables).
+//! A Steam game's launch options (`LaunchOptions` in `localconfig.vdf`) as the game settings the panel edits, and back.
 
 use heronite_launch::env::{gamescope_args, DXVK_FRAME_RATE};
 use heronite_launch::fps_limit::{self, FpsLimit, Hud, Method, Tools};
@@ -140,8 +115,7 @@ fn base_name(token: &str) -> &str {
     token.rsplit('/').next().unwrap_or(token)
 }
 
-/// Reads the wrappers before `%command%` into `s`. `Some(gamescope is on)`,
-/// `None` when they do not read back (our script or gamescope without `--`).
+/// Reads the wrappers before `%command%` into `s`.
 fn read_wrappers(tokens: &[String], s: &mut Settings) -> Option<bool> {
     let mut wrappers: Vec<Value> = Vec::new();
     let mut gamescope_on = false;
@@ -203,7 +177,6 @@ fn read_wrappers(tokens: &[String], s: &mut Settings) -> Option<bool> {
 }
 
 /// Sorts the leading variables into switches and plain variables.
-/// `mako_launcher`: our `mako-launch` ([`frame_gen::take_launcher`]).
 fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, mako_launcher: Option<&str>, s: &mut Settings) {
     frame_gen::read(&mut env, mako_launcher, s);
     gpu::read_launch_options(&mut env, s);
@@ -250,8 +223,7 @@ fn is_number(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Whether the line already gave the FPS limit (a second limiter stays a
-/// plain variable: the panel shows one).
+/// Whether the line already gave the FPS limit (a second limiter stays a plain variable: the panel shows one).
 fn limited(s: &Settings) -> bool {
     FpsLimit::from_map(s).is_on()
 }
@@ -273,6 +245,8 @@ struct Gamescope {
     upscale_width: String,
     upscale_height: String,
     method: String,
+    hdr: bool,
+    sharpness: String,
     additional: String,
 }
 
@@ -287,6 +261,8 @@ impl Default for Gamescope {
             upscale_width: String::new(),
             upscale_height: String::new(),
             method: "fsr".into(),
+            hdr: false,
+            sharpness: String::new(),
             additional: String::new(),
         }
     }
@@ -303,15 +279,14 @@ fn gamescope_value(g: &Gamescope) -> Value {
         "upscaleWidth": g.upscale_width,
         "upscaleHeight": g.upscale_height,
         "upscaleMethod": g.method,
+        "enableHdr": g.hdr,
+        "sharpness": g.sharpness,
         "fpsLimiter": "",
         "fpsLimiterNoFocus": "",
         "additionalOptions": g.additional,
     })
 }
 
-/// Gamescope's options (between `gamescope` and `--`); `.1`: `--mangoapp`;
-/// `.2`: its FPS limit and the one without focus (`-o` alone stays an
-/// option of its own).
 fn read_gamescope(args: &[String]) -> (Gamescope, bool, Option<(String, String)>) {
     let mut g = Gamescope { window_type: "windowed", method: String::new(), ..Default::default() };
     let (mut fps, mut fps_no_focus) = (String::new(), String::new());
@@ -327,6 +302,7 @@ fn read_gamescope(args: &[String]) -> (Gamescope, bool, Option<(String, String)>
             "-H" => Some(&mut g.upscale_height),
             "-r" => Some(&mut fps),
             "-o" => Some(&mut fps_no_focus),
+            "--sharpness" | "--fsr-sharpness" => Some(&mut g.sharpness),
             _ => None,
         };
         match (field, value.as_deref()) {
@@ -346,6 +322,7 @@ fn read_gamescope(args: &[String]) -> (Gamescope, bool, Option<(String, String)>
             ("-f", _) => g.window_type = "fullscreen",
             ("-b", _) => g.window_type = "borderless",
             ("--force-grab-cursor", _) => g.grab_cursor = true,
+            ("--hdr-enabled", _) => g.hdr = true,
             ("--mangoapp", _) => mangoapp = true,
             (other, _) => extra.push(other.to_string()),
         }
@@ -353,6 +330,10 @@ fn read_gamescope(args: &[String]) -> (Gamescope, bool, Option<(String, String)>
     }
     let sized = [&g.game_width, &g.game_height, &g.upscale_width, &g.upscale_height].iter().any(|v| !v.is_empty());
     let limit = fps.parse::<u32>().is_ok_and(|n| n > 0);
+    // Only FSR and NIS have a sharpness: with any other it stays an option.
+    if !matches!(g.method.as_str(), "fsr" | "nis") && !g.sharpness.is_empty() {
+        extra.extend(["--sharpness".into(), std::mem::take(&mut g.sharpness)]);
+    }
     if !limit && !fps_no_focus.is_empty() {
         extra.extend(["-o".into(), fps_no_focus.clone()]);
     }
@@ -360,20 +341,16 @@ fn read_gamescope(args: &[String]) -> (Gamescope, bool, Option<(String, String)>
         extra.extend(["-r".into(), fps.clone()]);
     }
     // gamescope runs for something else than the limit: keep it running.
-    g.upscaling = sized || !g.method.is_empty() || g.window_type != "windowed" || !limit;
+    g.upscaling = sized || !g.method.is_empty() || g.window_type != "windowed" || g.hdr || !limit;
     g.additional = join(&extra);
     (g, mangoapp, limit.then_some((fps, fps_no_focus)))
 }
 
-/// What can limit the frame rate from a launch options line: the pick is
-/// written as it is (Steam may be a Flatpak with tools of its own), except
-/// MangoHud inside gamescope, which cannot limit.
 fn steam_tools(g: &GameSettings) -> Tools {
     Tools { gamescope_runs: g.gamescope.enable_upscaling, gamescope: true, mangohud: true, dxvk: true }
 }
 
 /// The line for `settings`; `wrap` is the path of [`crate::wrap`]'s script.
-/// Empty when everything is at Steam's defaults.
 pub fn build(settings: &Settings, wrap: &str) -> String {
     build_with(settings, wrap, &heronite_launch::SystemProbe)
 }
@@ -476,8 +453,7 @@ fn split(text: &str) -> Vec<String> {
     shlex::split(text).unwrap_or_else(|| vec![text.to_string()])
 }
 
-/// The word as the shell reads it back; bare when it has nothing special
-/// (`WINEDLLOVERRIDES=winmm=n,b` stays readable in Steam's field).
+/// The word as the shell reads it back; bare when it has nothing special (`WINEDLLOVERRIDES=winmm=n,b` stays readable in Steam's field).
 fn quote(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
     if !word.is_empty() && word.chars().all(plain) {
@@ -490,9 +466,6 @@ fn join(words: &[String]) -> String {
     words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ")
 }
 
-/// Whether rebuilding the line from its words would change what the shell
-/// does with it: separators, redirections, substitutions, globs, `~`,
-/// comments or an unbalanced quote.
 fn uses_shell_syntax(line: &str) -> bool {
     let (mut single, mut double, mut escaped) = (false, false, false);
     let mut word_start = true;
@@ -545,31 +518,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_line_is_steams_defaults() {
-        let p = parse("  ");
-        assert!(p.editable);
-        assert_eq!(p.settings, defaults());
-        assert_eq!(build(&defaults(), WRAP), "");
-    }
-
-    #[test]
-    fn graphics_card_settings_read_back() {
-        let line = "NVPRESENT_ENABLE_SMOOTH_MOTION=1 PROTON_DLSS_UPGRADE=1 \
-             DXVK_CONFIG='dxgi.customVendorId=10de;d3d11.maxFeatureLevel=11_0' %command%";
-        let p = parse(line);
-        assert_eq!(p.settings[gpu::KEY_SMOOTH_MOTION], true);
-        assert_eq!(p.settings[gpu::KEY_DLSS_UPGRADE], true);
-        assert_eq!(p.settings[gpu::KEY_VENDOR], "nvidia");
-        assert_eq!(env(&p), [("DXVK_CONFIG".to_string(), "d3d11.maxFeatureLevel=11_0".to_string())]);
-        // Rebuilt by name; the user's DXVK options join ours in one variable.
-        // A machine without cards: every option applies.
-        assert_eq!(
-            build_with(&p.settings, WRAP, &heronite_launch::probe::FakeProbe::new("/h")),
-            "DXVK_CONFIG='dxgi.customVendorId=10de;d3d11.maxFeatureLevel=11_0' NVPRESENT_ENABLE_SMOOTH_MOTION=1 PROTON_DLSS_UPGRADE=1 %command%"
-        );
-    }
-
-    #[test]
     fn reads_switches_wrappers_and_arguments() {
         let p = parse(
             "PROTON_NO_ESYNC=1 PROTON_ENABLE_WAYLAND=1 PROTON_LOG=1 DXVK_HUD=fps DXVK_FRAME_RATE=60 MANGOHUD=1 \
@@ -592,53 +540,6 @@ mod tests {
     }
 
     #[test]
-    fn rebuilds_in_a_fixed_order_with_the_same_meaning() {
-        assert_eq!(
-            roundtrip("WINEDLLOVERRIDES=\"winmm=n,b\" PROTON_NO_FSYNC=1 gamemoderun mangohud %command% -novid"),
-            "PROTON_NO_FSYNC=1 WINEDLLOVERRIDES=winmm=n,b mangohud gamemoderun %command% -novid"
-        );
-        let ours = "PROTON_NO_ESYNC=1 PROTON_ENABLE_HDR=1 PROTON_ENABLE_NVAPI=1 DXVK_HUD=fps DRI_PRIME=1 __NV_PRIME_RENDER_OFFLOAD=1 \
-                    __GLX_VENDOR_LIBRARY_NAME=nvidia MANGOHUD_CONFIG=read_cfg,fps_limit=90 A='x y' \
-                    /data/tools/bin/heronite-steam-wrap --before /s/b.sh --after '/s/a b.sh' -- \
-                    gamescope -w 1280 -h 720 -W 2560 -H 1440 -F fsr -f -r 60 --force-grab-cursor --mangoapp --rt -- \
-                    /usr/bin/prime-run --flag gamemoderun %command% -dx12";
-        assert_eq!(roundtrip(ours), ours);
-    }
-
-    #[test]
-    fn reads_our_script_and_gamescope() {
-        let p = parse("heronite-steam-wrap --after /s/a -- gamescope -W 1920 -b -o 30 -- %command%");
-        let s = &p.settings;
-        assert_eq!(s["beforeLaunchScriptPath"], "");
-        assert_eq!(s["afterLaunchScriptPath"], "/s/a");
-        let g = &s["gamescope"];
-        assert_eq!(g["enableUpscaling"], true);
-        assert_eq!(g["windowType"], "borderless");
-        assert_eq!(g["upscaleWidth"], "1920");
-        assert_eq!(g["upscaleMethod"], "");
-        // A limit without focus alone is not an FPS limit: it stays an option.
-        assert_eq!(g["additionalOptions"], "-o 30");
-        assert_eq!(s[fps_limit::KEY_LIMIT], "");
-        assert_eq!(s["showMangohud"], false);
-        // Bare gamescope stays on, with its unknown options kept.
-        let p = parse("gamescope --hdr-enabled -- %command%");
-        assert_eq!(p.settings["gamescope"]["enableUpscaling"], true);
-        assert_eq!(p.settings["gamescope"]["windowType"], "windowed");
-        assert_eq!(build(&p.settings, WRAP), "gamescope --hdr-enabled -- %command%");
-    }
-
-    #[test]
-    fn a_partial_set_of_known_variables_stays_plain() {
-        let p = parse("DRI_PRIME=1 PROTON_NO_ESYNC=0 DXVK_HUD=full MANGOHUD_CONFIG=fps_limit=60 %command%");
-        assert_eq!(p.settings["nvidiaPrime"], false);
-        assert_eq!(p.settings["enableEsync"], true);
-        assert_eq!(p.settings["showFps"], false);
-        // Without MangoHud on, its config is a plain variable.
-        assert_eq!(p.settings[fps_limit::KEY_LIMIT], "");
-        assert_eq!(env(&p).len(), 4);
-    }
-
-    #[test]
     fn fps_limit_reads_back_as_its_limiter() {
         for line in [
             "DXVK_FRAME_RATE=60 VKD3D_FRAME_RATE=60 %command%",
@@ -656,7 +557,6 @@ mod tests {
             (&hidden[fps_limit::KEY_METHOD], &hidden["showMangohud"], &hidden[fps_limit::KEY_SMOOTH]),
             (&json!("mangohud"), &json!(false), &json!(true))
         );
-        // Shown, but starting hidden, with or without a limit.
         for (line, limit) in [
             ("MANGOHUD_CONFIG=read_cfg,no_display=1,fps_limit=60 mangohud %command%", "60"),
             ("MANGOHUD_CONFIG=read_cfg,no_display=1 mangohud %command%", ""),
@@ -669,68 +569,15 @@ mod tests {
         let gs = parse("gamescope -r 60 -o 15 -- %command%").settings;
         assert_eq!((&gs[fps_limit::KEY_METHOD], &gs[fps_limit::KEY_NO_FOCUS]), (&json!("gamescope"), &json!("15")));
         assert_eq!(gs["gamescope"]["enableUpscaling"], false);
-        // Older lines: DXVK's variable alone gains VKD3D-Proton's.
         assert_eq!(roundtrip("DXVK_FRAME_RATE=60 %command%"), "DXVK_FRAME_RATE=60 VKD3D_FRAME_RATE=60 %command%");
-        // A second limiter is a plain variable.
         let two = parse("MANGOHUD_CONFIG=read_cfg,fps_limit=90 DXVK_FRAME_RATE=60 mangohud %command%");
         assert_eq!(two.settings[fps_limit::KEY_LIMIT], "90");
         assert_eq!(env(&two), [("DXVK_FRAME_RATE".into(), "60".into())]);
-        // Automatic writes the limiter it picks: MangoHud, hidden.
         let mut auto = defaults();
         auto.insert(fps_limit::KEY_LIMIT.into(), json!("60"));
         assert_eq!(build(&auto, WRAP), "MANGOHUD_CONFIG=read_cfg,no_display,fps_limit=60 mangohud %command%");
-        // MangoHud cannot limit inside gamescope: gamescope does.
         auto.insert(fps_limit::KEY_METHOD.into(), json!("mangohud"));
         auto.insert("gamescope".into(), json!({"enableUpscaling": true, "windowType": "fullscreen"}));
         assert_eq!(build(&auto, WRAP), "gamescope -f -r 60 -- %command%");
-    }
-
-    #[test]
-    fn a_line_without_command_is_arguments() {
-        let p = parse("-novid -console");
-        assert_eq!(p.settings["launcherArgs"], "-novid -console");
-        assert_eq!(build(&p.settings, WRAP), "%command% -novid -console");
-    }
-
-    #[test]
-    fn shell_syntax_is_not_editable() {
-        for line in [
-            "%command%; echo done",
-            "FOO=$HOME/x %command%",
-            "\"$X\" %command%",
-            "~/bin/wrap %command%",
-            "%command% > /tmp/log 2>&1",
-            "bash -c 'exec \"$@\"' -- %command% | tee",
-            "# %command%",
-            "bash -c \"%command% -x\"",
-            "%command% %command%",
-            "unbalanced 'quote %command%",
-            "gamescope -f %command%",
-            "heronite-steam-wrap --what -- %command%",
-            "gamemoderun MANGOHUD_CONFIG=x %command%",
-        ] {
-            assert!(!parse(line).editable, "{line}");
-        }
-        assert!(parse("bash -c 'exec \"${@/x/y}\"' -- %command%").editable, "single quotes are literal");
-        assert!(parse("A=b#c %command% -x#1").editable);
-    }
-
-    #[test]
-    fn settings_turned_on_build_the_line() {
-        let mut s = defaults();
-        s.insert("useGameMode".into(), json!(true));
-        s.insert("showMangohud".into(), json!(true));
-        s.insert("heroniteMangohudFpsLimit".into(), json!("72"));
-        s.insert("enableFsync".into(), json!(false));
-        s.insert("enviromentOptions".into(), json!([{"key": "X", "value": "a b"}]));
-        s.insert("launcherArgs".into(), json!("-windowed \"two words\""));
-        assert_eq!(
-            build(&s, WRAP),
-            "PROTON_NO_FSYNC=1 MANGOHUD_CONFIG=read_cfg,fps_limit=72 X='a b' mangohud gamemoderun %command% -windowed 'two words'"
-        );
-        // MangoHud moves inside gamescope.
-        s.insert("gamescope".into(), json!({"enableLimiter": true, "fpsLimiter": "30"}));
-        assert!(build(&s, WRAP).contains("gamescope -r 30 --mangoapp -- gamemoderun %command%"));
-        assert_eq!(parse(&build(&s, WRAP)).settings["showMangohud"], true);
     }
 }

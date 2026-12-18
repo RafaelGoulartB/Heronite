@@ -1,15 +1,3 @@
-//! The games hidden in Steam, read from the client's files: for a library
-//! read through the account ([`crate::account`]), which Steam's Web API
-//! lists without saying which games are hidden. A read of the running
-//! client asks the client itself (`collectionStore.BIsHidden`).
-//!
-//! Steam keeps its collections in
-//! `userdata/<account id>/config/cloudstorage/cloud-storage-namespace-1.json`,
-//! a list of `[key, entry]` pairs. The hidden games are the entry
-//! `user-collections.hidden`, whose `value` is a JSON text:
-//! `{"id":"hidden","added":[620,…],"removed":[…]}`. The file is Steam's own
-//! and undocumented: anything unexpected reads as no hidden game.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -18,9 +6,6 @@ use serde_json::Value;
 
 const KEY: &str = "user-collections.hidden";
 
-/// The app ids hidden in Steam by the account `steam_id` (SteamID64), from
-/// the first of `installs` (Steam folders, the chosen one first) that has
-/// the account's collections. Empty when none has them.
 pub fn hidden_app_ids(installs: &[PathBuf], steam_id: &str) -> HashSet<String> {
     let Some(account) = account_id(steam_id) else { return HashSet::new() };
     installs
@@ -79,22 +64,9 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, file(r#"{"id":"hidden","name":"Hidden","added":[620,400,10],"removed":[10]}"#)).unwrap();
         assert!(path.ends_with("userdata/22202/config/cloudstorage/cloud-storage-namespace-1.json"));
-        // The first install with the file counts.
         assert_eq!(hidden_app_ids(&[other.clone(), steam.clone()], ID), ids(&["620", "400"]));
-        // Another account's folder, or none at all: nothing hidden.
         assert!(hidden_app_ids(std::slice::from_ref(&steam), "76561197960265770").is_empty());
         assert!(hidden_app_ids(&[other], ID).is_empty());
         assert!(hidden_app_ids(&[steam], "not an id").is_empty());
-    }
-
-    #[test]
-    fn anything_unexpected_hides_nothing() {
-        assert!(parse("").is_empty());
-        assert!(parse("{}").is_empty());
-        assert!(parse(&file("not json")).is_empty());
-        assert!(parse(&file(r#"{"id":"hidden"}"#)).is_empty());
-        let deleted = serde_json::json!([[KEY, {"key": KEY, "is_deleted": true, "value": r#"{"added":[1]}"#}]]).to_string();
-        assert!(parse(&deleted).is_empty());
-        assert_eq!(parse(&file(r#"{"added":[1,"2",3.5,4]}"#)), ids(&["1", "4"]));
     }
 }

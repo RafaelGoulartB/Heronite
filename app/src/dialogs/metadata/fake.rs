@@ -1,21 +1,3 @@
-//! A made-up preview for `HERONITE_DEBUG_DIALOG=metadata:<state>`: nothing
-//! is asked or written. `fake` (and `change`, with "Change" open): IGDB
-//! pinned, Steam found by its id, Lutris found another game (left out), the
-//! store not for this game, a fallback source not asked (the others found
-//! the game), genres locked and the release date picked from Steam;
-//! `fallback`: as `fake`, with that source asked and found by its title
-//! ([`FALLBACK`], a made-up extension id: not in the registry, so it shows
-//! by its id and cannot be searched); `emulated`: as `fake` for an
-//! emulated game, Steam not for it, the LaunchBox Games Database found
-//! by the dump's name on its platform and libretro-thumbnails (a pictures
-//! source: no match to show) giving its box art; `none`: no source found the
-//! game; `offline`: none could be reached; `nokey`: as `fake`, without an
-//! IGDB key; `covers`: as `fake`, scrolled to the cover rows. SteamGridDB
-//! gives a cover of each shape. The pictures are covers the Collection
-//! already has. `link` (and `link-change`, with "Change" open on Steam):
-//! a game that is not on Steam, which Steam can be linked to ("Not linked");
-//! `linked`: the same game, linked to a Steam page by the user.
-
 use heronite_data::collection::Game;
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
@@ -23,7 +5,6 @@ use heronite_metadata::service::SourceSearch;
 use heronite_metadata::{MatchChoice, MatchedBy, MetadataCandidate, MetadataPreview, NotAsked, SourceAnswer, SourceHit, SourceState};
 use indexmap::IndexMap;
 
-/// The made-up fallback source of the made-up states.
 const FALLBACK: &str = "novels";
 
 pub(super) struct FakePreview {
@@ -154,7 +135,15 @@ impl FakePreview {
                 SourceState { source: "igdb".into(), answer: found(&candidates[0], true) },
                 SourceState { source: "steam".into(), answer: found(&candidates[1], true) },
                 SourceState { source: "lutris".into(), answer: found(&candidates[3], false) },
-                SourceState { source: "store".into(), answer: SourceAnswer::NotAsked { why: NotAsked::NotForThisGame } },
+                // The game's own store entry, as the real one answers: always this game.
+                SourceState {
+                    source: "store".into(),
+                    answer: SourceAnswer::Found {
+                        hit: self.candidate("store", t, "2004-11-17", MatchedBy::Game, &game.app_name, |_| {}).hit(),
+                        pinned: false,
+                        used: true,
+                    },
+                },
                 SourceState {
                     source: FALLBACK.into(),
                     answer: match candidates.get(4).filter(|c| c.source == FALLBACK) {
@@ -162,6 +151,8 @@ impl FakePreview {
                         None => SourceAnswer::NotAsked { why: NotAsked::Fallback },
                     },
                 },
+                // A pictures source the user can pick a game in: its row, to change or unlink it.
+                SourceState { source: "steamgriddb".into(), answer: found(&candidates[2], true) },
                 SourceState {
                     source: "launchbox".into(),
                     answer: match candidates.iter().find(|c| c.source == "launchbox") {
@@ -267,8 +258,6 @@ impl FakePreview {
         }
     }
 
-    /// Steam's hits: a cover each, no year (the store search gives none), the first
-    /// named by a typed address or app id.
     fn search_steam(&self, query: &str) -> SourceSearch {
         let hit = |i: usize, id: &str, title: String, year: Option<i32>| {
             let h = SourceHit {

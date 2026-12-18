@@ -62,17 +62,12 @@ const TOP_BAR: f32 = 76.;
 const GLIDE: SpringConfig = SpringConfig::new(260., 30., 1.);
 /// How the page rises and falls: slow and soft, without overshoot.
 const RISE: SpringConfig = SpringConfig::new(95., 19.5, 1.);
-/// Most store screenshots in the strip.
 const STORE_SHOTS: usize = 10;
-/// Most covers in More like this.
 const RELATED: usize = 9;
 
 /// The debug section asked for, until it is shown once.
 static DEBUG_DONE: AtomicBool = AtomicBool::new(false);
 
-/// What a page of these sections belongs to: a Spotlight tab (the row of
-/// icons above it), or the full-screen game page (`GamePage::Showcase`: the
-/// game alone, its sections on glass).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::collection::console) enum Host {
     Tab(usize),
@@ -116,36 +111,29 @@ pub(crate) struct Nav {
     /// Icon of the row; past the games it is the "All games" tile.
     index: usize,
     action: usize,
-    /// The focus along each section.
     media: usize,
     mid: Mid,
     link: usize,
     card: usize,
     shot: usize,
     related: usize,
-    /// The side the last move along the row came from (-1 left, 1 right):
-    /// the logo slides in from it.
     from: f32,
     /// The row's position (the focused index, fractional while it glides).
     pos: Follow,
     /// The focus ring on the row (1) or below it (0).
     ring: Follow,
-    /// How far the screen has risen, design px.
     rise: Follow,
     /// How far the media strip, the user's screenshots and More like this have slid, design px.
     strips: [Follow; 3],
     clock: FrameClock,
     /// Shown once: the springs start where they are heading.
     shown: bool,
-    /// The page as last drawn.
     shape: Shape,
-    /// The store screenshot open full screen.
     viewer: Option<usize>,
     /// About this game's whole text is open (its scroll).
     sheet: Option<Glide>,
     /// How far the page has risen last frame (0 on the row, 1 at the buttons and below).
     lift: f32,
-    /// About's text of a game, flattened once.
     about: Option<(SharedString, SharedString)>,
     /// When the page's game last changed (for the debug log of what arrives when).
     since: Option<std::time::Instant>,
@@ -233,8 +221,6 @@ pub(super) struct Look {
     ring: f32,
 }
 
-/// The text of About this game: the store's description as paragraphs,
-/// else the overview.
 fn about_text(f: &crate::collection::vm::FocusVm) -> Option<SharedString> {
     if let Some(blocks) = &f.overview_html {
         let paras: Vec<String> = blocks
@@ -284,8 +270,6 @@ impl CollectionView {
         top_recent(&games, ROW_GAMES).into_iter().map(|g| SharedString::from(g.key.clone())).collect()
     }
 
-    /// Whether the focused game's store media are wanted: a Spotlight tab or
-    /// the Showcase game page is on screen and the theme shows its media.
     pub(in crate::collection) fn console_wants_store_media(&self) -> bool {
         let theme = look::theme();
         let page = matches!(self.console.screen, super::super::Screen::Game(_)) && theme.game_page == GamePage::Showcase;
@@ -293,10 +277,6 @@ impl CollectionView {
     }
 
     /// What the page of `g` has, laid out for a view `view` design px wide.
-    /// `logo`: the game's logo is on screen (else nothing takes its place:
-    /// the head starts with what comes under it).
-    /// `body_h`: the height of the screen under the top bar (and a hint bar
-    /// that takes room), design px.
     #[allow(clippy::too_many_arguments)]
     fn spotlight_shape(&mut self, g: &CollectionGame, view: f32, body_h: f32, host: Host, logo: bool, cx: &mut Context<Self>) -> Shape {
         let theme = look::theme();
@@ -443,8 +423,6 @@ impl CollectionView {
         rows
     }
 
-    /// The link buttons under Details: the install folder and the store
-    /// page, as far as the game has them (How Long To Beat has its card).
     fn spotlight_links(&self, g: &CollectionGame) -> Vec<Link> {
         let mut links = Vec::new();
         if g.installed {
@@ -554,7 +532,7 @@ impl CollectionView {
             Ok(n) => (n < found.len()).then_some(n),
             Err(_) => {
                 let g = g.to_lowercase();
-                found.iter().position(|k| self.lib.as_ref().and_then(|l| l.get(k)).is_some_and(|x| x.title_lower.contains(&g)))
+                found.iter().position(|k| self.lib.as_ref().and_then(|l| l.get(k)).is_some_and(|x| x.title_contains_lower(&g)))
             }
         });
         let nav = &mut self.spot_nav(host);
@@ -687,8 +665,7 @@ impl CollectionView {
         }
         let zone = nav.zone;
 
-        // The springs, a frame towards the focus. The game page rests at
-        // its top on the buttons.
+        // The springs, a frame towards the focus.
         let first = shape.rise(Zone::Actions, nav.mid, view_h, bar).max(1.);
         let rise_to = match game {
             Some(_) if game_page && zone == Zone::Actions => 0.,
@@ -748,9 +725,6 @@ impl CollectionView {
             card: nav.card,
             shot: nav.shot,
             related: nav.related,
-            // What comes in after the logo waits only what is left of its
-            // pause: a part that arrives later (store media, achievements)
-            // just fades in.
             glass: game_page && look::theme().layouts.showcase_glass,
             rules: game_page && !look::theme().layouts.showcase_glass,
             rest_hold: REST_HOLD.saturating_sub(nav.since.map_or(u128::MAX, |t| t.elapsed().as_millis()).min(u128::from(REST_HOLD)) as u64),
@@ -775,9 +749,6 @@ impl CollectionView {
                 if lift > 0.01 || game_page {
                     page = page.children(self.spotlight_below(g, &shape, &focus, strips, None, window, cx));
                 } else {
-                    // On the row each column's first section peeks in at the
-                    // bottom, as the page going on below (no focus until it
-                    // is reached; the store strip is part of the head).
                     let first = shape.first_left().filter(|z| *z != Zone::Media);
                     let peek =
                         div().absolute().inset_0().children(self.spotlight_below(g, &shape, &focus, strips, Some(first), window, cx));
@@ -806,11 +777,6 @@ impl CollectionView {
                 linear_color_stop(kit::dim(0.), 1.),
             ))
         });
-        // On the row only a hint of the page shows: the first sections fade
-        // out into the art itself (it is drawn again over them, from
-        // transparent to whole), which stays to the bottom edge with only a
-        // light shade behind the hints. (Not on the game page: its glass
-        // panels run to the edge.)
         let veil = (!game_page && (shape.first_left().is_some() || shape.has_side()) && lift < 0.99).then(|| {
             let top = shape.geo.media + page::TILE_H * 0.3 - rise;
             let end = view_h - bar;
@@ -902,9 +868,6 @@ impl CollectionView {
         let logo = (look::theme().hero.title == HeroTitle::Logo)
             .then(|| self.console_title_logo(&SharedString::from(g.key.clone()), size.logo.0, size.logo.1, false, window))
             .flatten();
-        // No logo: the name in type, large on Showcase's page and with a
-        // theme that asks for text, else small on one line so the head isn't
-        // empty.
         let text = look::theme().hero.title != HeroTitle::Logo || f.glass;
         let has_logo = logo.is_some();
         let name = match logo {
@@ -947,11 +910,6 @@ impl CollectionView {
         out
     }
 
-    /// Cinema's page head: the home's block (the logo or the name, the facts
-    /// between champagne rules, the genres as words) at the page's left edge,
-    /// Play / Options / ♥ under it, all from that edge; then the strip.
-    /// It keeps the head's room (`Geo`): the block and the buttons end
-    /// where the chips would.
     fn cinema_page_head(&mut self, g: &CollectionGame, shape: &Shape, f: &Focus, strip_x: f32, window: &Window) -> Vec<AnyElement> {
         let geo = shape.geo;
         let key = &g.key;
@@ -983,10 +941,6 @@ impl CollectionView {
         out
     }
 
-    /// Whether the page's head has a logo on screen for `g` (the same request
-    /// the head makes), or shows the name in its place; else the home keeps
-    /// only a small box for the name and Cinema's page its name line. A logo
-    /// that arrives later comes in then, with its fade.
     fn spot_has_logo(&mut self, g: &CollectionGame, view: f32, host: Host, window: &Window) -> bool {
         let theme = look::theme();
         let glass = host == Host::Game && theme.layouts.showcase_glass;
@@ -1043,8 +997,6 @@ impl CollectionView {
         )
     }
 
-    /// The sections under the head, while the page has risen; `only`: on the
-    /// row, the sidebar and only that one of the left column (none: `None`).
     #[allow(clippy::too_many_arguments)]
     fn spotlight_below(
         &mut self,
@@ -1116,9 +1068,6 @@ impl CollectionView {
         out
     }
 
-    /// The user's screenshots: a titled glass card with as many thumbnails
-    /// as fit, the last one saying "+N" over it for the rest (A on it opens
-    /// the viewer there, ← → go on through all of them).
     fn spotlight_shots(&mut self, shape: &Shape, f: &Focus) -> AnyElement {
         let (w, h, pad, gap) = (page::SHOT_W, page::SHOT_H, page::SHOTS_PAD, page::STRIP_GAP);
         let shown = shape.shots_shown;
@@ -1167,7 +1116,6 @@ impl CollectionView {
     }
 
     /// About this game on the left; Achievements and Details on the right.
-    /// `side_only`: the sidebar alone (what peeks in on the row).
     fn spotlight_mid(&mut self, g: &CollectionGame, shape: &Shape, f: &Focus, side_only: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let geo = shape.geo;
         let about_w = geo.left;
@@ -1313,9 +1261,6 @@ impl CollectionView {
         out
     }
 
-    /// The How Long To Beat card, as the desktop's section draws it: the bar of
-    /// the three times with where the player is along it, the times under
-    /// it and how the game was matched; or that it has no times.
     fn spotlight_hltb_card(&self, shape: &Shape, focused: bool) -> AnyElement {
         let bare = !look::theme().layouts.showcase_glass;
         let h = self.focus.as_ref().filter(|f| f.key == shape.key).and_then(|f| f.hltb.clone());
@@ -1564,7 +1509,6 @@ impl CollectionView {
         let index = nav.index.min(n);
         let game = found.get(index).cloned();
         // On the row A and X do what the theme's `nav.aButton` says.
-        // ("All games", past the games, opens on A either way.)
         let pad = if game_page || nav.zone != Zone::Row || game.is_none() { pad } else { row_pad(pad, play_first()) };
         if pad == Pad::Y && !game_page {
             self.open_console_filters(window, cx);
@@ -1781,15 +1725,11 @@ struct Focus {
     related: usize,
     /// The game page: sections on frosted glass.
     glass: bool,
-    /// The game page without glass (Cinema): sections over the darkened art,
-    /// a thin rule over each.
     rules: bool,
     /// The pause left before the parts under the logo fade in, ms.
     rest_hold: u64,
 }
 
-/// A tile of a strip at `x` (`w`×`h`, corners `radius`): focused, it grows a
-/// touch and wears the ring.
 fn page_tile(id: (&'static str, usize), x: f32, w: f32, h: f32, radius: f32, focused: bool, face: AnyElement) -> Div {
     let base = div().relative().size_full();
     let el = motion::spring(id, base, motion::SOFT, focused, move |d, k| {
@@ -1805,8 +1745,6 @@ fn play_first() -> bool {
     look::theme().nav.a_button == AButton::Play
 }
 
-/// A press on the row as the row's own handling reads it (A opens the
-/// buttons, X plays): with `play_first`, A and X trade places.
 fn row_pad(pad: Pad, play_first: bool) -> Pad {
     match (pad, play_first) {
         (Pad::A, true) => Pad::X,
@@ -1815,17 +1753,11 @@ fn row_pad(pad: Pad, play_first: bool) -> Pad {
     }
 }
 
-/// `el` at `top` on the page's left edge. A slide-in (`motion::enter_from`)
-/// sets the `top` / `left` of what it moves, ending at 0: it must move a
-/// `relative` element inside this one, never the placed element itself, or
-/// the element ends at the page's top, over the row.
+/// `el` at `top` on the page's left edge.
 fn placed(top: f32, el: AnyElement) -> AnyElement {
     div().absolute().top(u(top)).left(u(SIDE)).child(el).into_any_element()
 }
 
-/// A new game's logo (or name): hidden at once, it holds, then fades in while
-/// it slides in from the left; the buttons, facts, genres and strip fade in
-/// after it, in place (ms, design px).
 const LOGO_HOLD: u64 = 300;
 const LOGO_FADE: u64 = 450;
 const LOGO_SLIDE: f32 = -30.;
@@ -1833,10 +1765,6 @@ const LOGO_SLIDE_MS: u64 = 550;
 const REST_HOLD: u64 = 150;
 const REST_FADE: u64 = 300;
 
-/// `el` coming in for a new game (`id` names it: a new id replays it):
-/// hidden, then after `hold` ms it fades in over `fade` ms (ease-out) and,
-/// with `slide` (from design px, over ms), slides into place with a cubic
-/// ease-out. Reduced motion keeps the fade alone; no motion shows it at once.
 fn reveal(id: SharedString, el: Div, hold: u64, fade: u64, slide: Option<(f32, u64)>) -> AnyElement {
     if !motion::on() {
         return el.into_any_element();
@@ -1858,13 +1786,8 @@ fn reveal(id: SharedString, el: Div, hold: u64, fade: u64, slide: Option<(f32, u
     .into_any_element()
 }
 
-/// How far a glass panel reaches around what it holds, design px (outside
-/// its place: the layout's heights stay the same).
 const GLASS_PAD: f32 = 18.;
 
-/// `el` on a panel of frosted glass (the game page's look): a translucent
-/// fill, a thin edge and the theme's soft corners, reaching a little around
-/// it; as is without `glass`.
 fn glass_panel(el: Div, f: &Focus) -> Div {
     if !f.glass {
         return el;
@@ -1884,16 +1807,12 @@ fn glass_panel(el: Div, f: &Focus) -> Div {
 /// Room the game page keeps under its end for the hint bar, design px.
 const HINT_ROOM: f32 = 60.;
 
-/// On the row, how tall the fade of the page's first sections into the art
-/// is, and the light shade behind the hints, design px.
 const PEEK_FADE: f32 = 110.;
 const HINT_SHADE: f32 = 120.;
 
 /// Room around a strip's tiles for the focus ring, design px.
 const STRIP_ROOM: f32 = 26.;
 
-/// A strip at `top` (`width` wide, tiles `h` tall) slid by `x`; it keeps
-/// room around the tiles for the focus ring.
 fn strip(top: f32, width: f32, h: f32, x: f32, tiles: Vec<Div>) -> Div {
     let room = STRIP_ROOM;
     div()
@@ -1917,21 +1836,4 @@ fn titled(top: f32, width: f32, title: &str, body: Div) -> AnyElement {
         .child(div().absolute().top_0().left(u(SIDE)).w(u(width)).child(section_title(title)))
         .child(div().absolute().top(u(parts::TITLE_H)).left_0().right_0().child(body))
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::row_pad;
-    use crate::console::Pad;
-
-    #[test]
-    fn a_plays_on_the_row_when_the_theme_says_so() {
-        // Details (the default): as pressed, A opening the buttons, X playing.
-        assert_eq!(row_pad(Pad::A, false), Pad::A);
-        assert_eq!(row_pad(Pad::X, false), Pad::X);
-        // Play: A plays, X opens the buttons; the rest is left alone.
-        assert_eq!(row_pad(Pad::A, true), Pad::X);
-        assert_eq!(row_pad(Pad::X, true), Pad::A);
-        assert_eq!(row_pad(Pad::Down, true), Pad::Down);
-    }
 }

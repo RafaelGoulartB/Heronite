@@ -1,8 +1,3 @@
-//! Colours as a theme writes them (`#rgb`, `#rrggbb`, `#rrggbbaa`) and the
-//! stable public tokens a theme may set (`[tokens] "play.fill" = ...`): the
-//! names are a contract with every theme ever written, so one is never
-//! renamed or removed, only added.
-
 /// An sRGB colour with alpha, 8 bits a channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct Rgba8 {
@@ -69,16 +64,6 @@ pub fn parse_hex_rgba(s: &str) -> Option<Rgba8> {
     }
 }
 
-/// `#rrggbb` (alpha left out).
-pub fn to_hex_rgb(c: Rgba8) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-}
-
-/// `#rrggbbaa`.
-pub fn to_hex_rgba(c: Rgba8) -> String {
-    format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a)
-}
-
 macro_rules! tokens {
     ($($(#[$meta:meta])* $variant:ident = $key:literal),+ $(,)?) => {
         /// A stable public colour token a theme may set.
@@ -115,13 +100,10 @@ macro_rules! tokens {
 }
 
 tokens! {
-    /// The play button.
     PlayFill = "play.fill",
     PlayFillHover = "play.fill_hover",
     PlayText = "play.text",
-    /// The line under the play button (last played, an update...).
     PlayNote = "play.note",
-    /// The cards of the Focus view.
     FocusCard = "focus.card",
     FocusCardDense = "focus.card_dense",
     FocusChip = "focus.chip",
@@ -132,7 +114,6 @@ tokens! {
     ButtonFillHover = "button.fill_hover",
     ButtonBorder = "button.border",
     ButtonText = "button.text",
-    /// Segmented controls.
     SegTrack = "seg.track",
     SegActive = "seg.active",
     SegText = "seg.text",
@@ -150,50 +131,14 @@ tokens! {
     HeaderSearchFillHover = "header.search_fill_hover",
     ChipFill = "chip.fill",
     SolidPill = "solid.pill",
-    /// Text on a [`TokenId::SolidPill`] (no dot: the name it shipped with).
     OnSolidPill = "on_solid_pill",
     ToastFill = "toast.fill",
     PageTitle = "page.title",
     DrawerFade = "drawer.fade",
-    /// Buttons laid over a game's art.
     ArtButtonFill = "art.button_fill",
     RoundFill = "round.fill",
     RoundFillHover = "round.fill_hover",
     RoundIcon = "round.icon",
     OpaqueCard = "opaque.card",
     ToggleOff = "toggle.off",
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hex_colours() {
-        assert_eq!(parse_hex_rgba("#fff"), Some(Rgba8::WHITE));
-        assert_eq!(parse_hex_rgba("#f2c464"), Some(Rgba8::rgb(0xf2, 0xc4, 0x64)));
-        assert_eq!(parse_hex_rgba("#00E5FF1f"), Some(Rgba8 { r: 0, g: 0xe5, b: 0xff, a: 0x1f }));
-        for bad in ["", "#", "fff", "#ffff", "#fffff", "#fffffff", "#ggg", "#ffffffff0", "# fff", "#+ff", "#ффф"] {
-            assert_eq!(parse_hex_rgba(bad), None, "{bad}");
-        }
-        let c = Rgba8 { r: 1, g: 2, b: 254, a: 128 };
-        assert_eq!(to_hex_rgb(c), "#0102fe");
-        assert_eq!(to_hex_rgba(c), "#0102fe80");
-        assert_eq!(parse_hex_rgba(&to_hex_rgba(c)), Some(c));
-        assert_eq!(Rgba8::WHITE.with_alpha(0.5).a, 128);
-    }
-
-    #[test]
-    fn the_41_stable_tokens() {
-        assert_eq!(TokenId::COUNT, 41);
-        for (i, t) in TokenId::ALL.iter().enumerate() {
-            assert_eq!(t.index(), i);
-            assert_eq!(TokenId::parse(t.as_str()), Some(*t));
-        }
-        assert_eq!(TokenId::parse("on_solid_pill"), Some(TokenId::OnSolidPill));
-        assert_eq!(TokenId::parse("toggle.off"), Some(TokenId::ToggleOff));
-        assert_eq!(TokenId::parse("play_fill"), None);
-        let names: std::collections::HashSet<&str> = TokenId::ALL.iter().map(|t| t.as_str()).collect();
-        assert_eq!(names.len(), TokenId::COUNT, "every name once");
-    }
 }

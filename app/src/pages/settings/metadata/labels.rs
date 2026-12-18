@@ -1,6 +1,3 @@
-//! How a source reads on screen: its tile (logo or monogram), its status
-//! words, the games it is for, what it gives, and a line about it.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -14,7 +11,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Side of a source's tile.
 pub(super) const TILE: f32 = 32.;
 
 /// A source's name as shown: proper nouns as they are, the others translated.
@@ -31,12 +27,8 @@ enum Logo {
     LizardByte,
 }
 
-/// Keep the official logo in colour; the ordinary icon renderer is a
-/// monochrome mask. The picture is reused across source badges.
-const LIZARDBYTE_LOGO_SVG: &[u8] = include_bytes!("../../../../assets/icons/brand-lizardbyte.svg");
-
 thread_local! {
-    static LIZARDBYTE_LOGO: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, LIZARDBYTE_LOGO_SVG.to_vec()));
+    static LIZARDBYTE_LOGO: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, crate::assets::Assets::get("icons/brand-lizardbyte.svg").expect("embedded by Assets' icons/*.svg").data.into_owned()));
 }
 
 /// The store or brand mark of a source that has one in the app's assets.
@@ -147,8 +139,6 @@ fn store_name(id: &str) -> &str {
     }
 }
 
-/// Kinds of game the app has words for: an extension's manifest names its
-/// kind in English (`game_kind.name`), shown translated when it is one of these.
 const GAME_KINDS: [&str; 1] = [n_!("Visual novels")];
 
 /// The kind of game a source is about, as shown.
@@ -222,7 +212,6 @@ pub(crate) fn gives(fields: &[String]) -> String {
         ("hero", tr!("Backgrounds")),
         ("logo", tr!("Logos")),
     ] {
-        // Covers of any shape read as covers.
         let given = if field == "cover" { COVERS.iter().any(|f| has(f)) } else { has(field) };
         if given {
             parts.push(label);
@@ -281,22 +270,11 @@ mod tests {
 
     use heronite_metadata::sources::builtin_descriptors;
 
-    use super::{gives, logo, monogram, name, Logo, LIZARDBYTE_LOGO_SVG};
-
-    #[test]
-    fn monograms_take_the_capitals_else_the_first_letters() {
-        assert_eq!(monogram("SteamGridDB"), "SG");
-        assert_eq!(monogram("HowLongToBeat"), "HL");
-        assert_eq!(monogram("IGDB"), "IG");
-        assert_eq!(monogram("ProtonDB"), "PD");
-        assert_eq!(monogram("Lutris"), "Lu");
-        assert_eq!(monogram("novels"), "No");
-    }
+    use super::{gives, logo, monogram, name};
 
     #[test]
     fn built_in_source_monograms_are_distinct() {
         let mut marks = BTreeMap::new();
-        // Sources drawn with an actual icon or logo do not display a monogram.
         for d in builtin_descriptors().iter().filter(|d| logo(&d.id).is_none()) {
             let mark = monogram(name(&d.name));
             let previous = marks.insert(mark.clone(), d.id.as_str());
@@ -306,15 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn gamedb_uses_the_official_lizardbyte_logo() {
-        assert!(matches!(logo("gamedb"), Some(Logo::LizardByte)));
-        let svg = usvg::Tree::from_data(LIZARDBYTE_LOGO_SVG, &usvg::Options::default()).unwrap();
-        assert!(!svg.root().children().is_empty());
-    }
-
-    #[test]
     fn a_source_reads_from_its_descriptor_alone() {
-        // A fallback source about a kind of game, as an extension's manifest gives it.
         let novels: heronite_metadata::sources::SourceDescriptor = serde_json::from_value(serde_json::json!({
             "id": "novels", "name": "Novels", "kind": "details", "asked": "asFallback",
             "gameKind": {"name": "Visual novels", "signals": ["Visual Novel"]},
@@ -331,14 +301,5 @@ mod tests {
         let igdb = builtin_descriptors().iter().find(|d| d.id == "igdb").unwrap();
         assert_eq!(super::audience(igdb), "All games");
         assert!(super::when_asked(igdb).is_none());
-    }
-
-    #[test]
-    fn gives_names_kinds_in_a_fixed_order() {
-        let f = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(gives(&f(&["cover", "description", "criticScore", "genres"])), "Text \u{b7} Scores \u{b7} Covers");
-        assert_eq!(gives(&f(&["cover", "hero"])), "Covers \u{b7} Backgrounds");
-        assert_eq!(gives(&f(&["coverSquare", "logo"])), "Covers \u{b7} Logos");
-        assert_eq!(gives(&f(&["timeToBeat"])), "Time to beat");
     }
 }

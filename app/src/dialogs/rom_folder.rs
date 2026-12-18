@@ -1,7 +1,3 @@
-//! Add / edit a saved ROM folder (a "scanner"): emulator, profile, folder and
-//! the scan options. Saving with "scan on refresh" on also scans the folder
-//! right away. Used by the Emulators page.
-
 mod console;
 
 use gpui_kit::component::input::InputState;
@@ -52,7 +48,6 @@ pub struct RomFolderDialog {
 
 impl EventEmitter<DialogEvent> for RomFolderDialog {}
 
-/// The name the store gives a folder: "Emulator \u{b7} Profile".
 fn default_name(e: &UserEmulator, p: Option<&UserEmulatorProfile>) -> String {
     [Some(e.name.as_str()), p.map(|p| p.name.as_str())].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ")
 }

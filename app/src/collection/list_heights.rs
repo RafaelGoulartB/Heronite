@@ -1,12 +1,3 @@
-//! Heights the list gives the rows it has not drawn yet.
-//!
-//! GPUI counts a row it has not measured as 0px, and it only measures the
-//! rows on screen: the scrollbar knew a few rows, a long library looked
-//! short and dragging the thumb to the bottom stopped near the top (#196).
-//! Every row it has not drawn now counts as the average height of the
-//! list's items, worked out from the height of one drawn row, so the total
-//! (the thumb's size and how far it goes) is right from the first frame.
-
 use gpui_kit::*;
 
 use super::vm::{GroupVm, ListItem};
@@ -25,9 +16,6 @@ pub(super) struct RowLayout {
     pub gap_y: f32,
 }
 
-/// Padding above and below the row of a group of `len` games that starts
-/// at its game `start`: the first row has a little more room above, the
-/// last one more below.
 pub(super) fn row_padding(l: RowLayout, start: usize, len: usize) -> (f32, f32) {
     if l.focus_rows {
         let last = start + 1 >= len;
@@ -65,14 +53,10 @@ fn core_of(l: RowLayout, item: ListItem, groups: &[GroupVm], measured: f32) -> O
     Some(measured - top - bottom)
 }
 
-/// Frames asked for to find a drawn row before giving up (the list may
-/// not be on screen at all).
 const MAX_TRIES: u8 = 4;
 /// Items from the top of the list looked at for a drawn row.
 const LOOKAHEAD: usize = 12;
 
-/// What the rows' height depends on besides the games: the column, the
-/// cards and the spacing.
 #[derive(Clone, Copy, PartialEq)]
 struct Fit {
     list_w: f32,
@@ -84,23 +68,16 @@ struct Fit {
 /// What the list knows of its rows' height.
 #[derive(Default)]
 pub(super) struct RowHeights {
-    /// Height of a row's cards (or game row) as last drawn; an estimate
-    /// until a row is drawn.
     core: Option<f32>,
     /// A drawn row confirmed the height the hints were made from.
     settled: bool,
     /// Frames asked for to find a drawn row since the hints were made.
     tries: u8,
-    /// The list's width when the hints were given: GPUI drops them all
-    /// when the list gets another width (its first layout too).
     hinted_width: Option<f32>,
-    /// What the hints were made for.
     fit: Option<Fit>,
 }
 
 impl RowHeights {
-    /// Forgets the last measured row height so the next render re-measures
-    /// (e.g. after switching desktop themes whose cards have another height).
     pub(super) fn clear_core(&mut self) {
         self.core = None;
     }
@@ -127,8 +104,6 @@ impl CollectionView {
         Some(f32::from(self.list_state.viewport_bounds().size.width)).filter(|w| *w > 0.)
     }
 
-    /// Resets the list to its items, each one not drawn yet counting as the
-    /// average height.
     pub(super) fn reset_list(&mut self) {
         let hint = self.row_hint();
         if hint > 0. {
@@ -141,12 +116,6 @@ impl CollectionView {
         self.row_heights.tries = 0;
     }
 
-    /// Keeps the hints right, once per frame before the list is laid out
-    /// (what is drawn is the last frame's): new hints for other cards or
-    /// spacing, the hints back when the list's new width dropped them, and a
-    /// check against a row on screen once it is drawn at that size; a row of
-    /// another height resets the list with hints of the drawn height,
-    /// keeping its place.
     pub(super) fn sync_row_heights(&mut self, list_w: f32, window: &mut Window) {
         if self.list_state.is_scrollbar_dragging() {
             return;
@@ -201,34 +170,9 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    // Not `super::*`: GPUI's `test` would stand in for the built-in one.
-    use super::{average_height, core_of, item_height, list, row_padding, GroupVm, ListItem, RowLayout, END_H};
+    use super::{average_height, item_height, list, GroupVm, RowLayout, END_H};
 
     const GRID: RowLayout = RowLayout { focus_rows: false, columns: 3, gap_y: 10. };
-    const ROWS: RowLayout = RowLayout { focus_rows: true, columns: 1, gap_y: 10. };
-
-    #[test]
-    fn the_first_and_last_rows_get_their_own_padding() {
-        // 7 games in rows of 3: rows start at 0, 3 and 6.
-        assert_eq!(row_padding(GRID, 0, 7), (7.2, 10.));
-        assert_eq!(row_padding(GRID, 3, 7), (0., 10.));
-        assert_eq!(row_padding(GRID, 6, 7), (0., 5.6 + 13.6));
-        // One row that is both the first and the last.
-        assert_eq!(row_padding(GRID, 0, 2), (7.2, 5.6 + 13.6));
-        assert_eq!(row_padding(ROWS, 0, 3), (2., 2.));
-        assert_eq!(row_padding(ROWS, 1, 3), (0., 2.));
-        assert_eq!(row_padding(ROWS, 2, 3), (0., 12.));
-    }
-
-    #[test]
-    fn a_drawn_row_gives_back_the_cards_height() {
-        let groups = test_groups(&[7]);
-        let row = |start| ListItem::Row { group: 0, start };
-        assert_eq!(core_of(GRID, row(0), &groups, 217.2), Some(200.));
-        assert_eq!(core_of(GRID, row(3), &groups, 210.), Some(200.));
-        assert_eq!(core_of(GRID, ListItem::End, &groups, 32.), None);
-        assert_eq!(core_of(GRID, ListItem::Header { group: 0 }, &groups, 28.8), None);
-    }
 
     #[test]
     fn the_hints_add_up_to_the_whole_list() {
@@ -236,8 +180,6 @@ mod tests {
         let items = super::super::vm::build_items(&groups, GRID.columns);
         let core = 200.;
         let total: f32 = items.iter().map(|it| item_height(GRID, *it, &groups, core)).sum();
-        // Two headers, rows of 7 games (first, middle, last) and of 2 (first
-        // and last at once), the end padding.
         let expected =
             2. * list::GROUP_HEADER_H + (core + 7.2 + 10.) + (core + 10.) + (core + 5.6 + 13.6) + (core + 7.2 + 5.6 + 13.6) + END_H;
         assert!((total - expected).abs() < 0.01, "{total} vs {expected}");

@@ -1,9 +1,3 @@
-//! The View menu of the header's tune button: a search box that finds any
-//! filter value (the active ones sit in it as tokens), then Presets, Show,
-//! Group by, Sort, the "Only" switches and a shortcut to list each kind.
-//! The panel is drawn in `render.rs`, what the box finds is `choices.rs`
-//! and the presets (saved views) are `views.rs`.
-
 mod age;
 mod blocks;
 mod choices;
@@ -31,10 +25,7 @@ use crate::theme;
 
 pub(super) struct ViewMenu {
     input: Entity<InputState>,
-    /// What the search box holds.
     query: String,
-    /// The search box has the keyboard (the menu then stays open when the
-    /// pointer leaves it).
     focused: bool,
     /// Results row picked by Enter (moved with ↑ ↓).
     highlight: usize,
@@ -44,12 +35,9 @@ pub(super) struct ViewMenu {
     naming: Option<(Entity<InputState>, Subscription)>,
     /// The name typed matches a saved view: the next Save replaces it.
     replacing: bool,
-    /// The Views select is open.
     select_open: bool,
     /// The Views section lists the views to rename, update, move or delete.
     editing: bool,
-    /// The "More" list of Group by, Sort or Filter by, or the "Manage" list
-    /// is open.
     more: Option<organize::More>,
     /// "Ages up to" was picked in Filter by's "More" (it also shows while it filters).
     ages_open: bool,
@@ -63,11 +51,7 @@ pub(super) struct ViewMenu {
     compact: bool,
     /// `HERONITE_DEBUG_DROPDOWN=view:<text>`: typed on the next frame.
     pub debug_query: Option<String>,
-    /// The Categories section shows every row of chips, not only the first
-    /// [`blocks::CATEGORY_ROWS`].
     cats_all: bool,
-    /// Where the first [`blocks::CATEGORY_ROWS`] rows of category chips end,
-    /// as laid out on the last frame; `None` while every chip fits in them.
     cats_cut: std::rc::Rc<std::cell::Cell<Option<blocks::RowsCut>>>,
     _sub: Subscription,
 }
@@ -244,8 +228,6 @@ impl CollectionView {
         self.view_results().into_iter().flat_map(|f| f.rows).collect()
     }
 
-    /// The active filters, each with the name of its kind: the tokens of the
-    /// search box and the chips of the header.
     pub(super) fn view_tokens(&self) -> Vec<(Option<&'static str>, Choice)> {
         let ui = &self.ui;
         let token = |pick: Pick, label: String, color: Option<Rgba>| Choice { pick, label, count: None, on: true, color };
@@ -335,8 +317,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Enter or a click on a result: switches the value (and empties the
-    /// box for the next one), or narrows the search to a kind.
     fn activate_row(&mut self, row: Row, window: &mut Window, cx: &mut Context<Self>) {
         match row {
             Row::Choice(c) => {
@@ -366,8 +346,6 @@ impl CollectionView {
         self.view_menu.input.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    /// "Reset all": every filter off ("Show hidden games" too); the sort and
-    /// the grouping stay.
     pub(in crate::collection) fn reset_view_filters(&mut self, cx: &mut Context<Self>) {
         self.ui.clear_filters();
         self.save_ui();
@@ -392,8 +370,6 @@ impl CollectionView {
         }
     }
 
-    /// Per frame: a closed menu forgets what was typed; the placeholder
-    /// follows the tokens.
     pub(super) fn sync_view_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let viewport = crate::ui::content_size(window);
         self.view_menu.room = (f32::from(viewport.height) - f32::from(theme::HEADER_H) - 24.).max(240.);
@@ -423,7 +399,6 @@ impl CollectionView {
     }
 
     /// Keys of the open View menu, before the focused input sees them.
-    /// Returns whether the key was taken.
     pub(super) fn view_menu_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.open_menu != Some(Menu::View) || ks.modifiers.control || ks.modifiers.alt || ks.modifiers.platform {
             return false;

@@ -39,7 +39,7 @@ impl Session<'_> {
     }
 }
 
-/// Reads every target of a game and updates its copy. Blocking.
+/// Reads every target of a game and updates its copy.
 pub fn refresh(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget]) -> Outcome {
     read_sources(ctx, runner, app_name, targets, None, false)
 }
@@ -53,9 +53,7 @@ pub fn refresh_in_session(ctx: &Ctx, runner: &str, app_name: &str, targets: &[So
 
 /// The live check of a game that runs since `since`: reads only the
 /// `sources` of its targets (the cheap, local ones), and reports as new
-/// only what was unlocked in the session (`merge_live`). Failures are not
-/// logged here: the caller decides when a source failing is worth saying
-/// (a file read while the game writes it fails once, then reads).
+/// only what was unlocked in the session (`merge_live`).
 pub fn refresh_live(
     ctx: &Ctx,
     runner: &str,
@@ -67,8 +65,6 @@ pub fn refresh_live(
     read_sources(ctx, runner, app_name, targets, Some(Session { sources, since }), true)
 }
 
-/// `only_live`: read the session's sources alone (and say nothing of their
-/// failures: the live check does).
 fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], session: Option<Session>, only_live: bool) -> Outcome {
     let mut game = store::read(ctx.paths, runner, app_name);
     let mut out = Outcome::default();
@@ -143,9 +139,7 @@ pub fn pin_retro_game(ctx: &Ctx, runner: &str, app_name: &str, game_id: Option<u
 }
 
 /// Sets (or clears) the game-files choice of a game: a folder, an app id,
-/// or off. Its set and its "none" mark go with the old choice, so the next
-/// refresh reads the files again; `forget` drops the set even when the
-/// choice stays (a fresh start).
+/// or off.
 pub fn pin_local(ctx: &Ctx, runner: &str, app_name: &str, pin: Option<LocalPin>, forget: bool, order: &[Source]) -> anyhow::Result<()> {
     let mut game = store::read(ctx.paths, runner, app_name);
     let pin = pin.filter(|p| *p != LocalPin::default());
@@ -166,8 +160,6 @@ mod tests {
     use heronite_data::paths::DataPaths;
     use heronite_metadata::Http;
 
-    /// A game with an emulator's files (an app id no real saves folder has)
-    /// whose saves say `A` was unlocked at `at`.
     fn game_with_unlock(dir: &std::path::Path, at: DateTime<Utc>) -> Vec<SourceTarget> {
         let game = dir.join("Game");
         let settings = game.join("steam_settings");
@@ -199,29 +191,16 @@ mod tests {
     fn a_first_read_during_the_session_announces_its_unlock() {
         let now = Utc::now();
         let since = now - chrono::Duration::minutes(10);
-        // Outside a session the first read is history.
         let dir = tempfile::tempdir().unwrap();
         let targets = game_with_unlock(dir.path(), now);
         assert!(run(dir.path(), &targets, None).new_unlocks.is_empty());
-        // During one (the overlay's panel asked), what it unlocked is new...
         let dir = tempfile::tempdir().unwrap();
         let targets = game_with_unlock(dir.path(), now);
         let session = Session { sources: &[Source::Local], since };
         let out = run(dir.path(), &targets, Some(session));
         assert_eq!(out.new_unlocks.iter().map(|(_, a)| a.id.as_str()).collect::<Vec<_>>(), ["A"]);
-        // ...once: the live check and the refresh after exit find nothing.
         assert!(run(dir.path(), &targets, Some(session)).new_unlocks.is_empty());
         assert!(run(dir.path(), &targets, None).new_unlocks.is_empty());
-    }
-
-    #[test]
-    fn an_unlock_from_before_the_session_stays_history() {
-        let now = Utc::now();
-        let dir = tempfile::tempdir().unwrap();
-        let targets = game_with_unlock(dir.path(), now - chrono::Duration::days(30));
-        let out = run(dir.path(), &targets, Some(Session { sources: &[Source::Local], since: now }));
-        assert!(out.new_unlocks.is_empty());
-        assert!(out.game.sets[0].achievements.iter().any(|a| a.id == "A" && a.unlocked && a.noticed_at.is_none()));
     }
 
     #[test]

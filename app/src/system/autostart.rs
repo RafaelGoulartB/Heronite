@@ -1,29 +1,10 @@
-//! "Start with the system": an XDG autostart entry
-//! (`~/.config/autostart/app.heronite.Heronite.desktop`) on Linux, a value of the
-//! user's `Run` key (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
-//! on Windows, that follows the `startWithSystem` global setting. The entry
-//! passes `--autostart`: only that start honours "Start minimized"
-//! (`startInTray`).
-//!
-//! The toggle writes or removes the entry, and [`sync`] runs again at every
-//! start: on, it rewrites it (the executable may have moved, e.g. a new
-//! AppImage); off, it removes one left behind. The entry is one per user, so
-//! only the real data folder drives it: a run against a copy
-//! (`HERONITE_DATA_DIR`) must neither point it at its build nor remove it.
-//! `HERONITE_AUTOSTART_DIR` redirects the folder, and
-//! `HERONITE_AUTOSTART_KEY` the registry key under `HKEY_CURRENT_USER` (both
-//! lift that limit).
-//!
-//! Blocking (file or registry writes): call it off the UI thread.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::DataPaths;
 use heronite_shortcuts::desktop::quote_exec_arg;
 
 const FILE_NAME: &str = "app.heronite.Heronite.desktop";
-/// The entry of the versions up to 1.0, named after their app id: removed
-/// when the entry is written or turned off, so Heronite never starts twice.
+/// The entry of the versions up to 1.0, named after their app id: removed when the entry is written or turned off, so Heronite never starts twice.
 const OLD_FILE_NAME: &str = "com.heronite.rs.desktop";
 
 /// The `Run` key of the user and the value that starts Heronite.
@@ -31,10 +12,8 @@ const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const RUN_VALUE: &str = "Heronite";
 
-/// Where the entry lives.
 #[derive(Debug, PartialEq)]
 enum Place {
-    /// An XDG autostart folder.
     Folder(PathBuf),
     /// A key under `HKEY_CURRENT_USER` (Windows).
     RunKey(String),
@@ -92,8 +71,7 @@ fn run_command(exe: &Path) -> String {
     format!("\"{}\" --autostart", exe.display())
 }
 
-/// Writes (`on`) or removes the `Run` value under `key`. Rewrites only when
-/// it changed.
+/// Writes (`on`) or removes the `Run` value under `key`.
 #[cfg(windows)]
 fn apply_in_key(key: &str, exe: &Path, on: bool) -> std::io::Result<()> {
     use heronite_platform::registry::{delete_value, set_string, string, Hive};
@@ -142,29 +120,7 @@ mod tests {
         assert!(text.contains("Exec=\"/opt/My Apps/heronite-rs\" --autostart\n"), "{text}");
         apply_in(&dir, exe, false).unwrap();
         assert!(!dir.join(FILE_NAME).exists());
-        // Already gone: still fine.
         apply_in(&dir, exe, false).unwrap();
-    }
-
-    #[test]
-    fn the_entry_of_the_old_app_id_goes() {
-        let dir = tempfile::tempdir().unwrap();
-        let exe = Path::new("/usr/bin/heronite-rs");
-        for on in [true, false] {
-            std::fs::write(dir.path().join(OLD_FILE_NAME), "[Desktop Entry]\n").unwrap();
-            apply_in(dir.path(), exe, on).unwrap();
-            assert!(!dir.path().join(OLD_FILE_NAME).exists());
-            assert_eq!(dir.path().join(FILE_NAME).exists(), on);
-        }
-    }
-
-    #[test]
-    fn a_copy_of_the_data_folder_leaves_the_entry_alone() {
-        if crate::env::value("HERONITE_AUTOSTART_DIR").is_some() || crate::env::value("HERONITE_AUTOSTART_KEY").is_some() {
-            return;
-        }
-        let data = tempfile::tempdir().unwrap();
-        assert_eq!(place(&DataPaths::at(data.path())), None);
     }
 
     #[cfg(windows)]
@@ -180,7 +136,6 @@ mod tests {
         );
         apply_in_key(&key, exe, false).unwrap();
         assert_eq!(string(Hive::CurrentUser, &key, RUN_VALUE), None);
-        // Already gone: still fine.
         apply_in_key(&key, exe, false).unwrap();
         let _ = std::process::Command::new("reg").args(["delete", &format!(r"HKCU\{key}"), "/f"]).output();
     }

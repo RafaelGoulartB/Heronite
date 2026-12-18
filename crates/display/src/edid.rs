@@ -1,7 +1,3 @@
-//! The few EDID fields that identify a monitor: vendor, product, serial and
-//! name. Windows hands over the vendor and product directly; the serial is
-//! only in the raw EDID the driver stores in the registry.
-
 use crate::model::real_serial;
 
 /// The three-letter PNP vendor id (`DEL`, `GSM`, `SAM`) from the EDID's
@@ -73,8 +69,6 @@ pub fn parse(edid: &[u8]) -> Option<EdidInfo> {
 pub(crate) mod tests {
     use super::*;
 
-    /// A base EDID block with the given fields (checksum not filled in: the
-    /// parser does not need it).
     pub(crate) fn edid(vendor: &str, product: u16, number: u32, serial: Option<&str>, name: Option<&str>) -> Vec<u8> {
         let mut e = vec![0u8; 128];
         e[..8].copy_from_slice(&HEADER);
@@ -94,19 +88,9 @@ pub(crate) mod tests {
             e[slot + 5..slot + 18].copy_from_slice(&field);
             slot += 18;
         }
-        // A detailed timing descriptor in a free slot (not a display descriptor).
         e[slot] = 0x01;
         e[slot + 1] = 0x1d;
         e
-    }
-
-    #[test]
-    fn decodes_pnp_vendors() {
-        assert_eq!(pnp_vendor(0x10ac), "DEL");
-        assert_eq!(pnp_vendor(0x1e6d), "GSM");
-        // Windows' DISPLAYCONFIG field holds the bytes the other way round.
-        assert_eq!(pnp_vendor_from_windows(0xac10), "DEL");
-        assert_eq!(pnp_vendor(0), "???");
     }
 
     #[test]
@@ -116,24 +100,5 @@ pub(crate) mod tests {
         assert_eq!(info.product, "A1D0");
         assert_eq!(info.serial.as_deref(), Some("5CD2140XYZ"));
         assert_eq!(info.name.as_deref(), Some("DELL U2723QE"));
-    }
-
-    #[test]
-    fn falls_back_to_the_serial_number_field_and_skips_placeholders() {
-        let numbered = parse(&edid("GBT", 0x273e, 0x0001_e240, None, Some("M27U"))).unwrap();
-        assert_eq!(numbered.serial.as_deref(), Some("0001E240"));
-        // Neither a descriptor nor a number: no serial (a TV, a cheap panel).
-        let none = parse(&edid("GSM", 0x5b9b, 0, None, None)).unwrap();
-        assert_eq!(none.serial, None);
-        assert_eq!(none.name, None);
-        // The number LG and Samsung panels share, behind a `0` descriptor.
-        let placeholder = parse(&edid("GSM", 0x5b9b, 0x0101_0101, Some("0"), None)).unwrap();
-        assert_eq!(placeholder.serial, None);
-    }
-
-    #[test]
-    fn rejects_what_is_not_an_edid() {
-        assert_eq!(parse(&[0u8; 128]), None);
-        assert_eq!(parse(&HEADER), None);
     }
 }

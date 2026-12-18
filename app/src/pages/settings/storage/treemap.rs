@@ -1,8 +1,3 @@
-//! The installed games as a treemap: one tile per game, its area the space
-//! the game takes, laid out with the squarified algorithm (Bruls, Huizing,
-//! van Wijk) so tiles stay close to squares and the art reads well.
-
-/// A tile: `index` into the values given to [`squarify`], in px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::pages::settings) struct Tile {
     pub index: usize,
@@ -37,7 +32,6 @@ pub(in crate::pages::settings) fn squarify(values: &[f64], w: f32, h: f32) -> Ve
         }
         let row: f64 = areas[i..end].iter().sum();
         if rw >= rh {
-            // A column along the left edge.
             let cw = if end == areas.len() { rw } else { row / rh };
             let mut ty = y;
             for (k, a) in areas[i..end].iter().enumerate() {
@@ -48,7 +42,6 @@ pub(in crate::pages::settings) fn squarify(values: &[f64], w: f32, h: f32) -> Ve
             x += cw;
             rw -= cw;
         } else {
-            // A row along the top edge.
             let rhh = if end == areas.len() { rh } else { row / rw };
             let mut tx = x;
             for (k, a) in areas[i..end].iter().enumerate() {
@@ -90,12 +83,7 @@ mod tests {
             let want = values[t.index] / total * 240_000.;
             assert!(((t.w * t.h) as f64 - want).abs() < 1., "{t:?} {want}");
         }
-        // Squarified: no sliver for the biggest games.
         assert!(tiles.iter().take(2).all(|t| t.w.max(t.h) / t.w.min(t.h) < 3.));
-    }
-
-    #[test]
-    fn nothing_to_lay_out() {
         assert!(squarify(&[], 100., 100.).is_empty());
         assert!(squarify(&[1.], 0., 100.).is_empty());
         let one = squarify(&[5.], 300., 200.);

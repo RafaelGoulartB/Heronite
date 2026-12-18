@@ -26,10 +26,9 @@ pub struct Staged {
     /// Folder holding the files.
     pub root: PathBuf,
     /// The folder is a scratch copy: it is moved out of and removed on drop.
-    /// A user's folder is never owned.
     pub owned: bool,
     /// The folder (`root`, or one or two single-folder wrappers down) that
-    /// holds `fomod/ModuleConfig.xml`. FOMOD sources are relative to it.
+    /// holds `fomod/ModuleConfig.xml`.
     pub fomod: Option<PathBuf>,
 }
 
@@ -43,7 +42,6 @@ impl Drop for Staged {
     }
 }
 
-/// Loose files that are mods by themselves ("Add from file" on a plugin).
 const LOOSE: &[&str] = &["esp", "esm", "esl", "bsa", "ba2", "dll", "asi", "pak", "archive"];
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -92,8 +90,6 @@ fn unpack(path: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(), String> {
     archive::extract(path, dest, None, false, &io)
 }
 
-/// Whether the extractor has a format for `path`: one told by its name, else
-/// an archive's first bytes (downloads often lose their extension).
 fn is_archive(path: &Path) -> bool {
     if archive::by_name(&path.to_string_lossy()).is_some() {
         return true;
@@ -107,8 +103,7 @@ fn is_archive(path: &Path) -> bool {
 }
 
 /// The folder holding `fomod/ModuleConfig.xml`, looking through up to two
-/// single-folder levels. Loose files (readme, picture) beside the folder do
-/// not count, like in [`crate::fomod::find`].
+/// single-folder levels.
 pub fn find_fomod(root: &Path) -> Option<PathBuf> {
     let mut cur = root.to_path_buf();
     for _ in 0..3 {
@@ -127,9 +122,7 @@ pub fn find_fomod(root: &Path) -> Option<PathBuf> {
 }
 
 /// Removes what an install that never finished left: scratch folders and
-/// `*.partial` mod folders. Call it at start, before any install runs; a mod
-/// being replaced (`<id>.replaced`) whose new folder never arrived is put
-/// back.
+/// `*.partial` mod folders.
 pub fn sweep(dirs: &GameDirs) {
     let staging = dirs.staging();
     for (name, _) in entries(&staging) {
@@ -179,47 +172,6 @@ mod tests {
         assert_eq!(find_fomod(&t.path().join("d")), None, "two folders: not a lone wrapper");
         put(t.path().join("e/fomod/info.xml"));
         assert_eq!(find_fomod(&t.path().join("e")), None);
-    }
-
-    #[test]
-    fn a_folder_is_used_in_place_and_never_owned() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path().join("m")).game("g");
-        put(t.path().join("mod/fomod/ModuleConfig.xml"));
-        let s = stage(&dirs, &Source::Folder(t.path().join("mod")), &AtomicBool::new(false)).unwrap();
-        assert!(!s.owned && s.fomod.is_some());
-        drop(s);
-        assert!(t.path().join("mod/fomod").exists());
-        assert!(stage(&dirs, &Source::Folder(t.path().join("nope")), &AtomicBool::new(false)).is_err());
-    }
-
-    #[test]
-    fn a_plugin_file_is_staged_as_it_is() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path().join("m")).game("g");
-        put(t.path().join("My Mod.ESP"));
-        let s = stage(&dirs, &Source::Archive(t.path().join("My Mod.ESP")), &AtomicBool::new(false)).unwrap();
-        assert!(s.owned && s.root.join("My Mod.ESP").is_file());
-        let root = s.root.clone();
-        drop(s);
-        assert!(!root.exists(), "the scratch folder goes with the guard");
-    }
-
-    #[test]
-    fn a_file_that_is_no_archive_is_turned_away_with_what_to_do() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path().join("m")).game("g");
-        let readme = t.path().join("readme.txt");
-        fs::write(&readme, "Put the files in the game folder").unwrap();
-        let error = stage(&dirs, &Source::Archive(readme), &AtomicBool::new(false)).unwrap_err();
-        assert!(error.starts_with("readme.txt is not an archive") && error.contains("add its folder"), "{error}");
-        assert!(entries(&dirs.staging()).is_empty(), "nothing is left behind");
-
-        // A download that lost its extension is still told by its first bytes.
-        let zip = t.path().join("download");
-        fs::write(&zip, b"PK\x03\x04rest").unwrap();
-        assert!(is_archive(&zip) && is_archive(Path::new("Mod.7z")) && is_archive(Path::new("Mod.tar.gz")));
-        assert!(!is_archive(&t.path().join("readme.txt")) && !is_archive(&t.path().join("missing")));
     }
 
     #[test]

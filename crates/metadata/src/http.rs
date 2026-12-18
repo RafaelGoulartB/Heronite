@@ -1,8 +1,4 @@
-//! Blocking HTTP used by every provider (`ureq` 3 + rustls). Callers run on
-//! worker threads; nothing here spawns or needs an async runtime.
-//!
-//! All base URLs live in [`Endpoints`] so tests can point them at a local mock
-//! server.
+//! Blocking HTTP used by every provider (`ureq` 3 + rustls).
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -112,14 +108,9 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// Whether `err` is a server that could not answer now: it is throttling
-/// (429) or failing (5xx). Not "no such thing".
-pub fn is_busy(err: &anyhow::Error) -> bool {
-    busy_for(err).is_some()
-}
-
-/// How long a server that is busy ([`is_busy`]) should be left alone: what
-/// it asked (up to an hour), else five minutes.
+/// How long a server that could not answer now (throttling with 429 or
+/// failing with 5xx, not "no such thing") should be left alone: what it
+/// asked (up to an hour), else five minutes. `None` for any other error.
 pub fn busy_for(err: &anyhow::Error) -> Option<Duration> {
     let r = err.downcast_ref::<Refused>().filter(|r| r.status == 429 || r.status >= 500)?;
     Some(Duration::from_secs(r.retry_after.unwrap_or(300).clamp(30, 3600)))
@@ -247,11 +238,8 @@ impl<'a> Request<'a> {
         })
     }
 
-    /// [`send`](Self::send) that reads only the start of the body: up to
-    /// `max` bytes, and no further once `enough` says the bytes read are
-    /// (checked after each chunk). For a server that ignores `Range` (the
-    /// rest of the answer is dropped with the connection). Never fails for
-    /// a long body.
+    /// [`send`](Self::send) that reads only the start of the body: up to `max` bytes, and no
+    /// further once `enough` says the bytes read are (checked after each chunk).
     pub fn send_head(self, max: usize, enough: impl Fn(&[u8]) -> bool) -> Result<Response> {
         self.send_reading(|url, body| {
             let mut reader = body.as_reader();
@@ -270,8 +258,6 @@ impl<'a> Request<'a> {
         })
     }
 
-    /// Sends the request and reads its body with `read` (given the address,
-    /// for its errors).
     fn send_reading(self, read: impl FnOnce(&str, &mut ureq::Body) -> Result<Vec<u8>>) -> Result<Response> {
         let agent = &self.http.agent;
         let redirects = if self.redirects { MAX_REDIRECTS } else { 0 };
@@ -320,26 +306,16 @@ impl<'a> Request<'a> {
 /// How a download into a file ended ([`Http::download_to`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fetched {
-    /// The file holds the whole body.
     Complete { etag: Option<String>, last_modified: Option<String> },
-    /// The server says the copy named in `If-None-Match` is current.
     NotModified,
-    /// `go` asked to stop; the file keeps what came.
     Stopped,
 }
 
-/// The longest a download into a file may take.
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(3 * 3600);
 
 impl Http {
-    /// GETs `url` into the file at `path`, calling `go` after each chunk with
-    /// the bytes in the file and the full size when known; `go` returning
-    /// `false` stops it. With `resume` and a file already there, asks only
-    /// for the rest (`Range`, guarded by `If-Range: etag` so a changed file
-    /// comes whole); a server that sends it whole starts the file over.
-    /// `not_modified_if`: an ETag whose copy is current (`If-None-Match`).
-    /// `started` gets the body's ETag before the first byte is written.
-    /// A request without answer is [`Unreachable`]; the file keeps what came.
+    /// GETs `url` into the file at `path`, calling `go` after each chunk with the bytes in the file
+    /// and the full size when known; `go` returning `false` stops it.
     pub fn download_to(
         &self,
         url: &str,
@@ -368,7 +344,6 @@ impl Http {
         let length: Option<u64> = header("content-length").and_then(|v| v.parse().ok());
         let (append, total) = match status {
             304 => return Ok(Fetched::NotModified),
-            // Asked from past the end: the file is whole already.
             416 if have > 0 => return Ok(Fetched::Complete { etag: resume.map(str::to_owned), last_modified }),
             206 if have > 0 => (true, length.map(|l| l + have)),
             200..=299 => (false, length),
@@ -381,7 +356,6 @@ impl Http {
             .truncate(!append)
             .open(path)
             .with_context(|| format!("cannot write {}", path.display()))?;
-        // A part resumed keeps the ETag it was asked with (`If-Range`).
         started(if append { resume } else { etag.as_deref() });
         let mut written = if append { have } else { 0 };
         let mut reader = resp.body_mut().as_reader();

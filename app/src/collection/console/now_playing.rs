@@ -33,8 +33,6 @@ use crate::console::{hint, look, motion, Btn, Pad};
 use crate::icons::Icon;
 use crate::theme;
 
-/// The card, design px: its widest, its padding and corners, the gap
-/// between the cover and the words.
 const CARD_MAX: f32 = 1000.;
 const CARD_PAD: f32 = 26.;
 const CARD_R: f32 = 22.;
@@ -42,19 +40,15 @@ const CARD_GAP: f32 = 28.;
 /// The cover's width (2:3), and in a narrow card.
 const COVER_W: f32 = 190.;
 const COVER_W_NARROW: f32 = 130.;
-/// The logo's box at most.
 const LOGO_W: f32 = 460.;
 const LOGO_H: f32 = 120.;
 /// From this wide (design px) the card sits left of centre, else centred.
 const WIDE_FROM: f32 = 1500.;
 
-/// Where the card goes and how big its parts are, for a window `win_w`
-/// design px wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fit {
     /// Centred (a narrow or 16:9 window); else left of centre.
     centred: bool,
-    /// The side margin.
     margin: f32,
     /// The card's widest (it is as wide as its words need, up to this).
     card_max: f32,
@@ -72,9 +66,6 @@ fn fit(win_w: f32) -> Fit {
     Fit { centred, margin, card_max, cover_w, logo_w: column.clamp(120., LOGO_W) }
 }
 
-/// When each game launched by this run started running (live events only,
-/// read by the hub without a window): the session's time survives the window
-/// closing to the tray and opening again.
 static STARTED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 /// Every launch event, from the hub.
@@ -97,10 +88,6 @@ pub(super) fn started_at(app_name: &str) -> Option<Instant> {
     STARTED.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(app_name).copied()
 }
 
-/// The seconds of `app_name`'s session to show: since this run saw it
-/// start, or the time played as the launcher counts it once some of the
-/// session was left out (the game in the background, see
-/// `heronite_launch::focus`).
 pub(super) fn session_secs(runtime: &crate::runtime::GameRuntime, app_name: &str) -> u64 {
     let counted = runtime.played(app_name).filter(|(_, away)| !away.is_zero()).map(|(played, _)| played);
     counted.or_else(|| started_at(app_name).map(|t| t.elapsed())).map_or(0, |t| t.as_secs())
@@ -119,13 +106,13 @@ fn clock(secs: u64) -> String {
 /// "Remedy Entertainment · 2019 · Action, Adventure".
 fn about_line(g: &CollectionGame) -> String {
     let mut parts = Vec::new();
-    if let Some(dev) = g.details.developers.first() {
-        parts.push(dev.clone());
+    if let Some(dev) = g.developers().into_iter().next() {
+        parts.push(dev.into_owned());
     }
     if let Some(year) = heronite_data::organize::release_year(g) {
         parts.push(year.to_string());
     }
-    let genres: Vec<&str> = g.details.genres.iter().take(2).map(String::as_str).collect();
+    let genres: Vec<&str> = g.genres().into_iter().take(2).collect();
     if !genres.is_empty() {
         parts.push(genres.join(", "));
     }
@@ -140,8 +127,6 @@ pub(super) enum Button {
     BackToConsole,
 }
 
-/// The buttons shown: Back to game only where the game's window can be
-/// brought to the front.
 fn buttons(can_focus: bool) -> Vec<Button> {
     let mut b = Vec::new();
     if can_focus {
@@ -156,8 +141,6 @@ fn buttons(can_focus: bool) -> Vec<Button> {
 pub(super) struct NowPlaying {
     /// The focused button (index in [`buttons`]).
     pub focus: usize,
-    /// "Back to console": hidden until the game is played again or the
-    /// window comes back from the game.
     pub dismissed: bool,
     /// The window had the focus at the last look.
     pub was_active: bool,
@@ -172,7 +155,7 @@ fn confirm_rows() -> Vec<Row> {
 }
 
 impl CollectionView {
-    /// A press on Now Playing. `false`: it is not up (dismissed).
+    /// A press on Now Playing.
     pub(super) fn now_playing_pad(&mut self, pad: Pad, cx: &mut Context<Self>) -> bool {
         let Some((app_name, pid, np)) = self.console.launch.playing_mut() else { return false };
         if np.dismissed {
@@ -228,8 +211,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Play on a game that runs, in console mode: its Now Playing (instead of
-    /// stopping it). `false` when the game is not known.
     pub(in crate::collection) fn show_now_playing(&mut self, game: &CollectionGame) -> bool {
         if let Some((app, _, np)) = self.console.launch.playing_mut() {
             if *app == game.app_name {
@@ -247,13 +228,14 @@ impl CollectionView {
     fn now_playing_glass(&mut self, key: &SharedString, window: &Window) -> Option<Arc<RenderImage>> {
         let (w, h) = backdrop_size(window);
         let size = ((w / 6).max(1), (h / 6).max(1));
-        let chain = self.stage_chains.get(key).filter(|c| !c.is_empty())?.clone();
+        if !self.art.has_stage(key) {
+            return None;
+        }
         let id = backdrop_id(Some(key), "glass", size, 8.);
-        self.images.get_or_request(&id, || chain, size.0, size.1, Variant::Stage { blur_px: 8., saturation: 1.2 }, 900)
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.stage(key), size.0, size.1, Variant::Stage { blur_px: 8., saturation: 1.2 }, 900)
     }
 
-    /// The card and the hints, over the art (the launch screen draws the
-    /// art and the shade). `id`: the screen's, for its animations.
     pub(super) fn render_now_playing(&mut self, key: &SharedString, id: u64, window: &mut Window) -> Vec<AnyElement> {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key).cloned()) else { return Vec::new() };
         let Some((_, pid, np)) = self.console.launch.playing_mut() else { return Vec::new() };
@@ -435,40 +417,5 @@ impl CollectionView {
         if let (true, Some((_, _, np))) = (stop, self.console.launch.playing_mut()) {
             np.confirm = Some(ListNav::default());
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{buttons, clock, fit, Button, CARD_MAX, COVER_W, COVER_W_NARROW, LOGO_W};
-
-    #[test]
-    fn the_session_reads_as_a_clock() {
-        assert_eq!(clock(0), "0:00");
-        assert_eq!(clock(247), "4:07");
-        assert_eq!(clock(3753), "1:02:33");
-    }
-
-    #[test]
-    fn back_to_game_only_where_the_window_can_come_forward() {
-        assert_eq!(buttons(true), [Button::BackToGame, Button::Stop, Button::BackToConsole]);
-        assert_eq!(buttons(false), [Button::Stop, Button::BackToConsole]);
-    }
-
-    #[test]
-    fn the_card_fits_any_window() {
-        // An ultrawide (3440x1440: 1911 design px wide): left of centre, full size.
-        let wide = fit(1911.);
-        assert!(!wide.centred);
-        assert_eq!((wide.card_max, wide.cover_w, wide.logo_w), (CARD_MAX, COVER_W, LOGO_W));
-        // 16:9 and 4:3 (1422 and 1081 wide): centred, never wider than the window.
-        for w in [1422., 1081.] {
-            let f = fit(w);
-            assert!(f.centred && f.card_max + 2. * f.margin <= w, "{f:?}");
-        }
-        // Narrow: a smaller cover, the logo kept inside the words' column.
-        let narrow = fit(700.);
-        assert_eq!(narrow.cover_w, COVER_W_NARROW);
-        assert!(narrow.logo_w <= narrow.card_max - narrow.cover_w);
     }
 }

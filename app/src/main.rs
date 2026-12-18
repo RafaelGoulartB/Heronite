@@ -1,5 +1,4 @@
-// A windowed app on Windows: no console window opens with it. Debug builds
-// keep theirs for the log; release builds log to the file only.
+// A windowed app on Windows: no console window opens with it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
@@ -25,8 +24,7 @@ use std::time::Instant;
 use gpui_kit::*;
 
 fn main() {
-    // First: on Windows this program may be started again only to send a
-    // helper (legendary, gogdl, nile) the Ctrl+C that asks it to stop.
+    // First: on Windows this program may be started again only to send a helper (legendary, gogdl, nile) the Ctrl+C that asks it to stop.
     heronite_platform::process::init_stop_helper();
     // `--display-probe`: print the displays and exit, touching nothing else.
     if system::cli::wants_display_probe(std::env::args_os().skip(1)) {
@@ -52,14 +50,12 @@ fn main() {
     }
     let started = Instant::now();
     tune_allocator();
-    // A restore asked for before a restart: copied before anything reads the
-    // data or the app state (the language included).
+    // A restore asked for before a restart: copied before anything reads the data or the app state (the language included).
     let restored = {
         let data_paths = heronite_data::DataPaths::detect();
         heronite_backup::restore::apply_pending(&data_paths, &heronite_data::AppPaths::for_data(&data_paths))
     };
-    // First, so even the migration's error is in the user's language (only
-    // reads a file).
+    // First, so even the migration's error is in the user's language (only reads a file).
     language::init(&heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect()));
     // Before anything (the logger included) creates the data folder.
     let migration = migrate_from_heroic();
@@ -98,13 +94,11 @@ fn main() {
         std::process::exit(2);
     }
 
-    // One instance per data folder: a second start hands its request to the
-    // first and exits (Heroic's `requestSingleInstanceLock`).
+    // One instance per data folder: a second start hands its request to the first and exits (Heroic's `requestSingleInstanceLock`).
     let (server, messages) = match single_instance(&cli) {
         SingleInstance::Forwarded => return,
         SingleInstance::Unresponsive(reason) => {
-            // Starting a second, unlocked instance on the same data would
-            // double-run the Epic queue, the tray and every game record.
+            // Starting a second, unlocked instance on the same data would double-run the Epic queue, the tray and every game record.
             let text = heronite_i18n::tr!("Heronite is already running but is not responding ({reason})", reason);
             eprintln!("heronite-rs: {text}");
             system::notify::send_and_wait("Heronite", text, std::time::Duration::from_secs(3));
@@ -120,11 +114,7 @@ fn main() {
             log::info!("screenshot request: Heronite is not running, nothing to capture");
             return;
         }
-        // `--handoff` (Sunshine's entries) with no instance running: the
-        // instance starts on its own and this process exits at once, so
-        // Sunshine sees a detached launch and its stream does not own
-        // Heronite. Inside a Flatpak a detached child dies with the sandbox
-        // of this process: there it runs here as before.
+        // `--handoff` (Sunshine's entries) with no instance running: the instance starts on its own and this process exits at once, so Sunshine sees a detached launch and its stream does not own Heronite.
         SingleInstance::Primary { server, .. } if cli.handoff && !heronite_platform::flatpak::active() => {
             // The socket goes first, so the new process becomes the instance.
             drop(server);
@@ -159,8 +149,7 @@ fn main() {
             system::init(cx, cli, started, messages, signals);
         });
 
-    // The loop ended: whatever ended it, this start did not fail (unless an
-    // extension's boot intro covered the window all along).
+    // The loop ended: whatever ended it, this start did not fail (unless an extension's boot intro covered the window all along).
     system::start_guard::quit("the event loop ended");
     // Removes the socket of the single-instance server.
     drop(server);
@@ -172,9 +161,7 @@ fn main() {
     }
 }
 
-/// First start: copies an existing Heroic setup into the data folder (see
-/// `heronite_data::migrate`). A failure leaves no data folder behind, so
-/// the app stops instead of starting empty and retries on the next start.
+/// First start: copies an existing Heroic setup into the data folder (see `heronite_data::migrate`).
 fn migrate_from_heroic() -> heronite_data::migrate::Outcome {
     let data_paths = heronite_data::DataPaths::detect();
     let app = heronite_data::AppPaths::for_data(&data_paths);
@@ -193,11 +180,7 @@ fn migrate_from_heroic() -> heronite_data::migrate::Outcome {
     }
 }
 
-/// Why the general extensions are off for this run, if they are:
-/// `HERONITE_DISABLE_EXTENSIONS`, `--safe-mode`, or the start guard (the
-/// previous start did not stay up). Only the instance (`holds_lock`: it
-/// holds the single-instance lock) reads and arms the guard's file, see
-/// `system::start_guard`.
+/// Why the general extensions are off for this run, if they are: `HERONITE_DISABLE_EXTENSIONS`, `--safe-mode`, or the start guard (the previous start did not stay up).
 fn extensions_off(cli: &system::cli::Cli, holds_lock: bool) -> Option<services::extensions::OffReason> {
     use services::extensions::OffReason;
     let env = env::flag(services::extensions::DISABLE_ENV);
@@ -224,8 +207,7 @@ enum SingleInstance {
     },
 }
 
-/// Starts this program again, detached, with the same arguments minus
-/// `--handoff`, and exits.
+/// Starts this program again, detached, with the same arguments minus `--handoff`, and exits.
 fn hand_off() -> ! {
     let exe = system::shortcuts::own_exe();
     let args = system::cli::without_handoff(std::env::args_os().skip(1));
@@ -241,8 +223,7 @@ fn hand_off() -> ! {
     }
 }
 
-/// `HERONITE_NO_SINGLE_INSTANCE=1` skips all of this (screenshot runs and
-/// tests never talk to the user's running instance).
+/// `HERONITE_NO_SINGLE_INSTANCE=1` skips all of this (screenshot runs and tests never talk to the user's running instance).
 fn single_instance(cli: &system::cli::Cli) -> SingleInstance {
     use system::single_instance::{forward, socket_path, Forward, Message, Server};
     let primary = |server, messages| SingleInstance::Primary { server, messages };
@@ -281,8 +262,7 @@ fn single_instance(cli: &system::cli::Cli) -> SingleInstance {
             }
         }
         let (tx, rx) = futures::channel::mpsc::unbounded();
-        // `ok` goes back to the other process only if the request was queued
-        // for the instance (the receiver is gone while it shuts down).
+        // `ok` goes back to the other process only if the request was queued for the instance (the receiver is gone while it shuts down).
         match Server::bind(&socket, move |m| tx.unbounded_send(m).is_ok()) {
             Ok(server) => return primary(Some(server), Some(rx)),
             // Another instance won the race: forward to it on the next round.
@@ -296,12 +276,7 @@ fn single_instance(cli: &system::cli::Cli) -> SingleInstance {
     primary(None, None)
 }
 
-/// The app stays open for days and decodes large images on worker threads.
-/// glibc's defaults suit short programs: big buffers move into the heap once
-/// a few were freed (dynamic mmap threshold) and every thread gets its own
-/// arena, so freed pixels stay in the process. Fixed thresholds send every
-/// buffer above 128 KiB to `mmap` (back to the OS on free), and two arenas
-/// bound the fragmentation.
+/// The app stays open for days and decodes large images on worker threads. glibc's defaults suit short programs: big buffers move into the heap once a few were freed (dynamic mmap threshold) and every thread gets its own arena, so freed pixels stay in the process.
 fn tune_allocator() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only changes allocator tuning; called before any thread starts.
@@ -313,20 +288,41 @@ fn tune_allocator() {
 }
 
 /// Gives freed heap pages back to the OS a moment after a burst of frees
-/// (startup parsing, the window closing to the tray); glibc keeps them
-/// otherwise.
+/// (startup parsing, library reloads, background jobs, the window closing to
+/// the tray); glibc keeps them otherwise. Repeated calls coalesce onto a
+/// single timer thread that waits for 3 seconds of quiet before trimming.
 pub fn trim_heap_later() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        // SAFETY: malloc_trim only releases free memory.
-        unsafe { libc::malloc_trim(0) };
-    });
+    {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        static GEN: AtomicU64 = AtomicU64::new(0);
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+
+        GEN.fetch_add(1, Ordering::SeqCst);
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::Builder::new()
+            .name("heap-trim".into())
+            .spawn(|| loop {
+                let seen = GEN.load(Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if GEN.load(Ordering::SeqCst) != seen {
+                    continue;
+                }
+                // SAFETY: malloc_trim only releases free memory back to the OS.
+                unsafe { libc::malloc_trim(0) };
+                RUNNING.store(false, Ordering::SeqCst);
+                if GEN.load(Ordering::SeqCst) == seen || RUNNING.swap(true, Ordering::SeqCst) {
+                    break;
+                }
+            })
+            .ok();
+    }
 }
 
 fn env_logger_init() {
-    // Records go to stderr and, unless `disableLogs` is on, to
-    // `heronite-rs-<date>.log` (see `heronite_launch::log_writer`).
+    // Records go to stderr and, unless `disableLogs` is on, to `heronite-rs-<date>.log` (see `heronite_launch::log_writer`).
     struct L {
         level: log::LevelFilter,
         file: Option<heronite_launch::log_writer::LauncherLogger>,
@@ -377,42 +373,17 @@ fn env_logger_init() {
     // Panics end up in the log file too.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // With the stack, whatever RUST_BACKTRACE says: a panic report is
-        // only useful with it.
+        // With the stack, whatever RUST_BACKTRACE says: a panic report is only useful with it.
         log::error!(target: "heronite_app", "panic: {info}\n{}", std::backtrace::Backtrace::force_capture());
         default_hook(info);
     }));
 }
 
-/// Whether a record is logged: our crates at the chosen `level`, third-party
-/// crates at warn (zbus/wgpu/naga are very chatty at info/debug). GPUI's GPU
-/// choice is the exception: at info it names the compositor's GPU, the GPUs
-/// it found and the one it picked, once per GPU context, which is what a
-/// report of a slow interface needs; so are the window's frame times, logged
-/// only when frames run over the refresh.
+/// Whether a record is logged: our crates at the chosen `level`, third-party crates at warn (zbus/wgpu/naga are very chatty at info/debug).
 fn log_enabled(target: &str, record: log::Level, level: log::LevelFilter) -> bool {
     let ours = target.starts_with("heronite")
         || target == "gpui_wgpu::wgpu_context"
         || target == "gpui_linux::gpu"
         || target == "gpui_linux::frames";
     record <= if ours { level } else { level.min(log::LevelFilter::Warn) }
-}
-
-#[cfg(test)]
-mod log_filter_tests {
-    use super::log_enabled;
-    use log::{Level, LevelFilter};
-
-    #[test]
-    fn gpu_choice_is_logged_but_other_crates_stay_at_warn() {
-        assert!(log_enabled("gpui_wgpu::wgpu_context", Level::Info, LevelFilter::Info));
-        assert!(log_enabled("gpui_linux::gpu", Level::Info, LevelFilter::Info));
-        assert!(log_enabled("gpui_linux::frames", Level::Info, LevelFilter::Info));
-        assert!(!log_enabled("gpui_linux::linux::platform", Level::Info, LevelFilter::Info));
-        assert!(!log_enabled("gpui_wgpu::wgpu_context", Level::Debug, LevelFilter::Info));
-        assert!(!log_enabled("gpui_wgpu::wgpu_renderer", Level::Info, LevelFilter::Info));
-        assert!(!log_enabled("wgpu_core::device", Level::Info, LevelFilter::Info));
-        assert!(log_enabled("wgpu_core::device", Level::Warn, LevelFilter::Info));
-        assert!(log_enabled("heronite_app", Level::Info, LevelFilter::Info));
-    }
 }

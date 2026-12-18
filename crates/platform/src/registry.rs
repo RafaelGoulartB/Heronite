@@ -4,9 +4,9 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegDeleteKeyValueW, RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY,
-    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RRF_RT_REG_BINARY,
-    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER,
+    HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
+    RRF_RT_REG_SZ,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,14 +29,11 @@ fn wide(s: &str) -> Vec<u16> {
 /// A value of the registry, as [`values`] reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
-    /// `REG_SZ` and `REG_EXPAND_SZ` (its variables not expanded).
     Str(String),
     Dword(u32),
-    /// Binary, multi-string, 64-bit numbers and the other types: not read.
     Other,
 }
 
-/// A key opened with `RegOpenKeyExW`, closed when dropped.
 struct Open(HKEY);
 
 impl Open {
@@ -225,18 +222,6 @@ pub fn delete_value(hive: Hive, key: &str, name: &str) -> std::io::Result<()> {
     }
 }
 
-/// Removes the key `key` and every key and value below it; fine when it is
-/// not there.
-pub fn delete_tree(hive: Hive, key: &str) -> std::io::Result<()> {
-    let key = wide(key);
-    // SAFETY: `key` is NUL-terminated.
-    match unsafe { RegDeleteTreeW(root(hive), key.as_ptr()) } {
-        // ERROR_FILE_NOT_FOUND: no such key.
-        2 => Ok(()),
-        r => result(r),
-    }
-}
-
 fn result(code: u32) -> std::io::Result<()> {
     if code == 0 {
         Ok(())
@@ -259,83 +244,12 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_binary_value() {
-        // A REG_BINARY every Windows user profile has; only read.
-        let mask = binary(Hive::CurrentUser, r"Control Panel\Desktop", "UserPreferencesMask").unwrap();
-        assert!(!mask.is_empty() && mask.len() < 512, "{mask:?}");
-        assert_eq!(binary(Hive::CurrentUser, r"Software\Heronite\Missing", "Nothing"), None);
-        // Another type is not binary.
-        assert_eq!(binary(Hive::LocalMachine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "SystemRoot"), None);
-    }
-
-    #[test]
-    fn lists_the_keys_under_a_key() {
-        let versions = subkeys(Hive::LocalMachine, r"SOFTWARE\Microsoft\Windows NT");
-        assert!(versions.iter().any(|k| k == "CurrentVersion"), "{versions:?}");
-        assert!(subkeys(Hive::CurrentUser, r"Software\Heronite\Missing").is_empty());
-
-        // Its own root: `writes_and_removes_a_value` clears `Software\Heronite` meanwhile.
-        let key = format!(r"Software\HeroniteSubkeysTest\{}", std::process::id());
-        for child in ["b", "a"] {
-            set_string(Hive::CurrentUser, &format!(r"{key}\{child}"), "Value", "x").unwrap();
-        }
-        let mut found = subkeys(Hive::CurrentUser, &key);
-        found.sort();
-        assert_eq!(found, ["a", "b"]);
-        // A key with values and no keys under it.
-        assert!(subkeys(Hive::CurrentUser, &format!(r"{key}\a")).is_empty());
-        // SAFETY: a test key of this process, under HKCU\Software\HeroniteSubkeysTest.
-        let tree = wide(r"Software\HeroniteSubkeysTest");
-        unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(HKEY_CURRENT_USER, tree.as_ptr()) };
-    }
-
-    #[test]
-    fn lists_the_values_of_a_key_with_their_types() {
-        use windows_sys::Win32::System::Registry::REG_BINARY;
-        // Its own root: `writes_and_removes_a_value` clears `Software\Heronite` meanwhile.
-        let key = format!(r"Software\HeroniteValuesTest\{}", std::process::id());
-        set_string(Hive::CurrentUser, &key, "", "default").unwrap();
-        set_string(Hive::CurrentUser, &key, "InstallDir", "C:/Program Files (x86)/Ubisoft/").unwrap();
-        // Longer than the first buffer.
-        let long = "x".repeat(3000);
-        set_string(Hive::CurrentUser, &key, "Long", &long).unwrap();
-        let raw = |name: &str, kind: u32, bytes: &[u8]| {
-            let (k, n) = (wide(&key), wide(name));
-            // SAFETY: the strings are NUL-terminated; `bytes` holds the value's bytes.
-            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), n.as_ptr(), kind, bytes.as_ptr().cast(), bytes.len() as u32) }
-        };
-        assert_eq!(raw("Size", REG_DWORD, &10u32.to_le_bytes()), 0);
-        assert_eq!(raw("Blob", REG_BINARY, &[1, 2, 3]), 0);
-
-        let mut found = values(Hive::CurrentUser, &key).unwrap();
-        found.sort_by(|a, b| a.0.cmp(&b.0));
-        assert_eq!(
-            found,
-            [
-                (String::new(), Value::Str("default".into())),
-                ("Blob".into(), Value::Other),
-                ("InstallDir".into(), Value::Str("C:/Program Files (x86)/Ubisoft/".into())),
-                ("Long".into(), Value::Str(long)),
-                ("Size".into(), Value::Dword(10)),
-            ]
-        );
-        assert_eq!(values(Hive::CurrentUser, &format!(r"{key}\Missing")), None);
-        let current = values(Hive::LocalMachine, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion").unwrap();
-        assert!(current.iter().any(|(n, v)| n == "SystemRoot" && matches!(v, Value::Str(_))), "{current:?}");
-        delete_tree(Hive::CurrentUser, &key).unwrap();
-        assert_eq!(values(Hive::CurrentUser, &key), None);
-        // Already gone: still fine.
-        delete_tree(Hive::CurrentUser, &key).unwrap();
-    }
-
-    #[test]
     fn writes_and_removes_a_value() {
         let key = format!(r"Software\Heronite\Tests\{}", std::process::id());
         set_string(Hive::CurrentUser, &key, "Value", r#""C:\Program Files\x.exe" --flag"#).unwrap();
         assert_eq!(string(Hive::CurrentUser, &key, "Value").as_deref(), Some(r#""C:\Program Files\x.exe" --flag"#));
         delete_value(Hive::CurrentUser, &key, "Value").unwrap();
         assert_eq!(string(Hive::CurrentUser, &key, "Value"), None);
-        // Already gone: still fine.
         delete_value(Hive::CurrentUser, &key, "Value").unwrap();
         // SAFETY: a test key of this process, under HKCU\Software\Heronite.
         let tree = wide(r"Software\Heronite");

@@ -1,5 +1,3 @@
-//! Smooth mouse-wheel scrolling of the game list.
-
 use std::time::Instant;
 
 use gpui_kit::prelude::*;
@@ -7,8 +5,6 @@ use gpui_kit::*;
 
 use super::CollectionView;
 
-/// Pixels per wheel "line": Wayland sends 3 lines per notch, Chromium
-/// scrolls ~100px per notch.
 const WHEEL_PX_PER_LINE: f32 = 100. / 3.;
 
 #[derive(Default)]
@@ -19,9 +15,7 @@ pub(super) struct WheelScroll {
 }
 
 impl CollectionView {
-    /// Mouse wheel over the list. Wheel notches (line deltas) scroll
-    /// ~100px like Chromium, animated over ~120ms; touchpads (pixel deltas)
-    /// are applied as they come.
+    /// Mouse wheel over the list.
     fn on_wheel(&mut self, delta: ScrollDelta, window: &mut Window, cx: &mut Context<Self>) {
         match delta {
             ScrollDelta::Pixels(p) => {
@@ -65,9 +59,6 @@ impl CollectionView {
         }
     }
 
-    /// Captures wheel events over the list (before the list's own handler) to
-    /// scroll farther and smoothly. It has its own hitbox so dialogs and menus
-    /// drawn on top keep their scrolling.
     pub(super) fn wheel_layer(&self, cx: &mut Context<Self>) -> Canvas<Hitbox> {
         let weak_wheel = cx.entity().downgrade();
         canvas(

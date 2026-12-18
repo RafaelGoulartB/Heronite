@@ -1,13 +1,3 @@
-//! The databases metadata sources download (`Needs::Download`: the
-//! LaunchBox Games Database): the hub starts, cancels and removes them off
-//! the UI thread and follows a running one, so Settings → Metadata draws
-//! its progress whatever source it is and whether the page was open when
-//! it started. The idle maintenance's weekly refresh shows the same way.
-//!
-//! Debug: `HERONITE_DEBUG_SOURCE_DOWNLOAD=<source id>:<state>` shows a
-//! state without the network: `none` (not downloaded), `downloading[:<percent>]`,
-//! `preparing[:<percent>]`, `ready`, `failed`.
-
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
@@ -16,13 +6,11 @@ use heronite_metadata::sources::{DownloadState, Phase, ProgressSnapshot};
 
 use super::hub::{HubEvent, MetadataHub};
 
-/// How often a running download's progress is read.
 const POLL: Duration = Duration::from_millis(250);
 
 /// What Settings shows of one source's download.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SourceDownloadUi {
-    /// Running: its progress.
     pub progress: Option<ProgressSnapshot>,
     /// The last attempt failed (not cancelled): why.
     pub error: Option<String>,

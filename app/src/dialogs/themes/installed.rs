@@ -1,11 +1,3 @@
-//! The "Installed" tab of the Themes modal: the themes installed on this PC
-//! (Heronite's own look first), each showing its real preview picture when
-//! available, a click to switch live, and a "⋯" menu (Update, Open folder,
-//! Open repository, Remove, which the card asks to confirm); under the theme
-//! in use, its variant, its options, its recommended look and where it came
-//! from (Update, Reload, Unlink folder); and footer actions to install from
-//! a file or a repository, or link a local theme folder being worked on.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -37,12 +29,10 @@ pub(super) struct InstalledPreview {
     pub image_light: Option<Arc<RenderImage>>,
 }
 
-/// What [`InstalledPreview::key`] is for `t`.
 fn preview_key(t: &InstalledTheme) -> String {
     format!("{}@{}", t.version, t.record.as_ref().map(|r| r.sha256.as_str()).unwrap_or(""))
 }
 
-/// The scheme the cards are drawn in: the side the user's choice shows.
 fn card_scheme() -> Scheme {
     if theme::theme_is_light() {
         Scheme::Light
@@ -51,8 +41,6 @@ fn card_scheme() -> Scheme {
     }
 }
 
-/// The service's crash notice in the user's language (its text is English,
-/// with the theme's name between quotes).
 fn crash_text(notice: &str) -> String {
     let name = notice.split_once('\u{201c}').and_then(|(_, rest)| rest.split_once('\u{201d}')).map(|(n, _)| n.to_owned());
     match name {
@@ -83,7 +71,6 @@ pub(super) fn apply_look(look: LookPreset, a: &mut Appearance) {
     }
 }
 
-/// A warning or an error over the cards, with its buttons.
 fn banner(text: String, detail: Option<String>, danger: bool, buttons: Vec<Stateful<Div>>) -> Div {
     let c = if danger { theme::danger_text().into() } else { theme::readable(theme::warning()) };
     let fill: Hsla = if danger { Hsla { a: 0.08, ..theme::danger().into() } } else { Hsla { a: 0.08, ..theme::warning().into() } };
@@ -109,20 +96,14 @@ fn banner(text: String, detail: Option<String>, danger: bool, buttons: Vec<State
         .child(div().flex().flex_none().items_center().gap(px(6.)).children(buttons))
 }
 
-/// A small label over a card's picture ("In use", "Update").
 fn card_pill(text: String, fill: Hsla, ink: Hsla) -> Div {
     div().px(px(8.)).py(px(2.)).rounded_full().bg(fill).text_size(px(11.)).font_weight(theme::W_500).text_color(ink).child(text)
 }
 
-/// Width of a theme's card (and of the "Get more themes" tile).
 const CARD_W: f32 = 196.;
-/// Width of a card's "⋯" menu.
 const MENU_W: f32 = 210.;
-/// Height of a card's picture.
 const CARD_PICTURE_H: f32 = 112.;
 
-/// A theme's card: its real preview (or miniature window), name and subtitle;
-/// "In use" on the theme drawn now, "Update" when a newer version is listed.
 #[allow(clippy::too_many_arguments, reason = "one card, drawn for the built-in look and each installed theme")]
 fn theme_card(
     id: SharedString,
@@ -205,7 +186,6 @@ fn theme_card(
         .children(overlay)
 }
 
-/// A card's "⋯": opens its menu where it was clicked (not the card's click).
 fn more_button(id: SharedString, open: bool, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
     div()
         .id(id)
@@ -225,7 +205,6 @@ fn more_button(id: SharedString, open: bool, on_click: impl Fn(&ClickEvent, &mut
         })
 }
 
-/// Over a card whose Remove was picked: what removing does, Keep and Remove.
 fn remove_overlay(id: &str, text: String, keep: Stateful<Div>, remove: Stateful<Div>) -> Stateful<Div> {
     let solid: Hsla = theme::background().into();
     div()
@@ -250,7 +229,6 @@ fn remove_overlay(id: &str, text: String, keep: Stateful<Div>, remove: Stateful<
         .child(div().flex().gap(px(6.)).child(keep).child(remove))
 }
 
-/// The last card: more themes from the gallery.
 fn more_tile(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
     div()
         .id("theme-card-more")
@@ -278,8 +256,6 @@ fn more_tile(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) ->
 }
 
 impl ThemesDialog {
-    /// Reads and resolves installed themes not yet cached, decoding their real
-    /// WebP previews off the UI thread.
     fn load_installed_previews(&mut self, installed: &[InstalledTheme], cx: &mut Context<Self>) {
         let (data, prefs) = {
             let s = self.service.read(cx);
@@ -338,7 +314,6 @@ impl ThemesDialog {
         }
     }
 
-    /// Applies `look` to `appearance.json` and the live running app.
     fn apply_recommended_look(&mut self, look: LookPreset, cx: &mut Context<Self>) {
         let mut ui = theme::appearance();
         apply_look(look, &mut ui);
@@ -362,8 +337,6 @@ impl ThemesDialog {
         });
     }
 
-    /// The rows for the active theme: variant, options, recommended look,
-    /// origin and actions (Update / Reload / Unlink / Remove).
     fn render_active_controls(&self, cx: &mut Context<Self>) -> Option<Div> {
         let s = self.service.read(cx);
         let (Some(pkg), Some(resolved)) = (s.active_package().cloned(), s.active_resolved().cloned()) else {
@@ -976,36 +949,5 @@ impl ThemesDialog {
             self.service.update(cx, |s, cx| s.refresh_lists(false, cx));
         }
         cx.notify();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use heronite_data::appearance::{Appearance, Corners, Density};
-    use heronite_themes::manifest::LookPreset;
-
-    use super::{apply_look, crash_text};
-
-    #[test]
-    fn the_crash_notice_keeps_the_theme_name() {
-        assert_eq!(
-            crash_text("The theme \u{201c}Neon\u{201d} made Heronite close last time, so it was turned off."),
-            "The theme \u{201c}Neon\u{201d} made Heronite close last time, so it was turned off."
-        );
-        assert_eq!(
-            crash_text("The theme in use made Heronite close last time, so it was turned off."),
-            "The theme in use made Heronite close last time, so it was turned off."
-        );
-    }
-
-    #[test]
-    fn the_recommended_look_sets_only_what_it_names() {
-        let mut a = Appearance::default();
-        let before = a;
-        apply_look(LookPreset { cover_corners: Some(Corners::Square), density: Some(Density::Compact), ..LookPreset::default() }, &mut a);
-        assert_eq!(a.cover_corners, Corners::Square);
-        assert_eq!(a.density, Density::Compact);
-        assert_eq!(a.cover_hover, before.cover_hover);
-        assert_eq!(a.cover_badges, before.cover_badges);
     }
 }

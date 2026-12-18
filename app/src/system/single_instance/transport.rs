@@ -1,18 +1,7 @@
-//! The connection between instances. Unix: a unix socket. Windows: Rust has
-//! no unix sockets there, so the instance listens on a loopback port and
-//! writes the port, a random key and its pid into the file at the socket's
-//! path (in the user's own temp folder); a connection starts with the key, so
-//! other users of the computer cannot send requests. On Windows the instance
-//! also keeps that file open without write-sharing, so a second invocation can
-//! tell a live owner from a stale file whose port (or pid) another process has
-//! since taken (after a crash or forced restart).
-
 #[cfg(unix)]
 pub(super) use std::os::unix::net::UnixStream as Stream;
 
-/// Keeps the socket file claimed while the listener lives. Unix sockets are
-/// bound in the kernel by the listener itself, so there is nothing extra to
-/// hold or release there.
+/// Keeps the socket file claimed while the listener lives.
 #[cfg(unix)]
 pub(super) struct Lock;
 
@@ -26,8 +15,6 @@ pub(super) fn lock(_listener: &std::os::unix::net::UnixListener) -> Lock {
     Lock
 }
 
-/// Removes a stale socket file during takeover. `NotFound` is ignored in case
-/// another starting process already removed it.
 #[cfg(unix)]
 pub(super) fn remove_stale(path: &std::path::Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
@@ -36,15 +23,13 @@ pub(super) fn remove_stale(path: &std::path::Path) -> std::io::Result<()> {
     }
 }
 
-/// Listens at `path`; `AddrInUse` when something is there already (a live
-/// instance or a stale file: the caller tells them apart with [`connect`]).
+/// Listens at `path`; `AddrInUse` when something is there already (a live instance or a stale file: the caller tells them apart with [`connect`]).
 #[cfg(unix)]
 pub(super) fn bind(path: &std::path::Path) -> std::io::Result<std::os::unix::net::UnixListener> {
     std::os::unix::net::UnixListener::bind(path)
 }
 
-/// Connects to the instance at `path`: `NotFound` when there is no file,
-/// `ConnectionRefused` when nobody listens behind it.
+/// Connects to the instance at `path`: `NotFound` when there is no file, `ConnectionRefused` when nobody listens behind it.
 #[cfg(unix)]
 pub(super) fn connect(path: &std::path::Path) -> std::io::Result<Stream> {
     Stream::connect(path)
@@ -67,17 +52,12 @@ mod windows {
 
     pub(in super::super) use std::net::TcpStream as Stream;
 
-    /// Win32 `FILE_SHARE_READ`: other processes may read the port, key and
-    /// pid, while opening the file for writing fails with
-    /// `ERROR_SHARING_VIOLATION` as long as the owning instance is alive (the
-    /// kernel closes the handle on crash or forced restart).
+    /// Win32 `FILE_SHARE_READ`: other processes may read the port, key and pid, while opening the file for writing fails with `ERROR_SHARING_VIOLATION` as long as the owning instance is alive (the kernel closes the handle on crash or forced restart).
     const FILE_SHARE_READ: u32 = 1;
     /// Win32 `ERROR_SHARING_VIOLATION`.
     const ERROR_SHARING_VIOLATION: i32 = 32;
 
-    /// Handle to the open socket file held by [`Listener`]. Released right
-    /// before removing the file on shutdown, so Windows deletes it immediately
-    /// instead of leaving it delete-pending while the accept thread runs.
+    /// Handle to the open socket file held by [`Listener`].
     #[derive(Clone)]
     pub(in super::super) struct Lock(Arc<Mutex<Option<File>>>);
 
@@ -112,8 +92,7 @@ mod windows {
             std::iter::from_fn(|| Some(self.accept().map(|(stream, _)| stream)))
         }
 
-        /// The first line of the connection is the key. Read a byte at a time:
-        /// what follows is the request, which the caller reads.
+        /// The first line of the connection is the key.
         fn knows_key(&self, mut stream: &Stream) -> bool {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
             let mut line = Vec::new();
@@ -148,9 +127,6 @@ mod windows {
         Some((port, key.to_string(), pid))
     }
 
-    /// Removes a stale socket file during takeover. `NotFound` means another
-    /// process already removed it; `ERROR_SHARING_VIOLATION` means another
-    /// live instance won the race and bound `path` (`AddrInUse`).
     pub(in super::super) fn remove_stale(path: &Path) -> io::Result<()> {
         match std::fs::remove_file(path) {
             Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
@@ -159,9 +135,7 @@ mod windows {
         }
     }
 
-    /// Probes whether a live owner currently holds `path` open without
-    /// write-sharing: `Ok(true)` on `ERROR_SHARING_VIOLATION`, `Ok(false)`
-    /// when unlocked (stale), and `Err` for `NotFound` or other open errors.
+    /// Probes whether a live owner currently holds `path` open without write-sharing: `Ok(true)` on `ERROR_SHARING_VIOLATION`, `Ok(false)` when unlocked (stale), and `Err` for `NotFound` or other open errors.
     fn is_held(path: &Path) -> io::Result<bool> {
         match OpenOptions::new().write(true).open(path) {
             Ok(_) => Ok(false),
@@ -170,9 +144,7 @@ mod windows {
         }
     }
 
-    /// Reads `<port> <key> [pid]\n` from a live owner's socket file. If the
-    /// owner just created the file and has not finished writing the line yet,
-    /// wait briefly for the trailing newline to appear.
+    /// Reads `<port> <key> [pid]\n` from a live owner's socket file.
     fn read_endpoint(path: &Path) -> io::Result<(u16, String, Option<u32>)> {
         let deadline = Instant::now() + Duration::from_millis(500);
         loop {
@@ -207,9 +179,7 @@ mod windows {
 
     pub(in super::super) fn connect(path: &Path) -> io::Result<Stream> {
         let refused = || io::Error::from(ErrorKind::ConnectionRefused);
-        // Nobody holds the file open without write-sharing: the instance that
-        // created it is gone (crash or forced restart), even if another
-        // process has since taken its ephemeral TCP port or recycled its pid.
+        // Nobody holds the file open without write-sharing: the instance that created it is gone (crash or forced restart), even if another process has since taken its ephemeral TCP port or recycled its pid.
         if !is_held(path)? {
             return Err(refused());
         }
@@ -219,8 +189,7 @@ mod windows {
             Err(probe_err) => probe_err,
         };
         let (port, key, pid) = read_endpoint(path).map_err(|e| if e.kind() == ErrorKind::TimedOut { timeout_or_stale(e) } else { e })?;
-        // Defense in depth: even if a transient scanner held a stale 3-field
-        // file without write-sharing, a dead owner pid still marks it stale.
+        // Defense in depth: even if a transient scanner held a stale 3-field file without write-sharing, a dead owner pid still marks it stale.
         if pid.is_some_and(|pid| !heronite_platform::process::is_alive(pid)) {
             return Err(refused());
         }

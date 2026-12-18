@@ -1,16 +1,5 @@
 //! A general extension's package: a `.heronite-ext` zip, or its folder
-//! unpacked. It holds `extension.toml`, the modules (`.js`/`.mjs`, in
-//! folders too), optionally `icon.png` or `icon.svg`, `README.md` and a
-//! licence, and its assets under `assets/` (pictures, sounds, videos,
-//! fonts and data files, see [`AssetKind`]); nothing else. Every file is
-//! checked before anything runs: the paths ([`heronite_package::archive`]
-//! for a zip), the sizes (all the modules together at most
-//! [`MAX_SCRIPTS`], each asset at most [`MAX_ASSET`] and all of them
-//! [`MAX_ASSETS`]), the modules' and data files' text (UTF-8), a picture's
-//! signature, the manifest, and its `main` among the modules.
-//!
-//! An asset is named by its path under `assets/`: `ext-asset:logo.png` in a
-//! HUI frame is `assets/logo.png` ([`asset_path`]).
+//! unpacked.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -55,15 +44,10 @@ const ZIP_LIMITS: ZipLimits = ZipLimits {
 /// What an asset is, by its file's extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AssetKind {
-    /// `png`, `jpg`/`jpeg`, `webp`, `gif`, `svg`, `avif`.
     Image,
-    /// `ogg`, `opus`, `mp3`, `wav`, `flac`, `m4a`.
     Audio,
-    /// `mp4`, `webm`, `mkv`.
     Video,
-    /// `ttf`, `otf`, `woff2`.
     Font,
-    /// `json`, `txt`, `csv`, `xml`, `md` (UTF-8 text).
     Data,
 }
 
@@ -94,8 +78,7 @@ pub fn asset_kind(path: &str) -> Option<AssetKind> {
 
 /// The file of asset `name` (its path under `assets/`, as `ext-asset:`
 /// names it) in the installed package folder `dir`, when the name is a safe
-/// path of a known kind and the file is there. Nothing outside `assets/` is
-/// ever given.
+/// path of a known kind and the file is there.
 pub fn asset_path(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
     let name = name.trim_start_matches('/');
     heronite_ext_runtime::loader::check_path(name).ok()?;
@@ -106,8 +89,6 @@ pub fn asset_path(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
     meta.is_file().then_some(path)
 }
 
-/// The largest a file of `path` may be, or `None` for a file a package may
-/// not have.
 fn cap(path: &str) -> Option<u64> {
     if heronite_ext_runtime::loader::check_path(path).is_err() {
         return None;
@@ -130,19 +111,12 @@ fn cap(path: &str) -> Option<u64> {
 pub struct ExtPackage {
     pub manifest: Manifest,
     pub manifest_text: String,
-    /// The modules: path → text.
     pub scripts: BTreeMap<String, String>,
     pub readme: Option<String>,
     pub license: Option<(String, String)>,
-    /// `icon.png` or `icon.svg` and its bytes.
     pub icon: Option<(String, Vec<u8>)>,
-    /// The assets: package path (`assets/...`) → bytes.
     pub assets: BTreeMap<String, Vec<u8>>,
-    /// SHA-256 (hex) of the zip as given; for a folder,
-    /// [`content_digest`] of its files.
     pub sha256: String,
-    /// [`content_digest`] of the files (what an installed folder is checked
-    /// against when it is loaded).
     pub content_sha256: String,
 }
 
@@ -218,8 +192,6 @@ pub fn from_files(files: Vec<(String, Vec<u8>)>, sha256: Option<String>) -> Resu
     assemble(files, digest)
 }
 
-/// The files of folder `dir` (recursively, no links), leaving out `skip`
-/// at its top and anything whose name starts with a dot (`.git`).
 fn read_folder(dir: &Path, skip: &[&str]) -> Result<Vec<(String, Vec<u8>)>, ExtError> {
     let mut out = Vec::new();
     let mut total = 0u64;
@@ -329,9 +301,6 @@ fn assemble(files: Vec<(String, Vec<u8>)>, sha256: String) -> Result<ExtPackage,
     Ok(ExtPackage { manifest, manifest_text, scripts, readme, license, icon, assets, sha256, content_sha256 })
 }
 
-/// An asset's bytes are what its name says: a picture starts with its
-/// format's signature, a data file is UTF-8 text. Sounds, videos and fonts
-/// are only size-checked here (their players read them defensively).
 fn check_asset(path: &str, kind: AssetKind, bytes: &[u8]) -> Result<(), ExtError> {
     let bad = |what: &str| Err(ExtError::Package(format!("{path} is not {what}")));
     match kind {

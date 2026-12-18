@@ -1,8 +1,3 @@
-//! The game page of a picture, in the theme's `game_page` style (the console's
-//! `collection/console/game/`): Classic, Hero, Tabs or the Sheet floating over
-//! the tab. The first game of the library, the Play button on the focus colour
-//! with the theme's text on it, and the actions as the console lists them.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{Clock, GamePage, HeroTitle};
@@ -14,18 +9,13 @@ use crate::icons::Icon;
 use crate::theme::{self, W_BOLD};
 use crate::ui::icon;
 
-/// The value at the right of an action.
 enum Val {
     None,
-    /// Status: `◀ … ▶` around the current one.
     Choice,
-    /// A switch that is on.
     On,
 }
 
-/// Width of the sheet.
 const SHEET_W: f32 = 220.;
-/// Its space from the edges.
 const MARGIN: f32 = 9.;
 
 /// The page behind the page's own parts: the tab under the Sheet, else the

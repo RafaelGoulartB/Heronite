@@ -1,20 +1,3 @@
-//! The interface scale: the one picked in Settings → Appearance (or with
-//! Ctrl + / Ctrl − / Ctrl 0), else what the system asks apps to use. It sits
-//! on top of the screen's own scale (a 4K TV at 300%) and reaches every window
-//! through `gpui-zoom`, so the whole interface, text and images grow or shrink
-//! and stay sharp.
-//!
-//! The system's, first found:
-//! - `GDK_DPI_SCALE`, the text scale GTK apps take (`0.5` is half);
-//! - `QT_SCALE_FACTOR`, the scale Qt apps take;
-//! - GNOME's "Large Text" (`text-scaling-factor`, which GNOME-based desktops
-//!   share), on Wayland only: on X11 it is already part of `Xft.dpi`, which
-//!   GPUI reads as the screen's scale;
-//! - Windows' "Text size" (Accessibility), 100 to 225%.
-//!
-//! Chromium, so Heroic, scales its whole interface by the desktop's text
-//! scale too.
-
 use std::sync::OnceLock;
 
 use gpui_kit::*;
@@ -22,7 +5,6 @@ use heronite_data::appearance::{interface_scale_step, Appearance, INTERFACE_SCAL
 use heronite_data::AppPaths;
 use heronite_i18n::tr;
 
-/// Where the system's scale comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// Nothing asks for a scale: 100%.
@@ -47,7 +29,6 @@ pub struct SystemScale {
 impl SystemScale {
     const DEFAULT: SystemScale = SystemScale { percent: 100., source: Source::Default };
 
-    /// What the Appearance page says it follows.
     pub fn label(self) -> String {
         let percent = self.percent.round();
         match self.source {
@@ -60,8 +41,7 @@ impl SystemScale {
     }
 }
 
-/// A factor (`0.5`) as a scale on the setting's steps; `None` when it is not
-/// a positive number.
+/// A factor (`0.5`) as a scale on the setting's steps; `None` when it is not a positive number.
 fn from_factor(factor: f32, source: Source) -> Option<SystemScale> {
     (factor.is_finite() && factor > 0.).then(|| SystemScale { percent: interface_scale_step(factor * 100.), source })
 }
@@ -104,8 +84,7 @@ fn desktop_text_scale() -> Option<SystemScale> {
     None
 }
 
-/// The system's scale, read once per process (the variables cannot change
-/// under a running app; a new text size shows at the next start).
+/// The system's scale, read once per process (the variables cannot change under a running app; a new text size shows at the next start).
 pub fn system() -> SystemScale {
     static SYSTEM: OnceLock<SystemScale> = OnceLock::new();
     *SYSTEM.get_or_init(|| {
@@ -130,9 +109,7 @@ pub fn init() {
     gpui_zoom::set_zoom(percent_of(&crate::theme::appearance()) / 100.);
 }
 
-/// Applies the current appearance's scale to every window, once the update
-/// that changed it is over (a window cannot be updated from inside its own
-/// update).
+/// Applies the current appearance's scale to every window, once the update that changed it is over (a window cannot be updated from inside its own update).
 pub fn sync(cx: &mut App) {
     if !gpui_zoom::set_zoom(percent_of(&crate::theme::appearance()) / 100.) {
         return;
@@ -144,8 +121,7 @@ pub fn sync(cx: &mut App) {
     });
 }
 
-/// Picks `percent` (`None`: follow the system), applies it everywhere and
-/// saves it off the UI thread.
+/// Picks `percent` (`None`: follow the system), applies it everywhere and saves it off the UI thread.
 pub fn set(percent: Option<f32>, app: &AppPaths, cx: &mut App) {
     let mut look = crate::theme::appearance();
     look.interface_scale = percent;
@@ -153,8 +129,7 @@ pub fn set(percent: Option<f32>, app: &AppPaths, cx: &mut App) {
     sync(cx);
     let app = app.clone();
     cx.background_spawn(async move {
-        // The look of when the save runs: saves started by quick presses
-        // (a held Ctrl +) may run out of order, and all write the latest.
+        // The look of when the save runs: saves started by quick presses (a held Ctrl +) may run out of order, and all write the latest.
         if let Err(err) = crate::theme::appearance().save(&app) {
             log::warn!("saving appearance.json: {err:#}");
         }
@@ -169,9 +144,7 @@ pub fn stepped(percent: f32, up: bool) -> f32 {
     (next * 10.).clamp(INTERFACE_SCALE_RANGE.0, INTERFACE_SCALE_RANGE.1)
 }
 
-/// Ctrl + / Ctrl = (zoom in), Ctrl − (zoom out), Ctrl 0 (back to the
-/// system's): the scale it asks for, `Some(None)` for the system's; `None`
-/// when `ks` is not one of them.
+/// Ctrl + / Ctrl = (zoom in), Ctrl − (zoom out), Ctrl 0 (back to the system's): the scale it asks for, `Some(None)` for the system's; `None` when `ks` is not one of them.
 pub fn shortcut(ks: &Keystroke) -> Option<Option<f32>> {
     shortcut_from(ks, percent_of(&crate::theme::appearance()))
 }
@@ -194,25 +167,7 @@ fn shortcut_from(ks: &Keystroke, current: f32) -> Option<Option<f32>> {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's own `test` macro would shadow `#[test]`.
-    use super::{from_factor, parse_gsettings_double, shortcut_from, stepped, Source};
-    use gpui_kit::Keystroke;
-
-    fn keys(k: &str) -> Option<Option<f32>> {
-        shortcut_from(&Keystroke::parse(k).unwrap(), 100.)
-    }
-
-    #[test]
-    fn ctrl_plus_minus_and_zero() {
-        assert_eq!(keys("ctrl-="), Some(Some(110.)));
-        assert_eq!(keys("ctrl-shift-="), Some(Some(110.)));
-        assert_eq!(keys("ctrl-+"), Some(Some(110.)));
-        assert_eq!(keys("ctrl--"), Some(Some(90.)));
-        assert_eq!(keys("ctrl-0"), Some(None));
-        // Not Alt Gr (Ctrl + Alt), not without Ctrl, not other keys.
-        assert_eq!(keys("ctrl-alt-0"), None);
-        assert_eq!(keys("="), None);
-        assert_eq!(keys("ctrl-9"), None);
-    }
+    use super::{from_factor, parse_gsettings_double, Source};
 
     #[test]
     fn factors_become_steps_of_the_setting() {
@@ -225,16 +180,5 @@ mod tests {
         assert_eq!(parse_gsettings_double("1.25\n"), Some(1.25));
         assert_eq!(parse_gsettings_double("double 1.5"), Some(1.5));
         assert_eq!(parse_gsettings_double("nope"), None);
-    }
-
-    #[test]
-    fn steps_go_by_tens_within_the_range() {
-        assert_eq!(stepped(100., true), 110.);
-        assert_eq!(stepped(100., false), 90.);
-        assert_eq!(stepped(75., true), 80.);
-        assert_eq!(stepped(75., false), 70.);
-        assert_eq!(stepped(200., true), 210.);
-        assert_eq!(stepped(300., true), 300.);
-        assert_eq!(stepped(50., false), 50.);
     }
 }

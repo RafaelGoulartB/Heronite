@@ -1,8 +1,5 @@
-//! Where an extension may send requests: the hosts of its manifest, checked
-//! on every address the script builds (and on every redirect), and the rate
-//! the host keeps for it ([`heronite_package::net`], shared by every kind of
-//! extension); and the client that connects to public addresses only
-//! ([`public_client`]).
+//! Where an extension may send requests: the hosts of its manifest, checked on every address the
+//! script builds (and on every redirect).
 
 use std::sync::OnceLock;
 

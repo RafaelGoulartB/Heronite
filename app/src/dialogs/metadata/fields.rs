@@ -1,21 +1,9 @@
-//! The fields: a row per field that has a value now or from a source, in
-//! two captioned cards that scroll together: "Pictures" (`pictures.rs`),
-//! then "Details": the value that will be saved (two lines at most), where
-//! it comes from and the lock. Sources that have the same
-//! value are one choice ("IGDB + Lutris"), and so is what the game has
-//! ("· current"); with two choices or more they are segments to pick from
-//! (the segment under the pointer shows its value), with one a line says
-//! where it comes from ("Only IGDB", "IGDB, Lutris · same as now"). Beside
-//! the lock, "Empty" saves the field empty, whatever the sources have. The
-//! rows are one height unless the segments wrap, and the list scrolls.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::found_as::busy_line;
 use super::{field_label, format_value, is_picture, Busy, MetadataDialog, KEEP};
-use crate::dialogs::metadata_update::words;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
@@ -24,7 +12,6 @@ use crate::ui::icon;
 
 const ROW_H: f32 = 50.;
 
-/// A card of rows (the pictures', the other fields'), as Settings draws one.
 fn card() -> Div {
     div()
         .flex()
@@ -101,7 +88,7 @@ impl MetadataDialog {
         choice
             .sources()
             .map(|id| {
-                let name = words::source_name(&self.service, id);
+                let name = self.source_name(id);
                 if field == "series"
                     && self.preview.as_ref().is_some_and(|p| p.candidates.iter().any(|c| &c.source == id && c.series_needs_review))
                 {
@@ -114,8 +101,6 @@ impl MetadataDialog {
             .join(sep)
     }
 
-    /// A segment: the names of the sources that have this value (or "Keep
-    /// current"), "· current" when the game has it too.
     fn segment(&self, field: &'static str, choice: &Choice, picked: bool, frozen: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let names = self.names(field, choice, " + ");
         let only_keep = names.is_empty();
@@ -160,8 +145,6 @@ impl MetadataDialog {
             })
     }
 
-    /// Where `field` comes from: segments when there is a choice, else a
-    /// line naming the sources.
     fn source_picker(&self, field: &'static str, cx: &mut Context<Self>) -> Div {
         let choices = self.choices(field);
         let column = div().flex().items_center().w(px(SOURCE_W)).flex_none().min_w_0();
@@ -185,7 +168,7 @@ impl MetadataDialog {
         };
         let mut row = div().flex().items_center().gap(px(5.)).min_w_0().text_size(px(12.)).text_color(theme::text_muted());
         for id in choice.sources() {
-            row = row.child(labels::mark(id, &words::source_name(&self.service, id), 16.));
+            row = row.child(labels::mark(id, &self.source_name(id), 16.));
         }
         row = row.child(div().min_w_0().truncate().child(line));
         if choice.keeps() && choice.sources().count() > 0 {

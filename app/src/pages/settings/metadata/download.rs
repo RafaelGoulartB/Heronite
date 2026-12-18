@@ -1,9 +1,3 @@
-//! The database of an open source row, for any source that downloads one
-//! (`SourceRow::download`): "Download the database (105 MB)" before it is
-//! there, its progress while it comes (with "Cancel"), then when it was
-//! refreshed, how much room it takes, "Refresh now" and "Remove the
-//! database". The hub runs the downloads (`MetadataHub::download_source`).
-
 use std::time::SystemTime;
 
 use gpui_kit::prelude::*;

@@ -1,9 +1,3 @@
-//! The right column: for the picked slot, the picture it shows now, then
-//! the pictures LaunchBox (the game's boxes of every region), SteamGridDB
-//! and the web found for it, each whole in a tile of the slot's shape with
-//! its source's mark, its region and its size, a search field and "Load
-//! more". A family that is not kept offers to keep it instead.
-
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
@@ -32,10 +26,8 @@ pub(super) const PAGE: usize = 15;
 
 const LAUNCHBOX: &str = heronite_metadata::launchbox::SOURCE;
 
-/// A found picture as a tile draws it: its source, region and picture.
 type Tile = (&'static str, String, WebImage);
 
-/// Width of a found picture of each slot (its height follows the shape).
 fn tile_w(slot: Slot) -> f32 {
     match slot {
         Slot::Cover(CoverFamily::Tall) => 104.,
@@ -91,8 +83,6 @@ impl CoversDialog {
         styles::shown(&self.results.steamgrid, self.style.as_deref())
     }
 
-    /// Lists SteamGridDB's pictures of `style` alone (`None`: of every
-    /// style; not while a picture is saved). What was picked is no longer: the list changed.
     fn show_style(&mut self, style: Option<String>, cx: &mut Context<Self>) {
         // What is picked is being saved: it stays picked.
         if self.busy.is_some() {
@@ -104,8 +94,6 @@ impl CoversDialog {
         cx.notify();
     }
 
-    /// SteamGridDB's style pills, while its pictures are listed and have two
-    /// styles or more.
     fn style_pills(&self, cx: &mut Context<Self>) -> Option<Div> {
         if self.loading || self.source_shown().is_some_and(|id| id != ids::STEAMGRIDDB) {
             return None;
@@ -126,8 +114,6 @@ impl CoversDialog {
         cx.notify();
     }
 
-    /// "All 90", then a pill per source that found pictures, with its mark
-    /// and count; the one listed is lit. None while one source alone found.
     fn source_pills(&self, cx: &mut Context<Self>) -> Option<Div> {
         let counts = self.source_counts();
         if self.loading || counts.len() < 2 {
@@ -155,9 +141,6 @@ impl CoversDialog {
         Some(row)
     }
 
-    /// The source's mark and a few words under a picture, then its
-    /// resolution, dimmed (a line is kept for it while unknown, so the
-    /// tiles stay the same height).
     fn tile_label(&self, source: Option<&str>, text: String, resolution: Option<String>) -> Div {
         let mark = source.map(|id| {
             let name = crate::dialogs::metadata_update::words::source_name(&self.service, id);
@@ -186,7 +169,6 @@ impl CoversDialog {
             .bg(if selected { theme::accent_alpha(0.12).into() } else { theme::ink_a(0.03) })
     }
 
-    /// The picture the slot shows now, first in the grid.
     fn now_tile(&mut self, w: f32, h: f32, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let info = self.info(self.slot)?;
         let (chain, look, custom, from) = (info.chain.clone(), info.look, info.custom, info.from.clone());
@@ -215,9 +197,6 @@ impl CoversDialog {
         Some(Self::tile_frame("cv-now".into(), false).w(px(w + 12.)).child(pic).child(self.tile_label(None, text, resolution)))
     }
 
-    /// A picture found in a `w`×`h` tile, whole whatever its shape: its sides
-    /// are judged before it is picked (SteamGridDB's wide pictures, 920×430,
-    /// are wider than the slot's 16:9). A logo as the slots draw it.
     fn found_picture(&mut self, url: &str, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         let chain = vec![ImageRef::Url(url.to_owned())];
         if self.slot == Slot::Logo {
@@ -255,7 +234,6 @@ impl CoversDialog {
             }))
     }
 
-    /// "Square pictures found · 9 from 2 sources".
     fn found_title(&self) -> Div {
         let title = match self.slot {
             Slot::Cover(CoverFamily::Tall) => tr!("Tall pictures found"),

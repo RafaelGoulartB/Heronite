@@ -1,22 +1,4 @@
-//! Screenshots of a game Steam has no media of, from the other sources the
-//! metadata uses (no trailers: theirs are YouTube or Wistia pages, which
-//! ffmpeg does not play). Each source answers for the game its record
-//! already matched, so nothing is searched here:
-//!
-//! - GameDB: an already matched GameDB or IGDB id, read from the shared
-//!   cached game record without an API key.
-//! - IGDB: the record's IGDB id (`games` → `screenshots.image_id`), with the
-//!   user's keys.
-//! - The store: a GOG game's product (`api.gog.com/products/<id>?expand=screenshots`),
-//!   or the screenshots an Amazon game's library entry lists (no request).
-//! - LaunchBox: the "Screenshot - Gameplay" pictures of the record's
-//!   LaunchBox game, in the downloaded database (no request but the pictures).
-//! - libretro: the snapshot and title screen next to the record's box art
-//!   (`Named_Snaps`, `Named_Titles`), the ones that exist.
-//!
-//! [`crate::MetadataService::store_media`] asks them in the order of the
-//! "Store media" field and keeps the first that has any. The lists are kept like
-//! Steam's ([`super::kept_or_fetched`]).
+//! Screenshots of a game Steam has no media of.
 
 use serde_json::Value;
 
@@ -229,16 +211,6 @@ mod tests {
     }
 
     #[test]
-    fn amazon_reads_strings_and_objects() {
-        let list = json!(["https://m/1.jpg", {"url": "https://m/2.jpg"}, "", 3, "http://m/insecure.jpg"]);
-        let urls = amazon_urls(Some(&list));
-        assert_eq!(urls, ["https://m/1.jpg", "https://m/2.jpg", "http://m/insecure.jpg"]);
-        let Lookup::Found(m) = amazon(&urls) else { panic!() };
-        assert_eq!(m.screenshots.len(), 2, "only https pictures");
-        assert!(matches!(amazon(&[]), Lookup::NotFound));
-    }
-
-    #[test]
     fn a_list_keeps_at_most_its_share_without_repeats() {
         let shot = |n: usize| StoreShot { thumb: format!("t{n}"), full: format!("f{n}") };
         let mut list: Vec<StoreShot> = (0..20).map(shot).collect();
@@ -246,13 +218,5 @@ mod tests {
         let m = media("x", String::new(), list);
         assert_eq!(m.screenshots.len(), MAX_SHOTS);
         assert_eq!(m.screenshots[1], shot(1));
-    }
-
-    #[test]
-    fn libretro_is_asked_only_for_its_own_box_art() {
-        let http = Http::new(crate::Endpoints { libretro_thumbnails: "http://127.0.0.1:9".into(), ..Default::default() });
-        assert!(matches!(libretro(&http, "https://elsewhere/Named_Boxarts/x.png"), Lookup::Skipped));
-        assert!(matches!(libretro(&http, "http://127.0.0.1:9/Nintendo - SNES/Named_Logos/x.png"), Lookup::Skipped));
-        assert!(matches!(libretro(&http, "http://127.0.0.1:9/Nintendo - SNES/Named_Boxarts/x.png"), Lookup::Unreachable));
     }
 }

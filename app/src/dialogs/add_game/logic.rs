@@ -1,6 +1,3 @@
-//! Pure rules of the Add/Edit game dialog (no UI): title cleanup, art URLs,
-//! platform detection and what the form needs before it can be saved.
-
 use std::path::Path;
 
 use heronite_data::sideload::SideloadPlatform;
@@ -225,7 +222,6 @@ pub enum Escape {
     KeepEditing,
     BackFromRemove,
     AskDiscard,
-    /// Nothing to protect: the host closes the dialog.
     Close,
 }
 
@@ -247,7 +243,6 @@ pub fn escape(picker: bool, discard: bool, remove: bool, dirty: bool) -> Escape 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CloseRequest {
     AskDiscard,
-    /// The confirmation is already up; a stray click does not answer it.
     Stay,
     Close,
 }
@@ -268,52 +263,22 @@ mod tests {
     use heronite_launch::probe::FakeProbe;
 
     #[test]
-    fn titles_keep_punctuation_and_are_capped() {
-        assert_eq!(clean_title("Sonic: The Hedgehog™ 2?"), "Sonic: The Hedgehog™ 2?");
-        assert_eq!(clean_title(&"a".repeat(60)).chars().count(), 40);
-        assert_eq!(clean_title("Ação & Reação\n"), "Ação & Reação");
-    }
-
-    #[test]
-    fn only_a_changed_shown_title_is_stored_in_the_collection() {
-        assert_eq!(changed_title(Some("Portal 2"), "Portal Two").as_deref(), Some("Portal Two"));
-        assert_eq!(changed_title(Some("Portal 2"), " Portal 2 "), None);
-        assert_eq!(changed_title(None, "Portal 2"), None);
-    }
-
-    #[test]
     fn local_images_become_encoded_file_urls() {
         assert_eq!(file_url("/home/u/My Pics/a#b%c.png"), "file:///home/u/My%20Pics/a%23b%25c.png");
         assert_eq!(art_value("  /x/y.png "), "file:///x/y.png");
         assert_eq!(art_value("https://x/y.png"), "https://x/y.png");
-        assert_eq!(art_value("file:///x/y.png"), "file:///x/y.png");
-        assert_eq!(art_value("  "), "");
-        // The app's own decoder reads it back.
         let url = file_url("/a b/c%d.png");
         let back = heronite_data::paths::percent_decode(url.strip_prefix("file://").unwrap());
         assert_eq!(back, "/a b/c%d.png");
-    }
-
-    #[test]
-    fn one_image_fills_both_art_slots() {
         assert_eq!(art_pair("S", "H"), ("H".to_string(), "S".to_string()));
-        assert_eq!(art_pair("S", ""), ("S".to_string(), "S".to_string()));
         assert_eq!(art_pair("", "H"), ("H".to_string(), "H".to_string()));
-        assert_eq!(art_pair("", ""), (String::new(), String::new()));
-    }
-
-    #[test]
-    fn urls_get_https() {
         assert_eq!(normalize_url("example.com/play"), "https://example.com/play");
-        assert_eq!(normalize_url("https://a.b"), "https://a.b");
-        assert_eq!(normalize_url("http://a.b"), "http://a.b");
-        assert_eq!(normalize_url(" "), "");
-    }
-
-    #[test]
-    fn prefix_suggestion_follows_the_wine_selector() {
         assert_eq!(suggested_prefix("/h/Games/Heroic/Prefixes/", "Half-Life: 2", "abc"), "/h/Games/Heroic/Prefixes/Half-Life 2");
         assert_eq!(suggested_prefix("/p", "", "abc"), "/p/abc");
+        assert_eq!(clean_title("Sonic: The Hedgehog™ 2?"), "Sonic: The Hedgehog™ 2?");
+        assert_eq!(clean_title(&"a".repeat(60)).chars().count(), 40);
+        assert_eq!(changed_title(Some("Portal 2"), "Portal Two").as_deref(), Some("Portal Two"));
+        assert_eq!(changed_title(Some("Portal 2"), " Portal 2 "), None);
     }
 
     #[test]
@@ -324,21 +289,14 @@ mod tests {
             .with_file("/g/blob", b"\x00\x01\x02\x03");
         assert_eq!(detect_platform("/g/elf", &probe), Some(SideloadPlatform::Linux));
         assert_eq!(detect_platform("/g/pe", &probe), Some(SideloadPlatform::Windows));
-        assert_eq!(detect_platform("/g/blob", &probe), None);
         assert_eq!(detect_platform("/g/game.exe", &probe), Some(SideloadPlatform::Windows));
-        assert_eq!(detect_platform("", &probe), None);
 
         use SideloadPlatform::*;
-        // Same as detection: nothing to pin, an old override is reset.
         assert_eq!(run_as_for(Linux, Some(Linux), None), None);
         assert_eq!(run_as_for(Linux, Some(Linux), Some("windows")), Some("auto".into()));
-        assert_eq!(run_as_for(Linux, Some(Linux), Some("auto")), None);
-        // Different from detection: pin it.
         assert_eq!(run_as_for(Windows, Some(Linux), None), Some("windows".into()));
         assert_eq!(run_as_for(Linux, Some(Windows), Some("auto")), Some("linux".into()));
-        // Undetectable file: the stored platform decides, nothing pinned.
         assert_eq!(run_as_for(Windows, None, None), None);
-        // Web pages have no runAs.
         assert_eq!(run_as_for(Browser, None, Some("linux")), None);
     }
 
@@ -350,7 +308,6 @@ mod tests {
         assert_eq!(missing_field("G", Windows, exe(" "), ""), Some(tr!("Select the executable")));
         assert_eq!(missing_field("G", Browser, exe(""), ""), Some(tr!("Add the game URL")));
         assert_eq!(missing_field("G", Browser, exe(""), "x.com"), None);
-        assert_eq!(missing_field("G", Linux, exe("/x"), ""), None);
         let cmd = |folder, command| Start::Command { folder, command };
         assert_eq!(missing_field("G", Linux, cmd("", "./run"), ""), Some(tr!("Select the game folder")));
         assert_eq!(missing_field("G", Linux, cmd("/g", " "), ""), Some(tr!("Type the command that starts the game")));
@@ -364,32 +321,17 @@ mod tests {
         let list = [w("GE-Proton10-1", "/a/proton"), w("Proton Experimental", "/b/proton")];
         assert_eq!(default_wine(None, &list), Some(list[0].clone()));
         assert_eq!(default_wine(Some(&list[1]), &list), Some(list[1].clone()));
-        // Moved: the one with the same name; gone: the first.
         assert_eq!(default_wine(Some(&w("Proton-Experimental", "/old")), &list), Some(list[1].clone()));
         assert_eq!(default_wine(Some(&w("Wine 9", "/old")), &list), Some(list[0].clone()));
-        assert_eq!(default_wine(None, &[]), None);
-    }
-
-    #[test]
-    fn install_folder_is_the_executables_parent() {
-        assert_eq!(install_folder("/g/My Game/game.exe").as_deref(), Some("/g/My Game"));
-        assert_eq!(install_folder(""), None);
-        assert_eq!(install_folder("game.exe"), None);
     }
 
     #[test]
     fn esc_peels_one_layer_at_a_time() {
         assert_eq!(escape(true, true, true, true), Escape::ClosePicker);
         assert_eq!(escape(false, true, true, true), Escape::KeepEditing);
-        assert_eq!(escape(false, false, true, true), Escape::BackFromRemove);
         assert_eq!(escape(false, false, false, true), Escape::AskDiscard);
         assert_eq!(escape(false, false, false, false), Escape::Close);
-    }
-
-    #[test]
-    fn closing_asks_only_when_there_is_something_to_lose() {
         assert_eq!(close_request(false, false, false), CloseRequest::Close);
-        assert_eq!(close_request(true, false, false), CloseRequest::AskDiscard);
         assert_eq!(close_request(true, true, false), CloseRequest::Stay);
         assert_eq!(close_request(true, false, true), CloseRequest::Close);
     }

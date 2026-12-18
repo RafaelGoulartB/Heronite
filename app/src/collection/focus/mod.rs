@@ -1,6 +1,3 @@
-//! `CollectionFocus`: the detail panel on the right of the list: a fixed left
-//! column (cover, Play, status, rating, facts) next to the scrolling details.
-
 mod description;
 mod panels;
 mod section_title;
@@ -16,9 +13,6 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 thread_local! {
-    /// Set while building a Focus/drawer widget whose `<widget>` node in a
-    /// desktop theme already provides its own card surface (`bg`/`border`/`padding`),
-    /// so [`panel`] renders bare instead of nesting a card inside a card.
     static BARE_PANELS: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -67,13 +61,9 @@ pub(super) struct Layout {
     pub narrow: bool,
     /// Fixed left column (cover, Play, status, rating, facts); 0 when narrow.
     pub left_w: f32,
-    /// Main and side sections in one column (no room for both columns at a
-    /// readable width).
     pub stacked: bool,
     pub main_w: f32,
     pub side_w: f32,
-    /// Empty space before the left column, so that the left column and the
-    /// details (at most 1480 wide) sit centred in a very wide panel.
     pub offset: f32,
 }
 
@@ -82,8 +72,6 @@ const LEFT_PAD: f32 = 36.;
 const CONTENT_PAD_L: f32 = COL_GAP;
 const CONTENT_PAD_R: f32 = 36.;
 const COL_GAP: f32 = 38.4;
-/// Narrowest main column (screenshots, overview, timeline) kept next to the
-/// side column; below it the side sections join the main column.
 const MAIN_MIN_W: f32 = 520.;
 const SIDE_MIN_W: f32 = 352.;
 const SIDE_MAX_W: f32 = 480.;
@@ -125,8 +113,6 @@ pub(super) struct FocusProps {
     pub panel_w: f32,
     pub active_facets: Vec<(&'static str, SharedString)>,
     pub scroll: ScrollHandle,
-    /// Cover, Play, status, rating and facts (see `focus_left.rs`): a fixed
-    /// column on the left, or a row under the title when narrow.
     pub left: AnyElement,
     /// "Screenshots" section (first block of the main column).
     pub screenshots: Option<AnyElement>,
@@ -147,8 +133,6 @@ pub(super) struct FocusExtras {
     pub media: Option<AnyElement>,
     /// "Links": the store pages and sites, as icons.
     pub links: Option<AnyElement>,
-    /// The extensions' sections (their widgets, framed), by widget id:
-    /// placed among the page's own as Settings → Appearance orders them.
     pub ext_sections: Vec<(String, AnyElement)>,
 }
 
@@ -171,18 +155,15 @@ pub(super) struct FocusActions {
 /// A button of the "How Long To Beat" section.
 #[derive(Clone)]
 pub(super) enum HltbAction {
-    /// The game's page on HowLongToBeat.
     Open(SharedString),
     /// Search HowLongToBeat and pick the game (or "not on HowLongToBeat").
     ChangeMatch,
-    /// Ask HowLongToBeat again now.
     Refresh,
 }
 
 type OnHltb = Rc<dyn Fn(HltbAction, &mut Window, &mut App)>;
 
 /// "How Long To Beat": the times, or a note when HowLongToBeat has none.
-/// Its title opens the page, "Change match…" and "Refresh".
 fn hltb_section(vm: &FocusVm, titles: TitleState, on: &OnHltb, on_title: &OnTitle) -> Option<Div> {
     let panel = match &vm.hltb {
         Some(h) => hltb_panel(h),
@@ -225,8 +206,7 @@ pub(super) fn hover_section(id: &'static str, menu: TitleMenu, on_title: &OnTitl
     div().id(id).flex().flex_col().on_hover(move |hovered: &bool, window, cx| on(TitleAction::Hovered(menu, *hovered), window, cx))
 }
 
-/// The Details rows the user did not turn off. The first one shown draws no
-/// separator above it.
+/// The Details rows the user did not turn off.
 fn shown_rows(rows: &[DetailRow], hidden: &BTreeSet<String>) -> Vec<DetailRow> {
     let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.field.key())).cloned().collect();
     if let Some(first) = shown.first_mut() {
@@ -238,16 +218,11 @@ fn shown_rows(rows: &[DetailRow], hidden: &BTreeSet<String>) -> Vec<DetailRow> {
 /// What "Related games" shows of the focused game.
 #[derive(Clone, Default)]
 pub(super) struct RelatedUi {
-    /// Group on screen, an index into `FocusVm::related` (the first, the
-    /// series when there is one, for each game).
     pub tab: usize,
     /// The sideways row of covers (back to its start with each group).
     pub scroll: ScrollHandle,
 }
 
-/// An extension's widget drawn as one of the page's own sections: its title,
-/// then its content on a section surface ([`panel`], bare where a theme's
-/// box already frames it).
 pub(in crate::collection) fn ext_section(part: super::grid::ExtWidgetPart) -> AnyElement {
     let title = if part.actions.is_empty() {
         h3(part.title)
@@ -276,8 +251,6 @@ pub(super) fn h3(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// Small pills on a segmented track for a section title (the size of the
-/// command palette's filters, so the title stays one line).
 pub(super) fn small_tabs(
     id: &'static str,
     labels: &[SharedString],
@@ -306,9 +279,7 @@ pub(super) fn small_tabs(
     bar
 }
 
-/// A section surface. Dense enough that its secondary text (labels at .52)
-/// keeps a 4.5:1 contrast over bright Collection art. Renders bare when a
-/// desktop theme's `<widget>` already supplies the surrounding card chrome.
+/// A section surface.
 pub fn panel(facts: bool) -> Div {
     if bare_panels() {
         return div().flex().flex_col().min_w_0();
@@ -389,7 +360,6 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
     let body = body(&lay, sections);
     // Wide: the title sits above a fixed left column and the scrolling
     // details, so the cover, "Screenshots" and "Details" start on one line.
-    // Narrow: everything scrolls, the left block is a row under the title.
     let (top, scrolled_header, left_col, left_row) =
         if lay.narrow { (None, Some(header), None, Some(div().mb(px(24.)).child(left))) } else { (Some(header), None, Some(left), None) };
 
@@ -477,8 +447,6 @@ pub(super) struct StackedProps {
     pub details_ui: DetailsUi,
 }
 
-/// The details of the focus panel in one column (the grid's drawer): no
-/// title and no left column, which the caller lays out itself.
 pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div {
     let StackedProps { vm, cover_for, html_images, width, active_facets, screenshots, timeline, extras, related_ui, details_ui } = props;
     let lay = Layout { narrow: true, left_w: 0., stacked: true, main_w: width, side_w: width, offset: 0. };
@@ -534,10 +502,6 @@ pub(super) struct ThemeParts {
     pub related: Option<AnyElement>,
 }
 
-/// The overview, Details, How Long To Beat and Related games of a theme's
-/// layout: each one only when `wanted` (the layout places it) and shown
-/// (Settings → Appearance → sections; How Long To Beat stays, as in the
-/// app's own layout).
 pub(super) fn theme_parts(
     p: PartsProps<'_>,
     actions: FocusActions,
@@ -576,8 +540,6 @@ pub(super) fn theme_parts(
     ThemeParts { overview, details, hltb, related }
 }
 
-/// Whether Settings → Appearance shows the section a theme's widget `id`
-/// stands for (`game.screenshots`, `game.timeline`...; the others: yes).
 pub(super) fn theme_section_shown(id: &str) -> bool {
     let look = theme::appearance().sections;
     let section = match id {
@@ -638,13 +600,6 @@ fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
     })
 }
 
-/// Two columns (screenshots, store media, overview, timeline, related |
-/// details, How Long To Beat, links, achievements), or one when stacked. The order and the hidden
-/// sections come from Settings → Appearance (by default the short side
-/// sections come right after the overview when stacked, so a long timeline
-/// does not push them out of sight). How Long To Beat travels with
-/// "Details" but stays when it is hidden. The extensions' sections sit
-/// among them in that order, each in the column of the section it follows.
 fn body(lay: &Layout, s: Sections) -> Div {
     let Sections { screenshots, overview, timeline, related, achievements, media, links, ext_sections, details, hltb } = s;
     let look = theme::appearance().sections;
@@ -710,17 +665,13 @@ mod tests {
 
     #[test]
     fn the_panel_width_picks_columns_stacked_or_narrow() {
-        // Wide: two detail columns.
         let lay = layout(1920. - theme::LIST_COL_W);
         assert!(!lay.narrow && !lay.stacked);
         assert!(lay.main_w >= MAIN_MIN_W);
         assert_eq!(lay.side_w, SIDE_MAX_W);
-        // Medium: a 1600 px window next to the 3-cover list would leave the
-        // main column about 380 px wide, so the side sections stack.
         let lay = layout(1600. - theme::LIST_COL_W);
         assert!(!lay.narrow && lay.stacked);
         assert_eq!(lay.left_w, 232.);
-        // Small: narrow.
         let lay = layout(1000. - theme::LIST_COL_W_MD);
         assert!(lay.narrow && lay.stacked);
         assert_eq!(lay.left_w, 0.);

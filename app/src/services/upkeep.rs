@@ -1,14 +1,3 @@
-//! Upkeep of the app's own data while it runs:
-//! - the scheduled backup (`heronite_backup::run`), checked [`AFTER_START`]
-//!   after start and then every [`CHECK_EVERY`], so an app left open for
-//!   weeks still backs up; skipped while a game launched from here runs;
-//! - the size cap of the image caches (Settings → Advanced), every
-//!   [`TRIM_EVERY`]: a quarter for the resized copies, the rest for the
-//!   downloads, least recently used first.
-//!
-//! "Back up now" runs here too, so the settings page and the schedule share
-//! one state.
-
 use std::sync::Mutex;
 use std::time::Duration;
 

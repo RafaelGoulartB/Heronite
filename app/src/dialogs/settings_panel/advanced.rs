@@ -1,7 +1,3 @@
-//! The panel's "Launch" section (Heroic's Advanced tab): arguments, offline
-//! and updates, language, scripts, programs alongside, then the advanced
-//! part (alternative exe, logs, runtime, umu, presets, wrappers, variables).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -60,13 +56,15 @@ impl SettingsPanel {
         let legendary = self.facts().is_some_and(|f| f.runner == "legendary");
         let game = self.is_game();
         let native = self.native();
+        // Its client starts it: the game's arguments are the client's to give.
+        let client = self.client().is_some();
         let mut col = column();
 
         let mut start = rows();
         if game && !self.launch_options.is_empty() {
             start = start.field_help(self.launch_option_select(cx), vec![help(tr!("A mode the game offers, or a playable DLC"))]);
         }
-        if game {
+        if game && !client {
             let err = launcher_args_error(&self.input_text("launcherArgs", cx));
             let mut notes = Vec::new();
             if !err.is_empty() {
@@ -103,7 +101,9 @@ impl SettingsPanel {
                 vec![help(tr!("A code like en or pt-BR; empty: the app's language. Not every game reads it."))],
             );
         }
-        col = col.child(heading(tr!("Starting"))).child(start.card());
+        if !client {
+            col = col.child(heading(tr!("Starting"))).child(start.card());
+        }
         let (extras, wrappers) = (logic::extras(), logic::wrappers());
         if extras {
             col = col.child(self.scripts_section(false, cx));
@@ -131,7 +131,7 @@ impl SettingsPanel {
                 vec![help(tr!("Steam's libraries for Linux games; can help a game that misses some"))],
             );
         }
-        if game && !native && self.wine_version().kind == "proton" {
+        if game && !native && !client && self.wine_version().kind == "proton" {
             advanced = advanced.child(self.toggle_row(
                 "disable-umu",
                 "disableUMU",
@@ -150,8 +150,6 @@ impl SettingsPanel {
             .when(self.has_preview(), |c| c.child(self.preview_section(cx)))
     }
 
-    /// A Steam game on Windows: Steam starts it as it is, and Heronite runs
-    /// its scripts and programs alongside around it.
     fn steam_direct_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let mut col = column();
         if heronite_launch::steam_extras::supported() {
@@ -369,7 +367,6 @@ impl SettingsPanel {
 }
 
 impl SettingsPanel {
-    /// `lastUsedLaunchOption` as stored, if it is still one of the game's.
     fn launch_option_current(&self) -> Option<heronite_launch::launch_option::LaunchOption> {
         self.settings
             .get(heronite_launch::launch_option::KEY)

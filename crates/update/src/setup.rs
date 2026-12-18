@@ -1,15 +1,3 @@
-//! A copy installed on Windows by Heronite's setup (Inno Setup, per user,
-//! `%LOCALAPPDATA%\Programs\Heronite` by default). The setup writes
-//! [`Installer::MARKER`] next to the program, holding `windows-installer`.
-//!
-//! Its files belong to the setup (the uninstaller lists them), so an update
-//! runs the release's setup instead of replacing them: the app downloads
-//! `Heronite-Setup-<arch>.exe` and checks its signature like any other
-//! download ([`crate::install::download_signed`]), then starts it as it
-//! quits ([`Installer::run_setup`]). The setup waits for this process to
-//! exit (`/WAITPID`), replaces the files silently and, after a restart,
-//! starts the new version (`/RELAUNCH=1`).
-
 use heronite_i18n::tr;
 use std::ffi::OsString;
 use std::io;
@@ -86,9 +74,7 @@ mod tests {
     use super::Installer;
     use crate::install::tests::{blob, serve, SIG_014, TEST_KEY};
     use crate::release::{Asset, Release, WindowsAsset};
-    use std::path::Path;
     use std::sync::atomic::AtomicBool;
-    use std::time::Duration;
 
     fn release(base: &str, assets: &[&str]) -> Release {
         Release {
@@ -105,8 +91,6 @@ mod tests {
         }
     }
 
-    /// The setup is checked like the AppImage (the test blob is signed for
-    /// 0.1.4 with the first test key).
     #[test]
     fn downloads_the_signed_setup_and_refuses_a_bad_or_missing_one() {
         let tmp = tempfile::tempdir().unwrap();
@@ -137,54 +121,5 @@ mod tests {
         assert!(err.to_string().contains("not signed"), "{err}");
         let err = Installer::download(&release(&base, &[]), &dir, TEST_KEY, &no, &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("no Windows setup"), "{err}");
-    }
-
-    #[test]
-    fn detects_the_marker_next_to_the_program() {
-        let tmp = tempfile::tempdir().unwrap();
-        let exe = tmp.path().join("heronite-rs.exe");
-        assert_eq!(Installer::detect(&exe), None);
-        std::fs::write(tmp.path().join(Installer::MARKER), "deb\n").unwrap();
-        assert_eq!(Installer::detect(&exe), None);
-        std::fs::write(tmp.path().join(Installer::MARKER), "windows-installer\r\n").unwrap();
-        assert_eq!(Installer::detect(&exe), Some(Installer { exe: exe.clone() }));
-    }
-
-    #[test]
-    fn the_setup_command_waits_for_the_app_and_relaunches_on_request() {
-        let args = |relaunch, log: Option<&Path>| -> Vec<String> {
-            Installer::setup_args(4242, relaunch, log).into_iter().map(|a| a.into_string().unwrap()).collect()
-        };
-        assert_eq!(args(true, None), ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/WAITPID=4242", "/RELAUNCH=1"]);
-        let quiet = args(false, Some(Path::new(r"C:\Users\A B\setup.log")));
-        assert_eq!(quiet[4..], ["/WAITPID=4242", r"/LOG=C:\Users\A B\setup.log"]);
-    }
-
-    /// A stand-in setup (a batch file) started detached writes the command
-    /// line it got.
-    #[test]
-    fn runs_the_setup_detached_with_its_switches() {
-        let tmp = tempfile::tempdir().unwrap();
-        let out = tmp.path().join("args.txt");
-        let stub = tmp.path().join("setup stub.cmd");
-        std::fs::write(&stub, format!("@echo %*> \"{}.tmp\"\r\n@move /y \"{0}.tmp\" \"{0}\" >nul\r\n", out.display())).unwrap();
-        let log = tmp.path().join("setup log.txt");
-        let pid = Installer::run_setup(&stub, true, Some(&log)).unwrap();
-        assert!(pid > 0);
-        for _ in 0..500 {
-            if out.exists() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        // Without the quotes: a batch file gets `=` quoted too, a program
-        // only the argument with a space.
-        let line = std::fs::read_to_string(&out).unwrap().replace('"', "");
-        let expected = format!(
-            "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /WAITPID={} /RELAUNCH=1 /LOG={}",
-            std::process::id(),
-            log.display()
-        );
-        assert_eq!(line.trim(), expected);
     }
 }

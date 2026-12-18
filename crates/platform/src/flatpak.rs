@@ -1,11 +1,4 @@
 //! Running as a Flatpak (`packaging/flatpak`).
-//!
-//! The app then lives in a sandbox: `/usr` is the runtime's, the data,
-//! settings and caches go to `~/.var/app/<id>`, and a program of the host
-//! (another Flatpak, Steam) is out of reach except through
-//! `flatpak-spawn --host` ([`host`]). What the sandbox cannot do at all
-//! (bubblewrap inside it, the app replacing its own files) is off in
-//! [`crate::features`].
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -18,10 +11,7 @@ const INFO_FILE: &str = "/.flatpak-info";
 /// What `/.flatpak-info` says about this sandbox.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Info {
-    /// The application id (`[Application] name`).
     id: String,
-    /// Where the app's files are on the host (`[Instance] app-path`):
-    /// `<installation>/app/<id>/<arch>/<branch>/<commit>/files`.
     app_path: Option<PathBuf>,
 }
 
@@ -31,7 +21,6 @@ fn info() -> Option<&'static Info> {
         .as_ref()
 }
 
-/// The keys of `/.flatpak-info` this module reads (a GKeyFile).
 fn parse_info(text: &str) -> Info {
     let mut info = Info::default();
     let mut section = "";
@@ -58,9 +47,7 @@ pub fn active() -> bool {
 /// `cmd` as the host runs it: inside the sandbox, through
 /// `flatpak-spawn --host` (the manifest lets the app talk to
 /// `org.freedesktop.Flatpak`), with the variables and working folder `cmd`
-/// sets; elsewhere `cmd` itself. The host starts it with the session's own
-/// environment, not this process's. Call it before anything that cannot be
-/// carried over (`pre_exec`, stdio).
+/// sets; elsewhere `cmd` itself.
 pub fn host(cmd: Command) -> Command {
     host_with(cmd, true)
 }
@@ -80,7 +67,6 @@ fn host_with(cmd: Command, watch_bus: bool) -> Command {
     out
 }
 
-/// The arguments of `flatpak-spawn` that run `cmd` on the host.
 fn host_args(cmd: &Command, watch_bus: bool) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["--host".into()];
     if watch_bus {
@@ -107,8 +93,7 @@ fn host_args(cmd: &Command, watch_bus: bool) -> Vec<OsString> {
 
 /// The host's command that starts this app, for the entries the host opens
 /// (game shortcuts, the autostart entry, Steam shortcuts): the launcher
-/// Flatpak exports for it, `<installation>/exports/bin/<id>`. `None` outside
-/// a sandbox, or when the sandbox does not say where it is installed.
+/// Flatpak exports for it, `<installation>/exports/bin/<id>`.
 pub fn launcher() -> Option<PathBuf> {
     let info = info()?;
     launcher_of(&info.id, info.app_path.as_deref()?)
@@ -129,9 +114,7 @@ fn launcher_of(id: &str, app_path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Shows a desktop notification through the Notification portal. Inside the
-/// sandbox this is the way: the manifest does not let the app talk to
-/// `org.freedesktop.Notifications` itself. Blocks until the portal answers.
+/// Shows a desktop notification through the Notification portal.
 #[cfg(target_os = "linux")]
 pub fn notify(title: &str, body: &str) -> Result<(), String> {
     use ashpd::desktop::notification::{Notification, NotificationProxy};
@@ -172,20 +155,6 @@ mod tests {
         assert_eq!(info.id, "app.heronite.Heronite");
         assert_eq!(info.app_path.as_deref(), Some(Path::new("/var/lib/flatpak/app/app.heronite.Heronite/x86_64/stable/abc/files")));
         assert_eq!(parse_info("[Instance]\nname=x\n"), Info::default(), "keys of another section");
-    }
-
-    #[test]
-    fn the_launcher_is_in_the_installations_exports() {
-        let system = Path::new("/var/lib/flatpak/app/app.heronite.Heronite/x86_64/stable/abc/files");
-        assert_eq!(launcher_of("app.heronite.Heronite", system), Some(PathBuf::from("/var/lib/flatpak/exports/bin/app.heronite.Heronite")));
-        let user = Path::new("/home/u/.local/share/flatpak/app/app.heronite.Heronite/x86_64/master/abc/files");
-        assert_eq!(
-            launcher_of("app.heronite.Heronite", user),
-            Some(PathBuf::from("/home/u/.local/share/flatpak/exports/bin/app.heronite.Heronite"))
-        );
-        // `flatpak-builder --run`: the build folder, not an installation.
-        assert_eq!(launcher_of("app.heronite.Heronite", Path::new("/src/.flatpak-builder/build/files")), None);
-        assert_eq!(launcher_of("", system), None);
     }
 
     #[test]

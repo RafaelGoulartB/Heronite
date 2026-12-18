@@ -1,6 +1,3 @@
-//! Game tab state: the three link fields, kept in step with the service and
-//! saved when one of them loses focus or gets Enter.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -14,7 +11,6 @@ pub(super) struct LinksForm {
     pub nexus: Entity<InputState>,
     pub store: Entity<InputState>,
     pub root: Entity<InputState>,
-    /// The fields hold the loaded list's links.
     synced: bool,
     /// The Nexus game's name on the site, once looked up.
     pub nexus_name: Option<String>,

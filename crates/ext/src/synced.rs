@@ -2,8 +2,6 @@
 //! on disk (`<data_dir>/synced.json`) so it survives a restart, and so what
 //! came from another PC (`heronite-sync`) is not lost: published data is
 //! otherwise memory only ([`crate::data_store::ExtDataStore`]).
-//!
-//! Only values the manifest marks `sync` are ever written here.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,10 +19,8 @@ pub const SYNCED_FILE: &str = "synced.json";
 /// The synced values of one extension.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SyncedData {
-    /// Global keys (`stats.month_h`).
     #[serde(default)]
     pub global: BTreeMap<String, Value>,
-    /// Game keys, then per-game keys.
     #[serde(default)]
     pub games: BTreeMap<String, BTreeMap<String, Value>>,
 }

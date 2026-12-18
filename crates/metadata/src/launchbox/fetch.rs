@@ -1,19 +1,5 @@
 //! The files of the LaunchBox source under the data folder's cache area
 //! (`store_cache/sources/launchbox/`) and the download of the archive.
-//!
-//! - `index.sqlite`: the index in use; `state.json`: when it was
-//!   downloaded, the archive's ETag (a refresh asks for the archive only if
-//!   it changed), how many games it has, and the refreshes that failed
-//!   since the last one that worked.
-//! - `Metadata.zip.part` (+ `.json`, its ETag): the archive while it comes.
-//!   An interrupted download resumes from where it stopped; a whole one
-//!   whose index could not be built is kept for the next try (asked for
-//!   again only from its end: the server answers 416 while it is current).
-//!   It is removed once the index is built, or when it turns out not to be
-//!   one that reads ([`super::build::BadArchive`]).
-//! - `index.sqlite.part`: an index being built, renamed over `index.sqlite`
-//!   only once it is complete and opens. A failed or cancelled refresh
-//!   leaves the old index as it was.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -99,7 +85,6 @@ impl Files {
     }
 }
 
-/// `state.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Stored {
@@ -138,24 +123,17 @@ pub(super) fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// The ETag of the archive being downloaded.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct PartMeta {
     #[serde(default)]
     etag: Option<String>,
 }
 
-/// What [`fetch_archive`] got.
 pub(super) enum Archive {
-    /// The archive is at [`Files::archive_part`], whole.
     Whole { etag: Option<String>, last_modified: Option<String> },
-    /// The copy the index was built from is still current.
     Unchanged,
 }
 
-/// Downloads the archive at `url` into [`Files::archive_part`], resuming a
-/// part left by an interrupted download. `current_etag`: the ETag of the
-/// archive the index in use came from (asked only when it changed).
 pub(super) fn fetch_archive(
     files: &Files,
     http: &Http,
@@ -171,11 +149,8 @@ pub(super) fn fetch_archive(
         .and_then(|b| serde_json::from_slice::<PartMeta>(&b).ok())
         .and_then(|m| m.etag)
         .filter(|_| part.exists());
-    // Resume only a part whose archive is known; without one, ask whether the index's copy changed.
     let resume = part_etag.as_deref();
     let not_modified_if = if resume.is_none() { current_etag } else { None };
-    // The part's ETag is written as soon as the answer starts, so a
-    // download cut short resumes only while the archive is the same.
     let mut remember = |etag: Option<&str>| {
         let meta = PartMeta { etag: etag.map(str::to_owned) };
         if let Ok(bytes) = serde_json::to_vec(&meta) {
@@ -198,7 +173,6 @@ pub(super) fn fetch_archive(
     }
 }
 
-/// Drops the archive (whole and used, or not a zip).
 pub(super) fn drop_archive(files: &Files) {
     let _ = std::fs::remove_file(files.archive_part());
     let _ = std::fs::remove_file(files.archive_part_meta());

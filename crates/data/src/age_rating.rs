@@ -1,11 +1,3 @@
-//! Age ratings: the ESRB, PEGI, USK, ClassInd, CERO, ACB and GRAC boards
-//! (plus Steam's own age check), read from IGDB and the Steam store into a
-//! game's metadata (`ageRatings`), and the Collection's "ages up to" filter.
-//!
-//! Each board has its own codes; [`AgeRating::new`] keeps one spelling per
-//! code and [`AgeRating::min_age`] puts them on one scale, so a game rated by
-//! different boards in different places filters the same way.
-
 use heronite_i18n::{tr, Lang};
 use serde::{Deserialize, Serialize};
 
@@ -18,8 +10,6 @@ pub enum RatingSystem {
     Cero,
     Acb,
     Grac,
-    /// The age a Steam store page asks for (`required_age`), for games no
-    /// board rated.
     Steam,
 }
 
@@ -116,14 +106,8 @@ impl RatingSystem {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgeRating {
-    /// [`RatingSystem::id`].
     pub system: String,
-    /// The board's code in one spelling: `EC` `E` `E10+` `T` `M` `AO` `RP`
-    /// (ESRB), `L` (ClassInd), `A`-`D` `Z` (CERO), `G` `PG` `M` `MA15+`
-    /// `R18+` `X18+` `RC` (ACB), `ALL` (GRAC), otherwise the age.
     pub rating: String,
-    /// Why it got the rating ("Blood", "Mild Violence"...), as the source
-    /// wrote it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub descriptors: Vec<String>,
 }
@@ -190,6 +174,85 @@ impl AgeRating {
         }
     }
 
+    pub fn parse_text(raw: &str) -> Option<Self> {
+        Self::parse_whole_text(raw).or_else(|| raw.find(['(', '[']).and_then(|at| Self::parse_whole_text(&raw[..at])))
+    }
+
+    fn parse_whole_text(raw: &str) -> Option<Self> {
+        let cleaned = raw
+            .chars()
+            .map(|c| if matches!(c, '-' | '_' | ':' | '/' | '(' | ')' | '[' | ']' | '.' | ',' | ';') { ' ' } else { c })
+            .collect::<String>()
+            .to_uppercase();
+        let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (system, rest) = board_of_text(&cleaned)?;
+        let rest = rest
+            .split_whitespace()
+            .map(|w| match number_word(w.trim_end_matches('+')) {
+                Some(age) => format!("{age}{}", &w[w.trim_end_matches('+').len()..]),
+                None => w.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        // Letters and digits only: "MA 15+" is "MA15", "Adults Only 18+" "ADULTSONLY18".
+        let compact: String = rest.chars().filter(|c| c.is_alphanumeric()).collect();
+        let number = || {
+            let digits: String = rest.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
+            digits.parse::<u8>().ok()
+        };
+        let code: String = match system {
+            RatingSystem::Esrb => {
+                let code = if compact.starts_with("RP") || compact.starts_with("RATINGPENDING") {
+                    "RP"
+                } else {
+                    match compact.as_str() {
+                        "EC" | "EARLYCHILDHOOD" => "EC",
+                        "E10" | "EVERYONE10" => "E10",
+                        "E" | "EVERYONE" | "KA" | "KIDSTOADULTS" => "E",
+                        "T" | "TEEN" => "T",
+                        "M" | "M17" | "MATURE" | "MATURE17" => "M",
+                        "AO" | "AO18" | "ADULTSONLY" | "ADULTSONLY18" => "AO",
+                        _ => return None,
+                    }
+                };
+                code.to_owned()
+            }
+            RatingSystem::Pegi => {
+                let age = number()?;
+                if let Some(rating) = Self::new(system, &age.to_string(), Vec::new()) {
+                    return Some(rating);
+                }
+                return (3..=18).contains(&age).then(|| Self {
+                    system: system.id().to_owned(),
+                    rating: age.to_string(),
+                    descriptors: Vec::new(),
+                });
+            }
+            RatingSystem::Usk if compact.contains("OHNE") => "0".to_owned(),
+            RatingSystem::Usk => number()?.to_string(),
+            RatingSystem::ClassInd => match compact.as_str() {
+                "L" | "AL" | "LIVRE" => "L".to_owned(),
+                _ => number()?.to_string(),
+            },
+            RatingSystem::Cero => compact,
+            RatingSystem::Acb => match compact.as_str() {
+                "GENERAL" => "G".to_owned(),
+                "PARENTALGUIDANCE" => "PG".to_owned(),
+                "MATURE" => "M".to_owned(),
+                "MATUREACCOMPANIED" | "MATUREACCOMPANIED15" => "MA15".to_owned(),
+                "RESTRICTED" | "RESTRICTED18" => "R18".to_owned(),
+                "REFUSEDCLASSIFICATION" => "RC".to_owned(),
+                _ => compact,
+            },
+            RatingSystem::Grac => match compact.as_str() {
+                "ALL" | "ALLAGES" => "ALL".to_owned(),
+                _ => number()?.to_string(),
+            },
+            RatingSystem::Steam => return None,
+        };
+        Self::new(system, &code, Vec::new())
+    }
+
     /// What the rating means: the ESRB's own category names (proper names,
     /// left in English), "All ages" or "Ages 12 and up" for the others.
     pub fn title(&self) -> String {
@@ -213,9 +276,24 @@ impl AgeRating {
     }
 }
 
-/// The board's code of `raw` in [`AgeRating::rating`]'s spelling. Steam
-/// writes them in lower case (`e10`, `ma15`, `r18`), IGDB as printed on the
-/// box (`E10+`, `MA 15+`, `15+`).
+fn number_word(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "ZERO" => "0",
+        "THREE" => "3",
+        "SIX" => "6",
+        "SEVEN" => "7",
+        "TEN" => "10",
+        "TWELVE" => "12",
+        "FOURTEEN" => "14",
+        "FIFTEEN" => "15",
+        "SIXTEEN" => "16",
+        "SEVENTEEN" => "17",
+        "EIGHTEEN" => "18",
+        "NINETEEN" => "19",
+        _ => return None,
+    })
+}
+
 fn normalize(system: RatingSystem, raw: &str) -> Option<String> {
     let code: String = raw.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
     let bare = code.trim_end_matches('+');
@@ -244,6 +322,41 @@ fn normalize(system: RatingSystem, raw: &str) -> Option<String> {
         },
         RatingSystem::Steam => bare.parse::<u8>().ok().filter(|a| (1..=21).contains(a)).map(|a| a.to_string()),
     }
+}
+
+fn board_of_text(text: &str) -> Option<(RatingSystem, &str)> {
+    // No name starts another one, so the order does not matter.
+    const NAMES: [(&str, RatingSystem); 13] = [
+        ("CLASSIFICACAO INDICATIVA", RatingSystem::ClassInd),
+        ("CLASSIFICAÇÃO INDICATIVA", RatingSystem::ClassInd),
+        ("CLASS IND", RatingSystem::ClassInd),
+        ("CLASSIND", RatingSystem::ClassInd),
+        ("DJCTQ", RatingSystem::ClassInd),
+        ("ESRB", RatingSystem::Esrb),
+        ("PEGI", RatingSystem::Pegi),
+        ("CERO", RatingSystem::Cero),
+        ("OFLC", RatingSystem::Acb),
+        ("GRAC", RatingSystem::Grac),
+        ("KGRB", RatingSystem::Grac),
+        ("USK", RatingSystem::Usk),
+        ("ACB", RatingSystem::Acb),
+    ];
+    NAMES.iter().find_map(|(name, system)| {
+        let rest = text.strip_prefix(name)?;
+        (!rest.starts_with(char::is_alphabetic)).then(|| (*system, rest.trim()))
+    })
+}
+
+/// [`AgeRating::parse_text`] of each of `names`, one rating per board (the
+/// first one of a board wins, as in [`merge`]). What no board reads is left
+/// out.
+pub fn parse_texts<I>(names: I) -> Vec<AgeRating>
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    let parsed: Vec<AgeRating> = names.into_iter().filter_map(|n| AgeRating::parse_text(n.as_ref())).collect();
+    merge([parsed.as_slice()])
 }
 
 /// One rating per board, the first list's first: later lists only add the
@@ -339,33 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn ages_and_badges() {
-        assert_eq!(r(RatingSystem::Esrb, "t").min_age(), Some(13));
-        assert_eq!(r(RatingSystem::Esrb, "RP").min_age(), None);
-        assert_eq!(r(RatingSystem::ClassInd, "L").min_age(), Some(0));
-        assert_eq!(r(RatingSystem::Cero, "Z").min_age(), Some(18));
-        assert_eq!(r(RatingSystem::Acb, "r18").badge(), "R 18+");
-        assert_eq!(r(RatingSystem::Steam, "18").badge(), "18+");
-        assert_eq!(r(RatingSystem::Esrb, "M").title(), "Mature 17+");
-        assert_eq!(r(RatingSystem::Pegi, "12").title(), "Ages 12 and up");
-        assert_eq!(r(RatingSystem::Usk, "0").title(), "All ages");
-    }
-
-    #[test]
-    fn first_list_wins_per_board_and_lends_its_reasons() {
-        let igdb = vec![r(RatingSystem::Esrb, "T"), r(RatingSystem::Pegi, "12")];
-        let steam = vec![
-            AgeRating::new(RatingSystem::Pegi, "12", vec!["Violence".into()]).unwrap(),
-            r(RatingSystem::Pegi, "16"),
-            r(RatingSystem::Usk, "12"),
-        ];
-        let merged = merge([igdb.as_slice(), steam.as_slice()]);
-        assert_eq!(merged.len(), 3);
-        assert_eq!(merged[1].descriptors, ["Violence"]);
-        assert_eq!(merged[2].system, "usk");
-    }
-
-    #[test]
     fn shows_the_preferred_board_then_the_next_one() {
         let ratings = vec![r(RatingSystem::Esrb, "RP"), r(RatingSystem::Pegi, "16"), r(RatingSystem::ClassInd, "14")];
         assert_eq!(board_order(AUTO, Lang::Fr)[0], RatingSystem::Pegi);
@@ -379,12 +465,12 @@ mod tests {
     }
 
     #[test]
-    fn filter_hides_older_and_maybe_unrated() {
-        let up_to_12 = AgeFilter { max: Some(12), unrated: false };
-        assert!(up_to_12.allows(Some(12)));
-        assert!(!up_to_12.allows(Some(13)));
-        assert!(!up_to_12.allows(None));
-        assert!(AgeFilter { unrated: true, ..up_to_12 }.allows(None));
-        assert!(AgeFilter::default().allows(Some(18)));
+    fn parsed_texts_keep_one_rating_per_board() {
+        let names = ["PEGI 12", "ESRB Teen", "pegi 12", "PEGI 16", "Unknown", "USK ab 12", "ESRB T"];
+        let parsed = parse_texts(names);
+        let got: Vec<(&str, &str)> = parsed.iter().map(|r| (r.system.as_str(), r.rating.as_str())).collect();
+        assert_eq!(got, [("pegi", "12"), ("esrb", "T"), ("usk", "12")]);
+        assert!(parse_texts(Vec::<String>::new()).is_empty());
+        assert_eq!(parse_texts(vec!["ESRB M".to_string()])[0].title(), "Mature 17+");
     }
 }

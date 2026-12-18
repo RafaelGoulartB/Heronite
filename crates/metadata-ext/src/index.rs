@@ -1,28 +1,5 @@
-//! A list of extensions (`index.json`): a small JSON document naming
-//! extensions and where their files are, with the SHA-256 of each, so an
-//! entry is installed only when the files downloaded are the ones the list
-//! names. heronite-addons' `metadata/index.json` is the app's own
-//! list (built by `scripts/addons.py` there); a user may add others.
-//!
-//! A list says what kind of extensions it holds in `"type"`. Only
-//! `"metadata"` exists; a list without the key is read as one, so a
-//! hand-written list still works, and a list of another type is refused.
-//!
-//! Read strictly: an unknown `index` version, an address that is not
-//! `https`, an id that is not valid or is a built-in source's, a file over
-//! its size, or an entry repeated refuses the whole list. Unknown keys are
-//! left out, so a later minor addition still reads. The format is
-//! documented in `docs/extension/metadata.md`.
-//!
-//! An entry names its files one of two ways:
-//!
-//! - `"files"`: `source.toml` and `source.js` each by address, SHA-256 and
-//!   size (the app's own list, whose folders sit in the repository);
-//! - `"package"`: one zip of the extension by address, SHA-256 and size, at
-//!   most [`MAX_ARCHIVE`] (a release asset in the author's own repository,
-//!   so a list only points to what each author publishes). It may also say
-//!   where its code is (`"repo"`, an `https` address) and under which
-//!   licence (`"license"`, such as `MIT`).
+//! A list of extensions (`index.json`): a small JSON document naming extensions and where their
+//! files are, with the SHA-256 of each.
 
 use heronite_data::settings::ALL_FIELDS;
 use heronite_metadata::sources::{is_reserved_id, AppliesTo, Asked, GameKind};
@@ -51,13 +28,9 @@ pub const MAX_SCRIPT: u64 = 512 * 1024;
 /// Why a list cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexError {
-    /// Not JSON, or not an object.
     NotJson(String),
-    /// Written for a later version of the format than this build reads.
     NewerFormat(u64),
-    /// A key is missing or wrong; the text says where.
     Invalid(String),
-    /// A list of another type of extensions than metadata (its `"type"`).
     WrongType(String),
 }
 
@@ -133,11 +106,6 @@ impl IndexEntry {
     pub fn supported(&self) -> bool {
         self.api <= API_VERSION
     }
-
-    /// Whether it names one zip ([`Self::package`]) rather than two files.
-    pub fn is_package(&self) -> bool {
-        self.package.is_some()
-    }
 }
 
 /// A list, read and checked.
@@ -162,7 +130,6 @@ fn invalid(msg: impl Into<String>) -> IndexError {
 pub use heronite_package::id::https_url;
 use heronite_package::id::is_sha256;
 
-/// Reads the keys of one entry, naming the entry in every error.
 struct Entry<'a> {
     map: &'a Map<String, Value>,
     at: String,
@@ -210,7 +177,6 @@ impl Entry<'_> {
         self.located(file, &format!("files.{name}"), max)
     }
 
-    /// An address, SHA-256 and size of 1 to `max` bytes; `at` names it.
     fn located(&self, file: &Map<String, Value>, at: &str, max: u64) -> Result<IndexFile, IndexError> {
         let url = file.get("url").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
         if !https_url(&url) {
@@ -227,8 +193,6 @@ impl Entry<'_> {
         Ok(IndexFile { url, sha256, size })
     }
 
-    /// The entry's files: `files` (its manifest and script), or `package`
-    /// (one zip), not both.
     fn files(&self) -> Result<(IndexFile, IndexFile, Option<IndexFile>), IndexError> {
         match (self.map.get("files"), self.map.get("package")) {
             (Some(_), Some(_)) => Err(self.err("files and package: an entry names one of them")),
@@ -240,7 +204,6 @@ impl Entry<'_> {
         }
     }
 
-    /// An optional key: text of 1..=`max` characters, or nothing.
     fn optional_text(&self, key: &str, max: usize) -> Result<Option<String>, IndexError> {
         match self.map.get(key) {
             None | Some(Value::Null) => Ok(None),
@@ -331,7 +294,6 @@ fn entry(value: &Value, i: usize) -> Result<IndexEntry, IndexError> {
     })
 }
 
-/// `ids.example` of an entry, when it has one: a code of 64 bytes at most.
 fn id_example_of(e: &Entry<'_>) -> Result<Option<String>, IndexError> {
     let Some(ids) = e.map.get("ids") else { return Ok(None) };
     let ids = ids.as_object().ok_or_else(|| e.err("ids must be an object"))?;

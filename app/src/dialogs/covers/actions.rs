@@ -1,8 +1,3 @@
-//! What the dialog asks and saves, all off the UI thread: the search of the
-//! picked slot, a picture picked, a file, a screenshot, Reset, Remove, and
-//! keeping a family. Each save takes the game's pictures as saved
-//! (`art.json`), builds the slots again and announces `DialogEvent::Changed`.
-
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::models::CollectionGameArt;
 use heronite_i18n::tr;
@@ -128,7 +123,6 @@ impl CoversDialog {
         cx.notify();
     }
 
-    /// A save ended: the slots show what was saved, the Collection reloads.
     fn saved(&mut self, res: anyhow::Result<CollectionGameArt>, cx: &mut Context<Self>) {
         self.busy = None;
         match res {
@@ -147,7 +141,6 @@ impl CoversDialog {
         cx.notify();
     }
 
-    /// Runs `save` off the UI thread (made up: `fake` on the pictures in memory).
     fn save(
         &mut self,
         save: impl FnOnce(&heronite_metadata::MetadataService, &str, &str) -> anyhow::Result<CollectionGameArt> + Send + 'static,
@@ -260,7 +253,6 @@ impl CoversDialog {
         cx.notify();
     }
 
-    /// The game's metadata as saved (`None`: no record, nothing changes).
     fn set_metadata(&mut self, md: Option<heronite_data::models::CollectionGameMetadata>) {
         if let Some(md) = md {
             let mut game = (*self.game).clone();

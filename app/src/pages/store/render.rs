@@ -110,7 +110,6 @@ impl<K: StoreKind> StorePage<K> {
             }),
         ));
         rows.push(row(tr!("Your games"), Some(&line), lib_actions).into_any_element());
-        // butler cannot import a copy already on disk.
         if store != Store::Itch {
             rows.push(
                 row(
@@ -181,7 +180,6 @@ impl<K: StoreKind> StorePage<K> {
                 cx.listener(|this, _, _, cx| this.start_window_login(cx)),
             ),
         );
-        // itch.io signs in with an API key alone: no window.
         let mut column = div();
         if store != Store::Itch {
             column = column.child(caption(tr!("Account"))).child(card([login.into_any_element()]));

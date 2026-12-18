@@ -1,27 +1,3 @@
-//! Minimize, maximize and close in the app's own style, at the right end of
-//! the top bars, where the system draws no title bar: the window has
-//! `titlebar: None` (Windows) and asks a Linux compositor to leave its frame
-//! to the app.
-//!
-//! Close is always there (outside fullscreen), even where the compositor
-//! keeps a frame of its own (Hyprland). Minimize and maximize only where the
-//! app draws the frame: always on Windows; on Linux those of the desktop's
-//! button layout (GNOME shows only close) that the compositor supports.
-//!
-//! On Windows they are window control areas: Windows itself minimizes,
-//! maximizes or restores (and offers its snap layouts), and closing goes
-//! through the window's should-close check like Alt+F4. Linux has no such
-//! areas, so the buttons ask the compositor, and close asks first like the
-//! compositor's close.
-//!
-//! Where the app draws the frame, the empty part of a top bar moves the
-//! window and a double click on it maximizes ([`drag_area`]); on Linux a
-//! right click opens the window menu.
-//!
-//! `HERONITE_DEBUG_WINDOW_BUTTONS=<layout>` (GNOME's `button-layout`, like
-//! `minimize,maximize,close`) makes the app draw the frame with those
-//! buttons, whatever the desktop and the compositor say.
-
 use std::cell::Cell;
 
 use gpui_kit::prelude::*;
@@ -41,8 +17,7 @@ fn debug_layout() -> Option<WindowButtonLayout> {
     })
 }
 
-/// Whether the app draws the window's frame: on Windows, and on Linux when
-/// the compositor left it to the app; never in fullscreen.
+/// Whether the app draws the window's frame: on Windows, and on Linux when the compositor left it to the app; never in fullscreen.
 fn own_frame(window: &Window) -> bool {
     #[cfg(target_os = "linux")]
     let own = debug_layout().is_some() || matches!(window.window_decorations(), Decorations::Client { .. });
@@ -72,8 +47,7 @@ fn wanted(window: &Window, _: &App) -> (bool, bool) {
     (own, own)
 }
 
-/// The buttons, for the right end of a top bar, in Windows' order. Only
-/// Windows and Linux (macOS has its own).
+/// The buttons, for the right end of a top bar, in Windows' order.
 pub fn controls(window: &Window, cx: &App) -> Option<Div> {
     if !(cfg!(windows) || cfg!(target_os = "linux")) || window.is_fullscreen() {
         return None;
@@ -106,9 +80,7 @@ pub fn controls(window: &Window, cx: &App) -> Option<Div> {
 }
 
 thread_local! {
-    /// A left press on a drag area that has not moved yet: the first motion
-    /// hands the window to the compositor (a press alone stays a click, so a
-    /// double click can maximize).
+    /// A left press on a drag area that has not moved yet: the first motion hands the window to the compositor (a press alone stays a click, so a double click can maximize).
     static MOVE_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -139,9 +111,7 @@ pub fn drag_area<E: InteractiveElement>(el: E, window: &Window) -> E {
     })
 }
 
-/// The header's tool button (`super::tool_button_base`), with its own
-/// hover colour. On Windows the system acts on `area`; elsewhere a click
-/// runs `act`.
+/// The header's tool button (`super::tool_button_base`), with its own hover colour.
 fn button(
     id: &'static str,
     area: WindowControlArea,

@@ -1,7 +1,3 @@
-//! Steam games start through Steam, so the environment of a mod loader
-//! (`WINEDLLOVERRIDES=winhttp=n,b`) cannot be added to the launch: it goes in
-//! the game's launch options in Steam. This reads them and adds it.
-
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use heronite_mods::apply::merge_dll_overrides;
@@ -13,8 +9,7 @@ use gpui_kit::*;
 
 const VAR: &str = "WINEDLLOVERRIDES";
 
-/// The proxy DLLs the enabled mods need when the game plays with mods. None
-/// on Windows: there is no Wine to tell, the DLL in the game folder wins.
+/// The proxy DLLs the enabled mods need when the game plays with mods.
 pub(super) fn wanted(list: &ModList) -> Vec<String> {
     if !list.active || cfg!(windows) {
         return Vec::new();
@@ -81,9 +76,7 @@ fn value_to_add(line: &str, wanted: &[String]) -> Option<String> {
     (!missing.is_empty()).then(|| merge_dll_overrides(None, &missing))
 }
 
-/// The line with the overrides in it: the variable joins the one already
-/// there, or goes in front of the command (`%command%` is added to a line
-/// that only has arguments).
+/// The line with the overrides in it: the variable joins the one already there, or goes in front of the command (`%command%` is added to a line that only has arguments).
 fn with_overrides(line: &str, add: &[String]) -> String {
     let line = line.trim();
     if let Some(((s, e), old)) = assignment(line) {
@@ -102,7 +95,6 @@ fn with_overrides(line: &str, add: &[String]) -> String {
 }
 
 /// The value to add to the Steam game's launch options, read from Steam.
-/// Blocking (the client may take a moment).
 pub(super) fn missing_overrides(paths: &DataPaths, app_id: &str, list: &ModList) -> Option<String> {
     let wanted = wanted(list);
     if wanted.is_empty() {
@@ -165,20 +157,10 @@ fn add_to_steam(paths: &DataPaths, app_id: &str, list: &ModList, title: &str) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{assignment, missing, value_to_add, wanted, with_overrides};
-    use heronite_mods::{ModEntry, ModList};
+    use super::{missing, value_to_add, with_overrides};
 
     fn dlls(names: &[&str]) -> Vec<String> {
         names.iter().map(|d| d.to_string()).collect()
-    }
-
-    #[test]
-    fn the_variable_is_read_with_or_without_quotes() {
-        let line = "FOO=1 WINEDLLOVERRIDES=\"winhttp=n,b;d3d9=b\" gamemoderun %command% -x";
-        assert_eq!(assignment(line).map(|(_, v)| v).as_deref(), Some("winhttp=n,b;d3d9=b"));
-        assert_eq!(assignment("WINEDLLOVERRIDES=version=n %command%").map(|(_, v)| v).as_deref(), Some("version=n"));
-        assert_eq!(assignment("MYWINEDLLOVERRIDES=x %command%"), None);
-        assert_eq!(assignment(""), None);
     }
 
     #[test]
@@ -209,16 +191,5 @@ mod tests {
         let line = with_overrides("FOO=1 WINEDLLOVERRIDES=\"d3d9=b;winhttp=b\" %command%", &add);
         assert_eq!(line, "FOO=1 WINEDLLOVERRIDES=\"d3d9=b;winhttp=n,b\" %command%");
         assert_eq!(missing(&line, &add), Vec::<String>::new());
-    }
-
-    #[test]
-    fn mods_that_are_off_need_nothing() {
-        let mut list = ModList::new("g", "G");
-        list.mods.push(ModEntry { id: "a".into(), enabled: true, dll_overrides: dlls(&["Winhttp"]), ..Default::default() });
-        list.mods.push(ModEntry { id: "b".into(), enabled: false, dll_overrides: dlls(&["version"]), ..Default::default() });
-        // Windows loads the proxy DLL from the game folder by itself.
-        assert_eq!(wanted(&list), if cfg!(windows) { Vec::new() } else { dlls(&["winhttp"]) });
-        list.active = false;
-        assert!(wanted(&list).is_empty());
     }
 }

@@ -1,6 +1,5 @@
-//! Cover families as the service sees them: which ones this installation
-//! keeps (`heronite_data::cover_family`), and the job a view that starts
-//! using a family queues ([`MetadataService::cover_family_job`]).
+//! Cover families as the service sees them: which ones this installation keeps
+//! (`heronite_data::cover_family`).
 
 use std::collections::HashSet;
 
@@ -24,18 +23,8 @@ impl MetadataService {
         CoverFamilies::load(&self.paths)
     }
 
-    /// The job to queue when a view starts drawing `family` (the desktop's
-    /// aspect or the console theme changed): the download of its covers
-    /// ([`BulkArgs::download_covers`]) for the games [`family_lack`](Self::family_lack)
-    /// finds. `None` when there is nothing to do: the tall family, the
-    /// option `fillCoverFamilies` off, the family's download already running
-    /// or waiting (switching the aspect back and forth queues it once), no
-    /// source that gives the family can be asked (off, or its key not set),
-    /// or no game lacks it.
-    ///
-    /// Reads the records and `art.json`, asks no source: run it off the UI
-    /// thread and hand the job to the queue
-    /// ([`start_bulk_job`](Self::start_bulk_job)), which never blocks.
+    /// The job to queue when a view starts drawing `family` (the desktop's aspect or the console
+    /// theme changed).
     pub fn cover_family_job(&self, family: CoverFamily, games: Option<Vec<BulkItem>>) -> Option<BulkArgs> {
         if family == CoverFamily::Tall || !self.metadata_settings().fill_cover_families || self.job_of_kind(JobKind::Covers(family)) {
             return None;
@@ -52,11 +41,8 @@ impl MetadataService {
         self.family_askable(family, None)
     }
 
-    /// [`can_download_family`](Self::can_download_family) for `games` (`None`:
-    /// every game of the Collection).
     fn family_askable(&self, family: CoverFamily, games: Option<&[BulkItem]>) -> bool {
         let settings = self.metadata_settings();
-        // One registry throughout, whatever is installed meanwhile.
         let sources = self.sources();
         let ready: Vec<&SourceDescriptor> = sources
             .field_order(&settings, family.field())
@@ -92,14 +78,8 @@ impl MetadataService {
         ready.iter().any(|d| views.iter().any(|g| sources.applies(&self.paths, &settings, d, g)))
     }
 
-    /// The games of `games` (`None`: every game of the Collection) with
-    /// details, or found in no source, that have no picture of `family`,
-    /// fetched or set by hand, and whose field is not locked or emptied by
-    /// hand: what a download of the family's covers looks for, whatever
-    /// `fillCoverFamilies` says (a game whose details were never fetched is
-    /// left to the idle fill, as the download does: [`waits_for_details`]).
-    /// Empty for the tall family. `None` when the files cannot be read.
-    /// Reads the records and `art.json`, asks no source.
+    /// The games of `games` (`None`: every game of the Collection) with details, or found in no
+    /// source, that have no picture of `family`, fetched or set by hand.
     pub fn family_lack(&self, family: CoverFamily, games: Option<Vec<BulkItem>>) -> Option<FamilyLack> {
         let can_download = family != CoverFamily::Tall && self.family_askable(family, games.as_deref());
         if family == CoverFamily::Tall {
@@ -136,7 +116,6 @@ pub struct FamilyLack {
     pub can_download: bool,
 }
 
-/// Every game of the Collection's overlay, as the idle fill lists them.
 fn collection_games(overlay: &LocalMetaFile) -> Vec<BulkItem> {
     overlay
         .games

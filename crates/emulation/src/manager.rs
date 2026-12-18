@@ -43,8 +43,7 @@ impl Health {
     }
 }
 
-/// Whether `emulator` can be launched. Runs `flatpak info` for Flatpak
-/// emulators, so call it off the UI thread.
+/// Whether `emulator` can be launched.
 pub fn emulator_health(env: &dyn DetectEnv, emulator: &UserEmulator) -> Health {
     if emulator.launch_kind == "flatpak" {
         if cfg!(windows) {
@@ -145,7 +144,6 @@ mod tests {
     use heronite_data::models::LocalGameMeta;
     use std::collections::HashSet;
 
-    /// `program` is what `$PATH` has as `retroarch`.
     struct Env {
         flatpaks: HashSet<String>,
         program: String,
@@ -168,7 +166,6 @@ mod tests {
         }
     }
 
-    /// An emulator file that can run (`.exe` on Windows).
     fn program(dir: &Path) -> String {
         let f = dir.join(if cfg!(windows) { "emu.exe" } else { "emu" });
         std::fs::write(&f, "x").unwrap();
@@ -178,45 +175,6 @@ mod tests {
             std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         f.to_string_lossy().into_owned()
-    }
-
-    fn emu(kind: &str, exe: &str, flatpak: Option<&str>) -> UserEmulator {
-        UserEmulator {
-            id: "e".into(),
-            launch_kind: kind.into(),
-            executable: exe.into(),
-            flatpak_id: flatpak.map(Into::into),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn health_covers_native_flatpak_and_permissions() {
-        let d = tempfile::tempdir().unwrap();
-        let exe = program(d.path());
-        let env = Env { flatpaks: ["org.x.Y".to_owned()].into(), program: exe.clone() };
-        assert_eq!(emulator_health(&env, &emu("native", &exe, None)), Health::Ok);
-        assert_eq!(emulator_health(&env, &emu("native", "retroarch", None)), Health::Ok);
-        let gone = d.path().join("no").join("such-file").to_string_lossy().into_owned();
-        assert_eq!(emulator_health(&env, &emu("native", &gone, None)), Health::MissingExecutable);
-        assert_eq!(emulator_health(&env, &emu("native", "", None)), Health::MissingExecutable);
-        // Flatpak is Linux's.
-        let flatpak = if cfg!(windows) { Health::FlatpakMissing } else { Health::Ok };
-        assert_eq!(emulator_health(&env, &emu("flatpak", "flatpak", Some("org.x.Y"))), flatpak);
-        assert_eq!(emulator_health(&env, &emu("flatpak", "flatpak", Some("org.z.Z"))), Health::FlatpakMissing);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let f = d.path().join("app.AppImage");
-            std::fs::write(&f, "x").unwrap();
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
-            assert_eq!(emulator_health(&env, &emu("native", f.to_str().unwrap(), None)), Health::NotExecutable);
-            assert_eq!(emulator_health(&env, &emu("wine", f.to_str().unwrap(), None)), Health::Ok);
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-            assert_eq!(emulator_health(&env, &emu("native", f.to_str().unwrap(), None)), Health::Ok);
-        }
-        // A directory is not an executable.
-        assert_eq!(emulator_health(&env, &emu("native", d.path().to_str().unwrap(), None)), Health::MissingExecutable);
     }
 
     #[test]

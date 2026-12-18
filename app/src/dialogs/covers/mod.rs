@@ -1,22 +1,3 @@
-//! "Covers · <game>": the game's picture of each cover family and its
-//! background, and where to find another.
-//!
-//! - Left (`slots.rs`): a slot per family the installation keeps, in its
-//!   true shape, with where the picture comes from and who draws it, and a
-//!   dot (its own picture, cropped from another, none); a family that is not
-//!   kept says so and can be turned on. Then the background.
-//! - Right (`found.rs`): for the picked slot, the picture it shows now, then
-//!   what LaunchBox (the game's boxes of every region), SteamGridDB and the
-//!   web found for it (in its shape), a search field and "Load more". "Use
-//!   for <family>" saves the one picked.
-//! - Footer: "Choose a file…", "From a screenshot…", "Reset" (back to
-//!   what the sources gave) and "Remove" (no picture of its own, not even
-//!   the sources') for the slot, Close.
-//!
-//! Every change is saved at once (`actions.rs`, off the UI thread) and
-//! announced with `DialogEvent::Changed`, so the Collection behind shows it.
-//! `HERONITE_DEBUG_DIALOG=covers[:<state>]` makes the searches up (`fake.rs`).
-
 mod actions;
 mod console;
 mod fake;
@@ -48,12 +29,9 @@ use crate::ui::fields::new_input;
 
 pub use slots::Slot;
 
-/// What is being saved.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Busy {
-    /// A picture of the slot (picked, a file, a screenshot) or its reset.
     Saving,
-    /// A family being kept.
     Keeping,
 }
 
@@ -61,46 +39,30 @@ pub struct CoversDialog {
     ctx: DialogCtx,
     service: Arc<MetadataService>,
     images: Entity<DialogImages>,
-    /// What the pictures measure, for the captions under them.
     sizes: Entity<PictureSizes>,
     game: Game,
     runner: String,
-    /// The game's pictures set by hand (`art.json`), as last saved.
     art: CollectionGameArt,
-    /// Which families this installation keeps and who draws them: from the
-    /// settings at once, with the console theme once read.
     families: CoverFamilies,
     slots: Vec<slots::SlotInfo>,
     slot: Slot,
     query: Entity<InputState>,
     results: ArtImages,
-    /// Pictures listed before "Load more".
     visible: usize,
-    /// An index of [`Self::found`].
     selected: Option<usize>,
-    /// The source whose pictures alone are listed; `None`: every source.
     source: Option<&'static str>,
-    /// The SteamGridDB style whose pictures alone are listed (of its
-    /// pictures); `None`: every style.
     style: Option<String>,
-    /// Whether the background picked before moves (it then says it shows
-    /// still while Animated backgrounds is off).
     bg_moves: crate::dialogs::animated_art::Moves,
     loading: bool,
     busy: Option<Busy>,
     error: String,
     request: u64,
-    /// The searches made, by slot and words: going back to a slot shows its
-    /// pictures again without asking.
     searched: HashMap<(Slot, String), ArtImages>,
     screenshot: Option<(Entity<ScreenshotArtDialog>, Subscription)>,
     fake: Option<fake::Fake>,
-    /// Console mode: the grid's scroll, the keyboard and sheets over it,
-    /// the thumbnails to a row as last drawn, and what was just saved.
     console_scroll: crate::console::motion::Glide,
     layer: crate::console::Layer,
     console_cols: usize,
-    /// The focused picture and the columns the grid last revealed.
     console_revealed: (usize, usize),
     note: Option<&'static str>,
 }
@@ -204,7 +166,6 @@ impl CoversDialog {
         false
     }
 
-    /// Whether the picked slot's family is kept (the background and logo always are).
     fn kept(&self, slot: Slot) -> bool {
         match slot {
             Slot::Cover(f) => self.families.is_kept(f),
@@ -216,7 +177,6 @@ impl CoversDialog {
         self.slot.kind()
     }
 
-    /// The label of the primary button.
     fn use_label(&self) -> &'static str {
         match self.slot {
             Slot::Cover(CoverFamily::Tall) => tr!("Use for Tall"),
@@ -282,9 +242,7 @@ impl CoversDialog {
     }
 }
 
-/// Width of the slots' column.
 const SLOTS_W: f32 = 300.;
-/// Height of the two columns: the found pictures scroll inside.
 const COLUMNS_H: f32 = 500.;
 
 impl Render for CoversDialog {

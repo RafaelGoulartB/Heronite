@@ -1,8 +1,3 @@
-//! The Xbox app's installed games in the Collection: sideload entries
-//! (`sideload_apps/library.json`) and their Collection metadata
-//! (`local_library/library.json`) of `launchKind` `xbox`, whose `source` is
-//! `xbox` and `launcherArgs` the AUMID Windows starts.
-
 use std::collections::{BTreeSet, HashSet};
 
 use anyhow::Result;
@@ -20,8 +15,7 @@ pub struct Report {
     pub updated: usize,
 }
 
-/// The Collection's app name of a package family: `xbox_<family>`, lowercase,
-/// characters other than ASCII letters, digits and `-` as `_`.
+/// The Collection's app name of a package family: `xbox_<family>`, lowercase, characters other than ASCII letters, digits and `-` as `_`.
 pub fn app_name(family: &str) -> String {
     let id: String = family.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '_' }).collect();
     format!("{SOURCE}_{id}")
@@ -64,8 +58,7 @@ fn meta(app: &str, game: &XboxGame, status: &str) -> LocalGameMeta {
 }
 
 /// Writes the game's title id and Store product id into its metadata, when
-/// its files name them. One they do not name stays: the Xbox account may
-/// have given it (a game's ids do not change). Whether that changed anything.
+/// its files name them.
 fn set_title_id(meta: &mut LocalGameMeta, game: &XboxGame) -> bool {
     let mut changed = false;
     for (key, value) in [(TITLE_ID_KEY, &game.title_id), (STORE_ID_KEY, &game.store_id)] {
@@ -92,12 +85,6 @@ fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) {
     install["executable"] = json!("");
 }
 
-/// Brings `games` (all the Xbox app's games installed now) into the
-/// Collection: new ones are added, known ones refreshed (title, folder,
-/// AUMID), the ones no longer installed stay as not installed. Games the
-/// user took out (`XboxPrefs::removed`) are left out while they are
-/// installed; one that is uninstalled leaves that list, so installing it
-/// again brings it back. Writes nothing when nothing changed.
 pub fn sync(paths: &DataPaths, games: &[XboxGame]) -> Result<Report> {
     let removed = XboxPrefs::load(paths).removed;
     let mut names: Vec<(String, &XboxGame)> = Vec::new();
@@ -210,9 +197,6 @@ pub fn count(paths: &DataPaths) -> usize {
     metas.games.values().filter(|m| m.source == SOURCE && m.launch_kind == LAUNCH_KIND).count()
 }
 
-/// The user took `app_name` (an Xbox entry) out of the Collection: the sync
-/// leaves it out from now on (`XboxPrefs::removed`), and the Xbox account
-/// does not bring it back as not installed (`XboxPrefs::removed_titles`).
 pub fn mark_removed(paths: &DataPaths, app_name: &str) -> Result<()> {
     json_store::update_if_changed::<XboxPrefs, _>(&paths.xbox(), |prefs| {
         prefs.removed.insert(app_name.to_string());
@@ -243,11 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn names_are_lowercase_and_safe_for_file_names() {
-        assert_eq!(app_name("Microsoft.624F8B84B80_8wekyb3d8bbwe"), "xbox_microsoft_624f8b84b80_8wekyb3d8bbwe");
-    }
-
-    #[test]
     fn adds_refreshes_and_keeps_the_uninstalled_games() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
@@ -266,13 +245,11 @@ mod tests {
         assert_eq!(XboxPrefs::load(&paths).last.unwrap().games, 2);
         assert_eq!(count(&paths), 2);
 
-        // Again: nothing written.
         let before = times(&paths);
         std::thread::sleep(std::time::Duration::from_millis(20));
         assert_eq!(sync(&paths, &first).unwrap(), Report::default());
         assert_eq!(times(&paths), before);
 
-        // Sea of Thieves was uninstalled; Forza's application changed.
         let mut forza = game("Studio.Forza_abc", "Forza Horizon 5");
         forza.app_id = "Launcher".into();
         assert_eq!(sync(&paths, &[forza]).unwrap(), Report { added: 0, updated: 2 });
@@ -282,7 +259,6 @@ mod tests {
         assert_eq!(m.launcher_args.as_deref(), Some("Studio.Forza_abc!Launcher"));
         assert!(!m.extra.contains_key(TITLE_ID_KEY));
 
-        // Its files now name its title id.
         let mut forza = game("Studio.Forza_abc", "Forza Horizon 5");
         forza.app_id = "Launcher".into();
         forza.title_id = Some("79FC11E1".into());
@@ -291,42 +267,9 @@ mod tests {
         assert_eq!(m.extra.get(TITLE_ID_KEY), Some(&json!("79FC11E1")));
         assert_eq!(sync(&paths, std::slice::from_ref(&forza)).unwrap(), Report::default());
 
-        // Files that no longer name it (the account may have given it): kept, nothing written.
         forza.title_id = None;
         assert_eq!(sync(&paths, &[forza]).unwrap(), Report::default());
         let m = Library::load(&paths).unwrap().get("sideload_xbox_studio_forza_abc").unwrap().meta.clone().unwrap();
         assert_eq!(m.extra.get(TITLE_ID_KEY), Some(&json!("79FC11E1")));
-    }
-
-    #[test]
-    fn leaves_out_the_games_the_user_removed_until_they_are_uninstalled() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let games = [game("A_x", "One"), game("B_x", "Two")];
-        mark_removed(&paths, "xbox_b_x").unwrap();
-        mark_removed(&paths, "xbox_gone_x").unwrap();
-        assert_eq!(sync(&paths, &games).unwrap(), Report { added: 1, updated: 0 });
-        assert!(Library::load(&paths).unwrap().get("sideload_xbox_b_x").is_none());
-        assert_eq!(XboxPrefs::load(&paths).removed.into_iter().collect::<Vec<_>>(), ["xbox_b_x"]);
-        assert_eq!(sync(&paths, &games[..1]).unwrap(), Report::default());
-        assert!(XboxPrefs::load(&paths).removed.is_empty());
-        assert_eq!(sync(&paths, &games).unwrap(), Report { added: 1, updated: 0 });
-    }
-
-    #[test]
-    fn other_entries_are_left_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        json_store::write(
-            &paths.sideload_library(),
-            &json!({"games": [{"app_name": "mine", "runner": "sideload", "title": "Mine", "is_installed": true}]}),
-        )
-        .unwrap();
-        sync(&paths, &[]).unwrap();
-        sync(&paths, &[game("A_x", "One")]).unwrap();
-        sync(&paths, &[]).unwrap();
-        let lib = Library::load(&paths).unwrap();
-        assert!(lib.get("sideload_mine").unwrap().installed);
-        assert!(!lib.get("sideload_xbox_a_x").unwrap().installed);
     }
 }

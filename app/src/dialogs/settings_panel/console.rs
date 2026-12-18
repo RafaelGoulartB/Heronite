@@ -1,10 +1,3 @@
-//! The Heroic settings panel in console mode: every setting of the current
-//! section as a console row (switches, ◀ ▶ choices, text typed on the
-//! on-screen keyboard, folders and files picked with the console browser,
-//! the Wine tools). Values go through the same setters as the desktop rows,
-//! so they are saved the same way. Hosted by the console game settings and
-//! the console Settings page.
-
 use heronite_platform::{supported, Feature};
 use std::rc::Rc;
 
@@ -14,7 +7,7 @@ use heronite_launch::wine_tools::WineTool;
 use serde_json::{json, Value};
 
 use super::advanced::{PairTable, ENV, WRAPPERS};
-use super::gamescope::{UPSCALE_METHODS, WINDOW_TYPES};
+use super::gamescope::{has_sharpness, sharpness_index, sharpness_options, sharpness_value, UPSCALE_METHODS, WINDOW_TYPES};
 use super::logic::{self, launcher_args_error, pairs};
 use super::saves::{GOG_MODES, MODES};
 use super::{GlobalView, Section, SettingsPanel};
@@ -43,19 +36,15 @@ mod winetricks;
 type Pick = Rc<dyn Fn(&mut SettingsPanel, usize, &mut Context<SettingsPanel>)>;
 type Run = Rc<dyn Fn(&mut SettingsPanel, &mut Window, &mut Context<SettingsPanel>)>;
 
-/// What a row does.
 #[derive(Clone)]
 pub(super) enum Act {
     None,
     Toggle(&'static str, bool),
     GsToggle(&'static str),
     Choice(Pick),
-    /// Input id, keyboard title.
     Text(&'static str, SharedString),
-    /// Input id, folder?, picker title (X clears it).
     Path(&'static str, bool, SharedString),
     Do(Run),
-    /// The sandbox switch (`None`) or one of its exceptions.
     Sandbox(Option<heronite_launch::sandbox::Exception>),
 }
 
@@ -164,6 +153,10 @@ impl SettingsPanel {
             return self.c_winetricks(cx);
         }
         let mut v = self.console_items_at(self.section, self.global_view, cx);
+        if let (Some(client), Some(note)) = (self.client(), self.client_note()) {
+            let label = tr!("Started by {client}", client = client.name());
+            v.insert(0, item(Row::info("i:client-game", label, "").desc(note), Act::None));
+        }
         if let Some(n) = &self.notice {
             v.push(Self::c_info("notice", if n.error { tr!("Problem") } else { tr!("Done") }, n.text.clone()));
         }
@@ -190,7 +183,6 @@ impl SettingsPanel {
         v
     }
 
-    /// The items of tab `section` (the global panel: of its `view`).
     fn console_items_at(&self, section: Section, view: GlobalView, cx: &App) -> Vec<Item> {
         match section {
             Section::Compatibility if self.is_steam() => self.c_proton(),
@@ -385,7 +377,6 @@ impl SettingsPanel {
         v
     }
 
-    /// Esync and Fsync as one choice (see `sync_select`).
     fn c_sync(&self, steam: bool) -> Item {
         let (esync, fsync) = (self.flag("enableEsync", steam), self.flag("enableFsync", steam));
         let index = if fsync {
@@ -408,7 +399,6 @@ impl SettingsPanel {
         )
     }
 
-    /// Wine's FSR in fullscreen and its sharpness.
     fn c_fsr(&self) -> Vec<Item> {
         let mut v = vec![self.c_toggle(
             "enableFSR",
@@ -488,7 +478,6 @@ impl SettingsPanel {
         grouped(v)
     }
 
-    /// One row per program (left / right change its delay), then add and remove.
     fn c_companions(&self) -> Vec<Item> {
         use super::companions::{delay_index, delay_label, file_name, DELAYS};
         let list = self.companions();
@@ -604,7 +593,8 @@ impl SettingsPanel {
             v.push(it);
         }
         v.push(Self::c_header(tr!("Launch")));
-        if game {
+        let client = self.client().is_some();
+        if game && !client {
             let err = launcher_args_error(&self.input_text("launcherArgs", cx));
             let mut it = self.c_text("launcherArgs", tr!("Game arguments"), cx);
             it.row = it.row.desc(if err.is_empty() { tr!("Appended to the launch command, like -nolauncher") } else { err });
@@ -627,7 +617,7 @@ impl SettingsPanel {
         }
         v.extend(self.c_pairs(ENV));
         v.extend(self.c_preview());
-        if game && !self.native() && self.wine_version().kind == "proton" {
+        if game && !self.native() && !client && self.wine_version().kind == "proton" {
             v.push(Self::c_header(tr!("Legacy (mostly deprecated)")));
             v.push(self.c_toggle("disableUMU", false, tr!("Disable umu"), None, false));
         }
@@ -667,14 +657,23 @@ impl SettingsPanel {
         let gs_toggle = |field: &'static str, label: &str| {
             item(Row::toggle(SharedString::from(format!("g:{field}")), label.to_string(), self.gs_flag(field)), Act::GsToggle(field))
         };
-        let mut v = vec![gs_toggle("enableUpscaling", tr!("gamescope upscaling"))];
+        let mut v = vec![gs_toggle("enableUpscaling", tr!("gamescope"))];
         if self.gs_flag("enableUpscaling") {
             v.push(gs_choice("c:gs-method", "upscaleMethod", tr!("Upscale method"), &UPSCALE_METHODS));
+            if has_sharpness(g.get("upscaleMethod").and_then(Value::as_str).unwrap_or("")) {
+                let current = g.get("sharpness").and_then(Value::as_str).unwrap_or("");
+                let opts = sharpness_options().into_iter().map(SharedString::from).collect();
+                v.push(item(
+                    Row::choice("c:gs-sharpness", tr!("Sharpness"), opts, sharpness_index(current)),
+                    Act::Choice(Rc::new(|this, i, cx| this.set_gamescope("sharpness", Value::String(sharpness_value(i)), cx))),
+                ));
+            }
             v.push(self.c_text("gs.gameWidth", tr!("Game width"), cx));
             v.push(self.c_text("gs.gameHeight", tr!("Game height"), cx));
             v.push(self.c_text("gs.upscaleWidth", tr!("Screen width"), cx));
             v.push(self.c_text("gs.upscaleHeight", tr!("Screen height"), cx));
             v.push(gs_choice("c:gs-window", "windowType", tr!("Window"), &WINDOW_TYPES));
+            v.push(gs_toggle("enableHdr", "HDR"));
             v.push(gs_toggle("enableForceGrabCursor", tr!("Keep the mouse in the game")));
             v.push(self.c_text("gs.additionalOptions", tr!("Extra gamescope options"), cx));
         }
@@ -869,7 +868,14 @@ impl SettingsPanel {
                 Some(tr!("Only when Steam was not running before Heronite started the game")),
                 false,
             ),
+            self.c_text("steamLaunchCommand", tr!("Steam launch command"), cx),
         ]);
+        if !self.input_text("steamLaunchCommand", cx).trim().is_empty() {
+            v.push(Self::c_do("steam-command-restore", tr!("Restore default"), Icon::Replay, true, |this, window, cx| {
+                this.set_input("steamLaunchCommand", "", window, cx);
+                this.commit("steamLaunchCommand", cx);
+            }));
+        }
         // Only where the desktop can say which window has the focus.
         if heronite_overlay::game_window::tells_focus() {
             v.push(self.c_toggle(
@@ -1018,8 +1024,6 @@ impl SettingsPanel {
         self.console_layer.open(&browser, sub);
     }
 
-    /// Name then value on the keyboard, then saved like the desktop's
-    /// Add / Update.
     fn console_pair_edit(&mut self, t: PairTable, existing: Option<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
         let (a, b) = existing.unwrap_or_default();
         let first = if t.env { tr!("Variable name") } else { tr!("Wrapper command") };

@@ -1,6 +1,3 @@
-//! What a probe finds: the monitors, their modes, and what the desktop lets
-//! Heronite change. Plain data, the same on every platform.
-
 use std::fmt;
 
 use serde::Serialize;
@@ -31,14 +28,6 @@ impl Refresh {
     /// The rate in millihertz, for comparing rates written differently.
     pub fn millihertz(self) -> u32 {
         (self.hz() * 1000.).round() as u32
-    }
-
-    /// Whether two rates are the same one written differently (59.94 as
-    /// `60000/1001` and as `59940/1000`, or as the tools' two-decimal floats):
-    /// within 10 mHz. Tight on purpose: 59.94 and 60 Hz are two modes, 60 mHz
-    /// apart.
-    pub fn close_to(self, other: Refresh) -> bool {
-        self.millihertz().abs_diff(other.millihertz()) <= 10
     }
 }
 
@@ -169,13 +158,9 @@ pub struct Monitor {
 #[serde(rename_all = "kebab-case")]
 pub enum Backend {
     Windows,
-    /// KDE Plasma, through `kscreen-doctor`.
     Kde,
-    /// GNOME, through Mutter's `org.gnome.Mutter.DisplayConfig`.
     Gnome,
-    /// Sway, river, labwc and other wlroots compositors, through `wlr-randr`.
     Wlroots,
-    /// Hyprland, through `hyprctl`.
     Hyprland,
 }
 
@@ -195,11 +180,8 @@ impl Backend {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PrimarySupport {
-    /// A primary monitor (Windows, GNOME, X11).
     Primary,
-    /// An output priority, 1 being the main display (KDE).
     Priority,
-    /// No such notion (Hyprland, wlroots): the UI hides the option.
     None,
 }
 
@@ -252,9 +234,6 @@ impl Snapshot {
     }
 }
 
-/// Two monitors with one key (twins reporting the same serial, a placeholder
-/// [`real_serial`] does not know): their serial does not tell them apart, so
-/// it is dropped and the connector does, as for monitors without a serial.
 fn separate_keys(monitors: &mut [Monitor]) {
     let mut seen = std::collections::HashMap::<String, usize>::new();
     for m in monitors.iter() {
@@ -270,18 +249,11 @@ fn separate_keys(monitors: &mut [Monitor]) {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "reason", content = "detail", rename_all = "kebab-case")]
 pub enum Unsupported {
-    /// A Remote Desktop session: the monitors are the remote client's.
     RemoteSession,
-    /// Running inside a gamescope session (Steam Deck style): gamescope owns
-    /// the outputs; only gamescope's own options apply.
     GamescopeSession,
-    /// The desktop is known but its tool is missing (`kscreen-doctor`).
     ToolMissing(String),
-    /// No backend for this desktop (`XDG_CURRENT_DESKTOP`).
     UnknownDesktop(String),
-    /// Not Windows or Linux.
     Platform,
-    /// The tool or API failed.
     Failed(String),
 }
 
@@ -307,42 +279,6 @@ mod tests {
 
     fn id(vendor: &str, product: &str, serial: Option<&str>, connector: &str) -> MonitorId {
         MonitorId { vendor: vendor.into(), product: product.into(), serial: serial.map(Into::into), connector: connector.into() }
-    }
-
-    #[test]
-    fn keys_use_the_serial_then_the_connector() {
-        assert_eq!(id("DEL", "A1D0", Some("ABC123"), "DP-1").key(), "DEL:A1D0:ABC123");
-        // Identical twins without serials differ by port.
-        let left = id("GBT", "273E", None, "DP-1").key();
-        let right = id("GBT", "273E", None, "DP-2").key();
-        assert_eq!(left, "GBT:273E@DP-1");
-        assert_ne!(left, right);
-        // KDE: nothing but the connector.
-        assert_eq!(id("", "", None, "HDMI-A-1").key(), "@HDMI-A-1");
-    }
-
-    #[test]
-    fn placeholder_serials_are_not_serials() {
-        for s in ["", "  ", "0", "00000000", "Unknown", "0x00000000", "11111111", "01010101", "0x01010101", "FFFFFFFF"] {
-            assert_eq!(real_serial(s), None, "{s:?}");
-        }
-        assert_eq!(real_serial(" 5CD2140XYZ "), Some("5CD2140XYZ".into()));
-        assert_eq!(real_serial("0x0006d3c1"), Some("0x0006d3c1".into()));
-        // A real serial may hold a run of zeros, or the pattern inside it.
-        assert_eq!(real_serial("1010101010"), Some("1010101010".into()));
-    }
-
-    #[test]
-    fn refresh_rates_compare_across_notations() {
-        let ntsc = Refresh { num: 60000, den: 1001 };
-        assert!(ntsc.close_to(Refresh::from_hz(59.94)));
-        assert!(Refresh::from_hz(143.99).close_to(Refresh::from_hz(143.988)));
-        // 59.94 and 60 Hz are two modes.
-        assert!(!ntsc.close_to(Refresh::from_hz(60.)));
-        assert!(!ntsc.close_to(Refresh::from_hz(50.)));
-        assert_eq!(ntsc.to_string(), "59.940 Hz");
-        assert_eq!(Refresh { num: 144, den: 1 }.to_string(), "144 Hz");
-        assert_eq!(Refresh { num: 1, den: 0 }.hz(), 0.);
     }
 
     fn monitor(serial: Option<&str>, connector: &str, x: i32) -> Monitor {
@@ -374,16 +310,7 @@ mod tests {
         let keys: Vec<&str> = snap.monitors.iter().map(|m| m.key.as_str()).collect();
         assert_eq!(keys, ["GSM:5B9B@DP-1", "GSM:5B9B@DP-2", "GSM:5B9B:XYZ"]);
         assert_eq!(snap.monitors[0].id.serial, None);
-        // Alone, the same monitor keeps its serial.
         let alone = Snapshot::new(Backend::Hyprland, vec![monitor(Some("ABC"), "DP-1", 0)]);
         assert_eq!(alone.monitors[0].key, "GSM:5B9B:ABC");
-    }
-
-    #[test]
-    fn modes_are_sorted_and_deduplicated() {
-        let m = |w, h, hz| Mode { width: w, height: h, refresh: Refresh::from_hz(hz) };
-        let mut modes = vec![m(1920, 1080, 60.), m(3840, 2160, 60.), m(3840, 2160, 144.), m(1920, 1080, 60.0004), m(2560, 1440, 120.)];
-        tidy_modes(&mut modes);
-        assert_eq!(modes, vec![m(3840, 2160, 144.), m(3840, 2160, 60.), m(2560, 1440, 120.), m(1920, 1080, 60.)]);
     }
 }

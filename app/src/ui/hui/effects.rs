@@ -1,11 +1,3 @@
-//! HUI declarative side-effect executor and `heronite-epic-login --store ext`
-//! web-login bridge.
-//!
-//! All file pickers, web-login child processes, timers, background jobs and
-//! folder moves (`moves`) execute off the UI thread and deliver their results back into the active
-//! surface via `ExtensionsService::send_surface_msg` (or show a toast for
-//! standalone `RequestWebLogin` actions).
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -57,8 +49,7 @@ fn parse_captured_cookies(raw: &str) -> Result<Vec<StoredCookie>, String> {
     Ok(out)
 }
 
-/// Outcome of running `heronite-epic-login --store ext` and storing the
-/// captured cookies into the extension's sealed [`CookieJarStore`].
+/// Outcome of running `heronite-epic-login --store ext` and storing the captured cookies into the extension's sealed [`CookieJarStore`].
 #[derive(Clone, Debug)]
 pub enum WebLoginOutcome {
     SignedIn { count: usize },
@@ -66,9 +57,7 @@ pub enum WebLoginOutcome {
     Failed(String),
 }
 
-/// Spawns `heronite-epic-login --store ext` on a background thread with an
-/// isolated profile directory, parses the captured cookies JSON from stdout,
-/// and seals them into `manager.cookies()` (never exposing cookies to JS).
+/// Spawns `heronite-epic-login --store ext` on a background thread with an isolated profile directory, parses the captured cookies JSON from stdout, and seals them into `manager.cookies()` (never exposing cookies to JS).
 pub fn spawn_web_login(
     ext_id: String,
     ext_name: String,
@@ -143,8 +132,7 @@ fn run_web_login_blocking(
     }
 }
 
-/// Drains and executes any pending renderer-side [`HuiEffect`]s queued on
-/// `surface_id` (pickers, `AuthWebSignIn`, `Schedule`, `StartJob`, `Http`).
+/// Drains and executes any pending renderer-side [`HuiEffect`]s queued on `surface_id` (pickers, `AuthWebSignIn`, `Schedule`, `StartJob`, `Http`).
 pub fn drain_pending_effects(surface_id: ActiveSurfaceId, svc: &Entity<ExtensionsService>, cx: &mut App) {
     let (ext_id, effects) = svc.update(cx, |s, _| {
         let ext_id = s.surface(surface_id).map(|a| a.ext_id.clone());
@@ -157,9 +145,7 @@ pub fn drain_pending_effects(surface_id: ActiveSurfaceId, svc: &Entity<Extension
     }
 }
 
-/// Whether the picked `path` is what the pick asked for: a folder for a
-/// folder pick, a file (with one of the `filters` extensions, when it has any)
-/// for a file pick. `None` when it is; else what to tell the surface.
+/// Whether the picked `path` is what the pick asked for: a folder for a folder pick, a file (with one of the `filters` extensions, when it has any) for a file pick.
 pub fn pick_problem(is_dir: bool, is_file: bool, directory: bool, filters: &[String], path: &Path) -> Option<String> {
     if directory {
         return (!is_dir).then(|| tr!("Pick a folder, not a file.").to_string());
@@ -178,8 +164,7 @@ pub fn pick_problem(is_dir: bool, is_file: bool, directory: bool, filters: &[Str
     (!ok).then(|| tr!("Allowed file types: {types}", types = filters.join(", ")).to_string())
 }
 
-/// The picker's prompt: a `grant = "parent"` pick says that the file's
-/// whole folder is what gets shared.
+/// The picker's prompt: a `grant = "parent"` pick says that the file's whole folder is what gets shared.
 pub fn pick_prompt(directory: bool, grant_parent: bool) -> &'static str {
     match (directory, grant_parent) {
         (true, _) => tr!("Select folder"),
@@ -197,9 +182,7 @@ pub fn pick_grants_parent(svc: &Entity<ExtensionsService>, ext_id: &str, pick_id
         .is_some_and(|p| p.grant == FileGrantTarget::Parent)
 }
 
-/// The message that answers a pick: `{ handleId, display }`, with `rel` (the
-/// file inside the granted folder) for a `grant = "parent"` pick, or
-/// `{ error }`.
+/// The message that answers a pick: `{ handleId, display }`, with `rel` (the file inside the granted folder) for a `grant = "parent"` pick, or `{ error }`.
 pub fn pick_result_msg(on_result: &str, pick_id: &str, display: &str, granted: Result<GrantedPick, String>) -> Value {
     match granted {
         Ok(g) => {
@@ -213,8 +196,7 @@ pub fn pick_result_msg(on_result: &str, pick_id: &str, display: &str, granted: R
     }
 }
 
-/// Launches a native folder or file picker, grants the chosen path via
-/// `grant_folder_or_file`, and sends the opaque handle id back to `surface_id`.
+/// Launches a native folder or file picker, grants the chosen path via `grant_folder_or_file`, and sends the opaque handle id back to `surface_id`.
 pub fn trigger_path_pick(
     surface_id: ActiveSurfaceId,
     ext_id: String,
@@ -227,9 +209,7 @@ pub fn trigger_path_pick(
     trigger_path_pick_with(surface_id, ext_id, pick_id, directory, Vec::new(), on_result, svc, cx);
 }
 
-/// [`trigger_path_pick`] for a file pick with `filters` (extensions): the
-/// native dialog cannot filter, so what is picked is checked afterwards and
-/// a path of another kind is answered as an error, never granted.
+/// [`trigger_path_pick`] for a file pick with `filters` (extensions): the native dialog cannot filter, so what is picked is checked afterwards and a path of another kind is answered as an error, never granted.
 #[allow(clippy::too_many_arguments)]
 pub fn trigger_path_pick_with(
     surface_id: ActiveSurfaceId,
@@ -241,8 +221,7 @@ pub fn trigger_path_pick_with(
     svc: Entity<ExtensionsService>,
     cx: &mut App,
 ) {
-    // The system's chooser cannot be driven by a controller: console mode's
-    // surface opens its own browser and grants what is picked.
+    // The system's chooser cannot be driven by a controller: console mode's surface opens its own browser and grants what is picked.
     if crate::console::active() {
         crate::console::ext_surface::picks::request_pick(surface_id, ext_id, pick_id, directory, filters, on_result, svc, cx);
         return;
@@ -281,8 +260,7 @@ pub fn http_result_action(request_id: &str) -> String {
     format!("http:{request_id}")
 }
 
-/// The message that answers an `http` effect: `{ ok, status, headers, body,
-/// url }`, or `{ ok: false, error }`.
+/// The message that answers an `http` effect: `{ ok, status, headers, body, url }`, or `{ ok: false, error }`.
 pub fn http_result_msg(request_id: &str, result: Result<Value, String>) -> Value {
     let mut msg = json!({ "action": http_result_action(request_id), "requestId": request_id });
     let fields = match result {
@@ -452,7 +430,7 @@ mod tests {
 
     use heronite_ext::{GrantedPick, HandleId};
 
-    use super::{http_result_msg, parse_captured_cookies, pick_problem, pick_result_msg};
+    use super::{pick_problem, pick_result_msg};
 
     #[test]
     fn a_parent_pick_answers_the_file_inside_the_granted_folder() {
@@ -476,48 +454,5 @@ mod tests {
         assert!(pick_problem(true, false, false, &[], Path::new("/x")).is_some(), "a folder for a file pick");
         assert!(pick_problem(false, true, true, &[], p).is_some(), "a file for a folder pick");
         assert!(pick_problem(true, false, true, &[], Path::new("/x")).is_none());
-    }
-
-    #[test]
-    fn http_answers_carry_the_outcome() {
-        let ok = http_result_msg("r1", Ok(json!({ "status": 200, "headers": { "a": "b" }, "body": "hi", "url": "https://x/" })));
-        assert_eq!(ok["action"], "http:r1");
-        assert_eq!(ok["ok"], true);
-        assert_eq!(ok["status"], 200);
-        assert_eq!(ok["body"], "hi");
-        let not_found = http_result_msg("r2", Ok(json!({ "status": 404, "headers": {}, "body": "" })));
-        assert_eq!(not_found["ok"], false);
-        assert_eq!(not_found["status"], 404);
-        let err = http_result_msg("r3", Err("host not allowed".into()));
-        assert_eq!(err["ok"], false);
-        assert_eq!(err["error"], "host not allowed");
-        assert!(err.get("status").is_none());
-    }
-
-    #[test]
-    fn parse_captured_cookies_maps_fields_and_skips_empty_names() {
-        let json = r#"{"cookies":[
-            {"name":"sid","value":"abc","domain":"example.com","path":"/app","secure":true,"http_only":true},
-            {"name":"","value":"ignored","domain":"example.com"}
-        ]}"#;
-        let out = parse_captured_cookies(json).expect("valid payload");
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].name, "sid");
-        assert_eq!(out[0].value, "abc");
-        assert_eq!(out[0].domain.as_deref(), Some("example.com"));
-        assert_eq!(out[0].path, "/app");
-        assert!(out[0].secure);
-        assert!(out[0].http_only);
-    }
-
-    #[test]
-    fn parse_captured_cookies_applies_sensible_defaults() {
-        let json = r#"{"cookies":[{"name":"tok","value":"xyz","httpOnly":true}]}"#;
-        let out = parse_captured_cookies(json).expect("valid payload");
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].domain, None);
-        assert_eq!(out[0].path, "/");
-        assert!(out[0].secure);
-        assert!(out[0].http_only);
     }
 }

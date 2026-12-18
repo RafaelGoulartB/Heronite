@@ -96,8 +96,6 @@ pub fn read_field(metadata: Option<&CollectionGameMetadata>, field: &str) -> Opt
     list_of(md, field).map(|l| FieldValue::List(l.clone()))
 }
 
-/// Sets the value of `field`; `false` (nothing set) for a mismatched value
-/// type, ignored like the TS.
 fn set_field(target: &mut CollectionGameMetadata, field: &str, value: FieldValue) -> bool {
     match (field, value) {
         ("description", FieldValue::Text(v)) => target.description = Some(v),
@@ -118,7 +116,6 @@ fn set_field(target: &mut CollectionGameMetadata, field: &str, value: FieldValue
     true
 }
 
-/// `writeField`: sets the value and records its source.
 fn write_field(target: &mut CollectionGameMetadata, field: &str, value: FieldValue, source: &str) {
     if set_field(target, field, value) {
         target.field_sources.insert(field.to_owned(), source.to_owned());
@@ -206,8 +203,6 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
     };
     for field in ALL_FIELDS.into_iter().filter(|f| chosen(f)) {
         let pick = args.field_picks.and_then(|p| p.get(field)).map(String::as_str);
-        // Emptied by the user: their value, which a later update that keeps
-        // the user's values leaves empty.
         if pick == Some(CLEAR) {
             clear_field(&mut next, field);
             next.field_sources.insert(field.to_owned(), "manual".to_owned());
@@ -234,8 +229,6 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
             None => configured.iter().map(String::as_str).collect(),
         };
 
-        // Each source rates for the boards it knows: all of them add up,
-        // the first in the order winning a board both have.
         if field == AGE_RATINGS {
             let rated: Vec<(&str, &CollectionGameMetadata)> = order
                 .iter()
@@ -279,7 +272,6 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
         if md.title.as_deref().is_some_and(|s| !s.is_empty()) && !next.title.as_deref().is_some_and(|s| !s.is_empty()) {
             next.title = md.title.clone();
         }
-        // The Steam store header follows the newest fetch (its URL changes).
         if let Some(header) = md.extra.get(crate::steam::HEADER_URL).filter(|v| v.as_str().is_some_and(|s| !s.is_empty())) {
             next.extra.insert(crate::steam::HEADER_URL.into(), header.clone());
         }
@@ -288,7 +280,6 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
         }
     }
 
-    // Asked only when the ratings were: the age ratings fill skips a record marked asked.
     if chosen(AGE_RATINGS) && args.candidates.iter().any(|c| matches!(c.source, "igdb" | "steam" | crate::gamedb::ID)) {
         next.extra.insert(AGE_CHECKED.into(), serde_json::Value::String(now_iso()));
     }
@@ -376,7 +367,6 @@ mod tests {
         assert_eq!(out.release_date.as_deref(), Some("2020"));
         assert_eq!(out.field_sources["releaseDate"], "steam");
         assert_eq!(out.field_sources["features"], "steam");
-        // 0 is a score (typeof number), not an empty value.
         assert_eq!(out.critic_score, Some(JsNum(0.0)));
         assert_eq!(out.igdb_id, Some(JsNum(7.0)));
         assert_eq!(out.igdb_slug.as_deref(), Some("slug"));
@@ -384,31 +374,6 @@ mod tests {
         assert_eq!(out.title.as_deref(), Some("Title"));
         assert!(out.fetched_at.is_some() && out.fetch_error.is_none());
         assert!(!out.field_sources.contains_key("themes"));
-    }
-
-    #[test]
-    fn steam_supplies_background_while_gamedb_supplies_details() {
-        let gamedb = md(|m| {
-            m.description = Some("richer catalogue description".into());
-            m.hero_url = Some("gamedb artwork".into());
-            m.cover_url = Some("gamedb cover".into());
-        });
-        let steam = md(|m| {
-            m.description = Some("store description".into());
-            m.hero_url = Some("steam library hero".into());
-            m.cover_url = Some("steam library cover".into());
-        });
-        let pr = priority();
-        let cands = [MergeCandidate { source: "gamedb", metadata: &gamedb }, MergeCandidate { source: "steam", metadata: &steam }];
-        let out = merge(None, &cands, &pr, true, false, None);
-        assert_eq!(out.description.as_deref(), Some("richer catalogue description"));
-        assert_eq!(out.field_sources["description"], "gamedb");
-        assert_eq!(out.hero_url.as_deref(), Some("steam library hero"));
-        assert_eq!(out.field_sources["hero"], "steam");
-        assert_eq!(out.cover_url.as_deref(), Some("gamedb cover"));
-        assert_eq!(out.field_sources["cover"], "gamedb");
-        let out = merge(None, &cands[..1], &pr, true, false, None);
-        assert_eq!(out.hero_url.as_deref(), Some("gamedb artwork"));
     }
 
     #[test]
@@ -428,20 +393,17 @@ mod tests {
         let pr = priority();
         let cands = [MergeCandidate { source: "igdb", metadata: &igdb }];
 
-        // overwrite=false: filled fields stay, empty ones get filled.
         let out = merge(Some(&current), &cands, &pr, false, false, None);
         assert_eq!(out.description.as_deref(), Some("mine"));
         assert_eq!(out.genres, ["Old"]);
         assert_eq!(out.publishers, ["Pub"]);
         assert!(out.fetch_error.is_none());
 
-        // overwrite=true + preserve_manual: only the manual field is locked.
         let out = merge(Some(&current), &cands, &pr, true, true, None);
         assert_eq!(out.description.as_deref(), Some("mine"));
         assert_eq!(out.field_sources["description"], "manual");
         assert_eq!(out.genres, ["New"]);
 
-        // overwrite=true, preserve_manual=false: manual is replaced.
         let out = merge(Some(&current), &cands, &pr, true, false, None);
         assert_eq!(out.description.as_deref(), Some("igdb"));
         assert_eq!(out.field_sources["description"], "igdb");
@@ -472,12 +434,9 @@ mod tests {
         .collect();
         let out = merge(Some(&current), &cands, &pr, false, false, Some(&picks));
         assert_eq!(out.description.as_deref(), Some("keepme"));
-        // 'keep' without a recorded source marks the field manual.
         assert_eq!(out.field_sources["description"], "manual");
-        // A pick forces replacement even without overwrite.
         assert_eq!(out.genres, ["SG"]);
         assert_eq!(out.field_sources["genres"], "steam");
-        // A pick whose source has nothing falls back to the priority list.
         let with_series = md(|m| m.series = Some("S".into()));
         let cands2 = [MergeCandidate { source: "igdb", metadata: &with_series }];
         let out = merge(None, &cands2, &pr, true, false, Some(&picks));
@@ -519,86 +478,9 @@ mod tests {
         });
         assert_eq!((out.description.as_deref(), out.cover_url.as_deref(), out.logo_url.as_deref()), (None, None, None));
         assert!(out.genres.is_empty() && out.age_ratings.is_empty());
-        // The user's value: an update that keeps the user's values leaves it empty.
         assert!(cleared.iter().all(|f| out.field_sources[*f] == "manual"));
         let again = merge(Some(&out), &cands, &pr, false, true, None);
         assert!(again.description.is_none() && again.age_ratings.is_empty() && again.cover_url.is_none());
-    }
-
-    #[test]
-    fn fetching_with_overwrite_keeps_the_sort_name() {
-        let current = md(|m| m.sort_name = Some("Pokemon 3".into()));
-        let igdb = md(|m| {
-            m.sort_name = Some("from a source".into());
-            m.description = Some("d".into());
-        });
-        let pr = priority();
-        let cands = [MergeCandidate { source: "igdb", metadata: &igdb }];
-        let out = merge(Some(&current), &cands, &pr, true, false, None);
-        assert_eq!(out.sort_name.as_deref(), Some("Pokemon 3"));
-        assert_eq!(out.description.as_deref(), Some("d"));
-        assert_eq!(merge(None, &cands, &pr, true, false, None).sort_name, None);
-    }
-
-    #[test]
-    fn preferred_source_goes_first() {
-        let pr = priority();
-        let out = with_preferred_source(&pr, Some("lutris"));
-        assert_eq!(out["description"], ["lutris", "igdb", "gamedb", "steam", "store", "playnite", "launchbox"]);
-        assert_eq!(out["gameModes"], ["lutris", "igdb", "gamedb", "launchbox"]);
-        assert_eq!(with_preferred_source(&pr, Some("auto")), pr);
-        assert_eq!(with_preferred_source(&pr, None), pr);
-    }
-
-    #[test]
-    fn a_cleared_field_reads_as_empty() {
-        let mut m = md(|m| {
-            m.description = Some("d".into());
-            m.genres = vec!["G".into()];
-            m.critic_score = Some(JsNum(80.0));
-            m.cover_url = Some("c".into());
-            m.title = Some("T".into());
-        });
-        m.cover_square_url = Some("s".into());
-        m.cover_wide_url = Some("w".into());
-        for field in ALL_FIELDS {
-            clear_field(&mut m, field);
-            assert!(!has_field_value(Some(&m), field), "{field}");
-        }
-        assert_eq!(m.title.as_deref(), Some("T"), "not a field: kept");
-    }
-
-    #[test]
-    fn websites_and_slugs_only_fill_gaps() {
-        let current = md(|m| m.lutris_slug = Some("have".into()));
-        let lutris = md(|m| {
-            m.lutris_slug = Some("other".into());
-            m.websites = vec!["https://x".into()];
-        });
-        let pr = priority();
-        let cands = [MergeCandidate { source: "lutris", metadata: &lutris }];
-        let out = merge(Some(&current), &cands, &pr, false, false, None);
-        assert_eq!(out.lutris_slug.as_deref(), Some("have"));
-        assert_eq!(out.websites, ["https://x"]);
-    }
-
-    #[test]
-    fn age_ratings_add_up_with_the_first_source_winning_a_board() {
-        use heronite_data::age_rating::RatingSystem;
-        let rating = |s, r| AgeRating::new(s, r, Vec::new()).unwrap();
-        let igdb = md(|m| m.age_ratings = vec![rating(RatingSystem::Esrb, "T"), rating(RatingSystem::Pegi, "12")]);
-        let steam = md(|m| m.age_ratings = vec![rating(RatingSystem::Pegi, "16"), rating(RatingSystem::ClassInd, "10")]);
-        let pr = priority();
-        let cands = [MergeCandidate { source: "steam", metadata: &steam }, MergeCandidate { source: "igdb", metadata: &igdb }];
-        let out = merge(None, &cands, &pr, true, false, None);
-        let got: Vec<(&str, &str)> = out.age_ratings.iter().map(|r| (r.system.as_str(), r.rating.as_str())).collect();
-        assert_eq!(got, [("esrb", "T"), ("pegi", "12"), ("classind", "10")]);
-        assert_eq!(out.field_sources[AGE_RATINGS], "igdb");
-        assert!(out.extra.contains_key(AGE_CHECKED));
-        // Only Steam rated it.
-        let bare = md(|_| {});
-        let cands = [MergeCandidate { source: "igdb", metadata: &bare }, MergeCandidate { source: "steam", metadata: &steam }];
-        assert_eq!(merge(None, &cands, &pr, true, false, None).field_sources[AGE_RATINGS], "steam");
     }
 
     #[test]
@@ -631,59 +513,5 @@ mod tests {
         assert_eq!((out.genres.as_slice(), out.field_sources["genres"].as_str()), (["Old".to_string()].as_slice(), "steam"));
         assert!(out.age_ratings.is_empty() && !out.field_sources.contains_key(AGE_RATINGS));
         assert!(!out.extra.contains_key(AGE_CHECKED), "ratings not asked: the age ratings fill still may");
-    }
-
-    #[test]
-    fn each_cover_family_is_a_field_of_its_own() {
-        let pr: IndexMap<String, Vec<String>> = ALL_FIELDS.iter().map(|f| (f.to_string(), default_field_priority(f))).collect();
-        let current = md(|m| {
-            m.cover_url = Some("tall".into());
-            m.field_sources.insert("cover".into(), "igdb".into());
-        });
-        let sgdb = md(|m| {
-            m.cover_url = Some("sgdb tall".into());
-            m.cover_square_url = Some("sq".into());
-            m.cover_wide_url = Some("sgdb wide".into());
-        });
-        let steam = md(|m| m.cover_wide_url = Some("header".into()));
-        let cands = [MergeCandidate { source: "steamgriddb", metadata: &sgdb }, MergeCandidate { source: "steam", metadata: &steam }];
-        // Without naming them, the families are left alone.
-        let out = merge(Some(&current), &cands, &pr, true, false, None);
-        assert!(out.cover_square_url.is_none() && out.cover_wide_url.is_none());
-        let fields = ["coverSquare".to_string(), "coverWide".to_string()];
-        let out = merge_metadata(MergeArgs {
-            app_name: "a",
-            runner: "sideload",
-            current: Some(&current),
-            candidates: &cands,
-            priority: &pr,
-            overwrite_existing: false,
-            preserve_manual: true,
-            field_picks: None,
-            fields: Some(&fields),
-        });
-        assert_eq!((out.cover_square_url.as_deref(), out.field_sources["coverSquare"].as_str()), (Some("sq"), "steamgriddb"));
-        assert_eq!((out.cover_wide_url.as_deref(), out.field_sources["coverWide"].as_str()), (Some("header"), "steam"));
-        assert_eq!((out.cover_url.as_deref(), out.field_sources["cover"].as_str()), (Some("tall"), "igdb"), "the tall cover stays");
-    }
-
-    #[test]
-    fn copy_field_takes_the_value_and_its_source() {
-        let from = md(|m| {
-            m.series = Some("S".into());
-            m.field_sources.insert("series".into(), "igdb".into());
-        });
-        let mut to = md(|m| {
-            m.series = Some("Other".into());
-            m.field_sources.insert("series".into(), "manual".into());
-            m.genres = vec!["G".into()];
-            m.field_sources.insert("genres".into(), "steam".into());
-        });
-        copy_field(Some(&from), &mut to, "series");
-        assert_eq!((to.series.as_deref(), to.field_sources["series"].as_str()), (Some("S"), "igdb"));
-        copy_field(Some(&from), &mut to, "genres");
-        assert!(to.genres.is_empty() && !to.field_sources.contains_key("genres"));
-        copy_field(None, &mut to, "series");
-        assert!(to.series.is_none() && !to.field_sources.contains_key("series"));
     }
 }

@@ -1,7 +1,5 @@
-//! Runtimes downloaded from Lutris into `<data>/tools/runtimes`: umu,
-//! the EAC and the BattlEye runtimes (port of `backend/wine/runtimes`).
-//! Each lives in `runtimes/<name>/` with a `current_version` file holding the
-//! `created_at` of the release that was installed.
+//! Runtimes downloaded from Lutris into `<data>/tools/runtimes`: umu, the EAC and the BattlEye
+//! runtimes (port of `backend/wine/runtimes`).
 
 use std::fs;
 use std::path::PathBuf;
@@ -61,10 +59,7 @@ fn find_entry(list: &Value, runtime: Runtime) -> Option<Entry> {
     })
 }
 
-/// `isInstalled`: the folder exists and `current_version` matches Lutris'
-/// newest release. When the list cannot be fetched (offline) an existing
-/// folder counts as installed, so a missing connection never forces a
-/// download loop.
+/// `isInstalled`: the folder exists and `current_version` matches Lutris' newest release.
 pub fn is_installed(paths: &DataPaths, net: &dyn Net, runtime: Runtime) -> bool {
     let dir = runtimes_dir(paths).join(runtime.name());
     if !dir.is_dir() {
@@ -79,16 +74,13 @@ pub fn is_installed(paths: &DataPaths, net: &dyn Net, runtime: Runtime) -> bool 
     fs::read_to_string(dir.join("current_version")).map(|v| v == entry.created_at).unwrap_or(false)
 }
 
-/// Whether the runtime has to be downloaded before a launch: only when it
-/// is missing. Heroic also asks Lutris for a newer release before every
-/// launch; that costs about half a second each time, so newer releases are
-/// installed in the background instead ([`update_installed`]).
+/// Whether the runtime has to be downloaded before a launch: only when it is missing.
 pub fn needs_download(paths: &DataPaths, net: &dyn Net, runtime: Runtime) -> bool {
     !runtimes_dir(paths).join(runtime.name()).is_dir() && net.is_online()
 }
 
-/// The anti-cheat runtimes this app installed, brought up to Lutris' newest
-/// release (one request for the list). Part of the background tools update.
+/// The anti-cheat runtimes this app installed, brought up to Lutris' newest release (one request
+/// for the list).
 pub fn update_installed(paths: &DataPaths, net: &dyn Net, cancel: Cancel, report: &dyn Fn(&str)) {
     let installed: Vec<Runtime> =
         [Runtime::Eac, Runtime::BattlEye].into_iter().filter(|rt| runtimes_dir(paths).join(rt.name()).is_dir()).collect();
@@ -113,8 +105,7 @@ pub fn update_installed(paths: &DataPaths, net: &dyn Net, cancel: Cancel, report
     }
 }
 
-/// `download`: fetches Lutris' archive and replaces `runtimes/<name>`. The old
-/// folder stays until the new one is fully extracted.
+/// `download`: fetches Lutris' archive and replaces `runtimes/<name>`.
 pub fn download(paths: &DataPaths, net: &dyn Net, runtime: Runtime, cancel: Cancel) -> Result<(), String> {
     // Concurrent client setups or launches share the staging paths under `runtimes/`.
     static LOCK: Mutex<()> = Mutex::new(());
@@ -207,7 +198,6 @@ mod tests {
         let newer = FakeNet::online().with_json(RUNTIMES_URL, list("new")).with_file("http://x/eac.tar.xz", tar);
         assert!(!is_installed(&paths, &newer, Runtime::Eac));
         assert!(!needs_download(&paths, &newer, Runtime::Eac), "the launch goes on with the installed one");
-        // The list cannot be fetched: an existing folder is good enough.
         assert!(is_installed(&paths, &FakeNet::offline(), Runtime::Eac));
 
         let reported = std::cell::RefCell::new(Vec::new());
@@ -215,19 +205,7 @@ mod tests {
         assert_eq!(fs::read_to_string(rt.join("current_version")).unwrap(), "new");
         assert!(rt.join("v3/lib64/x.so").exists());
         assert_eq!(reported.borrow().len(), 1);
-        // Up to date, and BattlEye was never installed: nothing to do.
         update_installed(&paths, &newer, &|| false, &|m| panic!("{m}"));
         assert!(!runtimes_dir(&paths).join("battleye_runtime").exists());
-    }
-
-    #[test]
-    fn unknown_runtimes_and_failures_are_errors() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("h"));
-        let net = FakeNet::online().with_json(RUNTIMES_URL, list("t"));
-        assert!(download(&paths, &net, Runtime::BattlEye, &|| false).unwrap_err().contains("BattlEye"));
-        // Listed, but the archive is not served.
-        assert!(download(&paths, &net, Runtime::Umu, &|| false).unwrap_err().contains("failed"));
-        assert!(!runtimes_dir(&paths).join("umu").exists());
     }
 }

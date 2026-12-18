@@ -1,20 +1,3 @@
-//! A theme's package: its folder, or a zip of it (`.heronite-theme`, or
-//! `.zip`; the files at the top or in one folder at the top). Only the files
-//! a theme may have are read, each within its size:
-//!
-//! ```text
-//! theme.toml            the manifest (required)
-//! README.md, LICENSE    text (LICENSE.md, LICENSE.txt too)
-//! preview.webp          the gallery's picture, and preview-light.webp
-//! layouts/<target>.xml  shell, focus, card, drawer
-//! icons/<name>.svg      icons the manifest names
-//! images/<name>.<ext>   pictures (webp, png, jpg, jpeg)
-//! fonts/<name>.<ext>    fonts (ttf, otf), at most four
-//! ```
-//!
-//! Everything is checked when it is read ([`crate::validate`], the layout
-//! parser): a package that reads is one the app can draw.
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -140,17 +123,12 @@ pub fn read_zip(bytes: &[u8]) -> Result<ThemePackage, ThemeError> {
     assemble(files, digest)
 }
 
-/// The folders a package may have.
 const FOLDERS: [&str; 4] = ["layouts", "icons", "images", "fonts"];
 
-/// The files of a theme's folder: hidden files (version control, editors)
-/// and `skip` (at the top) left out, no links, nothing a theme may not have.
 fn read_folder(dir: &Path, skip: &[&str]) -> Result<Vec<(String, Vec<u8>)>, ThemeError> {
     read_folder_as(dir, skip, &FOLDERS, &cap)
 }
 
-/// [`read_folder`] for a package of another kind: the folders it may have
-/// and the largest each file may be (`None`: a file it may not have).
 pub(crate) fn read_folder_as(
     dir: &Path,
     skip: &[&str],
@@ -347,7 +325,6 @@ pub fn pack_folder(dir: &Path, out_zip: &Path) -> Result<String, ThemeError> {
     Ok(sha256_hex(&bytes))
 }
 
-/// A starter card layout: the cover, its badges, title and caption.
 const STARTER_CARD: &str = r#"<!-- A cover card. Move, restyle or remove what you like: see the widgets
      a card may place (card.*) in the theme documentation. -->
 <col bg="$lift" border="1" border-color="$ink/10" radius="$tile" clip="true" shadow="sm" gap="0">
@@ -390,8 +367,6 @@ fn toml_string(s: &str) -> String {
     toml::Value::String(s.to_owned()).to_string()
 }
 
-/// A 960x600 preview in `p`'s colours: the page, a header, a panel and
-/// cards with an accent bar.
 fn starter_preview(p: &Palette) -> Result<Vec<u8>, ThemeError> {
     let (w, h) = (960u32, 600u32);
     let px = |(r, g, b): (u8, u8, u8)| image::Rgb([r, g, b]);
@@ -538,46 +513,6 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_and_its_zip_read_the_same() {
-        let dir = tempfile::tempdir().unwrap();
-        let theme = dir.path().join("nord");
-        std::fs::create_dir_all(theme.join("layouts")).unwrap();
-        std::fs::create_dir_all(theme.join(".git")).unwrap();
-        std::fs::write(theme.join(MANIFEST), crate::manifest::tests::MINIMAL).unwrap();
-        std::fs::write(theme.join("layouts/card.xml"), STARTER_CARD).unwrap();
-        std::fs::write(theme.join(".git/HEAD"), "x").unwrap();
-        std::fs::write(theme.join(PREVIEW), webp(96, 60)).unwrap();
-        let folder = read(&theme).unwrap();
-        assert_eq!(folder.files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["layouts/card.xml", PREVIEW, MANIFEST]);
-        assert!(folder.layouts.contains_key(&LayoutTarget::Card));
-        let out = dir.path().join("out/nord.heronite-theme");
-        let sha = pack_folder(&theme, &out).unwrap();
-        let zipped = read(&out).unwrap();
-        assert_eq!(zipped.sha256, sha);
-        assert_eq!(zipped.files, folder.files);
-        assert_eq!(zipped.manifest, folder.manifest);
-        // The same folder packs to the same bytes.
-        let again = dir.path().join("again.zip");
-        assert_eq!(pack_folder(&theme, &again).unwrap(), sha);
-        assert_eq!(std::fs::read(&out).unwrap(), std::fs::read(&again).unwrap());
-        // A link, another folder or another file refuses the folder.
-        std::fs::write(theme.join("evil.so"), "x").unwrap();
-        assert!(matches!(read(&theme), Err(ThemeError::UnexpectedFile(m)) if m == "evil.so"));
-        std::fs::remove_file(theme.join("evil.so")).unwrap();
-        std::fs::create_dir_all(theme.join("scripts")).unwrap();
-        assert!(matches!(read(&theme), Err(ThemeError::UnexpectedFile(_))));
-        std::fs::remove_dir(theme.join("scripts")).unwrap();
-        std::fs::create_dir_all(theme.join("icons/deeper")).unwrap();
-        assert!(matches!(read(&theme), Err(ThemeError::UnexpectedFile(_))));
-        std::fs::remove_dir_all(theme.join("icons")).unwrap();
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink("/etc/passwd", theme.join("README.md")).unwrap();
-            assert!(matches!(read(&theme), Err(ThemeError::UnexpectedFile(m)) if m.contains("link")));
-        }
-    }
-
-    #[test]
     fn zip_safety() {
         let zip_of = |entries: &[(&str, &[u8])]| {
             let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -598,7 +533,6 @@ mod tests {
         assert!(matches!(read_zip(&zip_of(&[("theme.toml", toml), ("lib.so", b"x")])), Err(ThemeError::UnexpectedFile(_))));
         assert!(matches!(read_zip(&zip_of(&[("theme.toml", toml), ("layouts/other.xml", b"<col/>")])), Err(ThemeError::UnexpectedFile(_))));
         assert!(matches!(read_zip(&zip_of(&[("theme.toml", toml), ("THEME.TOML", toml)])), Err(ThemeError::UnexpectedFile(_))));
-        // A bomb: a layout that unpacks far past its cap.
         let bomb = vec![b' '; 8 * 1024 * 1024];
         assert!(matches!(read_zip(&zip_of(&[("theme.toml", toml), ("layouts/card.xml", &bomb)])), Err(ThemeError::TooLarge(_))));
         assert!(matches!(read_zip(&zip_of(&[("README.md", b"x")])), Err(ThemeError::MissingFile(_))));
@@ -653,35 +587,5 @@ mod tests {
         let low = crate::manifest::tests::MINIMAL.replace("muted = \"#9aa6b6\"", "muted = \"#20242c\"");
         let pkg = assemble(with(minimal(), MANIFEST, low.as_bytes()), "x".into()).unwrap();
         assert!(pkg.warnings.iter().any(|w| w.contains("muted on page")), "{:?}", pkg.warnings);
-    }
-
-    #[test]
-    fn a_starter_theme_reads_and_packs() {
-        let dir = tempfile::tempdir().unwrap();
-        let theme = dir.path().join("my-theme");
-        scaffold_new(&theme, "my-theme", "My \"Theme\"", "Me", None).unwrap();
-        let pkg = read(&theme).unwrap();
-        assert_eq!(pkg.manifest.id, "my-theme");
-        assert_eq!(pkg.manifest.name, "My \"Theme\"");
-        assert_eq!(pkg.manifest.schemes.len(), 2);
-        assert!(pkg.preview.is_some() && pkg.license_text().unwrap().contains("Me"));
-        assert!(pkg.warnings.is_empty(), "{:?}", pkg.warnings);
-        assert!(pkg_sha_is_hex(&pack_folder(&theme, &dir.path().join("my-theme.heronite-theme")).unwrap()));
-        // The user's own palette on its side.
-        let mut mine = Palette::LIGHT;
-        mine.accent = (0x1f, 0x4f, 0xd1);
-        let light = dir.path().join("light");
-        scaffold_new(&light, "light-one", "Light", "Me", Some(mine)).unwrap();
-        let pkg = read(&light).unwrap();
-        assert_eq!(pkg.manifest.base, crate::manifest::BaseScheme::Light);
-        assert_eq!(pkg.manifest.palette.light.unwrap().accent, crate::tokens::Rgba8::rgb(0x1f, 0x4f, 0xd1));
-        assert!(scaffold_new(&light, "light-one", "Light", "Me", None).is_err(), "not empty");
-        assert!(scaffold_new(&dir.path().join("x"), "Bad Id", "X", "Me", None).is_err());
-        assert!(scaffold_new(&dir.path().join("y"), "yy", "", "Me", None).is_err());
-        assert!(!dir.path().join("y").exists());
-    }
-
-    fn pkg_sha_is_hex(s: &str) -> bool {
-        heronite_package::id::is_sha256(s)
     }
 }

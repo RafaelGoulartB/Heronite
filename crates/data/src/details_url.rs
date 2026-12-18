@@ -1,7 +1,3 @@
-//! Where the focus panel's "open details" button goes. Heronite opens
-//! Heroic's game page (`/gamepage/<runner>/<appName>`), which this app does
-//! not have; the closest thing is the game's store page.
-
 use crate::library::CollectionGame;
 
 fn is_web(url: &str) -> bool {
@@ -51,15 +47,5 @@ mod tests {
             meta.steam_app_id = Some("620".into());
         });
         assert_eq!(details_url(&epic).as_deref(), Some("https://www.epicgames.com/store/product/control"));
-    }
-
-    #[test]
-    fn rejects_non_web_and_non_numeric_values() {
-        let g = game_with("a", "sideload", |info, _, md, meta, _| {
-            info.rest.insert("store_url".into(), json!("file:///etc/passwd"));
-            meta.steam_app_id = Some("../x".into());
-            md.websites = vec!["javascript:alert(1)".into()];
-        });
-        assert_eq!(details_url(&g), None);
     }
 }

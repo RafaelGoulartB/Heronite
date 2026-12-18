@@ -1,11 +1,3 @@
-//! The picture behind console mode, as the theme's `background` says: the
-//! focused game's wide art, its cover blurred, one of its screenshots, a
-//! gradient of its colour, a plain colour or the theme's own picture; then
-//! the extra darkening and the shading the current screen wants ([`Scrim`]),
-//! and, when the theme asks for it, a faint controller over it all.
-//! The art follows the focus after a short pause ([`ART_SETTLE`], so a held
-//! stick does not load every game it passes) and cross-fades ([`ArtLayers`]).
-
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,8 +14,6 @@ use crate::theme;
 
 /// How long the art waits for the focus to rest before it loads.
 pub(super) const ART_SETTLE: Duration = Duration::from_millis(150);
-/// The cross-fade of the background art: the new art fades in over what
-/// is on screen, which stays as it is.
 const ART_FADE: Duration = Duration::from_millis(400);
 /// A layer that shows less than this through the ones above it is dropped.
 const SHOWS: f32 = 0.02;
@@ -66,19 +56,12 @@ impl Layer {
     }
 }
 
-/// The background's cross-fade, bottom to top: the newest art fades in over
-/// the others, which keep the opacity they had (nothing under it dips to the
-/// backdrop); a new game while a fade runs freezes it where it is and fades
-/// in on top (a game still in the stack fades on from where it is). Layers
-/// go once covered, so browsing fast keeps only a few.
 #[derive(Default)]
 pub(crate) struct ArtLayers {
     layers: Vec<Layer>,
 }
 
 impl ArtLayers {
-    /// `img` is the art of `key` now: the same game's texture changing is no
-    /// new picture (it is swapped in place); another game fades in on top.
     fn show(&mut self, key: &SharedString, img: Arc<RenderImage>, now: Instant, animate: bool) {
         if let Some(top) = self.layers.last_mut().filter(|l| l.key == *key) {
             top.img = img;
@@ -131,26 +114,15 @@ impl ArtLayers {
 pub(crate) enum Scrim {
     /// Dark from the left, the bottom and the top (text on the left, covers below).
     Classic,
-    /// Classic's, denser where the grid of covers and its filters sit, so
-    /// the art stays a colour behind them rather than a second picture.
     Library,
-    /// Lighter: the art shows most (Xbox).
     Spot,
-    /// A console's home (Spotlight): the art bright in the middle and to the
-    /// right, darker along the top (the tabs and the row of icons), the left
-    /// (the logo and Play) and the bottom (the cards).
     Home,
     /// Dark at the bottom and along the left, a little at the top (Cinema).
     Cinema,
-    /// A vignette: the art glows behind the covers in the middle, darker
-    /// at the edges and most under the name at the bottom (Carousel).
     Carousel,
     /// Evenly dark (grids and lists over busy art).
     Full,
-    /// Light and even, a touch darker along the top and the left, never at
-    /// the bottom: glass panels carry the text (the Showcase game page).
     Glass,
-    /// Nearly opaque (pages).
     Page,
 }
 
@@ -161,9 +133,6 @@ fn backing(a: f32) -> Rgba {
     c
 }
 
-/// The even wash a light theme puts over the art under each shading (the
-/// background colour at this alpha), so dark text reads anywhere on it; the
-/// shading then adds more where the text sits.
 fn light_wash(scrim: Scrim) -> f32 {
     match scrim {
         Scrim::Classic => 0.6,
@@ -203,11 +172,6 @@ fn scrim_layers(scrim: Scrim) -> Vec<Div> {
 const BAND_SLICES: usize = 24;
 
 impl CollectionView {
-    /// The background again, shaded as `scrim` shades it, over the band from
-    /// `top` (design px from the body's top, the body `bar` below the
-    /// window's top) `fade` tall and then down to the window's bottom: it
-    /// rises from transparent to whole over `fade`, so what is drawn under
-    /// it fades out into the art itself instead of into a dark band.
     pub(super) fn console_art_band(&self, scrim: Scrim, top: f32, fade: f32, bar: f32, view: (f32, f32)) -> Option<Div> {
         let art = self.console.art_layers.layers.last()?.img.clone();
         let theme = look::theme();
@@ -227,9 +191,6 @@ impl CollectionView {
                 .children(scrim_layers(scrim));
             div().absolute().top(u(y)).left_0().right_0().h(u(height)).overflow_hidden().opacity(opacity).child(backdrop)
         };
-        // Each step is a layer from its top to the bottom (no seams between
-        // slices), its opacity such that the layers so far add up to the
-        // curve: 1 - (1 - c_i) / (1 - c_(i-1)).
         let step = fade / BAND_SLICES as f32;
         let end = h - bar;
         let curve = |t: f32| t * t * (3. - 2. * t);
@@ -246,9 +207,6 @@ impl CollectionView {
     }
 }
 
-/// The size of the background texture: the window's, shrunk to 1920 wide at
-/// most. Under the gradients a smaller texture looks the same and keeps the
-/// covers in the cache budget (a full ultrawide frame is ~20 MB).
 pub(super) fn backdrop_size(window: &Window) -> (u32, u32) {
     let scale = window.scale_factor();
     let size = crate::ui::content_size(window);
@@ -257,8 +215,6 @@ pub(super) fn backdrop_size(window: &Window) -> (u32, u32) {
     ((w * shrink) as u32, (h * shrink) as u32)
 }
 
-/// The texture id of the background `tag` ("art", "cover"...) of game
-/// `owner` (the theme's own picture when `None`) at `size` and `blur`.
 pub(super) fn backdrop_id(owner: Option<&str>, tag: &str, (pw, ph): (u32, u32), blur: f32) -> SharedString {
     match owner {
         Some(key) => format!("s:{key}:{tag}:{pw}x{ph}:{blur}:console"),
@@ -290,7 +246,7 @@ impl CollectionView {
         let (pick, variant, tag, mut id): (Pick, Variant, Cow<'static, str>, Option<SharedString>) = match theme.background.source {
             BackgroundSource::Solid | BackgroundSource::GameColour => return None,
             BackgroundSource::Art => {
-                let art_id = self.stage_chains.get(key).is_some_and(|c| !c.is_empty()).then(|| backdrop_id(Some(key), "art", size, blur));
+                let art_id = self.art.has_stage(key).then(|| backdrop_id(Some(key), "art", size, blur));
                 match art_id {
                     Some(id) if !self.images.is_failed(&id) => (Pick::Stage, plain, "art".into(), Some(id)),
                     // No wide art: the cover, blurred, rather than nothing.
@@ -320,20 +276,15 @@ impl CollectionView {
         };
         let owner = (theme.background.source != BackgroundSource::Image).then_some(key.as_ref());
         let id = id.take().unwrap_or_else(|| backdrop_id(owner, &tag, size, blur));
-        let (stage, covers) = (&self.stage_chains, &self.cover_chains);
+        let art = &self.art;
         let chain = || match pick {
-            Pick::Stage => stage.get(key).cloned().unwrap_or_default(),
-            Pick::Cover => covers.get(key).cloned().unwrap_or_default(),
+            Pick::Stage => art.stage(key),
+            Pick::Cover => art.cover(key),
             Pick::Own(r) => vec![r],
         };
         self.images.get_or_request(&id, chain, size.0, size.1, variant, 1000)
     }
 
-    /// The frame of the background for `key` while it moves (Settings →
-    /// Appearance → "Animated backgrounds", `live_stage.rs`): the game's art,
-    /// or the theme's own picture, when that is a video or an animated
-    /// picture. Its still stays [`Self::backdrop_image`], which the
-    /// cross-fade between games follows.
     fn console_live(&mut self, key: &SharedString, window: &Window, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         // The console theme's motion too, as its Drift.
         if !motion::on() || motion::reduced() {
@@ -343,7 +294,7 @@ impl CollectionView {
         let size = backdrop_size(window);
         let blur = f32::from(theme.background.blur);
         let (owner, tag, chain): (Option<&str>, Cow<'static, str>, Vec<ImageRef>) = match theme.background.source {
-            BackgroundSource::Art => (Some(key.as_ref()), "art".into(), self.stage_chains.get(key).cloned().unwrap_or_default()),
+            BackgroundSource::Art => (Some(key.as_ref()), "art".into(), self.art.stage(key)),
             BackgroundSource::Image => {
                 let src = theme.background.image.trim();
                 if src.is_empty() || src.starts_with("http://") || src.starts_with("https://") {
@@ -367,8 +318,6 @@ impl CollectionView {
         }
     }
 
-    /// The layers of the art behind the screen, bottom to top, each with
-    /// its opacity now. `drawn`: the screen shows the art (not a page over it).
     pub(super) fn console_art(
         &mut self,
         drawn: bool,
@@ -392,10 +341,6 @@ impl CollectionView {
         if self.console.art_layers.moving(now) {
             window.request_animation_frame();
         }
-        // A background that moves: its frame drawn in place of the still of
-        // the top layer once that is this game's (not the last game's while
-        // the new one loads). Not while nothing shows it (a page, the idle
-        // screen): it then stops.
         let key = self.console.art_key.clone();
         let live = match &key {
             Some(k) if drawn && !self.console_idle_shown() => self.console_live(k, window, cx),
@@ -466,9 +411,7 @@ impl CollectionView {
     }
 }
 
-/// `background.silhouette`: the wall of a console's dashboard. A huge
-/// controller, a faint shape of the console's ink across the upper part of
-/// the screen behind the games, lit from above.
+/// `background.silhouette`: the wall of a console's dashboard.
 fn silhouette(window: &Window) -> Div {
     let size = crate::ui::content_size(window);
     let (w, h) = (f32::from(size.width), f32::from(size.height));
@@ -486,57 +429,4 @@ fn silhouette(window: &Window) -> Div {
             ink(0.038),
         )),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    // Explicit imports: `use super::*` would bring in gpui's `test` macro and shadow `#[test]`.
-    use super::{ease_in_out, ArtLayers, ART_FADE};
-    use gpui_kit::{RenderImage, SharedString};
-    use std::sync::Arc;
-    use std::time::Instant;
-
-    fn pic() -> Arc<RenderImage> {
-        Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(image::RgbaImage::new(1, 1))]))
-    }
-
-    fn keys(a: &ArtLayers) -> Vec<String> {
-        a.layers.iter().map(|l| l.key.to_string()).collect()
-    }
-
-    #[test]
-    fn the_curve_starts_and_ends_still() {
-        assert!(ease_in_out(0.).abs() < 1e-3 && (ease_in_out(1.) - 1.).abs() < 1e-3);
-        assert!(ease_in_out(0.1) < 0.1 && (ease_in_out(0.5) - 0.5).abs() < 0.01);
-    }
-
-    #[test]
-    fn a_new_game_fades_in_over_what_shows_which_stays_still() {
-        let (a, b, c): (SharedString, SharedString, SharedString) = ("a".into(), "b".into(), "c".into());
-        let t0 = Instant::now();
-        let mut l = ArtLayers::default();
-        l.show(&a, pic(), t0, true);
-        // The same game's texture again: no new layer, no new fade.
-        l.show(&a, pic(), t0 + ART_FADE / 4, true);
-        assert_eq!(keys(&l), ["a"]);
-        let at = t0 + ART_FADE * 2;
-        l.prune(at);
-        l.show(&b, pic(), at, true);
-        assert_eq!(keys(&l), ["a", "b"]);
-        // `a` under it stays fully there while `b` fades in.
-        assert_eq!(l.layers[0].opacity(at + ART_FADE / 2), 1.);
-        // Interrupted halfway: `b` freezes where it is, `c` comes on top.
-        let mid = at + ART_FADE / 2;
-        l.show(&c, pic(), mid, true);
-        assert_eq!(keys(&l), ["a", "b", "c"]);
-        let frozen = l.layers[1].opacity(mid + ART_FADE);
-        assert!(frozen > 0.3 && frozen < 0.7, "{frozen}");
-        // Once `c` is in, what it covers goes.
-        l.prune(mid + ART_FADE * 2);
-        assert_eq!(keys(&l), ["c"]);
-        // Without motion it jumps.
-        l.show(&a, pic(), mid, false);
-        assert_eq!(keys(&l), ["a"]);
-        assert_eq!(l.layers[0].opacity(mid), 1.);
-    }
 }

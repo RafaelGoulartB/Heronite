@@ -1,11 +1,3 @@
-//! Setting a client up (or using one that is installed), and forgetting it.
-//!
-//! A setup under Wine needs one: when this PC has none, the newest
-//! GE-Proton comes first (`services::proton_setup`, which the Wine Manager
-//! and the install dialogs share) and the setup goes on once it is there.
-//! On Windows the client's installer runs as it is, with no Wine to wait
-//! for.
-
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -37,8 +29,7 @@ impl Clients {
         self.check_wine(client, false, cx);
     }
 
-    /// Stops a setup: at once while it waits for the Proton, else when the
-    /// installer lets go.
+    /// Stops a setup: at once while it waits for the Proton, else when the installer lets go.
     pub fn cancel_install(&mut self, client: Client, cx: &mut Context<Self>) {
         let Some(cancel) = self.state(client).cancel.clone() else { return };
         cancel.request();
@@ -128,9 +119,7 @@ impl Clients {
         let paths = self.paths.clone();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Step>();
         let (done_tx, done_rx) = futures::channel::oneshot::channel();
-        // A thread of its own, like a store's install: the setup blocks for
-        // minutes (download, prefix, installer), which would hold one of the
-        // few threads every background task of the app shares.
+        // A thread of its own, like a store's install: the setup blocks for minutes (download, prefix, installer), which would hold one of the few threads every background task of the app shares.
         let spawned = std::thread::Builder::new().name("client-setup".into()).spawn(move || {
             let mut on_step = move |step| {
                 let _ = tx.unbounded_send(step);
@@ -168,8 +157,7 @@ impl Clients {
                 let st = self.state_mut(client);
                 st.activity = Activity::Idle;
                 st.cancel = None;
-                // The installer often opens the client by itself: followed
-                // until it closes, then its games are looked at.
+                // The installer often opens the client by itself: followed until it closes, then its games are looked at.
                 st.watched = true;
                 st.opened_at = Some(Instant::now());
                 self.refresh(&[client], true, cx);
@@ -229,8 +217,7 @@ impl Clients {
         cx.notify();
     }
 
-    /// Forgets the client: its prefix and games stay on disk, its entries
-    /// leave the Collection.
+    /// Forgets the client: its prefix and games stay on disk, its entries leave the Collection.
     pub fn forget(&mut self, client: Client, cx: &mut Context<Self>) {
         // A shortcut being written meanwhile would outlive the removal.
         if self.frozen == Some(client) || self.state(client).busy() || self.state(client).shortcut_busy {
@@ -269,8 +256,7 @@ impl Clients {
                         st.removed.clear();
                         st.shortcuts = Default::default();
                         cx.emit(ClientsEvent::Removed(removed));
-                        // Its account's games came for it: the sign-in goes too
-                        // (the keyring is only asked when there is one).
+                        // Its account's games came for it: the sign-in goes too (the keyring is only asked when there is one).
                         if client == Client::Ea {
                             this.ea.last = None;
                             if this.ea.connected() {

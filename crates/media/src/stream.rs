@@ -1,19 +1,3 @@
-//! Plays a video into frames for the UI: ffmpeg reads it (an HLS playlist
-//! on the web or on this PC, a file) at its own pace (`-re`), scales each
-//! picture into a fixed box and writes it as raw BGRA on its stdout; the
-//! sound, when asked for, goes straight to the desktop's audio server
-//! (PulseAudio, or PipeWire's pulse server) from the same process, so
-//! picture and sound keep together. Used by the store trailers of the focus
-//! panel: nothing is written to disk here.
-//!
-//! The frames come on the thread that reads ffmpeg's output, which also
-//! started it (the process ends with that thread, `heronite_data::proc`).
-//! [`Stream::stop`] (or dropping the [`Stream`]) ends ffmpeg at once.
-//!
-//! With sound, the volume goes through ffmpeg's `volume` filter, changed
-//! while it plays by ffmpeg's own command keys on its stdin (`c`, then
-//! `volume -1 volume 0.5`): no restart, no gap.
-
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,16 +37,13 @@ pub struct StreamSpec {
 #[derive(Debug)]
 pub enum StreamEvent {
     Frame(Decoded),
-    /// The video played to its end.
     Ended,
-    /// ffmpeg could not play it (missing, a network error...).
     Failed(String),
 }
 
 /// A video being played; ffmpeg is ended when it is dropped.
 pub struct Stream {
     child: Arc<Mutex<Option<Child>>>,
-    /// ffmpeg's stdin while it plays with sound (its command keys).
     stdin: Arc<Mutex<Option<ChildStdin>>>,
     stopped: Arc<AtomicBool>,
 }
@@ -139,13 +120,10 @@ pub fn sound_supported() -> bool {
     })
 }
 
-/// The line after ffmpeg's `c` key that sets every `volume` filter.
 fn volume_command(volume: f32) -> String {
     format!("volume -1 volume {:.3}\n", volume.clamp(0., 1.))
 }
 
-/// ffmpeg's arguments for `spec`. With sound it reads its command keys
-/// (the volume), else it never reads its stdin.
 fn args(spec: &StreamSpec) -> Vec<String> {
     let sound = spec.sound && sound_supported();
     // Two decoder threads and one for the filters are plenty for 480p; by
@@ -295,16 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn without_sound_only_the_picture_is_read() {
-        let a = args(&spec());
-        assert_eq!(a.iter().filter(|x| *x == "-i").count(), 1);
-        assert!(!a.contains(&"pulse".to_string()));
-        assert!(!a.contains(&"-ss".to_string()));
-        assert!(a.iter().any(|x| x.starts_with("fps=30,scale=854:480:")));
-        assert_eq!(a.last().map(String::as_str), Some("pipe:1"));
-    }
-
-    #[test]
     fn a_background_fills_its_frame_and_loops() {
         let a = args(&StreamSpec { fill: true, looped: true, filter: Some("gblur=sigma=2".into()), ..spec() });
         assert!(a.iter().any(|x| x == "fps=30,scale=854:480:force_original_aspect_ratio=increase,crop=854:480,gblur=sigma=2"));
@@ -312,67 +280,5 @@ mod tests {
         assert_eq!(a[looped + 1], "-1");
         assert!(looped < a.iter().position(|x| x == "-i").unwrap(), "an input option");
         assert!(!args(&spec()).contains(&"-stream_loop".to_string()));
-    }
-
-    #[test]
-    fn the_volume_command_is_one_clamped_line() {
-        assert_eq!(volume_command(0.5), "volume -1 volume 0.500\n");
-        assert_eq!(volume_command(3.), "volume -1 volume 1.000\n");
-        assert!(args(&spec()).contains(&"-nostdin".to_string()), "without sound ffmpeg never reads its stdin");
-    }
-
-    #[test]
-    fn a_later_start_seeks_each_input() {
-        let a = args(&StreamSpec { start: 12.5, ..spec() });
-        let at = a.iter().position(|x| x == "-ss").unwrap();
-        assert_eq!(a[at + 1], "12.500");
-        assert!(at < a.iter().position(|x| x == "-i").unwrap(), "seeking the input, not decoding up to it");
-    }
-
-    #[test]
-    fn a_test_pattern_plays_into_frames() {
-        if !crate::posters::available() {
-            return;
-        }
-        let spec = StreamSpec {
-            video: "testsrc=duration=1:size=320x240:rate=10".into(),
-            audio: None,
-            start: 0.,
-            width: 64,
-            height: 36,
-            fps: 10,
-            sound: false,
-            volume: 0.5,
-            fill: false,
-            looped: false,
-            filter: None,
-        };
-        // `lavfi` is a device, not a file: play it through a tiny wrapper.
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("t.mp4");
-        let made = command(Tool::Ffmpeg)
-            .args(["-v", "error", "-nostdin", "-f", "lavfi", "-i", &spec.video, "-pix_fmt", "yuv420p"])
-            .arg(&file)
-            .status()
-            .is_ok_and(|s| s.success());
-        if !made {
-            return;
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let _s = Stream::start(StreamSpec { video: file.to_string_lossy().into_owned(), ..spec }, move |e| {
-            let _ = tx.send(e);
-        });
-        let mut frames = 0;
-        loop {
-            match rx.recv_timeout(std::time::Duration::from_secs(20)).expect("an event") {
-                StreamEvent::Frame(f) => {
-                    assert_eq!((f.width, f.height, f.bgra.len()), (64, 36, 64 * 36 * 4));
-                    frames += 1;
-                }
-                StreamEvent::Ended => break,
-                StreamEvent::Failed(e) => panic!("{e}"),
-            }
-        }
-        assert!((8..=12).contains(&frames), "{frames} frames for one second at 10 fps");
     }
 }

@@ -1,6 +1,3 @@
-//! The writes of the fields manager. Each runs off the UI thread, reloads the
-//! names and tells the Collection (`DialogEvent::Changed` + [`NamesChanged`]).
-
 use gpui_kit::component::input::InputEvent;
 use gpui_kit::*;
 use heronite_data::field_names::{self, Field};
@@ -10,7 +7,6 @@ use super::{ManageFieldsDialog, NamesChanged, Overview};
 use crate::dialogs::DialogEvent;
 use crate::ui::fields::new_input;
 
-/// One write of the dialog.
 enum Op {
     Change { from: Vec<String>, to: Option<String> },
     Forget(String),
@@ -18,7 +14,6 @@ enum Op {
 }
 
 impl ManageFieldsDialog {
-    /// Names of the keys, as shown.
     fn names_of(&self, keys: &[String]) -> Vec<String> {
         keys.iter().filter_map(|k| self.value(k)).map(|v| v.name.clone()).collect()
     }

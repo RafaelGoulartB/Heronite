@@ -1,9 +1,3 @@
-//! Running [`super`]'s rows against a view: a [`Host`] opens the keyboard,
-//! the pickers and sheets in its own way (the Settings page has a layer, the
-//! Collection an overlay) and keeps a [`ThemeState`]; the functions here do
-//! the rest (change the prefs through `themes::update`, the theme store, the
-//! export and import dialogs).
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
@@ -18,28 +12,23 @@ use crate::console::{hint, sound, themes, Btn, Hint, Pad};
 
 /// What a view that shows the theme rows keeps.
 pub struct ThemeState {
-    /// The prefs as of the last change.
     pub prefs: ConsolePrefs,
     pub data: Data,
     /// The last result worth telling: `(text, is an error)`.
     pub notice: Option<(String, bool)>,
     /// ↑ ↓ move the focused row (after X).
     pub moving: bool,
-    /// The theme before each change, for Undo (the latest last), and the
-    /// ones undone, for Redo. Cleared when another theme is put in use.
+    /// The theme before each change, for Undo (the latest last), and the ones undone, for Redo.
     pub undo: Vec<ConsoleTheme>,
     pub redo: Vec<ConsoleTheme>,
-    /// The option changed last: more changes of the same number or colour
-    /// (a drag) make one step of Undo.
+    /// The option changed last: more changes of the same number or colour (a drag) make one step of Undo.
     pub(super) last_change: Option<String>,
 }
 
-/// Steps of Undo kept.
 const UNDO_MAX: usize = 100;
 
 impl ThemeState {
-    /// Reads `console.json` (once per run); the saved themes come with
-    /// [`load_saved`].
+    /// Reads `console.json` (once per run); the saved themes come with [`load_saved`].
     pub fn new(app: &AppPaths) -> Self {
         Self {
             prefs: themes::prefs(app),
@@ -63,10 +52,8 @@ impl ThemeState {
 
 pub trait Host: Sized + 'static {
     fn app(&self) -> AppPaths;
-    /// The data folder (installed console themes).
     fn data(&self) -> DataPaths;
-    /// `None` when the view is not showing the options any more (a job of
-    /// the theme store may finish after it closed).
+    /// `None` when the view is not showing the options any more (a job of the theme store may finish after it closed).
     fn theme_state(&mut self) -> Option<&mut ThemeState>;
     fn open_osk(
         &mut self,
@@ -95,8 +82,7 @@ pub trait Host: Sized + 'static {
         cx: &mut Context<Self>,
         chosen: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static,
     );
-    /// `openIn` or `autoConsole` changed: the running app follows (the
-    /// controller watcher starts or stops now, not at the next start).
+    /// `openIn` or `autoConsole` changed: the running app follows (the controller watcher starts or stops now, not at the next start).
     fn start_options_changed(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 }
 
@@ -118,9 +104,7 @@ pub fn load_saved<H: Host>(h: &mut H, cx: &mut Context<H>) {
     .detach();
 }
 
-/// Applies `cmd` through `themes::update` (the screen behind follows at
-/// once); whether anything changed. The startup options go through
-/// `console::startup`, which mirrors them for the next start.
+/// Applies `cmd` through `themes::update` (the screen behind follows at once); whether anything changed.
 pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
     let app = h.app();
     let Some(st) = h.theme_state() else { return false };
@@ -167,8 +151,7 @@ pub fn change<H: Host>(h: &mut H, cmd: &Command, cx: &mut Context<H>) -> bool {
     true
 }
 
-/// A sound option changed (and sounds are on): plays a sound the way the
-/// options now make it, so the choice is heard when it is made.
+/// A sound option changed (and sounds are on): plays a sound the way the options now make it, so the choice is heard when it is made.
 fn preview_sound(app: &AppPaths, id: &str, theme: &ConsoleTheme) {
     let c = &theme.controls;
     if !c.sounds || !id.starts_with("controls.sound") {
@@ -178,9 +161,7 @@ fn preview_sound(app: &AppPaths, id: &str, theme: &ConsoleTheme) {
     sound::preview(&app.cache, sound, sound::Settings::of(c));
 }
 
-/// The theme now draws a cover family the one before did not: the line
-/// under the rows says how many games lack it, or that their download
-/// started (console mode's idiom of the Cover aspect notice).
+/// The theme now draws a cover family the one before did not: the line under the rows says how many games lack it, or that their download started (console mode's idiom of the Cover aspect notice).
 fn covers_notice<H: Host>(before: &ConsoleTheme, after: &ConsoleTheme, cx: &mut Context<H>) {
     use crate::dialogs::covers::words;
     use crate::dialogs::metadata_update::hub::{hub, HubGlobal};
@@ -223,8 +204,7 @@ impl ThemeState {
         self.last_change = None;
     }
 
-    /// The next change is a step of its own, even of the option changed last
-    /// (a ↺ after a drag).
+    /// The next change is a step of its own, even of the option changed last (a ↺ after a drag).
     pub fn end_step(&mut self) {
         self.last_change = None;
     }
@@ -249,8 +229,7 @@ impl ThemeState {
     }
 }
 
-/// Puts back the theme as it was before the last change (`back`), or the
-/// change undone last.
+/// Puts back the theme as it was before the last change (`back`), or the change undone last.
 pub fn undo<H: Host>(h: &mut H, back: bool, cx: &mut Context<H>) {
     let app = h.app();
     let Some(st) = h.theme_state() else { return };
@@ -407,8 +386,7 @@ pub fn store_op<H: Host>(h: &mut H, op: StoreOp, window: &mut Window, cx: &mut C
     }
 }
 
-/// Deletes the saved theme `id`; the theme in use stops being based on it
-/// (it stays on screen, as "Customised").
+/// Deletes the saved theme `id`; the theme in use stops being based on it (it stays on screen, as "Customised").
 fn delete_job<H: Host>(_h: &mut H, app: AppPaths, id: String, cx: &mut Context<H>) {
     cx.spawn(async move |this, cx| {
         let res = cx
@@ -441,8 +419,7 @@ fn delete_job<H: Host>(_h: &mut H, app: AppPaths, id: String, cx: &mut Context<H
     .detach();
 }
 
-/// Renames the saved theme in use on disk and in use, leaving its other
-/// unsaved changes as they are.
+/// Renames the saved theme in use on disk and in use, leaving its other unsaved changes as they are.
 fn rename_job<H: Host>(h: &mut H, app: AppPaths, name: String, cx: &mut Context<H>) {
     let Some(saved) = h.theme_state().and_then(|st| super::based_on_saved(&st.prefs, &st.data.saved).cloned()) else { return };
     cx.spawn(async move |this, cx| {
@@ -473,10 +450,7 @@ fn rename_job<H: Host>(h: &mut H, app: AppPaths, name: String, cx: &mut Context<
     .detach();
 }
 
-/// Saves `theme` (made from `start`, the theme in use when the save began)
-/// and makes it the one in use. A change made while the file was written is
-/// kept: only what the save gave the theme (its id, details and picture's
-/// path) is put on it.
+/// Saves `theme` (made from `start`, the theme in use when the save began) and makes it the one in use.
 fn save_job<H: Host>(_h: &mut H, app: AppPaths, start: ConsoleTheme, theme: ConsoleTheme, done: String, cx: &mut Context<H>) {
     cx.spawn(async move |this, cx| {
         let res = cx.background_spawn(async move { store::save(&app, &theme).map(|t| (t, store::list(&app))) }).await;
@@ -587,13 +561,11 @@ pub enum Extra {
     /// Not for this layer: the list handles it.
     Pass,
     Handled,
-    /// Apply this; when it changed something, move the focus by the number
-    /// of rows.
+    /// Apply this; when it changed something, move the focus by the number of rows.
     Run(Command, i32),
 }
 
-/// X starts moving a shelf or menu item (↑ ↓ move it, A / B / X end),
-/// LT removes a shelf.
+/// X starts moving a shelf or menu item (↑ ↓ move it, A / B / X end), LT removes a shelf.
 pub fn extra_pad(st: &mut ThemeState, pad: Pad, focused: Option<&str>) -> Extra {
     if st.moving {
         let Some(id) = focused.filter(|id| movable(id)) else {
@@ -620,7 +592,6 @@ pub fn extra_pad(st: &mut ThemeState, pad: Pad, focused: Option<&str>) -> Extra 
     }
 }
 
-/// Hints that depend on the focused row.
 pub fn extra_hints(st: &ThemeState, focused: Option<&str>) -> Vec<Hint> {
     if st.moving {
         return vec![hint(Btn::A, tr!("Done"))];

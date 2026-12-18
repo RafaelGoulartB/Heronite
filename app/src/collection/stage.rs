@@ -1,10 +1,3 @@
-//! `.collection__stage`: the focused game's hero art behind everything,
-//! blurred, saturated and with its highlights rolled off (pre-processed on
-//! the CPU by `heronite-images`, `Variant::Backdrop`), under three scrim
-//! gradients. CSS multi-stop gradients are split into two-stop bands because
-//! GPUI gradients take exactly two stops. On the light theme the scrims are
-//! the light page colour and fade the art for dark text.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -19,10 +12,6 @@ fn ink(a: f32) -> Hsla {
     crate::theme::stage_ink_a(a.clamp(0., 1.))
 }
 
-/// The even fade under everything on the light theme, at least
-/// [`LIGHT_FADE_FLOOR`]: dark text keeps 4.5:1 even over black art (on the
-/// dark theme, the art's highlights are rolled off as much as the Darkening
-/// asks: `heronite_images::backdrop_rolloff`).
 fn base_fade(dim: f32) -> f32 {
     if crate::theme::is_light() {
         LIGHT_FADE_FLOOR + (1. - LIGHT_FADE_FLOOR) * dim
@@ -61,17 +50,12 @@ pub fn scrim_layers(s: Scrim) -> Div {
         .child(gradient_row(180., &[(0., 0.42), (24., 0.14), (62., 0.2), (100., 0.62)], s.scrim))
 }
 
-/// Settings → Appearance → Background "Solid colour": the panels' colour
-/// under the same scrims.
 pub fn solid(s: Scrim) -> AnyElement {
     let (r, g, b) = crate::theme::panel_rgb();
     div().absolute().inset_0().bg(crate::theme::rgb_a(r, g, b, 1.)).child(scrim_layers(s)).into_any_element()
 }
 
-/// The stage. `art` is already blurred/saturated; `None` shows the plain page
-/// colour like Heronite does when the background is disabled or missing.
-/// `opacity` (0-1, "Collection background → Opacity") is how visible the art
-/// is over the page colour; the scrims stay as they are.
+/// The stage.
 pub fn stage(art: Option<ImageSource>, art_id: SharedString, s: Scrim, opacity: f32) -> AnyElement {
     let opacity = opacity.clamp(0., 1.);
     let Some(art) = art else {
@@ -98,9 +82,6 @@ pub fn stage(art: Option<ImageSource>, art_id: SharedString, s: Scrim, opacity: 
         .into_any_element()
 }
 
-/// The active desktop theme's `[background]` gradient (two stops or more)
-/// under the stage: what shows with no picture, and through a picture
-/// shown at less than full opacity. `None` without a theme or a gradient.
 pub fn theme_gradient() -> Option<AnyElement> {
     let (angle, stops) = crate::theme::pack::with_scheme(|theme, _| {
         let bg = &theme.background;
@@ -122,13 +103,8 @@ pub fn theme_gradient() -> Option<AnyElement> {
     )
 }
 
-/// Share of the width (and of the height) the vignette's fade covers from
-/// each edge.
 const VIGNETTE_REACH: f32 = 0.24;
 
-/// The active desktop theme's `[background] vignette`: the edges of the
-/// stage darkened (towards the page colour), `strength` 0-1 at the very
-/// edge. `None` without a theme or at 0.
 pub fn vignette() -> Option<AnyElement> {
     let v = crate::theme::pack::with_scheme(|theme, _| theme.background.vignette.clamp(0., 1.))?;
     if v <= 0.01 {

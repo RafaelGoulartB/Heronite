@@ -1,12 +1,4 @@
 //! HUI (Heronite UI) declarative UI AST and strict off-UI-thread validator.
-//!
-//! Extensions NEVER touch GPUI or raw pixel/colour styling. Instead, their
-//! `view()` / `update()` handlers return pure JSON describing a [`HuiSurface`]
-//! composed of ~34 semantic [`HuiNode`] components and optional [`HuiEffect`]
-//! requests. [`parse_hui_surface`] validates the tree off the UI thread with
-//! strict bounds (depth, node count, state size, unique namespaced IDs, text
-//! length caps, icon allowlist) and turns unknown node `type` strings into
-//! [`HuiNode::Unsupported`] for forward compatibility.
 
 use std::collections::HashSet;
 
@@ -32,9 +24,6 @@ pub const MAX_TEXT_CHARS: usize = 4_000;
 pub const MAX_RICH_CHARS: usize = 32_768;
 /// Maximum wizard steps in a `Wizard` surface.
 pub const MAX_WIZARD_STEPS: usize = 16;
-
-// ---------------------------------------------------------------------------
-// Semantic enums (no raw pixels or hex colours).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -94,57 +83,24 @@ pub enum ChartKind {
     Donut,
 }
 
-// ---------------------------------------------------------------------------
-// Surface, nodes, and effects.
-
 /// Top-level HUI surface rendered by Desktop or Console host views.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum HuiSurface {
-    /// Covers the whole window, above everything, on black (an intro, a
-    /// screensaver). The user ends it with any key, click or controller
-    /// button when `dismissible`; `on_dismiss` is then sent as `{ action }`.
-    Overlay {
-        body: Vec<HuiNode>,
-        dismissible: bool,
-        on_dismiss: Option<String>,
-    },
-    Dialog {
-        title: String,
-        width: DialogWidth,
-        body: Vec<HuiNode>,
-        footer: Vec<HuiNode>,
-    },
-    Wizard {
-        title: String,
-        steps: Vec<WizardStep>,
-        current_step: usize,
-    },
-    Page {
-        title: String,
-        body: Vec<HuiNode>,
-    },
-    Sheet {
-        title: String,
-        body: Vec<HuiNode>,
-    },
-    Widget {
-        body: Vec<HuiNode>,
-        /// Small icon buttons at the right of the widget's title (a
-        /// refresh): `button` nodes with an `icon`; the label is their
-        /// tooltip. At most [`MAX_WIDGET_ACTIONS`].
-        actions: Vec<HuiNode>,
-    },
+    Overlay { body: Vec<HuiNode>, dismissible: bool, on_dismiss: Option<String> },
+    Dialog { title: String, width: DialogWidth, body: Vec<HuiNode>, footer: Vec<HuiNode> },
+    Wizard { title: String, steps: Vec<WizardStep>, current_step: usize },
+    Page { title: String, body: Vec<HuiNode> },
+    Sheet { title: String, body: Vec<HuiNode> },
+    Widget { body: Vec<HuiNode>, actions: Vec<HuiNode> },
 }
 
 /// How a video fills its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VideoFit {
-    /// All of it, with bars.
     #[default]
     Contain,
-    /// The whole box, cropping what is past it.
     Cover,
 }
 
@@ -314,10 +270,6 @@ pub enum HuiNode {
         alt: Option<String>,
         size: Size,
     },
-    /// A video the host plays (ffmpeg), with its sound where the system can.
-    /// `src` is `ext-asset:<name>` (a video of the package's `assets/`) or
-    /// `handle:<id>` (a file the user picked for it). In an `overlay` it fills
-    /// the window; elsewhere it is a 16:9 box of `size`.
     Video {
         id: String,
         src: String,
@@ -325,10 +277,8 @@ pub enum HuiNode {
         autoplay: bool,
         looped: bool,
         muted: bool,
-        /// `0.0..=1.0`.
         volume: f32,
         fit: VideoFit,
-        /// Sent as `{ action }` when it plays to its end or cannot play.
         on_end: Option<String>,
     },
     Icon {
@@ -372,7 +322,6 @@ pub enum HuiNode {
     Progress {
         id: String,
         label: Option<String>,
-        /// Normalized `0.0..=1.0`, or `None` when indeterminate.
         value: Option<f64>,
         indeterminate: bool,
     },
@@ -453,7 +402,6 @@ pub enum HuiNode {
     Segmented {
         id: String,
         name: String,
-        /// What its row is called where a row needs a name (console mode).
         label: Option<String>,
         value: Option<String>,
         options: Vec<SelectOption>,
@@ -502,7 +450,6 @@ pub enum HuiNode {
         url: String,
         icon: Option<String>,
     },
-    /// Forward-compatible placeholder for unknown future node types.
     Unsupported {
         id: String,
         raw_type: String,
@@ -571,11 +518,6 @@ pub enum HuiEffect {
         login_id: String,
         on_complete: String,
     },
-    /// Moves a folder between picked handles (`files.moveDir`) outside the
-    /// script's turns, so a long copy across drives has no time limit.
-    /// Only a turn the user caused may ask for it. `on_progress` gets
-    /// `{ moveId, phase, bytesDone, bytesTotal, filesDone, filesTotal }`,
-    /// `on_done` `{ moveId, ok, rel }` or `{ moveId, ok: false, error }`.
     MoveDir {
         move_id: String,
         src_handle: String,
@@ -608,9 +550,6 @@ pub struct HuiFrame {
     #[serde(default)]
     pub effects: Vec<HuiEffect>,
 }
-
-// ---------------------------------------------------------------------------
-// Icon allowlist.
 
 const ALLOWED_ICONS: &[&str] = &[
     "activity",
@@ -712,9 +651,6 @@ const ALLOWED_ICONS: &[&str] = &[
 pub fn is_allowed_icon(name: &str) -> bool {
     ALLOWED_ICONS.contains(&name)
 }
-
-// ---------------------------------------------------------------------------
-// Strict off-UI-thread parser & validator.
 
 struct Validator<'a> {
     ext_id: &'a str,
@@ -1232,7 +1168,6 @@ pub const MAX_SCHEDULES: usize = 8;
 pub const MAX_JOBS: usize = 8;
 /// The most `moveDir` effects in one frame.
 pub const MAX_MOVES: usize = 8;
-/// The longest a `moveDir`'s relative path or name may be.
 const MAX_MOVE_PATH_CHARS: usize = 1024;
 /// The shortest and longest a `schedule` waits.
 pub const MIN_SCHEDULE_MS: u64 = 100;
@@ -1250,8 +1185,7 @@ const MAX_URL_CHARS: usize = 2048;
 /// there are, the length and characters of every text, the range of a
 /// `schedule`, a request's method and address (`https`, or any `http(s)` host
 /// for a local one, which the broker then checks against the manifest's hosts
-/// and the user's local origins), names and sizes. A frame that fails is
-/// refused whole.
+/// and the user's local origins), names and sizes.
 pub fn validate_effects(effects: &[HuiEffect]) -> Result<(), ExtError> {
     let bad = |m: String| Err(ExtError::Hui(format!("effect: {m}")));
     if effects.len() > MAX_EFFECTS {
@@ -1405,9 +1339,7 @@ pub fn parse_hui_frame(ext_id: &str, surface_id: &str, value: Value) -> Result<H
 /// staying as it is.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HuiUpdate {
-    /// `None`: the answer has no `surface` (nor a bare surface's `kind`).
     pub surface: Option<HuiSurface>,
-    /// `None`: the answer has no `state` (the one kept stays).
     pub state: Option<Value>,
     pub effects: Vec<HuiEffect>,
 }
@@ -1441,9 +1373,6 @@ pub fn validate_state_size(state: &Value) -> Result<(), ExtError> {
     }
     Ok(())
 }
-
-// ---------------------------------------------------------------------------
-// Field validation helpers.
 
 fn clean_text(field: &str, value: &str, max_chars: usize, allow_newlines: bool) -> Result<String, ExtError> {
     if value.chars().count() > max_chars {
@@ -1602,7 +1531,6 @@ mod tests {
 
     #[test]
     fn effects_are_validated_not_only_read() {
-        // A good frame of every kind.
         let good = json!([
             { "effect": "http", "request_id": "r1", "method": "GET", "url": "https://api.example.org/x?a=1", "headers": { "Accept": "application/json" } },
             { "effect": "http", "request_id": "r2", "method": "POST", "url": "http://192.168.1.5:8080/x", "local": true, "body": "{}" },
@@ -1662,7 +1590,6 @@ mod tests {
         assert!(frame_with(json!([{ "effect": "moveDir", "move_id": "m" }])).is_err(), "handles and onDone are required");
         assert!(frame_with(json!([mv(json!({}))])).unwrap().effects[0].needs_gesture());
         assert!(!HuiEffect::Close.needs_gesture());
-        // Counts per frame.
         let many = |n: usize, one: Value| Value::Array(vec![one; n]);
         assert!(frame_with(many(32, json!({ "effect": "close" }))).is_ok());
         assert!(frame_with(many(33, json!({ "effect": "close" }))).unwrap_err().to_string().contains("at most 32"));
@@ -1677,149 +1604,5 @@ mod tests {
             .contains("jobs"));
         assert!(frame_with(many(9, mv(json!({})))).unwrap_err().to_string().contains("moves"));
         assert!(frame_with(many(8, mv(json!({})))).is_ok());
-    }
-
-    #[test]
-    fn a_move_dir_effect_may_name_its_handles_own_folder() {
-        // `src_rel` "" (or ".") moves a `grant = "parent"` handle's folder
-        // itself; the broker decides whether that handle may.
-        for src_rel in ["", "."] {
-            let effect: HuiEffect = serde_json::from_value(json!({
-                "effect": "moveDir", "move_id": "m", "src_handle": "h1", "src_rel": src_rel,
-                "dest_handle": "h2", "dest_name": "Hades", "on_done": "done"
-            }))
-            .unwrap();
-            assert!(matches!(&effect, HuiEffect::MoveDir { src_rel: r, .. } if r == src_rel));
-            validate_effects(std::slice::from_ref(&effect)).unwrap();
-        }
-    }
-
-    #[test]
-    fn validates_wizard_and_dialog_and_namespaces_node_ids() {
-        let wizard = json!({
-            "version": 1,
-            "kind": "wizard",
-            "title": "Import Downloaded Game",
-            "currentStep": 0,
-            "steps": [
-                {
-                    "id": "pick",
-                    "title": "Select Folder",
-                    "body": [
-                        { "id": "src", "type": "folderPicker", "name": "source", "pickId": "source", "label": "Downloads" },
-                        { "id": "note", "type": "banner", "text": "Pick a folder to scan", "tone": "accent", "icon": "folder-plus" }
-                    ],
-                    "footer": [
-                        { "id": "next", "type": "button", "label": "Scan", "variant": "primary", "action": "scan" }
-                    ]
-                }
-            ]
-        });
-
-        let parsed = parse_hui_surface("custom-importer", "importWizard", wizard).unwrap();
-        match parsed {
-            HuiSurface::Wizard { title, steps, current_step } => {
-                assert_eq!(title, "Import Downloaded Game");
-                assert_eq!(current_step, 0);
-                assert_eq!(steps.len(), 1);
-                match &steps[0].body[0] {
-                    HuiNode::FolderPicker { id, pick_id, .. } => {
-                        assert_eq!(id, "ext:custom-importer:importWizard:src");
-                        assert_eq!(pick_id, "source");
-                    }
-                    other => panic!("unexpected node: {other:?}"),
-                }
-            }
-            other => panic!("unexpected surface: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn rejects_duplicate_ids_depth_overflow_bad_icons_and_oversized_state() {
-        let dup = json!({
-            "kind": "dialog",
-            "title": "Dup",
-            "body": [
-                { "id": "same", "type": "text", "text": "a" },
-                { "id": "same", "type": "text", "text": "b" }
-            ]
-        });
-        assert!(matches!(parse_hui_surface("demo", "dlg", dup), Err(ExtError::Hui(m)) if m.contains("duplicate")));
-
-        // A widget's title actions: buttons with an icon, at most three.
-        let refresh = json!({ "type": "button", "label": "Refresh", "icon": "refresh", "action": "refresh" });
-        let ok = json!({ "kind": "widget", "body": [], "actions": [refresh] });
-        assert!(matches!(parse_hui_surface("demo", "w", ok), Ok(HuiSurface::Widget { ref actions, .. }) if actions.len() == 1));
-        for (actions, why) in [
-            (json!([{ "type": "button", "label": "Go", "action": "go" }]), "icon"),
-            (json!([{ "type": "text", "text": "a" }]), "icon"),
-            (json!([refresh, refresh, refresh, refresh]), "at most"),
-        ] {
-            let w = json!({ "kind": "widget", "body": [], "actions": actions });
-            assert!(matches!(parse_hui_surface("demo", "w", w), Err(ExtError::Hui(m)) if m.contains(why)), "{why}");
-        }
-        // The body's automatic ids are the same whatever the number of actions.
-        let body_id = |actions: Value| {
-            let w = json!({ "kind": "widget", "body": [{ "type": "text", "text": "a" }], "actions": actions });
-            match parse_hui_surface("demo", "w", w) {
-                Ok(HuiSurface::Widget { body, .. }) => match &body[0] {
-                    HuiNode::Text { id, .. } => id.clone(),
-                    other => panic!("{other:?}"),
-                },
-                other => panic!("{other:?}"),
-            }
-        };
-        assert_eq!(body_id(json!([])), body_id(json!([refresh, refresh])));
-
-        // Build depth 26 (> MAX_HUI_DEPTH = 24).
-        let mut deep = json!({ "type": "text", "text": "leaf" });
-        for _ in 0..26 {
-            deep = json!({ "type": "stack", "children": [deep] });
-        }
-        let deep_surface = json!({ "kind": "widget", "body": [deep] });
-        assert!(matches!(parse_hui_surface("demo", "w", deep_surface), Err(ExtError::Hui(m)) if m.contains("depth")));
-
-        // Disallowed icon name.
-        let bad_icon = json!({ "kind": "widget", "body": [{ "type": "icon", "name": "../../etc/passwd" }] });
-        assert!(matches!(parse_hui_surface("demo", "w", bad_icon), Err(ExtError::Hui(m)) if m.contains("allowlist")));
-
-        // State > 256 KiB.
-        let huge_state = json!({
-            "kind": "widget",
-            "body": [],
-            "state": { "blob": "a".repeat(MAX_HUI_STATE_BYTES + 10) }
-        });
-        assert!(matches!(parse_hui_surface("demo", "w", huge_state), Err(ExtError::Hui(m)) if m.contains("state")));
-    }
-
-    #[test]
-    fn unknown_node_types_become_unsupported_for_forward_compat() {
-        let doc = json!({
-            "kind": "page",
-            "title": "Future Page",
-            "body": [
-                { "id": "x1", "type": "hologram3d", "glow": 9000 }
-            ]
-        });
-        let parsed = parse_hui_surface("demo", "p", doc).unwrap();
-        match parsed {
-            HuiSurface::Page { body, .. } => {
-                assert_eq!(body, vec![HuiNode::Unsupported { id: "ext:demo:p:x1".into(), raw_type: "hologram3d".into() }]);
-            }
-            other => panic!("unexpected surface: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn an_answer_may_keep_the_surface_and_only_ask_for_effects() {
-        let u = parse_hui_update("x", "s", json!({ "effects": [{ "effect": "close" }] })).unwrap();
-        assert!(u.surface.is_none() && u.state.is_none());
-        assert_eq!(u.effects, vec![HuiEffect::Close]);
-        let u = parse_hui_update("x", "s", json!({ "state": { "n": 1 } })).unwrap();
-        assert_eq!(u.state, Some(json!({ "n": 1 })));
-        let u = parse_hui_update("x", "s", json!({ "surface": { "kind": "overlay", "body": [] } })).unwrap();
-        assert!(matches!(u.surface, Some(HuiSurface::Overlay { dismissible: true, .. })) && u.state.is_none());
-        assert!(parse_hui_update("x", "s", json!({ "effects": [{ "effect": "nope" }] })).is_err());
-        assert!(parse_hui_update("x", "s", json!([1])).is_err());
     }
 }

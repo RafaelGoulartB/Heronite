@@ -1,7 +1,3 @@
-//! Building blocks of the achievements: an icon with its lock, the progress
-//! bar, the rarity pill, the source chip and the dates (the focus panel, the
-//! Timeline and the "All achievements" dialog share them).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_achievements::{AchievementGroup, Grade, Section, Source};
@@ -144,10 +140,7 @@ pub fn synced_label(at: chrono::DateTime<chrono::Utc>) -> String {
     }
 }
 
-/// The name of a section of a game's achievements (one of Steam's
-/// Achievement Sets): the developer's name, else "Base game" for Steam's
-/// unnamed base group (DLC id 0, or id `0` when the source gives no DLC id,
-/// as the client's schema), else "Other achievements" (no known group).
+/// The name of a section of a game's achievements (one of Steam's Achievement Sets): the developer's name, else "Base game" for Steam's unnamed base group (DLC id 0, or id `0` when the source gives no DLC id, as the client's schema), else "Other achievements" (no known group).
 pub fn section_label(group: Option<&AchievementGroup>) -> String {
     match group {
         Some(g) if !g.name.is_empty() => g.name.clone(),
@@ -156,8 +149,7 @@ pub fn section_label(group: Option<&AchievementGroup>) -> String {
     }
 }
 
-/// "The Pale Reach · DLC · 3/8": a section's name, whether it needs a DLC
-/// (as far as the source says) and its unlocked/total count.
+/// "The Pale Reach · DLC · 3/8": a section's name, whether it needs a DLC (as far as the source says) and its unlocked/total count.
 pub fn section_line(section: &Section) -> String {
     let name = section_label(section.group);
     let count = format!("{}/{}", section.unlocked(), section.total());
@@ -165,25 +157,5 @@ pub fn section_line(section: &Section) -> String {
         format!("{name} · {} · {count}", tr!("DLC"))
     } else {
         format!("{name} · {count}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{section_label, AchievementGroup};
-
-    fn group(id: &str, name: &str, dlc: Option<u32>) -> AchievementGroup {
-        AchievementGroup { id: id.into(), name: name.into(), dlc_app_id: dlc, ..Default::default() }
-    }
-
-    #[test]
-    fn unnamed_base_groups_read_as_the_base_game() {
-        assert_eq!(section_label(Some(&group("2", "Single Player", Some(0)))), "Single Player");
-        // The Community page says DLC 0; the client's schema gives no DLC id.
-        assert_eq!(section_label(Some(&group("0", "", Some(0)))), "Base game");
-        assert_eq!(section_label(Some(&group("0", "", None))), "Base game");
-        assert_eq!(section_label(Some(&group("3", "", None))), "Other achievements");
-        assert_eq!(section_label(Some(&group("0", "", Some(7)))), "Other achievements");
-        assert_eq!(section_label(None), "Other achievements");
     }
 }

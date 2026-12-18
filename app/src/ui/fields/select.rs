@@ -1,5 +1,3 @@
-//! `SelectField`: label, 40px select and its menu.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -19,7 +17,6 @@ use crate::ui::icon;
 /// Height of the menu's list before it scrolls.
 const MENU_MAX_H: f32 = 280.;
 
-/// One entry of a select menu.
 #[derive(Clone, Default)]
 pub struct SelectOption {
     pub label: SharedString,
@@ -28,20 +25,16 @@ pub struct SelectOption {
     pub group: Option<SharedString>,
     /// Muted text after the label ("last used"...).
     pub note: Option<SharedString>,
-    /// Colour dot before the label (the closed select shows the selected
-    /// entry's).
+    /// Colour dot before the label (the closed select shows the selected entry's).
     pub dot: Option<Rgba>,
-    /// More words the search box finds it by (a system's short names:
-    /// `ps2`, `snes`), never shown.
+    /// More words the search box finds it by (a system's short names: `ps2`, `snes`), never shown.
     pub keywords: Option<SharedString>,
-    /// Stays in the menu whatever is searched ("Custom…", for a name the
-    /// list does not have).
+    /// Stays in the menu whatever is searched ("Custom…", for a name the list does not have).
     pub always_match: bool,
 }
 
 impl SelectOption {
-    /// Whether the menu keeps it while `query` (lower case, trimmed) is
-    /// searched: its label, group or keywords contain it.
+    /// Whether the menu keeps it while `query` (lower case, trimmed) is searched: its label, group or keywords contain it.
     pub fn matches(&self, query: &str) -> bool {
         let has = |text: &SharedString| text.to_lowercase().contains(query);
         query.is_empty()
@@ -61,29 +54,22 @@ impl From<(SharedString, bool)> for SelectOption {
 thread_local! {
     /// Scroll position of each menu (the element is rebuilt every frame).
     static SCROLLS: RefCell<HashMap<String, ScrollHandle>> = Default::default();
-    /// The menu open in the last frame, to bring its selection into view
-    /// once when it opens.
+    /// The menu open in the last frame, to bring its selection into view once when it opens.
     static OPEN: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// Where each select was drawn last (window coordinates) and the
-    /// views' area then (`ui::content_bounds`): the menu opens on the side with room.
+    /// Where each select was drawn last (window coordinates) and the views' area then (`ui::content_bounds`): the menu opens on the side with room.
     static PLACES: RefCell<HashMap<String, (Bounds<Pixels>, Bounds<Pixels>)>> = Default::default();
 }
 
-/// Gap between the select and its menu.
 pub(super) const MENU_GAP: f32 = 4.;
 /// Kept free between the menu and the window's edge.
 const EDGE: f32 = 12.;
-/// The list never gets shorter than this; past it the menu overlaps the
-/// window's edge rather than show two rows.
+/// The list never gets shorter than this; past it the menu overlaps the window's edge rather than show two rows.
 const MENU_MIN_H: f32 = 120.;
 /// The menu's padding around the list, and the search box when it has one.
 pub(super) const PANEL_PAD: f32 = 16.;
 const SEARCH_H: f32 = 44.;
 
-/// Which side of the field `id` its menu opens on (`true`: above), and how
-/// tall the menu's list may be (at most `cap`): below, unless the list (about
-/// `wanted` px, the rest of the menu `extra`) fits better above. Needs
-/// [`place_probe`] in the field.
+/// Which side of the field `id` its menu opens on (`true`: above), and how tall the menu's list may be (at most `cap`): below, unless the list (about `wanted` px, the rest of the menu `extra`) fits better above.
 pub(super) fn menu_side(id: &str, wanted: f32, cap: f32, extra: f32) -> (bool, f32) {
     let Some((at, area)) = PLACES.with(|p| p.borrow().get(id).copied()) else { return (false, cap) };
     let below = f32::from(area.bottom() - at.bottom()) - MENU_GAP - EDGE - extra;
@@ -93,8 +79,7 @@ pub(super) fn menu_side(id: &str, wanted: f32, cap: f32, extra: f32) -> (bool, f
     (up, cap.min(room).max(MENU_MIN_H))
 }
 
-/// `SelectField`: label, 40px select and, when `open`, its menu of `options`
-/// `(label, selected)`. `on_toggle` opens/closes it, `on_pick(index)` picks.
+/// `SelectField`: label, 40px select and, when `open`, its menu of `options` `(label, selected)`.
 pub fn select_field<V: 'static>(
     id: &str,
     label: Option<&str>,
@@ -110,9 +95,7 @@ pub fn select_field<V: 'static>(
     select_menu_field(id, label, value, disabled, open, options, None, cx, on_toggle, on_pick)
 }
 
-/// [`select_field`] with group headings, notes and, given `filter`, a search
-/// box over the menu that narrows it to the matching entries. `on_pick`
-/// still gets the index in `options`.
+/// [`select_field`] with group headings, notes and, given `filter`, a search box over the menu that narrows it to the matching entries.
 #[allow(clippy::too_many_arguments)]
 pub fn select_menu_field<V: 'static>(
     id: &str,
@@ -197,8 +180,7 @@ pub fn select_menu_field<V: 'static>(
             scroll.scroll_to_item(child);
         }
     }
-    // The list's size is known only after it is laid out: draw once more
-    // so the scrollbar shows from the start.
+    // The list's size is known only after it is laid out: draw once more so the scrollbar shows from the start.
     if scroll.bounds().size.height <= px(0.) {
         let view = cx.entity_id();
         cx.defer(move |cx| cx.notify(view));
@@ -238,8 +220,7 @@ pub fn select_menu_field<V: 'static>(
     wrap
 }
 
-/// Covers a field (its parent must be `relative`) and records where it was
-/// drawn, for [`menu_side`].
+/// Covers a field (its parent must be `relative`) and records where it was drawn, for [`menu_side`].
 pub(super) fn place_probe(id: &str) -> impl IntoElement {
     let id = id.to_string();
     canvas(

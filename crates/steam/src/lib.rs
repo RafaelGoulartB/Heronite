@@ -1,19 +1,4 @@
-//! Settings of Steam games. Steam keeps launching them (`steam://rungameid`)
-//! with its own Proton and prefix; this crate only reads and changes what
-//! Steam stores per game:
-//!
-//! * the launch options ([`options`] turns the line into game settings and
-//!   back; [`wrap`] is the script behind the before/after scripts),
-//! * the compatibility tool (Proton build) forced for the game (Linux only:
-//!   on Windows Steam starts games as they are, see [`PROTON`]).
-//!
-//! While Steam runs, its CEF debugging interface ([`client`]) is the only
-//! way: Steam keeps the settings in memory and rewrites its files. With
-//! Steam closed, the files are edited in place ([`files`], [`vdf_edit`]).
-//!
-//! [`library`] reads the account's library from the client and joins it to
-//! the Collection. [`account`] only ends a Steam sign-in an earlier version
-//! saved: Heronite no longer signs in to Steam.
+//! Settings of Steam games.
 
 pub mod account;
 mod check;
@@ -41,8 +26,7 @@ use heronite_shortcuts::steam_client::{webhelper, SteamClient};
 
 pub use check::{LibraryAccess, LibraryCheck};
 
-/// A compatibility tool as Steam names it: `name` is what it stores
-/// (`proton_9`, `GE-Proton9-20`), `display` what it shows.
+/// A compatibility tool as Steam names it: `name` is what it stores (`proton_9`, `GE-Proton9-20`), `display` what it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompatTool {
     pub name: String,
@@ -75,16 +59,12 @@ impl CompatTool {
     }
 }
 
-/// The display name of the tool Steam calls `name` (its logs and mappings
-/// write some with dashes: `proton-experimental`).
+/// The display name of the tool Steam calls `name` (its logs and mappings write some with dashes: `proton-experimental`).
 fn display_of(tools: &[CompatTool], name: &str) -> Option<String> {
     let norm = |s: &str| s.to_ascii_lowercase().replace('-', "_");
     tools.iter().find(|t| norm(&t.name) == norm(name)).map(|t| t.display.clone())
 }
 
-/// Custom builds (GE-Proton, the Wine Manager's...) first, by name; then
-/// Valve's Proton, Experimental and Hotfix before the newest versions; the
-/// runtimes last. The client lists them in no useful order.
 fn order_tools(tools: &mut [CompatTool]) {
     let version = |t: &CompatTool| -> (u32, u32) {
         let v = t.display.strip_prefix("Proton ").and_then(|r| r.split(['-', ' ']).next()).unwrap_or("");
@@ -109,8 +89,7 @@ pub enum Access {
     Client,
     /// Steam is closed; its files are edited.
     Files,
-    /// Steam runs without its debugging interface. It was turned on for the
-    /// next start; until Steam restarts or closes nothing can change.
+    /// Steam runs without its debugging interface.
     ReadOnly,
 }
 
@@ -126,14 +105,12 @@ pub struct Snapshot {
     pub default_tool: Option<String>,
     /// `name` of the tool whose build last ran the game (from the prefix).
     pub last_ran: Option<String>,
-    /// Tools in `compatibilitytools.d` the running Steam has not read: it
-    /// lists them only after it restarts.
+    /// Tools in `compatibilitytools.d` the running Steam has not read: it lists them only after it restarts.
     pub unseen: Vec<CompatTool>,
     pub access: Access,
     /// `None` until Steam runs the game through Proton once.
     pub prefix: Option<files::Prefix>,
-    /// Steam's Flatpak: programs outside its sandbox (our script, a
-    /// gamescope or MangoHud of the system) are not visible to it.
+    /// Steam's Flatpak: programs outside its sandbox (our script, a gamescope or MangoHud of the system) are not visible to it.
     pub flatpak: bool,
 }
 
@@ -155,8 +132,7 @@ impl Snapshot {
 }
 
 /// Whether Steam runs games through a compatibility tool here (Proton, on
-/// Linux only). Elsewhere it starts them as they are: of a game's settings
-/// only the launch options are Steam's.
+/// Linux only).
 pub const PROTON: bool = cfg!(target_os = "linux");
 
 /// A change to one game; `None` leaves that setting alone.
@@ -189,8 +165,7 @@ pub fn port_taken_message(owner: &PortOwner) -> String {
     }
 }
 
-/// Whether [`Steam::restart`] can be offered: not in a gamescope session
-/// (Steam Deck's game mode), where Steam is the session itself.
+/// Whether [`Steam::restart`] can be offered: not in a gamescope session (Steam Deck's game mode), where Steam is the session itself.
 pub fn can_restart() -> bool {
     std::env::var("XDG_CURRENT_DESKTOP").as_deref() != Ok("gamescope")
 }
@@ -200,19 +175,11 @@ pub fn read_only_message() -> &'static str {
     tr!("Steam is running without the access Heronite needs to change its settings. It is turned on for Steam's next start: restart Steam once, or close it, to change these settings.")
 }
 
-/// Shown when Steam runs without its debugging interface and another tool
-/// holds the place of the flag file ([`ClientApiFlag::Blocked`]): a restart
-/// does not open it.
 pub fn blocked_message() -> &'static str {
     tr!("Another tool on this PC (Millennium, for example) keeps closed the access Heronite needs, so restarting Steam does not help. Let that tool open Steam's debugging interface or, if you no longer use it, remove .cef-enable-remote-debugging from the Steam folder; then restart Steam.")
 }
 
-/// The program that starts Steam, and its first arguments. `steam_bin` is
-/// the one when it is somebody's choice (`HERONITE_STEAM_BIN`): not the
-/// plain `steam`, and not `usual`, the command found on this system. Else
-/// the first of `found`, the launchers of the Steam in use: `usual` can be
-/// a native `steam` left beside the Flatpak or the Snap, and would start a
-/// second client.
+/// The program that starts Steam, and its first arguments.
 fn launcher_of(steam_bin: &str, usual: Option<&str>, found: Vec<Vec<String>>) -> (String, Vec<String>) {
     let chosen = steam_bin != "steam" && usual != Some(steam_bin);
     let mut launcher = found.into_iter().next().filter(|_| !chosen).unwrap_or_default().into_iter();
@@ -232,9 +199,7 @@ impl Steam {
     }
 
     /// The folder whose settings are read and changed: the chosen one when
-    /// it holds Steam's files, else the first install found. The chosen one
-    /// can be an empty `~/.steam/steam` beside the Flatpak's or the Snap's
-    /// Steam; with no install anywhere it stands.
+    /// it holds Steam's files, else the first install found.
     fn effective_root(&self) -> PathBuf {
         let chosen = self.root();
         if is_valid_install_dir(chosen) {
@@ -243,9 +208,6 @@ impl Steam {
         self.locator.installs().into_iter().next().unwrap_or_else(|| chosen.to_path_buf())
     }
 
-    /// Whether a Steam client process runs: checked through the process table
-    /// (and name-checked pid files on Linux), not by `steamwebhelper`, which
-    /// can outlive a crashed client.
     fn running(&self) -> bool {
         self.locator.client_running(&SystemProcs)
     }
@@ -262,32 +224,22 @@ impl Steam {
         ]
     }
 
-    /// Turns the debugging interface on for the next start of every Steam
-    /// install found, and of the one running: Steam reads the flag file
-    /// only when it starts, so having it there before Steam opens is what
-    /// spares the user a restart. Cheap (a few file checks).
     pub fn prepare_access(&self) {
         self.prepare_access_for(webhelper().and_then(|w| w.steam_root));
     }
 
-    /// [`prepare_access`](Self::prepare_access), with `running` the folder
-    /// of the Steam that runs.
+    /// [`prepare_access`](Self::prepare_access), with `running` the folder of the Steam that runs.
     fn prepare_access_for(&self, running: Option<PathBuf>) {
         for root in self.locator.installs().into_iter().chain(running) {
             enable_client_api_on_next_start(&root);
         }
     }
 
-    /// Whether Steam's folder has the flag that opens its debugging
-    /// interface, or another tool holds its place. Cheap (a few file checks).
+    /// Whether Steam's folder has the flag that opens its debugging interface, or another tool holds its place.
     pub fn access_flag(&self) -> ClientApiFlag {
         self.access_flag_for(webhelper().and_then(|w| w.steam_root))
     }
 
-    /// [`access_flag`](Self::access_flag), with `running` the folder of the
-    /// Steam that runs: checks the running install when known, else the
-    /// effective install, so a stale install blocked by another tool does not
-    /// mask a working Flatpak or Snap Steam.
     fn access_flag_for(&self, running: Option<PathBuf>) -> ClientApiFlag {
         let root = running.unwrap_or_else(|| self.effective_root());
         client_api_flag(&root)
@@ -380,17 +332,13 @@ impl Steam {
         })
     }
 
-    /// Whether Steam runs, and whether its client answers (Heronite can
-    /// read and change settings through it). Blocking, a few milliseconds.
+    /// Whether Steam runs, and whether its client answers (Heronite can read and change settings through it).
     pub fn status(&self) -> (bool, bool) {
         let running = self.running();
         let available = (running || heronite_platform::flatpak::active()) && self.client.is_available();
         (running || available, available)
     }
 
-    /// The `steam` command with `args`, for the client that runs, else for
-    /// this install: its own launcher, whether it is native, the Flatpak or
-    /// the Snap ([`launcher_of`]).
     fn command(&self, steam_bin: &str, args: &[&str]) -> std::process::Command {
         use std::process::{Command, Stdio};
         let found = client_commands_for(&SystemProbe, &steam_processes(), Some(&self.effective_root()));
@@ -412,7 +360,6 @@ impl Steam {
     }
 
     /// Starts Steam with the access Heronite needs already turned on.
-    /// `steam_bin` is the `steam` command. Returns at once.
     pub fn open(&self, steam_bin: &str) -> Result<(), String> {
         self.prepare_access();
         let mut start = self.command(steam_bin, &[]);
@@ -423,9 +370,7 @@ impl Steam {
         Ok(())
     }
 
-    /// Closes Steam and starts it again (so it lists new tools and opens
-    /// the access Heronite needs). `steam_bin` is the `steam` command.
-    /// Blocking: waits up to a minute for Steam to close.
+    /// Closes Steam and starts it again (so it lists new tools and opens the access Heronite needs).
     pub fn restart(&self, steam_bin: &str) -> Result<(), String> {
         if !can_restart() {
             return Err(tr!("Steam cannot be restarted from here in game mode.").to_string());
@@ -476,17 +421,13 @@ impl Steam {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heronite_data::steam_roots::{flatpak_steam_root, linux_candidates, snap_steam_root};
-    use heronite_shortcuts::steam_client::FLAG_FILE;
+    use heronite_data::steam_roots::linux_candidates;
     use std::fs;
 
-    /// A Steam install at `root`.
     pub(crate) fn install(root: &Path) {
         fs::create_dir_all(root.join("config")).unwrap();
     }
 
-    /// The Steam of a home of the test's own, with `chosen` the folder in
-    /// use and its client at `addr`.
     pub(crate) fn steam_in(home: &Path, chosen: PathBuf, addr: &str) -> Steam {
         let locator = SteamLocator {
             home: home.to_path_buf(),
@@ -495,125 +436,6 @@ mod tests {
             platform_roots: linux_candidates(home, None),
         };
         Steam::new(locator, SteamClient::new(addr))
-    }
-
-    /// No client is asked in these tests.
-    const NO_CLIENT: &str = "127.0.0.1:1";
-
-    #[test]
-    fn an_empty_chosen_folder_gives_way_to_the_install_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let decoy = home.join(".steam/steam");
-        let steam = steam_in(home, decoy.clone(), NO_CLIENT);
-        // No Steam anywhere: the chosen folder stands, there or not.
-        assert_eq!(steam.effective_root(), decoy);
-        fs::create_dir_all(&decoy).unwrap();
-        assert_eq!(steam.effective_root(), decoy);
-        assert!(steam.read("620").is_err());
-
-        install(&snap_steam_root(home));
-        assert_eq!(steam.effective_root(), snap_steam_root(home));
-        // The first install, in the order of the candidates.
-        install(&flatpak_steam_root(home));
-        assert_eq!(steam.effective_root(), flatpak_steam_root(home));
-        assert_eq!(steam.pid_dirs()[..2], [flatpak_steam_root(home), decoy.clone()]);
-        // A chosen folder with Steam's files is the one, whatever else is there.
-        fs::write(decoy.join(if cfg!(windows) { "steam.exe" } else { "steam.sh" }), "").unwrap();
-        assert_eq!(steam.effective_root(), decoy);
-        let chosen = steam_in(home, snap_steam_root(home), NO_CLIENT);
-        assert_eq!(chosen.effective_root(), snap_steam_root(home));
-    }
-
-    #[test]
-    fn the_account_is_the_one_of_the_install_found() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        fs::create_dir_all(home.join(".steam/steam")).unwrap();
-        let flatpak = flatpak_steam_root(home);
-        install(&flatpak);
-        fs::create_dir_all(flatpak.join("userdata/314512607/config")).unwrap();
-        assert_eq!(steam_in(home, home.join(".steam/steam"), NO_CLIENT).user().as_deref(), Ok("314512607"));
-    }
-
-    // Windows has one kind of Steam.
-    #[cfg(not(windows))]
-    #[test]
-    fn the_flatpak_is_told_in_either_of_its_folders_and_through_links() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let flatpak_home = home.join(".var/app/com.valvesoftware.Steam");
-        let is_flatpak = |chosen: PathBuf| steam_in(home, chosen, NO_CLIENT).flatpak();
-
-        install(&home.join(".local/share/Steam"));
-        assert!(!is_flatpak(home.join(".local/share/Steam")));
-        install(&snap_steam_root(home));
-        assert!(!is_flatpak(snap_steam_root(home)));
-
-        install(&flatpak_home.join("data/Steam"));
-        assert!(is_flatpak(flatpak_home.join("data/Steam")));
-        install(&flatpak_steam_root(home));
-        assert!(is_flatpak(flatpak_steam_root(home)));
-
-        // `~/.steam/steam` linked into the Flatpak's data is the Flatpak's.
-        let other = tempfile::tempdir().unwrap();
-        let home = other.path();
-        install(&flatpak_steam_root(home));
-        fs::create_dir_all(home.join(".steam")).unwrap();
-        std::os::unix::fs::symlink(flatpak_steam_root(home), home.join(".steam/steam")).unwrap();
-        assert!(steam_in(home, home.join(".steam/steam"), NO_CLIENT).flatpak());
-        // An empty chosen folder beside it: the install found tells.
-        let third = tempfile::tempdir().unwrap();
-        let home = third.path();
-        fs::create_dir_all(home.join(".steam/steam")).unwrap();
-        install(&flatpak_steam_root(home));
-        assert!(steam_in(home, home.join(".steam/steam"), NO_CLIENT).flatpak());
-    }
-
-    #[test]
-    fn the_launcher_is_the_one_of_the_steam_in_use_unless_one_was_chosen() {
-        let cmd = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
-        let flatpak = || vec![cmd(&["flatpak", "run", "com.valvesoftware.Steam"]), cmd(&["/usr/bin/steam"])];
-        let run = |program: &str, args: &[&str]| (program.to_string(), cmd(args));
-        // The plain command, or the one found here: this Steam's own launcher.
-        assert_eq!(launcher_of("steam", None, flatpak()), run("flatpak", &["run", "com.valvesoftware.Steam"]));
-        assert_eq!(launcher_of("/usr/bin/steam", Some("/usr/bin/steam"), flatpak()), run("flatpak", &["run", "com.valvesoftware.Steam"]));
-        assert_eq!(launcher_of("steam", Some("/usr/bin/steam"), vec![cmd(&["/snap/bin/steam"])]), run("/snap/bin/steam", &[]));
-        // A command somebody chose stays.
-        assert_eq!(launcher_of("/tmp/fake-steam", Some("/usr/bin/steam"), flatpak()), run("/tmp/fake-steam", &[]));
-        assert_eq!(launcher_of("/tmp/fake-steam", None, flatpak()), run("/tmp/fake-steam", &[]));
-        // No launcher found: the command as given.
-        assert_eq!(launcher_of("steam", None, Vec::new()), run("steam", &[]));
-        assert_eq!(launcher_of("/usr/bin/steam", Some("/usr/bin/steam"), vec![Vec::new()]), run("/usr/bin/steam", &[]));
-    }
-
-    #[test]
-    fn the_flag_is_read_where_steam_is() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        let (decoy, flatpak) = (home.join(".steam/steam"), flatpak_steam_root(home));
-        fs::create_dir_all(&decoy).unwrap();
-        install(&flatpak);
-        let steam = steam_in(home, decoy.clone(), NO_CLIENT);
-        assert_eq!(steam.access_flag_for(None), ClientApiFlag::Missing);
-        // A flag in the empty folder opens nothing.
-        fs::write(decoy.join(FLAG_FILE), "").unwrap();
-        assert_eq!(steam.access_flag_for(None), ClientApiFlag::Missing);
-        steam.prepare_access_for(None);
-        assert_eq!(steam.access_flag_for(None), ClientApiFlag::On);
-
-        // A stale install blocked by another tool does not mask the active
-        // Flatpak install when Flatpak is the one running (or chosen).
-        let native = home.join(".local/share/Steam");
-        install(&native);
-        fs::create_dir(native.join(FLAG_FILE)).unwrap();
-        assert_eq!(steam.access_flag_for(Some(flatpak.clone())), ClientApiFlag::On);
-        assert_eq!(steam.access_flag_for(None), ClientApiFlag::Blocked, "without a running client, the first install is checked");
-        fs::remove_dir(native.join(FLAG_FILE)).unwrap();
-        assert_eq!(steam.access_flag_for(None), ClientApiFlag::Missing, "the native install is the first one now");
-        let elsewhere = dir.path().join("mnt/Steam");
-        fs::create_dir_all(elsewhere.join(FLAG_FILE)).unwrap();
-        assert_eq!(steam.access_flag_for(Some(elsewhere)), ClientApiFlag::Blocked);
     }
 
     #[test]

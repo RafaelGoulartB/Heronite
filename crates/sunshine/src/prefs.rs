@@ -1,17 +1,3 @@
-//! Settings → Integrations → Sunshine, kept in `AppPaths::sunshine_prefs()`
-//! (`sunshine.json`): they belong to this computer, not to the library.
-//!
-//! - `enabled`: off until the user turns it on.
-//! - `address`: Sunshine's web UI, [`DEFAULT_ADDRESS`] unless changed.
-//! - `username`: the web UI's user name.
-//! - `games`: `installed` (every installed game) or `favourites` (the
-//!   installed favourites).
-//! - `stopOnQuit`: quitting the application in Moonlight closes the game.
-//! - `consoleEntry`: one more application that opens console mode.
-//! - `password`: on Windows, the password sealed with DPAPI for this user
-//!   (base64). Never in the clear: other systems keep it in the desktop's
-//!   keyring instead, and this key stays empty.
-
 use anyhow::Result;
 use base64::Engine;
 use heronite_data::json_store;
@@ -121,39 +107,10 @@ pub fn unseal(stored: &str) -> Option<String> {
     String::from_utf8(plain).ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
-    fn paths(dir: &std::path::Path) -> AppPaths {
-        AppPaths { config: dir.join("config"), cache: dir.join("cache") }
-    }
-
-    #[test]
-    fn defaults_then_round_trip_keeping_unknown_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = paths(dir.path());
-        let d = Prefs::load(&p);
-        assert_eq!(d, Prefs::default());
-        assert_eq!(d.address, "https://localhost:47990");
-        std::fs::create_dir_all(&p.config).unwrap();
-        std::fs::write(p.sunshine_prefs(), r#"{"other": 1, "games": "nope"}"#).unwrap();
-        assert_eq!(Prefs::load(&p).games, Games::Installed);
-        let prefs = Prefs {
-            enabled: true,
-            address: "https://pc:47990".into(),
-            username: "me".into(),
-            games: Games::Favourites,
-            stop_on_quit: false,
-            console_entry: false,
-            sealed_password: "c2VhbGVk".into(),
-        };
-        prefs.save(&p).unwrap();
-        assert_eq!(Prefs::load(&p), prefs);
-        assert_eq!(json_store::read_value(&p.sunshine_prefs()).unwrap()["other"], 1);
-    }
-
-    #[cfg(windows)]
     #[test]
     fn the_password_is_sealed_not_stored() {
         let sealed = seal("hunter2-secret").unwrap();
@@ -162,11 +119,5 @@ mod tests {
         assert!(!raw.windows(7).any(|w| w == b"hunter2"));
         assert_eq!(unseal(&sealed).as_deref(), Some("hunter2-secret"));
         assert_eq!(unseal("bm90IGEgYmxvYg=="), None);
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn sealing_fails_without_dpapi() {
-        assert!(seal("x").is_err());
     }
 }

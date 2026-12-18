@@ -1,8 +1,3 @@
-//! "Month by month": a horizontal strip with one card per month (its game
-//! of the month, a highlight, the top three, every day and screenshots),
-//! with a ruler of months under it. All time with a long history gets one
-//! card per year instead.
-
 use chrono::{Datelike, Duration, NaiveDate};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -17,7 +12,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Card height.
 const MH: f32 = 708.;
 const MONTH_W: f32 = 470.;
 const FUTURE_W: f32 = 330.;
@@ -60,10 +54,6 @@ fn art_pill() -> Div {
 
 impl StatsPage {
     pub(super) fn render_months(&mut self, st: &Stats, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        // Only the cards in view (and one screen around) are built; the others
-        // are empty boxes of their width, so the strip scrolls and the ruler
-        // jumps the same. A year is 13 cards of a few hundred elements each,
-        // all time up to 49, and the page renders again on every scroll.
         let h = self.strip.handle();
         let x = -f32::from(h.offset().x);
         let view = f32::from(h.bounds().size.width).max(f32::from(crate::ui::content_size(window).width));
@@ -749,7 +739,6 @@ impl StatsPage {
     /// painted as one element ([`super::marks`]).
     fn daily_bars(&self, st: &Stats, b: &Bucket, best: Option<NaiveDate>, cx: &mut Context<Self>) -> Stateful<Div> {
         let max = st.busiest.map_or(1., |x| x.1.max(1.));
-        // Year buckets: one bar per week.
         let step = if (b.end - b.start).num_days() > 31 { 7 } else { 1 };
         let scale = if step == 1 { max } else { max * 7. };
         let mut bars: Vec<(NaiveDate, f64)> = Vec::new();
@@ -776,7 +765,6 @@ impl StatsPage {
                     theme::chart_series(0).into()
                 };
                 let bh = ((*secs / scale) as f32 * h).clamp(3., h);
-                // The whole column answers the cursor, not only the bar.
                 if step == 1 {
                     out.push(Mark::new(x, 0., bw, h, transparent_black()).hover(Some(Hover::Day(*d))));
                 }

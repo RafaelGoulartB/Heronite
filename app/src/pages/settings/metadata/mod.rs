@@ -1,24 +1,3 @@
-//! Settings → Metadata: where the details and pictures of the games come
-//! from. A summary card (how many games have details, "Update metadata…",
-//! `summary.rs`); the sources as rows that open in place, in three cards by
-//! kind (`sources.rs`, an open row in `source_body.rs`); the cover shapes
-//! kept and who draws them (`shapes.rs`); what happens when details arrive
-//! (`arrive.rs`); the order of each field (`field_order.rs`);
-//! console mode's rows (`console.rs`).
-//!
-//! The rows come from the metadata service ([`SourceRow`]). Building them
-//! reads the global settings (SteamGridDB's key), so they are built when the
-//! section shows and after a change (`stale`), never per frame.
-//!
-//! Debug: `HERONITE_DEBUG_METADATA_OPEN=<source id>[,<source id>…]` opens
-//! those rows (`advanced`: the order of each field) and scrolls to the last;
-//! `HERONITE_DEBUG_SOURCE_DOWNLOAD` shows a source's database in a made-up
-//! state (`dialogs/metadata_update/source_downloads.rs`).
-//!
-//! An extension's row adds who made it, where it came from and its actions
-//! (`extension.rs`); under the cards, the dashed "Get more sources" row
-//! (`more.rs`) opens the gallery (`dialogs/extensions`).
-
 mod arrive;
 mod console;
 mod download;
@@ -50,15 +29,12 @@ use super::SettingsPage;
 use crate::dialogs::metadata_wizard::{hub, HubEvent, HubGlobal};
 use crate::ui::fields::on_commit;
 
-/// One field's sources, first to last, as the merge asks them.
 struct FieldLine {
     field: &'static str,
     sources: Vec<String>,
-    /// The user set this field's order (it no longer follows the rows').
     customised: bool,
 }
 
-/// The outcome of a source's last "Test" on this page.
 struct Tested {
     ok: bool,
     message: SharedString,
@@ -68,36 +44,22 @@ struct Tested {
 pub struct State {
     rows: Vec<SourceRow>,
     fields: Vec<FieldLine>,
-    /// The rows no longer match the settings: built again before the next draw.
     stale: bool,
-    /// The text and secret options' inputs, by (source id, option key).
     inputs: HashMap<(String, String), Entity<InputState>>,
-    /// The sources whose rows are open.
     open: HashSet<String>,
-    /// "Order for one field (advanced)" is open.
     advanced_open: bool,
-    /// The select whose menu is open (`age-board`, `opt:<source>:<key>`).
     open_select: Option<SharedString>,
-    /// The source being tested.
     testing: Option<String>,
     tested: HashMap<String, Tested>,
     coverage: Option<summary::Coverage>,
-    /// The Collection's games that need attention, counted with `coverage`.
     attention: Option<heronite_metadata::service::Attention>,
     coverage_task: Option<Task<()>>,
-    /// The cover families and their counts ("Cover shapes"), counted with `coverage`.
     shapes: Option<shapes::Shapes>,
-    /// `HERONITE_DEBUG_METADATA_OPEN` was applied.
     debug_done: bool,
-    /// Follows the hub: a database download's progress, and its end.
     hub_watch: Option<Subscription>,
-    /// The extension whose removal is being asked.
     removing: Option<String>,
-    /// An extension is being removed.
     ext_busy: bool,
-    /// Why the last removal failed.
     ext_error: Option<String>,
-    /// An extension `HERONITE_DEBUG_METADATA_OPEN` named: opened once listed.
     debug_reveal: Option<String>,
 }
 
@@ -157,9 +119,8 @@ pub(super) fn library_changed(d: &mut SettingsPage, cx: &mut Context<SettingsPag
 }
 
 /// Builds the rows again when they are stale, and the inputs of options not
-/// seen yet. An input that does not have the keyboard takes the saved value.
+/// seen yet.
 pub(super) fn ensure_rows(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
-    // The page may show before the Collection made the hub.
     watch_hub(d, cx);
     if !d.metadata.stale {
         reveal_installed(d, cx);
@@ -267,7 +228,6 @@ fn persist(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, edit: impl FnOn
 
 fn set_enabled(d: &mut SettingsPage, id: &str, on: bool, cx: &mut Context<SettingsPage>) {
     apply(d, cx, |s| s.set_source_enabled(id, on));
-    // The tags the Collection lacks come right away.
     if on && id == ids::STEAM_TAGS && cx.has_global::<HubGlobal>() {
         hub(cx).update(cx, |h, cx| h.refresh_steam_tags(cx));
     }
@@ -380,7 +340,6 @@ fn debug_open(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
             d.metadata.open.insert(s.id.clone());
             last = Some(labels::name(&s.name).to_string());
         } else {
-            // An extension: listed once the extensions are loaded.
             d.metadata.debug_reveal = Some(id.to_string());
         }
     }

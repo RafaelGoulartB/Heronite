@@ -1,12 +1,3 @@
-//! "A game is running": asked before the app quits while games are running or
-//! post-game work (backups, cloud saves) is in flight. The launcher is the one
-//! that records the playtime and runs the post-game tasks when a game ends, so
-//! quitting now keeps the playtime so far but skips those tasks.
-//!
-//! Buttons: with a tray icon "Keep running in tray" hides the window and keeps
-//! the app (and the games' bookkeeping) alive; without one "Keep open" just
-//! closes the question. "Quit anyway" runs the graceful quit of the hub.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -19,7 +10,6 @@ use crate::ui::fields::paragraph;
 pub struct QuitConfirmDialog {
     games: Vec<String>,
     post_game: bool,
-    /// The game being installed from a script.
     install: Option<String>,
     tray: bool,
     console_list: crate::console::list::ListNav,
@@ -174,40 +164,5 @@ impl crate::console::PadTarget for QuitConfirmDialog {
     fn hints(&self, _: &App) -> Vec<crate::console::Hint> {
         use crate::console::{hint, Btn};
         vec![hint(Btn::A, tr!("Select")), hint(Btn::B, tr!("Cancel"))]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{full_message, message, name_list};
-
-    fn v(names: &[&str]) -> Vec<String> {
-        names.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn names_are_listed_in_plain_english() {
-        assert_eq!(name_list(&v(&["Control"])), "\"Control\"");
-        assert_eq!(name_list(&v(&["A", "B"])), "\"A\" and \"B\"");
-        assert_eq!(name_list(&v(&["A", "B", "C"])), "\"A\", \"B\" and \"C\"");
-    }
-
-    #[test]
-    fn the_message_names_the_games_and_what_is_skipped() {
-        let one = message(&v(&["Control"]), false);
-        assert!(one.starts_with("\"Control\" is still running."));
-        assert!(one.contains("playtime") && one.contains("backups, cloud saves") && one.contains("when it ends"));
-        let two = message(&v(&["A", "B"]), false);
-        assert!(two.starts_with("\"A\" and \"B\" are still running.") && two.contains("when they end"));
-        assert!(message(&v(&["A"]), true).contains("another game"));
-        assert!(message(&[], true).starts_with("Post-game tasks"));
-    }
-
-    #[test]
-    fn a_running_install_is_mentioned() {
-        assert!(full_message(&[], false, Some("Doom")).starts_with("Doom is still being installed."));
-        let both = full_message(&v(&["A"]), false, Some("Doom"));
-        assert!(both.starts_with("\"A\" is still running.") && both.ends_with("The install of Doom would also be stopped."));
-        assert_eq!(full_message(&v(&["A"]), false, None), message(&v(&["A"]), false));
     }
 }

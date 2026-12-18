@@ -1,7 +1,3 @@
-//! The log viewer in console mode: the logs as console rows on the left
-//! (moving selects and loads one), its text on the right scrolled with the
-//! right stick; X shows the previous run, Y loads earlier lines.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

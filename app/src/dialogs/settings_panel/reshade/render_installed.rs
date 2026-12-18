@@ -1,6 +1,3 @@
-//! The ReShade section once installed: the switch, version, preset, what
-//! the preset misses, and the list of shader sources.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -20,7 +17,6 @@ use crate::ui::controls::{action_button, row, toggle, ButtonKind};
 use crate::ui::fields::input_box;
 use crate::ui::icon;
 
-/// A small button for a row.
 fn small(
     id: &'static str,
     kind: ButtonKind,
@@ -34,14 +30,11 @@ fn small(
         .text_size(px(12.))
 }
 
-/// `6.10.0` is newer than `6.9.2`.
 fn newer(latest: &str, current: &str) -> bool {
     let key = |v: &str| v.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
     key(latest) > key(current)
 }
 
-/// What the list calls a source: a package's name, a folder's or a
-/// repository's last part.
 fn source_label(name: &str) -> String {
     if name == ADOPTED {
         return tr!("Shaders that were already there").to_string();
@@ -285,7 +278,6 @@ impl SettingsPanel {
         r
     }
 
-    /// The address of a repository to add, with Add and Cancel.
     fn reshade_repo_field(&self, busy: bool, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
@@ -326,7 +318,6 @@ impl SettingsPanel {
         row(source_label(&s.name), Some(&about), remove).text_color(theme::text_primary())
     }
 
-    /// A question with Cancel (the default) and a destructive button.
     fn reshade_confirm_card(
         &self,
         title: &str,
@@ -362,7 +353,6 @@ impl SettingsPanel {
             .child(buttons().child(cancel).child(go))
     }
 
-    /// [`outline_button`](Self::outline_button) with an id built at run time.
     fn outline_button_dyn(
         &self,
         id: SharedString,

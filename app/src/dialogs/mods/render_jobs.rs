@@ -1,6 +1,3 @@
-//! Installed tab, top: the notices that matter now and the downloads and
-//! installs of this game.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -45,7 +42,6 @@ pub(super) fn tinted(tone: Tone, ic: Icon) -> Div {
         .child(div().flex_none().pt(px(1.)).child(icon(ic, px(18.), tone.color())))
 }
 
-/// Text of a notice: an optional title and a muted body.
 fn words(title: Option<&'static str>, text: impl Into<SharedString>) -> Div {
     div()
         .flex()
@@ -122,8 +118,6 @@ impl ModsDialog {
         out
     }
 
-    /// `nxm://` links that do not open Heronite. Nothing without an account:
-    /// the links need its key, and the account is set up in Settings → Mods.
     fn nexus_notice(&mut self, v: &View, cx: &mut Context<Self>) -> Option<AnyElement> {
         v.account.as_ref()?;
         if matches!(v.handlers, HandlerState::None | HandlerState::Other) {

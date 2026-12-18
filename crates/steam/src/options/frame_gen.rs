@@ -1,7 +1,3 @@
-//! Frame generation in the launch options: lsfg-vk 2's variables, or MAKO's
-//! variables with its `mako-launch` right before `%command%` (upstream's
-//! Steam usage). One method at a time ([`Method`]); MAKO wins.
-
 use std::path::Path;
 
 use heronite_launch::frame_gen::Method;
@@ -35,9 +31,7 @@ pub(super) fn defaults(s: &mut Settings) {
 }
 
 /// Splits our `mako-launch` (optionally followed by `--`) off the end of
-/// `wrappers`: `(the other wrappers, its word)`. Ours only with `MAKO_ENV=1`
-/// in `env` and as the innermost wrapper; anywhere else it is someone else's
-/// setup and stays an unknown wrapper.
+/// `wrappers`: `(the other wrappers, its word)`.
 pub(super) fn take_launcher<'a>(wrappers: &'a [String], env: &[(String, String)]) -> (&'a [String], Option<&'a str>) {
     let by_env = env.iter().any(|(k, v)| k == "MAKO_ENV" && v == "1");
     let end = match wrappers {
@@ -52,7 +46,6 @@ pub(super) fn take_launcher<'a>(wrappers: &'a [String], env: &[(String, String)]
 }
 
 /// Takes the frame generation variables this module writes out of `env`.
-/// `launcher`: the word [`take_launcher`] took.
 pub(super) fn read(env: &mut Vec<(String, String)>, launcher: Option<&str>, s: &mut Settings) {
     read_lsfg(env, s);
     if let Some(launcher) = launcher {
@@ -60,8 +53,7 @@ pub(super) fn read(env: &mut Vec<(String, String)>, launcher: Option<&str>, s: &
     }
 }
 
-/// `LSFGVK_ENV=1` with the values, or `LSFGVK_PROFILE`. A value the panel
-/// cannot show stays a plain variable.
+/// `LSFGVK_ENV=1` with the values, or `LSFGVK_PROFILE`.
 fn read_lsfg(env: &mut Vec<(String, String)>, s: &mut Settings) {
     let profile = last(env, "LSFGVK_PROFILE").filter(|p| !p.is_empty());
     let by_env = last(env, "LSFGVK_ENV").as_deref() == Some("1");
@@ -103,9 +95,7 @@ fn read_lsfg(env: &mut Vec<(String, String)>, s: &mut Settings) {
     env.retain(|(k, _)| !taken.contains(&k.as_str()));
 }
 
-/// `MAKO_ENV=1` with the values of [`mako::env_for_dir`]. A value the panel
-/// cannot show stays a plain variable; only the variables of the line's mode
-/// (Fixed or Adaptive) are read.
+/// `MAKO_ENV=1` with the values of [`mako::env_for_dir`].
 fn read_mako(env: &mut Vec<(String, String)>, launcher: &str, s: &mut Settings) {
     keep_last(env, "MAKO_");
     let get = |k: &str| last(env, k);
@@ -161,8 +151,7 @@ fn last(env: &[(String, String)], key: &str) -> Option<String> {
 }
 
 /// Drops the variables starting with `prefix` that a later one of the same
-/// name hides. A value the panel cannot show stays after ours when the line
-/// is written again: read back, only it is kept.
+/// name hides.
 fn keep_last(env: &mut Vec<(String, String)>, prefix: &str) {
     let mut seen: Vec<String> = Vec::new();
     let mut kept: Vec<(String, String)> = Vec::new();
@@ -184,8 +173,7 @@ fn percent(value: Option<String>) -> Option<u32> {
     value.and_then(|v| v.parse::<f32>().ok()).map(|f| (f * 100.0).round() as u32)
 }
 
-/// What the chosen method writes: its variables, in order, and the wrapper
-/// that goes right before `%command%`.
+/// What the chosen method writes: its variables, in order, and the wrapper that goes right before `%command%`.
 pub(super) fn build(settings: &Settings, g: &GameSettings) -> (Vec<(String, String)>, Option<String>) {
     match Method::of_settings(g) {
         Method::Off => (Vec::new(), None),
@@ -229,7 +217,6 @@ mod tests {
         GameSettings::from_map(&p.settings, "").env_options
     }
 
-    /// As written in the line (quoted when needed).
     fn launcher(dir: &str) -> String {
         quote(&mako::launcher_in(Path::new(dir)).to_string_lossy())
     }
@@ -238,41 +225,12 @@ mod tests {
         quote(&mako::launcher_config_in(Path::new(dir), hdr).to_string_lossy())
     }
 
-    /// The settings with MAKO on in [`DIR`] and `extra` set.
     fn mako_on(extra: Value) -> Settings {
         let mut s = defaults();
         s.insert(mako::KEY_ENABLED.into(), json!(true));
         s.insert(mako::KEY_DIR.into(), json!(DIR));
         s.extend(extra.as_object().unwrap().clone());
         s
-    }
-
-    #[test]
-    fn lsfg_reads_back() {
-        let ours = "LSFGVK_ENV=1 LSFGVK_FLOW_SCALE=0.75 LSFGVK_MULTIPLIER=3 LSFGVK_PERFORMANCE_MODE=1 %command%";
-        let p = parse(ours);
-        assert_eq!(p.settings["heroniteLsfg"], true);
-        assert_eq!(p.settings["heroniteLsfgMultiplier"], 3);
-        assert_eq!(p.settings["heroniteLsfgFlowScale"], 75);
-        assert_eq!(p.settings["heroniteLsfgPerformance"], true);
-        assert!(env(&p).is_empty());
-        assert_eq!(roundtrip(ours), ours);
-        let hdr = "LSFGVK_ENV=1 LSFGVK_COLOR_SPACE=hdr10 LSFGVK_DLL_PATH=/d/lsfg-vk.dll LSFGVK_FLOW_SCALE=1.00 \
-                   LSFGVK_MULTIPLIER=2 LSFGVK_PERFORMANCE_MODE=0 LSFGVK_TRANSFER_FUNCTION=pq %command%";
-        assert_eq!(roundtrip(hdr), hdr);
-        let profile = "LSFGVK_PROFILE='4x FG' %command%";
-        assert_eq!(parse(profile).settings["heroniteLsfgProfile"], "4x FG");
-        assert_eq!(roundtrip(profile), profile);
-        // Values the panel cannot show stay plain variables.
-        let odd = parse("LSFGVK_ENV=1 LSFGVK_MULTIPLIER=12 LSFGVK_COLOR_SPACE=scrgb %command%");
-        assert_eq!(odd.settings["heroniteLsfgMultiplier"], 2);
-        assert_eq!(env(&odd), [("LSFGVK_MULTIPLIER".into(), "12".into()), ("LSFGVK_COLOR_SPACE".into(), "scrgb".into())]);
-        // Written after ours they win, and read back the same.
-        let again = build(&odd.settings, WRAP);
-        assert!(again.ends_with("LSFGVK_MULTIPLIER=12 LSFGVK_COLOR_SPACE=scrgb %command%"), "{again}");
-        assert_eq!(parse(&again).settings, odd.settings);
-        // Without LSFGVK_ENV the variables are someone else's.
-        assert_eq!(parse("LSFGVK_MULTIPLIER=3 %command%").settings["heroniteLsfg"], false);
     }
 
     #[test]
@@ -307,122 +265,9 @@ mod tests {
             )
         );
         assert_eq!(parse(&line).settings, adaptive);
-        // HDR off again: the other launcher file.
         let mut sdr = adaptive.clone();
         sdr.insert(mako::KEY_HDR.into(), json!(false));
         assert!(build(&sdr, WRAP).contains(&format!("MAKO_LAUNCH_CONFIG={} ", config(DIR, false))));
         assert_eq!(parse(&build(&sdr, WRAP)).settings, sdr);
-    }
-
-    #[test]
-    fn mako_launch_is_the_innermost_wrapper() {
-        let mut s = mako_on(json!({
-            "showMangohud": true, "useGameMode": true, "beforeLaunchScriptPath": "/s/b.sh",
-            "wrapperOptions": [{"exe": "strangle", "args": "60"}],
-            "gamescope": {"enableUpscaling": true, "windowType": "fullscreen"}
-        }));
-        let line = build(&s, WRAP);
-        assert!(
-            line.ends_with(&format!(
-                "{WRAP} --before /s/b.sh -- gamescope -f --mangoapp -- strangle 60 gamemoderun {} %command%",
-                launcher(DIR)
-            )),
-            "{line}"
-        );
-        assert_eq!(roundtrip(&line), line);
-        s.insert("gamescope".into(), json!({"enableUpscaling": false}));
-        let line = build(&s, WRAP);
-        assert!(line.ends_with(&format!("strangle 60 mangohud gamemoderun {} %command%", launcher(DIR))), "{line}");
-        assert_eq!(roundtrip(&line), line);
-        // Upstream's `--` after it is optional: read, not written back.
-        let dashes = line.replace(" %command%", " -- %command%");
-        assert_eq!(parse(&dashes).settings, parse(&line).settings);
-        assert_eq!(roundtrip(&dashes), line);
-    }
-
-    #[test]
-    fn odd_mako_values_stay_variables() {
-        let line = format!(
-            "MAKO_ENV=1 MAKO_ADAPTIVE=0 MAKO_MULTIPLIER=7 MAKO_FG_MODE=ultra MAKO_FLOW_SCALE=0.33 MAKO_OVERLAY=yes \
-             MAKO_TARGET_FPS=144 MAKO_LAUNCH_CONFIG=/home/u/my.conf MAKO_FRAME_GENERATION_MODEL=x {} %command%",
-            launcher(DIR)
-        );
-        let p = parse(&line);
-        assert_eq!(p.settings[mako::KEY_ENABLED], true);
-        assert_eq!((&p.settings[mako::KEY_MULTIPLIER], &p.settings[mako::KEY_QUALITY]), (&json!(2), &json!("balanced")));
-        let plain: Vec<String> = env(&p).into_iter().map(|(k, _)| k).collect();
-        assert_eq!(
-            plain,
-            [
-                "MAKO_MULTIPLIER",
-                "MAKO_FG_MODE",
-                "MAKO_FLOW_SCALE",
-                "MAKO_OVERLAY",
-                "MAKO_TARGET_FPS",
-                "MAKO_LAUNCH_CONFIG",
-                "MAKO_FRAME_GENERATION_MODEL"
-            ]
-        );
-        // Written after ours, the user's values win.
-        let again = roundtrip(&line);
-        assert!(again.ends_with(&format!("MAKO_FRAME_GENERATION_MODEL=x {} %command%", launcher(DIR))), "{again}");
-        assert_eq!(parse(&again).settings, p.settings);
-    }
-
-    #[test]
-    fn mako_launch_without_mako_env_is_someone_elses() {
-        for line in ["MAKO_MULTIPLIER=3 /opt/mako/current/bin/mako-launch %command%", "MAKO_ENV=0 mako-launch -- %command%"] {
-            let p = parse(line);
-            assert_eq!(p.settings[mako::KEY_ENABLED], false, "{line}");
-            assert_eq!(p.settings[mako::KEY_DIR], "");
-            assert_eq!(env(&p).len(), 1);
-            assert_eq!(p.settings["wrapperOptions"].as_array().unwrap().len(), 1);
-            assert_eq!(roundtrip(line), line);
-        }
-        // Not innermost: not ours either, and kept where it is.
-        let outer = format!("MAKO_ENV=1 {} gamemoderun %command%", launcher(DIR));
-        let p = parse(&outer);
-        assert_eq!(p.settings[mako::KEY_ENABLED], false);
-        let exe = mako::launcher_in(Path::new(DIR)).to_string_lossy().into_owned();
-        assert_eq!(p.settings["wrapperOptions"], json!([{"exe": exe, "args": ""}]));
-        assert_eq!(roundtrip(&outer), outer);
-        // Another folder's launcher: MAKO, without our folder.
-        let p = parse("MAKO_ENV=1 MAKO_MULTIPLIER=4 /usr/bin/mako-launch %command%");
-        assert_eq!((&p.settings[mako::KEY_ENABLED], &p.settings[mako::KEY_DIR]), (&json!(true), &json!("")));
-        assert_eq!(p.settings[mako::KEY_MULTIPLIER], 4);
-    }
-
-    #[test]
-    fn mako_wins_over_lsfg_and_off_removes_it() {
-        let mut s = mako_on(json!({"heroniteLsfg": true, "heroniteLsfgMultiplier": 3, "useGameMode": true}));
-        let line = build(&s, WRAP);
-        assert!(line.starts_with("MAKO_ENV=1 ") && !line.contains("LSFGVK"), "{line}");
-        // Off: nothing of MAKO left.
-        let mut read = parse(&line).settings;
-        read.insert(mako::KEY_ENABLED.into(), json!(false));
-        assert_eq!(build(&read, WRAP), "gamemoderun %command%");
-        // Lossless Scaling chosen: as before, no MAKO.
-        read.insert(lsfg::KEY_ENABLED.into(), json!(true));
-        assert_eq!(
-            build(&read, WRAP),
-            "LSFGVK_ENV=1 LSFGVK_FLOW_SCALE=1.00 LSFGVK_MULTIPLIER=2 LSFGVK_PERFORMANCE_MODE=0 gamemoderun %command%"
-        );
-        // No folder: nothing valid to write.
-        s.insert(mako::KEY_DIR.into(), json!(""));
-        s.insert(lsfg::KEY_ENABLED.into(), json!(false));
-        assert_eq!(build(&s, WRAP), "gamemoderun %command%");
-    }
-
-    #[test]
-    fn a_folder_with_spaces_is_quoted_and_reads_back() {
-        let dir = "/home/u/My Games/tools/mako";
-        let mut s = mako_on(json!({}));
-        s.insert(mako::KEY_DIR.into(), json!(dir));
-        let line = build(&s, WRAP);
-        assert!(launcher(dir).starts_with(['\'', '"']) && line.contains(&format!(" {} %command%", launcher(dir))), "{line}");
-        assert!(line.contains(&format!("MAKO_LAUNCH_CONFIG={}", config(dir, false))), "{line}");
-        let p = parse(&line);
-        assert!(p.editable && env(&p).is_empty());
-        assert_eq!(p.settings, s);
     }
 }

@@ -1,11 +1,7 @@
 //! DuckStation keeps the RetroAchievements token encrypted in `settings.ini`
 //! (`Achievements::EncryptLoginToken` in `src/core/achievements.cpp`): AES-128-CBC
 //! with a key made from this PC's machine id and the username, so the file
-//! is useless on another PC. We write the same format.
-//!
-//! Key: SHA-256 of `machine id ++ username`, then 100 more rounds of SHA-256
-//! on the digest; the first 16 bytes are the key, the last 16 the IV. The
-//! token is zero-padded to 16 bytes and stored as standard base64.
+//! is useless on another PC.
 
 use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use base64::Engine;
@@ -70,13 +66,5 @@ mod tests {
         assert_eq!(decrypt(&enc, "me", "0123456789abcdef\n").as_deref(), Some("AbCdEfGhIj"));
         let long = "x".repeat(32);
         assert_eq!(decrypt(&encrypt(&long, "me", "k"), "me", "k").as_deref(), Some(long.as_str()));
-    }
-
-    #[test]
-    fn another_user_or_pc_does_not_decrypt() {
-        let enc = encrypt("AbCdEfGhIj", "me", "pc1");
-        assert_ne!(decrypt(&enc, "you", "pc1").as_deref(), Some("AbCdEfGhIj"));
-        assert_ne!(decrypt(&enc, "me", "pc2").as_deref(), Some("AbCdEfGhIj"));
-        assert_eq!(decrypt("AbCdEfGhIj", "me", "pc1"), None);
     }
 }

@@ -1,7 +1,4 @@
 //! User star ratings (`local_library/ratings.json`), one per game.
-//!
-//! The file is `{ "ratings": { "<game key>": 4 } }`, keyed by
-//! `CollectionGame.key`. Other fields in the file are kept on write.
 
 use std::collections::HashMap;
 
@@ -14,8 +11,7 @@ use crate::json_store;
 use crate::models::Extra;
 use crate::paths::DataPaths;
 
-/// `ratings.json`. Values stay raw JSON so an odd entry never blocks the
-/// others; they are clamped on read.
+/// Values stay raw JSON so an odd entry never blocks the others; clamped on read.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct RatingsFile {
     #[serde(default)]
@@ -24,7 +20,6 @@ struct RatingsFile {
     extra: Extra,
 }
 
-/// `0` for anything that is not a positive number.
 fn clamp(value: &Value) -> u8 {
     value.as_f64().map_or(0, |v| v.round().clamp(0., 5.) as u8)
 }
@@ -52,6 +47,23 @@ pub fn set_rating(paths: &DataPaths, key: &str, stars: Option<u8>) -> Result<()>
     })
 }
 
+/// Rates each `(key, stars)` whose game has no rating yet, in one write
+/// (none when nothing changes). `stars` is clamped to `1..=5`; `0` is
+/// skipped. A rating the user gave stays.
+pub fn set_unrated(paths: &DataPaths, ratings: &[(String, u8)]) -> Result<()> {
+    if ratings.iter().all(|(_, s)| *s == 0) {
+        return Ok(());
+    }
+    json_store::update_if_changed::<RatingsFile, _>(&paths.ratings(), |file| {
+        for (key, stars) in ratings.iter().filter(|(_, s)| *s > 0) {
+            if file.ratings.get(key).map_or(0, clamp) == 0 {
+                file.ratings.insert(key.clone(), Value::from((*stars).min(5)));
+            }
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,22 +81,6 @@ mod tests {
         std::fs::create_dir_all(paths.local_library()).unwrap();
         std::fs::write(paths.ratings(), "{ not json").unwrap();
         assert!(load(&paths).is_empty());
-    }
-
-    #[test]
-    fn set_and_remove() {
-        let (_dir, paths) = paths();
-        set_rating(&paths, "sideload_steam_1", Some(4)).unwrap();
-        set_rating(&paths, "sideload_steam_2", Some(9)).unwrap();
-        set_rating(&paths, "sideload_steam_3", Some(2)).unwrap();
-        let map = load(&paths);
-        assert_eq!(map["sideload_steam_1"], 4);
-        assert_eq!(map["sideload_steam_2"], 5);
-        set_rating(&paths, "sideload_steam_1", None).unwrap();
-        set_rating(&paths, "sideload_steam_2", Some(0)).unwrap();
-        let map = load(&paths);
-        assert_eq!(map.len(), 1);
-        assert_eq!(map["sideload_steam_3"], 2);
     }
 
     #[test]

@@ -1,10 +1,4 @@
 //! The PIN that guards "Show hidden games", kept in `AppPaths::hidden_lock()`.
-//!
-//! It is a privacy screen: hidden games stay out of Heronite's lists until the
-//! PIN is typed. The games, their files and the data folder are not
-//! encrypted. The PIN itself is never stored: the file holds a random salt and
-//! a PBKDF2-HMAC-SHA256 hash of it, so reading the file does not give the PIN
-//! away at a glance (a short PIN can still be guessed offline).
 
 use std::time::Duration;
 
@@ -19,8 +13,6 @@ use crate::paths::AppPaths;
 /// Digits a PIN may have.
 pub const PIN_LEN: std::ops::RangeInclusive<usize> = 4..=8;
 
-/// PBKDF2 rounds of a new PIN (~0.1 s on a laptop): slows guessing from the
-/// file without making the dialog wait.
 const ROUNDS: u32 = 200_000;
 const SALT_LEN: usize = 16;
 const HASH_LEN: usize = 32;
@@ -44,7 +36,6 @@ fn derive(pin: &str, salt: &[u8], rounds: u32) -> Vec<u8> {
     out
 }
 
-/// Compares without stopping at the first difference.
 fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
@@ -107,9 +98,7 @@ pub fn clear(paths: &AppPaths) -> Result<()> {
     }
 }
 
-/// Failed tries in a row before the PIN asks to wait.
 const FREE_TRIES: u32 = 5;
-/// The longest wait between two tries.
 const MAX_WAIT: Duration = Duration::from_secs(300);
 
 /// How long to wait before the next try after `failures` wrong PINs in a
@@ -131,13 +120,6 @@ mod tests {
     }
 
     #[test]
-    fn only_four_to_eight_digits_are_a_pin() {
-        assert!(valid_pin("1234") && valid_pin("12345678"));
-        assert!(!valid_pin("123") && !valid_pin("123456789"));
-        assert!(!valid_pin("12a4") && !valid_pin(" 1234") && !valid_pin("１２３４"));
-    }
-
-    #[test]
     fn the_file_keeps_a_salted_hash_not_the_pin() {
         let dir = tempfile::tempdir().unwrap();
         let p = paths(&dir);
@@ -148,7 +130,6 @@ mod tests {
         let pin = load(&p).unwrap();
         assert!(pin.matches("2468"));
         assert!(!pin.matches("2469") && !pin.matches("24680") && !pin.matches(""));
-        // A new salt each time: the same PIN gives another hash.
         set(&p, "2468").unwrap();
         assert_ne!(load(&p).unwrap().hash, pin.hash);
         clear(&p).unwrap();

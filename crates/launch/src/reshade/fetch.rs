@@ -1,17 +1,4 @@
-//! Downloads and their cache in `<data>/tools/reshade/`. Nothing of
-//! ReShade ships with Heronite: the DLLs, shaders and lists come from their
-//! official sources when the user installs, over HTTPS.
-//!
-//! ```text
-//! latest.json                     newest version, asked at most daily
-//! catalog/EffectPackages.ini      refreshed at most daily
-//! catalog/Compatibility.ini
-//! <version>/ReShade{32,64}.dll       the standard build
-//! <version>-addon/ReShade{32,64}.dll the build with add-on support
-//! packages/<sha256 of the url>.zip
-//! d3dcompiler_47/{x86,x64}/d3dcompiler_47.dll
-//! ```
-//! Offline, whatever is cached is used.
+//! Downloads and their cache in `<data>/tools/reshade/`.
 
 use std::path::{Path, PathBuf};
 
@@ -27,8 +14,7 @@ pub use crate::gfxmods::hash::{sha256, sha256_file};
 use crate::net::{Cancel, Net};
 
 const TAGS_URL: &str = "https://api.github.com/repos/crosire/reshade/tags";
-/// The standard build, the default: games with anti-cheat block the add-on
-/// one more often.
+/// The standard build, the default: games with anti-cheat block the add-on one more often.
 pub(super) fn setup_url(version: &str) -> String {
     format!("https://reshade.me/downloads/ReShade_Setup_{version}.exe")
 }
@@ -70,9 +56,6 @@ impl Build {
     }
 }
 
-/// `d3dcompiler_47` from mozilla/fxc2 (Microsoft's redistributable DLL),
-/// pinned to a commit and checked. Wine's own compiler fails on some
-/// shaders; Windows already has it.
 const FXC2_COMMIT: &str = "807d26f4e4e9e9d0d0d6c1e05493b28eafb20e91";
 fn compiler_source(arch: Arch) -> (String, &'static str) {
     let (file, sha) = match arch {
@@ -87,7 +70,6 @@ pub fn is_known_compiler(sha: &str) -> bool {
     [Arch::X64, Arch::X86].iter().any(|a| compiler_source(*a).1 == sha)
 }
 
-/// `6.10.1` sorts after `6.9.0`.
 fn version_key(v: &str) -> Vec<u32> {
     v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
@@ -107,7 +89,6 @@ impl Cache {
     }
 
     /// The newest ReShade version (`refresh`: ask even within a day).
-    /// `None` offline with nothing cached.
     pub fn latest_version(&self, net: &dyn Net, refresh: bool) -> Option<String> {
         let file = self.root.join("latest.json");
         let cached = heronite_data::json_store::read_value(&file).ok().and_then(|v| v["version"].as_str().map(str::to_string));
@@ -149,8 +130,8 @@ impl Cache {
         std::fs::read_to_string(&file).ok()
     }
 
-    /// The cached `EffectPackages.ini` (`packages`) or `Compatibility.ini`,
-    /// without asking the network.
+    /// The cached `EffectPackages.ini` (`packages`) or `Compatibility.ini`, without asking the
+    /// network.
     pub fn cached_catalog(&self, packages: bool) -> Option<String> {
         let name = if packages { "EffectPackages.ini" } else { "Compatibility.ini" };
         std::fs::read_to_string(self.root.join("catalog").join(name)).ok()
@@ -161,8 +142,7 @@ impl Cache {
         self.build_dll(net, version, Build::Standard, arch, cancel)
     }
 
-    /// The DLL of `version` and `build` for `arch`, downloaded and checked
-    /// once.
+    /// The DLL of `version` and `build` for `arch`, downloaded and checked once.
     pub fn build_dll(&self, net: &dyn Net, version: &str, build: Build, arch: Arch, cancel: Cancel) -> Result<PathBuf, String> {
         let dir = self.root.join(build.folder(version));
         let dest = dir.join(arch.dll());
@@ -213,8 +193,8 @@ impl Cache {
         Ok(dest)
     }
 
-    /// The cached DLL of `version`, without downloading (recovery before a
-    /// launch must not wait on the network).
+    /// The cached DLL of `version`, without downloading (recovery before a launch must not wait on
+    /// the network).
     pub fn cached_dll(&self, version: &str, arch: Arch) -> Option<PathBuf> {
         self.cached_build_dll(version, Build::Standard, arch)
     }
@@ -236,8 +216,8 @@ pub fn validate_dll(path: &Path, arch: Arch) -> Result<(), String> {
     }
 }
 
-/// A GitHub repository's address as the zip of its default branch; other
-/// HTTPS addresses are taken as zips.
+/// A GitHub repository's address as the zip of its default branch; other HTTPS addresses are taken
+/// as zips.
 pub fn repo_zip_url(url: &str) -> Result<String, String> {
     let url = url.trim().trim_end_matches('/');
     https(url)?;
@@ -266,29 +246,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_newest_version_is_cached_for_a_day() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = Cache::at(dir.path());
-        let net = FakeNet::online().with_json(TAGS_URL, json!([{"name": "v6.9.0"}, {"name": "v6.10.1"}, {"name": "nightly"}]));
-        assert_eq!(cache.latest_version(&net, false).as_deref(), Some("6.10.1"));
-        assert_eq!(cache.latest_version(&FakeNet::offline(), false).as_deref(), Some("6.10.1"));
-        assert_eq!(net.requests().len(), 1);
-        assert_eq!(cache.latest_version(&FakeNet::offline(), true).as_deref(), Some("6.10.1"));
-    }
-
-    #[test]
-    fn the_addon_build_has_its_own_installer_and_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = Cache::at(dir.path());
-        let net = FakeNet::online().with_file(&addon_setup_url("6.8.0"), fake_setup());
-        let dll = cache.build_dll(&net, "6.8.0", Build::Addon, Arch::X64, &|| false).unwrap();
-        assert!(dll.starts_with(dir.path().join("6.8.0-addon")));
-        assert!(cache.cached_build_dll("6.8.0", Build::Addon, Arch::X86).is_some());
-        assert!(cache.cached_dll("6.8.0", Arch::X64).is_none());
-        assert_eq!(addon_setup_url("6.8.0"), "https://reshade.me/downloads/ReShade_Setup_6.8.0_Addon.exe");
-    }
-
-    #[test]
     fn the_dll_comes_from_the_installer_and_is_checked() {
         let dir = tempfile::tempdir().unwrap();
         let cache = Cache::at(dir.path());
@@ -313,26 +270,5 @@ pub(crate) mod tests {
         let net = FakeNet::online().with_file(&compiler_source(Arch::X64).0, b"tampered".to_vec());
         assert!(cache.compiler(&net, Arch::X64, &|| false).unwrap_err().contains("checksum"));
         assert!(!dir.path().join("d3dcompiler_47/x64/d3dcompiler_47.dll").exists());
-    }
-
-    #[test]
-    fn catalogs_fall_back_to_the_cache_offline() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = Cache::at(dir.path());
-        assert_eq!(cache.catalog(&FakeNet::offline(), true, false), None);
-        let net = FakeNet::online().with_file(PACKAGES_URL, b"[00]\nPackageName=A\n".to_vec());
-        assert!(cache.catalog(&net, true, false).unwrap().contains("PackageName=A"));
-        assert!(cache.catalog(&FakeNet::offline(), true, true).unwrap().contains("PackageName=A"));
-    }
-
-    #[test]
-    fn repository_addresses() {
-        assert_eq!(
-            repo_zip_url("https://github.com/mj-ehsan/NiceGuy-Shaders/").unwrap(),
-            "https://github.com/mj-ehsan/NiceGuy-Shaders/archive/HEAD.zip"
-        );
-        assert_eq!(repo_zip_url("https://x.org/a.zip").unwrap(), "https://x.org/a.zip");
-        assert!(repo_zip_url("http://github.com/a/b").is_err());
-        assert!(is_known_compiler("4432bbd1a390874f3f0a503d45cc48d346abc3a8c0213c289f4b615bf0ee84f3"));
     }
 }

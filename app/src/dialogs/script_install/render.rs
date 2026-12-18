@@ -1,5 +1,3 @@
-//! The file picker face, the review of a script, and the dialog chrome.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -211,7 +209,6 @@ impl ScriptInstallDialog {
         col
     }
 
-    /// The sandbox of the game, which the install also runs in.
     fn sandbox_field(&mut self, cx: &mut Context<Self>) -> Div {
         let s = self.sandbox;
         let mut rows = vec![toggle_row(

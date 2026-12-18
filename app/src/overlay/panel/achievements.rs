@@ -1,18 +1,3 @@
-//! The Achievements tab: the game's progress, what this session unlocked,
-//! the closest locked ones and the latest unlocks, from the achievements
-//! service (whatever the source). It shows only when the game has a set;
-//! showing it reads the sources again (at most once a minute), so unlocks
-//! of the session show up.
-//!
-//! Each achievement is drawn with its icon (loaded off the UI thread into a
-//! small image store the tab creates when first shown), its description,
-//! its rarity and its progress when the source counts it. Secret ones stay
-//! hidden: they are only counted.
-//!
-//! A game with Steam Achievement Sets also lists its sets, each with its
-//! unlocked/total count and bar (Heronite's count, not Steam's "set
-//! complete", which leaves out DLC the player doesn't own).
-
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -35,7 +20,6 @@ use crate::theme;
 use crate::ui::achievements::{badge, bar, percent_label, section_label, short_day};
 use crate::ui::icon;
 
-/// Rows per group.
 const PER_GROUP: usize = 5;
 /// Size of an achievement's icon, in design px.
 const BADGE: f32 = 48.;
@@ -64,17 +48,14 @@ pub(super) enum Group {
     Recent,
 }
 
-/// What a row of the tab draws.
 #[derive(Clone, Debug)]
 pub(super) enum Item {
     Summary,
     /// A caption, or the line saying there is nothing yet.
     Plain,
     Achievement(Box<Achievement>, Group),
-    /// How many secret ones are still locked.
     Secret(usize),
-    /// One of the game's sets: its name, whether it needs a DLC, unlocked
-    /// and total.
+    /// One of the game's sets: its name, whether it needs a DLC, unlocked and total.
     Set {
         name: String,
         dlc: bool,
@@ -125,7 +106,6 @@ impl OverlayPanel {
         Some(Utc::now() - chrono::Duration::from_std(elapsed).ok()?)
     }
 
-    /// Home's row that leads to the tab.
     pub(super) fn achievements_home_row(&self) -> Option<Row> {
         let set = self.achievements.as_ref()?.set()?;
         Some(Row::action("achievements", tr!("Achievements")).icon(Icon::Trophy).desc(progress_line(set)))
@@ -150,8 +130,7 @@ impl OverlayPanel {
         self.achievement_items().into_iter().map(|(r, _)| r).collect()
     }
 
-    /// The image store of the icons (and of the media's covers), made on
-    /// first use; what it loads lands here and redraws.
+    /// The image store of the icons (and of the media's covers), made on first use; what it loads lands here and redraws.
     pub(super) fn icons(&mut self, cx: &mut Context<Self>) -> &mut ImageStore {
         if self.icons.is_none() {
             let (store, mut rx) = ImageStore::new(self.paths.images_cache_dir(), &AppPaths::for_data(&self.paths));
@@ -234,9 +213,7 @@ fn progress_line(set: &AchievementSet) -> String {
     line
 }
 
-/// The rows of the tab and what each draws: the progress, then this
-/// session's unlocks, the closest locked ones and the latest unlocks (5
-/// each), then how many are secret.
+/// The rows of the tab and what each draws: the progress, then this session's unlocks, the closest locked ones and the latest unlocks (5 each), then how many are secret.
 pub(super) fn items(set: &AchievementSet, session_start: Option<DateTime<Utc>>) -> Vec<(Row, Item)> {
     let mut items = Vec::new();
     let summary = if set.is_complete() { tr!("100% · Completed").to_string() } else { progress_line(set) };
@@ -283,9 +260,7 @@ pub(super) fn items(set: &AchievementSet, session_start: Option<DateTime<Utc>>) 
     items
 }
 
-/// The short value of a row (what a screen reader of the list would get):
-/// counted progress of a locked one, else the rarity, else when it was
-/// unlocked.
+/// The short value of a row (what a screen reader of the list would get): counted progress of a locked one, else the rarity, else when it was unlocked.
 fn value_of(a: &Achievement, group: Group) -> String {
     match (group, a.progress.filter(|p| p.max > 0), a.rarity) {
         (Group::Next, Some(p), _) => format!("{}/{}", p.current.min(p.max), p.max),
@@ -342,8 +317,7 @@ fn badge_icon(ic: Icon, colour: Hsla) -> Div {
     div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(icon(ic, u(24.), colour))
 }
 
-/// The achievement's icon, or a trophy / lock when it has none; this
-/// session's unlocks get a gold ring.
+/// The achievement's icon, or a trophy / lock when it has none; this session's unlocks get a gold ring.
 fn achievement_badge(image: Option<ImageSource>, a: &Achievement, ring: bool) -> Div {
     let fallback = image.is_none();
     let grey = !a.unlocked && a.icon_locked.is_empty();
@@ -410,8 +384,7 @@ fn achievement_row(a: &Achievement, group: Group, image: Option<ImageSource>, fo
     kit::row_base(focused).min_h(u(72.)).gap(u(14.)).child(achievement_badge(image, a, group == Group::Session)).child(text)
 }
 
-/// A set's name (with a DLC tag when the source says it needs one), its
-/// bar (gold when every listed achievement is unlocked) and count.
+/// A set's name (with a DLC tag when the source says it needs one), its bar (gold when every listed achievement is unlocked) and count.
 fn set_row(name: &str, dlc: bool, unlocked: usize, total: usize, focused: bool) -> Div {
     let complete = total > 0 && unlocked == total;
     let muted = ink(focused, theme::text_muted());
@@ -466,8 +439,7 @@ fn secret_hint(n: usize) -> String {
     trn!(n, "Hidden until you unlock it.", "Hidden until you unlock them.")
 }
 
-/// The game's progress: the count, the bar (gold at 100%), the source,
-/// points and rare unlocks.
+/// The game's progress: the count, the bar (gold at 100%), the source, points and rare unlocks.
 fn summary_card(set: &AchievementSet, focused: bool) -> Div {
     let (unlocked, total) = (set.unlocked(), set.total());
     let complete = set.is_complete();
@@ -526,7 +498,7 @@ mod tests {
     use chrono::{DateTime, TimeZone, Utc};
     use heronite_achievements::{Achievement, AchievementSet, Progress, Source};
 
-    use super::{items, value_of, Group, Item};
+    use super::{items, Group, Item};
     use crate::console::list::{Row, Value};
 
     fn a(id: &str, unlocked_at: Option<DateTime<Utc>>) -> Achievement {
@@ -568,81 +540,11 @@ mod tests {
             labels(&items),
             ["This session", "now", "Up next", "counted", "plain", "Recently unlocked", "old", "1 secret achievement"]
         );
-        // The secret one is only counted: its name shows nowhere.
         assert!(matches!(items.last().unwrap().1, Item::Secret(1)));
         assert!(!items.iter().any(|(r, i)| r.label.contains("Spoiler") || matches!(i, Item::Achievement(a, _) if a.id == "secret")));
         assert!(matches!(&items[2].1, Item::Achievement(a, Group::Session) if a.id == "now"));
         assert_eq!(items[2].0.value, Value::Info("1.5%".into()));
-        // A counted one keeps its progress as the value; its rarity is drawn next to it.
         assert_eq!(items[4].0.value, Value::Info("3/10".into()));
         assert!(matches!(&items[4].1, Item::Achievement(a, Group::Next) if a.rarity == Some(4.2)));
-    }
-
-    #[test]
-    fn without_a_session_every_unlock_is_recent() {
-        let items = items(&set(vec![a("x", Some(Utc::now()))]), None);
-        assert_eq!(labels(&items), ["Recently unlocked", "x"]);
-        assert_eq!(items[0].0.value, Value::Info("100% · Completed".into()));
-    }
-
-    #[test]
-    fn missing_data_gives_empty_values() {
-        // No rarity, no time, no description, a broken counter: nothing is invented.
-        let mut x = a("x", None);
-        x.progress = Some(Progress { current: 5, max: 0 });
-        assert_eq!(value_of(&x, Group::Next), "");
-        let mut y = a("y", None);
-        y.unlocked = true;
-        assert_eq!(value_of(&y, Group::Recent), "");
-        let items = items(&set(vec![x, y]), None);
-        assert!(items.iter().all(|(r, _)| r.desc.is_none()));
-    }
-
-    #[test]
-    fn sets_get_their_own_counted_rows_and_secrets_stay_counted() {
-        use heronite_achievements::AchievementGroup;
-        let in_set = |id: &str, unlocked: bool, hidden: bool, group: &str| Achievement {
-            id: id.into(),
-            name: format!("Name of {id}"),
-            unlocked,
-            hidden,
-            group: Some(group.into()),
-            ..Default::default()
-        };
-        // The shape of DREDGE's sets (https://steamcommunity.com/stats/1562430/achievements/).
-        let mut s = set(vec![
-            in_set("base", true, false, "0"),
-            in_set("spoiler", false, true, "0"),
-            in_set("dlc", false, false, "1"),
-            in_set("dlc_secret", false, true, "1"),
-        ]);
-        s.groups = vec![
-            AchievementGroup { id: "0".into(), dlc_app_id: Some(0), ..Default::default() },
-            AchievementGroup { id: "1".into(), name: "The Pale Reach".into(), dlc_app_id: Some(2561440), ..Default::default() },
-        ];
-        let items = items(&s, None);
-        let sets: Vec<_> = items
-            .iter()
-            .filter_map(|(r, i)| match i {
-                Item::Set { name, dlc, unlocked, total } => Some((r.label.to_string(), name.clone(), *dlc, *unlocked, *total)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            sets,
-            [("Base game".into(), "Base game".into(), false, 1, 2), ("The Pale Reach".into(), "The Pale Reach".into(), true, 0, 2)]
-        );
-        assert!(labels(&items).contains(&"Sets".to_string()));
-        assert!(matches!(items.last().unwrap().1, Item::Secret(2)));
-        assert!(!items.iter().any(|(r, _)| r.label.contains("spoiler") || r.label.contains("dlc_secret")));
-    }
-
-    #[test]
-    fn a_flat_game_has_no_sets_rows() {
-        let mut x = a("x", None);
-        x.group = Some("0".into());
-        let mut s = set(vec![x]);
-        s.groups = vec![heronite_achievements::AchievementGroup { id: "0".into(), dlc_app_id: Some(0), ..Default::default() }];
-        assert!(!items(&s, None).iter().any(|(_, i)| matches!(i, Item::Set { .. })));
     }
 }

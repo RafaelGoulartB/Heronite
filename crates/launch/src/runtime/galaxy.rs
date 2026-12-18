@@ -1,17 +1,5 @@
-//! Comet beside GOG games (see [`crate::galaxy`]): started right before a
-//! game, shared by the GOG games that run at the same time, stopped once the
-//! last of them is gone. Nothing here fails a launch, and every step that
-//! could hang has a limit (the account, the download, the prefix's Wine
-//! commands, the start): past it the game runs without Comet, as it would
-//! without GOG Galaxy.
-//!
-//! Comet is started and waited for by a thread of its own, which lives as
-//! long as it does: on Linux it gets Ctrl+C when that thread dies
-//! ([`super::Spawner::spawn_helper`]), so it uploads and exits with the app
-//! too (a GOG game still running then loses it for the rest of its session,
-//! rather than leaving Comet behind with the account's tokens). Its output
-//! goes to `logs/runners/comet.log` (Heroic's `comet` runner log), not a
-//! game's log: it outlives the session that started it.
+//! Comet beside GOG games (see [`crate::galaxy`]): started right before a game, shared by the GOG
+//! games that run at the same time, stopped once the last of them is gone.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -28,27 +16,20 @@ use crate::plan::{PlanContext, PrepSpec};
 use crate::prepare::{Notice, Prep};
 use crate::store_tools::COMET;
 
-/// How long Comet gets after Ctrl+C to upload what the games unlocked before
-/// it is ended.
 const UPLOAD_GRACE: Duration = Duration::from_secs(15);
-/// How often its thread looks whether it is still there.
 const WATCH: Duration = Duration::from_millis(500);
 
 /// The Comet of this launcher, if one runs.
 #[derive(Default)]
 pub(super) struct Slot {
     running: Option<Running>,
-    /// Until when a Comet asked to stop may still hold the port.
     stopping_until: Option<Instant>,
 }
 
 struct Running {
     id: u64,
-    /// The games that use it.
     users: usize,
-    /// Asks its thread to stop it.
     stop: mpsc::Sender<()>,
-    /// Comet still runs (it may end by itself).
     alive: Arc<AtomicBool>,
 }
 
@@ -58,9 +39,8 @@ pub(super) struct CometUse {
     id: u64,
 }
 
-/// Starts Comet for a game whose plan asks for it, when a GOG account is
-/// signed in and Comet is on, or joins the one another GOG game started.
-/// `None`: the game runs without it (why is in the game's log).
+/// Starts Comet for a game whose plan asks for it, when a GOG account is signed in and Comet is on,
+/// or joins the one another GOG game started.
 pub(super) fn start(shared: &Shared, log: &Arc<GameLog>, prep: &Prep, spec: &PrepSpec) -> Option<CometUse> {
     if !spec.galaxy {
         return None;
@@ -119,8 +99,6 @@ pub(super) fn start(shared: &Shared, log: &Arc<GameLog>, prep: &Prep, spec: &Pre
     }
 }
 
-/// [`GalaxyAccount::login`] on a thread of its own, given up after `limit`
-/// whatever the account does.
 fn login_within(account: Arc<dyn GalaxyAccount>, limit: Duration) -> Result<Option<GalaxyLogin>, String> {
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::Builder::new()
@@ -132,10 +110,6 @@ fn login_within(account: Arc<dyn GalaxyAccount>, limit: Duration) -> Result<Opti
     rx.recv_timeout(limit).map_err(|_| format!("the GOG account did not answer within {} s", limit.as_secs()))?
 }
 
-/// Comet (and, with `dummy`, its dummy service for a Wine prefix), found or
-/// downloaded on a thread of its own: the launch waits for it at most
-/// [`DOWNLOAD_LIMIT`] (a stalled download never returns), and a download
-/// still going then finishes for the next launch.
 fn tools(shared: &Shared, prep: &Prep, dummy: bool) -> Result<(String, Option<PathBuf>), String> {
     let services = shared.services.lock().unwrap().clone();
     let paths = prep.paths.clone();
@@ -165,9 +139,6 @@ fn tools(shared: &Shared, prep: &Prep, dummy: bool) -> Result<(String, Option<Pa
     }
 }
 
-/// Whether the game is served without a Comet of its own: `Some` with the
-/// Comet of another GOG game it joins, or `Some(None)` when something else
-/// holds the port (GOG Galaxy, another launcher's Comet). `None`: start one.
 fn served(slot: &mut Slot, log: &GameLog) -> Option<Option<CometUse>> {
     if let Some(r) = slot.running.as_mut().filter(|r| r.alive.load(Ordering::SeqCst)) {
         r.users += 1;
@@ -181,8 +152,6 @@ fn served(slot: &mut Slot, log: &GameLog) -> Option<Option<CometUse>> {
     None
 }
 
-/// Starts Comet on a thread that owns it until it ends: asked to stop, it
-/// gets Ctrl+C, then is ended after [`UPLOAD_GRACE`].
 fn spawn(shared: &Shared, bin: &str, login: &GalaxyLogin, log_file: &Path) -> Result<Running, String> {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     rotate(log_file, &galaxy::log_line(bin, login));
@@ -233,8 +202,6 @@ fn spawn(shared: &Shared, bin: &str, login: &GalaxyLogin, log_file: &Path) -> Re
     Ok(Running { id: NEXT_ID.fetch_add(1, Ordering::SeqCst), users: 1, stop: stop_tx, alive })
 }
 
-/// Starts Comet's log afresh (the last one becomes `.old`) with the command
-/// it runs, its tokens hidden.
 fn rotate(log_file: &Path, line: &str) {
     if let Some(dir) = log_file.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -245,8 +212,7 @@ fn rotate(log_file: &Path, line: &str) {
     }
 }
 
-/// A game is done with Comet: the last one stops it (Ctrl+C, so it uploads
-/// what is left). Returns at once: the wait is not the game's time.
+/// A game is done with Comet: the last one stops it (Ctrl+C, so it uploads what is left).
 pub(super) fn stop(shared: &Shared, used: CometUse, log: &GameLog) {
     let mut slot = shared.comet.lock().unwrap();
     let Some(r) = slot.running.as_mut().filter(|r| r.id == used.id) else { return };

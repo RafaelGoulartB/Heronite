@@ -7,8 +7,8 @@ use std::sync::Mutex;
 
 use super::{format_line, old_path, Level, LogPaths};
 
-/// A launcher log file stops growing at this size; the next record moves it
-/// to `.old` and starts again.
+/// A launcher log file stops growing at this size; the next record moves it to `.old` and starts
+/// again.
 pub const MAX_LAUNCHER_LOG_BYTES: u64 = 32 * 1024 * 1024;
 /// Daily launcher logs kept (the newest ones).
 pub const KEEP_LAUNCHER_LOGS: usize = 7;
@@ -19,9 +19,8 @@ struct LauncherState {
     written: u64,
 }
 
-/// Writes the app's log records (`log` crate) to
-/// `heronite-rs-<date>.log`, one file per day, newest [`KEEP_LAUNCHER_LOGS`]
-/// kept. Several instances may append to the same day's file.
+/// Writes the app's log records (`log` crate) to `heronite-rs-<date>.log`, one file per day, newest
+/// [`KEEP_LAUNCHER_LOGS`] kept.
 pub struct LauncherLogger {
     paths: LogPaths,
     disabled: bool,
@@ -29,8 +28,7 @@ pub struct LauncherLogger {
 }
 
 impl LauncherLogger {
-    /// Opens today's log and prunes old ones. `disabled` (the global
-    /// `disableLogs`) keeps everything but the warning out of the file.
+    /// Opens today's log and prunes old ones.
     pub fn open(paths: LogPaths, disabled: bool) -> Self {
         let this =
             Self { paths, disabled, state: Mutex::new(LauncherState { date: chrono::Local::now().date_naive(), file: None, written: 0 }) };
@@ -59,8 +57,8 @@ impl LauncherLogger {
         prune_launcher_logs(&self.paths.launcher_dir, KEEP_LAUNCHER_LOGS);
     }
 
-    /// Appends one record (`target` is the `log` target; `heronite_` is
-    /// dropped from it for the prefix column).
+    /// Appends one record (`target` is the `log` target; `heronite_` is dropped from it for the
+    /// prefix column).
     pub fn record(&self, level: Level, target: &str, message: &str) {
         let prefix = target.strip_prefix("heronite_").unwrap_or(target);
         self.write_line(level, prefix, message, false);
@@ -95,8 +93,7 @@ impl LauncherLogger {
     }
 }
 
-/// Deletes all but the newest `keep` `heronite-rs-*.log` files (and their
-/// `.old`).
+/// Deletes all but the newest `keep` `heronite-rs-*.log` files (and their `.old`).
 pub fn prune_launcher_logs(dir: &Path, keep: usize) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let mut names: Vec<String> = rd

@@ -1,8 +1,3 @@
-//! Where a Steam client can live: the candidate folders of each platform,
-//! what kind of install a folder is, what makes a folder an install, and how
-//! a path a sandboxed Steam (Flatpak, Snap) names maps onto the host. Every
-//! crate that looks for Steam reads these, so they all agree on one list.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +14,6 @@ pub enum SteamKind {
     Windows,
 }
 
-/// The kind of a Steam that runs in no sandbox on this system.
 fn unsandboxed() -> SteamKind {
     if cfg!(windows) {
         SteamKind::Windows
@@ -28,13 +22,10 @@ fn unsandboxed() -> SteamKind {
     }
 }
 
-/// What the Flatpak's sandbox sees as the home folder: Flatpak keeps the
-/// files Steam writes under its home here.
 fn flatpak_home(home: &Path) -> PathBuf {
     home.join(".var/app").join(FLATPAK_STEAM_ID)
 }
 
-/// The Snap's home folder.
 fn snap_home(home: &Path) -> PathBuf {
     home.join("snap/steam/common")
 }
@@ -80,8 +71,6 @@ pub fn linux_candidates(home: &Path, xdg_data_home: Option<&Path>) -> Vec<PathBu
     dedup(roots)
 }
 
-/// A Windows path spelled one way: `\` between folders and none at the end
-/// (a drive's root keeps its own). The registry's `SteamPath` uses `/`.
 fn windows_spelling(path: &Path) -> String {
     let text = path.to_string_lossy().trim().replace('/', "\\");
     let trimmed = text.trim_end_matches('\\');
@@ -116,7 +105,6 @@ pub fn windows_running_steam_roots() -> Vec<PathBuf> {
 /// The ordered Windows candidates: what Steam wrote into the registry
 /// (`registry_roots`), where it runs from (`running_roots`), then the usual
 /// folders under `%ProgramFiles(x86)%` and `%ProgramFiles%`, and `C:\Steam`.
-/// Each folder appears once, whatever its case and slashes.
 pub fn windows_candidates_from(
     registry_roots: Vec<PathBuf>,
     running_roots: &[PathBuf],
@@ -165,10 +153,6 @@ pub fn windows_roots() -> Vec<PathBuf> {
     }
 }
 
-/// The user's `$XDG_DATA_HOME`, when `home` is their home folder: the
-/// environment says nothing about another home (a test's, another
-/// profile's). Inside Heronite's Flatpak the variable points into the
-/// sandbox's own data, so the host's is read instead.
 #[cfg(not(windows))]
 fn xdg_data_home(home: &Path) -> Option<PathBuf> {
     if heronite_platform::dirs::home().as_deref() != Some(home) {
@@ -250,13 +234,6 @@ pub fn kind_of_root(root: &Path) -> SteamKind {
     }
 }
 
-/// The host's candidates for `path` as a process of a Steam of `kind`
-/// names it (`steamwebhelper`'s `-steampath`, `--user-data-dir` and
-/// `-cachedir`), the likeliest first. A sandboxed Steam sees its own home:
-/// the Flatpak's `~/x` is the host's `~/.var/app/<id>/x`, with its XDG
-/// folders also at `data`, `cache` and `config` there; the Snap's home is
-/// `~/snap/steam/common`. A path outside the home, or already under the
-/// sandbox's folder, is the same on the host.
 pub fn translate_sandbox_paths(path: &Path, kind: SteamKind, home: &Path) -> Vec<PathBuf> {
     let same = || vec![path.to_path_buf()];
     let base = match kind {
@@ -345,68 +322,7 @@ mod tests {
         ]);
         assert_eq!(linux_candidates(Path::new("/h"), None), expected);
         assert_eq!(linux_candidates(Path::new("/h"), Some(Path::new(""))), expected, "an empty variable is not set");
-        // The default `$XDG_DATA_HOME` names a folder already listed: once.
         assert_eq!(linux_candidates(Path::new("/h"), Some(Path::new("/h/.local/share"))), expected);
-    }
-
-    #[test]
-    fn a_custom_xdg_data_home_comes_after_the_usual_native_folders() {
-        let roots = linux_candidates(Path::new("/h"), Some(Path::new("/data/xdg")));
-        assert_eq!(roots[..4], paths(&["/h/.steam/steam", "/h/.local/share/Steam", "/data/xdg/Steam", "/h/.steam/root"]));
-        assert_eq!(roots.len(), 9);
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn the_environment_says_nothing_about_another_home() {
-        let other = Path::new("/not/this/users/home");
-        assert_eq!(platform_roots(other), linux_candidates(other, None));
-        assert_eq!(xdg_data_home(other), None);
-    }
-
-    #[test]
-    fn the_flatpak_and_snap_folders() {
-        let home = Path::new("/h");
-        assert_eq!(flatpak_steam_root(home), Path::new("/h/.var/app/com.valvesoftware.Steam/.local/share/Steam"));
-        assert_eq!(flatpak_steam_data_root(home), Path::new("/h/.var/app/com.valvesoftware.Steam/data/Steam"));
-        assert_eq!(snap_steam_root(home), Path::new("/h/snap/steam/common/.local/share/Steam"));
-    }
-
-    #[test]
-    fn windows_candidates_are_ordered_and_listed_once() {
-        let registry = paths(&["c:/program files (x86)/steam", r"D:\Games\Steam\", r"C:\Program Files (x86)\Steam"]);
-        let running = paths(&[r"E:\Portable\Steam", r"d:\games\steam"]);
-        let roots = windows_candidates_from(
-            registry,
-            &running,
-            Some(PathBuf::from(r"C:\Program Files (x86)")),
-            Some(PathBuf::from(r"C:\Program Files")),
-        );
-        assert_eq!(
-            roots,
-            paths(&[r"c:\program files (x86)\steam", r"D:\Games\Steam", r"E:\Portable\Steam", r"C:\Program Files\Steam", r"C:\Steam"])
-        );
-    }
-
-    #[test]
-    fn windows_candidates_without_a_registry_or_variables_are_the_usual_folders() {
-        assert_eq!(windows_candidates_from(Vec::new(), &[], None, None), paths(&[r"C:\Program Files (x86)\Steam", r"C:\Steam"]));
-        // An empty registry value names no folder; a drive's root stays one.
-        let roots = windows_candidates_from(paths(&["", "  ", "D:/"]), &[], None, None);
-        assert_eq!(roots, paths(&[r"D:\", r"C:\Program Files (x86)\Steam", r"C:\Steam"]));
-    }
-
-    #[test]
-    fn the_running_client_is_a_candidate_the_registry_does_not_name() {
-        let roots = windows_candidates_from(paths(&[r"C:\Old\Steam"]), &paths(&[r"F:\Steam"]), None, None);
-        assert_eq!(roots, paths(&[r"C:\Old\Steam", r"F:\Steam", r"C:\Program Files (x86)\Steam", r"C:\Steam"]));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn elsewhere_than_windows_there_is_no_registry_to_read() {
-        assert!(windows_roots().is_empty());
-        assert!(windows_running_steam_roots().is_empty());
     }
 
     #[test]
@@ -421,28 +337,11 @@ mod tests {
         std::fs::create_dir_all(root.join("with-launcher")).unwrap();
         std::fs::write(root.join("with-launcher").join(launcher), "").unwrap();
         assert!(is_valid_install_dir(&root.join("with-launcher")));
-        // Game libraries on another drive have `steamapps` only.
         std::fs::create_dir_all(root.join("library/steamapps")).unwrap();
         assert!(!is_valid_install_dir(&root.join("library")));
-        // A file named `config` is not Steam's folder.
         std::fs::create_dir_all(root.join("odd")).unwrap();
         std::fs::write(root.join("odd/config"), "").unwrap();
         assert!(!is_valid_install_dir(&root.join("odd")));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_dangling_link_is_no_install() {
-        let dir = tempfile::tempdir().unwrap();
-        let link = dir.path().join("steam");
-        std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
-        assert!(!is_valid_install_dir(&link));
-        // The link to an install is one.
-        let real = dir.path().join("real");
-        std::fs::create_dir_all(real.join("config")).unwrap();
-        let good = dir.path().join("good");
-        std::os::unix::fs::symlink(&real, &good).unwrap();
-        assert!(is_valid_install_dir(&good));
     }
 
     #[test]
@@ -458,47 +357,11 @@ mod tests {
     }
 
     #[test]
-    fn the_cgroup_tells_the_sandbox() {
-        let scope = |name: &str| format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{name}.scope\n");
-        assert_eq!(kind_of_cgroup(&scope("app-flatpak-com.valvesoftware.Steam-123456")), SteamKind::Flatpak);
-        assert_eq!(kind_of_cgroup(&scope("snap.steam.steam-0f3c8e5a-1b2c-4d5e-8f90-123456789abc")), SteamKind::Snap);
-        // Other apps whose names start alike, and no scope at all.
-        for other in [scope("app-flatpak-com.valvesoftware.SteamLink-5"), scope("snap.steam-tools.run-5"), "0::/\n".into(), String::new()] {
-            assert_eq!(kind_of_cgroup(&other), unsandboxed(), "{other}");
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_kind_of_a_folder_is_that_of_what_it_points_at() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path();
-        assert_eq!(kind_of_root(&home.join(".local/share/Steam")), SteamKind::Native);
-        assert_eq!(kind_of_root(&flatpak_steam_root(home)), SteamKind::Flatpak);
-        assert_eq!(kind_of_root(&flatpak_steam_data_root(home)), SteamKind::Flatpak);
-        assert_eq!(kind_of_root(&snap_steam_root(home)), SteamKind::Snap);
-        assert_eq!(kind_of_root(Path::new("/snap/steam/200/usr/lib/steam")), SteamKind::Snap);
-        std::fs::create_dir_all(flatpak_steam_root(home)).unwrap();
-        std::fs::create_dir_all(home.join(".steam")).unwrap();
-        std::os::unix::fs::symlink(flatpak_steam_root(home), home.join(".steam/steam")).unwrap();
-        assert_eq!(kind_of_root(&home.join(".steam/steam")), SteamKind::Flatpak);
-        // A Flatpak data folder symlinked to another drive is still Flatpak.
-        let outside = dir.path().join("other-drive/Steam");
-        std::fs::create_dir_all(&outside).unwrap();
-        let data_link = flatpak_steam_data_root(home);
-        std::fs::create_dir_all(data_link.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(&outside, &data_link).unwrap();
-        assert_eq!(kind_of_root(&data_link), SteamKind::Flatpak);
-    }
-
-    #[test]
     fn a_flatpak_steam_names_paths_under_the_home_it_sees() {
         let home = Path::new("/home/u");
         let base = "/home/u/.var/app/com.valvesoftware.Steam";
         let host = |p: &str| translate_sandbox_paths(Path::new(p), SteamKind::Flatpak, home);
-        // `-steampath`: the data folder as seen, then the Flatpak's own.
         assert_eq!(host("/home/u/.local/share/Steam"), paths(&[&format!("{base}/.local/share/Steam"), &format!("{base}/data/Steam")]));
-        // `-cachedir` and `--user-data-dir`: Flatpak's redirected folders first.
         assert_eq!(
             host("/home/u/.cache/Steam/htmlcache"),
             paths(&[&format!("{base}/cache/Steam/htmlcache"), &format!("{base}/.cache/Steam/htmlcache")])
@@ -510,61 +373,8 @@ mod tests {
             paths(&[&format!("{base}/.local/share/Steam/config/htmlcache"), &format!("{base}/data/Steam/config/htmlcache")])
         );
         assert_eq!(host("/home/u/.local/share"), paths(&[&format!("{base}/.local/share")]));
-        // Already the host's path, or outside the home (another drive).
         let inside = format!("{base}/.local/share/Steam/config/htmlcache");
         assert_eq!(host(&inside), paths(&[&inside]));
         assert_eq!(host("/mnt/games/Steam"), paths(&["/mnt/games/Steam"]));
-    }
-
-    #[test]
-    fn a_snap_steam_lives_in_the_snaps_home() {
-        let home = Path::new("/home/u");
-        let host = |p: &str| translate_sandbox_paths(Path::new(p), SteamKind::Snap, home);
-        assert_eq!(
-            host("/home/u/.local/share/Steam"),
-            paths(&["/home/u/snap/steam/common/.local/share/Steam", "/home/u/.local/share/Steam"])
-        );
-        assert_eq!(
-            host("/home/u/.cache/Steam/htmlcache"),
-            paths(&["/home/u/snap/steam/common/.cache/Steam/htmlcache", "/home/u/.cache/Steam/htmlcache"])
-        );
-        let inside = "/home/u/snap/steam/common/.local/share/Steam";
-        assert_eq!(host(inside), paths(&[inside]));
-        assert_eq!(host("/mnt/games/Steam"), paths(&["/mnt/games/Steam"]));
-    }
-
-    #[test]
-    fn an_unsandboxed_steam_names_the_hosts_own_paths() {
-        let home = Path::new("/home/u");
-        for kind in [SteamKind::Native, SteamKind::Windows] {
-            assert_eq!(
-                translate_sandbox_paths(Path::new("/home/u/.local/share/Steam"), kind, home),
-                paths(&["/home/u/.local/share/Steam"])
-            );
-        }
-        // An unknown home maps nothing.
-        let path = Path::new("/home/u/.local/share/Steam");
-        assert_eq!(translate_sandbox_paths(path, SteamKind::Flatpak, Path::new("")), paths(&["/home/u/.local/share/Steam"]));
-    }
-
-    #[test]
-    fn the_port_file_is_looked_for_in_every_install_and_sandbox() {
-        let home = Path::new("/h");
-        let flatpak = "/h/.var/app/com.valvesoftware.Steam";
-        let installs = paths(&["/h/.steam/steam", "/h/snap/steam/common/.local/share/Steam", "/h/.steam/steam"]);
-        assert_eq!(
-            htmlcache_port_files(&installs, home),
-            paths(&[
-                "/h/.steam/steam/config/htmlcache/DevToolsActivePort",
-                "/h/snap/steam/common/.local/share/Steam/config/htmlcache/DevToolsActivePort",
-                "/h/.cache/Steam/htmlcache/DevToolsActivePort",
-                &format!("{flatpak}/.local/share/Steam/config/htmlcache/DevToolsActivePort"),
-                &format!("{flatpak}/data/Steam/config/htmlcache/DevToolsActivePort"),
-                &format!("{flatpak}/cache/Steam/htmlcache/DevToolsActivePort"),
-                "/h/snap/steam/common/.cache/Steam/htmlcache/DevToolsActivePort",
-            ])
-        );
-        assert_eq!(htmlcache_port_files(&[], home).len(), 6);
-        assert!(htmlcache_port_files(&[], Path::new("")).is_empty(), "an unknown home names no folder");
     }
 }

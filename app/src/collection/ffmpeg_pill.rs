@@ -177,9 +177,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Opens the pill's popover again with its answer, while the pill shows
-    /// (else the answer waits for the next hover: a menu with nothing on
-    /// screen would hold the list's keys).
     fn reopen_ffmpeg_pill(&mut self) {
         let shown = self.live.wants_ffmpeg
             && self.page == crate::pages::Page::Collection

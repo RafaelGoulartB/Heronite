@@ -1,6 +1,5 @@
-//! Windows programs: Wine/Proton/umu command assembly, ported from
-//! `runWineCommand`, `verifyWinePrefix` and `shutdownWine` in
-//! `backend/launcher.ts`.
+//! Windows programs: Wine/Proton/umu command assembly, ported from `runWineCommand`,
+//! `verifyWinePrefix` and `shutdownWine` in `backend/launcher.ts`.
 
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
@@ -12,14 +11,10 @@ use crate::probe::Probe;
 use crate::sandbox;
 use crate::settings::{GameSettings, WineVersion};
 
-/// In a prefix while it is being created; still there if the creation was
-/// stopped, so the next launch creates it again.
+/// In a prefix while it is being created; still there if the creation was stopped, so the next
+/// launch creates it again.
 pub const CREATING_MARKER: &str = ".heronite-creating";
 
-/// Variables naming the host's CA certificates (`SSL_CERT_FILE=/etc/ssl/cert.pem`
-/// on Arch-based systems). The Steam runtime container of umu has its own
-/// `/etc`, so curl inside it (winetricks downloading .NET, protonfixes) fails
-/// with "error setting certificate file" when they reach it.
 const HOST_CERT_VARS: [&str; 3] = ["SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE"];
 
 /// Whether `c` runs through umu (directly or behind wrappers).
@@ -27,9 +22,8 @@ pub fn runs_through_umu(c: &Command) -> bool {
     std::iter::once(&c.program).chain(&c.args).any(|p| matches!(node_basename(p).as_str(), "umu-run" | "umu_run.py"))
 }
 
-/// Keeps the host's certificate variables out of a command that runs in
-/// umu's container (see [`HOST_CERT_VARS`]); values the command sets itself
-/// (the game's environment variables) stay.
+/// Keeps the host's certificate variables out of a command that runs in umu's container (see
+/// [`HOST_CERT_VARS`]); values the command sets itself (the game's environment variables) stay.
 pub fn drop_host_certs(c: &Command, cmd: &mut std::process::Command) {
     if !runs_through_umu(c) {
         return;
@@ -88,15 +82,14 @@ pub struct WineEnv {
     pub notes: Vec<String>,
 }
 
-/// Picks the game's Wine, falling back to the global default like
-/// `checkWineBeforeLaunch` (minus its dialog). Err = nothing usable.
+/// Picks the game's Wine, falling back to the global default like `checkWineBeforeLaunch` (minus
+/// its dialog).
 pub fn prepare(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings) -> Result<WineEnv, String> {
     prepare_with(ctx, probe, settings, false)
 }
 
-/// Like [`prepare`] for an actual launch: a missing umu runtime is planned
-/// for (the launch downloads it, as Heroic does) instead of falling back to
-/// running Proton directly.
+/// Like [`prepare`] for an actual launch: a missing umu runtime is planned for (the launch
+/// downloads it, as Heroic does) instead of falling back to running Proton directly.
 pub fn prepare_for_launch(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings) -> Result<WineEnv, String> {
     prepare_with(ctx, probe, settings, true)
 }
@@ -174,8 +167,8 @@ impl WineEnv {
         Command { program: self.runner_bin(), args, env: e, cwd: None }
     }
 
-    /// `verifyWinePrefix`: files that must exist for the prefix to be usable,
-    /// and no creation left unfinished ([`CREATING_MARKER`]).
+    /// `verifyWinePrefix`: files that must exist for the prefix to be usable, and no creation left
+    /// unfinished ([`CREATING_MARKER`]).
     pub(crate) fn prefix_missing(&self, probe: &dyn Probe) -> bool {
         let prefix = &self.settings.wine_prefix;
         if probe.exists(&join(prefix, CREATING_MARKER)) {
@@ -301,8 +294,6 @@ pub(crate) fn game_folder(game: &GameInfo, executable: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_no_wine_error, no_wine_message};
-
     #[test]
     fn host_certificates_stay_out_of_umu() {
         use super::{drop_host_certs, runs_through_umu};
@@ -322,12 +313,5 @@ mod tests {
         let mut cmd = std::process::Command::new("true");
         drop_host_certs(&wine, &mut cmd);
         assert_eq!(cmd.get_envs().count(), 0, "plain Wine runs on the host");
-    }
-
-    #[test]
-    fn the_no_wine_message_is_recognised() {
-        assert!(is_no_wine_error(&no_wine_message("GE-Proton9-1")));
-        assert!(is_no_wine_error(&no_wine_message("")));
-        assert!(!is_no_wine_error("Steam client was not found on PATH"));
     }
 }

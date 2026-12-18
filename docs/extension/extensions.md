@@ -191,6 +191,14 @@ what the read scopes add (`playtimeMins`, `lastPlayed`, `notes`, ...).
 shows it: a remapped executable, else the install folder an import or a
 sideload gave, else the store's install folder, else its folder name.
 
+Hidden games: with `read = ["hidden"]` an extension sees the games hidden in
+Heroic (flagged `hidden`), whether or not the Collection shows them. Without
+it, a hidden game is not there at all: queries, events and calls that name
+its key act as if the library had no such game. While hidden games are locked
+behind a PIN that was not typed this run, `read = ["hidden"]` sees none of
+them either. Hiding or showing a game is a `games.changed` with `"hidden"` in
+`changed`.
+
 Host calls (the permission each needs is in the table above):
 `games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/addLocal/findByPath`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,

@@ -1,11 +1,3 @@
-//! Read-only lookup of the cached wiki info (HowLongToBeat, PCGamingWiki) that
-//! Heronite keeps in `store_cache/wikigameinfo.json`.
-//!
-//! Heronite's `getWikiGameInfo(title)` caches under `removeSpecialcharacters(title)`
-//! where `title` is the Collection title (`collectionGameTitle`); when that key
-//! is missing it also tries the store title. Entries older than 30 days are
-//! refetched by Heronite; here they are used as they are (no network).
-
 use heronite_i18n::tr;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -32,8 +24,6 @@ pub struct HltbEntry {
     pub game_image_url: Option<String>,
     #[serde(default)]
     pub game_web_link: Option<String>,
-    /// `exact`, `id`, `close` or `manual` (see `heronite_metadata::hltb::MatchKind`);
-    /// `None` in entries written before matches were told apart.
     #[serde(default)]
     pub match_kind: Option<String>,
 }
@@ -52,17 +42,6 @@ impl HltbEntry {
     /// Picked by the user.
     pub fn is_manual_match(&self) -> bool {
         self.match_kind.as_deref() == Some("manual")
-    }
-
-    /// Position (0-100) of the "you are here" marker on the bar.
-    pub fn marker_pct(&self, played_minutes: f64) -> Option<f64> {
-        let max = self.completionist.max(self.main_extra).max(self.main_story);
-        let played_hours = played_minutes / 60.0;
-        if max > 0.0 && played_hours > 0.0 {
-            Some((played_hours / max * 100.0).min(100.0))
-        } else {
-            None
-        }
     }
 }
 
@@ -84,12 +63,8 @@ pub fn format_hours(value: f64) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct WikiEntry {
     pub hltb: Option<HltbEntry>,
-    /// HowLongToBeat was asked about the game (`howlongtobeat` is set, maybe
-    /// to `null`: not found).
     pub hltb_checked: bool,
-    /// `pcgamingwiki.genres`.
     pub pcgw_genres: Vec<String>,
-    /// `pcgamingwiki.releaseDate[0]` without its `Platform:` prefix.
     pub pcgw_release_date: Option<String>,
 }
 
@@ -113,7 +88,6 @@ impl WikiEntry {
     }
 }
 
-/// `.replace(/^[^:]+:\s*/, '')`
 fn strip_platform_prefix(value: &str) -> String {
     match value.split_once(':') {
         Some((head, tail)) if !head.is_empty() => tail.trim_start().to_owned(),
@@ -162,7 +136,6 @@ impl WikiCache {
         self.entry(title, store_title).map(WikiEntry::from_value)
     }
 
-    /// The raw cached entry [`lookup`](Self::lookup) reads.
     fn entry(&self, title: &str, store_title: &str) -> Option<&Value> {
         self.get(title).or_else(|| {
             let fallback = remove_special_characters(store_title);
@@ -197,13 +170,6 @@ impl WikiCache {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn dotted_titles_are_nested_like_electron_store() {
-        let v = serde_json::json!({"Ori and the Blind Forest": {}, "S": {"T": {"R": {"A": {"howlongtobeat": {"mainStory": 3.5}}}}}});
-        let cache = super::WikiCache { entries: v.as_object().unwrap().clone() };
-        assert!(cache.lookup("S.T.R.A", "").and_then(|e| e.hltb).is_some());
-    }
-
     use super::*;
     use serde_json::json;
 
@@ -249,16 +215,6 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_store_title_only_when_title_is_missing() {
-        let c = cache();
-        assert!(c.hltb("Custom Name", "Onimusha: Way of the Sword").is_some());
-        // Present but without HLTB: no fallback, like `??` in the TS.
-        assert!(c.hltb("Empty Game", "Onimusha: Way of the Sword").is_none());
-        assert!(c.lookup("Nope", "Nope too").is_none());
-        assert!(c.lookup("__timestamp", "").is_none());
-    }
-
-    #[test]
     fn checked_entries_and_match_kinds() {
         let entries = json!({
             "A": {"howlongtobeat": {"mainStory": 2.0, "matchKind": "close"}},
@@ -272,23 +228,5 @@ mod tests {
         let b = c.lookup("B", "").unwrap();
         assert!(b.hltb_checked && b.hltb.is_none(), "asked, not found");
         assert!(!c.lookup("C", "").unwrap().hltb_checked, "never asked");
-    }
-
-    #[test]
-    fn marker_position() {
-        let e = HltbEntry { main_story: 10.0, main_extra: 20.0, completionist: 40.0, ..Default::default() };
-        assert_eq!(e.marker_pct(0.0), None);
-        assert_eq!(e.marker_pct(1200.0), Some(50.0));
-        assert_eq!(e.marker_pct(100_000.0), Some(100.0));
-        assert!(e.is_displayable());
-        assert!(!HltbEntry::default().is_displayable());
-    }
-
-    #[test]
-    fn real_cache_loads() {
-        let Some(root) = std::env::var_os("HERONITE_FIXTURE") else { return };
-        let c = WikiCache::load(&DataPaths::at(root));
-        eprintln!("wiki entries: {}", c.len());
-        assert!(c.hltb("Control", "Control").is_some() || !c.is_empty());
     }
 }

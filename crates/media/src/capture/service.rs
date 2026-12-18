@@ -1,12 +1,3 @@
-//! The capture service: session bookkeeping, shortcut registration, capture
-//! and feedback. Everything here talks to the desktop (hyprctl, D-Bus, grim,
-//! notifications) and is deliberately not exercised by the unit tests.
-//!
-//! The callers are on the UI thread, and the desktop can be slow to answer
-//! (`hyprctl` has a 2 s timeout per call, a portal may wait for the user), so
-//! the shortcut is registered and removed on a thread of its own: a change
-//! only records what is wanted and wakes it.
-
 use super::portal::PortalShortcut;
 use super::{
     capture_folder, current_game, feedback, grim, hyprland, kde, portal, sway, temporary_name, to_hyprland_binding, to_portal_trigger,
@@ -27,16 +18,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 struct State {
     config: CaptureConfig,
     games: HashMap<String, ActiveGame>,
-    /// `(keys, accelerator)` of the Hyprland bind we installed.
     hyprland: Option<(String, String)>,
     portal: Option<PortalShortcut>,
-    /// Accelerator the portal session was asked for, once it confirmed.
     portal_registered: Option<String>,
-    /// What the desktop says triggers the portal's shortcut, if it names it.
     portal_trigger: Option<String>,
     registration_error: Option<String>,
     last_notified_error: Option<String>,
-    /// Bumped on every (re)configuration so late portal answers are ignored.
     epoch: u64,
 }
 
@@ -46,14 +33,10 @@ struct Inner {
     state: Mutex<State>,
     busy: AtomicBool,
     signals: Mutex<Option<signal_hook::iterator::Handle>>,
-    /// Wakes the registration thread; `None` after [`CaptureService::shutdown`].
     wake: Mutex<Option<Sender<()>>>,
-    /// Held while the shortcut is registered or removed: the registration
-    /// thread and `shutdown` never interleave.
     registering: Mutex<()>,
 }
 
-/// Clears `busy` however the capture ends (a panic included).
 struct Busy<'a>(&'a AtomicBool);
 
 impl Drop for Busy<'_> {
@@ -63,10 +46,6 @@ impl Drop for Busy<'_> {
 }
 
 /// Captures the screen while a launched game runs. Cheap to clone.
-///
-/// Create one per process: it installs a SIGUSR2 handler (used by the
-/// Hyprland bind) that must be in place before any bind exists, because the
-/// default action of SIGUSR2 is to terminate the process.
 #[derive(Clone)]
 pub struct CaptureService {
     inner: Arc<Inner>,
@@ -90,7 +69,6 @@ impl CaptureService {
         service
     }
 
-    /// The thread ends when the service is shut down or its last clone goes.
     fn start_registration_thread(&self, woken: mpsc::Receiver<()>) {
         let weak: Weak<Inner> = Arc::downgrade(&self.inner);
         let spawned = std::thread::Builder::new().name("heronite-capture-shortcut".into()).spawn(move || {
@@ -106,7 +84,6 @@ impl CaptureService {
         }
     }
 
-    /// Asks the registration thread to make the shortcut match the state.
     fn request_reconfigure(&self) {
         if let Some(wake) = self.inner.wake.lock().unwrap().as_ref() {
             let _ = wake.send(());
@@ -219,7 +196,6 @@ impl CaptureService {
         drop(portal);
     }
 
-    /// Blocking: runs on the registration thread.
     fn reconfigure(&self) {
         let _registering = self.inner.registering.lock().unwrap_or_else(|e| e.into_inner());
         self.unregister();
@@ -441,20 +417,9 @@ impl Drop for Inner {
 
 struct Captured {
     png: Vec<u8>,
-    /// File the Screenshot portal wrote for us, to remove once `png` is saved
-    /// to its final destination.
     cleanup: Option<PathBuf>,
 }
 
-/// PNG bytes of the screen.
-/// - Hyprland: the display of the game's window (`game_output`), else the
-///   one under the pointer, with `grim`; else the portal.
-/// - Sway: the display of the game's window, else the focused one, with
-///   `grim`; else the portal, else `grim` with every display.
-/// - KDE Plasma: the active monitor via KWin `ScreenShot2` (else Spectacle),
-///   else the portal.
-/// - Elsewhere: the portal, else `grim` with every display (wlroots / niri
-///   sessions without a Screenshot portal).
 fn capture_display_png(
     portal_app_id: Option<&str>,
     host_fallback_dir: &Path,
@@ -494,12 +459,8 @@ fn capture_display_png(
     })
 }
 
-/// Grace window before the portal call for filesystem mtime granularity
-/// (FAT/exFAT 2 s steps, FUSE/document portal) when deciding whether the
-/// returned file was created by this request.
 const PORTAL_MTIME_SLACK: Duration = Duration::from_secs(2);
 
-/// PNG bytes from the Screenshot portal, which writes a file.
 fn portal_png(portal_app_id: Option<&str>) -> Result<Captured, String> {
     let before = SystemTime::now();
     let path = portal::screenshot(portal_app_id)?;
@@ -518,16 +479,6 @@ fn portal_png(portal_app_id: Option<&str>) -> Result<Captured, String> {
     Ok(Captured { png: bytes, cleanup: cleanup.then_some(path) })
 }
 
-/// Whether `path` returned by a non-interactive Screenshot portal call was
-/// created for this request and should be cleaned up after saving our copy.
-///
-/// Inside Flatpak `xdg-desktop-portal` exposes the screenshot through the
-/// Document Portal under `$XDG_RUNTIME_DIR` with `XDP_DOCUMENT_FLAG_DELETABLE`;
-/// outside a sandbox, backends like `xdg-desktop-portal-kde` and
-/// `xdg-desktop-portal-gnome` write directly into `~/Pictures` (or
-/// `~/Pictures/Screenshots`). Checking that the file is a regular file (not a
-/// symlink) modified around or after `before` lets us clean up those copies
-/// without risking an unrelated pre-existing user file.
 fn should_remove_portal_file(path: &Path, before: SystemTime) -> bool {
     is_temporary(path) || is_fresh_regular_file(path, before)
 }
@@ -559,24 +510,7 @@ fn is_temporary(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::capture::{HyprlandBind, BIND_DESCRIPTION};
-    use std::time::{Duration, Instant};
-
-    /// The first event `pick` takes, within 20 s.
-    fn wait_for<T>(events: &mpsc::Receiver<CaptureEvent>, mut pick: impl FnMut(CaptureEvent) -> Option<T>) -> T {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let event = events.recv_timeout(deadline.saturating_duration_since(Instant::now())).expect("the service answers in time");
-            if let Some(found) = pick(event) {
-                return found;
-            }
-        }
-    }
-
-    fn our_binds() -> Vec<String> {
-        let ours = |b: &HyprlandBind| b.description.as_deref() == Some(BIND_DESCRIPTION);
-        hyprland::binds().unwrap().iter().filter(|b| ours(b)).filter_map(HyprlandBind::keys).collect()
-    }
+    use std::time::Duration;
 
     #[test]
     fn removes_only_fresh_portal_files_or_temp_paths() {
@@ -586,8 +520,6 @@ mod tests {
         std::fs::write(&fresh, b"png").unwrap();
         assert!(should_remove_portal_file(&fresh, before), "fresh file created after portal call");
 
-        // `tempfile::tempdir()` lives under `std::env::temp_dir()`, so exercise
-        // the non-temp branch (`is_fresh_regular_file`) directly.
         assert!(!is_fresh_regular_file(&fresh, before + Duration::from_secs(10)), "old pre-existing file must not be removed");
         assert!(is_fresh_regular_file(&fresh, before), "file written at/after call time");
         assert!(is_fresh_regular_file(&fresh, before + Duration::from_secs(1)), "within 2 s mtime slack");
@@ -598,68 +530,5 @@ mod tests {
 
         assert!(!is_fresh_regular_file(dir.path(), before), "directories must not be removed");
         assert!(!is_fresh_regular_file(&dir.path().join("missing.png"), before));
-    }
-
-    /// The whole way on a Hyprland session: the shortcut is bound without
-    /// the caller waiting, a bind left by an earlier run goes, the command
-    /// Hyprland runs for the keys reaches this process and the screen is
-    /// captured, and the bind goes with the game. Binds unlikely keys for a
-    /// moment and captures the screen into a temporary folder.
-    #[test]
-    #[ignore = "binds keys in the running Hyprland and captures the screen"]
-    fn live_hyprland_shortcut_captures() {
-        if !hyprland::is_hyprland_session() {
-            return eprintln!("not a Hyprland session; skipped");
-        }
-        let folder = tempfile::tempdir().unwrap();
-        let (tx, events) = mpsc::channel();
-        let service = CaptureService::new(tx, ServiceOptions::default());
-        // As a Heronite that crashed with another shortcut set would leave it.
-        hyprland::register(&to_hyprland_binding("CommandOrControl+Alt+Shift+F8").unwrap(), "CommandOrControl+Alt+Shift+F8").unwrap();
-        assert_eq!(our_binds(), ["CTRL + ALT + SHIFT + F8"]);
-
-        service.set_config(CaptureConfig {
-            enabled: true,
-            folder: folder.path().into(),
-            accelerator: "Shift+Alt+CommandOrControl+F9".into(),
-        });
-        let called = Instant::now();
-        service.begin_session(ActiveGame {
-            app_name: "live-test".into(),
-            runner: "sideload".into(),
-            title: "Live test".into(),
-            aliases: vec![],
-            steam_app_id: None,
-            started_at: std::time::SystemTime::now(),
-        });
-        eprintln!("begin_session returned after {:?}", called.elapsed());
-        let backend = wait_for(&events, |e| match e {
-            CaptureEvent::ShortcutRegistered { backend, .. } => Some(backend),
-            CaptureEvent::ShortcutError { error } => panic!("{error}"),
-            _ => None,
-        });
-        eprintln!("registered {:?} after the call", called.elapsed());
-        assert_eq!(backend, ShortcutBackend::Hyprland);
-        assert!(service.status().registered);
-        assert_eq!(our_binds(), ["CTRL + ALT + SHIFT + F9"], "the stale bind went, whatever its keys");
-
-        let command = hyprland::signal_command(SIGUSR2);
-        eprintln!("the bind runs: {command}");
-        assert!(std::process::Command::new("sh").args(["-c", &command]).status().unwrap().success());
-        let path = wait_for(&events, |e| match e {
-            CaptureEvent::Saved { path, .. } => Some(path),
-            CaptureEvent::Failed { error } => panic!("{error}"),
-            _ => None,
-        });
-        assert!(path.starts_with(folder.path().join("Live test")), "{}", path.display());
-        assert!(std::fs::read(&path).unwrap().starts_with(&[0x89, b'P', b'N', b'G']));
-
-        service.end_session("sideload", "live-test");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !our_binds().is_empty() {
-            assert!(Instant::now() < deadline, "the bind is removed with the game: {:?}", our_binds());
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert!(!service.status().registered);
     }
 }

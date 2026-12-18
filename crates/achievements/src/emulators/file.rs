@@ -17,12 +17,6 @@ fn read_ini(path: &Path) -> Result<Ini, String> {
     Ok(Ini::parse(&text))
 }
 
-/// Replaces `path` atomically, keeping its permissions (`mode` for a new file).
-/// A symlink (a dotfiles manager) is followed, so the link stays. A file with
-/// other names (hard links: Scoop's persisted `retroarch.cfg`) is rewritten in
-/// place instead, the way the emulator itself saves it: replacing it would
-/// leave the persisted copy behind, and the next update would bring that one
-/// back.
 fn write_file(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let failed = |e: std::io::Error| format!("{}: {e}", path.display());
@@ -44,7 +38,6 @@ fn save_ini(path: &Path, ini: &Ini) -> Result<(), String> {
     write_file(path, ini.render().as_bytes(), 0o600)
 }
 
-/// Sets `key` only when the file already has it.
 fn set_existing(ini: &mut Ini, section: &str, key: &str, value: &str, quote: bool) {
     if ini.get(section, key).is_some() {
         ini.set(section, key, value, quote);
@@ -55,7 +48,6 @@ fn side_file(config: &Path, name: &str) -> PathBuf {
     config.with_file_name(name)
 }
 
-/// `secrets.ini` next to a PCSX2 config, when PCSX2 made one.
 fn secrets_ini(config: &Path) -> Option<PathBuf> {
     Some(side_file(config, "secrets.ini")).filter(|p| p.is_file())
 }

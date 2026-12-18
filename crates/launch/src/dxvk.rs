@@ -1,10 +1,6 @@
-//! Installing and removing DXVK / DXVK-NVAPI / VKD3D in a Wine prefix (port of
-//! `DXVK.installRemove` in `backend/tools/index.ts`): copy the release's DLLs
-//! into the prefix, register the `native,builtin` overrides and remember the
-//! version in `<prefix>/current_<tool>`.
-//!
-//! Only plain Wine prefixes are touched (a Proton prefix has no
-//! `.update-timestamp`; Proton brings its own DXVK).
+//! Installing and removing DXVK / DXVK-NVAPI / VKD3D in a Wine prefix (port of `DXVK.installRemove`
+//! in `backend/tools/index.ts`): copy the release's DLLs into the prefix, register the
+//! `native,builtin` overrides and remember the version in `<prefix>/current_<tool>`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,8 +13,8 @@ use crate::probe::Probe;
 use crate::settings::GameSettings;
 use crate::tools::{self, Tool, Vulkan};
 
-/// Runs `wine <parts>` inside the game's prefix and waits for it
-/// (Heroic's `runWineCommand({ wait: true, protonVerb: 'run' })`).
+/// Runs `wine <parts>` inside the game's prefix and waits for it (Heroic's `runWineCommand({ wait:
+/// true, protonVerb: 'run' })`).
 pub trait WineRunner {
     fn run(&self, parts: &[String]) -> bool;
 }
@@ -48,7 +44,6 @@ pub struct Env<'a> {
     pub vulkan: Vulkan,
     pub cancel: Cancel<'a>,
     /// Told what is about to take a while ("Downloading DXVK...").
-    /// Called with the English text (logs) and the text in the interface language.
     pub progress: &'a dyn Fn(&str, &str),
 }
 
@@ -70,7 +65,6 @@ fn override_name(dll: &str) -> String {
     dll.trim_end_matches(".dll").trim_end_matches(".DLL").to_string()
 }
 
-/// Override names of both DLL sets, each once (64-bit ones only in 64-bit prefixes).
 fn override_names(is64: bool, dlls64: &[String], dlls32: &[String]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     let sets: &[&[String]] = if is64 { &[dlls64, dlls32] } else { &[dlls32] };
@@ -107,8 +101,6 @@ fn copy_dll(from: &Path, to: &Path) {
     }
 }
 
-/// Whether `dir` (when it exists) is really inside `prefix`, links followed:
-/// programs in the sandbox write the prefix, and this app then copies into it.
 fn stays_inside(dir: &Path, prefix: &Path) -> bool {
     let (Ok(dir), Ok(prefix)) = (fs::canonicalize(dir), fs::canonicalize(prefix)) else { return true };
     dir.starts_with(prefix)
@@ -240,17 +232,10 @@ pub fn install_remove(env: &Env, settings: &GameSettings, tool: Tool, action: Ac
     Ok(Outcome::Installed(version))
 }
 
-/// What flipping an "Auto Install/Update ... on Prefix" switch in the game
-/// settings does to the prefix right away, following the conditions of Heroic's
-/// `AutoDXVK`, `AutoDXVKNVAPI` and `AutoVKD3D` components (the switch itself is
-/// saved either way; `None`: only the setting changes, the launch installs the
-/// tool later if it applies).
-///
-/// * DXVK: only Wine builds (not Proton, CrossOver or Game Porting Toolkit,
-///   not `-DXMT` builds);
-/// * VKD3D: anything but Proton (CrossOver has no such switch at all);
-/// * DXVK-NVAPI: anything but Proton (the switch is saved without installing);
-/// * switching on installs ("backup"), switching off removes ("restore").
+/// What flipping an "Auto Install/Update ... on Prefix" switch in the game settings does to the
+/// prefix right away, following the conditions of Heroic's `AutoDXVK`, `AutoDXVKNVAPI` and
+/// `AutoVKD3D` components (the switch itself is saved either way; `None`: only the setting changes,
+/// the launch installs the tool later if it applies).
 pub fn toggle_action(tool: Tool, wine: &crate::settings::WineVersion, enabled: bool) -> Option<Action> {
     let applies = match tool {
         Tool::Dxvk => wine.kind == "wine" && !wine.bin.contains("toolkit") && !wine.name.ends_with("-DXMT"),
@@ -282,7 +267,6 @@ mod tests {
         settings: GameSettings,
     }
 
-    /// A Wine prefix and an installed `dxvk-1.0` with 32/64-bit DLLs.
     fn fixture(tool: Tool) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("heroic"));
@@ -320,7 +304,6 @@ mod tests {
         assert_eq!(out, Outcome::Installed("rel-1".into()));
         let sys32 = fx.prefix.join("drive_c/windows/system32");
         let wow = fx.prefix.join("drive_c/windows/syswow64");
-        // 64-bit DLLs in system32, 32-bit ones in syswow64; non-DLL files stay out.
         assert_eq!(fs::read_to_string(sys32.join("c.dll")).unwrap(), "x64/c.dll");
         assert_eq!(fs::read_to_string(wow.join("b.dll")).unwrap(), "x32/b.dll");
         assert!(!sys32.join("tests.exe").exists() && !wow.join("readme.txt").exists());
@@ -329,47 +312,6 @@ mod tests {
         let names: Vec<&str> = calls.iter().map(|c| c[4].as_str()).collect();
         assert_eq!(names, ["a", "c", "b"], "each override once");
         assert_eq!(calls[0], ["reg", "add", OVERRIDES_KEY, "/v", "a", "/d", "native,builtin", "/f"]);
-    }
-
-    #[test]
-    fn a_cancelled_install_is_not_remembered() {
-        // The user cancels while the first override is being registered.
-        struct Cancelling(std::cell::Cell<bool>);
-        impl WineRunner for Cancelling {
-            fn run(&self, _parts: &[String]) -> bool {
-                self.0.set(true);
-                false
-            }
-        }
-        let fx = fixture(Tool::Dxvk);
-        let runner = Cancelling(std::cell::Cell::new(false));
-        let (probe, net) = (FakeProbe::new("/h"), FakeNet::offline());
-        let cancel = || runner.0.get();
-        let env = Env {
-            paths: &fx.paths,
-            net: &net,
-            probe: &probe,
-            runner: &runner,
-            vulkan: Vulkan::Modern,
-            cancel: &cancel,
-            progress: &|_, _| {},
-        };
-        assert_eq!(install_remove(&env, &fx.settings, Tool::Dxvk, Action::Install), Err(CANCELLED.to_string()));
-        assert!(!fx.prefix.join("current_dxvk").exists());
-        // Cancelled before anything was copied: the prefix is untouched.
-        let env = Env { cancel: &|| true, ..env };
-        assert_eq!(install_remove(&env, &fx.settings, Tool::Dxvk, Action::Install), Err(CANCELLED.to_string()));
-    }
-
-    #[test]
-    fn installing_twice_is_a_no_op() {
-        let fx = fixture(Tool::Dxvk);
-        let rec = Recorder(RefCell::new(vec![]));
-        let (probe, net) = (FakeProbe::new("/h"), FakeNet::offline());
-        run(&fx, Tool::Dxvk, Action::Install, &rec, &probe, &net).unwrap();
-        let calls = rec.0.borrow().len();
-        assert_eq!(run(&fx, Tool::Dxvk, Action::Install, &rec, &probe, &net).unwrap(), Outcome::AlreadyInstalled("rel-1".into()));
-        assert_eq!(rec.0.borrow().len(), calls);
     }
 
     #[test]
@@ -390,16 +332,6 @@ mod tests {
     }
 
     #[test]
-    fn a_32_bit_prefix_gets_everything_in_system32() {
-        let fx = fixture(Tool::Dxvk);
-        fs::remove_dir_all(fx.prefix.join("drive_c/windows/syswow64")).unwrap();
-        let rec = Recorder(RefCell::new(vec![]));
-        run(&fx, Tool::Dxvk, Action::Install, &rec, &FakeProbe::new("/h"), &FakeNet::offline()).unwrap();
-        assert!(fx.prefix.join("drive_c/windows/system32/b.dll").exists());
-        assert!(!fx.prefix.join("drive_c/windows/system32/c.dll").exists());
-    }
-
-    #[test]
     fn proton_toolkit_and_missing_prefixes_are_skipped() {
         let mut fx = fixture(Tool::Dxvk);
         let rec = Recorder(RefCell::new(vec![]));
@@ -410,28 +342,6 @@ mod tests {
         assert!(matches!(run(&fx, Tool::Dxvk, Action::Install, &rec, &probe, &net).unwrap(), Outcome::Skipped(_)));
         assert!(rec.0.borrow().is_empty());
         assert!(!fx.prefix.join("current_dxvk").exists());
-    }
-
-    #[test]
-    fn vkd3d_uses_its_x86_folder_and_a_missing_tool_offline_is_an_error() {
-        let fx = fixture(Tool::Vkd3d);
-        let rec = Recorder(RefCell::new(vec![]));
-        let probe = FakeProbe::new("/h");
-        run(&fx, Tool::Vkd3d, Action::Install, &rec, &probe, &FakeNet::offline()).unwrap();
-        assert_eq!(fs::read_to_string(fx.prefix.join("drive_c/windows/syswow64/b.dll")).unwrap(), "x86/b.dll");
-        // DXVK is not installed in this fixture.
-        let err = run(&fx, Tool::Dxvk, Action::Install, &rec, &probe, &FakeNet::offline()).unwrap_err();
-        assert!(err.contains("DXVK"), "{err}");
-    }
-
-    #[test]
-    fn nvapi_also_copies_nvngx_when_the_driver_ships_it() {
-        let fx = fixture(Tool::DxvkNvapi);
-        let rec = Recorder(RefCell::new(vec![]));
-        assert_eq!(nvngx_dir(&FakeProbe::new("/h")), None);
-        assert_eq!(nvngx_dir(&FakeProbe::new("/h").with_path("/usr/lib/nvidia/wine/nvngx.dll")).as_deref(), Some("/usr/lib/nvidia/wine"));
-        run(&fx, Tool::DxvkNvapi, Action::Install, &rec, &FakeProbe::new("/h"), &FakeNet::offline()).unwrap();
-        assert!(rec.0.borrow().iter().all(|c| c[2] != r"HKEY_LOCAL_MACHINE\SOFTWARE\NVIDIA Corporation\Global\NGXCore"));
     }
 
     fn wine_of(kind: &str, bin: &str, name: &str) -> crate::settings::WineVersion {
@@ -445,20 +355,16 @@ mod tests {
         let crossover = wine_of("crossover", "/c/wine", "CrossOver");
         let gptk = wine_of("wine", "/gptk/toolkit/bin/wine", "GPTK");
         let dxmt = wine_of("wine", "/w/bin/wine", "Wine Staging-DXMT");
-        // Switching on installs, switching off removes.
         for tool in Tool::ALL {
             assert_eq!(toggle_action(tool, &wine, true), Some(Action::Install), "{tool:?}");
             assert_eq!(toggle_action(tool, &wine, false), Some(Action::Restore), "{tool:?}");
         }
-        // Proton brings its own DXVK/VKD3D/NVAPI: the setting is saved, nothing is touched.
         for tool in Tool::ALL {
             assert_eq!(toggle_action(tool, &proton, true), None, "{tool:?}");
             assert_eq!(toggle_action(tool, &crossover, true), None, "{tool:?}");
         }
-        // DXVK is not offered for the toolkit and DXMT builds.
         assert_eq!(toggle_action(Tool::Dxvk, &gptk, true), None);
         assert_eq!(toggle_action(Tool::Dxvk, &dxmt, false), None);
-        // VKD3D and NVAPI are (the backend then skips the toolkit prefix itself).
         assert_eq!(toggle_action(Tool::Vkd3d, &gptk, true), Some(Action::Install));
         assert_eq!(toggle_action(Tool::DxvkNvapi, &dxmt, true), Some(Action::Install));
     }

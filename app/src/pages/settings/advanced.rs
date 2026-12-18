@@ -1,7 +1,3 @@
-//! Settings → Advanced extras (below the panel's switches): folders, clear
-//! cache, the image cache limit, "copy all settings" and, last, the
-//! graphics card of the interface (Linux, with two cards or more).
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -20,21 +16,17 @@ use crate::ui::fields::{meta_text, select_field};
 
 #[derive(Default)]
 pub struct State {
-    /// What "Clear cache" would remove (measured off the UI thread).
     size: Option<ClearReport>,
     confirm: bool,
     busy: bool,
     notice: Option<(SharedString, bool)>,
     copied: bool,
     limit_open: bool,
-    /// This computer's graphics cards (Linux; detected off the UI thread).
     cards: Option<Vec<Card>>,
-    /// The card saved for the interface (`None`: automatic).
     gpu_saved: Option<Saved>,
     gpu_open: bool,
 }
 
-/// Image cache caps offered (MB; 0 = no cap).
 const IMAGE_CACHE_LIMITS: [u32; 6] = [256, 512, 1024, 2048, 4096, 0];
 
 fn limit_label(mb: u32) -> String {
@@ -128,7 +120,6 @@ impl SettingsPage {
                             false,
                         ));
                         this.advanced.size = Some(ClearReport::default());
-                        // The Epic library cache is rebuilt by its refresh.
                         cx.emit(PageEvent::LibraryChanged);
                     }
                     Err(err) => this.advanced.notice = Some((format!("{err:#}").into(), true)),
@@ -319,7 +310,6 @@ impl SettingsPage {
         }
         let applied = crate::system::interface_gpu::applied();
         let res = match gpu {
-            // Back to the card this run draws with: as it was at start.
             Some(g) if applied.gpu == Some(g) => {
                 interface_gpu::write(&self.ctx.app, Some(Saved { gpu: g, confirmed: !applied.trial, tried: true }))
             }
@@ -341,9 +331,6 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// "Graphics card for the interface": out of the way at the end of the
-    /// page, and only where there is a choice (two cards or more, or one
-    /// saved), since few computers need it.
     fn interface_gpu(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let cards = self.advanced.cards.clone()?;
         let saved_state = self.advanced.gpu_saved;

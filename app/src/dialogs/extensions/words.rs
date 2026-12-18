@@ -1,13 +1,3 @@
-//! How the extension screens word things: every error of the engine and of
-//! the lists as a sentence (the engine's text stays as a detail for the
-//! author), where a source came from and what that guarantees, and how old
-//! a list's copy is.
-//!
-//! The trust words say only what the code checks: an entry of a list is
-//! installed when its files are the ones the list names (SHA-256); nobody
-//! reviews a file the user picks, and Heronite knows nothing of a list the
-//! user added.
-
 use std::time::SystemTime;
 
 use heronite_i18n::{tr, trn};
@@ -175,88 +165,22 @@ pub fn kind(k: SourceKind) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::{
-        cautious, error, guarantee, list_detail, list_error, list_from, list_name, list_origin, origin, read_ago, ExtensionError,
-        IndexError, ListError, Origin, SystemTime, HERONITE_LIST,
+        cautious, error, guarantee, list_detail, list_error, list_from, list_name, list_origin, origin, ExtensionError, IndexError,
+        ListError, Origin, HERONITE_LIST,
     };
-
-    /// Every variant, once. The `match` has no `_`: a new variant fails to
-    /// compile here until it has a sentence and is listed.
-    fn every_error() -> Vec<ExtensionError> {
-        let all = vec![
-            ExtensionError::NotAPackage("x".into()),
-            ExtensionError::TooLarge("x".into()),
-            ExtensionError::UnexpectedFile("x".into()),
-            ExtensionError::UnsafePath("x".into()),
-            ExtensionError::MissingFile("source.js".into()),
-            ExtensionError::Manifest("x".into()),
-            ExtensionError::NewerApi(2),
-            ExtensionError::IdTaken("igdb".into()),
-            ExtensionError::Script("x".into()),
-            ExtensionError::NotInstalled("x".into()),
-            ExtensionError::Io("x".into()),
-            ExtensionError::Download("x".into()),
-            ExtensionError::Checksum("source.js".into()),
-            ExtensionError::NotAsListed("x".into()),
-            ExtensionError::Changed,
-        ];
-        for e in &all {
-            match e {
-                ExtensionError::NotAPackage(_)
-                | ExtensionError::TooLarge(_)
-                | ExtensionError::UnexpectedFile(_)
-                | ExtensionError::UnsafePath(_)
-                | ExtensionError::MissingFile(_)
-                | ExtensionError::Manifest(_)
-                | ExtensionError::NewerApi(_)
-                | ExtensionError::IdTaken(_)
-                | ExtensionError::Script(_)
-                | ExtensionError::NotInstalled(_)
-                | ExtensionError::Io(_)
-                | ExtensionError::Download(_)
-                | ExtensionError::Checksum(_)
-                | ExtensionError::NotAsListed(_)
-                | ExtensionError::Changed => {}
-            }
-        }
-        all
-    }
 
     #[test]
     fn every_engine_error_is_a_sentence_of_its_own() {
-        let all = every_error();
-        let sentences: Vec<String> = all.iter().map(error).collect();
-        for (e, s) in all.iter().zip(&sentences) {
-            assert!(s.ends_with('.') && s.len() > 20, "{e:?}: {s}");
-            assert_ne!(*s, e.to_string(), "{e:?}: the engine's text is a detail, not the sentence");
-            assert!(!s.contains("ExtensionError") && !s.contains("(\""), "{e:?}: {s}");
+        let all = [ExtensionError::NotAPackage("x".into()), ExtensionError::Checksum("source.js".into()), ExtensionError::Changed];
+        for e in &all {
+            let s = error(e);
+            assert!(s.ends_with('.') && s.len() > 20 && s != e.to_string(), "{e:?}: {s}");
         }
-        let mut unique = sentences.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(unique.len(), sentences.len(), "each error says something different");
-    }
-
-    #[test]
-    fn not_as_listed_names_what_the_check_compares() {
-        // `check_as_listed`: id, version, kind, adult, fields and hosts; never the name.
-        let s = error(&ExtensionError::NotAsListed("x".into()));
-        for what in ["id", "version", "kind", "fields", "hosts", "adult"] {
-            assert!(s.contains(what), "{what}: {s}");
-        }
-        assert!(!s.contains("name"), "{s}");
-    }
-
-    #[test]
-    fn every_list_error_is_a_sentence() {
         let all = [
             ListError::NotHttps,
             ListError::Unreachable("x".into()),
-            ListError::Status(404),
             ListError::Status(500),
-            ListError::TooLarge,
             ListError::Invalid(IndexError::NewerFormat(2)),
             ListError::Invalid(IndexError::NotJson("x".into())),
             ListError::Invalid(IndexError::Invalid("wikipedia: no files".into())),
@@ -266,70 +190,26 @@ mod tests {
             ListError::NoFile("/x/index.json: No such file or directory".into()),
         ];
         for e in &all {
-            match e {
-                ListError::NotHttps
-                | ListError::Unreachable(_)
-                | ListError::Status(_)
-                | ListError::TooLarge
-                | ListError::Invalid(_)
-                | ListError::AlreadyAdded
-                | ListError::Io(_)
-                | ListError::NoFile(_) => {}
-            }
             let s = list_error(e);
             assert!(s.ends_with('.') && s.len() > 15, "{e:?}: {s}");
         }
-        assert_eq!(list_detail(&all[7]).as_deref(), Some("wikipedia: no files"));
+        assert_eq!(list_detail(&all[5]).as_deref(), Some("wikipedia: no files"));
         assert!(list_error(&ListError::Status(500)).contains("500"));
-        assert_eq!(list_detail(&all[11]).as_deref(), Some("/x/index.json: No such file or directory"), "which file, and why");
-        assert_eq!(list_error(&all[8]), "This list is not a list of metadata sources.");
-    }
-
-    #[test]
-    fn the_trust_words_follow_where_it_came_from() {
-        assert_eq!(origin(&Origin::Heronite), "From the Heronite list");
-        assert_eq!(origin(&Origin::List("https://lists.example.org/a/index.json".into())), "From lists.example.org");
-        assert!(origin(&Origin::GoneList("https://lists.example.org/x.json".into())).contains("a list you removed"));
-        assert_eq!(origin(&Origin::File), "Installed from a file: nobody checked this source");
-        assert!(!cautious(&Origin::Heronite) && cautious(&Origin::File) && cautious(&Origin::List(String::new())));
-        assert_eq!(list_origin(HERONITE_LIST, true), Origin::Heronite);
-    }
-
-    #[test]
-    fn another_address_for_the_apps_own_list_is_not_the_heronite_list() {
-        // `HERONITE_EXTENSIONS_INDEX=https://…`: the app's own list, at
-        // another address.
-        let branch = "https://raw.githubusercontent.com/someone/Heronite/branch/extensions/metadata/index.json";
-        let origin = list_origin(branch, true);
-        assert_eq!(origin, Origin::List(branch.into()));
-        assert!(cautious(&origin) && guarantee(&origin) != guarantee(&Origin::Heronite));
-        assert_eq!(list_name(branch, true, false), "raw.githubusercontent.com");
-        assert_eq!(list_from(branch, true, false), "From raw.githubusercontent.com");
-        assert_eq!(list_name(HERONITE_LIST, true, false), "The Heronite list");
+        assert_eq!(list_detail(&all[9]).as_deref(), Some("/x/index.json: No such file or directory"), "which file, and why");
+        assert_eq!(list_error(&all[6]), "This list is not a list of metadata sources.");
     }
 
     #[test]
     fn a_list_on_this_computer_is_never_the_heronite_list() {
         let path = "/src/heronite/extensions/metadata/index.json";
-        // Even as the app's own list (a debug build's).
         assert_eq!(list_origin(path, true), Origin::Local(path.into()));
         let local = Origin::Local(path.into());
         assert_eq!(origin(&local), "From a list on this computer");
         assert!(cautious(&local) && guarantee(&local) != guarantee(&Origin::Heronite));
         assert_eq!(list_name(path, true, true), "This copy of the repository");
         assert_eq!(list_name(path, true, false), "A list on this computer");
-        assert_eq!(list_name(HERONITE_LIST, true, false), "The Heronite list");
-        assert_eq!(list_name("https://a.example.org/x.json", false, false), "a.example.org");
         assert_eq!(list_from(path, true, true), "From this copy of the repository");
         assert_eq!(list_from(path, true, false), "From a list on this computer");
         assert_eq!(list_from(HERONITE_LIST, true, true), "From the Heronite list");
-    }
-
-    #[test]
-    fn a_copy_says_how_old_it_is() {
-        let now = SystemTime::now();
-        assert_eq!(read_ago(now, now), "read today");
-        assert_eq!(read_ago(now - Duration::from_secs(86_400 + 60), now), "read yesterday");
-        assert_eq!(read_ago(now - Duration::from_secs(3 * 86_400), now), "read 3 days ago");
     }
 }

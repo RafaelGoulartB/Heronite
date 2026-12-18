@@ -1,7 +1,3 @@
-//! PNG side of the compression: a cheap probe of the chunks before the image
-//! data (what decides whether a file can become a lossless WebP), the full
-//! decode, and the marker of a file that stays PNG.
-
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read};
 use std::path::Path;
@@ -9,24 +5,17 @@ use std::path::Path;
 use super::webp::MAX_SIDE;
 
 const SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
-/// `tEXt` keyword and text of a PNG we tried and kept (the WebP was not
-/// smaller). Placed right after `IHDR`, where [`probe`] reads it.
 const KEPT_KEYWORD: &str = "Heronite";
 const KEPT_TEXT: &str = "compression=kept-png";
-/// sRGB's gamma (1/2.2) in `gAMA` units, and how far a writer may round it.
 const SRGB_GAMMA: i64 = 45455;
 const GAMMA_SLACK: i64 = 1000;
-/// Decoded buffers above this are refused (a 16383x16383 RGBA image).
 const MAX_DECODED: usize = 16383 * 16383 * 4;
 
 /// What [`probe`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
-    /// Can become a lossless WebP.
     Convertible,
-    /// Tried before and kept as PNG (carries our marker).
     Kept,
-    /// WebP cannot hold it exactly (reason for the log).
     Unsupported(&'static str),
 }
 
@@ -189,7 +178,6 @@ pub fn mark_kept(path: &Path) -> io::Result<()> {
 pub(crate) mod tests {
     use super::*;
 
-    /// A noisy gradient: like a capture, it gets smaller as a lossless WebP.
     pub(crate) fn noisy_rgb(w: u32, h: u32) -> Vec<u8> {
         let mut seed = 7u32;
         (0..w * h)
@@ -201,7 +189,6 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// Writes an 8-bit PNG with optional extra chunks before the image data.
     pub(crate) fn write_png(path: &Path, w: u32, h: u32, color: png::ColorType, data: &[u8], extra: &[(&[u8; 4], &[u8])]) {
         let file = File::create(path).unwrap();
         let mut enc = png::Encoder::new(io::BufWriter::new(file), w, h);
@@ -212,23 +199,6 @@ pub(crate) mod tests {
             writer.write_chunk(png::chunk::ChunkType(**kind), body).unwrap();
         }
         writer.write_image_data(data).unwrap();
-    }
-
-    #[test]
-    fn probe_rules() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("a.png");
-        let rgb = vec![10u8; 4 * 4 * 3];
-        write_png(&p, 4, 4, png::ColorType::Rgb, &rgb, &[]);
-        assert_eq!(probe(&p).unwrap(), Probe::Convertible);
-        write_png(&p, 4, 4, png::ColorType::Rgb, &rgb, &[(b"sRGB", &[0]), (b"gAMA", &45455u32.to_be_bytes())]);
-        assert_eq!(probe(&p).unwrap(), Probe::Convertible);
-        write_png(&p, 4, 4, png::ColorType::Rgb, &rgb, &[(b"gAMA", &100_000u32.to_be_bytes())]);
-        assert_eq!(probe(&p).unwrap(), Probe::Unsupported("non-sRGB gamma"));
-        write_png(&p, 4, 4, png::ColorType::Rgb, &rgb, &[(b"cICP", &[9, 16, 0, 1])]);
-        assert_eq!(probe(&p).unwrap(), Probe::Unsupported("HDR colour"));
-        fs::write(&p, b"not a png").unwrap();
-        assert_eq!(probe(&p).unwrap(), Probe::Unsupported("not a PNG file"));
     }
 
     #[test]

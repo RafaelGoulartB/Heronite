@@ -1,6 +1,6 @@
-//! Everything done to an installed ReShade: switch it on and off, update
-//! the DLL or the shaders, add and remove shader sources, import a preset,
-//! remove it all, and take over an install made by hand.
+//! Everything done to an installed ReShade: switch it on and off, update the DLL or the shaders,
+//! add and remove shader sources, import a preset, remove it all, and take over an install made by
+//! hand.
 
 use std::path::{Path, PathBuf};
 
@@ -19,9 +19,8 @@ fn load(paths: &DataPaths, game_id: &str) -> Result<Manifest, String> {
     manifest::load(paths, game_id).ok_or_else(|| "ReShade is not installed for this game".to_string())
 }
 
-/// Renames the DLL: Windows loads any DLL in the game's folder, and under
-/// Proton the DXVK `dxgi` is native already, so only the file name turns
-/// ReShade on or off.
+/// Renames the DLL: Windows loads any DLL in the game's folder, and under Proton the DXVK `dxgi` is
+/// native already, so only the file name turns ReShade on or off.
 pub fn set_enabled(paths: &DataPaths, game_id: &str, on: bool) -> Result<Manifest, String> {
     let mut m = load(paths, game_id)?;
     if m.enabled == on {
@@ -41,19 +40,15 @@ pub fn set_enabled(paths: &DataPaths, game_id: &str, on: bool) -> Result<Manifes
     Ok(m)
 }
 
-/// Replaces only the DLL (and nothing the user set up: INI, preset and
-/// shaders stay). The build stays the one installed.
+/// Replaces only the DLL (and nothing the user set up: INI, preset and shaders stay).
 pub fn update_dll(ops: &Ops, game_id: &str, version: &str) -> Result<Manifest, String> {
     let m = load(ops.paths, game_id)?;
     let addon = m.addon;
     replace_dll(ops, game_id, m, version, addon)
 }
 
-/// Switches to the build with add-on support (`on`) or back to the standard
-/// one, at the installed version. `risk`: the game's, from the overview; the
-/// add-on build is refused for a game with any known anti-cheat. Going back
-/// is refused while an add-on Heronite installed is there (it would stop
-/// loading).
+/// Switches to the build with add-on support (`on`) or back to the standard one, at the installed
+/// version.
 pub fn set_addon(ops: &Ops, game_id: &str, on: bool, risk: &Risk) -> Result<Manifest, String> {
     let m = load(ops.paths, game_id)?;
     if m.addon == on {
@@ -96,12 +91,10 @@ pub(super) fn arch_of(m: &Manifest) -> Result<Arch, String> {
     }
 }
 
-/// A user's shader source: a local folder or a repository address.
 fn is_url(source: &str) -> bool {
     source.starts_with("https://") || source.starts_with("http://")
 }
 
-/// The folder name of an extra source under `Shaders/` and `Textures/`.
 fn source_folder(source: &str) -> String {
     let name = source
         .trim_end_matches(['/', '\\'])
@@ -122,8 +115,6 @@ fn extra_roots(source: &str) -> (String, String) {
     (format!("reshade-shaders/Shaders/{name}"), format!("reshade-shaders/Textures/{name}"))
 }
 
-/// Installs catalog packages and extra sources into an installed ReShade.
-/// `refresh`: download them again (the "Update shaders" button).
 fn add_sources(ops: &Ops, m: &mut Manifest, packages: &[Package], extras: &[String], refresh: bool) -> Result<(), String> {
     let cache = Cache::new(ops.paths);
     let previous = m.clone();
@@ -161,8 +152,6 @@ fn add_sources(ops: &Ops, m: &mut Manifest, packages: &[Package], extras: &[Stri
     })
 }
 
-/// A local folder of shaders: its `Shaders`/`Textures` folders when it has
-/// them, else the whole folder, under `Shaders/<name>`.
 fn copy_folder(folder: &Path, source: &str, previous: Option<&Manifest>, m: &mut Manifest, j: &mut Journal) -> Result<(), String> {
     if !folder.is_dir() {
         return Err(format!("{} is not a folder", folder.display()));
@@ -196,7 +185,6 @@ fn copy_folder(folder: &Path, source: &str, previous: Option<&Manifest>, m: &mut
     Ok(())
 }
 
-/// Files below `dir`, sorted.
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -221,8 +209,8 @@ pub fn add_packages(ops: &Ops, game_id: &str, packages: &[Package]) -> Result<Ma
     Ok(m)
 }
 
-/// Adds a folder or a repository address (`https://github.com/<user>/<repo>`
-/// or the address of a zip).
+/// Adds a folder or a repository address (`https://github.com/<user>/<repo>` or the address of a
+/// zip).
 pub fn add_extra(ops: &Ops, game_id: &str, source: &str) -> Result<Manifest, String> {
     let source = source.trim().trim_end_matches(['/', '\\']).to_string();
     if is_url(&source) {
@@ -234,8 +222,8 @@ pub fn add_extra(ops: &Ops, game_id: &str, source: &str) -> Result<Manifest, Str
     Ok(m)
 }
 
-/// Downloads the packages and repositories again and replaces the files
-/// that are still as installed. `catalog`: today's package list.
+/// Downloads the packages and repositories again and replaces the files that are still as
+/// installed.
 pub fn update_shaders(ops: &Ops, game_id: &str, catalog: &[Package]) -> Result<Manifest, String> {
     let mut m = load(ops.paths, game_id)?;
     let packages: Vec<Package> = catalog.iter().filter(|p| m.packages.contains(&p.name)).cloned().collect();
@@ -251,8 +239,7 @@ pub struct Kept {
     pub files: Vec<String>,
 }
 
-/// Removes the files only `source` brought, when unchanged. Files another
-/// source also brings stay (`ReShade.fxh`), and so do edited ones.
+/// Removes the files only `source` brought, when unchanged.
 pub fn remove_source(paths: &DataPaths, game_id: &str, source: &str) -> Result<(Manifest, Kept), String> {
     let mut m = load(paths, game_id)?;
     let dir = m.dir();
@@ -280,7 +267,6 @@ pub fn remove_source(paths: &DataPaths, game_id: &str, source: &str) -> Result<(
     Ok((m, kept))
 }
 
-/// Deletes empty folders below (and including) `dir`.
 fn remove_empty_dirs(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
@@ -316,19 +302,12 @@ pub struct Removal {
     pub kept: Vec<String>,
     /// Sent to the trash (settings, the preset copy, the log).
     pub trashed: Vec<String>,
-    /// Meant for the trash, which refused them (a drive without one): they
-    /// stay in the game's folder.
+    /// Meant for the trash, which refused them (a drive without one): they stay in the game's
+    /// folder.
     pub not_trashed: Vec<String>,
 }
 
-/// Removes ReShade from the game. `ReShade.ini`, the preset copy and
-/// `ReShade.log` hold the user's settings and go to `discard` (the trash)
-/// first: a trash that refuses them leaves them in place and does not stop
-/// the removal. Then the DLL goes (if that fails, nothing else changed and
-/// ReShade stays installed), then the other files Heronite wrote (when
-/// unchanged), and the manifest last, so a half-removed ReShade is never
-/// put back before a launch. Files another game's ReShade in the same folder
-/// also lists stay.
+/// Removes ReShade from the game.
 pub fn remove(paths: &DataPaths, game_id: &str, discard: &dyn Fn(&Path) -> Result<(), String>) -> Result<Removal, String> {
     let m = load(paths, game_id)?;
     let dir = m.dir();
@@ -375,8 +354,8 @@ pub fn remove(paths: &DataPaths, game_id: &str, discard: &dyn Fn(&Path) -> Resul
     Ok(out)
 }
 
-/// Whether ReShade loads at the next start: its DLL is in place, or the
-/// place is free and the cached copy [`recover`] puts back is there.
+/// Whether ReShade loads at the next start: its DLL is in place, or the place is free and the
+/// cached copy [`recover`] puts back is there.
 pub fn will_load(paths: &DataPaths, m: &Manifest) -> bool {
     match occupant(&m.dir(), &m.proxy) {
         Occupant::ReShade { off, .. } => !off,
@@ -409,9 +388,8 @@ fn api_of_proxy(proxy: &str) -> Option<Api> {
     }
 }
 
-/// Takes over a ReShade installed by hand in `dir` under `proxy`, without
-/// downloading anything: the files there become Heronite's, so switching,
-/// updating and removing work.
+/// Takes over a ReShade installed by hand in `dir` under `proxy`, without downloading anything: the
+/// files there become Heronite's, so switching, updating and removing work.
 pub fn adopt(paths: &DataPaths, game_id: &str, dir: &Path, proxy: &str) -> Result<Manifest, String> {
     let Occupant::ReShade { path, off, version } = occupant(dir, proxy) else {
         return Err(format!("no ReShade DLL named {proxy} in {}", dir.display()));
@@ -478,9 +456,8 @@ pub enum Recovery {
     Lost { version: String, error: Option<String> },
 }
 
-/// Before a launch: puts the DLL back from the cache when it went missing
-/// (a store update or file check removes unknown files). Another program's
-/// DLL in its place switches ReShade off instead.
+/// Before a launch: puts the DLL back from the cache when it went missing (a store update or file
+/// check removes unknown files).
 pub fn recover(paths: &DataPaths, game_id: &str) -> Option<Recovery> {
     let mut m = manifest::load(paths, game_id)?;
     if !m.enabled || !m.dir().is_dir() {

@@ -1,7 +1,3 @@
-//! Turns a validated HUI surface into console rows: what the user can press
-//! becomes a row with a [`RowBinding`], what is only shown (text, charts,
-//! pictures) becomes an info row or a caption.
-
 use std::collections::HashMap;
 
 use gpui_kit::SharedString;
@@ -17,7 +13,6 @@ use crate::ui::hui::image::{resolve, HuiImageSource};
 use crate::ui::hui::pictures::HuiPictures;
 use crate::ui::hui::{ext_icon, surface_title};
 
-/// What activating or editing a row does.
 #[derive(Clone, Debug)]
 pub(super) enum RowBinding {
     Retry,
@@ -48,7 +43,6 @@ pub(super) enum RowBinding {
         label: String,
         current: String,
     },
-    /// A number typed on the keyboard.
     NumberText {
         action: String,
         name: String,
@@ -69,7 +63,6 @@ pub(super) enum RowBinding {
     },
 }
 
-/// The steps of a wizard.
 pub(super) struct Steps {
     pub titles: Vec<String>,
     pub current: usize,
@@ -82,9 +75,7 @@ pub(super) struct Flat {
     pub steps: Option<Steps>,
     /// X: the surface's main action (a wizard's Next).
     pub primary: Option<(String, Json)>,
-    /// Y: its secondary action (a wizard's Back).
     pub secondary: Option<(String, Json)>,
-    /// A wizard: its current step.
     pub wizard: Option<usize>,
     /// The ids of the `Tabs` rows, in order.
     pub tab_rows: Vec<String>,
@@ -524,8 +515,7 @@ fn choice(
     out.push(Row::choice(id.to_owned(), label.to_owned(), labels, idx).enabled(!disabled), Some(binding));
 }
 
-/// A chart as rows: a bar for each point (bar and donut), a sparkline for
-/// each series (line).
+/// A chart as rows: a bar for each point (bar and donut), a sparkline for each series (line).
 fn chart(out: &mut Out, id: &str, kind: ChartKind, title: Option<&str>, series: &[ChartSeries]) {
     out.caption(format!("{id}:title"), title.filter(|t| !t.is_empty()).unwrap_or(tr!("Chart")));
     let top = series.iter().flat_map(|s| s.points.iter().map(|p| p.1)).fold(0.0_f64, f64::max);

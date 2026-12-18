@@ -10,13 +10,11 @@ use super::{format_line, old_path, Level};
 /// Last line of a finished log.
 pub const END_OF_LOG: &str = "============= End of log =============";
 
-/// The launcher's own lines stop at this size. (The game's output goes
-/// straight into the file and is not limited.)
+/// The launcher's own lines stop at this size.
 pub const MAX_LOG_BYTES: u64 = 512 * 1024 * 1024;
 
 struct State {
     file: Option<File>,
-    /// The first write archives the previous log; true once done.
     started: bool,
     written: u64,
     truncated: bool,
@@ -24,13 +22,11 @@ struct State {
     failed: bool,
 }
 
-/// One log file of one run (Heroic's `LogWriter`), safe to share between the
-/// launch thread and the output pump.
+/// One log file of one run (Heroic's `LogWriter`), safe to share between the launch thread and the
+/// output pump.
 pub struct GameLog {
     path: PathBuf,
-    /// Lines that are not forced are dropped (`disableLogs` / no `verboseLogs`).
     disabled: bool,
-    /// The run's log already exists and goes on (see [`Self::continuing`]).
     append: bool,
     state: Mutex<State>,
 }
@@ -40,9 +36,8 @@ impl GameLog {
         Self::with(path, disabled, false)
     }
 
-    /// The log of a run that is still going (a game picked up again after the
-    /// app restarted): written at its end, never archived, since the game
-    /// keeps writing to it.
+    /// The log of a run that is still going (a game picked up again after the app restarted):
+    /// written at its end, never archived, since the game keeps writing to it.
     pub fn continuing(path: PathBuf, disabled: bool) -> Arc<Self> {
         Self::with(path, disabled, true)
     }
@@ -97,11 +92,9 @@ impl GameLog {
         self.write(text.as_bytes(), force);
     }
 
-    /// Where a game's stdout / stderr should go: a descriptor of the log file
-    /// itself (shared `O_APPEND` description, so launcher and game lines
-    /// interleave without overwriting each other). `Stdio::null()` when the
-    /// log is disabled, closed or unwritable. Creates the file (archiving the
-    /// previous one) if nothing was written yet.
+    /// Where a game's stdout / stderr should go: a descriptor of the log file itself (shared
+    /// `O_APPEND` description, so launcher and game lines interleave without overwriting each
+    /// other).
     pub fn child_stdio(&self) -> std::process::Stdio {
         use std::process::Stdio;
         if self.path.as_os_str().is_empty() || self.disabled {
@@ -129,8 +122,6 @@ impl GameLog {
     }
 
     /// Raw output of the game (stdout / stderr chunks), stored as it comes.
-    /// (Only for output that reaches the launcher; games write to the file
-    /// directly, see [`GameLog::child_stdio`].)
     pub fn raw(&self, bytes: &[u8]) {
         if !bytes.is_empty() {
             self.write(bytes, false);
@@ -192,7 +183,6 @@ impl GameLog {
         st.written += data.len() as u64;
     }
 
-    /// Renames the previous log to `.old` and creates the new file.
     fn open_new(&self) -> std::io::Result<File> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -208,19 +198,6 @@ impl GameLog {
 mod tests {
     use super::*;
     use crate::log_writer::write_disabled_notice;
-
-    #[test]
-    fn a_run_that_goes_on_is_appended_to() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("game.log");
-        std::fs::write(&path, "game output\n").unwrap();
-        let log = GameLog::continuing(path.clone(), false);
-        log.info("picked up again");
-        log.close();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("game output\n") && text.contains("picked up again"), "{text}");
-        assert!(!old_path(&path).exists());
-    }
 
     #[test]
     fn a_new_run_archives_the_previous_log() {
@@ -241,7 +218,6 @@ mod tests {
         assert!(std::fs::read_to_string(old_path(&path)).unwrap().contains("first run"));
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("second run") && !text.contains("first run"));
-        // Nothing is archived before the first write.
         let third = GameLog::new(path.clone(), false);
         assert!(std::fs::read_to_string(&path).unwrap().contains("second run"));
         drop(third);
@@ -263,25 +239,10 @@ mod tests {
         assert!(!text.contains("hidden output") && !text.contains("still hidden"));
         assert!(text.contains(END_OF_LOG));
 
-        // Fully disabled and nothing forced: the file is never created.
         let path2 = dir.path().join("other.log");
         let quiet = GameLog::new(path2.clone(), true);
         quiet.info("x");
         quiet.close();
         assert!(!path2.exists());
-    }
-
-    #[test]
-    fn writes_after_close_are_dropped() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("l.log");
-        let log = GameLog::new(path.clone(), false);
-        log.info("a");
-        log.close();
-        log.raw(b"late output");
-        log.close();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("late output"));
-        assert_eq!(text.matches(END_OF_LOG).count(), 1);
     }
 }

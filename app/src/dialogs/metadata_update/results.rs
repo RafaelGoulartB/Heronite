@@ -1,10 +1,3 @@
-//! Step 3, the update: its progress, the results filtered by outcome and the
-//! list of games (a `uniform_list`: only the rows in view are built, so a job
-//! of 2,000 games stays cheap), each with what changed and from where, or
-//! why nothing did; a game sent to review has "Review". Stop and Hide while
-//! it runs; Undo, "Review N…", "Update again" and Done once it ended. A job
-//! waiting behind another says so.
-
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -23,9 +16,7 @@ use crate::ui::controls::{button, button_sm, icon_button_sm, ButtonKind};
 use crate::ui::icon;
 
 const ROW_H: f32 = 48.;
-/// Rows in view before the list scrolls.
 const ROWS: f32 = 7.;
-/// Changed fields shown on a row before "+N".
 const CHIPS: usize = 3;
 
 /// The rows of the filter shown, worked out again only when the job, its
@@ -38,7 +29,6 @@ pub(super) struct Cache {
 }
 
 impl MetadataUpdate {
-    /// The job the step shows is waiting behind another.
     fn waiting(&self, cx: &App) -> bool {
         let p = &self.hub.read(cx).progress;
         self.started.is_some_and(|id| p.job != id && p.queued.iter().any(|q| q.id == id))
@@ -87,11 +77,13 @@ impl MetadataUpdate {
     }
 
     fn cover_of(&mut self, key: &str, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
-        let chain = self.games.covers.get(key)?;
-        self.covers.get_chain(&format!("mu:{key}"), chain, w, h, scale)
+        let chain = self.games.art.cover_by_metadata_key(key);
+        if chain.is_empty() {
+            return None;
+        }
+        self.covers.get_chain(&format!("mu:{key}"), &chain, w, h, scale)
     }
 
-    /// The games the job sent to review, in its order.
     fn review_items(&self, cx: &App) -> Vec<BulkItem> {
         let p = &self.hub.read(cx).progress;
         p.results
@@ -110,7 +102,6 @@ impl MetadataUpdate {
             .collect()
     }
 
-    /// "Review matches" on the job's games sent to review, from `start`.
     fn open_review(&mut self, start: usize, cx: &mut Context<Self>) {
         let games = self.review_items(cx);
         if games.is_empty() {
@@ -179,13 +170,11 @@ impl MetadataUpdate {
         results.into_iter().map(|(row, r)| self.render_row(row, &r, scale, cx)).collect()
     }
 
-    /// Where the game of `key` is among the job's games sent to review.
     fn review_index(&self, key: &str, cx: &App) -> usize {
         let p = &self.hub.read(cx).progress;
         p.results.iter().filter(|r| matches!(r.outcome, GameOutcome::ToReview(_))).position(|r| r.key == key).unwrap_or(0)
     }
 
-    /// The game being fetched, above the list while the job runs.
     fn render_now(&mut self, p: &BulkProgress, window: &Window) -> Option<Div> {
         let title = p.current_title.clone().filter(|_| p.is_running())?;
         let cover = self.now_key(p).and_then(|k| self.cover_of(&k, 26., 35., window.scale_factor()));
@@ -213,8 +202,6 @@ impl MetadataUpdate {
         )
     }
 
-    /// The metadata key of the game being fetched (the progress names it by
-    /// its title only).
     fn now_key(&self, p: &BulkProgress) -> Option<String> {
         let title = p.current_title.as_deref()?;
         let g = self.games.all.iter().find(|g| g.title == title)?;

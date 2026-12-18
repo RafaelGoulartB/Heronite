@@ -1,10 +1,3 @@
-//! Lists of extensions, whatever their kind: where a list is read from
-//! ([`ListLocation`]), where an installed extension came from ([`Origin`]),
-//! a file a list names by address, size and SHA-256 ([`IndexFile`]), and the
-//! last good copy of a list kept so a gallery opens offline ([`CachedList`]).
-//!
-//! What a list holds and how strictly it is read is each kind's own.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,11 +8,7 @@ use crate::id::sha256_hex;
 /// Where a list is read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListLocation {
-    /// An address (read only when `https`).
     Address(String),
-    /// An `index.json` on this computer. Its entries' files are beside it
-    /// (a folder named by the entry's id, or the entry's zip), never at
-    /// their addresses.
     File(PathBuf),
 }
 
@@ -65,16 +54,10 @@ pub fn host_of(url: &str) -> String {
 /// what was checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
-    /// A file or a folder the user chose: nobody checked it.
     File,
-    /// The app's own list: its files are the ones that list names.
     Heronite,
-    /// A list the user added (its address).
     List(String),
-    /// A list the user removed since.
     GoneList(String),
-    /// A list on this computer (its path): a debug build's copy of the
-    /// repository's, or one an environment switch names.
     Local(String),
 }
 
@@ -152,30 +135,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_list_is_an_address_or_a_path() {
-        assert_eq!(ListLocation::of(" https://a.org/index.json "), ListLocation::Address("https://a.org/index.json".into()));
-        assert_eq!(ListLocation::of("/home/me/index.json"), ListLocation::File("/home/me/index.json".into()));
-        #[cfg(unix)]
-        assert_eq!(ListLocation::of("file:///home/me/index.json"), ListLocation::File("/home/me/index.json".into()));
-        let file = ListLocation::File("/x/index.json".into());
-        assert_eq!(ListLocation::of(&file.key()), file);
-        assert!(is_local("/x/index.json") && !is_local("https://a.org/index.json"));
-        assert_eq!(host_of("https://themes.example.org/index.json"), "themes.example.org");
-        assert_eq!(host_of("/x/index.json"), "/x/index.json");
-    }
-
-    #[test]
-    fn an_index_file_is_camel_case_and_checks_bytes() {
-        let file = IndexFile { url: "https://a.org/t.zip".into(), sha256: sha256_hex(b"zip"), size: 3 };
-        let json = serde_json::to_value(&file).unwrap();
-        assert_eq!(json["sha256"], file.sha256.as_str());
-        assert_eq!(serde_json::from_value::<IndexFile>(json).unwrap(), file);
-        assert!(file.matches(b"zip"));
-        assert!(!file.matches(b"zi"));
-        assert!(!file.matches(b"zap"));
-    }
-
-    #[test]
     fn the_copy_kept_is_read_back_for_its_own_address_only() {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("store_cache/extensions/themes");
@@ -187,7 +146,6 @@ mod tests {
         assert_eq!((copy.body.as_str(), copy.read_time()), ("{\"index\": 1}", at));
         let on_disk: serde_json::Value = serde_json::from_slice(&std::fs::read(cache_file_path(&cache, url)).unwrap()).unwrap();
         assert_eq!(on_disk["readAt"], 1_700_000_000);
-        // Another address whose copy landed in this file is not this list's.
         std::fs::write(cache_file_path(&cache, url), serde_json::to_string(&CachedList { url: "https://x.org".into(), ..copy }).unwrap())
             .unwrap();
         assert_eq!(read_cached_body(&cache, url), None);

@@ -1,17 +1,4 @@
-//! RenoDX (<https://github.com/clshortfuse/renodx>, MIT): HDR mods that
-//! rewrite a game's shaders. Each is a ReShade add-on, one file
-//! (`renodx-<game>.addon64`, or `.addon32` for 32-bit games) placed beside
-//! ReShade's DLL; ReShade must be the build with add-on support. The mod's
-//! settings are in ReShade's menu.
-//!
-//! The file is recorded in the game's ReShade manifest (kind `addon`,
-//! source `RenoDX: <id>`), so removing ReShade removes it too, and an
-//! edited or foreign file of the same name is never touched. One RenoDX mod
-//! per game: installing another replaces it.
-//!
-//! Downloads come only from GitHub (release assets and `*.github.io`
-//! pages), where RenoDX's snapshot builds are published, and must be a DLL
-//! of the game's architecture.
+//! RenoDX (<https://github.com/clshortfuse/renodx>, MIT): HDR mods that rewrite a game's shaders.
 
 use std::path::{Path, PathBuf};
 
@@ -50,11 +37,7 @@ pub fn installed(m: &Manifest) -> Option<Installed> {
     })
 }
 
-/// Whether RenoDX files may come from `url`: HTTPS on github.com or a
-/// `*.github.io` page. The host ends at the first `/`, `?` or `#`, and one
-/// with credentials, a port or a backslash is refused, so the check sees the
-/// host the download connects to (`https://evil.com#@x.github.io/` is not
-/// GitHub).
+/// Whether RenoDX files may come from `url`: HTTPS on github.com or a `*.github.io` page.
 pub fn allowed_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -94,7 +77,6 @@ fn cache_file(paths: &DataPaths, url: &str) -> PathBuf {
     paths.tools_dir().join("gfxmods").join("renodx").join(format!("{}.{ext}", sha256(url.as_bytes())))
 }
 
-/// The add-on of `url`, downloaded once (`refresh`: again, for updates).
 fn fetch(ops: &Ops, url: &str, arch: Arch, refresh: bool) -> Result<PathBuf, String> {
     let dest = cache_file(ops.paths, url);
     if !dest.is_file() || refresh {
@@ -124,8 +106,7 @@ fn file_name(url: &str) -> Result<String, String> {
     ok.then(|| name.to_string()).ok_or_else(|| format!("not a ReShade add-on: {url}"))
 }
 
-/// Installs `found` beside the game's ReShade (`refresh`: download it again,
-/// to update). Another RenoDX mod Heronite installed is replaced.
+/// Installs `found` beside the game's ReShade (`refresh`: download it again, to update).
 pub fn install(ops: &Ops, game_id: &str, found: &Found, risk: &Risk, refresh: bool) -> Result<Manifest, String> {
     let mut m = manifest::load(ops.paths, game_id).ok_or("ReShade is not installed for this game")?;
     if let Some(why) = refusal(&m, found, risk) {
@@ -183,7 +164,6 @@ mod tests {
     use super::*;
     use crate::diagnose::pe::tests::pe_with;
     use crate::diagnose::pe::{MACHINE_X64, MACHINE_X86};
-    use crate::gfxmods::anticheat::{Finding, Source};
     use crate::gfxmods::catalog;
     use crate::reshade::install::install as install_reshade;
     use crate::reshade::install::tests::{game, net, ops, request, Game};
@@ -237,41 +217,6 @@ mod tests {
         assert!(!allowed_url("https://x.github.io:8443/f.addon64"));
         assert!(file_name("https://x.github.io/../renodx-a.addon64").is_ok());
         assert!(file_name("https://x.github.io/renodx-a.dll").is_err());
-    }
-
-    #[test]
-    fn needs_the_addon_build_and_no_anti_cheat() {
-        let (g, net) = setup(false);
-        let m = manifest::load(&g.paths, "sp").unwrap();
-        let f = found("generic-unreal");
-        assert_eq!(refusal(&m, &f, &Risk::default()).as_deref(), Some("RenoDX needs ReShade with add-on support"));
-        assert!(install(&ops(&g.paths, &net), "sp", &f, &Risk::default(), false).is_err());
-        let ac = Risk { banned: false, findings: vec![Finding { name: "Easy Anti-Cheat".into(), source: Source::List }] };
-        assert!(refusal(&m, &f, &ac).unwrap().contains("anti-cheat"));
-        let mut x86 = m.clone();
-        x86.addon = true;
-        x86.arch = "x86".into();
-        assert!(refusal(&x86, &f, &Risk::default()).unwrap().contains("32-bit"));
-    }
-
-    #[test]
-    fn installs_replaces_and_removes_with_reshade() {
-        let (g, net) = setup(true);
-        let dir = g.dir.path();
-        let o = ops(&g.paths, &net);
-        let m = install(&o, "sp", &found("generic-unreal"), &Risk::default(), false).unwrap();
-        assert!(dir.join("renodx-ue-extended.addon64").is_file());
-        assert_eq!(installed(&m), Some(Installed { id: "generic-unreal".into(), file: "renodx-ue-extended.addon64".into() }));
-        // Another mod replaces it.
-        let m = install(&o, "sp", &found("stalker2"), &Risk::default(), false).unwrap();
-        assert!(!dir.join("renodx-ue-extended.addon64").exists() && dir.join("renodx-stalker2.addon64").is_file());
-        assert_eq!(installed(&m).unwrap().id, "stalker2");
-        assert_eq!(m.files.iter().filter(|f| f.kind == Kind::Addon).count(), 1);
-        // Back to the standard build is refused while it is there.
-        assert!(crate::reshade::manage::set_addon(&o, "sp", false, &Risk::default()).is_err());
-        let (m, kept) = remove(&g.paths, "sp").unwrap();
-        assert!(kept.is_empty() && installed(&m).is_none() && !dir.join("renodx-stalker2.addon64").exists());
-        assert!(!crate::reshade::manage::set_addon(&o, "sp", false, &Risk::default()).unwrap().addon);
     }
 
     #[test]

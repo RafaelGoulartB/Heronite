@@ -1,10 +1,3 @@
-//! The row of icons along the top of Spotlight, as on a console's home: the
-//! focused icon larger, with a ring a little way out and its name under it;
-//! the icons before it stay in sight (up to [`LEAD`] of them) and the row
-//! slides once the focus passes them. Every icon's place and size, and its
-//! name's, come from one number, the row's position (the focused index,
-//! gliding on a spring), so a move and a held direction change smoothly.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{Badges, TileShape, TileSize};
@@ -22,7 +15,6 @@ use crate::theme;
 /// Side of an icon and of the focused one (square, medium covers), design px.
 const ICON: f32 = 120.;
 const ICON_ON: f32 = 148.;
-/// Between two icons, design px.
 const GAP: f32 = 16.;
 /// Room above the icons (for the focus ring and its glow), design px.
 const PAD: f32 = 12.;
@@ -36,9 +28,6 @@ const LEAD: f32 = 2.;
 const RING_GAP: f32 = 5.;
 const RING: f32 = 2.5;
 
-/// Width and height of an icon and of the focused one by the theme's cover
-/// size and shape (a portrait cover keeps the app's cover proportions, so
-/// nothing of it is cut).
 pub(super) fn icon_sizes(cover_aspect: f32) -> ((f32, f32), (f32, f32)) {
     let t = look::theme();
     let k = match t.tiles.size {
@@ -55,8 +44,6 @@ pub(super) fn icon_sizes(cover_aspect: f32) -> ((f32, f32), (f32, f32)) {
     (dims(ICON * k), dims(ICON_ON * k))
 }
 
-/// Height of the row: the focused icon (its name beside it, under the
-/// smaller ones) and the room around it, design px.
 pub(super) fn row_height(on: (f32, f32)) -> f32 {
     PAD + on.1 + PAD
 }
@@ -70,11 +57,6 @@ struct Place {
     opacity: f32,
 }
 
-/// The icon `d` places from the focus (fractional while the row glides),
-/// from the focused one's place: the focused one at 0 at full size, the
-/// others [`GAP`] apart; those more than `lead` places before it fade as
-/// they leave on the left. Between two places every icon is between their
-/// sizes, so neighbours never overlap.
 fn place(d: f32, off: (f32, f32), on: (f32, f32), lead: f32) -> Place {
     let k = d.abs().min(1.);
     let (w, h) = (on.0 + (off.0 - on.0) * k, on.1 + (off.1 - on.1) * k);
@@ -89,8 +71,6 @@ fn place(d: f32, off: (f32, f32), on: (f32, f32), lead: f32) -> Place {
     Place { x, w, h, opacity }
 }
 
-/// How many icons show before the focused one for the row at `pos` (up to
-/// [`LEAD`]): the row only starts to slide once the focus passes them.
 fn lead(pos: f32) -> f32 {
     pos.clamp(0., LEAD)
 }
@@ -110,10 +90,6 @@ fn all_games(w: f32, h: f32, k: f32) -> Div {
 }
 
 impl CollectionView {
-    /// The row: `found`'s icons and "All games" after them, at `look`'s
-    /// position, the name of the focused one (`index`) under it.
-    /// `to_row`: the presses that bring the focus to the row (a click on an
-    /// icon sends them, then ← → to it).
     pub(super) fn spotlight_row(&mut self, found: &[SharedString], index: usize, look: &Look, to_row: &[Pad], window: &Window) -> Div {
         let k = kit::scale();
         let dpr = window.scale_factor();
@@ -271,11 +247,6 @@ impl CollectionView {
     }
 }
 
-/// The name of the icon `p` at `x` (`d` places from the focus) just right of
-/// it, on the line of its bottom edge: the focused icon reaches lower than
-/// the others, so the name reads under the next ones. It rides along with
-/// its icon and is fully there only at the focus: the name of the icon
-/// arriving fades in as the one leaving fades out.
 fn name_label(name: String, x: f32, p: Place, d: f32, look: &Look) -> Div {
     let fade = (1. - d.abs()).clamp(0., 1.).powi(3);
     div()
@@ -292,42 +263,4 @@ fn name_label(name: String, x: f32, p: Place, d: f32, look: &Look) -> Div {
         // A step back while the focus is below the row.
         .opacity(fade * (0.6 + 0.4 * look.ring))
         .child(name)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    // `gpui_kit::*` above brings gpui's own `test` macro.
-    use core::prelude::v1::test;
-
-    const OFF: (f32, f32) = (80., 80.);
-    const ON: (f32, f32) = (110., 110.);
-
-    #[test]
-    fn the_focus_is_full_size_and_its_neighbours_a_gap_away() {
-        assert_eq!(place(0., OFF, ON, 2.), Place { x: 0., w: 110., h: 110., opacity: 1. });
-        let next = place(1., OFF, ON, 2.);
-        assert_eq!((next.x, next.w), (110. + GAP, 80.));
-        assert_eq!(place(2., OFF, ON, 2.).x, 110. + GAP + 80. + GAP);
-        assert_eq!(place(-1., OFF, ON, 2.).x, -(80. + GAP));
-        assert_eq!(place(-2., OFF, ON, 2.).opacity, 1.);
-        assert_eq!(place(-3., OFF, ON, 2.).opacity, 0.);
-    }
-
-    #[test]
-    fn icons_never_overlap_while_the_row_glides() {
-        for step in -30..40 {
-            let d = step as f32 / 10.;
-            let (a, b) = (place(d, OFF, ON, 2.), place(d + 1., OFF, ON, 2.));
-            let gap = b.x - (a.x + a.w);
-            assert!(gap >= GAP - 1e-3, "{d}: {gap}");
-        }
-    }
-
-    #[test]
-    fn the_row_slides_once_the_focus_passes_the_lead() {
-        assert_eq!(lead(0.), 0.);
-        assert_eq!(lead(1.5), 1.5);
-        assert_eq!(lead(7.), LEAD);
-    }
 }

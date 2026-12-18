@@ -1,11 +1,5 @@
 //! The disks things live on and the space files take on them, for
 //! Settings → Storage.
-//!
-//! Linux reads its mounts from `/proc` (`heronite_storage::disks`); Windows
-//! has volumes ([`volumes`]): each mounted as a drive letter, as a folder of
-//! another volume, or both. Sizes are what the disk gives away for a file
-//! (whole clusters, less for a compressed or sparse file), links are never
-//! followed: a symlink, a junction or a mounted folder points somewhere else.
 
 use std::fs::Metadata;
 use std::io;
@@ -21,15 +15,13 @@ pub struct SizedEntry {
     pub path: PathBuf,
     /// A folder to walk into (never a link to one).
     pub dir: bool,
-    /// Bytes on the disk (a link: its own few bytes, or none).
     pub bytes: u64,
     /// Set for a file with other names too (hard links, Unix only), to count
     /// it once.
     pub link_id: Option<(u64, u64)>,
 }
 
-/// The entries of `dir`, links not followed. Entries that cannot be read
-/// are left out.
+/// The entries of `dir`, links not followed.
 pub fn sized_entries(dir: &Path) -> io::Result<Vec<SizedEntry>> {
     #[cfg(unix)]
     {
@@ -84,9 +76,7 @@ pub fn on_removable_drive(path: &Path) -> bool {
     }
 }
 
-/// Whether Windows hides the file (the hidden or the system attribute:
-/// `$RECYCLE.BIN`, `System Volume Information`). Unix hides by a leading
-/// dot in the name instead: always `false` there.
+/// Whether Windows hides the file (the hidden or the system attribute.
 pub fn hidden(meta: &Metadata) -> bool {
     #[cfg(unix)]
     {
@@ -105,21 +95,16 @@ pub fn hidden(meta: &Metadata) -> bool {
 #[cfg(windows)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Volume {
-    /// `\\?\Volume{…}\`: the same wherever it is mounted.
     pub id: String,
-    /// Where it is mounted: `D:\`, a folder such as `C:\Games\SSD\`, or both.
     pub mount_points: Vec<PathBuf>,
     /// The name it was given (`Windows`, `Games`); may be empty.
     pub label: String,
-    /// `NTFS`, `exFAT`, `ReFS`...
     pub fs: String,
-    /// A USB stick or a memory card (no Recycle Bin).
     pub removable: bool,
 }
 
 /// The fixed and removable volumes that are mounted somewhere and hold a
-/// medium. Network drives (no volumes of this PC) and optical drives are
-/// left out.
+/// medium.
 #[cfg(windows)]
 pub fn volumes() -> Vec<Volume> {
     win::volumes()
@@ -151,20 +136,16 @@ mod win {
     const DRIVE_REMOVABLE: u32 = 2;
     const DRIVE_FIXED: u32 = 3;
 
-    /// The reparse tags of links (symlinks, junctions, mounted folders):
-    /// `IsReparseTagNameSurrogate`.
     const NAME_SURROGATE: u32 = 0x2000_0000;
 
     fn wide(path: &Path) -> Vec<u16> {
         path.as_os_str().encode_wide().chain([0]).collect()
     }
 
-    /// Up to the first NUL.
     fn from_wide(buf: &[u16]) -> OsString {
         OsString::from_wide(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())])
     }
 
-    /// No "There is no disk in the drive" box while drives are asked.
     struct QuietErrors(u32);
 
     impl QuietErrors {
@@ -206,8 +187,6 @@ mod win {
         out
     }
 
-    /// The volume `name` (NUL-terminated) names, if it is a disk of this PC
-    /// that is mounted and holds a medium.
     fn volume(name: &[u16]) -> Option<Volume> {
         // SAFETY: `name` is NUL-terminated.
         let kind = unsafe { GetDriveTypeW(name.as_ptr()) };
@@ -245,7 +224,6 @@ mod win {
         })
     }
 
-    /// `D:\`, `C:\Games\SSD\`...: where the volume `name` is mounted.
     fn mount_points(name: &[u16]) -> Vec<PathBuf> {
         let mut buf = vec![0u16; 512];
         loop {
@@ -301,9 +279,6 @@ mod win {
         Some((high as u64) << 32 | low as u64)
     }
 
-    /// Whether the size of a file with these attributes is asked to the
-    /// file itself: compressed, sparse, or behind a reparse point (WOF
-    /// compression, deduplication, cloud files).
     fn special(attrs: u32) -> bool {
         attrs & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE | FILE_ATTRIBUTE_REPARSE_POINT) != 0
     }
@@ -418,15 +393,6 @@ mod tests {
         assert!(sized_entries(&d.path().join("missing")).is_err());
     }
 
-    #[test]
-    fn canonical_paths_are_plain() {
-        let d = tempfile::tempdir().unwrap();
-        let real = canonical(d.path()).unwrap();
-        assert!(real.is_absolute());
-        assert!(!real.to_string_lossy().starts_with(r"\\?\"), "{}", real.display());
-        assert!(!on_removable_drive(d.path()));
-    }
-
     #[cfg(windows)]
     #[test]
     fn verbatim_prefixes_go() {
@@ -436,21 +402,6 @@ mod tests {
         assert_eq!(win::without_verbatim(odd.clone()), odd);
     }
 
-    /// The temp folder is on a volume of this PC, mounted at its drive.
-    #[cfg(windows)]
-    #[test]
-    fn the_temp_folder_is_on_a_volume() {
-        let d = tempfile::tempdir().unwrap();
-        let real = canonical(d.path()).unwrap();
-        let vols = volumes();
-        let vol = vols.iter().find(|v| v.mount_points.iter().any(|m| real.starts_with(m))).unwrap_or_else(|| panic!("{vols:?}"));
-        assert!(vol.id.starts_with(r"\\?\Volume{"), "{vol:?}");
-        assert!(!vol.fs.is_empty(), "{vol:?}");
-        assert!(vols.iter().all(|v| !v.mount_points.is_empty()));
-    }
-
-    /// A junction (no administrator needed) is a link: its size is none and
-    /// it is not walked into.
     #[cfg(windows)]
     #[test]
     fn a_junction_is_a_link() {

@@ -1,7 +1,3 @@
-//! The Sandbox tab (`heroniteSandbox`, see `heronite_launch::sandbox`): the
-//! switch, what the sandbox shows the game, and the exceptions, each one
-//! saying what it fixes and what it lets through.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -169,8 +165,6 @@ impl SettingsPanel {
         ))))
     }
 
-    /// A switch row of the tab; `risk`: the exception's cost, stronger
-    /// while it is on.
     fn sandbox_switch(
         &self,
         id: &'static str,
@@ -221,7 +215,6 @@ pub(super) fn exception_id(e: Exception) -> &'static str {
     }
 }
 
-/// The sandbox is on but cannot run: the game does not start.
 fn warning(text: &str) -> Div {
     div()
         .flex()

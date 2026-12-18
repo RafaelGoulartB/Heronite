@@ -1,7 +1,3 @@
-//! `CollectionWebImageDialog`: search images (SteamGridDB with an API key,
-//! then the web: DuckDuckGo, Bing, Google) and use one as the game's cover,
-//! background or logo.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,11 +22,8 @@ use crate::ui::fields::{new_input, search_box};
 use crate::ui::icon;
 
 const PAGE_SIZE: usize = 20;
-/// SteamGridDB's images listed before its "Load more": a row, so the web's
-/// results show under them without scrolling.
 const STEAMGRID_PAGE: usize = 6;
 
-/// Where a result comes from: its section of the dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     SteamGrid,
@@ -55,21 +48,16 @@ pub enum ArtEvent {
 pub struct WebImageDialog {
     service: Arc<MetadataService>,
     images: Entity<DialogImages>,
-    /// Where "Turn on" (animated backgrounds) saves the appearance.
     app: heronite_data::AppPaths,
     app_name: String,
     runner: String,
-    /// The game's title and Steam app id: SteamGridDB's art is of the game
-    /// it was matched with while the search is for it.
     title: String,
     steam_app_id: Option<String>,
     kind: ArtKind,
     query: Entity<InputState>,
     transparent: bool,
     results: ArtImages,
-    /// Images listed in each section before its "Load more".
     visible_steamgrid: usize,
-    /// The SteamGridDB style whose images alone are listed; `None`: every style.
     style: Option<String>,
     visible_web: usize,
     selected: Option<(Source, usize)>,
@@ -184,7 +172,6 @@ impl WebImageDialog {
         cx.notify();
     }
 
-    /// A section's images: SteamGridDB's of the style picked, the web's.
     fn images(&self, from: Source) -> Vec<&WebImage> {
         match from {
             Source::SteamGrid => {
@@ -195,7 +182,6 @@ impl WebImageDialog {
         }
     }
 
-    /// Lists SteamGridDB's images of `style` alone (`None`: of every style).
     fn show_style(&mut self, style: Option<String>, cx: &mut Context<Self>) {
         self.style = style;
         self.visible_steamgrid = STEAMGRID_PAGE;
@@ -236,8 +222,6 @@ impl WebImageDialog {
 }
 
 impl WebImageDialog {
-    /// A source's results: its title (when `titled`), its images, and its
-    /// "Load more". `None` when it found nothing.
     fn section(&mut self, from: Source, titled: bool, (tw, th): (f32, f32), cx: &mut Context<Self>) -> Option<Div> {
         let total = self.images(from).len();
         if total == 0 {

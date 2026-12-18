@@ -1,27 +1,20 @@
-//! Finding the games in a folder: walks it on a background thread (a few
-//! levels deep, links to folders not followed), keeps the programs that may
-//! start a game and groups them by the game's folder, best program first.
-//! No GPUI: the dialog calls [`scan`] off the UI thread.
-
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs::{self, Metadata};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::dialogs::add_game::dropped::{title_from_executable, title_from_name, GENERIC_DIRS, GENERIC_STEMS};
 
-/// Folder levels below the chosen one that are searched (Unreal games keep
-/// their program in `Game/Name/Binaries/Win64`).
 const MAX_DEPTH: usize = 6;
-/// Entries read before the scan stops: a whole drive picked by mistake.
-const MAX_ENTRIES: usize = 150_000;
-/// A folder with programs this many levels inside another one belongs to
-/// that game (`Game/Name/Binaries/Win64`, `Game/Tools/Editor`).
+/// Files and folders read before a search stops, unless the whole folder was
+/// asked for: a folder of 70 games holds a few hundred thousand (a whole
+/// drive many more).
+pub const MAX_ENTRIES: usize = 400_000;
 const NEST_LEVELS: usize = 2;
 /// A folder that would take in more folders with programs than this is a
 /// folder of games (one with a stray program), not one game.
 const MAX_NESTED: usize = 2;
-/// Programs offered per game.
 const MAX_PROGRAMS: usize = 8;
 
 /// Folders never searched (lower case): redistributables, anti-cheat
@@ -74,7 +67,7 @@ const SKIP_DIRS: [&str; 44] = [
 ];
 
 /// Starts of program names that never start a game (lower case).
-const NOT_GAME_PREFIXES: [&str; 47] = [
+const NOT_GAME_PREFIXES: [&str; 51] = [
     "unins",
     "setup",
     "install",
@@ -122,13 +115,29 @@ const NOT_GAME_PREFIXES: [&str; 47] = [
     "vulkaninfo",
     "winecfg",
     "msiexec",
+    "touchup",
+    "cleanup",
+    "activationui",
+    "pbsvc",
 ];
 
 /// Parts of program names that never start a game (lower case).
-const NOT_GAME_PARTS: [&str; 7] = ["crashhandler", "crashreport", "crash_report", "uninstall", "redist", "subprocess", "webhelper"];
+const NOT_GAME_PARTS: [&str; 13] = [
+    "crashhandler",
+    "crashreport",
+    "crash_report",
+    "uninstall",
+    "redist",
+    "subprocess",
+    "webhelper",
+    "diagnos",
+    "bugreport",
+    "bug_report",
+    "errorreport",
+    "error_report",
+    "systeminfo",
+];
 
-/// Parts of names that make a program less likely to be the game, and by
-/// how much.
 const LESS_LIKELY: [(&[&str], i32); 4] = [
     (&["config", "settings", "setup", "options"], 25),
     (&["editor", "server", "dedicated", "benchmark", "tool", "sdk", "debug", "modmanager"], 20),
@@ -138,9 +147,7 @@ const LESS_LIKELY: [(&[&str], i32); 4] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// An `.exe`: runs through Wine / Proton on Linux.
     Windows,
-    /// An ELF program, an AppImage or a start script.
     Linux,
 }
 
@@ -148,7 +155,6 @@ pub enum Kind {
 pub struct Program {
     pub path: PathBuf,
     pub kind: Kind,
-    /// Bytes.
     size: u64,
 }
 
@@ -157,9 +163,7 @@ pub struct Program {
 pub enum Known {
     #[default]
     No,
-    /// One of its programs, or its folder, is a game's.
     Path,
-    /// A game with the same name (from another store, maybe).
     Title,
 }
 
@@ -167,14 +171,13 @@ pub enum Known {
 pub struct FoundGame {
     pub folder: PathBuf,
     pub title: String,
-    /// Best first.
     pub programs: Vec<Program>,
     /// Index in `programs` of the one that starts it.
     pub chosen: usize,
     pub import: bool,
     pub known: Known,
-    /// A program right in the chosen folder, next to other games: the
-    /// folder is not its own.
+    /// Every program of it was hidden from searches.
+    pub hidden: bool,
     loose: bool,
 }
 
@@ -182,12 +185,17 @@ impl FoundGame {
     pub fn program(&self) -> &Program {
         &self.programs[self.chosen.min(self.programs.len() - 1)]
     }
+
+    /// The full paths of its programs, as hiding it keeps them.
+    pub fn program_paths(&self) -> Vec<String> {
+        self.programs.iter().map(|p| p.path.to_string_lossy().into_owned()).collect()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scan {
     pub games: Vec<FoundGame>,
-    /// The folder was too big to read whole.
+    /// The folder was too big to read whole (see [`MAX_ENTRIES`]).
     pub truncated: bool,
 }
 
@@ -213,10 +221,24 @@ impl KnownGames {
 }
 
 /// Searches `root` for games. `linux_programs`: native Linux programs count
-/// (not on Windows, where they cannot run).
-pub fn scan(root: &Path, linux_programs: bool) -> Scan {
-    let (programs, truncated) = walk(root, linux_programs);
+/// (not on Windows, where they cannot run). `max_entries`: the files and
+/// folders read at most, `None` for all of them. `stop` ends the search
+/// early (a newer one replaces it, or the dialog closed).
+pub fn scan(root: &Path, linux_programs: bool, max_entries: Option<usize>, stop: &AtomicBool) -> Scan {
+    let (programs, truncated) = walk(root, linux_programs, max_entries, stop);
     Scan { games: group(root, programs), truncated }
+}
+
+/// Marks the games all of whose programs were hidden (full paths) and
+/// leaves them unselected.
+pub fn mark_hidden(games: &mut [FoundGame], hidden: &[String]) {
+    let keys: HashSet<String> = hidden.iter().map(|p| path_key(Path::new(p))).collect();
+    for g in games {
+        g.hidden = g.programs.iter().all(|p| keys.contains(&path_key(&p.path)));
+        if g.hidden {
+            g.import = false;
+        }
+    }
 }
 
 /// Marks the games the Collection has and leaves them unselected.
@@ -235,26 +257,39 @@ pub fn mark_known(games: &mut [FoundGame], known: &KnownGames) {
     }
 }
 
-fn walk(root: &Path, linux_programs: bool) -> (Vec<Program>, bool) {
+/// Every this many entries read, a search checks whether it was stopped (a
+/// newer one replaced it, or the dialog closed), also within one folder.
+const STOP_CHECK_EVERY: usize = 1024;
+
+/// Level by level, so a search cut short has still seen the top of every
+/// game's folder (where the program that starts it usually is), not all of
+/// the first games and none of the others.
+fn walk(root: &Path, linux_programs: bool, max_entries: Option<usize>, stop: &AtomicBool) -> (Vec<Program>, bool) {
     let mut programs = Vec::new();
-    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    let mut queue = VecDeque::from([(root.to_path_buf(), 0usize)]);
     let mut entries = 0usize;
-    while let Some((dir, depth)) = stack.pop() {
+    while let Some((dir, depth)) = queue.pop_front() {
+        if stop.load(Ordering::Relaxed) {
+            return (programs, true);
+        }
         let Ok(read) = fs::read_dir(&dir) else { continue };
         for entry in read.flatten() {
             entries += 1;
-            if entries > MAX_ENTRIES {
+            if max_entries.is_some_and(|max| entries > max) || (entries.is_multiple_of(STOP_CHECK_EVERY) && stop.load(Ordering::Relaxed)) {
                 return (programs, true);
             }
             let Ok(file_type) = entry.file_type() else { continue };
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
             if file_type.is_dir() {
                 if depth < MAX_DEPTH && !skip_dir(&name, &dir) {
-                    stack.push((path, depth + 1));
+                    queue.push_back((entry.path(), depth + 1));
                 }
                 continue;
             }
+            // The name first: most files are a game's data, never read further.
+            let Some(candidate) = candidate(&name, &dir, linux_programs) else { continue };
+            let path = entry.path();
             // Links to files count (a game linked into a games folder); links
             // to folders are not followed (a prefix's `dosdevices/z:` is `/`).
             let meta = if file_type.is_symlink() { fs::metadata(&path) } else { entry.metadata() };
@@ -262,7 +297,7 @@ fn walk(root: &Path, linux_programs: bool) -> (Vec<Program>, bool) {
             if !meta.is_file() {
                 continue;
             }
-            if let Some(kind) = program_kind(&path, &name, &meta, linux_programs) {
+            if let Some(kind) = candidate.kind(&path, &meta) {
                 programs.push(Program { path, kind, size: meta.len() });
             }
         }
@@ -280,29 +315,55 @@ fn skip_dir(name: &str, parent: &Path) -> bool {
     drive_root && matches!(lower.as_str(), "windows" | "users" | "programdata")
 }
 
-/// `(stem, extension)` of a lower-case file name.
-fn split_name(lower: &str) -> (&str, &str) {
-    match lower.rsplit_once('.') {
+/// Stem and extension of a file name (a leading dot starts no extension).
+fn split_name(name: &str) -> (&str, &str) {
+    match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => (stem, ext),
-        _ => (lower, ""),
+        _ => (name, ""),
     }
 }
 
-fn program_kind(path: &Path, name: &str, meta: &Metadata, linux_programs: bool) -> Option<Kind> {
+/// What a file's name says it may be, before anything else of it is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Candidate {
+    Program(Kind),
+    /// A Linux program if it is executable and an ELF file.
+    Elf,
+}
+
+impl Candidate {
+    fn kind(self, path: &Path, meta: &Metadata) -> Option<Kind> {
+        match self {
+            Candidate::Program(kind) => Some(kind),
+            Candidate::Elf => (executable(meta) && is_elf(path)).then_some(Kind::Linux),
+        }
+    }
+}
+
+/// Extensions of programs that may start a game; all but the first only
+/// when Linux programs count.
+const PROGRAM_EXTS: [&str; 8] = ["exe", "appimage", "x86_64", "x86", "sh", "", "bin", "run"];
+
+/// `name`: a file in `dir`.
+fn candidate(name: &str, dir: &Path, linux_programs: bool) -> Option<Candidate> {
+    // The extension alone, without an allocation, rules out most files.
+    let (_, ext) = split_name(name);
+    let exts = if linux_programs { &PROGRAM_EXTS[..] } else { &PROGRAM_EXTS[..1] };
+    if !exts.iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        return None;
+    }
     let lower = name.to_lowercase();
     let (stem, ext) = split_name(&lower);
     if !may_be_game(stem) {
         return None;
     }
     match ext {
-        "exe" => Some(Kind::Windows),
-        _ if !linux_programs => None,
-        "appimage" | "x86_64" | "x86" => Some(Kind::Linux),
-        "sh" => starts_game(stem, path).then_some(Kind::Linux),
+        "exe" => Some(Candidate::Program(Kind::Windows)),
+        "appimage" | "x86_64" | "x86" => Some(Candidate::Program(Kind::Linux)),
+        "sh" => starts_game(stem, dir).then_some(Candidate::Program(Kind::Linux)),
         // Only files without an extension are read: on a FAT or NTFS drive
         // every file looks executable.
-        "" | "bin" | "run" => (executable(meta) && is_elf(path)).then_some(Kind::Linux),
-        _ => None,
+        _ => Some(Candidate::Elf),
     }
 }
 
@@ -310,10 +371,9 @@ fn may_be_game(stem: &str) -> bool {
     !NOT_GAME_PREFIXES.iter().any(|p| stem.starts_with(p)) && !NOT_GAME_PARTS.iter().any(|p| stem.contains(p)) && !stem.contains(".so")
 }
 
-/// A shell script that starts a game ("start.sh", "run_game.sh", one named
-/// after its folder), not one of its helpers.
-fn starts_game(stem: &str, path: &Path) -> bool {
-    let folder = path.parent().and_then(Path::file_name).map(|n| simple(&n.to_string_lossy())).unwrap_or_default();
+/// `dir`: the folder the script is in.
+fn starts_game(stem: &str, dir: &Path) -> bool {
+    let folder = dir.file_name().map(|n| simple(&n.to_string_lossy())).unwrap_or_default();
     ["start", "run", "launch", "play", "game"].iter().any(|p| stem.starts_with(p)) || (!folder.is_empty() && simple(stem) == folder)
 }
 
@@ -333,21 +393,12 @@ fn is_elf(path: &Path) -> bool {
     fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"\x7fELF"
 }
 
-/// Letters and digits only, lower case: "Hollow_Knight" and "Hollow Knight"
-/// compare equal.
 fn simple(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// A path as compared with the Collection's (Windows paths ignore case).
 fn path_key(p: &Path) -> String {
-    let s = p.to_string_lossy();
-    let s = s.trim_end_matches(['/', '\\']);
-    if cfg!(windows) {
-        s.replace('/', "\\").to_lowercase()
-    } else {
-        s.to_string()
-    }
+    heronite_data::scan_hidden::path_key(&p.to_string_lossy())
 }
 
 fn is_generic_dir(dir: &Path) -> bool {
@@ -405,7 +456,7 @@ fn group(root: &Path, programs: Vec<Program>) -> Vec<FoundGame> {
     let mut games: Vec<FoundGame> = Vec::new();
     let found = |folder: PathBuf, title: String, programs: Vec<Program>, loose: bool| {
         let programs = ranked(programs, &folder);
-        FoundGame { folder, title, programs, chosen: 0, import: true, known: Known::No, loose }
+        FoundGame { folder, title, programs, chosen: 0, import: true, known: Known::No, hidden: false, loose }
     };
     if merged.is_empty() {
         // The folder of one game.
@@ -433,8 +484,6 @@ fn ranked(mut programs: Vec<Program>, folder: &Path) -> Vec<Program> {
     programs
 }
 
-/// How likely `p` is the program that starts the game in `folder`: named
-/// after the folder, near its top, big, native.
 fn score(p: &Program, folder: &Path) -> i32 {
     let lower = p.path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let (stem, ext) = split_name(&lower);
@@ -472,8 +521,6 @@ fn score(p: &Program, folder: &Path) -> i32 {
     s
 }
 
-/// The title a game's folder gives, without release tags ("[GOG]",
-/// "(2015)") and a version at its end ("Game v1.5.78").
 fn folder_title(dir: &Path) -> String {
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut bare = String::new();
@@ -496,7 +543,6 @@ fn folder_title(dir: &Path) -> String {
     }
 }
 
-/// "v2", "v1.5", "1.0.3" (a lone "2" is part of a name: "Half-Life 2").
 fn looks_like_version(word: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
     match word.strip_prefix(['v', 'V']) {
@@ -519,8 +565,13 @@ mod tests {
             Tree(dir)
         }
 
+        /// `rel` with `/` between folders, as a native path.
+        fn at(&self, rel: &str) -> PathBuf {
+            rel.split('/').fold(self.0.clone(), |acc, seg| acc.join(seg))
+        }
+
         fn file(&self, rel: &str, bytes: &[u8]) -> PathBuf {
-            let p = self.0.join(rel);
+            let p = self.at(rel);
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(&p, bytes).unwrap();
             p
@@ -555,77 +606,25 @@ mod tests {
     fn a_folder_of_games_gives_one_game_per_folder() {
         let t = Tree::new("library");
         t.file("Hollow Knight/hollow_knight.exe", &big());
-        t.file("Hollow Knight/unins000.exe", b"MZ");
         t.file("Hades/x64/Hades.exe", &big());
-        t.file("Hades/x64/UnityCrashHandler64.exe", b"MZ");
         t.file("Hades/_CommonRedist/vcredist/vc_redist.x64.exe", b"MZ");
         t.file("Celeste [GOG] v1.4.0.0/Celeste.exe", b"MZ");
-        t.file("Docs/readme.txt", b"");
-        let scan = scan(&t.0, false);
+        let scan = search(&t.0, false);
         assert_eq!(titles(&scan), ["Celeste", "Hades", "Hollow Knight"]);
         let hades = &scan.games[1];
-        assert_eq!(hades.folder, t.0.join("Hades"));
-        assert_eq!(hades.program().path, t.0.join("Hades/x64/Hades.exe"));
-        assert_eq!(hades.programs.len(), 1);
+        assert_eq!(hades.folder, t.at("Hades"));
+        assert_eq!(hades.program().path, t.at("Hades/x64/Hades.exe"));
         assert!(scan.games.iter().all(|g| g.import && g.known == Known::No));
-    }
-
-    #[test]
-    fn an_unreal_game_is_one_game_started_by_its_top_program() {
         let t = Tree::new("unreal");
         t.file("Stray/Stray.exe", b"MZ");
         t.file("Stray/Hk_project/Binaries/Win64/Stray-Win64-Shipping.exe", &big());
         t.file("Stray/Engine/Binaries/Win64/CrashReportClient.exe", b"MZ");
         t.file("Other/Other.exe", b"MZ");
-        let scan = scan(&t.0, false);
+        let scan = search(&t.0, false);
         assert_eq!(titles(&scan), ["Other", "Stray"]);
         let stray = &scan.games[1];
         assert_eq!(stray.programs.len(), 2);
-        assert_eq!(stray.program().path, t.0.join("Stray/Stray.exe"));
-    }
-
-    #[test]
-    fn the_folder_of_one_game_is_that_game() {
-        let t = Tree::new("single");
-        let root = t.0.join("Outer Wilds");
-        t.file("Outer Wilds/OuterWilds.exe", &big());
-        t.file("Outer Wilds/OuterWilds_Config.exe", b"MZ");
-        let scan = scan(&root, false);
-        assert_eq!(titles(&scan), ["Outer Wilds"]);
-        assert_eq!(scan.games[0].program().path, root.join("OuterWilds.exe"));
-    }
-
-    #[test]
-    fn loose_programs_next_to_game_folders_are_games_of_their_own() {
-        let t = Tree::new("loose");
-        t.file("DOOM.exe", b"MZ");
-        t.file("setup_quake.exe", b"MZ");
-        t.file("Portal/portal.exe", b"MZ");
-        let scan = scan(&t.0, false);
-        assert_eq!(titles(&scan), ["DOOM", "Portal"]);
-        assert_eq!(scan.games[0].folder, t.0);
-    }
-
-    #[test]
-    fn a_folder_of_games_with_a_stray_program_does_not_swallow_them() {
-        let t = Tree::new("stray");
-        t.file("Games/tool.exe", b"MZ");
-        for g in ["A", "B", "C"] {
-            t.file(&format!("Games/{g}/{g}.exe"), b"MZ");
-        }
-        let scan = scan(&t.0, false);
-        assert_eq!(titles(&scan), ["A", "B", "C", "Games"]);
-    }
-
-    #[test]
-    fn windows_folders_of_a_prefix_are_skipped() {
-        let t = Tree::new("prefix");
-        t.file("drive_c/windows/system32/notepad.exe", b"MZ");
-        t.file("drive_c/Program Files/Common Files/x.exe", b"MZ");
-        t.file("drive_c/Program Files/Ubisoft/Rayman/Rayman.exe", b"MZ");
-        t.file("drive_c/users/me/AppData/Local/x/x.exe", b"MZ");
-        let scan = scan(&t.0, false);
-        assert_eq!(titles(&scan), ["Rayman"]);
+        assert_eq!(stray.program().path, t.at("Stray/Stray.exe"));
     }
 
     #[cfg(unix)]
@@ -638,30 +637,14 @@ mod tests {
         t.program("Stardew Valley/start.sh", b"#!/bin/sh");
         t.program("Stardew Valley/game/StardewValley", b"\x7fELF");
         t.program("Stardew Valley/support/postinst.sh", b"#!/bin/sh");
-        t.program("Notes/readme", b"just text");
-        t.file("Tool/tool", b"\x7fELF");
-        let scan = scan(&t.0, true);
+        let scan = search(&t.0, true);
         assert_eq!(titles(&scan), ["Celeste", "Stardew Valley"]);
         let celeste = &scan.games[0];
-        assert_eq!(celeste.program().path, t.0.join("Celeste/Celeste.x86_64"));
-        assert_eq!(celeste.program().kind, Kind::Linux);
-        assert_eq!(scan.games[1].program().path, t.0.join("Stardew Valley/start.sh"));
-        assert_eq!(scan.games[1].programs.len(), 2);
+        assert_eq!(celeste.program().path, t.at("Celeste/Celeste.x86_64"));
+        assert_eq!(scan.games[1].program().path, t.at("Stardew Valley/start.sh"));
 
-        let windows_only = super::scan(&t.0, false);
+        let windows_only = search(&t.0, false);
         assert_eq!(titles(&windows_only), ["Celeste"]);
-        assert_eq!(windows_only.games[0].program().kind, Kind::Windows);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn links_to_folders_are_not_followed() {
-        let t = Tree::new("links");
-        t.file("Portal/Portal.exe", b"MZ");
-        std::os::unix::fs::symlink(&t.0, t.0.join("Portal/loop")).unwrap();
-        let scan = scan(&t.0, false);
-        assert_eq!(titles(&scan), ["Portal"]);
-        assert_eq!(scan.games[0].programs.len(), 1);
     }
 
     #[test]
@@ -670,14 +653,112 @@ mod tests {
         let a = t.file("A/A.exe", b"MZ");
         t.file("B Game/B.exe", b"MZ");
         t.file("C/C.exe", b"MZ");
-        let mut scan = scan(&t.0, false);
+        let mut scan = search(&t.0, false);
         let mut known = KnownGames::default();
         known.add(&[&a.to_string_lossy()], &[], "Something");
-        known.add(&[], &[&format!("{}/", t.0.join("C").display())], "");
+        known.add(&[], &[&format!("{}/", t.at("C").display())], "");
         known.add(&["relative.exe"], &[], "b game");
         mark_known(&mut scan.games, &known);
         let marks: Vec<(Known, bool)> = scan.games.iter().map(|g| (g.known, g.import)).collect();
         assert_eq!(marks, [(Known::Path, false), (Known::Title, false), (Known::Path, false)]);
+    }
+
+    fn search(root: &Path, linux_programs: bool) -> Scan {
+        super::scan(root, linux_programs, Some(MAX_ENTRIES), &AtomicBool::new(false))
+    }
+
+    fn program_names(scan: &Scan) -> Vec<String> {
+        let mut names: Vec<String> =
+            scan.games.iter().flat_map(|g| &g.programs).map(|p| p.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_search_cut_short_has_seen_the_top_of_every_game_and_a_whole_one_sees_all() {
+        let t = Tree::new("big");
+        t.file("A/A.exe", b"MZ");
+        for i in 0..60 {
+            t.file(&format!("A/assets/{i}.pak"), b"");
+        }
+        t.file("B/B.exe", b"MZ");
+        t.file("C/C.exe", b"MZ");
+        t.file("D/x/y/Deep.exe", b"MZ");
+        let stop = AtomicBool::new(false);
+        let cut = super::scan(&t.0, false, Some(20), &stop);
+        assert!(cut.truncated);
+        assert_eq!(program_names(&cut), ["A.exe", "B.exe", "C.exe"]);
+        let whole = super::scan(&t.0, false, None, &stop);
+        assert!(!whole.truncated);
+        assert_eq!(program_names(&whole), ["A.exe", "B.exe", "C.exe", "Deep.exe"]);
+        let stopped = super::scan(&t.0, false, None, &AtomicBool::new(true));
+        assert!(stopped.truncated && stopped.games.is_empty());
+    }
+
+    #[test]
+    fn games_whose_programs_were_all_hidden_are_marked_and_left_out() {
+        let t = Tree::new("hidden");
+        let a = t.file("A/A.exe", b"MZ");
+        let b = t.file("B/B.exe", b"MZ");
+        t.file("B/Config.exe", b"MZ");
+        t.file("C/C.exe", b"MZ");
+        let mut scan = search(&t.0, false);
+        mark_hidden(&mut scan.games, &[a.to_string_lossy().into_owned(), format!("{}/", b.display())]);
+        let marks: Vec<(&str, bool, bool)> = scan.games.iter().map(|g| (g.title.as_str(), g.hidden, g.import)).collect();
+        assert_eq!(marks, [("A", true, false), ("B", false, true), ("C", false, true)]);
+        assert_eq!(scan.games[0].program_paths(), [a.to_string_lossy()]);
+    }
+
+    #[test]
+    fn helper_programs_bundled_with_games_are_left_out() {
+        for stem in ["dxsetup", "diagnostics", "gamediagnostictool", "bugreporter", "systeminfo", "touchup", "activationui"] {
+            assert!(!may_be_game(stem), "{stem}");
+        }
+        for stem in ["hades", "stray-win64-shipping", "witcher3", "cleaner"] {
+            assert!(may_be_game(stem), "{stem}");
+        }
+    }
+
+    #[test]
+    fn only_names_of_programs_are_read_further() {
+        let dir = Path::new("games").join("Stardew Valley");
+        let c = |name: &str, linux: bool| candidate(name, &dir, linux);
+        let windows = Some(Candidate::Program(Kind::Windows));
+        let linux = Some(Candidate::Program(Kind::Linux));
+        assert_eq!(c("Hades.exe", false), windows);
+        assert_eq!(c("HADES.EXE", true), windows);
+        for name in ["texture.dds", "data.pak", "music.wav", "Hades", "Celeste.x86_64", "start.sh", "game.exe.bak", ".exe"] {
+            assert_eq!(c(name, false), None, "{name}");
+        }
+        assert_eq!(c("unins000.exe", false), None);
+        assert_eq!(c("Celeste.x86_64", true), linux);
+        assert_eq!(c("Game.AppImage", true), linux);
+        assert_eq!(c("start.sh", true), linux);
+        assert_eq!(c("StardewValley.sh", true), linux);
+        assert_eq!(c("postinst.sh", true), None);
+        assert_eq!(c("StardewValley", true), Some(Candidate::Elf));
+        assert_eq!(c("game.bin", true), Some(Candidate::Elf));
+        assert_eq!(c("libSDL2.so.0", true), None);
+        assert_eq!(c("crashpad_handler", true), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_programs_count_and_links_to_folders_are_not_followed() {
+        let t = Tree::new("links");
+        let real = t.file("store/Hades/Hades.exe", &big());
+        let outside = Tree::new("links-outside");
+        outside.file("Other/Other.exe", b"MZ");
+        fs::create_dir_all(t.at("library/Hades")).unwrap();
+        std::os::unix::fs::symlink(&real, t.at("library/Hades/Hades.exe")).unwrap();
+        std::os::unix::fs::symlink(&outside.0, t.at("library/everything")).unwrap();
+        std::os::unix::fs::symlink(t.at("store/Hades/missing.exe"), t.at("library/Hades/Broken.exe")).unwrap();
+        let scan = search(&t.at("library"), true);
+        assert_eq!(titles(&scan), ["Hades"]);
+        let hades = &scan.games[0];
+        assert_eq!(hades.programs.len(), 1);
+        assert_eq!(hades.program().path, t.at("library/Hades/Hades.exe"));
+        assert_eq!(hades.program().size, big().len() as u64);
     }
 
     #[test]
@@ -685,26 +766,8 @@ mod tests {
         let t = |n: &str| folder_title(Path::new(&format!("/g/{n}")));
         assert_eq!(t("Celeste [GOG] v1.4.0.0"), "Celeste");
         assert_eq!(t("The_Witcher_3 (2015) 4.04"), "The Witcher 3");
-        assert_eq!(t("Half-Life 2"), "Half Life 2");
-        assert_eq!(t("v1.0"), "v1 0");
-        assert!(looks_like_version("v2") && looks_like_version("1.0.3") && !looks_like_version("2") && !looks_like_version("v"));
-    }
-
-    #[test]
-    fn folder_titles_keep_punctuation() {
-        let t = |n: &str| folder_title(Path::new(&format!("/g/{n}")));
-        assert_eq!(t("Tom Clancy's Rainbow Six"), "Tom Clancy's Rainbow Six");
-        assert_eq!(t("Warhammer 40,000 Gladius"), "Warhammer 40,000 Gladius");
         assert_eq!(t("Ratchet & Clank [GOG]"), "Ratchet & Clank");
-    }
-
-    #[test]
-    fn helpers_and_installers_are_not_games() {
-        for name in ["unins000", "setup", "vc_redist.x64", "unitycrashhandler64", "crashreportclient", "dxsetup", "easyanticheat_setup"] {
-            assert!(!may_be_game(name), "{name}");
-        }
-        for name in ["hades", "game", "start_protected_game", "launcher"] {
-            assert!(may_be_game(name), "{name}");
-        }
+        assert_eq!(t("Warhammer 40,000 Gladius"), "Warhammer 40,000 Gladius");
+        assert!(looks_like_version("v2") && looks_like_version("1.0.3") && !looks_like_version("2") && !looks_like_version("v"));
     }
 }

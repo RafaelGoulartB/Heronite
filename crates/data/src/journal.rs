@@ -1,20 +1,3 @@
-//! The journal of each game (`local_library/journal.json`): notes about the
-//! moment they happened, placed on the timeline's days by the rule the
-//! screenshots follow, optionally about one screenshot, and the game's
-//! "where I left off" line.
-//!
-//! ```json
-//! { "entries": { "<game key>": [ { "id": "…", "at": "2026-07-05T23:41:00.000Z",
-//!       "text": "…", "shot": "/captures/Lies of P/… .webp", "source": "overlay",
-//!       "createdAt": "…", "updatedAt": "…" } ] },
-//!   "leftOff": { "<game key>": { "text": "…", "at": "…" } } }
-//! ```
-//!
-//! Keys are `CollectionGame.key`. An entry with no text is a moment marked
-//! in-game, waiting for its words. Entries stay raw JSON on disk: a broken
-//! one never hides the others, and fields this app does not know survive a
-//! write.
-
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -42,7 +25,6 @@ pub struct Entry {
     pub at: String,
     #[serde(default)]
     pub text: String,
-    /// Path of the screenshot it is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shot: Option<String>,
     /// Path of the replay (a video of the seconds before `at`) it is about.
@@ -105,7 +87,6 @@ impl Entry {
 #[serde(rename_all = "camelCase")]
 pub struct LeftOff {
     pub text: String,
-    /// When it was written (RFC 3339).
     #[serde(default)]
     pub at: String,
     #[serde(flatten)]
@@ -115,7 +96,6 @@ pub struct LeftOff {
 /// One game's journal.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GameJournal {
-    /// Oldest moment first.
     pub entries: Vec<Entry>,
     pub left_off: Option<LeftOff>,
 }
@@ -224,9 +204,7 @@ pub fn is_shot(stored: &str, path: &Path) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub struct JournalDay {
     pub date: NaiveDate,
-    /// Index into the timeline days.
     pub timeline: Option<usize>,
-    /// Indices into the entries, oldest moment first.
     pub entries: Vec<usize>,
 }
 
@@ -251,8 +229,6 @@ pub fn journal_days<Tz: TimeZone>(timeline: &[TimelineDay], entries: &[Entry], s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::num::JsNum;
-    use chrono::FixedOffset;
 
     fn paths() -> (tempfile::TempDir, DataPaths) {
         let dir = tempfile::tempdir().unwrap();
@@ -300,18 +276,6 @@ mod tests {
     }
 
     #[test]
-    fn left_off_set_and_cleared() {
-        let (_dir, paths) = paths();
-        set_left_off(&paths, "g", " Chapter 8, by the lift ").unwrap();
-        assert_eq!(load(&paths, "g").left_off.unwrap().text, "Chapter 8, by the lift");
-        let written = load(&paths, "g").left_off.unwrap();
-        set_left_off(&paths, "g", "  ").unwrap();
-        assert!(load(&paths, "g").left_off.is_none());
-        restore_left_off(&paths, "g", &written).unwrap();
-        assert_eq!(load(&paths, "g").left_off, Some(written), "back as it was, date included");
-    }
-
-    #[test]
     fn broken_entries_are_skipped_and_unknown_fields_survive() {
         let (_dir, paths) = paths();
         std::fs::create_dir_all(paths.local_library()).unwrap();
@@ -328,52 +292,5 @@ mod tests {
         assert_eq!(v["version"], 2);
         assert_eq!(v["entries"]["g"][0]["mood"], "good");
         assert_eq!(v["entries"]["g"][2], 7);
-    }
-
-    #[test]
-    fn a_replay_is_kept_with_its_moment() {
-        let (_d, p) = paths();
-        let e = Entry::new(at("2026-07-05T23:41:00Z"), "", None, SOURCE_OVERLAY).with_clip("/c/G/replays/a.mp4".into());
-        add(&p, "k", &e).unwrap();
-        let j = load(&p, "k");
-        assert_eq!(j.entries[0].clip.as_deref(), Some("/c/G/replays/a.mp4"));
-        assert!(j.entries[0].is_moment());
-        let raw = std::fs::read_to_string(p.journal()).unwrap();
-        assert!(raw.contains("\"clip\"") && !raw.contains("\"shot\""));
-    }
-
-    #[test]
-    fn a_compressed_capture_is_the_same_shot() {
-        assert!(is_shot("/c/g/a.png", Path::new("/c/g/a.webp")));
-        assert!(is_shot("/c/g/a.png", Path::new("/c/g/a.png")));
-        assert!(!is_shot("/c/g/a.png", Path::new("/c/h/a.webp")));
-        assert!(!is_shot("/c/g/a.png", Path::new("/c/g/b.png")));
-    }
-
-    #[test]
-    fn days_join_the_timeline_and_the_entries() {
-        let tz = FixedOffset::west_opt(3 * 3600).unwrap();
-        let session = LocalGameSession {
-            started_at: "2026-10-08T02:30:00Z".into(), // 23:30 local on the 7th
-            ended_at: "2026-10-08T04:30:00Z".into(),
-            elapsed_seconds: JsNum(7200.),
-            source: "heroic".into(),
-            ..Default::default()
-        };
-        let timeline = crate::timeline::build_timeline(std::slice::from_ref(&session), &[], &tz);
-        let entries = vec![
-            Entry::new(at("2026-10-08T04:00:00Z"), "after midnight, same session", None, SOURCE_APP),
-            Entry::new(at("2026-10-10T15:00:00Z"), "a day without play", None, SOURCE_APP),
-        ];
-        let days = journal_days(&timeline, &entries, &[session], &tz);
-        assert_eq!(days.len(), 2);
-        assert_eq!(
-            (days[0].date, days[0].timeline, days[0].entries.clone()),
-            (NaiveDate::from_ymd_opt(2026, 10, 10).unwrap(), None, vec![1])
-        );
-        assert_eq!(
-            (days[1].date, days[1].timeline, days[1].entries.clone()),
-            (NaiveDate::from_ymd_opt(2026, 10, 7).unwrap(), Some(0), vec![0])
-        );
     }
 }

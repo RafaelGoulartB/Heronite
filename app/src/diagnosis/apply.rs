@@ -1,5 +1,3 @@
-//! Applying a fix of the launch diagnosis.
-
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -15,11 +13,7 @@ use super::Report;
 /// How long the wineserver may take to end.
 const WINESERVER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Applies `fix` to the game of `report`. `pid` gets the process group of
-/// what runs for it (winetricks), which a cancel signals; `stop` set by the
-/// cancel keeps the next component from starting. The output goes to
-/// `line`. [`Fix::Terminal`] and [`Fix::Repair`] are the UI's (a copy to the
-/// clipboard, the store's verify).
+/// Applies `fix` to the game of `report`.
 pub fn apply(
     paths: &DataPaths,
     report: &Report,

@@ -1,8 +1,3 @@
-//! Power in the console menu: suspend, restart or shut down the computer
-//! from the couch, log out (back to the login screen, to switch to another
-//! user), or quit Heronite. Restart, shut down and log out ask first, naming
-//! the games that would close (see `system::power`).
-
 use gpui_kit::*;
 use heronite_i18n::{tr, trc};
 
@@ -14,14 +9,17 @@ use crate::system::power::{self, PowerAction};
 
 impl CollectionView {
     pub(super) fn console_power_menu(&mut self, cx: &mut Context<Self>) {
-        let rows = vec![
+        let mut rows = vec![
             Row::action("suspend", tr!("Suspend")).icon(Icon::Moon),
             Row::action("reboot", tr!("Restart")).icon(Icon::Replay),
             Row::action("poweroff", tr!("Shut down")).icon(Icon::PowerSettingsNew),
             Row::action("logout", trc!("session", "Log out")).icon(Icon::Logout),
-            Row::action("quit", tr!("Quit Heronite")).icon(Icon::Close),
         ];
-        let sheet = cx.new(|_| Sheet::new(tr!("Power"), None, rows));
+        if crate::system::has_tray(cx) {
+            rows.push(Row::action("tray", tr!("Keep running in tray")).icon(Icon::VisibilityOff));
+        }
+        rows.push(Row::action("quit", tr!("Quit Heronite")).icon(Icon::Close));
+        let sheet = cx.new(|_| Sheet::new(tr!("Power & exit"), None, rows));
         let sub = cx.subscribe(&sheet, |this, _, ev: &SheetEvent, cx| {
             let SheetEvent::Activate(id) = ev;
             this.close_console_overlay(cx);
@@ -30,6 +28,7 @@ impl CollectionView {
                 "reboot" => this.confirm_power(PowerAction::Reboot, cx),
                 "poweroff" => this.confirm_power(PowerAction::PowerOff, cx),
                 "logout" => this.confirm_power(PowerAction::LogOut, cx),
+                "tray" => crate::system::keep_in_tray(cx),
                 // Asks first when games run; not while this view is updating.
                 "quit" => cx.defer(crate::system::request_quit),
                 _ => {}
@@ -50,8 +49,6 @@ impl CollectionView {
     }
 
     /// "Restart the computer?" / "Shut down the computer?" / "Log out?".
-    /// Cancel comes first and has the focus, so pressing A twice does not
-    /// shut down.
     fn confirm_power(&mut self, action: PowerAction, cx: &mut Context<Self>) {
         let (title, yes, icon) = match action {
             PowerAction::Reboot => (tr!("Restart the computer?"), tr!("Restart"), Icon::PowerSettingsNew),

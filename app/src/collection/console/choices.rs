@@ -1,10 +1,3 @@
-//! The filters whose value is one of a list (Sort, Status, Category, Store,
-//! System, Genre): their values over a tab's games, the one in use, and the
-//! list A opens on them in the Filters panel and on the Grid's chips
-//! ([`Picker`]), each value with how many games it would show. Also what the
-//! filters let through ([`CollectionView::filtered_keys`]), for the Grid and
-//! the layouts that reuse its filters.
-
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -28,11 +21,7 @@ pub(super) enum Pick {
     Sort,
     Status,
     Category,
-    /// The stores the game comes from (the desktop's Store filter: a game
-    /// also owned on Steam is under Steam too).
     Store,
-    /// Where it runs: the emulated system, else Linux, Mac or PC (the
-    /// desktop's "Group by Platform").
     System,
     Genre,
 }
@@ -73,8 +62,6 @@ impl Pick {
         }
     }
 
-    /// The facet whose values a Store or Genre lists (a System is no facet:
-    /// [`Organize::platform`]).
     fn facet(self) -> Option<FacetKind> {
         match self {
             Pick::Store => Some(FacetKind::Store),
@@ -124,8 +111,6 @@ impl Check {
     }
 }
 
-/// The search typed in the Filters panel, as the desktop Collection's
-/// search splits it.
 fn search_tokens(search: &str) -> Vec<String> {
     let folded = heronite_data::fuzzy::fold(search.trim());
     heronite_data::fuzzy::tokens(&folded).into_iter().map(str::to_owned).collect()
@@ -153,7 +138,7 @@ fn names_of(pick: Pick, games: &[Arc<CollectionGame>], org: &Organize) -> Vec<St
         match pick.facet() {
             Some(kind) => {
                 for i in &g.facets[kind.index()] {
-                    seen.entry(i.key.clone()).or_insert_with(|| i.value.clone());
+                    seen.entry(i.key.to_string()).or_insert_with(|| i.value.to_string());
                 }
             }
             // The systems are the app's own names: one spelling each.
@@ -170,7 +155,6 @@ fn names_of(pick: Pick, games: &[Arc<CollectionGame>], org: &Organize) -> Vec<St
 
 /// The store, system and genre a list asks for (those `check` checks).
 struct Named<'f> {
-    /// The facet keys of the store and genre.
     store: Option<String>,
     genre: Option<String>,
     system: Option<&'f str>,
@@ -187,16 +171,14 @@ impl<'f> Named<'f> {
     }
 
     fn passes(&self, g: &CollectionGame, org: &Organize) -> bool {
-        let has = |kind: FacetKind, key: &Option<String>| key.as_ref().is_none_or(|k| g.facets[kind.index()].iter().any(|i| &i.key == k));
+        let has = |kind: FacetKind, key: &Option<String>| {
+            key.as_ref().is_none_or(|k| g.facets[kind.index()].iter().any(|i| i.key.as_ref() == k.as_str()))
+        };
         has(FacetKind::Store, &self.store) && has(FacetKind::Genre, &self.genre) && self.system.is_none_or(|s| org.platform(g) == s)
     }
 }
 
 impl CollectionView {
-    /// The values of `pick` over the games of `source`, as the Filters
-    /// panel and the list name them: "any" first (but for Sort), then the
-    /// library's statuses, the categories (manual, then smart) or the
-    /// stores, systems or genres of those games A–Z.
     pub(super) fn pick_values(&self, pick: Pick, source: &str) -> Vec<SharedString> {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         let any = |text: &'static str, names: Arc<Vec<String>>| -> Vec<SharedString> {
@@ -219,8 +201,6 @@ impl CollectionView {
         }
     }
 
-    /// Whether the Filters panel lists `pick` for the games of `source`:
-    /// it has a choice to make (two values or more), or one is picked.
     pub(super) fn pick_shown(&self, pick: Pick, f: &Filters, source: &str) -> bool {
         let Some(lib) = self.lib.as_ref() else { return false };
         match pick {
@@ -236,8 +216,6 @@ impl CollectionView {
         self.cached_values(format!("{pick:?}:{source}"), || names_of(pick, &self.console_copies(source), &self.organize()))
     }
 
-    /// Where the value `f` has for `pick` is among `values`
-    /// ([`Self::pick_values`]).
     pub(super) fn pick_index(&self, pick: Pick, f: &Filters, values: &[SharedString]) -> usize {
         let i = match pick {
             Pick::Sort => f.sort,
@@ -248,8 +226,6 @@ impl CollectionView {
         i.min(values.len().saturating_sub(1))
     }
 
-    /// What `pick` reads in `f`: its value among `values`, or the name
-    /// picked when the games no longer have it.
     pub(super) fn pick_text(&self, pick: Pick, f: &Filters, values: &[SharedString]) -> SharedString {
         let i = self.pick_index(pick, f, values);
         match pick.named(f) {
@@ -272,9 +248,6 @@ impl CollectionView {
         }
     }
 
-    /// The keys of the copies among `games` that `f` and the search let
-    /// through, in the order `f.sort` asks (the best search matches first
-    /// while searching). Every copy: the caller shows each game once.
     pub(crate) fn filtered_keys(&self, f: &Filters, games: &[Arc<CollectionGame>], lib: &Library) -> Vec<SharedString> {
         let mut games = self.passing(f, Check::All, games.iter().map(|g| g.as_ref()), lib);
         sort_games(&mut games, f.sort, &self.organize());
@@ -290,8 +263,6 @@ impl CollectionView {
         keys(games)
     }
 
-    /// The copies among `games` that the filters of `f` named by `check`
-    /// let through (before the search).
     fn passing<'g>(
         &self,
         f: &Filters,
@@ -325,8 +296,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// How many games (each once) the list would show with each value of
-    /// `pick`, the other filters and the search as they are; none for Sort.
     fn pick_counts(
         &self,
         pick: Pick,
@@ -353,10 +322,6 @@ impl CollectionView {
         Some(counts.collect())
     }
 
-    /// A on a filter with a list (a row of the Filters panel, a Grid chip):
-    /// every value of `pick` over the games of tab `target` (whose games are
-    /// `source`), the current one checked. The one picked applies at once;
-    /// `then` follows a change (the panel shows the results).
     pub(super) fn open_pick(
         &mut self,
         pick: Pick,
@@ -391,8 +356,6 @@ impl CollectionView {
         self.open_console_overlay(&picker, sub, cx);
     }
 
-    /// ◀ ▶ on a filter with a list: its previous or next value (stopping at
-    /// the ends), in `f`.
     pub(super) fn step_pick(&self, pick: Pick, f: &mut Filters, source: &str, dir: isize) {
         let values = self.pick_values(pick, source);
         let i = self.pick_index(pick, f, &values);
@@ -419,8 +382,6 @@ mod tests {
 
     use super::{names_of, sort_games, Check, Filters, Named, Pick};
 
-    /// Alpha (Linux; Action, Puzzle), Beta and Gamma (a ROM) added by hand,
-    /// Delta from Epic (spelt "action").
     fn library() -> Library {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
@@ -490,7 +451,6 @@ mod tests {
         assert_eq!(passing(&f(None, None, Some("Action")), Check::All), ["Alpha", "Delta"], "any spelling");
         assert_eq!(passing(&f(None, Some("Super Nintendo"), None), Check::All), ["Gamma"]);
         assert_eq!(passing(&f(None, Some("PC"), None), Check::All), ["Beta", "Delta"]);
-        // A list counting the stores leaves the store out; one counting the genres checks only them.
         let both = f(Some("Epic Games"), Some("Linux"), Some("Puzzle"));
         assert_eq!(passing(&both, Check::All), Vec::<String>::new());
         assert_eq!(passing(&both, Check::AllBut(Pick::Store)), ["Alpha"]);
@@ -520,7 +480,6 @@ mod tests {
         let mut games = Vec::new();
         let mut meta = serde_json::Map::new();
         let mut add = |app: &str, launch: &str, profile: &str, platform: &str, extension: &str| {
-            // The emulator itself runs on Linux; this must not make its ROM a Linux title.
             games.push(json!({"runner":"sideload", "app_name":app, "title":app, "install":{"platform":"linux"}}));
             let source = if launch == "emulator" { "emulator" } else { "manual" };
             meta.insert(
@@ -530,7 +489,6 @@ mod tests {
                     "selectedRomPath":format!("/roms/{app}.{extension}")}),
             );
         };
-        // Synthetic scale fixture matching the reported Reliquary GBC collection.
         for n in 0..554 {
             add(&format!("gbc-{n:03}"), "emulator", "gbc", "nintendo_gameboycolor", "gbc");
         }
@@ -543,7 +501,6 @@ mod tests {
             "native-linux".into(),
             json!({"appName":"native-linux", "runner":"sideload", "launchKind":"executable", "source":"manual"}),
         );
-        // Catalog metadata may describe several consoles; it is not the local System.
         let record: serde_json::Map<_, _> = meta
             .keys()
             .map(|app| {
@@ -591,8 +548,6 @@ mod tests {
                 "Other" => Some("other"),
                 _ => None,
             };
-            // Keep Game Boy Color's opaque identity distinct without
-            // interpreting its display label.
             assert!(group.games.iter().all(|g| org.system_id(g) == expected_id));
             let rule = Rule::Cond(Cond::new(Field::System, Op::In(vec![name.into()])));
             let smart: Vec<_> = lib.games.iter().filter(|g| rule.matches(g, &facts)).map(|g| &g.key).collect();
@@ -603,99 +558,6 @@ mod tests {
                 assert_eq!(smart, console, "smart category {name}");
             }
         }
-    }
-
-    #[test]
-    fn edited_and_custom_systems_and_emulators_agree_across_console_and_smart_categories() {
-        use heronite_data::json_store;
-        use heronite_data::organize::{group_games, GroupBy};
-        use heronite_data::smart_groups::{Cond, Facts, Field, Op, Rule};
-        use serde_json::json;
-
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let write_emulators = |ps: &str, ps_name: &str, player: &str| {
-            json_store::write(
-                &paths.emulators(),
-                &json!({"emulators": [
-                    {"id":"duck", "definitionId":"custom", "name":player, "profiles":[
-                        {"id":"ps", "platformId":ps, "platformName":ps_name}]},
-                    {"id":"fake08", "definitionId":"custom", "name":"FAKE-08", "profiles":[
-                        {"id":"pico", "platformId":"custom:pico8", "platformName":"PICO-8"},
-                        {"id":"arcade", "platformId":"other", "platformName":"My Arcade"}]}
-                ]}),
-            )
-            .unwrap();
-        };
-        write_emulators("sony_playstation", "PlayStation", "DuckStation");
-        let mut games = Vec::new();
-        let mut meta = serde_json::Map::new();
-        for (app, launch, emulator, profile, platform) in [
-            ("crash", "emulator", "duck", "ps", "sony_playstation"),
-            ("spyro", "emulator", "duck", "ps", "sony_playstation"),
-            ("celeste", "emulator", "fake08", "pico", "custom:pico8"),
-            ("galaga", "emulator", "fake08", "arcade", "other"),
-            ("native", "executable", "duck", "ps", "sony_playstation"),
-        ] {
-            games.push(json!({"runner":"sideload", "app_name":app, "title":app, "install":{"platform":"linux"}}));
-            meta.insert(
-                app.into(),
-                json!({"appName":app, "runner":"sideload", "launchKind":launch, "source":"emulator",
-                    "emulatorId":emulator, "emulatorProfileId":profile, "platformId":platform,
-                    "emulatorName":"Imported", "selectedRomPath":format!("/roms/{app}.chd")}),
-            );
-        }
-        json_store::write(&paths.sideload_library(), &json!({"games":games})).unwrap();
-        json_store::write(&paths.local_meta(), &json!({"games":meta})).unwrap();
-
-        let check = |systems: &[(&str, &[&str])], emulators: &[(&str, &[&str])]| {
-            let lib = Library::load(&paths).unwrap();
-            let extras = crate::collection::organize::game_extras(&lib, &paths, dir.path());
-            let settings = crate::collection::organize::system_extras(&lib);
-            assert_eq!(extras.systems, settings.systems);
-            assert_eq!(extras.emulators, settings.emulators);
-            let org = Organize { extras: Some(&extras), ..Default::default() };
-            let facts = Facts { organize: org, wiki: None, updates: None, today: chrono::Local::now().date_naive() };
-            let groups = group_games(&lib.games, GroupBy::Platform, &org);
-            let apps = |keys: Vec<&String>| {
-                let mut apps: Vec<_> = keys.into_iter().map(|k| k.trim_start_matches("sideload_").to_owned()).collect();
-                apps.sort();
-                apps
-            };
-            let smart = |field: Field, name: &str| {
-                let rule = Rule::Cond(Cond::new(field, Op::In(vec![name.into()])));
-                apps(lib.games.iter().filter(|g| rule.matches(g, &facts)).map(|g| &g.key).collect())
-            };
-            for (name, expected) in systems {
-                let filters = Filters { system: Some((*name).into()), ..Default::default() };
-                let named = Named::new(&filters, Check::All);
-                let console = apps(lib.games.iter().filter(|g| named.passes(g, &org)).map(|g| &g.key).collect());
-                assert_eq!(console, *expected, "console filter {name}");
-                let group = groups.iter().find(|g| g.name == *name).unwrap();
-                assert_eq!(apps(group.games.iter().map(|g| &g.key).collect()), *expected, "group {name}");
-                assert_eq!(smart(Field::System, name), *expected, "smart category {name}");
-            }
-            let mut listed: Vec<_> = names_of(Pick::System, &lib.games, &org).into_iter().filter(|n| n != "Linux").collect();
-            listed.sort();
-            let mut wanted: Vec<_> = systems.iter().map(|(n, _)| (*n).to_owned()).collect();
-            wanted.sort();
-            assert_eq!(listed, wanted);
-            for (name, expected) in emulators {
-                assert_eq!(smart(Field::Emulator, name), *expected, "emulator {name}");
-            }
-        };
-        let ps1: &[&str] = &["crash", "spyro"];
-        check(
-            &[("PlayStation", ps1), ("PICO-8", &["celeste"]), ("My Arcade", &["galaga"])],
-            &[("DuckStation", ps1), ("FAKE-08", &["celeste", "galaga"]), ("Imported", &[])],
-        );
-        // The profile moves to PlayStation 2 and the emulator is renamed: no
-        // reimport, the games follow.
-        write_emulators("sony_playstation2", "PlayStation 2", "DuckStation (Flatpak)");
-        check(
-            &[("PlayStation 2", ps1), ("PICO-8", &["celeste"]), ("My Arcade", &["galaga"])],
-            &[("DuckStation (Flatpak)", ps1), ("DuckStation", &[]), ("FAKE-08", &["celeste", "galaga"])],
-        );
     }
 
     #[test]

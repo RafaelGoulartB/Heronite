@@ -1,10 +1,3 @@
-//! Saved console themes (`AppPaths::console_themes_dir()`, one
-//! `<id>.json` each, its own picture next to it as
-//! `<id>.background-<hash>.<ext>`), export and import. An exported file is
-//! the theme's JSON with its picture inside it (a `data:` URL), so the one
-//! file can be shared, put in a theme store, or imported on another machine;
-//! saving it writes the picture out again.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -15,17 +8,13 @@ use crate::paths::AppPaths;
 
 /// Suggested extension of exported themes.
 pub const EXTENSION: &str = "heronite-theme.json";
-/// A picture bigger than this stays out of an export (a shared theme file
-/// should stay small enough to send).
 const MAX_EMBED: u64 = 16 * 1024 * 1024;
-/// The picture formats a theme can carry, as `(extension, MIME type)`.
 const PICTURES: [(&str, &str); 4] = [("png", "image/png"), ("jpg", "image/jpeg"), ("jpeg", "image/jpeg"), ("webp", "image/webp")];
 
 fn path_of(paths: &AppPaths, id: &str) -> PathBuf {
     paths.console_themes_dir().join(format!("{id}.json"))
 }
 
-/// The start of the file names of the pictures of theme `id`.
 fn picture_prefix(id: &str) -> String {
     format!("{id}.background-")
 }
@@ -66,7 +55,6 @@ pub fn free_id(paths: &AppPaths, name: &str) -> String {
 }
 
 /// Saves `theme` under its id (a new one when empty or built-in); returns it.
-/// Its own picture becomes a file of the theme (see [`own_picture`]).
 pub fn save(paths: &AppPaths, theme: &ConsoleTheme) -> Result<ConsoleTheme> {
     let mut t = theme.clone().normalized();
     if t.id.is_empty() || presets::by_id(&t.id).is_some() {
@@ -135,7 +123,6 @@ pub fn read(from: &Path) -> Result<ConsoleTheme> {
 /// How a theme about to be imported stands with the saved ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Match {
-    /// Nothing like it is saved.
     New,
     /// The saved theme with this id is the same theme.
     Same(String),
@@ -189,8 +176,7 @@ fn mime_of(path: &Path) -> Option<&'static str> {
     PICTURES.iter().find(|(e, _)| *e == ext).map(|(_, m)| *m)
 }
 
-/// FNV-1a: tells the versions of a picture apart in its file name, so a
-/// new picture never reuses the cached texture of the old one.
+/// FNV-1a: a new picture never reuses the cached texture of the old one.
 fn short_hash(bytes: &[u8]) -> String {
     let h = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
     format!("{:08x}", h as u32)
@@ -206,10 +192,6 @@ pub fn unpack_picture(dir: &Path, t: &mut ConsoleTheme) -> Result<()> {
     write_picture(dir, "import-", t)
 }
 
-/// Makes the picture of `t` a file of the theme folder: a `data:` URL (an
-/// imported theme) is written out and a file elsewhere copied, so it
-/// survives the original moving and goes away with the theme. A file that
-/// cannot be read keeps its path.
 fn own_picture(paths: &AppPaths, t: &mut ConsoleTheme) -> Result<()> {
     let prefix = picture_prefix(&t.id);
     let dir = paths.console_themes_dir();
@@ -221,8 +203,6 @@ fn own_picture(paths: &AppPaths, t: &mut ConsoleTheme) -> Result<()> {
     Ok(())
 }
 
-/// Puts the picture of `t` in `dir` as `<prefix><hash>.<ext>` (unless it is
-/// one of those already, a web address or unreadable).
 fn write_picture(dir: &Path, prefix: &str, t: &mut ConsoleTheme) -> Result<()> {
     let image = t.background.image.trim().to_string();
     if image.is_empty() || is_url(&image) {
@@ -254,9 +234,6 @@ fn write_picture(dir: &Path, prefix: &str, t: &mut ConsoleTheme) -> Result<()> {
     Ok(())
 }
 
-/// Removes the pictures of theme `id` but `keep` and the one the theme in
-/// use (`console.json`) shows: deleting or saving over the theme in use
-/// leaves its look on screen.
 fn remove_pictures(paths: &AppPaths, id: &str, keep: Option<&str>) {
     let in_use = super::ConsolePrefs::load(paths).theme.background.image;
     let in_use = Path::new(&in_use).file_name().map(|n| n.to_string_lossy().into_owned());

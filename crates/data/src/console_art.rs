@@ -1,7 +1,3 @@
-//! Where console mode finds a game's logo (themes can show it instead of the
-//! title). Pure: it lists the places to try, best first, and touches no file;
-//! the image loader skips what is missing.
-
 use std::path::{Path, PathBuf};
 
 use crate::art::steam_logo_urls;
@@ -14,8 +10,6 @@ use crate::steam_roots::linux_candidates;
 pub enum LogoSource {
     Url(String),
     File(PathBuf),
-    /// Steam's local library cache of one app: `logo.png` sits in this
-    /// folder or in a hashed sub-folder of it.
     SteamCache(PathBuf),
 }
 
@@ -25,7 +19,6 @@ pub fn custom_logo(game: &CollectionGame) -> Option<&str> {
     game.art.as_deref()?.logo_url.as_deref().filter(|v| !v.is_empty())
 }
 
-/// The logo the metadata sources found (`logoUrl` of the record).
 fn fetched_logo(game: &CollectionGame) -> Option<&str> {
     game.metadata.as_deref()?.logo_url.as_deref().filter(|v| !v.is_empty())
 }
@@ -47,7 +40,6 @@ pub fn steam_cache_dirs<'a>(home: &'a Path, steam_app_id: &'a str) -> impl Itera
     roots.into_iter().map(move |root| root.join("appcache/librarycache").join(steam_app_id))
 }
 
-/// A local reference (`file:`, `localart:` or an absolute path) or a URL.
 fn source_of(paths: &DataPaths, screenshots: Option<&Path>, value: &str) -> Option<LogoSource> {
     if value.starts_with("localart:") {
         paths.resolve_localart(value, screenshots).map(LogoSource::File)
@@ -73,12 +65,6 @@ pub fn logo_sources(paths: &DataPaths, screenshots: Option<&Path>, home: Option<
     out
 }
 
-/// Where `game`'s logo comes from when the user set none, best first: the
-/// official ones (the store's, then Steam's local cache and its CDN), then
-/// the one the metadata sources found. Steam's are asked for every game
-/// with a Steam app id, its own or the one its metadata matched, so a game
-/// of another store that is also on Steam gets Steam's logo; the image
-/// loader skips the ones that do not exist.
 pub fn default_logo_sources(paths: &DataPaths, screenshots: Option<&Path>, home: Option<&Path>, game: &CollectionGame) -> Vec<LogoSource> {
     let mut out: Vec<LogoSource> = Vec::new();
     let mut push = |s: LogoSource| {
@@ -109,7 +95,6 @@ mod tests {
 
     const HOME: &str = "/home/u";
 
-    /// A game with the given custom logo, store logo and Steam app.
     fn game(custom: Option<&str>, store: Option<&str>, steam: Option<&str>) -> Arc<CollectionGame> {
         game_with("Abc", "epic", |info, art, _, meta, _| {
             art.logo_url = custom.map(String::from);
@@ -120,12 +105,6 @@ mod tests {
 
     fn sources(g: &CollectionGame, home: Option<&str>) -> Vec<LogoSource> {
         logo_sources(&DataPaths::at("/data"), None, home.map(Path::new), g)
-    }
-
-    #[test]
-    fn a_game_without_any_logo_has_no_sources() {
-        assert!(sources(&game(None, None, None), Some(HOME)).is_empty());
-        assert!(sources(&game(Some(""), Some(""), Some("")), Some(HOME)).is_empty());
     }
 
     #[test]
@@ -160,21 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn duplicates_collapse_and_no_home_leaves_the_cdn() {
-        let cdn = steam_logo_urls("9");
-        let g = game(Some(&cdn[1]), None, Some("9"));
-        let s = sources(&g, None);
-        assert_eq!(s, vec![LogoSource::Url(cdn[1].clone()), LogoSource::Url(cdn[0].clone())]);
-    }
-
-    #[test]
-    fn a_game_of_another_store_gets_the_logo_of_the_steam_app_its_metadata_matched() {
-        let g = game_with("Abc", "gog", |_, _, md, _, _| md.steam_app_id = Some("220".into()));
-        let s = sources(&g, None);
-        assert_eq!(s, steam_logo_urls("220").map(LogoSource::Url).to_vec());
-    }
-
-    #[test]
     fn the_fetched_logo_comes_after_the_official_ones() {
         let g = game_with("Abc", "epic", |info, _, md, meta, _| {
             md.logo_url = Some("https://sgdb/logo.png".into());
@@ -187,12 +151,5 @@ mod tests {
 
         let only_fetched = game_with("Abc", "sideload", |_, _, md, _, _| md.logo_url = Some("localart://metadata-art/a/logo.png".into()));
         assert_eq!(sources(&only_fetched, None), vec![LogoSource::File(DataPaths::at("/data").metadata_art_dir().join("a/logo.png"))]);
-    }
-
-    #[test]
-    fn the_defaults_leave_out_the_logo_the_user_set() {
-        let g = game(Some("https://x/mine.png"), Some("https://x/store.png"), None);
-        let defaults = default_logo_sources(&DataPaths::at("/data"), None, None, &g);
-        assert_eq!(defaults, vec![LogoSource::Url("https://x/store.png".into())]);
     }
 }

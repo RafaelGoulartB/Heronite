@@ -2,9 +2,7 @@
 
 use heronite_i18n::trc;
 
-/// `LogLevel` of Heroic, widest name `WARNING` (+ 3 columns).
 const LEVEL_WIDTH: usize = 7 + 3;
-/// `MaxLogPrefixLength` of Heroic (`DownloadManager`) + 3 columns.
 const PREFIX_WIDTH: usize = 15 + 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +25,6 @@ impl Level {
 }
 
 /// `(hh:mm:ss) [LEVEL]:   [Prefix]:       message` without the newline.
-/// An empty message gives an empty line (Heroic skips those entirely).
 pub fn format_line(time: chrono::NaiveTime, level: Level, prefix: &str, message: &str) -> String {
     use chrono::Timelike;
     if message.is_empty() {

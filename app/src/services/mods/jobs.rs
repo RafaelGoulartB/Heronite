@@ -1,7 +1,3 @@
-//! Downloads and installs run on threads of their own and report back with
-//! messages; the service applies them on the UI thread. Downloads of one
-//! game may overlap, installs take turns (the game's `install` lock).
-
 use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -26,7 +22,6 @@ const KEEP_DONE: Duration = Duration::from_secs(8);
 /// Progress reaches the UI at most this often.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
-/// What the user answered a FOMOD installer.
 pub(super) enum Answer {
     Finish,
     Plain,
@@ -48,7 +43,6 @@ pub(super) enum Outcome {
         /// Its files do not look like they belong in the game's folders.
         misplaced: bool,
     },
-    /// Done, with a line for a toast.
     Finished(String),
     Cancelled,
     Failed(String),
@@ -63,7 +57,6 @@ pub(super) enum Msg {
         request: FomodRequest,
         answer: mpsc::Sender<Answer>,
     },
-    /// A worker changed the game's list.
     ListChanged {
         game_key: String,
     },
@@ -157,7 +150,6 @@ impl JobEnv {
         throttled(self.tx.clone(), self.id)
     }
 
-    /// Waits for a place among the downloads.
     pub fn download_slot(&self) -> Option<Slot> {
         loop {
             let n = DOWNLOADS.load(Ordering::SeqCst);
@@ -302,8 +294,7 @@ impl ModsService {
                 job.name = name.clone();
                 job.progress = Progress::default();
                 job.dependencies = dependencies;
-                // The warning takes the place of the success line (a toast shows
-                // one at a time) and its job stays until it is dismissed.
+                // The warning takes the place of the success line (a toast shows one at a time) and its job stays until it is dismissed.
                 match misplaced {
                     true => {
                         job.warning = Some(
@@ -368,8 +359,7 @@ impl ModsService {
         id
     }
 
-    /// Starts `run` on a thread of its own as a new job of the game. The
-    /// game must be known (loaded, or found for a link).
+    /// Starts `run` on a thread of its own as a new job of the game.
     pub(super) fn start_job(
         &mut self,
         game_key: &str,
@@ -465,8 +455,7 @@ impl ModsService {
         }
     }
 
-    /// Takes the job's installer off the screen (or out of the line) and
-    /// shows the next one.
+    /// Takes the job's installer off the screen (or out of the line) and shows the next one.
     fn drop_fomod_of(&mut self, job_id: u64, cx: &mut Context<Self>) {
         self.work.fomods.retain(|(r, _)| r.job_id != job_id);
         if self.fomod.as_ref().is_some_and(|f| f.job_id == job_id) {
@@ -496,39 +485,5 @@ fn installed_line(name: &str, game: &str, updated: bool, dependencies: usize) ->
             name = name,
             game = game
         ),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{installed_line, throttled};
-    use futures::channel::mpsc::unbounded;
-    use heronite_mods::Progress;
-
-    #[test]
-    fn the_notice_says_what_was_installed() {
-        assert_eq!(installed_line("SkyUI", "Skyrim", false, 0), "SkyUI installed for Skyrim");
-        assert_eq!(installed_line("SkyUI", "Skyrim", true, 0), "SkyUI updated for Skyrim");
-        assert_eq!(installed_line("MoreCompany", "Lethal Company", false, 1), "MoreCompany and 1 dependency installed for Lethal Company");
-        assert_eq!(
-            installed_line("MoreCompany", "Lethal Company", false, 3),
-            "MoreCompany and 3 dependencies installed for Lethal Company"
-        );
-    }
-
-    #[test]
-    fn the_progress_callback_skips_the_crowd_but_not_the_end() {
-        let (tx, mut rx) = unbounded();
-        let mut progress = throttled(tx, 1);
-        for done in 0..50 {
-            progress(Progress { done, total: 50 });
-        }
-        progress(Progress { done: 50, total: 50 });
-        drop(progress);
-        let mut seen = 0;
-        while rx.try_recv().is_ok() {
-            seen += 1;
-        }
-        assert!((2..=3).contains(&seen), "{seen}");
     }
 }

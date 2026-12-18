@@ -1,21 +1,3 @@
-//! The user's EA account (optional): with it, the games the account owns
-//! that are not installed come into the Collection too, as not installed
-//! ([`crate::owned`]). Without it, or when EA stops answering the way it
-//! does today, only the installed games are there, as before.
-//!
-//! It works like the EA libraries of Lutris (`lutris/services/ea_app.py`)
-//! and Playnite (its former `OriginLibrary`): the user signs in on EA's own
-//! page in the login window (`heronite-epic-login --store ea`), which hands
-//! back the cookies of that web session for `accounts.ea.com`, never a
-//! password. Each read turns them into a short-lived token
-//! (`connect/auth`, the `ORIGIN_JS_SDK` client of EA's web pages, with
-//! `prompt=none`) and asks EA's GraphQL service, the one the EA app and its
-//! website use, for the games the account owns ([`api`]). Every request
-//! only reads; nothing is bought, installed or changed in the account.
-//!
-//! Where the [`Session`] is kept is the app's: sealed for this Windows user,
-//! or in the desktop's keyring.
-
 pub mod api;
 pub mod http;
 
@@ -32,8 +14,7 @@ pub struct Cookie {
     pub value: String,
 }
 
-/// The signed-in account: the web session's cookies for `accounts.ea.com`
-/// and the name EA shows for it.
+/// The signed-in account: the web session's cookies for `accounts.ea.com` and the name EA shows for it.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     #[serde(default)]
@@ -63,8 +44,7 @@ impl Session {
         self.cookies.iter().map(|c| format!("{}={}", c.name, c.value)).collect::<Vec<_>>().join("; ")
     }
 
-    /// Applies a `Set-Cookie` line of `accounts.ea.com` (EA may renew the
-    /// session as it hands out a token). Whether anything changed.
+    /// Applies a `Set-Cookie` line of `accounts.ea.com` (EA may renew the session as it hands out a token).
     fn apply(&mut self, line: &str) -> bool {
         let mut parts = line.split(';');
         let Some((name, value)) = parts.next().and_then(|p| p.split_once('=')) else { return false };
@@ -109,8 +89,7 @@ fn valid_cookie(name: &str, value: &str) -> bool {
 pub enum Error {
     /// EA no longer takes the sign-in: the user signs in again.
     SignedOut,
-    /// EA answered in a way this version does not know (its service
-    /// changed); what was expected.
+    /// EA answered in a way this version does not know (its service changed); what was expected.
     Changed(String),
     /// The network, or EA's service, failed this time.
     Failed(anyhow::Error),

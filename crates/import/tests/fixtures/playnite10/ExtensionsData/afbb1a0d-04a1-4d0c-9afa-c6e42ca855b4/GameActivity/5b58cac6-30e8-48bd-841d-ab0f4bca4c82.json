@@ -1,0 +1,16 @@
+﻿{
+  "Items": [
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Play",
+      "IdConfiguration": 0,
+      "DateSession": "2020-01-01T00:00:00.0000000Z",
+      "ElapsedSeconds": 600
+    }
+  ],
+  "DateLastRefresh": "2026-12-01T12:00:00.0000000Z",
+  "Id": "5b58cac6-30e8-48bd-841d-ab0f4bca4c82",
+  "Name": "Deleted Alpha",
+  "IsSaved": true
+}

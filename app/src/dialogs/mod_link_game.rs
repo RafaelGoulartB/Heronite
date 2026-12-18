@@ -1,7 +1,3 @@
-//! "Which game is this mod for?": asked when an `nxm://` or `ror2mm://` link
-//! names a game that cannot be told from the Collection. The answer is kept
-//! for the site's game, so it is asked once.
-
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -22,7 +18,6 @@ struct Choice {
 
 pub struct ModLinkGameDialog {
     req: LinkRequest,
-    /// The suggested games first, then the other installed PC games.
     games: Vec<Choice>,
     suggested: usize,
     search: Entity<InputState>,

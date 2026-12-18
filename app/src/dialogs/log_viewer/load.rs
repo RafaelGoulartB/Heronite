@@ -1,5 +1,3 @@
-//! Reading the logs: the list of entries and the content of the selected one.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,7 +11,6 @@ use heronite_launch::log_writer::LogPaths;
 
 use super::{Content, LogViewer, Scope, Start, FIRST_VIEW_BYTES, MAX_VIEW_BYTES};
 
-/// Everything found on disk (run off the UI thread).
 fn collect(data_paths: &DataPaths, scope: &Scope) -> (Vec<LogEntry>, HashMap<String, String>) {
     let paths = LogPaths::for_data(data_paths);
     let mut entries = list_logs(&paths, data_paths);
@@ -113,8 +110,6 @@ impl LogViewer {
         cx.notify();
     }
 
-    /// Reads the end of the selected log. `earlier`: the window just grew, so
-    /// keep the lines on screen where they are.
     fn load_content(&mut self, earlier: bool, cx: &mut Context<Self>) {
         self.copied = false;
         let Some(path) = self.current_path() else {

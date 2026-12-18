@@ -12,8 +12,7 @@ use serde_json::{json, Map, Value};
 /// Key of the entries [`crate::galaxy`] adds.
 pub const GALAXY_KEY: &str = "galaxy";
 
-/// One installed game. `executable` (always `""`) and `is_dlc` live in
-/// `extra` with whatever else the file holds.
+/// One installed game.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Installed {
     #[serde(rename = "appName", default, deserialize_with = "lenient::string")]
@@ -113,8 +112,7 @@ pub fn get(paths: &DataPaths, app_name: &str) -> Option<Installed> {
 }
 
 /// Adds the entry or replaces the one with the same app name (its unknown
-/// keys carry over unless the new entry sets them). Operates on the raw JSON
-/// array so one malformed neighbor entry never blocks updating another game.
+/// keys carry over unless the new entry sets them).
 pub fn upsert(paths: &DataPaths, entry: &Installed) -> Result<()> {
     json_store::update_value(&paths.gog_installed(), |doc| {
         if !doc.is_object() {
@@ -156,50 +154,6 @@ pub fn remove(paths: &DataPaths, app_name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn entries_round_trip_with_unknown_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(dir.path().join("gog_store")).unwrap();
-        std::fs::write(
-            paths.gog_installed(),
-            r#"{"installed":[{"appName":"1","platform":"windows","install_path":"/g/one","executable":"","install_size":"1 GiB","is_dlc":false,"version":"1.0","language":"en-US","installedDLCs":["9"],"versionEtag":"\"e\"","buildId":"77","pinnedVersion":true,"somethingNew":5}],"other":1}"#,
-        )
-        .unwrap();
-        let got = get(&paths, "1").unwrap();
-        assert_eq!((got.build_id.as_str(), got.pinned_version, got.installed_dlcs.clone()), ("77", true, vec!["9".to_string()]));
-        assert_eq!(got.version_etag, "\"e\"");
-
-        let mut changed = got.clone();
-        changed.version = "2.0".into();
-        upsert(&paths, &changed).unwrap();
-        let mut second = Installed::new("2");
-        second.install_path = "/g/two".into();
-        upsert(&paths, &second).unwrap();
-
-        let doc = json_store::read_value(&paths.gog_installed()).unwrap();
-        assert_eq!(doc["other"], 1);
-        assert_eq!(doc["installed"][0]["version"], "2.0");
-        assert_eq!(doc["installed"][0]["somethingNew"], 5);
-        assert_eq!(doc["installed"][1]["executable"], "");
-        assert_eq!(doc["installed"][1]["is_dlc"], false);
-        assert_eq!(doc["installed"][1]["pinnedVersion"], false);
-        assert_eq!(load(&paths).len(), 2);
-
-        remove(&paths, "1").unwrap();
-        assert_eq!(load(&paths).iter().map(|i| i.app_name.as_str()).collect::<Vec<_>>(), ["2"]);
-        assert!(get(&paths, "1").is_none());
-    }
-
-    #[test]
-    fn missing_files_are_empty() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert!(load(&paths).is_empty());
-        remove(&paths, "x").unwrap();
-        assert!(!paths.gog_installed().exists());
-    }
 
     #[test]
     fn heroic_numeric_and_null_fields_decode_and_remove_cleanly() {

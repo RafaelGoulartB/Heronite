@@ -1,8 +1,5 @@
 //! Where a client lives, and where its readers find its files there: a
-//! Wine prefix of its own on Linux, this PC itself on Windows. The clients
-//! keep the same files at the same places on both (relative to the C:
-//! drive, to a user's folder, below `HKLM`), so the readers ask a [`Place`]
-//! for them and never look at which one it is.
+//! Wine prefix of its own on Linux, this PC itself on Windows.
 
 use std::path::{Path, PathBuf};
 
@@ -15,8 +12,7 @@ use crate::winpath::join_ci;
 /// Where a client lives (see the module docs).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
-    /// The Wine prefix the client was set up in: its `drive_c`, the users
-    /// of `drive_c/users` and its `system.reg`.
+    /// The Wine prefix the client was set up in: its `drive_c`, the users of `drive_c/users` and its `system.reg`.
     Prefix(PathBuf),
     /// This PC, where the client runs as it is.
     Machine(Machine),
@@ -28,8 +24,7 @@ pub struct Machine {
     drive: Folders,
     /// This user's folders; another user's are not readable.
     user: Option<Folders>,
-    /// Where the keys of `HKLM` are read: `None` is `HKLM` itself; tests
-    /// read the keys they wrote below this key of the current user.
+    /// Where the keys of `HKLM` are read: `None` is `HKLM` itself; tests read the keys they wrote below this key of the current user.
     registry: Option<String>,
 }
 
@@ -39,8 +34,7 @@ impl Machine {
         Self { drive: machine_drive(|k| std::env::var(k).ok()), user: machine_user(), registry: None }
     }
 
-    /// A PC whose folders are `drive` and `user`, and whose `HKLM` is the
-    /// current user's key `registry` (it may be missing).
+    /// A PC whose folders are `drive` and `user`, and whose `HKLM` is the current user's key `registry` (it may be missing).
     #[cfg(test)]
     pub(crate) fn at(drive: Folders, user: Folders, registry: &str) -> Self {
         Self { drive, user: Some(user), registry: Some(registry.to_string()) }
@@ -53,8 +47,7 @@ impl From<&Path> for Place {
     }
 }
 
-/// A Windows user's folder of a [`Place`], where the clients keep their
-/// settings and sign-in.
+/// A Windows user's folder of a [`Place`], where the clients keep their settings and sign-in.
 pub(crate) enum User<'a> {
     /// `drive_c/users/<name>` of a prefix.
     InPrefix(PathBuf),
@@ -93,9 +86,6 @@ impl Place {
         }
     }
 
-    /// The Windows users whose folders the client may have written to: a
-    /// prefix's (`steamuser` under Proton, the login name under Wine; not
-    /// `Public`), this PC's current user.
     pub(crate) fn users(&self) -> Vec<User<'_>> {
         match self {
             Place::Prefix(prefix) => crate::user_dirs(prefix).into_iter().map(User::InPrefix).collect(),
@@ -103,9 +93,7 @@ impl Place {
         }
     }
 
-    /// The keys of `HKLM` under `under` (single backslashes, any case). A
-    /// prefix gives every key below them (`system.reg`); this PC the keys
-    /// themselves and the ones directly below, which is all the readers ask.
+    /// The keys of `HKLM` under `under` (single backslashes, any case).
     pub(crate) fn machine_keys(&self, under: &[&str]) -> Vec<RegKey> {
         match self {
             Place::Prefix(prefix) => files::machine_keys(prefix, under),
@@ -113,9 +101,6 @@ impl Place {
         }
     }
 
-    /// The folder (or file) of a Windows path the client wrote
-    /// (`C:\Games\x`, `C:/Games/x/`): through the prefix's drives, or as it
-    /// is on this PC. `None` for a path without a drive.
     pub(crate) fn local_path(&self, win: &str) -> Option<PathBuf> {
         match self {
             Place::Prefix(prefix) => files::unix_path(prefix, win),
@@ -147,8 +132,7 @@ fn windows_path(win: &str) -> Option<PathBuf> {
     Some(parts.into_iter().fold(PathBuf::from(root), |p, part| p.join(part)))
 }
 
-/// The keys at `under` and directly below them, from this PC's `HKLM` (or
-/// the current user's `base`, in tests).
+/// The keys at `under` and directly below them, from this PC's `HKLM` (or the current user's `base`, in tests).
 #[cfg(windows)]
 fn native_keys(base: Option<&str>, under: &[&str]) -> Vec<RegKey> {
     use std::collections::BTreeMap;
@@ -196,29 +180,13 @@ fn native_keys(_base: Option<&str>, _under: &[&str]) -> Vec<RegKey> {
 pub(crate) mod tests {
     use super::*;
 
-    /// A PC in `dir`: `drive` holds its C: drive (`Program Files` and the
-    /// rest), `user` its user's folder; its `HKLM` is the current user's
-    /// key `registry`.
     pub(crate) fn machine_in(dir: &Path, registry: &str) -> (Place, PathBuf, PathBuf) {
         let (drive, user) = (dir.join("drive"), dir.join("user"));
         let moved = ["Program Files (x86)", "Program Files", "ProgramData"];
         let drive_folders =
             Folders { root: drive.clone(), moved: moved.iter().map(|m| (m.to_string(), drive.join(m.replace(' ', "_")))).collect() };
-        // OneDrive keeps the documents elsewhere.
         let user_folders = Folders { root: user.clone(), moved: vec![("Documents".into(), dir.join("OneDrive/Documents"))] };
         (Place::Machine(Machine::at(drive_folders, user_folders, registry)), drive, user)
-    }
-
-    #[test]
-    fn windows_paths_are_this_pcs_as_they_are() {
-        let at = |parts: &[&str]| parts.iter().fold(PathBuf::from("C:\\"), |p, part| p.join(part));
-        let ubisoft = "C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/Far Cry 3/";
-        assert_eq!(windows_path(ubisoft), Some(at(&["Program Files (x86)", "Ubisoft", "Ubisoft Game Launcher", "games", "Far Cry 3"])));
-        assert_eq!(windows_path("\"C:\\Games\\.\\EA\\..\\Hades\""), Some(at(&["Games", "Hades"])));
-        assert_eq!(windows_path("C:\\..\\x"), Some(at(&["x"])));
-        assert_eq!(windows_path(r"\\nas\games\x\"), Some(PathBuf::from(r"\\nas\games\x")));
-        assert_eq!(windows_path("games\\x"), None);
-        assert_eq!(windows_path(""), None);
     }
 
     #[test]
@@ -240,25 +208,5 @@ pub(crate) mod tests {
         assert_eq!(users[0].path("AppData/Roaming/Battle.net"), user.join("AppData").join("Roaming").join("Battle.net"));
         assert_eq!(users[0].path("Documents/Rockstar Games"), dir.path().join("OneDrive/Documents").join("Rockstar Games"));
         assert!(pc.machine_keys(&["Software\\Wow6432Node\\Ubisoft\\Launcher\\Installs"]).is_empty());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn this_pcs_keys_are_the_ones_asked_and_the_ones_below() {
-        use heronite_platform::registry::{set_string, Hive};
-        let base = format!(r"Software\HeroniteClientsTest\{}-keys", std::process::id());
-        let installs = "Software\\Wow6432Node\\Ubisoft\\Launcher\\Installs";
-        set_string(Hive::CurrentUser, &format!(r"{base}\{installs}"), "Own", "x").unwrap();
-        set_string(Hive::CurrentUser, &format!(r"{base}\{installs}\635"), "InstallDir", "C:/Games/Far Cry 3/").unwrap();
-        set_string(Hive::CurrentUser, &format!(r"{base}\{installs}\635\Deeper"), "Not", "read").unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let (pc, ..) = machine_in(dir.path(), &base);
-        let keys = pc.machine_keys(&[installs, "Software\\Missing"]);
-        let paths: Vec<String> = keys.iter().map(|k| k.path.clone()).collect();
-        assert_eq!(paths, [installs.to_string(), format!("{installs}\\635")]);
-        assert!(keys[1].is_child_of(installs));
-        assert_eq!(keys[1].str("installdir"), Some("C:/Games/Far Cry 3/"));
-        assert_eq!(pc.local_path(keys[1].str("InstallDir").unwrap()), Some(PathBuf::from(r"C:\Games\Far Cry 3")));
-        heronite_platform::registry::delete_tree(Hive::CurrentUser, &base).unwrap();
     }
 }

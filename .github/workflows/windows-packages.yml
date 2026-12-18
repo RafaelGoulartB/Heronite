@@ -12,8 +12,20 @@ on:
       - "app/build.rs"
       - "crates/epic-login/**"
       - "crates/ext-host/**"
-      - "crates/ext-runtime/**"
       - ".github/workflows/windows-packages.yml"
+  # Pushes to main warm the `quick` profile cache that pull requests read
+  # (caches saved on a pull request branch are not visible to other PRs).
+  push:
+    branches: [main]
+    paths:
+      - "packaging/windows/**"
+      - "scripts/windows/**"
+      - "app/build.rs"
+      - "crates/epic-login/**"
+      - "crates/ext-host/**"
+      - ".github/workflows/windows-packages.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
   workflow_dispatch:
 
 permissions:
@@ -21,10 +33,15 @@ permissions:
 
 concurrency:
   group: windows-packages-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to main must not cancel the run that is saving the cache.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+  CARGO_PROFILE_QUICK_OPT_LEVEL: "0"
+  CARGO_PROFILE_QUICK_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   package:
@@ -34,7 +51,7 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Exclude build paths from Windows Defender
         shell: pwsh
         run: |
@@ -45,6 +62,9 @@ jobs:
           }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Pull requests read main's cache but do not save their own.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Inno Setup
         run: |
           # Preinstalled on windows-latest (6.7.1 on the Windows Server 2025
@@ -66,12 +86,23 @@ jobs:
         # fraction of the time. Releases (release.yml) build with `release`.
         run: ./scripts/windows/package.ps1 -CargoProfile quick
       - name: Check the packages
+        # package.ps1 already checks every installer language statically. One
+        # non-English language covers the whole install, upgrade and uninstall
+        # flow; a manual run goes through all of them.
+        env:
+          SMOKE_ALL_LANGUAGES: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
-          foreach ($language in @('english', 'brazilianportuguese', 'spanish', 'german', 'french')) {
+          $languages = if ($env:SMOKE_ALL_LANGUAGES -eq 'true') {
+            @('english', 'brazilianportuguese', 'spanish', 'german', 'french')
+          } else {
+            @('brazilianportuguese')
+          }
+          foreach ($language in $languages) {
             ./scripts/windows/smoke.ps1 -Language $language
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'push'
         with:
           name: Heronite-windows-unsigned
           path: |

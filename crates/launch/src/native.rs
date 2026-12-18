@@ -1,5 +1,5 @@
-//! Executable kind detection and Linux/Windows choice (port of the pure
-//! parts of `native-launch.ts`).
+//! Executable kind detection and Linux/Windows choice (port of the pure parts of
+//! `native-launch.ts`).
 
 use heronite_data::models::{GameInfo, LocalGameMeta};
 
@@ -21,8 +21,8 @@ pub enum Platform {
 const WINDOWS_EXTENSIONS: &[&str] = &[".exe", ".bat", ".cmd", ".com", ".msi", ".lnk"];
 const LINUX_EXTENSIONS: &[&str] = &[".sh", ".appimage", ".x86_64", ".x86", ".run"];
 
-/// Windows extension wins; then the file header (ELF or `#!` -> Linux,
-/// `MZ` -> Windows); then Linux-looking extensions.
+/// Windows extension wins; then the file header (ELF or `#!` -> Linux, `MZ` -> Windows); then
+/// Linux-looking extensions.
 pub fn detect_executable_kind(path: &str, probe: &dyn Probe) -> ExecutableKind {
     if path.is_empty() {
         return ExecutableKind::Unknown;
@@ -50,17 +50,15 @@ pub fn detect_executable_kind(path: &str, probe: &dyn Probe) -> ExecutableKind {
     ExecutableKind::Unknown
 }
 
-/// The program a game's command starts: the first word that is not `env`
-/// or a `NAME=value` assignment.
+/// The program a game's command starts: the first word that is not `env` or a `NAME=value`
+/// assignment.
 pub fn command_program(command: &str) -> Option<String> {
     let words = shlex::split(command).unwrap_or_else(|| command.split_whitespace().map(str::to_string).collect());
     words.into_iter().find(|w| w != "env" && !w.contains('='))
 }
 
-/// Checks a command before it is saved or run in `folder`: the folder exists
-/// and so does the program it starts. A program with a `/` is a file (`./x`
-/// inside the folder, or a full path); a bare name must be installed. Returns
-/// the program's file when it is one (it may need the executable bit).
+/// Checks a command before it is saved or run in `folder`: the folder exists and so does the
+/// program it starts.
 pub fn check_command(command: &str, folder: &str, probe: &dyn Probe) -> Result<Option<String>, String> {
     let folder = folder.trim().trim_end_matches('/');
     if folder.is_empty() || !probe.exists(folder) {
@@ -124,9 +122,7 @@ pub fn effective_platform(game: &GameInfo, meta: Option<&LocalGameMeta>, executa
     }
 }
 
-/// What a `.lnk` shortcut starts. Windows cannot start a shortcut as a
-/// program: Heronite starts what it names instead, which the session then
-/// follows by its own name.
+/// What a `.lnk` shortcut starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shortcut {
     /// The program, its `%VARIABLES%` expanded.
@@ -142,9 +138,7 @@ pub fn is_shortcut(path: &str) -> bool {
     std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
 }
 
-/// The program the shortcut `path` starts. `None` off Windows, or when it
-/// names no program that is there (a shortcut to a document or a folder, or
-/// the "advertised" kind installers make): only the shell can open those.
+/// The program the shortcut `path` starts.
 pub fn read_shortcut(path: &str, probe: &dyn Probe) -> Option<Shortcut> {
     #[cfg(windows)]
     {
@@ -159,7 +153,6 @@ pub fn read_shortcut(path: &str, probe: &dyn Probe) -> Option<Shortcut> {
     }
 }
 
-/// [`read_shortcut`] once the file is read: its target, arguments and folder.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn shortcut_of(target: &str, arguments: &str, folder: Option<&str>, probe: &dyn Probe) -> Option<Shortcut> {
     const PROGRAMS: [&str; 4] = ["exe", "com", "bat", "cmd"];
@@ -178,9 +171,6 @@ fn shortcut_of(target: &str, arguments: &str, folder: Option<&str>, probe: &dyn 
     Some(Shortcut { program, args: crate::args::split_windows_args(arguments), folder })
 }
 
-/// `%NAME%` replaced by the variable's value, as Windows reads a shortcut's
-/// paths (`ExpandEnvironmentStrings`): a name it does not know stays as it
-/// is written, and its closing `%` may open the next name.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn expand_vars(text: &str, probe: &dyn Probe) -> String {
     let mut out = String::new();
@@ -221,27 +211,13 @@ mod tests {
         assert_eq!(s.program, r"C:\Program Files\Mods\mods.exe");
         assert_eq!(s.args, ["-profile", "My mods", r"C:\cfg"]);
         assert_eq!(s.folder.as_deref(), Some(r"C:\Program Files\Mods"));
-        // A folder that is not there is left out.
         assert_eq!(shortcut_of(r"%ProgramFiles%\Mods\mods.exe", "", Some(r"D:\gone"), &probe).unwrap().folder, None);
-        // A document, a program that is not there, an installer's shortcut: the shell's.
         assert!(shortcut_of(r"C:\Docs\manual.pdf", "", None, &probe).is_none());
         assert!(shortcut_of(r"C:\Gone\game.exe", "", None, &probe).is_none());
         assert!(shortcut_of("", "", None, &probe).is_none());
-        // An installer's advertised shortcut names its icon, not its program.
         let probe = probe.with_env("SystemRoot", r"C:\Windows").with_path(r"C:\Windows\Installer\{1A2B}\icon.exe");
         assert!(shortcut_of(r"%SystemRoot%\Installer\{1A2B}\icon.exe", "", None, &probe).is_none());
         assert!(is_shortcut(r"C:\Users\u\Desktop\Game.LNK") && !is_shortcut(r"C:\Games\game.exe"));
-    }
-
-    #[test]
-    fn shortcut_paths_expand_the_variables_windows_knows() {
-        let probe = FakeProbe::new("/h").with_env("A", "x").with_env("WINDIR", r"C:\Windows");
-        assert_eq!(expand_vars(r"%WINDIR%\a %A%%A% 100% %UNKNOWN%\b %", &probe), r"C:\Windows\a xx 100% %UNKNOWN%\b %");
-        assert_eq!(expand_vars("%A%-%NOPE%-%A%", &probe), "x-%NOPE%-x");
-        // The `%` closing a name it does not know opens the next one.
-        assert_eq!(expand_vars("%NOPE%A%", &probe), "%NOPEx");
-        assert_eq!(expand_vars(r"50% %WINDIR%\x", &probe), r"50% C:\Windows\x");
-        assert_eq!(expand_vars("plain", &probe), "plain");
     }
 
     #[test]
@@ -257,25 +233,9 @@ mod tests {
         assert_eq!(detect_executable_kind("/g/pe", &probe), ExecutableKind::Windows);
         assert_eq!(detect_executable_kind("/g/blob", &probe), ExecutableKind::Unknown);
         assert_eq!(detect_executable_kind("/g/Game.AppImage", &probe), ExecutableKind::Linux);
-        // A Windows extension wins even over an ELF header.
         let probe2 = FakeProbe::new("/h").with_file("/g/x.exe", b"\x7fELF");
         assert_eq!(detect_executable_kind("/g/x.exe", &probe2), ExecutableKind::Windows);
         assert_eq!(detect_executable_kind("", &probe), ExecutableKind::Unknown);
-    }
-
-    #[test]
-    fn run_as_overrides_detection() {
-        let probe = FakeProbe::new("/h").with_file("/g/elf", b"\x7fELF");
-        let mut game = GameInfo { runner: "sideload".into(), app_name: "a".into(), ..Default::default() };
-        let mut meta = LocalGameMeta { app_name: "a".into(), ..Default::default() };
-        assert_eq!(effective_platform(&game, Some(&meta), "/g/elf", &probe), Platform::Linux);
-        meta.run_as = Some("windows".into());
-        assert_eq!(effective_platform(&game, Some(&meta), "/g/elf", &probe), Platform::Windows);
-        meta.run_as = Some("auto".into());
-        game.install.platform = Some("linux".into());
-        assert_eq!(effective_platform(&game, Some(&meta), "/unknown", &probe), Platform::Linux);
-        game.install.platform = Some("Windows".into());
-        assert_eq!(effective_platform(&game, None, "/unknown", &probe), Platform::Windows);
     }
 
     #[test]

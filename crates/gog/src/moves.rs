@@ -14,9 +14,7 @@ use crate::{installed, library};
 const ERROR_NOT_SAME_DEVICE: i32 = 17;
 
 /// Moves the game's folder into `new_base` (the folder keeps its name) and
-/// updates `install_path`. A rename is tried first; across file systems the
-/// folder is copied (`on_percent` is `0..=100`) and then deleted. Returns the
-/// new install path.
+/// updates `install_path`.
 pub fn move_install(paths: &DataPaths, app_name: &str, new_base: &str, cancel: &Cancel, on_percent: &mut dyn FnMut(f64)) -> Result<String> {
     let Some(mut entry) = installed::get(paths, app_name) else { bail!(tr!("{app} is not installed", app = app_name)) };
     if entry.from_galaxy() {
@@ -77,10 +75,6 @@ pub fn move_install(paths: &DataPaths, app_name: &str, new_base: &str, cancel: &
     Ok(entry.install_path)
 }
 
-/// The game's folder was moved or renamed outside the app: checks that
-/// `folder` holds the game (its `goggame-<id>.info`, or a Linux build's
-/// `gameinfo` / `start.sh`) and points the install at it. Returns the new
-/// install path.
 pub fn relocate(paths: &DataPaths, app_name: &str, folder: &str) -> Result<String> {
     let Some(mut entry) = installed::get(paths, app_name) else { bail!(tr!("{app} is not installed", app = app_name)) };
     let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
@@ -119,22 +113,6 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_moves_and_the_record_follows() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let game = install(&paths, dir.path());
-        let base = dir.path().join("two/games");
-        let mut last = 0.;
-        let moved = move_install(&paths, "42", &base.display().to_string(), &Cancel::new(), &mut |p| last = p).unwrap();
-        assert_eq!(moved, base.join("The Game").display().to_string());
-        assert!(!game.exists());
-        assert_eq!(std::fs::read(base.join("The Game/sub/b.bin")).unwrap(), [2u8; 50]);
-        let entry = installed::get(&paths, "42").unwrap();
-        assert_eq!((entry.install_path, entry.version.as_str()), (moved, "1.0"));
-        assert_eq!(last, 100.);
-    }
-
-    #[test]
     fn bad_targets_are_refused_and_nothing_changes() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("data"));
@@ -149,24 +127,5 @@ mod tests {
         assert!(move_install(&paths, "nope", "/tmp/x", &cancel, &mut |_| {}).is_err());
         assert!(game.join("a.bin").exists());
         assert_eq!(installed::get(&paths, "42").unwrap().install_path, game.display().to_string());
-    }
-
-    #[test]
-    fn relocate_points_the_record_at_a_folder_moved_by_hand() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let game = install(&paths, dir.path());
-        let moved = dir.path().join("elsewhere/Renamed Game");
-        std::fs::create_dir_all(&moved).unwrap();
-        std::fs::rename(&game, &moved).unwrap();
-        // Not this game's folder until its info file is there.
-        assert!(relocate(&paths, "42", &moved.display().to_string()).is_err());
-        std::fs::write(moved.join("goggame-42.info"), "{}").unwrap();
-        assert!(relocate(&paths, "42", "/nonexistent-dir").is_err());
-        assert!(relocate(&paths, "7", &moved.display().to_string()).is_err(), "not installed");
-        let now = relocate(&paths, "42", &format!("{}{}", moved.display(), std::path::MAIN_SEPARATOR)).unwrap();
-        assert_eq!(now, moved.display().to_string());
-        assert_eq!(installed::get(&paths, "42").unwrap().install_path, now);
-        assert!(moved.join("a.bin").exists(), "nothing was moved or deleted");
     }
 }

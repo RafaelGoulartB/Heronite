@@ -1,12 +1,6 @@
-//! What this computer has for the GPU settings: its graphics cards (from
-//! sysfs, named by `vulkaninfo` when it is installed, else by `pci.ids`),
-//! the driver layers some settings need, and what a Proton build offers.
-//!
-//! [`Machine::detect`] blocks (it reads files and runs `vulkaninfo`, about
-//! half a second): call it off the UI thread.
-//!
-//! On Windows it asks DXGI instead ([`PreferenceCards`]): the GPU tab there
-//! only picks Windows' per-program GPU preference.
+//! What this computer has for the GPU settings: its graphics cards (from sysfs, named by
+//! `vulkaninfo` when it is installed, else by `pci.ids`), the driver layers some settings need, and
+//! what a Proton build offers.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -37,26 +31,13 @@ impl Card {
         Vendor::of_pci(self.vendor_id)
     }
 
-    /// Whether the NVIDIA driver runs it (Smooth Motion, Reflex, its shader
-    /// cache); nouveau / NVK cards are Mesa's.
-    pub fn nvidia_driver(&self) -> bool {
-        self.vendor_id == NVIDIA && self.driver == "nvidia"
-    }
-
-    /// Whether Mesa runs it (Anti-Lag, glthread).
-    pub fn mesa(&self) -> bool {
-        !self.nvidia_driver()
-    }
-
     /// Whether NVIDIA lists Smooth Motion for it: GeForce RTX 40 and newer.
-    /// `None`: the name does not say.
     pub fn smooth_motion_capable(&self) -> Option<bool> {
         let series = rtx_series(&self.name)?;
         Some(series >= 40)
     }
 }
 
-/// `40` for "GeForce RTX 4070", `50` for "RTX 5090 Laptop GPU".
 fn rtx_series(name: &str) -> Option<u32> {
     let rest = &name[name.find("RTX ")? + 4..];
     let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
@@ -82,8 +63,8 @@ pub struct Machine {
     pub preference_cards: PreferenceCards,
 }
 
-/// The cards Windows gives a program set to "Power saving" and to "High
-/// performance" (the first adapter of DXGI's order for each).
+/// The cards Windows gives a program set to "Power saving" and to "High performance" (the first
+/// adapter of DXGI's order for each).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PreferenceCards {
     pub power_saving: Option<String>,
@@ -108,8 +89,7 @@ impl PreferenceCards {
         Self::default()
     }
 
-    /// Both choices draw on the same card (one card, or Windows sees no
-    /// difference between them).
+    /// Both choices draw on the same card (one card, or Windows sees no difference between them).
     pub fn same(&self) -> bool {
         self.count < 2 || self.power_saving == self.high_performance
     }
@@ -169,18 +149,6 @@ impl Machine {
     pub fn card(&self, slot: &str) -> Option<&Card> {
         self.cards.iter().find(|c| c.slot == slot)
     }
-
-    pub fn has_nvidia_driver(&self) -> bool {
-        self.cards.iter().any(Card::nvidia_driver)
-    }
-
-    pub fn has_mesa(&self) -> bool {
-        self.cards.iter().any(Card::mesa)
-    }
-
-    pub fn has_vendor(&self, v: Vendor) -> bool {
-        self.cards.iter().any(|c| c.vendor() == Some(v))
-    }
 }
 
 /// The ids of the card at a PCI address, read at launch.
@@ -215,7 +183,6 @@ pub fn primary_card(probe: &dyn Probe) -> Option<CardIds> {
     display.iter().find(|c| c.primary).or(if display.len() == 1 { display.first() } else { None }).copied()
 }
 
-/// PCI addresses of the cards with a DRM node (`/sys/class/drm/card<N>`).
 fn drm_slots() -> Vec<String> {
     let Ok(dir) = std::fs::read_dir("/sys/class/drm") else { return Vec::new() };
     let mut out: Vec<String> = dir
@@ -257,8 +224,8 @@ pub fn pci_name(ids: &str, vendor: u16, device: u16) -> Option<String> {
     None
 }
 
-/// The name shown for a card: Vulkan's (without the driver's tag), else the
-/// marketing name of `pci.ids`, with the maker in front.
+/// The name shown for a card: Vulkan's (without the driver's tag), else the marketing name of
+/// `pci.ids`, with the maker in front.
 pub fn display_name(vendor: u16, device: u16, pci: Option<&str>, vulkan: Option<&str>) -> String {
     let brand = match vendor {
         NVIDIA => "NVIDIA",
@@ -283,8 +250,6 @@ pub fn display_name(vendor: u16, device: u16, pci: Option<&str>, vulkan: Option<
     with_brand(&format!("{device:04x}"))
 }
 
-/// `Intel(R) Arc(tm) A770 Graphics (DG2)` -> `Intel Arc A770 Graphics`;
-/// `AMD Radeon RX 7900 XTX (RADV NAVI31)` -> `AMD Radeon RX 7900 XTX`.
 fn clean_vulkan_name(name: &str) -> String {
     let mut n = name.replace("(R)", "").replace("(r)", "").replace("(TM)", "").replace("(tm)", "");
     if n.trim_end().ends_with(')') {
@@ -304,8 +269,6 @@ pub struct VulkanDevice {
     pub integrated: Option<bool>,
 }
 
-/// The devices `vulkaninfo --summary` lists (nothing when it is missing
-/// or does not answer within a few seconds).
 fn vulkan_devices() -> Vec<VulkanDevice> {
     let mut cmd = Command::new("vulkaninfo");
     cmd.arg("--summary").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -375,19 +338,17 @@ pub fn parse_vulkan_summary(text: &str) -> Vec<VulkanDevice> {
     out
 }
 
-/// What a Proton build offers the GPU settings, read from its `proton`
-/// script.
+/// What a Proton build offers the GPU settings, read from its `proton` script.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProtonFeatures {
-    /// `PROTON_DLSS_UPGRADE`, `PROTON_FSR4_UPGRADE`, `PROTON_XESS_UPGRADE`
-    /// (GE-Proton, Proton-CachyOS).
+    /// `PROTON_DLSS_UPGRADE`, `PROTON_FSR4_UPGRADE`, `PROTON_XESS_UPGRADE` (GE-Proton,
+    /// Proton-CachyOS).
     pub upgrades: bool,
     /// dxvk-nvapi's Vulkan Reflex layer (`DXVK_NVAPI_VKREFLEX`).
     pub reflex: bool,
 }
 
-/// `bin`: the Proton's `proton` script (a Wine install's `bin`). Reads up to
-/// 1 MiB of it.
+/// `bin`: the Proton's `proton` script (a Wine install's `bin`).
 pub fn proton_features(bin: &str, probe: &dyn Probe) -> ProtonFeatures {
     let Some(bytes) = probe.read_head(bin, 1 << 20) else { return ProtonFeatures::default() };
     let text = String::from_utf8_lossy(&bytes);

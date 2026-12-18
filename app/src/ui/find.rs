@@ -1,14 +1,3 @@
-//! The setting the Settings search jumped to: the row, field label or
-//! caption whose text is the target ([`set_target`]) draws a short accent flash around itself
-//! and records where it is, so the page can scroll it into view.
-//!
-//! The shared row helpers (`controls::row`, `controls::caption`,
-//! `fields::field_label`) draw [`flash`]; a setting drawn through them is
-//! found without code of its own.
-//!
-//! Debug: `HERONITE_DEBUG_FIND_LABELS=1` logs every text they draw once
-//! (`find-label: <text>`), to list what a section shows.
-
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -18,7 +7,6 @@ use gpui_kit::*;
 
 use crate::theme;
 
-/// How long the flash lasts.
 pub const FLASH: Duration = Duration::from_millis(1800);
 
 struct Target {
@@ -49,7 +37,6 @@ pub fn target() -> Option<(SharedString, u64)> {
     TARGET.with(|t| t.borrow().as_ref().map(|t| (t.text.clone(), t.generation)))
 }
 
-/// Ends the flash.
 pub fn clear() {
     TARGET.with(|t| *t.borrow_mut() = None);
 }
@@ -70,9 +57,7 @@ fn log_label(text: &str) {
     });
 }
 
-/// The flash of an element drawn with `text`, when it is the target: put it
-/// first in the element (painted under its content), which must be
-/// `relative()`. `out` is how far it reaches past the element's sides.
+/// The flash of an element drawn with `text`, when it is the target: put it first in the element (painted under its content), which must be `relative()`.
 pub fn flash(text: &str, out: f32) -> Option<AnyElement> {
     log_label(text);
     let generation = TARGET.with(|t| t.borrow().as_ref().filter(|t| t.text.as_ref() == text).map(|t| t.generation))?;
@@ -84,8 +69,7 @@ pub fn flash(text: &str, out: f32) -> Option<AnyElement> {
         .right(px(-out))
         .rounded(px(10.))
         .border_1()
-        // Records the bounds (the page scrolls to them); the first element
-        // drawn with the text wins.
+        // Records the bounds (the page scrolls to them); the first element drawn with the text wins.
         .child(
             canvas(
                 move |bounds, _, _| {

@@ -1,5 +1,3 @@
-//! How the Achievements screen looks (see the module's docs).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_achievements::{Achievement, AchievementSet};
@@ -27,7 +25,6 @@ const RECENT: usize = 12;
 const RECENT_ICON: f32 = 46.;
 /// Width of the progress on the right of the header (the four trophies).
 const PROGRESS_W: f32 = 4. * 64. + 3. * 18.;
-/// The card of one achievement.
 const CARD_W: f32 = 540.;
 const CARD_ICON: f32 = 150.;
 
@@ -77,8 +74,6 @@ fn check(size: f32, colour: Hsla) -> Div {
     ))
 }
 
-/// An achievement's icon: dimmed with a small lock while locked (greyed when
-/// the source has no locked icon), a lock alone for a hidden secret.
 fn badge(item: &Item, size: f32) -> Div {
     let radius = u((size * 0.2).round());
     let unlocked = item.a.unlocked;
@@ -166,8 +161,6 @@ fn source_line(set: &AchievementSet) -> String {
     parts.join(" \u{b7} ")
 }
 
-/// The tier, the trophy's grade, the points and how many players have it
-/// ("Rare · 25 points · 9.8%", "Gold").
 fn rarity_line(a: &Achievement, size: f32, players: bool) -> Option<Div> {
     if a.rarity.is_none() && a.points.is_none() && a.grade.is_none() {
         return None;
@@ -222,7 +215,7 @@ fn status_line(a: &Achievement, size: f32, long: bool) -> Div {
     d.text_color(kit::ink(0.45)).child(tr!("Not unlocked"))
 }
 
-/// One row of the list. `alpha`: its fade near the list's edges.
+/// One row of the list.
 fn row(item: &Item, i: usize, focused: bool, alpha: f32) -> Div {
     let a = item.a;
     let text = div()
@@ -361,7 +354,6 @@ impl CollectionView {
                 }
 
                 // Recently unlocked: look only.
-                // As many as fit beside the progress (a narrow window has fewer).
                 let room = col_w - PROGRESS_W - 40.;
                 let fit = (((room + 10.) / (RECENT_ICON + 10.)).floor().max(0.) as usize).min(RECENT);
                 let recent = listing::recent_icons(set, fit);
@@ -508,8 +500,6 @@ impl CollectionView {
     }
 }
 
-/// The right of the header: at 100% a gold medallion with the count and the
-/// tiers; else the tiers' trophies over the percentage and its bar.
 fn progress(set: &AchievementSet) -> Div {
     let (unlocked, total) = (set.unlocked(), set.total());
     let pct = (unlocked * 100).checked_div(total).unwrap_or(0);
@@ -587,9 +577,6 @@ fn progress(set: &AchievementSet) -> Div {
     )
 }
 
-/// One achievement in full over a dim (A on a row): the icon large with its
-/// tier's trophy on the corner, the whole name and description, how many
-/// players have it and when it was unlocked. A click on the dim closes it.
 fn card(item: &Item, opened: u64, focus: usize) -> AnyElement {
     let a = item.a;
     let tier = a.rarity.map(theme::rarity_tier);

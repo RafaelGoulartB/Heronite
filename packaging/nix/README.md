@@ -2,9 +2,9 @@
 
 The flake at the root of the repository (`flake.nix`) builds Heronite from
 source with `package.nix`, and `module.nix` is an optional NixOS module.
-There is no binary cache: the first build compiles the app from source (a few
-minutes with thin LTO), and the libraries and tools come from
-`cache.nixos.org`.
+The package comes built from Heronite's [binary cache](#binary-cache) once
+you add it; without it the first build compiles the app from source (a few
+minutes with thin LTO). The libraries and tools come from `cache.nixos.org`.
 
 ```bash
 nix run github:RafaelGoulartB/Heronite
@@ -23,10 +23,9 @@ it (`nix flake update`, then rebuild).
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    heronite = {
-      url = "github:RafaelGoulartB/Heronite";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    # With its own nixpkgs (no `inputs.nixpkgs.follows`), so that the package
+    # is the one in the binary cache.
+    heronite.url = "github:RafaelGoulartB/Heronite";
   };
 
   outputs = { nixpkgs, heronite, ... }: {
@@ -38,10 +37,15 @@ it (`nix flake update`, then rebuild).
         ({ pkgs, ... }: {
           programs.heronite = {
             enable = true;
-            # Optional: more programs for the games it starts.
-            extraPackages = with pkgs; [ gamescope mangohud gamemode ];
             # Optional: see "Native games and Wine" below.
             enableNixLd = true;
+          };
+          # Optional: more programs for the games it starts.
+          environment.systemPackages = with pkgs; [ gamescope mangohud gamemode ];
+          # The binary cache: see "Binary cache" below.
+          nix.settings = {
+            substituters = [ "https://heronite.cachix.org" ];
+            trusted-public-keys = [ "heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=" ];
           };
         })
       ];
@@ -76,6 +80,36 @@ home.packages = [ inputs.heronite.packages.${pkgs.stdenv.hostPlatform.system}.he
 ```bash
 nix profile install github:RafaelGoulartB/Heronite
 ```
+
+## Binary cache
+
+`https://heronite.cachix.org` has the package built: of every change to the
+app on `main` and of every release, pushed by
+[`.github/workflows/nix.yml`](../../.github/workflows/nix.yml). Its key:
+
+```
+heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=
+```
+
+- **NixOS:** the `nix.settings` lines of the example above. They take effect
+  with the rebuild that brings them, so add them one rebuild before Heronite,
+  or that first build is still from source.
+- **Any Nix:** `cachix use heronite`, or the same two values as
+  `extra-substituters` and `extra-trusted-public-keys` in `nix.conf`.
+- **`nix run` and `nix profile install`:** the flake names the cache
+  (`nixConfig`), and Nix asks whether to use it. That only works for a
+  [trusted user](https://nix.dev/manual/nix/latest/command-ref/conf-file#conf-trusted-users);
+  for any other, set it up as above.
+
+The cache has `packages.x86_64-linux.heronite` as the flake builds it, with
+the nixpkgs of its `flake.lock`. Anything else builds from source:
+
+- the flake with another nixpkgs (`inputs.nixpkgs.follows`), or the overlay,
+  which builds with yours;
+- `heronite-minimal`, and any `override` of the package, which includes the
+  module's `programs.heronite.extraPackages`. Programs in
+  `environment.systemPackages` (or `home.packages`) do the same without a
+  rebuild: the app looks in the system's `PATH` first.
 
 ## Options of the package
 
@@ -149,7 +183,8 @@ docker run --rm -it -v "$src":/src:ro nixos/nix sh -c '
 ```
 
 `.github/workflows/nix.yml` runs the same on changes to the Nix files, the
-lock files or the build settings.
+lock files or the build settings, and on `main` on changes to the app too,
+where it pushes the package to the binary cache.
 
 ## Going to nixpkgs
 

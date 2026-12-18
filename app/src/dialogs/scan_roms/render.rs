@@ -1,5 +1,3 @@
-//! Rendering of the dialog's sections.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -94,8 +92,6 @@ impl ScanRomsDialog {
         })
     }
 
-    /// The quick add's System: the searchable list of systems, and the name
-    /// of one of the user's own.
     fn render_custom_system(&self, cx: &mut Context<Self>) -> Div {
         let selection = self.custom_system.named(&text_of(&self.custom_system_name, cx));
         let (label, options) = system_picker::build_select_options(&selection);

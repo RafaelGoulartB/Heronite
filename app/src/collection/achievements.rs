@@ -1,10 +1,3 @@
-//! "Achievements" section of the focus panel (in the side column, under
-//! Details by default; Settings → Appearance → Game sections moves or hides
-//! it): the count and a progress bar, the latest three unlocks, the two
-//! closest to being unlocked, and "View all". A game at 100% turns gold. For
-//! a ROM the panel asks for the RetroAchievements account, or says its file
-//! matches no set.
-
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
@@ -109,8 +102,6 @@ pub(super) fn body_of(
     }
 }
 
-/// The achievements of a set the panel lists: the latest unlocks and the
-/// closest locked ones.
 pub(super) fn picks(set: &AchievementSet) -> (Vec<&Achievement>, Vec<&Achievement>) {
     (set.recent().into_iter().take(RECENT).collect(), set.up_next().into_iter().take(NEXT).collect())
 }
@@ -248,8 +239,6 @@ fn set_view(set: &AchievementSet, recent: Vec<Row>, next: Vec<Row>, refreshing: 
     section(Some(count.into_any_element()), body)
 }
 
-/// The title above the panel, like the other sections ("Details",
-/// "Timeline"), with `meta` on its right.
 fn section(meta: Option<AnyElement>, panel: Div) -> AnyElement {
     div()
         .flex()

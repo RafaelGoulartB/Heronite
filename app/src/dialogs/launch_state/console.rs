@@ -1,7 +1,3 @@
-//! "How do you want to play?" in console mode: the emulator's save states
-//! (with their thumbnails) and "Start from the beginning" as large rows; A
-//! launches the focused one.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -14,7 +10,6 @@ use crate::theme;
 use crate::ui::icon;
 
 impl LaunchStateDialog {
-    /// States, then "Start from the beginning".
     fn console_count(&self) -> usize {
         self.rows.len() + 1
     }

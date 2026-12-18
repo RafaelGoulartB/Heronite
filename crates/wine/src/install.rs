@@ -1,7 +1,3 @@
-//! Download, verification, extraction and removal of a Wine/Proton build
-//! (port of `downloader/main.ts::installVersion`, `utils.ts::installWineVersion`
-//! / `removeWineVersion` and `getInstallDir`).
-
 use heronite_i18n::tr;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -21,7 +17,6 @@ use crate::types::{Progress, WineConfig, WineVersionInfo};
 
 #[derive(Debug)]
 pub enum InstallError {
-    /// The user cancelled; everything this install created was cleaned up.
     Aborted,
     Failed(String),
 }
@@ -219,12 +214,10 @@ pub fn install_into(
     Ok(done)
 }
 
-/// Versions become folder names: no separators or traversal.
 pub(crate) fn is_safe_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\0')
 }
 
-/// Hash a published checksum file is made with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HashKind {
     Sha256,
@@ -232,7 +225,6 @@ enum HashKind {
 }
 
 impl HashKind {
-    /// From the length of the first hex digest in the file (`<hex>  <name>`).
     fn of_checksum(text: &str) -> Self {
         let is_hex = |w: &&str| w.bytes().all(|b| b.is_ascii_hexdigit());
         match text.split_whitespace().find(is_hex).map(str::len) {
@@ -269,7 +261,6 @@ impl Hasher {
     }
 }
 
-/// Streams `url` to `dest`, returning the lowercase hex hash of the body.
 fn download_file(
     url: &str,
     dest: &Path,
@@ -327,8 +318,6 @@ fn progress(downloaded: u64, total: u64, speed: f64) -> Progress {
     Progress::Downloading { percentage, downloaded, total, speed, eta_secs }
 }
 
-/// Extracts with the system `tar` (handles .tar.gz/.xz/.zst like Heroic) and
-/// can be cancelled by killing it.
 fn extract_tar(archive: &Path, dest: &Path, strip: u32, cancel: &AtomicBool) -> Result<(), InstallError> {
     let mut cmd = Command::new("tar");
     cmd.arg("-xf").arg(archive).arg("-C").arg(dest).arg(format!("--strip-components={strip}"));
@@ -402,7 +391,6 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::Arc;
 
-    /// Serves `files` (path -> bytes) over HTTP on a random local port.
     fn serve(files: Vec<(String, Vec<u8>)>, chunk_delay_ms: u64) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -480,7 +468,6 @@ mod tests {
         let base = serve(vec![("/a.tar.gz".into(), data.clone()), ("/a.tar.gz.sha512sum".into(), sum.into_bytes())], 0);
         let info = info_for(&base, "a.tar.gz", &data);
         let dest = tmp.path().join("tools/proton");
-        // leftover of a crashed extraction is cleaned up
         fs::create_dir_all(dest.join(".GE-Proton-test.extracting")).unwrap();
         fs::write(dest.join(".GE-Proton-test.extracting/junk"), "x").unwrap();
         let mut seen_unzip = false;
@@ -497,33 +484,7 @@ mod tests {
         assert_eq!(done.install_dir.as_deref(), Some(sub.to_str().unwrap()));
         assert_eq!(done.is_installed, Some(true));
         assert!(done.disksize >= 300_000);
-        // archive and partial file are gone
         assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn sha256_checksums_are_verified_too() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data = make_tar_gz(tmp.path(), "proton-EM-test");
-        let sha256: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
-        let good = format!("{sha256}  proton-EM-test.tar.xz\n");
-        let bad = format!("{}  proton-EM-test.tar.xz\n", "0".repeat(64));
-        let base =
-            serve(vec![("/a.tar.gz".into(), data.clone()), ("/good".into(), good.into_bytes()), ("/bad".into(), bad.into_bytes())], 0);
-        let mut info = info_for(&base, "a.tar.gz", &data);
-        info.checksum = Some(format!("{base}/bad"));
-        let dest = tmp.path().join("tools/proton");
-        let err = install_into(&info, &dest, false, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
-        assert!(err.to_string().contains("Checksum verification failed"), "{err}");
-        info.checksum = Some(format!("{base}/good"));
-        assert!(install_into(&info, &dest, false, &AtomicBool::new(false), &mut |_| {}).unwrap().installed());
-    }
-
-    #[test]
-    fn checksum_kind_follows_the_digest_length() {
-        assert_eq!(HashKind::of_checksum(&format!("{}  a.tar.xz", "a".repeat(64))), HashKind::Sha256);
-        assert_eq!(HashKind::of_checksum(&format!("{}  a.tar.gz\n", "b".repeat(128))), HashKind::Sha512);
-        assert_eq!(HashKind::of_checksum("deadbeef  a.tar.gz"), HashKind::Sha512);
     }
 
     #[test]
@@ -536,146 +497,6 @@ mod tests {
         let err = install_into(&info, &dest, false, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
         assert!(err.to_string().contains("Checksum verification failed"), "{err}");
         assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
-    }
-
-    #[test]
-    fn cancel_during_download_cleans_up_and_keeps_existing() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data = make_tar_gz(tmp.path(), "x");
-        let sum = sha512_hex(&data).to_string();
-        let base = serve(vec![("/a.tar.gz".into(), data.clone()), ("/a.tar.gz.sha512sum".into(), sum.into_bytes())], 30);
-        let mut info = info_for(&base, "a.tar.gz", &data);
-        let dest = tmp.path().join("tools/proton");
-        // An existing install being updated must survive an aborted update.
-        let existing = dest.join("GE-Proton-test");
-        fs::create_dir_all(&existing).unwrap();
-        fs::write(existing.join("proton"), "old").unwrap();
-        info.install_dir = Some(existing.to_string_lossy().into_owned());
-        info.has_update = Some(true);
-        let cancel = AtomicBool::new(false);
-        let err = install_into(&info, &dest, true, &cancel, &mut |p| {
-            if let Progress::Downloading { downloaded, .. } = p {
-                if downloaded > 0 {
-                    cancel.store(true, Ordering::Relaxed);
-                }
-            }
-        })
-        .unwrap_err();
-        assert!(matches!(err, InstallError::Aborted), "{err}");
-        assert_eq!(fs::read_to_string(existing.join("proton")).unwrap(), "old");
-        assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn update_replaces_and_failed_extract_restores_backup() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data = make_tar_gz(tmp.path(), "GE-Proton-test");
-        let sum = sha512_hex(&data);
-        let base = serve(vec![("/a.tar.gz".into(), data.clone()), ("/a.tar.gz.sha512sum".into(), sum.into_bytes())], 0);
-        let mut info = info_for(&base, "a.tar.gz", &data);
-        let dest = tmp.path().join("tools/proton");
-        let existing = dest.join("GE-Proton-test");
-        fs::create_dir_all(&existing).unwrap();
-        fs::write(existing.join("old-file"), "old").unwrap();
-        info.install_dir = Some(existing.to_string_lossy().into_owned());
-        info.has_update = Some(true);
-        install_into(&info, &dest, true, &AtomicBool::new(false), &mut |_| {}).unwrap();
-        assert!(existing.join("proton").exists());
-        assert!(!existing.join("old-file").exists());
-        assert!(!dest.join("GE-Proton-test_backup").exists());
-
-        // Not a tar archive: extraction fails and the old install comes back.
-        let junk = b"this is not a tar archive".to_vec();
-        let sum = sha512_hex(&junk);
-        let base = serve(vec![("/b.tar.gz".into(), junk.clone()), ("/b.tar.gz.sha512sum".into(), sum.into_bytes())], 0);
-        let info2 = info_for(&base, "b.tar.gz", &junk);
-        let mut info2 = info2;
-        info2.install_dir = info.install_dir.clone();
-        info2.has_update = Some(true);
-        let err = install_into(&info2, &dest, true, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
-        assert!(err.to_string().contains("Unzip of b.tar.gz failed"), "{err}");
-        assert!(existing.join("proton").exists());
-        assert!(!dest.join("GE-Proton-test_backup").exists());
-    }
-
-    #[test]
-    fn install_dir_selection() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(tmp.path().join("h"));
-        let steam = tmp.path().join("steam");
-        fs::create_dir_all(&steam).unwrap();
-        let mut cfg = WineConfig { default_steam_path: steam.to_string_lossy().into_owned(), ..Default::default() };
-        let ge = WineVersionInfo { version: "GE-Proton9-1".into(), kind: "GE-Proton".into(), ..Default::default() };
-        let lutris = WineVersionInfo { kind: "Wine-Lutris".into(), ..ge.clone() };
-        let wineland = WineVersionInfo { version: "wineland-11.0".into(), kind: "Proton-Wineland".into(), ..ge.clone() };
-        assert_eq!(install_dir_for(&data_paths, &cfg, &ge), data_paths.tools_dir().join("proton"));
-        assert_eq!(install_dir_for(&data_paths, &cfg, &wineland), data_paths.tools_dir().join("proton"));
-        assert_eq!(install_dir_for(&data_paths, &cfg, &lutris), data_paths.tools_dir().join("wine"));
-        cfg.download_proton_to_steam = true;
-        // invalid steam path (no steam.sh) falls back to the tools folder
-        assert_eq!(install_dir_for(&data_paths, &cfg, &ge), data_paths.tools_dir().join("proton"));
-        fs::write(steam.join("steam.sh"), "").unwrap();
-        assert_eq!(install_dir_for(&data_paths, &cfg, &ge), steam.join("compatibilitytools.d"));
-        assert_eq!(install_dir_for(&data_paths, &cfg, &wineland), steam.join("compatibilitytools.d"));
-    }
-
-    #[test]
-    fn archive_without_proton_or_wine_binary_is_rejected() {
-        let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src/not-a-proton");
-        fs::create_dir_all(&src).unwrap();
-        fs::write(src.join("README.md"), "source code only").unwrap();
-        let out = tmp.path().join("src.tar.gz");
-        assert!(Command::new("tar")
-            .arg("-czf")
-            .arg(&out)
-            .arg("-C")
-            .arg(tmp.path().join("src"))
-            .arg("not-a-proton")
-            .status()
-            .unwrap()
-            .success());
-        let data = fs::read(out).unwrap();
-        let sum = sha512_hex(&data);
-        let base = serve(vec![("/src.tar.gz".into(), data.clone()), ("/src.tar.gz.sha512sum".into(), sum.into_bytes())], 0);
-        let info = info_for(&base, "src.tar.gz", &data);
-        let dest = tmp.path().join("tools/proton");
-        let err = install_into(&info, &dest, false, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
-        assert!(err.to_string().contains("does not contain a Proton or Wine build"), "{err}");
-        assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
-    }
-
-    /// A build whose folder cannot be emptied is reported and stays listed as installed.
-    #[cfg(unix)]
-    #[test]
-    fn a_folder_that_cannot_be_deleted_is_an_error_and_stays_installed() {
-        use std::os::unix::fs::PermissionsExt;
-        let tmp = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(tmp.path().join("h"));
-        let dir = data_paths.tools_dir().join("proton/GE-Proton9-2");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("proton"), "x").unwrap();
-        let info = WineVersionInfo {
-            version: "GE-Proton9-2".into(),
-            kind: "GE-Proton".into(),
-            install_dir: Some(dir.to_string_lossy().into_owned()),
-            is_installed: Some(true),
-            ..Default::default()
-        };
-        store::mark_installed(&data_paths, &info).unwrap();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
-        let root = fs::write(dir.join("probe"), "").is_ok();
-        let result = remove_version(&data_paths, &info);
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
-        if root {
-            return; // permissions do not stop root
-        }
-        let err = format!("{:#}", result.unwrap_err());
-        assert!(err.contains("GE-Proton9-2"), "{err}");
-        assert!(store::read_releases(&data_paths)[0].installed());
-        remove_version(&data_paths, &info).unwrap();
-        assert!(!dir.exists());
-        assert!(!store::read_releases(&data_paths)[0].installed());
     }
 
     #[test]

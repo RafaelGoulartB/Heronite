@@ -1,6 +1,3 @@
-//! Stage and glass images: the blurred art behind the Collection and behind
-//! glass surfaces.
-
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -11,9 +8,6 @@ use super::CollectionView;
 use crate::theme;
 
 impl CollectionView {
-    /// Current stage texture: the selected game's (the Home's picture with
-    /// none selected), or the previous one while it loads; a background
-    /// that moves while it plays (`live_stage.rs`).
     pub(super) fn stage_image(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<(SharedString, ImageSource)> {
         let picked = if !self.stage_enabled {
             None
@@ -58,14 +52,6 @@ impl CollectionView {
         self.shown_stage.as_ref().map(|(k, img)| (k.clone(), ImageSource::Render(img.clone())))
     }
 
-    /// Blurred art that glass surfaces (menus, dialogs, pages) paint behind
-    /// their translucent fill: the selected game's art at a strong blur and a
-    /// tiny resolution (`Variant::Glass`, ~1/5 of the window), cached like the
-    /// stage (the Home's picture with no game selected). Independent of the
-    /// Collection background: it exists whenever the
-    /// Interface is Transparent (and not fully opaque). `None` (no art, Solid
-    /// interface) makes the surfaces fall back to a solid fill, and nothing is
-    /// generated or kept.
     pub(super) fn glass_image(&mut self, window: &Window) -> Option<Arc<RenderImage>> {
         use crate::ui::glass::{glass_target, GLASS_SATURATION};
         if !crate::theme::glass_shows_art() {
@@ -77,7 +63,7 @@ impl CollectionView {
         // The selected game's art, else the Home's picture.
         let (key, chain): (SharedString, Vec<_>) = match self.selected.clone() {
             Some(key) => {
-                let chain = self.stage_chains.get(&key).cloned().unwrap_or_default();
+                let chain = self.art.stage(&key);
                 (key, chain)
             }
             None => self.home_source().map(|(source, chain)| (format!("home:{source}").into(), chain))?,

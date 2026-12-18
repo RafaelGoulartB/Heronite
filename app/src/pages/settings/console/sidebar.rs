@@ -1,8 +1,3 @@
-//! The sidebar of console Settings: the app's icon, name and version, then
-//! Search and every section under its group heading, in one list
-//! that scrolls to keep the stop shown in sight. That stop is a solid focus
-//! pill while the sidebar has the focus, a faint one while its rows do.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -18,14 +13,10 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// The app's icon (the one the window and the launcher show).
-const APP_ICON: &[u8] = include_bytes!("../../../../assets/app-icon/graphite.png");
-
 thread_local! {
-    static ICON_IMAGE: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Png, APP_ICON.to_vec()));
+    static ICON_IMAGE: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Png, crate::system::app_icon::PNG.to_vec()));
 }
 
-/// Width of the sidebar.
 pub(super) const WIDTH: f32 = 290.;
 
 /// The icon and name of a stop.

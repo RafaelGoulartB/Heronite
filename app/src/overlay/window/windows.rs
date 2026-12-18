@@ -35,8 +35,7 @@ pub(super) fn open<V: Render>(
             return Err(error);
         }
     };
-    // Native placement sends synchronous size/DPI messages into GPUI. Its
-    // foreground executor runs this after all App/Window borrows unwind.
+    // Native placement sends synchronous size/DPI messages into GPUI.
     let shown = cx.foreground_executor().spawn(async move {
         Ok(overlay_window::show(hwnd, screen, (size.width.into(), size.height.into()), side == Side::Right, bottom, margin, notice)?)
     });

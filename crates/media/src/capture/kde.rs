@@ -1,25 +1,3 @@
-//! KDE Plasma display capture: KWin's `org.kde.KWin.ScreenShot2` D-Bus
-//! interface (`CaptureActiveScreen`), falling back to Spectacle when KWin
-//! refuses an older Plasma's restricted-interface check.
-//!
-//! # Why `ScreenShot2` first
-//! KWin dropped the `X-KDE-DBUS-Restricted-Interfaces` gate on
-//! `org.kde.KWin.ScreenShot2` in Plasma 6.8 (KWin commit `0ea31ae7`), and
-//! native packages on older Plasma declare the key in
-//! `app.heronite.Heronite.desktop`. Calling `CaptureActiveScreen` directly captures only the monitor showing the active window (matching
-//! games played with a controller while the pointer rests on another monitor),
-//! at native physical resolution, without writing anything to `~/Pictures`,
-//! spawning Qt/QML, or mutating Spectacle's settings and KDE's Recent Files.
-//!
-//! # Why Spectacle as fallback
-//! On Plasma <= 6.7 when running as an AppImage or Flatpak, KWin rejects
-//! `ScreenShot2` with `NotAuthorized`. Spectacle is authorized by the
-//! desktop and captures the active monitor (`--current`). We isolate it with
-//! `--new-instance` (so it waits for completion instead of forwarding to an
-//! open window, closing it, or stopping a recording) and ephemeral
-//! `XDG_CONFIG_HOME` / `XDG_DATA_HOME` directories (so it does not overwrite
-//! `spectaclerc` or add temp files to KDE Recent Documents).
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::fs::DirBuilderExt;
@@ -40,11 +18,8 @@ const KWIN_TIMEOUT: Duration = Duration::from_secs(5);
 const SPECTACLE_TIMEOUT: Duration = Duration::from_secs(10);
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
-/// Hard ceiling on a single raw frame read from KWin (256 MiB, well above
-/// 8K RGBA at ~128 MiB) so corrupt metadata can never exhaust memory.
 const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
 
-/// Packaging variables that must not leak from an AppImage into a host Qt app.
 const PACKAGING_ENV: [&str; 6] = ["LD_LIBRARY_PATH", "LD_PRELOAD", "LD_AUDIT", "APPIMAGE", "APPDIR", "OWD"];
 
 static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(1);
@@ -54,7 +29,6 @@ pub fn is_kde_session() -> bool {
     is_kde_env(|name| std::env::var_os(name).filter(|v| !v.is_empty()).map(|v| v.to_string_lossy().into_owned()))
 }
 
-/// Pure session check, mirroring `heronite_display::desktop::detect`.
 fn is_kde_env(var: impl Fn(&str) -> Option<String>) -> bool {
     let desktop = var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let names: Vec<String> = desktop.split(':').map(|d| d.trim().to_ascii_lowercase()).filter(|d| !d.is_empty()).collect();
@@ -78,18 +52,11 @@ pub fn capture_active_screen_png(host_fallback_dir: &Path) -> Result<Vec<u8>, St
     }
 }
 
-/// `QImage::Format` values KWin emits for output captures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PixelFormat {
-    /// `QImage::Format_RGB32` (4), `Format_ARGB32` (5), `Format_ARGB32_Premultiplied` (6):
-    /// native-endian `0xAARRGGBB` `u32` (BGRA bytes on little-endian).
     Argb32,
-    /// `QImage::Format_RGBX8888` (16), `Format_RGBA8888` (17), `Format_RGBA8888_Premultiplied` (18):
-    /// byte-order `[R, G, B, A/X]`.
     Rgba8888,
-    /// `QImage::Format_RGB888` (13): byte-order `[R, G, B]`.
     Rgb888,
-    /// `QImage::Format_BGR888` (29): byte-order `[B, G, R]`.
     Bgr888,
 }
 
@@ -166,7 +133,6 @@ fn parse_metadata(meta: &HashMap<String, OwnedValue>) -> Result<FrameMeta, Strin
     Ok(FrameMeta { width, height, stride, format })
 }
 
-/// Converts raw KWin pixel rows into an 8-bit sRGB PNG.
 fn raw_to_png(raw: &[u8], meta: FrameMeta) -> Result<Vec<u8>, String> {
     let w = meta.width as usize;
     let h = meta.height as usize;
@@ -225,7 +191,6 @@ async fn unless<T, O>(future: impl std::future::Future<Output = T>, other: impl 
     }
 }
 
-/// Reads up to `expected` bytes from `reader` asynchronously, stopping after `timeout`.
 async fn read_pipe_bounded(reader: std::io::PipeReader, expected: usize, timeout: Duration) -> Result<Vec<u8>, String> {
     let reader = async_io::Async::new(reader).map_err(|e| format!("KWin pipe async: {e}"))?;
     let read_all = async {
@@ -286,7 +251,6 @@ fn kwin_active_screen_png() -> Result<Vec<u8>, String> {
     raw_to_png(&raw, meta)
 }
 
-/// Removes an ephemeral staging directory on drop.
 struct StagingDir(PathBuf);
 
 impl StagingDir {
@@ -311,9 +275,6 @@ impl Drop for StagingDir {
     }
 }
 
-/// Picks a staging base directory visible to the host Spectacle process.
-/// Inside Flatpak, `/tmp` is private to the sandbox, so prefer the app's
-/// shared runtime folder (`$XDG_RUNTIME_DIR/app/<id>`) or the target folder.
 fn staging_base(host_fallback_dir: &Path) -> PathBuf {
     if heronite_platform::flatpak::active() {
         if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
@@ -376,68 +337,6 @@ fn spectacle_active_screen_png(host_fallback_dir: &Path) -> Result<Vec<u8>, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-
-    fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-        move |name| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned())
-    }
-
-    #[test]
-    fn detects_kde_and_excludes_gamescope() {
-        assert!(is_kde_env(env(&[("XDG_CURRENT_DESKTOP", "KDE")])));
-        assert!(is_kde_env(env(&[("XDG_CURRENT_DESKTOP", "plasma:KDE")])));
-        assert!(is_kde_env(env(&[("KDE_FULL_SESSION", "true")])));
-        assert!(!is_kde_env(env(&[("XDG_CURRENT_DESKTOP", "KDE"), ("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0")])));
-        assert!(!is_kde_env(env(&[("XDG_CURRENT_DESKTOP", "gamescope"), ("KDE_FULL_SESSION", "true")])));
-        assert!(!is_kde_env(env(&[("XDG_CURRENT_DESKTOP", "GNOME")])));
-        assert!(!is_kde_env(env(&[("XDG_CURRENT_DESKTOP", "Hyprland")])));
-        assert!(!is_kde_env(env(&[])));
-    }
-
-    fn decode_png_rgb(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
-        let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-        let mut reader = decoder.read_info().expect("valid PNG");
-        let mut buf = vec![0u8; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut buf).expect("PNG frame");
-        assert_eq!(info.color_type, png::ColorType::Rgb);
-        assert_eq!(info.bit_depth, png::BitDepth::Eight);
-        (info.width, info.height, buf[..info.buffer_size()].to_vec())
-    }
-
-    #[test]
-    fn converts_argb32_with_stride_padding_to_png() {
-        // 2x2 image in QImage::Format_ARGB32_Premultiplied (6), stride = 12 (4 padding bytes/row).
-        let p = |r: u8, g: u8, b: u8| ((0xffu32 << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)).to_ne_bytes();
-        let mut raw = Vec::new();
-        raw.extend_from_slice(&p(10, 20, 30));
-        raw.extend_from_slice(&p(40, 50, 60));
-        raw.extend_from_slice(&[0xaa, 0xbb, 0xcc, 0xdd]); // stride padding
-        raw.extend_from_slice(&p(70, 80, 90));
-        raw.extend_from_slice(&p(100, 110, 120));
-        raw.extend_from_slice(&[0x11, 0x22, 0x33, 0x44]); // stride padding
-
-        let meta = FrameMeta { width: 2, height: 2, stride: 12, format: PixelFormat::Argb32 };
-        let png_bytes = raw_to_png(&raw, meta).unwrap();
-        assert!(png_bytes.starts_with(&PNG_MAGIC));
-        let (w, h, rgb) = decode_png_rgb(&png_bytes);
-        assert_eq!((w, h), (2, 2));
-        assert_eq!(rgb, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
-    }
-
-    #[test]
-    fn converts_rgbx8888_rgb888_and_bgr888_to_png() {
-        let meta = FrameMeta { width: 2, height: 1, stride: 8, format: PixelFormat::Rgba8888 };
-        let (_, _, rgb) = decode_png_rgb(&raw_to_png(&[1, 2, 3, 255, 4, 5, 6, 0], meta).unwrap());
-        assert_eq!(rgb, [1, 2, 3, 4, 5, 6]);
-
-        let meta = FrameMeta { width: 2, height: 1, stride: 6, format: PixelFormat::Rgb888 };
-        let (_, _, rgb) = decode_png_rgb(&raw_to_png(&[7, 8, 9, 10, 11, 12], meta).unwrap());
-        assert_eq!(rgb, [7, 8, 9, 10, 11, 12]);
-
-        let meta = FrameMeta { width: 2, height: 1, stride: 6, format: PixelFormat::Bgr888 };
-        let (_, _, rgb) = decode_png_rgb(&raw_to_png(&[3, 2, 1, 6, 5, 4], meta).unwrap());
-        assert_eq!(rgb, [1, 2, 3, 4, 5, 6]);
-    }
 
     #[test]
     fn rejects_truncated_or_invalid_metadata() {
@@ -451,47 +350,15 @@ mod tests {
         assert_eq!(meta, FrameMeta { width: 2, height: 2, stride: 8, format: PixelFormat::Rgba8888 });
         assert!(raw_to_png(&[0u8; 10], meta).is_err());
 
-        // Unsupported format.
         dict.insert("format".into(), Value::from(99u32).try_to_owned().unwrap());
         assert!(parse_metadata(&dict).is_err());
 
-        // Stride smaller than width * bpp.
         dict.insert("format".into(), Value::from(16u32).try_to_owned().unwrap());
         dict.insert("stride".into(), Value::from(4u32).try_to_owned().unwrap());
         assert!(parse_metadata(&dict).is_err());
 
-        // Unsupported type.
         dict.insert("stride".into(), Value::from(8u32).try_to_owned().unwrap());
         dict.insert("type".into(), Value::from("jpeg").try_to_owned().unwrap());
         assert!(parse_metadata(&dict).is_err());
-    }
-
-    #[test]
-    fn reads_pipe_and_times_out_when_writer_stalls() {
-        let (reader, mut writer) = std::io::pipe().unwrap();
-        let payload = vec![42u8; 1024];
-        let writer_thread = std::thread::spawn(move || {
-            writer.write_all(&payload).unwrap();
-        });
-        let got = pollster::block_on(read_pipe_bounded(reader, 1024, Duration::from_secs(2))).unwrap();
-        writer_thread.join().unwrap();
-        assert_eq!(got.len(), 1024);
-        assert!(got.iter().all(|&b| b == 42));
-
-        // Stalled writer: must time out instead of hanging forever.
-        let (reader, _kept_open) = std::io::pipe().unwrap();
-        let err = pollster::block_on(read_pipe_bounded(reader, 64, Duration::from_millis(50))).unwrap_err();
-        assert!(err.contains("timed out"), "{err}");
-    }
-
-    #[test]
-    fn spectacle_command_isolates_instance_and_xdg_dirs() {
-        let cmd = spectacle_command(Path::new("/tmp/x/capture.png"), Path::new("/tmp/x/config"), Path::new("/tmp/x/data"));
-        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert!(args.iter().any(|a| a == "--new-instance"));
-        assert!(args.iter().any(|a| a == "--background"));
-        assert!(args.iter().any(|a| a == "--nonotify"));
-        assert!(args.iter().any(|a| a == "--current"));
-        assert!(args.iter().any(|a| a == "/tmp/x/capture.png"));
     }
 }

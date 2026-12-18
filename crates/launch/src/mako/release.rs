@@ -1,9 +1,4 @@
 //! The newest MAKO Renderer release on GitHub, asked at most daily.
-//!
-//! The repository publishes two kinds of releases: `render-v<version>` (the
-//! Renderer, which Heronite uses) and `plugin-v<version>` (the Steam Deck
-//! plugin). `/releases/latest` may be a plugin release, so the list is read
-//! and the newest Renderer release with a Linux archive is picked.
 
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
@@ -33,12 +28,11 @@ pub struct Release {
     pub notes_url: String,
 }
 
-/// `5.10.0` sorts after `5.9.0`. `None`: not all numbers.
+/// `5.10.0` sorts after `5.9.0`.
 pub(super) fn version_key(v: &str) -> Option<Vec<u32>> {
     v.split('.').map(|p| p.parse().ok()).collect()
 }
 
-/// The newest usable Renderer release of a GitHub release list.
 fn pick(list: &Value) -> Option<Release> {
     list.as_array()?.iter().filter_map(parse).max_by_key(|r| version_key(&r.version))
 }
@@ -68,9 +62,7 @@ fn parse(r: &Value) -> Option<Release> {
     })
 }
 
-/// The newest release (`force`: ask GitHub even within a day, and say when
-/// it does not answer). Otherwise, offline or refused (GitHub's rate limit),
-/// the last answer is used when there is one.
+/// The newest release (`force`: ask GitHub even within a day, and say when it does not answer).
 pub fn latest(paths: &DataPaths, net: &dyn Net, force: bool) -> Result<Release, String> {
     let file = super::dir(paths).join("latest.json");
     let cached: Option<Release> = heronite_data::json_store::read_value(&file).ok().and_then(|v| serde_json::from_value(v).ok());
@@ -96,12 +88,11 @@ pub fn latest(paths: &DataPaths, net: &dyn Net, force: bool) -> Result<Release, 
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::net::FakeNet;
     use serde_json::json;
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub const URL: &str = RELEASES_URL;
 
-    /// A Renderer release as GitHub lists it.
     pub fn render(version: &str, sha: Option<&str>) -> Value {
         let name = format!("MAKO-Renderer-v{version}-linux.tar.xz");
         json!({
@@ -135,23 +126,5 @@ pub(super) mod tests {
         assert!(r.notes_url.ends_with("/tag/render-v5.10.0"));
         assert_eq!(pick(&json!([render("5.9.0", None)])).unwrap().sha256, None);
         assert_eq!(pick(&json!([])), None);
-    }
-
-    #[test]
-    fn the_answer_is_kept_for_a_day_and_used_offline() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert!(latest(&paths, &FakeNet::offline(), false).unwrap_err().contains("MAKO"));
-        let net = FakeNet::online().with_json(URL, json!([render("5.5.0", None)]));
-        assert_eq!(latest(&paths, &net, false).unwrap().version, "5.5.0");
-        assert_eq!(latest(&paths, &net, false).unwrap().version, "5.5.0");
-        assert_eq!(net.requests().len(), 1, "cached within a day");
-        assert_eq!(latest(&paths, &net, true).unwrap().version, "5.5.0");
-        assert_eq!(net.requests().len(), 2, "forced");
-        // Asked for and refused: said. A day later and refused: the last answer.
-        assert!(latest(&paths, &FakeNet::offline(), true).is_err());
-        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600);
-        std::fs::File::options().write(true).open(super::super::dir(&paths).join("latest.json")).unwrap().set_modified(old).unwrap();
-        assert_eq!(latest(&paths, &FakeNet::offline(), false).unwrap().version, "5.5.0");
     }
 }

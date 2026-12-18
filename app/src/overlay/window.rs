@@ -1,11 +1,3 @@
-//! The overlay's surfaces: Wayland layer-shell or Windows topmost tool windows,
-//! drawn over everything (fullscreen games included) without keyboard focus,
-//! so the game keeps it; only a panel opened from the keyboard takes it
-//! (until it closes). On Windows every panel takes the foreground, so the
-//! games that ignore the controller in the background ignore the overlay's
-//! navigation (XInput has no grab). Sizes follow the display's height, like console
-//! mode, smaller since the panel floats over a game (1440 px tall → 1.16).
-
 #[cfg(windows)]
 mod windows;
 
@@ -14,10 +6,7 @@ use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellNotS
 use gpui_kit::*;
 use heronite_data::overlay_prefs::Side;
 
-/// Size of the panel in design px (console mode's 1280×800 scale). The
-/// height fits the tallest tab (Home with the FPS limit and "Mark this
-/// moment" rows and its recent screenshots); every tab
-/// fills it, so the panel never changes size while it loads or between tabs.
+/// Size of the panel in design px (console mode's 1280×800 scale).
 pub const PANEL_W: f32 = 440.;
 pub const PANEL_H: f32 = 912.;
 /// Gap between the surfaces and the screen edges, in design px.
@@ -29,9 +18,7 @@ pub const NOTICE_H: f32 = 76.;
 /// Display height (px) per unit of the console scale.
 const PX_PER_SCALE: f32 = 1240.;
 
-/// The display one open is for, read once so the size and the place agree
-/// (on Windows the foreground window may move to another monitor between
-/// two reads).
+/// The display one open is for, read once so the size and the place agree (on Windows the foreground window may move to another monitor between two reads).
 pub struct Display {
     height: f32,
     #[cfg(windows)]
@@ -39,13 +26,6 @@ pub struct Display {
 }
 
 impl Display {
-    /// Height of the tallest display. Wayland has no primary display (GPUI
-    /// returns none), and the compositor puts the surface on the focused one,
-    /// which this cannot know: one display is the usual case. Windows uses
-    /// the target monitor (`target_screen`): the one of the window of the
-    /// game whose process is `game`, when it has one.
-    /// `HERONITE_DEBUG_OVERLAY_DISPLAY=<px>` stands in for it (sizes of other
-    /// screens in debug captures).
     pub fn current(cx: &App, game: Option<u32>) -> Self {
         #[cfg(windows)]
         let screen = target_screen(game);
@@ -57,8 +37,7 @@ impl Display {
                 Ok(screen) => return screen.logical_height(),
                 Err(e) => log::warn!("overlay: cannot read the foreground monitor: {e}"),
             }
-            // GPUI lists the displays at the interface zoom; the overlay's
-            // windows are not zoomed (`gpui-zoom`), so it takes their own size.
+            // GPUI lists the displays at the interface zoom; the overlay's windows are not zoomed (`gpui-zoom`), so it takes their own size.
             let zoom = gpui_zoom::zoom();
             cx.displays().iter().map(|d| f32::from(d.bounds().size.height) * zoom).fold(0., f32::max).max(720.)
         });
@@ -74,8 +53,7 @@ impl Display {
         (self.height / PX_PER_SCALE).clamp(1., 2.)
     }
 
-    /// The tallest the panel may be: the display minus the edge gaps (a Steam
-    /// Deck's 800 px is a little short of the full height).
+    /// The tallest the panel may be: the display minus the edge gaps (a Steam Deck's 800 px is a little short of the full height).
     fn panel_max_height(&self) -> f32 {
         (self.height - 2. * EDGE * self.scale()).max(400.)
     }
@@ -87,9 +65,7 @@ impl Display {
     }
 }
 
-/// Windows: a Direct3D game in exclusive fullscreen, where a topmost window
-/// would minimise it or switch its display mode, so nothing opens. Logged
-/// once per stretch of it.
+/// Windows: a Direct3D game in exclusive fullscreen, where a topmost window would minimise it or switch its display mode, so nothing opens.
 #[cfg(windows)]
 pub fn exclusive_fullscreen() -> bool {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -109,13 +85,7 @@ pub fn exclusive_fullscreen() -> bool {
     false
 }
 
-/// The monitor of the window of the game whose process is `game` (the one
-/// "Back to game" focuses), else of the foreground window. The game's comes
-/// first: the foreground may be on another monitor while it plays (the
-/// desktop's or the taskbar's, with a controller in hand). In debug captures,
-/// `HERONITE_DEBUG_OVERLAY_MONITOR=<x>,<y>` picks the one holding that desktop
-/// point (physical px) instead, so another monitor is tested without moving
-/// the focus.
+/// The monitor of the window of the game whose process is `game` (the one "Back to game" focuses), else of the foreground window.
 #[cfg(windows)]
 pub(crate) fn target_screen(game: Option<u32>) -> std::io::Result<heronite_platform::overlay_window::Screen> {
     use heronite_platform::overlay_window;
@@ -145,10 +115,6 @@ fn side_anchor(side: Side) -> Anchor {
     }
 }
 
-/// The window of a surface. `layer`: on Linux a layer-shell surface at the
-/// top (`bottom`: at the bottom), along `side`; on Windows a hidden topmost
-/// pop-up that `windows::open` places and shows. Otherwise a normal window
-/// (debug captures).
 fn options(namespace: &str, size: Size<Pixels>, side: Side, bottom: bool, margin: Pixels, layer: bool, keyboard: bool) -> WindowOptions {
     #[cfg(windows)]
     if layer {
@@ -188,9 +154,7 @@ fn layer_shell(namespace: &str, side: Side, bottom: bool, margin: Pixels, keyboa
     })
 }
 
-/// Layer-shell is Wayland's, so it is never asked for off Linux: Windows
-/// returns its own pop-up from [`options`] first, and other systems have no
-/// overlay ([`supported`]).
+/// Layer-shell is Wayland's, so it is never asked for off Linux: Windows returns its own pop-up from [`options`] first, and other systems have no overlay ([`supported`]).
 #[cfg(not(target_os = "linux"))]
 fn layer_shell(_namespace: &str, _side: Side, _bottom: bool, _margin: Pixels, _keyboard: bool) -> WindowKind {
     WindowKind::Normal
@@ -199,15 +163,12 @@ fn layer_shell(_namespace: &str, _side: Side, _bottom: bool, _margin: Pixels, _k
 /// A panel [`open_panel`] opened.
 pub struct OpenedPanel<V: 'static> {
     pub handle: WindowHandle<V>,
-    /// Windows: places and shows the native window, then gives what hands the
-    /// foreground back to the game when the panel closes. `None` for a
-    /// normal window.
+    /// Windows: places and shows the native window, then gives what hands the foreground back to the game when the panel closes.
     #[cfg(windows)]
     pub shown: Option<Task<anyhow::Result<Option<heronite_platform::overlay_window::FocusReturn>>>>,
 }
 
-/// Opens the panel along one side of the screen. `layer = false` draws it in
-/// a normal window (debug captures); `keyboard`: it takes the keyboard.
+/// Opens the panel along one side of the screen.
 pub fn open_panel<V: Render>(
     cx: &mut App,
     display: Display,
@@ -255,8 +216,7 @@ pub fn open_notice<V: Render>(
     cx.open_window(options("overlay-notice", size, corner, false, px(24. * s), layer, false), build)
 }
 
-/// Opens a notice `size` design px in the bottom right corner (the one
-/// asking to enter console mode: `console::summon`).
+/// Opens a notice `size` design px in the bottom right corner (the one asking to enter console mode: `console::summon`).
 pub fn open_corner_notice<V: Render>(
     cx: &mut App,
     display: Display,
@@ -273,8 +233,7 @@ pub fn open_corner_notice<V: Render>(
     cx.open_window(options("console-notice", px_size, Side::Right, true, px(24. * s), layer, false), build)
 }
 
-/// A notice in a Windows topmost window, placed once it shows (closed if it
-/// cannot be).
+/// A notice in a Windows topmost window, placed once it shows (closed if it cannot be).
 #[cfg(windows)]
 #[allow(clippy::too_many_arguments)]
 fn open_native_notice<V: Render>(

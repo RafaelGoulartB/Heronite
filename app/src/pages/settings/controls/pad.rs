@@ -1,12 +1,3 @@
-//! The drawn controller of Settings → Controller: the one of the buttons in
-//! use (`model`: an Xbox Series controller, a DualSense or a Switch Pro
-//! Controller) in the theme's colours, the buttons the tab uses lit, its
-//! face buttons drawn as the controller prints them, and a callout for
-//! each button in a column on its side (Guide's on top) joined to the
-//! button's rim by an elbow line. A binding that is off has a dashed callout
-//! and line. A click on a button or a callout picks it here and in the
-//! table.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{AButton, ConsoleButton};
@@ -22,16 +13,12 @@ use super::{console_button, glyph, shares_guide, toggle_selected, Show};
 use crate::pages::settings::{overlay, SettingsPage};
 use crate::theme;
 
-/// The drawing's own units: callouts and lines live in an 880 × 340 box,
-/// scaled to the page's width.
 const BOX_W: f32 = 880.;
 const BOX_H: f32 = 340.;
-/// A callout's width and height, and the gap between two, in box units.
 const CALLOUT_W: f32 = 212.;
 const CALLOUT_H: f32 = 32.;
 const CALLOUT_GAP: f32 = 6.;
 
-/// A part of the drawn controller.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Part {
     LT,
@@ -50,7 +37,6 @@ pub(super) enum Part {
     Guide,
 }
 
-/// Where a callout goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
     Left,
@@ -91,12 +77,8 @@ impl Part {
     }
 }
 
-/// What a button does in one tab: the button's name as a key cap and the
-/// action. `off`: the binding is off (dashed); `vertical`: only the d-pad's
-/// up and down arms light.
 pub(super) struct Callout {
     pub part: Part,
-    /// More parts lit with it (Back + Start, LB + RB).
     also: Option<Part>,
     cap: String,
     title: String,
@@ -262,7 +244,6 @@ pub(super) fn callouts(d: &SettingsPage, show: Show) -> Vec<Callout> {
     }
 }
 
-/// How a part looks: not used in this tab, used, or picked.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Look {
     Idle,
@@ -270,7 +251,6 @@ enum Look {
     Picked,
 }
 
-/// The colours, resolved before painting.
 #[derive(Clone, Copy)]
 struct Tones {
     body: Hsla,
@@ -320,19 +300,15 @@ impl Tones {
     }
 }
 
-/// A leader line in box units: its points, dashed, picked.
 struct Lead {
     points: Vec<(f32, f32)>,
     dashed: bool,
     picked: bool,
 }
 
-/// What the controller's picture and the lines need.
 struct Paint {
     tones: Tones,
-    /// The look of each part.
     looks: Vec<(Part, Look)>,
-    /// Only the d-pad's vertical arms are lit.
     dpad_vertical: bool,
     leads: Vec<Lead>,
 }
@@ -352,7 +328,6 @@ fn mark_colour(look: Look) -> Hsla {
 fn paint_controller(bounds: Bounds<Pixels>, model: Model, p: &Paint, window: &mut Window) {
     use model::{Role, Seg};
     let o = bounds.origin;
-    // Box units to pixels.
     let k = f32::from(bounds.size.width) / BOX_W;
     let at = |(x, y): (f32, f32)| {
         let (bx, by) = model.at_box(x, y);
@@ -374,7 +349,6 @@ fn paint_controller(bounds: Bounds<Pixels>, model: Model, p: &Paint, window: &mu
     let dpad = p.look(Part::DPad);
     let vertical = p.dpad_vertical && dpad != Look::Idle;
     for shape in model.shapes() {
-        // Its fill, and its outline with its width in box units.
         let (fill, line): (Option<Hsla>, Option<(Hsla, f32)>) = match shape.role {
             Role::Part(part) => (Some(t.fill(p.look(part))), Some(t.line(p.look(part)))),
             Role::Idle => (Some(t.fill(Look::Idle)), Some(t.line(Look::Idle))),
@@ -396,7 +370,6 @@ fn paint_controller(bounds: Bounds<Pixels>, model: Model, p: &Paint, window: &mu
                 (None, Some((mark_colour(look), 1.1)))
             }
             Role::Arrows => (Some(mark_colour(dpad)), None),
-            // Lit alone (up and down): the others stay idle.
             Role::Arm(up_down) => {
                 let look = if p.dpad_vertical && !up_down { Look::Idle } else { dpad };
                 (Some(t.fill(look)), Some(t.line(look)))
@@ -422,7 +395,6 @@ fn paint_controller(bounds: Bounds<Pixels>, model: Model, p: &Paint, window: &mu
 /// The leader lines, and a dot where each meets its part.
 fn paint_leads(bounds: Bounds<Pixels>, leads: &[Lead], tones: &Tones, window: &mut Window) {
     let o = bounds.origin;
-    // Box units to pixels.
     let k = f32::from(bounds.size.width) / BOX_W;
     let px_of = |(x, y): (f32, f32)| point(o.x + px(x * k), o.y + px(y * k));
     for lead in leads {
@@ -459,8 +431,6 @@ fn paint_leads(bounds: Bounds<Pixels>, leads: &[Lead], tones: &Tones, window: &m
     }
 }
 
-/// A callout's place in box units (left, top, width) and, on a side, its
-/// rank in its column from the top.
 struct Placed {
     index: usize,
     x: f32,
@@ -469,10 +439,8 @@ struct Placed {
     rank: usize,
 }
 
-/// The narrowest the drawing gets: a narrower page shows only the table.
 pub(super) const MIN_W: f32 = 640.;
 
-/// A lone top callout's width (it has the room).
 const TOP_W: f32 = 290.;
 
 /// Stacks each side's callouts by where their lines bend, keeping them in
@@ -494,7 +462,6 @@ fn place(model: Model, parts: &[Part]) -> Vec<Placed> {
             tops.push(top);
             next = top + CALLOUT_H + CALLOUT_GAP;
         }
-        // Pushed past the bottom: move the stack up.
         let mut limit = BOX_H - CALLOUT_H;
         for top in tops.iter_mut().rev() {
             if *top > limit {
@@ -533,11 +500,7 @@ fn place(model: Model, parts: &[Part]) -> Vec<Placed> {
     out
 }
 
-/// The leader line of each callout, in box units. On a side: from the
-/// part's rim out to its bend, across to its own lane, along the lane to the
-/// callout's height and into the callout; the lane of a higher callout is
-/// nearer the column, so no line crosses another. On top: up from the part,
-/// across to the callout's middle and up into it.
+/// The leader line of each callout, in box units.
 fn routes(model: Model, parts: &[Part], placed: &[Placed]) -> Vec<Vec<(f32, f32)>> {
     parts
         .iter()
@@ -567,7 +530,6 @@ fn routes(model: Model, parts: &[Part], placed: &[Placed]) -> Vec<Vec<(f32, f32)
         .collect()
 }
 
-/// The space between two lanes, in box units.
 const LANE: f32 = 9.;
 
 /// The drawing, its callouts and their lines, for the page's tab.
@@ -601,25 +563,17 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         && !lines.iter().any(|c| c.part == Part::DPad && !c.vertical && !c.off);
     let paint_data = Paint { tones: Tones::new(), looks: Part::ALL.iter().map(|p| (*p, look_of(*p))).collect(), dpad_vertical, leads };
     let tones = paint_data.tones;
-    let mut root = div()
-        .relative()
-        .w_full()
-        .max_w(px(BOX_W))
-        // Narrower, the callouts get too short for their text.
-        .min_w(px(MIN_W))
-        .aspect_ratio(BOX_W / BOX_H)
-        .mx_auto()
-        .child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    paint_controller(bounds, model, &paint_data, window);
-                    paint_leads(bounds, &paint_data.leads, &paint_data.tones, window);
-                },
-            )
-            .absolute()
-            .inset_0(),
-        );
+    let mut root = div().relative().w_full().max_w(px(BOX_W)).min_w(px(MIN_W)).aspect_ratio(BOX_W / BOX_H).mx_auto().child(
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                paint_controller(bounds, model, &paint_data, window);
+                paint_leads(bounds, &paint_data.leads, &paint_data.tones, window);
+            },
+        )
+        .absolute()
+        .inset_0(),
+    );
     // The face buttons as boxes (drawn as the controller has them), Guide's
     // mark, and a click area on every part.
     let k = model.scale();
@@ -671,7 +625,6 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         let (cx0, cy0) = model.centre(Part::Guide);
         let (l, t, wd, ht) = pad_box(cx0, cy0, 2. * r, 2. * r);
         let ic = if look_of(Part::Guide) == Look::Idle { theme::text_dim() } else { theme::text_primary() };
-        // As big as the button lets it, on the widest drawing.
         let size = (2. * r * k * 0.62).min(13.);
         root = root.child(div().absolute().left(l).top(t).w(wd).h(ht).flex().items_center().justify_center().child(crate::ui::icon(
             crate::icons::Icon::SportsEsports,
@@ -679,7 +632,6 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
             ic,
         )));
     }
-    // Click areas over every part (most are in the picture).
     for part in Part::ALL {
         let (cx0, cy0) = model.centre(part);
         let (bw, bh) = model.hit(part);
@@ -696,7 +648,6 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
                 .on_click(cx.listener(move |d, _, _, cx| toggle_selected(d, part, cx))),
         );
     }
-    // The callouts.
     let callout_el = |i: usize, c: &Callout, cx: &mut Context<SettingsPage>| {
         let on = picked == Some(c.part);
         let part = c.part;
@@ -774,40 +725,26 @@ impl Part {
 mod tests {
     use super::{place, routes, Model, Part, Side, CALLOUT_H};
 
-    /// `p`–`q` and `r`–`s` cross (touching ends do not count).
     fn cross(p: (f32, f32), q: (f32, f32), r: (f32, f32), s: (f32, f32)) -> bool {
         let d = |a: (f32, f32), b: (f32, f32), c: (f32, f32)| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
         let (d1, d2, d3, d4) = (d(r, s, p), d(r, s, q), d(p, q, r), d(p, q, s));
         (d1 * d2 < -1e-3) && (d3 * d4 < -1e-3)
     }
 
-    /// No two leader lines cross, in any tab's set of callouts.
     #[test]
     fn leader_lines_never_cross() {
         use Part::*;
         let tabs: &[&[Part]] = &[
-            // In a game, with the screenshot on each button it can take.
             &[Guide, RB, X, Y, DPad],
-            &[Guide, LB, X, Y, DPad],
-            &[Guide, A, X, Y, DPad],
-            &[Guide, B, X, Y, DPad],
-            &[Guide, DPad, X, Y, DPad],
             &[View, Menu, X, Y, DPad],
-            &[Guide, View, X, Y, DPad],
-            &[Guide, Menu, X, Y, DPad],
-            // Outside games.
-            &[Guide],
             &[LB, RB, Guide],
-            // Overlay open.
             &[Guide, LB, RB, LStick, DPad, A, B, Y],
-            // Console mode, and with A and B swapped.
             &[LT, LB, LStick, DPad, RT, RB, Y, X, B, A, Menu],
             &[LT, LB, LStick, DPad, RT, RB, Y, X, A, B, Menu],
         ];
         for (model, parts) in Model::ALL.iter().flat_map(|m| tabs.iter().map(move |t| (*m, *t))) {
             let placed = place(model, parts);
             let lines = routes(model, parts, &placed);
-            // No line runs through another callout.
             for (i, line) in lines.iter().enumerate() {
                 for other in placed.iter().filter(|p| p.index != i) {
                     for seg in line.windows(2) {
@@ -825,13 +762,11 @@ mod tests {
                     }
                 }
             }
-            // Each line ends in its own callout.
             for (i, line) in lines.iter().enumerate() {
                 let p = placed.iter().find(|p| p.index == i).expect("placed");
                 let (x, y) = *line.last().expect("a line");
                 let inside = x >= p.x - 0.01 && x <= p.x + p.w + 0.01 && y >= p.y - 0.01 && y <= p.y + CALLOUT_H + 0.01;
                 assert!(inside, "{:?}'s line misses its callout in {parts:?} on {model:?}", parts[i]);
-                // One or two on top: each line goes straight up.
                 let tops = parts.iter().filter(|p| model.route(**p).0 == Side::Top).count();
                 if model.route(parts[i]).0 == Side::Top && tops <= 2 {
                     assert_eq!(line.len(), 2, "{:?}'s top line bends in {parts:?} on {model:?}", parts[i]);

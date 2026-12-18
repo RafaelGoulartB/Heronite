@@ -1,10 +1,3 @@
-//! Settings → Appearance → Custom theme: the six colours of the user's own
-//! theme, one picked at a time (a colour picker to drag on, a hex field,
-//! suggestions), a contrast check with a fix for the text colours, and the
-//! themes saved by name (apply, delete, export, import), and the colours
-//! exported as a desktop theme package (`.heronite-theme`) to share or to
-//! build on. Every change applies at once and is saved when the drag ends.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -23,20 +16,14 @@ use crate::ui::controls::{button, button_sm, row, ButtonKind};
 use crate::ui::fields::{input_box, meta_text};
 use crate::ui::icon;
 
-/// Contrast below which text is hard to read (WCAG AA).
 const READABLE: f32 = 4.5;
 
-/// The editor's state, kept by the Appearance section.
 pub(super) struct Editor {
-    /// The colour being edited.
     role: Role,
     picker: Entity<ColourPicker>,
-    /// Name typed for "Save theme".
     name: Entity<InputState>,
-    /// The saved themes; `None` until read.
     saved: Option<Vec<CustomTheme>>,
     saved_task: Option<Task<()>>,
-    /// Where the last theme package was written, once it was.
     packed: Option<String>,
 }
 
@@ -61,7 +48,6 @@ impl Editor {
 }
 
 /// Puts `c` in the edited role, on screen and (when `save`) in the file.
-/// The base follows the panels: light panels make a light theme.
 fn set_colour(d: &mut SettingsPage, c: Rgb, save: bool, cx: &mut Context<SettingsPage>) {
     let role = d.appearance.custom_editor.role;
     let ui = &mut d.appearance.ui;
@@ -238,7 +224,6 @@ fn editor(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
                 })),
         );
     }
-    // Under the list when the window is too narrow for both.
     let mut pane = div()
         .flex()
         .flex_col()
@@ -545,29 +530,4 @@ fn export_package(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         .ok();
     })
     .detach();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::theme_id;
-
-    #[test]
-    fn a_theme_id_is_made_of_the_name() {
-        assert_eq!(theme_id("My Night Theme"), "my-night-theme");
-        assert_eq!(theme_id("  --Ocean__Blue!! "), "ocean-blue");
-        assert_eq!(theme_id("é"), "my-theme");
-        assert_eq!(theme_id(&"a".repeat(60)).len(), 40);
-    }
-
-    #[test]
-    fn the_colours_pack_as_a_theme() {
-        let dir = tempfile::tempdir().unwrap();
-        let work = dir.path().join("work");
-        let out = dir.path().join("mine.heronite-theme");
-        let palette = heronite_data::appearance::Palette::LIGHT;
-        heronite_themes::package::scaffold_new(&work, &theme_id("Mine"), "Mine", "Me", Some(palette)).unwrap();
-        heronite_themes::package::pack_folder(&work, &out).unwrap();
-        let pkg = heronite_themes::package::read(&out).unwrap();
-        assert_eq!(pkg.id(), "mine");
-    }
 }

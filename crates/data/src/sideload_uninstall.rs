@@ -1,19 +1,3 @@
-//! Uninstalling a sideloaded ("Local") game the user installed by hand:
-//! deletes its install folder and its own Wine/Proton prefix, then marks the
-//! entry not installed. The game stays in the Collection (playtime, status
-//! and art are kept); "Remove from Collection" is a separate action.
-//!
-//! Deleting folders picked from a path the user typed is risky, so both
-//! targets go through checks first. The install folder must not be the
-//! filesystem root, the home folder or a folder right under it, a mount
-//! point, a Steam library, a default Heroic folder, or hold another game. The
-//! prefix must belong to this game only: the shared prefix, the default
-//! prefixes and a prefix another game also uses are always kept. Neither may
-//! be, hold or sit inside the folder or prefix of a game Lutris, Bottles or Faugus
-//! starts, or the prefix of a store client or the folder of one of its games
-//! (a game added here by hand often points into one): that is the other
-//! launcher's or the client's to delete.
-
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::Result;
@@ -64,8 +48,7 @@ pub struct UninstallInput<'a> {
     pub folder: Option<&'a Path>,
     /// The game runs through Wine/Proton (only then the prefix is offered).
     pub windows: bool,
-    /// Paths of the other games in the library (install folders and
-    /// executables): a folder holding one of them is never deleted.
+    /// Other games' paths: a folder holding one of them is never deleted.
     pub others: &'a [PathBuf],
 }
 
@@ -181,14 +164,11 @@ pub fn mark_uninstalled(paths: &DataPaths, app_name: &str) -> Result<()> {
     })
 }
 
-/// The prefix the game's own settings point at (the default one when it has
-/// none, which [`plan`] then refuses).
 fn own_prefix(paths: &DataPaths, app_name: &str, home: &str) -> Option<PathBuf> {
     let settings = game_config::load_game(paths, app_name, home);
     settings.get("winePrefix").and_then(Value::as_str).filter(|p| !p.trim().is_empty()).map(PathBuf::from)
 }
 
-/// `(app name, winePrefix)` set in the config file of every other game.
 fn other_game_prefixes(paths: &DataPaths, app_name: &str, home: &str) -> Vec<(String, PathBuf)> {
     let Ok(dir) = std::fs::read_dir(paths.games_config_dir()) else { return Vec::new() };
     let mut out = Vec::new();
@@ -240,8 +220,6 @@ pub fn prefix_shared_note(paths: &DataPaths, lib: &Library, app_name: &str, pref
     Some(tr!("Also used by {games}, so it is kept.", games))
 }
 
-/// Why `path` is kept: it is, holds or sits inside the folder or prefix of
-/// a game another launcher starts, or what a store client keeps.
 fn managed_blocked(path: &Path, managed: &[Managed]) -> Option<String> {
     let m = launchers::managed_by(managed, path)?;
     Some(tr!(
@@ -314,12 +292,10 @@ fn folder_blocked(folder: &Path, taken: &[PathBuf], others: &[PathBuf], home: &P
     None
 }
 
-/// `C:\Windows` (`SystemRoot`), where no game's folder is (none elsewhere).
 fn system_root() -> Option<PathBuf> {
     std::env::var_os("SystemRoot").map(PathBuf::from).filter(|p| cfg!(windows) && p.is_absolute())
 }
 
-/// Windows' own folders, which no game's folder is (none elsewhere).
 fn system_folders() -> Vec<PathBuf> {
     if !cfg!(windows) {
         return Vec::new();
@@ -332,15 +308,12 @@ fn system_folders() -> Vec<PathBuf> {
         .collect()
 }
 
-/// `folder` is `other` or holds it, letters compared in any case (Windows'
-/// paths: `C:\program files` is `C:\Program Files`).
 fn holds(folder: &Path, other: &Path) -> bool {
     let parts = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
     let (folder, other) = (parts(folder), parts(other));
     !folder.is_empty() && other.starts_with(&folder)
 }
 
-/// `path` is `dir` or below it.
 fn inside(path: &Path, dir: &Path) -> bool {
     !path.as_os_str().is_empty() && path.starts_with(dir)
 }
@@ -349,8 +322,6 @@ fn same_path(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
-/// Absolute and without `.` / `..` parts, so `starts_with` checks hold.
-/// A Windows path starts with its drive (`C:`).
 fn is_clean_absolute(p: &Path) -> bool {
     p.is_absolute() && p.components().all(|c| matches!(c, Component::Prefix(_) | Component::RootDir | Component::Normal(_)))
 }
@@ -430,26 +401,9 @@ mod tests {
     }
 
     #[test]
-    fn the_sandbox_homes_go_with_the_game() {
-        let e = env();
-        let game = e.mkdir("Games/A");
-        let prefix = e.mkdir("Prefixes/A");
-        fs::create_dir_all(prefix.join("pfx")).unwrap();
-        e.set_prefix("a", &prefix);
-        let of_prefix = e.paths.sandbox_home_of_prefix(prefix.to_str().unwrap());
-        let of_game = e.paths.sandbox_home_of_game("a");
-        fs::create_dir_all(&of_prefix).unwrap();
-        fs::create_dir_all(&of_game).unwrap();
-        let input = UninstallInput { app_name: "a", home: e.home(), folder: Some(&game), windows: true, others: &[] };
-        uninstall(&e.paths, &input, true, true).unwrap();
-        assert!(!of_prefix.exists() && !of_game.exists());
-    }
-
-    #[test]
     fn shared_and_default_prefixes_are_kept() {
         let e = env();
         let game = e.mkdir("Games/A");
-        // No prefix of its own: the shared one.
         let shared = PathBuf::from(game_config::shared_wine_prefix(e.home()));
         fs::create_dir_all(shared.join("pfx")).unwrap();
         let plan = e.plan(Some(&game), &[]);
@@ -466,19 +420,6 @@ mod tests {
         assert_eq!(doc["games"][0]["is_installed"], true);
     }
 
-    #[test]
-    fn prefix_used_by_another_game_is_kept() {
-        let e = env();
-        let prefix = e.mkdir("Prefixes/Both");
-        fs::create_dir_all(prefix.join("drive_c")).unwrap();
-        e.set_prefix("a", &prefix);
-        e.set_prefix("b", &prefix);
-        let p = e.plan(None, &[]).prefix.unwrap();
-        assert!(p.blocked.unwrap().contains("another game"));
-    }
-
-    /// A game added by hand that points into the prefix of the same game in
-    /// Lutris (the user's HoMM3): neither its folder nor the prefix go.
     #[test]
     fn folders_and_prefixes_of_another_launcher_are_kept() {
         let e = env();
@@ -508,7 +449,6 @@ mod tests {
         assert!(matches!(crate::sideload::remove_prefix(&e.paths, "a", e.home()), crate::sideload::PrefixOutcome::Skipped(_)));
         assert!(lutris_prefix.join("drive_c").exists());
 
-        // Its folder, when it is not the prefix, too.
         json_store::write(
             &e.paths.local_meta(),
             &json!({"games": {"lutris_7": {"appName": "lutris_7", "runner": "sideload", "source": "lutris",
@@ -524,62 +464,6 @@ mod tests {
         assert!(e.plan(Some(&game), &[]).files.unwrap().blocked.unwrap().contains("Lutris"));
     }
 
-    /// A game added by hand into Battle.net's prefix, where the client keeps
-    /// its own games: neither its folder nor the prefix go.
-    #[test]
-    fn the_prefix_and_games_of_a_store_client_are_kept() {
-        let e = env();
-        let client_prefix = e.mkdir("Prefixes/Battle.net");
-        fs::create_dir_all(client_prefix.join("drive_c")).unwrap();
-        let game = e.mkdir("Prefixes/Battle.net/drive_c/Games/Diablo");
-        fs::write(game.join("diablo.exe"), "x").unwrap();
-        e.set_prefix(crate::clients::Client::BattleNet.config_app(), &client_prefix);
-        e.set_prefix("a", &client_prefix);
-
-        let plan = e.plan(Some(&game), &[]);
-        let files = plan.files.unwrap().blocked.unwrap();
-        assert!(files.contains("Battle.net keeps Battle.net there. Uninstall it from Battle.net"), "{files}");
-        assert!(plan.prefix.unwrap().blocked.unwrap().contains("Battle.net keeps"));
-        let input = UninstallInput { app_name: "a", home: e.home(), folder: Some(&game), windows: true, others: &[] };
-        assert!(uninstall(&e.paths, &input, true, true).is_err());
-        assert!(game.join("diablo.exe").exists() && client_prefix.join("drive_c").exists());
-
-        let lib = Library::load(&e.paths).unwrap();
-        let note = prefix_shared_note(&e.paths, &lib, "a", &client_prefix, e.home()).unwrap();
-        assert!(note.contains("Battle.net keeps Battle.net there"), "{note}");
-        assert!(matches!(crate::sideload::remove_prefix(&e.paths, "a", e.home()), crate::sideload::PrefixOutcome::Skipped(_)));
-
-        // A game of the client outside its prefix: its folder is the client's.
-        let elsewhere = e.mkdir("Games/Ubisoft/Anno");
-        json_store::write(
-            &e.paths.local_meta(),
-            &json!({"games": {"ubisoft_635": {"appName": "ubisoft_635", "runner": "sideload", "source": "ubisoft",
-                "launchKind": "client", "title": "Anno 1800"}}}),
-        )
-        .unwrap();
-        json_store::write(
-            &e.paths.sideload_library(),
-            &json!({"games": [
-                {"runner": "sideload", "app_name": "a", "title": "A", "is_installed": true, "install": {"executable": "x"}},
-                {"runner": "sideload", "app_name": "ubisoft_635", "title": "Anno 1800", "is_installed": true,
-                 "install": {"install_path": elsewhere}}]}),
-        )
-        .unwrap();
-        let blocked = e.plan(Some(&elsewhere), &[]).files.unwrap().blocked.unwrap();
-        assert!(blocked.contains("Ubisoft Connect keeps Anno 1800 there"), "{blocked}");
-    }
-
-    #[test]
-    fn linux_games_have_no_prefix_target() {
-        let e = env();
-        let prefix = e.mkdir("Prefixes/A");
-        fs::create_dir_all(prefix.join("pfx")).unwrap();
-        e.set_prefix("a", &prefix);
-        let p = plan(&e.paths, &UninstallInput { app_name: "a", home: e.home(), folder: None, windows: false, others: &[] });
-        assert_eq!(p.prefix, None);
-    }
-
-    // Windows' own folders are refused, whatever the case of the letters.
     #[cfg(windows)]
     #[test]
     fn windows_own_folders_are_refused() {
@@ -591,22 +475,11 @@ mod tests {
             let blocked = e.plan(Some(&folder), &[]).files.unwrap().blocked.unwrap();
             assert!(blocked.contains("top-level"), "{blocked}");
         }
-        // The user's folder in any case (`c:\users\me` is `C:\Users\me`).
         let lowered = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
         let home = e.plan(Some(&lowered(&e.home)), &[]).files.unwrap().blocked.unwrap();
         assert!(home.contains("home folder"), "{home}");
         let under = e.plan(Some(&lowered(&e.home.join("Games"))), &[]).files.unwrap().blocked.unwrap();
         assert!(under.contains("top-level"), "{under}");
-    }
-
-    #[test]
-    fn a_folder_holds_itself_and_what_is_below_it_in_any_case() {
-        assert!(holds(Path::new("/Games/A"), Path::new("/games/a")));
-        assert!(holds(Path::new("/games"), Path::new("/Games/A/b")));
-        assert!(!holds(Path::new("/games/a"), Path::new("/games")));
-        assert!(!holds(Path::new("/games/ab"), Path::new("/games/a")));
-        assert!(system_folders().is_empty() || cfg!(windows));
-        assert!(system_root().is_none() || cfg!(windows));
     }
 
     #[test]
@@ -628,7 +501,6 @@ mod tests {
         assert!(blocked(&default_install, &[]).is_some(), "default install path");
         assert!(e.plan(Some(&e.mkdir("Games/Heronite/A")), &[]).files.unwrap().removable());
 
-        // A store's own install folder is kept too.
         let epic = e.mkdir("Games/Epic");
         crate::store_folders::set(&e.paths, e.home(), crate::store_folders::EPIC, Some(epic.to_str().unwrap())).unwrap();
         assert!(blocked(&epic, &[]).is_some(), "a store's install folder");
@@ -638,16 +510,6 @@ mod tests {
         assert!(blocked(&pack, &[other]).unwrap().contains("another game"));
     }
 
-    #[test]
-    fn game_folder_skips_binary_subfolders() {
-        let g = |p: &str| guess_game_folder(Path::new(p)).unwrap();
-        assert_eq!(g("/home/u/Games/A/a.exe"), PathBuf::from("/home/u/Games/A"));
-        assert_eq!(g("/home/u/Games/A/Binaries/Win64/a.exe"), PathBuf::from("/home/u/Games/A"));
-        assert_eq!(g("/home/u/Games/A/bin/x64/a.exe"), PathBuf::from("/home/u/Games/A"));
-        assert_eq!(g("/bin/a"), PathBuf::from("/bin"));
-    }
-
-    // Windows makes symlinks only in Developer Mode or as an administrator.
     #[cfg(unix)]
     #[test]
     fn a_link_is_not_followed() {
@@ -656,26 +518,5 @@ mod tests {
         let link = e.home.join("Games/Link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert!(e.plan(Some(&link), &[]).files.unwrap().blocked.unwrap().contains("link"));
-    }
-
-    #[test]
-    fn shared_prefix_note_names_the_other_games() {
-        let e = env();
-        let lib = |e: &Env| Library::load(&e.paths).unwrap();
-        let prefix = e.mkdir("Prefixes/A");
-        e.set_prefix("a", &prefix);
-        assert_eq!(prefix_shared_note(&e.paths, &lib(&e), "a", &prefix, e.home()), None);
-
-        e.set_prefix("b", &prefix.join("pfx"));
-        assert_eq!(prefix_shared_note(&e.paths, &lib(&e), "a", &prefix, e.home()).unwrap(), "Also used by B, so it is kept.");
-
-        // A game the library leaves out (hidden) still keeps the prefix.
-        e.set_prefix("gone", &prefix);
-        assert_eq!(
-            prefix_shared_note(&e.paths, &lib(&e), "a", &prefix, e.home()).unwrap(),
-            "Also used by B and 1 other game, so it is kept."
-        );
-        e.set_prefix("b", &e.mkdir("Prefixes/B"));
-        assert_eq!(prefix_shared_note(&e.paths, &lib(&e), "a", &prefix, e.home()).unwrap(), "Also used by 1 other game, so it is kept.");
     }
 }

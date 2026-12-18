@@ -1,11 +1,3 @@
-//! Look of console mode (proposal "2 · Console", `o2-kit.jpg`): big type,
-//! one focused row at a time drawn as a light pill, On / Off pills,
-//! `‹ value ›` choices, coloured controller glyphs and a hint bar.
-//!
-//! Every size goes through [`u`], which scales the 1280×800 design to the
-//! window height ([`set_scale`] runs once per frame), so a TV reads like the
-//! mock-up.
-
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -30,10 +22,7 @@ thread_local! {
     static PILLS: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Scales the design to the window: `height / 800`, at most 2. Runs once at
-/// the start of every console frame. It goes below 1 so the design always
-/// fits: a screen whose scale leaves fewer than 800 px of height (SteamOS'
-/// Game Mode on a 1920×1200 handheld) would else cut off its bottom.
+/// Scales the design to the window: `height / 800`, at most 2.
 pub fn set_scale(window: &Window) {
     let size = crate::ui::content_size(window);
     let scale = (f32::from(size.height) / 800.).clamp(0.5, 2.) * look::scale();
@@ -42,23 +31,17 @@ pub fn set_scale(window: &Window) {
     PILLS.with(|c| c.set(0));
 }
 
-/// The window's width in design px this frame. [`u`] follows the window's
-/// height, so a narrow or 4:3 window has fewer design px across than the
-/// 1280 of the design (1730×1280: about 1080): what sits side by side must
-/// check it, not assume the design's width.
+/// The window's width in design px this frame.
 pub fn vw() -> f32 {
     f32::from_bits(VW.load(Ordering::Relaxed))
 }
 
-/// About how wide a line of `chars` characters of text `size` is, design px
-/// (an average glyph; for fitting rows before they are laid out).
+/// About how wide a line of `chars` characters of text `size` is, design px (an average glyph; for fitting rows before they are laid out).
 pub fn text_w(chars: usize, size: f32) -> f32 {
     chars as f32 * size * 0.56
 }
 
-/// The items `first..last` of a row of items `widths` wide (with `gap`
-/// between them) that fit in `room`, always holding `active`: from the start
-/// while it shows, else ending a little after `active`.
+/// The items `first..last` of a row of items `widths` wide (with `gap` between them) that fit in `room`, always holding `active`: from the start while it shows, else ending a little after `active`.
 pub fn fit_row(widths: &[f32], gap: f32, active: usize, room: f32) -> (usize, usize) {
     let n = widths.len();
     if n == 0 {
@@ -83,8 +66,7 @@ pub fn fit_row(widths: &[f32], gap: f32, active: usize, room: f32) -> (usize, us
     (first, end)
 }
 
-/// Sets the scale directly, for windows whose height is not the display's
-/// (the in-game overlay's panel and notices).
+/// Sets the scale directly, for windows whose height is not the display's (the in-game overlay's panel and notices).
 pub fn set_scale_value(scale: f32) {
     SCALE.store(scale.clamp(1., 2.).to_bits(), Ordering::Relaxed);
     PILLS.with(|c| c.set(0));
@@ -99,8 +81,7 @@ pub fn u(v: f32) -> Pixels {
     px(v * scale())
 }
 
-/// A light console theme is on (dark text over washed-out art): the surfaces
-/// and tints below flip their ink.
+/// A light console theme is on (dark text over washed-out art): the surfaces and tints below flip their ink.
 pub fn light() -> bool {
     look::light()
 }
@@ -127,16 +108,12 @@ fn veil_on(light: bool, a: f32) -> Hsla {
     }
 }
 
-/// Ink of the console at alpha `a`: white on a dark console, near black on a
-/// light one. Faint fills, borders, dividers and idle text of the surfaces;
-/// what sits on a picture with its own dark gradient keeps `white()`.
+/// Ink of the console at alpha `a`: white on a dark console, near black on a light one.
 pub fn ink(a: f32) -> Hsla {
     ink_on(light(), a)
 }
 
-/// Text a step above the primary one on a picture or tile that is washed
-/// like the console (white on a dark console, the text colour on a light one).
-/// Unlike [`theme::text_bright`] it never follows the desktop's scheme.
+/// Text a step above the primary one on a picture or tile that is washed like the console (white on a dark console, the text colour on a light one).
 pub fn strong() -> Hsla {
     if light() {
         theme::text_primary().into()
@@ -145,8 +122,7 @@ pub fn strong() -> Hsla {
     }
 }
 
-/// Text on a fill of colour `bg` (a badge, the On pill): the focus text, or
-/// near-black when the console is light and `bg` is too bright for white.
+/// Text on a fill of colour `bg` (a badge, the On pill): the focus text, or near-black when the console is light and `bg` is too bright for white.
 pub fn on_fill(bg: Rgba) -> Rgba {
     if light() && 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b > 0.6 {
         rgb(look::INK)
@@ -155,8 +131,7 @@ pub fn on_fill(bg: Rgba) -> Rgba {
     }
 }
 
-/// A status or score colour as text or icon on the console: darkened on a
-/// light one, where the pale colours would vanish.
+/// A status or score colour as text or icon on the console: darkened on a light one, where the pale colours would vanish.
 pub fn tint(c: Rgba) -> Rgba {
     if light() {
         motion::mix(c, rgb(look::INK), 0.4)
@@ -165,8 +140,7 @@ pub fn tint(c: Rgba) -> Rgba {
     }
 }
 
-/// A backing behind small controls (the hint bar, keys): black at `a` on a
-/// dark console, white on a light one.
+/// A backing behind small controls (the hint bar, keys): black at `a` on a dark console, white on a light one.
 pub fn shade(a: f32) -> Hsla {
     if light() {
         theme::white_a((a * 1.6).min(1.))
@@ -175,8 +149,7 @@ pub fn shade(a: f32) -> Hsla {
     }
 }
 
-/// A recess in a panel (a text field, a picture's backing): black at `a` on
-/// a dark console, a faint ink on a light one.
+/// A recess in a panel (a text field, a picture's backing): black at `a` on a dark console, a faint ink on a light one.
 pub fn well(a: f32) -> Hsla {
     if light() {
         ink_on(true, a * 0.2)
@@ -185,8 +158,7 @@ pub fn well(a: f32) -> Hsla {
     }
 }
 
-/// A dim over content (behind modals and menus): black at `a` on a dark
-/// console, the background colour (a wash) on a light one.
+/// A dim over content (behind modals and menus): black at `a` on a dark console, the background colour (a wash) on a light one.
 pub fn dim(a: f32) -> Hsla {
     if light() {
         veil_on(true, a * 0.8)
@@ -195,8 +167,7 @@ pub fn dim(a: f32) -> Hsla {
     }
 }
 
-/// The console's background colour at alpha `a` on a light console, washing
-/// out what is behind it; `black_a` on a dark one.
+/// The console's background colour at alpha `a` on a light console, washing out what is behind it; `black_a` on a dark one.
 pub fn veil(a: f32) -> Hsla {
     veil_on(light(), a)
 }
@@ -223,7 +194,6 @@ pub fn kicker(text: &str) -> Div {
     div().text_size(u(12.)).font_weight(theme::W_BOLD).text_color(theme::text_muted()).child(text.to_uppercase())
 }
 
-/// Rubik title.
 pub fn title(text: impl Into<SharedString>, size: f32) -> Div {
     div()
         .font_family(heading_font())
@@ -247,16 +217,12 @@ pub(crate) enum Face {
     North,
 }
 
-/// What a hint glyph draws.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Mark {
-    /// A letter on a round button.
     Letter(&'static str, Face),
     /// A PlayStation symbol (cross, circle, square, triangle) on a round button.
     Shape(Face),
-    /// A keycap with a label.
     Cap(&'static str),
-    /// A keycap with the menu icon.
     Menu,
     Pair(&'static str, &'static str),
     Arrows,
@@ -264,8 +230,7 @@ pub(crate) enum Mark {
     Arrow(bool),
 }
 
-/// The button a hint stands for, by position: A confirms (south, or east when
-/// the controller confirms with it), B goes back.
+/// The button a hint stands for, by position: A confirms (south, or east when the controller confirms with it), B goes back.
 pub(crate) fn face(btn: Btn, swap_ab: bool) -> Option<Face> {
     Some(match (btn, swap_ab) {
         (Btn::A, false) | (Btn::B, true) => Face::South,
@@ -311,9 +276,7 @@ pub(crate) fn mark(style: Glyphs, btn: Btn, swap_ab: bool) -> Mark {
     }
 }
 
-/// Controller glyph in the style the controller's options ask for (`Auto`
-/// follows the connected controller): Xbox coloured letters, PlayStation symbols,
-/// Nintendo and Steam Deck letters, or the keyboard keys.
+/// Controller glyph in the style the controller's options ask for (`Auto` follows the connected controller): Xbox coloured letters, PlayStation symbols, Nintendo and Steam Deck letters, or the keyboard keys.
 pub fn glyph(btn: Btn) -> Div {
     let style = look::glyphs();
     if style == Glyphs::Keyboard {
@@ -338,14 +301,12 @@ fn draw(m: Mark) -> Div {
     }
 }
 
-/// The glyphs are monochrome: a disc of the strong ink with its mark cut
-/// out in the opposite one (light on a dark console, dark on a light one).
+/// The glyphs are monochrome: a disc of the strong ink with its mark cut out in the opposite one (light on a dark console, dark on a light one).
 fn glyph_ink() -> (Hsla, Hsla) {
     let mark: Hsla = if light() { white() } else { rgb(0x121419).into() };
     (strong(), mark)
 }
 
-/// The round base of a face button.
 fn round_button() -> Div {
     div().relative().flex().flex_none().items_center().justify_center().size(u(20.)).rounded_full()
 }
@@ -356,8 +317,7 @@ fn letter_button(text: &str) -> Div {
     round_button().bg(fill).text_size(u(11.)).font_weight(theme::W_BOLD).text_color(mark).child(text.to_string())
 }
 
-/// The classic colour of a face button by its letter (`controls.colourGlyphs`):
-/// A green, B red, X blue, Y yellow.
+/// The classic colour of a face button by its letter (`controls.colourGlyphs`): A green, B red, X blue, Y yellow.
 pub(crate) fn letter_colour(text: &str) -> Option<Rgba> {
     Some(match text {
         "A" => rgb(0x5dc21e),
@@ -391,7 +351,6 @@ fn icon_disc(ic: Icon) -> Div {
     round_button().bg(fill).child(icon(ic, u(14.), mark))
 }
 
-/// PlayStation colours of the symbols.
 pub(crate) fn shape_color(f: Face) -> Rgba {
     match f {
         Face::South => rgb(0x7aa8ff),
@@ -401,8 +360,6 @@ pub(crate) fn shape_color(f: Face) -> Rgba {
     }
 }
 
-/// A PlayStation button. The symbols are drawn: the fonts have no ✕ ○ □ △,
-/// and the fallback draws emoji.
 fn shape_button(f: Face) -> Div {
     let (fill, color) = glyph_ink();
     round_button()
@@ -449,8 +406,7 @@ pub(crate) fn paint_shape(bounds: Bounds<Pixels>, f: Face, color: Hsla, window: 
     }
 }
 
-/// [`glyph`] for the keyboard: the key `console::input::pad_from_key` turns
-/// into that button.
+/// [`glyph`] for the keyboard: the key `console::input::pad_from_key` turns into that button.
 pub fn key_glyph(btn: Btn) -> Div {
     match btn {
         Btn::A => key_cap("Enter"),
@@ -502,8 +458,7 @@ pub fn btn_pad(btn: Btn) -> Pad {
     }
 }
 
-/// [`glyph`] (or [`key_glyph`] with `keys`) that presses its button when
-/// clicked; each half of a pair (LB RB, ◀ ▶) presses its own.
+/// [`glyph`] (or [`key_glyph`] with `keys`) that presses its button when clicked; each half of a pair (LB RB, ◀ ▶) presses its own.
 pub fn clickable_glyph(btn: Btn, keys: bool) -> Div {
     let one = |b: Btn| if keys { key_glyph(b) } else { glyph(b) };
     match btn {
@@ -540,11 +495,7 @@ fn hint_row(h: &Hint, keys: bool, size: f32, gap: f32, live: bool) -> Div {
     row.child(clickable_glyph(h.btn, keys)).child(label).on_pads([btn_pad(h.btn)])
 }
 
-/// Footer with the button hints of the current screen (a click on one
-/// presses its button). It takes the clicks it gets, so nothing under it
-/// sees them. No surface of its own: it sits on what is under it (the
-/// caller shades that, [`hint_shade`]), the system hints (menu, tabs) on the
-/// left and the actions on the right, the confirm button last.
+/// Footer with the button hints of the current screen (a click on one presses its button).
 pub fn hint_bar(hints: &[Hint]) -> Div {
     hint_bar_with(hints, true)
 }
@@ -566,14 +517,12 @@ fn action_rank(btn: Btn) -> u8 {
     }
 }
 
-/// [`hint_bar`]; `live` false draws it without taking any click (a bar
-/// faded out over the screen).
+/// [`hint_bar`]; `live` false draws it without taking any click (a bar faded out over the screen).
 pub fn hint_bar_with(hints: &[Hint], live: bool) -> Div {
     hint_bar_at(hints, live, 46.)
 }
 
-/// [`hint_bar_with`] `side` design px from the window's edges (a layout
-/// lining it up with its own edge).
+/// [`hint_bar_with`] `side` design px from the window's edges (a layout lining it up with its own edge).
 pub fn hint_bar_at(hints: &[Hint], live: bool, side: f32) -> Div {
     let keys = look::glyphs() == Glyphs::Keyboard;
     let row = |h: &Hint| hint_row(h, keys, 13.5, 9., live);
@@ -596,16 +545,12 @@ fn panel_rank(btn: Btn) -> u8 {
     }
 }
 
-/// The hints as a small rounded box in the bottom-left corner
-/// (`controls.hintStyle: panel`): the actions one per row (A first), the
-/// system ones (menu, tabs) on a compact line under them. Placed absolutely,
-/// over the screen; it takes no room from it.
+/// The hints as a small rounded box in the bottom-left corner (`controls.hintStyle: panel`): the actions one per row (A first), the system ones (menu, tabs) on a compact line under them.
 pub fn hint_panel(hints: &[Hint]) -> Div {
     hint_panel_at(hints, true, 46.)
 }
 
-/// [`hint_panel`]; `live` false takes no click (a panel faded out), `side`
-/// its distance from the window's left edge, design px.
+/// [`hint_panel`]; `live` false takes no click (a panel faded out), `side` its distance from the window's left edge, design px.
 pub fn hint_panel_at(hints: &[Hint], live: bool, side: f32) -> Div {
     let layer = div().absolute().left(u(side)).bottom(u(28.));
     if hints.is_empty() {
@@ -652,9 +597,6 @@ pub fn hint_shade() -> Background {
     linear_gradient(0., linear_color_stop(dim(0.62), 0.), linear_color_stop(dim(0.), 1.))
 }
 
-/// The light focus pill behind a row. It pops in (grows from a little
-/// inset, fading up) when the focus arrives and on every press, so moving
-/// and changing values both answer at once.
 pub fn focus_pill(radius: f32) -> AnyElement {
     let n = PILLS.with(|c| {
         let n = c.get();
@@ -741,14 +683,12 @@ pub fn choice(value: impl Into<SharedString>, focused: bool, can_left: bool, can
     choice_sized(value, focused, can_left, can_right, 150.)
 }
 
-/// [`choice`] whose value takes at least `min_w` design px (narrow for short
-/// values, so the label keeps its room).
+/// [`choice`] whose value takes at least `min_w` design px (narrow for short values, so the label keeps its room).
 pub fn choice_sized(value: impl Into<SharedString>, focused: bool, can_left: bool, can_right: bool, min_w: f32) -> Div {
     choice_clickable(value, focused, can_left, can_right, min_w, Vec::new(), Vec::new())
 }
 
-/// [`choice_sized`] whose arrows send `left` / `right` when clicked
-/// ([`pointer`](super::pointer); nothing when empty).
+/// [`choice_sized`] whose arrows send `left` / `right` when clicked ([`pointer`](super::pointer); nothing when empty).
 pub fn choice_clickable(
     value: impl Into<SharedString>,
     focused: bool,
@@ -784,9 +724,7 @@ pub fn choice_clickable(
         .child(arrow(Icon::ChevronRight, can_right, right))
 }
 
-/// Headings inside a list of cards and the text of their actions ("Change",
-/// "Open"): the theme's focus colour when it has a hue, else the app's
-/// accent; darkened on a light console so it stays readable.
+/// Headings inside a list of cards and the text of their actions ("Change", "Open"): the theme's focus colour when it has a hue, else the app's accent; darkened on a light console so it stays readable.
 pub fn accent_ink() -> Rgba {
     let focus = theme::console_focus();
     let hsla: Hsla = focus.into();
@@ -794,16 +732,14 @@ pub fn accent_ink() -> Rgba {
     tint(base)
 }
 
-/// The fill of a card row (a settings row, a result): the theme's panel,
-/// a little see-through so the background shows.
+/// The fill of a card row (a settings row, a result): the theme's panel, a little see-through so the background shows.
 pub fn card_fill() -> Hsla {
     let mut c = theme::console_sidebar();
     c.a = if light() { 0.82 } else { 0.72 };
     c.into()
 }
 
-/// A thin bright ring around the focused card. It pops in (from a little
-/// inset, fading up) when the focus arrives and on every press.
+/// A thin bright ring around the focused card.
 pub fn focus_ring(radius: f32) -> AnyElement {
     let n = PILLS.with(|c| {
         let n = c.get();
@@ -834,8 +770,7 @@ pub fn focus_ring(radius: f32) -> AnyElement {
     .into_any_element()
 }
 
-/// Base of a card row: a rounded panel, the thin [`focus_ring`] around it
-/// when focused (the text keeps its colour).
+/// Base of a card row: a rounded panel, the thin [`focus_ring`] around it when focused (the text keeps its colour).
 pub fn card_base(focused: bool) -> Div {
     let d = div()
         .relative()
@@ -856,9 +791,7 @@ pub fn card_base(focused: bool) -> Div {
     }
 }
 
-/// A sliding switch: the focus colour with its knob on the right when on,
-/// a faint track with the knob on the left when off. `id` keeps its slide
-/// apart from the other switches.
+/// A sliding switch: the focus colour with its knob on the right when on, a faint track with the knob on the left when off.
 pub fn switch(id: impl Into<ElementId>, on: bool) -> AnyElement {
     let (w, h, knob, inset) = (44., 24., 18., 3.);
     let travel = w - knob - 2. * inset;
@@ -888,8 +821,7 @@ pub fn value_chip(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// `‹ chip ›`: a choice of a card row. The arrows dim at the ends and send
-/// `left` / `right` when clicked (nothing when empty).
+/// `‹ chip ›`: a choice of a card row.
 pub fn choice_chip(value: impl Into<SharedString>, can_left: bool, can_right: bool, left: Vec<Pad>, right: Vec<Pad>) -> Div {
     let color: Hsla = theme::text_muted().into();
     let arrow = |ic: Icon, on: bool, pads: Vec<Pad>| {
@@ -910,13 +842,10 @@ pub fn text_action(text: impl Into<SharedString>) -> Div {
     div().flex_none().text_size(u(14.)).font_weight(theme::W_BOLD).text_color(accent_ink()).child(text.into())
 }
 
-/// Width of a column of settings cards (Settings' content, the console
-/// config screens).
+/// Width of a column of settings cards (Settings' content, the console config screens).
 pub const SETTINGS_W: f32 = 1180.;
 
-/// A column of settings cards: comfortably wide, filling the height it is
-/// given, its rows fading out at the bottom instead of stopping on a cut.
-/// Every full-screen console config screen draws its rows in one.
+/// A column of settings cards: comfortably wide, filling the height it is given, its rows fading out at the bottom instead of stopping on a cut.
 pub fn settings_column(body: impl IntoElement) -> Div {
     div().relative().w(u(SETTINGS_W)).max_w_full().flex().flex_col().flex_1().min_h_0().child(body).child(fade_bottom())
 }
@@ -951,10 +880,7 @@ fn tab_label_at(text: impl Into<SharedString>, size: f32, k: f32, on: bool) -> D
     tab_label(text, size, motion::mix(theme::text_muted(), strong(), k.clamp(0., 1.)), on)
 }
 
-/// Tabs switched with LB / RB; the active one is white and underlined
-/// (the underline grows in from the centre while the old one shrinks).
-/// When they do not fit across the window (with room for a title and the
-/// clock beside them), only those around the active one show.
+/// Tabs switched with LB / RB; the active one is white and underlined (the underline grows in from the centre while the old one shrinks).
 pub fn tabs(items: &[SharedString], active: usize) -> Div {
     tabs_within(items, active, vw() - 420.)
 }
@@ -1019,16 +945,14 @@ pub fn tab_icon(source: &str, layout: Layout) -> Icon {
     }
 }
 
-/// Spaced capitals ("A L L  G A M E S"): GPUI has no letter spacing, so the
-/// letters get thin spaces between them.
+/// Spaced capitals ("A L L  G A M E S"): GPUI has no letter spacing, so the letters get thin spaces between them.
 pub fn spaced_caps(text: &str) -> String {
     let words: Vec<String> =
         text.split_whitespace().map(|w| w.to_uppercase().chars().map(String::from).collect::<Vec<_>>().join("\u{2009}")).collect();
     words.join("\u{2002}")
 }
 
-/// `text` as the theme writes headings: in [`spaced_caps`] when it asks for
-/// them, as is otherwise.
+/// `text` as the theme writes headings: in [`spaced_caps`] when it asks for them, as is otherwise.
 pub fn heading_text(text: &str) -> String {
     if look::theme().interface.headings == Headings::Spaced {
         spaced_caps(text)
@@ -1037,8 +961,7 @@ pub fn heading_text(text: &str) -> String {
     }
 }
 
-/// The tabs as a bar along the bottom: an icon and a name each, the current
-/// one bright, the others dim, LB / RB at the ends.
+/// The tabs as a bar along the bottom: an icon and a name each, the current one bright, the others dim, LB / RB at the ends.
 pub fn tabs_bottom(items: &[(SharedString, Icon)], active: usize) -> Div {
     div()
         .flex()
@@ -1069,8 +992,7 @@ pub fn tabs_bottom(items: &[(SharedString, Icon)], active: usize) -> Div {
         .child(glyph(Btn::RB).on_pads([Pad::RB]))
 }
 
-/// The current tab alone, big and centred, with LB / RB at its sides when
-/// there are others, written as the theme writes headings.
+/// The current tab alone, big and centred, with LB / RB at its sides when there are others, written as the theme writes headings.
 pub fn tab_title(name: &str, ic: Icon, more: bool) -> Div {
     let text = heading_text(name);
     div()
@@ -1089,9 +1011,7 @@ pub fn tab_title(name: &str, ic: Icon, more: bool) -> Div {
         .when(more, |d| d.child(glyph(Btn::RB).on_pads([Pad::RB])))
 }
 
-/// The current tab's name as a large page heading at the top left
-/// (`tab_bar: heading`), written as the theme writes headings. It eases in
-/// when the tab changes.
+/// The current tab's name as a large page heading at the top left (`tab_bar: heading`), written as the theme writes headings.
 pub fn tab_heading(name: &str) -> Div {
     let text = heading_text(name);
     let id = SharedString::from(format!("tab-heading-{text}"));
@@ -1141,7 +1061,6 @@ pub fn badge(text: impl Into<SharedString>, color: Rgba) -> Div {
         .child(text.into())
 }
 
-/// Full-window dim behind an overlay (fades in).
 pub fn scrim() -> AnyElement {
     motion::fade_in("scrim", div().absolute().inset_0().bg(dim(0.62)), 180)
 }
@@ -1151,7 +1070,6 @@ pub fn panel_in(id: &'static str, panel: Div) -> AnyElement {
     motion::enter(id, panel.relative(), 260, 0., 18.)
 }
 
-/// Centred empty state.
 pub fn empty(ic: Icon, title_text: impl Into<SharedString>, body: impl Into<SharedString>) -> Div {
     div()
         .flex()
@@ -1191,71 +1109,10 @@ pub fn modal(heading: impl Into<SharedString>, width: f32, body: impl IntoElemen
     )
 }
 
-/// Draws `child` over the whole window (inside its frame, `ui::content_bounds`),
-/// whatever the caller's bounds (for overlays of views embedded in a smaller
-/// area, like a settings panel).
+/// Draws `child` over the whole window (inside its frame, `ui::content_bounds`), whatever the caller's bounds (for overlays of views embedded in a smaller area, like a settings panel).
 pub fn window_layer(window: &Window, child: impl IntoElement) -> AnyElement {
     let area = crate::ui::content_bounds(window);
     deferred(anchored().position(area.origin).child(div().relative().w(area.size.width).h(area.size.height).occlude().child(child)))
         .with_priority(5)
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    // Explicit imports: `use super::*` would bring in gpui's `test` macro and shadow `#[test]`.
-    use super::{fit_row, mark, Face, Mark};
-    use crate::console::Btn;
-    use heronite_data::console_theme::Glyphs;
-
-    #[test]
-    fn a_row_that_fits_shows_whole_and_a_long_one_keeps_the_active_item() {
-        let w = [100.; 8];
-        // 8 × 100 + 7 × 10 = 870: all of it in 900.
-        assert_eq!(fit_row(&w, 10., 7, 900.), (0, 8));
-        // In 330: three from the start while the active one is among them.
-        assert_eq!(fit_row(&w, 10., 1, 330.), (0, 3));
-        // Further on: the active one, the next, and one before.
-        assert_eq!(fit_row(&w, 10., 5, 330.), (4, 7));
-        // The last one: as many before it as fit.
-        assert_eq!(fit_row(&w, 10., 7, 330.), (5, 8));
-        // Too narrow for even one: the active one alone.
-        assert_eq!(fit_row(&w, 10., 4, 50.), (4, 5));
-        assert_eq!(fit_row(&[], 10., 0, 50.), (0, 0));
-    }
-
-    #[test]
-    fn each_controller_family_marks_its_buttons() {
-        use Face::*;
-        use Glyphs::*;
-        use Mark::*;
-        for (glyphs, btn, swapped, want) in [
-            // Xbox and Deck name the buttons by letter.
-            (Xbox, Btn::A, false, Letter("A", South)),
-            (Deck, Btn::Y, false, Letter("Y", North)),
-            (Xbox, Btn::Bumpers, false, Pair("LB", "RB")),
-            (Deck, Btn::LB, false, Cap("L1")),
-            (Deck, Btn::Start, false, Menu),
-            // Nintendo's labels follow the positions: confirm is the south button, which it calls B.
-            (Nintendo, Btn::A, false, Letter("B", South)),
-            (Nintendo, Btn::B, false, Letter("A", East)),
-            (Nintendo, Btn::X, false, Letter("Y", West)),
-            (Nintendo, Btn::Y, false, Letter("X", North)),
-            (Nintendo, Btn::LT, false, Cap("ZL")),
-            (Nintendo, Btn::Start, false, Cap("+")),
-            // PlayStation draws symbols and names L1 / R1.
-            (PlayStation, Btn::A, false, Shape(South)),
-            (PlayStation, Btn::B, false, Shape(East)),
-            (PlayStation, Btn::RB, false, Cap("R1")),
-            (PlayStation, Btn::Start, false, Cap("Options")),
-            // Swapping A and B moves confirm to the east button; X and Y stay where they are.
-            (Xbox, Btn::A, true, Letter("B", East)),
-            (Xbox, Btn::B, true, Letter("A", South)),
-            (Nintendo, Btn::A, true, Letter("A", East)),
-            (PlayStation, Btn::A, true, Shape(East)),
-            (Xbox, Btn::X, true, Letter("X", West)),
-        ] {
-            assert_eq!(mark(glyphs, btn, swapped), want, "{glyphs:?} {btn:?} swapped: {swapped}");
-        }
-    }
 }

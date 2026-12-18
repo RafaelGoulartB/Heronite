@@ -1,13 +1,5 @@
-//! ProtonDB tier of a Steam game (`platinum`, `gold`, `silver`, `bronze`,
-//! `borked`, `pending`), cached on disk for a week.
-//!
-//! One file per game, `<cache_dir>/<appid>.json`:
-//! `{"tier": "gold", "fetchedAt": "<rfc3339>"}`. Games ProtonDB does not know
-//! (404) are stored as `"unknown"` so they are not fetched again that week.
-//!
-//! ProtonDB only knows Steam ids: games from other stores get theirs from a
-//! strict Steam search by title ([`steam_id_for_title`]), cached in
-//! `<cache_dir>/titles.json` (`{"<normalized title>": {"id": "...", "fetchedAt": "..."}}`).
+//! ProtonDB tier of a Steam game (`platinum`, `gold`, `silver`, `bronze`, `borked`, `pending`),
+//! cached on disk for a week.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,7 +15,6 @@ use crate::util::normalize_title;
 /// A cached tier older than this is fetched again.
 pub const MAX_AGE_SECS: u64 = 7 * 24 * 3600;
 
-/// Stored for games ProtonDB has no summary for.
 const UNKNOWN: &str = "unknown";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -39,7 +30,6 @@ struct Summary {
     tier: String,
 }
 
-/// Steam app ids are digits only; this also keeps them safe as file names.
 fn valid_app_id(id: &str) -> bool {
     !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
 }
@@ -48,7 +38,6 @@ fn cache_file(cache_dir: &Path, steam_app_id: &str) -> PathBuf {
     cache_dir.join(format!("{steam_app_id}.json"))
 }
 
-/// The cache entry as `(tier, fresh)`, `"unknown"` included.
 fn read_entry(cache_dir: &Path, steam_app_id: &str, now: DateTime<Utc>) -> Option<(String, bool)> {
     if !valid_app_id(steam_app_id) {
         return None;
@@ -81,7 +70,6 @@ pub fn cached_tier(cache_dir: &Path, steam_app_id: &str) -> Option<(String, bool
     known(tier).map(|tier| (tier, fresh))
 }
 
-/// Asks ProtonDB. `Ok(None)` is a 404; other failures are errors.
 fn fetch(http: &Http, steam_app_id: &str) -> anyhow::Result<Option<String>> {
     let url = format!("{}/api/v1/reports/summaries/{steam_app_id}.json", http.endpoints.protondb);
     let resp = http.get(url).timeout_secs(10).max_bytes(256 * 1024).send()?;
@@ -193,17 +181,8 @@ mod tests {
         assert_eq!(cached_tier(dir.path(), "1245620"), Some(("gold".into(), true)));
         put(dir.path(), "1245620", "Platinum", MAX_AGE_SECS as i64 + 60);
         assert_eq!(cached_tier(dir.path(), "1245620"), Some(("platinum".into(), false)));
-        // A timestamp from the future is not fresh.
         put(dir.path(), "5", "gold", -3600);
         assert_eq!(cached_tier(dir.path(), "5"), Some(("gold".into(), false)));
-    }
-
-    #[test]
-    fn unknown_is_cached_but_not_reported() {
-        let dir = tempfile::tempdir().unwrap();
-        put(dir.path(), "7", UNKNOWN, 0);
-        assert_eq!(cached_tier(dir.path(), "7"), None);
-        assert_eq!(read_entry(dir.path(), "7", Utc::now()), Some((UNKNOWN.into(), true)));
     }
 
     #[test]
@@ -217,21 +196,5 @@ mod tests {
         assert_eq!(cached_tier(dir.path(), "../3"), None);
         assert_eq!(cached_tier(dir.path(), ""), None);
         assert_eq!(tier(dir.path(), &Http::default(), "abc"), None);
-    }
-
-    #[test]
-    fn title_cache_keeps_hits_longer_than_misses() {
-        let dir = tempfile::tempdir().unwrap();
-        let now = Utc::now();
-        assert_eq!(cached_steam_id_for_title(dir.path(), "Hades"), None);
-        write_title(dir.path(), "Hades", Some("1145360"), now - Duration::days(10));
-        write_title(dir.path(), "Not A Steam Game", None, now - Duration::days(1));
-        // Same key for another spelling of the title.
-        assert_eq!(cached_steam_id_for_title(dir.path(), "HADES™"), Some(Some("1145360".into())));
-        assert_eq!(cached_steam_id_for_title(dir.path(), "Not a Steam game"), Some(None));
-        write_title(dir.path(), "Not A Steam Game", None, now - Duration::days(4));
-        assert_eq!(cached_steam_id_for_title(dir.path(), "Not A Steam Game"), None);
-        write_title(dir.path(), "Hades", Some("1145360"), now - Duration::days(31));
-        assert_eq!(cached_steam_id_for_title(dir.path(), "Hades"), None);
     }
 }

@@ -1,6 +1,4 @@
-//! One module per source. Each turns what its store (or this PC) says into
-//! an [`AchievementSet`]. Blocking (files, network): call from a worker
-//! thread.
+//! One module per source.
 
 pub mod comet;
 pub mod epic;

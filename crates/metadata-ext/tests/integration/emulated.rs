@@ -1,11 +1,3 @@
-//! Installed extensions next to the built-in sources of emulated games, through
-//! the real gather: the LaunchBox Games Database (the fixture index of
-//! `heronite-metadata`'s tests), Lutris and libretro-thumbnails. What a
-//! script's `game` carries for an emulated game, the audiences a manifest
-//! declares (`platforms`, `pc`), the fallback rule, each field's order with
-//! LaunchBox leading for the emulated games it found surely, and an
-//! extension removed while the app runs.
-
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,8 +15,6 @@ const HOSTS: [&str; 3] = ["en.wikipedia.org", PC_EXTRAS_HOST, "api.retrodb.org"]
 const ARCHIVE: &str = "/launchbox/Metadata.zip";
 const SM_ROM: &str = "Super Metroid (Japan, USA) (En,Ja).sfc";
 
-/// A details source of SNES games, written for this test: its `find` sends
-/// what the script's `game` carries, so the server sees it.
 const RETRODB: &str = r#"
 export async function find(game, ctx) {
   const r = await ctx.http.get("https://api.retrodb.org/find", {
@@ -48,9 +38,6 @@ fn launchbox_archive() -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-/// LaunchBox's archive; Lutris and RetroDB know Super Metroid; Wikipedia
-/// knows Super Mario World; the PC extras source and libretro-thumbnails
-/// know nothing.
 fn mock() -> Server {
     let archive = launchbox_archive();
     Server::start(move |req: &Req| match req.path() {
@@ -98,10 +85,6 @@ fn write(path: &Path, v: Value) {
     json_store::write(path, &v).unwrap();
 }
 
-/// Super Metroid added from Playnite (no platform id: the emulator and the
-/// dump say it), Super Mario World with its platform id, and a PC game;
-/// LaunchBox's index downloaded; Wikipedia, an extras source of PC games
-/// ([`pc_extras`]) and RetroDB installed, in that order.
 fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(dir.path());
@@ -162,7 +145,6 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     let s = setup();
     let requests = |prefix: &str| s.server.count(|r| r.path().starts_with(prefix));
 
-    // The manifest's `platforms` are read as the app's platform ids.
     let retrodb = s.svc.sources().get("retrodb").cloned().unwrap();
     assert_eq!(retrodb.applies_to, AppliesTo::Platforms(strings(&["nintendo_super_nes"])));
     assert!(retrodb.leads_for.is_none() && retrodb.download.is_none());
@@ -171,22 +153,16 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     let row = rows.iter().find(|r| r.descriptor.id == "retrodb").unwrap();
     assert!(row.status == SourceStatus::On && row.reorderable && row.download.is_none() && row.problem.is_none());
 
-    // Super Metroid: LaunchBox by its dump, Lutris and RetroDB by its title.
-    // Lutris found it for sure, so Wikipedia (a fallback) waits.
     let preview = s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
     assert_eq!(found(&preview, "launchbox"), Some(MatchedBy::ExactTitle));
     assert_eq!(found(&preview, "lutris"), Some(MatchedBy::ExactTitle));
     assert_eq!(found(&preview, "retrodb"), Some(MatchedBy::ExactTitle));
     assert_eq!(state(&preview, "wikipedia"), Some(SourceAnswer::NotAsked { why: NotAsked::Fallback }));
-    // The script saw the platform the app worked out and the dump's name, never a path.
     let asked = s.server.log.lock().iter().rev().find(|r| r.path() == "/api.retrodb.org/find").cloned().unwrap();
     assert_eq!(asked.query("platform").as_deref(), Some("nintendo_super_nes"));
     assert_eq!(asked.query("file").as_deref(), Some(SM_ROM));
     assert_eq!(asked.query("year").as_deref(), Some(""), "no record yet");
 
-    // Each field from the first source of its order. The extensions follow
-    // the built-in sources; LaunchBox found the emulated game surely, so it
-    // goes ahead of the sources that found it by its title (Lutris, RetroDB).
     let settings = s.svc.metadata_settings();
     assert_eq!(
         s.svc.field_order(&settings, "description"),
@@ -199,12 +175,10 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     }
     assert_eq!((saved.series.as_deref(), saved.field_sources["series"].as_str()), (Some("Metroid"), "retrodb"));
     assert_eq!(record::source_match(&saved, "retrodb").map(|m| m.id), Some("sm1".to_string()));
-    // Asked again, the script gets the year the record has now.
     s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
     let asked = s.server.log.lock().iter().rev().find(|r| r.path() == "/api.retrodb.org/find").cloned().unwrap();
     assert_eq!(asked.query("year").as_deref(), Some("1994"));
 
-    // A field the user orders keeps their order; the others still follow the rule.
     s.svc.set_field_order("description", &strings(&["retrodb"])).unwrap();
     let mut again = args("sm", "Super Metroid");
     again.overwrite_existing = Some(true);
@@ -212,8 +186,6 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     assert_eq!((saved.description.as_deref(), saved.field_sources["description"].as_str()), (Some("From RetroDB."), "retrodb"));
     assert_eq!(saved.field_sources["genres"], "launchbox");
 
-    // Super Mario World: no online details source finds it, so Wikipedia is
-    // asked; RetroDB looks and finds nothing; LaunchBox still leads.
     let preview = s.svc.preview_game_metadata(&args("smw", "Super Mario World")).unwrap();
     assert_eq!(found(&preview, "launchbox"), Some(MatchedBy::ExactTitle));
     assert_eq!(found(&preview, "wikipedia"), Some(MatchedBy::ExactTitle));
@@ -222,7 +194,6 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     let saved = s.svc.apply_game_metadata(&args("smw", "Super Mario World")).unwrap();
     assert_eq!(saved.field_sources["releaseDate"], "launchbox");
     assert!(record::source_match(&saved, "wikipedia").is_some());
-    // Without LaunchBox's description, Wikipedia's is next in that field.
     s.svc.set_source_field_enabled("launchbox", "description", false).unwrap();
     s.svc.reset_field_order("description").unwrap();
     let mut again = args("smw", "Super Mario World");
@@ -232,8 +203,6 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     assert!(saved.description.as_deref().unwrap().starts_with("Super Mario World is a 1990 platform game"));
     s.svc.set_source_field_enabled("launchbox", "description", true).unwrap();
 
-    // The extras source is for PC games (`to = "pc"`): never asked about
-    // the emulated ones.
     let extras = format!("/{PC_EXTRAS_HOST}/");
     assert_eq!(requests(&extras), 0);
     let preview = s.svc.preview_game_metadata(&args("p2", "Portal 2")).unwrap();
@@ -241,8 +210,6 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     assert_eq!(state(&preview, "retrodb"), Some(SourceAnswer::NotAsked { why: NotAsked::NotForThisGame }));
     assert_eq!(state(&preview, "launchbox"), Some(SourceAnswer::NotAsked { why: NotAsked::NotForThisGame }));
 
-    // RetroDB removed while the app runs: a registry taken before keeps it,
-    // the next gather and the rows do not; what the user set for it stays.
     s.svc.set_field_order("description", &strings(&["retrodb"])).unwrap();
     let before = s.svc.sources();
     let rows_before = row_ids(&s.svc);
@@ -266,13 +233,11 @@ fn extensions_answer_for_emulated_games_beside_launchbox_and_leave_cleanly() {
     assert_eq!(requests("/api.retrodb.org"), asked_before);
     assert!(s.svc.search_sources("Super Metroid", None).asked.iter().all(|id| id != "retrodb"));
 
-    // Installed again, it takes its place back, the user's order with it.
     install_retrodb(&s.svc, s.dir.path());
     assert_eq!(row_ids(&s.svc), rows_before);
     let saved = s.svc.apply_game_metadata(&again).unwrap();
     assert_eq!(saved.field_sources["description"], "retrodb");
 
-    // Wikipedia removed and forgotten: gone from the rows and every list.
     s.svc.remove_extension("wikipedia", true).unwrap();
     assert!(!row_ids(&s.svc).contains(&"wikipedia".to_string()));
     let settings = s.svc.metadata_settings();

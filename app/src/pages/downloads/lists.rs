@@ -1,6 +1,3 @@
-//! The two lists under the stage: what waits (drag a row to reorder it) and
-//! what finished (with Play, Retry and a filter for the failures).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::manager::DmState;
@@ -16,14 +13,12 @@ use crate::theme;
 use crate::ui::controls::{button_sm, caption, card, icon_button_sm, ButtonKind};
 use crate::ui::{icon, tooltip};
 
-/// A waiting row being dragged onto another one.
 #[derive(Clone)]
 struct QueueDrag {
     app: String,
     title: SharedString,
 }
 
-/// What follows the pointer while a row is dragged.
 struct QueueGhost(SharedString);
 
 impl Render for QueueGhost {
@@ -68,7 +63,6 @@ impl DownloadsPage {
         let running = o.snap.state == DmState::Running;
         let mut rows: Vec<AnyElement> = Vec::new();
         for (i, el) in waiting.iter().enumerate() {
-            // Its place in the whole queue (0 runs).
             let index = i + 1;
             let app = el.params.app_name.clone();
             let title: SharedString = el.params.title().into();
@@ -256,7 +250,6 @@ impl DownloadsPage {
                         .into_any_element(),
                     )
                 }
-                // Queued again already: nothing to retry.
                 Some(DmStatus::Error | DmStatus::Abort) if !queued => {
                     let label = if el.status == Some(DmStatus::Error) { tr!("Retry") } else { tr!("Download again") };
                     let retry = app.clone();

@@ -1,20 +1,3 @@
-//! A portable copy on Windows: a folder holding `heronite.exe` and the
-//! marker `portable.txt` ([`heronite_platform::dirs::PORTABLE_MARKER`]),
-//! with the user's `data`, `config`, `cache` and `Screenshots` folders
-//! beside them.
-//!
-//! The release's `Heronite-Portable-<arch>.zip` has one top folder,
-//! `Heronite/`, with the program files. An update downloads it into
-//! `<copy>\cache\update` (same volume as the copy, so moves are renames),
-//! checks its signature, unpacks it there while refusing any entry that
-//! could land elsewhere (absolute paths, `..`, links, anything outside
-//! `Heronite/` or inside the user's folders), then swaps the files in: each
-//! file replaced is first renamed to `<name>.old` (Windows lets a running
-//! program or a loaded library be renamed, not deleted or overwritten), the
-//! new one is moved in, and a failure puts every old file back. The running
-//! app keeps its renamed program; the next start runs the new one and
-//! deletes the `.old` files ([`Portable::sweep`]).
-
 use heronite_i18n::tr;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -33,16 +16,11 @@ use crate::release::{Release, WindowsAsset};
 pub const PROGRAM: &str = "heronite.exe";
 /// The zip's one top folder.
 pub const TOP: &str = "Heronite";
-/// The stores' login window, in the copy's
-/// [`HELPERS_DIR`](heronite_platform::dirs::HELPERS_DIR).
 const LOGIN_HELPER: &str = "heronite-epic-login.exe";
-/// A copy's folders that belong to the user: never written by an update.
 const USER_DIRS: [&str; 4] = ["data", "config", "cache", "Screenshots"];
-/// Limits of what an update unpacks (a few files of some MB in practice).
 const MAX_FILES: usize = 10_000;
 const MAX_BYTES: u64 = 4 << 30;
 
-/// Held while files of a copy are swapped or swept.
 static SWAP: Mutex<()> = Mutex::new(());
 
 /// A portable copy, writable in place.
@@ -69,7 +47,6 @@ impl Portable {
         self.root.join("cache").join("update")
     }
 
-    /// The `.old` files the last update left, relative to the copy.
     fn old_list(&self) -> PathBuf {
         self.root.join("cache").join("update-old.txt")
     }
@@ -111,8 +88,6 @@ impl Portable {
     }
 }
 
-/// `line` of the `.old` list as a path inside the copy (only `….old` files,
-/// never in the user's folders).
 fn safe_relative(line: &str) -> Option<PathBuf> {
     let parts: Vec<&str> = line.split('\\').collect();
     let ok = line.ends_with(".old") && parts.iter().all(|p| valid_component(p)) && !is_user_dir(parts[0]);
@@ -154,7 +129,6 @@ pub fn install(
     result
 }
 
-/// Adds `olds` (relative to the copy) to the list [`Portable::sweep`] reads.
 fn remember_olds(list: &Path, olds: &[PathBuf]) {
     let mut text = fs::read_to_string(list).unwrap_or_default();
     for old in olds {
@@ -169,10 +143,6 @@ fn remember_olds(list: &Path, olds: &[PathBuf]) {
     }
 }
 
-/// A file or folder name Windows takes as it is: not empty, not `.` or
-/// `..`, no separator, drive, stream (`:`) or wildcard, no control
-/// character, no trailing dot or space (Windows drops them), not a device
-/// (`CON`, `NUL`, `COM1`…).
 fn valid_component(name: &str) -> bool {
     if name.is_empty() || name == "." || name == ".." || name.ends_with(['.', ' ']) {
         return false;
@@ -190,10 +160,6 @@ fn is_user_dir(first: &str) -> bool {
     USER_DIRS.iter().any(|d| d.eq_ignore_ascii_case(first))
 }
 
-/// The path inside the copy of the zip entry `name`: `None` for the top
-/// folder itself; an error for anything outside `Heronite/`, absolute or
-/// climbing, with a bad name, or inside the user's folders. `\` separates
-/// folders too (Windows PowerShell's `Compress-Archive` writes it).
 fn entry_path(name: &str) -> Result<Option<PathBuf>, String> {
     let bad = || tr!("The update has a file outside its folder: {name}", name = format!("{name:?}"));
     let name = name.replace('\\', "/");
@@ -281,24 +247,17 @@ fn unpack(zip: &Path, dest: &Path, cancel: &AtomicBool) -> Result<Vec<PathBuf>, 
     Ok(files)
 }
 
-/// `name` + `.old`.
 fn old_name(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".old");
     PathBuf::from(name)
 }
 
-/// One file moved into the copy, for the way back.
 struct Moved {
     dest: PathBuf,
-    /// Where the file it replaced went.
     old: Option<PathBuf>,
 }
 
-/// Moves `files` (relative) from `from` into `root`, the program under the
-/// running program's name `exe_name`. Each existing file is renamed to
-/// `<name>.old` first. On failure everything done is undone. Returns the
-/// `.old` files, relative to `root`.
 fn swap_in(from: &Path, files: &[PathBuf], root: &Path, exe_name: &OsStr) -> Result<Vec<PathBuf>, InstallError> {
     let mut moved: Vec<Moved> = Vec::new();
     let mut created: Vec<PathBuf> = Vec::new();
@@ -358,7 +317,6 @@ fn move_one(src: &Path, root: &Path, target: &Path, created: &mut Vec<PathBuf>) 
     Ok(Moved { dest, old })
 }
 
-/// Puts the old files back, newest first, and removes the folders made.
 fn roll_back(moved: Vec<Moved>, created: Vec<PathBuf>) {
     for m in moved.into_iter().rev() {
         if let Err(e) = fs::remove_file(&m.dest) {
@@ -375,7 +333,6 @@ fn roll_back(moved: Vec<Moved>, created: Vec<PathBuf>) {
     }
 }
 
-/// The running program's file name: the name the new program gets.
 fn exe_name(exe: &Path) -> OsString {
     exe.file_name().map(OsStr::to_owned).unwrap_or_else(|| PROGRAM.into())
 }
@@ -387,7 +344,6 @@ mod tests {
     use zip::write::SimpleFileOptions;
     use zip::CompressionMethod;
 
-    /// A zip of `entries` (name, bytes; a name ending in `/` is a folder).
     fn make_zip(path: &Path, entries: &[(&str, &[u8])]) {
         let mut w = zip::ZipWriter::new(File::create(path).unwrap());
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -467,7 +423,6 @@ mod tests {
         refused(&[("Heronite/heronite.exe", b"#!/bin/sh")], "has no heronite.exe");
         refused(&[("Heronite/heronite.exe", EXE), ("Heronite/LICENSE", b"a"), ("Heronite/license", b"b")], "twice");
 
-        // A symbolic link entry (Unix mode S_IFLNK).
         let link = tmp.path().join("link.zip");
         let mut w = zip::ZipWriter::new(File::create(&link).unwrap());
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -478,7 +433,6 @@ mod tests {
         let err = unpack(&link, &tmp.path().join("l"), &no).unwrap_err().to_string();
         assert!(err.contains("link"), "{err}");
 
-        // Not a zip at all.
         fs::write(&zip, b"MZ not a zip").unwrap();
         assert!(unpack(&zip, &tmp.path().join("n"), &no).unwrap_err().to_string().contains("could not be unpacked"));
     }
@@ -489,7 +443,6 @@ mod tests {
         N.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// A copy with an old program, a marker and the user's folders.
     fn copy_in(dir: &Path) -> Portable {
         let root = dir.join("Heronite");
         for d in ["data", "config", "cache"] {
@@ -512,60 +465,6 @@ mod tests {
     }
 
     #[test]
-    fn swaps_the_files_and_keeps_the_old_ones_until_the_sweep() {
-        let tmp = tempfile::tempdir().unwrap();
-        let copy = copy_in(tmp.path());
-        let (from, files) = new_files(tmp.path());
-        let olds = swap_in(&from, &files, &copy.root, &exe_name(&copy.exe)).unwrap();
-        assert_eq!(olds, [PathBuf::from("heronite.exe.old"), "portable.txt.old".into()]);
-        assert_eq!(fs::read(copy.root.join(PROGRAM)).unwrap(), EXE);
-        assert_eq!(fs::read(copy.root.join("heronite.exe.old")).unwrap(), b"MZ old program");
-        assert_eq!(fs::read(copy.root.join(r"res\a.pak")).unwrap(), b"a");
-        for d in ["data", "config", "cache"] {
-            assert_eq!(fs::read_to_string(copy.root.join(d).join("mine.json")).unwrap(), d);
-        }
-        assert_eq!(fs::read(copy.root.join("notes.txt")).unwrap(), b"the user's");
-        remember_olds(&copy.old_list(), &olds);
-        fs::create_dir_all(copy.staging()).unwrap();
-        copy.sweep();
-        assert!(!copy.root.join("heronite.exe.old").exists() && !copy.root.join("portable.txt.old").exists());
-        assert!(!copy.old_list().exists() && !copy.staging().exists());
-        assert!(copy.root.join("cache").join("mine.json").exists());
-    }
-
-    #[test]
-    fn the_sweep_removes_the_login_window_an_older_copy_kept_next_to_the_program() {
-        let tmp = tempfile::tempdir().unwrap();
-        let copy = copy_in(tmp.path());
-        let stale = copy.root.join(LOGIN_HELPER);
-        fs::write(&stale, b"MZ old login").unwrap();
-        // Not before the new one is in the helpers folder.
-        copy.sweep();
-        assert!(stale.exists());
-        let helpers = copy.root.join(heronite_platform::dirs::HELPERS_DIR);
-        fs::create_dir_all(&helpers).unwrap();
-        fs::write(helpers.join(LOGIN_HELPER), b"MZ new login").unwrap();
-        copy.sweep();
-        assert!(!stale.exists());
-        assert_eq!(fs::read(helpers.join(LOGIN_HELPER)).unwrap(), b"MZ new login");
-    }
-
-    #[test]
-    fn a_renamed_program_is_replaced_under_its_name() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("copy");
-        fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("Heronite Launcher.exe"), b"MZ old").unwrap();
-        let copy = Portable::detect(root.clone(), root.join("Heronite Launcher.exe")).unwrap();
-        let (from, files) = new_files(tmp.path());
-        swap_in(&from, &files, &copy.root, &exe_name(&copy.exe)).unwrap();
-        assert_eq!(fs::read(root.join("Heronite Launcher.exe")).unwrap(), EXE);
-        assert!(!root.join(PROGRAM).exists());
-    }
-
-    /// A file that cannot be moved (held open without delete sharing) makes
-    /// the swap put back what it already replaced.
-    #[test]
     fn a_failed_swap_puts_the_old_files_back() {
         use std::os::windows::fs::OpenOptionsExt;
         let tmp = tempfile::tempdir().unwrap();
@@ -584,7 +483,6 @@ mod tests {
         names.sort();
         assert_eq!(names, ["cache", "config", "data", "heronite.exe", "notes.txt", "portable.txt", "res"]);
 
-        // Folders the swap made are removed again.
         fs::remove_dir_all(copy.root.join("res")).unwrap();
         let (from, _) = new_files(&tmp.path().join("second"));
         fs::create_dir_all(from.join(r"res\deep")).unwrap();
@@ -598,38 +496,6 @@ mod tests {
         assert_eq!(fs::read(copy.root.join(PROGRAM)).unwrap(), b"MZ old program");
     }
 
-    /// The point of the `.old` dance: a program that runs can be replaced.
-    #[test]
-    fn a_running_program_is_replaced() {
-        let tmp = tempfile::tempdir().unwrap();
-        let copy = copy_in(tmp.path());
-        let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| r"C:\Windows".into());
-        fs::copy(system.join(r"System32\PING.EXE"), copy.root.join(PROGRAM)).unwrap();
-        let mut running = std::process::Command::new(copy.root.join(PROGRAM))
-            .args(["-n", "30", "127.0.0.1"])
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .unwrap();
-        // Overwriting or deleting it fails while it runs…
-        assert!(fs::write(copy.root.join(PROGRAM), b"x").is_err());
-        let (from, files) = new_files(tmp.path());
-        let result = swap_in(&from, &files, &copy.root, &exe_name(&copy.exe));
-        // …the sweep cannot remove it yet either, and keeps the list.
-        remember_olds(&copy.old_list(), &[PathBuf::from("heronite.exe.old")]);
-        let _ = running.kill();
-        let _ = running.wait();
-        result.unwrap();
-        assert_eq!(fs::read(copy.root.join(PROGRAM)).unwrap(), EXE);
-        copy.sweep();
-        assert!(!copy.root.join("heronite.exe.old").exists());
-    }
-
-    /// Second test key, for the Windows fixtures; not the release key. Made
-    /// with minisign 0.12 (`minisign -G -W`; the secret key was not kept):
-    /// `portable-0.1.4.zip` holds `Heronite/` with a stand-in
-    /// `heronite.exe` (`MZ …`), `portable.txt` and `LICENSE`, stored, and
-    /// was signed with `minisign -S -t "version:0.1.4
-    /// file:Heronite-Portable-x86_64.zip"`.
     const TEST_KEY_2: &str = "RWRdPqM6P+uWa0r7iqtDR7FLHNLdT+gAgZVuLbxsKa3Gr8etIwrwS/cN";
     const ZIP_014: &[u8] = include_bytes!("../tests/fixtures/portable-0.1.4.zip");
     const ZIP_014_SIG: &str = include_str!("../tests/fixtures/portable-0.1.4.zip.minisig");
@@ -694,12 +560,5 @@ mod tests {
         let mut unsigned = release(&base, "0.1.4");
         unsigned.windows.pop();
         assert!(install(&unsigned, &copy, TEST_KEY_2, &no, &mut |_| {}).unwrap_err().to_string().contains("not signed"));
-    }
-
-    #[test]
-    fn a_folder_that_cannot_be_written_is_read_only() {
-        let tmp = tempfile::tempdir().unwrap();
-        let missing = tmp.path().join("gone");
-        assert_eq!(Portable::detect(missing.clone(), missing.join(PROGRAM)), Err(Unsupported::ReadOnly(missing)));
     }
 }

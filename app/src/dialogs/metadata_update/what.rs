@@ -1,7 +1,3 @@
-//! Step 2, what to update: how (fill / refresh / replace), the fields in
-//! three columns and the sources to ask, then a summary and "Update N games".
-//! Replace everything asks once before it starts: it overwrites hand edits.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::CoverFamily;
@@ -15,15 +11,10 @@ use crate::theme;
 use crate::ui::controls::{action_button, button, icon_action_button, ButtonKind};
 use crate::ui::icon;
 
-/// The columns of fields, in the order shown. A field of `bulk_fields` in
-/// none of them goes to the last one.
 const DETAILS: [&str; 10] =
     ["description", "releaseDate", "developers", "publishers", "genres", "themes", "gameModes", "platforms", "series", "features"];
-/// The pictures: a cover per family (those not kept are left out), the
-/// background, then the logo.
 const PICTURES: [&str; 5] = ["cover", "coverSquare", "coverWide", "hero", "logo"];
 
-/// `kept`: the cover families this installation keeps.
 fn columns(kept: &[CoverFamily]) -> [(&'static str, Vec<String>); 3] {
     let all: Vec<String> = bulk_fields().into_iter().filter(|f| CoverFamily::from_field(f).is_none_or(|c| kept.contains(&c))).collect();
     let pick = |list: &[&str]| list.iter().filter(|f| all.iter().any(|a| a == *f)).map(|f| f.to_string()).collect::<Vec<_>>();
@@ -47,7 +38,6 @@ fn mode_line(m: UpdateMode) -> &'static str {
     }
 }
 
-/// The mode in the footer's summary.
 fn mode_short(m: UpdateMode) -> &'static str {
     match m {
         UpdateMode::Fill => tr!("empty fields only"),
@@ -64,8 +54,6 @@ impl MetadataUpdate {
         bulk_fields().into_iter().filter(|f| !self.fields_off.contains(f) && kept(f)).collect()
     }
 
-    /// The sources this run asks: on in the dialog and with something for
-    /// these games (once counted).
     fn sources_on(&self) -> Vec<String> {
         let reach = self.counts.as_ref().filter(|(s, _)| *s == self.scope).map(|(_, c)| &c.reach);
         self.sources
@@ -290,7 +278,6 @@ impl MetadataUpdate {
             .child(self.render_sources(cx))
     }
 
-    /// "7 games · empty fields only · 15 fields · 5 sources".
     fn summary(&self) -> String {
         let (games, fields, sources) = (self.chosen().len(), self.fields_on().len(), self.sources_on().len());
         [

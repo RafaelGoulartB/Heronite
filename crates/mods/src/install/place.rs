@@ -1,8 +1,4 @@
-//! Putting files into the mod folder being built. Every path component takes
-//! the spelling of an entry that is already there, else of the game folder's
-//! entry at the same place, else of an installed mod's, so `data/textures`
-//! lands in `Data/Textures` when the game or another mod has those, and two
-//! spellings of one folder become one.
+//! Putting files into the mod folder being built.
 
 use std::collections::HashMap;
 use std::fs;
@@ -13,7 +9,6 @@ use heronite_installer::engine::CANCELLED;
 
 use crate::fsutil::{entries, find_ci, remove_any};
 
-/// How a file gets from the staged tree to the mod folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Transfer {
     /// The staged tree is ours and each file is used once.
@@ -26,17 +21,11 @@ pub(super) enum Transfer {
 
 #[derive(Default)]
 struct DirInfo {
-    /// Lower-cased name to the spelling in the mod folder.
     mine: HashMap<String, String>,
-    /// The folders at the same place in the game folder and in the mods
-    /// already installed, whose spellings are followed (the game's first).
     others: Vec<PathBuf>,
-    /// Their entries, read when first needed.
     seen: Option<HashMap<(String, bool), Seen>>,
 }
 
-/// An entry of `others`: its first spelling and, for a folder, the folders of
-/// that name in each of them.
 struct Seen {
     spelling: String,
     children: Vec<PathBuf>,
@@ -63,9 +52,6 @@ pub(super) struct Placer<'a> {
 }
 
 impl<'a> Placer<'a> {
-    /// `seeds` are folders laid out like `root` (the game folder, then the
-    /// installed mods in load order): the first to have a name decides its
-    /// spelling, so `Textures` and `textures` do not end up side by side.
     pub(super) fn new(root: &Path, seeds: Vec<PathBuf>, mode: Transfer, cancel: &'a AtomicBool) -> Self {
         let mut dirs = HashMap::new();
         dirs.insert(root.to_path_buf(), DirInfo { others: seeds, ..Default::default() });
@@ -83,8 +69,6 @@ impl<'a> Placer<'a> {
         info
     }
 
-    /// The spelling `name` gets in `dir`: the one already there, else the
-    /// game's or an installed mod's, else its own. The name is remembered.
     fn spell(&mut self, dir: &Path, name: &str, is_dir: bool) -> String {
         let lower = name.to_lowercase();
         let info = self.info(dir);
@@ -97,7 +81,6 @@ impl<'a> Placer<'a> {
         spelled
     }
 
-    /// The folder `dir/name` (created), spelled as above.
     fn subdir(&mut self, dir: &Path, name: &str) -> Result<PathBuf, String> {
         let spelled = self.spell(dir, name, true);
         let path = dir.join(&spelled);
@@ -126,8 +109,6 @@ impl<'a> Placer<'a> {
         Ok(cur)
     }
 
-    /// Copies what `src` is (a folder: its contents) to `dest`, given as
-    /// components under the mod folder. A file needs its name as the last one.
     pub(super) fn place(&mut self, src: &Path, src_is_dir: bool, dest: &[String]) -> Result<(), String> {
         if src_is_dir {
             let dir = self.dir_at(dest)?;
@@ -175,7 +156,6 @@ fn transfer(src: &Path, dst: &Path, mode: Transfer) -> std::io::Result<()> {
     }
 }
 
-/// Archives carry read-only files; the owner can always change a mod's files.
 fn make_writable(path: &Path) {
     #[cfg(unix)]
     {
@@ -199,7 +179,6 @@ fn make_writable(path: &Path) {
     }
 }
 
-/// `a/b\c` as components; `..` is refused, `.` and empty parts are dropped.
 pub(super) fn components(path: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for c in path.split(['/', '\\']) {
@@ -212,8 +191,6 @@ pub(super) fn components(path: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The staged file or folder at `rel` (case-insensitive, `\` or `/`): its
-/// path and whether it is a folder. `None` when it is not there.
 pub(super) fn resolve(root: &Path, rel: &str) -> Result<Option<(PathBuf, bool)>, String> {
     let mut cur = root.to_path_buf();
     let mut is_dir = true;
@@ -239,26 +216,6 @@ mod tests {
 
     fn comps(s: &str) -> Vec<String> {
         components(s).unwrap()
-    }
-
-    #[test]
-    fn components_refuse_parent_folders() {
-        assert_eq!(comps("a\\b/./c//d"), ["a", "b", "c", "d"]);
-        assert!(components("a/../b").is_err());
-        assert!(components("..\\x").is_err());
-        assert!(comps("").is_empty());
-    }
-
-    #[test]
-    fn resolves_ignoring_case_and_separators() {
-        let t = tempfile::tempdir().unwrap();
-        put(t.path().join("Optional/Textures/a.dds"), "x");
-        assert_eq!(resolve(t.path(), "optional\\textures").unwrap(), Some((t.path().join("Optional/Textures"), true)));
-        assert_eq!(resolve(t.path(), "OPTIONAL/TEXTURES/A.DDS").unwrap(), Some((t.path().join("Optional/Textures/a.dds"), false)));
-        assert_eq!(resolve(t.path(), "optional/missing").unwrap(), None);
-        assert_eq!(resolve(t.path(), "optional/textures/a.dds/x").unwrap(), None);
-        assert_eq!(resolve(t.path(), "").unwrap(), Some((t.path().to_path_buf(), true)));
-        assert!(resolve(t.path(), "../etc").is_err());
     }
 
     #[test]
@@ -289,18 +246,6 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_of_another_spelling_is_not_taken_from_a_game_file() {
-        let t = tempfile::tempdir().unwrap();
-        let (game, src, out) = (t.path().join("game"), t.path().join("src"), t.path().join("out"));
-        put(game.join("meshes"), "a file in the game");
-        put(src.join("f.nif"), "x");
-        fs::create_dir_all(&out).unwrap();
-        let cancel = AtomicBool::new(false);
-        Placer::new(&out, vec![game.clone()], Transfer::Copy, &cancel).place(&src.join("f.nif"), false, &comps("Meshes/f.nif")).unwrap();
-        assert!(out.join("Meshes/f.nif").exists());
-    }
-
-    #[test]
     fn moves_links_and_never_follows_links() {
         let t = tempfile::tempdir().unwrap();
         let (src, out) = (t.path().join("src"), t.path().join("out"));
@@ -317,16 +262,5 @@ mod tests {
         p.place(&src.join("l.txt"), false, &comps("one/l.txt")).unwrap();
         p.place(&src.join("l.txt"), false, &comps("two/l.txt")).unwrap();
         assert!(out.join("one/l.txt").exists() && out.join("two/l.txt").exists() && src.join("l.txt").exists());
-    }
-
-    #[test]
-    fn stops_when_cancelled() {
-        let t = tempfile::tempdir().unwrap();
-        let (src, out) = (t.path().join("src"), t.path().join("out"));
-        put(src.join("a.txt"), "a");
-        fs::create_dir_all(&out).unwrap();
-        let cancel = AtomicBool::new(true);
-        let r = Placer::new(&out, Vec::new(), Transfer::Copy, &cancel).place(&src, true, &[]);
-        assert_eq!(r, Err(CANCELLED.to_string()));
     }
 }

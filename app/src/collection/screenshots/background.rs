@@ -1,6 +1,3 @@
-//! Starting the thumbnail workers and the capture wiring, listing the
-//! screenshots of the selected game and handling worker messages.
-
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,8 +15,6 @@ use super::{texture, Full, MediaGlobal, Msg, Queue};
 use crate::collection::CollectionView;
 
 impl CollectionView {
-    /// Called every render: starts workers, follows the selection and keeps
-    /// the viewer's image loaded.
     pub(in crate::collection) fn sync_shots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shots.drop_evicted(window);
         self.shots.prune_queue();
@@ -158,9 +153,6 @@ impl CollectionView {
         }));
     }
 
-    /// The capture service itself lives in `services::session` (it must work
-    /// with the window closed); the open Collection keeps it up to date with
-    /// the settings.
     fn shots_apply_capture_config(&mut self, s: &ScreenshotsSettings, cx: &mut Context<Self>) {
         if let Some(session) = crate::services::session::get(cx) {
             session.update(cx, |session, _| session.apply_capture_config(s));
@@ -172,8 +164,6 @@ fn new_queue() -> Arc<Queue> {
     Arc::new(Queue { items: Mutex::new(VecDeque::new()), cv: Condvar::new(), closed: AtomicBool::new(false) })
 }
 
-/// A thread that runs `job` on each path of `queue` until the queue closes
-/// or `job` returns false (the view is gone).
 fn spawn_worker(name: String, queue: Arc<Queue>, mut job: impl FnMut(PathBuf) -> bool + Send + 'static) {
     let _ = std::thread::Builder::new().name(name).spawn(move || loop {
         let path = {

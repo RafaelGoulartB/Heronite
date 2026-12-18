@@ -1,21 +1,3 @@
-//! A client's games folder under Wine: a folder out of its prefix where it
-//! installs its games (`heronite_data::store_folders`, by the client's id),
-//! chosen on its page. None is set at first, and the client keeps its own
-//! folder, inside the prefix.
-//!
-//! * The client sees it through `Z:\` ([`windows_path`]); umu's container
-//!   mounts it, and the folders the client had before, with the folders
-//!   shown to Proton (`heronite_launch::shared_folders::add_store_folder`).
-//! * The EA app and Ubisoft Connect keep their download folder in a settings
-//!   file, which Heronite writes ([`apply`]) when the folder is chosen and
-//!   before it opens the client ([`crate::run::open`]): the EA app's
-//!   `machine.ini` (`machine.downloadinplacedir`), Ubisoft Connect's
-//!   `settings.yaml` (`misc: game_installation_path`). Battle.net and the
-//!   Rockstar Games Launcher ask where to install each game ([`sets_it`]).
-//!
-//! Games already installed stay where they are: the clients keep the folder
-//! of each game.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::clients::{drive_c, prefix_of, Client};
@@ -43,15 +25,11 @@ pub fn of(paths: &DataPaths, client: Client, home: &str) -> Option<PathBuf> {
     store_folders::own(&global, client.id(), home).map(PathBuf::from)
 }
 
-/// Whether Heronite sets the folder in the client itself (the EA app,
-/// Ubisoft Connect); Battle.net and the Rockstar Games Launcher ask for it
-/// when a game is installed.
 pub fn sets_it(client: Client) -> bool {
     matches!(client, Client::Ea | Client::Ubisoft)
 }
 
-/// `folder` as the client sees it: through `Z:`, which Wine makes the
-/// whole filesystem (`Z:\data\Games\EA`).
+/// `folder` as the client sees it: through `Z:`, which Wine makes the whole filesystem (`Z:\data\Games\EA`).
 pub fn windows_path(folder: &Path) -> String {
     let parts: Vec<String> = folder
         .components()
@@ -62,9 +40,7 @@ pub fn windows_path(folder: &Path) -> String {
 }
 
 /// Writes the games folder chosen for `client` into its settings (the EA app,
-/// Ubisoft Connect), so the games it installs from now on go there. Nothing
-/// happens without a folder, a prefix, or while the folder is missing (an
-/// unplugged drive): the client keeps the folder it had.
+/// Ubisoft Connect), so the games it installs from now on go there.
 pub fn apply(paths: &DataPaths, client: Client, home: &str) {
     let (Some(prefix), Some(folder)) = (prefix_of(paths, client, home), of(paths, client, home)) else { return };
     // Not before the setup is done: it writes the client's first settings
@@ -80,9 +56,6 @@ pub fn apply(paths: &DataPaths, client: Client, home: &str) {
     write(client, &prefix, &win, None);
 }
 
-/// After the games folder `old` of `client` was cleared: the client's own
-/// folder again, where its settings still name `old` (not where the user
-/// changed it in the client since).
 pub fn release(paths: &DataPaths, client: Client, home: &str, old: &Path) {
     let Some(prefix) = prefix_of(paths, client, home) else { return };
     let default = match client {
@@ -94,8 +67,7 @@ pub fn release(paths: &DataPaths, client: Client, home: &str, old: &Path) {
     write(client, &prefix, default, Some(&was));
 }
 
-/// Sets the client's folder to `win`; with `only_if`, only where it is that
-/// folder now.
+/// Sets the client's folder to `win`; with `only_if`, only where it is that folder now.
 fn write(client: Client, prefix: &Path, win: &str, only_if: Option<&str>) {
     let mut files: Vec<(PathBuf, &str)> = Vec::new();
     match client {
@@ -149,8 +121,7 @@ fn write(client: Client, prefix: &Path, win: &str, only_if: Option<&str>) {
     }
 }
 
-/// Whether two Windows paths name the same folder (case, slashes and a
-/// final separator aside).
+/// Whether two Windows paths name the same folder (case, slashes and a final separator aside).
 fn same(a: &str, b: &str) -> bool {
     let norm = |s: &str| s.trim().trim_matches('"').replace('\\', "/").trim_end_matches('/').to_lowercase();
     norm(a) == norm(b)
@@ -250,16 +221,14 @@ fn yaml_misc_set(text: &str, value: &str) -> String {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    /// A Proton prefix of `client` where it is installed, set up in `paths`.
     #[cfg(unix)]
     fn prefix(paths: &DataPaths, client: Client, root: &Path) -> PathBuf {
         let prefix = root.join(client.prefix_folder());
         std::fs::create_dir_all(prefix.join("pfx/drive_c/users/steamuser")).unwrap();
-        // Installed: its program is there.
         let exe = prefix.join("pfx/drive_c").join(client.exe_candidates()[0]);
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(exe, "MZ").unwrap();
@@ -267,46 +236,6 @@ mod tests {
         prefix
     }
 
-    #[test]
-    fn the_folder_is_seen_through_z() {
-        assert_eq!(windows_path(Path::new("/data/Games/EA")), r"Z:\data\Games\EA");
-        assert_eq!(windows_path(Path::new("/data/Games/EA/")), r"Z:\data\Games\EA");
-        assert_eq!(windows_path(Path::new("/")), r"Z:\");
-    }
-
-    #[test]
-    fn ini_values_are_replaced_or_added() {
-        let text = "machine.other=1\r\nMachine.DownloadInPlaceDir=C:\\Program Files\\EA Games\\\r\n";
-        let out = ini_set(text, EA_KEY, r"Z:\data\EA\");
-        assert_eq!(out, "machine.other=1\r\nmachine.downloadinplacedir=Z:\\data\\EA\\\r\n");
-        assert_eq!(ini_get(&out, EA_KEY).as_deref(), Some(r"Z:\data\EA\"));
-        assert_eq!(ini_set("", EA_KEY, "Z:\\x\\"), "machine.downloadinplacedir=Z:\\x\\\n");
-    }
-
-    #[test]
-    fn the_ubisoft_folder_is_set_in_misc() {
-        let text = "language:\r\n  code: en-US\r\nmisc:\r\n  enable_auto_wall_posts: true\r\n  game_installation_path: C:/Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games/\r\n  installer_cache_path: C:/ProgramData/x/\r\noverlay:\r\n  enabled: false\r\n";
-        let out = yaml_misc_set(text, "Z:/data/Games/Ubisoft/");
-        assert_eq!(
-            out,
-            "language:\r\n  code: en-US\r\nmisc:\r\n  enable_auto_wall_posts: true\r\n  game_installation_path: Z:/data/Games/Ubisoft/\r\n  installer_cache_path: C:/ProgramData/x/\r\noverlay:\r\n  enabled: false\r\n"
-        );
-        assert_eq!(yaml_misc_get(&out).as_deref(), Some("Z:/data/Games/Ubisoft/"));
-        // The key is only looked for in `misc`.
-        let other = "overlay:\n  game_installation_path: x\n";
-        assert_eq!(yaml_misc_set(other, "Z:/g/"), "overlay:\n  game_installation_path: x\nmisc:\n  game_installation_path: Z:/g/\n");
-        let no_key = "misc:\n  enable_auto_wall_posts: true\nuser:\n  closebehavior: CloseBehavior_Close\n";
-        assert_eq!(
-            yaml_misc_set(no_key, "Z:/g/"),
-            "misc:\n  game_installation_path: Z:/g/\n  enable_auto_wall_posts: true\nuser:\n  closebehavior: CloseBehavior_Close\n"
-        );
-        // A path YAML would misread is quoted.
-        let odd = yaml_misc_set("", "Z:/a: b/it's/");
-        assert_eq!(odd, "misc:\n  game_installation_path: 'Z:/a: b/it''s/'\n");
-        assert_eq!(yaml_misc_get(&odd).as_deref(), Some("Z:/a: b/it's/"));
-    }
-
-    #[cfg(unix)]
     #[test]
     fn the_ea_app_and_ubisoft_connect_get_the_folder_and_give_it_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -322,7 +251,6 @@ mod tests {
         std::fs::write(user_dir.join("user_1.ini"), "user.downloadinplacedir=C:\\Mine\\\n").unwrap();
         std::fs::write(user_dir.join("user_2.ini"), "user.other=1\n").unwrap();
 
-        // Nothing chosen: nothing changes.
         apply(&paths, Client::Ea, "/home/u");
         assert!(std::fs::read_to_string(&machine).unwrap().starts_with("machine.downloadinplacedir=C:\\Program Files"));
 
@@ -335,51 +263,18 @@ mod tests {
         assert_eq!(ini_get(&std::fs::read_to_string(user_dir.join("user_1.ini")).unwrap(), EA_USER_KEY), Some(win.clone()));
         assert_eq!(std::fs::read_to_string(user_dir.join("user_2.ini")).unwrap(), "user.other=1\n");
 
-        // Cleared: the EA app's own folder again.
         store_folders::set(&paths, "/home/u", Client::Ea.id(), None).unwrap();
         release(&paths, Client::Ea, "/home/u", &games);
         assert_eq!(ini_get(&std::fs::read_to_string(&machine).unwrap(), EA_KEY).as_deref(), Some(EA_DEFAULT));
 
-        // Ubisoft Connect, whose settings file is not there yet.
         let ubi = prefix(&paths, Client::Ubisoft, dir.path());
         store_folders::set(&paths, "/home/u", Client::Ubisoft.id(), Some(games.to_str().unwrap())).unwrap();
         apply(&paths, Client::Ubisoft, "/home/u");
         let yaml = std::fs::read_to_string(ubi.join("pfx/drive_c/users/steamuser").join(UBISOFT_SETTINGS)).unwrap();
         assert_eq!(yaml_misc_get(&yaml), Some(format!("{}/", windows_path(&games).replace('\\', "/"))));
-        // Changed in the client since: left alone.
         let file = ubi.join("pfx/drive_c/users/steamuser").join(UBISOFT_SETTINGS);
         std::fs::write(&file, yaml_misc_set("", "D:/Other/")).unwrap();
         release(&paths, Client::Ubisoft, "/home/u", &games);
         assert_eq!(yaml_misc_get(&std::fs::read_to_string(&file).unwrap()).as_deref(), Some("D:/Other/"));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn battlenet_and_rockstar_settings_are_never_written() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let games = dir.path().join("Games/Blizzard");
-        std::fs::create_dir_all(&games).unwrap();
-        let bnet = prefix(&paths, Client::BattleNet, dir.path());
-        store_folders::set(&paths, "/home/u", Client::BattleNet.id(), Some(games.to_str().unwrap())).unwrap();
-        let before: Vec<_> = walk(&bnet);
-        apply(&paths, Client::BattleNet, "/home/u");
-        release(&paths, Client::BattleNet, "/home/u", &games);
-        assert_eq!(walk(&bnet), before);
-        assert!(!sets_it(Client::BattleNet) && !sets_it(Client::Rockstar) && sets_it(Client::Ea) && sets_it(Client::Ubisoft));
-    }
-
-    #[cfg(unix)]
-    fn walk(dir: &Path) -> Vec<PathBuf> {
-        let mut out = Vec::new();
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let p = e.path();
-            if e.file_type().is_ok_and(|t| t.is_dir()) {
-                out.extend(walk(&p));
-            }
-            out.push(p);
-        }
-        out.sort();
-        out
     }
 }

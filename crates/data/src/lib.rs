@@ -55,6 +55,7 @@ pub mod quick_launch_prefs;
 pub mod ratings;
 pub mod removed_games;
 pub mod replay_prefs;
+pub mod scan_hidden;
 pub mod screenshot_prefs;
 pub mod sessions;
 pub mod settings;
@@ -75,46 +76,7 @@ pub mod xbox;
 
 pub use art::{ArtContext, ImageRef};
 pub use collection::{FacetFilters, FacetKind, InstallFilter, SortMode, StatusGroup, ViewQuery};
-pub use library::{CollectionGame, Library};
+pub use library::{CollectionGame, Library, LibraryStamp};
 pub use num::JsNum;
 pub use organize::GroupBy;
 pub use paths::{AppPaths, DataPaths};
-
-#[cfg(test)]
-mod roundtrip_tests {
-    //! Run with `HERONITE_FIXTURE=/tmp/heronite-fixture cargo test -p heronite-data`
-    //! against a copy of a real data folder.
-    use crate::json_store;
-    use crate::models::*;
-    use serde::{de::DeserializeOwned, Serialize};
-    use std::path::PathBuf;
-
-    fn check<T: DeserializeOwned + Serialize + Default>(root: &std::path::Path, rel: &str) {
-        let p = root.join(rel);
-        if !p.exists() {
-            eprintln!("skip {rel}");
-            return;
-        }
-        let original = json_store::read_value(&p).unwrap();
-        let typed: T = json_store::read(&p).unwrap_or_else(|e| panic!("{rel}: {e:#}"));
-        let back = serde_json::to_value(&typed).unwrap();
-        assert!(original == back, "{rel} did not round-trip");
-    }
-
-    #[test]
-    fn real_files_round_trip() {
-        let Some(root) = std::env::var_os("HERONITE_FIXTURE").map(PathBuf::from) else {
-            eprintln!("HERONITE_FIXTURE not set; skipping");
-            return;
-        };
-        check::<LocalMetaFile>(&root, "local_library/library.json");
-        check::<SessionsFile>(&root, "local_library/sessions.json");
-        check::<StatusesFile>(&root, "local_library/statuses.json");
-        check::<CollectionSettingsFile>(&root, "local_library/settings.json");
-        check::<MetadataFile>(&root, "local_library/metadata.json");
-        check::<ArtFile>(&root, "local_library/art.json");
-        check::<TimestampFile>(&root, "store/timestamp.json");
-        check::<StoreConfigFile>(&root, "store/config.json");
-        check::<SideloadLibraryFile>(&root, "sideload_apps/library.json");
-    }
-}

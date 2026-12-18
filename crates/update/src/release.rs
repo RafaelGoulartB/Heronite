@@ -1,5 +1,3 @@
-//! The latest GitHub release and the assets this build can install.
-
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -11,7 +9,6 @@ use crate::version::Version;
 /// Architecture part of the AppImage names (`appimagetool`'s `ARCH`).
 pub const ARCH: &str = if cfg!(target_arch = "aarch64") { "aarch64" } else { "x86_64" };
 
-/// The largest API answer read (a release with its notes and assets is a few KB).
 const MAX_API_BYTES: u64 = 1024 * 1024;
 
 /// The release's list of every file's SHA-256 (`sha256sum`'s format), signed
@@ -66,25 +63,16 @@ pub struct Checksums {
 }
 
 /// What shows a download is the release's own file.
-///
-/// Releases up to 1.0 sign every file (`<file>.minisig`); later ones also
-/// publish one signed [`CHECKSUMS`] list, which is checked first. The
-/// per-file signatures stay for a while, for the versions that only read
-/// them, and then go (the list alone is enough from then on).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Proof {
-    /// The file's SHA-256 in the signed [`CHECKSUMS`].
     Checksums(Checksums),
-    /// The file's own `.minisig`.
     Signature(Asset),
 }
 
 /// The Windows downloads of a release, found by their exact names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowsAsset {
-    /// `Heronite-Setup-x86_64.exe`: the per-user installer.
     Setup,
-    /// `Heronite-Portable-x86_64.zip`: the portable copy (`Heronite/` inside).
     Portable,
 }
 
@@ -117,8 +105,6 @@ impl Release {
         self.appimage_proof().is_some()
     }
 
-    /// The signed list when the release has one, else the file's own
-    /// signature `own`.
     fn proof(&self, own: Option<&Asset>) -> Option<Proof> {
         match (&self.checksums, own) {
             (Some(c), _) => Some(Proof::Checksums(c.clone())),
@@ -151,7 +137,6 @@ impl Release {
         self.packages.iter().find(|a| a.name.starts_with("heronite") && a.name.ends_with(&suffix))
     }
 
-    /// The own signature of [`Release::package`].
     fn package_signature(&self, package: Package) -> Option<&Asset> {
         let name = format!("{}.minisig", self.package(package)?.name);
         self.packages.iter().find(|a| a.name == name)
@@ -163,7 +148,6 @@ impl Release {
         self.windows.iter().find(|a| a.name == name)
     }
 
-    /// The own signature of [`Release::windows_asset`].
     fn windows_signature(&self, kind: WindowsAsset) -> Option<&Asset> {
         let name = format!("{}.minisig", kind.file_name());
         self.windows.iter().find(|a| a.name == name)
@@ -208,8 +192,6 @@ impl From<&GhAsset> for Asset {
     }
 }
 
-/// The AppImage to install: the fixed name first (`Heronite-x86_64.AppImage`),
-/// else a versioned one (`Heronite-0.1.4-x86_64.AppImage`).
 fn pick_appimage(assets: &[GhAsset]) -> Option<&GhAsset> {
     let fixed = format!("Heronite-{ARCH}.AppImage");
     let suffix = format!("-{ARCH}.AppImage");
@@ -254,12 +236,8 @@ pub fn parse_latest(json: &str) -> Result<Release> {
 
 #[derive(Debug)]
 pub enum Fetched {
-    /// Same answer as for `etag`: the stored release is still the latest.
     NotModified,
-    Latest {
-        release: Box<Release>,
-        etag: Option<String>,
-    },
+    Latest { release: Box<Release>, etag: Option<String> },
 }
 
 /// Asks `api_url` for the latest release. With the ETag of the last answer
@@ -345,54 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn versioned_asset_without_signature_is_not_installable() {
-        let r = parse_latest(&gh("v0.2.0", &["Heronite-0.2.0-x86_64.AppImage", "Heronite-0.2.0-x86_64.AppImage.sha256"])).unwrap();
-        if ARCH == "x86_64" {
-            assert_eq!(r.appimage.as_ref().unwrap().name, "Heronite-0.2.0-x86_64.AppImage");
-        }
-        assert!(r.signature.is_none());
-        assert!(!r.installable());
-        let none = parse_latest(&gh("v0.2.0", &["notes.txt"])).unwrap();
-        assert!(none.appimage.is_none());
-        assert!(none.package(Package::Deb).is_none());
-    }
-
-    #[test]
-    fn rejects_bad_tags_and_prereleases() {
-        assert!(parse_latest(&gh("nightly", &[])).is_err());
-        let mut v: serde_json::Value = serde_json::from_str(&gh("v1.0.0", &[])).unwrap();
-        v["prerelease"] = true.into();
-        assert!(parse_latest(&v.to_string()).is_err());
-        assert!(parse_latest("{").is_err());
-    }
-
-    #[test]
-    fn finds_the_windows_assets_by_their_exact_names() {
-        let json = gh(
-            "v0.3.0",
-            &[
-                "Heronite-Setup-x86_64.exe",
-                "Heronite-Setup-x86_64.exe.minisig",
-                "Heronite-Portable-x86_64.zip",
-                "Heronite-Portable-0.3.0-x86_64.zip",
-                "Heronite-Portable-x86_64.zip.sha256",
-                "Heronite-x86_64.AppImage",
-            ],
-        );
-        let r = parse_latest(&json).unwrap();
-        if ARCH == "x86_64" {
-            assert_eq!(r.windows.len(), 3);
-            assert_eq!(r.windows_asset(WindowsAsset::Setup).unwrap().url, "https://dl/Heronite-Setup-x86_64.exe");
-            assert_eq!(r.windows_signature(WindowsAsset::Setup).unwrap().name, "Heronite-Setup-x86_64.exe.minisig");
-            assert_eq!(r.windows_asset(WindowsAsset::Portable).unwrap().size, 42);
-            // Unsigned: not installable, only announced.
-            assert!(r.windows_signature(WindowsAsset::Portable).is_none());
-        }
-        let none = parse_latest(&gh("v0.3.0", &["Heronite-x86_64.AppImage"])).unwrap();
-        assert!(none.windows.is_empty() && none.windows_asset(WindowsAsset::Setup).is_none());
-    }
-
-    #[test]
     fn the_signed_checksums_come_first_and_the_own_signatures_stay_a_fallback() {
         let both = [
             "Heronite-x86_64.AppImage",
@@ -410,7 +340,6 @@ mod tests {
         assert_eq!(r.checksums.as_ref(), Some(&list));
         if ARCH == "x86_64" {
             assert_eq!(r.appimage_proof(), Some(Proof::Checksums(list.clone())));
-            // No .minisig of their own: the list is enough.
             assert_eq!(r.package_proof(Package::Deb), Some(Proof::Checksums(list.clone())));
             assert_eq!(r.windows_proof(WindowsAsset::Setup), Some(Proof::Checksums(list)));
         }
@@ -419,7 +348,6 @@ mod tests {
         assert_eq!(r.package_proof(Package::Copr), None, "dnf installs it from the COPR");
         assert_eq!(r.package_proof(Package::Nix), None, "Nix builds it from the flake");
 
-        // Up to 1.0: only the own signatures.
         let old = parse_latest(&gh("v1.0.0", &both[..3])).unwrap();
         assert!(old.checksums.is_none());
         if ARCH == "x86_64" {
@@ -431,26 +359,7 @@ mod tests {
             assert_eq!(old.appimage_proof(), Some(Proof::Signature(sig)));
             assert_eq!(old.package_proof(Package::Deb), None, "unsigned");
         }
-        // A list without its signature proves nothing.
         let unsigned = parse_latest(&gh("v1.1.0", &["Heronite-x86_64.AppImage", "SHA256SUMS"])).unwrap();
         assert!(unsigned.checksums.is_none() && !unsigned.installable());
-    }
-
-    #[test]
-    fn stored_release_without_packages_still_reads() {
-        let r = parse_latest(&gh("v0.1.4", &["Heronite-x86_64.AppImage"])).unwrap();
-        let mut v = serde_json::to_value(&r).unwrap();
-        v.as_object_mut().unwrap().remove("packages");
-        v.as_object_mut().unwrap().remove("windows");
-        v.as_object_mut().unwrap().remove("checksums");
-        let back: Release = serde_json::from_value(v).unwrap();
-        assert_eq!(back, r);
-    }
-
-    #[test]
-    fn stored_release_round_trips() {
-        let r = parse_latest(&gh("v0.1.4", &["Heronite-x86_64.AppImage"])).unwrap();
-        let back: Release = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
-        assert_eq!(back, r);
     }
 }

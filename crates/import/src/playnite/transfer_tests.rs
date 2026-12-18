@@ -1,6 +1,3 @@
-//! Reading what Playnite's games carry over, with this system's paths (the
-//! rest of Playnite's tests use Windows' own).
-
 use std::path::{Path, PathBuf, MAIN_SEPARATOR as SEP};
 
 use heronite_data::game_actions::ActionKind;
@@ -48,9 +45,8 @@ fn write(path: &Path, bytes: &[u8]) {
     std::fs::write(path, bytes).unwrap();
 }
 
-/// A Playnite in `root` with an emulator of each kind of profile.
 fn playnite(root: &Path, games: &[Document]) -> Install {
-    let install = Install { program: root.join("Playnite"), library: root.join("Playnite").join("library") };
+    let install = Install { program: root.join("Playnite"), library: root.join("Playnite").join("library"), config: root.join("Playnite") };
     let lib = &install.library;
     write(&lib.join("games.db"), &file(games));
     write(&lib.join("genres.db"), &file(&[named(RPG, "Role Playing")]));
@@ -119,7 +115,7 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
                 ("GenreIds", Bson::Array(vec![guid(RPG)])),
                 ("DeveloperIds", Bson::Array(vec![guid(CDPR)])),
                 ("ReleaseDate", s("2015-5-19")),
-                ("Added", Bson::DateTime(1_622_505_600_000)),
+                ("Added", Bson::DateTime(1_622_548_800_000)),
                 ("Notes", s("Blood and Wine next")),
                 ("Description", s("<p>Geralt.</p>")),
                 ("Links", Bson::Array(vec![action(vec![("Name", s("Store")), ("Url", s("https://example.com/w3"))])])),
@@ -177,7 +173,6 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
                 ),
             ],
         ),
-        // Started by a link, and a hidden game only Playnite can start.
         game(
             "00000004-0000-0000-0000-000000000004",
             "Linked",
@@ -191,24 +186,27 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
     let install = playnite(root, &games);
     let found = read(&install).unwrap();
     let titles: Vec<_> = found.games.iter().map(|g| g.title.as_str()).collect();
-    assert_eq!(titles, ["Castlevania", "Linked", "Okami", "The Witcher 3"]);
+    assert_eq!(titles, ["Castlevania", "Hidden", "Linked", "Okami", "The Witcher 3"]);
     let by = |title: &str| found.games.iter().find(|g| g.title == title).unwrap();
 
     let linked = by("Linked");
-    assert!(linked.transfer.is_none());
-    assert_eq!(linked.command, "explorer.exe playnite://playnite/start/00000004-0000-0000-0000-000000000004");
+    assert!(linked.transfer.as_ref().unwrap().start.is_none());
+    let hidden = by("Hidden").transfer.as_deref().unwrap();
+    assert!(hidden.hidden && hidden.start.is_none());
+    assert_eq!(linked.command, "rundll32.exe url.dll,FileProtocolHandler steam://run/1");
 
     let witcher = by("The Witcher 3").transfer.as_deref().unwrap();
     assert_eq!(
         witcher.start,
-        Start::Program {
+        Some(Start::Program {
             path: path(&witcher_dir, &["bin", "witcher3.exe"]).to_string_lossy().into_owned(),
             args: "-skipintro".into(),
             working_dir: Some(witcher_dir.to_string_lossy().into_owned()),
-        }
+        })
     );
     assert!(witcher.favourite && witcher.hidden);
-    assert_eq!((witcher.stars, witcher.status.clone()), (Some(5), Some((BEATEN.to_string(), "Beaten".to_string()))));
+    assert_eq!(by("The Witcher 3").stars, Some(5));
+    assert_eq!(witcher.status, Some((BEATEN.to_string(), "Beaten".to_string())));
     assert_eq!((witcher.categories.as_slice(), witcher.notes.as_deref()), (&["Couch".to_string()][..], Some("Blood and Wine next")));
     assert_eq!(witcher.added.as_deref(), Some("2021-06-01"));
     assert_eq!(witcher.library, install.library);
@@ -233,12 +231,12 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
     let args = start::shlex_literal(r#"-batch -fullscreen "{ImagePath}" -nogui"#);
     assert_eq!(
         sotn.start,
-        Start::Emulator { name: "DuckStation".into(), program: duck.to_string_lossy().into_owned(), args, roms: vec![rom] }
+        Some(Start::Emulator { name: "DuckStation".into(), program: duck.to_string_lossy().into_owned(), args, roms: vec![rom] })
     );
     assert_eq!(sotn.details.platforms, ["Sony PlayStation"]);
 
     let okami = by("Okami").transfer.as_deref().unwrap();
-    let Start::Emulator { program, args, .. } = &okami.start else { panic!("{:?}", okami.start) };
+    let Some(Start::Emulator { program, args, .. }) = &okami.start else { panic!("{:?}", okami.start) };
     assert_eq!(Path::new(program), path(root, &["emu", "pcsx2", "pcsx2-qt.exe"]));
     assert_eq!(args, r#"-batch -- "{ImagePath}""#);
 }

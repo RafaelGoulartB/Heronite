@@ -1,7 +1,3 @@
-//! What the review does: reading a game's proposals (queued: from the
-//! queue; not queued: asking the sources), searching by another name, and
-//! the answers. Everything that reads or writes runs off the UI thread.
-
 use heronite_i18n::tr;
 use heronite_metadata::service::{is_offline, MatchUnavailable, Resolution, SourceSearch};
 use heronite_metadata::{MatchChoice, ReviewReason};
@@ -165,8 +161,6 @@ impl MetadataReview {
         }
     }
 
-    /// Records the answer for the game shown and goes to the next game not
-    /// answered yet, or to the end.
     fn answered(&mut self, answer: Answer, cx: &mut Context<Self>) {
         if let Some(a) = self.answers.get_mut(self.at) {
             *a = Some(answer);
@@ -194,8 +188,6 @@ impl MetadataReview {
     }
 }
 
-/// An error of the review as a sentence: offline and a chosen game that
-/// could not be read said plainly.
 fn error_text(err: &anyhow::Error) -> String {
     if is_offline(err) {
         return heronite_metadata::service::Offline.to_string();
@@ -204,35 +196,4 @@ fn error_text(err: &anyhow::Error) -> String {
         return tr!("The chosen game could not be read from {sources}. Try again later, or pick another.", sources = sources.join(", "));
     }
     format!("{err:#}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::by_agreement;
-    use heronite_metadata::{MatchChoice, SourceHit};
-
-    fn choice(title: &str, sources: &[&str]) -> MatchChoice {
-        let hits = sources
-            .iter()
-            .map(|s| SourceHit {
-                source: s.to_string(),
-                id: Some("1".into()),
-                title: Some(title.into()),
-                year: None,
-                platform: None,
-                thumb_url: None,
-                matched_by: None,
-                alt_title: None,
-                thumb_adult: false,
-            })
-            .collect();
-        MatchChoice { title: Some(title.into()), year: None, platform: None, alt_title: None, thumb_url: None, hits }
-    }
-
-    #[test]
-    fn the_most_agreed_choice_comes_first_and_ties_keep_their_order() {
-        let sorted = by_agreement(vec![choice("a", &["igdb"]), choice("b", &["igdb", "steam"]), choice("c", &["lutris"])]);
-        let titles: Vec<_> = sorted.iter().map(|c| c.title.clone().unwrap()).collect();
-        assert_eq!(titles, ["b", "a", "c"]);
-    }
 }

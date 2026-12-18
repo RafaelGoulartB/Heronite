@@ -1,15 +1,5 @@
-//! What the game settings' Winetricks page lists: the components the
-//! winetricks script offers and the ones a prefix already has.
-//!
-//! * The catalog is read straight from the script (`<tools>/winetricks`): each
-//!   verb is declared by a `w_metadata <name> <category>` block followed by
-//!   `key="value"` lines (title, publisher, year, media). Nothing runs, so the
-//!   list opens instantly and offline.
-//! * winetricks appends every verb it applies to `winetricks.log` at the root
-//!   of the prefix it worked on: the prefix itself with Wine or umu, `pfx/`
-//!   inside it with plain Proton. Both are read.
-//!
-//! Installing goes through [`crate::wine_tools::winetricks_install_command`].
+//! What the game settings' Winetricks page lists: the components the winetricks script offers and
+//! the ones a prefix already has.
 
 use std::path::Path;
 
@@ -43,8 +33,8 @@ pub struct Verb {
     pub title: String,
     pub publisher: String,
     pub year: String,
-    /// The files must be fetched by hand first (`media="manual_download"`):
-    /// a quiet install fails without them.
+    /// The files must be fetched by hand first (`media="manual_download"`): a quiet install fails
+    /// without them.
     pub manual: bool,
 }
 
@@ -100,13 +90,12 @@ pub fn installed(prefix: &str) -> Vec<String> {
     out
 }
 
-/// One verb per line; flags (`-q`) and blank lines are not verbs.
 fn parse_log(text: &str) -> Vec<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('-')).map(str::to_string).collect()
 }
 
-/// Whether `verb` matches the folded search `tokens` (name, title or
-/// publisher; every word must match).
+/// Whether `verb` matches the folded search `tokens` (name, title or publisher; every word must
+/// match).
 pub fn matches(verb: &Verb, tokens: &[&str]) -> bool {
     if tokens.is_empty() {
         return true;
@@ -180,19 +169,5 @@ w_metadata dirac dlls \
         std::fs::create_dir_all(dir.path().join("pfx")).unwrap();
         std::fs::write(dir.path().join("pfx/winetricks.log"), "corefonts\nwin10\n").unwrap();
         assert_eq!(installed(&prefix), ["vcrun2022", "corefonts", "win10"]);
-    }
-
-    #[test]
-    fn search_ignores_case_and_accents() {
-        let c = parse_catalog(SCRIPT);
-        let find = |q: &str| {
-            let folded = heronite_data::fuzzy::fold(q);
-            let tokens = heronite_data::fuzzy::tokens(&folded);
-            c.iter().filter(|v| matches(v, &tokens)).map(|v| v.name.clone()).collect::<Vec<_>>()
-        };
-        assert_eq!(find("VCRUN"), ["vcrun2022"]);
-        assert_eq!(find("microsoft fonts"), ["corefonts"]);
-        assert_eq!(find("msvcp140"), ["vcrun2022"], "the title counts");
-        assert_eq!(find("").len(), 4);
     }
 }

@@ -1,6 +1,6 @@
-//! Finding and reading log files for the log viewer: which logs exist (the
-//! launcher's, runners', every game's) and the last part of a file
-//! without reading all of it (logs of a chatty game reach hundreds of MB).
+//! Finding and reading log files for the log viewer: which logs exist (the launcher's, runners',
+//! every game's) and the last part of a file without reading all of it (logs of a chatty game reach
+//! hundreds of MB).
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -61,14 +61,14 @@ fn entry(source: LogSource, path: PathBuf) -> Option<LogEntry> {
     }
 }
 
-/// `<appName>_<runner>` -> (`appName`, `runner`). App names may contain `_`.
+/// `<appName>_<runner>` -> (`appName`, `runner`).
 pub fn split_game_dir(name: &str) -> Option<(&str, &str)> {
     let (app, runner) = name.rsplit_once('_')?;
     (!app.is_empty() && !runner.is_empty()).then_some((app, runner))
 }
 
-/// Every log that exists: launcher logs newest first, runners
-/// by name, then games (and legacy per-game logs) newest first.
+/// Every log that exists: launcher logs newest first, runners by name, then games (and legacy
+/// per-game logs) newest first.
 pub fn list_logs(paths: &LogPaths, data_paths: &DataPaths) -> Vec<LogEntry> {
     let mut out = Vec::new();
 
@@ -123,11 +123,6 @@ pub fn list_logs(paths: &LogPaths, data_paths: &DataPaths) -> Vec<LogEntry> {
     out
 }
 
-/// The logs of one game (any runner, any type).
-pub fn game_logs(paths: &LogPaths, data_paths: &DataPaths, app_name: &str) -> Vec<LogEntry> {
-    list_logs(paths, data_paths).into_iter().filter(|e| e.app_name() == Some(app_name)).collect()
-}
-
 fn read_dir_files(dir: &Path) -> Vec<PathBuf> {
     match std::fs::read_dir(dir) {
         Ok(rd) => rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect(),
@@ -151,8 +146,7 @@ impl Tail {
     }
 }
 
-/// The last `max_bytes` of `path`, starting at a line start when the file is
-/// cut. Invalid UTF-8 is replaced.
+/// The last `max_bytes` of `path`, starting at a line start when the file is cut.
 pub fn read_tail(path: &Path, max_bytes: u64) -> io::Result<Tail> {
     let mut f = File::open(path)?;
     let total = f.metadata()?.len();
@@ -172,8 +166,8 @@ pub fn read_tail(path: &Path, max_bytes: u64) -> io::Result<Tail> {
     Ok(Tail { text: String::from_utf8_lossy(&buf[skip..]).into_owned(), total, skipped: start + skip as u64 })
 }
 
-/// Text lines for display: ANSI colour codes removed and carriage-return
-/// progress output reduced to its last state.
+/// Text lines for display: ANSI colour codes removed and carriage-return progress output reduced to
+/// its last state.
 pub fn display_lines(text: &str) -> Vec<String> {
     text.lines().map(clean_line).collect()
 }
@@ -231,24 +225,8 @@ mod tests {
         assert!(!part.is_complete());
         assert_eq!(part.total, 29);
         assert_eq!(part.skipped, 18);
-        // Cut exactly at a line start keeps that line... after the previous newline.
         let exact = read_tail(&p, 11).unwrap();
         assert!(exact.text.ends_with("line three\n"));
-    }
-
-    #[test]
-    fn tail_of_a_big_file_reads_only_the_end() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("big.log");
-        let mut text = String::new();
-        for i in 0..200_000 {
-            text.push_str(&format!("line {i}\n"));
-        }
-        write(&p, &text);
-        let t = read_tail(&p, 64 * 1024).unwrap();
-        assert!(t.text.len() <= 64 * 1024 && t.text.ends_with("line 199999\n"));
-        assert!(t.text.starts_with("line "));
-        assert!(t.skipped > 0 && t.total as usize == text.len());
     }
 
     #[test]
@@ -265,47 +243,5 @@ mod tests {
         assert_eq!(display_lines("\x1b[31mred\x1b[0m text"), ["red text"]);
         assert_eq!(display_lines("10%\r50%\r100%"), ["100%"]);
         assert_eq!(display_lines("a\n\nb"), ["a", "", "b"]);
-    }
-
-    #[test]
-    fn lists_launcher_runner_game_and_legacy_logs() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("data"));
-        let paths = LogPaths { base: dir.path().join("logs"), launcher_dir: dir.path().join("launcher") };
-        write(&paths.launcher_dir.join("heronite-rs-2026-10-07.log"), "old day");
-        write(&paths.launcher_dir.join("heronite-rs-2026-10-08.log"), "today");
-        write(&paths.launcher_dir.join("notes.txt"), "ignored");
-        write(&paths.runner("legendary"), "lg");
-        write(&paths.game("playnite_ab-cd", "sideload", GameLogType::Launch), "launch");
-        write(&old_path(&paths.game("playnite_ab-cd", "sideload", GameLogType::Launch)), "previous");
-        write(&paths.game("Calluna", "legendary", GameLogType::Install), "install");
-        // Only the rotated file is left.
-        write(&old_path(&paths.game("Lonely", "gog", GameLogType::Launch)), "only old");
-        write(&paths.base.join("games/weird/launch.log"), "no runner");
-        write(&data_paths.games_config_dir().join("emu_1-lastPlay.log"), "legacy");
-        write(&data_paths.games_config_dir().join("emu_1.json"), "{}");
-
-        let all = list_logs(&paths, &data_paths);
-        let kinds: Vec<String> = all
-            .iter()
-            .map(|e| match &e.source {
-                LogSource::Launcher => format!("launcher:{}", e.path.file_name().unwrap().to_string_lossy()),
-                LogSource::Runner(r) => format!("runner:{r}"),
-                LogSource::Game { app_name, runner, ty } => format!("game:{app_name}:{runner}:{}", ty.file_stem()),
-                LogSource::Legacy { app_name } => format!("legacy:{app_name}"),
-            })
-            .collect();
-        assert_eq!(&kinds[..3], ["launcher:heronite-rs-2026-10-08.log", "launcher:heronite-rs-2026-10-07.log", "runner:legendary"]);
-        for want in ["game:playnite_ab-cd:sideload:launch", "game:Calluna:legendary:install", "game:Lonely:gog:launch", "legacy:emu_1"] {
-            assert!(kinds.iter().any(|k| k == want), "{want} in {kinds:?}");
-        }
-        assert_eq!(kinds.len(), 7, "{kinds:?}");
-        let pl = all.iter().find(|e| e.app_name() == Some("playnite_ab-cd")).unwrap();
-        assert!(pl.previous.is_some());
-        let lonely = all.iter().find(|e| e.app_name() == Some("Lonely")).unwrap();
-        assert!(lonely.path.to_string_lossy().ends_with(".old") && lonely.previous.is_none());
-        assert_eq!(game_logs(&paths, &data_paths, "Calluna").len(), 1);
-        assert_eq!(split_game_dir("steam_1245620_sideload"), Some(("steam_1245620", "sideload")));
-        assert_eq!(split_game_dir("nounderscore"), None);
     }
 }

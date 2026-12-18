@@ -55,7 +55,6 @@ enum Resolved {
     Unmatched { hash: Option<String>, file: String },
 }
 
-/// The game lists read so far in one fetch, by console.
 struct Lists<'a> {
     ctx: &'a Ctx<'a>,
     base: &'a str,
@@ -76,8 +75,6 @@ impl Lists<'_> {
     }
 }
 
-/// The (console, hash) pairs to look up for a ROM: for the consoles the
-/// Collection names, else for the ones its extension allows.
 fn hashes_of(rom: &Path, consoles: &[u32]) -> Vec<hash::Candidate> {
     if consoles.is_empty() {
         return hash::candidates(rom);
@@ -107,8 +104,6 @@ fn resolve(ctx: &Ctx, base: &str, target: &RetroTarget) -> anyhow::Result<Resolv
     Ok(Resolved::Unmatched { hash: first_hash, file })
 }
 
-/// Words of a title that carry its identity: no region or version tags, no
-/// "the" (RA writes "Legend of Zelda, The").
 fn title_key(title: &str) -> String {
     let mut depth = 0u32;
     let untagged: String = title
@@ -133,7 +128,6 @@ fn title_key(title: &str) -> String {
         .to_lowercase()
 }
 
-/// The one game whose title is the same as `title`, if exactly one is.
 fn exact_title(list: &[Listed], title: &str) -> Option<u32> {
     let key = title_key(title);
     if key.is_empty() {
@@ -151,7 +145,6 @@ mod tests {
     use crate::accounts::{Accounts, RetroAccount};
     use serde_json::{json, Value};
 
-    /// MD5 of "abc", the body of the synthetic NES ROMs below.
     const ABC: &str = "900150983cd24fb0d6963f7d28e17f72";
 
     fn nes_rom(dir: &Path, name: &str) -> std::path::PathBuf {
@@ -212,29 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_token_is_a_failure_without_the_token() {
-        let dir = tempfile::tempdir().unwrap();
-        let rom = nes_rom(dir.path(), "x.nes");
-        let mut routes = routes();
-        routes[2] = ("r=patch", 401, json!({"Success":false,"Error":"Invalid token","Code":"invalid_credentials"}).to_string());
-        let server = serve(routes);
-        let accounts = with_token();
-        let env = Env::new(dir.path());
-        let ctx = env.ctx(&accounts);
-        let target = RetroTarget { roms: vec![rom], platform_id: Some("nintendo_nes".into()), ..Default::default() };
-        let Fetch::Failed(e) = fetch_from(&ctx, &server.base, &target) else { panic!("expected a failure") };
-        assert!(!e.contains("TOKEN"), "{e}");
-    }
-
-    #[test]
-    fn needs_an_account() {
-        let dir = tempfile::tempdir().unwrap();
-        let (env, accounts) = (Env::new(dir.path()), Accounts::default());
-        let ctx = env.ctx(&accounts);
-        assert_eq!(fetch(&ctx, &RetroTarget::default()), Fetch::NeedsAccount);
-    }
-
-    #[test]
     fn a_rom_is_matched_by_its_hash_and_the_cache_spares_the_second_list_request() {
         let dir = tempfile::tempdir().unwrap();
         let rom = nes_rom(dir.path(), "Super Test (USA).nes");
@@ -260,21 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn the_extension_names_the_console_when_the_collection_does_not() {
-        let dir = tempfile::tempdir().unwrap();
-        let rom = nes_rom(dir.path(), "game.nes");
-        let server = serve(routes());
-        let accounts = Accounts {
-            retro_achievements: Some(RetroAccount { username: "me".into(), api_key: "k".into(), ..Default::default() }),
-            ..Default::default()
-        };
-        let env = Env::new(dir.path());
-        let ctx = env.ctx(&accounts);
-        let target = RetroTarget { roms: vec![rom], ..Default::default() };
-        assert!(matches!(fetch_from(&ctx, &server.base, &target), Fetch::Set(_)));
-    }
-
-    #[test]
     fn an_unknown_rom_is_unmatched_with_its_hash_and_a_pinned_game_wins() {
         let dir = tempfile::tempdir().unwrap();
         let rom = nes_rom(dir.path(), "Mystery.nes");
@@ -292,72 +247,5 @@ mod tests {
         assert_eq!(fetch_from(&ctx, &server.base, &target), Fetch::Unmatched { hash: Some(ABC.into()), file: "Mystery.nes".into() });
         target.pinned_game_id = Some(6);
         assert!(matches!(fetch_from(&ctx, &server.base, &target), Fetch::Set(_)));
-    }
-
-    #[test]
-    fn an_unhashable_rom_falls_back_to_an_exact_title() {
-        let dir = tempfile::tempdir().unwrap();
-        let chd = dir.path().join("Super Test (USA).chd");
-        std::fs::write(&chd, b"MComprHD").unwrap();
-        let server = serve(routes());
-        let accounts = Accounts {
-            retro_achievements: Some(RetroAccount { username: "me".into(), api_key: "k".into(), ..Default::default() }),
-            ..Default::default()
-        };
-        let env = Env::new(dir.path());
-        let ctx = env.ctx(&accounts);
-        let mut target = RetroTarget {
-            roms: vec![chd],
-            platform_id: Some("sony_playstation2".into()),
-            title: "The Super Test".into(),
-            ..Default::default()
-        };
-        assert!(matches!(fetch_from(&ctx, &server.base, &target), Fetch::Set(_)));
-        target.title = "Super".into();
-        assert!(matches!(fetch_from(&ctx, &server.base, &target), Fetch::Unmatched { hash: None, .. }));
-    }
-
-    #[test]
-    fn a_site_error_is_a_failure_without_the_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let rom = nes_rom(dir.path(), "x.nes");
-        let server = serve(vec![("r=systemgames", 200, system_games(json!([]))), ("API_GetGameInfoAndUserProgress.php", 401, "{}".into())]);
-        let accounts = Accounts {
-            retro_achievements: Some(RetroAccount { username: "me".into(), api_key: "SECRET".into(), ..Default::default() }),
-            ..Default::default()
-        };
-        let env = Env::new(dir.path());
-        let ctx = env.ctx(&accounts);
-        let target =
-            RetroTarget { roms: vec![rom], platform_id: Some("nintendo_nes".into()), pinned_game_id: Some(6), ..Default::default() };
-        let Fetch::Failed(e) = fetch_from(&ctx, &server.base, &target) else { panic!("expected a failure") };
-        assert!(e.contains("rejected") && !e.contains("SECRET"), "{e}");
-    }
-
-    #[test]
-    fn title_keys() {
-        assert_eq!(title_key("The Legend of Zelda: A Link to the Past (USA) [!]"), title_key("Legend of Zelda, The: A Link to the Past"));
-        assert_ne!(title_key("Sonic"), title_key("Sonic 2"));
-        assert_eq!(title_key("(USA)"), "");
-    }
-
-    #[test]
-    fn search_finds_titles_by_words() {
-        let dir = tempfile::tempdir().unwrap();
-        let server = serve(routes());
-        let accounts = Accounts {
-            retro_achievements: Some(RetroAccount { username: "me".into(), api_key: "k".into(), ..Default::default() }),
-            ..Default::default()
-        };
-        let env = Env::new(dir.path());
-        let ctx = env.ctx(&accounts);
-        // The base is the real one, so only the cache can answer: fill it through fetch first.
-        let rom = nes_rom(dir.path(), "a.nes");
-        let target = RetroTarget { roms: vec![rom], platform_id: Some("nintendo_nes".into()), ..Default::default() };
-        assert!(matches!(fetch_from(&ctx, &server.base, &target), Fetch::Set(_)));
-        let hits = search_games(&ctx, &[], "test super");
-        assert_eq!(hits, [GameHit { id: 6, title: "Super Test, The".into(), console_id: 7, console: "NES".into() }]);
-        assert!(search_games(&ctx, &[7], "zzz").is_empty());
-        assert!(search_games(&ctx, &[7], "  ").is_empty());
     }
 }

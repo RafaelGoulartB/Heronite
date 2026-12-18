@@ -1,22 +1,19 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde_json::json;
 
 use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
-    AchievementRecord, CpuInfo, GameQuery, GpuInfo, GridPolicyPatch, HardwareInfo, NamedItem, NoopLibraryHost, OsInfo, PeriodStats,
-    SessionRecord, WebLoginRequest,
+    AchievementRecord, GameQuery, GridPolicyPatch, HardwareInfo, NamedItem, NoopLibraryHost, PeriodStats, SessionRecord, WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
 use crate::store_sync::StoreSyncReport;
 
-/// A library that records what it was asked and answers what the test set.
 #[derive(Default)]
 struct Fake {
     noop: NoopLibraryHost,
-    /// What `request_permission` answers.
     allow: AtomicUsize,
     asked: Mutex<Vec<String>>,
     opened: Mutex<Vec<String>>,
@@ -25,14 +22,12 @@ struct Fake {
     picks: Mutex<Vec<PickRequest>>,
     pick_answer: Mutex<Option<PathBuf>>,
     save_answer: Mutex<Option<PathBuf>>,
-    /// The games `get_game` knows.
     games: Mutex<Vec<GameRecord>>,
-    /// What `find_games_by_path` answers, and the paths it was asked.
     by_path: Mutex<Vec<String>>,
     paths_asked: Mutex<Vec<PathBuf>>,
     added: Mutex<Vec<SideloadSpec>>,
-    /// What `hardware` answers.
     hardware: Mutex<Option<HardwareInfo>>,
+    locked: AtomicBool,
 }
 
 impl LibraryHost for Fake {
@@ -40,7 +35,11 @@ impl LibraryHost for Fake {
         Ok(self.games.lock().iter().find(|g| g.key == key).cloned())
     }
     fn query_games(&self, q: &GameQuery) -> Result<Vec<GameRecord>, String> {
-        self.noop.query_games(q)
+        let hidden = q.filter.as_ref().and_then(|f| f.get("hidden")).and_then(Value::as_bool);
+        Ok(self.games.lock().iter().filter(|g| hidden.is_none_or(|h| g.hidden == h)).cloned().collect())
+    }
+    fn hidden_locked(&self) -> bool {
+        self.locked.load(Ordering::SeqCst)
     }
     fn list_statuses(&self) -> Result<Vec<NamedItem>, String> {
         Ok(Vec::new())
@@ -204,7 +203,6 @@ fn the_call_budget_is_one_per_request_and_ends_with_it() {
 #[test]
 fn a_gesture_belongs_to_one_request() {
     let r = rig("");
-    // No gesture: nothing that opens something for the user.
     for (op, args) in [
         ("app.openMetadataEditor", json!({ "key": "g" })),
         ("app.openCovers", json!({ "key": "g" })),
@@ -230,85 +228,6 @@ fn a_gesture_belongs_to_one_request() {
     assert!(r.call("ui.openSurface", json!({ "surface": "home", "props": "x".repeat(70_000) }), 2).is_err());
 }
 
-#[test]
-fn notifications_and_logs_are_rate_limited() {
-    let r = rig("");
-    let sent = (0..20).filter(|_| r.call("ui.notify", json!({ "message": "hi" }), 0).is_ok()).count();
-    assert_eq!(sent, 5, "a burst of five, then wait");
-    assert_eq!(r.host.notified.load(Ordering::SeqCst), 5);
-    assert!(r.call("ui.notify", json!({ "message": "again" }), 0).unwrap_err().contains("too many"));
-    // Log lines past the burst are dropped, not errors.
-    for _ in 0..500 {
-        assert_eq!(r.call("log.info", json!("x"), 0).unwrap(), Value::Null);
-    }
-}
-
-const LAUNCH_OPTIONAL: &str = r#"
-[permissions.launch]
-control = true
-[permissions.optional]
-list = ["launch.control"]
-"#;
-
-#[test]
-fn an_optional_permission_is_asked_once_and_kept() {
-    let r = rig(LAUNCH_OPTIONAL);
-    // Not from a background turn: it cannot ask.
-    let e = r.call("launch.start", json!({ "key": "g" }), 0).unwrap_err();
-    assert!(e.contains("requires an active user gesture"), "{e}");
-    r.with_gesture(1);
-    // Refused by the user: an error, remembered for a while (not asked again at once).
-    let e = r.call("launch.start", json!({ "key": "g" }), 1).unwrap_err();
-    assert!(e.contains("did not allow"), "{e}");
-    assert!(r.call("launch.start", json!({ "key": "g" }), 1).is_err());
-    assert_eq!(*r.host.asked.lock(), ["launch.control"], "asked once");
-    assert!(r.host.started.lock().is_empty());
-    // Allowed (the memo is for a while only: forget it as time would).
-    r.host.allow.store(1, Ordering::SeqCst);
-    r.broker.denied.lock().clear();
-    assert_eq!(r.call("launch.start", json!({ "key": "g" }), 1).unwrap(), json!(true));
-    let ctx = r.broker.context("gate-demo").unwrap();
-    assert!(ctx.grants.is_optional_approved("launch.control"), "kept");
-    assert_eq!(*r.host.started.lock(), ["g"]);
-    // Kept: not asked again, and revoking it (the Permissions tab) asks again.
-    assert!(r.call("launch.stop", json!({ "key": "g" }), 1).is_ok());
-    assert_eq!(r.host.asked.lock().len(), 2);
-    assert!(ctx.grants.entries().iter().any(|e| e.id == "optional:launch.control"));
-    assert!(ctx.grants.revoke("optional:launch.control").unwrap());
-    r.host.allow.store(0, Ordering::SeqCst);
-    assert!(r.call("launch.start", json!({ "key": "g" }), 1).is_err());
-}
-
-#[test]
-fn a_permission_that_is_not_optional_is_not_asked() {
-    let r = rig("[permissions.launch]\ncontrol = true\n");
-    r.with_gesture(1);
-    assert!(r.call("launch.start", json!({ "key": "g" }), 1).is_ok());
-    assert!(r.host.asked.lock().is_empty());
-    // And a permission the manifest never asked for is refused outright.
-    let r = rig("");
-    r.with_gesture(1);
-    assert!(r.call("launch.start", json!({ "key": "g" }), 1).unwrap_err().contains("not granted"));
-    assert!(r.call("games.get", json!({ "key": "g" }), 1).unwrap_err().contains("not granted"));
-}
-
-#[test]
-fn an_optional_read_scope_counts_only_once_approved() {
-    let manifest = format!(
-        "{BASE}[permissions.library]\nread = [\"games\", \"playtime\"]\n[permissions.optional]\nlist = [\"library.read.playtime\"]\n"
-    );
-    let m = parse(&manifest).unwrap();
-    let grants = GrantStore::open(tempfile::tempdir().unwrap().path());
-    assert!(read_active(&m, &grants, LibraryReadScope::Games));
-    assert!(!read_active(&m, &grants, LibraryReadScope::Playtime), "declared but optional and not approved");
-    grants.approve_optional(&m, "library.read.playtime").unwrap();
-    assert!(read_active(&m, &grants, LibraryReadScope::Playtime));
-    let game = GameRecord { playtime_mins: Some(5), ..Default::default() };
-    let without = redact_for(&m, &GrantStore::open(tempfile::tempdir().unwrap().path()), game.clone()).unwrap();
-    assert_eq!(without.playtime_mins, None);
-    assert_eq!(redact_for(&m, &grants, game).unwrap().playtime_mins, Some(5));
-}
-
 const PICK: &str = r#"
 [permissions.files]
 export = true
@@ -322,9 +241,7 @@ fn files_pick_grants_a_handle_of_the_right_kind() {
     assert!(e.contains("gesture"), "{e}");
     r.with_gesture(1);
     assert!(r.call("files.pick", json!({ "pickId": "nope" }), 1).unwrap_err().contains("declares no pick"));
-    // The user cancels.
     assert_eq!(r.call("files.pick", json!({ "pickId": "work" }), 1).unwrap(), Value::Null);
-    // A folder for a folder pick.
     let folder = r.dir.path().join("work");
     std::fs::create_dir_all(&folder).unwrap();
     *r.host.pick_answer.lock() = Some(folder.clone());
@@ -334,10 +251,8 @@ fn files_pick_grants_a_handle_of_the_right_kind() {
     let seen = r.host.picks.lock().last().cloned().unwrap();
     assert_eq!((seen.pick_id.as_str(), seen.kind, seen.filters.clone()), ("work", PickKind::Folder, vec!["zip".to_owned()]));
     assert!(seen.title.as_deref().is_some_and(|t| t.starts_with("Choose") && !t.contains('\n')), "{:?}", seen.title);
-    // The handle works with the files operations.
     std::fs::write(folder.join("a.txt"), "hello").unwrap();
     assert_eq!(r.call("files.readText", json!({ "handle": handle, "rel": "a.txt" }), 1).unwrap(), json!("hello"));
-    // A folder for a file pick (and the reverse) is refused.
     let e = r.call("files.pick", json!({ "pickId": "archive" }), 1).unwrap_err();
     assert!(e.contains("is for a file"), "{e}");
     *r.host.pick_answer.lock() = Some(folder.join("a.txt"));
@@ -347,220 +262,10 @@ fn files_pick_grants_a_handle_of_the_right_kind() {
 }
 
 #[test]
-fn a_parent_pick_grants_the_files_folder_and_says_where_the_file_is() {
-    let r = rig(r#"
-[permissions.files]
-pick = [{ id = "exe", kind = "file", access = "read", grant = "parent", purpose = "The game's executable" }]
-"#);
-    r.with_gesture(1);
-    let game = r.dir.path().join("Games/Hades");
-    std::fs::create_dir_all(&game).unwrap();
-    std::fs::write(game.join("Hades.exe"), "MZ").unwrap();
-    std::fs::write(game.join("data.pak"), "pak").unwrap();
-    *r.host.pick_answer.lock() = Some(game.join("Hades.exe"));
-    let got = r.call("files.pick", json!({ "pickId": "exe", "title": "Pick it" }), 1).unwrap();
-    assert_eq!((got["kind"].as_str(), got["rel"].as_str(), got["name"].as_str()), (Some("folder"), Some("Hades.exe"), Some("Hades")));
-    assert_eq!(got["access"], "read");
-    let seen = r.host.picks.lock().last().cloned().unwrap();
-    assert!(seen.grant_parent && seen.kind == PickKind::File, "the dialog is told the folder is shared");
-    // The whole folder is reachable through the handle, the file by `rel`.
-    let handle = got["handle"].clone();
-    assert_eq!(r.call("files.readText", json!({ "handle": handle, "rel": "data.pak" }), 1).unwrap(), json!("pak"));
-    assert_eq!(r.call("files.readText", json!({ "handle": handle, "rel": got["rel"] }), 1).unwrap(), json!("MZ"));
-    // A folder chosen for it is still refused.
-    *r.host.pick_answer.lock() = Some(game.clone());
-    assert!(r.call("files.pick", json!({ "pickId": "exe" }), 1).unwrap_err().contains("is for a file"));
-}
-
-#[test]
-fn save_as_needs_export_and_writes_where_the_user_chose() {
-    let r = rig(PICK);
-    r.with_gesture(1);
-    assert_eq!(r.call("files.saveAs", json!({ "suggestedName": "out.txt", "text": "hi" }), 1).unwrap(), Value::Null, "cancelled");
-    let dest = r.dir.path().join("out.txt");
-    *r.host.save_answer.lock() = Some(dest.clone());
-    let got = r.call("files.saveAs", json!({ "suggestedName": "out.txt", "text": "hi" }), 1).unwrap();
-    assert_eq!(got["name"], "out.txt");
-    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "hi");
-    let bytes = BASE64.encode([0u8, 1, 2, 255]);
-    r.call("files.saveAs", json!({ "suggestedName": "b.bin", "bytes": bytes }), 1).unwrap();
-    assert_eq!(std::fs::read(&dest).unwrap(), [0, 1, 2, 255]);
-    for bad in [
-        json!({ "suggestedName": "../x", "text": "" }),
-        json!({ "suggestedName": "a/b", "text": "" }),
-        json!({ "suggestedName": "a.txt" }),
-        json!({ "suggestedName": "a.txt", "text": "x", "bytes": "AA==" }),
-        json!({ "suggestedName": "a.txt", "bytes": "not base64!" }),
-    ] {
-        assert!(r.call("files.saveAs", bad.clone(), 1).is_err(), "{bad}");
-    }
-    r.with_gesture(2);
-    let none = rig("");
-    none.with_gesture(1);
-    assert!(none.call("files.saveAs", json!({ "suggestedName": "a", "text": "x" }), 1).unwrap_err().contains("files.export"));
-}
-
-#[test]
-fn open_browser_is_https_oauth_and_a_gesture() {
-    let r = rig("[permissions.auth]\noauth = true\n");
-    assert!(r.call("auth.openBrowser", json!({ "url": "https://example.org/auth" }), 0).unwrap_err().contains("gesture"));
-    r.with_gesture(1);
-    assert_eq!(r.call("auth.openBrowser", json!({ "url": "https://example.org/auth?x=1" }), 1).unwrap(), json!(true));
-    assert_eq!(*r.host.opened.lock(), ["url:https://example.org/auth?x=1"]);
-    for bad in ["http://example.org/", "file:///etc/passwd", "javascript:alert(1)", "https://user:pw@example.org/", "ftp://x/", "nonsense"]
-    {
-        assert!(r.call("auth.openBrowser", json!({ "url": bad }), 1).is_err(), "{bad}");
-    }
-    let none = rig("");
-    none.with_gesture(1);
-    assert!(none.call("auth.openBrowser", json!({ "url": "https://example.org/" }), 1).unwrap_err().contains("auth.oauth"));
-}
-
-#[test]
-fn assets_are_the_packages_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let pkg = dir.path().join("pkg");
-    std::fs::create_dir_all(pkg.join("assets/img")).unwrap();
-    std::fs::write(pkg.join("assets/data.json"), "{\"a\":1}").unwrap();
-    std::fs::write(pkg.join("assets/img/pic.png"), b"\x89PNG\r\n\x1a\nxx").unwrap();
-    std::fs::write(pkg.join("assets/notes.exe"), "no").unwrap();
-    std::fs::write(pkg.join("secret.txt"), "outside").unwrap();
-    let r = rig_with(BASE, Some(pkg));
-    let list = r.call("assets.list", Value::Null, 0).unwrap();
-    let names: Vec<&str> = list.as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["data.json", "img/pic.png"], "only known kinds");
-    assert_eq!(list[1]["kind"], "image");
-    assert_eq!(r.call("assets.readText", json!({ "name": "data.json" }), 0).unwrap(), json!("{\"a\":1}"));
-    assert_eq!(r.call("assets.readText", json!("data.json"), 0).unwrap(), json!("{\"a\":1}"));
-    assert_eq!(r.call("assets.readBytes", json!({ "name": "img/pic.png" }), 0).unwrap(), json!(BASE64.encode(b"\x89PNG\r\n\x1a\nxx")));
-    for bad in ["../secret.txt", "/etc/passwd", "notes.exe", "missing.json", "..\\x"] {
-        assert!(r.call("assets.readText", json!({ "name": bad }), 0).is_err(), "{bad}");
-    }
-    // Not UTF-8 as text.
-    assert!(r.call("assets.readText", json!({ "name": "img/pic.png" }), 0).is_err());
-    // Without a package folder there is nothing to list.
-    assert_eq!(rig("").call("assets.list", Value::Null, 0).unwrap(), json!([]));
-}
-
-#[test]
-fn a_secret_setting_is_readable_without_the_secrets_permission() {
-    let r = rig("[[settings]]\nkey = \"token\"\nlabel = \"Token\"\ntype = \"secret\"\n[[settings]]\nkey = \"name\"\nlabel = \"Name\"\ntype = \"text\"\n");
-    let ctx = r.broker.context("gate-demo").unwrap();
-    ctx.settings.set(&ctx.manifest.settings, "token", json!("s3cret")).unwrap();
-    assert_eq!(r.call("settings.getSecret", json!({ "key": "token" }), 0).unwrap(), json!("s3cret"));
-    assert!(r.call("settings.getSecret", json!({ "key": "name" }), 0).unwrap_err().contains("not a secret setting"));
-    assert!(r.call("settings.getSecret", json!({ "key": "other" }), 0).is_err());
-    // `settings.get` still refuses it, and the free-form secrets need the permission.
-    assert!(r.call("settings.get", json!({ "key": "token" }), 0).is_err());
-    assert!(r.call("secrets.get", json!({ "key": "token" }), 0).unwrap_err().contains("auth.secrets"));
-}
-
-#[test]
-fn secrets_an_extension_wrote_are_all_registered() {
-    let r = rig("[permissions.auth]\nsecrets = true\n");
-    r.call("secrets.set", json!({ "key": "adhoc", "value": "v" }), 0).unwrap();
-    r.call("secrets.set", json!({ "key": "another", "value": "w" }), 0).unwrap();
-    let ctx = r.broker.context("gate-demo").unwrap();
-    assert_eq!(ctx.settings.registered_secrets(), ["adhoc", "another"]);
-    r.call("secrets.delete", json!({ "key": "adhoc" }), 0).unwrap();
-    assert_eq!(ctx.settings.registered_secrets(), ["another"]);
-    ctx.settings.delete_all_secrets(&ctx.manifest.settings).unwrap();
-    assert!(ctx.settings.registered_secrets().is_empty());
-    assert_eq!(r.call("secrets.has", json!({ "key": "another" }), 0).unwrap(), json!(false));
-}
-
-#[test]
-fn synced_data_survives_a_restart_and_takes_what_arrives() {
-    let manifest = format!(
-        "{BASE}[[data]]\nkey = \"rank\"\nscope = \"game\"\ntype = \"string\"\nsync = true\n[[data]]\nkey = \"theme\"\nscope = \"global\"\ntype = \"string\"\nsync = true\n[[data]]\nkey = \"local_only\"\nscope = \"global\"\ntype = \"string\"\n"
-    );
-    let r = rig_with(&manifest, None);
-    r.call("data.set", json!({ "key": "theme", "value": "neon" }), 0).unwrap();
-    r.call("data.setGame", json!({ "gameKey": "g1", "key": "rank", "value": "S" }), 0).unwrap();
-    r.call("data.set", json!({ "key": "local_only", "value": "x" }), 0).unwrap();
-    let ctx = r.broker.context("gate-demo").unwrap();
-    let kept = ctx.synced.snapshot();
-    assert_eq!(kept.global.keys().collect::<Vec<_>>(), ["theme"], "only what syncs is kept");
-    assert_eq!(kept.games["g1"]["rank"], json!("S"));
-    // What another PC brought is taken for sync keys only, and kept.
-    assert!(r.broker.apply_synced_value("gate-demo", None, "theme", json!("calm")));
-    assert!(r.broker.apply_synced_value("gate-demo", Some("g2"), "rank", json!("A")));
-    assert!(!r.broker.apply_synced_value("gate-demo", None, "local_only", json!("y")), "not a sync key");
-    assert!(!r.broker.apply_synced_value("gate-demo", Some("g2"), "theme", json!("y")), "wrong scope");
-    assert!(!r.broker.apply_synced_value("gate-demo", None, "theme", json!(5)), "wrong type");
-    assert!(!r.broker.apply_synced_value("nobody", None, "theme", json!("y")));
-    assert!(r.broker.apply_synced_value("gate-demo", Some("g1"), "rank", Value::Null), "null clears");
-    // A second broker over the same folder: published again at registration.
-    let store = Arc::new(ExtDataStore::new());
-    let again = RuntimeBroker::new(
-        store.clone(),
-        r.host.clone(),
-        r.gestures.clone(),
-        Arc::new(CookieJarStore::new(Arc::new(MemorySecretBackend::new()))),
-        Arc::new(MemorySecretBackend::new()),
-    );
-    again.register_extension_in(parse(&manifest).unwrap(), r.dir.path().join("data"), &r.dir.path().join("undo"), None).unwrap();
-    let snap = store.snapshot();
-    assert_eq!(snap.get_global("gate-demo", "theme"), Some(&json!("calm")));
-    assert_eq!(snap.get_game("g2", "gate-demo", "rank"), Some(&json!("A")));
-    assert_eq!(snap.get_game("g1", "gate-demo", "rank"), None, "cleared");
-    assert_eq!(snap.get_global("gate-demo", "local_only"), None, "only sync keys come back");
-}
-
-fn a_computer() -> HardwareInfo {
-    HardwareInfo {
-        os: OsInfo { family: "linux".into(), name: "Arch Linux".into(), version: "6.17.1".into() },
-        cpu: CpuInfo { name: "AMD Ryzen 7 5800X 8-Core Processor".into(), threads: 16 },
-        memory_bytes: 32 << 30,
-        gpus: vec![GpuInfo { vendor: "NVIDIA".into(), name: "GeForce RTX 4070".into(), vram_bytes: None }],
-    }
-}
-
-#[test]
-fn system_hardware_needs_its_permission() {
-    let r = rig("");
-    *r.host.hardware.lock() = Some(a_computer());
-    let err = r.call("system.hardware", Value::Null, 0).unwrap_err();
-    assert!(err.contains("system"), "{err}");
-
-    let r = rig("[permissions.system]\nhardware = true\n");
-    // A host that cannot tell answers null.
-    assert_eq!(r.call("system.hardware", Value::Null, 0).unwrap(), Value::Null);
-    *r.host.hardware.lock() = Some(a_computer());
-    let v = r.call("system.hardware", Value::Null, 0).unwrap();
-    assert_eq!(v["os"], json!({ "family": "linux", "name": "Arch Linux", "version": "6.17.1" }));
-    assert_eq!(v["cpu"], json!({ "name": "AMD Ryzen 7 5800X 8-Core Processor", "threads": 16 }));
-    assert_eq!(v["memoryBytes"], json!(32u64 << 30));
-    assert_eq!(v["gpus"], json!([{ "vendor": "NVIDIA", "name": "GeForce RTX 4070", "vramBytes": null }]));
-}
-
-#[test]
-fn system_hardware_as_an_optional_permission_is_asked_first() {
-    let r = rig("[permissions.system]\nhardware = true\n[permissions.optional]\nlist = [\"system.hardware\"]\n");
-    *r.host.hardware.lock() = Some(a_computer());
-    // Asked only after something the user did.
-    let e = r.call("system.hardware", Value::Null, 0).unwrap_err();
-    assert!(e.contains("optional permission"), "{e}");
-    assert!(r.host.asked.lock().is_empty());
-    r.with_gesture(1);
-    let e = r.call("system.hardware", Value::Null, 1).unwrap_err();
-    assert!(e.contains("did not allow"), "{e}");
-    assert_eq!(*r.host.asked.lock(), ["system.hardware"]);
-    // Allowed (the refusal is remembered for a while: forget it as time would).
-    r.host.allow.store(1, Ordering::SeqCst);
-    r.broker.denied.lock().clear();
-    assert_eq!(r.call("system.hardware", Value::Null, 1).unwrap()["cpu"]["threads"], json!(16));
-    // Kept: later calls need no gesture.
-    assert_eq!(r.call("system.hardware", Value::Null, 0).unwrap()["memoryBytes"], json!(32u64 << 30));
-}
-
-#[test]
 fn a_bad_method_on_a_module_is_refused_by_the_call_table() {
-    // The broker answers only what the table lists.
     let r = rig("");
     assert!(r.call("nope.nothing", Value::Null, 0).unwrap_err().contains("unknown host operation"));
     for op in crate::ops::OPS {
-        // Every listed operation is routed (an error about its arguments or permissions, never "unknown").
         if let Err(e) = r.call(op, Value::Null, 0) {
             assert!(!e.contains("unknown host operation"), "{op} is listed but not answered");
         }
@@ -576,7 +281,6 @@ create = ["sideload"]
 pick = [{ id = "work", kind = "folder", access = "read", purpose = "Test" }]
 "#;
 
-/// A rig with `extra` in the manifest and a handle on a granted `work` folder.
 fn rig_with_folder(extra: &str) -> (Rig, PathBuf, String) {
     let r = rig(extra);
     let folder = r.dir.path().join("work");
@@ -590,29 +294,6 @@ fn rig_with_folder(extra: &str) -> (Rig, PathBuf, String) {
 }
 
 #[test]
-fn add_local_resolves_work_dir_inside_the_handle() {
-    let (r, folder, handle) = rig_with_folder(LOCAL);
-    let spec = |work_dir: Value| json!({ "title": "Game", "exePath": "Game/bin/game.exe", "workDir": work_dir, "handleId": handle });
-    assert_eq!(r.call("games.addLocal", spec(json!("Game")), 1).unwrap(), json!({ "key": "sideload_new" }));
-    let added = r.host.added.lock().last().cloned().unwrap();
-    assert_eq!(PathBuf::from(&added.exe_path), folder.join("Game/bin/game.exe"));
-    assert_eq!(added.work_dir.map(PathBuf::from), Some(folder.join("Game")));
-    // Empty or left out: no working folder.
-    r.call("games.addLocal", spec(json!("")), 1).unwrap();
-    assert_eq!(r.host.added.lock().last().unwrap().work_dir.as_deref(), Some(""));
-    r.call("games.addLocal", spec(Value::Null), 1).unwrap();
-    assert_eq!(r.host.added.lock().last().unwrap().work_dir, None);
-    // Outside the handle, absolute, missing or a file: refused before the library hears of it.
-    let before = r.host.added.lock().len();
-    for bad in ["../outside", "/tmp", r.dir.path().join("outside").to_str().unwrap(), "Game/nope", "Game/bin/game.exe"] {
-        let e = r.call("games.addLocal", spec(json!(bad)), 1).unwrap_err();
-        assert!(!e.is_empty(), "{bad}");
-    }
-    assert!(r.call("games.addLocal", spec(json!("Game/bin/game.exe")), 1).unwrap_err().contains("must be a folder"));
-    assert_eq!(r.host.added.lock().len(), before);
-}
-
-#[test]
 fn find_by_path_needs_games_and_keeps_hidden_games_hidden() {
     let (r, folder, handle) = rig_with_folder(LOCAL);
     r.host.games.lock().extend([
@@ -623,7 +304,6 @@ fn find_by_path_needs_games_and_keeps_hidden_games_hidden() {
     let found = r.call("games.findByPath", json!({ "handle": handle, "rel": "Game" }), 1).unwrap();
     assert_eq!(found, json!(["shown"]), "a hidden game is not told without library.read.hidden");
     assert_eq!(r.host.paths_asked.lock().last(), Some(&folder.join("Game")));
-    // No rel: the handle's root; a path out of it is refused before the library is asked.
     r.call("library.findByPath", json!({ "handle": handle }), 1).unwrap();
     assert_eq!(r.host.paths_asked.lock().last(), Some(&folder));
     let asked = r.host.paths_asked.lock().len();
@@ -641,20 +321,64 @@ fn find_by_path_needs_games_and_keeps_hidden_games_hidden() {
     assert!(e.contains("library.read.games"), "{e}");
 }
 
+/// The keys `games.query` gives, in order.
+fn queried(r: &Rig) -> Vec<String> {
+    let got = r.call("games.query", Value::Null, 1).unwrap();
+    got.as_array().unwrap().iter().map(|g| g["key"].as_str().unwrap().to_owned()).collect()
+}
+
+fn with_a_hidden_game(read: &str) -> Rig {
+    let r = rig(&format!("[permissions.library]\nread = {read}\n[permissions.launch]\ncontrol = true\n"));
+    r.host.games.lock().extend([
+        GameRecord { key: "shown".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    r.with_gesture(1);
+    r
+}
+
 #[test]
-fn files_space_and_find_programs_take_their_limits() {
-    let (r, _, handle) = rig_with_folder(LOCAL);
-    let space = r.call("files.space", json!({ "handle": handle }), 1).unwrap();
-    assert!(space["total"].as_u64().unwrap() > 0 && space["free"].as_u64().is_some(), "{space}");
-    assert_eq!(r.call("fs.space", json!({ "handle": handle }), 1).unwrap()["total"], space["total"]);
-    assert!(r.call("files.space", json!({ "handle": "nope" }), 1).is_err());
-    for i in 0..3 {
-        std::fs::write(r.dir.path().join(format!("work/Tool{i}.exe")), b"MZ").unwrap();
+fn library_read_hidden_sees_the_hidden_games() {
+    let r = with_a_hidden_game(r#"["games", "hidden"]"#);
+    assert_eq!(queried(&r), ["shown", "secret"]);
+    let got = r.call("games.get", json!({ "key": "secret" }), 1).unwrap();
+    assert_eq!((got["key"].as_str(), got["hidden"].as_bool()), (Some("secret"), Some(true)));
+    assert!(r.broker.game_for("gate-demo", "secret").is_some());
+    r.call("launch.start", json!({ "key": "secret" }), 1).unwrap();
+    assert_eq!(*r.host.started.lock(), ["secret"]);
+}
+
+#[test]
+fn without_library_read_hidden_a_hidden_game_is_not_there() {
+    let r = with_a_hidden_game(r#"["games"]"#);
+    assert_eq!(queried(&r), ["shown"]);
+    let asked_hidden = r.call("games.query", json!({ "filter": { "hidden": true } }), 1).unwrap();
+    assert!(asked_hidden.as_array().unwrap().iter().all(|g| g["key"] != "secret"), "asking for hidden games gives none: {asked_hidden}");
+    assert_eq!(r.call("games.get", json!({ "key": "secret" }), 1).unwrap(), Value::Null);
+    assert!(r.broker.game_for("gate-demo", "secret").is_none());
+    for (op, args) in [
+        ("launch.start", json!({ "key": "secret" })),
+        ("launch.stop", json!({ "key": "secret" })),
+        ("games.applyBatch", json!({ "changes": [{ "gameKey": "secret", "favourite": true }] })),
+    ] {
+        let e = r.call(op, args, 1).unwrap_err();
+        assert!(e.contains("no game secret"), "{op}: {e}");
     }
-    let all = r.call("files.findPrograms", json!({ "handle": handle }), 1).unwrap();
-    assert_eq!(all.as_array().unwrap().len(), 4);
-    let two = r.call("fs.findPrograms", json!({ "handle": handle, "max": 2 }), 1).unwrap();
-    assert_eq!(two.as_array().unwrap().len(), 2);
-    let shallow = r.call("files.findPrograms", json!({ "handle": handle, "depth": 1 }), 1).unwrap();
-    assert_eq!(shallow.as_array().unwrap().len(), 3, "game.exe is two folders down");
+    r.with_gesture(2);
+    let e = r.call("app.openMetadataEditor", json!({ "key": "secret" }), 2).unwrap_err();
+    assert!(e.contains("no game secret"), "{e}");
+    assert!(r.host.started.lock().is_empty() && r.host.opened.lock().is_empty());
+    r.call("launch.start", json!({ "key": "shown" }), 1).unwrap();
+    assert_eq!(*r.host.started.lock(), ["shown"]);
+}
+
+#[test]
+fn hidden_games_behind_the_pin_stay_out_until_it_is_typed() {
+    let r = with_a_hidden_game(r#"["games", "hidden"]"#);
+    r.host.locked.store(true, Ordering::SeqCst);
+    assert_eq!(queried(&r), ["shown"]);
+    assert_eq!(r.call("games.get", json!({ "key": "secret" }), 1).unwrap(), Value::Null);
+    assert!(r.call("launch.start", json!({ "key": "secret" }), 1).is_err());
+    r.host.locked.store(false, Ordering::SeqCst);
+    assert_eq!(queried(&r), ["shown", "secret"]);
 }

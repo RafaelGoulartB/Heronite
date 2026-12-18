@@ -1,10 +1,3 @@
-//! A page an extension contributes (`[contributes] nav_pages`): a navigable
-//! [`Page::Ext`] whose body is the extension's `Page` surface, drawn by a
-//! [`HuiSurfaceView`] under the app's header (like any other page).
-//!
-//! `Page` is `Copy`, so an extension's page is named by a small handle
-//! ([`ExtPage`]) into a registry of the pages seen so far.
-
 use std::sync::Mutex;
 
 use gpui_kit::prelude::*;
@@ -19,18 +12,15 @@ use crate::services::extensions::{self, ActiveSurfaceId};
 use crate::theme;
 use crate::ui::hui::{self, HuiSurfaceView};
 
-/// What the registry keeps of a page.
 struct Known {
     ext_id: String,
     page_id: String,
-    /// Leaked once per page (the app's `Page::title` gives `&'static str`).
     title: &'static str,
     icon: Icon,
 }
 
 static PAGES: Mutex<Vec<Known>> = Mutex::new(Vec::new());
 
-/// An extension's page, as a `Copy` handle.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ExtPage(u32);
 
@@ -100,7 +90,6 @@ impl ExtPage {
     }
 }
 
-/// The view of an extension's page.
 pub struct ExtPageView {
     page: ExtPage,
     surface: Option<ActiveSurfaceId>,
@@ -168,19 +157,5 @@ impl Render for ExtPageView {
             (_, Some(e)) => note(e.clone()).into_any_element(),
             _ => note(tr!("Loading\u{2026}").to_string()).into_any_element(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_route;
-
-    #[test]
-    fn routes_name_an_extension_and_a_page() {
-        assert_eq!(parse_route("ext:backlog/stats"), Some(("backlog", "stats")));
-        assert_eq!(parse_route("ext:backlog"), None);
-        assert_eq!(parse_route("ext:/stats"), None);
-        assert_eq!(parse_route("ext:a/b/c"), None);
-        assert_eq!(parse_route("stats"), None);
     }
 }

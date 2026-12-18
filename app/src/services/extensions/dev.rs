@@ -1,12 +1,3 @@
-//! `--ext-dev <folder>` (repeatable): extensions worked on from their
-//! folders, the way `--theme-dev` does for a theme. Each folder is read and
-//! registered as it is (no install, no digest), after the installed ones
-//! and in place of an installed copy of the same id; its process starts
-//! like an installed one's. When a file under it changes (once things
-//! settle) it is read again, the old process is stopped and the new one
-//! hears `library.loaded` / `startup` again; a folder that no longer reads
-//! keeps the running version and says why.
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,8 +12,7 @@ use super::{lifecycle, ExtensionsEvent, ExtensionsService};
 /// The folders asked for on the command line, set before the service starts.
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// Remembers the `--ext-dev` folders; the service registers them once the
-/// installed extensions are read.
+/// Remembers the `--ext-dev` folders; the service registers them once the installed extensions are read.
 pub fn set_dev_folders(dirs: Vec<PathBuf>) {
     *FOLDERS.lock().unwrap_or_else(|e| e.into_inner()) = dirs;
 }
@@ -36,8 +26,7 @@ pub(super) fn folders() -> Vec<PathBuf> {
     FOLDERS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Registers each folder (blocking: the loader's worker thread). Gives the
-/// ids that registered and, for the others, why not.
+/// Registers each folder (blocking: the loader's worker thread).
 pub(super) fn register_all(manager: &ExtManager, dirs: &[PathBuf]) -> (Vec<(String, PathBuf)>, Vec<String>) {
     let (mut ok, mut problems) = (Vec::new(), Vec::new());
     for dir in dirs {
@@ -55,7 +44,6 @@ pub(super) fn register_all(manager: &ExtManager, dirs: &[PathBuf]) -> (Vec<(Stri
     (ok, problems)
 }
 
-/// Stops a folder's watcher when dropped.
 pub(super) struct DevWatch {
     stop: Arc<AtomicBool>,
     _task: Task<()>,

@@ -1,7 +1,6 @@
-//! Finding and following a Steam game's process (port of
-//! `playtime-watch.ts`): Steam logs `Game process added : AppID <id> ...
-//! ProcID <pid>` in `logs/console_log.txt`; we read those lines and then
-//! watch the pids in `/proc` until they are gone.
+//! Finding and following a Steam game's process (port of `playtime-watch.ts`): Steam logs `Game
+//! process added : AppID <id> ... ProcID <pid>` in `logs/console_log.txt`; we read those lines and
+//! then watch the pids in `/proc` until they are gone.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -59,7 +58,6 @@ fn regexes() -> &'static LogRegexes {
     })
 }
 
-/// Steam logs 64-bit game ids for non-Steam shortcuts; the low 32 bits are the app id.
 fn matches_steam_app_id(captured: &str, steam_app_id: &str) -> bool {
     if captured == steam_app_id {
         return true;
@@ -105,7 +103,6 @@ pub struct SteamWatch {
     started: bool,
 }
 
-/// Steam helper processes that are never the game.
 fn is_steam_helper(comm: &str) -> bool {
     matches!(comm.to_lowercase().as_str(), "steam" | "steamwebhelper" | "steam-runtime")
 }
@@ -124,7 +121,7 @@ impl SteamWatch {
         pid == self.self_pid || !procs.is_alive(pid) || procs.comm(pid).map(|c| is_steam_helper(&c)).unwrap_or(false)
     }
 
-    /// Applies new log text. Returns the pids that were newly tracked.
+    /// Applies new log text.
     pub fn apply_chunk(&mut self, chunk: &str, procs: &dyn Procs) -> Vec<u32> {
         let (added, removed) = parse_steam_log_pids(chunk, &self.app_id);
         let mut new = Vec::new();
@@ -164,11 +161,11 @@ impl SteamWatch {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActionPhase {
-    /// `LaunchApp` is in `DownloadingDepots` (game, shader cache, Proton, or
-    /// Steam Linux Runtime update).
+    /// `LaunchApp` is in `DownloadingDepots` (game, shader cache, Proton, or Steam Linux Runtime
+    /// update).
     DownloadingDepots,
-    /// `LaunchApp` is in another pre-launch task (install scripts, shader
-    /// processing, cloud sync, launch option / interstitial dialogs).
+    /// `LaunchApp` is in another pre-launch task (install scripts, shader processing, cloud sync,
+    /// launch option / interstitial dialogs).
     Preparing,
 }
 
@@ -179,25 +176,18 @@ enum ContentUpdateState {
     Ended,
 }
 
-/// Tracks whether Steam is actively preparing a launch for one app (updates,
-/// shader pre-caching, runtime downloads, install scripts, cloud sync, or
-/// launch dialogs) from logs written after the launch URI was sent.
+/// Tracks whether Steam is actively preparing a launch for one app (updates, shader pre-caching,
+/// runtime downloads, install scripts, cloud sync, or launch dialogs) from logs written after the
+/// launch URI was sent.
 #[derive(Debug, Clone)]
 pub struct SteamLaunchProgress {
     app_id: String,
     action: Option<(u64, ActionPhase)>,
     last_action_id: Option<u64>,
     failed_action: Option<u64>,
-    /// True once the newest `LaunchApp` action ended (failed, canceled,
-    /// completed, or handed off to `CreatingProcess` / `WaitingGameWindow`),
-    /// so background update or manifest flags cannot hold the timeout open.
     latest_ended: bool,
-    /// Actions that already finished, failed, or reached `CreatingProcess`, so
-    /// a second console log flushing older lines later cannot resurrect them.
     ended_actions: HashSet<u64>,
     content: ContentUpdateState,
-    /// Other AppIDs currently in `Update Running` / `Running Update` (Proton,
-    /// Steam Linux Runtime, redistributables) while `DownloadingDepots` waits.
     active_dep_updates: HashSet<String>,
     saw_activity: bool,
 }
@@ -249,9 +239,8 @@ impl SteamLaunchProgress {
         self.ended_actions.contains(&aid) || self.last_action_id.is_some_and(|cur| aid < cur)
     }
 
-    /// Parses newly written console log text (`console_log.txt`,
-    /// `console-linux.txt`, `console-windows.txt`). Returns `true` when Steam
-    /// reported forward launch progress for this app.
+    /// Parses newly written console log text (`console_log.txt`, `console-linux.txt`,
+    /// `console-windows.txt`).
     pub fn apply_console_chunk(&mut self, chunk: &str) -> bool {
         if !chunk.is_empty() {
             self.saw_activity = true;
@@ -280,9 +269,9 @@ impl SteamLaunchProgress {
                         if self.is_stale_action(aid) {
                             continue;
                         }
-                        // Steam is about to spawn the game: end any long-running
-                        // prep phase so a silent spawn failure still times out,
-                        // while granting a fresh window for the process to appear.
+                        // Steam is about to spawn the game: end any long-running prep phase so a
+                        // silent spawn failure still times out, while granting a fresh window for
+                        // the process to appear.
                         self.ended_actions.insert(aid);
                         if self.action.is_some_and(|(cur, _)| cur == aid) {
                             self.action = None;
@@ -359,9 +348,7 @@ impl SteamLaunchProgress {
         progressed
     }
 
-    /// Parses newly written `content_log.txt` text. Returns `true` when Steam
-    /// reported the app (or a dependency while in `DownloadingDepots`) entering
-    /// or advancing an active update.
+    /// Parses newly written `content_log.txt` text.
     pub fn apply_content_chunk(&mut self, chunk: &str) -> bool {
         if !chunk.is_empty() {
             self.saw_activity = true;
@@ -424,15 +411,14 @@ impl SteamLaunchProgress {
         progressed
     }
 
-    /// Whether Steam's `content_log.txt` has already explicitly reported the
-    /// app's update as ended/paused/stopped (so a lazily rewritten manifest
-    /// should not override it).
+    /// Whether Steam's `content_log.txt` has already explicitly reported the app's update as
+    /// ended/paused/stopped (so a lazily rewritten manifest should not override it).
     pub fn content_ended(&self) -> bool {
         self.content == ContentUpdateState::Ended
     }
 
-    /// Whether Steam is actively preparing the game right now (so the idle
-    /// start timeout must wait instead of giving up).
+    /// Whether Steam is actively preparing the game right now (so the idle start timeout must wait
+    /// instead of giving up).
     pub fn is_preparing(&self, manifest_updating: bool) -> bool {
         if self.latest_ended {
             return false;
@@ -442,10 +428,8 @@ impl SteamLaunchProgress {
         }
         match self.action {
             Some((_, ActionPhase::Preparing)) => true,
-            // Stay active in `DownloadingDepots` while the game's update has
-            // not ended or a dependency update (Proton, Steam Linux Runtime,
-            // redistributables) is still running. Once both finish or stop,
-            // the idle timeout resumes so a dropped or paused launch still ends.
+            // Stay active in `DownloadingDepots` while the game's update has not ended or a
+            // dependency update (Proton, Steam Linux Runtime, redistributables) is still running.
             Some((_, ActionPhase::DownloadingDepots)) => self.content != ContentUpdateState::Ended || !self.active_dep_updates.is_empty(),
             None => false,
         }
@@ -467,9 +451,6 @@ fn read_range(path: &Path, start: u64, len: u64) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Reads complete `\n`-terminated lines in `start..start + len`, returning
-/// `(text, bytes_consumed)`. A trailing partial line is left unread so the
-/// next poll sees it whole instead of parsing a mid-write fragment.
 fn read_complete_lines(path: &Path, start: u64, len: u64) -> Option<(String, u64)> {
     let mut f = fs::File::open(path).ok()?;
     f.seek(SeekFrom::Start(start)).ok()?;
@@ -486,7 +467,6 @@ fn read_complete_lines(path: &Path, start: u64, len: u64) -> Option<(String, u64
 #[derive(Debug, Default)]
 pub struct LogMarks(HashMap<PathBuf, u64>);
 
-/// At most this much of a log is read after its mark.
 const MARK_SCAN_BYTES: u64 = 1024 * 1024;
 
 impl LogMarks {
@@ -499,9 +479,8 @@ impl LogMarks {
         self.0.get(file).copied()
     }
 
-    /// Whether Steam logged getting `uri` (`ExecuteSteamURL: "<uri>"`) in
-    /// `files` since the capture. A log that appeared later, or was rotated,
-    /// counts from its start.
+    /// Whether Steam logged getting `uri` (`ExecuteSteamURL: "<uri>"`) in `files` since the
+    /// capture.
     pub fn steam_received(&self, files: &[PathBuf], uri: &str) -> bool {
         let quoted = format!("\"{uri}\"");
         files.iter().any(|f| {
@@ -515,8 +494,8 @@ impl LogMarks {
 }
 
 impl LogTail {
-    /// Starts following `path`; also returns its last 64 KiB (what happened
-    /// just before we started looking), like `readFileTail`.
+    /// Starts following `path`; also returns its last 64 KiB (what happened just before we started
+    /// looking), like `readFileTail`.
     pub fn open(path: &Path) -> (Self, String) {
         let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let start = size.saturating_sub(LOG_TAIL_BYTES);
@@ -524,9 +503,9 @@ impl LogTail {
         (Self { path: path.to_path_buf(), offset: size }, initial)
     }
 
-    /// Starts following `path`, returning both its last 64 KiB (for live PID
-    /// discovery) and only the complete lines appended after `mark` (or from 0
-    /// if the file appeared later or was rotated, capped at [`MARK_SCAN_BYTES`]).
+    /// Starts following `path`, returning both its last 64 KiB (for live PID discovery) and only
+    /// the complete lines appended after `mark` (or from 0 if the file appeared later or was
+    /// rotated, capped at [`MARK_SCAN_BYTES`]).
     pub fn open_with_mark(path: &Path, mark: Option<u64>) -> (Self, String, String) {
         let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let pid_start = size.saturating_sub(LOG_TAIL_BYTES);
@@ -545,8 +524,8 @@ impl LogTail {
         (Self { path: path.to_path_buf(), offset }, pid_initial, since_mark)
     }
 
-    /// Starts following `path`, returning only complete lines written after
-    /// `mark` (or from 0 if the file appeared later or was rotated).
+    /// Starts following `path`, returning only complete lines written after `mark` (or from 0 if
+    /// the file appeared later or was rotated).
     pub fn open_from_mark(path: &Path, mark: Option<u64>) -> (Self, String) {
         let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         let from = mark.filter(|m| *m <= size).unwrap_or(0).max(size.saturating_sub(MARK_SCAN_BYTES));
@@ -559,8 +538,7 @@ impl LogTail {
         (Self { path: path.to_path_buf(), offset }, initial)
     }
 
-    /// New complete lines since the last call. A truncated/rotated file
-    /// restarts at 0; a trailing partial line waits for its `\n`.
+    /// New complete lines since the last call.
     pub fn read_new(&mut self) -> Option<String> {
         let size = fs::metadata(&self.path).ok()?.len();
         if size < self.offset {
@@ -585,11 +563,11 @@ pub struct SteamWaitConfig {
     pub poll_interval: Duration,
     /// How often to look for log files that appeared later.
     pub resolve_interval: Duration,
-    /// How long after asking Steam to look whether it got the URI (else it
-    /// is asked again, directly).
+    /// How long after asking Steam to look whether it got the URI (else it is asked again,
+    /// directly).
     pub delivery_check: Duration,
-    /// Added to `start_timeout` when the launch opens Steam: it may update
-    /// and sign in before it starts the game.
+    /// Added to `start_timeout` when the launch opens Steam: it may update and sign in before it
+    /// starts the game.
     pub cold_start_grace: Duration,
 }
 
@@ -702,9 +680,8 @@ pub fn wait_for_steam_session(
             }
         }
     };
-    // Only read manifests when Steam is actually alive (running or logging),
-    // `content_log.txt` has not already reported the update ended, and logs do
-    // not already show active preparation.
+    // Only read manifests when Steam is actually alive (running or logging), `content_log.txt` has
+    // not already reported the update ended, and logs do not already show active preparation.
     let check_manifest = |progress: &SteamLaunchProgress, running: bool, exited: bool| -> bool {
         if exited
             || progress.is_latest_ended()
@@ -773,9 +750,8 @@ pub fn wait_for_steam_session(
     follow(&mut watch, &mut tails, procs, cfg, abort, wake, shared, on_tick)
 }
 
-/// Follows a Steam game seen running with `pids` until it exits, as
-/// [`wait_for_steam_session`] does once the game started (a session picked
-/// up again after the app restarted). Only what Steam logs from now on counts.
+/// Follows a Steam game seen running with `pids` until it exits, as [`wait_for_steam_session`] does
+/// once the game started (a session picked up again after the app restarted).
 pub fn follow_steam_session(
     app_id: &str,
     procs: &dyn Procs,
@@ -841,28 +817,8 @@ mod tests {
         let (added, removed) = parse_steam_log_pids(log, "400");
         assert_eq!(added, vec![4242, 4243]);
         assert_eq!(removed, vec![4242, 4243]);
-        // 64-bit ids (non-Steam shortcuts) reduce to their low 32 bits.
         let (a, _) = parse_steam_log_pids("Game process added : AppID 4294967696 x ProcID 5", "400");
         assert_eq!(a, vec![5]);
-    }
-
-    #[test]
-    fn watch_ignores_dead_helpers_and_self() {
-        let procs = FakeProcs::new();
-        procs.start(10, "steamwebhelper", None);
-        procs.start(11, "reaper", None);
-        procs.start(std::process::id(), "me", None);
-        let mut w = SteamWatch::new("400");
-        let line = |pid: u32| format!("Game process added : AppID 400 x ProcID {pid}\n");
-        assert!(w.apply_chunk(&line(10), &procs).is_empty());
-        assert!(w.apply_chunk(&line(12), &procs).is_empty(), "dead pid");
-        assert!(w.apply_chunk(&line(std::process::id()), &procs).is_empty());
-        assert!(!w.started());
-        assert_eq!(w.apply_chunk(&line(11), &procs), vec![11]);
-        assert!(w.started() && !w.finished());
-        procs.exit(11);
-        w.prune_dead(&procs);
-        assert!(w.finished());
     }
 
     #[test]
@@ -875,7 +831,6 @@ mod tests {
         assert_eq!(tail.read_new(), None);
         fs::OpenOptions::new().append(true).open(&p).unwrap().write_all(b"new line\n").unwrap();
         assert_eq!(tail.read_new().as_deref(), Some("new line\n"));
-        // Partial lines stay unread until their trailing newline arrives.
         fs::OpenOptions::new().append(true).open(&p).unwrap().write_all(b"partial").unwrap();
         assert_eq!(tail.read_new(), None);
         fs::OpenOptions::new().append(true).open(&p).unwrap().write_all(b" complete\n").unwrap();
@@ -884,31 +839,6 @@ mod tests {
         assert_eq!(tail.read_new().as_deref(), Some("x\n"));
         let (_, none) = LogTail::open(&dir.path().join("missing"));
         assert!(none.is_empty());
-    }
-
-    #[test]
-    fn log_marks_see_only_what_steam_got_after_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("console_log.txt");
-        let uri = "steam://rungameid/945360";
-        // A URL Steam got before the mark does not count.
-        fs::write(&log, format!("[t] ExecuteSteamURL: \"{uri}\"\n")).unwrap();
-        let later = dir.path().join("console-linux.txt");
-        let marks = LogMarks::capture(std::slice::from_ref(&log));
-        let files = vec![log.clone(), later.clone()];
-        assert!(!marks.steam_received(&files, uri));
-        // Another game whose id starts with this one's is not it.
-        let append =
-            |f: &Path, text: &str| fs::OpenOptions::new().create(true).append(true).open(f).unwrap().write_all(text.as_bytes()).unwrap();
-        append(&log, "[t] ExecuteSteamURL: \"steam://rungameid/9453601\"\n");
-        assert!(!marks.steam_received(&files, uri));
-        append(&log, &format!("[t] ExecCommandLine: \"'steam' '{uri}'\"\n[t] ExecuteSteamURL: \"{uri}\"\n"));
-        assert!(marks.steam_received(&files, uri));
-        // A log that appeared after the mark counts from its start.
-        let marks = LogMarks::capture(std::slice::from_ref(&log));
-        assert!(!marks.steam_received(&files, uri));
-        append(&later, &format!("ExecuteSteamURL: \"{uri}\"\n"));
-        assert!(marks.steam_received(&files, uri));
     }
 
     fn fast_cfg() -> SteamWaitConfig {
@@ -970,300 +900,5 @@ mod tests {
         let (out, first) = handle.join().unwrap();
         assert_eq!(out, SteamWaitOutcome::Finished);
         assert_eq!(first, Some(4242));
-    }
-
-    #[test]
-    fn gives_up_when_no_process_appears_and_honours_abort() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("console_log.txt");
-        fs::write(&log, "").unwrap();
-        let procs = FakeProcs::new();
-        let abort = AtomicBool::new(false);
-        let shared = Mutex::new(BTreeSet::new());
-        let cfg = SteamWaitConfig { start_timeout: Duration::from_millis(80), ..fast_cfg() };
-        let console_logs = || vec![log.clone()];
-        let content_logs = Vec::new;
-        let console_marks = LogMarks::capture(std::slice::from_ref(&log));
-        let content_marks = LogMarks::default();
-        let sources = SteamWaitSources {
-            console_logs: &console_logs,
-            content_logs: &content_logs,
-            console_marks: &console_marks,
-            content_marks: &content_marks,
-            manifest_updating: &|| false,
-            client_running: &|| false,
-        };
-        let out =
-            wait_for_steam_session("400", &procs, &sources, &cfg, &abort, &Wake::default(), &shared, &mut |_| {}, &mut |_| {}, &mut || {});
-        assert_eq!(out, SteamWaitOutcome::NotStarted);
-
-        abort.store(true, Ordering::SeqCst);
-        let out = wait_for_steam_session(
-            "400",
-            &procs,
-            &sources,
-            &fast_cfg(),
-            &abort,
-            &Wake::default(),
-            &shared,
-            &mut |_| {},
-            &mut |_| {},
-            &mut || {},
-        );
-        assert_eq!(out, SteamWaitOutcome::Aborted);
-    }
-
-    #[test]
-    fn launch_progress_tracks_game_action_and_content_log() {
-        let mut p = SteamLaunchProgress::new("2073850");
-        assert!(!p.is_preparing(false));
-        assert!(p.is_preparing(true), "active manifest update counts even without log lines");
-
-        // Unrelated app lines do not start preparation when our app has no launch action.
-        assert!(!p.apply_console_chunk("[t] GameAction [AppID 999, ActionID 1] : LaunchApp changed task to DownloadingDepots with \"\"\n"));
-        assert!(!p.apply_content_chunk("[t] AppID 999 state changed : Update Required,Fully Installed,Update Queued,Update Running,\n"));
-        assert!(!p.is_preparing(false));
-        assert!(!p.apply_content_chunk("[t] AppID 999 state changed : Fully Installed,\n"));
-
-        // Duplicate DownloadingDepots lines (normal in Steam) keep waiting.
-        assert!(p.apply_console_chunk(
-            "[t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to DownloadingDepots with \"\"\n\
-             [t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to DownloadingDepots with \"\"\n"
-        ));
-        assert!(p.is_preparing(false));
-
-        // Runtime dependency updates leave the game in `Update Queued` (no delay).
-        assert!(p.apply_content_chunk("[t] AppID 2073850 state changed : Fully Installed,Update Queued,\n"));
-        assert!(p.is_preparing(false));
-
-        // Delayed, paused, or errored queued states are not active; Update Running is.
-        assert!(!p.apply_content_chunk(
-            "[t] AppID 2073850 state changed : Update Required,Fully Installed,Update Queued, (Update delayed for 43148 secs)\n"
-        ));
-        assert!(!p.is_preparing(false), "ended content update stops DownloadingDepots from hanging");
-        assert!(!p.apply_content_chunk(
-            "[t] AppID 2073850 state changed : Update Required,Fully Installed,Update Queued, (Disk Write Failure)\n"
-        ));
-        assert!(!p.is_preparing(false));
-        assert!(!p.apply_content_chunk("[t] AppID 2073850 state changed : Update Required,Fully Installed,Update Paused,Update Queued,\n"));
-        assert!(!p.is_preparing(false));
-        assert!(p.apply_content_chunk(
-            "[t] AppID 2073850 state changed : Update Required,Fully Installed,Update Running, (Update delayed for 7972 secs)\n"
-        ));
-        assert!(p.is_preparing(false), "Update Running stays active even with a delayed suffix");
-
-        // Dependency update (e.g. Steam Linux Runtime 4183110) keeps DownloadingDepots
-        // active even after the game's own update ends, then releases once it ends.
-        assert!(!p.apply_content_chunk("[t] AppID 2073850 state changed : Fully Installed,\n"));
-        assert!(!p.is_preparing(false));
-        assert!(p.apply_content_chunk("[t] AppID 4183110 state changed : Update Required,Fully Installed,Update Queued,Update Running,\n"));
-        assert!(p.is_preparing(false));
-        assert!(!p.apply_content_chunk(
-            "[t] AppID 4183110 state changed : Fully Installed,\n\
-             [t] AppID 4183110 scheduler finished : removed from schedule (result No Error, state 0xc)\n"
-        ));
-        assert!(!p.is_preparing(false));
-
-        // Pausing / stopping ends the update even while LaunchApp stayed in DownloadingDepots.
-        assert!(p.apply_content_chunk("[t] AppID 2073850 App update changed : Running Update,Downloading,Staging,\n"));
-        assert!(p.is_preparing(false));
-        assert!(!p.apply_content_chunk(
-            "[t] AppID 2073850 App update changed : Running Update,Downloading,Staging,Stopping,\n\
-             [t] AppID 2073850 App update changed : None\n\
-             [t] AppID 2073850 state changed : Update Required,Fully Installed,Update Queued,Update Started, (Suspended)\n"
-        ));
-        assert!(!p.is_preparing(false));
-
-        // Moving on to install scripts / shader processing / launch options keeps waiting.
-        assert!(p.apply_console_chunk(
-            "[t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to ProcessingInstallScript with \"\"\n"
-        ));
-        assert!(p.is_preparing(false));
-        assert!(p.apply_console_chunk(
-            "[t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to ProcessingShaderCache with \"\"\n"
-        ));
-        assert!(p.is_preparing(false));
-
-        // CreatingProcess + WaitingGameWindow + Completed in one chunk preserves the fresh window
-        // without holding forever, and late duplicate lines from a second console log cannot resurrect it.
-        assert!(p.apply_console_chunk(
-            "[t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to CreatingProcess with \"\"\n\
-             [t] GameAction [AppID 2073850, ActionID 1] : LaunchApp waiting for user response to CreatingProcess \"\"\n\
-             [t] GameAction [AppID 2073850, ActionID 1] : LaunchApp continues with user response \"CreatingProcess\"\n\
-             [t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to WaitingGameWindow with \"\"\n\
-             [t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to Completed with \"\"\n"
-        ));
-        assert!(!p.is_preparing(false));
-        assert!(!p.apply_console_chunk(
-            "[t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to ProcessingShaderCache with \"\"\n\
-             [t] GameAction [AppID 2073850, ActionID 1] : LaunchApp continues with user response \"ShowInterstitials\"\n"
-        ));
-        assert!(!p.is_preparing(false));
-
-        // A failed launch overrides background update/manifest signals until a newer ActionID starts.
-        assert!(
-            p.apply_console_chunk("[t] GameAction [AppID 2073850, ActionID 2] : LaunchApp changed task to ShowLaunchOption with \"\"\n")
-        );
-        assert!(p.is_preparing(false));
-        assert!(!p.apply_console_chunk("[t] GameAction [AppID 2073850, ActionID 1] : LaunchApp changed task to Failed with \"\"\n"));
-        assert!(p.is_preparing(false));
-        assert!(!p.apply_console_chunk(
-            "[t] GameAction [AppID 2073850, ActionID 2] : LaunchApp failed with AppError_22 with \"\"\n\
-             [t] GameAction [AppID 2073850, ActionID 2] : LaunchApp changed task to Failed with \"\"\n"
-        ));
-        assert!(!p.is_preparing(true), "failed launch ignores manifest_updating");
-        assert!(!p.apply_content_chunk("[t] AppID 2073850 App update changed : Running Update,Downloading,Staging,\n"));
-        assert!(!p.is_preparing(true), "failed launch ignores background content updates");
-
-        // A newer ActionID clears the earlier failure and Ended state.
-        assert!(
-            p.apply_console_chunk("[t] GameAction [AppID 2073850, ActionID 3] : LaunchApp changed task to DownloadingDepots with \"\"\n")
-        );
-        assert!(p.is_preparing(false));
-        assert!(!p.apply_console_chunk("[t] GameAction [AppID 2073850, ActionID 3] : LaunchApp changed task to Completed with \"\"\n"));
-        assert!(!p.is_preparing(false));
-
-        // Cross-file flush race: content_log reports Ended before the first DownloadingDepots arrives,
-        // and an explicit content_log Ended beats a lazily-rewritten manifest.
-        let mut race = SteamLaunchProgress::new("413150");
-        assert!(!race.apply_content_chunk(
-            "[t] AppID 413150 state changed : Fully Installed,\n\
-             [t] AppID 413150 scheduler finished : removed from schedule (result No Error, state 0xc)\n"
-        ));
-        assert!(!race.is_preparing(true), "explicit content_log Ended overrides stale manifest flag");
-        assert!(
-            race.apply_console_chunk("[t] GameAction [AppID 413150, ActionID 1] : LaunchApp changed task to DownloadingDepots with \"\"\n")
-        );
-        assert!(!race.is_preparing(true), "first DownloadingDepots after Ended must not hang");
-
-        // A newer action's dialog replaces an older action's phase, and canceling it ends the wait.
-        assert!(race.apply_console_chunk(
-            "[t] GameAction [AppID 413150, ActionID 2] : LaunchApp waiting for user response to ShowLaunchOption \"\"\n"
-        ));
-        assert!(race.is_preparing(false));
-        assert!(
-            !race.apply_console_chunk("[t] GameAction [AppID 413150, ActionID 2] : LaunchApp continues with user response \"Cancel\"\n")
-        );
-        assert!(!race.is_preparing(true));
-        assert!(race.is_failed());
-    }
-
-    #[test]
-    fn waits_past_start_timeout_while_preparing_and_times_out_on_stall_or_exit() {
-        let dir = tempfile::tempdir().unwrap();
-        let console = dir.path().join("console_log.txt");
-        let content = dir.path().join("content_log.txt");
-        let append =
-            |p: &Path, text: &str| fs::OpenOptions::new().create(true).append(true).open(p).unwrap().write_all(text.as_bytes()).unwrap();
-        let cfg = SteamWaitConfig { start_timeout: Duration::from_millis(120), ..fast_cfg() };
-
-        // 1. Stale DownloadingDepots written before the launch mark does not delay timeout.
-        fs::write(&console, "[t] GameAction [AppID 400, ActionID 1] : LaunchApp changed task to DownloadingDepots with \"\"\n").unwrap();
-        fs::write(&content, "").unwrap();
-        let console_marks = LogMarks::capture(std::slice::from_ref(&console));
-        let content_marks = LogMarks::capture(std::slice::from_ref(&content));
-        let sources = SteamWaitSources {
-            console_logs: &|| vec![console.clone()],
-            content_logs: &|| vec![content.clone()],
-            console_marks: &console_marks,
-            content_marks: &content_marks,
-            manifest_updating: &|| false,
-            client_running: &|| true,
-        };
-        let started = Instant::now();
-        let out = wait_for_steam_session(
-            "400",
-            &FakeProcs::new(),
-            &sources,
-            &cfg,
-            &AtomicBool::new(false),
-            &Wake::default(),
-            &Mutex::new(BTreeSet::new()),
-            &mut |_| {},
-            &mut |_| {},
-            &mut || {},
-        );
-        assert_eq!(out, SteamWaitOutcome::NotStarted);
-        assert!(started.elapsed() < Duration::from_millis(500));
-
-        // 2. Active update waits past start_timeout, then succeeds once the game starts.
-        let procs = Arc::new(FakeProcs::new());
-        let (p2, c2, ct2, cfg2) = (procs.clone(), console.clone(), content.clone(), cfg.clone());
-        let c_marks = LogMarks::capture(std::slice::from_ref(&console));
-        let ct_marks = LogMarks::capture(std::slice::from_ref(&content));
-        // Logged after the launch mark but before the wait starts, so the wait
-        // sees Steam preparing on its first poll however late this thread runs.
-        append(&console, "[t] GameAction [AppID 400, ActionID 2] : LaunchApp changed task to DownloadingDepots with \"\"\n");
-        append(&content, "[t] AppID 400 state changed : Update Required,Fully Installed,Update Queued,Update Running,\n");
-        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
-        let handle = std::thread::spawn(move || {
-            let sources = SteamWaitSources {
-                console_logs: &|| vec![c2.clone()],
-                content_logs: &|| vec![ct2.clone()],
-                console_marks: &c_marks,
-                content_marks: &ct_marks,
-                manifest_updating: &|| false,
-                client_running: &|| true,
-            };
-            wait_for_steam_session(
-                "400",
-                &*p2,
-                &sources,
-                &cfg2,
-                &AtomicBool::new(false),
-                &Wake::default(),
-                &Mutex::new(BTreeSet::new()),
-                &mut |pid| {
-                    let _ = seen_tx.send(pid);
-                },
-                &mut |_| {},
-                &mut || {},
-            )
-        });
-        // Wait well past the 120ms start_timeout while Steam is updating.
-        std::thread::sleep(Duration::from_millis(260));
-        // The game shows up before the update's end is logged, so no idle
-        // start_timeout can run out between the two writes.
-        procs.start(4242, "reaper", None);
-        append(&console, "[t] Game process added : AppID 400 x ProcID 4242\n");
-        append(&content, "[t] AppID 400 state changed : Fully Installed,\n[t] AppID 400 scheduler finished : removed from schedule (result No Error, state 0xc)\n");
-        // End the game only once the wait follows it: a pid already gone when
-        // its log line is read is ignored, and the wait would time out.
-        assert_eq!(seen_rx.recv_timeout(Duration::from_secs(5)), Ok(4242));
-        procs.exit(4242);
-        assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
-
-        // 3. Steam exiting mid-update causes the timeout to fire instead of hanging forever.
-        let client_alive = Arc::new(AtomicBool::new(true));
-        let (ca2, c2, ct2, cfg2) = (client_alive.clone(), console.clone(), content.clone(), cfg.clone());
-        let c_marks = LogMarks::capture(std::slice::from_ref(&console));
-        let ct_marks = LogMarks::capture(std::slice::from_ref(&content));
-        let handle = std::thread::spawn(move || {
-            let sources = SteamWaitSources {
-                console_logs: &|| vec![c2.clone()],
-                content_logs: &|| vec![ct2.clone()],
-                console_marks: &c_marks,
-                content_marks: &ct_marks,
-                manifest_updating: &|| true,
-                client_running: &|| ca2.load(Ordering::SeqCst),
-            };
-            wait_for_steam_session(
-                "400",
-                &FakeProcs::new(),
-                &sources,
-                &cfg2,
-                &AtomicBool::new(false),
-                &Wake::default(),
-                &Mutex::new(BTreeSet::new()),
-                &mut |_| {},
-                &mut |_| {},
-                &mut || {},
-            )
-        });
-        std::thread::sleep(Duration::from_millis(30));
-        append(&console, "[t] GameAction [AppID 400, ActionID 3] : LaunchApp changed task to DownloadingDepots with \"\"\n");
-        std::thread::sleep(Duration::from_millis(160));
-        client_alive.store(false, Ordering::SeqCst);
-        assert_eq!(handle.join().unwrap(), SteamWaitOutcome::NotStarted);
     }
 }

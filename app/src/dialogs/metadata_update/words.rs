@@ -1,8 +1,3 @@
-//! How a bulk job and its results read on screen, shared by the dialog's
-//! results, the header pill and "Review matches": each game's outcome as a
-//! group, a word, a colour and a reason; why a game waits for review; a
-//! changed field as a chip with its source's mark.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -18,12 +13,10 @@ use crate::theme;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Bucket {
     Updated,
-    /// Sent to the review queue.
     ToReview,
     NoChange,
     NotFound,
     Failed,
-    /// Left by a Stop.
     NotDone,
 }
 

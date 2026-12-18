@@ -1,7 +1,3 @@
-//! Glass form controls and typography: toggle switches, pill buttons,
-//! segmented tabs, cards of rows, captions, kicker, kbd chips, close button
-//! and navigation pills.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -16,8 +12,7 @@ fn knob_shadow() -> Vec<BoxShadow> {
     vec![BoxShadow { color: theme::shadow_a(0.4), offset: point(px(0.), px(1.)), blur_radius: px(3.), spread_radius: px(0.), inset: false }]
 }
 
-/// Accent fill (fading in) and white knob (sliding) of a switch `w` wide
-/// with a `knob` circle inset by `inset`.
+/// Accent fill (fading in) and white knob (sliding) of a switch `w` wide with a `knob` circle inset by `inset`.
 fn switch_fx(key: String, on: bool, fill: Hsla, w: f32, knob: f32, inset: f32) -> AnyElement {
     let travel = w - knob - 2. * inset;
     let build = move |fx: Div, t: f32| {
@@ -60,20 +55,17 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, disabled: bool) -> Stateful<Di
     switch_box(id, on, disabled, theme::accent().into(), theme::TOGGLE_W, theme::TOGGLE_H, theme::TOGGLE_KNOB, 3.)
 }
 
-/// A [`toggle`] that is on but has no effect yet (something it needs is
-/// missing): grey instead of the accent, still clickable.
+/// A [`toggle`] that is on but has no effect yet (something it needs is missing): grey instead of the accent, still clickable.
 pub fn toggle_inactive(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     switch_box(id, on, false, theme::ink_a(0.3), theme::TOGGLE_W, theme::TOGGLE_H, theme::TOGGLE_KNOB, 3.)
 }
 
-/// Compact switch (30x18) for dense lists (ROM / emulator pickers): the caller
-/// adds the click handler and the label next to it.
+/// Compact switch (30x18) for dense lists (ROM / emulator pickers): the caller adds the click handler and the label next to it.
 pub fn mini_checkbox(id: impl Into<ElementId>, checked: bool, disabled: bool) -> Stateful<Div> {
     switch_box(id, checked, disabled, theme::accent().into(), 30., 18., 12., 3.).mt(px(2.))
 }
 
-/// A settings row (see [`row`]) whose control is a toggle; the whole row is
-/// clickable (the caller adds `.on_click(..)`).
+/// A settings row (see [`row`]) whose control is a toggle; the whole row is clickable (the caller adds `.on_click(..)`).
 pub fn toggle_row(id: impl Into<ElementId>, label: impl Into<SharedString>, description: Option<&str>, on: bool) -> Stateful<Div> {
     let id: ElementId = id.into();
     let sw = toggle(SharedString::from(format!("{id}-sw")), on, false);
@@ -85,8 +77,7 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool, label: impl Into<Shared
     toggle_row(id, label, None, checked).py(px(7.))
 }
 
-/// A [`toggle_row`] with a short description and the whole text in the
-/// tooltip of an (i) after the label.
+/// A [`toggle_row`] with a short description and the whole text in the tooltip of an (i) after the label.
 pub fn toggle_row_info(id: impl Into<ElementId>, label: impl Into<SharedString>, short: &str, full: &str, on: bool) -> Stateful<Div> {
     let id: ElementId = id.into();
     let sw = toggle(SharedString::from(format!("{id}-sw")), on, false);
@@ -95,14 +86,12 @@ pub fn toggle_row_info(id: impl Into<ElementId>, label: impl Into<SharedString>,
     row_with(label, Some(short), Some(tip.into_any_element()), sw).id(id).cursor_pointer()
 }
 
-/// A small (i) whose tooltip holds `text`: the whole help of a setting that
-/// shows one line of it.
+/// A small (i) whose tooltip holds `text`: the whole help of a setting that shows one line of it.
 pub fn info_tip(id: impl Into<ElementId>, text: &str) -> Stateful<Div> {
     div().id(id).flex_none().tooltip(super::tooltip(text.to_string())).child(icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
 }
 
-/// Label (14px) with an optional description (12px) on the left, `control`
-/// on the right. Padding 11px 0; put rows inside a [`card`].
+/// Label (14px) with an optional description (12px) on the left, `control` on the right.
 pub fn row(label: impl Into<SharedString>, description: Option<&str>, control: impl IntoElement) -> Div {
     row_with(label.into(), description, None, control)
 }
@@ -163,8 +152,7 @@ fn row_with(label: SharedString, description: Option<&str>, after_label: Option<
         .child(div().flex_none().max_w_full().child(control))
 }
 
-/// The styled container of a [`card`] without rows (fill, border, radius 16
-/// as the desktop theme scales it, padding 4px 16px) for custom content.
+/// The styled container of a [`card`] without rows (fill, border, radius 16 as the desktop theme scales it, padding 4px 16px) for custom content.
 pub fn card_box() -> Div {
     div()
         .flex()
@@ -190,9 +178,7 @@ pub fn card(rows: impl IntoIterator<Item = AnyElement>) -> Div {
     c
 }
 
-/// `parent` with the rows that only matter because of it (shown while it is
-/// on, or one of its values) under it, indented along a line. Inside a
-/// [`card`], as one of its rows.
+/// `parent` with the rows that only matter because of it (shown while it is on, or one of its values) under it, indented along a line.
 pub fn with_sub_rows(parent: AnyElement, rows: Vec<AnyElement>) -> AnyElement {
     if rows.is_empty() {
         return parent;
@@ -300,8 +286,7 @@ pub fn close_button(id: impl Into<ElementId>) -> Stateful<Div> {
         .child(icon(Icon::Close, px(16.), theme::text_primary()))
 }
 
-/// Side navigation item (settings sections): pill, icon + label; the active
-/// one gets the accent tint. The caller adds `.on_click(..)`.
+/// Side navigation item (settings sections): pill, icon + label; the active one gets the accent tint.
 pub fn nav_pill(id: impl Into<ElementId>, ic: Icon, label: impl Into<SharedString>, active: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -323,13 +308,9 @@ pub fn nav_pill(id: impl Into<ElementId>, ic: Icon, label: impl Into<SharedStrin
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ButtonKind {
-    /// Accent fill, dark text.
     Primary,
-    /// Translucent pill: the default secondary button.
     Glass,
-    /// No fill, muted text.
     Ghost,
-    /// Destructive actions: red tint.
     Danger,
 }
 
@@ -395,8 +376,7 @@ pub fn button_sm_enabled(id: impl Into<ElementId>, kind: ButtonKind, label: impl
     button_base(id, kind, None, label.into(), true, enabled)
 }
 
-/// A [`button_sm`] with an icon before the label that only reacts when
-/// `enabled`; disabled ones are drawn at 45% opacity.
+/// A [`button_sm`] with an icon before the label that only reacts when `enabled`; disabled ones are drawn at 45% opacity.
 pub fn icon_button_sm(
     id: impl Into<ElementId>,
     kind: ButtonKind,
@@ -424,8 +404,7 @@ pub fn icon_action_button(
     button_base(id, kind, Some(ic), label.into(), false, true).on_click(on_click)
 }
 
-/// A [`button`] that only reacts when `enabled`; disabled ones are drawn at
-/// 45% opacity.
+/// A [`button`] that only reacts when `enabled`; disabled ones are drawn at 45% opacity.
 pub fn action_button(
     id: impl Into<ElementId>,
     kind: ButtonKind,
@@ -441,10 +420,7 @@ pub fn action_button(
     }
 }
 
-/// Segmented pill tabs: a recessed track with the active item lifted
-/// (`rgba(255,255,255,.14)`, white text on the dark theme). Tabs that do not fit the width
-/// (it depends on the language, not on how many there are) wrap to another
-/// row; one row keeps the pill look.
+/// Segmented pill tabs: a recessed track with the active item lifted (`rgba(255,255,255,.14)`, white text on the dark theme).
 pub fn tabs<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
     id: &str,
     items: &[(T, L)],
@@ -497,8 +473,7 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
     div().flex().min_w_0().child(track)
 }
 
-/// A small round button holding an icon of `size` px (dimmed, and without
-/// the hover, when `enabled` is false; the click is the caller's).
+/// A small round button holding an icon of `size` px (dimmed, and without the hover, when `enabled` is false; the click is the caller's).
 pub fn icon_button(id: impl Into<ElementId>, ic: Icon, size: f32, enabled: bool) -> Stateful<Div> {
     div()
         .id(id)

@@ -33,8 +33,6 @@ pub struct CollectionSettingsFile {
     /// What "Store media" shows: `"both"`, `"videos"` or `"screenshots"`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub store_media_kinds: Option<String>,
-    /// Whether Heronite reads the Steam library and adds its games (`None`
-    /// = on).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_steam_library: Option<bool>,
     #[serde(flatten)]
@@ -80,8 +78,6 @@ pub struct LudusaviSettings {
     pub format: String,
     #[serde(default)]
     pub compression: String,
-    /// More folders to restore backups from (a Ludusavi folder made on
-    /// another PC or on Windows), after the backup folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub restore_paths: Vec<String>,
     /// Full backups kept per game (1..=255); `None` = Ludusavi's own setting.
@@ -90,20 +86,12 @@ pub struct LudusaviSettings {
     /// Differential backups kept per full one (0..=255); `None` = Ludusavi's own setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub differential_limit: Option<u8>,
-    /// Games (`runner:appName`, `game_key`) left out of the after-play
-    /// backup; a backup by hand still runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub auto_backup_off: Vec<String>,
-    /// Games (`runner:appName`, `game_key`) backed up after play even when
-    /// `enabled` is off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub auto_backup_on: Vec<String>,
-    /// Only announce automatic save backup failures (hide success toasts and
-    /// desktop notifications).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notify_only_on_failure: bool,
-    /// Minutes between backups while a game runs, on top of the after-play
-    /// one; `None` = only after play.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interval_minutes: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -122,21 +110,15 @@ pub struct LudusaviSettings {
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundSettings {
     pub enabled: bool,
-    /// Backdrop blur over the artwork, px.
     pub blur: JsNum,
-    /// Dark tint over the artwork, 0-90 (%).
     pub dimming: JsNum,
-    /// Artwork saturation, 0-150 (%).
     pub saturation: JsNum,
-    /// Side/top/bottom gradient strength, 0-150 (%).
     pub scrim: JsNum,
     #[serde(flatten)]
     pub extra: Extra,
 }
 
 impl Default for BackgroundSettings {
-    /// Tuned for legibility over bright art: a blur of 10 keeps the colours
-    /// and shapes but drops the edges (logos, faces) that compete with text.
     fn default() -> Self {
         Self { enabled: true, blur: JsNum(10.0), dimming: JsNum(16.0), saturation: JsNum(90.0), scrim: JsNum(95.0), extra: Extra::new() }
     }
@@ -220,26 +202,17 @@ pub struct MetadataSettings {
     pub cover_aspect: String,
     #[serde(default)]
     pub download_images: bool,
-    /// Pictures a source flags as adult (suggestive or explicit covers) are
-    /// kept. Off: they are dropped before the merge, never
-    /// shown as a thumbnail and never downloaded; pictures already saved
-    /// stay. Written only when on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub allow_adult_covers: bool,
     #[serde(default = "default_true")]
     pub auto_fill_missing: bool,
-    /// The board the Collection shows first: `auto` (from the interface
-    /// language) or a [`crate::age_rating::RatingSystem::id`].
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub age_rating_system: String,
-    /// The age rating rows of a game (facts card and Details); the View
-    /// menu's "Ages up to" works either way.
     #[serde(default = "default_true")]
     pub show_age_ratings: bool,
     /// Steam store tags for games with a Steam app id (the Tag facet).
     #[serde(default = "default_true")]
     pub steam_tags: bool,
-    /// Steam tags per game; 0 = [`crate::steam_tags::DEFAULT_LIMIT`].
     #[serde(default)]
     pub steam_tag_limit: u32,
     /// Ask HowLongToBeat for the times of the selected game.
@@ -247,26 +220,14 @@ pub struct MetadataSettings {
     pub how_long_to_beat: bool,
     #[serde(default)]
     pub field_priority: IndexMap<String, Vec<String>>,
-    /// What the user set per metadata source, by source id; see
-    /// [`crate::source_prefs`] for the shape and the keys that stay elsewhere.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub sources: IndexMap<String, SourcePrefs>,
-    /// Source ids in the order the user dragged them to; empty = the
-    /// registry's order. Ids this build does not know are kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_order: Vec<String>,
-    /// Cover families (`square`, `wide`; see [`crate::cover_family`]) the
-    /// fetches fill even while no view uses them. Ids this build does not
-    /// know are kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keep_cover_families: Vec<String>,
-    /// When a view starts using a family (the aspect or the console theme
-    /// changes), its covers are fetched for the games that lack them.
-    /// Off unless the user turns it on; written only when on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fill_cover_families: bool,
-    /// Addresses of the lists of metadata extensions the user added (the
-    /// app's own list is always read and is not here), in the order added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extension_lists: Vec<String>,
     #[serde(flatten)]
@@ -278,13 +239,11 @@ pub struct MetadataSettings {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SourcePrefs {
-    /// `None` = the source's default (`source_prefs::is_on`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
     /// The source's own options by key (a string or a bool each).
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub options: Extra,
-    /// Field ids this source must not fill.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields_off: Vec<String>,
     #[serde(flatten)]

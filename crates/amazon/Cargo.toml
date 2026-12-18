@@ -11,17 +11,16 @@ heronite-platform = { path = "../platform" }
 heronite-i18n = { path = "../i18n" }
 heronite-launch = { path = "../launch" }
 heronite-epic = { path = "../epic" }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-anyhow = "1"
-log = "0.4"
-regex = "1"
+serde_json.workspace = true
+anyhow.workspace = true
+log.workspace = true
+regex.workspace = true
 # The Amazon Games app keeps its installs in SQLite (compiled in, as for Lutris).
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite.workspace = true
 
 [dev-dependencies]
 heronite-data = { path = "../data", features = ["testing"] }
-tempfile = "3"
+tempfile.workspace = true
 
 [lints]
 workspace = true

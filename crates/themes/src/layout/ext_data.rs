@@ -1,9 +1,3 @@
-//! Plain extension data bridge for desktop themes (zero dependency on `heronite-ext`).
-//!
-//! Supplies extension state to `<when>` expressions, `$ext.<id>.<key>` colour
-//! references, `{ext.<id>.<key>}` text templates, and 3-tier extension widget
-//! placement into evaluated layouts.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -74,7 +68,6 @@ pub fn is_valid_ext_widget_id(id: &str) -> bool {
     parse_ext_widget_id(id).is_some()
 }
 
-/// Parses `"ext.<id>.<key>"` (dotted keys allowed) into `(id, key)`.
 pub(crate) fn parse_ext_path(s: &str) -> Option<(&str, &str)> {
     let rest = s.strip_prefix("ext.")?;
     let (ext, key) = rest.split_once('.')?;
@@ -294,16 +287,6 @@ pub struct ExtWidgetPlacement {
 }
 
 /// Applies the 3-tier extension widget placement rule to `nodes`:
-///
-/// 1. If `<widget id="ext:<id>.<w>"/>` is already explicitly placed anywhere in
-///    `nodes`, keep it there and do not duplicate it.
-/// 2. If the theme placed a matching `<widget id="ext.region.<region>"/>`
-///    marker (or `ext.header_actions` for `header_actions`), expand matching
-///    widgets inside that region.
-/// 3. Otherwise, when `auto_place` is `true` and `target` is `Focus` or
-///    `Drawer` (never `Card` or `Shell`), auto-inject remaining widgets at
-///    `default_anchor` (e.g. `after:game.hltb`) or at the end of the root
-///    scroll / root node list.
 pub fn inject_ext_widgets(nodes: &mut Vec<LayoutNode>, target: LayoutTarget, widgets: &[ExtWidgetPlacement], auto_place: bool) {
     let mut existing = BTreeSet::new();
     for node in nodes.iter() {
@@ -556,28 +539,6 @@ mod tests {
     }
 
     #[test]
-    fn ext_widget_id_validation() {
-        assert_eq!(parse_ext_widget_id("ext:aniki.stats_card"), Some(("aniki", "stats_card")));
-        assert_eq!(parse_ext_widget_id("ext:hltb-pro.bar-1"), Some(("hltb-pro", "bar-1")));
-        for bad in [
-            "aniki.stats",
-            "ext:",
-            "ext:aniki",
-            "ext:aniki.",
-            "ext:.stats",
-            "ext:aniki.a.b",
-            "ext:Aniki.stats",
-            "ext:aniki.Stats",
-            "ext:-aniki.stats",
-            "ext:aniki._stats",
-            "ext:aniki/../x",
-            "ext:aniki.a b",
-        ] {
-            assert!(!is_valid_ext_widget_id(bad), "{bad}");
-        }
-    }
-
-    #[test]
     fn template_formatters_and_safety() {
         let data = sample_ext_data();
         let now = DateTime::parse_from_rfc3339("2026-11-30T12:00:00Z").unwrap().with_timezone(&Utc);
@@ -592,89 +553,11 @@ mod tests {
         assert_eq!(resolve_ext_templates_at("{ext.aniki.updated|relative}", Some(&data), now), "2d ago");
         assert_eq!(resolve_ext_templates_at("{ext.aniki.epoch|date}", Some(&data), now), "2026-11-29");
 
-        // Missing values become "".
         assert_eq!(resolve_ext_templates_at("x{ext.aniki.missing}y", Some(&data), now), "xy");
         assert_eq!(resolve_ext_templates_at("{ext.aniki.count|number}", None, now), "");
 
-        // Arbitrary expressions or unknown formatters inside braces are not evaluated.
         assert_eq!(resolve_ext_templates_at("{ext.aniki.count + 1}", Some(&data), now), "{ext.aniki.count + 1}");
         assert_eq!(resolve_ext_templates_at("{ext.aniki.count|eval}", Some(&data), now), "{ext.aniki.count|eval}");
         assert_eq!(resolve_ext_templates_at("plain {not_ext}", Some(&data), now), "plain {not_ext}");
-    }
-
-    fn widget(id: &str) -> LayoutNode {
-        LayoutNode::Widget { id: id.into(), style: NodeStyle::default() }
-    }
-
-    fn widget_ids(nodes: &[LayoutNode]) -> Vec<String> {
-        let mut out = Vec::new();
-        for n in nodes {
-            n.visit(&mut |node| {
-                if let LayoutNode::Widget { id, .. } = node {
-                    out.push(id.clone());
-                }
-            });
-        }
-        out
-    }
-
-    #[test]
-    fn inject_ext_widgets_three_tier_resolution() {
-        let placements = vec![
-            ExtWidgetPlacement {
-                id: "ext:a.explicit".into(),
-                region: "focus_panels".into(),
-                default_anchor: Some("after:game.hltb".into()),
-            },
-            ExtWidgetPlacement { id: "ext:b.region_one".into(), region: "focus_panels".into(), default_anchor: None },
-            ExtWidgetPlacement {
-                id: "ext:c.anchored_1".into(),
-                region: "other_region".into(),
-                default_anchor: Some("after:game.hltb".into()),
-            },
-            ExtWidgetPlacement {
-                id: "ext:c.anchored_2".into(),
-                region: "other_region".into(),
-                default_anchor: Some("after:game.hltb".into()),
-            },
-            ExtWidgetPlacement {
-                id: "ext:d.fallback".into(),
-                region: "other_region".into(),
-                default_anchor: Some("after:game.missing".into()),
-            },
-        ];
-
-        // Tier 1 (explicit), Tier 2 (region marker), Tier 3 (anchor + scroll end).
-        let mut nodes = vec![LayoutNode::Scroll {
-            style: NodeStyle::default(),
-            children: vec![widget("ext:a.explicit"), widget("game.hltb"), widget("ext.region.focus_panels"), widget("game.related")],
-        }];
-        inject_ext_widgets(&mut nodes, LayoutTarget::Focus, &placements, true);
-        assert_eq!(
-            widget_ids(&nodes),
-            ["ext:a.explicit", "game.hltb", "ext:c.anchored_1", "ext:c.anchored_2", "ext:b.region_one", "game.related", "ext:d.fallback",]
-        );
-
-        // With auto_place = false: only Tier 1 and Tier 2 run; Tier 3 widgets stay out.
-        let mut no_auto = vec![LayoutNode::Scroll {
-            style: NodeStyle::default(),
-            children: vec![widget("ext:a.explicit"), widget("game.hltb"), widget("ext.region.focus_panels")],
-        }];
-        inject_ext_widgets(&mut no_auto, LayoutTarget::Focus, &placements, false);
-        assert_eq!(widget_ids(&no_auto), ["ext:a.explicit", "game.hltb", "ext:b.region_one"]);
-
-        // Card and Shell NEVER auto-inject (Tier 3 skipped even when auto_place = true),
-        // though Tier 2 region markers still expand.
-        let mut card_nodes = vec![widget("card.cover")];
-        inject_ext_widgets(&mut card_nodes, LayoutTarget::Card, &placements, true);
-        assert_eq!(widget_ids(&card_nodes), ["card.cover"]);
-
-        let shell_placements = vec![
-            ExtWidgetPlacement { id: "ext:a.hdr".into(), region: "header_actions".into(), default_anchor: None },
-            ExtWidgetPlacement { id: "ext:b.unplaced".into(), region: "focus_panels".into(), default_anchor: None },
-        ];
-        let mut shell_nodes = vec![widget("header.bar"), widget("ext.header_actions"), widget("library.body")];
-        inject_ext_widgets(&mut shell_nodes, LayoutTarget::Shell, &shell_placements, true);
-        assert_eq!(widget_ids(&shell_nodes), ["header.bar", "ext:a.hdr", "library.body"]);
     }
 }

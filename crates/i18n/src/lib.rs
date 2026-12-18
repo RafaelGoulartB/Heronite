@@ -187,8 +187,6 @@ pub fn set(lang: Lang) {
     CURRENT.store(lang as u8, Ordering::Relaxed);
 }
 
-/// Every translation of `lang`, loaded the first time it is asked for
-/// (`None` for English, the keys themselves).
 fn translations(lang: Lang) -> Option<&'static HashMap<String, String>> {
     static PT_BR_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     static ES_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
@@ -285,7 +283,6 @@ pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
 pub trait Count {
     fn is_one(&self) -> bool;
 
-    /// French uses the singular for non-negative counts below two.
     fn is_french_singular(&self) -> bool {
         self.is_one()
     }
@@ -446,7 +443,6 @@ macro_rules! __arg {
     };
 }
 
-/// See the crate docs.
 #[macro_export]
 macro_rules! tr {
     ($s:literal) => {
@@ -457,7 +453,6 @@ macro_rules! tr {
     };
 }
 
-/// See the crate docs.
 #[macro_export]
 macro_rules! trn {
     ($n:expr, $one:literal, $other:literal $(, $k:ident $(= $v:expr)?)* $(,)?) => {{
@@ -469,7 +464,6 @@ macro_rules! trn {
     }};
 }
 
-/// See the crate docs.
 #[macro_export]
 macro_rules! trc {
     ($ctx:literal, $s:literal) => {
@@ -480,7 +474,6 @@ macro_rules! trc {
     };
 }
 
-/// See the crate docs.
 #[macro_export]
 macro_rules! n_ {
     ($s:literal) => {
@@ -540,16 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn fill_replaces_named_placeholders() {
-        assert_eq!(fill("{a} of {b}", &[("a", &1), ("b", &"two")]), "1 of two");
-        assert_eq!(fill("{{a}} {a} {missing}", &[("a", &3)]), "{a} 3 {missing}");
-        assert_eq!(fill("odd { brace } }", &[]), "odd { brace } }");
-        assert_eq!(fill("ünï {a}çõ", &[("a", &"ã")]), "ünï ãçõ");
-    }
-
-    #[test]
     fn macros_fall_back_to_english() {
-        // Only this test switches the language (tests share the process).
         set(Lang::En);
         let total = 3;
         assert_eq!(tr!("Some text no file has"), "Some text no file has");

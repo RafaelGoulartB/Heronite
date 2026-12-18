@@ -1,6 +1,3 @@
-//! "AntiMicroX profiles" in the Advanced tab of a game: one profile per
-//! player, loaded while the game runs (see `heronite_launch::antimicrox`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_launch::antimicrox::{parse, to_value, KEY};

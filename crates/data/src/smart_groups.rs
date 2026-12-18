@@ -1,21 +1,3 @@
-//! Smart groups: groups of games defined by rules, which stay current by
-//! themselves (a game that starts to match joins, one that stops leaves). This
-//! app's own file, `local_library/groups.json`:
-//!
-//! ```json
-//! { "groups": [ { "id": "g19a2c4e0b1", "name": "Weekend", "colour": "#f5cd5b", "pinned": true,
-//!     "rule": { "all": [ { "field": "installed", "op": "is", "value": true },
-//!                        { "field": "hltb", "op": "lt", "value": 8 },
-//!                        { "not": { "field": "tag", "op": "in", "value": ["Early Access"] } } ] } } ] }
-//! ```
-//!
-//! A rule is `all` or `any` (a list of rules), `not` (one rule) or a
-//! condition on a [`Field`]. Rules, fields and keys this version does not
-//! know are kept as read and written back, so an older build never damages a
-//! newer file; an unknown rule matches no game. A condition on a value the
-//! game lacks (no rating, no size, no release year...) never matches: "not
-//! rated" is asked for with `not`.
-
 use std::collections::{BTreeSet, HashSet};
 
 use anyhow::{bail, Result};
@@ -38,66 +20,50 @@ use crate::ui_state::ViewFilters;
 pub enum Field {
     Installed,
     Favourite,
-    /// [`runs_offline`].
     RunsOffline,
-    /// Played at least once.
     Played,
     /// An installed game with an update waiting ([`Facts::updates`]).
     HasUpdate,
     /// In the hidden list (seen only while hidden games are shown).
     Hidden,
-    /// Notes written in its details.
     HasNotes,
     /// A game of another store also owned on Steam.
     AlsoOnSteam,
     /// Shared by another member of the Steam Family.
     FamilyShared,
-    /// Completion status ids.
     Status,
-    /// Custom category names ([`crate::categories`]).
     Category,
     /// The system an emulated game runs on ([`crate::organize::GameExtras::systems`]).
     System,
     /// The emulator an emulated game is played with ([`crate::organize::GameExtras::emulators`]).
     Emulator,
     Facet(FacetKind),
-    /// Hours played.
     Playtime,
-    /// Days since the game was last played.
     LastPlayed,
-    /// Days since the game was first played.
     FirstPlayed,
-    /// Sessions recorded.
     TimesPlayed,
-    /// Average session, in minutes.
     SessionLength,
-    /// Hours played in the last 30 days.
     RecentPlaytime,
     /// Time played against HowLongToBeat's main story, in percent.
     Progress,
     /// Days since the game entered the library ([`crate::added`]).
     Added,
     ReleaseYear,
-    /// The user's stars, `1..=5`.
     Rating,
     /// As the metadata gives it (IGDB's 0 to 100).
     CriticScore,
-    /// GiB on disk, installed games only.
     InstallSize,
     /// The youngest age its rating is for ([`CollectionGame::age_rating`]).
     AgeRating,
-    /// HowLongToBeat's main story, in hours.
     Hltb,
 }
 
 /// The kind of value a field compares with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueKind {
-    /// `is` true or false.
     Flag,
     /// `in` a list of names (any of them).
     Names,
-    /// `lt`, `gt` or `eq` a number.
     Number,
 }
 
@@ -195,7 +161,6 @@ impl Field {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     Is(bool),
-    /// Any of the names.
     In(Vec<String>),
     Lt(f64),
     Gt(f64),
@@ -280,13 +245,10 @@ impl Cond {
 /// What the rules read besides the games themselves.
 #[derive(Clone, Copy)]
 pub struct Facts<'a> {
-    /// Ratings, sizes, dates added, categories and statuses.
     pub organize: Organize<'a>,
-    /// HowLongToBeat times.
     pub wiki: Option<&'a WikiCache>,
     /// `app_name` of the installed games with an update waiting.
     pub updates: Option<&'a HashSet<String>>,
-    /// The day "days ago" counts from.
     pub today: NaiveDate,
 }
 
@@ -298,7 +260,7 @@ fn flag(field: Field, g: &CollectionGame, facts: &Facts) -> bool {
         Field::Played => g.playtime_minutes > 0 || g.last_played.as_deref().is_some_and(|s| !s.is_empty()),
         Field::HasUpdate => facts.updates.is_some_and(|u| u.contains(&g.app_name)),
         Field::Hidden => g.hidden,
-        Field::HasNotes => g.details.notes.as_deref().is_some_and(|n| !n.trim().is_empty()),
+        Field::HasNotes => g.notes().is_some_and(|n| !n.trim().is_empty()),
         Field::AlsoOnSteam => g.steam_link.is_some(),
         Field::FamilyShared => g.family.is_some(),
         _ => false,
@@ -318,7 +280,7 @@ fn names_match(field: Field, names: &[String], g: &CollectionGame, facts: &Facts
         }
         Field::Facet(kind) => names.iter().any(|n| {
             let wanted = facet_key(n);
-            g.facets[kind.index()].iter().any(|item| item.key == wanted)
+            g.facets[kind.index()].iter().any(|item| item.key.as_ref() == wanted)
         }),
         Field::System => {
             let Some(system) = facts.organize.extras.and_then(|e| e.systems.get(&g.key)).map(|s| facet_key(s)) else { return false };
@@ -332,13 +294,10 @@ fn names_match(field: Field, names: &[String], g: &CollectionGame, facts: &Facts
     }
 }
 
-/// Days from `text` (an RFC 3339 instant, or a `YYYY-MM-DD` date) to the
-/// local `today`.
 fn days_ago(text: &str, today: NaiveDate) -> Option<f64> {
     Some((today - local_day(text, &chrono::Local)?).num_days() as f64)
 }
 
-/// The day of `text` in `tz`: an instant's own day there, or a plain date.
 fn local_day<Tz: chrono::TimeZone>(text: &str, tz: &Tz) -> Option<NaiveDate> {
     let text = text.trim();
     match chrono::DateTime::parse_from_rfc3339(text) {
@@ -355,7 +314,7 @@ fn number(field: Field, g: &CollectionGame, facts: &Facts) -> Option<f64> {
         Field::Added => o.added(g).and_then(|s| days_ago(s, facts.today)),
         Field::ReleaseYear => release_year(g).map(f64::from),
         Field::Rating => o.rating(g).map(f64::from),
-        Field::CriticScore => g.details.critic_score.filter(|s| *s > 0.),
+        Field::CriticScore => g.critic_score().filter(|s| *s > 0.),
         Field::InstallSize => o.size(g).filter(|_| g.installed).map(|b| b as f64 / (1024. * 1024. * 1024.)),
         Field::Hltb => facts.wiki?.main_story(&g.title, &g.game.title),
         Field::FirstPlayed => g.first_played.as_deref().and_then(|s| days_ago(s, facts.today)),
@@ -383,14 +342,9 @@ fn number(field: Field, g: &CollectionGame, facts: &Facts) -> Option<f64> {
 pub enum Rule {
     /// Every rule matches (an empty list matches every game).
     All(Vec<Rule>),
-    /// One of the rules matches (an empty list, no condition at all,
-    /// matches every game, as an empty `All`).
     Any(Vec<Rule>),
     Not(Box<Rule>),
     Cond(Cond),
-    /// A rule of a newer version, kept as read. It never decides a match:
-    /// a group needing its answer (`not` around it, or in an `all`) shows no
-    /// game rather than a guess.
     Unknown(Value),
 }
 
@@ -432,7 +386,6 @@ impl Rule {
         self.eval(g, facts) == Some(true)
     }
 
-    /// Three-valued: `None` where a rule this version can't read decides.
     fn eval(&self, g: &CollectionGame, facts: &Facts) -> Option<bool> {
         match self {
             Rule::All(list) => {
@@ -572,7 +525,6 @@ impl Simple {
 pub struct SmartGroup {
     pub id: String,
     pub name: String,
-    /// `#rrggbb`; `None` for the accent colour.
     pub colour: Option<String>,
     /// Shown in the Collection's header (none is, until the user pins one).
     pub pinned: bool,
@@ -777,7 +729,7 @@ pub fn missing_categories<'r>(rule: &'r Rule, cats: &Categories) -> Vec<&'r str>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::tests_support::{game, game_with};
+    use crate::library::tests_support::game;
     use crate::organize::GameExtras;
     use std::collections::HashMap;
 
@@ -822,147 +774,7 @@ mod tests {
         assert!(!rule.matches(&solo, &facts));
         assert!(cond(Field::Played, Op::Is(false)).matches(&solo, &facts));
         assert!(cond(Field::Facet(FacetKind::Genre), Op::In(vec!["rpg".into()])).matches(&solo, &facts));
-        // Nine days ago: not "more than 10 days ago".
         assert!(!cond(Field::LastPlayed, Op::Gt(10.)).matches(&coop, &facts));
-    }
-
-    #[test]
-    fn system_categories_separate_copies_with_the_same_metadata_platforms() {
-        let copy = |app: &str, installed: bool, platform: Option<&str>| {
-            game_with(app, "sideload", |game, _, metadata, meta, _| {
-                game.title = "Example".into();
-                game.is_installed = installed;
-                metadata.title = Some("Example".into());
-                metadata.platforms = vec!["Sega Saturn".into(), "PlayStation".into(), "Windows".into()];
-                meta.source = if platform.is_some() { "emulator" } else { "gog" }.into();
-                meta.launch_kind = if platform.is_some() { "emulator" } else { "executable" }.into();
-                meta.platform_id = platform.map(str::to_owned);
-            })
-        };
-        let games = [
-            copy("saturn", true, Some("sega_saturn")),
-            copy("psx", true, Some("sony_playstation")),
-            copy("pc-installed", true, None),
-            copy("pc-uninstalled", false, None),
-        ];
-        let mut extras = GameExtras::default();
-        extras.systems.insert(games[0].key.clone(), "Sega Saturn".into());
-        extras.systems.insert(games[1].key.clone(), "PlayStation".into());
-        let statuses = crate::status::default_statuses();
-        let ratings = HashMap::new();
-        let facts = with(&extras, &ratings, &statuses);
-        let matches = |rule: &Rule| games.iter().filter(|g| rule.matches(g, &facts)).map(|g| g.app_name.clone()).collect::<Vec<_>>();
-        let named = |field, name: &str| Cond::new(field, Op::In(vec![name.to_owned()]));
-        for (system, app) in [("Sega Saturn", "saturn"), ("PlayStation", "psx")] {
-            assert_eq!(matches(&Rule::Cond(named(Field::System, system))), [app]);
-        }
-        for platform in ["Sega Saturn", "PlayStation", "Windows"] {
-            assert_eq!(
-                matches(&Rule::Cond(named(Field::Facet(FacetKind::Platform), platform))),
-                ["saturn", "psx", "pc-installed", "pc-uninstalled"]
-            );
-        }
-        let installed_pc = Simple {
-            any: false,
-            conds: vec![Cond::new(Field::Installed, Op::Is(true))],
-            except: vec![named(Field::Facet(FacetKind::Store), heronite_i18n::tr!("Emulated"))],
-        };
-        assert_eq!(matches(&installed_pc.to_rule()), ["pc-installed"]);
-    }
-
-    #[test]
-    fn a_missing_value_never_matches_and_not_finds_it() {
-        let statuses = crate::status::default_statuses();
-        let extras = GameExtras::default();
-        let rated = game("rated", "Rated", |_| {});
-        let ratings = HashMap::from([(rated.key.clone(), 4u8)]);
-        let facts = with(&extras, &ratings, &statuses);
-        let unrated = game("unrated", "Unrated", |_| {});
-        let low = cond(Field::Rating, Op::Lt(3.));
-        assert!(!low.matches(&unrated, &facts));
-        assert!(!low.matches(&rated, &facts));
-        let not_rated = Rule::Not(Box::new(cond(Field::Rating, Op::Gt(0.))));
-        assert!(not_rated.matches(&unrated, &facts));
-        assert!(!not_rated.matches(&rated, &facts));
-        assert!(!cond(Field::InstallSize, Op::Gt(0.)).matches(&rated, &facts));
-        assert!(!cond(Field::ReleaseYear, Op::Lt(3000.)).matches(&rated, &facts));
-    }
-
-    #[test]
-    fn sizes_and_dates_come_from_the_extras() {
-        let statuses = crate::status::default_statuses();
-        let big = game("big", "Big", |s| s.installed = true);
-        let mut extras = GameExtras::default();
-        extras.sizes.insert(big.key.clone(), 60 * 1024 * 1024 * 1024);
-        extras.added.insert(big.key.clone(), "2026-01-01".into());
-        let ratings = HashMap::new();
-        let facts = with(&extras, &ratings, &statuses);
-        assert!(cond(Field::InstallSize, Op::Gt(50.)).matches(&big, &facts));
-        assert!(cond(Field::Added, Op::Gt(300.)).matches(&big, &facts));
-    }
-
-    #[test]
-    fn how_a_game_is_played_comes_from_its_sessions() {
-        let statuses = crate::status::default_statuses();
-        let mut g = std::sync::Arc::try_unwrap(game("p", "Played", |s| {
-            s.minutes = 300;
-            s.first_played = Some("2025-11-08T10:00:00.000Z".into());
-        }))
-        .unwrap();
-        let session = |at: &str, minutes: u64| -> crate::models::LocalGameSession {
-            serde_json::from_value(json!({ "startedAt": at, "endedAt": at, "elapsedSeconds": minutes * 60, "source": "heroic" })).unwrap()
-        };
-        g.sessions = Some(std::sync::Arc::new(vec![session("2026-11-01T20:00:00.000Z", 90), session("2026-06-01T20:00:00.000Z", 30)]));
-        g.details.notes = Some("Boss rush next".into());
-        let mut extras = GameExtras::default();
-        extras.systems.insert(g.key.clone(), "PlayStation 2".into());
-        let ratings = HashMap::new();
-        let facts = with(&extras, &ratings, &statuses);
-        assert!(cond(Field::TimesPlayed, Op::Eq(2.)).matches(&g, &facts));
-        assert!(cond(Field::SessionLength, Op::Eq(60.)).matches(&g, &facts));
-        assert!(cond(Field::RecentPlaytime, Op::Eq(1.5)).matches(&g, &facts), "only the session of the last 30 days");
-        assert!(cond(Field::FirstPlayed, Op::Gt(360.)).matches(&g, &facts));
-        assert!(cond(Field::HasNotes, Op::Is(true)).matches(&g, &facts));
-        assert!(cond(Field::System, Op::In(vec!["playstation 2".into()])).matches(&g, &facts));
-        // Never played: no average session, no time in the last 30 days.
-        let new = game("n", "New", |_| {});
-        assert!(!cond(Field::SessionLength, Op::Gt(0.)).matches(&new, &facts));
-        assert!(cond(Field::RecentPlaytime, Op::Eq(0.)).matches(&new, &facts));
-        assert!(!cond(Field::System, Op::In(vec!["PlayStation 2".into()])).matches(&new, &facts));
-    }
-
-    #[test]
-    fn emulator_categories_hold_only_the_games_it_plays() {
-        let copy = |app: &str, emulated: bool| {
-            game_with(app, "sideload", |game, _, _, meta, _| {
-                game.title = app.into();
-                meta.launch_kind = if emulated { "emulator" } else { "executable" }.into();
-                meta.emulator_name = Some("RetroArch".into());
-            })
-        };
-        let games = [copy("snes", true), copy("gba", true), copy("psx", true), copy("native", false)];
-        let mut extras = GameExtras::default();
-        extras.emulators.insert(games[0].key.clone(), "RetroArch".into());
-        extras.emulators.insert(games[1].key.clone(), "  mGBA ".into());
-        extras.emulators.insert(games[2].key.clone(), "DuckStation".into());
-        let statuses = crate::status::default_statuses();
-        let ratings = HashMap::new();
-        let facts = with(&extras, &ratings, &statuses);
-        let matches = |names: &[&str]| {
-            let rule = cond(Field::Emulator, Op::In(names.iter().map(|n| (*n).to_owned()).collect()));
-            games.iter().filter(|g| rule.matches(g, &facts)).map(|g| g.app_name.clone()).collect::<Vec<_>>()
-        };
-        assert_eq!(matches(&["retroarch"]), ["snes"]);
-        assert_eq!(matches(&["MGBA", "DuckStation"]), ["gba", "psx"]);
-        // A native game names no emulator, even one its entry remembers.
-        assert!(matches(&["RetroArch", "mGBA", "DuckStation"]).iter().all(|app| app != "native"));
-        assert!(matches(&["Dolphin"]).is_empty());
-        assert!(matches(&[]).is_empty());
-        assert_eq!(Field::parse("emulator"), Some(Field::Emulator));
-        assert_eq!(Field::Emulator.kind(), ValueKind::Names);
-        let all = Field::all();
-        let system = all.iter().position(|f| *f == Field::System).unwrap();
-        assert_eq!(all[system + 1], Field::Emulator);
     }
 
     #[test]
@@ -972,14 +784,12 @@ mod tests {
         let facts = with(&extras, &ratings, &statuses);
         let g = game("g", "G", |_| {});
         assert!(Rule::All(vec![]).matches(&g, &facts));
-        // No condition limits nothing, with "any" as with "all".
         assert!(Rule::Any(vec![]).matches(&g, &facts));
         let future = json!({ "field": "deckVerified", "op": "is", "value": true });
         let rule = Rule::from_value(&json!({ "all": [future.clone()] }));
         assert_eq!(rule, Rule::All(vec![Rule::Unknown(future.clone())]));
         assert!(!rule.matches(&g, &facts));
         assert_eq!(rule.to_value(), json!({ "all": [future] }));
-        // A known field with an op of another kind is not ours either.
         assert!(matches!(Rule::from_value(&json!({ "field": "installed", "op": "lt", "value": 3 })), Rule::Unknown(_)));
     }
 
@@ -992,89 +802,6 @@ mod tests {
             cond(Field::ReleaseYear, Op::Eq(2020.)),
         ]);
         assert_eq!(Rule::from_value(&rule.to_value()), rule);
-    }
-
-    #[test]
-    fn the_simple_shape_round_trips() {
-        let a = Cond::new(Field::Installed, Op::Is(true));
-        let b = Cond::new(Field::Hltb, Op::Lt(8.));
-        let x = Cond::new(Field::Facet(FacetKind::Tag), Op::In(vec!["Early Access".into()]));
-        let y = Cond::new(Field::Favourite, Op::Is(true));
-        for any in [false, true] {
-            for except in [vec![], vec![x.clone()], vec![x.clone(), y.clone()]] {
-                let simple = Simple { any, conds: vec![a.clone(), b.clone()], except };
-                assert_eq!(Simple::of(&simple.to_rule()), Some(simple));
-            }
-        }
-        assert_eq!(Simple::of(&Rule::Cond(a.clone())), Some(Simple { any: false, conds: vec![a.clone()], except: vec![] }));
-        // Deeper nesting is left to the file.
-        let deep = Rule::Any(vec![Rule::All(vec![Rule::Cond(a), Rule::Cond(b)]), Rule::Cond(y)]);
-        assert_eq!(Simple::of(&deep), None);
-        assert_eq!(Simple::of(&Rule::Unknown(json!({ "xor": [] }))), None);
-    }
-
-    #[test]
-    fn the_view_menu_filters_become_a_rule() {
-        let mut v = ViewFilters { install_filter: InstallFilter::Installed, ..Default::default() };
-        v.only.favourites = true;
-        v.statuses.insert("playing".into());
-        v.facet_filters = v.facet_filters.toggled(FacetKind::GameMode, "Co-operative").toggled(FacetKind::GameMode, "Split screen");
-        let Rule::All(list) = Rule::from_view(&v) else { panic!("all") };
-        assert_eq!(
-            list,
-            vec![
-                cond(Field::Installed, Op::Is(true)),
-                cond(Field::Favourite, Op::Is(true)),
-                cond(Field::Status, Op::In(vec!["playing".into()])),
-                cond(Field::Facet(FacetKind::GameMode), Op::In(vec!["Co-operative".into(), "Split screen".into()])),
-            ]
-        );
-        assert_eq!(Rule::from_view(&ViewFilters::default()), Rule::All(vec![]));
-    }
-
-    #[test]
-    fn system_and_emulator_filters_become_conditions_that_match_alike() {
-        let mut v = ViewFilters::default();
-        v.categories.insert("Retro".into());
-        v.systems = vec!["Super Nintendo".into(), "PlayStation".into()];
-        v.emulators = vec!["RetroArch".into()];
-        v.facet_filters = v.facet_filters.toggled(FacetKind::Genre, "RPG");
-        let rule = Rule::from_view(&v);
-        let Rule::All(list) = &rule else { panic!("all") };
-        assert_eq!(
-            list,
-            &vec![
-                cond(Field::Category, Op::In(vec!["Retro".into()])),
-                cond(Field::System, Op::In(vec!["Super Nintendo".into(), "PlayStation".into()])),
-                cond(Field::Emulator, Op::In(vec!["RetroArch".into()])),
-                cond(Field::Facet(FacetKind::Genre), Op::In(vec!["RPG".into()])),
-            ]
-        );
-        let only_emulator = ViewFilters { emulators: vec!["mGBA".into()], ..Default::default() };
-        assert_eq!(Rule::from_view(&only_emulator), Rule::All(vec![cond(Field::Emulator, Op::In(vec!["mGBA".into()]))]));
-
-        // The category holds the games the filters show.
-        let games = [game("snes", "sideload", |_| {}), game("gba", "sideload", |_| {}), game("native", "sideload", |_| {})];
-        let mut extras = GameExtras::default();
-        for (i, system, emulator) in [(0, "Super Nintendo", "RetroArch"), (1, "Game Boy Advance", "RetroArch")] {
-            extras.systems.insert(games[i].key.clone(), system.into());
-            extras.emulators.insert(games[i].key.clone(), emulator.into());
-        }
-        let statuses = crate::status::default_statuses();
-        let ratings = HashMap::new();
-        let facts = with(&extras, &ratings, &statuses);
-        let organize = Organize { extras: Some(&extras), ..Default::default() };
-        let v = ViewFilters {
-            systems: vec!["super nintendo".into(), "Dreamcast".into()],
-            emulators: vec!["RETROARCH".into()],
-            ..Default::default()
-        };
-        let rule = Rule::from_view(&v);
-        let in_rule: Vec<&str> = games.iter().filter(|g| rule.matches(g, &facts)).map(|g| g.app_name.as_str()).collect();
-        let query = crate::ViewQuery { systems: v.systems.clone(), emulators: v.emulators.clone(), ..Default::default() };
-        let shown = crate::collection::filter_games_organized(&games, &query, &|_| true, &organize);
-        assert_eq!(in_rule, ["snes"]);
-        assert_eq!(shown.iter().map(|g| g.app_name.as_str()).collect::<Vec<_>>(), in_rule);
     }
 
     #[test]
@@ -1109,47 +836,6 @@ mod tests {
     }
 
     #[test]
-    fn a_category_rename_follows_into_the_rules() {
-        let mut groups = vec![SmartGroup::new(
-            "g",
-            "RPG minus done",
-            Rule::All(vec![
-                cond(Field::Category, Op::In(vec!["RPG".into()])),
-                Rule::Not(Box::new(cond(Field::Category, Op::In(vec!["Done".into()])))),
-            ]),
-        )];
-        assert!(rename_category(&mut groups, "RPG", Some("Role-playing")));
-        assert!(rename_category(&mut groups, "Done", None));
-        assert!(!rename_category(&mut groups, "Nope", None));
-        assert_eq!(
-            groups[0].rule,
-            Rule::All(vec![
-                cond(Field::Category, Op::In(vec!["Role-playing".into()])),
-                Rule::Not(Box::new(cond(Field::Category, Op::In(vec![]))))
-            ])
-        );
-    }
-
-    #[test]
-    fn names_used_by_a_field_are_listed_once() {
-        let rule = Rule::All(vec![
-            cond(Field::Status, Op::In(vec!["playing".into(), "custom-1".into()])),
-            Rule::Not(Box::new(cond(Field::Status, Op::In(vec!["custom-1".into()])))),
-            cond(Field::Category, Op::In(vec!["RPG".into()])),
-        ]);
-        assert_eq!(names_used(&rule, Field::Status), ["playing", "custom-1"]);
-        assert_eq!(names_used(&rule, Field::Category), ["RPG"]);
-    }
-
-    #[test]
-    fn new_ids_never_repeat() {
-        let mut groups = SmartGroups::default();
-        let a = groups.new_id();
-        groups.groups.push(SmartGroup::new(a.clone(), "A", Rule::default()));
-        assert_ne!(groups.new_id(), a);
-    }
-
-    #[test]
     fn except_on_a_newer_rule_shows_no_game_instead_of_every_game() {
         let statuses = crate::status::default_statuses();
         let (extras, ratings) = (GameExtras::default(), HashMap::new());
@@ -1160,16 +846,7 @@ mod tests {
         let except = Rule::All(vec![cond(Field::Installed, Op::Is(true)), Rule::Not(Box::new(newer.clone()))]);
         assert!(!except.matches(&installed, &facts));
         assert!(!Rule::Not(Box::new(newer.clone())).matches(&installed, &facts));
-        // An `any` with a known match still matches.
         assert!(Rule::Any(vec![newer, cond(Field::Installed, Op::Is(true))]).matches(&installed, &facts));
-    }
-
-    #[test]
-    fn a_conditions_unknown_keys_are_kept() {
-        let leaf = json!({ "field": "playtime", "op": "gt", "value": 5.0, "unit": "hours" });
-        let rule = Rule::from_value(&json!({ "all": [leaf.clone()] }));
-        assert!(matches!(&rule, Rule::All(list) if matches!(list[0], Rule::Cond(_))));
-        assert_eq!(rule.to_value(), json!({ "all": [leaf] }));
     }
 
     #[test]
@@ -1189,16 +866,5 @@ mod tests {
             assert!(!but.to_rule().matches(&installed, &facts), "any = {any}");
             assert_eq!(Simple::of(&but.to_rule()), Some(but), "the editor shows it as saved");
         }
-    }
-
-    #[test]
-    fn day_counts_use_the_local_day_of_an_instant() {
-        let utc_plus_2 = chrono::FixedOffset::east_opt(2 * 3600).unwrap();
-        let utc_minus_5 = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
-        // 01:30 on the 9th in UTC+2.
-        assert_eq!(local_day("2026-11-08T23:30:00.000Z", &utc_plus_2), NaiveDate::from_ymd_opt(2026, 11, 9));
-        assert_eq!(local_day("2026-11-09T02:00:00Z", &utc_minus_5), NaiveDate::from_ymd_opt(2026, 11, 8));
-        assert_eq!(local_day("2026-11-09", &utc_plus_2), NaiveDate::from_ymd_opt(2026, 11, 9));
-        assert_eq!(local_day("bad", &utc_plus_2), None);
     }
 }

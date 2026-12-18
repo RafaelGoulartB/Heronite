@@ -1,11 +1,3 @@
-//! The overlay panel: the game and the session on top, tabs switched with
-//! LB / RB (Home, Screenshots, Notes, Audio, Controller, and Achievements
-//! when the game has them), rows in console mode's look and the button hints
-//! at the bottom; Home and Audio also have the media player playing
-//! (`media`). It takes controller presses (the service forwards them: the
-//! window never has the keyboard, so the game keeps it), and the mouse
-//! presses the same way (`console::pointer`).
-
 mod achievements;
 mod data;
 mod media;
@@ -78,13 +70,11 @@ impl Tab {
 #[derive(Clone, Debug, PartialEq)]
 enum Confirm {
     Quit,
-    /// Bluetooth address and name of the controller.
     Disconnect(String, String),
 }
 
 pub struct OverlayPanel {
-    /// Never read while it calls in (it is often updating): actions go
-    /// through [`OverlayPanel::with_service`], deferred.
+    /// Never read while it calls in (it is often updating): actions go through [`OverlayPanel::with_service`], deferred.
     service: WeakEntity<OverlayService>,
     paths: DataPaths,
     /// Percent per press of ◀ ▶ on the volume rows.
@@ -103,10 +93,8 @@ pub struct OverlayPanel {
     grid_scroll: ScrollHandle,
     /// The button chosen in Home's "Capture" row.
     capture: usize,
-    /// The rows drawn with the mixer or the "Capture" row (they scroll when
-    /// the panel is short for them).
+    /// The rows drawn with the mixer or the "Capture" row (they scroll when the panel is short for them).
     rows_scroll: ScrollHandle,
-    /// Capture shown full size.
     viewer: Option<usize>,
     /// Shown under the rows after a failed action.
     error: Option<SharedString>,
@@ -129,9 +117,6 @@ pub struct OverlayPanel {
     me: WeakEntity<Self>,
 }
 
-/// Controller button to console mode's press. The face buttons are read by
-/// position: with the east one confirming (`look::confirm_east`), A (south)
-/// goes back and B (east) confirms, as in console mode.
 pub fn pad_of(b: Button) -> Pad {
     let east = crate::console::look::confirm_east();
     match b {
@@ -264,8 +249,7 @@ impl OverlayPanel {
         }
     }
 
-    /// A left click that runs `f` on the panel (a focus the presses cannot
-    /// reach in one step: a capture, a volume level).
+    /// A left click that runs `f` on the panel (a focus the presses cannot reach in one step: a capture, a volume level).
     fn click(
         &self,
         f: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
@@ -513,7 +497,6 @@ impl OverlayPanel {
     }
 
     /// Home's "Capture" row: its label, then a round button per capture.
-    /// `route` brings the focus to the row (`None`: the rows take no clicks).
     fn render_capture(&self, r: &Row, focused: bool, route: Option<&[Pad]>) -> Div {
         let (at, all) = self.chosen_capture();
         let fg: Hsla = if focused { theme::console_on_focus().into() } else { theme::text_primary().into() };
@@ -706,8 +689,7 @@ impl OverlayPanel {
             body = body.child(div().px(u(22.)).text_size(u(13.)).text_color(theme::danger_text()).child(e.clone()));
         }
         match self.tab() {
-            // Apps playing and the media row take the room of the recent
-            // captures (the panel's height is fixed; the Screenshots tab has them).
+            // Apps playing and the media row take the room of the recent captures (the panel's height is fixed; the Screenshots tab has them).
             Tab::Home if !self.apps_playing() && self.media_player().is_none() => body.child(self.render_recent()),
             Tab::Home => body,
             Tab::Shots => body.child(self.render_grid()),
@@ -740,8 +722,7 @@ impl Render for OverlayPanel {
         // Over the game, whatever the theme.
         theme::set_dark_only(true);
         kit::set_scale_value(self.scale);
-        // The window has the panel's fixed size (`window::PANEL_H`): the panel
-        // fills it and the tab's content takes what the header and hints leave.
+        // The window has the panel's fixed size (`window::PANEL_H`): the panel fills it and the tab's content takes what the header and hints leave.
         let mut panel = div()
             .relative()
             .size_full()

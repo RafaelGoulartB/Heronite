@@ -1,8 +1,3 @@
-//! "ReShade" in a game's menu: shown only when ReShade fits the game with
-//! no known problem (`heronite_launch::reshade::fits`). That check reads the
-//! game's programs, so it runs in the background the first time the menu
-//! asks and is kept for a while; the menu redraws when it ends.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -15,8 +10,6 @@ use super::CollectionView;
 use crate::dialogs::settings_panel::logic::RunKind;
 use crate::dialogs::settings_panel::{GameFacts, ReshadePlace as Place};
 
-/// How long an answer stays good (a game installed or changed meanwhile is
-/// seen again after it).
 const KEEP: Duration = Duration::from_secs(60);
 
 thread_local! {
@@ -51,8 +44,6 @@ fn check(paths: &DataPaths, game: &Game) -> bool {
 }
 
 impl CollectionView {
-    /// The cached answer for the game with `key`; starts the check when there
-    /// is none (or it is old) and answers `false` until it ends.
     pub(super) fn reshade_fits(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let cached = FITS.with(|f| f.borrow().get(key).cloned());
         if let Some((at, answer)) = cached {

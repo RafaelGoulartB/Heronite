@@ -1,5 +1,3 @@
-//! `HERONITE_DEBUG_*` helpers to exercise the window lifecycle without a mouse.
-
 use std::time::Duration;
 
 use futures::channel::mpsc::UnboundedSender;
@@ -13,9 +11,7 @@ use super::quit::{allow_user_close, graceful_quit, request_quit};
 use super::window::{has_window, show_window};
 use crate::system::tray::TrayCmd;
 
-/// `HERONITE_DEBUG_*` helpers to exercise the window lifecycle without a
-/// mouse: `SHOW_AFTER_MS`, `CLOSE_AFTER_MS` (as if the user closed it),
-/// `QUIT_AFTER_MS`, `TRAY_CMDS=show@500,toggle@1500,launch:<app>@2000,quit@3000`.
+/// `HERONITE_DEBUG_*` helpers to exercise the window lifecycle without a mouse: `SHOW_AFTER_MS`, `CLOSE_AFTER_MS` (as if the user closed it), `QUIT_AFTER_MS`, `TRAY_CMDS=show@500,toggle@1500,launch:<app>@2000,quit@3000`.
 pub(super) fn debug_hooks(cx: &mut App, tray_tx: UnboundedSender<TrayCmd>) {
     let after = |name: &str| crate::env::parse::<u64>(name);
     if let Some(ms) = after("HERONITE_DEBUG_SHOW_AFTER_MS") {
@@ -73,8 +69,7 @@ pub(super) fn debug_hooks(cx: &mut App, tray_tx: UnboundedSender<TrayCmd>) {
         })
         .detach();
     }
-    // `<app_name>:<seconds>@<delay_ms>`: a game "runs" for that long (nothing
-    // is started) so the post-game work can be watched with or without a window.
+    // `<app_name>:<seconds>@<delay_ms>`: a game "runs" for that long (nothing is started) so the post-game work can be watched with or without a window.
     if let Some(spec) = crate::env::value("HERONITE_DEBUG_FAKE_SESSION") {
         fake_session(cx, &spec);
     }
@@ -117,8 +112,7 @@ fn fake_session(cx: &mut App, spec: &str) {
     let data_paths = {
         let mut s = state.0.borrow_mut();
         if s.exit_when_idle {
-            // A headless launch (`--launch` with FAKE_LAUNCH) would otherwise
-            // exit before the fake session even starts.
+            // A headless launch (`--launch` with FAKE_LAUNCH) would otherwise exit before the fake session even starts.
             s.running.entry(app_name.clone()).or_insert(None);
         }
         s.data_paths.clone()

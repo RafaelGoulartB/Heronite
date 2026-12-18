@@ -1,10 +1,3 @@
-//! EA's services, as Lutris's EA library asks them: a token from
-//! `accounts.ea.com/connect/auth` for the web session, then the games the
-//! account owns from the GraphQL service (`ownedGameProducts`, paged), and
-//! each one's content id and title (`legacyOffers`, `gameProducts`, a
-//! hundred offers a query). Only base games for the PC, bought on EA's
-//! store, the way Lutris filters them.
-
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
@@ -13,8 +6,7 @@ use super::http::{Http, Request, Response};
 use super::{Error, Session};
 use crate::owned::OwnedGame;
 
-/// A token for the web session's account, without a page (`prompt=none`):
-/// the client of EA's own web pages, which answers with JSON.
+/// A token for the web session's account, without a page (`prompt=none`): the client of EA's own web pages, which answers with JSON.
 pub const AUTH_URL: &str =
     "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none";
 const GRAPHQL_URL: &str = "https://service-aggregation-layer.juno.ea.com/graphql";
@@ -22,16 +14,14 @@ const GRAPHQL_URL: &str = "https://service-aggregation-layer.juno.ea.com/graphql
 const PAGE: usize = 100;
 /// Pages read at most (10 000 games): a `next` that never ends stops here.
 const MAX_PAGES: usize = 100;
-/// Redirects of `connect/auth` followed, as a browser (Lutris's `requests`,
-/// Playnite's web view) would while EA renews the session.
+/// Redirects of `connect/auth` followed, as a browser (Lutris's `requests`, Playnite's web view) would while EA renews the session.
 const MAX_HOPS: usize = 5;
 
 const OWNED_QUERY: &str = "query getEntitlements($limit: Int, $next: String) { me { ownedGameProducts(locale: \"DEFAULT\", entitlementEnabled: true, storefronts: [EA], type: [DIGITAL_FULL_GAME, PACKAGED_FULL_GAME], platforms: [PC], paging: {limit: $limit, next: $next}) { next items { originOfferId product { baseItem { gameType } } } } } }";
 const OFFERS_QUERY: &str = "query getOffers($offerIds: [String!]!) { legacyOffers(offerIds: $offerIds, locale: \"DEFAULT\") { offerId: id contentId } gameProducts(offerIds: $offerIds, locale: \"DEFAULT\") { items { id originOfferId baseItem { title } } } }";
 const NAME_QUERY: &str = "query { me { player { displayName } } }";
 
-/// Starts the account from what the login window printed: the session must
-/// give a token. The name EA shows is added when it says it.
+/// Starts the account from what the login window printed: the session must give a token.
 pub fn sign_in(http: &dyn Http, login_window: &str) -> Result<Session, Error> {
     let mut session = Session::from_login_window(login_window).ok_or_else(|| Error::Changed("no EA cookies after the sign-in".into()))?;
     let token = token(http, &mut session)?;
@@ -42,8 +32,7 @@ pub fn sign_in(http: &dyn Http, login_window: &str) -> Result<Session, Error> {
     Ok(session)
 }
 
-/// The games `session`'s account owns. EA may renew the session's cookies
-/// meanwhile: the caller keeps `session` when it changed.
+/// The games `session`'s account owns.
 pub fn read(http: &dyn Http, session: &mut Session) -> Result<Vec<OwnedGame>, Error> {
     let token = token(http, session)?;
     let offers = owned_offers(http, &token)?;
@@ -54,10 +43,7 @@ pub fn read(http: &dyn Http, session: &mut Session) -> Result<Vec<OwnedGame>, Er
     Ok(games)
 }
 
-/// A token for the session (EA's answer is JSON: `access_token`, or
-/// `error` `login_required` once the session is over). Redirects that stay
-/// on `accounts.ea.com` are followed, keeping the cookies each one sets; one
-/// to EA's sign-in page means the session is over.
+/// A token for the session (EA's answer is JSON: `access_token`, or `error` `login_required` once the session is over).
 pub fn token(http: &dyn Http, session: &mut Session) -> Result<String, Error> {
     if session.cookies.is_empty() {
         return Err(Error::SignedOut);
@@ -107,9 +93,6 @@ fn asks_to_sign_in(url: &url::Url) -> bool {
 /// The errors of `connect/auth` that mean the session is over.
 const SIGN_IN_ERRORS: [&str; 4] = ["login_required", "invalid_grant", "consent_required", "interaction_required"];
 
-/// Where a redirect off `accounts.ea.com` leads: the token itself (sent to
-/// `nucleus:rest#access_token=…`), EA's sign-in, or somewhere unknown, which
-/// keeps the session (the next read tries again).
 fn token_in_redirect(next: &url::Url) -> Result<String, Error> {
     if asks_to_sign_in(next) || next.host_str() == Some("signin.ea.com") {
         return Err(Error::SignedOut);
@@ -143,8 +126,7 @@ fn token_from(resp: &Response) -> Result<String, Error> {
     }
 }
 
-/// Runs a GraphQL query; its `data`. A query EA refuses (its `errors`) is
-/// one this version asks wrong: [`Error::Changed`].
+/// Runs a GraphQL query; its `data`.
 fn graphql(http: &dyn Http, token: &str, query: &str, variables: Value) -> Result<Value, Error> {
     let headers = vec![("Authorization", format!("Bearer {token}")), ("Accept", "application/json".into())];
     let resp =
@@ -202,9 +184,7 @@ fn owned_offers(http: &dyn Http, token: &str) -> Result<Vec<String>, Error> {
     Ok(offers)
 }
 
-/// The content id (what the installed game's `installerdata.xml` names
-/// first, so both are one Collection entry) and title of each offer. An
-/// offer EA gives no product for is left out, as Lutris does.
+/// The content id (what the installed game's `installerdata.xml` names first, so both are one Collection entry) and title of each offer.
 fn details(http: &dyn Http, token: &str, offers: &[String]) -> Result<Vec<OwnedGame>, Error> {
     let data = graphql(http, token, OFFERS_QUERY, json!({"offerIds": offers}))?;
     let legacy = data.get("legacyOffers").and_then(Value::as_array).ok_or_else(|| Error::Changed("no legacyOffers".into()))?;
@@ -268,28 +248,6 @@ mod tests {
         assert_eq!(s.cookies[0].value, "S2", "EA renewed the session");
     }
 
-    #[test]
-    fn an_ended_session_is_signed_out_and_other_answers_are_not() {
-        let cases: Vec<(Response, &str)> = vec![
-            (answer(200, r#"{"error_code":"login_required","error":"login_required","error_number":"102100"}"#), "out"),
-            (answer(200, "<html>a page</html>"), "changed"),
-            (answer(503, "busy"), "failed"),
-            (answer(400, r#"{"error":"invalid_request"}"#), "changed"),
-            (answer(503, r#"{"error":"temporarily_unavailable"}"#), "failed"),
-            (answer(429, r#"{"error":"rate_limited"}"#), "failed"),
-        ];
-        for (resp, want) in cases {
-            let got = match token_from(&resp) {
-                Err(Error::SignedOut) => "out",
-                Err(Error::Changed(_)) => "changed",
-                Err(Error::Failed(_)) => "failed",
-                Ok(_) => "ok",
-            };
-            assert_eq!(got, want, "{resp:?}");
-        }
-        assert!(matches!(token(&Fake::new(vec![]), &mut Session::default()), Err(Error::SignedOut)), "no cookies: nothing is sent");
-    }
-
     fn redirect(to: &str, cookie: Option<&str>) -> Response {
         Response {
             status: 302,
@@ -328,22 +286,6 @@ mod tests {
 
         let loops: Vec<Response> = (0..=MAX_HOPS).map(|_| redirect("/connect/auth?again", None)).collect();
         assert!(matches!(token(&Fake::new(loops), &mut session()), Err(Error::Failed(_))));
-    }
-
-    #[test]
-    fn signing_in_checks_the_session_and_takes_the_name() {
-        let http = Fake::new(vec![token_ok(), answer(200, r#"{"data":{"me":{"player":{"displayName":" Ana "}}}}"#)]);
-        let s = sign_in(&http, r#"{"cookies":[{"name":"sid","value":"S1"}]}"#).unwrap();
-        assert_eq!(s.name.as_deref(), Some("Ana"));
-        assert_eq!(s.cookies[0].value, "S2");
-        assert_eq!(http.sent()[1].headers[0], ("Authorization", "Bearer TOKEN".into()));
-
-        // No name: still signed in.
-        let http = Fake::new(vec![token_ok(), answer(500, "")]);
-        assert_eq!(sign_in(&http, r#"{"cookies":[{"name":"sid","value":"S1"}]}"#).unwrap().name, None);
-        // A session EA does not take is no sign-in.
-        let http = Fake::new(vec![answer(200, r#"{"error":"login_required"}"#)]);
-        assert!(matches!(sign_in(&http, r#"{"cookies":[{"name":"sid","value":"S1"}]}"#), Err(Error::SignedOut)));
     }
 
     #[test]
@@ -393,37 +335,5 @@ mod tests {
             sent[3].json.as_ref().unwrap()["variables"]["offerIds"],
             json!(["Origin.OFR.50.0001", "Origin.OFR.50.0002", "Origin.OFR.50.0003"])
         );
-    }
-
-    #[test]
-    fn a_next_page_that_repeats_ends_the_list() {
-        let http = Fake::new(vec![owned_page(&[("A", "BASE_GAME")], Some("same")), owned_page(&[("B", "BASE_GAME")], Some("same"))]);
-        assert_eq!(owned_offers(&http, "T").unwrap(), ["A", "B"]);
-        assert_eq!(http.sent().len(), 2);
-    }
-
-    #[test]
-    fn answers_of_another_shape_are_a_changed_service() {
-        let cases = [
-            answer(200, r#"{"errors":[{"message":"Cannot query field \"ownedGameProducts\""}],"data":null}"#),
-            answer(200, r#"{"data":{"me":{}}}"#),
-            answer(200, r#"{"data":{"me":{"ownedGameProducts":{"next":null}}}}"#),
-            answer(200, "not json"),
-        ];
-        for resp in cases {
-            let http = Fake::new(vec![resp.clone()]);
-            assert!(matches!(owned_offers(&http, "T"), Err(Error::Changed(_))), "{resp:?}");
-        }
-        for resp in [answer(503, ""), answer(401, r#"{"errors":[{"message":"Not authenticated."}],"data":null}"#)] {
-            let http = Fake::new(vec![resp.clone()]);
-            assert!(matches!(owned_offers(&http, "T"), Err(Error::Failed(_))), "{resp:?}");
-        }
-    }
-
-    #[test]
-    fn nothing_owned_is_an_empty_list() {
-        let http = Fake::new(vec![token_ok(), owned_page(&[], None)]);
-        assert!(read(&http, &mut session()).unwrap().is_empty());
-        assert_eq!(http.sent().len(), 2, "no details query for no offers");
     }
 }

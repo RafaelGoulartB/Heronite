@@ -1,11 +1,3 @@
-//! A program alongside a real game through real Proton: Wine's Notepad plays
-//! the game and Wine's Task Manager the trainer. Built only with
-//! `--features manual-tests` and ignored by default (opens windows, needs a
-//! Proton build and umu). Run with a Proton folder:
-//!   HERONITE_REAL_PROTON=~/.local/share/heronite/tools/proton/GE-Proton-latest \
-//!   cargo test -p heronite-launch --features manual-tests --test real_companions -- --ignored --nocapture --test-threads=1
-
-// Real Proton: Linux only.
 #![cfg(unix)]
 
 use std::sync::mpsc::channel;
@@ -30,7 +22,6 @@ fn proton() -> Option<String> {
     std::env::var("HERONITE_REAL_PROTON").ok().filter(|p| std::path::Path::new(p).join("proton").exists())
 }
 
-/// Pid of the Windows program `name` running in `prefix`.
 fn windows_pid(prefix: &str, name: &str) -> Option<u32> {
     std::fs::read_dir("/proc").ok()?.flatten().find_map(|e| {
         let pid: u32 = e.file_name().to_str()?.parse().ok()?;
@@ -56,7 +47,6 @@ fn wait_for(what: &str, secs: u64, mut f: impl FnMut() -> bool) {
 fn run(proton: &str, umu: bool) {
     let dir = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(dir.path().join("data"));
-    // The umu this app downloads, without downloading it again.
     let umu_dir = paths.tools_dir().join("runtimes");
     std::fs::create_dir_all(&umu_dir).unwrap();
     let real_umu = home().join(".local/share/heronite/tools/runtimes/umu");
@@ -96,7 +86,6 @@ fn run(proton: &str, umu: bool) {
     std::thread::sleep(Duration::from_secs(2));
     assert!(launcher.is_running("notepad"), "the game runs");
 
-    // The game exits: the session ends and takes the trainer with it.
     let game_pid = windows_pid(&prefix, "notepad.exe").unwrap();
     unsafe { libc::kill(game_pid as i32, libc::SIGTERM) };
     let closed = Instant::now();

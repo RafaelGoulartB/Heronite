@@ -1,6 +1,3 @@
-//! The "Screenshots" strip in the focus panel and the gallery modal. The
-//! fullscreen viewer lives in `screenshot_viewer.rs`.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -278,8 +275,6 @@ impl CollectionView {
     }
 }
 
-/// `.collectionScreenshots__thumb`: rounded tile with cover image; the image
-/// grows 4% on hover (no transform in GPUI, so the box is enlarged instead).
 pub fn thumb_tile(id: SharedString, src: Option<ImageSource>, hover_zoom: bool) -> Stateful<Div> {
     let group: SharedString = format!("{id}-g").into();
     let mut tile =

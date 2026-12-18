@@ -1,16 +1,3 @@
-//! Pictures of a console theme: a small TV drawn from the theme's own values
-//! (a tab's layout, the covers' shape, size, corners, focus, badges and
-//! store strip, the background, the tab bar, the clock, the hint bar, the
-//! menu, the colours and the font) with the covers and art of games of the
-//! library, so the theme cards and the editor show what the console will
-//! look like and follow every change at once. A [`Screen`] picks what is
-//! drawn: a tab, the game page or the open menu. Without a library the
-//! covers are tinted blocks.
-//!
-//! Everything is laid out on a 640 x 360 canvas scaled to the picture's
-//! width; `layouts.rs` draws each layout, `game_page.rs` the game pages and
-//! `menu.rs` the menu; `tile.rs` draws the covers and `chrome.rs` the bars.
-
 mod chrome;
 mod game_page;
 mod layouts;
@@ -22,78 +9,65 @@ use gpui_kit::*;
 use heronite_data::console_theme::{
     parse_hex, BackgroundSource, ConsoleFont, ConsoleTheme, Corners, GamePage, HintStyle, Hints, Side, TabBar, TileShape, TileSize,
 };
+use heronite_data::cover_family::CoverFamily;
 use heronite_data::Library;
 use heronite_images::ImageRef;
-use std::collections::HashMap;
 
 use crate::console::look::{ACCENTS, INK};
+use crate::images::ArtChains;
 use crate::services::widgets::Covers;
 use crate::theme;
 
-/// The canvas the pictures are laid out on.
 const CANVAS_W: f32 = 640.;
 const CANVAS_H: f32 = 360.;
-/// Textures are requested in steps of this many pixels, so pictures of
-/// nearly the same size share them.
 const TEXTURE_STEP: f32 = 24.;
-/// How many games the pictures use.
 const SAMPLES: usize = 12;
 
-/// A game of the library whose art the pictures use.
 #[derive(Clone)]
 pub(super) struct Sample {
     key: SharedString,
     title: SharedString,
     cover: Vec<ImageRef>,
     art: Vec<ImageRef>,
-    /// Own wide cover (with `art` behind it); empty when the game has none.
     wide: Vec<ImageRef>,
 }
 
 /// The games the pictures show: the ones played last that have a cover,
 /// then any with a cover.
-pub(super) fn samples(
-    lib: &Library,
-    chains: &HashMap<SharedString, Vec<ImageRef>>,
-    stages: &HashMap<SharedString, Vec<ImageRef>>,
-    wide_covers: &HashMap<SharedString, Vec<ImageRef>>,
-) -> Vec<Sample> {
-    let mut games: Vec<_> = lib
-        .games
-        .iter()
-        .filter(|g| !g.hidden)
-        .filter_map(|g| {
-            let key = SharedString::from(g.key.clone());
-            let cover = chains.get(&key).filter(|c| !c.is_empty())?.clone();
-            let art = stages.get(&key).filter(|c| !c.is_empty()).cloned().unwrap_or_else(|| cover.clone());
-            let wide = wide_covers.get(&key).filter(|c| !c.is_empty()).map(|w| w.iter().chain(&art).cloned().collect()).unwrap_or_default();
-            Some((g.last_played.clone().unwrap_or_default(), Sample { key, title: g.title.clone().into(), cover, art, wide }))
-        })
-        .collect();
-    // ISO dates: the latest sorts last.
-    games.sort_by(|a, b| b.0.cmp(&a.0));
-    games.into_iter().take(SAMPLES).map(|(_, s)| s).collect()
+pub(super) fn samples(lib: &Library, chains: &ArtChains) -> Vec<Sample> {
+    let mut order: Vec<usize> = (0..lib.games.len()).filter(|&i| !lib.games[i].hidden).collect();
+    order.sort_by(|&a, &b| lib.games[b].last_played.as_deref().cmp(&lib.games[a].last_played.as_deref()));
+    let mut out = Vec::with_capacity(SAMPLES);
+    for i in order {
+        if out.len() >= SAMPLES {
+            break;
+        }
+        let g = &lib.games[i];
+        let cover = chains.cover(&g.key);
+        if cover.is_empty() {
+            continue;
+        }
+        let stage = chains.stage(&g.key);
+        let art = if !stage.is_empty() { stage } else { cover.clone() };
+        let own_wide = chains.family_own(CoverFamily::Wide, &g.key);
+        let wide = if !own_wide.is_empty() { own_wide.into_iter().chain(art.iter().cloned()).collect() } else { Vec::new() };
+        out.push(Sample { key: g.key.clone().into(), title: g.title.clone().into(), cover, art, wide });
+    }
+    out
 }
 
-/// What a picture draws with.
 pub(super) struct Art<'a> {
     pub samples: &'a [Sample],
     pub covers: Option<&'a mut Covers>,
-    /// The window's scale factor.
     pub scale: f32,
 }
 
-/// Placeholder tints for covers when the library has no art.
 const TINTS: [u32; 6] = [0x3d5a80, 0x7a4b63, 0x3f6f5e, 0x806a3d, 0x5b4a86, 0x3e6878];
 
-/// What a picture shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Screen {
-    /// Tab `n` (clamped to the theme's tabs), highlighted in the tab bar.
     Tab(usize),
-    /// A game's page in the theme's `game_page` style.
     GamePage,
-    /// The first tab dimmed with the ☰ menu open.
     Menu,
 }
 
@@ -109,8 +83,7 @@ impl Screen {
 }
 
 /// The picture of `t`'s first tab, `w` px wide (16:9), its corners rounded
-/// by `r` px. `HERONITE_DEBUG_CONSOLE_SCREEN=tab:<n>|game|menu` draws that
-/// screen instead (to look at every state of a theme).
+/// by `r` px.
 pub(super) fn picture(t: &ConsoleTheme, w: f32, r: f32, art: &mut Art) -> Div {
     let which = crate::env::value("HERONITE_DEBUG_CONSOLE_SCREEN").and_then(|v| Screen::parse(&v)).unwrap_or(Screen::Tab(0));
     screen(t, which, w, r, art)
@@ -128,7 +101,6 @@ pub(super) fn screen(t: &ConsoleTheme, which: Screen, w: f32, r: f32, art: &mut 
     let background = p.background();
     let page = which == Screen::GamePage;
     let body = if page { game_page::content(&mut p) } else { layouts::content(&mut p) };
-    // The Sheet floats over a tab, which keeps its bars.
     let bars = !page || t.game_page == GamePage::Sheet;
     let (left, right) = p.inset;
     // The rail keeps its column: the bars and the content sit beside it.
@@ -170,7 +142,6 @@ fn round_sides<E: Styled>(e: E, top: bool, bottom: bool, r: Pixels) -> E {
     }
 }
 
-/// Which picture of a sample game a preview box draws.
 #[derive(Clone, Copy)]
 enum SampleArt {
     Cover,
@@ -178,35 +149,25 @@ enum SampleArt {
     WideCover,
 }
 
-/// The theme's values, worked out once per picture.
 pub(super) struct Pic<'a, 'b> {
     pub t: &'a ConsoleTheme,
-    /// Canvas units to px.
     k: f32,
-    /// The theme's interface size (1.0 = 100%).
     pub s: f32,
     art: &'a mut Art<'b>,
     pub bg: Rgba,
     pub text: Rgba,
     pub muted: Rgba,
-    /// Panels over the art (the hint bar, cards, the stats).
     pub panel: Hsla,
-    /// Solid surfaces: the menu, sheets, strips on covers.
     pub sidebar: Rgba,
     pub accent: Rgba,
-    /// Text on the focus colour.
     pub focus_text: Rgba,
-    /// The "On" switches.
     pub on: Rgba,
     pub light: bool,
     pub head_font: &'static str,
     pub body_font: &'static str,
     n: usize,
-    /// The frame's corner radius, px.
     frame_r: f32,
-    /// The tab shown (an index in the theme's tabs).
     pub tab: usize,
-    /// Canvas units the Rail takes at the left and at the right.
     pub inset: (f32, f32),
 }
 
@@ -236,7 +197,6 @@ impl<'a, 'b> Pic<'a, 'b> {
             "white" if light => rgb(0x1f232a),
             _ => ACCENTS.iter().find(|(n, _)| *n == name).map(|(_, c)| rgb(*c)).or_else(|| colour(name)).unwrap_or(rgb(0xeef2f7)),
         };
-        // The dark focus of a light theme takes white text.
         let white_focus = light && matches!(name, "white" | "game");
         let (head_font, body_font) = match t.interface.font {
             ConsoleFont::Heronite => ("Rubik", "Cabin"),
@@ -551,7 +511,6 @@ impl<'a, 'b> Pic<'a, 'b> {
     /// Where the content must end (above the bottom bar or hint bar).
     pub fn bottom(&self) -> f32 {
         let bar = self.t.interface.tab_bar == TabBar::Bottom;
-        // The hint panel sits over the corner and takes no room.
         let hints = self.t.controls.hints == Hints::Always && self.t.controls.hint_style == HintStyle::Bar;
         CANVAS_H
             - if bar {

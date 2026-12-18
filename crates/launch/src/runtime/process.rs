@@ -20,10 +20,7 @@ use crate::prepare::{Flow, Notice, Prep};
 use crate::probe::Probe;
 use crate::record;
 
-/// Runs a command to completion (prefix creation, scripts, wineserver
-/// --wait). A stop that arrives meanwhile ends it; one requested before it
-/// started does not (the after-exit script still runs for a stopped game).
-/// Returns false if tracking was aborted meanwhile.
+/// Runs a command to completion (prefix creation, scripts, wineserver --wait).
 pub(super) fn run_to_completion(shared: &Shared, control: &Control, cmd: &Command, log: Option<&Arc<GameLog>>) -> bool {
     if let Some(log) = log {
         log.info(&format!("Running: {}", log_writer::command_line_for_log(cmd)));
@@ -337,9 +334,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
             match follow_handoff(shared, control, handoff, log) {
                 Followed::Aborted => aborted = true,
                 Followed::Ended => {}
-                // A stop while waiting is the user's doing, not a game Heronite
-                // lost. A command that is not only a request may have run the
-                // game itself, briefly: its time is counted already.
+                // A stop while waiting is the user's doing, not a game Heronite lost.
                 Followed::Unseen(waited) if control.kill.load(Ordering::SeqCst) || !(handoff.exit_ignored || handoff.package.is_some()) => {
                     unseen = waited
                 }
@@ -387,15 +382,13 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     finish(shared, log, req, control, elapsed, exit);
 }
 
-/// Holds the computer awake for `title`'s game until the guard is dropped
-/// (Windows); a refusal goes to the game's log.
+/// Holds the computer awake for `title`'s game until the guard is dropped (Windows); a refusal goes
+/// to the game's log.
 pub(super) fn hold_awake(log: &GameLog, title: &str) -> Option<Hold> {
     Hold::new(title).inspect_err(|e| log.warning(&format!("Could not keep the computer awake: {e}"))).ok()
 }
 
-/// Asks Windows for `preference`'s card for `program`, right before it
-/// starts. Returns the value's name when Heronite wrote it (it is put back
-/// after the game); problems go to the game's log and the game starts anyway.
+/// Asks Windows for `preference`'s card for `program`, right before it starts.
 pub(super) fn set_gpu_preference(
     shared: &Shared,
     reg: &dyn Registry,
@@ -435,7 +428,6 @@ pub(super) fn put_back_gpu_preference(shared: &Shared, reg: &dyn Registry, log: 
     }
 }
 
-/// `handle` followed until its sandbox ends, when `cmd` starts one.
 fn confined(shared: &Shared, cmd: &Command, handle: Box<dyn ProcessHandle>) -> Box<dyn ProcessHandle> {
     match crate::sandbox::is_wrapped(cmd) {
         true => Box::new(Sandboxed::new(handle, shared.procs.clone())),
@@ -443,7 +435,6 @@ fn confined(shared: &Shared, cmd: &Command, handle: Box<dyn ProcessHandle>) -> B
     }
 }
 
-/// The duration of each preparation step.
 struct Steps {
     start: Instant,
     last: Instant,
@@ -462,8 +453,6 @@ impl Steps {
         self.last = now;
     }
 
-    /// "Prepared in 1.24 s (Wine tools and anti-cheat runtimes 1.20 s)":
-    /// the steps that took a noticeable time.
     fn summary(&self) -> String {
         let total = self.last - self.start;
         let slow: Vec<String> = self
@@ -480,7 +469,6 @@ impl Steps {
     }
 }
 
-/// How following a handed-off game ended (see [`follow_handoff`]).
 enum Followed {
     /// Tracking was aborted meanwhile.
     Aborted,
@@ -490,10 +478,6 @@ enum Followed {
     Unseen(Duration),
 }
 
-/// Follows a game another launcher took over (see [`Handoff`]): waits for it
-/// to show up, then until it is gone. A stop ends its processes.
-///
-/// [`Handoff`]: crate::plan::Handoff
 fn follow_handoff(shared: &Shared, control: &Control, handoff: &crate::plan::Handoff, log: &Arc<GameLog>) -> Followed {
     let started = Instant::now();
     let wait = if handoff.package.is_some() { shared.cfg.handoff.package_wait } else { shared.cfg.handoff.wait };
@@ -545,9 +529,6 @@ fn follow_handoff(shared: &Shared, control: &Control, handoff: &crate::plan::Han
     }
 }
 
-/// Keeps the session (and the programs alongside the game) going while the
-/// game still runs in its prefix after the process that started it exited.
-/// Returns true when tracking was aborted meanwhile.
 fn follow_the_prefix(
     shared: &Shared,
     control: &Control,
@@ -571,9 +552,7 @@ fn follow_the_prefix(
     false
 }
 
-/// Runs one of the game's scripts to completion. Its exit code is ignored and
-/// a missing script is only reported, as in Heroic: the game still runs.
-/// Returns false if tracking was aborted meanwhile.
+/// Runs one of the game's scripts to completion.
 pub(super) fn run_script(
     shared: &Shared,
     control: &Control,

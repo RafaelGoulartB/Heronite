@@ -1,26 +1,3 @@
-//! "Metadata" of one game: how each source found it and, field by field,
-//! what will be saved and from where.
-//!
-//! - Left, "Found as" (`found_as.rs`): a row per details source with the
-//!   game it matched (pinned or left out because it is another game), or
-//!   that it found nothing, could not be reached or was not asked (folded
-//!   into one line per reason). "Change" (`change.rs`) searches one source
-//!   and pins the game picked; "Automatic" unpins it, "Unlink" says the
-//!   game is not on that source.
-//! - Right (`fields.rs`): a row per field with a value: the pictures first,
-//!   each source's as a tile in the picture's shape with its size and what
-//!   to know before picking it (`pictures.rs`); then what will be saved of
-//!   the other fields, where it comes from (segments with the source names
-//!   when sources differ, else a line), a button that empties it and a
-//!   lock.
-//! - Footer: "Everything from…", Close and Apply, which saves the picks,
-//!   pins and locks of what is on screen without asking the sources again
-//!   (`actions.rs`).
-//!
-//! The sources are asked when it opens and again after a pin changes or
-//! "Search every source again". `HERONITE_DEBUG_DIALOG=metadata:<state>`
-//! makes everything up (`fake.rs`).
-
 mod actions;
 mod change;
 mod fake;
@@ -74,8 +51,6 @@ pub fn field_label(field: &str) -> &'static str {
     }
 }
 
-/// `field` of `md` as one line of text (a picture's address for `cover`
-/// and `hero`); empty when it has none.
 fn format_value(md: Option<&CollectionGameMetadata>, field: &str) -> String {
     let Some(m) = md else { return String::new() };
     let join = |v: &[String]| v.join(", ");
@@ -106,14 +81,13 @@ fn format_value(md: Option<&CollectionGameMetadata>, field: &str) -> String {
     }
 }
 
-/// A field drawn as a picture.
 fn is_picture(field: &str) -> bool {
     matches!(field, "cover" | "coverSquare" | "coverWide" | "hero" | "logo")
 }
 
-/// The pick that keeps what the game has.
 const KEEP: &str = "keep";
-/// The pick that empties the field (a picture's kept copy goes too).
+/// The source of what the game's own store keeps about it (its library entry).
+const STORE_SOURCE: &str = "store";
 const CLEAR: &str = heronite_metadata::merge::CLEAR;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -130,40 +104,25 @@ pub struct MetadataDialog {
     game: Game,
     title: String,
     runner: String,
-    /// Where the game comes from, under its title.
     origin: String,
     preview: Option<MetadataPreview>,
     busy: Option<Busy>,
     error: Option<String>,
-    /// The user's picks: field -> source id, [`KEEP`] or [`CLEAR`]. A field not here
-    /// takes what the merge proposes ([`Self::default_pick`]).
     chosen: IndexMap<String, String>,
-    /// Pins changed here: source -> its game, or `None` for "Automatic".
     pins: IndexMap<String, Option<String>>,
-    /// The sources unlinked here ("Unlink"): the game is not on them.
     unlinks: Vec<String>,
-    /// Locks changed here.
     locks: IndexMap<String, bool>,
-    /// "Change": the search of one source.
     change: Option<change::Change>,
     everything_open: bool,
-    /// The segment under the pointer (field, source): its value shows.
     hover: Option<(&'static str, String)>,
-    /// What Apply saved, for a host that shows the game's details itself.
     applied: Option<CollectionGameMetadata>,
     fake: Option<fake::FakePreview>,
     preview_task: Option<Task<()>>,
-    /// The cover families this installation keeps: a row each.
     kept: Vec<CoverFamily>,
-    /// "More options…": the Covers dialog over this one.
     covers: Option<(Entity<CoversDialog>, Subscription)>,
-    /// The pictures set by hand there, once it changed one.
     covers_art: Option<CollectionGameArt>,
     fields_scroll: ScrollHandle,
-    /// The tiles of each picture row (`pictures.rs`), for its arrows.
     tile_scrolls: std::collections::HashMap<&'static str, ScrollHandle>,
-    /// The sizes of the pictures read (`pictures.rs`), by address; `None`:
-    /// not a picture whose size can be read.
     sizes: std::collections::HashMap<String, Option<(u32, u32)>>,
 }
 
@@ -229,7 +188,6 @@ impl MetadataDialog {
         }
     }
 
-    /// Reads which cover families are kept (a row each).
     fn read_families(&mut self, cx: &mut Context<Self>) {
         let service = self.service.clone();
         cx.spawn(async move |this, cx| {
@@ -249,8 +207,6 @@ impl MetadataDialog {
         self.covers_art.as_ref()
     }
 
-    /// "More options…" of a picture's row: the Covers dialog over this one,
-    /// on that picture's slot.
     fn open_covers(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         let (ctx, game) = (self.ctx.clone(), self.game.clone());
         let view = cx.new(|cx| CoversDialog::new(ctx, game, Some(slot), window, cx));
@@ -298,7 +254,6 @@ impl MetadataDialog {
         }
     }
 
-    /// A small picture of `url` (`w`×`h`), loaded on demand.
     fn thumb(&mut self, url: &str, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         let chain = chain_for_url(&self.ctx.data_paths, self.ctx.lib.settings.screenshots_folder(), url);
         if chain.is_empty() {
@@ -312,7 +267,6 @@ impl MetadataDialog {
         picture(src).w(px(w)).h(px(h)).rounded(px(4.))
     }
 
-    /// A small logo of `url`, whole on console mode's background.
     fn logo_thumb(&mut self, url: &str, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
         let chain = chain_for_url(&self.ctx.data_paths, self.ctx.lib.settings.screenshots_folder(), url);
         if chain.is_empty() {
@@ -322,7 +276,6 @@ impl MetadataDialog {
         crate::dialogs::art_images::logo_picture(src).w(px(w)).h(px(h)).rounded(px(4.)).p(px(4.))
     }
 
-    /// The game's cover, title and where it comes from.
     fn render_head(&mut self, cx: &mut Context<Self>) -> Div {
         let cover =
             self.current().and_then(|m| m.cover_url.clone()).or_else(|| self.game.metadata.as_ref().and_then(|m| m.cover_url.clone()));
@@ -443,14 +396,13 @@ impl Render for MetadataDialog {
 pub(crate) fn origin(g: &heronite_data::CollectionGame) -> String {
     let store = heronite_data::copies::store_label(g).to_string();
     let emulated = g.meta.as_deref().is_some_and(|m| m.launch_kind == "emulator");
-    let platform = g.facets[heronite_data::collection::FacetKind::Platform.index()].first().map(|f| f.value.clone());
+    let platform = g.facets[heronite_data::collection::FacetKind::Platform.index()].first().map(|f| f.value.as_ref());
     match platform.filter(|_| emulated) {
         Some(p) if p != store => format!("{p} \u{b7} {store}"),
         _ => store,
     }
 }
 
-/// "3 weeks ago" for an ISO 8601 time; `None` when it cannot be read.
 fn ago(iso: &str) -> Option<String> {
     let at = chrono::DateTime::parse_from_rfc3339(iso).ok()?;
     Some(crate::services::update::ago_text(at.timestamp().max(0) as u64))

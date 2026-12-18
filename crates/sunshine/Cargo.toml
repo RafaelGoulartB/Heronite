@@ -8,13 +8,10 @@ description = "Heronite's games in the application list of Sunshine, through its
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-platform = { path = "../platform" }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-anyhow = "1"
-base64 = "0.22"
-ureq = "3"
-
-[dev-dependencies]
-tempfile = "3"
+serde_json.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+ureq.workspace = true
 
 [lints]
 workspace = true

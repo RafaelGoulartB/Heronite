@@ -1,9 +1,3 @@
-//! `CollectionCard`: cover (125px in the list, the grid's width in the grid),
-//! radius 6 (Settings → Appearance → Corners), soft shadow, playtime label
-//! below (the title above it when the grid shows titles), hover bar with the
-//! play button, the hover effect of [`CardLook`], the game's categories
-//! (`category_badges`) and its stores (`store_badges`).
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -36,8 +30,6 @@ pub(super) struct CardLook {
     pub categories: Option<CategoryStyle>,
     /// The logos of the game's stores at the bottom-left of the cover.
     pub stores: bool,
-    /// How far their chip sits from the cover's left and bottom edges, px:
-    /// closer on the Focus view's small covers.
     pub stores_inset: f32,
 }
 
@@ -48,10 +40,6 @@ pub(super) struct CardState<'a> {
     pub no_art: bool,
     pub width: f32,
     pub cover_h: f32,
-    /// The cover's box, centred in its `width`×`cover_h` place: the place
-    /// itself, or with "Cover fit" → "Whole cover" the whole picture's
-    /// (`whole_cover::Shelf`). The ring, the shadow, the badges and the play
-    /// bar follow it.
     pub cover_box: (f32, f32),
     /// The title under the cover (grid).
     pub title: bool,
@@ -60,16 +48,12 @@ pub(super) struct CardState<'a> {
     /// The pointer just left this card: play the bar's slide-out.
     pub leaving: bool,
     pub grey_uninstalled: bool,
-    /// Selecting several games: `Some(ticked)` draws the tick circle, dims
-    /// the cards left out and drops the play bar.
     pub pick: Option<bool>,
     /// Epic install / update progress and update hint.
     pub epic: Option<super::epic::CardEpic>,
     pub look: CardLook,
     /// The game's categories (empty while [`CardLook::categories`] is off).
     pub categories: Vec<CategoryBadge>,
-    /// The logos of the game's stores, its own first (empty while
-    /// [`CardLook::stores`] is off).
     pub stores: Vec<Icon>,
     /// The window's scale factor (the categories' SVG shapes).
     pub scale: f32,
@@ -123,9 +107,6 @@ pub fn card(
     let area = cats::Area { w: box_w, radius: r, scale: s.scale, unit: 1., play_room: true };
     let circles = if style == Some(CategoryStyle::Circles) { cats::circles(&s.categories, area) } else { Vec::new() };
     let corner_taken = style.is_some_and(cats::takes_top_right);
-    // The stores' chip sits at the bottom-left: first in the row of the
-    // tags, over the strip while it shows, gone while an install's progress
-    // takes the bottom of the cover.
     let installing = s.epic.as_ref().is_some_and(|e| !e.label.is_empty());
     let store_chip = if installing { None } else { stores::chip(&s.stores) };
     // Each store's logo already tells the copies apart: no "⧉ 2" then.
@@ -276,8 +257,6 @@ pub fn card(
         .into_any_element()
 }
 
-/// The cover's picture, `r` round: fading in once loaded, the title when
-/// the game has no art at all, a soft pulse while it loads.
 fn cover_picture(vm: &CardVm, cover: Option<ImageSource>, no_art: bool, grey: bool, r: f32) -> AnyElement {
     cover_picture_corners(vm, cover, no_art, grey, r, false)
 }
@@ -341,8 +320,6 @@ fn cover_picture_corners(vm: &CardVm, cover: Option<ImageSource>, no_art: bool, 
     }
 }
 
-/// What a desktop theme's `layouts/card.xml` draws a card with besides
-/// its state (already evaluated, collected and measured in [`CardPlan`]).
 pub(super) struct ThemeCard<'a> {
     pub drawn: &'a Drawn,
     pub plan: &'a CardPlan,
@@ -352,9 +329,6 @@ pub(super) struct ThemeCard<'a> {
     pub images: HashMap<heronite_themes::layout::ImageSourceSpec, ImageSource>,
 }
 
-/// [`card`] as the active theme's `layouts/card.xml` lays it out: its
-/// widgets (`card.cover`, `card.title`...) in its boxes, with the click,
-/// the hover, the selection ring and the play button of the app's own.
 pub(super) fn theme_card(
     s: CardState<'_>,
     t: ThemeCard<'_>,
@@ -396,9 +370,6 @@ pub(super) fn theme_card(
             "card.cover" => {
                 let cw = slots.get(id).map_or(s.width, |sl| sl.w);
                 let (cr, top_only) = plan.cover_corners;
-                // "Cover fit" → "Whole cover": the picture's own box (the
-                // shelf's, `whole_cover.rs`), centred in the cover's place
-                // at the layout's width; else the place itself.
                 let k = if s.width > 0. { cw / s.width } else { 1. };
                 let (bw, bh) = (s.cover_box.0 * k, s.cover_box.1 * k);
                 let whole = (bw - cw).abs() > 0.5 || (bh - cw * aspect).abs() > 0.5;
@@ -455,9 +426,6 @@ pub(super) fn theme_card(
                 let over = slots.get(id).is_some_and(|sl| sl.placed);
                 caption_line(vm).w_full().min_w_0().when(over, |d| d.text_color(theme::white_a(0.8))).into_any_element()
             }),
-            // The app's own hover bar: it slides up along the cover's foot
-            // (where the layout places it) with Play at its right, in the
-            // theme's colours.
             "card.play_overlay" => show_bar_now(&s).then(|| on_play.take()).flatten().map(|on_play| {
                 let (bg, fg, ic, sz, nudge_l): (Hsla, Hsla, Icon, f32, f32) = if vm.playing {
                     let danger = theme::danger();
@@ -603,14 +571,10 @@ fn badge_tag() -> Div {
         .text_color(theme::white_a(0.9))
 }
 
-/// The play bar is up (or on its way down): the band of categories makes
-/// room for it.
 fn show_bar_now(s: &CardState<'_>) -> bool {
     s.pick.is_none() && (s.hovered || s.leaving)
 }
 
-/// The Play button of the hover bar, and the bar's padding and height, px
-/// (as the app's own covers draw them).
 const PLAY_SIZE: f32 = 24.;
 const PLAY_BAR_PAD: f32 = 5.6;
 const PLAY_BAR_H: f32 = PLAY_SIZE + 2. * PLAY_BAR_PAD;
@@ -637,9 +601,6 @@ fn tick_circle(ticked: bool) -> Div {
     }
 }
 
-/// Tags on the top-left of the cover: "Hidden" on a hidden game shown by
-/// "Show hidden games", a star on a favourite (when badges are on),
-/// "Family" on a game the Steam Family shares.
 fn top_badges(hidden: bool, favourite: bool, family: bool) -> Div {
     let tag = || div().flex().items_center().gap(px(3.)).px(px(6.)).py(px(2.)).rounded(px(4.)).bg(theme::black_a(0.62));
     div()
@@ -656,8 +617,6 @@ fn top_badges(hidden: bool, favourite: bool, family: bool) -> Div {
         .when(family, |d| d.child(tag().child(icon(Icon::AccountCircle, px(11.), theme::white_a(0.9))).child(tr!("Family"))))
 }
 
-/// The number of copies on the top-right of the cover of a game owned in
-/// several stores (the selection's tick takes that corner while picking).
 fn copies_badge(copies: usize) -> Div {
     copies_tag(copies).absolute().top(px(6.)).right(px(6.))
 }

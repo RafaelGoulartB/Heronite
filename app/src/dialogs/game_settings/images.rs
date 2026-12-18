@@ -1,7 +1,3 @@
-//! The Images tab: custom cover (of the family the desktop draws, with the
-//! state of the others and "All covers…"), background and logo, web and
-//! screenshot pickers.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;
@@ -22,7 +18,6 @@ use crate::dialogs::{DialogCtx, DialogEvent};
 use crate::theme;
 use crate::ui::controls::{action_button, caption, card, ButtonKind};
 
-/// Width of the background preview inside the drawer card.
 const HERO_W: f32 = 500.;
 
 impl GameSettingsDialog {
@@ -97,7 +92,6 @@ impl GameSettingsDialog {
         .detach();
     }
 
-    /// "Square: cropped · Wide: not kept": the other families of this game.
     fn other_families(&self) -> Option<String> {
         let families = self.families.as_ref()?;
         let desktop = self.desktop_family();
@@ -123,7 +117,6 @@ impl GameSettingsDialog {
         Some(parts.join(" \u{b7} "))
     }
 
-    /// "All covers…": the Covers dialog over the drawer.
     fn open_covers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (ctx, game) = (self.ctx.clone(), self.game.clone());
         let view = cx.new(|cx| CoversDialog::new(ctx, game, None, window, cx));

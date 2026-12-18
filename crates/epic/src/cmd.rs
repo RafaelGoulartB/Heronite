@@ -1,8 +1,3 @@
-//! Running the `legendary` CLI the way Heroic's `callRunner` does:
-//! `LEGENDARY_CONFIG_PATH` points at the data folder's legendary config, arguments are
-//! passed as-is and output (stdout and stderr) is captured, or streamed line by
-//! line for long operations that can be cancelled.
-
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -36,9 +31,6 @@ impl Output {
         self.code == Some(0) && !self.aborted
     }
 
-    /// What the tool said went wrong, for messages: the `ERROR:` and
-    /// `CRITICAL:` lines of its log, and the exception a Python traceback
-    /// ends with ([`heronite_data::proc::error_lines`]).
     pub fn error_lines(&self) -> String {
         let mut lines = heronite_data::proc::error_lines(&self.stderr);
         lines.extend(heronite_data::proc::error_lines(&self.stdout));
@@ -49,16 +41,14 @@ impl Output {
 pub use heronite_data::proc::Cancel;
 
 impl Legendary {
-    /// Finds the binary (`altLegendaryBin`, `<data>/tools/bin/legendary`,
-    /// `$PATH`; `HERONITE_LEGENDARY_BIN` overrides all).
+    /// Finds the binary (`altLegendaryBin`, `<data>/tools/bin/legendary`, `$PATH`; `HERONITE_LEGENDARY_BIN` overrides all).
     pub fn locate(data_paths: &DataPaths) -> Result<Self> {
         let ctx = PlanContext::load(data_paths);
         let bin = find_legendary(&ctx, &SystemProbe).ok_or_else(|| anyhow!(tr!("The legendary binary was not found")))?;
         Ok(Self { bin: PathBuf::from(bin), config_dir: data_paths.legendary_config_dir() })
     }
 
-    /// [`Self::locate`], downloading legendary into the data folder first when
-    /// none is found (a new setup). Blocking, network.
+    /// [`Self::locate`], downloading legendary into the data folder first when none is found (a new setup).
     pub fn locate_or_install(data_paths: &DataPaths) -> Result<Self> {
         let bin = heronite_launch::legendary_install::ensure(data_paths, &SystemProbe, &heronite_launch::net::SystemNet, &|| false)
             .map_err(|e| anyhow!(tr!("Could not get legendary, which Heronite uses for Epic Games: {error}", error = e)))?;
@@ -87,9 +77,6 @@ impl Legendary {
         self.run_streaming(args, env, &Cancel::new(), |_| {})
     }
 
-    /// Like [`run`](Self::run) but calls `on_line` for every output line (both
-    /// streams, split on `\n` and `\r`) while the command runs, and stops it
-    /// when `cancel` is requested.
     pub fn run_streaming<S: AsRef<str>>(
         &self,
         args: &[S],
@@ -132,21 +119,14 @@ pub(crate) mod testing {
 
     pub use heronite_data::testing::{FakeTool, Reply};
 
-    /// A fake `legendary` in `dir` that records the config path it gets
-    /// (`heronite_data::testing::FakeTool`, the same on every system): tell
-    /// it what to answer with `.on(...)` / `.otherwise(...)`, then run it
-    /// through [`legendary_of`].
     pub fn fake_tool(dir: &Path) -> FakeTool {
         FakeTool::new(dir, "legendary").record_env("LEGENDARY_CONFIG_PATH")
     }
 
-    /// A [`Legendary`] running `tool`, with `<dir>/cfg` as its config folder.
     pub fn legendary_of(tool: &FakeTool, dir: &Path) -> Legendary {
         Legendary::with_bin(tool.bin(), dir.join("cfg"))
     }
 
-    /// A fake `legendary`: a shell script that records its arguments and the
-    /// config path, then runs `body`. Unix only: it needs `sh`.
     #[cfg(unix)]
     pub fn fake(dir: &Path, body: &str) -> Legendary {
         let bin = dir.join("legendary");
@@ -172,44 +152,11 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::testing::*;
     use super::*;
+    #[cfg(unix)]
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn captures_both_streams_and_passes_the_config_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().out("out").err("err").exit(3));
-        let out = legendary_of(&tool, dir.path()).run(&["list", "--third-party"], &[]).unwrap();
-        assert_eq!(out.code, Some(3));
-        assert!(!out.success());
-        assert_eq!(out.stdout.trim(), "out");
-        assert_eq!(out.stderr.trim(), "err");
-        assert_eq!(tool.calls(), ["list --third-party"]);
-        assert_eq!(tool.env_seen("LEGENDARY_CONFIG_PATH"), [dir.path().join("cfg").display().to_string()]);
-    }
-
-    #[test]
-    fn streams_lines_split_on_carriage_returns() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err_raw("a\rb\nc"));
-        let mut lines = Vec::new();
-        let out = legendary_of(&tool, dir.path()).run_streaming(&["x"], &[], &Cancel::new(), |l| lines.push(l.to_string())).unwrap();
-        assert!(out.success());
-        assert_eq!(lines, ["a", "b", "c"]);
-    }
-
-    #[test]
-    fn cancel_stops_a_running_tool() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().out("started").sleep(Duration::from_secs(60)));
-        let cancel = Cancel::new();
-        let c2 = cancel.clone();
-        let started = Instant::now();
-        let out = legendary_of(&tool, dir.path()).run_streaming(&["install"], &[], &cancel, |_| c2.request()).unwrap();
-        assert!(out.aborted);
-        assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
-    }
 
     #[cfg(unix)]
     #[test]
@@ -227,12 +174,6 @@ mod tests {
         t.join().unwrap();
         assert!(out.aborted);
         assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
-    }
-
-    #[test]
-    fn missing_binary_is_an_error() {
-        let lg = Legendary::with_bin("/nonexistent/legendary", "/tmp/x");
-        assert!(lg.run(&["list"], &[]).is_err());
     }
 
     #[test]

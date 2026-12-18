@@ -1,6 +1,3 @@
-//! What the buttons of the ReShade section do. Long work goes through
-//! [`SettingsPanel::reshade_op`]; the game's settings keys mirror the result.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;

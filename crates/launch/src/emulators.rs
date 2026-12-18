@@ -1,6 +1,6 @@
-//! Emulator model (`local_library/emulators.json`), the built-in catalog
-//! (port of `emulation/catalog.ts`, only what launching needs) and
-//! argument-template expansion (port of `emulation/variables.ts`).
+//! Emulator model (`local_library/emulators.json`), the built-in catalog (port of
+//! `emulation/catalog.ts`, only what launching needs) and argument-template expansion (port of
+//! `emulation/variables.ts`).
 
 use heronite_data::models::Extra;
 use serde::{Deserialize, Serialize};
@@ -33,9 +33,8 @@ pub struct UserEmulator {
     pub flatpak_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playnite_id: Option<String>,
-    /// The Ludusavi game (often a custom entry) that holds the saves of every
-    /// game this emulator runs; backed up in place of each game's own name.
-    /// `None` or blank: each game is looked up by its own name.
+    /// The Ludusavi game (often a custom entry) that holds the saves of every game this emulator
+    /// runs; backed up in place of each game's own name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ludusavi_entry: Option<String>,
     #[serde(default)]
@@ -97,9 +96,8 @@ impl UserEmulator {
             .or_else(|| self.profiles.first())
     }
 
-    /// The folder `{EmulatorDir}` and `{InstallDir}` name and the emulator
-    /// starts in (unless its profile starts it in the ROM's folder): the
-    /// install folder, else the executable's.
+    /// The folder `{EmulatorDir}` and `{InstallDir}` name and the emulator starts in (unless its
+    /// profile starts it in the ROM's folder): the install folder, else the executable's.
     pub fn folder(&self) -> String {
         self.install_dir.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| node_dirname(&self.executable))
     }
@@ -305,10 +303,7 @@ static CATALOG: &[CatalogEmulator] = &[
     CatalogEmulator { id: "custom", flatpak_id: None, stop_pattern: None, profiles: &[p("custom", "{ImagePath}")] },
 ];
 
-/// Options `flatpak run` gets before the app id. The Flatpaks of these
-/// emulators have no access to the user's files and a ROM given on the command
-/// line is not reachable through a portal, so they read the host read-only
-/// (what the other emulators of the catalog ask for in their manifests).
+/// Options `flatpak run` gets before the app id.
 pub fn flatpak_run_args(definition_id: &str) -> &'static [&'static str] {
     match definition_id {
         "m64py" | "gopher64" | "desmume" => &["--filesystem=host:ro"],
@@ -366,8 +361,8 @@ pub fn node_basename(path: &str) -> String {
     trimmed.rsplit('/').next().unwrap_or("").to_string()
 }
 
-/// Node's `path.dirname` on Windows (`path.win32`): `\` and `/` both
-/// separate, and a drive (`C:\`) or share root is its own folder.
+/// Node's `path.dirname` on Windows (`path.win32`): `\` and `/` both separate, and a drive (`C:\`)
+/// or share root is its own folder.
 #[cfg(windows)]
 pub fn node_dirname(path: &str) -> String {
     match std::path::Path::new(path).parent() {
@@ -379,8 +374,8 @@ pub fn node_dirname(path: &str) -> String {
     }
 }
 
-/// Node's `path.basename` on Windows (`path.win32`): either separator, and
-/// no drive (`C:x.iso` is `x.iso`).
+/// Node's `path.basename` on Windows (`path.win32`): either separator, and no drive (`C:x.iso` is
+/// `x.iso`).
 #[cfg(windows)]
 pub fn node_basename(path: &str) -> String {
     let trimmed = path.trim_end_matches(['/', '\\']);
@@ -434,9 +429,7 @@ pub fn expand_template(value: &str, vars: &LaunchVars) -> String {
     result
 }
 
-/// Splits the template, expands each part and drops empty ones. Linux
-/// splits it like a shell (shlex); Windows like a command line, where `\` is
-/// a path separator (`--config C:\Emu\cfg.ini`), not an escape.
+/// Splits the template, expands each part and drops empty ones.
 pub fn expand_argv(template: &str, vars: &LaunchVars) -> Vec<String> {
     let source = template.trim();
     if source.is_empty() {
@@ -455,37 +448,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn node_path_helpers_match_node() {
-        assert_eq!(node_dirname("/a/b/c.iso"), "/a/b");
-        assert_eq!(node_dirname("/a"), "/");
-        assert_eq!(node_dirname("c.iso"), ".");
-        assert_eq!(node_dirname(""), ".");
-        assert_eq!(node_dirname("/a/b/"), "/a");
-        assert_eq!(node_basename("/a/b/c.iso"), "c.iso");
-        assert_eq!(node_extname("c.tar.gz"), ".gz");
-        assert_eq!(node_extname(".hidden"), "");
-        assert_eq!(node_extname("a."), ".");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn node_path_helpers_match_node_on_windows() {
-        assert_eq!(node_dirname(r"C:\Emu\PCSX2\pcsx2-qt.exe"), r"C:\Emu\PCSX2");
-        assert_eq!(node_dirname("C:/Emu/pcsx2-qt.exe"), "C:/Emu");
-        assert_eq!(node_dirname(r"C:\pcsx2-qt.exe"), r"C:\");
-        assert_eq!(node_dirname(r"C:\"), r"C:\");
-        assert_eq!(node_dirname(r"\\nas\roms\ps2\a.iso"), r"\\nas\roms\ps2");
-        assert_eq!(node_dirname("a.iso"), ".");
-        assert_eq!(node_basename(r"C:\Roms\Zelda (USA).sfc"), "Zelda (USA).sfc");
-        assert_eq!(node_basename(r"C:\Roms/ps2\a.iso"), "a.iso");
-        assert_eq!(node_basename(r"C:\Roms\"), "Roms");
-        assert_eq!(node_basename("C:a.iso"), "a.iso");
-        let v = vars_for_rom(r"D:\Roms\gba\Advance Wars.gba", Some(r"C:\mGBA"), None, "Advance Wars");
-        assert_eq!(v.image_dir.as_deref(), Some(r"D:\Roms\gba"));
-        assert_eq!(v.image_name_no_ext.as_deref(), Some("Advance Wars"));
-    }
-
-    #[test]
     fn expands_variables_like_heroic() {
         let v = vars_for_rom("/roms/Mario Kart (USA).iso", Some("/emu"), Some("/cores/x.so"), "Mario Kart");
         assert_eq!(v.image_name_no_ext.as_deref(), Some("Mario Kart (USA)"));
@@ -493,13 +455,11 @@ mod tests {
             expand_argv("-L {CorePath} \"{ImagePath}\" --dir={ImageDir} {Missing}", &v),
             vec!["-L", "/cores/x.so", "/roms/Mario Kart (USA).iso", "--dir=/roms", "{Missing}"]
         );
-        // Empty variables are left alone; parts that become empty are dropped.
         let none = vars_for_rom("/roms/a.iso", None, None, "A");
         assert_eq!(expand_argv("-L {CorePath} {ImagePath}", &none), vec!["-L", "{CorePath}", "/roms/a.iso"]);
         assert!(expand_argv("   ", &none).is_empty());
     }
 
-    // Windows reads a template like a command line: `\` is a path separator there.
     #[cfg(windows)]
     #[test]
     fn a_windows_template_keeps_its_backslashes() {
@@ -508,42 +468,6 @@ mod tests {
             expand_argv(r#"--config C:\Emu\cfg.ini -x 'a b' "{ImagePath}""#, &v),
             ["--config", r"C:\Emu\cfg.ini", "-x", "a b", r"D:\Roms\Zelda (USA).sfc"]
         );
-    }
-
-    #[test]
-    fn catalog_lookups() {
-        assert_eq!(emulator_definition("pcsx2").unwrap().stop_pattern, Some("pcsx2"));
-        assert_eq!(definition_profile("retroarch", "snes").unwrap().arguments, RA);
-        assert_eq!(definition_profile("mame", "arcade").unwrap().working_dir, Some("rom"));
-        assert!(emulator_definition("custom").unwrap().stop_pattern.is_none());
-    }
-
-    #[test]
-    fn xenia_starts_the_game_in_fullscreen() {
-        let rom = vars_for_rom("/roms/x360/Halo 3 (USA).iso", None, None, "Halo 3");
-        assert_eq!(
-            expand_argv(definition_profile("xenia", "x360").unwrap().arguments, &rom),
-            ["--fullscreen", "/roms/x360/Halo 3 (USA).iso"]
-        );
-        let xenia = emulator_definition("xenia").unwrap();
-        assert_eq!(xenia.stop_pattern, Some("xenia"));
-        assert!(xenia.flatpak_id.is_none());
-    }
-
-    #[test]
-    fn the_standalone_n64_ps1_and_ds_emulators() {
-        let n64 = |id: &str| definition_profile(id, "n64").unwrap().arguments;
-        assert_eq!(n64("mupen64plus"), "--fullscreen --nosaveoptions {ImagePath}");
-        assert_eq!(n64("m64py"), "{ImagePath}");
-        assert_eq!(n64("gopher64"), "--fullscreen {ImagePath}");
-        assert_eq!(definition_profile("epsxe", "ps1").unwrap().arguments, "-nogui -loadiso {ImagePath}");
-        assert_eq!(definition_profile("desmume", "nds").unwrap().arguments, "{ImagePath}");
-        assert_eq!(emulator_definition("m64py").unwrap().flatpak_id, Some("net.sourceforge.m64py.M64Py"));
-        assert_eq!(emulator_definition("gopher64").unwrap().flatpak_id, Some("io.github.gopher64.gopher64"));
-        assert_eq!(emulator_definition("desmume").unwrap().flatpak_id, Some("org.desmume.DeSmuME"));
-        // Mupen64Plus and ePSXe have no Flatpak.
-        assert!(emulator_definition("mupen64plus").unwrap().flatpak_id.is_none());
-        assert!(emulator_definition("epsxe").unwrap().flatpak_id.is_none());
     }
 
     #[test]

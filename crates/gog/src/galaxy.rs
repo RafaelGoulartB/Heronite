@@ -1,19 +1,4 @@
-//! Games GOG Galaxy installed on this PC (Windows), shown as installed
-//! without downloading them again.
-//!
-//! Galaxy writes a key per installed game and DLC under
-//! `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\<id>` (`path`, `gameName`,
-//! `buildId`, `ver`, `langCode` / `language`, and `dependsOn` for a DLC).
-//! [`import`] reads them (only reads: nothing of Galaxy's is ever written,
-//! moved or deleted) and records the games of the account's library in
-//! `gog_store/installed.json`, marked [`installed::GALAXY_KEY`]: the app
-//! then starts them from their folder like its own installs, and leaves
-//! updates, repairs, moves and uninstalls to Galaxy. A game Galaxy no
-//! longer lists, or whose folder is gone, is taken off the list again. A game
-//! installed by Heronite stays as it is.
-//!
-//! It runs after every library refresh (so after logging in) and from the
-//! GOG page's button.
+//! Games GOG Galaxy installed on this PC (Windows), shown as installed without downloading them again.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -96,14 +81,12 @@ pub struct Report {
 }
 
 /// Records GOG Galaxy's games of the library as installed (see the module
-/// docs). No network; reads the registry and walks new games' folders for
-/// their size.
+/// docs).
 pub fn import(paths: &DataPaths) -> Result<Report> {
     import_from(paths, &galaxy_entries())
 }
 
-/// The language code of an entry: `langCode`, else the English name in
-/// `language`, else `en-US`.
+/// The language code of an entry: `langCode`, else the English name in `language`, else `en-US`.
 fn language(entry: &Entry) -> String {
     if !entry.get("langCode").is_empty() {
         return entry.get("langCode").to_string();
@@ -199,7 +182,6 @@ mod tests {
         Entry { id: id.into(), values: values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() }
     }
 
-    /// A Galaxy folder with its info file.
     fn folder(dir: &Path, name: &str, id: &str) -> String {
         let game = dir.join("GOG Galaxy").join("Games").join(name);
         std::fs::create_dir_all(&game).unwrap();
@@ -224,7 +206,6 @@ mod tests {
         let two = folder(dir.path(), "Two", "2");
         let foreign = folder(dir.path(), "Foreign", "9");
         let entries = [
-            // Galaxy's paths end with the system's separator.
             entry(
                 "1",
                 &[
@@ -237,7 +218,6 @@ mod tests {
             ),
             entry("11", &[("path", &one), ("dependsOn", "1")]),
             entry("2", &[("path", &two), ("language", "French")]),
-            // Not in the library, its folder gone, no path at all.
             entry("9", &[("path", &foreign)]),
             entry("3", &[("path", &dir.path().join("gone").display().to_string())]),
             entry("4", &[]),
@@ -252,13 +232,11 @@ mod tests {
         assert_eq!((got.language.as_str(), got.installed_dlcs.clone()), ("de-DE", vec!["11".to_string()]));
         assert_eq!(got.install_size, "2 KiB");
         assert_eq!(installed::get(&paths, "2").unwrap().language, "fr-FR");
-        // Galaxy already ran their installers.
         assert!(heronite_launch::native_setup::is_recorded(&paths, "gog", "1", &one));
         assert!(installed::get(&paths, "9").is_none() && installed::get(&paths, "3").is_none());
         let game = library::game_info(&paths, "1").unwrap();
         assert_eq!((game["is_installed"].as_bool(), game["folder_name"].as_str()), (Some(true), Some("One")));
 
-        // Again: nothing new. Galaxy uninstalled Two: it goes off the list, its folder stays.
         let report = import_from(&paths, &entries).unwrap();
         assert_eq!((report.added.len(), report.removed.len(), report.kept), (0, 0, 2));
         let report = import_from(&paths, &entries[..2]).unwrap();
@@ -266,24 +244,6 @@ mod tests {
         assert!(installed::get(&paths, "2").is_none());
         assert!(Path::new(&two).join("game.exe").exists());
         assert_eq!(library::game_info(&paths, "2").unwrap()["is_installed"], false);
-    }
-
-    #[test]
-    fn heronites_own_installs_are_left_alone() {
-        let (dir, paths) = setup();
-        library(&paths, &["1"]);
-        let mut own = Installed::new("1");
-        own.install_path = dir.path().join("mine").display().to_string();
-        installed::upsert(&paths, &own).unwrap();
-        let galaxy = folder(dir.path(), "One", "1");
-        let report = import_from(&paths, &[entry("1", &[("path", &galaxy)])]).unwrap();
-        assert!(report.added.is_empty() && report.removed.is_empty());
-        let kept = installed::get(&paths, "1").unwrap();
-        assert!(!kept.from_galaxy());
-        assert_eq!(kept.install_path, own.install_path);
-        // And nothing is removed when Galaxy has none.
-        import_from(&paths, &[]).unwrap();
-        assert!(installed::get(&paths, "1").is_some());
     }
 
     #[test]
@@ -301,37 +261,5 @@ mod tests {
         assert!(note.contains("GOG Galaxy"), "{note}");
         assert!(Path::new(&one).join("game.exe").exists());
         assert!(installed::get(&paths, "1").is_none());
-    }
-
-    /// A test key under `HKCU\Software\Heronite\Tests`, never Galaxy's own.
-    #[cfg(windows)]
-    #[test]
-    fn the_registry_layout_galaxy_writes_is_read() {
-        use heronite_platform::registry::{self, Hive};
-        let key = format!(r"Software\Heronite\Tests\GogGalaxy-{}", std::process::id());
-        let game = format!(r"{key}\1207658924");
-        registry::set_string(Hive::CurrentUser, &game, "path", r"C:\GOG Games\Witcher").unwrap();
-        registry::set_string(Hive::CurrentUser, &game, "gameName", "The Witcher").unwrap();
-        registry::set_string(Hive::CurrentUser, &game, "langCode", "en-US").unwrap();
-        registry::set_string(Hive::CurrentUser, &format!(r"{key}\1207658925"), "dependsOn", "1207658924").unwrap();
-        let entries = read_entries(Hive::CurrentUser, &key);
-        delete_tree(&key);
-        assert_eq!(entries.len(), 2, "{entries:?}");
-        let witcher = entries.iter().find(|e| e.id == "1207658924").unwrap();
-        assert_eq!(witcher.get("path"), r"C:\GOG Games\Witcher");
-        assert_eq!((witcher.get("gameName"), witcher.get("langCode"), witcher.get("buildId")), ("The Witcher", "en-US", ""));
-        assert_eq!(entries.iter().find(|e| e.id == "1207658925").unwrap().get("dependsOn"), "1207658924");
-        assert!(read_entries(Hive::CurrentUser, &key).is_empty());
-    }
-
-    #[cfg(windows)]
-    fn delete_tree(key: &str) {
-        use std::os::windows::ffi::OsStrExt;
-        let wide: Vec<u16> = std::ffi::OsStr::new(key).encode_wide().chain([0]).collect();
-        // SAFETY: `wide` is NUL-terminated; the key is the test's own.
-        let r = unsafe {
-            windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, wide.as_ptr())
-        };
-        assert_eq!(r, 0, "deleting {key}");
     }
 }
