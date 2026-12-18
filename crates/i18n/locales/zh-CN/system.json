@@ -91,7 +91,7 @@
   "Remove {title} from favourites": "将 {title} 从收藏中移除",
   "Removing EOS Overlay": "正在移除 EOS 覆盖层",
   "Removing {title} from Steam failed with:\n{error}": "从 Steam 移除 {title} 失败：\n{error}",
-  "Game saves backed up with Ludusavi after you close a game, and the folders a game's Saves tab restores them from.": "关闭游戏后由 Ludusavi 备份的存档，以及游戏“存档”标签页从中还原它们的文件夹。",
+  "Game saves backed up after you close a game, and the folders a game's Saves tab restores them from.": "关闭游戏后备份的存档，以及游戏“存档”标签页从中还原它们的文件夹。",
   "Saving after your game": "游玩结束后保存",
   "Scan ROMs…": "扫描 ROM…",
   "Search the actions of {title}…": "搜索 {title} 的操作…",

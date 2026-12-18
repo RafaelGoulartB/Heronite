@@ -91,7 +91,7 @@
   "Remove {title} from favourites": "{title} aus Favoriten entfernen",
   "Removing EOS Overlay": "EOS Overlay wird entfernt",
   "Removing {title} from Steam failed with:\n{error}": "{title} konnte nicht aus Steam entfernt werden:\n{error}",
-  "Game saves backed up with Ludusavi after you close a game, and the folders a game's Saves tab restores them from.": "Speicherstände, die Ludusavi nach dem Schließen eines Spiels sichert, und die Ordner, aus denen der Tab Speicherstände eines Spiels sie wiederherstellt.",
+  "Game saves backed up after you close a game, and the folders a game's Saves tab restores them from.": "Speicherstände, die nach dem Schließen eines Spiels gesichert werden, und die Ordner, aus denen der Tab Speicherstände eines Spiels sie wiederherstellt.",
   "Saving after your game": "Sicherung nach deinem Spiel",
   "Scan ROMs…": "ROMs scannen…",
   "Search the actions of {title}…": "Aktionen von {title} durchsuchen…",

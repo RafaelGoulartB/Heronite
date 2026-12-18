@@ -91,7 +91,7 @@
   "Remove {title} from favourites": "Убрать «{title}» из избранного",
   "Removing EOS Overlay": "Удаление оверлея EOS",
   "Removing {title} from Steam failed with:\n{error}": "Не удалось удалить «{title}» из Steam:\n{error}",
-  "Game saves backed up with Ludusavi after you close a game, and the folders a game's Saves tab restores them from.": "Резервное копирование сохранений через Ludusavi после выхода из игры и папки для восстановления.",
+  "Game saves backed up after you close a game, and the folders a game's Saves tab restores them from.": "Резервное копирование сохранений после выхода из игры и папки для восстановления.",
   "Saving after your game": "Копирование после закрытия игры",
   "Scan ROMs…": "Сканировать ROM…",
   "Search the actions of {title}…": "Поиск действий для «{title}»…",

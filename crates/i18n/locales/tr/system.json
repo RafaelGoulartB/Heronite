@@ -91,7 +91,7 @@
   "Remove {title} from favourites": "{title} oyununu favorilerden kaldır",
   "Removing EOS Overlay": "EOS Overlay kaldırılıyor",
   "Removing {title} from Steam failed with:\n{error}": "{title} Steam’den kaldırılamadı:\n{error}",
-  "Game saves backed up with Ludusavi after you close a game, and the folders a game's Saves tab restores them from.": "Oyun kapanınca Ludusavi ile yedeklenen kayıtlar ve Kayıtlar sekmesinin geri yükleme için kullandığı klasörler.",
+  "Game saves backed up after you close a game, and the folders a game's Saves tab restores them from.": "Oyun kapanınca yedeklenen kayıtlar ve Kayıtlar sekmesinin geri yükleme için kullandığı klasörler.",
   "Saving after your game": "Oyun sonrası kaydediliyor",
   "Scan ROMs…": "ROM’ları tara…",
   "Search the actions of {title}…": "{title} için işlemleri ara…",

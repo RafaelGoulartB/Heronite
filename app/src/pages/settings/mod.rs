@@ -440,7 +440,6 @@ impl SettingsPage {
             Section::Launchers => launchers::shown(self, cx),
             Section::Replay => replay::shown(self, cx),
             Section::MangoHud => mangohud::shown(self, window, cx),
-            Section::Saves => saves::State::shown(self, window, cx),
             Section::Storage => storage::State::shown(self, cx),
             Section::Mods => mods::shown(cx),
             Section::Backups => backup::shown(self, cx),
@@ -866,8 +865,7 @@ impl SettingsPage {
                     .flex()
                     .flex_col()
                     .child(saves::render(self, window, cx))
-                    // Restoring needs Ludusavi: the card above says how to get it.
-                    .when(!self.saves.missing(), |d| d.child(div().mt(px(12.)).child(saves_restore::render(self, window, cx))))
+                    .child(div().mt(px(12.)).child(saves_restore::render(self, window, cx)))
                     .into_any_element();
                 let body = self.with_cloud_row(Upload::Saves, body, cx);
                 Self::collection_section(body, self.error.clone())
