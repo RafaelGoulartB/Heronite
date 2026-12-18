@@ -14,7 +14,7 @@
 //! the lists for a few days, and the first seconds of the trailers of the
 //! installed games they visit, within the video cache's size. A trailer
 //! streams when played, through ffmpeg (`heronite_media::stream`), at 480p,
-//! with sound on Linux. On Windows, ffmpeg is downloaded into the data folder
+//! with sound on Linux and Windows. On Windows, ffmpeg is downloaded into the data folder
 //! the first time a trailer is played without one
 //! (`heronite_launch::ffmpeg_install`). It stops when its game is no longer focused, when
 //! the section is not drawn (another page, the drawer closed, the section
