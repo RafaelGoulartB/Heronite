@@ -640,12 +640,15 @@ Picks are kept as a smart category's are, across restarts and in the saved
 views (`ui-state.json`: a collection in `smartGroups` as
 `ext:<extension id>.<collection id>`, a filter in `extFilters` as
 `{ "ext:<extension id>.<filter id>": "<value>" }`, `"true"` for a `bool`,
-a sort order in `extSort`, `"listed"` for "As listed"). When the extension
-is turned off, removed or stopped after errors, in safe mode, and when the
+a sort order in `extSort`, `"listed"` for "As listed"). While the
+extension does not run (turned off, stopped after errors, in safe mode or
+while extensions are off for the run), its picks stay saved but apply
+nothing, so the Collection is never filtered by something the user cannot
+see; they apply again once it runs. When it is removed, or its new version
+no longer has the collection, filter, value or sort order, and when the
 user switches one off in Settings → Extensions → the extension → UI &
 Activity (each has a switch there), its picks are dropped, on screen and in
-the saved views, as a deleted smart category's are: the Collection never
-stays filtered by something the user cannot see. Console mode keeps its
+the saved views, as a deleted smart category's are. Console mode keeps its
 `console_shelves` and shows none of these.
 
 The extension learns nothing from them: it is not told when the user picks

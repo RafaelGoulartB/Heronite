@@ -22,6 +22,7 @@ mod epic;
 mod ext_game_flows;
 mod ext_glue;
 mod ext_keys;
+mod ext_picks;
 mod ext_views;
 mod extras;
 mod family_art;
@@ -186,8 +187,12 @@ pub struct CollectionView {
     /// gathered (`ext_views.rs`), and what from.
     ext_views: std::rc::Rc<ext_views::ExtViews>,
     ext_views_from: ext_views::BuiltFrom,
-    /// The installed extensions were read when they were last gathered.
-    ext_settled: bool,
+    /// What the installed extensions contribute, for keeping the user's
+    /// picks of it (`ext_picks.rs`); `None` while extensions are off for the
+    /// run or still being read: no pick is dropped then.
+    ext_contributed: Option<ext_picks::Contributed>,
+    /// A fingerprint of what [`Self::ext_contributed`] was read from.
+    ext_picks_from: Option<u64>,
     /// Dates added, sizes and systems the extra sorts and groups read (`organize.rs`).
     game_extras: Arc<heronite_data::organize::GameExtras>,
     /// The actions users added to their games, by game key, loaded with the library.
@@ -444,7 +449,8 @@ impl CollectionView {
             group_members: Default::default(),
             ext_views: Default::default(),
             ext_views_from: Default::default(),
-            ext_settled: false,
+            ext_contributed: None,
+            ext_picks_from: None,
             game_extras: Default::default(),
             user_actions: Default::default(),
             last_play_choice: HashMap::new(),

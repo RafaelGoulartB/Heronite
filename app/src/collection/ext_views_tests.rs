@@ -9,7 +9,7 @@ use heronite_ext::manifest::Manifest;
 use heronite_ext::{ExtDataStore, ExtSnapshot};
 use serde_json::json;
 
-use super::{build, prune_picks, title_case, ExtOrder, ExtViews};
+use super::{build, title_case, ExtOrder, ExtViews};
 use crate::ui::hui::{contribution_slot, Contribution};
 
 const EXT: &str = "capability-test";
@@ -270,31 +270,7 @@ fn a_sort_order_puts_the_games_without_a_value_last_both_ways() {
 }
 
 #[test]
-fn the_picks_of_an_extension_that_is_gone_are_dropped() {
-    let data = library_views();
-    let mut ui = UiState::default();
-    ui.toggle_smart_group(&id(Contribution::Collection, "plan"));
-    ui.toggle_smart_group("g1");
-    ui.set_ext_filter(&id(Contribution::Filter, "handheld"), Some("verified"));
-    ui.set_ext_filter(&id(Contribution::Filter, "deal"), Some("a text no game has now"));
-    ui.ext_sort = Some(id(Contribution::Sort, "hours"));
-    assert!(!prune_picks(&mut ui.clone(), &views_of(&data)), "it runs: everything stays");
-
-    ui.set_ext_filter(&id(Contribution::Filter, "coop"), Some("maybe"));
-    let mut kept = ui.clone();
-    assert!(prune_picks(&mut kept, &views_of(&data)), "a value a switch does not have goes");
-    assert!(!kept.ext_filters.contains_key(&id(Contribution::Filter, "coop")));
-    assert!(kept.ext_filters.contains_key(&id(Contribution::Filter, "deal")), "a status's texts change as it publishes");
-
-    // Off, removed, stopped or safe mode: it is not among the running ones.
-    let gone = build(&[], &data.1, &BTreeMap::new(), &|_| true, &ExtViews::default());
-    assert!(prune_picks(&mut ui, &gone));
-    assert_eq!(ui.smart_groups.iter().collect::<Vec<_>>(), ["g1"], "a smart group is not the extension's to drop");
-    assert!(ui.ext_filters.is_empty() && ui.ext_sort.is_none());
-}
-
-#[test]
-fn what_the_user_switched_off_is_not_offered_and_its_pick_goes() {
+fn what_the_user_switched_off_is_not_offered() {
     let (manifests, snapshot) = library_views();
     let plan = id(Contribution::Collection, "plan");
     let hours = id(Contribution::Sort, "hours");
@@ -313,8 +289,7 @@ fn what_the_user_switched_off_is_not_offered_and_its_pick_goes() {
     let mut ui = UiState::default();
     ui.toggle_smart_group(&plan);
     ui.ext_sort = Some(hours);
-    assert!(prune_picks(&mut ui, &views));
-    assert!(ui.smart_groups.is_empty() && ui.ext_sort.is_none());
+    assert!(views.narrowing(&plan).is_none() && views.order(&ui).is_none(), "its pick applies nothing");
 }
 
 #[test]

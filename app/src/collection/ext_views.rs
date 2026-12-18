@@ -12,10 +12,9 @@
 //!
 //! The picks are kept in the UI state as a smart group's are: a collection in
 //! `smart_groups` (`ext:<extension id>.<collection id>`), a filter's value in
-//! `ext_filters`, a sort order in `ext_sort`. Once the installed extensions
-//! are read, the picks of one that is gone (off, removed, stopped after
-//! errors, safe mode) or switched off in Settings are dropped, on screen and
-//! in the saved views, as a deleted smart group's are.
+//! `ext_filters`, a sort order in `ext_sort`. A pick of what is not gathered
+//! here (its extension does not run) applies nothing; which picks stay saved
+//! is `ext_picks.rs`'s.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -100,9 +99,6 @@ pub(super) struct Filter {
     /// In the order offered: an enum's `values`, a status's texts as
     /// published (sorted).
     pub choices: Vec<FilterChoice>,
-    /// The values are the manifest's (a switch, an enum): another one is
-    /// dropped from the saved filters.
-    fixed: bool,
 }
 
 impl Filter {
@@ -114,11 +110,6 @@ impl Filter {
     /// The game `key` passes the filter set to `value`.
     pub fn keeps(&self, key: &str, value: &str) -> bool {
         self.values.get(key).is_some_and(|v| v == value)
-    }
-
-    /// `value` may stay picked.
-    fn knows(&self, value: &str) -> bool {
-        !self.fixed || self.choices.iter().any(|c| c.value == value)
     }
 
     /// How a pick of `value` reads in a chip or the palette: the label of a
@@ -385,7 +376,6 @@ pub(super) fn build(
                 switch,
                 values,
                 choices,
-                fixed: key.kind != DataType::Status,
             };
             filters.push((id, filter));
         }
@@ -424,16 +414,6 @@ fn switched_on<T>(prefs: &BTreeMap<String, ExtSlotPrefs>, kind: Contribution, it
     hui::slots::apply_prefs(prefs.get(slot), items).into_iter().map(|(_, item)| item).collect()
 }
 
-/// Drops from `ui` (and its saved views) the extensions' picks `views` do
-/// not have: a collection, a filter or a value of it, a sort order. True when
-/// one went.
-pub(super) fn prune_picks(ui: &mut UiState, views: &ExtViews) -> bool {
-    let collections = ui.prune_smart_groups(|id| !is_ext_id(id) || views.collection(id).is_some());
-    let rest =
-        ui.prune_ext(|id, value| views.filter(id).is_some_and(|f| f.knows(value)), |id| id == EXT_SORT_LISTED || views.sort(id).is_some());
-    collections || rest
-}
-
 /// What [`ExtViews`] were last gathered from.
 #[derive(Default, PartialEq, Eq)]
 pub(super) struct BuiltFrom {
@@ -441,40 +421,29 @@ pub(super) struct BuiltFrom {
     manifests: Vec<usize>,
     prefs: u64,
     library: usize,
-    settled: bool,
 }
 
 impl CollectionView {
     /// Gathers [`ExtViews`] again when what they read changed (one check a
-    /// frame, from `render`), drops the picks of what is gone once the
-    /// installed extensions are read, and lists the games again when an
-    /// extension's pick is on.
+    /// frame, from `render`), and lists the games again when an extension's
+    /// pick is on; then drops the picks of what is gone (`ext_picks.rs`).
     pub(super) fn sync_ext_views(&mut self, cx: &mut Context<Self>) {
+        self.sync_ext_picks(cx);
         let snapshot = hui::cached_snapshot();
         let manifests = hui::cached_manifests();
-        // Until the installed extensions are read, none of them runs yet:
-        // nothing the user picked of theirs is dropped.
-        let settled = crate::services::extensions::extensions_started(cx).is_some_and(|s| !s.read(cx).loading());
         let from = BuiltFrom {
             epoch: snapshot.epoch,
             manifests: manifests.iter().map(|m| Arc::as_ptr(m) as usize).collect(),
             prefs: hui::slots::generation(),
             library: self.lib.as_ref().map_or(0, |l| Arc::as_ptr(l) as usize),
-            settled,
         };
         if from == self.ext_views_from {
             return;
         }
         self.ext_views_from = from;
-        self.ext_settled = settled;
         let lib = self.lib.clone();
         let in_library = |key: &str| lib.as_ref().is_some_and(|l| l.get(key).is_some());
         self.ext_views = Rc::new(build(&manifests, &snapshot, &hui::slots::prefs(), &in_library, &self.ext_views));
-        if self.prune_ext_picks() {
-            // Not written from `render`: saved shortly after.
-            self.ui_focus_dirty = true;
-            self.schedule_ui_save(cx);
-        }
         if self.ext_picked() {
             self.refresh_groups();
         }
@@ -483,24 +452,6 @@ impl CollectionView {
     /// An extension's collection, filter or sort order is picked.
     fn ext_picked(&self) -> bool {
         self.ui.smart_groups.iter().any(|id| is_ext_id(id)) || !self.ui.ext_filters.is_empty() || self.ui.ext_sort.is_some()
-    }
-
-    /// Drops the picks of what the running extensions no longer offer (gone,
-    /// or switched off), on screen and in the saved views; nothing until the
-    /// installed extensions are read. True when one went.
-    fn prune_ext_picks(&mut self) -> bool {
-        self.ext_settled && prune_picks(&mut self.ui, &self.ext_views)
-    }
-
-    /// The smart group (or extension's collection) `id` may stay picked:
-    /// one that exists, or an extension's while the installed extensions are
-    /// still being read.
-    pub(super) fn keeps_group_pick(&self, id: &str) -> bool {
-        if is_ext_id(id) {
-            !self.ext_settled || self.ext_views.collection(id).is_some()
-        } else {
-            self.smart_groups.get(id).is_some()
-        }
     }
 
     /// `g` passes every extension's filter that is on; one that does not
