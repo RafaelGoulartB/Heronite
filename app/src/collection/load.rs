@@ -130,15 +130,13 @@ impl CollectionView {
         self.grey_uninstalled = s.grey_uninstalled_games && !s.all_tiles_in_color;
         self.set_card_shape(s.cover_aspect);
         // Textures are keyed by game, not by image: a game whose art changed
-        // (custom cover/background, metadata) must load it again. Only the
-        // keys currently tracked in `ImageStore` need to be checked.
+        // (custom cover/background, metadata) must load it again. The chains
+        // are computed on demand, so the old library cannot tell what a
+        // texture was loaded from (a reset custom cover's file is already
+        // gone): each texture compares at its next request instead.
         let lib = Arc::new(l.lib);
-        let next_art = ArtChains::new(lib.clone());
-        let stale = self.art.stale_prefixes(&next_art, self.images.tracked_ids());
-        if !stale.is_empty() {
-            self.images.invalidate(&stale);
-        }
-        self.art = next_art;
+        self.images.recheck_sources();
+        self.art = ArtChains::new(lib.clone());
         self.wiki = Arc::new(l.wiki);
         self.categories = l.categories;
         self.smart_groups = l.smart_groups;
