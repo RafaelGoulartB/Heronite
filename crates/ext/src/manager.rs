@@ -252,18 +252,25 @@ impl ExtManager {
     /// extensions into the broker, data store, scheduler, and supervisor.
     pub fn load_installed(&self, revoked: &[RevokedEntry]) -> Vec<(String, Result<(), ExtError>)> {
         self.store.recover();
+        self.register_listed(&self.store.list(revoked))
+    }
+
+    /// Registers the enabled extensions of `listed` (what [`ExtStore::list`]
+    /// read, after [`ExtStore::recover`]), so a caller that also shows them
+    /// reads each package once.
+    pub fn register_listed(&self, listed: &[(String, Result<Installed, ExtError>)]) -> Vec<(String, Result<(), ExtError>)> {
         let mut results = Vec::new();
-        for (id, loaded) in self.store.list(revoked) {
+        for (id, loaded) in listed {
             // A folder being worked on (`register_dev`) wins over the installed copy.
-            if self.is_dev(&id) {
+            if self.is_dev(id) {
                 continue;
             }
             match loaded {
                 Ok(inst) if inst.record.enabled && inst.record.stopped_reason.is_none() => {
-                    results.push((id, self.register_installed(&inst)));
+                    results.push((id.clone(), self.register_installed(inst)));
                 }
-                Ok(_) => results.push((id, Ok(()))),
-                Err(e) => results.push((id, Err(e))),
+                Ok(_) => results.push((id.clone(), Ok(()))),
+                Err(e) => results.push((id.clone(), Err(e.clone()))),
             }
         }
         results

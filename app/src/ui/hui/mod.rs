@@ -140,9 +140,7 @@ pub fn eval_ext_when(expr: &str, ext_id: &str, ext_data: Option<&ExtThemeData>, 
     if trimmed.is_empty() {
         return true;
     }
-    let normalized = normalize_ext_expr(trimmed, ext_id);
-    let Ok(parsed) = WhenExpr::parse(&normalized, &[]) else {
-        report_bad_when(expr, ext_id);
+    let Some(parsed) = parsed_ext_when(trimmed, ext_id, expr) else {
         return false;
     };
     let options = BTreeMap::new();
@@ -152,6 +150,39 @@ pub fn eval_ext_when(expr: &str, ext_id: &str, ext_data: Option<&ExtThemeData>, 
     ctx.game_playing = game.playing;
     ctx.game_favourite = game.favourite;
     parsed.eval(&ctx)
+}
+
+/// The expressions parsed so far, by extension and trimmed text (`None`: it
+/// does not parse). Read on every render of the header, menus and pages.
+type WhenCache = std::collections::HashMap<String, std::collections::HashMap<String, Option<Arc<WhenExpr>>>>;
+
+/// Past this many expressions the cache starts again; manifests hold a few
+/// dozen each.
+const WHEN_CACHE_MAX: usize = 512;
+
+static WHEN_CACHE: Mutex<Option<(WhenCache, usize)>> = Mutex::new(None);
+
+/// `trimmed` (the non-empty `expr` trimmed) of `ext_id` parsed, once per
+/// distinct expression; `None` when it does not parse, said in the log the
+/// first time.
+fn parsed_ext_when(trimmed: &str, ext_id: &str, expr: &str) -> Option<Arc<WhenExpr>> {
+    if let Some(hit) = WHEN_CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|(c, _)| c.get(ext_id)?.get(trimmed)) {
+        return hit.clone();
+    }
+    let parsed = WhenExpr::parse(&normalize_ext_expr(trimmed, ext_id), &[]).ok().map(Arc::new);
+    if parsed.is_none() {
+        report_bad_when(expr, ext_id);
+    }
+    let mut guard = WHEN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let (cache, len) = guard.get_or_insert_with(Default::default);
+    if *len >= WHEN_CACHE_MAX {
+        cache.clear();
+        *len = 0;
+    }
+    if cache.entry(ext_id.to_owned()).or_default().insert(trimmed.to_owned(), parsed.clone()).is_none() {
+        *len += 1;
+    }
+    parsed
 }
 
 /// Says once per expression that it does not parse (it hides what it guards).
@@ -341,5 +372,84 @@ pub fn surface_title<'a>(surface: &'a HuiSurface, fallback: &'a str) -> &'a str 
             title.as_str()
         }
         _ => fallback,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use heronite_themes::layout::{EvalCtx, WhenExpr};
+    use heronite_themes::ExtThemeData;
+
+    use super::{eval_ext_when, normalize_ext_expr, ExtWhenGame, WHEN_CACHE, WHEN_CACHE_MAX};
+
+    fn data(ready: bool) -> ExtThemeData {
+        ExtThemeData {
+            installed: BTreeSet::from(["a".to_owned(), "b".to_owned()]),
+            global: BTreeMap::from([("a.ready".to_owned(), serde_json::json!(ready)), ("a.count".to_owned(), serde_json::json!(3))]),
+            ..ExtThemeData::default()
+        }
+    }
+
+    /// What `eval_ext_when` gives, parsing every time.
+    fn uncached(expr: &str, ext_id: &str, ext_data: Option<&ExtThemeData>, game: ExtWhenGame) -> bool {
+        let trimmed = expr.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        let Ok(parsed) = WhenExpr::parse(&normalize_ext_expr(trimmed, ext_id), &[]) else { return false };
+        let options = BTreeMap::new();
+        let mut ctx = EvalCtx::new(&options).with_ext(ext_data);
+        ctx.game_selected = game.selected;
+        ctx.game_installed = game.installed;
+        ctx.game_playing = game.playing;
+        ctx.game_favourite = game.favourite;
+        parsed.eval(&ctx)
+    }
+
+    #[test]
+    fn a_cached_expression_evaluates_as_a_fresh_parse_does() {
+        let game = ExtWhenGame { selected: true, installed: false, playing: true, favourite: false };
+        for expr in
+            ["", "  ", "data.ready", " !ready ", "data.count > 2", "game.playing && !game.installed", "true", "((", "a ==", "ready ||"]
+        {
+            for d in [None, Some(&data(true)), Some(&data(false))] {
+                for ext in ["a", "b"] {
+                    let want = uncached(expr, ext, d, game);
+                    assert_eq!(eval_ext_when(expr, ext, d, game), want, "{expr:?} of {ext}, first");
+                    assert_eq!(eval_ext_when(expr, ext, d, game), want, "{expr:?} of {ext}, cached");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_cache_keeps_the_expression_not_its_value() {
+        let game = ExtWhenGame::default();
+        assert!(eval_ext_when("data.ready", "a", Some(&data(true)), game));
+        assert!(!eval_ext_when("data.ready", "a", Some(&data(false)), game), "new data, new value");
+        assert!(!eval_ext_when("data.ready", "b", Some(&data(true)), game), "another extension's own data");
+        assert!(eval_ext_when("game.selected", "a", None, ExtWhenGame { selected: true, ..game }));
+        assert!(!eval_ext_when("game.selected", "a", None, game));
+    }
+
+    #[test]
+    fn an_expression_that_does_not_parse_is_kept_as_such_and_the_cache_stays_small() {
+        assert!(!eval_ext_when("data.ready ==", "bad-one", Some(&data(true)), ExtWhenGame::default()));
+        let cached =
+            |expr: &str| WHEN_CACHE.lock().unwrap().as_ref().and_then(|(c, _)| c.get("bad-one")?.get(expr).cloned()).map(|p| p.is_some());
+        // Another test may have started the cache again meanwhile.
+        assert_ne!(cached("data.ready =="), Some(true));
+        assert!(!eval_ext_when("data.ready ==", "bad-one", Some(&data(true)), ExtWhenGame::default()));
+
+        for i in 0..WHEN_CACHE_MAX * 2 {
+            eval_ext_when(&format!("data.count > {i}"), "many", Some(&data(true)), ExtWhenGame::default());
+        }
+        let len = WHEN_CACHE.lock().unwrap().as_ref().map_or(0, |(c, len)| {
+            assert_eq!(*len, c.values().map(|m| m.len()).sum::<usize>());
+            *len
+        });
+        assert!(len <= WHEN_CACHE_MAX, "{len}");
     }
 }

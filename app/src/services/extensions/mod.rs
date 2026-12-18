@@ -239,6 +239,9 @@ pub struct InstalledExtSummary {
     pub id: String,
     /// `None` when its folder does not read (see [`Self::error`]).
     pub manifest: Option<Arc<Manifest>>,
+    /// The manifest as written, with its translations: what [`Self::manifest`]
+    /// is made from in the interface's language.
+    pub source: Option<Arc<Manifest>>,
     pub record: Option<InstallRecord>,
     /// Why it cannot run (damaged, changed on disk, revoked).
     pub error: Option<String>,
@@ -326,12 +329,31 @@ pub fn extensions_started(cx: &App) -> Option<Entity<ExtensionsService>> {
     cx.try_global::<ExtensionsGlobal>().map(|g| g.0.clone())
 }
 
-/// The interface's language changed: the extensions are read again, so
-/// what the interface draws from their manifests follows it
-/// ([`heronite_ext::Manifest::localized`]).
+/// The interface's language changed: the installed extensions' manifests,
+/// in memory, give their texts in it, so what the interface draws from them
+/// follows it ([`heronite_ext::Manifest::localized`]). A read on its way
+/// translates its list when it ends.
 pub fn on_language_changed(cx: &mut App) {
     if let Some(service) = extensions_started(cx) {
-        service.update(cx, |s, cx| s.refresh_installed(cx));
+        service.update(cx, |s, cx| {
+            if s.manager.is_none() {
+                return;
+            }
+            s.installed = data::relocalized(std::mem::take(&mut s.installed), heronite_i18n::current().code());
+            s.installed_changed(cx);
+            cx.emit(ExtensionsEvent::Changed);
+            cx.notify();
+        });
+    }
+}
+
+/// `installed`, read in `language`, in the interface's language of now.
+fn in_current_language(installed: Vec<InstalledExtSummary>, language: &str) -> Vec<InstalledExtSummary> {
+    let now = heronite_i18n::current().code();
+    if language == now {
+        installed
+    } else {
+        data::relocalized(installed, now)
     }
 }
 
@@ -526,6 +548,7 @@ impl ExtensionsService {
         });
         self.loading = true;
         let (lists, data, loader) = (self.lists.clone(), self.data_paths.clone(), manager.clone());
+        let started = std::time::Instant::now();
         cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_spawn({
@@ -534,19 +557,24 @@ impl ExtensionsService {
                         let revoked = lists.cached_revocations(&data);
                         // The folders being worked on first: the installed copy of the same id stays off.
                         let (dev, dev_problems) = dev::register_all(&manager, &dev::folders());
-                        for (id, outcome) in manager.load_installed(&revoked) {
+                        // Each package read and checked once: registered, then shown.
+                        manager.store().recover();
+                        let listed = manager.store().list(&revoked);
+                        for (id, outcome) in manager.register_listed(&listed) {
                             if let Err(e) = outcome {
                                 log::warn!("extension {id} was not started: {e}");
                             }
                         }
-                        let installed = data::summaries(&manager, &revoked);
-                        (revoked, installed, dev, dev_problems)
+                        let language = heronite_i18n::current().code();
+                        let installed = data::summaries(&manager, listed, language);
+                        (revoked, installed, language, dev, dev_problems)
                     }
                 })
                 .await;
             this.update(cx, |s, cx| {
-                let (revoked, installed, dev, dev_problems) = loaded;
-                log::info!("general extensions: {} installed", installed.len());
+                let (revoked, installed, language, dev, dev_problems) = loaded;
+                log::info!("general extensions: {} installed in {} ms", installed.len(), started.elapsed().as_millis());
+                let installed = in_current_language(installed, language);
                 for (id, dir) in dev {
                     s.watch_dev(id, dir, cx);
                 }
@@ -729,12 +757,17 @@ impl ExtensionsService {
         let generation = self.generation;
         let revoked = self.revoked.clone();
         cx.spawn(async move |this, cx| {
-            let installed = cx.background_spawn(async move { data::summaries(&manager, &revoked) }).await;
+            let (installed, language) = cx
+                .background_spawn(async move {
+                    let language = heronite_i18n::current().code();
+                    (data::summaries(&manager, manager.store().list(&revoked), language), language)
+                })
+                .await;
             this.update(cx, |s, cx| {
                 if s.generation != generation {
                     return;
                 }
-                s.installed = installed;
+                s.installed = in_current_language(installed, language);
                 s.installed_changed(cx);
                 cx.emit(ExtensionsEvent::Changed);
                 cx.notify();

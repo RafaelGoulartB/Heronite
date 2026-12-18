@@ -21,7 +21,7 @@ use heronite_data::ui_state::ExtSlotPrefs;
 use heronite_ext::manifest::Manifest;
 use heronite_ext::ExtSnapshot;
 use heronite_package::ui_parts::Route;
-use heronite_themes::ExtThemeData;
+use heronite_themes::{ExtThemeData, ResolvedTheme};
 
 use super::CollectionView;
 use crate::icons::Icon;
@@ -121,18 +121,79 @@ pub(super) fn plan(
     out
 }
 
-/// The tabs of the moment, from what the theme and the extensions ask.
+/// Everything [`current`] reads, compared by identity: the `Arc`s are held so
+/// a pointer is never reused while it is a key.
+struct TabsKey {
+    theme: Option<Arc<ResolvedTheme>>,
+    /// The running extensions (what [`Page::available`] reads too).
+    manifests: Vec<Arc<Manifest>>,
+    /// The published global values and the epoch of their last change (or of
+    /// the installed extensions'), what a tab's `when` reads.
+    global: Arc<BTreeMap<String, serde_json::Value>>,
+    global_epoch: u64,
+    prefs: u64,
+    hidden: Hidden,
+    /// The language of the pages' titles.
+    lang: heronite_i18n::Lang,
+}
+
+impl PartialEq for TabsKey {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.theme, &other.theme) {
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b) => {}
+            (None, None) => {}
+            _ => return false,
+        }
+        self.manifests.len() == other.manifests.len()
+            && self.manifests.iter().zip(&other.manifests).all(|(a, b)| Arc::ptr_eq(a, b))
+            && Arc::ptr_eq(&self.global, &other.global)
+            && (self.global_epoch, self.prefs, self.hidden, self.lang) == (other.global_epoch, other.prefs, other.hidden, other.lang)
+    }
+}
+
+/// The last value computed and what it was computed from.
+struct Memo<K, V>(Option<(K, V)>);
+
+impl<K: PartialEq, V: Clone> Memo<K, V> {
+    /// The value of `key`: the last one when `key` did not change, else `compute`'s.
+    fn get(&mut self, key: K, compute: impl FnOnce(&K) -> V) -> V {
+        match &self.0 {
+            Some((k, v)) if *k == key => v.clone(),
+            _ => {
+                let v = compute(&key);
+                self.0 = Some((key, v.clone()));
+                v
+            }
+        }
+    }
+}
+
+/// The tabs of the moment, from what the theme and the extensions ask;
+/// worked out again only when one of those changed (the header asks on every
+/// draw).
 pub(super) fn current() -> Vec<Tab> {
-    let theme = crate::theme::pack::active();
-    let theme_tabs = theme.as_ref().map_or(&[][..], |t| &t.interface.tabs[..]);
-    plan(
-        theme_tabs,
-        &hui::cached_manifests(),
-        &hui::cached_snapshot(),
-        &hui::slots::prefs(),
-        crate::ui::hidden_parts::now(),
-        Page::available,
-    )
+    thread_local! {
+        static LAST: std::cell::RefCell<Memo<TabsKey, Vec<Tab>>> = const { std::cell::RefCell::new(Memo(None)) };
+    }
+    // The key is read before what it stands for: a change in between makes
+    // the next call compute again.
+    let prefs = hui::slots::generation();
+    let snapshot = hui::cached_snapshot();
+    let key = TabsKey {
+        theme: crate::theme::pack::active(),
+        manifests: hui::cached_manifests(),
+        global: snapshot.global.clone(),
+        global_epoch: snapshot.global_epoch,
+        prefs,
+        hidden: crate::ui::hidden_parts::now(),
+        lang: heronite_i18n::current(),
+    };
+    LAST.with(|last| {
+        last.borrow_mut().get(key, |key| {
+            let theme_tabs = key.theme.as_ref().map_or(&[][..], |t| &t.interface.tabs[..]);
+            plan(theme_tabs, &key.manifests, &snapshot, &hui::slots::prefs(), key.hidden, Page::available)
+        })
+    })
 }
 
 /// How many tabs of `widths`, from the first, fit in a strip of `room`:
@@ -325,7 +386,7 @@ mod tests {
     use heronite_ext::ExtSnapshot;
     use heronite_package::ui_parts::Route;
 
-    use super::{fit, plan, strip_width, Tab};
+    use super::{fit, plan, strip_width, Memo, Tab, TabsKey};
     use crate::pages::Page;
     use crate::ui::hidden_parts::Hidden;
     use crate::ui::hui::{contribution_slot, Contribution};
@@ -431,6 +492,66 @@ mod tests {
         let Page::Ext(p) = tabs[1].page else { panic!("{:?}", tabs[1].page) };
         assert_eq!(p.ids(), Some(("top-bar".to_owned(), "board".to_owned())));
         assert_eq!(tabs[1].label, "Board");
+    }
+
+    fn key(manifests: &[Arc<Manifest>], snapshot: &ExtSnapshot) -> TabsKey {
+        TabsKey {
+            theme: None,
+            manifests: manifests.to_vec(),
+            global: snapshot.global.clone(),
+            global_epoch: snapshot.global_epoch,
+            prefs: 0,
+            hidden: Hidden::default(),
+            lang: heronite_i18n::Lang::En,
+        }
+    }
+
+    #[test]
+    fn the_tabs_are_worked_out_again_only_when_what_they_come_from_changes() {
+        let m = vec![manifest("top-bar", &tab("dl", "downloads", "when = \"data.ready\""))];
+        let mut ready = ExtSnapshot::default();
+        ready.installed_ids.insert("top-bar".into());
+        Arc::make_mut(&mut ready.global).insert("top-bar.ready".into(), serde_json::json!(true));
+        ready.global_epoch = 1;
+        let mut memo = Memo(None);
+        let mut runs = 0;
+        let mut tabs = |memo: &mut Memo<TabsKey, Vec<Tab>>, k: TabsKey, s: &ExtSnapshot| {
+            memo.get(k, |k| {
+                runs += 1;
+                plan(&[], &k.manifests, s, &none(), k.hidden, everywhere)
+            })
+        };
+
+        let first = tabs(&mut memo, key(&m, &ready), &ready);
+        assert_eq!(first, plan(&[], &m, &ready, &none(), Hidden::default(), everywhere), "as worked out each time");
+        assert_eq!(pages(&first), [Page::Collection, Page::Downloads]);
+        assert_eq!(tabs(&mut memo, key(&m, &ready), &ready), first);
+
+        let mut off = ready.clone();
+        Arc::make_mut(&mut off.global).insert("top-bar.ready".into(), serde_json::json!(false));
+        off.global_epoch = 2;
+        assert!(tabs(&mut memo, key(&m, &off), &off).is_empty(), "new data, new tabs");
+
+        let hidden = Hidden::of(&[heronite_package::ui_parts::UiPart::NavDownloads]);
+        assert_eq!(tabs(&mut memo, key(&m, &ready), &ready), first);
+        assert!(tabs(&mut memo, TabsKey { hidden, ..key(&m, &ready) }, &ready).is_empty(), "a part hidden since");
+        drop(tabs);
+        assert_eq!(runs, 4);
+    }
+
+    #[test]
+    fn the_key_of_the_tabs_compares_what_it_holds_by_identity() {
+        let m = vec![manifest("aa", "")];
+        let s = ExtSnapshot::default();
+        assert!(key(&m, &s) == key(&m, &s));
+        assert!(key(&m, &s) != key(&[manifest("aa", "")], &s), "a manifest read again");
+        assert!(key(&m, &s) != key(&[], &s));
+        let mut other = s.clone();
+        other.global = Arc::new(BTreeMap::new());
+        assert!(key(&m, &s) != key(&m, &other), "other published values");
+        assert!(key(&m, &s) != TabsKey { global_epoch: 9, ..key(&m, &s) });
+        assert!(key(&m, &s) != TabsKey { prefs: 1, ..key(&m, &s) }, "the user's switches");
+        assert!(key(&m, &s) != TabsKey { lang: heronite_i18n::Lang::PtBr, ..key(&m, &s) }, "the pages' titles");
     }
 
     #[test]

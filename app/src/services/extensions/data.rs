@@ -4,7 +4,6 @@ use std::sync::{Arc, RwLock};
 
 use heronite_ext::supervisor::ExtStatus;
 use heronite_ext::{ExtDataStore, ExtManager, ExtSnapshot};
-use heronite_package::revocation::RevokedEntry;
 use heronite_themes::ExtThemeData;
 
 use super::InstalledExtSummary;
@@ -86,11 +85,14 @@ pub(super) fn registered_ids(manager: &ExtManager) -> Vec<String> {
     manager.snapshot().installed_ids.iter().cloned().collect()
 }
 
-/// Every installed extension, as read from disk now. Blocking.
-pub(super) fn summaries(manager: &ExtManager, revoked: &[RevokedEntry]) -> Vec<InstalledExtSummary> {
-    let mut out: Vec<InstalledExtSummary> = manager
-        .store()
-        .list(revoked)
+/// Every installed extension of `listed` (what [`heronite_ext::ExtStore::list`]
+/// read), with its texts in `language`. Blocking.
+pub(super) fn summaries(
+    manager: &ExtManager,
+    listed: Vec<(String, Result<heronite_ext::store::Installed, heronite_ext::ExtError>)>,
+    language: &str,
+) -> Vec<InstalledExtSummary> {
+    let mut out: Vec<InstalledExtSummary> = listed
         .into_iter()
         .map(|(id, loaded)| {
             let record = manager.store().read_record(&id);
@@ -103,12 +105,12 @@ pub(super) fn summaries(manager: &ExtManager, revoked: &[RevokedEntry]) -> Vec<I
                 });
             match loaded {
                 Ok(installed) => {
-                    let m = installed.package.manifest;
-                    shown_summary(id, &m, installed.record, status, stats, grants_count, heronite_i18n::current().code())
+                    shown_summary(id, Arc::new(installed.package.manifest), installed.record, status, stats, grants_count, language)
                 }
                 Err(e) => InstalledExtSummary {
                     id,
                     manifest: None,
+                    source: None,
                     record,
                     error: Some(e.to_string()),
                     status,
@@ -125,14 +127,29 @@ pub(super) fn summaries(manager: &ExtManager, revoked: &[RevokedEntry]) -> Vec<I
     for (id, dir) in manager.dev_extensions() {
         let Some(m) = manager.manifest(&id) else { continue };
         out.retain(|e| e.id != id);
-        out.push(dev_summary(manager, id, &dir, m));
+        out.push(dev_summary(manager, id, &dir, m, language));
     }
     out.sort_by_cached_key(|e| e.name().to_lowercase());
     out
 }
 
+/// `installed` with the texts of each manifest in `language`, made from the
+/// manifests as written that it holds: what a change of the interface's
+/// language shows, nothing read from disk again.
+pub(super) fn relocalized(installed: Vec<InstalledExtSummary>, language: &str) -> Vec<InstalledExtSummary> {
+    let mut out: Vec<InstalledExtSummary> = installed
+        .into_iter()
+        .map(|e| match (e.source.clone(), e.record.clone()) {
+            (Some(source), Some(record)) => shown_summary(e.id, source, record, e.status, e.stats, e.grants_count, language),
+            _ => e,
+        })
+        .collect();
+    out.sort_by_cached_key(|e| e.name().to_lowercase());
+    out
+}
+
 /// A development extension as the dialog and Settings show it: always on, "installed" from its folder (a local origin), never damaged.
-fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heronite_ext::Manifest) -> InstalledExtSummary {
+fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heronite_ext::Manifest, language: &str) -> InstalledExtSummary {
     let stats = manager.supervisor().stats(&id);
     let status = stats.as_ref().map_or(ExtStatus::Idle, |s| s.status.clone());
     let grants_count = manager.grants(&id).map_or(0, |g| g.entries().len());
@@ -145,30 +162,32 @@ fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heron
         enabled: true,
         ..Default::default()
     };
-    shown_summary(id, &m, record, status, stats, grants_count, heronite_i18n::current().code())
+    shown_summary(id, Arc::new(m), record, status, stats, grants_count, language)
 }
 
 /// An extension whose folder reads, as the interface shows it: its
 /// manifest with the texts it draws in the interface's `language`
 /// ([`heronite_ext::Manifest::localized`]), so every reader of a label (the
 /// palette, the menus, the tabs, the widgets, the UI & Activity list) gets it
-/// translated. Read again when the language changes
-/// ([`super::on_language_changed`]).
+/// translated. Made again from `m` when the language changes
+/// ([`super::on_language_changed`], [`relocalized`]).
 fn shown_summary(
     id: String,
-    m: &heronite_ext::Manifest,
+    m: Arc<heronite_ext::Manifest>,
     record: heronite_ext::InstallRecord,
     status: ExtStatus,
     stats: Option<heronite_ext::ActivityStats>,
     grants_count: usize,
     language: &str,
 ) -> InstalledExtSummary {
-    let m = m.localized(language);
+    let source = m;
+    let m = source.localized(language);
     let (risk_level, permissions_summary) = super::describe(&m);
     InstalledExtSummary {
         id,
         has_settings: !m.settings.is_empty(),
         manifest: Some(Arc::new(m)),
+        source: Some(source),
         record: Some(record),
         error: None,
         status,
@@ -220,7 +239,7 @@ label = "Small page"
         let m = heronite_ext::manifest::parse(WORDS).unwrap();
         let record = heronite_ext::InstallRecord { enabled: true, ..Default::default() };
         let shown = |language: &str| {
-            let summary = shown_summary("capability-small".into(), &m, record.clone(), ExtStatus::Idle, None, 0, language);
+            let summary = shown_summary("capability-small".into(), Arc::new(m.clone()), record.clone(), ExtStatus::Idle, None, 0, language);
             crate::ui::hui::ui_manifests(&[summary]).remove(0)
         };
         let pt = shown("pt-BR");
@@ -235,6 +254,42 @@ label = "Small page"
         for m in [&pt, &de, &en] {
             assert_eq!((m.contributes.commands[0].id.as_str(), m.name.as_str()), ("copy", "Capability Small"), "ids and the name stay");
         }
+    }
+
+    #[test]
+    fn a_change_of_language_translates_the_installed_list_from_the_manifests_it_holds() {
+        let m = Arc::new(heronite_ext::manifest::parse(WORDS).unwrap());
+        let record = heronite_ext::InstallRecord { enabled: true, ..Default::default() };
+        let summary =
+            |language: &str| shown_summary("capability-small".into(), m.clone(), record.clone(), ExtStatus::Idle, None, 2, language);
+        let broken = InstalledExtSummary {
+            id: "broken".into(),
+            manifest: None,
+            source: None,
+            record: None,
+            error: Some("its files changed since it was installed".into()),
+            status: ExtStatus::Idle,
+            stats: None,
+            risk_level: heronite_ext::RiskLevel::Low,
+            permissions_summary: Vec::new(),
+            grants_count: 0,
+            has_settings: false,
+        };
+        let english = vec![summary("en"), broken];
+        assert_eq!(english[0].manifest.as_ref().unwrap().contributes.commands[0].label, "Small test: copy");
+
+        let pt = relocalized(english, "pt-BR");
+        let ids: Vec<&str> = pt.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["broken", "capability-small"], "sorted by name, as a read is");
+        let shown = &pt[1];
+        let fresh = summary("pt-BR");
+        assert_eq!(shown.manifest, fresh.manifest, "as a read in that language gives");
+        assert_eq!(shown.manifest.as_ref().unwrap().contributes.commands[0].label, "Teste pequeno: copiar");
+        assert_eq!((shown.grants_count, shown.record.is_some(), shown.error.is_none()), (2, true, true));
+        assert_eq!(pt[0].error.as_deref(), Some("its files changed since it was installed"), "one that did not read stays as it was");
+
+        let back = relocalized(pt, "en");
+        assert_eq!(back[1].manifest.as_ref().unwrap().contributes.commands[0].label, "Small test: copy", "and back again");
     }
 
     #[test]
