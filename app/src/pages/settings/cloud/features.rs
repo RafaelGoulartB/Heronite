@@ -150,7 +150,10 @@ fn status_text(d: &SettingsPage, p: &SyncPrefs, line: Line, cx: &App) -> Option<
     }
     if let Some(at) = svc.and_then(|s| s.retry_at(upload)).filter(|at| *at > std::time::SystemTime::now()) {
         let at: chrono::DateTime<chrono::Local> = at.into();
-        return Some(tr!("The account is refusing requests for now: trying again at {time}.", time = at.format("%H:%M")));
+        return Some(tr!(
+            "The account is refusing requests for now: trying again at {time}.",
+            time = at.format(heronite_i18n::time_pattern())
+        ));
     }
     let last = p.uploads.get(upload.key());
     if let Some(error) = last.and_then(|l| l.error.clone()) {

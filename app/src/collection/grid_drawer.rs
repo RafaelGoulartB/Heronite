@@ -323,10 +323,8 @@ impl CollectionView {
     pub(super) fn drawer_art(&mut self, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
         let id = drawer_art_id(key, pw, ph);
-        let chains = &self.stage_chains;
-        self.images
-            .get_or_request(&id, || chains.get(key).cloned().unwrap_or_default(), pw, ph, Variant::Cover, 300)
-            .map(ImageSource::Render)
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Cover, 300).map(ImageSource::Render)
     }
 
     /// Played, last played and sessions, as three tiles.

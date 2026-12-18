@@ -124,7 +124,8 @@ impl StatsPage {
         let mut p = panel(tr!("Most played"));
         for g in st.games.iter().take(limit) {
             let Some(key) = self.game_key(g.game) else { continue };
-            let cover = self.chains.get(&key).and_then(|c| self.covers.get_chain(&key, c, 40. * s, 54. * s, scale));
+            let chain = self.art.cover(&key);
+            let cover = (!chain.is_empty()).then(|| self.covers.get_chain(&key, &chain, 40. * s, 54. * s, scale)).flatten();
             p = p.child(
                 div()
                     .flex()

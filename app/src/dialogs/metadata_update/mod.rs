@@ -8,13 +8,12 @@ pub mod source_downloads;
 mod what;
 pub(crate) mod words;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::CoverFamily;
 use heronite_i18n::tr;
-use heronite_images::ImageRef;
 use heronite_metadata::{BulkItem, GameCounts, SourceDescriptor, UpdateMode};
 
 use self::hub::{hub, HubEvent, MetadataHub};
@@ -35,8 +34,8 @@ pub struct UpdateGames {
     pub all: Vec<BulkItem>,
     /// The list's search and filters as words, when any is on.
     pub filters: Option<String>,
-    /// Cover chains by metadata key (`runner:appName`).
-    pub covers: HashMap<String, Vec<ImageRef>>,
+    /// Computes a game's cover chain on demand.
+    pub art: crate::images::ArtChains,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

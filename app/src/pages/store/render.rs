@@ -154,6 +154,11 @@ impl<K: StoreKind> StorePage<K> {
                 )
                 .into_any_element(),
             );
+            rows.push(
+                toggle_row(self.id("galaxy-launch"), tr!("Start with GOG Galaxy"), Some(tr!("The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.")), self.galaxy_launch)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_galaxy_launch(cx)))
+                    .into_any_element(),
+            );
         }
         account.child(caption(tr!("Library"))).child(card(rows))
     }

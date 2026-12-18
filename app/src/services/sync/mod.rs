@@ -224,6 +224,7 @@ impl LibrarySync {
                     Ok(_) | Err(SyncError::Off) => {}
                     Err(e) => log::warn!("sync: {}", e.localized()),
                 }
+                crate::trim_heap_later();
                 cx.notify();
             })
             .ok();

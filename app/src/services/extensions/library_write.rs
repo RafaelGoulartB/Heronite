@@ -206,7 +206,7 @@ fn current(g: &CollectionGame, field: &str, cats: &Categories, ratings: &HashMap
             json!(names)
         }
         "rating" => ratings.get(&g.key).map_or(Value::Null, |s| json!(s)),
-        "notes" => g.details.notes.clone().map_or(Value::Null, Value::String),
+        "notes" => g.notes().map_or(Value::Null, |n| Value::String(n.to_owned())),
         other => {
             let Some(name) = other.strip_prefix("metadata.") else { return Value::Null };
             let md = g.metadata.as_ref().and_then(|m| serde_json::to_value(m.as_ref()).ok());
@@ -890,7 +890,7 @@ mod tests {
         reload(&host);
         let after = host.game(&key).unwrap();
         assert!(after.favourite);
-        assert_eq!(after.details.notes.as_deref(), Some("Boss rush next"));
+        assert_eq!(after.notes(), Some("Boss rush next"));
         assert_eq!(after.metadata.as_ref().and_then(|m| m.series.clone()).as_deref(), Some("Quail"));
         assert_eq!(heronite_data::ratings::load(&host.paths).get(&key), Some(&4));
         assert_eq!(Categories::load(&host.paths).of_game("sideload", "Quail"), ["RPG"]);
@@ -905,7 +905,7 @@ mod tests {
         reload(&host);
         let undone = host.game(&key).unwrap();
         assert!(!undone.favourite);
-        assert_eq!(undone.details.notes, None);
+        assert_eq!(undone.notes(), None);
         assert!(undone.metadata.as_ref().is_none_or(|m| m.series.is_none() && m.genres.is_empty()));
         assert!(!heronite_data::ratings::load(&host.paths).contains_key(&key));
         assert!(Categories::load(&host.paths).of_game("sideload", "Quail").is_empty());

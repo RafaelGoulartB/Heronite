@@ -31,7 +31,6 @@ use heronite_data::stats::{
 };
 use heronite_data::Library;
 use heronite_i18n::{n_, tr};
-use heronite_images::ImageRef;
 use heronite_media::ThumbnailCache;
 
 use super::{PageCtx, PageEvent};
@@ -119,8 +118,7 @@ pub struct StatsPage {
     covers: Covers,
     lib: Option<Arc<Library>>,
     loading: Option<Arc<Library>>,
-    chains: HashMap<SharedString, Vec<ImageRef>>,
-    stages: HashMap<SharedString, Vec<ImageRef>>,
+    art: crate::images::ArtChains,
     history: Option<Arc<History>>,
     shots: Option<Arc<HashMap<usize, Vec<Shot>>>>,
     thumb_cache: Option<ThumbnailCache>,
@@ -229,8 +227,7 @@ impl StatsPage {
             covers,
             lib: None,
             loading: None,
-            chains: HashMap::new(),
-            stages: HashMap::new(),
+            art: Default::default(),
             history: None,
             shots: None,
             thumb_cache: None,
@@ -309,32 +306,62 @@ impl StatsPage {
     /// Cover of `game` at `w`x`h` logical px.
     fn cover(&mut self, game: usize, w: f32, h: f32, window: &Window) -> Option<ImageSource> {
         let key = self.game_key(game)?;
-        let chain = self.chains.get(&key)?;
-        self.covers.get_chain(&key, chain, w, h, window.scale_factor())
+        let chain = self.art.cover(&key);
+        if chain.is_empty() {
+            return None;
+        }
+        self.covers.get_chain(&key, &chain, w, h, window.scale_factor())
     }
 
     /// Wide art of `game` cropped to `w`x`h`; the cover when the game has none.
     fn art(&mut self, game: usize, w: f32, h: f32, window: &Window) -> Option<ImageSource> {
         let key = self.game_key(game)?;
         let scale = window.scale_factor();
-        match self.stages.get(&key).filter(|c| !c.is_empty()) {
-            Some(chain) => self.covers.get_art(&key, chain, w, h, scale),
-            None => {
-                let chain = self.chains.get(&key)?;
-                self.covers.get_art(&format!("{key}/cover"), chain, w, h, scale)
+        let stage = self.art.stage(&key);
+        if !stage.is_empty() {
+            self.covers.get_art(&key, &stage, w, h, scale)
+        } else {
+            let chain = self.art.cover(&key);
+            if chain.is_empty() {
+                return None;
             }
+            self.covers.get_art(&format!("{key}/cover"), &chain, w, h, scale)
         }
     }
 
     /// Blurred wide art of `game` for a background of `w`x`h` logical px.
     fn blurred(&mut self, game: usize, w: f32, h: f32) -> Option<ImageSource> {
         let key = self.game_key(game)?;
-        let chain = self.stages.get(&key).filter(|c| !c.is_empty()).or_else(|| self.chains.get(&key))?;
-        self.covers.get_blurred(&key, chain, w, h, 34., 1.6)
+        let stage = self.art.stage(&key);
+        let chain = if !stage.is_empty() { stage } else { self.art.cover(&key) };
+        if chain.is_empty() {
+            return None;
+        }
+        self.covers.get_blurred(&key, &chain, w, h, 34., 1.6)
     }
 
     pub fn hidden(&mut self, window: &mut Window) {
         self.covers.release(window);
+        // Drop the library and derived snapshots while Statistics is off screen
+        // so reloading the Collection never pins an old 40k-game copy.
+        self.lib = None;
+        self.loading = None;
+        self.art.clear();
+        self.history = None;
+        self.shots = None;
+        self.stats = None;
+        self.journeys = None;
+        self.insights = None;
+        self.milestones = None;
+        self.derived = Arc::default();
+        self.backlog = Arc::default();
+        self.facts = Arc::default();
+        self.months = Arc::default();
+        self.memories = Arc::default();
+        self.album = None;
+        self.sheet = None;
+        self.review = None;
+        crate::trim_heap_later();
     }
 
     /// Shows the Year in review of `year` (once the history is read).

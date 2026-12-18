@@ -81,12 +81,19 @@ The Rust crates Heronite depends on are listed in [`Cargo.lock`](Cargo.lock). Ea
 
 ## External tools
 
-Heronite runs these programs if they are installed. It does not include them:
+Heronite runs these programs if they are installed or downloads them on demand into the data folder. Heronite does not include them (optional compatibility and graphics tools such as DXVK, VKD3D-Proton, dxvk-nvapi, ReShade, and RenoDX are also downloaded on demand under their own licenses):
 
-- [legendary](https://github.com/derrod/legendary) (GPL-3.0) for Epic Games
+- [legendary](https://github.com/legendary-gl/legendary) (GPL-3.0) for Epic Games, downloaded from its GitHub releases when not installed
+- [gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) (GPL-3.0) for GOG downloads and cloud saves, downloaded from its GitHub releases when not installed
+- [nile](https://github.com/imLinguin/nile) (GPL-3.0) for Amazon Games, downloaded from its GitHub releases when not installed
+- [butler](https://github.com/itchio/butler) (MIT) for itch.io, downloaded from itch.io's servers when not installed
 - [heroic-epic-integration](https://github.com/BananaWorks07/heroic-epic-integration) (MIT) for the dummy `EpicGamesLauncher.exe` wrapper used by Epic games with `USE_FAKE_EPIC_EXE`, downloaded from its GitHub releases when a game needs it
-- [Comet](https://github.com/imLinguin/comet) (GPL-3.0) for the achievements of GOG games, with its dummy `GalaxyCommunication` service, downloaded from its GitHub releases when a GOG game first needs it
+- [Comet](https://github.com/imLinguin/comet) (GPL-3.0) for GOG game achievements, with its dummy `GalaxyCommunication` service, downloaded from its GitHub releases when a GOG game first needs it
+- [fuse-overlayfs](https://github.com/containers/fuse-overlayfs) (GPL-2.0-or-later) for Linux per-game mod overlays, downloaded from its GitHub releases when not on `PATH`
+- [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) (GPL-3.0) for running Proton builds outside Steam on Linux, downloaded from Lutris's runtimes when `umu-run` is not installed
 - [Ludusavi](https://github.com/mtkennerly/ludusavi) (MIT) for save backups
-- [rclone](https://github.com/rclone/rclone) (MIT) for the cloud accounts of Settings → Cloud, downloaded from rclone's site when it is not installed
-- [MAKO](https://github.com/eugeniosegala/MAKO) for frame generation on Linux: MAKO Renderer (GPL-3.0-or-later) and the MAKO FG model and runtime by Eugenio Segala (CC BY-NC 4.0, binary only), downloaded unmodified from its official GitHub release when a game picks it, never bundled
-- Wine/Proton builds downloaded by the Wine Manager ([GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom), [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos)), under their own licenses
+- [rclone](https://github.com/rclone/rclone) (MIT) for cloud sync (**Settings → Cloud**), downloaded from rclone's site when not installed
+- [FFmpeg](https://ffmpeg.org) (LGPL-2.1-or-later; static Windows builds from [shaka-project/static-ffmpeg-binaries](https://github.com/shaka-project/static-ffmpeg-binaries) are GPL and downloaded on demand) for store trailer playback and video helpers
+- [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/) (GPL-3.0) for the replay buffer on Linux
+- [MAKO](https://github.com/eugeniosegala/MAKO) for frame generation on Linux: MAKO Renderer (GPL-3.0-or-later) and the MAKO FG model and runtime by Eugenio Segala (CC BY-NC 4.0, binary only), downloaded unmodified from its official GitHub release when picked
+- Wine/Proton builds downloaded by the Wine Manager (such as [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) and [Proton-CachyOS](https://github.com/CachyOS/proton-cachyos)), under their own licenses

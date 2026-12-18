@@ -204,7 +204,7 @@ impl AchievementsDialog {
         if a.unlocked {
             if let Some(t) = a.unlocked_at {
                 let local = t.with_timezone(&chrono::Local);
-                meta = meta.child(format!("{} · {}", long_day(local.date_naive()), local.format("%H:%M")));
+                meta = meta.child(format!("{} · {}", long_day(local.date_naive()), local.format(heronite_i18n::time_pattern())));
             }
         } else if let Some(p) = a.progress.filter(|p| p.max > 1) {
             meta = meta.child(div().w(px(90.)).child(bar(p.fraction(), false, 4.))).child(format!("{}/{}", p.current.min(p.max), p.max));

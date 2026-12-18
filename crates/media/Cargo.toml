@@ -67,12 +67,26 @@ manual-tests = []
 tempfile = { workspace = true }
 serde_json = { workspace = true }
 
+# The output's peak meter in `tests/stream_sound.rs`.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = [
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+] }
+
 [[test]]
 name = "compress_real"
 required-features = ["manual-tests"]
 
 [[test]]
 name = "real_data"
+required-features = ["manual-tests"]
+
+[[test]]
+name = "stream_sound"
 required-features = ["manual-tests"]
 
 [lints]

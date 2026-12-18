@@ -111,7 +111,7 @@ pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
         values.insert(Field::Favourite, flag(g.favourite));
         values.insert(Field::Hidden, flag(g.hidden));
         values.insert(Field::Rating, ratings.get(&g.key).map_or(Value::Null, |s| json!(s)));
-        values.insert(Field::Notes, text(g.details.notes.as_deref()));
+        values.insert(Field::Notes, text(g.notes()));
         let status_at =
             g.status_raw.as_deref().and_then(|now| history.get(&g.app_name)?.iter().rev().find(|c| c.status == now).map(|c| c.at.clone()));
         games.insert(

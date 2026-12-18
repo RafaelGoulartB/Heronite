@@ -533,10 +533,10 @@ impl CollectionView {
 
     fn carousel_floor(&mut self, key: &SharedString, wide: bool, pw: u32, ph: u32, priority: i32) -> Option<ImageSource> {
         let id: SharedString = format!("cr:{key}:{pw}x{ph}").into();
-        let wide = wide && self.stage_chains.get(key).is_some_and(|c| !c.is_empty());
-        let chains = if wide { &self.stage_chains } else { &self.cover_chains };
+        let wide = wide && self.art.has_stage(key);
+        let art = &self.art;
         self.images
-            .get_or_request(&id, || chains.get(key).cloned().unwrap_or_default(), pw, ph, Variant::Reflection, priority)
+            .get_or_request(&id, || if wide { art.stage(key) } else { art.cover(key) }, pw, ph, Variant::Reflection, priority)
             .map(ImageSource::Render)
     }
 

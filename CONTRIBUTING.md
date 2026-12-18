@@ -1,64 +1,95 @@
 # Contributing to Heronite
 
-Thanks for helping! Bug reports, ideas, and pull requests are all welcome.
+Thanks for helping! Bug reports, ideas, add-ons, and pull requests are all welcome.
 
 - **Questions and ideas:** start a thread in [Discussions](https://github.com/RafaelGoulartB/Heronite/discussions).
-- **Bugs and feature requests:** open an [issue](https://github.com/RafaelGoulartB/Heronite/issues/new/choose) with one of the templates.
+- **Bugs and feature requests:** open an [issue](https://github.com/RafaelGoulartB/Heronite/issues/new/choose) using one of the templates.
 - **Security problems:** report them privately, as described in [SECURITY.md](SECURITY.md).
 
-## Build
+## Build an add-on first
 
-Heronite runs on Linux, and on Windows in part (the port is tracked in [WINDOWS-MIGRATION.md](docs/WINDOWS-MIGRATION.md)). The same commands build and test it on both:
+Heronite is designed to stay fast, focused, and lean. Before proposing a new feature for the core app, consider building a **community add-on** instead. Add-ons let you ship optional features right away, without waiting for a core release or bloating Heronite for everyone else. Extensions and metadata sources run sandboxed, themes are plain data checked before install, and users can install them directly from inside the app.
+
+| Add-on type | What it can do | Guide |
+|---|---|---|
+| **Extension** | Commands, pages, game-page widgets, console shelves, custom stores, intro videos (sandboxed JS) | [docs/extension/extensions.md](docs/extension/extensions.md) |
+| **Metadata source** | Additional game databases, artwork, or extra game info | [docs/extension/metadata.md](docs/extension/metadata.md) |
+| **Desktop theme** | Colours, fonts, icons, and desktop layouts | [docs/extension/themes.md](docs/extension/themes.md) |
+| **Console theme** | Layouts, tiles, and styling for console mode | [docs/extension/console-themes.md](docs/extension/console-themes.md) |
+
+Start an extension in three commands:
 
 ```bash
-# fast optimised build for trying the app
+heronite-rs ext new my-extension --id my-extension --name "My extension"
+heronite-rs ext check my-extension
+heronite-rs --ext-dev my-extension
+```
+
+- **Working examples:** [heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official)
+- **Publishing your add-on:** host it in your own repository and open a pull request on [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons) adding one small entry that pins your files by commit and SHA-256 (see its [`CONTRIBUTING.md`](https://github.com/RafaelGoulartB/heronite-addons/blob/main/CONTRIBUTING.md); each update is a new PR).
+
+**What belongs in core?** Features that are widely useful to most players (not situational workflows or personal-use tweaks, which belong in community add-ons), along with bug fixes, performance work, platform integration, core launcher functionality, and new extension APIs when an add-on needs a capability that does not exist yet. If you are unsure whether something belongs in core or as an add-on, ask in [Discussions](https://github.com/RafaelGoulartB/Heronite/discussions) before writing code.
+
+## Build and test
+
+Heronite supports Linux and Windows. The same commands build and check both:
+
+```bash
+# fast optimised build for trying the app (includes the login window and extension host)
+cargo build --profile quick -p heronite-epic-login -p heronite-ext-host
 cargo run --profile quick -p heronite
 
-# what CI runs, on Linux and on Windows; all must pass
+# checks CI runs on Linux and Windows (all must pass)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-- **Linux:** a stable Rust toolchain, `clang` and `lld` (the linker set in `.cargo/config.toml`), and the development packages for xkbcommon, xcb, Wayland, udev, fontconfig, freetype, GTK 3, and WebKitGTK 4.1. On Ubuntu, [`scripts/ci-deps.sh`](scripts/ci-deps.sh) installs everything CI uses.
-- **Windows:** a stable Rust toolchain for `x86_64-pc-windows-msvc` and the Visual Studio Build Tools with "Desktop development with C++" (MSVC and a Windows SDK), and [CMake](https://cmake.org) on the `PATH` (`heronite-platform` builds SDL from source for console mode's controllers; GitHub's Windows runners have it). Run the tests from PowerShell or `cmd`, as CI does: Git Bash puts Unix tools (`sh`, `cp`, `sleep`) on the `PATH` that Windows itself does not have, and sets `HOME`.
+### Prerequisites
 
-A change to code both systems build is checked by both CI jobs; [WINDOWS-MIGRATION.md](docs/WINDOWS-MIGRATION.md) has the rules that keep the code building on both.
+- **Linux:** stable Rust, `clang` and `lld` (set in `.cargo/config.toml`), `pkg-config`, `cmake`, `libclang-dev`, and development headers for xkbcommon, xcb, Wayland, udev, fontconfig, freetype, GTK 3, WebKitGTK 4.1, and libsoup 3.
+  - On Ubuntu/Debian, [`scripts/ci-deps.sh`](scripts/ci-deps.sh) installs everything CI uses.
+  - On Nix/NixOS, run `nix develop` (from [`flake.nix`](flake.nix)).
+- **Windows:** stable Rust (`x86_64-pc-windows-msvc`), Visual Studio Build Tools with "Desktop development with C++" (MSVC + Windows SDK), and [CMake](https://cmake.org) on `PATH` (`heronite-platform` builds SDL statically for console mode controllers). Run tests from PowerShell or `cmd`, not Git Bash (Git Bash adds Unix tools to `PATH` and sets `HOME`, masking Windows-only failures).
 
-Point `HERONITE_DATA_DIR` at a copy of a data folder to try changes without touching your real library. To see what a new user sees, run [`scripts/fresh-start.sh`](scripts/fresh-start.sh): it starts the app with an empty home in `/tmp` (add `--steam` to let it find your Steam games, or pass an AppImage to test a release). `HERONITE_DEBUG_*` variables open a page, dialog, or menu at startup, which helps with screenshots.
+### Trying changes safely
 
-## Code
+- Set `HERONITE_DATA_DIR` to a copy of a data folder: UI state and cache automatically go to a sibling `<folder>.heronite/` directory, so your real library and config are never touched.
+- Run [`scripts/fresh-start.sh`](scripts/fresh-start.sh) to build and launch Heronite with a clean home in `/tmp` (pass `--steam` to expose your Steam libraries read-only, or pass a binary/AppImage path).
+- Use `HERONITE_DEBUG_*` variables to open a specific page, dialog, or menu on startup (handy for screenshots).
 
-- Read [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crates and patterns, [CODE-STYLE.md](docs/CODE-STYLE.md) for the code rules, and [UI-CONVENTIONS.md](docs/UI-CONVENTIONS.md) for the look of the UI.
-- Format with `cargo fmt --all` (settings in `rustfmt.toml`). Clippy must report zero warnings.
-- Library crates in `crates/` never depend on GPUI; slow work runs off the UI thread.
-- Write UI text in English and provide translations in every `crates/i18n/locales/` folder. Run `cargo test -p heronite-i18n` to check coverage and placeholders.
+## Code guidelines
+
+- Read [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crate map and patterns, [CODE-STYLE.md](docs/CODE-STYLE.md) for Rust style rules, and [UI-CONVENTIONS.md](docs/UI-CONVENTIONS.md) for the UI design system.
+- Format with `cargo fmt --all` ([`rustfmt.toml`](rustfmt.toml)), and make sure the CI checks above pass cleanly.
+- Library crates in `crates/` never depend on GPUI; run slow or blocking work off the UI thread.
+- Write UI text in English through `heronite_i18n` and add translations in every `crates/i18n/locales/` folder. Run `cargo test -p heronite-i18n` to verify coverage and placeholders.
 
 ## Commits and pull requests
 
-- Write commit messages in the [Conventional Commits](https://www.conventionalcommits.org/) style used in the history, such as `feat(stats): …`, `fix(epic): …`, or `docs(readme): …`.
-  The release notes are built from them ([`cliff.toml`](cliff.toml)): `feat`, `fix`, `perf`, `ui`, and `docs` commits are listed; `refactor`, `style`, `test`, `ci`, `build`, and `chore` are not. Write the message for the person reading the release notes.
-- Keep a pull request to one change, and say how you tested it. For UI changes, add a screenshot or a short video.
-- New third-party files (icons, fonts, images) need an entry in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and a GPL-compatible license.
+- Use [Conventional Commits](https://www.conventionalcommits.org/), e.g. `feat(stats): …`, `fix(epic): …`, `docs(readme): …`.
+  Release notes are generated from commit messages via [`cliff.toml`](cliff.toml): `feat`, `fix`, `perf`, `ui`, `docs`, `revert`, and any other commit whose body mentions `security` appear in the notes; `refactor`, `style`, `test`, `ci`, `build`, and `chore` do not. Write user-facing commits for people reading the release notes.
+- Keep each pull request focused on one change, and state how you tested it. For UI changes, include a screenshot or short video.
+- Any new third-party file (icons, fonts, images) requires a GPL-compatible license and an entry in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-## Releases
+## Releases and packaging
 
 Merging a pull request with one of these labels publishes a new version:
 
-| Label           | When                              | Example           |
-|-----------------|-----------------------------------|-------------------|
-| `release:patch` | bug fixes only                    | 0.1.0 → 0.1.1     |
-| `release:minor` | new features or changed behaviour | 0.1.0 → 0.2.0     |
-| `release:major` | big or breaking changes           | 0.1.0 → 1.0.0     |
+| Label           | When                              | Example       |
+|-----------------|-----------------------------------|---------------|
+| `release:patch` | Bug fixes only                    | 2.2.0 → 2.2.1 |
+| `release:minor` | New features or behaviour changes | 2.2.0 → 2.3.0 |
+| `release:major` | Major or breaking changes         | 2.2.0 → 3.0.0 |
 
-The release workflow bumps the version in `Cargo.toml`, tags it, builds the AppImage, the system packages, the Flatpak and the Windows files, and publishes a GitHub release (all but the Flatpak, which waits for Flathub). A pull request without a release label is merged without a new version. Maintainers can also start a release from **Actions › Release › Run workflow**.
+The [release workflow](.github/workflows/release.yml) bumps the version (`scripts/bump-version.py`), tags `vX.Y.Z`, builds and signs the Linux and Windows packages, publishes the GitHub release, and triggers the Nix binary cache and winget PR. The Flatpak bundle is also built on every release, but stays a workflow artifact rather than a GitHub release download until Heronite is on Flathub. Pull requests without a release label merge without releasing; maintainers can also run a release manually from **Actions → Release → Run workflow**.
 
-### Flatpak
+Packaging guides live alongside their definitions:
 
-The Flatpak ([`packaging/flatpak/app.heronite.Heronite.yml`](packaging/flatpak/app.heronite.Heronite.yml)) is built by [`scripts/flatpak.sh`](scripts/flatpak.sh) into `dist/Heronite-x86_64.flatpak` (`--install` also installs it for your user). It needs `flatpak`, `python3` and `flatpak-builder` (or the `org.flatpak.Builder` Flatpak); the SDK comes from Flathub. It is not a download yet: a bundle gets no updates, so it waits for Flathub. Pull requests that touch it and every release run get the bundle as a workflow artifact, for trying it out. [`packaging/flatpak/README.md`](packaging/flatpak/README.md) lists what the app does differently in its sandbox.
+- **Flatpak:** [`packaging/flatpak/README.md`](packaging/flatpak/README.md)
+- **Windows installer and portable zip:** [`packaging/windows/README.md`](packaging/windows/README.md)
+- **Nix / NixOS:** [`packaging/nix/README.md`](packaging/nix/README.md)
+- **Fedora COPR:** [`packaging/copr/README.md`](packaging/copr/README.md)
+- **Scoop / winget:** [`packaging/scoop/README.md`](packaging/scoop/README.md), [`packaging/winget/README.md`](packaging/winget/README.md)
 
-### Windows packages
-
-The Windows installer (Inno Setup 6, [`packaging/windows/heronite.iss`](packaging/windows/heronite.iss)) and portable zip are built by [`scripts/windows/package.ps1`](scripts/windows/package.ps1) into `dist\`, and [`scripts/windows/smoke.ps1`](scripts/windows/smoke.ps1) checks them (it installs and uninstalls into a temporary folder). Locally you need Inno Setup 6.3 or later (`winget install JRSoftware.InnoSetup`); the script is UTF-8 without a BOM, which older versions misread. The installer supports English, Brazilian Portuguese, Spanish, German and French using Inno's bundled translations; updates retain the chosen language. Run `powershell -NoProfile -File scripts\windows\test-installer-languages.ps1` to check the translations (every custom message in every language, with the same format tokens) without installing anything (packaging also runs this check). On a disposable Windows machine without an existing Heronite installation, `scripts\windows\smoke.ps1 -Language german` checks language selection, localized shortcuts and retention through a silent update; the packaging CI checks all five languages. Pull requests that touch the Windows packaging get both files as workflow artifacts (unsigned). The app's icon is drawn in `packaging/icons/`; [`scripts/make-app-icons.sh`](scripts/make-app-icons.sh) renders it into `app/assets/app-icon/`, the Linux PNG and, through [`scripts/windows/make-icon.py`](scripts/windows/make-icon.py), the program's icon `packaging/windows/heronite.ico`.
-
-By contributing, you agree that your work is licensed under the [GPL-3.0](LICENSE).
+By contributing, you agree that your work is licensed under [GPL-3.0](LICENSE).

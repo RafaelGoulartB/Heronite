@@ -61,7 +61,7 @@ fn day_meta(t: Option<&TimelineDay>) -> String {
 fn time_of(e: &Entry) -> String {
     e.at_ms()
         .and_then(|ms| Local.timestamp_millis_opt(ms).single())
-        .map(|t| t.format(heronite_i18n::trc!("time format", "%-I:%M %p")).to_string())
+        .map(|t| t.format(heronite_i18n::time_pattern()).to_string())
         .unwrap_or_default()
 }
 
@@ -303,11 +303,8 @@ impl CollectionView {
         }
         let new_here = self.journal.edit.as_ref().filter(|_| self.journal.new_note_date() == Some(day.date));
         if let Some(edit) = new_here {
-            let now = Local
-                .timestamp_millis_opt(at)
-                .single()
-                .map(|d| d.format(heronite_i18n::trc!("time format", "%-I:%M %p")).to_string())
-                .unwrap_or_default();
+            let now =
+                Local.timestamp_millis_opt(at).single().map(|d| d.format(heronite_i18n::time_pattern()).to_string()).unwrap_or_default();
             col = col.child(margin_row(div().text_color(theme::accent()).child(now), editor(edit, TEXT, cx)));
         }
         if let Some(t) = t {

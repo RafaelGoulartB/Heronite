@@ -95,8 +95,8 @@ impl CollectionView {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
         let id = cover_id(key, w, h, scale, whole);
         let variant = whole_cover::variant(whole).0;
-        let chains = &self.cover_chains;
-        self.images.get_or_request(&id, || chains.get(key).cloned().unwrap_or_default(), pw, ph, variant, priority).map(ImageSource::Render)
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.cover(key), pw, ph, variant, priority).map(ImageSource::Render)
     }
 
     fn render_item(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

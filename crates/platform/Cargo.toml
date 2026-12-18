@@ -62,8 +62,8 @@ sdl3-sys = { version = "=0.7.2", default-features = false, features = [
     "sdl-hidapi",
 ] }
 # COM interfaces (`.lnk` shortcuts through the shell's ShellLink, DXGI's
-# graphics adapters for the GPU preference) and WinRT (controllers' battery,
-# media controls).
+# graphics adapters for the GPU preference, Core Audio and WASAPI) and WinRT
+# (controllers' battery, media controls).
 windows = { workspace = true, features = [
     # A packaged app's name (`media`).
     "ApplicationModel",
@@ -80,9 +80,14 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Dxgi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
+    # The named pipe ffmpeg writes its sound into (`audio::pcm`).
+    "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",

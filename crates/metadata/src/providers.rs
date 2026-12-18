@@ -60,37 +60,92 @@ fn store_wide_cover<'a>(runner: &str, game: &'a GameInfo) -> Option<&'a str> {
     }
 }
 
-type GamesCache = Mutex<HashMap<PathBuf, (SystemTime, u64, Arc<Vec<Value>>)>>;
+#[derive(Debug, Default, serde::Deserialize)]
+struct SlimStoreGame {
+    #[serde(default)]
+    runner: String,
+    #[serde(default)]
+    app_name: String,
+    #[serde(default)]
+    title: String,
+    art_cover: Option<String>,
+    art_square: Option<String>,
+    art_background: Option<String>,
+    developer: Option<String>,
+    description: Option<String>,
+    extra: Option<Value>,
+}
+
+impl From<SlimStoreGame> for GameInfo {
+    fn from(g: SlimStoreGame) -> Self {
+        GameInfo {
+            runner: g.runner,
+            app_name: g.app_name,
+            title: g.title,
+            art_cover: g.art_cover,
+            art_square: g.art_square,
+            art_background: g.art_background,
+            developer: g.developer,
+            description: g.description,
+            extra: g.extra,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct StoreFile {
+    #[serde(default)]
+    library: Vec<SlimStoreGame>,
+    #[serde(default)]
+    games: Vec<SlimStoreGame>,
+}
+
+type StoreIndex = HashMap<String, GameInfo>;
+type GamesCache = Mutex<HashMap<PathBuf, (SystemTime, u64, std::time::Instant, Arc<StoreIndex>)>>;
+
+const STORE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Reads the Heroic game libraries (`storeGames(runner)`), caching each file
-/// by mtime so a bulk run does not reparse the Epic library per game.
+/// by mtime as a typed `app_name -> GameInfo` map so a bulk run does not
+/// reparse the library per game or hold raw `serde_json::Value` trees forever.
 #[derive(Default)]
 pub struct StoreLibraries {
     cache: GamesCache,
 }
 
 impl StoreLibraries {
-    fn games(&self, path: &Path, key: &str) -> Arc<Vec<Value>> {
+    /// Drops every cached store library (called when bulk / idle jobs finish).
+    pub fn clear(&self) {
+        self.cache.lock().clear();
+    }
+
+    fn games(&self, path: &Path, key: &str) -> Arc<StoreIndex> {
+        let now = std::time::Instant::now();
         let stamp = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-        if let Some((mtime, len)) = stamp {
-            if let Some((t, l, games)) = self.cache.lock().get(path) {
-                if *t == mtime && *l == len {
-                    return games.clone();
+        {
+            let mut guard = self.cache.lock();
+            guard.retain(|_, (_, _, at, _)| now.duration_since(*at) < STORE_CACHE_TTL);
+            if let Some((mtime, len)) = stamp {
+                if let Some((t, l, at, games)) = guard.get_mut(path) {
+                    if *t == mtime && *l == len {
+                        *at = now;
+                        return games.clone();
+                    }
                 }
             }
         }
-        let games: Vec<Value> = json_store::read_value(path)
-            .ok()
-            .and_then(|v| match v.get(key) {
-                Some(Value::Array(a)) => Some(a.clone()),
-                _ => None,
-            })
-            .unwrap_or_default();
-        let games = Arc::new(games);
-        if let Some((mtime, len)) = stamp {
-            self.cache.lock().insert(path.to_path_buf(), (mtime, len, games.clone()));
+        let list = json_store::read::<StoreFile>(path).ok().map(|f| if key == "library" { f.library } else { f.games }).unwrap_or_default();
+        let mut index = HashMap::with_capacity(list.len());
+        for game in list {
+            let game: GameInfo = game.into();
+            index.entry(game.app_name.clone()).or_insert(game);
         }
-        games
+        let index = Arc::new(index);
+        if let Some((mtime, len)) = stamp {
+            self.cache.lock().insert(path.to_path_buf(), (mtime, len, now, index.clone()));
+        }
+        index
     }
 
     /// The Heroic `GameInfo` of `app_name` in the store of `runner`.
@@ -103,8 +158,7 @@ impl StoreLibraries {
             _ => (paths.sideload_library(), "games"),
         };
         let games = self.games(&file, key);
-        let found = games.iter().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app_name))?;
-        serde_json::from_value(found.clone()).ok()
+        games.get(app_name).cloned()
     }
 }
 
@@ -341,5 +395,25 @@ mod tests {
         assert_eq!(ratings, [("pegi", "12"), ("esrb", "T")]);
         assert!(usable_playnite_file(dir.path(), Some("abc/big.png"), 2 * 1024 * 1024).is_none());
         assert!(usable_playnite_file(dir.path(), Some("abc/big.png"), PLAYNITE_IMAGE_MAX_BYTES).is_some());
+    }
+
+    #[test]
+    fn store_libraries_lookup_and_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        std::fs::create_dir_all(paths.sideload_library().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.sideload_library(),
+            r#"{"games":[{"runner":"sideload","app_name":"g1","title":"Game One","developer":"Dev"}]}"#,
+        )
+        .unwrap();
+        let stores = StoreLibraries::default();
+        let found = stores.find(&paths, "sideload", "g1").unwrap();
+        assert_eq!(found.title, "Game One");
+        assert_eq!(found.developer.as_deref(), Some("Dev"));
+        assert!(stores.find(&paths, "sideload", "missing").is_none());
+        assert!(!stores.cache.lock().is_empty());
+        stores.clear();
+        assert!(stores.cache.lock().is_empty());
     }
 }

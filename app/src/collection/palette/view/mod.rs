@@ -1,7 +1,6 @@
 mod preview;
 mod render;
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -9,7 +8,6 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::DataPaths;
 use heronite_i18n::tr;
-use heronite_images::ImageRef;
 
 use super::ext_search::{self, ExtSearch, SearchState};
 use super::rank::{actions_list, search, Filter, ItemRef, Results};
@@ -27,8 +25,8 @@ pub(crate) struct Setup {
     pub entries: Rc<Vec<Entry>>,
     /// Ids run lately, most recent first.
     pub recent: Rc<Vec<String>>,
-    /// Each game's cover chain, by key.
-    pub covers: Rc<HashMap<SharedString, Vec<ImageRef>>>,
+    /// Computes a game's cover chain on demand.
+    pub art: crate::images::ArtChains,
     /// Where the image cache is.
     pub data_paths: DataPaths,
     pub mode: Mode,
@@ -93,7 +91,7 @@ impl EventEmitter<PaletteEvent> for PaletteView {}
 
 impl PaletteView {
     pub fn new(setup: Setup, query: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let Setup { entries, recent, covers, data_paths, mode, searches } = setup;
+        let Setup { entries, recent, art, data_paths, mode, searches } = setup;
         let input = cx.new(|cx| {
             let mut s = InputState::new(window, cx);
             s.set_placeholder(root_placeholder(), window, cx);
@@ -121,7 +119,7 @@ impl PaletteView {
             results: Results::default(),
             selected: 0,
             scroll: ScrollHandle::new(),
-            covers: preview::Covers::new(covers, data_paths),
+            covers: preview::Covers::new(art, data_paths),
             searches,
             search: SearchState::default(),
             search_task: None,
@@ -326,9 +324,9 @@ impl PaletteView {
         cx.emit(PaletteEvent::Run { act: Act::SelectGame(key.clone()), id: format!("game:{key}").into() });
     }
 
-    pub fn set_entries(&mut self, entries: Rc<Vec<Entry>>, covers: Rc<HashMap<SharedString, Vec<ImageRef>>>, cx: &mut Context<Self>) {
+    pub fn set_entries(&mut self, entries: Rc<Vec<Entry>>, art: crate::images::ArtChains, cx: &mut Context<Self>) {
         self.entries = entries;
-        self.covers.set_chains(covers);
+        self.covers.set_art(art);
         if self.game.is_none() {
             // A row the user moved to stays selected; else the new best match.
             let kept = (self.selected != 0).then(|| self.selected_entry().map(|e| e.id.clone())).flatten();

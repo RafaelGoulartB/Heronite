@@ -324,7 +324,7 @@ impl CollectionView {
         if self.ui.ext_slots != shared {
             self.ui.ext_slots = shared;
         }
-        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.cover_chains, cx);
+        crate::ui::hui::pictures::sync_library(self.lib.as_ref(), &self.art, cx);
         // `[interface] hide` and `[[contributes.hide]]` take these away.
         let (quick_on, pills) = (!hidden(UiPart::QuickToolbar), !hidden(UiPart::StatusPills));
         let view = (!hidden(UiPart::FilterButton)).then(|| {
@@ -658,18 +658,13 @@ impl CollectionView {
 
     pub(super) fn offer_settings_data(&self, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.as_ref() else { return };
-        let chain = self.selected.as_ref().and_then(|k| self.stage_chains.get(k).cloned()).unwrap_or_default();
+        let chain = self.selected.as_ref().map(|k| self.art.stage(k)).unwrap_or_default();
         crate::pages::settings::offer(lib.settings.clone(), chain, self.library_offer(), cx);
     }
 
     /// The library and its art, for the Settings page's Storage section.
     pub(super) fn library_offer(&self) -> Option<crate::pages::settings::LibraryOffer> {
         let lib = self.lib.clone()?;
-        Some(crate::pages::settings::LibraryOffer {
-            lib,
-            chains: (*self.cover_chains).clone(),
-            stages: self.stage_chains.clone(),
-            wide: self.family_chains.wide.clone(),
-        })
+        Some(crate::pages::settings::LibraryOffer { lib, art: self.art.clone() })
     }
 }

@@ -40,6 +40,8 @@ pub struct SessionInfo {
     pub selected_rom: Option<String>,
     /// The store client the game is started through (Battle.net...).
     pub client: Option<heronite_data::clients::Client>,
+    /// GOG Galaxy started the GOG game: Galaxy sends the play session to GOG itself.
+    pub galaxy: bool,
 }
 
 /// Which window has the focus, asked of the desktop: play time can count only while the game has it (Settings → General).
@@ -150,6 +152,7 @@ impl GameRuntime {
                 rom: None,
                 selected_rom: None,
                 client: None,
+                galaxy: false,
             });
             if let Ok(mut s) = self.sessions.lock() {
                 s.insert(g.app_name.clone(), info);
@@ -317,7 +320,10 @@ impl GameRuntime {
         };
         log::info!("launching {} ({}): {plan:?}", game.title, game.app_name);
         // Registered before the launch so the events find it; an "already running" refusal must not disturb the session that is there.
-        let previous = self.sessions.lock().ok().and_then(|mut s| s.insert(game.app_name.clone(), session_info(game, played_rom.clone())));
+        let mut info = session_info(game, played_rom.clone());
+        // A GOG game handed to a store client is one GOG Galaxy starts.
+        info.galaxy = game.runner == "gog" && plan.process().and_then(|p| p.handoff.as_ref()).is_some_and(|h| h.client.is_some());
+        let previous = self.sessions.lock().ok().and_then(|mut s| s.insert(game.app_name.clone(), info));
         let launched = self.launcher.launch(LaunchRequest {
             app_name: game.app_name.clone(),
             runner: game.runner.clone(),
@@ -451,6 +457,7 @@ fn session_info(game: &CollectionGame, rom: Option<String>) -> SessionInfo {
         rom,
         selected_rom: game.meta.as_ref().and_then(|m| m.selected_rom_path.clone()),
         client: client_of(game),
+        galaxy: false,
     }
 }
 

@@ -17,6 +17,7 @@ mod runtime;
 mod services;
 mod system;
 mod theme;
+mod time_format;
 mod ui;
 
 use std::time::Instant;
@@ -57,6 +58,7 @@ fn main() {
     };
     // First, so even the migration's error is in the user's language (only reads a file).
     language::init(&heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect()));
+    time_format::init(&heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect()));
     // Before anything (the logger included) creates the data folder.
     let migration = migrate_from_heroic();
     env_logger_init();
@@ -287,14 +289,38 @@ fn tune_allocator() {
     }
 }
 
-/// Gives freed heap pages back to the OS a moment after a burst of frees (startup parsing, the window closing to the tray); glibc keeps them otherwise.
+/// Gives freed heap pages back to the OS a moment after a burst of frees
+/// (startup parsing, library reloads, background jobs, the window closing to
+/// the tray); glibc keeps them otherwise. Repeated calls coalesce onto a
+/// single timer thread that waits for 3 seconds of quiet before trimming.
 pub fn trim_heap_later() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        // SAFETY: malloc_trim only releases free memory.
-        unsafe { libc::malloc_trim(0) };
-    });
+    {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        static GEN: AtomicU64 = AtomicU64::new(0);
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+
+        GEN.fetch_add(1, Ordering::SeqCst);
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::Builder::new()
+            .name("heap-trim".into())
+            .spawn(|| loop {
+                let seen = GEN.load(Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                if GEN.load(Ordering::SeqCst) != seen {
+                    continue;
+                }
+                // SAFETY: malloc_trim only releases free memory back to the OS.
+                unsafe { libc::malloc_trim(0) };
+                RUNNING.store(false, Ordering::SeqCst);
+                if GEN.load(Ordering::SeqCst) == seen || RUNNING.swap(true, Ordering::SeqCst) {
+                    break;
+                }
+            })
+            .ok();
+    }
 }
 
 fn env_logger_init() {

@@ -53,7 +53,7 @@ impl EventEmitter<PageEvent> for WineManagerPage {}
 /// "21:04" for a Unix time in seconds.
 fn local_time(unix: u64) -> String {
     chrono::DateTime::from_timestamp(unix as i64, 0)
-        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+        .map(|t| t.with_timezone(&chrono::Local).format(heronite_i18n::time_pattern()).to_string())
         .unwrap_or_default()
 }
 

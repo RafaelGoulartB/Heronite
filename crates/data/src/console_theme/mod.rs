@@ -161,7 +161,9 @@ str_enum! {
     pub enum ConsoleFont { Heronite = "heronite", Cabin = "cabin", Rubik = "rubik", System = "system", Mono = "mono" } default Heronite
 }
 str_enum! {
-    pub enum Clock { H24 = "24h", H12 = "12h", Off = "off" } default H24
+    /// The clock in the top bar; how it writes the time is the app-wide
+    /// time format (`"24h"` and `"12h"` read as shown).
+    pub enum Clock { On = "on", Off = "off" } default On
 }
 str_enum! {
     /// Where the LB / RB tabs show.
@@ -440,7 +442,7 @@ impl Default for InterfaceOptions {
             accent: "white".into(),
             font: ConsoleFont::Heronite,
             scale: 100,
-            clock: Clock::H24,
+            clock: Clock::On,
             date: false,
             label: String::new(),
             status_icons: true,

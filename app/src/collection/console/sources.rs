@@ -112,7 +112,21 @@ pub(super) struct SourceCache {
     values: HashMap<String, Arc<Vec<String>>>,
 }
 
+impl super::ConsoleUi {
+    pub(in crate::collection) fn clear_sources(&self) {
+        self.sources.borrow_mut().clear();
+    }
+}
+
 impl SourceCache {
+    fn clear(&mut self) {
+        self.built_from = None;
+        self.view = None;
+        self.games.clear();
+        self.shelves.clear();
+        self.values.clear();
+    }
+
     fn check(&mut self, view: &CollectionView, lib: &Arc<Library>) {
         let (epoch, day, ext) = (crate::console::look::epoch(), today(), cached_snapshot());
         let same = self.built_from.as_ref().is_some_and(|b| {

@@ -72,6 +72,7 @@ pub struct MetadataService {
     pub http: Http,
     igdb: Arc<Igdb>,
     steam: Arc<SteamState>,
+    stores: Arc<StoreLibraries>,
     gamedb: Arc<crate::gamedb::GameDbState>,
     hltb: HltbClient,
     playnite: Arc<RwLock<Option<Arc<dyn PlayniteSource>>>>,
@@ -86,6 +87,7 @@ pub struct MetadataService {
     rating_fill: AtomicBool,
     review_revision: AtomicU64,
     steam_tags: gather::SteamTagsCache,
+    local_meta: gather::LocalMetaCache,
     downloads: source_settings::Downloads,
     launchbox: Arc<crate::launchbox::LaunchBox>,
     sizes: picture_sizes::Sizes,
@@ -100,13 +102,14 @@ impl MetadataService {
     pub fn with_endpoints(paths: DataPaths, endpoints: Endpoints) -> Self {
         let igdb = Arc::new(Igdb::new());
         let steam = Arc::new(SteamState::default());
+        let stores = Arc::new(StoreLibraries::default());
         let gamedb = Arc::new(crate::gamedb::GameDbState::default());
         let playnite = Arc::new(RwLock::new(None));
         let launchbox = Arc::new(crate::launchbox::LaunchBox::new());
         let sources = SourceRegistry::builtin(Shared {
             igdb: igdb.clone(),
             steam: steam.clone(),
-            stores: Arc::new(StoreLibraries::default()),
+            stores: stores.clone(),
             playnite: playnite.clone(),
             launchbox: launchbox.clone(),
             gamedb: gamedb.clone(),
@@ -116,6 +119,7 @@ impl MetadataService {
             http: Http::new(endpoints),
             igdb,
             steam,
+            stores,
             gamedb,
             hltb: HltbClient::new(),
             playnite,
@@ -128,10 +132,26 @@ impl MetadataService {
             rating_fill: AtomicBool::new(false),
             review_revision: AtomicU64::new(0),
             steam_tags: Default::default(),
+            local_meta: Default::default(),
             downloads: Default::default(),
             launchbox,
             sizes: Default::default(),
         }
+    }
+
+    /// Releases large file/catalogue caches retained during bulk or idle passes
+    /// so an idle app does not pin tens of megabytes of parsed JSON.
+    pub fn clear_idle_caches(&self) {
+        self.stores.clear();
+        *self.steam_tags.lock() = None;
+        *self.local_meta.lock() = None;
+        self.gamedb.clear_cache();
+    }
+
+    /// True while a bulk job or idle fill pass is actively writing metadata.
+    pub fn is_busy(&self) -> bool {
+        use std::sync::atomic::Ordering;
+        self.filling.load(Ordering::SeqCst) || self.rating_fill.load(Ordering::SeqCst) || tag_fill::running() || self.job_pending()
     }
 
     /// Where the Playnite candidate reads its data (`getCachedPlayniteDump`).

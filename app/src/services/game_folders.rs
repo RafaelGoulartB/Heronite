@@ -49,7 +49,7 @@ pub(crate) fn game_folders(paths: &DataPaths, game: &CollectionGame) -> Vec<(Fol
     let dir = if game.launch_kind.as_deref() == Some("steam-uri") && steam.is_some() {
         steam_locator(paths).install_dir(steam.unwrap_or_default())
     } else {
-        [game.details.install_path.as_deref(), game.game.install.install_path.as_deref(), game.game.folder_name.as_deref()]
+        [game.install_path(), game.game.install.install_path.as_deref(), game.game.folder_name.as_deref()]
             .into_iter()
             .flatten()
             .find_map(local_dir)

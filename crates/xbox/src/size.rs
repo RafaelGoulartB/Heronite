@@ -143,8 +143,8 @@ mod tests {
         assert_eq!(measure(&paths, &v1, &bytes, &|| false).unwrap(), 1, "an empty folder gets no size");
         let lib = Library::load(&paths).unwrap();
         let forza = lib.get("sideload_xbox_studio_forza_abc").unwrap();
-        assert_eq!(forza.details.install_size.as_deref(), Some("123 B"));
-        assert!(lib.get("sideload_xbox_studio_empty_abc").unwrap().details.install_size.is_none());
+        assert_eq!(forza.install_size(), Some("123 B"));
+        assert!(lib.get("sideload_xbox_studio_empty_abc").unwrap().install_size().is_none());
 
         let before = json_store::mtime(&paths.sideload_library());
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -156,6 +156,6 @@ mod tests {
         let v2 = [game("Studio.Forza_abc", &root.join("Content"), "Studio.Forza_1.1.0.0_x64__abc")];
         assert_eq!(measure(&paths, &v2, &bytes, &|| false).unwrap(), 1);
         let lib = Library::load(&paths).unwrap();
-        assert_eq!(lib.get("sideload_xbox_studio_forza_abc").unwrap().details.install_size.as_deref(), Some("1123 B"));
+        assert_eq!(lib.get("sideload_xbox_studio_forza_abc").unwrap().install_size(), Some("1123 B"));
     }
 }

@@ -204,6 +204,7 @@ impl MetadataHub {
             }
             cx.emit(HubEvent::JobDone(Box::new(self.progress.clone())));
             self.note_review(cx);
+            crate::trim_heap_later();
         }
         cx.notify();
     }
@@ -425,9 +426,11 @@ impl MetadataHub {
                             0
                         }
                     };
+                    service.clear_idle_caches();
                     filled + rated + covers + tags
                 })
                 .await;
+            crate::trim_heap_later();
             if changed > 0 {
                 log::info!("idle fill updated {changed} item(s)");
                 this.update(cx, |_, cx| cx.emit(HubEvent::DataChanged)).ok();

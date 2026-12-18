@@ -17,6 +17,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, C
 use crate::com::Com;
 use crate::process::ProcessEntry;
 
+pub mod pcm;
 mod sessions;
 pub use sessions::{set_process_sessions_muted, set_process_sessions_volume, set_sessions_muted, set_sessions_volume, Session, SessionId};
 

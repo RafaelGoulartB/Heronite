@@ -718,7 +718,7 @@ impl StatsPage {
             },
             _ => (None, theme::status_color("")),
         };
-        let genres: Vec<String> = game.as_ref().map(|gm| gm.details.genres.iter().take(3).cloned().collect()).unwrap_or_default();
+        let genres: Vec<String> = game.as_ref().map(|gm| gm.genres().into_iter().take(3).map(str::to_owned).collect()).unwrap_or_default();
         let mut chips = div().flex().flex_wrap().items_center().gap(z.p(12.)).mt(z.p(22.));
         if let Some(s) = status {
             chips = chips.child(chip(z).child(div().size(z.p(9.)).rounded_full().bg(status_color)).child(s));
@@ -1149,7 +1149,7 @@ impl StatsPage {
         };
         let mut cards: Vec<Div> = Vec::new();
         if let Some(l) = st.longest {
-            let at = l.start.format("%H:%M").to_string();
+            let at = l.start.format(heronite_i18n::time_pattern()).to_string();
             cards.push(self.record_card(
                 Some(l.game),
                 false,

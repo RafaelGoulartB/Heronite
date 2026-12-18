@@ -22,6 +22,90 @@ pub fn to_chain(chain: &[heronite_data::ImageRef]) -> Vec<heronite_images::Image
         .collect()
 }
 
+/// Computes a game's cover, stage and cover-family image chains on demand from
+/// the loaded [`heronite_data::Library`] instead of pre-allocating URL vectors
+/// for every game in the library.
+#[derive(Clone, Default)]
+pub struct ArtChains {
+    lib: Option<Arc<heronite_data::Library>>,
+    shots: Option<Arc<std::path::PathBuf>>,
+}
+
+impl ArtChains {
+    pub fn new(lib: Arc<heronite_data::Library>) -> Self {
+        let shots =
+            (!lib.settings.screenshots.folder.is_empty()).then(|| Arc::new(std::path::PathBuf::from(&lib.settings.screenshots.folder)));
+        Self { lib: Some(lib), shots }
+    }
+
+    pub fn clear(&mut self) {
+        self.lib = None;
+        self.shots = None;
+    }
+
+    pub fn same_as(&self, other: &Self) -> bool {
+        match (&self.lib, &other.lib) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    fn ctx<'a>(&'a self, lib: &'a heronite_data::Library) -> heronite_data::ArtContext<'a> {
+        heronite_data::ArtContext::new(&lib.paths, self.shots.as_deref().map(std::path::PathBuf::as_path))
+    }
+
+    pub fn cover(&self, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::card_cover(&self.ctx(lib), g))
+    }
+
+    pub fn stage(&self, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::stage_art(&self.ctx(lib), g))
+    }
+
+    pub fn has_stage(&self, key: &str) -> bool {
+        let Some(lib) = self.lib.as_deref() else { return false };
+        let Some(g) = lib.get(key) else { return false };
+        heronite_data::art::has_stage_art(&self.ctx(lib), g)
+    }
+
+    pub fn family_own(&self, family: heronite_data::cover_family::CoverFamily, key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some(g) = lib.get(key) else { return Vec::new() };
+        to_chain(&heronite_data::art::family_art(&self.ctx(lib), g, family))
+    }
+
+    pub fn has_family_own(&self, family: heronite_data::cover_family::CoverFamily, key: &str) -> bool {
+        let Some(lib) = self.lib.as_deref() else { return false };
+        let Some(g) = lib.get(key) else { return false };
+        heronite_data::art::has_family_art(&self.ctx(lib), g, family)
+    }
+
+    /// Cover chain for a `runner:appName` metadata key (`zoom` stored as `sideload`).
+    pub fn cover_by_metadata_key(&self, metadata_key: &str) -> Vec<heronite_images::ImageRef> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let Some((runner, app_name)) = metadata_key.split_once(':') else { return Vec::new() };
+        let key = format!("{runner}_{app_name}");
+        let g = lib.get(&key).or_else(|| (runner == "sideload").then(|| lib.get(&format!("zoom_{app_name}"))).flatten());
+        let Some(g) = g else { return Vec::new() };
+        to_chain(&heronite_data::art::card_cover(&self.ctx(lib), g))
+    }
+
+    pub fn game_count(&self) -> usize {
+        self.lib.as_ref().map_or(0, |l| l.games.len())
+    }
+
+    pub fn stage_keys(&self) -> Vec<SharedString> {
+        let Some(lib) = self.lib.as_deref() else { return Vec::new() };
+        let ctx = self.ctx(lib);
+        lib.games.iter().filter(|g| heronite_data::art::has_stage_art(&ctx, g)).map(|g| g.key.clone().into()).collect()
+    }
+}
+
 /// File Steam keeps a game's logo in, inside its library cache folder.
 const STEAM_LOGO_FILE: &str = "logo.png";
 
@@ -47,6 +131,13 @@ const KEEP_LATEST: [(&str, usize); 2] = [("s:", 2), ("g:", 2)];
 /// A texture asked for this recently is on screen: neither limit drops it (it would be asked for again at once, loaded, and drop another one that is on screen too: pictures flickering between their fallback and themselves).
 const IN_USE: Duration = Duration::from_millis(1500);
 
+fn chain_hash(chain: &[heronite_images::ImageRef]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    chain.hash(&mut h);
+    h.finish()
+}
+
 /// A texture of a [`KEEP_LATEST`] kind.
 fn kept_by_count(id: &str) -> bool {
     KEEP_LATEST.iter().any(|(prefix, _)| id.starts_with(prefix))
@@ -65,6 +156,11 @@ pub struct ImageStore {
     evicted: Vec<Arc<RenderImage>>,
     /// When each ready texture was last asked for.
     used: HashMap<SharedString, Instant>,
+    /// A hash of the chain each tracked texture was loaded from.
+    sources: HashMap<SharedString, u64>,
+    /// Textures whose chain is compared again at their next request (the
+    /// library reloaded: a custom cover reset or a file that appeared).
+    recheck: HashSet<SharedString>,
 }
 
 impl ImageStore {
@@ -87,6 +183,8 @@ impl ImageStore {
             failed: HashSet::new(),
             evicted: Vec::new(),
             used: HashMap::new(),
+            sources: HashMap::new(),
+            recheck: HashSet::new(),
         };
         (store, rx)
     }
@@ -101,6 +199,15 @@ impl ImageStore {
         variant: Variant,
         priority: i32,
     ) -> Option<Arc<RenderImage>> {
+        let mut chain = Some(chain);
+        let mut fresh = None;
+        if self.recheck.remove(id) {
+            let next = (chain.take().expect("not taken yet"))();
+            if self.sources.get(id) != Some(&chain_hash(&next)) {
+                self.invalidate_matching(|k| k == id.as_ref());
+            }
+            fresh = Some(next);
+        }
         if let Some((img, _)) = self.ready.get(id) {
             self.used.insert(id.clone(), Instant::now());
             if self.order.back() != Some(id) {
@@ -114,7 +221,11 @@ impl ImageStore {
         if self.pending.contains_key(id) || self.failed.contains(id) {
             return None;
         }
-        let chain = chain();
+        let chain = match fresh {
+            Some(chain) => chain,
+            None => (chain.take().expect("not taken yet"))(),
+        };
+        self.sources.insert(id.clone(), chain_hash(&chain));
         if chain.is_empty() {
             self.failed.insert(id.clone());
             return None;
@@ -162,6 +273,10 @@ impl ImageStore {
 
     fn remove(&mut self, id: &SharedString) {
         self.used.remove(id);
+        if !self.pending.contains_key(id) && !self.failed.contains(id) {
+            self.sources.remove(id);
+            self.recheck.remove(id);
+        }
         if let Some((img, size)) = self.ready.remove(id) {
             self.bytes -= size;
             self.evicted.push(img);
@@ -206,6 +321,8 @@ impl ImageStore {
     pub fn drain_all(&mut self) -> Vec<Arc<RenderImage>> {
         self.order.clear();
         self.used.clear();
+        self.sources.clear();
+        self.recheck.clear();
         self.bytes = 0;
         let mut out: Vec<Arc<RenderImage>> = self.ready.drain().map(|(_, (img, _))| img).collect();
         out.append(&mut self.evicted);
@@ -228,7 +345,12 @@ impl ImageStore {
 
     /// Forgets every texture whose id starts with one of `prefixes`: ready, failed and in flight (its result is dropped, and a load not started yet is cancelled so it does not hold up the next ones), so the next request loads the image again.
     pub fn invalidate(&mut self, prefixes: &[String]) {
-        let hit = |k: &SharedString| prefixes.iter().any(|p| k.starts_with(p.as_str()));
+        self.invalidate_matching(|k| prefixes.iter().any(|p| k.starts_with(p.as_str())));
+    }
+
+    /// [`invalidate`](Self::invalidate) for the ids `hit` says yes to.
+    fn invalidate_matching(&mut self, hit: impl Fn(&str) -> bool) {
+        let hit = |k: &SharedString| hit(k.as_ref());
         let ids: Vec<SharedString> = self.ready.keys().filter(|k| hit(k)).cloned().collect();
         for id in &ids {
             self.remove(id);
@@ -236,6 +358,8 @@ impl ImageStore {
         self.used.retain(|k, _| !hit(k));
         self.order.retain(|k| !hit(k));
         self.failed.retain(|k| !hit(k));
+        self.sources.retain(|k, _| !hit(k));
+        self.recheck.retain(|k| !hit(k));
         let stale: Vec<RequestKey> = self.pending.iter().filter(|(k, _)| hit(k)).map(|(_, (_, key))| *key).collect();
         self.pending.retain(|k, _| !hit(k));
         for key in stale {
@@ -246,6 +370,14 @@ impl ImageStore {
         }
     }
 
+    /// The library reloaded: every texture compares the chain it is asked
+    /// with next against the one it was loaded from, and loads again when
+    /// they differ. Textures are keyed by game, not by image, so a reset
+    /// custom cover keeps its id while its picture changes.
+    pub fn recheck_sources(&mut self) {
+        self.recheck = self.sources.keys().cloned().collect();
+    }
+
     /// Every source of `id` failed: there is no image to wait for.
     pub fn is_failed(&self, id: &SharedString) -> bool {
         self.failed.contains(id)
@@ -253,7 +385,12 @@ impl ImageStore {
 
     /// Forgets the failed loads so they are tried again (e.g. after the library changed on disk).
     pub fn clear_failed(&mut self) {
-        self.failed.clear();
+        for id in std::mem::take(&mut self.failed) {
+            if !self.ready.contains_key(&id) && !self.pending.contains_key(&id) {
+                self.sources.remove(&id);
+                self.recheck.remove(&id);
+            }
+        }
     }
 }
 
@@ -297,6 +434,26 @@ mod tests {
         }
         ready(&mut s, "s:e:art", 1 << 20);
         assert!(!s.ready.contains_key("s:a:art") && s.ready.contains_key("s:e:art"));
+    }
+
+    #[test]
+    fn a_reload_loads_again_only_what_changed_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, _rx) = store(dir.path());
+        let custom = vec![heronite_images::ImageRef::File(dir.path().join("custom.png"))];
+        let default = vec![heronite_images::ImageRef::Url("https://example.invalid/cover.jpg".into())];
+        let id: SharedString = "c:a:10x10".into();
+        ready(&mut s, &id, 1 << 10);
+        s.sources.insert(id.clone(), chain_hash(&custom));
+
+        s.recheck_sources();
+        assert!(s.get_or_request(&id, || custom.clone(), 10, 10, Variant::Cover, 1).is_some());
+        assert!(s.get_or_request(&id, || default.clone(), 10, 10, Variant::Cover, 1).is_some());
+
+        s.recheck_sources();
+        assert!(s.get_or_request(&id, || default.clone(), 10, 10, Variant::Cover, 1).is_none());
+        assert!(!s.ready.contains_key(&id) && s.pending.contains_key(&id));
+        assert_eq!(s.sources.get(&id), Some(&chain_hash(&default)));
     }
 
     #[test]

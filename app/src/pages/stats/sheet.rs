@@ -45,14 +45,14 @@ impl StatsPage {
     /// "FromSoftware · 2022 · Role-playing (RPG) · Adventure".
     fn game_meta_line(&self, game: usize) -> String {
         let Some(g) = self.lib.as_ref().and_then(|l| l.games.get(game)) else { return String::new() };
-        let d = &g.details;
-        let year = d.release_date.as_deref().and_then(|r| r.get(..4)).filter(|y| y.bytes().all(|b| b.is_ascii_digit()));
-        d.developers
-            .first()
-            .map(String::as_str)
+        let year = g.release_date().and_then(|r| r.get(..4)).filter(|y| y.bytes().all(|b| b.is_ascii_digit()));
+        let devs = g.developers();
+        let genres = g.genres();
+        devs.first()
+            .map(std::borrow::Cow::as_ref)
             .into_iter()
             .chain(year)
-            .chain(d.genres.iter().take(2).map(String::as_str))
+            .chain(genres.into_iter().take(2))
             .collect::<Vec<_>>()
             .join(" \u{b7} ")
     }

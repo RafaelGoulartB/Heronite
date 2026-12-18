@@ -9,7 +9,6 @@ use gpui_kit::*;
 use heronite_data::models::LocalGameSession;
 use heronite_data::stats::{self, GameInput, History};
 use heronite_data::Library;
-use heronite_images::ImageRef;
 use heronite_media::{list_screenshots, GameQuery, ThumbnailCache};
 
 use super::{backlog, compute, facts, today, Shot, StatsPage};
@@ -68,14 +67,8 @@ fn list_shots(folder: &Path, games: Vec<(usize, GameQuery)>) -> HashMap<usize, V
 }
 
 impl StatsPage {
-    /// The Collection's library and its art chains (covers and wide art).
-    pub fn set_library(
-        &mut self,
-        lib: Arc<Library>,
-        chains: &HashMap<SharedString, Vec<ImageRef>>,
-        stages: &HashMap<SharedString, Vec<ImageRef>>,
-        cx: &mut Context<Self>,
-    ) {
+    /// The Collection's library and its on-demand art chains.
+    pub fn set_library(&mut self, lib: Arc<Library>, art: crate::images::ArtChains, cx: &mut Context<Self>) {
         let same = |l: &Option<Arc<Library>>| l.as_ref().is_some_and(|l| Arc::ptr_eq(l, &lib));
         if same(&self.lib) || same(&self.loading) {
             if self.computed_on.is_some_and(|d| d != today()) {
@@ -84,7 +77,6 @@ impl StatsPage {
             return;
         }
         self.loading = Some(lib.clone());
-        let (chains, stages) = (chains.clone(), stages.clone());
         let folder = lib.settings.screenshots_folder().map(Path::to_path_buf);
         let mut played: Vec<(usize, u64)> = lib
             .games
@@ -106,8 +98,7 @@ impl StatsPage {
                         this.thumb_cache =
                             Some(ThumbnailCache::new(lib.paths.screenshot_thumbnails_dir(), lib.settings.screenshots.cache_limit_mb.get()));
                         this.lib = Some(lib.clone());
-                        this.chains = chains;
-                        this.stages = stages;
+                        this.art = art;
                         this.history = Some(history.clone());
                         this.recompute(cx);
                         if let Some(year) = this.review_wanted.take() {

@@ -514,8 +514,8 @@ lists with their files beside them, and a debug build reads
 `mirror/metadata/index.json` as Heronite's list. Any build reads another
 list with `HERONITE_EXTENSIONS_INDEX` set to its address or the path of an
 `index.json`. For tests in this repository,
-`crates/metadata-ext/tests/examples.rs` serves recorded answers to a
-source (`Endpoints::origins`).
+`crates/metadata-ext/tests/integration/` serves recorded answers to a
+source via `crates/metadata-ext/tests/support/mod.rs` (`endpoints`).
 
 ## Versions of the contract
 

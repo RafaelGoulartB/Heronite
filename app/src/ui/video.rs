@@ -57,7 +57,7 @@ pub struct VideoPlayer {
 impl EventEmitter<VideoEvent> for VideoPlayer {}
 
 impl VideoPlayer {
-    /// Starts playing `opts` (whether sound can play is asked off the UI thread first: it runs ffmpeg once per app run).
+    /// Starts playing `opts` (whether sound can play is asked off the UI thread first: on Linux it runs ffmpeg once per app run).
     pub fn new(opts: VideoOptions, cx: &mut Context<Self>) -> Self {
         let this = Self { stream: None, slot: Arc::default(), frame: None, old: Vec::new(), state: State::Starting, fill: opts.fill };
         cx.spawn(async move |this, cx| {

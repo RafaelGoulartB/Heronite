@@ -94,7 +94,7 @@ impl StatsPage {
             .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(format!(
                 "{} \u{b7} {}",
                 day_label(p.at.date()),
-                p.at.format("%H:%M")
+                p.at.format(heronite_i18n::time_pattern())
             )))
             .child(div().text_size(px(13.)).text_color(theme::text_dim()).child(tr!("{i} of {n}", i = index + 1, n = photos_len)))
             .child(div().flex_1())

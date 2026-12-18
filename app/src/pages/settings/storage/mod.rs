@@ -10,13 +10,13 @@ use gpui_kit::*;
 use heronite_data::maintenance::human_size;
 use heronite_data::Library;
 use heronite_i18n::{tr, trn};
-use heronite_images::ImageRef;
 use heronite_storage::{Ctx, Group, Inventory, Item, Kind, Removed, State as Use, Sweep};
 
 pub(super) use console::{console_apply, console_rows};
 pub(super) use render::{render, MAX_W};
 
 use super::SettingsPage;
+use crate::images::ArtChains;
 use crate::pages::{PageCtx, PageEvent};
 use crate::services::widgets::Covers;
 use crate::theme;
@@ -51,9 +51,7 @@ pub struct State {
     ctx: Ctx,
     inv: Option<Inventory>,
     lib: Option<Arc<Library>>,
-    chains: HashMap<SharedString, Vec<ImageRef>>,
-    stages: HashMap<SharedString, Vec<ImageRef>>,
-    wide: HashMap<SharedString, Vec<ImageRef>>,
+    art: ArtChains,
     covers: Option<Covers>,
     generation: Arc<AtomicU64>,
     loading: bool,
@@ -74,9 +72,7 @@ impl State {
             ctx: Ctx::new(ctx.data_paths.clone(), ctx.app.clone()),
             inv: None,
             lib: None,
-            chains: HashMap::new(),
-            stages: HashMap::new(),
-            wide: HashMap::new(),
+            art: ArtChains::default(),
             covers: None,
             generation: Arc::default(),
             loading: false,
@@ -93,16 +89,8 @@ impl State {
     }
 
     /// The Collection's library and art.
-    pub fn set_library(
-        &mut self,
-        lib: Arc<Library>,
-        chains: HashMap<SharedString, Vec<ImageRef>>,
-        stages: HashMap<SharedString, Vec<ImageRef>>,
-        wide: HashMap<SharedString, Vec<ImageRef>>,
-    ) -> bool {
-        self.chains = chains;
-        self.stages = stages;
-        self.wide = wide;
+    pub fn set_library(&mut self, lib: Arc<Library>, art: ArtChains) -> bool {
+        self.art = art;
         if self.lib.as_ref().is_some_and(|l| Arc::ptr_eq(l, &lib)) {
             return false;
         }
@@ -110,17 +98,10 @@ impl State {
         true
     }
 
-    /// The library the Collection handed over with its cover, background and
-    /// wide-cover chains (by game key), for the other sections' pictures.
-    pub(in crate::pages::settings) fn library_art(
-        &self,
-    ) -> Option<(
-        &Library,
-        &HashMap<SharedString, Vec<ImageRef>>,
-        &HashMap<SharedString, Vec<ImageRef>>,
-        &HashMap<SharedString, Vec<ImageRef>>,
-    )> {
-        self.lib.as_deref().map(|l| (l, &self.chains, &self.stages, &self.wide))
+    /// The library the Collection handed over with its on-demand art chains,
+    /// for the other sections' pictures.
+    pub(in crate::pages::settings) fn library_art(&self) -> Option<(&Library, &ArtChains)> {
+        self.lib.as_deref().map(|l| (l, &self.art))
     }
 
     /// The library the Collection handed over, for work off the UI thread.
@@ -137,11 +118,24 @@ impl State {
         }
     }
 
-    pub fn hidden(&mut self, window: &mut Window) {
+    /// Another section is shown: stops the walk and frees the pictures. The
+    /// library stays, since the other sections read it too.
+    pub fn section_hidden(&mut self, window: &mut Window) {
         self.stop();
         if let Some(covers) = self.covers.as_mut() {
             covers.release(window);
         }
+    }
+
+    /// The Settings page is hidden: also lets go of the library, so a reload
+    /// in the Collection does not keep a stale 40k-game snapshot pinned. The
+    /// Collection offers it again before showing the page.
+    pub fn page_hidden(&mut self, window: &mut Window) {
+        self.section_hidden(window);
+        self.lib = None;
+        self.art.clear();
+        self.inv = None;
+        crate::trim_heap_later();
     }
 
     /// Section shown: lists everything again and walks what has no size.

@@ -273,7 +273,7 @@ fn value_of(a: &Achievement, group: Group) -> String {
 fn when_unlocked(a: &Achievement, group: Group) -> String {
     let Some(at) = a.unlocked_at.map(|t| t.with_timezone(&chrono::Local)) else { return String::new() };
     match group {
-        Group::Session => at.format("%H:%M").to_string(),
+        Group::Session => at.format(heronite_i18n::time_pattern()).to_string(),
         _ => short_day(at.date_naive()),
     }
 }

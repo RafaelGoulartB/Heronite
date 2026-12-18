@@ -496,7 +496,7 @@ impl CollectionView {
         let played = super::hero::played_time(g);
         let last = g.last_played.as_deref().and_then(super::super::data::played_ago).unwrap_or_else(|| tr!("Never").to_string());
         let beat = f.and_then(|f| f.hltb.as_ref()?.main).filter(|h| *h > 0.).map(|h| format!("{h:.0}h"));
-        let score = g.details.critic_score.filter(|s| *s > 0.);
+        let score = g.critic_score().filter(|s| *s > 0.);
         let cell = |label: &str, value: String, colour: Option<Rgba>| {
             div()
                 .flex_1()

@@ -187,14 +187,12 @@ impl CollectionView {
         let lib = self.lib.clone()?;
         let shown = self.groups.iter().flat_map(|g| g.cards.iter()).filter_map(|c| lib.get(&c.key)).map(|g| bulk_item(g)).collect();
         let selected: Vec<BulkItem> = if selection { self.selected_games().iter().map(|g| bulk_item(g)).collect() } else { Vec::new() };
-        let covers =
-            lib.games.iter().filter_map(|g| self.cover_chains.get(g.key.as_str()).map(|chain| (g.metadata_key(), chain.clone()))).collect();
         Some(UpdateGames {
             selected: (!selected.is_empty()).then_some(selected),
             shown,
             all: lib.games.iter().map(|g| bulk_item(g)).collect(),
             filters: self.filters_in_words(),
-            covers,
+            art: self.art.clone(),
         })
     }
 

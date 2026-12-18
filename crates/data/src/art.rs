@@ -209,6 +209,62 @@ pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     chain
 }
 
+/// Fast check equivalent to `!stage_art(ctx, game).is_empty()` without
+/// allocating the URL list.
+pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
+    let info = &game.game;
+    let managed = [game.art.as_deref().and_then(|a| a.hero_url.as_deref()), game.metadata.as_deref().and_then(|m| m.hero_url.as_deref())];
+    for value in managed.into_iter().flatten().filter(|v| !v.is_empty()) {
+        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
+            return true;
+        }
+    }
+    if let Some(id) = game.steam_app_id.as_deref() {
+        if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+            return true;
+        }
+        if ctx.paths.steam_hero(id).exists() {
+            return true;
+        }
+    }
+    let fallbacks = [
+        present(info.art_background.as_deref()),
+        present(game.overrides.as_ref().and_then(|o| o.art_cover.as_deref())),
+        present(info.art_cover.as_deref()),
+        present(info.art_square.as_deref()),
+    ];
+    for value in fallbacks.into_iter().flatten().filter(|v| !is_managed_art(v)) {
+        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Fast check equivalent to `!family_art(ctx, game, family).is_empty()`.
+pub fn has_family_art(ctx: &ArtContext<'_>, game: &CollectionGame, family: CoverFamily) -> bool {
+    let (custom, fetched) = match family {
+        CoverFamily::Tall => return false,
+        CoverFamily::Square => (
+            game.art.as_deref().and_then(|a| a.cover_square_url.as_deref()),
+            game.metadata.as_deref().and_then(|m| m.cover_square_url.as_deref()),
+        ),
+        CoverFamily::Wide => (
+            game.art.as_deref().and_then(|a| a.cover_wide_url.as_deref()),
+            game.metadata.as_deref().and_then(|m| m.cover_wide_url.as_deref()),
+        ),
+    };
+    for value in [custom, fetched].into_iter().flatten().filter(|v| !v.is_empty()) {
+        if value == "fallback" {
+            continue;
+        }
+        if !ArtContext::is_local(value) || ctx.local_file(value).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Where the picture a view draws for a cover family comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoverOrigin {

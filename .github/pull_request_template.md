@@ -1,3 +1,5 @@
+<!-- Could this be a community add-on? See CONTRIBUTING.md. -->
+
 ## What does this change?
 
 <!-- A short description. Link the issue it fixes, e.g. "Fixes #12". -->

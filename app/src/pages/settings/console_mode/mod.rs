@@ -192,7 +192,7 @@ fn create(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPa
 
 /// The Collection handed over its library: the pictures pick their games again.
 pub(super) fn library_changed(d: &mut SettingsPage) {
-    let samples = d.storage.library_art().map(|(lib, chains, stages, wide)| preview::samples(lib, chains, stages, wide));
+    let samples = d.storage.library_art().map(|(lib, art)| preview::samples(lib, art));
     if let (Some(s), Some(samples)) = (d.console_mode.as_mut(), samples) {
         s.samples = samples;
     }

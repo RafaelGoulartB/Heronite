@@ -180,7 +180,7 @@ fn a_second_sync_keeps_what_the_user_chose_and_adds_nothing() {
     assert_eq!(m.emulator_profile_id.as_deref(), Some("snes-fast"), "the user's profile stays");
     assert_eq!(m.selected_rom_path.as_deref(), Some(rom.to_str().unwrap()));
     let g = r.game("1");
-    assert_eq!(g.details.notes.as_deref(), Some("Boss next"));
+    assert_eq!(g.details().notes.as_deref(), Some("Boss next"));
     assert!(g.status_raw.as_deref().is_some_and(|s| s.contains("playing")), "{:?}", g.status_raw);
     assert_eq!(heronite_data::categories::Categories::load(&r.host.paths).of_game("sideload", &app), ["RPG"]);
 

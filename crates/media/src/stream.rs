@@ -1,11 +1,14 @@
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use heronite_data::ffmpeg::{command, Tool};
 use heronite_data::proc::{guard, spawn};
 use heronite_images::Decoded;
+#[cfg(windows)]
+use heronite_platform::audio::pcm;
 
 /// What to play.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,9 +46,19 @@ pub enum StreamEvent {
 
 /// A video being played; ffmpeg is ended when it is dropped.
 pub struct Stream {
-    child: Arc<Mutex<Option<Child>>>,
-    stdin: Arc<Mutex<Option<ChildStdin>>>,
-    stopped: Arc<AtomicBool>,
+    shared: Arc<Shared>,
+}
+
+/// What the stream's thread shares with its [`Stream`].
+#[derive(Default)]
+struct Shared {
+    child: Mutex<Option<Child>>,
+    /// ffmpeg's commands (the pulse output's volume).
+    stdin: Mutex<Option<ChildStdin>>,
+    /// The sound ffmpeg writes into, played here.
+    #[cfg(windows)]
+    pcm: Mutex<Option<pcm::Sink>>,
+    stopped: AtomicBool,
 }
 
 impl Stream {
@@ -53,34 +66,41 @@ impl Stream {
     /// frame, then once with [`StreamEvent::Ended`] or
     /// [`StreamEvent::Failed`] (never after [`stop`](Self::stop)).
     pub fn start(spec: StreamSpec, mut on: impl FnMut(StreamEvent) + Send + 'static) -> Stream {
-        let child: Arc<Mutex<Option<Child>>> = Arc::default();
-        let stdin: Arc<Mutex<Option<ChildStdin>>> = Arc::default();
-        let stopped = Arc::new(AtomicBool::new(false));
-        let (slot, keys, stop) = (child.clone(), stdin.clone(), stopped.clone());
+        let shared = Arc::new(Shared::default());
+        let state = shared.clone();
         let spawned = std::thread::Builder::new().name("video-stream".into()).spawn(move || {
-            let end = run(&spec, &slot, &keys, &stop, &mut on);
-            if !stop.load(Ordering::SeqCst) {
+            let end = run(&spec, &state, &mut on);
+            if !state.stopped.load(Ordering::SeqCst) {
                 on(end);
             }
         });
         if let Err(e) = spawned {
             log::warn!("video stream thread: {e}");
         }
-        Stream { child, stdin, stopped }
+        Stream { shared }
     }
 
     /// Sets the loudness (`0.0..=1.0`) of a stream started with sound;
     /// nothing for one without. Never blocks for long (a line on a pipe).
     pub fn set_volume(&self, volume: f32) {
-        if let Some(keys) = self.stdin.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        #[cfg(windows)]
+        {
+            if let Some(sink) = self.shared.pcm.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                sink.set_volume(volume);
+            }
+        }
+        if let Some(keys) = self.shared.stdin.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             let _ = write!(keys, "c{}", volume_command(volume)).and_then(|_| keys.flush());
         }
     }
 
-    /// Ends ffmpeg; no event comes after this.
+    /// Ends ffmpeg and cuts its sound; no event comes after this.
     pub fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
-        if let Some(mut c) = self.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        self.shared.stopped.store(true, Ordering::SeqCst);
+        // Before ffmpeg ends: the sink must not play what is left as an end.
+        #[cfg(windows)]
+        drop(self.shared.pcm.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if let Some(mut c) = self.shared.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -95,27 +115,44 @@ impl Drop for Stream {
 
 /// Whether ffmpeg is there to play with (ffprobe is not needed here).
 pub fn available() -> bool {
-    heronite_data::ffmpeg::find(Tool::Ffmpeg).is_some()
+    let found = heronite_data::ffmpeg::find(Tool::Ffmpeg).is_some();
+    if cfg!(windows) {
+        FOUND.store(if found { 2 } else { 1 }, Ordering::Relaxed);
+    }
+    found
 }
 
-/// [`sound_supported`] once it was asked (it runs ffmpeg: ask it off the UI
-/// thread first); `None` before.
+/// [`sound_supported`] once it was asked (it may run ffmpeg: ask it off the
+/// UI thread first); `None` before. Never does any I/O.
 pub fn sound_known() -> Option<bool> {
+    if cfg!(windows) {
+        return match FOUND.load(Ordering::Relaxed) {
+            0 => None,
+            found => Some(found == 2),
+        };
+    }
     SOUND.get().copied()
 }
 
 static SOUND: OnceLock<bool> = OnceLock::new();
+/// On Windows, the last answer of [`available`]: 0 not asked yet, 1 no, 2 yes.
+static FOUND: AtomicU8 = AtomicU8::new(0);
 
-/// Whether ffmpeg can play sound here: Linux with an ffmpeg built with the
-/// `pulse` output (asked once). Elsewhere trailers play without sound.
+/// Whether ffmpeg can play sound here. On Linux, with an ffmpeg built with
+/// the `pulse` output (asked once). On Windows, wherever ffmpeg is: it writes
+/// the sound into a pipe played through WASAPI. The Windows answer is not
+/// kept (the app may download ffmpeg while it runs): [`sound_known`] follows
+/// the last [`available`]. Elsewhere trailers play without sound.
 pub fn sound_supported() -> bool {
+    if cfg!(windows) {
+        return available();
+    }
     *SOUND.get_or_init(|| {
         if !cfg!(target_os = "linux") || !available() {
             return false;
         }
-        let out = heronite_data::proc::Run::new()
-            .timeout(std::time::Duration::from_secs(5))
-            .run(command(Tool::Ffmpeg).args(["-hide_banner", "-devices"]));
+        let out =
+            heronite_data::proc::Run::new().timeout(Duration::from_secs(5)).run(command(Tool::Ffmpeg).args(["-hide_banner", "-devices"]));
         out.is_ok_and(|o| o.stdout_text().lines().any(|l| l.split_whitespace().nth(1) == Some("pulse") && l.trim_start().contains('E')))
     })
 }
@@ -124,17 +161,51 @@ fn volume_command(volume: f32) -> String {
     format!("volume -1 volume {:.3}\n", volume.clamp(0., 1.))
 }
 
-fn args(spec: &StreamSpec) -> Vec<String> {
-    let sound = spec.sound && sound_supported();
+/// Where ffmpeg sends the sound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Sound<'a> {
+    Off,
+    /// The PulseAudio output (Linux); its volume changes through ffmpeg's stdin.
+    // Built only on Linux; the arguments are tested everywhere.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Pulse,
+    /// Raw 48 kHz stereo `f32` samples into the file `path`, a pipe (the
+    /// platform crate's `audio::pcm::Sink` on Windows); the volume is applied
+    /// by the reader.
+    // Built only on Windows; the arguments are tested everywhere.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Pcm {
+        path: &'a str,
+        /// This ffmpeg has `-readrate_initial_burst` (6.1 and later; an
+        /// older one would not start with it).
+        short_burst: bool,
+    },
+}
+
+/// The seconds of its input ffmpeg may read at once when it starts. Left to
+/// itself it reads half a second (since 6.1), and the picture, drawn as it
+/// comes, stays that far ahead of a sound played at its own pace. This much
+/// still fills the pipe and the output's buffer at once.
+const INITIAL_BURST: &str = "0.15";
+
+fn args(spec: &StreamSpec, sound: Sound) -> Vec<String> {
     // Two decoder threads and one for the filters are plenty for 480p; by
     // default ffmpeg starts dozens and holds about 40 MB more.
     let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-filter_threads", "1"].map(String::from).to_vec();
-    if !sound {
+    if sound != Sound::Pulse {
         a.insert(0, "-nostdin".into());
+    }
+    let short_burst = matches!(sound, Sound::Pcm { short_burst: true, .. });
+    if let Sound::Pcm { .. } = sound {
+        // The pipe exists: without it ffmpeg asks before "overwriting" it.
+        a.insert(1, "-y".into());
     }
     // A local playlist names files and web addresses side by side.
     let input = |a: &mut Vec<String>, src: &str| {
         a.extend(["-threads", "2", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-re"].map(String::from));
+        if short_burst {
+            a.extend(["-readrate_initial_burst".into(), INITIAL_BURST.into()]);
+        }
         if spec.looped {
             a.extend(["-stream_loop".into(), "-1".into()]);
         }
@@ -144,7 +215,7 @@ fn args(spec: &StreamSpec) -> Vec<String> {
         a.extend(["-i".into(), src.to_owned()]);
     };
     input(&mut a, &spec.video);
-    let audio_input = match (&spec.audio, sound) {
+    let audio_input = match (&spec.audio, sound != Sound::Off) {
         (Some(audio), true) => {
             input(&mut a, audio);
             Some("1:a:0")
@@ -173,8 +244,8 @@ fn args(spec: &StreamSpec) -> Vec<String> {
         "rawvideo".into(),
         "pipe:1".into(),
     ]);
-    if let Some(map) = audio_input {
-        a.extend([
+    match (audio_input, sound) {
+        (Some(map), Sound::Pulse) => a.extend([
             "-map".into(),
             map.into(),
             "-vn".into(),
@@ -185,32 +256,99 @@ fn args(spec: &StreamSpec) -> Vec<String> {
             "-name".into(),
             "Heronite".into(),
             "Trailer".into(),
-        ]);
+        ]),
+        (Some(map), Sound::Pcm { path, .. }) => a.extend([
+            "-map".into(),
+            map.into(),
+            "-vn".into(),
+            "-ac".into(),
+            "2".into(),
+            "-ar".into(),
+            "48000".into(),
+            "-f".into(),
+            "f32le".into(),
+            path.into(),
+        ]),
+        _ => {}
     }
     a
 }
 
-fn run(
-    spec: &StreamSpec,
-    slot: &Mutex<Option<Child>>,
-    keys: &Mutex<Option<ChildStdin>>,
-    stop: &AtomicBool,
-    on: &mut dyn FnMut(StreamEvent),
-) -> StreamEvent {
+/// Whether a run that ended so is run again without sound: a video with no
+/// sound track fails with it ("Output file does not contain any stream"), as
+/// may a sound that cannot be read, before any frame.
+fn retry_without_sound(sound: bool, end: &StreamEvent, frames: u64, stopped: bool) -> bool {
+    sound && frames == 0 && !stopped && matches!(end, StreamEvent::Failed(_))
+}
+
+fn run(spec: &StreamSpec, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> StreamEvent {
     if !available() {
         return StreamEvent::Failed("ffmpeg is not installed".into());
     }
-    let mut cmd = command(Tool::Ffmpeg);
     let sound = spec.sound && sound_supported();
-    cmd.args(args(spec)).stdin(if sound { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (end, frames) = play(spec, sound, shared, on);
+    if !retry_without_sound(sound, &end, frames, shared.stopped.load(Ordering::SeqCst)) {
+        return end;
+    }
+    log::info!("video stream of {}: {end:?} with sound; playing it without", spec.video);
+    play(spec, false, shared, on).0
+}
+
+/// Whether this ffmpeg has `-readrate_initial_burst`, asked once (it runs
+/// ffmpeg, which [`run`] has found).
+#[cfg(windows)]
+fn burst_option() -> bool {
+    static KNOWN: OnceLock<bool> = OnceLock::new();
+    *KNOWN.get_or_init(|| {
+        let out =
+            heronite_data::proc::Run::new().timeout(Duration::from_secs(5)).run(command(Tool::Ffmpeg).args(["-hide_banner", "-h", "long"]));
+        out.is_ok_and(|o| o.stdout_text().contains("readrate_initial_burst"))
+    })
+}
+
+/// Plays `spec` once; the end and the number of frames.
+#[cfg(windows)]
+fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
+    let sink = sound
+        .then(|| pcm::Sink::open(spec.volume))
+        .and_then(|s| s.map_err(|e| log::warn!("video stream of {}: no sound: {e}", spec.video)).ok());
+    let path = sink.as_ref().map(|s| s.path().to_owned());
+    // Where `stop` finds it, before ffmpeg starts.
+    *shared.pcm.lock().unwrap_or_else(|e| e.into_inner()) = sink;
+    let sound = path.as_deref().map_or(Sound::Off, |path| Sound::Pcm { path, short_burst: burst_option() });
+    let ended = play_with(spec, sound, shared, on);
+    if let Some(sink) = shared.pcm.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        // ffmpeg has exited: its sound plays to the end, unless stopped
+        // (dropped, it is cut). The `Stream`, often dropped as soon as it
+        // ended, no longer holds it.
+        if !shared.stopped.load(Ordering::SeqCst) {
+            sink.finish();
+        }
+    }
+    ended
+}
+
+/// Plays `spec` once; the end and the number of frames.
+#[cfg(not(windows))]
+fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
+    play_with(spec, if sound { Sound::Pulse } else { Sound::Off }, shared, on)
+}
+
+fn play_with(spec: &StreamSpec, sound: Sound, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
+    let (slot, keys, stop) = (&shared.child, &shared.stdin, &shared.stopped);
+    let mut cmd = command(Tool::Ffmpeg);
+    cmd.args(args(spec, sound))
+        .stdin(if sound == Sound::Pulse { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     guard(&mut cmd);
     let mut child = match spawn(&mut cmd) {
         Ok(c) => c,
-        Err(e) => return StreamEvent::Failed(format!("ffmpeg: {e}")),
+        Err(e) => return (StreamEvent::Failed(format!("ffmpeg: {e}")), 0),
     };
     let (Some(mut out), Some(mut err)) = (child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
-        return StreamEvent::Failed("ffmpeg: no output".into());
+        return (StreamEvent::Failed("ffmpeg: no output".into()), 0);
     };
     *keys.lock().unwrap_or_else(|e| e.into_inner()) = child.stdin.take();
     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
@@ -220,7 +358,7 @@ fn run(
             let _ = c.kill();
             let _ = c.wait();
         }
-        return StreamEvent::Ended;
+        return (StreamEvent::Ended, 0);
     }
     let errors = std::thread::spawn(move || {
         let mut text = String::new();
@@ -231,16 +369,26 @@ fn run(
     let mut frames = 0u64;
     loop {
         let mut bgra = vec![0u8; frame_len];
-        if out.read_exact(&mut bgra).is_err() {
+        // Stopped: a frame read meanwhile is not passed on.
+        if out.read_exact(&mut bgra).is_err() || stop.load(Ordering::SeqCst) {
             break;
         }
         frames += 1;
         on(StreamEvent::Frame(Decoded { width: spec.width, height: spec.height, bgra }));
     }
+    // Nothing reads the frames from here on: an ffmpeg still writing them
+    // (a stop seen here before `stop` took the child) ends on the closed pipe
+    // and by the kill, instead of being waited for while it waits to write.
+    drop(out);
     keys.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let status = slot.lock().unwrap_or_else(|e| e.into_inner()).take().and_then(|mut c| c.wait().ok());
+    let status = slot.lock().unwrap_or_else(|e| e.into_inner()).take().and_then(|mut c| {
+        if stop.load(Ordering::SeqCst) {
+            let _ = c.kill();
+        }
+        c.wait().ok()
+    });
     let errors = errors.join().unwrap_or_default();
-    match status {
+    let end = match status {
         _ if stop.load(Ordering::SeqCst) => StreamEvent::Ended,
         _ if frames > 0 => StreamEvent::Ended,
         Some(s) if s.success() => StreamEvent::Failed("no picture".into()),
@@ -249,7 +397,8 @@ fn run(
             log::warn!("video stream of {}: {errors}", spec.video);
             StreamEvent::Failed(why)
         }
-    }
+    };
+    (end, frames)
 }
 
 #[cfg(test)]
@@ -274,11 +423,94 @@ mod tests {
 
     #[test]
     fn a_background_fills_its_frame_and_loops() {
-        let a = args(&StreamSpec { fill: true, looped: true, filter: Some("gblur=sigma=2".into()), ..spec() });
+        let a = args(&StreamSpec { fill: true, looped: true, filter: Some("gblur=sigma=2".into()), ..spec() }, Sound::Off);
         assert!(a.iter().any(|x| x == "fps=30,scale=854:480:force_original_aspect_ratio=increase,crop=854:480,gblur=sigma=2"));
         let looped = a.iter().position(|x| x == "-stream_loop").unwrap();
         assert_eq!(a[looped + 1], "-1");
         assert!(looped < a.iter().position(|x| x == "-i").unwrap(), "an input option");
-        assert!(!args(&spec()).contains(&"-stream_loop".to_string()));
+        assert!(!args(&spec(), Sound::Off).contains(&"-stream_loop".to_string()));
+    }
+
+    const INPUT: [&str; 5] = ["-threads", "2", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-re"];
+    const PICTURE: [&str; 11] = [
+        "-map",
+        "0:v:0",
+        "-an",
+        "-sn",
+        "-vf",
+        "fps=30,scale=854:480:force_original_aspect_ratio=decrease,pad=854:480:-1:-1:black",
+        "-pix_fmt",
+        "bgra",
+        "-f",
+        "rawvideo",
+        "pipe:1",
+    ];
+
+    #[test]
+    fn the_pulse_output_reads_its_volume_from_stdin() {
+        let a = args(&StreamSpec { sound: true, ..spec() }, Sound::Pulse);
+        let mut want = vec!["-hide_banner", "-loglevel", "error", "-filter_threads", "1"];
+        want.extend(INPUT);
+        want.extend(["-i", "/v/video.m3u8"]);
+        want.extend(INPUT);
+        want.extend(["-i", "/v/audio.m3u8"]);
+        want.extend(PICTURE);
+        want.extend(["-map", "1:a:0", "-vn", "-filter:a", "volume=0.500", "-f", "pulse", "-name", "Heronite", "Trailer"]);
+        assert_eq!(a, want);
+    }
+
+    #[test]
+    fn the_pcm_output_writes_raw_stereo_into_the_pipe() {
+        let path = r"\\.\pipe\heronite-pcm-1-0";
+        let pipe = Sound::Pcm { path, short_burst: false };
+        let a = args(&StreamSpec { sound: true, ..spec() }, pipe);
+        let mut want = vec!["-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-filter_threads", "1"];
+        want.extend(INPUT);
+        want.extend(["-i", "/v/video.m3u8"]);
+        want.extend(INPUT);
+        want.extend(["-i", "/v/audio.m3u8"]);
+        want.extend(PICTURE);
+        want.extend(["-map", "1:a:0", "-vn", "-ac", "2", "-ar", "48000", "-f", "f32le", path]);
+        assert_eq!(a, want, "no volume filter: the sink applies it");
+
+        // The picture's own sound, if it has any, and a loop of both.
+        let a = args(&StreamSpec { audio: None, looped: true, ..spec() }, pipe);
+        let map = a.iter().rposition(|x| x == "-map").unwrap();
+        assert_eq!(a[map + 1], "0:a:0?");
+        assert_eq!(a.iter().filter(|x| *x == "-stream_loop").count(), 1);
+        assert_eq!(a.last().unwrap(), path);
+        assert!(!a.contains(&"-readrate_initial_burst".to_string()), "an older ffmpeg does not know it");
+    }
+
+    #[test]
+    fn an_ffmpeg_that_can_reads_less_at_once_for_the_pcm_output() {
+        let a = args(&StreamSpec { sound: true, ..spec() }, Sound::Pcm { path: "pipe", short_burst: true });
+        // After each input's `-re`, before its `-i`.
+        let at: Vec<usize> = a.iter().enumerate().filter(|(_, x)| *x == "-readrate_initial_burst").map(|(i, _)| i).collect();
+        assert_eq!(at.len(), 2, "the picture's input and the sound's");
+        for i in at {
+            assert_eq!((a[i - 1].as_str(), a[i + 1].as_str()), ("-re", INITIAL_BURST));
+        }
+        assert!(a.iter().rposition(|x| x == "-readrate_initial_burst") < a.iter().rposition(|x| x == "-i"));
+    }
+
+    #[test]
+    fn without_sound_there_is_no_second_output() {
+        let a = args(&spec(), Sound::Off);
+        assert_eq!(a[0], "-nostdin");
+        assert!(!a.contains(&"-y".to_string()));
+        assert_eq!(a.iter().filter(|x| *x == "-map").count(), 1);
+        assert_eq!(a.iter().filter(|x| *x == "-i").count(), 1, "the sound's playlist is not read");
+        assert_eq!(a.last().unwrap(), "pipe:1");
+    }
+
+    #[test]
+    fn only_a_run_with_sound_that_failed_before_any_frame_is_retried() {
+        let failed = StreamEvent::Failed("Output file does not contain any stream".into());
+        assert!(retry_without_sound(true, &failed, 0, false));
+        assert!(!retry_without_sound(false, &failed, 0, false), "already without sound");
+        assert!(!retry_without_sound(true, &failed, 0, true), "stopped");
+        assert!(!retry_without_sound(true, &failed, 3, false), "it played");
+        assert!(!retry_without_sound(true, &StreamEvent::Ended, 0, false));
     }
 }

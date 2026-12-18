@@ -24,12 +24,18 @@ fn parse_hex(hex: &str) -> Rgba {
 
 /// A card whose caption is `caption` instead of the playtime.
 fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, copies: &[&Game]) -> Arc<CardVm> {
+    let key: SharedString = g.key.clone().into();
     Arc::new(CardVm {
-        key: g.key.clone().into(),
+        cover_key: key.clone(),
+        key,
         title: g.title.clone().into(),
         caption: caption.unwrap_or_else(|| Caption {
             icon: Icon::AccessTime,
-            text: collection::playtime_label(g.playtime_minutes).into(),
+            text: if g.playtime_minutes == 0 {
+                SharedString::new_static(tr!("Not Played"))
+            } else {
+                collection::playtime_label(g.playtime_minutes).into()
+            },
             muted: false,
             stars: None,
             tint: None,
@@ -38,7 +44,6 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
         playing,
         hidden: g.hidden,
         favourite: g.favourite,
-        cover_key: g.key.clone().into(),
         copies: copies.len(),
         family: g.family.as_ref().map(|f| f.owner_name.trim().to_string().into()),
     })
@@ -46,7 +51,7 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
 
 fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale) -> Option<Caption> {
     let shown = |icon, text: String| Caption { icon, text: text.into(), muted: false, stars: None, tint: None };
-    let missing = |icon, text: &str| Caption { icon, text: text.to_string().into(), muted: true, stars: None, tint: None };
+    let missing = |icon, text: &'static str| Caption { icon, text: SharedString::new_static(text), muted: true, stars: None, tint: None };
     Some(match sort {
         SortMode::Title | SortMode::LastPlayed | SortMode::Playtime => return None,
         SortMode::DateAdded => match o.added(g) {
@@ -62,7 +67,7 @@ fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale)
             None if g.installed => missing(Icon::FaHardDrive, tr!("Size unknown")),
             None => missing(Icon::FaHardDrive, tr!("Not installed")),
         },
-        SortMode::ReleaseDate => match g.details.release_date.as_deref().filter(|d| organize::release_ymd(d).is_some()) {
+        SortMode::ReleaseDate => match g.release_date().filter(|d| organize::release_ymd(d).is_some()) {
             Some(d) => shown(Icon::Event, format_timestamp(d, locale)),
             None => missing(Icon::Event, tr!("Unknown")),
         },
@@ -70,7 +75,7 @@ fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale)
             Some(stars) => Caption { icon: Icon::Star, text: SharedString::default(), muted: false, stars: Some(stars), tint: None },
             None => missing(Icon::StarBorder, tr!("Not rated")),
         },
-        SortMode::CriticScore => match g.details.critic_score.filter(|s| *s > 0.) {
+        SortMode::CriticScore => match g.critic_score().filter(|s| *s > 0.) {
             Some(score) => shown(Icon::BarChart, tr!("Score {score}", score = format!("{score:.0}"))),
             None => missing(Icon::BarChart, tr!("No score")),
         },
@@ -170,7 +175,7 @@ pub(super) fn build_groups(
 fn steam_tags_shown(g: &CollectionGame, d: &heronite_data::focus::Details) -> Vec<String> {
     let shown: std::collections::HashSet<String> =
         [&d.genres, &d.themes, &d.features, &d.game_modes].into_iter().flatten().map(|v| heronite_data::text::facet_key(v)).collect();
-    g.facets[FacetKind::Tag.index()].iter().filter(|t| !shown.contains(&t.key)).map(|t| t.value.clone()).collect()
+    g.facets[FacetKind::Tag.index()].iter().filter(|t| !shown.contains(t.key.as_ref())).map(|t| t.value.to_string()).collect()
 }
 
 pub(super) fn year_in(date: &str) -> Option<i32> {

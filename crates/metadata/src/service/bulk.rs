@@ -2,7 +2,7 @@
 //! auto-fill.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -236,13 +236,14 @@ impl MetadataService {
         if self.filling.swap(true, Ordering::SeqCst) {
             return Ok(0);
         }
-        struct Done<'a>(&'a AtomicBool);
+        struct Done<'a>(&'a MetadataService);
         impl Drop for Done<'_> {
             fn drop(&mut self) {
-                self.0.store(false, Ordering::SeqCst);
+                self.0.filling.store(false, Ordering::SeqCst);
+                self.0.clear_idle_caches();
             }
         }
-        let _done = Done(&self.filling);
+        let _done = Done(self);
         if self.job_pending() {
             return Ok(0);
         }
@@ -251,38 +252,42 @@ impl MetadataService {
         if !settings.auto_fill_missing || !self.sources().lookups().any(|s| is_on(&settings, &s.descriptor().id)) {
             return Ok(0);
         }
-        let overlay: LocalMetaFile = json_store::read(&self.paths.local_meta())?;
-        let known = get_all_game_metadata(&self.paths)?;
-        let queued = review::load(&self.paths).games;
-        let mut missing = Vec::new();
-        for meta in overlay.games.values() {
-            // An entry that only holds a status was never a game to search for.
-            if meta.extra.get(STATUS_ONLY_KEY) == Some(&serde_json::Value::Bool(true)) {
-                continue;
-            }
-            let key = metadata_key(&meta.runner, &meta.app_name);
-            if queued.contains_key(&key) {
-                continue;
-            }
-            if let Some(playnite_pass) = needs_fill(known.get(&key), &meta.title) {
-                missing.push((meta, playnite_pass));
-            }
-        }
+        // Extract only the lightweight fields needed for the batch and drop the
+        // full `LocalMetaFile`, `MetadataFile` and review queue before hitting
+        // the network or loading store libraries.
+        let missing: Vec<(String, String, String, Option<String>, bool)> = {
+            let overlay: LocalMetaFile = json_store::read(&self.paths.local_meta())?;
+            let known = get_all_game_metadata(&self.paths)?;
+            let queued = review::load(&self.paths).games;
+            overlay
+                .games
+                .into_values()
+                .filter(|meta| meta.extra.get(STATUS_ONLY_KEY) != Some(&serde_json::Value::Bool(true)))
+                .filter_map(|meta| {
+                    let key = metadata_key(&meta.runner, &meta.app_name);
+                    if queued.contains_key(&key) {
+                        return None;
+                    }
+                    let playnite_pass = needs_fill(known.get(&key), &meta.title)?;
+                    Some((meta.app_name, meta.runner, meta.title, meta.steam_app_id, playnite_pass))
+                })
+                .collect()
+        };
         if missing.is_empty() {
             return Ok(0);
         }
         log::info!("Filling Collection metadata for {} game(s)", missing.len());
         let (mut filled, mut tried) = (0, 0);
-        for (meta, playnite_pass) in missing {
+        for (app_name, runner, title, steam_app_id, playnite_pass) in missing {
             if tried == AUTO_FILL_BATCH || should_stop() || self.job_pending() {
                 break;
             }
-            let key = metadata_key(&meta.runner, &meta.app_name);
+            let key = metadata_key(&runner, &app_name);
             let fetched = self.apply_game_metadata(&MetadataApplyArgs {
-                app_name: meta.app_name.clone(),
-                runner: meta.runner.clone(),
-                title: meta.title.clone(),
-                steam_app_id: meta.steam_app_id.clone(),
+                app_name,
+                runner,
+                title,
+                steam_app_id,
                 source: Some("auto".into()),
                 overwrite_existing: Some(false),
                 preserve_manual: Some(true),
@@ -347,6 +352,7 @@ struct Release<'a> {
 
 impl Drop for Release<'_> {
     fn drop(&mut self) {
+        self.service.clear_idle_caches();
         if !std::thread::panicking() {
             return;
         }

@@ -13,6 +13,8 @@
   "Installing the game's requirements...": "Instalando o que o jogo precisa...",
   "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "Os arquivos continuam onde o GOG Galaxy os colocou: desinstale o jogo pelo GOG Galaxy para apagá-los.",
   "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "Mostra como instalados os jogos que o GOG Galaxy instalou neste PC, sem baixá-los de novo. O GOG Galaxy continua atualizando-os.",
+  "Start with GOG Galaxy": "Iniciar pelo GOG Galaxy",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "Os jogos que o GOG Galaxy instalou são iniciados pelo GOG Galaxy, como pelo botão Jogar dele: alguns jogos só iniciam assim. Desligado, o Heronite os inicia por conta própria.",
   "{program} needs administrator rights: answer the Windows prompt": "{program} precisa de permissão de administrador: responda ao aviso do Windows",
   "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} não foi instalado: a permissão de administrador foi recusada. Ela será pedida de novo na próxima vez que o jogo abrir."
 }

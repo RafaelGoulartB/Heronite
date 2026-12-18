@@ -8,7 +8,7 @@ use crate::services::widgets::eta_secs;
 
 /// Wall clock `secs` from now: `14:28`.
 pub(super) fn clock_in(secs: u64) -> String {
-    (Local::now() + Duration::seconds(secs as i64)).format("%H:%M").to_string()
+    (Local::now() + Duration::seconds(secs as i64)).format(heronite_i18n::time_pattern()).to_string()
 }
 
 /// Download size of an element in bytes (the queue keeps it as text).
@@ -54,7 +54,7 @@ pub(super) fn size_text(bytes: f64) -> String {
 pub(super) fn relative_date(ms: u64) -> String {
     let Some(at) = Local.timestamp_millis_opt(ms as i64).single() else { return String::new() };
     let days = (Local::now().date_naive() - at.date_naive()).num_days();
-    let time = at.format("%H:%M").to_string();
+    let time = at.format(heronite_i18n::time_pattern()).to_string();
     match days {
         0 => tr!("today, {time}", time),
         1 => tr!("yesterday, {time}", time),

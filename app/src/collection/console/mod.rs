@@ -808,8 +808,8 @@ impl CollectionView {
             self.console.colour_taken = false;
         }
         let id: SharedString = format!("a:{key}").into();
-        let chains = &self.cover_chains;
-        let img = self.images.get_or_request(&id, || chains.get(&key).cloned().unwrap_or_default(), w, h, Variant::Cover, 200);
+        let art = &self.art;
+        let img = self.images.get_or_request(&id, || art.cover(&key), w, h, Variant::Cover, 200);
         // Keep the last colour while the next one loads.
         if let Some(rgb) = img.as_ref().and_then(|img| img.as_bytes(0)).and_then(super::look::accent_from_bgra) {
             self.console.colour_taken = true;

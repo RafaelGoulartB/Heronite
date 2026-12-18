@@ -26,7 +26,7 @@ impl CollectionView {
         }
         ReviewGame {
             queued: queued(&key),
-            cover: self.cover_chains.get(ckey.as_ref()).cloned().unwrap_or_default(),
+            cover: self.art.cover(ckey.as_ref()),
             origin: game.map(|g| origin(g)).unwrap_or_default(),
             key,
             item,
