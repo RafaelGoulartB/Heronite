@@ -1062,8 +1062,11 @@ impl<'a> Renderer<'a> {
             }
             LayoutNode::Widget { id, style } => {
                 // Hidden (`[interface] hide`, `[[contributes.hide]]`): no
-                // room, as a widget with nothing to show.
-                if crate::ui::hidden_parts::widget_hidden(id) {
+                // room, as a widget with nothing to show. A card draws only
+                // what its plan built, with the hidden parts left out
+                // (`CardPlanCache::build`), and the extensions' badges and
+                // widgets, which are never parts.
+                if self.target != LayoutTarget::Card && crate::ui::hidden_parts::widget_hidden(id) {
                     return None;
                 }
                 let el = match self.widgets.remove(id.as_str()) {
@@ -1582,6 +1585,14 @@ mod tests {
         assert!(builds_ext_widgets(LayoutTarget::Drawer));
         assert!(!builds_ext_widgets(LayoutTarget::Shell));
         assert!(!builds_ext_widgets(LayoutTarget::Card));
+    }
+
+    #[test]
+    fn what_a_card_draws_beside_its_plan_is_never_a_part_to_hide() {
+        // A card's renderer leaves the hidden check to its plan on this.
+        use heronite_package::ui_parts::UiPart;
+        assert!(UiPart::of_widget("card.ext_badges").is_none());
+        assert!(UiPart::of_widget("ext:x.panel").is_none() && UiPart::of_widget("ext.x.panel").is_none());
     }
 
     fn tree(target: LayoutTarget, xml: &str, options: &[&str]) -> heronite_themes::LayoutTree {

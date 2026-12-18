@@ -82,13 +82,9 @@ impl CollectionView {
         let smart = if self.ui.group_by == GroupBy::Category { self.smart_sections() } else { Vec::new() };
         let views = self.ext_views.clone();
         let ext_order = views.order(&self.ui);
-        let descending = self.ui.sort_descending;
-        let order = ext_order
-            .as_ref()
-            .map(|o| move |a: &heronite_data::CollectionGame, b: &heronite_data::CollectionGame| o.compare(a, b, descending));
-        let order =
-            order.as_ref().map(|o| o as &dyn Fn(&heronite_data::CollectionGame, &heronite_data::CollectionGame) -> std::cmp::Ordering);
-        let mut groups = data::build_groups(&lib, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart, order);
+        let rank = ext_order.as_ref().map(|o| move |g: &heronite_data::CollectionGame| o.rank(&g.key));
+        let order = rank.as_ref().map(|rank| heronite_data::collection::RankedOrder { rank, descending: self.ui.sort_descending });
+        let mut groups = data::build_groups(&lib, &self.ui, &self.search, &keep, &is_playing, &step, &organize, &smart, order.as_ref());
         if self.ui.group_by == GroupBy::Category {
             // A manual category's header has its colour's dot, a smart one's the sparkle.
             for g in &mut groups {

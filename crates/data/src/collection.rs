@@ -651,20 +651,42 @@ pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&
     filter_games_in_order(games, query, keep, organize, None)
 }
 
-/// [`filter_games_organized`] with `order` (an extension's sort order, which
-/// turns itself around) in the place of the query's sort when it is given.
-/// While searching, the best matches still come first.
+/// A sort order from outside the library's own (an extension's), as
+/// [`filter_games_in_order`] takes it: each game's rank, lower first, read
+/// once per game listed; a game without one goes last in both directions,
+/// and equal ranks go by title.
+pub struct RankedOrder<'a> {
+    pub rank: &'a dyn Fn(&CollectionGame) -> Option<usize>,
+    pub descending: bool,
+}
+
+impl RankedOrder<'_> {
+    fn compare(&self, a: (Option<usize>, &CollectionGame), b: (Option<usize>, &CollectionGame)) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let by_rank = match (a.0, b.0) {
+            (Some(x), Some(y)) if self.descending => y.cmp(&x),
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        };
+        by_rank.then_with(|| locale_cmp(&a.1.title, &b.1.title))
+    }
+}
+
+/// [`filter_games_organized`] with `order` in the place of the query's sort
+/// when it is given. While searching, the best matches still come first.
 pub fn filter_games_in_order(
     games: &[Game],
     query: &ViewQuery,
     keep: &dyn Fn(&CollectionGame) -> bool,
     organize: &Organize,
-    order: Option<&dyn Fn(&CollectionGame, &CollectionGame) -> std::cmp::Ordering>,
+    order: Option<&RankedOrder<'_>>,
 ) -> Vec<Game> {
     let folded = crate::fuzzy::fold(query.search.trim());
     let tokens = crate::fuzzy::tokens(&folded);
     let extras = organize.extras;
-    let mut out: Vec<(i32, Keyed, Game)> = games
+    let kept = games
         .iter()
         .filter(|g| {
             query.install.matches(g.installed)
@@ -678,14 +700,21 @@ pub fn filter_games_in_order(
         })
         .filter_map(|g| {
             let score = if tokens.is_empty() { Some(0) } else { search_score(g, &tokens) };
-            score.map(|s| (s, Keyed::of(g, query.sort, organize), g.clone()))
-        })
-        .collect();
+            score.map(|s| (s, g))
+        });
+    // What each game sorts by is read once, not per comparison.
     match order {
-        Some(order) => out.sort_by(|(sa, _, a), (sb, _, b)| sb.cmp(sa).then_with(|| order(a, b))),
-        None => out.sort_by(|(sa, ka, _), (sb, kb, _)| sb.cmp(sa).then_with(|| compare_keyed(ka, kb, query.sort, query.descending))),
+        Some(order) => {
+            let mut out: Vec<(i32, Option<usize>, &Game)> = kept.map(|(s, g)| (s, (order.rank)(g), g)).collect();
+            out.sort_by(|(sa, ra, a), (sb, rb, b)| sb.cmp(sa).then_with(|| order.compare((*ra, a), (*rb, b))));
+            out.into_iter().map(|(_, _, g)| g.clone()).collect()
+        }
+        None => {
+            let mut out: Vec<(i32, Keyed, &Game)> = kept.map(|(s, g)| (s, Keyed::of(g, query.sort, organize), g)).collect();
+            out.sort_by(|(sa, ka, _), (sb, kb, _)| sb.cmp(sa).then_with(|| compare_keyed(ka, kb, query.sort, query.descending)));
+            out.into_iter().map(|(_, _, g)| g.clone()).collect()
+        }
     }
-    out.into_iter().map(|(_, _, g)| g).collect()
 }
 
 /// A section of the grouped list.
@@ -859,6 +888,25 @@ mod tests {
 
     fn g(app: &str, title: &str, f: impl FnOnce(&mut crate::library::tests_support::Spec)) -> Game {
         game(app, title, f)
+    }
+
+    #[test]
+    fn a_ranked_order_puts_the_games_without_a_rank_last_both_ways_and_ties_by_title() {
+        let games = vec![g("a", "Zelda", |_| {}), g("b", "alpha", |_| {}), g("c", "Beta", |_| {}), g("d", "Delta", |_| {})];
+        let rank = |game: &CollectionGame| match game.app_name.as_str() {
+            "a" | "c" => Some(1),
+            "b" => Some(0),
+            _ => None,
+        };
+        let listed = |descending: bool, search: &str| {
+            let query = ViewQuery { search: search.into(), ..ViewQuery::default() };
+            let order = RankedOrder { rank: &rank, descending };
+            let out = filter_games_in_order(&games, &query, &|_| true, &Organize::default(), Some(&order));
+            out.iter().map(|g| g.app_name.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(listed(false, ""), ["b", "c", "a", "d"]);
+        assert_eq!(listed(true, ""), ["c", "a", "b", "d"], "turned around, ties still by title, the one without last");
+        assert_eq!(listed(false, "delta"), ["d"], "the search still filters");
     }
 
     #[test]

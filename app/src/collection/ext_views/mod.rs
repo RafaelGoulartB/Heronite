@@ -142,10 +142,11 @@ pub(super) struct Sort {
     pub offered: bool,
     /// A `number` key (else a `string` one).
     pub numeric: bool,
-    values: HashMap<String, SortValue>,
+    /// The rank of each game of the library with a value, lower first
+    /// (equal values share one): a list sorts on these, not on the values.
+    ranks: HashMap<String, usize>,
 }
 
-#[derive(PartialEq)]
 enum SortValue {
     Number(f64),
     Text(String),
@@ -180,15 +181,14 @@ impl ExtOrder<'_> {
         }
     }
 
-    /// `a` before `b`: by the list's place or the value, turned around when
-    /// `descending`; a game without one goes last in both directions, then
-    /// by title.
-    pub fn compare(&self, a: &CollectionGame, b: &CollectionGame, descending: bool) -> Ordering {
-        let by = match self {
-            Self::Listed(c) => missing_last(c.order.get(&a.key), c.order.get(&b.key), |x, y| x.cmp(y), descending),
-            Self::By(s) => missing_last(s.values.get(&a.key), s.values.get(&b.key), compare_values, descending),
-        };
-        by.then_with(|| locale_cmp(&a.title, &b.title))
+    /// The rank of the game `key`, lower first: its place in the list, or
+    /// its value's ([`heronite_data::collection::RankedOrder`] turns it
+    /// around and puts a game without one last).
+    pub fn rank(&self, key: &str) -> Option<usize> {
+        match self {
+            Self::Listed(c) => c.order.get(key).copied(),
+            Self::By(s) => s.ranks.get(key).copied(),
+        }
     }
 }
 
@@ -202,14 +202,19 @@ fn compare_values(a: &SortValue, b: &SortValue) -> Ordering {
     }
 }
 
-fn missing_last<T>(a: Option<T>, b: Option<T>, cmp: impl Fn(T, T) -> Ordering, descending: bool) -> Ordering {
-    match (a, b) {
-        (Some(a), Some(b)) if descending => cmp(a, b).reverse(),
-        (Some(a), Some(b)) => cmp(a, b),
-        (Some(_), None) => Ordering::Less,
-        (None, Some(_)) => Ordering::Greater,
-        (None, None) => Ordering::Equal,
+/// Dense ranks of `values` by game: equal values share one.
+fn ranks(mut values: Vec<(String, SortValue)>) -> HashMap<String, usize> {
+    values.sort_by(|a, b| compare_values(&a.1, &b.1));
+    let mut out = HashMap::with_capacity(values.len());
+    let (mut rank, mut prev) = (0, None);
+    for (game, value) in values {
+        if prev.as_ref().is_some_and(|p| compare_values(p, &value).is_ne()) {
+            rank += 1;
+        }
+        out.insert(game, rank);
+        prev = Some(value);
     }
+    out
 }
 
 /// "playable" → "Playable", "not yet" → "Not Yet".
@@ -264,7 +269,7 @@ impl ExtViews {
         let order = match (self.order(ui), before.order(ui)) {
             (None, None) => true,
             (Some(ExtOrder::Listed(a)), Some(ExtOrder::Listed(b))) => a.order == b.order,
-            (Some(ExtOrder::By(a)), Some(ExtOrder::By(b))) => a.id == b.id && a.values == b.values,
+            (Some(ExtOrder::By(a)), Some(ExtOrder::By(b))) => a.id == b.id && a.ranks == b.ranks,
             _ => false,
         };
         !order
@@ -403,6 +408,7 @@ pub(super) fn build(
             let values = values_of(m, &s.from)
                 .into_iter()
                 .flatten()
+                .filter(|(game, _)| in_library(game))
                 .filter_map(|(game, v)| {
                     let value = match v {
                         Value::Number(n) => SortValue::Number(n.as_f64()?),
@@ -415,7 +421,14 @@ pub(super) fn build(
             let id = contribution_slot(Contribution::Sort, &m.id, &s.id).1;
             sorts.push((
                 id.clone(),
-                Sort { id, ext_name: m.name.clone(), label: s.label.clone(), offered: holds(m, s.when.as_deref()), numeric, values },
+                Sort {
+                    id,
+                    ext_name: m.name.clone(),
+                    label: s.label.clone(),
+                    offered: holds(m, s.when.as_deref()),
+                    numeric,
+                    ranks: ranks(values),
+                },
             ));
         }
     }

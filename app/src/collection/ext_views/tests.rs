@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use heronite_data::collection::{filter_games_in_order, Game, ViewQuery};
+use heronite_data::collection::{filter_games_in_order, Game, RankedOrder, ViewQuery};
 use heronite_data::organize::Organize;
 use heronite_data::ui_state::{ExtSlotPrefs, UiState, EXT_SORT_LISTED};
 use heronite_data::CollectionGame;
@@ -154,9 +154,12 @@ fn game(key: &str) -> Game {
 /// The keys of the games `keep` lets through, in `order` (else by title).
 fn listed(keep: &dyn Fn(&CollectionGame) -> bool, order: Option<(&ExtOrder<'_>, bool)>) -> Vec<String> {
     let games: Vec<Game> = SHOWN.iter().map(|k| game(k)).collect();
-    let by = order.map(|(o, descending)| move |a: &CollectionGame, b: &CollectionGame| o.compare(a, b, descending));
-    let by = by.as_ref().map(|f| f as &dyn Fn(&CollectionGame, &CollectionGame) -> std::cmp::Ordering);
-    filter_games_in_order(&games, &ViewQuery::default(), keep, &Organize::default(), by).into_iter().map(|g| g.key.clone()).collect()
+    let rank = order.map(|(o, descending)| (move |g: &CollectionGame| o.rank(&g.key), descending));
+    let by = rank.as_ref().map(|(rank, descending)| RankedOrder { rank, descending: *descending });
+    filter_games_in_order(&games, &ViewQuery::default(), keep, &Organize::default(), by.as_ref())
+        .into_iter()
+        .map(|g| g.key.clone())
+        .collect()
 }
 
 fn id(kind: Contribution, local: &str) -> String {
@@ -390,6 +393,18 @@ fn only_a_change_of_what_is_picked_lists_the_games_again() {
     let before = after;
     store.publish_list(EXT, "plan", vec!["charlie".into()]).unwrap();
     assert!(gather(&before).changes_list(&before, &ui), "the list of a picked collection");
+}
+
+#[test]
+fn games_with_equal_values_go_by_title_both_ways() {
+    let (manifests, store) = library_store();
+    store.set_game(EXT, "bravo", "hours", json!(12)).unwrap();
+    let views = build(&manifests, &store.snapshot(), &BTreeMap::new(), &|key| SHOWN.contains(&key), &ExtViews::default());
+    let ui = UiState { ext_sort: Some(id(Contribution::Sort, "hours")), ..UiState::default() };
+    let order = views.order(&ui).unwrap();
+    assert_eq!((order.rank("bravo"), order.rank("charlie"), order.rank("alpha"), order.rank("delta")), (Some(0), Some(0), Some(1), None));
+    assert_eq!(listed(&|_| true, Some((&order, false))), ["bravo", "charlie", "alpha", "delta"]);
+    assert_eq!(listed(&|_| true, Some((&order, true))), ["alpha", "bravo", "charlie", "delta"]);
 }
 
 #[test]

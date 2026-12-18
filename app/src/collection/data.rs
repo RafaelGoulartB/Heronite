@@ -145,7 +145,7 @@ pub(super) fn build_groups(
     launch_step: &dyn Fn(&str) -> Option<SharedString>,
     organize: &Organize,
     smart: &[organize::SmartSection],
-    order: Option<&dyn Fn(&CollectionGame, &CollectionGame) -> std::cmp::Ordering>,
+    order: Option<&collection::RankedOrder<'_>>,
 ) -> Vec<GroupVm> {
     let mut filtered = collection::filter_games_in_order(&lib.games, &view_query(ui, search), keep, organize, order);
     if ui.group_copies {
