@@ -261,6 +261,26 @@ fn an_enum_or_a_status_offers_one_choice_per_value() {
 }
 
 #[test]
+fn a_status_offers_its_most_frequent_texts_only() {
+    let (manifests, store) = library_store();
+    // "text 0" for 41 games, "text 1" for 40, ... "text 39" for 2.
+    for t in 0..40 {
+        for n in 0..41 - t {
+            store.set_game(EXT, &format!("game-{t}-{n}"), "deal", json!({ "text": format!("text {t}") })).unwrap();
+        }
+    }
+    let views = build(&manifests, &store.snapshot(), &BTreeMap::new(), &|key| key != "game-0-0", &ExtViews::default());
+    let deal = views.filter(&id(Contribution::Filter, "deal")).unwrap();
+    assert_eq!(deal.choices.len(), super::MAX_STATUS_CHOICES);
+    let mut kept: Vec<String> = (0..32).map(|t| format!("text {t}")).collect();
+    kept.sort_by(|a, b| heronite_data::text::locale_cmp(a, b));
+    assert_eq!(deal.choices.iter().map(|c| c.value.clone()).collect::<Vec<_>>(), kept, "the 32 most frequent, in the texts' order");
+    let count = |text: &str| deal.choices.iter().find(|c| c.value == text).map(|c| c.count);
+    assert_eq!((count("text 0"), count("text 5"), count("text 31")), (Some(40), Some(36), Some(10)), "the library's games");
+    assert!(deal.keeps("game-39-0", "text 39"), "a text left out of the choices still filters");
+}
+
+#[test]
 fn a_sort_order_puts_the_games_without_a_value_last_both_ways() {
     let views = views_of(&library_views());
     let mut ui = UiState { ext_sort: Some(id(Contribution::Sort, "hours")), ..UiState::default() };

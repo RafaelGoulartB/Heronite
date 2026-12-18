@@ -597,6 +597,10 @@ export async function onEvent({ name }, ctx) {
   with `scope = "game"`: a filter takes a `bool`, `enum` or `status` key, a
   sort order a `number` or `string` key; another type, a global key and a
   key the manifest does not declare are errors that say which.
+- A `status` filter offers one choice per text its games have, at most 32:
+  past that, the 32 texts the most games of the library have. A game whose
+  text is not among them is still kept when that text is picked (a pick
+  saved before, for example).
 - `when` takes the expressions of the other contributions, read against
   the extension's own global data (`data.set`): it is offered while it
   holds. It never reads a game (`game.installed` is refused).
@@ -611,13 +615,14 @@ Filter part, headed by each extension's name: a collection is a pill with
 its icon and its number of games, a `bool` filter a switch ("Co-op"), and
 an `enum` or `status` filter a row of choices, "Any" and one per value,
 labelled by the value title-cased ("Verified", "Playable", "Unsupported";
-for a `status`, each text the games have now). The View menu's search finds
-them too (`extension: hand`), and the command palette has an entry for
-each ("Filter Capability Test: Backlog plan", "Filter Handheld: Verified",
-"Sort by Hours to beat"). What is on shows as a chip in the header, like any
-other filter, and combines with the others as a smart category does: a
-collection is one of the picked categories (a game in any of them shows),
-a filter must hold as the search, the statuses and the other filters must.
+for a `status`, each text the games have now, at most 32). The View menu's
+search finds them too (`extension: hand`), and the command palette has an
+entry for each ("Filter Capability Test: Backlog plan", "Filter Handheld:
+Verified", "Sort by Hours to beat"). What is on shows as a chip in the
+header, like any other filter, and combines with the others as a smart
+category does: a collection is one of the picked categories (a game in any
+of them shows), a filter must hold as the search, the statuses and the
+other filters must.
 
 A collection shows the games of its list the library has and shows: a key
 the library does not know, or a game hidden from view, is left out. Until

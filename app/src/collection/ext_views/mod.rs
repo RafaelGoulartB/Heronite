@@ -18,7 +18,7 @@
 //! is `ext_picks.rs`'s.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -101,7 +101,7 @@ pub(super) struct Filter {
     /// switch's games; a status's text).
     values: HashMap<String, String>,
     /// In the order offered: an enum's `values`, a status's texts as
-    /// published (sorted).
+    /// published (sorted; the most frequent ones, [`status_choices`]).
     pub choices: Vec<FilterChoice>,
 }
 
@@ -365,21 +365,21 @@ pub(super) fn build(
                     values.insert(game.clone(), picked);
                 }
             }
+            // Games of the library with each value, in one pass.
+            let mut counts: HashMap<&str, usize> = HashMap::new();
+            for (game, v) in &values {
+                *counts.entry(v.as_str()).or_default() += usize::from(in_library(game));
+            }
             let offered_values: Vec<String> = match key.kind {
                 DataType::Bool => vec!["true".to_owned()],
                 DataType::Enum => key.values.clone(),
-                _ => {
-                    let texts: BTreeSet<&String> = values.values().collect();
-                    let mut texts: Vec<String> = texts.into_iter().cloned().collect();
-                    texts.sort_by(|a, b| locale_cmp(a, b));
-                    texts
-                }
+                _ => status_choices(&counts),
             };
             let choices = offered_values
                 .into_iter()
                 .map(|value| FilterChoice {
                     label: if switch { f.label.clone() } else { title_case(&value) },
-                    count: values.iter().filter(|(game, v)| **v == value && in_library(game)).count(),
+                    count: counts.get(value.as_str()).copied().unwrap_or(0),
                     value,
                 })
                 .collect();
@@ -424,6 +424,24 @@ pub(super) fn build(
         filters: switched_on(prefs, Contribution::Filter, filters),
         sorts: switched_on(prefs, Contribution::Sort, sorts),
     }
+}
+
+/// The most texts a `status` filter offers as choices.
+const MAX_STATUS_CHOICES: usize = 32;
+
+/// A `status` filter's choices from the games of the library with each text
+/// (`counts`): every text, or the [`MAX_STATUS_CHOICES`] most frequent ones
+/// when there are more (each is a pill of the View menu and an entry of the
+/// palette), in the texts' order.
+fn status_choices(counts: &HashMap<&str, usize>) -> Vec<String> {
+    let by_text = |a: &str, b: &str| locale_cmp(a, b).then_with(|| a.cmp(b));
+    let mut texts: Vec<(&str, usize)> = counts.iter().map(|(text, n)| (*text, *n)).collect();
+    if texts.len() > MAX_STATUS_CHOICES {
+        texts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| by_text(a.0, b.0)));
+        texts.truncate(MAX_STATUS_CHOICES);
+    }
+    texts.sort_by(|a, b| by_text(a.0, b.0));
+    texts.into_iter().map(|(text, _)| text.to_owned()).collect()
 }
 
 /// Whether a contribution's `when` holds against its extension's global
