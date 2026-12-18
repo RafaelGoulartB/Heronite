@@ -26,11 +26,20 @@ pub fn downloads_watched() -> bool {
 }
 
 /// The Downloads service's queue now; `tell`: it is worth a `downloads.changed`.
+///
+/// The event goes out once the current update ends: the Downloads service
+/// changes its queue from inside this service's updates too
+/// (`downloads.pause`, an extension that stops), and updating this service
+/// again from there would panic.
 pub fn downloads_changed(cx: &mut App, queue: DownloadQueue, tell: bool) {
     let event = tell.then(|| ExtEvent::DownloadsChanged(queue.change()));
     *QUEUE.write().unwrap_or_else(|e| e.into_inner()) = Some(queue);
-    if let (Some(event), Some(service)) = (event, extensions_started(cx)) {
-        service.update(cx, |s, cx| s.dispatch_event(event, cx));
+    if let Some(event) = event {
+        cx.defer(move |cx| {
+            if let Some(service) = extensions_started(cx) {
+                service.update(cx, |s, cx| s.dispatch_event(event, cx));
+            }
+        });
     }
 }
 
