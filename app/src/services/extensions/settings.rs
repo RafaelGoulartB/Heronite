@@ -31,7 +31,10 @@ impl ExtensionsService {
         let Some(manager) = self.manager.clone() else { return Task::ready(Err(disabled_error())) };
         let id = id.to_owned();
         cx.background_spawn(async move {
-            let (store, schema) = registered(&manager, &id)?;
+            let ctx = manager.broker().context(&id).ok_or_else(|| format!("{id} is not enabled"))?;
+            let store = ctx.settings.clone();
+            // Its labels in the interface's language; its keys and values are the same.
+            let schema = ctx.manifest.localized(heronite_i18n::current().code()).settings;
             let values = store.all_for_view(&schema);
             let secrets_set = schema.secret_keys().into_iter().map(|k| (k.to_owned(), store.has_secret(k).unwrap_or(false))).collect();
             Ok(SettingsView { schema, values, secrets_set })

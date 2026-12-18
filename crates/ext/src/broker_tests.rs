@@ -49,6 +49,8 @@ struct Fake {
     histories: Mutex<Vec<PlayHistory>>,
     /// What `games.setArt` handed the host.
     art: Mutex<Vec<ArtGift>>,
+    /// What `ui.copy` handed the host.
+    copies: Mutex<Vec<CopyRequest>>,
 }
 
 impl LibraryHost for Fake {
@@ -285,6 +287,10 @@ impl LibraryHost for Fake {
             let _ = release.recv();
         }
         Ok(self.answer.lock().clone().unwrap_or(QuestionAnswer::Cancelled))
+    }
+    fn copy_text(&self, _: &str, req: CopyRequest) -> Result<(), String> {
+        self.copies.lock().push(req);
+        Ok(())
     }
 }
 
@@ -849,6 +855,84 @@ fn a_notification_s_action_runs_one_of_the_extension_s_own_commands() {
         .unwrap_err();
     assert!(e.contains("larger than 2048 bytes"), "{e}");
     assert_eq!(r.host.notified.load(Ordering::SeqCst), 2, "a refused action shows nothing");
+}
+
+#[test]
+fn copying_to_the_clipboard_is_only_while_answering_the_user() {
+    let r = rig("");
+    let copy = json!({ "text": "Heronite copy test 42", "label": "Test line" });
+    let e = r.call("ui.copy", copy.clone(), 0).unwrap_err();
+    assert!(e.contains("requires an active user gesture"), "{e}");
+    let e = r.call("ui.copy", copy.clone(), 1).unwrap_err();
+    assert!(e.contains("requires an active user gesture"), "{e}");
+    assert!(r.host.copies.lock().is_empty(), "nothing was copied on its own");
+    r.with_gesture(1);
+    assert_eq!(r.call("ui.copy", copy, 1).unwrap(), json!(true));
+    assert_eq!(*r.host.copies.lock(), [CopyRequest { text: "Heronite copy test 42".into(), label: Some("Test line".into()) }]);
+}
+
+#[test]
+fn copied_text_may_hold_lines_and_tabs_but_no_other_control_character() {
+    let r = rig("");
+    r.with_gesture(1);
+    let text = "one\ttwo\r\nthree \u{200b}é";
+    assert_eq!(r.call("ui.copy", json!({ "text": text }), 1).unwrap(), json!(true));
+    assert_eq!(r.host.copies.lock().last().cloned(), Some(CopyRequest { text: text.into(), label: None }));
+    assert!(r.call("ui.copy", json!({ "text": "x".repeat(100_000) }), 1).is_ok(), "100,000 characters");
+
+    let refused = |args: Value, why: &str| {
+        let e = r.call("ui.copy", args.clone(), 1).unwrap_err();
+        assert!(e.contains(why), "{args}: {e}");
+    };
+    refused(json!({ "text": "x".repeat(100_001) }), "text is longer than 100000 characters");
+    refused(json!({ "text": "a\u{0}b" }), "control characters other than line breaks and tabs");
+    refused(json!({ "text": "a\u{1b}[31mb" }), "control characters other than line breaks and tabs");
+    refused(json!({ "text": "" }), "text is empty");
+    refused(json!({}), "\"text\"");
+    refused(json!({ "text": 42 }), "text is not a string");
+    refused(json!("bare text"), "takes an object");
+    refused(json!({ "text": "t", "label": "l".repeat(41) }), "label is longer than 40");
+    refused(json!({ "text": "t", "label": "two\nlines" }), "control characters");
+    refused(json!({ "text": "t", "label": "a\u{202e}b" }), "invisible");
+    assert_eq!(r.host.copies.lock().len(), 2, "a refused text is not copied");
+}
+
+const SYSTEM_NOTIFICATIONS: &str = "[permissions.ui]\nnotifications = true\n";
+
+#[test]
+fn a_system_notification_needs_its_permission() {
+    let r = rig("");
+    let e = r.call("ui.notify", json!({ "title": "News", "message": "m", "system": true }), 0).unwrap_err();
+    assert!(e.contains("system: true needs [permissions.ui] notifications = true in the manifest"), "{e}");
+    assert_eq!(r.host.notified.load(Ordering::SeqCst), 0, "refused, not quietly shown as a toast");
+    let e = r.call("ui.notify", json!({ "message": "m", "system": "yes" }), 0).unwrap_err();
+    assert!(e.contains("system is true or false"), "{e}");
+    r.call("ui.notify", json!({ "message": "m", "system": false }), 0).unwrap();
+    assert!(!r.host.notes.lock().last().unwrap().system);
+
+    let r = rig(SYSTEM_NOTIFICATIONS);
+    let news = json!({ "title": "News", "message": "A system notification from an extension", "system": true });
+    assert_eq!(r.call("ui.notify", news, 0).unwrap(), json!(true), "no gesture needed: a background check found news");
+    let sent = r.host.notes.lock().last().cloned().unwrap();
+    assert!(sent.system);
+    assert_eq!((sent.title.as_deref(), sent.message.as_str()), (Some("News"), "A system notification from an extension"));
+    r.call("ui.notify", json!({ "message": "Toast only" }), 0).unwrap();
+    assert!(!r.host.notes.lock().last().unwrap().system, "only when asked");
+}
+
+#[test]
+fn a_system_notification_shows_at_most_once_every_30_seconds() {
+    let r = rig(SYSTEM_NOTIFICATIONS);
+    let news = json!({ "message": "News", "system": true });
+    let systems = || r.host.notes.lock().iter().map(|n| n.system).collect::<Vec<_>>();
+    assert_eq!(r.call("ui.notify", news.clone(), 0).unwrap(), json!(true));
+    assert_eq!(r.call("ui.notify", news.clone(), 0).unwrap(), json!(true), "the call still answers true");
+    assert_eq!(systems(), [true, false], "the second within 30 seconds is a toast only");
+    // As if the last one were 31 seconds ago (unless the clock cannot go back that far).
+    let Some(earlier) = Instant::now().checked_sub(Duration::from_secs(31)) else { return };
+    r.broker.buckets.lock().get_mut(&("gate-demo".to_owned(), "notify.system")).unwrap().last = earlier;
+    r.call("ui.notify", news, 0).unwrap();
+    assert_eq!(systems(), [true, false, true]);
 }
 
 #[test]

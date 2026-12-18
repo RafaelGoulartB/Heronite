@@ -473,6 +473,10 @@ pub struct BackgroundPermission {
 pub struct UiPermission {
     #[serde(default)]
     pub layout: bool,
+    /// `ui.notify` with `system: true` also shows a notification of the
+    /// system's, outside Heronite's window (at most one every 30 seconds).
+    #[serde(default)]
+    pub notifications: bool,
 }
 
 /// `[permissions.system]`.
@@ -539,6 +543,7 @@ impl Permissions {
             (self.background.is_some(), "background"),
             (self.background.is_some_and(|b| b.while_playing), "background.while_playing"),
             (self.ui.layout, "ui.layout"),
+            (self.ui.notifications, "ui.notifications"),
             (self.system.hardware, "system.hardware"),
         ] {
             if on {
@@ -1025,9 +1030,22 @@ pub struct Manifest {
     pub data: Vec<DataKey>,
     pub library: Option<LibraryPlugin>,
     pub settings: SettingsSchema,
+    /// `[translations.<language>]`, checked: the texts Heronite draws from
+    /// the manifest in other languages ([`Self::localized`]).
+    pub translations: crate::translations::Translations,
 }
 
 impl Manifest {
+    /// The manifest as the interface shows it in `language` (a code of
+    /// [`heronite_i18n::Lang::code`]): each text it draws (labels, the
+    /// description, settings' labels...) in that language when
+    /// `[translations]` has it, else in its base language (`pt` for
+    /// `pt-BR`), else as written. Ids, keys, `when` expressions and `name`
+    /// are never translated. The result has no `translations` left.
+    pub fn localized(&self, language: &str) -> Manifest {
+        crate::translations::localized(self, language)
+    }
+
     /// Whether it runs on this system.
     pub fn supports_current_os(&self) -> bool {
         self.platforms.is_empty() || Os::current().is_some_and(|os| self.platforms.contains(&os))
@@ -1074,6 +1092,8 @@ struct RawManifest {
     library: Option<LibraryPlugin>,
     #[serde(default)]
     settings: Option<toml::Value>,
+    #[serde(default)]
+    translations: crate::translations::Translations,
 }
 
 #[derive(Deserialize)]
@@ -1323,8 +1343,9 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     };
     check_cross(&permissions, &settings, &data)?;
     check_moments(&contributes, &settings)?;
+    let translations = crate::translations::parse(raw.translations)?;
 
-    Ok(Manifest {
+    let mut manifest = Manifest {
         api,
         id,
         name,
@@ -1343,7 +1364,10 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
         data,
         library,
         settings,
-    })
+        translations,
+    };
+    crate::translations::check(&mut manifest)?;
+    Ok(manifest)
 }
 
 fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {

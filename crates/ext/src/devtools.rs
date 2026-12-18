@@ -161,6 +161,10 @@ impl CheckReport {
         }
         if self.manifest.is_some() {
             out.push_str(&format!("risk: {}\n", self.risk.map_or("low".to_owned(), |r| format!("{r:?}").to_lowercase())));
+            if let Some(m) = self.manifest.as_ref().filter(|m| !m.translations.is_empty()) {
+                let languages: Vec<&str> = m.translations.keys().map(String::as_str).collect();
+                out.push_str(&format!("Translated into: {}\n", languages.join(", ")));
+            }
             // The parts it hides, and the pages it replaces, read as one
             // line each, as in the installer.
             let mut lines_shown: Vec<&str> = Vec::new();
@@ -222,6 +226,10 @@ pub fn check(dir: &Path) -> CheckReport {
         Err(e) => report.errors.push(format!("{} does not load: {}", m.main, e.lines().next().unwrap_or(&e))),
     }
     report.warnings.extend(style_warnings(&pkg));
+    // A table shared by several manifests may hold texts this one has not.
+    for (language, text) in crate::translations::unused(m) {
+        report.warnings.push(format!("translations.{language}: \"{}\" translates a text the manifest does not have", shown(&text)));
+    }
     report.manifest = pkg.manifest.clone().into();
     report
 }
@@ -444,5 +452,23 @@ mod tests {
         assert!(!check(&ext).warnings.iter().any(|w| w.contains("onSearch")));
         let summary = check(&ext).render();
         assert!(summary.contains("Adds 1 search to the command palette"), "{summary}");
+    }
+
+    #[test]
+    fn check_names_the_languages_and_warns_of_a_translation_of_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext = scaffold(dir.path(), "words-ext");
+        assert!(!check(&ext).render().contains("Translated into"), "it translates nothing");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let tables = "[translations.pt-BR]\n\"Greeting\" = \"Saudação\"\n\"Export library…\" = \"Exportar biblioteca…\"\n\
+                      [translations.de]\n\"Greeting\" = \"Gruß\"\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{tables}")).unwrap();
+        let report = check(&ext);
+        assert!(report.ok(), "a text it does not have is no error: {:?}", report.errors);
+        let warning = "translations.pt-BR: \"Export library…\" translates a text the manifest does not have";
+        assert!(report.warnings.iter().any(|w| w == warning), "{:?}", report.warnings);
+        assert_eq!(report.warnings.iter().filter(|w| w.contains("translates a text")).count(), 1, "{:?}", report.warnings);
+        let summary = report.render();
+        assert!(summary.contains("\nTranslated into: de, pt-BR\n"), "{summary}");
     }
 }

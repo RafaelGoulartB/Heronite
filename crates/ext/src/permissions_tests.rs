@@ -395,3 +395,16 @@ fn the_library_s_structure_is_a_scope_of_its_own_and_waits_for_the_user() {
     assert_eq!((keys.as_slice(), needs), (["library.write.structure".to_owned()].as_slice(), true));
     assert_eq!(risk_level(&m), RiskLevel::Medium);
 }
+
+#[test]
+fn system_notifications_are_a_low_line_that_waits_for_the_user() {
+    let with = "write = [\"categories\", \"status\"]\n[permissions.ui]\nnotifications = true";
+    let m = edit(ORGANISER, "write = [\"categories\", \"status\"]", with);
+    let line = line_of(&m, "ui.notifications");
+    assert_eq!((line.title.as_str(), line.level), ("Shows system notifications", RiskLevel::Low));
+    assert!(line.detail.contains("at most one every 30 seconds"), "{}", line.detail);
+    assert_eq!(risk_level(&m), RiskLevel::Medium, "no more than the library's lines: no Sensitive access mark");
+    assert!(m.permissions.keys().contains(&"ui.notifications".to_owned()), "it may be asked at run time");
+    let (keys, needs) = added(ORGANISER, "write = [\"categories\", \"status\"]", with);
+    assert_eq!((keys.as_slice(), needs), (["ui.notifications".to_owned()].as_slice(), true));
+}

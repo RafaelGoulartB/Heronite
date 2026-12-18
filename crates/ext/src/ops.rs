@@ -135,6 +135,7 @@ pub const OPS: &[&str] = &[
     "ui.confirm",
     "ui.prompt",
     "ui.choose",
+    "ui.copy",
     "log.info",
     "log.warn",
     "log.error",

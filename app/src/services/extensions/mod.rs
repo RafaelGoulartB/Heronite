@@ -44,6 +44,7 @@ use heronite_ext::permissions::{self, PermissionItem};
 use heronite_ext::store::InstallRecord;
 use heronite_ext::supervisor::{ActivityStats, ExtStatus, SupervisorConfig};
 use heronite_ext::{ExtManager, OsSecretBackend, RiskLevel};
+use heronite_i18n::tr;
 use heronite_package::revocation::RevokedEntry;
 use serde_json::Value;
 
@@ -112,13 +113,20 @@ pub enum ExtAppAction {
     FetchMetadata(String),
     /// A page by its route (`collection`, `stats`, `settings:…`).
     Navigate(String),
-    /// A toast; `title` and `body` are one line each, already scrubbed; `action` (checked by the broker) is its button, which runs one of `ext_id`'s commands.
+    /// A toast; `title` and `body` are one line each, already scrubbed; `action` (checked by the broker) is its button, which runs one of `ext_id`'s commands. `system` (`[permissions.ui] notifications`, within its rate, checked by the broker): also a notification of the system's while the window is not in front ([`system_notification`]).
     Notify {
         ext_id: String,
         title: Option<String>,
         body: String,
         error: bool,
         action: Option<NotificationAction>,
+        system: bool,
+    },
+    /// `ui.copy` (checked by the broker): the service puts `text` on the clipboard and says so in a toast, "<label> copied" or "Copied".
+    Copy {
+        ext_id: String,
+        text: String,
+        label: Option<String>,
     },
     /// The grid policy `ext_id` proposes (empty: it withdraws its proposal).
     SetGridPolicy {
@@ -304,6 +312,31 @@ impl Global for ExtensionsGlobal {}
 
 pub fn extensions_started(cx: &App) -> Option<Entity<ExtensionsService>> {
     cx.try_global::<ExtensionsGlobal>().map(|g| g.0.clone())
+}
+
+/// The interface's language changed: the extensions are read again, so
+/// what the interface draws from their manifests follows it
+/// ([`heronite_ext::Manifest::localized`]).
+pub fn on_language_changed(cx: &mut App) {
+    if let Some(service) = extensions_started(cx) {
+        service.update(cx, |s, cx| s.refresh_installed(cx));
+    }
+}
+
+/// What the system's notification of an extension says (`ui.notify` with
+/// `system: true`), as `(title, body)`: headed by the extension's name
+/// ("<name>: <title>" when the script gave a title), so it never passes for
+/// one of Heronite's or of another app. `None` while Heronite's window is in
+/// front: its toast is enough there.
+pub(crate) fn system_notification(ext_name: &str, title: Option<&str>, body: &str, window_in_front: bool) -> Option<(String, String)> {
+    if window_in_front {
+        return None;
+    }
+    let head = match title.filter(|t| !t.trim().is_empty()) {
+        Some(t) => format!("{ext_name}: {t}"),
+        None => ext_name.to_owned(),
+    };
+    Some((head, body.to_owned()))
 }
 
 /// The service (started on first use: the installed extensions are read off the UI thread, then [`ExtensionsEvent::Changed`]).
@@ -564,6 +597,24 @@ impl ExtensionsService {
                 crate::services::achievements::get(cx).update(cx, |s, cx| s.reload(&keys, cx));
             }
             ExtAppAction::PickPath { req, reply, .. } => self.pick_path(req, reply, cx),
+            ExtAppAction::Copy { ext_id, text, label } => {
+                // The system may still refuse it to a window without the focus (Wayland), and says nothing.
+                log::info!("extension {ext_id}: a text of {} characters handed to the clipboard", text.chars().count());
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                let said = match label {
+                    Some(label) => tr!("{label} copied", label = label),
+                    None => tr!("Copied").to_owned(),
+                };
+                cx.emit(ExtensionsEvent::Notice(said));
+            }
+            ExtAppAction::Notify { ext_id, title, body, error, action, system: true } => {
+                let shown = system_notification(self.ext_name(&ext_id), title.as_deref(), &body, crate::system::window_in_front(cx));
+                match shown {
+                    Some((head, text)) => crate::system::notify::send(head, text),
+                    None => log::debug!("extension {ext_id}: Heronite's window is in front, so its notification is a toast only"),
+                }
+                cx.emit(ExtensionsEvent::Action(ExtAppAction::Notify { ext_id, title, body, error, action, system: false }));
+            }
             ExtAppAction::SaveAs { req, reply, .. } => self.save_as(req, reply, cx),
             // Without a window nobody can answer: refused (the extension may ask again).
             ExtAppAction::RequestPermission { reply, .. } if !crate::system::has_window(cx) => reply.send(false),
@@ -708,6 +759,12 @@ impl ExtensionsService {
         self.installed.iter().find(|e| e.id == id)
     }
 
+    /// The name of extension `id` as its manifest gives it (never
+    /// translated), else its id.
+    fn ext_name<'a>(&'a self, id: &'a str) -> &'a str {
+        self.installed_ext(id).map_or(id, InstalledExtSummary::name)
+    }
+
     pub fn loading(&self) -> bool {
         self.loading
     }
@@ -782,4 +839,18 @@ fn disabled_error() -> String {
 /// `permissions::summary` and `risk_level` of `m`, for an install prompt.
 pub fn describe(m: &Manifest) -> (RiskLevel, Vec<PermissionItem>) {
     (permissions::risk_level(m), permissions::summary(m))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::system_notification;
+
+    #[test]
+    fn a_system_notification_is_headed_by_the_extension_s_name_and_only_while_the_window_is_not_in_front() {
+        let shown = system_notification("Capability Small", Some("News"), "A system notification from an extension", false);
+        assert_eq!(shown, Some(("Capability Small: News".to_owned(), "A system notification from an extension".to_owned())));
+        assert_eq!(system_notification("Capability Small", None, "Done", false), Some(("Capability Small".to_owned(), "Done".to_owned())));
+        assert_eq!(system_notification("Capability Small", Some(" "), "Done", false).unwrap().0, "Capability Small");
+        assert_eq!(system_notification("Capability Small", Some("News"), "Done", true), None, "in front, the toast is enough");
+    }
 }

@@ -122,5 +122,6 @@
   "{n} more from the Heronite list": "另有 {n} 个来自 Heronite 列表",
   "{n} more from this copy of the repository": "另有 {n} 个来自该仓库的此副本",
   "{n} more from your lists": "另有 {n} 个来自你的列表",
-  "{n} more from {host}": "另有 {n} 个来自 {host}"
+  "{n} more from {host}": "另有 {n} 个来自 {host}",
+  "{label} copied": "已复制{label}"
 }

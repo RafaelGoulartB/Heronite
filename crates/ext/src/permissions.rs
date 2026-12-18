@@ -375,6 +375,14 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if p.ui.layout {
         out.push(item("ui.layout", Low, "Changes how the library is laid out", "grid and view options"));
     }
+    if p.ui.notifications {
+        out.push(item(
+            "ui.notifications",
+            Low,
+            "Shows system notifications",
+            "under its own name, while Heronite's window is not in front; at most one every 30 seconds",
+        ));
+    }
     // One item per part, so an update that hides one more waits for the
     // user; they read the same, so the installer shows one line. Low: it
     // only changes how Heronite looks, and each part can be shown again.

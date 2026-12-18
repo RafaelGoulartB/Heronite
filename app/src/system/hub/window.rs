@@ -381,6 +381,13 @@ pub fn has_window(cx: &App) -> bool {
     cx.try_global::<Hub>().is_some_and(|h| h.0.borrow().window.is_some())
 }
 
+/// Whether the main window is the one the user is in now (it exists and has
+/// the focus); `false` while it is in the tray or another window is in front.
+pub fn window_in_front(cx: &App) -> bool {
+    let handle = cx.try_global::<Hub>().and_then(|h| h.0.borrow().window.as_ref().map(|w| w.handle));
+    handle.is_some_and(|h| cx.active_window().is_some_and(|active| active == h))
+}
+
 /// The console button held, or a controller connecting (`console::summon`): the window comes out of the tray, or to the front, in console mode.
 pub fn summon_console(cx: &mut App) {
     let existed = has_window(cx);

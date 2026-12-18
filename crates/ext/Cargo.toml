@@ -11,6 +11,7 @@ heronite-images = { path = "../images" }
 heronite-package = { path = "../package" }
 heronite-platform = { path = "../platform" }
 heronite-data = { path = "../data" }
+heronite-i18n = { path = "../i18n" }
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true

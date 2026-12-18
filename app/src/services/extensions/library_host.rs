@@ -12,10 +12,10 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementImport, AchievementRecord, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, EmulatorInfo, GameQuery, GameRecord,
-    GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NewSmartGroup, NotificationRequest,
-    PeriodStats, PermissionRequest, PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord, SideloadSpec,
-    WebLoginRequest,
+    AchievementImport, AchievementRecord, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, CopyRequest, EmulatorInfo, GameQuery,
+    GameRecord, GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NewSmartGroup,
+    NotificationRequest, PeriodStats, PermissionRequest, PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord,
+    SideloadSpec, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -610,7 +610,14 @@ impl LibraryHost for AppLibraryHost {
 
     fn notify(&self, ext_id: &str, req: NotificationRequest) -> Result<(), String> {
         let error = matches!(req.tone, Tone::Danger | Tone::Warning);
-        self.send(ExtAppAction::Notify { ext_id: ext_id.to_owned(), title: req.title, body: req.message, error, action: req.action })
+        self.send(ExtAppAction::Notify {
+            ext_id: ext_id.to_owned(),
+            title: req.title,
+            body: req.message,
+            error,
+            action: req.action,
+            system: req.system,
+        })
     }
 
     fn navigate(&self, route: &str) -> Result<(), String> {
@@ -659,6 +666,10 @@ impl LibraryHost for AppLibraryHost {
         // Closed without an answer (the extension went away, the window closed): cancelled.
         let answer = self.ask(|reply| ExtAppAction::AskUser { ext_id: ext_id.to_owned(), question, reply })?;
         answer.unwrap_or(Ok(QuestionAnswer::Cancelled))
+    }
+
+    fn copy_text(&self, ext_id: &str, req: CopyRequest) -> Result<(), String> {
+        self.send(ExtAppAction::Copy { ext_id: ext_id.to_owned(), text: req.text, label: req.label })
     }
 }
 

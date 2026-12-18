@@ -79,7 +79,7 @@ impl CollectionView {
                     None => log::info!("an extension asked for the unknown page {route:?}"),
                 },
             },
-            ExtAppAction::Notify { ext_id, title, body, error, action } => {
+            ExtAppAction::Notify { ext_id, title, body, error, action, .. } => {
                 let text = match title.filter(|t| !t.is_empty()) {
                     Some(t) => format!("{t}: {body}"),
                     None => body,
@@ -131,6 +131,7 @@ impl CollectionView {
             ExtAppAction::AskUser { ext_id, question, reply } => self.ask_ext_question(&ext_id, question, reply, window, cx),
             // The service answers these itself.
             ExtAppAction::OpenSurfaceFor { .. }
+            | ExtAppAction::Copy { .. }
             | ExtAppAction::PickPath { .. }
             | ExtAppAction::SaveAs { .. }
             | ExtAppAction::AchievementsChanged(_) => {}

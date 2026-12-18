@@ -21,9 +21,9 @@ use crate::fs_broker::{
 };
 use crate::hui::Tone;
 use crate::library_host::{
-    ArtGift, GameQuery, GameRecord, GivenPicture, GridPolicyPatch, LibraryChange, LibraryHost, NotificationAction, NotificationRequest,
-    PermissionRequest, PickRequest, PictureSource, Question, QuestionAnswer, QuestionChoice, QuestionKind, SaveAsRequest, SideloadSpec,
-    WebLoginRequest, MAX_QUERY_LIMIT,
+    ArtGift, CopyRequest, GameQuery, GameRecord, GivenPicture, GridPolicyPatch, LibraryChange, LibraryHost, NotificationAction,
+    NotificationRequest, PermissionRequest, PickRequest, PictureSource, Question, QuestionAnswer, QuestionChoice, QuestionKind,
+    SaveAsRequest, SideloadSpec, WebLoginRequest, MAX_QUERY_LIMIT,
 };
 use crate::library_structure as structure;
 use crate::manifest::{DataScope, FileGrantTarget, LibraryCreateScope, LibraryReadScope, LibraryWriteScope, Manifest, PickKind};
@@ -85,6 +85,12 @@ impl Bucket {
 
 const NOTIFY_BURST: f64 = 5.0;
 const NOTIFY_PER_SEC: f64 = 0.5;
+/// One system notification (`ui.notify`'s `system`) every 30 seconds.
+const SYSTEM_NOTIFY_PER_SEC: f64 = 1.0 / 30.0;
+/// The most characters `ui.copy` puts on the clipboard.
+const MAX_COPY_TEXT: usize = 100_000;
+/// `ui.copy`'s `label`, as a toast's button label.
+const MAX_COPY_LABEL: usize = 40;
 const LOG_BURST: f64 = 200.0;
 const LOG_PER_SEC: f64 = 20.0;
 const BUDGET_KEEP: Duration = Duration::from_secs(600);
@@ -1145,13 +1151,34 @@ impl RuntimeBroker {
                 let message =
                     args.as_str().or_else(|| opt_str(&args, "message")).ok_or_else(|| "notify requires a \"message\"".to_owned())?;
                 let action = notify_action(&ctx.manifest, args.get("action"))?;
+                let wants_system = match args.get("system") {
+                    None | Some(Value::Null) => false,
+                    Some(v) => v.as_bool().ok_or("system is true or false")?,
+                };
+                if wants_system {
+                    if !ctx.manifest.permissions.ui.notifications {
+                        return Err("system: true needs [permissions.ui] notifications = true in the manifest".into());
+                    }
+                    self.gate(ctx, call, "ui.notifications")?;
+                }
                 if !self.allow_rate(ext_id, "notify", NOTIFY_BURST, NOTIFY_PER_SEC) {
                     return Err("too many notifications: wait a moment before showing another".into());
+                }
+                // Past its own rate the toast still shows, and the call
+                // still answers true: only the system's notification is left out.
+                let system = wants_system && self.allow_rate(ext_id, "notify.system", 1.0, SYSTEM_NOTIFY_PER_SEC);
+                if wants_system && !system {
+                    log::debug!("extensions: {ext_id}: a system notification within 30 seconds of the last one shows as a toast only");
                 }
                 let title = opt_str(&args, "title").map(|s| clip(&heronite_package::id::one_line(&scrub(s)), MAX_NOTIFY_TITLE));
                 let tone: Tone = args.get("tone").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(Tone::Neutral);
                 let message = clip(&heronite_package::id::one_line(&scrub(message)), MAX_NOTIFY_MESSAGE);
-                self.library.notify(ext_id, NotificationRequest { title, message, tone, action })?;
+                self.library.notify(ext_id, NotificationRequest { title, message, tone, action, system })?;
+                Ok(json!(true))
+            }
+            "ui.copy" => {
+                let request = copy_request(&args)?;
+                self.library.copy_text(ext_id, request)?;
                 Ok(json!(true))
             }
             "ui.openSurface" => {
@@ -1486,6 +1513,7 @@ fn needs_gesture(op: &str) -> bool {
             | "ui.confirm"
             | "ui.prompt"
             | "ui.choose"
+            | "ui.copy"
             | "files.pick"
             | "files.saveAs"
             | "auth.openBrowser"
@@ -1594,6 +1622,31 @@ fn answer_value(kind: &QuestionKind, answer: QuestionAnswer) -> Value {
         (QuestionKind::Choose { items, .. }, QuestionAnswer::Chosen(id)) if items.iter().any(|i| i.id == id) => json!(id),
         _ => Value::Null,
     }
+}
+
+/// `ui.copy`'s `{ text, label? }`, checked: `text` is any text of at most
+/// [`MAX_COPY_TEXT`] characters with no control character but line breaks
+/// and tabs; `label` is one line, as a HUI text.
+fn copy_request(args: &Value) -> Result<CopyRequest, String> {
+    if !args.is_object() {
+        return Err("ui.copy takes an object such as { text, label }".into());
+    }
+    let text = match args.get("text") {
+        Some(Value::String(t)) => t,
+        None | Some(Value::Null) => return Err("missing required string argument \"text\"".into()),
+        Some(_) => return Err("text is not a string".into()),
+    };
+    if text.is_empty() {
+        return Err("text is empty".into());
+    }
+    if text.chars().count() > MAX_COPY_TEXT {
+        return Err(format!("text is longer than {MAX_COPY_TEXT} characters"));
+    }
+    if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+        return Err("text has control characters other than line breaks and tabs".into());
+    }
+    let label = opt_question_text(args, "label", MAX_COPY_LABEL, false)?;
+    Ok(CopyRequest { text: text.clone(), label })
 }
 
 /// `ui.notify`'s `action` (`{ label, command, args? }`), checked: `command`

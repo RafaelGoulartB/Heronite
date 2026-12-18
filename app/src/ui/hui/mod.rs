@@ -50,8 +50,7 @@ static CACHE: RwLock<Option<ExtUiCache>> = RwLock::new(None);
 
 /// Updates the shared UI cache from `ExtensionsService` whenever extensions or their published data change.
 pub fn sync_ext_cache(snapshot: Arc<ExtSnapshot>, installed: &[InstalledExtSummary]) {
-    let manifests: Vec<Arc<Manifest>> =
-        installed.iter().filter(|e| e.enabled() && e.error.is_none() && e.stopped().is_none()).filter_map(|e| e.manifest.clone()).collect();
+    let manifests = ui_manifests(installed);
     crate::theme::suggest_ext_sections(suggested_sections(&manifests));
     let mut guard = CACHE.write().unwrap_or_else(|e| e.into_inner());
     let active_jobs = guard.as_ref().map(|c| c.active_jobs.clone()).unwrap_or_default();
@@ -59,6 +58,13 @@ pub fn sync_ext_cache(snapshot: Arc<ExtSnapshot>, installed: &[InstalledExtSumma
     drop(guard);
     crate::ui::hidden_parts::rebuild_ext();
     crate::ui::replaced_pages::rebuild();
+}
+
+/// The manifests the interface draws contributions from: the extensions that
+/// run (enabled, loaded, not stopped), with their texts in the interface's
+/// language (the installed list holds them so).
+pub fn ui_manifests(installed: &[InstalledExtSummary]) -> Vec<Arc<Manifest>> {
+    installed.iter().filter(|e| e.enabled() && e.error.is_none() && e.stopped().is_none()).filter_map(|e| e.manifest.clone()).collect()
 }
 
 /// Where the widgets on a game's page ask to go until the user places them: `default_anchor = "after:game.<section>"`, one of the page's own sections.

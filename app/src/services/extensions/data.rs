@@ -95,19 +95,7 @@ pub(super) fn summaries(manager: &ExtManager, revoked: &[RevokedEntry]) -> Vec<I
             match loaded {
                 Ok(installed) => {
                     let m = installed.package.manifest;
-                    let (risk_level, permissions_summary) = super::describe(&m);
-                    InstalledExtSummary {
-                        id,
-                        has_settings: !m.settings.is_empty(),
-                        manifest: Some(Arc::new(m)),
-                        record: Some(installed.record),
-                        error: None,
-                        status,
-                        stats,
-                        risk_level,
-                        permissions_summary,
-                        grants_count,
-                    }
+                    shown_summary(id, &m, installed.record, status, stats, grants_count, heronite_i18n::current().code())
                 }
                 Err(e) => InstalledExtSummary {
                     id,
@@ -139,7 +127,6 @@ fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heron
     let stats = manager.supervisor().stats(&id);
     let status = stats.as_ref().map_or(ExtStatus::Idle, |s| s.status.clone());
     let grants_count = manager.grants(&id).map_or(0, |g| g.entries().len());
-    let (risk_level, permissions_summary) = super::describe(&m);
     let record = heronite_ext::InstallRecord {
         from: dir.display().to_string(),
         origin: heronite_ext::InstallOrigin::Local(dir.display().to_string()),
@@ -149,6 +136,26 @@ fn dev_summary(manager: &ExtManager, id: String, dir: &std::path::Path, m: heron
         enabled: true,
         ..Default::default()
     };
+    shown_summary(id, &m, record, status, stats, grants_count, heronite_i18n::current().code())
+}
+
+/// An extension whose folder reads, as the interface shows it: its
+/// manifest with the texts it draws in the interface's `language`
+/// ([`heronite_ext::Manifest::localized`]), so every reader of a label (the
+/// palette, the menus, the tabs, the widgets, the UI & Activity list) gets it
+/// translated. Read again when the language changes
+/// ([`super::on_language_changed`]).
+fn shown_summary(
+    id: String,
+    m: &heronite_ext::Manifest,
+    record: heronite_ext::InstallRecord,
+    status: ExtStatus,
+    stats: Option<heronite_ext::ActivityStats>,
+    grants_count: usize,
+    language: &str,
+) -> InstalledExtSummary {
+    let m = m.localized(language);
+    let (risk_level, permissions_summary) = super::describe(&m);
     InstalledExtSummary {
         id,
         has_settings: !m.settings.is_empty(),
@@ -168,6 +175,58 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    const WORDS: &str = r#"
+api = 1
+id = "capability-small"
+name = "Capability Small"
+version = "1.0.0"
+author = "Tests"
+main = "main.js"
+
+[[contributes.commands]]
+id = "copy"
+label = "Small test: copy"
+
+[[contributes.nav_pages]]
+id = "small"
+label = "Small page"
+surface = "small"
+
+[[contributes.nav_tabs]]
+id = "small"
+route = "ext:capability-small/small"
+label = "Small page"
+
+[translations.pt-BR]
+"Small test: copy" = "Teste pequeno: copiar"
+"Small page" = "Página pequena"
+
+[translations.de]
+"Small test: copy" = "Kleiner Test: kopieren"
+"#;
+
+    #[test]
+    fn the_palette_and_the_tabs_show_an_extension_s_labels_in_the_interface_s_language() {
+        let m = heronite_ext::manifest::parse(WORDS).unwrap();
+        let record = heronite_ext::InstallRecord { enabled: true, ..Default::default() };
+        let shown = |language: &str| {
+            let summary = shown_summary("capability-small".into(), &m, record.clone(), ExtStatus::Idle, None, 0, language);
+            crate::ui::hui::ui_manifests(&[summary]).remove(0)
+        };
+        let pt = shown("pt-BR");
+        assert_eq!(pt.contributes.commands[0].label, "Teste pequeno: copiar", "the palette's entry");
+        assert_eq!(pt.contributes.nav_tabs[0].label.as_deref(), Some("Página pequena"), "the tab");
+        assert_eq!(pt.contributes.nav_pages[0].label, "Página pequena");
+        let de = shown("de");
+        assert_eq!(de.contributes.commands[0].label, "Kleiner Test: kopieren");
+        assert_eq!(de.contributes.nav_tabs[0].label.as_deref(), Some("Small page"), "untranslated there: as written");
+        let en = shown("en");
+        assert_eq!(en.contributes.commands[0].label, "Small test: copy");
+        for m in [&pt, &de, &en] {
+            assert_eq!((m.contributes.commands[0].id.as_str(), m.name.as_str()), ("copy", "Capability Small"), "ids and the name stay");
+        }
+    }
 
     #[test]
     fn a_theme_reads_every_global_value_and_those_of_its_game_only() {

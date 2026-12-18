@@ -122,5 +122,6 @@
   "{n} more from the Heronite list": "и ещё {n} из списка Heronite",
   "{n} more from this copy of the repository": "и ещё {n} из копии репозитория",
   "{n} more from your lists": "и ещё {n} из ваших списков",
-  "{n} more from {host}": "и ещё {n} из {host}"
+  "{n} more from {host}": "и ещё {n} из {host}",
+  "{label} copied": "{label}: скопировано"
 }

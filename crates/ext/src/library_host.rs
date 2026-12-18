@@ -312,6 +312,20 @@ pub struct NotificationRequest {
     /// The one button of the toast, when the script gave one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<NotificationAction>,
+    /// Also a notification of the system's (`system: true`, with
+    /// `[permissions.ui] notifications`, within its rate), which the host
+    /// shows only while its window is not in front.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub system: bool,
+}
+
+/// Text a script puts on the clipboard (`ui.copy`), checked by the broker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyRequest {
+    /// Any text, line breaks and tabs included.
+    pub text: String,
+    /// What it is ("Test line"), for the toast that says it was copied.
+    pub label: Option<String>,
 }
 
 /// The button of a toast (`ui.notify`'s `action`): a click runs `command`, one
@@ -712,6 +726,11 @@ pub trait LibraryHost: Send + Sync {
     fn ask_user(&self, ext_id: &str, question: Question) -> Result<QuestionAnswer, String> {
         let _ = (ext_id, question);
         Err("ask_user unavailable".into())
+    }
+    /// Puts `req.text` on the system's clipboard and says so in a toast.
+    fn copy_text(&self, ext_id: &str, req: CopyRequest) -> Result<(), String> {
+        let _ = (ext_id, req);
+        Err("copy_text unavailable".into())
     }
 }
 

@@ -3813,6 +3813,7 @@ dependencies = [
  "dirs 6.0.0",
  "heronite-data",
  "heronite-ext-runtime",
+ "heronite-i18n",
  "heronite-images",
  "heronite-package",
  "heronite-platform",

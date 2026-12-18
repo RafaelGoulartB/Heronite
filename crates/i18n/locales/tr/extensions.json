@@ -122,5 +122,6 @@
   "{n} more from the Heronite list": "Heronite listesinden {n} tane daha",
   "{n} more from this copy of the repository": "Deponun bu kopyasından {n} tane daha",
   "{n} more from your lists": "Listelerinizden {n} öğe daha",
-  "{n} more from {host}": "{host} kaynağından {n} öğe daha"
+  "{n} more from {host}": "{host} kaynağından {n} öğe daha",
+  "{label} copied": "{label} kopyalandı"
 }

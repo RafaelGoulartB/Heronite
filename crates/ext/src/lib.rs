@@ -35,6 +35,7 @@ pub mod store_download;
 pub mod store_sync;
 pub mod supervisor;
 pub mod synced;
+pub mod translations;
 
 pub use broker::{ExtRuntimeContext, RuntimeBroker};
 pub use data_store::{ExtCardBadge, ExtDataStore, ExtSnapshot};

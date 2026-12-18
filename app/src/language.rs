@@ -17,6 +17,7 @@ pub fn choose(app_paths: &AppPaths, pref: Preference, cx: &mut App) {
     heronite_i18n::set(next);
     if next != before {
         crate::services::achievements::on_language_changed(cx);
+        crate::services::extensions::on_language_changed(cx);
     }
     crate::system::refresh_tray(cx);
     cx.refresh_windows();

@@ -85,7 +85,7 @@ access" badge. Ask only for what you use.
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
 | `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing` |
-| `[permissions.ui]` | `layout` |
+| `[permissions.ui]` | `layout`, `notifications`: `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
 | `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
 | `[permissions.optional]` | `list = ["network.hosts", "files.pick.source"]`: asked when first used, not at install |
 
@@ -686,6 +686,65 @@ not a value: the setting stays empty, and while it is, Settings shows a
 folder) that grants it in one click, as picking it would. Console mode's
 folder browser opens there.
 
+### Translating what the manifest says
+
+A script can draw its own surfaces in the user's language
+(`app.info().language`), but what Heronite draws from the manifest is as
+the author wrote it, unless the manifest translates it:
+
+```toml
+[translations.pt-BR]
+"Export library…" = "Exportar biblioteca…"
+"Backlog plan" = "Plano de backlog"
+
+[translations.de]
+"Export library…" = "Bibliothek exportieren…"
+```
+
+A table per language, named by the code `app.info` gives (`en`, `pt-BR`,
+`es`, `de`, `fr`, `zh-CN`, `ru`, `tr`) or its base language (`pt`, `zh`); any
+other code is refused, with the list. A key is a text as the manifest writes
+it elsewhere, and its value is that text in the table's language.
+
+What is translated: the `description`; the `label` of every contribution
+(`commands`, `sidebar`, `library_add_menu`, `header_actions`, `nav_pages`,
+`game_menu` and its sub-items, `widgets`, `console_shelves`, `nav_tabs`,
+`search` and its `placeholder`, `collections`, `filters`, `sorts`; a
+keyboard shortcut shows its command's), a card badge's `text`, the settings'
+pages' and sections' `label` and `help`, every `[[settings]]` field's
+`label`, `help`, `placeholder`, `confirm` and its options' `label`, and a
+`files.pick`'s `purpose`. What is not: the extension's `name` (it identifies
+the extension), ids, keys, `when` and other expressions, the `values` of a
+`[[data]]` enum and an option's `value` (what the script reads back), and
+anything the script is given: `onCommand` gets the command's `id` as ever,
+and no translation ever reaches the script. The installer's list of what an
+extension asks for, and `heronite-rs ext check`, show the manifest as
+written.
+
+Heronite picks each text in the interface's language: from its own table
+(`pt-BR`), else from its base language's (`pt`), else as written. A text a
+table does not have stays as written, so a table may translate only some.
+When the user changes Heronite's language, the extensions' labels follow
+at once; a settings page already open shows the new language once it is
+opened again.
+
+A translation is checked as the text it stands for: one line (only the
+`description` may have line breaks), no control or invisible characters,
+at most 200 characters, and never longer than its field allows: one longer
+than a tab's 24 characters is refused when the manifest is read,
+naming the field ("translations.de: the translation of
+contributes.nav_tabs.plan.label is longer than 24 characters"). A table
+holds at most 400 texts, and a manifest at most 16 tables. A key that is no
+text of the manifest is not an error (a table can be shared by several
+extensions): `heronite-rs ext check` warns of it ("translates a text the
+manifest does not have") and names the languages the manifest translates
+into ("Translated into: de, pt-BR").
+
+`[translations]` is new in the Heronite release after 2.2. An older release
+refuses the manifest, as it refuses any table it does not know: an
+extension that should also install there ships without it until that
+release is out.
+
 ## The script
 
 Each exported function is a handler Heronite calls with `(payload, ctx)`.
@@ -757,7 +816,7 @@ Host calls (the permission each needs is in the table above):
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/publishList`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop/install/uninstall/running`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
-`ui.notify`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
+`ui.notify`, `ui.copy`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
 `app.info/navigate/openMetadataEditor/openCovers/openGameSettings/removeGame`, `log.info/warn/error/debug`.
 A few of them in more detail:
 
@@ -774,6 +833,7 @@ A few of them in more detail:
 | `games.applyBatch` (or `library.applyBatch`) | `{ changes: [{ gameKey, status?, addCategories?, removeCategories?, favourite?, rating?, notes?, metadata?, hidden? }], label? }` (each part needs its `write` scope, no user action; `hidden` needs `read = ["hidden"]` too and is refused while the hidden games are locked) | the undo entry it made. What `metadata` may hold: [Details an extension may write](#details-an-extension-may-write) |
 | `games.createCategory`, `games.renameCategory`, `games.deleteCategory`, `games.createSmartGroup`, `games.deleteSmartGroup`, `games.createStatus` (or `library.*`) | see [The library's structure](#the-librarys-structure) (`write = ["structure"]`, `createCategory` also `write = ["categories"]`; renaming and deleting a category need a user action) | `{ name }`, `{ name }`, `true`/`false`, `{ id }`, `true`/`false`, `{ id, name }` |
 | `games.selected` (or `library.selected`) | none (needs `read = ["games"]`) | `{ keys }`: the games selected in the Collection now, the ones picked together when there are several, else the one in focus (in console mode, the one the focus is on); `[]` when none is. Hidden games are left out without `read = ["hidden"]`, as `selection.changed` leaves them out. For a command that acts on "the selected game" |
+| `ui.copy` | `{ text, label? }` (no permission, a user action) | `true` once Heronite put `text` on the system's clipboard and said so in its toast ("Copied", or "<label> copied"). See [Telling the user](#telling-the-user) |
 | `app.info` | none (no permission, no user action) | `{ version, language, mode, scheme, os, route }`: Heronite's version (`"2.3.0"`), the interface language (`"en"`, `"pt-BR"`), `"desktop"` or `"console"`, `"dark"` or `"light"` (what the theme is drawn in now), `"linux"` or `"windows"`, and the route of the desktop page on screen as `page.changed` names it (`null` in console mode). Nothing in it names the user or the computer |
 | `http.request` | `{ url, method?, headers?, body?, responseType?, sessionId?, timeoutMs?, redirect? }` (`http.get` / `http.post` / `http.local` take the same, `get` and `post` without `method`) | `{ status, headers, body, encoding, url }`. `redirect` is `"follow"` (the default: up to 5, each target checked like the first address) or `"manual"`: the first response is the answer, a 3xx too, with its `location` header as the server wrote it (`com.example.app://redirect/?code=...` included) and nothing sent to the target. Hosts, rate, budgets, forbidden headers and sealed cookies apply as ever: the `Set-Cookie` of a 3xx still goes to the session, never to the script |
 | `system.hardware` | none (needs `[permissions.system] hardware = true`) | `{ os: { family, name, version }, cpu: { name, threads }, memoryBytes, gpus: [{ vendor, name, vramBytes }] }`, what Settings → About shows, or `null` when Heronite cannot tell. `family` is `linux` or `windows`; `memoryBytes` is what the system can use (a little less than what is installed); a card's `vramBytes` is `null` unless its driver tells it, and an integrated card's is only what the firmware set aside. On Linux a card's `name` is its chip's in the PCI database, which may list every card made of it (`Radeon RX 470/480/570/570X/580/580X/590`; the chip's codename before it is left out). Nothing in it names the user or the computer |
@@ -866,7 +926,7 @@ change), so read `hidden` back with `games.get` before telling the user a
 game is hidden.
 
 Calls that open something or act for the user (`ui.openSurface`,
-`ui.confirm`, `ui.prompt`, `ui.choose`, `files.pick`, `files.saveAs`,
+`ui.confirm`, `ui.prompt`, `ui.choose`, `ui.copy`, `files.pick`, `files.saveAs`,
 `launch.start`, `launch.stop`, `launch.install`, `launch.uninstall`,
 `games.renameCategory`, `games.deleteCategory`, `app.*` but `app.info`,
 `auth.*`) only work while answering something the user did (a click, a
@@ -929,6 +989,58 @@ and throw: call them in a `try` and, when they throw, ask with a surface
 instead (`ui.openSurface` with a small `dialog`). An older release ignores
 `action`: the toast is only its text, so do not make the button the only way
 to reach what it runs.
+
+### Telling the user
+
+**Copying.** `ui.copy` puts a text on the system's clipboard, for the user
+to paste elsewhere (a link, a code, a line of a log):
+
+```js
+await ctx.call("ui.copy", { text: "Heronite copy test 42", label: "Test line" });   // true
+```
+
+Heronite says so in its usual toast: "Test line copied", or "Copied"
+without a `label`. `text` is any text of at most 100,000 characters, line
+breaks (`\n`, `\r`) and tabs included, but no other control character (a
+NUL, an escape); `label` is at most 40 characters on one line, checked as a
+HUI text. No permission is needed, but, like `ui.openSurface`, only while
+answering something the user did: an extension never replaces what is on
+the clipboard on its own. It works the same in console mode, where the
+system has a clipboard. There is no call to **read** the clipboard, and
+there will not be one: what the user copied elsewhere (a password, a
+message) is not an extension's to see.
+
+**System notifications.** A toast shows only in Heronite's window. With
+`[permissions.ui] notifications = true` (the installer shows "Shows
+system notifications", a low line), `ui.notify` with `system: true` also
+shows a notification of the system's, for news the user should see while
+they are in another window (a background check that found something):
+
+```js
+await ctx.call("ui.notify", { title: "News", message: "A system notification from an extension", system: true });   // true
+```
+
+It is headed by the extension's name ("Capability Small: News", or the name
+alone without a `title`), so it never passes for one of Heronite's or of
+another app; its text is the toast's (one line, cleaned, at most 500
+characters). It shows only while Heronite's window is not the one in front
+(another window has the focus, or Heronite is in the tray): in front, the
+toast is enough. No user action is needed, which is why it has a
+permission and a rate of its own: at most one every 30 seconds for each
+extension, on top of the toast's own limit. One asked for sooner shows as
+the toast only, and the call still answers `true`. `system: true` without
+the permission is refused ("system: true needs [permissions.ui]
+notifications = true in the manifest"), never quietly turned into a toast.
+The system notification has no button: an `action` is drawn on the toast
+only.
+
+`ui.copy`, `system: true` and `[permissions.ui] notifications` are new in
+the Heronite release after 2.2. On an older one `ui.copy` is unknown and
+throws (call it in a `try` and show the text in a surface the user can
+select it from); an older release refuses the unknown `notifications` key
+in the manifest, so an extension that should also install there ships
+without it (and without `system: true`) until that release is out; an
+older release ignores `system: true` and shows the toast only.
 
 ### Details an extension may write
 
