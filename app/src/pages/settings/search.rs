@@ -12,8 +12,9 @@ const INDEX: &[(Section, &[&str])] = &[
     (
         Section::General,
         &[
-            "Language",
+            "Language and region",
             "Interface language",
+            "Time format",
             "Folders",
             "Default install folder",
             "Folder for new Wine prefixes",
@@ -582,9 +583,9 @@ mod tests {
         assert_eq!(language[0].section, Section::General);
         assert_eq!(
             language[0].settings[..2],
-            [Setting { label: "Language", tab: None }, Setting { label: "Interface language", tab: None }]
+            [Setting { label: "Language and region", tab: None }, Setting { label: "Interface language", tab: None }]
         );
-        assert_eq!(language[0].pick(), Pick::Setting(Section::General, Setting { label: "Language", tab: None }));
+        assert_eq!(language[0].pick(), Pick::Setting(Section::General, Setting { label: "Language and region", tab: None }));
         assert_eq!(labels("language", Section::GameDefaults), ["Game language"]);
         let wayland = search("wayland");
         let defaults = wayland.iter().find(|h| h.section == Section::GameDefaults).unwrap();

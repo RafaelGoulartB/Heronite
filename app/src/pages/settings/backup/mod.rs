@@ -94,21 +94,16 @@ pub fn format_time(iso: &str) -> String {
     match DateTime::parse_from_rfc3339(iso) {
         Ok(dt) => {
             let local = dt.with_timezone(&Utc).with_timezone(&Local);
+            let time = local.format(heronite_i18n::time_pattern());
             match heronite_i18n::current() {
-                heronite_i18n::Lang::En => local.format("%b %-d, %Y, %-I:%M %p").to_string(),
+                heronite_i18n::Lang::En => format!("{}, {time}", local.format("%b %-d, %Y")),
                 heronite_i18n::Lang::PtBr | heronite_i18n::Lang::Es | heronite_i18n::Lang::Fr => {
-                    format!(
-                        "{} {} {}, {}",
-                        local.day(),
-                        heronite_i18n::month_short(local.month()).to_lowercase(),
-                        local.year(),
-                        local.format("%H:%M")
-                    )
+                    format!("{} {} {}, {time}", local.day(), heronite_i18n::month_short(local.month()).to_lowercase(), local.year())
                 }
-                heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr => local.format("%d.%m.%Y, %H:%M").to_string(),
-                heronite_i18n::Lang::ZhCn => {
-                    format!("{}年{}月{}日, {}", local.year(), local.month(), local.day(), local.format("%H:%M"))
+                heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr => {
+                    format!("{}, {time}", local.format("%d.%m.%Y"))
                 }
+                heronite_i18n::Lang::ZhCn => format!("{}年{}月{}日, {time}", local.year(), local.month(), local.day()),
             }
         }
         Err(_) => iso.to_string(),

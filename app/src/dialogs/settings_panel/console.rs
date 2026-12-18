@@ -791,16 +791,28 @@ impl SettingsPanel {
         let with_system = self.flag("startWithSystem", false);
         let app_paths = heronite_data::AppPaths::for_data(&self.paths);
         let (choices, names, selected) = super::general::language_options(&app_paths);
+        let (formats, format_names, format_selected) = super::general::time_format_options(&app_paths);
         // What this system has, as on the desktop (`general.rs`).
         let wine = supported(Feature::Wine);
         let stores = heronite_platform::features::any_store();
         let mut v = vec![
-            Self::c_header(tr!("Language")),
+            Self::c_header(tr!("Language and region")),
             item(
                 Row::choice("c:language", tr!("Interface language"), names, selected).icon(Icon::Language),
+                Act::Choice(Rc::new({
+                    let app_paths = app_paths.clone();
+                    move |_, i, cx| {
+                        if let Some(&p) = choices.get(i) {
+                            crate::language::choose(&app_paths, p, cx);
+                        }
+                    }
+                })),
+            ),
+            item(
+                Row::choice("c:time-format", tr!("Time format"), format_names, format_selected).icon(Icon::AccessTime),
                 Act::Choice(Rc::new(move |_, i, cx| {
-                    if let Some(&p) = choices.get(i) {
-                        crate::language::choose(&app_paths, p, cx);
+                    if let Some(&f) = formats.get(i) {
+                        crate::time_format::choose(&app_paths, f, cx);
                     }
                 })),
             ),

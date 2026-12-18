@@ -30,7 +30,7 @@ const KEYWORDS: &str = "steam valve library import games biblioteca importar jog
 /// "Read on 13 Oct, 14:02" for an RFC 3339 date.
 fn read_at(updated_at: &str) -> Option<String> {
     let t = chrono::DateTime::parse_from_rfc3339(updated_at).ok()?.with_timezone(&chrono::Local);
-    Some(tr!("Last read {when}", when = t.format("%Y-%m-%d %H:%M")))
+    Some(tr!("Last read {when}", when = t.format(&format!("%Y-%m-%d {}", heronite_i18n::time_pattern()))))
 }
 
 /// The confirmation of "Remove Steam games": `n` games, and whether

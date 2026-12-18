@@ -86,9 +86,8 @@ fn relative(dt: DateTime<Utc>) -> String {
 }
 
 fn local_time(dt: DateTime<Local>) -> String {
-    let clock = if heronite_i18n::current().clock_24h() { "%H:%M" } else { "%-I:%M %p" };
     let (month, day, year) = (month_short(dt.month()), dt.day(), dt.year());
-    let time = dt.format(clock).to_string();
+    let time = dt.format(heronite_i18n::time_pattern()).to_string();
     tr!("{month} {day}, {year}, {time}", month, day, year, time)
 }
 

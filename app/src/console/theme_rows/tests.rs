@@ -40,12 +40,12 @@ fn toggles_choices_and_numbers_write_the_theme() {
     let mut p = ConsolePrefs::default();
     assert!(change(&mut p, "nav.wrap", Value::Toggle(true)));
     assert!(p.theme.nav.wrap);
-    assert!(change(&mut p, "interface.clock", choice(2)));
+    assert!(change(&mut p, "interface.clock", choice(1)));
     assert_eq!(p.theme.interface.clock, heronite_data::console_theme::Clock::Off);
     let n = Value::Number { value: 200, min: 80, max: 140, step: 5, suffix: "%" };
     assert!(change(&mut p, "interface.scale", n));
     assert_eq!(p.theme.interface.scale, 140, "clamped");
-    assert!(!change(&mut p, "interface.clock", choice(2)), "same value changes nothing");
+    assert!(!change(&mut p, "interface.clock", choice(1)), "same value changes nothing");
     assert!(!change(&mut p, "interface.clock", choice(99)), "out of range is ignored");
 }
 

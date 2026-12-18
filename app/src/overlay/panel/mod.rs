@@ -463,7 +463,7 @@ impl OverlayPanel {
                     .gap(u(16.))
                     .text_size(u(13.))
                     .text_color(theme::text_muted())
-                    .child(info(Icon::AccessTime, chrono::Local::now().format("%H:%M").to_string()))
+                    .child(info(Icon::AccessTime, chrono::Local::now().format(heronite_i18n::time_pattern()).to_string()))
                     .children(battery.map(|b| info(Icon::SportsEsports, b))),
             )
     }

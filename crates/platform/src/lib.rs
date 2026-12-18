@@ -5,6 +5,7 @@ pub mod disks;
 pub mod features;
 pub mod flatpak;
 pub mod fs;
+pub mod locale;
 pub mod net;
 pub mod packages;
 pub mod process;

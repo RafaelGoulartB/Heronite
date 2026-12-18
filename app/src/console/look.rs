@@ -309,13 +309,13 @@ pub fn motion() -> Motion {
     palette().motion
 }
 
-/// "21:04", "9:04 PM", or nothing; with the date before it when asked.
+/// "21:04", "9:04 PM" (the app-wide time format), or nothing; with the date
+/// before it when asked.
 pub fn clock_text(now: chrono::DateTime<chrono::Local>) -> Option<String> {
     let t = theme();
-    let time = match t.interface.clock {
-        Clock::Off => return None,
-        Clock::H24 => now.format("%H:%M").to_string(),
-        Clock::H12 => now.format("%-I:%M %p").to_string(),
-    };
+    if t.interface.clock == Clock::Off {
+        return None;
+    }
+    let time = now.format(heronite_i18n::time_pattern()).to_string();
     Some(if t.interface.date { format!("{}  {time}", now.format("%d/%m")) } else { time })
 }

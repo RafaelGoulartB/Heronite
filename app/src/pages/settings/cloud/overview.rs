@@ -136,7 +136,10 @@ fn status_line(d: &SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) 
     }
     if let Some(at) = retry {
         let at: chrono::DateTime<chrono::Local> = at.into();
-        return text_line(amber, tr!("The account is refusing requests for now: trying again at {time}.", time = at.format("%H:%M")));
+        return text_line(
+            amber,
+            tr!("The account is refusing requests for now: trying again at {time}.", time = at.format(heronite_i18n::time_pattern())),
+        );
     }
     let on: Vec<Kind> = Kind::ALL.into_iter().filter(|k| is_on(*k, p)).collect();
     if on.is_empty() {
