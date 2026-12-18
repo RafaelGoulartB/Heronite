@@ -1,6 +1,6 @@
 # UI conventions (`app/`)
 
-The main Collection screen (sidebar list, header bar, stage art, Focus panel, and Grid cards) keeps Heronite's classic desktop library look (originally modelled on Heroic's `LocalLibrary`). Everything floating over or replacing it—menus, dropdowns, context menus, dialogs, drawers, pages, and Settings—follows the **Glass design system** below.
+The main Collection screen (sidebar list, header bar, stage art, Focus panel, and Grid cards) keeps Heronite's classic desktop library look (originally modelled on Heroic's `LocalLibrary`). Everything floating over or replacing it (menus, dropdowns, context menus, dialogs, drawers, pages, and Settings) follows the **Glass design system** below.
 
 ## Stack
 
@@ -9,12 +9,12 @@ The main Collection screen (sidebar list, header bar, stage art, Focus panel, an
 
 ## UI code layout
 
-- `app/src/theme/` — all visual tokens (`color`, `font`, `layout`, `glass`, `scheme`, `component`, `pack`). Never hard-code a new colour twice; add a token here.
-- `app/src/ui/` — shared primitives: `controls`, `fields`, `dialog` (`dialog`, `dialog_scrolled`, `drawer`), `dropdown` (`dropdown`, `menu_panel`, `menu_item`, `menu_separator`), `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui` (extension UI renderer).
-- `app/src/collection/` — main Collection screen (`CollectionView`), View/filter menu, Focus/Grid views, context menu, command palette.
-- `app/src/dialogs/` — one dialog or drawer per file/directory (`Entity<V>` implementing `Render + EventEmitter<DialogEvent>`, built with `DialogCtx` and opened via `CollectionView::open_dialog`). Emit `DialogEvent::Changed` after data writes, `DialogEvent::Close` to dismiss.
-- `app/src/pages/` — `☰` pages emitting `PageEvent`. Settings lives in one place (`pages/settings/`, `Ctrl ,`); Emulators and ROM folders live on the dedicated `☰ Emulators` page.
-- `app/src/console/`, `app/src/overlay/`, `app/src/quick_launch/` — controller-first console mode, in-game overlay, and standalone quick launcher.
+- `app/src/theme/`: all visual tokens (`color`, `font`, `layout`, `glass`, `scheme`, `component`, `pack`). Never hard-code a new colour twice; add a token here.
+- `app/src/ui/`: shared primitives (`controls`, `fields`, `dialog` (`dialog`, `dialog_scrolled`, `drawer`), `dropdown` (`dropdown`, `menu_panel`, `menu_item`, `menu_separator`), `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui` for extension UI rendering).
+- `app/src/collection/`: main Collection screen (`CollectionView`), View/filter menu, Focus/Grid views, context menu, command palette.
+- `app/src/dialogs/`: one dialog or drawer per file/directory (`Entity<V>` implementing `Render + EventEmitter<DialogEvent>`, built with `DialogCtx` and opened via `CollectionView::open_dialog`). Emit `DialogEvent::Changed` after data writes, `DialogEvent::Close` to dismiss.
+- `app/src/pages/`: `☰` pages emitting `PageEvent`. Settings lives in one place (`pages/settings/`, `Ctrl ,`); Emulators and ROM folders live on the dedicated `☰ Emulators` page.
+- `app/src/console/`, `app/src/overlay/`, `app/src/quick_launch/`: controller-first console mode, in-game overlay, and standalone quick launcher.
 
 ## Glass design system
 
@@ -40,15 +40,15 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 ### Controls and forms
 - **Controls (`ui::controls`):**
   - Switches: `toggle`, `toggle_row`, `mini_checkbox` (no square checkboxes).
-  - Buttons: `button(id, kind, label)` / `button_sm` / `action_button` — pill-shaped, sentence case (`Glass`, `Primary`, `Ghost`, `Danger`; no outlined buttons).
-  - Tabs: `tabs(id, items, active, on_select)` — segmented pills (no underlined tabs).
+  - Buttons: `button(id, kind, label)` / `button_sm` / `action_button`: pill-shaped, sentence case (`Glass`, `Primary`, `Ghost`, `Danger`; no outlined buttons).
+  - Tabs: `tabs(id, items, active, on_select)`: segmented pills (no underlined tabs).
   - Structure: `card` / `card_box` + `row(label, desc, control)` + `with_sub_rows(parent, rows)`, `caption`, `page_heading`, `dialog_title`, `help_text`, `kicker` (the **only** uppercase text), `kbd`, `close_button`, `nav_pill`.
   - Avoid flat grey modals and hard-coded colours outside `app/src/theme/`.
 - **Forms (`ui::fields`):** always import form elements from `crate::ui::fields` (never create custom local inputs/selects): `new_input`, `new_textarea`, `input_box`, `textarea_box`, `text_field`, `path_field` + `choose_path`, `search_box`, `on_commit`, `labeled`, `field_label`, `select_field`, `TagField`.
 
 ### Settings, command palette, and console mode
 - **Settings (`pages/settings/`):** each section is a title, lead (`Section::blurb`), and captioned cards of rows. Start process/disk work in `SettingsPage::on_section_shown`, never at page creation. Register new settings in `pages/settings/search.rs` (`INDEX`) so `Ctrl F` finds and highlights them. Check layouts at 640px, ~780px, and 1000px.
-- **Command palette (`collection/palette/`):** discovers actions automatically—add game actions in `collection/game_actions.rs` (`GameAction`) and page actions in the page's `PaletteCommands`. Keep unavailable actions visible with `disabled(Some(reason))` instead of hiding them silently.
+- **Command palette (`collection/palette/`):** discovers actions automatically. Add game actions in `collection/game_actions.rs` (`GameAction`) and page actions in the page's `PaletteCommands`. Keep unavailable actions visible with `disabled(Some(reason))` instead of hiding them silently.
 - **Console mode (`app/src/console/`):**
   - Keep desktop `render` unchanged: when `console::active()` is true, delegate to `render_console` and implement `console::PadTarget` (`on_pad` + `hints`).
   - Register console-capable dialogs in `console::registry::hook_for`, and page hooks in `nav.rs`.
