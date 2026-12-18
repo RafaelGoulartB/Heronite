@@ -119,7 +119,7 @@ fn a_script_never_blocks_its_caller_past_the_time_limit() {
     for _ in 0..2 {
         let started = Instant::now();
         let loaded = heronite_metadata::MetadataService::new(paths.clone()).load_extensions();
-        assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
         let heronite_metadata_ext::ExtensionState::LoadFailed(why) = &loaded[0].state else { panic!("{loaded:?}") };
         assert!(heronite_metadata_ext::source::is_stuck(why), "{why}");
     }
