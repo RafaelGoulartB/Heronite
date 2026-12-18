@@ -218,6 +218,7 @@ fn the_library_read_by_the_host_itself_has_the_hidden_games() {
     let host = AppLibraryHost::new(paths, tx);
     let secret = host.get_game("sideload_Secret").unwrap().expect("the hidden game is in the library");
     assert!(secret.hidden);
+    assert!(host.is_hidden("sideload_Secret") && !host.is_hidden("sideload_Shown") && !host.is_hidden("sideload_Nope"), "as get_game says");
     let all = host.query_games(&GameQuery { limit: 10, ..Default::default() }).unwrap();
     assert_eq!(all.iter().filter(|g| g.hidden).count(), 1, "the broker, not the host, leaves hidden games out");
     assert!(!host.hidden_locked(), "no PIN: the hidden games are not locked");
