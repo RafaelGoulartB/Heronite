@@ -160,7 +160,7 @@ impl CollectionView {
     }
 
     fn ask_ext_permission(&mut self, ext_id: &str, req: PermissionRequest, reply: Reply<bool>, cx: &mut Context<Self>) {
-        let prompt = cx.new(|_| PermissionPromptDialog::new(ext_display_name(ext_id), req, reply));
+        let prompt = cx.new(|cx| PermissionPromptDialog::new(ext_id, req, reply, cx));
         self.open_over(prompt, cx);
     }
 

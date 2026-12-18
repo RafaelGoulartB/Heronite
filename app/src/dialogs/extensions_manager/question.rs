@@ -95,15 +95,7 @@ impl ExtQuestionDialog {
     /// Closes the question (cancelled) once the process that asked it is
     /// gone: the extension was turned off, stopped or removed, or it ended.
     fn watch_extension(ext_id: &str, cx: &mut Context<Self>) {
-        let Some(svc) = extensions::extensions_started(cx) else { return };
-        let pid_of = |svc: &extensions::ExtensionsService, id: &str| svc.manager().and_then(|m| m.supervisor().pid(id));
-        let (ext_id, asked_by) = (ext_id.to_owned(), pid_of(svc.read(cx), ext_id));
-        cx.subscribe(&svc, move |this, svc, ev: &ExtensionsEvent, cx| {
-            if matches!(ev, ExtensionsEvent::Changed) && (asked_by.is_none() || pid_of(svc.read(cx), &ext_id) != asked_by) {
-                this.answer(QuestionAnswer::Cancelled, cx);
-            }
-        })
-        .detach();
+        when_extension_gone(ext_id, cx, |this, cx| this.answer(QuestionAnswer::Cancelled, cx));
     }
 
     fn answer(&mut self, answer: QuestionAnswer, cx: &mut Context<Self>) {
@@ -263,6 +255,21 @@ impl ExtQuestionDialog {
             .children(self.layer.view())
             .into_any_element()
     }
+}
+
+/// Runs `gone` once the process of extension `ext_id` running now goes away
+/// (turned off, stopped, removed, or ended): a dialog it opened has no one
+/// left to answer.
+pub(super) fn when_extension_gone<V: 'static>(ext_id: &str, cx: &mut Context<V>, gone: impl Fn(&mut V, &mut Context<V>) + 'static) {
+    let Some(svc) = extensions::extensions_started(cx) else { return };
+    let pid_of = |svc: &extensions::ExtensionsService, id: &str| svc.manager().and_then(|m| m.supervisor().pid(id));
+    let (ext_id, asked_by) = (ext_id.to_owned(), pid_of(svc.read(cx), ext_id));
+    cx.subscribe(&svc, move |this, svc, ev: &ExtensionsEvent, cx| {
+        if matches!(ev, ExtensionsEvent::Changed) && (asked_by.is_none() || pid_of(svc.read(cx), &ext_id) != asked_by) {
+            gone(this, cx);
+        }
+    })
+    .detach();
 }
 
 impl Render for ExtQuestionDialog {
