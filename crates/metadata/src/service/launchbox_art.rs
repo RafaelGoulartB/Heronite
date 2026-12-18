@@ -1,6 +1,7 @@
 //! LaunchBox's pictures of one game for the Covers dialog: every region's box art (those of the
 //! slot's shape first) and its background.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -68,7 +69,8 @@ impl MetadataService {
             return Vec::new();
         }
         let upgrade_due = || self.launchbox.physical_media_upgrade_due(&self.paths, &lookup.match_id, &lookup.system_id);
-        if allow_network && upgrade_due() {
+        let declined = self.physical_upgrade_declined.load(Ordering::Relaxed);
+        if allow_network && !declined && upgrade_due() {
             // Only serialize lookup-owned upgrades. Manual downloads retain
             // their independent cancellation handles and never wait here.
             let guard = self.physical_upgrade.lock();

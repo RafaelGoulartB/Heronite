@@ -22,8 +22,8 @@ pub use attention::Attention;
 pub use bulk::AUTO_FILL_BATCH;
 pub use families::FamilyLack;
 pub use fetch::{is_sent_to_review, SentToReview};
-pub use playnite_seed::{needs_playnite_fill, PLAYNITE_CORE_FIELDS, PLAYNITE_FILLED};
 pub use launchbox_art::PhysicalMediaLookup;
+pub use playnite_seed::{needs_playnite_fill, PLAYNITE_CORE_FIELDS, PLAYNITE_FILLED};
 pub use review::{MatchUnavailable, Resolution, Resolved, SourceSearch};
 
 const NO_DATA: &str = "No metadata sources returned data";
@@ -92,6 +92,9 @@ pub struct MetadataService {
     downloads: source_settings::Downloads,
     /// A re-enabled lookup waits for its cancelled predecessor to release the source.
     physical_upgrade: Mutex<()>,
+    /// The user cancelled a LaunchBox download: lookups leave the index as it
+    /// is until a download from Settings or the console option is turned on again.
+    physical_upgrade_declined: AtomicBool,
     launchbox: Arc<crate::launchbox::LaunchBox>,
     sizes: picture_sizes::Sizes,
 }
@@ -138,6 +141,7 @@ impl MetadataService {
             local_meta: Default::default(),
             downloads: Default::default(),
             physical_upgrade: Mutex::new(()),
+            physical_upgrade_declined: AtomicBool::new(false),
             launchbox,
             sizes: Default::default(),
         }

@@ -462,6 +462,25 @@ fn dropping_a_physical_lookup_cannot_cancel_a_manual_refresh() {
 }
 
 #[test]
+fn a_settings_cancel_stops_lookups_from_restarting_the_upgrade() {
+    let (s, lookup) = legacy_color();
+    let run = || s.svc.launchbox_physical_media_for(&lookup, true, Arc::default(), || {});
+    std::thread::scope(|scope| {
+        let hold = s.published.lock();
+        let transfer = scope.spawn(run);
+        wait_for_archive(&s);
+        s.svc.cancel_source_download("launchbox");
+        drop(hold);
+        assert!(transfer.join().unwrap().is_empty());
+    });
+    assert!(run().is_empty(), "a later lookup leaves the old index alone");
+    assert_eq!(archive_requests(&s.server), 2);
+    s.svc.allow_physical_media_upgrade();
+    assert_eq!(run().len(), 3);
+    assert_eq!(archive_requests(&s.server), 3);
+}
+
+#[test]
 fn unexpected_unchanged_reply_is_rejected_only_for_a_physical_upgrade() {
     let (s, lookup) = legacy_color();
     let unchanged = Server::start(|_| Resp::status(304));

@@ -1,6 +1,7 @@
 //! Settings → Metadata's entry points: the rows of the sources and the changes to them.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -178,8 +179,17 @@ impl MetadataService {
     /// Asks the download of `id` to stop; what is in use stays.
     pub fn cancel_source_download(&self, id: &str) {
         if let Some(p) = self.downloads.lock().get(id) {
+            if id == crate::launchbox::SOURCE {
+                self.physical_upgrade_declined.store(true, Ordering::Relaxed);
+            }
             p.cancel();
         }
+    }
+
+    /// Lets cart and disc lookups upgrade an old LaunchBox index again, after
+    /// the user downloads it or turns the console option back on.
+    pub fn allow_physical_media_upgrade(&self) {
+        self.physical_upgrade_declined.store(false, Ordering::Relaxed);
     }
 
     /// Frees the space the database of `id` takes; the source waits for a

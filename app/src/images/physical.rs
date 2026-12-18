@@ -92,20 +92,20 @@ impl Watch {
         let mut foreground = false;
         for (i, (source, old)) in self.sources.iter_mut().enumerate() {
             let current = stamp(source, opts);
-            if current != *old {
-                *old = current;
-                if i < self.logo_count {
-                    // With the original gone, a URL-only positive would
-                    // otherwise mask the next candidate in the chain.
-                    if old.is_none() && self.active.load(Ordering::Acquire) {
-                        if let Some((dir, thumb)) = url_thumb(source, self.variant, self.size, opts) {
-                            thumbs::discard(dir, &thumb);
-                        }
-                    }
-                    foreground = true;
-                } else {
-                    media = true;
-                }
+            if current == *old {
+                continue;
+            }
+            // The cache trim removed a downloaded original: the picture did not
+            // change, and the ordinary loader keeps serving it from its thumbnail.
+            let evicted = current.is_none() && matches!(source, ImageRef::Url(_));
+            *old = current;
+            if evicted {
+                continue;
+            }
+            if i < self.logo_count {
+                foreground = true;
+            } else {
+                media = true;
             }
         }
         // A different broken original or a lower-priority edit can still
@@ -708,6 +708,50 @@ mod tests {
         }
         assert_eq!(store.next_gen, generation);
         assert!(store.pending.is_empty());
+    }
+
+    #[test]
+    fn a_cache_trim_of_downloaded_originals_keeps_the_logo_and_composite() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut opts = Opts::new(dir.path().to_owned(), Some(dir.path().join("thumbs")));
+        opts.allow_network = false;
+        let (mut store, mut rx) = ImageStore::with_opts(opts);
+        let logo_url = "https://example.invalid/logo.png";
+        let media_url = "https://example.invalid/cart.png";
+        let logo_path = heronite_images::cache_path(dir.path(), logo_url);
+        let media_path = heronite_images::cache_path(dir.path(), media_url);
+        RgbaImage::from_pixel(40, 20, Rgba([250, 32, 10, 255u8])).save_with_format(&logo_path, image::ImageFormat::Png).unwrap();
+        RgbaImage::from_fn(28, 28, |x, y| Rgba([1, 2, 3, if x > 0 && y > 0 { 255u8 } else { 0 }]))
+            .save_with_format(&media_path, image::ImageFormat::Png)
+            .unwrap();
+        let chain = [ImageRef::Url(logo_url.into())];
+        let media = [ImageRef::Url(media_url.into())];
+        let id: SharedString = "l:game:180x64".into();
+        let variant = Variant::Fit { ink: None };
+        assert!(store.get_or_request(&id, || chain.to_vec(), 180, 64, variant, 1).is_none());
+        store.on_loaded(event(&mut rx));
+        let logo = store.ready_image(&id).unwrap();
+        let draw = |store: &mut ImageStore| {
+            store.physical_logo(&"game".into(), &(), Some(&logo), &chain, Some(&media), ((180, 64), (120, 64)), variant, false)
+        };
+        assert!(draw(&mut store).is_none());
+        store.on_loaded(event(&mut rx));
+        let composite = draw(&mut store).unwrap();
+
+        // The downloads cache trim removes both originals; offline, nothing can fetch them again.
+        std::fs::remove_file(&logo_path).unwrap();
+        std::fs::remove_file(&media_path).unwrap();
+        std::thread::sleep(Duration::from_secs(7));
+        while let Ok(item) = rx.try_recv() {
+            store.on_loaded(item);
+        }
+        assert!(Arc::ptr_eq(&store.ready_image(&id).expect("plain logo dropped"), &logo));
+        assert!(Arc::ptr_eq(&draw(&mut store).expect("composite dropped"), &composite));
+        store.clear_physical_logos();
+        assert!(store.ready.remove(&id).is_some());
+        assert!(store.get_or_request(&id, || chain.to_vec(), 180, 64, variant, 1).is_none());
+        store.on_loaded(event(&mut rx));
+        assert!(store.ready_image(&id).is_some(), "the logo still loads from its thumbnail");
     }
 
     #[test]

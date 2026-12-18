@@ -107,6 +107,9 @@ impl MetadataHub {
         if self.fake_download.is_some() || self.source_downloading(id) {
             return;
         }
+        if id == heronite_metadata::launchbox::SOURCE {
+            self.service.allow_physical_media_upgrade();
+        }
         let service = self.service.clone();
         let source = id.to_string();
         self.source_downloads.insert(source.clone(), SourceDownloadUi::starting());
