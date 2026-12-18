@@ -51,6 +51,10 @@ struct Fake {
     art: Mutex<Vec<ArtGift>>,
     /// What `ui.copy` handed the host.
     copies: Mutex<Vec<CopyRequest>>,
+    /// The download queue `downloads.list` reads, and `pause:<ext>` /
+    /// `resume:<ext>` as the extensions asked.
+    downloads: Mutex<crate::downloads::DownloadQueue>,
+    download_calls: Mutex<Vec<String>>,
 }
 
 impl LibraryHost for Fake {
@@ -109,6 +113,17 @@ impl LibraryHost for Fake {
     }
     fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
         Ok(self.hardware.lock().clone())
+    }
+    fn downloads(&self) -> Result<crate::downloads::DownloadQueue, String> {
+        Ok(self.downloads.lock().clone())
+    }
+    fn pause_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        self.download_calls.lock().push(format!("pause:{ext_id}"));
+        Ok(!self.downloads.lock().queue.is_empty())
+    }
+    fn resume_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        self.download_calls.lock().push(format!("resume:{ext_id}"));
+        Ok(self.downloads.lock().state == crate::downloads::QueueState::Paused)
     }
     fn apply_batch(&self, e: &str, l: &str, c: Vec<LibraryChange>) -> Result<UndoEntry, String> {
         self.noop.apply_batch(e, l, c)
@@ -1005,6 +1020,120 @@ fn running_needs_launch_observe_and_leaves_hidden_games_out() {
     assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": ["secret"] }));
     r.host.locked.store(true, Ordering::SeqCst);
     assert_eq!(r.call("launch.running", Value::Null, 0).unwrap(), json!({ "keys": [] }), "locked behind the PIN");
+}
+
+fn a_download_queue() -> crate::downloads::DownloadQueue {
+    use crate::downloads::*;
+    let queued = |key: &str, title: &str| QueuedDownload {
+        key: key.into(),
+        kind: DownloadKind::Install,
+        title: Some(title.into()),
+        added_at: "2026-12-18T10:00:00Z".into(),
+    };
+    DownloadQueue {
+        state: QueueState::Running,
+        current: Some(DownloadCurrent {
+            key: "secret".into(),
+            kind: DownloadKind::Install,
+            title: Some("Secret".into()),
+            percent: 42.5,
+            downloaded_bytes: 123,
+            speed_bytes: 456,
+            eta_secs: Some(78),
+        }),
+        queue: vec![queued("secret", "Secret"), queued("shown", "Shown")],
+        finished: vec![FinishedDownload {
+            key: "secret".into(),
+            kind: DownloadKind::Update,
+            title: Some("Secret".into()),
+            status: DownloadOutcome::Error,
+            ended_at: "2026-12-18T09:00:00Z".into(),
+            error: Some("https://cdn.example.org/x?token=abc123456789 refused\nsecond line".into()),
+        }],
+        paused_by: None,
+    }
+}
+
+fn downloads_rig(perms: &str) -> Rig {
+    let r = rig(perms);
+    r.host.games.lock().extend([
+        GameRecord { key: "shown".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    *r.host.downloads.lock() = a_download_queue();
+    r
+}
+
+#[test]
+fn the_download_queue_needs_downloads_observe_and_leaves_hidden_games_out() {
+    let r = downloads_rig("[permissions.launch]\nobserve = true\n");
+    let e = r.call("downloads.list", Value::Null, 0).unwrap_err();
+    assert!(e.contains("downloads.observe permission is not granted"), "{e}");
+
+    let r = downloads_rig("[permissions.downloads]\nobserve = true\n");
+    let list = r.call("downloads.list", Value::Null, 0).unwrap();
+    assert_eq!(list["state"], "running", "no gesture needed; the state still says it runs");
+    assert_eq!(list["current"], Value::Null, "the running game is hidden to it");
+    assert_eq!(list["queue"], json!([{ "key": "shown", "kind": "install", "addedAt": "2026-12-18T10:00:00Z" }]), "no title without games");
+    assert_eq!(list["finished"], json!([]));
+    assert_eq!(list["ownPause"], false);
+    {
+        let mut queue = r.host.downloads.lock();
+        (queue.state, queue.paused_by) = (crate::downloads::QueueState::Paused, Some("gate-demo".into()));
+    }
+    assert_eq!(r.call("downloads.list", Value::Null, 0).unwrap()["ownPause"], true, "its own pause holds the queue");
+    r.host.downloads.lock().paused_by = Some("another".into());
+    assert_eq!(r.call("downloads.list", Value::Null, 0).unwrap()["ownPause"], false);
+
+    let r = downloads_rig("[permissions.library]\nread = [\"games\", \"hidden\"]\n[permissions.downloads]\nobserve = true\n");
+    let list = r.call("downloads.list", Value::Null, 0).unwrap();
+    assert_eq!(list["current"]["title"], "Secret");
+    assert_eq!(list["current"]["percent"], 42.5);
+    assert_eq!(list["current"]["etaSecs"], 78);
+    assert_eq!(list["queue"][1]["title"], "Shown");
+    let error = list["finished"][0]["error"].as_str().unwrap();
+    assert!(!error.contains("abc123456789") && !error.contains("second line"), "{error}");
+    r.host.locked.store(true, Ordering::SeqCst);
+    let list = r.call("downloads.list", Value::Null, 0).unwrap();
+    assert_eq!((list["current"].clone(), list["queue"].as_array().unwrap().len()), (Value::Null, 1), "locked behind the PIN");
+}
+
+#[test]
+fn pausing_and_resuming_need_downloads_control_but_no_gesture_and_keep_to_a_budget() {
+    let r = downloads_rig("[permissions.downloads]\nobserve = true\n");
+    for op in ["downloads.pause", "downloads.resume"] {
+        let e = r.call(op, Value::Null, 0).unwrap_err();
+        assert!(e.contains("downloads.control permission is not granted"), "{op}: {e}");
+    }
+    assert!(r.host.download_calls.lock().is_empty());
+
+    let r = downloads_rig("[permissions.downloads]\nobserve = true\ncontrol = true\n");
+    assert_eq!(r.call("downloads.pause", Value::Null, 0).unwrap(), json!(true));
+    assert_eq!(r.call("downloads.resume", Value::Null, 0).unwrap(), json!(false), "not paused: nothing to resume");
+    r.host.downloads.lock().state = crate::downloads::QueueState::Paused;
+    assert_eq!(r.call("downloads.resume", Value::Null, 0).unwrap(), json!(true));
+    r.host.downloads.lock().queue.clear();
+    assert_eq!(r.call("downloads.pause", Value::Null, 0).unwrap(), json!(false), "nothing to pause");
+    for _ in 0..2 {
+        r.call("downloads.pause", Value::Null, 0).unwrap();
+    }
+    let e = r.call("downloads.resume", Value::Null, 0).unwrap_err();
+    assert!(e.contains("limited to 6 calls a minute"), "the seventh in a minute: {e}");
+    assert_eq!(r.host.download_calls.lock().len(), 6, "a refused call does not reach the app");
+    assert_eq!(r.host.download_calls.lock()[0], "pause:gate-demo");
+}
+
+#[test]
+fn the_download_budget_is_a_window_of_a_minute() {
+    let start = Instant::now();
+    let mut times = VecDeque::new();
+    for i in 0..6 {
+        assert!(take_from_window(&mut times, start + Duration::from_secs(i), 6, Duration::from_secs(60)));
+    }
+    assert!(!take_from_window(&mut times, start + Duration::from_secs(59), 6, Duration::from_secs(60)));
+    assert!(take_from_window(&mut times, start + Duration::from_secs(60), 6, Duration::from_secs(60)), "a minute after the first");
+    assert!(!take_from_window(&mut times, start + Duration::from_secs(60), 6, Duration::from_secs(60)));
+    assert_eq!(times.len(), 6);
 }
 
 const IMPORTER: &str = "[permissions.library]\nread = [\"games\"]\nwrite = [\"achievements\"]\n";

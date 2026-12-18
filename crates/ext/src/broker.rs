@@ -1,6 +1,6 @@
 //! Unified [`RuntimeBroker`] implementing [`crate::supervisor::HostBroker`].
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -87,6 +87,11 @@ const NOTIFY_BURST: f64 = 5.0;
 const NOTIFY_PER_SEC: f64 = 0.5;
 /// One system notification (`ui.notify`'s `system`) every 30 seconds.
 const SYSTEM_NOTIFY_PER_SEC: f64 = 1.0 / 30.0;
+/// `downloads.pause` and `downloads.resume`, together, at most this many
+/// times in [`DOWNLOADS_CONTROL_WINDOW`] for each extension: a pause may
+/// restart a download from its beginning, so the queue must not flap.
+const DOWNLOADS_CONTROL_MAX: usize = 6;
+const DOWNLOADS_CONTROL_WINDOW: Duration = Duration::from_secs(60);
 /// The most characters `ui.copy` puts on the clipboard.
 const MAX_COPY_TEXT: usize = 100_000;
 /// `ui.copy`'s `label`, as a toast's button label.
@@ -135,6 +140,9 @@ pub struct RuntimeBroker {
     error_recorder: RwLock<Option<ErrorRecorder>>,
     budgets: Mutex<HashMap<(String, u64), (Arc<CallBudget>, Instant)>>,
     buckets: Mutex<HashMap<(String, &'static str), Bucket>>,
+    /// When each extension last paused or resumed the downloads, within
+    /// [`DOWNLOADS_CONTROL_WINDOW`].
+    download_controls: Mutex<HashMap<String, VecDeque<Instant>>>,
     asking: Mutex<()>,
     denied: Mutex<HashMap<(String, String), Instant>>,
     /// The extensions with a question (`ui.confirm`, ...) open now: one each.
@@ -160,6 +168,7 @@ impl RuntimeBroker {
             error_recorder: RwLock::new(None),
             budgets: Mutex::new(HashMap::new()),
             buckets: Mutex::new(HashMap::new()),
+            download_controls: Mutex::new(HashMap::new()),
             asking: Mutex::new(()),
             denied: Mutex::new(HashMap::new()),
             questions: Mutex::new(BTreeSet::new()),
@@ -249,6 +258,7 @@ impl RuntimeBroker {
         self.gestures.clear(ext_id);
         self.budgets.lock().retain(|(id, _), _| id != ext_id);
         self.buckets.lock().retain(|(id, _), _| id != ext_id);
+        self.download_controls.lock().remove(ext_id);
         self.denied.lock().retain(|(id, _), _| id != ext_id);
     }
 
@@ -320,7 +330,7 @@ impl RuntimeBroker {
     /// Whether the library marks game `key` hidden (a game it does not know
     /// is not).
     pub fn is_hidden(&self, key: &str) -> bool {
-        self.library.get_game(key).ok().flatten().is_some_and(|g| g.hidden)
+        self.library.is_hidden(key)
     }
 
     pub fn undo_last_batch(&self, ext_id: &str) -> Result<Option<UndoEntry>, ExtError> {
@@ -352,6 +362,13 @@ impl RuntimeBroker {
     fn allow_rate(&self, ext_id: &str, bucket: &'static str, capacity: f64, per_sec: f64) -> bool {
         let mut map = self.buckets.lock();
         map.entry((ext_id.to_owned(), bucket)).or_insert_with(|| Bucket { tokens: capacity, last: Instant::now() }).take(capacity, per_sec)
+    }
+
+    /// One more `downloads.pause` or `downloads.resume` of `ext_id` now, unless
+    /// it made [`DOWNLOADS_CONTROL_MAX`] of them in the last minute.
+    fn allow_download_control(&self, ext_id: &str) -> bool {
+        let mut map = self.download_controls.lock();
+        take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), DOWNLOADS_CONTROL_MAX, DOWNLOADS_CONTROL_WINDOW)
     }
 
     /// Lets the call through when `key` is not an optional permission of the
@@ -1009,6 +1026,29 @@ impl RuntimeBroker {
                 let mut keys = self.library.running_games()?;
                 keys.retain(|key| !self.hidden_to(ctx, key));
                 Ok(json!({ "keys": keys }))
+            }
+
+            "downloads.list" => {
+                self.need(ctx, call, ctx.manifest.permissions.downloads.observe, "downloads.observe")?;
+                let queue = self.library.downloads()?;
+                let titles = read_active(&ctx.manifest, &ctx.grants, LibraryReadScope::Games);
+                let reads_hidden = self.reads_hidden(&ctx.manifest, &ctx.grants);
+                let own_pause = queue.paused_by(ext_id);
+                let mut answer =
+                    serde_json::to_value(queue.seen_by(titles, &|key| !reads_hidden && self.is_hidden(key))).map_err(|e| e.to_string())?;
+                answer["ownPause"] = json!(own_pause);
+                Ok(answer)
+            }
+            "downloads.pause" | "downloads.resume" => {
+                self.need(ctx, call, ctx.manifest.permissions.downloads.control, "downloads.control")?;
+                if !self.allow_download_control(ext_id) {
+                    return Err(format!(
+                        "downloads.pause and downloads.resume are limited to {DOWNLOADS_CONTROL_MAX} calls a minute: try again later"
+                    ));
+                }
+                let changed =
+                    if op == "downloads.pause" { self.library.pause_downloads(ext_id)? } else { self.library.resume_downloads(ext_id)? };
+                Ok(json!(changed))
             }
 
             "system.hardware" => {
@@ -1829,6 +1869,19 @@ fn collect_assets(dir: &Path, prefix: &str, out: &mut Vec<Value>) {
             out.push(json!({ "name": rel, "size": size, "kind": format!("{asset:?}").to_ascii_lowercase() }));
         }
     }
+}
+
+/// Notes a use at `now` in `times` (the uses of the last `window`, oldest
+/// first), unless there were `max` of them already.
+fn take_from_window(times: &mut VecDeque<Instant>, now: Instant, max: usize, window: Duration) -> bool {
+    while times.front().is_some_and(|t| now.saturating_duration_since(*t) >= window) {
+        times.pop_front();
+    }
+    if times.len() >= max {
+        return false;
+    }
+    times.push_back(now);
+    true
 }
 
 pub(crate) fn read_active(m: &Manifest, grants: &GrantStore, scope: LibraryReadScope) -> bool {

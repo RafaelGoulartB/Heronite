@@ -80,5 +80,8 @@
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "Les extensions sont désactivées pour ce lancement : réactivez-les pour désinstaller un jeu de {store}",
   "{store} is off or was removed: turn it on in Extensions to uninstall this game": "{store} est désactivée ou a été supprimée : activez-la dans Extensions pour désinstaller ce jeu",
   "{title} is already in the download queue": "{title} est déjà dans la file de téléchargement",
-  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "Voulez-vous désinstaller « {title} » ?\nSon fichier ROM est supprimé. Il reste dans la Collection avec son temps de jeu et son statut, et Installer le télécharge à nouveau."
+  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "Voulez-vous désinstaller « {title} » ?\nSon fichier ROM est supprimé. Il reste dans la Collection avec son temps de jeu et son statut, et Installer le télécharge à nouveau.",
+  "{extension} paused downloads": "{extension} a suspendu les téléchargements",
+  "{extension} resumed downloads": "{extension} a repris les téléchargements",
+  "{extension} no longer runs: downloads resumed": "{extension} ne tourne plus : téléchargements repris"
 }

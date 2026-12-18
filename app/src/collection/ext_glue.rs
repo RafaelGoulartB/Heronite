@@ -134,7 +134,9 @@ impl CollectionView {
             | ExtAppAction::Copy { .. }
             | ExtAppAction::PickPath { .. }
             | ExtAppAction::SaveAs { .. }
-            | ExtAppAction::AchievementsChanged(_) => {}
+            | ExtAppAction::AchievementsChanged(_)
+            | ExtAppAction::PauseDownloads { .. }
+            | ExtAppAction::ResumeDownloads { .. } => {}
         }
         cx.notify();
     }

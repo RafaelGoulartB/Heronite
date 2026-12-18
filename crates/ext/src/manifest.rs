@@ -487,6 +487,18 @@ pub struct SystemPermission {
     pub hardware: bool,
 }
 
+/// `[permissions.downloads]`: Heronite's download queue.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadsPermission {
+    /// `downloads.list` and the `downloads.changed` event.
+    #[serde(default)]
+    pub observe: bool,
+    /// `downloads.pause` and `downloads.resume` (only with `observe`).
+    #[serde(default)]
+    pub control: bool,
+}
+
 /// `[permissions]`, checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Permissions {
@@ -499,6 +511,7 @@ pub struct Permissions {
     pub background: Option<BackgroundPermission>,
     pub ui: UiPermission,
     pub system: SystemPermission,
+    pub downloads: DownloadsPermission,
     pub optional: Vec<String>,
 }
 
@@ -545,6 +558,8 @@ impl Permissions {
             (self.ui.layout, "ui.layout"),
             (self.ui.notifications, "ui.notifications"),
             (self.system.hardware, "system.hardware"),
+            (self.downloads.observe, "downloads.observe"),
+            (self.downloads.control, "downloads.control"),
         ] {
             if on {
                 keys.push(name.to_owned());
@@ -1132,6 +1147,8 @@ struct RawPermissions {
     #[serde(default)]
     system: Option<SystemPermission>,
     #[serde(default)]
+    downloads: Option<DownloadsPermission>,
+    #[serde(default)]
     optional: Option<RawOptional>,
 }
 
@@ -1496,10 +1513,14 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
         background,
         ui: raw.ui.unwrap_or_default(),
         system: raw.system.unwrap_or_default(),
+        downloads: raw.downloads.unwrap_or_default(),
         optional: Vec::new(),
     };
     if permissions.launch.veto && !permissions.launch.hook {
         return Err(err("permissions.launch.veto needs hook = true"));
+    }
+    if permissions.downloads.control && !permissions.downloads.observe {
+        return Err(err("permissions.downloads.control needs observe = true"));
     }
     let keys = permissions.keys();
     let mut optional = Vec::new();

@@ -6,6 +6,7 @@ mod art_write;
 mod boot;
 mod data;
 mod dev;
+mod downloads;
 mod events;
 mod history_write;
 mod interaction;
@@ -50,6 +51,7 @@ use serde_json::Value;
 
 pub use data::{epoch, global_epoch, theme_data};
 pub use dev::{dev_folders, set_dev_folders};
+pub use downloads::{downloads_changed, downloads_watched};
 pub use events::{achievements_unlocked, game_running, mode_changed, page_changed, picked_changed, selection_changed, selection_cleared};
 pub use interaction::Reply;
 pub use launch::before_launch;
@@ -146,6 +148,16 @@ pub enum ExtAppAction {
     Launch(String),
     /// Close the game `key` if it runs (`launch.control`).
     Stop(String),
+    /// `downloads.pause` of `ext_id` (checked by the broker): the service
+    /// pauses the download queue for this run, unless nothing runs or waits.
+    PauseDownloads {
+        ext_id: String,
+    },
+    /// `downloads.resume` of `ext_id` (checked by the broker): the service
+    /// resumes the download queue when it is paused.
+    ResumeDownloads {
+        ext_id: String,
+    },
     /// `launch.install` (checked by the broker): the Collection starts what
     /// Install on the game's page starts and answers `reply` once it did, or
     /// why it cannot.
@@ -597,6 +609,8 @@ impl ExtensionsService {
                 crate::services::achievements::get(cx).update(cx, |s, cx| s.reload(&keys, cx));
             }
             ExtAppAction::PickPath { req, reply, .. } => self.pick_path(req, reply, cx),
+            ExtAppAction::PauseDownloads { ext_id } => self.pause_downloads(&ext_id, cx),
+            ExtAppAction::ResumeDownloads { ext_id } => self.resume_downloads(&ext_id, cx),
             ExtAppAction::Copy { ext_id, text, label } => {
                 // The system may still refuse it to a window without the focus (Wayland), and says nothing.
                 log::info!("extension {ext_id}: a text of {} characters handed to the clipboard", text.chars().count());
@@ -663,6 +677,8 @@ impl ExtensionsService {
                 ext.stats = Some(stats);
             }
         }
+        // The circuit breaker may have stopped the extension that paused the downloads.
+        self.release_downloads_if_stopped(cx);
         cx.emit(ExtensionsEvent::Changed);
         cx.notify();
     }
@@ -819,8 +835,9 @@ impl ExtensionsService {
         self.set_enabled(id, true, cx)
     }
 
-    /// Drops what the interface keeps of `id`: its grid proposal and open surfaces.
+    /// Drops what the interface keeps of `id`: its grid proposal and open surfaces, and a pause of the downloads it holds.
     fn forget_ext(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.release_downloads(id, cx);
         if self.grid.as_ref().is_some_and(|(owner, _)| owner == id) {
             self.grid = None;
             cx.emit(ExtensionsEvent::Action(ExtAppAction::SetGridPolicy { ext_id: id.to_owned(), policy: GridProposal::default() }));

@@ -440,6 +440,33 @@ impl LibraryHost for AppLibraryHost {
         Ok(super::events::running_now())
     }
 
+    fn downloads(&self) -> Result<heronite_ext::downloads::DownloadQueue, String> {
+        Ok(super::downloads::queue_now())
+    }
+
+    fn pause_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        let queue = super::downloads::queue_now();
+        if queue.queue.is_empty() || queue.state == heronite_ext::downloads::QueueState::Paused {
+            return Ok(false);
+        }
+        self.send(ExtAppAction::PauseDownloads { ext_id: ext_id.to_owned() })?;
+        Ok(true)
+    }
+
+    fn resume_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        // Only a pause of its own: the user's pause is the user's to end.
+        if !super::downloads::queue_now().paused_by(ext_id) {
+            return Ok(false);
+        }
+        self.send(ExtAppAction::ResumeDownloads { ext_id: ext_id.to_owned() })?;
+        Ok(true)
+    }
+
+    fn is_hidden(&self, key: &str) -> bool {
+        // The game alone: no record (categories, ratings) to build for it.
+        self.library().ok().and_then(|lib| lib.get(key).map(|g| g.hidden)).unwrap_or(false)
+    }
+
     fn hidden_locked(&self) -> bool {
         !crate::services::hidden_lock::open(&self.app_paths)
     }

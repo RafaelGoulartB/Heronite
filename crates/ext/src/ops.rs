@@ -111,6 +111,9 @@ pub const OPS: &[&str] = &[
     "launch.install",
     "launch.uninstall",
     "launch.running",
+    "downloads.list",
+    "downloads.pause",
+    "downloads.resume",
     "images.palette",
     "images.render",
     "system.hardware",
@@ -208,6 +211,9 @@ mod tests {
         let launch = granted(&["launch"]);
         assert!(["launch.install", "launch.uninstall", "launch.running"].iter().all(|op| allowed(&launch, op)));
         assert!(!allowed(&lib, "launch.install") && !allowed(&ui, "launch.running"));
+        let downloads = granted(&["downloads"]);
+        assert!(["downloads.list", "downloads.pause", "downloads.resume"].iter().all(|op| allowed(&downloads, op)));
+        assert!(!allowed(&launch, "downloads.list") && !allowed(&lib, "downloads.pause") && !allowed(&ui, "downloads.resume"));
     }
 
     #[test]

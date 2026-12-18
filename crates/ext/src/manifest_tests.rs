@@ -40,6 +40,7 @@ fn unknown_permissions_are_refused() {
         "[permissions.background]\nevery = \"1h\"\nboot = true",
         "[permissions.ui]\nlayout = true\noverlay = true",
         "[permissions.system]\nhardware = true\nserial = true",
+        "[permissions.downloads]\nobserve = true\ncancel = true",
         "[permissions.optional]\nlist = []\nall = true",
     ] {
         assert_refused(&with(MINIMAL, extra), "unknown field");
@@ -49,6 +50,21 @@ fn unknown_permissions_are_refused() {
         &with(MINIMAL, "[permissions.files]\npick = [{ id = \"a\", kind = \"folder\", access = \"delete\", purpose = \"x\" }]"),
         "unknown variant",
     );
+}
+
+#[test]
+fn the_download_queue_is_watched_before_it_is_controlled() {
+    let m = parse(&with(
+        MINIMAL,
+        "[permissions.downloads]\nobserve = true\ncontrol = true\n[permissions.optional]\nlist = [\"downloads.control\"]",
+    ))
+    .unwrap();
+    assert!(m.permissions.downloads.observe && m.permissions.downloads.control);
+    assert!(m.permissions.keys().contains(&"downloads.observe".to_owned()));
+    assert!(m.permissions.covers_optional("downloads.control") && !m.permissions.covers_optional("downloads.observe"));
+    assert_refused(&with(MINIMAL, "[permissions.downloads]\ncontrol = true"), "permissions.downloads.control needs observe = true");
+    let none = parse(MINIMAL).unwrap();
+    assert!(!none.permissions.downloads.observe && !none.permissions.downloads.control, "both default to false");
 }
 
 #[test]

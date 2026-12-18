@@ -565,6 +565,12 @@ pub trait LibraryHost: Send + Sync {
     fn hidden_locked(&self) -> bool {
         false
     }
+    /// Whether the library marks game `key` hidden (a game it does not know
+    /// is not): what [`Self::get_game`] says, which a host may answer
+    /// without building the whole record.
+    fn is_hidden(&self, key: &str) -> bool {
+        self.get_game(key).ok().flatten().is_some_and(|g| g.hidden)
+    }
     fn find_games_by_path(&self, path: &Path) -> Result<Vec<String>, String> {
         let _ = path;
         Ok(Vec::new())
@@ -592,6 +598,25 @@ pub trait LibraryHost: Send + Sync {
     }
     fn hardware(&self) -> Result<Option<HardwareInfo>, String> {
         Ok(None)
+    }
+    /// The download queue now, every game of it with its title (the broker
+    /// makes what each extension is told of it).
+    fn downloads(&self) -> Result<crate::downloads::DownloadQueue, String> {
+        Err("downloads unavailable".into())
+    }
+    /// Pauses the download queue for this run only, as `ext_id` asks (a
+    /// restart never finds it paused by an extension). `false`, and nothing
+    /// done, when nothing runs or waits, or it is paused already.
+    fn pause_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        let _ = ext_id;
+        Err("pause_downloads unavailable".into())
+    }
+    /// Resumes the download queue `ext_id` paused itself. `false`, and
+    /// nothing done, when it is not paused, or paused by the user, a lost
+    /// connection or another extension.
+    fn resume_downloads(&self, ext_id: &str) -> Result<bool, String> {
+        let _ = ext_id;
+        Err("resume_downloads unavailable".into())
     }
     /// The emulators the user has (found installed or added by hand), with their profiles.
     fn list_emulators(&self) -> Result<Vec<EmulatorInfo>, String> {

@@ -7,6 +7,7 @@ pub mod art_import;
 pub mod broker;
 pub mod data_store;
 pub mod devtools;
+pub mod downloads;
 mod error;
 pub mod events;
 #[cfg(test)]

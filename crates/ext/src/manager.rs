@@ -462,6 +462,15 @@ impl ExtManager {
         if !ev.should_deliver_to(m) {
             return None;
         }
+        if let ExtEvent::DownloadsChanged(change) = ev {
+            let grants = self.grants(&m.id)?;
+            if m.permissions.covers_optional("downloads.observe") && !grants.is_optional_approved("downloads.observe") {
+                return None;
+            }
+            let titles = read_active(m, &grants, LibraryReadScope::Games);
+            let reads_hidden = self.broker.reads_hidden(m, &grants);
+            return Some(ExtEvent::DownloadsChanged(change.seen_by(titles, &|key| !reads_hidden && self.broker.is_hidden(key))));
+        }
         if !ev.carries_games() {
             return Some(ev.seen_by(&m.id));
         }
@@ -760,5 +769,156 @@ mod tests {
         assert!(filter_env(&json!("not a map")).is_empty() && filter_env(&Value::Null).is_empty());
         let many: serde_json::Map<String, Value> = (0..100).map(|i| (format!("V{i:03}"), json!("x"))).collect();
         assert_eq!(filter_env(&Value::Object(many)).len(), MAX_LAUNCH_ENV);
+    }
+
+    use crate::downloads::{DownloadCurrent, DownloadKind, DownloadsChange, QueueState};
+    use crate::library_host::*;
+    use crate::store_sync::{StoreGameEntry, StoreSyncReport};
+
+    /// A library with one hidden game, `secret`.
+    struct OneHidden(NoopLibraryHost);
+
+    impl LibraryHost for OneHidden {
+        fn get_game(&self, key: &str) -> Result<Option<GameRecord>, String> {
+            Ok((key == "secret").then(|| GameRecord { key: key.into(), hidden: true, ..Default::default() }))
+        }
+        fn query_games(&self, q: &GameQuery) -> Result<Vec<GameRecord>, String> {
+            self.0.query_games(q)
+        }
+        fn list_statuses(&self) -> Result<Vec<NamedItem>, String> {
+            self.0.list_statuses()
+        }
+        fn list_categories(&self) -> Result<Vec<NamedItem>, String> {
+            self.0.list_categories()
+        }
+        fn list_smart_groups(&self) -> Result<Vec<NamedItem>, String> {
+            self.0.list_smart_groups()
+        }
+        fn game_sessions(&self, k: &str) -> Result<Vec<SessionRecord>, String> {
+            self.0.game_sessions(k)
+        }
+        fn game_achievements(&self, k: &str) -> Result<Vec<AchievementRecord>, String> {
+            self.0.game_achievements(k)
+        }
+        fn stats_period(&self, d: u32) -> Result<PeriodStats, String> {
+            self.0.stats_period(d)
+        }
+        fn cover_path(&self, k: &str) -> Result<Option<PathBuf>, String> {
+            self.0.cover_path(k)
+        }
+        fn launch_command(&self, k: &str) -> Result<(), String> {
+            self.0.launch_command(k)
+        }
+        fn stop_command(&self, k: &str) -> Result<(), String> {
+            self.0.stop_command(k)
+        }
+        fn apply_batch(&self, e: &str, l: &str, c: Vec<LibraryChange>) -> Result<UndoEntry, String> {
+            self.0.apply_batch(e, l, c)
+        }
+        fn undo_batch(&self, e: &str, u: &UndoEntry) -> Result<(), String> {
+            self.0.undo_batch(e, u)
+        }
+        fn add_local_game(&self, e: &str, s: SideloadSpec) -> Result<String, String> {
+            self.0.add_local_game(e, s)
+        }
+        fn sync_store_games(&self, e: &str, s: &str, g: Vec<StoreGameEntry>) -> Result<StoreSyncReport, String> {
+            self.0.sync_store_games(e, s, g)
+        }
+        fn remove_owned_games(&self, e: &str, k: Vec<String>) -> Result<usize, String> {
+            self.0.remove_owned_games(e, k)
+        }
+        fn open_metadata_editor(&self, k: &str) -> Result<(), String> {
+            self.0.open_metadata_editor(k)
+        }
+        fn open_covers(&self, k: &str) -> Result<(), String> {
+            self.0.open_covers(k)
+        }
+        fn open_game_settings(&self, k: &str) -> Result<(), String> {
+            self.0.open_game_settings(k)
+        }
+        fn fetch_metadata(&self, k: &str) -> Result<(), String> {
+            self.0.fetch_metadata(k)
+        }
+        fn notify(&self, e: &str, r: NotificationRequest) -> Result<(), String> {
+            self.0.notify(e, r)
+        }
+        fn navigate(&self, r: &str) -> Result<(), String> {
+            self.0.navigate(r)
+        }
+        fn set_grid_policy(&self, e: &str, p: GridPolicyPatch) -> Result<(), String> {
+            self.0.set_grid_policy(e, p)
+        }
+        fn start_web_login(&self, e: &str, r: WebLoginRequest) -> Result<(), String> {
+            self.0.start_web_login(e, r)
+        }
+    }
+
+    /// Registers, as a folder in development, an extension listening for
+    /// `downloads.changed` with `permissions`.
+    fn listening(manager: &ExtManager, dir: &Path, id: &str, permissions: &str) -> Manifest {
+        let folder = dir.join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let manifest = format!(
+            "api = 1\nid = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [\"event:downloads.changed\"]\n{permissions}"
+        );
+        std::fs::write(folder.join(crate::MANIFEST_FILE), manifest).unwrap();
+        std::fs::write(folder.join("main.js"), "export function onEvent() {}\n").unwrap();
+        manager.register_dev(&folder).unwrap()
+    }
+
+    #[test]
+    fn each_extension_is_told_of_the_download_queue_what_it_may_see() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ExtManager::with_secrets(
+            dir.path().join("root"),
+            SupervisorConfig::new(dir.path().join("no-host")),
+            Arc::new(OneHidden(NoopLibraryHost)),
+            Arc::new(crate::MemorySecretBackend::new()),
+        );
+        let current = |key: &str| DownloadCurrent {
+            key: key.into(),
+            kind: DownloadKind::Update,
+            title: Some("A title".into()),
+            percent: 50.,
+            downloaded_bytes: 1,
+            speed_bytes: 2,
+            eta_secs: None,
+        };
+        let change = |key: &str| {
+            ExtEvent::DownloadsChanged(DownloadsChange {
+                state: QueueState::Running,
+                current: Some(current(key)),
+                queue: vec![key.into(), "shown".into()],
+            })
+        };
+        let told = |m: &Manifest, key: &str| manager.event_for(&change(key), m).map(|e| e.payload());
+
+        let plain = listening(&manager, dir.path(), "plain", "[permissions.downloads]\nobserve = true\n");
+        let shown = told(&plain, "shown").expect("observing and listening");
+        assert!(shown["current"].get("title").is_none(), "no title without reading games: {shown}");
+        assert_eq!(shown["queued"], 2);
+        let hidden = told(&plain, "secret").unwrap();
+        assert_eq!((hidden["state"].as_str(), hidden["current"].is_null(), hidden["queued"].as_u64()), (Some("running"), true, Some(1)));
+
+        let reader = listening(
+            &manager,
+            dir.path(),
+            "reader",
+            "[permissions.library]\nread = [\"games\", \"hidden\"]\n[permissions.downloads]\nobserve = true\n",
+        );
+        assert_eq!(told(&reader, "secret").unwrap()["current"]["title"], "A title");
+
+        let deaf = listening(&manager, dir.path(), "deaf", "");
+        assert!(told(&deaf, "shown").is_none(), "listening is not observing");
+
+        let later = listening(
+            &manager,
+            dir.path(),
+            "later",
+            "[permissions.downloads]\nobserve = true\n[permissions.optional]\nlist = [\"downloads.observe\"]\n",
+        );
+        assert!(told(&later, "shown").is_none(), "an optional observe not approved yet");
+        manager.approve_optional("later", "downloads.observe").unwrap();
+        assert!(told(&later, "shown").is_some());
     }
 }

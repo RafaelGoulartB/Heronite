@@ -87,6 +87,7 @@ access" badge. Ask only for what you use.
 | `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing` |
 | `[permissions.ui]` | `layout`, `notifications`: `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
 | `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
+| `[permissions.downloads]` | `observe`: the download queue (`downloads.list`, the `downloads.changed` event); `control`: `downloads.pause` and `downloads.resume`, only with `observe` (see [The download queue](#the-download-queue)) |
 | `[permissions.optional]` | `list = ["network.hosts", "files.pick.source"]`: asked when first used, not at install |
 
 `local` lets the extension reach a server the user typed into one of its
@@ -778,8 +779,8 @@ Events: `startup`, `shutdown`, `library.loaded`, `games.changed`,
 `game.status_changed`, `game.installed`, `game.uninstalled`, `game.started`,
 `game.stopped`, `session.recorded`, `achievement.unlocked`,
 `selection.changed`, `settings.changed`, `uri`, `mode.changed`,
-`page.changed`. Listeners can also be added with `ctx.on(name, fn)` from any
-handler.
+`page.changed`, `downloads.changed`. Listeners can also be added with
+`ctx.on(name, fn)` from any handler.
 
 `mode.changed` (`{ mode }`, `"desktop"` or `"console"`) comes when the user
 enters or leaves console mode; `page.changed` (`{ route }`) when another page
@@ -796,6 +797,14 @@ starts in (`app.info` tells it), and of a quick series only the last one comes
 (as for `selection.changed`). Console mode's own screens are not pages:
 leaving console mode is a `mode.changed`, and the desktop is then on the
 Collection.
+
+`downloads.changed` (`{ state, current, queued }`, with `[permissions.downloads]
+observe`) comes when the download queue starts, pauses, empties, gets or
+loses a game, or moves on to the next one, and while a game downloads, at
+most once a second with its progress. `state` and `current` are as
+`downloads.list` gives them, `queued` is how many games the queue has, the
+running one included. Of a quick series only the last one comes. See
+[The download queue](#the-download-queue).
 
 A game, as `games.get` and `games.query` give it: `key`, `title`, `store`,
 `appName`, `steamAppId` (its own, or the one its metadata matched),
@@ -820,7 +829,7 @@ Host calls (the permission each needs is in the table above):
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readBytes/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
 `secrets.get/set/delete/has`, `data.set/setGame/setMany/publishList`, `store.sync/removeOwned`, `emulators.list`,
-`launch.start/stop/install/uninstall/running`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
+`launch.start/stop/install/uninstall/running`, `downloads.list/pause/resume`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.copy`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
 `app.info/navigate/openMetadataEditor/openCovers/openGameSettings/removeGame`, `log.info/warn/error/debug`.
 A few of them in more detail:
@@ -936,6 +945,161 @@ Calls that open something or act for the user (`ui.openSurface`,
 `games.renameCategory`, `games.deleteCategory`, `app.*` but `app.info`,
 `auth.*`) only work while answering something the user did (a click, a
 command).
+
+### The download queue
+
+With `[permissions.downloads]` an extension sees Heronite's download queue
+(the installs and updates of Epic Games, GOG, Amazon Games, itch.io and
+store extensions) and may pause and resume it: its own Downloads page, the
+progress somewhere else, or no downloads while a game runs.
+
+```toml
+[permissions.downloads]
+observe = true   # downloads.list and the downloads.changed event
+control = true   # downloads.pause and downloads.resume (needs observe = true)
+```
+
+The installer shows "Sees what Heronite is downloading and installing, and
+how far it is" and "Pauses and resumes downloads", both low lines without
+the "Sensitive access" mark. `control` without `observe` is refused. Both
+may be listed in `[permissions.optional]` (`"downloads.observe"`,
+`"downloads.control"`), asked when first used, and an update that starts
+asking for one waits for the user.
+
+| Call | Arguments | Answer |
+| --- | --- | --- |
+| `downloads.list` | none (needs `observe`, no user action) | `{ state, current, queue, finished, ownPause }`, below |
+| `downloads.pause` | none (needs `control`, no user action) | `true` once Heronite was asked to pause the queue; `false`, and nothing done, when nothing runs or waits, or it is paused already |
+| `downloads.resume` | none (needs `control`, no user action) | `true` once Heronite was asked to resume the queue this extension paused; `false`, and nothing done, when it is not paused, or the pause is not this extension's own |
+
+```json
+{
+  "state": "running",
+  "current": { "key": "legendary_Calluna", "kind": "install", "title": "Control", "percent": 42.5, "downloadedBytes": 1342177280, "speedBytes": 5693767, "etaSecs": 500 },
+  "queue": [
+    { "key": "legendary_Calluna", "kind": "install", "title": "Control", "addedAt": "2026-12-18T10:02:11Z" },
+    { "key": "gog_1207658924", "kind": "update", "title": "The Witcher 3", "addedAt": "2026-12-18T10:05:40Z" }
+  ],
+  "finished": [
+    { "key": "gog_1423049311", "kind": "install", "title": "Disco Elysium", "status": "error", "endedAt": "2026-12-18T09:40:02Z", "error": "Not enough free space" }
+  ],
+  "ownPause": false
+}
+```
+
+- `state` is `idle` (nothing to do), `running` or `paused` (by the user,
+  an extension, or a lost connection). `ownPause` is `true` while the
+  pause is this extension's own `downloads.pause`.
+- `current` is the first game of the queue, the one that downloads, or the
+  one that waits first while the queue is paused; `null` when the queue is
+  empty. `percent` is 0 to 100. `downloadedBytes` is what this run of it
+  downloaded; `speedBytes` is bytes a second, 0 while the queue does not
+  run; `etaSecs` is `null` when unknown or while the queue does not run.
+  Before its first report the numbers are 0.
+- `queue` is every game of the queue in its order, the running one first.
+  `kind` is `install` or `update`; `addedAt` is when it was queued.
+- `finished` is the history, newest first, at most 20. `status` is `done`,
+  `error`, `aborted` (stopped by the user) or, rarely, `paused` (left so by
+  an older queue file) or `unknown`. `error` comes only with `error`: the
+  first line of what went wrong, at most 200 characters, without the query
+  of any address in it.
+- `key` is the game's library key, as `games.get` takes it.
+- `title` comes only with `[permissions.library] read = ["games"]`
+  (approved, when it is optional); without it the items have no title.
+- A hidden game is not there without `read = ["hidden"]` (and while the
+  hidden games are locked behind the PIN): it is left out of `queue` and
+  `finished`, and `current` is `null` while it downloads (`state` still
+  says `running`). The event's `queued` does not count it either.
+
+**What the user sees.** A pause or a resume of an extension that changes
+the queue shows a toast: "<Extension> paused downloads", "<Extension>
+resumed downloads". A pause stops the running download as the Pause
+button does; some stores then start that game's download again from its
+beginning. So `downloads.pause` and `downloads.resume` together are
+limited to 6 calls a minute for each extension; a call over that is
+refused ("downloads.pause and downloads.resume are limited to 6 calls a
+minute: try again later").
+
+**A pause holds for this run only.** It is not the user's pause, which
+Heronite keeps after a restart: the next start runs the queue, in safe
+mode too. While the queue waits for an extension, Heronite remembers which
+one paused it; when the user pauses or resumes it, or anything resumes it,
+the pause is no longer the extension's. When that extension is turned
+off, removed or stopped after errors while its pause still holds, the
+queue resumes and a toast says so ("<Extension> no longer runs: downloads
+resumed"). `downloads.resume` ends only a pause of this extension's own:
+the user's pause, another extension's and the one for a lost connection
+are not an extension's to end, and the call answers `false` for them.
+`downloads.list` says which it is with `ownPause`.
+
+An extension cannot queue, cancel, remove or reorder downloads, nor change
+where a game installs. To install a game, `launch.install` opens Heronite's
+own Install for it (see the calls above).
+
+A Downloads page of its own, in place of Heronite's, that polls the queue
+every two seconds while it is on screen:
+
+```toml
+[[contributes.nav_pages]]
+id = "downloads"
+label = "Downloads"
+icon = "download"
+surface = "downloads"
+replaces = "downloads"
+
+[permissions.library]
+read = ["games"]
+
+[permissions.downloads]
+observe = true
+```
+
+```js
+export async function onSurface({ surface }, ctx) {
+  const { state, current, queue } = await ctx.call("downloads.list");
+  const body = current
+    ? [
+        { type: "text", text: `${current.title} (${state})` },
+        { type: "progress", value: current.percent / 100 },
+        { type: "text", text: `${queue.length - 1} waiting` },
+      ]
+    : [{ type: "empty", title: "Nothing to download" }];
+  return {
+    surface: { kind: "page", title: "Downloads", body },
+    effects: [{ effect: "schedule", delay_ms: 2000, action: "refresh" }],
+  };
+}
+```
+
+No downloads while a game runs, resuming only a pause of its own:
+
+```toml
+[activation]
+on = ["event:game.started", "event:game.stopped"]
+
+[permissions.launch]
+observe = true
+
+[permissions.downloads]
+observe = true
+control = true
+```
+
+```js
+export async function onEvent({ name }, ctx) {
+  if (name === "game.started") {
+    await ctx.call("downloads.pause");
+  } else if (name === "game.stopped") {
+    const { keys } = await ctx.call("launch.running");
+    if (keys.length === 0) await ctx.call("downloads.resume");   // only its own pause is resumed
+  }
+}
+```
+
+`[permissions.downloads]`, its calls and `downloads.changed` are new in
+the Heronite release after 2.2. An older release refuses the unknown table
+in the manifest (the extension does not install there), so an extension
+that should also install there ships without it until that release is out.
 
 ### Asking the user a quick question
 

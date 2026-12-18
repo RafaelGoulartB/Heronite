@@ -60,6 +60,7 @@ impl ExtensionsService {
         if heronite_data::library::set_ext_store_labels(&labels) {
             cx.emit(ExtensionsEvent::Action(ExtAppAction::ReloadLibrary));
         }
+        self.downloads_follow(cx);
     }
 
     /// Delivers the queued events now; the task ends when they are delivered.

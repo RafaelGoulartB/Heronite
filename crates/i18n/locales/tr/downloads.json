@@ -80,5 +80,8 @@
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "Uzantılar bu oturum için kapalı: {store} oyununu kaldırmak için yeniden açın",
   "{store} is off or was removed: turn it on in Extensions to uninstall this game": "{store} kapalı ya da kaldırıldı: Bu oyunu kaldırmak için Uzantılar'dan açın",
   "{title} is already in the download queue": "{title} zaten indirme kuyruğunda",
-  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "\"{title}\" kaldırılsın mı?\nROM dosyası silinir. Oyun, oynama süresi ve durumuyla Koleksiyon'da kalır ve Yükle onu yeniden indirir."
+  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "\"{title}\" kaldırılsın mı?\nROM dosyası silinir. Oyun, oynama süresi ve durumuyla Koleksiyon'da kalır ve Yükle onu yeniden indirir.",
+  "{extension} paused downloads": "{extension} indirmeleri duraklattı",
+  "{extension} resumed downloads": "{extension} indirmeleri sürdürdü",
+  "{extension} no longer runs: downloads resumed": "{extension} artık çalışmıyor: indirmeler sürdürülüyor"
 }

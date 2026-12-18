@@ -9,7 +9,7 @@ fn edit(base: &str, from: &str, to: &str) -> Manifest {
 
 #[test]
 fn every_operation_the_broker_answers_is_importable_with_the_right_permissions() {
-    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout", "system"];
+    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout", "system", "downloads"];
     let mut granted: Vec<String> =
         ["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"].iter().map(|m| (*m).to_owned()).collect();
     granted.extend(all.iter().map(|m| (*m).to_owned()));
@@ -407,4 +407,34 @@ fn system_notifications_are_a_low_line_that_waits_for_the_user() {
     assert!(m.permissions.keys().contains(&"ui.notifications".to_owned()), "it may be asked at run time");
     let (keys, needs) = added(ORGANISER, "write = [\"categories\", \"status\"]", with);
     assert_eq!((keys.as_slice(), needs), (["ui.notifications".to_owned()].as_slice(), true));
+}
+
+#[test]
+fn the_download_queue_is_two_low_lines_that_wait_for_the_user() {
+    let base = "api = 1\nid = \"dl\"\nname = \"DL\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n";
+    let observe = parse(&format!("{base}[permissions.downloads]\nobserve = true\n")).unwrap();
+    let both = parse(&format!("{base}[permissions.downloads]\nobserve = true\ncontrol = true\n")).unwrap();
+    let seen = line_of(&observe, "downloads.observe");
+    assert_eq!((seen.title.as_str(), seen.level), ("Sees what Heronite is downloading and installing, and how far it is", RiskLevel::Low));
+    let control = line_of(&both, "downloads.control");
+    assert_eq!((control.title.as_str(), control.level), ("Pauses and resumes downloads", RiskLevel::Low));
+    assert_eq!(risk_level(&both), RiskLevel::Low, "no Sensitive access mark");
+    assert_eq!(Area::of("downloads.control"), Area::Games);
+    let modules = granted_modules(&observe);
+    assert!(["downloads.list", "downloads.pause", "downloads.resume"].iter().all(|op| crate::ops::allowed(&modules, op)));
+    let none = parse(base).unwrap();
+    assert!(!crate::ops::allowed(&granted_modules(&none), "downloads.list"));
+    // Each one a version starts asking for is held for the user's approval.
+    let added = |old: &Manifest, new: &Manifest| {
+        let diff = PermissionDiff::between(old, new);
+        (diff.added.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), diff.needs_approval())
+    };
+    assert_eq!(added(&none, &observe), (vec!["downloads.observe".to_owned()], true));
+    assert_eq!(added(&observe, &both), (vec!["downloads.control".to_owned()], true));
+    // Either may be asked only when first used.
+    let later = parse(&format!(
+        "{base}[permissions.downloads]\nobserve = true\ncontrol = true\n[permissions.optional]\nlist = [\"downloads.observe\", \"downloads.control\"]\n"
+    ))
+    .unwrap();
+    assert!(summary(&later).iter().filter(|i| i.key.starts_with("downloads.")).all(|i| i.optional));
 }

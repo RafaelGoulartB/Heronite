@@ -47,7 +47,7 @@ impl Area {
             "files" => Self::Files,
             "network" | "settings" => Self::Internet,
             "library" => Self::Library,
-            "launch" => Self::Games,
+            "launch" | "downloads" => Self::Games,
             "auth" => Self::Accounts,
             "background" | "memory" => Self::Background,
             "system" => Self::Computer,
@@ -331,6 +331,14 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     ] {
         if on {
             out.push(item(key, level, title, detail));
+        }
+    }
+    for (on, key, title) in [
+        (p.downloads.observe, "downloads.observe", "Sees what Heronite is downloading and installing, and how far it is"),
+        (p.downloads.control, "downloads.control", "Pauses and resumes downloads"),
+    ] {
+        if on {
+            out.push(item(key, Low, title, ""));
         }
     }
     for w in &p.auth.web_login {
@@ -647,6 +655,9 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     }
     if p.system.hardware {
         out.push("system");
+    }
+    if p.downloads.observe || p.downloads.control {
+        out.push("downloads");
     }
     out.into_iter().map(str::to_owned).collect()
 }

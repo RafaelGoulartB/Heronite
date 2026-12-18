@@ -437,6 +437,24 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   `"extension": "<id>"` in `smart-groups.json`. `hidden` of
   `games.applyBatch` writes `games.hidden` of the store config, and
   `app.removeGame` opens the game's `RemoveGameDialog` from the Collection.
+- **The download queue for extensions** (`downloads.list`, `downloads.pause`,
+  `downloads.resume`, `downloads.changed`; `heronite_ext::downloads`): the
+  Downloads service maps its snapshot and the running element's progress
+  (`services/downloads/ext.rs`) into a `DownloadQueue` with every game's key
+  (`<runner>_<appName>`) and title, kept in a copy the broker's threads read
+  (`services/extensions/downloads.rs`) and built only while a registered
+  extension has `[permissions.downloads] observe`. The broker (and
+  `ExtManager::event_for` for the event) leaves out titles without
+  `read = ["games"]` and games hidden to the extension. A change of the
+  state, the queue or the running element is emitted at once, its progress
+  at most once a second; the `EventBus` keeps only the newest. A pause
+  (`ExtAppAction::PauseDownloads`) is `DownloadManager::pause`, never saved
+  as the user's (`userPaused`), so the next start runs the queue; the
+  service remembers which extension holds it (`ExtPause`) until the user
+  pauses or resumes, or the queue leaves the paused state, and resumes it
+  when that extension is turned off, removed, revoked, unregistered or
+  stopped by the circuit breaker. The broker allows 6 pauses and resumes a
+  minute per extension.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile, or

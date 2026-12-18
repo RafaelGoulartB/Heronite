@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::downloads::DownloadsChange;
 use crate::library_host::AppMode;
 use crate::manifest::{ActivationEvent, BackgroundPermission, LibraryReadScope, Manifest, MIN_BACKGROUND_EVERY};
 
@@ -59,7 +60,7 @@ impl EventCause {
 }
 
 /// Host events delivered to subscribed extensions.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ExtEvent {
     Startup,
     Shutdown,
@@ -117,6 +118,10 @@ pub enum ExtEvent {
     PageChanged {
         route: String,
     },
+    /// The download queue's state, queue or running download changed, or the
+    /// running one moved on (`[permissions.downloads] observe`; each
+    /// extension is told what it may see of it, see [`DownloadsChange::seen_by`]).
+    DownloadsChanged(DownloadsChange),
 }
 
 impl ExtEvent {
@@ -139,6 +144,7 @@ impl ExtEvent {
             Self::Uri { .. } => "uri",
             Self::ModeChanged { .. } => "mode.changed",
             Self::PageChanged { .. } => "page.changed",
+            Self::DownloadsChanged(_) => "downloads.changed",
         }
     }
 
@@ -170,6 +176,7 @@ impl ExtEvent {
             Self::Uri { path, query, .. } => json!({ "path": path, "query": query }),
             Self::ModeChanged { mode } => json!({ "mode": mode }),
             Self::PageChanged { route } => json!({ "route": route }),
+            Self::DownloadsChanged(change) => change.payload(),
         }
     }
 
@@ -184,6 +191,7 @@ impl ExtEvent {
                 | Self::Uri { .. }
                 | Self::ModeChanged { .. }
                 | Self::PageChanged { .. }
+                | Self::DownloadsChanged(_)
         )
     }
 
@@ -251,6 +259,10 @@ impl ExtEvent {
             _ => {}
         }
 
+        if matches!(self, Self::DownloadsChanged(_)) && !manifest.permissions.downloads.observe {
+            return false;
+        }
+
         // Launch observation permission gate.
         if matches!(self, Self::GameStarted { .. } | Self::GameStopped { .. } | Self::SessionRecorded { .. })
             && !manifest.permissions.launch.observe
@@ -313,6 +325,11 @@ impl EventBus {
             ExtEvent::PageChanged { route } => {
                 q.retain(|e| !matches!(e, ExtEvent::PageChanged { .. }));
                 q.push_back(ExtEvent::PageChanged { route });
+            }
+            // Only where the queue is now matters.
+            ExtEvent::DownloadsChanged(change) => {
+                q.retain(|e| !matches!(e, ExtEvent::DownloadsChanged(_)));
+                q.push_back(ExtEvent::DownloadsChanged(change));
             }
             ExtEvent::SettingsChanged { ext_id, keys } => {
                 for existing in q.iter_mut() {
@@ -534,6 +551,34 @@ mod tests {
                 ExtEvent::ModeChanged { mode: AppMode::Desktop },
             ]
         );
+    }
+
+    fn download_change(state: crate::downloads::QueueState, queue: &[&str]) -> ExtEvent {
+        ExtEvent::DownloadsChanged(DownloadsChange { state, current: None, queue: queue.iter().map(|k| (*k).to_owned()).collect() })
+    }
+
+    #[test]
+    fn only_the_newest_download_change_waits_and_only_observers_listening_hear_it() {
+        use crate::downloads::QueueState;
+        let bus = EventBus::new();
+        bus.push(download_change(QueueState::Running, &["a", "b"]));
+        bus.push(ExtEvent::LibraryLoaded);
+        bus.push(download_change(QueueState::Paused, &["a"]));
+        assert_eq!(bus.drain(), [ExtEvent::LibraryLoaded, download_change(QueueState::Paused, &["a"])]);
+
+        let change = download_change(QueueState::Idle, &[]);
+        assert_eq!((change.name(), change.payload()), ("downloads.changed", json!({ "state": "idle", "current": null, "queued": 0 })));
+        assert!(!change.carries_games() && change.game_keys().is_empty(), "no library read needed");
+        let manifest = |on: &str, perms: &str| {
+            parse(&format!(
+                "api = 1\nid = \"dl\"\nname = \"DL\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n[activation]\non = [{on}]\n{perms}"
+            ))
+            .unwrap()
+        };
+        let observe = "[permissions.downloads]\nobserve = true\n";
+        assert!(change.should_deliver_to(&manifest("\"event:downloads.changed\"", observe)));
+        assert!(!change.should_deliver_to(&manifest("\"event:downloads.changed\"", "")), "listening is not observing");
+        assert!(!change.should_deliver_to(&manifest("\"event:games.changed\"", observe)), "observing is not listening");
     }
 
     #[test]

@@ -80,5 +80,8 @@
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "Расширения отключены на этот сеанс: включите их снова, чтобы удалить игру из {store}",
   "{store} is off or was removed: turn it on in Extensions to uninstall this game": "{store} выключено или удалено: включите его в разделе «Расширения», чтобы удалить эту игру",
   "{title} is already in the download queue": "{title} уже в очереди загрузки",
-  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "Удалить «{title}»?\nФайл ROM будет удалён. Игра останется в коллекции со временем игры и статусом, а «Установить» загрузит её снова."
+  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "Удалить «{title}»?\nФайл ROM будет удалён. Игра останется в коллекции со временем игры и статусом, а «Установить» загрузит её снова.",
+  "{extension} paused downloads": "Расширение «{extension}» приостановило загрузки",
+  "{extension} resumed downloads": "Расширение «{extension}» возобновило загрузки",
+  "{extension} no longer runs: downloads resumed": "Расширение «{extension}» больше не работает: загрузки возобновлены"
 }

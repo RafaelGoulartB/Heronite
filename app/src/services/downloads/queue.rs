@@ -78,6 +78,7 @@ impl Downloads {
                 }
                 self.speed.1.push_back(progress.down_speed as f32);
                 self.progress.insert(app_name, progress);
+                self.tell_extensions(true, cx);
             }
             DmEvent::Changed => {
                 self.snapshot = self.manager.snapshot();
@@ -86,6 +87,8 @@ impl Downloads {
                 if !alive.contains(self.speed.0.as_str()) {
                     self.speed = Default::default();
                 }
+                self.ext_pause.on_state(self.snapshot.state);
+                self.tell_extensions(false, cx);
             }
             DmEvent::Finished { element, error } => {
                 let title = element.params.title();
@@ -263,11 +266,13 @@ impl Downloads {
     /// The user's pause: it also holds after a restart (the connection's and the shutdown's pauses do not).
     pub fn pause(&mut self) {
         self.offline.release();
+        self.ext_pause.forget();
         self.manager.pause_by_user();
     }
 
     pub fn resume(&mut self) {
         self.offline.release();
+        self.ext_pause.forget();
         self.manager.resume();
     }
 

@@ -80,5 +80,8 @@
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "本次运行已关闭扩展：重新开启后才能卸载 {store} 的游戏",
   "{store} is off or was removed: turn it on in Extensions to uninstall this game": "{store} 已关闭或已移除：请在“扩展”中开启它以卸载此游戏",
   "{title} is already in the download queue": "{title} 已在下载队列中",
-  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "要卸载“{title}”吗？\n将删除其 ROM 文件。它会保留在收藏中，游玩时间和状态不变，“安装”会重新下载它。"
+  "Do you want to uninstall \"{title}\"?\nIts ROM file is deleted. It stays in Collection with its playtime and status, and Install downloads it again.": "要卸载“{title}”吗？\n将删除其 ROM 文件。它会保留在收藏中，游玩时间和状态不变，“安装”会重新下载它。",
+  "{extension} paused downloads": "{extension} 已暂停下载",
+  "{extension} resumed downloads": "{extension} 已继续下载",
+  "{extension} no longer runs: downloads resumed": "{extension} 已不再运行：下载已继续"
 }
