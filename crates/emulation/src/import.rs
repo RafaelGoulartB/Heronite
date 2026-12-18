@@ -1,6 +1,8 @@
 //! Importing scanned ROMs (port of `emulation/import-roms.ts`) and the ROM
 //! auto-scan on refresh.
 
+use std::collections::HashMap;
+
 use anyhow::Result;
 use heronite_data::models::{CollectionGameMetadata, LocalGameMeta, LocalGameRom, LocalMetaFile, MetadataFile};
 use heronite_data::status::{inferred_status_id, load_statuses};
@@ -38,11 +40,11 @@ fn find_existing<'a>(
 
 /// Shallow merge into `sideload_apps/library.json` `games` like
 /// `{ ...current[index], ...game }` -- except that empty art strings never
-/// replace art the game already has (Heronite wipes it on re-import).
-fn upsert_sideload_game(games: &mut Vec<Value>, game: Value) {
+/// replace art the game already has (Heronite wipes it on re-import). `at` is
+/// where each app name is in `games` (the first of it), kept up to date.
+fn upsert_sideload_game(games: &mut Vec<Value>, at: &mut HashMap<String, usize>, game: Value) {
     let app = game["app_name"].as_str().unwrap_or_default().to_owned();
-    let existing = games.iter_mut().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app.as_str()));
-    match existing {
+    match at.get(&app).and_then(|&i| games.get_mut(i)) {
         Some(current) => {
             let cur = current.as_object_mut().expect("game object");
             for (k, v) in game.as_object().expect("game object") {
@@ -54,8 +56,22 @@ fn upsert_sideload_game(games: &mut Vec<Value>, game: Value) {
                 }
             }
         }
-        None => games.push(game),
+        None => {
+            at.insert(app, games.len());
+            games.push(game);
+        }
     }
+}
+
+/// Where each app name is in `games`: the first of it.
+fn positions(games: &[Value]) -> HashMap<String, usize> {
+    let mut at = HashMap::with_capacity(games.len());
+    for (i, g) in games.iter().enumerate() {
+        if let Some(app) = g.get("app_name").and_then(Value::as_str) {
+            at.entry(app.to_owned()).or_insert(i);
+        }
+    }
+    at
 }
 
 /// Adds `platform_name` to the platforms of the sideloaded game `app_name` in the metadata `file`
@@ -162,8 +178,9 @@ pub fn write_emulated_entries(paths: &DataPaths, entries: &[EmulatedEntry]) -> R
             *games = Value::Array(vec![]);
         }
         let list = games.as_array_mut().expect("array");
+        let mut at = positions(list);
         for e in entries {
-            upsert_sideload_game(list, e.game.clone());
+            upsert_sideload_game(list, &mut at, e.game.clone());
         }
         Ok(())
     })?;
@@ -444,6 +461,18 @@ mod tests {
         preview_rom_scan(paths, &RomScanArgs { emulator_id: e.into(), profile_id: p.into(), directory: dir.into(), ..Default::default() })
             .unwrap()
             .games
+    }
+
+    #[test]
+    fn an_entry_merges_into_its_game_and_a_new_one_is_added_once() {
+        let game = |app: &str, title: &str, art: &str| json!({ "app_name": app, "title": title, "art_square": art });
+        let mut list = vec![game("a", "A", "a.png"), game("b", "B", "b.png")];
+        let mut at = positions(&list);
+        for g in [game("b", "B2", ""), game("c", "C", "c.png"), game("c", "C2", "")] {
+            upsert_sideload_game(&mut list, &mut at, g);
+        }
+        let titles: Vec<(&str, &str)> = list.iter().map(|g| (g["title"].as_str().unwrap(), g["art_square"].as_str().unwrap())).collect();
+        assert_eq!(titles, [("A", "a.png"), ("B2", "b.png"), ("C2", "c.png")], "empty art keeps the game's");
     }
 
     #[test]

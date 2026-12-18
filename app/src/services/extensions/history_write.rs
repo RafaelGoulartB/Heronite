@@ -9,7 +9,7 @@ use heronite_data::models::{LocalGameSession, SessionsFile, MAX_SESSIONS_PER_GAM
 use heronite_data::JsNum;
 use heronite_ext::library_host::{HistoryCount, ImportedSession, PlayHistory};
 use heronite_ext::{FieldDelta, UndoEntry};
-use heronite_import::collection::{add_sessions, already_recorded, raise_playtime, take_back_sessions};
+use heronite_import::collection::{add_sessions, raise_playtime, take_back_sessions, Recorded};
 use serde_json::{json, Map, Value};
 
 use super::library_host::AppLibraryHost;
@@ -116,7 +116,8 @@ impl AppLibraryHost {
             let g = self.game(&h.key)?;
             let have = journal.sessions.get(&g.app_name).map(Vec::as_slice).unwrap_or_default();
             let sessions = h.sessions.iter().map(|s| session_of(s, &source, &id)).collect::<Result<Vec<_>, _>>()?;
-            let new = sessions.iter().filter(|s| !already_recorded(have, s)).count();
+            let recorded = Recorded::of(have);
+            let new = sessions.iter().filter(|s| !recorded.has(s)).count();
             if new > 0 && have.len() + new > MAX_SESSIONS_PER_GAME {
                 return Err(format!(
                     "game \"{}\": it would have more than {MAX_SESSIONS_PER_GAME} play sessions, the most Heronite keeps for a game (it has {})",
