@@ -385,7 +385,12 @@ impl LayoutNode {
     /// It with each `<when>` replaced by its children when it holds in
     /// `ctx` and left out when not: what is drawn now.
     pub fn evaluate(&self, ctx: &EvalCtx) -> LayoutNode {
-        let list = |children: &[LayoutNode]| evaluate_list(children, ctx);
+        self.evaluate_by(&|expr| expr.eval(ctx))
+    }
+
+    /// Like [`Self::evaluate`], with `holds` saying whether each `<when>` holds.
+    pub fn evaluate_by(&self, holds: &dyn Fn(&WhenExpr) -> bool) -> LayoutNode {
+        let list = |children: &[LayoutNode]| evaluate_list(children, holds);
         match self {
             Self::Row { style, children } => Self::Row { style: style.clone(), children: list(children) },
             Self::Col { style, children } => Self::Col { style: style.clone(), children: list(children) },
@@ -394,7 +399,7 @@ impl LayoutNode {
             Self::Glass { style, children } => Self::Glass { style: style.clone(), children: list(children) },
             Self::Panel { style, children } => Self::Panel { style: style.clone(), children: list(children) },
             Self::Split { style, first, second } => {
-                Self::Split { style: style.clone(), first: Box::new(first.evaluate(ctx)), second: Box::new(second.evaluate(ctx)) }
+                Self::Split { style: style.clone(), first: Box::new(first.evaluate_by(holds)), second: Box::new(second.evaluate_by(holds)) }
             }
             Self::Tabs { style, default_tab, tabs } => Self::Tabs {
                 style: style.clone(),
@@ -404,27 +409,52 @@ impl LayoutNode {
             Self::When { expr, children } => {
                 // Only a parent's list holds a `<when>` (the parser lets no
                 // other through); on its own it is a column of what holds.
-                let children = if expr.eval(ctx) { list(children) } else { Vec::new() };
+                let children = if holds(expr) { list(children) } else { Vec::new() };
                 Self::Col { style: NodeStyle::default(), children }
             }
             leaf => leaf.clone(),
         }
     }
+
+    /// Whether it, or a colour it is painted with, reads extension data: a
+    /// `<when>` on `ext.*`, a `{ext.*}` text or a `$ext.*` colour.
+    fn reads_ext(&self) -> bool {
+        let style_reads =
+            |st: &NodeStyle| st.bg.as_ref().is_some_and(ColorExpr::reads_ext) || st.border_color.as_ref().is_some_and(ColorExpr::reads_ext);
+        match self {
+            Self::When { expr, .. } => expr.reads_ext(),
+            Self::Text { value, color, style, .. } => {
+                value.contains("{ext.") || color.as_ref().is_some_and(ColorExpr::reads_ext) || style_reads(style)
+            }
+            Self::Tabs { style, tabs, .. } => style_reads(style) || tabs.iter().any(|t| style_reads(&t.style)),
+            other => other.style().is_some_and(style_reads),
+        }
+    }
 }
 
-fn evaluate_list(children: &[LayoutNode], ctx: &EvalCtx) -> Vec<LayoutNode> {
+fn evaluate_list(children: &[LayoutNode], holds: &dyn Fn(&WhenExpr) -> bool) -> Vec<LayoutNode> {
     let mut out = Vec::with_capacity(children.len());
     for c in children {
         match c {
             LayoutNode::When { expr, children } => {
-                if expr.eval(ctx) {
-                    out.extend(evaluate_list(children, ctx));
+                if holds(expr) {
+                    out.extend(evaluate_list(children, holds));
                 }
             }
-            other => out.push(other.evaluate(ctx)),
+            other => out.push(other.evaluate_by(holds)),
         }
     }
     out
+}
+
+/// The most conditions on extension values a `card.xml` evaluates for each
+/// cover's game; the ones after them read only the values for every game.
+pub const MAX_CARD_EXT_CONDITIONS: usize = 16;
+
+/// Which of `conds` hold in `ctx`: bit `i` for `conds[i]` (at most
+/// [`MAX_CARD_EXT_CONDITIONS`] are read).
+pub fn ext_signature(conds: &[WhenExpr], ctx: &EvalCtx) -> u16 {
+    conds.iter().take(MAX_CARD_EXT_CONDITIONS).enumerate().fold(0u16, |sig, (i, c)| if c.eval(ctx) { sig | (1 << i) } else { sig })
 }
 
 /// A layout, read and checked.
@@ -481,16 +511,42 @@ impl LayoutTree {
         let mut mask = 0u8;
         self.root.visit(&mut |node| {
             if let LayoutNode::When { expr, .. } = node {
-                expr.visit_vars(&mut |v| match v {
-                    WhenVar::GameSelected => mask |= 1 << 0,
-                    WhenVar::GameInstalled => mask |= 1 << 1,
-                    WhenVar::GamePlaying => mask |= 1 << 2,
-                    WhenVar::GameFavourite => mask |= 1 << 3,
-                    _ => {}
-                });
+                mask |= expr.card_flags();
             }
         });
         mask
+    }
+
+    /// Whether anything in it reads extension data (a `<when>` on `ext.*`, a
+    /// `{ext.*}` text or a `$ext.*` colour).
+    pub fn uses_ext_data(&self) -> bool {
+        let mut used = false;
+        self.root.visit(&mut |node| used |= node.reads_ext());
+        used
+    }
+
+    /// The `<when>` expressions on extension values, each once, in the order
+    /// written (every one: a card reads the first [`MAX_CARD_EXT_CONDITIONS`]).
+    pub fn ext_conditions(&self) -> Vec<&WhenExpr> {
+        let mut out: Vec<&WhenExpr> = Vec::new();
+        self.root.visit(&mut |node| {
+            if let LayoutNode::When { expr, .. } = node {
+                if expr.reads_ext() && !out.contains(&expr) {
+                    out.push(expr);
+                }
+            }
+        });
+        out
+    }
+
+    /// What is drawn in `ctx`, with each of `conds` holding as its bit of
+    /// `sig` says ([`ext_signature`]) and every other `<when>` read in `ctx`.
+    pub fn evaluate_with_signature(&self, ctx: &EvalCtx, conds: &[WhenExpr], sig: u16) -> LayoutNode {
+        let conds = &conds[..conds.len().min(MAX_CARD_EXT_CONDITIONS)];
+        self.root.evaluate_by(&|expr| match conds.iter().position(|c| c == expr) {
+            Some(i) => sig & (1 << i) != 0,
+            None => expr.eval(ctx),
+        })
     }
 
     /// Whether this layout references `game.logo` or `game.has_logo`.

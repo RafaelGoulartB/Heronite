@@ -82,8 +82,8 @@ pub(super) fn plan(
         for t in &m.contributes.nav_tabs {
             if let Some(expr) = &t.when {
                 let data = data.get_or_insert_with(|| ExtThemeData {
-                    installed: snapshot.installed_ids.clone(),
-                    global: (*snapshot.global).clone(),
+                    installed: std::sync::Arc::new(snapshot.installed_ids.clone()),
+                    global: snapshot.global.clone(),
                     ..ExtThemeData::default()
                 });
                 if !hui::eval_ext_when(expr, &m.id, Some(data), ExtWhenGame::default()) {

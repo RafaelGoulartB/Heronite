@@ -386,8 +386,11 @@ mod tests {
 
     fn data(ready: bool) -> ExtThemeData {
         ExtThemeData {
-            installed: BTreeSet::from(["a".to_owned(), "b".to_owned()]),
-            global: BTreeMap::from([("a.ready".to_owned(), serde_json::json!(ready)), ("a.count".to_owned(), serde_json::json!(3))]),
+            installed: std::sync::Arc::new(BTreeSet::from(["a".to_owned(), "b".to_owned()])),
+            global: std::sync::Arc::new(BTreeMap::from([
+                ("a.ready".to_owned(), serde_json::json!(ready)),
+                ("a.count".to_owned(), serde_json::json!(3)),
+            ])),
             ..ExtThemeData::default()
         }
     }

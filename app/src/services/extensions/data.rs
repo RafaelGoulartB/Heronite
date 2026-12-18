@@ -38,10 +38,9 @@ pub fn epoch() -> u64 {
     ACTIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.epoch())
 }
 
-/// The epoch of the last change to global values and colours (`0` with
-/// extensions off), for what reads only those (a card's plan).
-pub fn global_epoch() -> u64 {
-    ACTIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |s| s.global_epoch())
+/// The epochs of the last change to global values and to game values (`(0, 0)` with extensions off), read at once.
+pub fn scope_epochs() -> (u64, u64) {
+    ACTIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().map_or((0, 0), |s| s.scope_epochs())
 }
 
 /// What `$ext.*`, `{ext.*}` and `ext.*` read: every extension's global values and colours, with those of the game `game_key` over them.
@@ -65,19 +64,56 @@ pub fn theme_data(game_key: Option<&str>) -> Option<Arc<ExtThemeData>> {
         if cache.by_game.len() >= CACHED_GAMES {
             cache.by_game.clear();
         }
-        let data = Arc::new(to_theme_data(&snap, game_key));
+        let global = match cache.by_game.get(&None) {
+            Some(g) => g.clone(),
+            None => {
+                let g = Arc::new(global_data(&snap));
+                cache.by_game.insert(None, g.clone());
+                g
+            }
+        };
+        let data = match game_key {
+            Some(k) => of_game(&snap, &global, k),
+            None => global,
+        };
         cache.by_game.insert(key, data.clone());
         Some(data)
     })
 }
 
-/// `snap` as themes read it, for the game `game_key` when given.
-pub(super) fn to_theme_data(snap: &ExtSnapshot, game_key: Option<&str>) -> ExtThemeData {
+/// `global` (what [`theme_data`] gives with no game) with the values and colours of the game `game_key` over it.
+/// The global part is shared; a game with nothing of its own is `global` itself.
+pub fn game_theme_data(global: &Arc<ExtThemeData>, game_key: &str) -> Arc<ExtThemeData> {
+    match snapshot() {
+        Some(snap) => of_game(&snap, global, game_key),
+        None => global.clone(),
+    }
+}
+
+fn global_data(snap: &ExtSnapshot) -> ExtThemeData {
     ExtThemeData {
-        installed: snap.installed_ids.clone(),
-        global: (*snap.global).clone(),
-        game: game_key.map(|k| snap.game_values_for(k)).unwrap_or_default(),
-        colors: snap.colors_for(game_key),
+        installed: Arc::new(snap.installed_ids.clone()),
+        global: snap.global.clone(),
+        colors: snap.colors.clone(),
+        ..ExtThemeData::default()
+    }
+}
+
+fn of_game(snap: &ExtSnapshot, global: &Arc<ExtThemeData>, game_key: &str) -> Arc<ExtThemeData> {
+    let (values, colors) = (snap.game_values_for(game_key), snap.game_colors_for(game_key));
+    if values.is_empty() && colors.is_empty() {
+        return global.clone();
+    }
+    Arc::new(global.with_game(values, colors))
+}
+
+/// `snap` as themes read it, for the game `game_key` when given.
+#[cfg(test)]
+pub(super) fn to_theme_data(snap: &ExtSnapshot, game_key: Option<&str>) -> ExtThemeData {
+    let global = Arc::new(global_data(snap));
+    match game_key {
+        Some(k) => (*of_game(snap, &global, k)).clone(),
+        None => (*global).clone(),
     }
 }
 

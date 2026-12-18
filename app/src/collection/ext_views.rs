@@ -261,7 +261,8 @@ pub(super) fn build(
     prefs: &BTreeMap<String, ExtSlotPrefs>,
     in_library: &dyn Fn(&str) -> bool,
 ) -> ExtViews {
-    let data = ExtThemeData { installed: snapshot.installed_ids.clone(), global: (*snapshot.global).clone(), ..ExtThemeData::default() };
+    let data =
+        ExtThemeData { installed: Arc::new(snapshot.installed_ids.clone()), global: snapshot.global.clone(), ..ExtThemeData::default() };
     let holds =
         |m: &Manifest, when: Option<&str>| when.is_none_or(|expr| hui::eval_ext_when(expr, &m.id, Some(&data), ExtWhenGame::default()));
     // One pass over the games' values for every key a filter or sort reads.

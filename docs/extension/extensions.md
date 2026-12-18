@@ -1803,7 +1803,8 @@ Who reads them:
   (`$ext.<id>.<key>`, from a `color` key) and texts (`{ext.<id>.<key>}`); see
   [Using what extensions add](themes.md#using-what-extensions-add). On the
   game page and the drawer they read the values of the game shown, and on
-  covers only the global ones.
+  a cover those of its game; a game's value wins over a global one of the
+  same name.
 - **Console mode**: a `console_shelves` entry shows the games of the list
   `data.publishList` published under its `id`, in that order (the games the
   library does not have, or does not show, are left out).

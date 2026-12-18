@@ -8,7 +8,7 @@ use heronite_data::ui_state::ExtSlotPrefs;
 use heronite_ext::manifest::WidgetTarget;
 use heronite_themes::layout::{
     inject_ext_widgets, Align, ColorExpr, ColorVars, Dim, EvalCtx, ExtWidgetPlacement, ImageFit, ImageSourceSpec, Justify, LayoutNode,
-    LayoutTarget, LayoutTree, NodeStyle, Paint, RadiusExpr, ShadowLevel, TabLabel, TabNode,
+    LayoutTarget, LayoutTree, NodeStyle, Paint, RadiusExpr, ShadowLevel, TabLabel, TabNode, WhenExpr, MAX_CARD_EXT_CONDITIONS,
 };
 use heronite_themes::{resolve_ext_templates, BaseScheme, ExtThemeData, ResolvedTheme};
 
@@ -62,15 +62,73 @@ pub(super) struct CardPlan {
     pub has_status_dot: bool,
 }
 
+/// The most plans kept at once: past it they are dropped and made again as
+/// covers ask, so a layout with many conditions cannot grow the cache.
+const MAX_CARD_PLANS: usize = 64;
+/// The most games whose extension data and plan are kept at once: a grid
+/// scrolled fast shows a few hundred covers.
+const MAX_CARD_GAMES: usize = 1024;
+
+/// What a card layout reads of the extensions, decided once per layout.
+struct CardExt {
+    /// The `<when>`s on extension values, evaluated with each cover's game's
+    /// values ([`heronite_themes::layout::MAX_CARD_EXT_CONDITIONS`] at most).
+    conds: Vec<WhenExpr>,
+    /// The card flags those conditions read: only a change of these asks for
+    /// a game's signature again.
+    cond_flags: u8,
+}
+
+impl CardExt {
+    fn of(tree: &LayoutTree) -> Self {
+        let conds: Vec<WhenExpr> = tree.ext_conditions().into_iter().take(MAX_CARD_EXT_CONDITIONS).cloned().collect();
+        let cond_flags = conds.iter().fold(0, |m, c| m | c.card_flags());
+        Self { conds, cond_flags }
+    }
+}
+
+/// A cover's game as a card layout that reads extension data sees it.
+struct GameCard {
+    /// Its extension data: the global part shared, its own values over it.
+    data: Option<Arc<ExtThemeData>>,
+    /// The card flags (masked) the signature and the plan are for.
+    flags: u8,
+    /// Which of the layout's extension conditions hold for it.
+    sig: u16,
+    plan: Arc<CardPlan>,
+}
+
+/// How often the cache did its work, for the tests.
+#[cfg(test)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct CardPlanCounts {
+    /// Plans built.
+    pub plans: usize,
+    /// Games whose extension data was read.
+    pub games: usize,
+    /// Signatures evaluated.
+    pub signatures: usize,
+}
+
+/// The card plans of the theme's `card.xml`: one per combination of the four
+/// card flags it reads and, when it reads extension data, of its conditions
+/// on extension values that hold for the game.
 #[derive(Default)]
 pub(super) struct CardPlanCache {
-    /// The theme's epoch, the extensions' data epoch, the hidden parts'
-    /// epoch, the scheme and the card geometry.
+    /// The theme's epoch, the extensions' global data epoch, the hidden
+    /// parts' epoch, the scheme and the card geometry.
     key: Option<(u64, u64, u64, BaseScheme, u32, u32, bool, u32)>,
+    /// The extensions' game data epoch the games were read at.
+    game_epoch: u64,
     drawn: Option<Drawn>,
     tree: Option<Arc<LayoutTree>>,
     flag_mask: u8,
-    plans: HashMap<u8, Arc<CardPlan>>,
+    /// `Some` when the layout reads extension data: covers then read their game's.
+    ext: Option<CardExt>,
+    plans: HashMap<(u8, u16), Arc<CardPlan>>,
+    games: HashMap<String, GameCard>,
+    #[cfg(test)]
+    counts: CardPlanCounts,
 }
 
 impl CardPlanCache {
@@ -79,7 +137,9 @@ impl CardPlanCache {
         self.drawn = None;
         self.tree = None;
         self.flag_mask = 0;
+        self.ext = None;
         self.plans.clear();
+        self.games.clear();
     }
 
     pub fn sync(&mut self, card_w: f32, vw: f32, grid: bool, tile: f32) -> bool {
@@ -89,30 +149,51 @@ impl CardPlanCache {
             }
             return false;
         };
-        // Cards share one plan, so they read only the extensions' global values.
-        let key = (
-            theme::pack::epoch(),
-            crate::services::extensions::global_epoch(),
-            crate::ui::hidden_parts::epoch(),
-            drawn.scheme,
-            card_w.to_bits(),
-            vw.to_bits(),
-            grid,
-            tile.to_bits(),
-        );
-        if self.key != Some(key) {
-            self.key = Some(key);
-            self.flag_mask = tree.card_flag_mask();
-            self.drawn = Some(drawn);
-            self.tree = Some(tree);
-            self.plans.clear();
-        }
+        let (global_epoch, game_epoch) = crate::services::extensions::scope_epochs();
+        let epochs = (theme::pack::epoch(), global_epoch, crate::ui::hidden_parts::epoch());
+        self.sync_with(drawn, tree, epochs, game_epoch, card_w, vw, grid, tile);
         true
     }
 
-    #[allow(clippy::too_many_arguments, reason = "card geometry and the four per-game layout flags")]
+    /// [`Self::sync`] with what it reads given: `epochs` are the theme's, the
+    /// extensions' global data's and the hidden parts'.
+    #[allow(clippy::too_many_arguments, reason = "the layout, its epochs and the card geometry")]
+    fn sync_with(
+        &mut self,
+        drawn: Drawn,
+        tree: Arc<LayoutTree>,
+        epochs: (u64, u64, u64),
+        game_epoch: u64,
+        card_w: f32,
+        vw: f32,
+        grid: bool,
+        tile: f32,
+    ) {
+        let key = (epochs.0, epochs.1, epochs.2, drawn.scheme, card_w.to_bits(), vw.to_bits(), grid, tile.to_bits());
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.flag_mask = tree.card_flag_mask();
+            // A layout that reads no extension data has one plan per flags, as
+            // before, and no game is looked up.
+            self.ext = tree.uses_ext_data().then(|| CardExt::of(&tree));
+            self.drawn = Some(drawn);
+            self.tree = Some(tree);
+            self.plans.clear();
+            self.games.clear();
+            self.game_epoch = game_epoch;
+        } else if self.game_epoch != game_epoch {
+            // A game's values changed: its data and signature are read again;
+            // the plans, made from signatures, stay.
+            self.game_epoch = game_epoch;
+            self.games.clear();
+        }
+    }
+
+    /// The plan of the cover of `game_key`, with what its texts and colours read.
+    #[allow(clippy::too_many_arguments, reason = "the game, the card geometry and the four per-game layout flags")]
     pub fn plan(
         &mut self,
+        game_key: &str,
         card_w: f32,
         vw: f32,
         grid: bool,
@@ -122,21 +203,77 @@ impl CardPlanCache {
         playing: bool,
         favourite: bool,
     ) -> Option<(Drawn, Arc<CardPlan>)> {
-        let drawn = self.drawn.as_ref()?.clone();
-        let raw_flags = (u8::from(selected)) | (u8::from(installed) << 1) | (u8::from(playing) << 2) | (u8::from(favourite) << 3);
+        let flags = (u8::from(selected)) | (u8::from(installed) << 1) | (u8::from(playing) << 2) | (u8::from(favourite) << 3);
+        self.plan_with(game_key, card_w, vw, grid, fallback_radius, flags, &crate::services::extensions::game_theme_data)
+    }
+
+    /// [`Self::plan`] with the card flags as bits and `game_data` giving a
+    /// game's extension data from the global data.
+    #[allow(clippy::too_many_arguments, reason = "the game, the card geometry and the per-game layout flags")]
+    fn plan_with(
+        &mut self,
+        game_key: &str,
+        card_w: f32,
+        vw: f32,
+        grid: bool,
+        fallback_radius: f32,
+        raw_flags: u8,
+        game_data: &dyn Fn(&Arc<ExtThemeData>, &str) -> Arc<ExtThemeData>,
+    ) -> Option<(Drawn, Arc<CardPlan>)> {
+        let drawn = self.drawn.as_ref()?;
         let flags = raw_flags & self.flag_mask;
-        if let Some(plan) = self.plans.get(&flags) {
-            return Some((drawn, plan.clone()));
+        let Some(ext) = &self.ext else {
+            let plan = self.build(flags, 0, card_w, vw, grid, fallback_radius)?;
+            return Some((self.drawn.as_ref()?.clone(), plan));
+        };
+        // A steady frame: one lookup.
+        if let Some(g) = self.games.get(game_key).filter(|g| g.flags == flags) {
+            return Some((Drawn { ext: g.data.clone(), ..drawn.clone() }, g.plan.clone()));
         }
+        let (data, sig) = match self.games.get(game_key) {
+            Some(g) if (g.flags ^ flags) & ext.cond_flags == 0 => (g.data.clone(), g.sig),
+            known => {
+                let data = match known {
+                    Some(g) => g.data.clone(),
+                    None => {
+                        #[cfg(test)]
+                        {
+                            self.counts.games += 1;
+                        }
+                        drawn.ext.as_ref().map(|global| game_data(global, game_key))
+                    }
+                };
+                let ctx = card_ctx(drawn, vw, grid, flags).with_ext(data.as_deref());
+                let sig = heronite_themes::layout::ext_signature(&ext.conds, &ctx);
+                #[cfg(test)]
+                {
+                    self.counts.signatures += 1;
+                }
+                (data, sig)
+            }
+        };
+        let plan = self.build(flags, sig, card_w, vw, grid, fallback_radius)?;
+        if self.games.len() >= MAX_CARD_GAMES && !self.games.contains_key(game_key) {
+            self.games.clear();
+        }
+        self.games.insert(game_key.to_owned(), GameCard { data: data.clone(), flags, sig, plan: plan.clone() });
+        Some((Drawn { ext: data, ..self.drawn.as_ref()?.clone() }, plan))
+    }
+
+    /// The plan for `flags` and the signature `sig`, built when there is none.
+    fn build(&mut self, flags: u8, sig: u16, card_w: f32, vw: f32, grid: bool, fallback_radius: f32) -> Option<Arc<CardPlan>> {
+        if let Some(plan) = self.plans.get(&(flags, sig)) {
+            return Some(plan.clone());
+        }
+        let drawn = self.drawn.as_ref()?;
         let tree = self.tree.as_ref()?;
-        let mut ctx = drawn.eval_ctx();
-        ctx.window_width = vw;
-        ctx.is_grid = grid;
-        ctx.game_selected = (flags & (1 << 0)) != 0;
-        ctx.game_installed = (flags & (1 << 1)) != 0;
-        ctx.game_playing = (flags & (1 << 2)) != 0;
-        ctx.game_favourite = (flags & (1 << 3)) != 0;
-        let root = tree.evaluate(&ctx);
+        // The extensions' global values; the conditions on them that a cover
+        // reads for its game are the signature's.
+        let ctx = card_ctx(drawn, vw, grid, flags);
+        let root = match &self.ext {
+            Some(ext) => tree.evaluate_with_signature(&ctx, &ext.conds, sig),
+            None => tree.evaluate(&ctx),
+        };
         let no_tabs = HashMap::new();
         let mut contents = collect(&root, LayoutTarget::Card, &no_tabs);
         // A hidden part is not built (and the status dot not looked up).
@@ -152,9 +289,29 @@ impl CardPlanCache {
         let cover_corners = cover_corners_of(&root, &drawn.theme, fallback_radius);
         let has_status_dot = contents.has("card.status_dot");
         let plan = Arc::new(CardPlan { root, contents, slots, radius, cover_corners, has_status_dot });
-        self.plans.insert(flags, plan.clone());
-        Some((drawn, plan))
+        if self.plans.len() >= MAX_CARD_PLANS {
+            self.plans.clear();
+        }
+        self.plans.insert((flags, sig), plan.clone());
+        #[cfg(test)]
+        {
+            self.counts.plans += 1;
+        }
+        Some(plan)
     }
+}
+
+/// What a card's `<when>` reads for the (masked) card `flags`, with the
+/// extensions' global values.
+fn card_ctx(drawn: &Drawn, vw: f32, grid: bool, flags: u8) -> EvalCtx<'_> {
+    let mut ctx = drawn.eval_ctx();
+    ctx.window_width = vw;
+    ctx.is_grid = grid;
+    ctx.game_selected = (flags & (1 << 0)) != 0;
+    ctx.game_installed = (flags & (1 << 1)) != 0;
+    ctx.game_playing = (flags & (1 << 2)) != 0;
+    ctx.game_favourite = (flags & (1 << 3)) != 0;
+    ctx
 }
 
 fn card_radius(theme: &ResolvedTheme, rad: RadiusExpr, tile: f32) -> f32 {
@@ -1408,11 +1565,16 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
+    use std::sync::Arc;
 
-    use heronite_themes::layout::{parse_layout, EvalCtx, LayoutTarget};
+    use heronite_themes::layout::{parse_layout, EvalCtx, LayoutNode, LayoutTarget, LayoutTree};
+    use heronite_themes::{BaseScheme, ExtThemeData};
+    use serde_json::json;
 
-    use super::{builds_ext_widgets, collect, measure, tabs_key};
+    use super::{
+        builds_ext_widgets, collect, measure, tabs_key, CardPlan, CardPlanCache, CardPlanCounts, Drawn, MAX_CARD_GAMES, MAX_CARD_PLANS,
+    };
 
     #[test]
     fn only_the_game_page_and_the_drawer_leave_out_a_widget_they_did_not_build() {
@@ -1479,5 +1641,188 @@ mod tests {
         assert_eq!(m["library.panel"].w, 358.);
         assert_eq!(m["focus.panel"].w, 1260. - 360. - 10.);
         assert!(!m["focus.panel"].inline);
+    }
+    const CARD_THEME: &str = r##"
+id = "cards"
+name = "Cards"
+version = "1.0.0"
+api = 1
+kind = "desktop"
+author = "Tests"
+description = "For the tests."
+base = "dark"
+schemes = ["dark"]
+
+[palette.dark]
+page = "#101010"
+panel = "#202020"
+lift = "#303030"
+text = "#f0e0d0"
+muted = "#b0a090"
+accent = "#f2c464"
+"##;
+
+    /// A tier ribbon on extension `x`'s value, a flag on the installed one
+    /// and the game's hours in a text.
+    const EXT_CARD: &str = r#"<stack>
+        <widget id="card.cover"/>
+        <when expr="ext.x.tier == 'gold'"><panel bg="$ext.x.tint"><text value="GOLD"/></panel></when>
+        <when expr="game.installed"><text value="{ext.x.hours|hours}"/></when>
+      </stack>"#;
+
+    fn drawn_with(card_xml: &str, global: Option<ExtThemeData>) -> (Drawn, Arc<LayoutTree>) {
+        let files = vec![
+            (heronite_themes::package::MANIFEST.to_owned(), CARD_THEME.as_bytes().to_vec()),
+            ("layouts/card.xml".to_owned(), card_xml.as_bytes().to_vec()),
+        ];
+        let pkg = heronite_themes::package::assemble(files, "cardsha".into()).expect("the test theme reads");
+        let theme = Arc::new(heronite_themes::resolve(&pkg, &heronite_data::appearance::ThemeOptionsState::default(), None));
+        let vars = theme.scheme(BaseScheme::Dark).expect("a dark scheme").vars();
+        let tree = theme.layouts.get(LayoutTarget::Card).expect("a card layout").clone();
+        (Drawn { theme, vars, scheme: BaseScheme::Dark, ext: global.map(Arc::new) }, tree)
+    }
+
+    fn global_x(tier: Option<&str>) -> ExtThemeData {
+        ExtThemeData {
+            installed: Arc::new(BTreeSet::from(["x".to_owned()])),
+            global: Arc::new(tier.map(|t| BTreeMap::from([("x.tier".to_owned(), json!(t))])).unwrap_or_default()),
+            colors: Arc::new(BTreeMap::from([("x.tint".to_owned(), "#111111".to_owned())])),
+            ..ExtThemeData::default()
+        }
+    }
+
+    /// The games' own values, as the snapshot would give them.
+    type Values = HashMap<String, BTreeMap<String, serde_json::Value>>;
+
+    fn ask(cache: &mut CardPlanCache, values: &Values, key: &str, flags: u8) -> (Drawn, Arc<CardPlan>) {
+        let game_data = |global: &Arc<ExtThemeData>, key: &str| match values.get(key) {
+            Some(v) => Arc::new(global.with_game(v.clone(), BTreeMap::new())),
+            None => global.clone(),
+        };
+        cache.plan_with(key, 160., 1280., true, 8., flags, &game_data).expect("a plan")
+    }
+
+    fn synced(xml: &str, global: Option<ExtThemeData>, epochs: (u64, u64, u64), game_epoch: u64) -> CardPlanCache {
+        let mut cache = CardPlanCache::default();
+        let (drawn, tree) = drawn_with(xml, global);
+        cache.sync_with(drawn, tree, epochs, game_epoch, 160., 1280., true, 8.);
+        cache
+    }
+
+    fn texts(node: &LayoutNode) -> Vec<String> {
+        let mut out = Vec::new();
+        node.visit(&mut |n| {
+            if let LayoutNode::Text { value, .. } = n {
+                out.push(value.clone());
+            }
+        });
+        out
+    }
+
+    #[test]
+    fn a_card_without_extension_data_keeps_one_plan_per_flags_and_reads_no_game() {
+        let xml = r#"<stack><widget id="card.cover"/><when expr="game.installed"><text value="IN"/></when></stack>"#;
+        let mut cache = synced(xml, Some(global_x(Some("gold"))), (1, 1, 1), 1);
+        assert!(cache.ext.is_none());
+        let none = |_: &Arc<ExtThemeData>, _: &str| -> Arc<ExtThemeData> { panic!("a game's data is not read") };
+        for i in 0..100 {
+            let (drawn, _) = cache.plan_with(&format!("g{i}"), 160., 1280., true, 8., (i % 2) << 1, &none).unwrap();
+            assert!(drawn.ext.as_ref().is_some_and(|d| d.game.is_empty()), "the global data, as before");
+        }
+        assert_eq!(cache.counts, CardPlanCounts { plans: 2, games: 0, signatures: 0 });
+        assert!(cache.games.is_empty());
+    }
+
+    #[test]
+    fn covers_share_plans_by_flags_and_signature_and_a_steady_frame_recomputes_nothing() {
+        // 300 games in 2 signatures (gold or not) and 2 flag combinations.
+        let mut values = Values::new();
+        for i in 0..300 {
+            let mut v = BTreeMap::from([("x.hours".to_owned(), json!(i))]);
+            match i % 3 {
+                0 => v.insert("x.tier".to_owned(), json!("gold")),
+                1 => v.insert("x.tier".to_owned(), json!("silver")),
+                _ => None,
+            };
+            values.insert(format!("g{i}"), v);
+        }
+        let mut cache = synced(EXT_CARD, Some(global_x(None)), (1, 1, 1), 1);
+        let flags = |i: usize| u8::from(i.is_multiple_of(2)) << 1;
+        for i in 0..300 {
+            let (drawn, plan) = ask(&mut cache, &values, &format!("g{i}"), flags(i));
+            assert_eq!(texts(&plan.root).contains(&"GOLD".to_owned()), i % 3 == 0, "g{i}");
+            assert_eq!(drawn.ext.as_ref().and_then(|d| d.get("x", "hours")), Some(&json!(i)), "its own text value");
+        }
+        assert_eq!(cache.counts, CardPlanCounts { plans: 4, games: 300, signatures: 300 }, "at most M x flag combinations");
+        for _ in 0..3 {
+            for i in 0..300 {
+                ask(&mut cache, &values, &format!("g{i}"), flags(i));
+            }
+        }
+        assert_eq!(cache.counts, CardPlanCounts { plans: 4, games: 300, signatures: 300 }, "again: nothing built or read");
+        let (a, b) = (ask(&mut cache, &values, "g0", 2).1, ask(&mut cache, &values, "g6", 2).1);
+        assert!(Arc::ptr_eq(&a, &b), "one plan for the same flags and signature");
+
+        // A flag the extension conditions do not read picks another plan but
+        // asks for no signature.
+        ask(&mut cache, &values, "g0", 0);
+        assert_eq!(cache.counts.signatures, 300);
+    }
+
+    #[test]
+    fn a_games_value_wins_over_a_global_one_on_its_cover() {
+        let values = Values::from([("g".to_owned(), BTreeMap::from([("x.tier".to_owned(), json!("silver"))]))]);
+        let mut cache = synced(EXT_CARD, Some(global_x(Some("gold"))), (1, 1, 1), 1);
+        let (drawn, plan) = ask(&mut cache, &values, "g", 0);
+        assert!(!texts(&plan.root).contains(&"GOLD".to_owned()), "its silver over the global gold");
+        assert_eq!(drawn.ext.as_ref().and_then(|d| d.get("x", "tier")), Some(&json!("silver")));
+        let (drawn, plan) = ask(&mut cache, &values, "other", 0);
+        assert!(texts(&plan.root).contains(&"GOLD".to_owned()), "a game with none reads the global one");
+        assert_eq!(drawn.ext.as_ref().and_then(|d| d.get("x", "tier")), Some(&json!("gold")));
+
+        let mut cache = synced(EXT_CARD, Some(global_x(Some("gold"))), (1, 1, 1), 1);
+        let game_data = |global: &Arc<ExtThemeData>, _: &str| {
+            Arc::new(global.with_game(BTreeMap::new(), BTreeMap::from([("x.tint".to_owned(), "#222222".to_owned())])))
+        };
+        let (drawn, _) = cache.plan_with("g", 160., 1280., true, 8., 0, &game_data).unwrap();
+        let tint = drawn.ext.as_ref().and_then(|d| d.get_color("x", "tint")).unwrap();
+        assert_eq!((tint.r, tint.g, tint.b), (0x22, 0x22, 0x22), "its own colour over the global one");
+    }
+
+    #[test]
+    fn a_change_of_the_games_values_drops_the_games_and_keeps_the_plans() {
+        let values = Values::from([("g".to_owned(), BTreeMap::from([("x.tier".to_owned(), json!("gold"))]))]);
+        let mut cache = synced(EXT_CARD, Some(global_x(None)), (1, 1, 1), 1);
+        ask(&mut cache, &values, "g", 0);
+        assert_eq!(cache.counts, CardPlanCounts { plans: 1, games: 1, signatures: 1 });
+        let (drawn, tree) = drawn_with(EXT_CARD, Some(global_x(None)));
+        cache.sync_with(drawn.clone(), tree.clone(), (1, 1, 1), 1, 160., 1280., true, 8.);
+        ask(&mut cache, &values, "g", 0);
+        assert_eq!(cache.counts.games, 1, "the same epochs: kept");
+        cache.sync_with(drawn.clone(), tree.clone(), (1, 1, 1), 2, 160., 1280., true, 8.);
+        ask(&mut cache, &values, "g", 0);
+        assert_eq!(cache.counts, CardPlanCounts { plans: 1, games: 2, signatures: 2 }, "read again; its plan kept");
+        cache.sync_with(drawn, tree, (1, 2, 1), 2, 160., 1280., true, 8.);
+        ask(&mut cache, &values, "g", 0);
+        assert_eq!(cache.counts, CardPlanCounts { plans: 2, games: 3, signatures: 3 }, "a global change: everything again");
+    }
+
+    #[test]
+    fn the_plans_and_the_games_kept_are_bounded() {
+        // 8 conditions: up to 256 signatures.
+        let whens: String = (0..8).map(|b| format!(r#"<when expr="ext.x.b{b}"><text value="{b}"/></when>"#)).collect();
+        let xml = format!(r#"<stack><widget id="card.cover"/>{whens}</stack>"#);
+        let mut values = Values::new();
+        for i in 0..(MAX_CARD_GAMES + 200) {
+            values.insert(format!("g{i}"), (0..8).map(|b| (format!("x.b{b}"), json!(i & (1 << b) != 0))).collect());
+        }
+        let mut cache = synced(&xml, Some(global_x(None)), (1, 1, 1), 1);
+        for i in 0..(MAX_CARD_GAMES + 200) {
+            ask(&mut cache, &values, &format!("g{i}"), 0);
+            assert!(cache.plans.len() <= MAX_CARD_PLANS);
+            assert!(cache.games.len() <= MAX_CARD_GAMES);
+        }
+        let (_, plan) = ask(&mut cache, &values, "g5", 0);
+        assert_eq!(texts(&plan.root), ["0", "2"], "a plan made again after a drop is the same");
     }
 }

@@ -143,7 +143,8 @@ impl CollectionView {
                 // "Whole cover": the row's covers of a family share a height.
                 let shelf =
                     whole_cover::on().then(|| whole_cover::Shelf::of(arts.iter().map(|a| a.0.as_ref()), self.card_w, self.cover_h()));
-                // The desktop theme's card plan, cached per (theme, width, flags).
+                // The desktop theme's card plan, cached per (theme, width, flags and, for a
+                // layout that reads extension data, the game's signature).
                 let vw = f32::from(crate::ui::content_size(window).width);
                 let has_theme_card = self.theme_card_cache.sync(self.card_w, vw, self.ui.grid_view, card_look().radius);
                 for (c, (cover, no_art)) in cards.into_iter().zip(arts) {
@@ -213,7 +214,7 @@ impl CollectionView {
             scale,
         };
         let el = match theme_vw.and_then(|vw| {
-            self.theme_card_cache.plan(self.card_w, vw, self.ui.grid_view, look.radius, selected, c.installed, c.playing, c.favourite)
+            self.theme_card_cache.plan(&key, self.card_w, vw, self.ui.grid_view, look.radius, selected, c.installed, c.playing, c.favourite)
         }) {
             Some((drawn, plan)) => {
                 let status = if plan.has_status_dot { self.card_status_colour(&key) } else { None };

@@ -91,6 +91,11 @@ impl ExtSnapshot {
         out
     }
 
+    /// Returns only `game_key`'s own hex colours keyed by `"<ext>.<key>"` (a range lookup; the global ones are [`Self::colors`]).
+    pub fn game_colors_for(&self, game_key: &str) -> BTreeMap<String, String> {
+        of_game(&self.game_colors, game_key).map(|(k, hex)| (k.to_owned(), hex.clone())).collect()
+    }
+
     /// Looks up a global value `"<ext>.<key>"`.
     pub fn get_global(&self, ext_id: &str, key: &str) -> Option<&Value> {
         self.global.get(&format!("{ext_id}.{key}"))
@@ -307,6 +312,12 @@ impl ExtDataStore {
     /// The epoch of the last change to global values and colours ([`ExtSnapshot::global_epoch`]).
     pub fn global_epoch(&self) -> u64 {
         self.inner.read().current.global_epoch
+    }
+
+    /// The epochs of the last change to global values and to game values ([`ExtSnapshot::global_epoch`], [`ExtSnapshot::game_epoch`]), read at once.
+    pub fn scope_epochs(&self) -> (u64, u64) {
+        let guard = self.inner.read();
+        (guard.current.global_epoch, guard.current.game_epoch)
     }
 
     /// Registers an extension's manifest schema and marks it installed in the snapshot.
@@ -812,6 +823,10 @@ tone = "accent"
         assert_eq!(snap.colors_for(Some("sideload_a")).get("capability-test.tint").map(String::as_str), Some("#112233"));
         assert_eq!(snap.colors_for(Some("sideload_b")).get("capability-test.tint"), None);
         assert_eq!(snap.colors_for(Some("sideload_b")).get("capability-test.accent").map(String::as_str), Some("#ff5a36"));
+        let own = snap.game_colors_for("sideload_a");
+        assert_eq!((own.len(), own.get("capability-test.tint").map(String::as_str)), (1, Some("#112233")), "its own colours only");
+        assert!(snap.game_colors_for("sideload_b").is_empty());
+        assert_eq!(s.scope_epochs(), (snap.global_epoch, snap.game_epoch));
     }
 
     #[test]

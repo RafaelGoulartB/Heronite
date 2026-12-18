@@ -188,6 +188,15 @@ impl ColorExpr {
         }
     }
 
+    /// Whether it reads an extension's colour (`$ext.*`, a gradient's stops included).
+    pub fn reads_ext(&self) -> bool {
+        match self {
+            Self::Ext { .. } => true,
+            Self::Gradient { stops, .. } => stops.iter().any(Self::reads_ext),
+            _ => false,
+        }
+    }
+
     pub fn resolve(&self, vars: &ColorVars) -> Paint {
         self.resolve_with_ext(vars, None)
     }
@@ -432,6 +441,27 @@ impl WhenExpr {
                 b.visit_vars(f);
             }
         }
+    }
+
+    /// Whether it reads an extension's state (`ext.<id>.*`).
+    pub fn reads_ext(&self) -> bool {
+        let mut reads = false;
+        self.visit_vars(&mut |v| reads |= matches!(v, WhenVar::Ext { .. }));
+        reads
+    }
+
+    /// Bitmask of the card flags it reads: `game.selected` (bit 0),
+    /// `game.installed` (1), `game.playing` (2), `game.favourite` (3).
+    pub fn card_flags(&self) -> u8 {
+        let mut mask = 0u8;
+        self.visit_vars(&mut |v| match v {
+            WhenVar::GameSelected => mask |= 1 << 0,
+            WhenVar::GameInstalled => mask |= 1 << 1,
+            WhenVar::GamePlaying => mask |= 1 << 2,
+            WhenVar::GameFavourite => mask |= 1 << 3,
+            _ => {}
+        });
+        mask
     }
 }
 

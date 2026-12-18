@@ -372,9 +372,33 @@ is installed and turned on. `ext.<extension id>.<key>` reads one of its values
 ```
 
 On the game page, the drawer and the window, a value of the game shown wins
-over a value of the same name for every game. In `card.xml` all covers share
-one layout, so only the values for every game are read there; the badges an
-extension puts on covers are the `card.ext_badges` widget.
+over a value of the same name for every game. In `card.xml`, each cover reads
+the values of its own game the same way. A ribbon for the gold tier, the
+game's hours and a colour of the extension:
+
+```xml
+<stack>
+  <widget id="card.cover"/>
+  <when expr="ext.x.tier == 'gold'">
+    <panel top="8" left="8" padding="4" radius="4" bg="$ext.x.tier_color">
+      <text value="GOLD" size="11" weight="bold"/>
+    </panel>
+  </when>
+  <text value="{ext.x.hours|hours}" bottom="8" right="8" color="$ext.x.tier_color"/>
+</stack>
+```
+
+A cover whose game has no value shows nothing for it: the condition is
+false and the text is empty. The badges an extension puts on covers are the
+`card.ext_badges` widget.
+
+Each condition on `ext.` values in `card.xml` is read for every game the
+library shows. Keep them few: a cover reads its game's values in the first 16
+only, and the ones after them read only the values for every game (`theme
+check` warns). Texts and colours cost nothing more.
+
+On Heronite 2.2 and older, a cover reads only the values for every game: such
+a condition is false there and such a text empty.
 
 **Colours.** `$ext.<extension id>.<key>` is a colour the extension publishes,
 with a transparency after a slash as for your own (`$ext.aniki.accent/40`).
