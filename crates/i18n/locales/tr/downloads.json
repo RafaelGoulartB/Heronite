@@ -75,6 +75,7 @@
   "{store}'s server could not be reached: {reason}": "{store} sunucusuna ulaşılamadı: {reason}",
   "Not enough free space: {needed} needed, {free} free": "Yeterli boş alan yok: {needed} gerekli, {free} boş",
   "The server stopped sending after {got} of {expected}": "Sunucu {expected} içinden {got} sonra göndermeyi bıraktı",
+  "{store}'s server stopped sending: nothing came for {seconds} seconds": "{store} sunucusu göndermeyi bıraktı: {seconds} saniye boyunca hiçbir şey gelmedi",
   "The downloaded file is not the one {store} described (its SHA-256 differs), so it was deleted": "İndirilen dosya {store} tarafından tanımlanan dosya değil (SHA-256 farklı), bu yüzden silindi",
   "The ROM could not be written: {reason}": "ROM yazılamadı: {reason}",
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "Uzantılar bu oturum için kapalı: {store} oyununu kaldırmak için yeniden açın",

@@ -75,6 +75,7 @@
   "{store}'s server could not be reached: {reason}": "无法连接 {store} 的服务器：{reason}",
   "Not enough free space: {needed} needed, {free} free": "可用空间不足：需要 {needed}，可用 {free}",
   "The server stopped sending after {got} of {expected}": "服务器在发送 {got}/{expected} 后停止",
+  "{store}'s server stopped sending: nothing came for {seconds} seconds": "{store} 的服务器停止发送：{seconds} 秒内没有收到任何数据",
   "The downloaded file is not the one {store} described (its SHA-256 differs), so it was deleted": "下载的文件不是 {store} 所描述的文件（SHA-256 不同），已将其删除",
   "The ROM could not be written: {reason}": "无法写入 ROM：{reason}",
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "本次运行已关闭扩展：重新开启后才能卸载 {store} 的游戏",

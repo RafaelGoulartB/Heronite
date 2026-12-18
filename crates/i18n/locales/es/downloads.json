@@ -75,6 +75,7 @@
   "{store}'s server could not be reached: {reason}": "No se pudo contactar con el servidor de {store}: {reason}",
   "Not enough free space: {needed} needed, {free} free": "No hay suficiente espacio libre: se necesitan {needed}, hay {free} libres",
   "The server stopped sending after {got} of {expected}": "El servidor dejó de enviar tras {got} de {expected}",
+  "{store}'s server stopped sending: nothing came for {seconds} seconds": "El servidor de {store} dejó de enviar: no llegó nada en {seconds} segundos",
   "The downloaded file is not the one {store} described (its SHA-256 differs), so it was deleted": "El archivo descargado no es el que describió {store} (su SHA-256 es distinto), así que se eliminó",
   "The ROM could not be written: {reason}": "No se pudo escribir la ROM: {reason}",
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "Las extensiones están desactivadas en esta ejecución: vuelve a activarlas para desinstalar un juego de {store}",

@@ -26,6 +26,8 @@ enum Answer {
     Short(usize, Vec<u8>),
     /// The body with no length: it ends when the connection closes.
     Unsized(Vec<u8>),
+    /// Announces `length` bytes, sends `body`, then sends nothing more and keeps the connection open for a while.
+    Stall(usize, Vec<u8>),
     Redirect(String),
     Status(u16),
 }
@@ -78,6 +80,11 @@ impl Server {
                             Ok(())
                         }
                         Answer::Short(length, body) => stream.write_all(ok(length).as_bytes()).and_then(|()| stream.write_all(&body)),
+                        Answer::Stall(length, body) => {
+                            let sent = stream.write_all(ok(length).as_bytes()).and_then(|()| stream.write_all(&body));
+                            std::thread::sleep(std::time::Duration::from_secs(10));
+                            sent
+                        }
                         Answer::Unsized(body) => {
                             stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").and_then(|()| stream.write_all(&body))
                         }
@@ -349,6 +356,79 @@ fn a_cancel_mid_download_removes_the_part() {
     assert_eq!(err, DownloadError::Cancelled);
     assert!(saw_part, "it was writing");
     assert!(rig.files().is_empty());
+}
+
+/// A body that gives `first`, then blocks in its next read until the test drops the sender it was given with.
+struct Quiet {
+    first: Option<Vec<u8>>,
+    until: std::sync::mpsc::Receiver<()>,
+}
+
+impl Read for Quiet {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(first) = self.first.take() {
+            buf[..first.len()].copy_from_slice(&first);
+            return Ok(first.len());
+        }
+        let _ = self.until.recv();
+        Ok(0)
+    }
+}
+
+fn quiet_stream(first: &[u8], length: Option<u64>) -> (HttpStream, std::sync::mpsc::Sender<()>) {
+    let (hold, until) = std::sync::mpsc::channel();
+    let body = Quiet { first: Some(first.to_vec()), until };
+    (HttpStream { status: 200, length, url: "http://store.test/rom".into(), body: Box::new(body) }, hold)
+}
+
+#[test]
+fn a_server_that_stops_sending_fails_the_download_in_time_and_leaves_no_part() {
+    let rig = Rig::new(&[]);
+    let (stream, _hold) = quiet_stream(b"the first bytes", Some(1_000_000));
+    let started = Instant::now();
+    let mut reports = Vec::new();
+    let err = write_file(stream, &rig.roms().join("a.sfc"), Some(1_000_000), None, &Cancel::new(), Duration::from_millis(400), &mut |p| {
+        reports.push(p.done)
+    })
+    .unwrap_err();
+    assert_eq!(err, DownloadError::Stalled { secs: 0 });
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(400) && took < Duration::from_secs(3), "{took:?}");
+    assert!(rig.files().is_empty(), "{:?}", rig.files());
+}
+
+#[test]
+fn a_cancel_takes_effect_while_a_read_waits_for_the_server() {
+    let rig = Rig::new(&[]);
+    let (stream, _hold) = quiet_stream(b"the first bytes", None);
+    let cancel = Cancel::new();
+    let asks = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        asks.request();
+    });
+    let started = Instant::now();
+    let err = write_file(stream, &rig.roms().join("a.sfc"), None, None, &cancel, STALL_TIMEOUT, &mut |_| {}).unwrap_err();
+    assert_eq!(err, DownloadError::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+    assert!(rig.files().is_empty(), "{:?}", rig.files());
+}
+
+#[test]
+fn a_cancel_stops_a_download_whose_server_went_quiet() {
+    let server = Server::start(vec![("/rom", Answer::Stall(1_000_000, rom_bytes(10_000)))]);
+    let rig = Rig::new(&[("store.test", &server)]);
+    let cancel = Cancel::new();
+    let asks = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        asks.request();
+    });
+    let started = Instant::now();
+    let err = download_rom(&rig.target(), &plan("http://store.test/rom", None, None), &rig.rw, "a.sfc", &cancel, &mut |_| {}).unwrap_err();
+    assert_eq!(err, DownloadError::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    assert!(rig.files().is_empty(), "{:?}", rig.files());
 }
 
 #[test]

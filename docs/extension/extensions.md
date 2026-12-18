@@ -2293,9 +2293,9 @@ it starts again from the beginning. When it is done the game is installed,
 Play starts it with the emulator, and extensions get `game.installed`. A
 download that fails says why on the Downloads page and in the header, as
 other installs do: the store is off or removed, its secret is not set, the
-server answered an error, the address is not allowed, the folder was
-granted read-only, there is not enough space, the file differs from
-`sha256`. Nothing is sent while the extension is off, stopped or removed,
+server answered an error or sent nothing for a minute, the address is not
+allowed, the folder was granted read-only, there is not enough space, the
+file differs from `sha256`. Nothing is sent while the extension is off, stopped or removed,
 or while its secret is missing.
 
 Uninstall on such a game deletes the one ROM file (never a link, never

@@ -75,6 +75,7 @@
   "{store}'s server could not be reached: {reason}": "Не удалось связаться с сервером {store}: {reason}",
   "Not enough free space: {needed} needed, {free} free": "Недостаточно свободного места: нужно {needed}, свободно {free}",
   "The server stopped sending after {got} of {expected}": "Сервер перестал отправлять данные после {got} из {expected}",
+  "{store}'s server stopped sending: nothing came for {seconds} seconds": "Сервер {store} перестал отправлять данные: за {seconds} с ничего не пришло",
   "The downloaded file is not the one {store} described (its SHA-256 differs), so it was deleted": "Загруженный файл не совпадает с описанным {store} (SHA-256 отличается), поэтому он удалён",
   "The ROM could not be written: {reason}": "Не удалось записать ROM: {reason}",
   "Extensions are off for this run: turn them back on to uninstall a game of {store}": "Расширения отключены на этот сеанс: включите их снова, чтобы удалить игру из {store}",

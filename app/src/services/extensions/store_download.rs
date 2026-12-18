@@ -251,6 +251,9 @@ fn why(e: &DownloadError, store: &str) -> String {
             got = file_size(*got as f64),
             expected = file_size(*expected as f64)
         ),
+        DownloadError::Stalled { secs } => {
+            tr!("{store}'s server stopped sending: nothing came for {seconds} seconds", store, seconds = secs)
+        }
         DownloadError::Checksum => {
             tr!("The downloaded file is not the one {store} described (its SHA-256 differs), so it was deleted", store)
         }

@@ -11,6 +11,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use heronite_data::proc::Cancel;
@@ -28,6 +29,14 @@ use crate::store_sync::{check_cover_fields, check_download_fields, DownloadAuth,
 /// How often the progress is reported, at most.
 const REPORT_EVERY: Duration = Duration::from_millis(250);
 const CHUNK: usize = 256 * 1024;
+/// A download whose server sends nothing for this long fails: a connection
+/// that went quiet (a server asleep, a peer gone) may never end on its own,
+/// and the queue's one worker would wait for it.
+const STALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// How often a download that waits for its server sees whether it was cancelled.
+const CANCEL_POLL: Duration = Duration::from_millis(250);
+/// Chunks read ahead of the writes.
+const READ_AHEAD: usize = 4;
 
 /// What a download of one extension uses of it: its manifest, grants, folders,
 /// brokers and secrets ([`Self::of`] an extension that runs).
@@ -84,6 +93,8 @@ pub enum DownloadError {
     NoSpace { needed: u64, free: u64 },
     /// The server closed the connection before the length it announced.
     Incomplete { got: u64, expected: u64 },
+    /// The server sent nothing for `secs` seconds.
+    Stalled { secs: u64 },
     /// The file is not the one the plan's `sha256` names.
     Checksum,
     /// Writing the file failed.
@@ -141,7 +152,7 @@ pub fn download_rom(
         }
     }
     make_parent(t, &handle, rom_path, &dest)?;
-    write_file(stream, &dest, total, sha256.as_deref(), cancel, progress)?;
+    write_file(stream, &dest, total, sha256.as_deref(), cancel, STALL_TIMEOUT, progress)?;
     Ok(dest)
 }
 
@@ -387,12 +398,39 @@ fn create_part(part: &Path) -> io::Result<fs::File> {
     opts.open(part)
 }
 
+/// Reads `body` on a thread of its own, in chunks, into a channel that holds
+/// [`READ_AHEAD`] of them; an empty chunk is the end. A read that blocks
+/// (ureq has no timeout between two reads) then holds only that thread,
+/// which never touches the file: the download sees its cancel and a server
+/// that went quiet meanwhile. The thread ends at its next read once nobody
+/// waits for it.
+fn read_ahead(mut body: Box<dyn Read + Send>) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
+    let (tx, rx) = sync_channel(READ_AHEAD);
+    std::thread::Builder::new().name("ext-rom-download".into()).spawn(move || loop {
+        let mut buf = vec![0u8; CHUNK];
+        let chunk = match body.read(&mut buf) {
+            Ok(n) => {
+                buf.truncate(n);
+                Ok(buf)
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => Err(e),
+        };
+        let last = !chunk.as_ref().is_ok_and(|c| !c.is_empty());
+        if tx.send(chunk).is_err() || last {
+            return;
+        }
+    })?;
+    Ok(rx)
+}
+
 fn write_file(
-    mut stream: HttpStream,
+    stream: HttpStream,
     dest: &Path,
     total: Option<u64>,
     sha256: Option<&str>,
     cancel: &Cancel,
+    stall: Duration,
     progress: &mut dyn FnMut(DownloadProgress),
 ) -> Result<(), DownloadError> {
     let disk = |e: io::Error| DownloadError::Disk(e.to_string());
@@ -402,39 +440,46 @@ fn write_file(
     let mut file = create_part(&part).map_err(disk)?;
     let mut guard = PartGuard(Some(part.clone()));
     let mut hasher = sha256.map(|_| Sha256::new());
-    let mut buf = vec![0u8; CHUNK];
+    let HttpStream { length, url, body, .. } = stream;
+    let chunks = read_ahead(body).map_err(disk)?;
     let started = Instant::now();
     let mut last = started;
+    let mut heard = started;
     let mut done = 0u64;
     progress(DownloadProgress { done, total, elapsed: Duration::ZERO });
     loop {
         if cancel.is_requested() {
             return Err(DownloadError::Cancelled);
         }
-        let n = match stream.body.read(&mut buf) {
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => {
-                return Err(match stream.length {
+        let chunk = match chunks.recv_timeout(CANCEL_POLL) {
+            Ok(Ok(chunk)) => chunk,
+            Ok(Err(e)) => {
+                return Err(match length {
                     Some(expected) if e.kind() == io::ErrorKind::UnexpectedEof => DownloadError::Incomplete { got: done, expected },
-                    _ => DownloadError::Network(scrub(&format!("{}: {e}", stream.url))),
+                    _ => DownloadError::Network(scrub(&format!("{url}: {e}"))),
                 });
             }
+            Err(RecvTimeoutError::Timeout) if heard.elapsed() >= stall => {
+                return Err(DownloadError::Stalled { secs: stall.as_secs() });
+            }
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return Err(DownloadError::Network(format!("{url}: the download stopped"))),
         };
-        if n == 0 {
+        if chunk.is_empty() {
             break;
         }
-        file.write_all(&buf[..n]).map_err(disk)?;
+        heard = Instant::now();
+        file.write_all(&chunk).map_err(disk)?;
         if let Some(h) = hasher.as_mut() {
-            h.update(&buf[..n]);
+            h.update(&chunk);
         }
-        done += n as u64;
+        done += chunk.len() as u64;
         if last.elapsed() >= REPORT_EVERY {
             last = Instant::now();
             progress(DownloadProgress { done, total: total.map(|t| t.max(done)), elapsed: started.elapsed() });
         }
     }
-    if let Some(expected) = stream.length.filter(|len| done < *len) {
+    if let Some(expected) = length.filter(|len| done < *len) {
         return Err(DownloadError::Incomplete { got: done, expected });
     }
     if let (Some(h), Some(want)) = (hasher, sha256) {
