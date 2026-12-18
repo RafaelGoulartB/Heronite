@@ -419,6 +419,7 @@ impl AppLibraryHost {
                 platform_id: None,
                 launch: None,
                 emulated: false,
+                rom: None,
             }],
             ext_id,
             None,
@@ -464,6 +465,7 @@ impl AppLibraryHost {
             let folder = entry.install_path.clone().unwrap_or_default();
             let mut installed = entry.installed;
             let mut missing = None;
+            let mut missing_rom = None;
             let mut emulated_platform = None;
             if matches!(entry.launch, StoreLaunchKind::Emulator { .. }) {
                 let made = emulated_store_game(entry, &app_name, &store, &emulators, metas.games.get(&app_name), &not_played)?;
@@ -473,8 +475,9 @@ impl AppLibraryHost {
                         emulated.push(*made);
                         installed
                     }
-                    EmulatedStoreGame::Missing { why, installed } => {
+                    EmulatedStoreGame::Missing { why, installed, rom } => {
                         missing = Some(why);
+                        missing_rom = Some(rom);
                         installed
                     }
                 };
@@ -515,6 +518,7 @@ impl AppLibraryHost {
                 platform_id: emulated_platform.clone().unwrap_or_else(|| system.map(|p| p.id.to_owned())),
                 launch,
                 emulated: emulated_platform.is_some(),
+                rom: missing_rom,
             });
             if let Some(minutes) = entry.playtime_mins.filter(|m| *m > 0) {
                 times.push((app_name.clone(), entry.title.clone(), minutes));
@@ -644,6 +648,9 @@ struct OwnedGame {
     launch: Option<Value>,
     /// Started by one of the user's emulators: its overlay entry was written as an emulated game's.
     emulated: bool,
+    /// The ROM of an `emulator` game listed for an emulator or a profile the user does not have:
+    /// the game is installed while it is there.
+    rom: Option<heronite_data::models::LocalGameRom>,
 }
 
 /// `entry`'s install plan as the overlay keeps it, installed or not.
@@ -704,6 +711,7 @@ fn tag_owned(paths: &heronite_data::DataPaths, games: &[OwnedGame], ext_id: &str
                 }
                 if !g.emulated {
                     not_emulated(m);
+                    m.roms = g.rom.clone().map(|rom| vec![rom]);
                 }
             }
         }

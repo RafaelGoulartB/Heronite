@@ -20,8 +20,9 @@ pub const EXT_LAUNCH_KEY: &str = "extLaunch";
 pub(super) enum EmulatedStoreGame {
     /// Started by its emulator (`installed` while the ROM is in the folder).
     Ready { entry: Box<EmulatedEntry>, installed: bool },
-    /// The user has no such emulator or profile: listed, Play says what is missing.
-    Missing { why: NotPlayable, installed: bool },
+    /// The user has no such emulator or profile: listed, installed while its ROM (`rom`) is in the
+    /// folder, and Play says what is missing.
+    Missing { why: NotPlayable, installed: bool, rom: LocalGameRom },
 }
 
 /// The emulator entry `entry` (its ROM checked by the broker) as the library writes it: `existing`
@@ -39,9 +40,11 @@ pub(super) fn emulated_store_game(
     };
     let rom = rom_file.as_deref().ok_or_else(|| format!("game \"{}\": the ROM's place was not checked", entry.store_game_id))?;
     let installed = rom.exists();
+    let rom = LocalGameRom { name: None, path: rom.to_string_lossy().into_owned(), extra: Default::default() };
     let missing = |missing: &str, message: String| EmulatedStoreGame::Missing {
         why: NotPlayable { store_game_id: entry.store_game_id.clone(), missing: missing.into(), message },
         installed,
+        rom: rom.clone(),
     };
     let Some(emulator) = emulators.iter().find(|e| e.id == *emulator_id) else {
         return Ok(missing("emulator", format!("no emulator \"{emulator_id}\"")));
@@ -49,9 +52,8 @@ pub(super) fn emulated_store_game(
     let Some(profile) = chosen_profile(emulator, profile_id, existing) else {
         return Ok(missing("profile", format!("{} has no profile \"{profile_id}\"", emulator.name)));
     };
-    let roms = vec![LocalGameRom { name: None, path: rom.to_string_lossy().into_owned(), extra: Default::default() }];
     let source = format!("ext:{store}");
-    let game = EmulatedGame { app_name, title: entry.title.trim(), source: &source, roms, existing: existing.cloned() };
+    let game = EmulatedGame { app_name, title: entry.title.trim(), source: &source, roms: vec![rom], existing: existing.cloned() };
     let mut made = emulated_entry(emulator, profile, game, not_played);
     // A profile for no system in particular (a custom one): the store's says which.
     if made.meta.platform_id.as_deref().is_none_or(|p| p.is_empty() || p == "other") {
@@ -60,8 +62,8 @@ pub(super) fn emulated_store_game(
             made.platform_name = Some(p.name.to_owned());
         }
     }
-    let exe_known = made.game["is_installed"].as_bool().unwrap_or(false);
-    made.game["is_installed"] = json!(exe_known && installed);
+    // Installed while its ROM is there, whatever its emulator: Play says when that is not.
+    made.game["is_installed"] = json!(installed);
     if let Some(cover) = public_cover(entry) {
         made.game["art_square"] = json!(cover);
     }

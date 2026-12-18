@@ -2170,7 +2170,7 @@ syncs. An entry:
 | Key | |
 | --- | --- |
 | `storeGameId`, `title` | needed; the id is the store's own |
-| `installed` | `false` by default: the game is listed with Install in place of Play. Heronite checks again at start and when its window is active again: an `exec` game is installed while its program is there, an `emulator` game while its ROM (and its emulator) is there, whatever `installed` says; a `uri`, `steam` or `none` game stays as the last sync said |
+| `installed` | `false` by default: the game is listed with Install in place of Play. Heronite checks again at start and when its window is active again: an `exec` game is installed while its program is there, an `emulator` game while its ROM is there (Play says so when its emulator, a profile or the emulator's program is missing), whatever `installed` says; a `uri`, `steam` or `none` game stays as the last sync said |
 | `installPath` | its folder |
 | `playtimeMins` | the store's count. `playtime = "raise"` takes it when it is more than the library has; `"initial"` only for a game never played here |
 | `lastPlayed` | when the store last saw it played, RFC 3339 (`2026-11-07T12:00:00Z`; kept as `games.get` gives it, `2026-11-07T12:00:00.000Z`). Taken only when it is later than the library's date; a value that is not a date and time, or is more than a day ahead, fails the whole call |
@@ -2218,7 +2218,9 @@ game is listed with its `platform`, Play says "*title* is listed by *store
 name* and cannot be started from Heronite: there is no emulator *id*" (or
 "*emulator* has no profile *id*"), and the answer's `notPlayable` has
 `{ storeGameId, missing, message }`, `missing` being `"emulator"` or
-`"profile"`. The next sync that names one the user has makes it playable.
+`"profile"`. Such a game is installed while its ROM is there, as any
+`emulator` game: Install downloads it, Uninstall deletes it. The next sync
+that names one the user has makes it playable.
 
 Each sync writes the game again, as a ROM scan writes one it found again:
 its play time, status, notes, categories, the ROM the user selected, its

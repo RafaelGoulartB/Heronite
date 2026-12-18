@@ -99,12 +99,22 @@ fn next_install_state_with_mounts(
         } else {
             !executable.is_empty() && (probe.exists(&executable) || (game.is_installed && offline(&executable)))
         };
-        return InstallState { is_installed: exe_ok && roms_ok, executable: if exe_ok { executable } else { String::new() } };
+        // A store extension's game is installed while its ROM is there (its store downloaded it):
+        // Play says what else is missing, the emulator's program kept for it to name.
+        let store_rom = meta.source.starts_with("ext:");
+        let installed = roms_ok && (exe_ok || store_rom);
+        return InstallState { is_installed: installed, executable: if exe_ok || store_rom { executable } else { String::new() } };
     }
 
-    // A store extension's game Heronite does not start from a file (an address, a Steam game, one
-    // only listed): installed as its store's last sync said.
     if meta.source.starts_with("ext:") && !matches!(meta.launch_kind.as_str(), "executable" | "emulator") {
+        // Listed for an emulator or a profile the user does not have: installed while its ROM is there.
+        if meta.roms.as_ref().is_some_and(|r| !r.is_empty()) {
+            let roms_offline = game.is_installed && meta.roms.iter().flatten().any(|r| offline(&r.path));
+            let installed = emulator_rom_installed(meta, probe) || roms_offline;
+            return InstallState { is_installed: installed, executable: game.install.executable.clone().unwrap_or_default() };
+        }
+        // Heronite does not start it from a file (an address, a Steam game, one only listed):
+        // installed as its store's last sync said.
         return InstallState { is_installed: game.is_installed, executable: game.install.executable.clone().unwrap_or_default() };
     }
 
@@ -427,6 +437,35 @@ mod tests {
         let s = next_install_state(&ctx(), &probe, &game(""), &meta, &HashSet::new(), None);
         assert!(!s.is_installed);
         assert_eq!(s.executable, "/emu/pcsx2", "emulator itself is still present");
+    }
+
+    #[test]
+    fn a_store_extension_s_rom_game_is_installed_while_its_rom_is_there_whatever_its_emulator() {
+        let rom = |path: &str| Some(vec![LocalGameRom { name: None, path: path.into(), extra: Default::default() }]);
+        let probe = FakeProbe::new("/h").with_path("/roms/a.sfc");
+        // Its emulator's program is gone: installed, and the program is kept for Play to say so.
+        let mut meta = LocalGameMeta {
+            source: "ext:romm".into(),
+            launch_kind: "emulator".into(),
+            emulator_id: Some("e1".into()),
+            roms: rom("/roms/a.sfc"),
+            ..Default::default()
+        };
+        let s = next_install_state(&ctx(), &probe, &game(""), &meta, &HashSet::new(), None);
+        assert_eq!(s, InstallState { is_installed: true, executable: "/emu/pcsx2".into() });
+        meta.source = "emulator".into();
+        assert!(
+            !next_install_state(&ctx(), &probe, &game(""), &meta, &HashSet::new(), None).is_installed,
+            "a scanned ROM needs its emulator"
+        );
+
+        // Listed for an emulator the user does not have: as its ROM, not as the last sync said.
+        let missing = LocalGameMeta { source: "ext:romm".into(), roms: rom("/roms/a.sfc"), ..Default::default() };
+        let s = next_install_state(&ctx(), &probe, &game(""), &missing, &HashSet::new(), None);
+        assert_eq!(s, InstallState { is_installed: true, executable: String::new() });
+        let not_yet = LocalGameMeta { roms: rom("/roms/later.sfc"), ..missing.clone() };
+        let synced_installed = GameInfo { is_installed: true, ..game("") };
+        assert!(!next_install_state(&ctx(), &probe, &synced_installed, &not_yet, &HashSet::new(), None).is_installed);
     }
 
     #[test]

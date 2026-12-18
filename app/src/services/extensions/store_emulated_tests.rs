@@ -252,6 +252,50 @@ fn an_unknown_emulator_or_profile_lists_the_game_and_says_what_is_missing() {
 }
 
 #[test]
+fn a_rom_downloaded_for_a_game_whose_emulator_is_missing_makes_it_installed() {
+    let r = rig();
+    let later = r.roms.join("Later.sfc");
+    r.sync(vec![entry("1", "gone", "snes", &later, false), entry("2", "fake", "n64", &later, false)]);
+    let installed = |id: &str| Library::load(&r.host.paths).unwrap().get(&r.game(id).key).unwrap().installed;
+    let probe = SystemProbe;
+    heronite_launch::install_state::refresh_local_install_states(&r.host.paths, &probe).unwrap();
+    assert!(!installed("1") && !installed("2"));
+    assert!(crate::services::extensions::has_download_plan(&r.game("1")), "Install downloads it");
+    assert_eq!(r.meta("1").roms.unwrap()[0].path, later.to_string_lossy(), "the ROM's place is kept");
+
+    // The download puts the ROM there: installed, and Play says what is missing.
+    std::fs::write(&later, b"rom").unwrap();
+    heronite_launch::install_state::refresh_local_install_states(&r.host.paths, &probe).unwrap();
+    assert!(installed("1") && installed("2"));
+    r.host.set_library(Arc::new(Library::load(&r.host.paths).unwrap()));
+    let one = r.game("1");
+    assert!(crate::services::extensions::can_remove_rom(&one), "Uninstall removes the ROM");
+    assert_eq!(
+        crate::runtime::listed_only(&one).as_deref(),
+        Some("Game 1 is listed by romm and cannot be started from Heronite: there is no emulator gone")
+    );
+    assert_eq!(r.meta("1").launch_kind, "", "still not one an emulator starts");
+
+    // A sync that finds it there says so at once.
+    r.sync(vec![entry("1", "gone", "snes", &later, true)]);
+    assert!(r.game("1").installed);
+}
+
+#[test]
+fn a_rom_whose_emulator_s_program_is_gone_stays_installed_and_play_says_why() {
+    let r = rig();
+    let rom = r.roms.join("Here.sfc");
+    r.sync(vec![entry("1", "fake", "snes", &rom, true)]);
+    std::fs::remove_file(r._dir.path().join("bin/fake-emu")).unwrap();
+    heronite_launch::install_state::refresh_local_install_states(&r.host.paths, &SystemProbe).unwrap();
+    r.host.set_library(Arc::new(Library::load(&r.host.paths).unwrap()));
+    let g = r.game("1");
+    assert!(g.installed, "its ROM is there");
+    assert_eq!(crate::runtime::listed_only(&g), None);
+    assert!(matches!(r.plan("1"), LaunchPlan::Unavailable(why) if why == "Emulator executable was not found"), "{:?}", r.plan("1"));
+}
+
+#[test]
 fn emulators_list_names_no_path() {
     let r = rig();
     let list = list_emulators(&r.host.paths).unwrap();
