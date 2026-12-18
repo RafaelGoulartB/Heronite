@@ -1733,6 +1733,10 @@ impl HostBroker for RuntimeBroker {
         self.budgets.lock().remove(&(ext_id.to_owned(), invocation));
         self.gestures.clear_for(ext_id, invocation);
     }
+
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        self.library.dismiss_user_waits(ext_id);
+    }
 }
 
 fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {

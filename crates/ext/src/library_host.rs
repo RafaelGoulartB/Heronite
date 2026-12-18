@@ -794,6 +794,13 @@ pub trait LibraryHost: Send + Sync {
         let _ = (ext_id, question);
         Err("ask_user unavailable".into())
     }
+    /// `ext_id`'s process goes away: every call of it that waits for the
+    /// user ([`Self::ask_user`], [`Self::pick_path`], [`Self::save_as`],
+    /// [`Self::request_permission`], an install it opened) returns now, as
+    /// if the user had closed what it showed.
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        let _ = ext_id;
+    }
     /// Puts `req.text` on the system's clipboard and says so in a toast.
     fn copy_text(&self, ext_id: &str, req: CopyRequest) -> Result<(), String> {
         let _ = (ext_id, req);

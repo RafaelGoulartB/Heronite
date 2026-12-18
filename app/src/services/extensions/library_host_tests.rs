@@ -261,6 +261,29 @@ fn a_question_goes_to_the_interface_and_closing_it_unanswered_cancels_it() {
 }
 
 #[test]
+fn a_question_of_an_extension_that_goes_away_is_cancelled_at_once() {
+    use futures::StreamExt;
+    use heronite_ext::library_host::{Question, QuestionAnswer, QuestionKind};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, mut rx) = unbounded();
+    let host = AppLibraryHost::new(DataPaths::at(dir.path()), tx);
+    let question =
+        Question { title: "Sync now?".into(), message: None, kind: QuestionKind::Confirm { confirm: None, cancel: None, danger: false } };
+    std::thread::scope(|s| {
+        let asked = s.spawn(|| host.ask_user("leaving", question));
+        // The dialog is open and keeps its reply; the extension is turned off.
+        let Some(ExtAppAction::AskUser { reply, .. }) = futures::executor::block_on(rx.next()) else { panic!("not a question") };
+        let started = std::time::Instant::now();
+        host.dismiss_user_waits("other");
+        host.dismiss_user_waits("leaving");
+        assert_eq!(asked.join().unwrap(), Ok(QuestionAnswer::Cancelled));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        reply.send(Ok(QuestionAnswer::Confirmed));
+    });
+}
+
+#[test]
 fn install_and_uninstall_go_to_the_interface_which_answers_the_call() {
     use futures::StreamExt;
 

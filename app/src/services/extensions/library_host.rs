@@ -21,7 +21,7 @@ use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
 use serde_json::Value;
 
-use super::interaction::{wait, Reply, Unanswered};
+use super::interaction::{wait, Reply, Unanswered, UserWaits};
 use super::{ExtAppAction, GridProposal};
 
 /// How long a write of an extension names it as the cause of the change the next library load sees (the Collection reloads within a few seconds).
@@ -54,11 +54,19 @@ pub struct AppLibraryHost {
     actions: UnboundedSender<ExtAppAction>,
     /// `(game key, field)` → the extension that wrote it, and when.
     recent: std::sync::Mutex<HashMap<(String, String), (String, Instant)>>,
+    waits: UserWaits,
 }
 
 impl AppLibraryHost {
     pub fn new(paths: DataPaths, actions: UnboundedSender<ExtAppAction>) -> Self {
-        Self { app_paths: AppPaths::for_data(&paths), paths, library: RwLock::new(None), actions, recent: Default::default() }
+        Self {
+            app_paths: AppPaths::for_data(&paths),
+            paths,
+            library: RwLock::new(None),
+            actions,
+            recent: Default::default(),
+            waits: UserWaits::default(),
+        }
     }
 
     /// Keeps `lib` as the library reads use (every game, hidden ones too: the
@@ -90,9 +98,10 @@ impl AppLibraryHost {
         self.actions.unbounded_send(action).map_err(|_| "the app is closing".to_owned())
     }
 
-    /// Asks the interface a question and waits for its answer (at most five minutes): `make` builds the action around the [`Reply`].
-    fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> ExtAppAction) -> Result<Option<T>, String> {
+    /// Asks the interface a question for `ext_id` and waits for its answer (at most five minutes, less when `ext_id` goes away meanwhile: [`LibraryHost::dismiss_user_waits`]): `make` builds the action around the [`Reply`].
+    fn ask<T: Send + 'static>(&self, ext_id: &str, make: impl FnOnce(Reply<T>) -> ExtAppAction) -> Result<Option<T>, String> {
         let (reply, rx) = Reply::channel();
+        let _waiting = self.waits.open(ext_id, &reply);
         self.send(make(reply))?;
         match wait(&rx) {
             Ok(answer) => Ok(Some(answer)),
@@ -426,13 +435,13 @@ impl LibraryHost for AppLibraryHost {
 
     fn install_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
         self.game(key)?;
-        let answer = self.ask(|reply| ExtAppAction::Install { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::Install { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
         answer.unwrap_or_else(|| Err("Heronite could not show the install".to_owned()))
     }
 
     fn uninstall_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
         self.game(key)?;
-        let answer = self.ask(|reply| ExtAppAction::Uninstall { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::Uninstall { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
         answer.unwrap_or_else(|| Err("Heronite could not show the uninstall".to_owned()))
     }
 
@@ -608,7 +617,7 @@ impl LibraryHost for AppLibraryHost {
 
     fn remove_game(&self, ext_id: &str, key: &str) -> Result<(), String> {
         self.game(key)?;
-        let answer = self.ask(|reply| ExtAppAction::RemoveGame { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::RemoveGame { ext_id: ext_id.to_owned(), key: key.to_owned(), reply })?;
         answer.unwrap_or_else(|| Err("Heronite could not show Remove from Collection".to_owned()))
     }
 
@@ -699,28 +708,35 @@ impl LibraryHost for AppLibraryHost {
     }
 
     fn pick_path(&self, ext_id: &str, req: PickRequest) -> Result<Option<PathBuf>, String> {
-        let answer = self.ask(|reply| ExtAppAction::PickPath { ext_id: ext_id.to_owned(), req, reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::PickPath { ext_id: ext_id.to_owned(), req, reply })?;
         answer.unwrap_or_else(|| Err("the file chooser could not be shown".to_owned()))
     }
 
     fn save_as(&self, ext_id: &str, req: SaveAsRequest) -> Result<Option<PathBuf>, String> {
-        let answer = self.ask(|reply| ExtAppAction::SaveAs { ext_id: ext_id.to_owned(), req, reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::SaveAs { ext_id: ext_id.to_owned(), req, reply })?;
         answer.unwrap_or_else(|| Err("the save dialog could not be shown".to_owned()))
     }
 
     fn request_permission(&self, ext_id: &str, req: PermissionRequest) -> Result<bool, String> {
         // Nobody to answer (no window): not allowed this time.
-        Ok(self.ask(|reply| ExtAppAction::RequestPermission { ext_id: ext_id.to_owned(), req, reply })?.unwrap_or(false))
+        Ok(self.ask(ext_id, |reply| ExtAppAction::RequestPermission { ext_id: ext_id.to_owned(), req, reply })?.unwrap_or(false))
     }
 
     fn ask_user(&self, ext_id: &str, question: Question) -> Result<QuestionAnswer, String> {
         // Closed without an answer (the extension went away, the window closed): cancelled.
-        let answer = self.ask(|reply| ExtAppAction::AskUser { ext_id: ext_id.to_owned(), question, reply })?;
+        let answer = self.ask(ext_id, |reply| ExtAppAction::AskUser { ext_id: ext_id.to_owned(), question, reply })?;
         answer.unwrap_or(Ok(QuestionAnswer::Cancelled))
     }
 
     fn copy_text(&self, ext_id: &str, req: CopyRequest) -> Result<(), String> {
         self.send(ExtAppAction::Copy { ext_id: ext_id.to_owned(), text: req.text, label: req.label })
+    }
+
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        let n = self.waits.dismiss(ext_id);
+        if n > 0 {
+            log::info!("extension {ext_id} went away: {n} of its questions to the user were dismissed");
+        }
     }
 }
 

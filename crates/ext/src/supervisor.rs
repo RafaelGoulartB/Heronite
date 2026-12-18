@@ -42,6 +42,14 @@ pub trait HostBroker: Send + Sync {
     fn invocation_ended(&self, ext_id: &str, invocation: u64) {
         let _ = (ext_id, invocation);
     }
+
+    /// A process of `ext_id` goes away (turned off, removed, stopped, killed,
+    /// ended): what its calls wait for from the user (a question, a file
+    /// chooser, a permission) ends now, unanswered, so they return before
+    /// the process's threads are joined.
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        let _ = ext_id;
+    }
 }
 
 static INVOCATIONS: AtomicU64 = AtomicU64::new(0);
@@ -442,9 +450,15 @@ impl HostProcess {
     }
 }
 
-fn teardown(procs: &[Arc<HostProcess>], graceful: bool) {
+fn teardown(procs: &[Arc<HostProcess>], graceful: bool, broker: &dyn HostBroker) {
     if procs.is_empty() {
         return;
+    }
+    // A call waiting for the user would hold the join below for minutes.
+    // The extension's id names them: another process of it that starts
+    // meanwhile has its questions closed too.
+    for p in procs {
+        broker.dismiss_user_waits(&p.ext_id);
     }
     if graceful {
         for p in procs {
@@ -663,7 +677,7 @@ impl Inner {
             }
         };
         if !retired.is_empty() {
-            teardown(&retired, false);
+            teardown(&retired, false, &*self.broker);
             self.notify(id);
         }
         let spec = match picked? {
@@ -717,7 +731,7 @@ impl Inner {
             outcome
         };
         if let Some(p) = discard {
-            teardown(&[p], true);
+            teardown(&[p], true, &*self.broker);
         }
         self.notify(id);
         result
@@ -791,7 +805,7 @@ impl Inner {
         })();
         proc.threads.lock().extend(threads);
         if let Err(e) = spawned {
-            teardown(&[proc], false);
+            teardown(&[proc], false, &*self.broker);
             return Err(ExtError::Runtime(format!("cannot start its threads: {e}")));
         }
         let activate = HostToGuest::Activate {
@@ -802,18 +816,18 @@ impl Inner {
             ops: crate::ops::ops_for(&spec.granted_modules),
         };
         if let Err(e) = proc.send(&activate, ACTIVATE_BUDGET) {
-            teardown(&[proc], false);
+            teardown(&[proc], false, &*self.broker);
             return Err(ExtError::Runtime(format!("cannot activate it: {e}")));
         }
         match ready_rx.recv_timeout(ACTIVATE_BUDGET + cfg.grace) {
             Ok(Ok((exports, heap))) => Ok((proc, exports, heap)),
             Ok(Err(message)) => {
-                teardown(&[proc], false);
+                teardown(&[proc], false, &*self.broker);
                 Err(ExtError::Script(heronite_package::net::scrub(&message)))
             }
             Err(_) => {
                 proc.kill(Death::Stuck);
-                teardown(&[proc], false);
+                teardown(&[proc], false, &*self.broker);
                 Err(ExtError::Stuck(format!("it did not get ready within {} s", (ACTIVATE_BUDGET + cfg.grace).as_secs())))
             }
         }
@@ -873,8 +887,8 @@ impl Inner {
                 self.changed.notify_all();
             }
         }
-        teardown(&killed, false);
-        teardown(&idle, true);
+        teardown(&killed, false, &*self.broker);
+        teardown(&idle, true, &*self.broker);
         for id in changed {
             self.notify(&id);
         }
@@ -1083,13 +1097,13 @@ impl ExtensionSupervisor {
                 }
             }
         };
-        teardown(&old.into_iter().collect::<Vec<_>>(), true);
+        teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
     }
 
     /// Forgets `id`, stopping its process.
     pub fn unregister(&self, id: &str) {
         let old = self.inner.state.lock().exts.remove(id).and_then(|e| e.process);
-        teardown(&old.into_iter().collect::<Vec<_>>(), true);
+        teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
         self.inner.changed.notify_all();
     }
 
@@ -1235,7 +1249,7 @@ impl ExtensionSupervisor {
         }
         if failure.is_some() {
             if let Some(p) = stop {
-                teardown(&[p], true);
+                teardown(&[p], true, &*self.inner.broker);
                 self.inner.changed.notify_all();
             }
             self.inner.notify(id);
@@ -1276,7 +1290,7 @@ impl ExtensionSupervisor {
             }
         };
         if retired {
-            teardown(std::slice::from_ref(proc), false);
+            teardown(std::slice::from_ref(proc), false, &*self.inner.broker);
             self.inner.changed.notify_all();
             self.inner.notify(id);
         }
@@ -1301,7 +1315,7 @@ impl ExtensionSupervisor {
     /// Stops `id`'s process (not a failure).
     pub fn stop(&self, id: &str) {
         let old = self.inner.state.lock().exts.get_mut(id).and_then(|e| e.process.take());
-        teardown(&old.into_iter().collect::<Vec<_>>(), true);
+        teardown(&old.into_iter().collect::<Vec<_>>(), true, &*self.inner.broker);
         self.inner.changed.notify_all();
         self.inner.notify(id);
     }
@@ -1319,7 +1333,7 @@ impl ExtensionSupervisor {
     /// Stops every process (they get a moment to shut down).
     pub fn shutdown_all(&self) {
         let procs: Vec<_> = self.inner.state.lock().exts.values_mut().filter_map(|e| e.process.take()).collect();
-        teardown(&procs, true);
+        teardown(&procs, true, &*self.inner.broker);
         self.inner.changed.notify_all();
     }
 

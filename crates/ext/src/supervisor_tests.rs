@@ -109,6 +109,65 @@ fn a_host_that_exits_fails_its_requests() {
     drop(sup);
 }
 
+/// A broker whose every call waits for the user, who never answers: until its waits are dismissed.
+#[cfg(unix)]
+#[derive(Default)]
+struct UserNeverAnswers {
+    dismissed: Mutex<Vec<String>>,
+    changed: Condvar,
+    asked: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(unix)]
+impl HostBroker for UserNeverAnswers {
+    fn handle_call(&self, ext_id: &str, _: &str, _: Value) -> Result<Value, String> {
+        self.asked.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut dismissed = self.dismissed.lock();
+        while !dismissed.iter().any(|d| d == ext_id) {
+            if self.changed.wait_until(&mut dismissed, deadline).timed_out() {
+                return Err("nobody answered".into());
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    fn dismiss_user_waits(&self, ext_id: &str) {
+        self.dismissed.lock().push(ext_id.to_owned());
+        self.changed.notify_all();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_extension_that_goes_away_while_it_waits_for_the_user_stops_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let call = r#"echo '{"type":"call","callId":1,"op":"library.ask","args":{}}'"#;
+    let broker = Arc::new(UserNeverAnswers::default());
+
+    // Turned off (or removed): its call returns, and its threads are joined, at once.
+    let sup = ExtensionSupervisor::new(config(fake_host(dir.path(), "asks", &format!("{call}\nexec sleep 30"))), broker.clone());
+    sup.register(spec("off"));
+    sup.activate("off").unwrap();
+    wait_for(|| broker.asked.load(Ordering::SeqCst), "the call waits for the user");
+    let started = Instant::now();
+    sup.unregister("off");
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    assert_eq!(*broker.dismissed.lock(), ["off"]);
+    assert_eq!(sup.live_threads(), 1);
+    drop(sup);
+
+    // Its process ends meanwhile: the watchdog does the same, and goes on watching.
+    broker.asked.store(false, Ordering::SeqCst);
+    let sup = ExtensionSupervisor::new(config(fake_host(dir.path(), "ends", &format!("{call}\nsleep 0.3\nexit 3"))), broker.clone());
+    sup.register(spec("ends"));
+    sup.activate("ends").unwrap();
+    wait_for(|| broker.asked.load(Ordering::SeqCst), "the call waits for the user");
+    wait_for(|| !sup.is_running("ends") && sup.live_threads() == 1, "the watchdog let it go");
+    assert_eq!(*broker.dismissed.lock(), ["off", "ends"]);
+    drop(sup);
+}
+
 #[test]
 fn time_spent_waiting_for_the_user_does_not_count_against_the_limit() {
     let invocation = next_invocation();
