@@ -122,7 +122,7 @@ fn a_record_with_box_art_of_the_region() {
     assert_eq!(md.cover_url.as_deref(), Some("https://images.launchbox-app.com/r2_689c3eda-bd3b-452d-997c-c25b5335656e.jpg"));
     assert_eq!(md.platforms, ["Super Nintendo Entertainment System"]);
     assert_eq!(md.developers, ["Nintendo EAD"]);
-    assert_eq!(md.critic_score.map(|s| s.get()), Some(95.0));
+    assert_eq!(md.community_ratings[heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING].score.map(|s| s.get()), Some(95.0));
     assert_eq!(md.game_modes, ["Single player"]);
     assert!(md.description.is_some() && md.release_date.as_deref() == Some("1991-11-21"));
     let br = record("a", "sideload", &zelda, &region_order("auto", Lang::PtBr), base, None);
@@ -137,7 +137,13 @@ fn a_record_with_box_art_of_the_region() {
     assert_eq!(jp.logo_url.as_deref(), Some("https://images.launchbox-app.com/09b4a9a2-0a6a-4379-9abe-f0d0be045dce.png"));
     assert_eq!(pictures_for(&zelda, ArtKind::Logo).len(), 2);
     let hack = lb.by_id(&paths, "457477").into_option().unwrap();
-    assert_eq!((hack.detail.votes, record("a", "s", &hack, &[], base, None).critic_score), (1, None));
+    assert_eq!(
+        (
+            hack.detail.votes,
+            record("a", "s", &hack, &[], base, None).community_ratings.get(heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING)
+        ),
+        (1, None)
+    );
     let sor = lb.by_id(&paths, "694").into_option().unwrap();
     assert_eq!(record("a", "s", &sor, &[], base, None).game_modes, ["Single player", "Multiplayer", "Co-operative"]);
 }

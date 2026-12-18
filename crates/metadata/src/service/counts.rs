@@ -32,7 +32,8 @@ pub(super) fn missing_details<'a>(
 /// Whether a game whose record is `md` waits for the idle fill to fetch its details: it has none
 /// and was never found in no source.
 pub(super) fn waits_for_details(md: Option<&CollectionGameMetadata>) -> bool {
-    !METADATA_FIELDS.iter().any(|f| has_field_value(md, f)) && md.is_none_or(|m| m.fetch_error.is_none())
+    !METADATA_FIELDS.iter().any(|f| *f != heronite_data::reviews::COMMUNITY_RATINGS && has_field_value(md, f))
+        && md.is_none_or(|m| m.fetch_error.is_none())
 }
 
 pub(super) fn tag_steam_id(game: &BulkItem, md: Option<&CollectionGameMetadata>) -> Option<String> {

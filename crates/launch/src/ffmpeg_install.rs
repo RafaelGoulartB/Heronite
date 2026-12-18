@@ -2,6 +2,7 @@
 //! when a trailer is played and neither the `PATH` nor that folder has it (`heronite_data::ffmpeg`
 //! then finds it there), so trailers play on a PC where nobody installed ffmpeg.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -55,9 +56,12 @@ pub fn download_url(file: &str) -> String {
 /// Makes sure `tools` are there: each one neither on the `PATH` nor in
 /// `<data>/tools/ffmpeg/<release>` is downloaded there, and [`ffmpeg::find`] looks again.
 pub fn ensure(paths: &DataPaths, tools: &[Tool], net: &dyn Net, cancel: Cancel) -> Result<(), String> {
+    ensure_with_path(paths, tools, net, cancel, std::env::var_os("PATH"))
+}
+
+fn ensure_with_path(paths: &DataPaths, tools: &[Tool], net: &dyn Net, cancel: Cancel, path_var: Option<OsString>) -> Result<(), String> {
     static BUSY: Mutex<()> = Mutex::new(());
     let _guard = BUSY.lock().unwrap_or_else(|e| e.into_inner());
-    let path_var = std::env::var_os("PATH");
     let dir = ffmpeg::data_bin_dir(paths);
     let missing: Vec<Tool> = tools.iter().copied().filter(|t| ffmpeg::find_in(*t, path_var.clone(), &dir).is_none()).collect();
     if missing.is_empty() {

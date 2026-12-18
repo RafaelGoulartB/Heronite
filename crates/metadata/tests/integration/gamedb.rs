@@ -240,7 +240,7 @@ fn full_metadata_and_screenshots_without_igdb_credentials() {
     assert!(md.platforms.iter().any(|p| p == "Linux"));
     assert_eq!(md.release_date.as_deref(), Some("2000-06-23"));
     assert_eq!(md.series.as_deref(), Some("Deus Ex"));
-    assert_eq!(md.critic_score.map(|s| s.get()), Some(77.0));
+    assert_eq!(md.community_ratings[heronite_data::reviews::GAMEDB_CRITIC_SCORE].score.map(|s| s.get()), Some(77.0));
     assert_eq!(md.age_ratings.len(), 1);
     assert_eq!(md.age_ratings[0].rating, "M");
     assert_eq!(md.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co123.jpg"));

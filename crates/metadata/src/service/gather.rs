@@ -10,7 +10,7 @@ use heronite_data::models::{CollectionGameMetadata, LocalMetaFile, MetadataSetti
 use heronite_data::steam_tags::SteamTagsFile;
 use indexmap::IndexMap;
 
-use super::fetch::{asks_details, is_picture_source};
+use super::fetch::{asks_details, is_auxiliary_source};
 use super::MetadataService;
 use crate::confidence::YEAR_SLACK;
 use crate::record;
@@ -49,7 +49,7 @@ impl Asked {
 
 fn missed(sources: &SourceRegistry, unreachable: &[String], fields: Option<&[String]>) -> bool {
     let details = asks_details(fields);
-    unreachable.iter().any(|id| !details || !is_picture_source(sources, id))
+    unreachable.iter().any(|id| !details || !is_auxiliary_source(sources, id))
 }
 
 pub(super) type SteamTagsCache = parking_lot::Mutex<Option<(Option<SystemTime>, Arc<SteamTagsFile>)>>;
@@ -174,9 +174,22 @@ impl MetadataService {
         if let Some(pin) = pins.get("igdb") {
             game_view.igdb_id = pin.parse().ok();
         }
-        let game_view = game_view;
         let ctx = SourceContext::new(&self.paths, &self.http);
         let settings = ctx.settings();
+        game_view.review_store_ids = pins
+            .iter()
+            .filter(|(source, id)| {
+                matches!(source.as_str(), "gog" | "epic")
+                    && !id.trim().is_empty()
+                    && is_on(settings, source)
+                    && crate::sources::is_field_on(settings, source, heronite_data::reviews::COMMUNITY_RATINGS)
+            })
+            .map(|(source, id)| (source.clone(), id.clone()))
+            .collect();
+        // A provider-only fetch still needs the shared store-review lookup.
+        // Limit that lookup to the requested providers unless it was asked for directly.
+        game_view.review_providers = game.only_sources.as_ref().filter(|ids| !ids.iter().any(|id| id == "storeReviews")).cloned();
+        let game_view = game_view;
         let fields = self.fetch_fields(game);
         let views: Vec<Option<SourceGame>> = sources
             .lookups()
@@ -280,6 +293,7 @@ impl MetadataService {
                 d.kind == SourceKind::Details
                     && d.network
                     && !d.is_fallback()
+                    && d.provides.iter().any(|field| field != heronite_data::reviews::COMMUNITY_RATINGS)
                     && found(i).is_some_and(|c| c.matched_by.is_none_or(MatchedBy::is_sure))
             });
             for &i in &later {
@@ -358,8 +372,8 @@ impl MetadataService {
             };
             // A source of pictures the user can pick a game in (SteamGridDB) has its row too, to
             // change or unlink its game, while the fields asked are some it fills (#527).
-            let row =
-                d.kind == SourceKind::Details || (d.searchable && !matches!(answer, SourceAnswer::NotAsked { why: NotAsked::NotChosen }));
+            let row = (d.kind == SourceKind::Details && d.id != crate::sources::STORE_REVIEWS)
+                || (d.searchable && !matches!(answer, SourceAnswer::NotAsked { why: NotAsked::NotChosen }));
             if row && (!d.hidden || matches!(answer, SourceAnswer::Found { .. })) {
                 states.push(SourceState { source: d.id.clone(), answer });
             }
@@ -421,7 +435,11 @@ impl MetadataService {
             Some(fields) => !fields.is_empty(),
             None => args.only_fields.as_ref().is_none_or(|f| f.iter().any(|field| d.provides(field))),
         };
-        args.only_sources.as_ref().is_none_or(|s| s.contains(&d.id)) && fields
+        let source_wanted = args
+            .only_sources
+            .as_ref()
+            .is_none_or(|s| s.contains(&d.id) || (d.id == "storeReviews" && s.iter().any(|id| matches!(id.as_str(), "gog" | "epic"))));
+        source_wanted && fields
     }
 }
 

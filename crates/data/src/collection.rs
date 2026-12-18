@@ -63,12 +63,48 @@ pub enum SortMode {
     ReleaseDate,
     #[serde(rename = "rating")]
     Rating,
-    #[serde(rename = "criticScore")]
-    CriticScore,
+    /// Critic score, choosing the highest-priority available source.
+    #[serde(rename = "criticReviews")]
+    CriticReviews,
+    /// Player rating or review score, choosing the platform-preferred source.
+    #[serde(rename = "userReviews")]
+    UserReviews,
+    /// Critic score reported by Metacritic through Steam store metadata.
+    #[serde(rename = "metacriticScore")]
+    MetacriticScore,
+    /// IGDB's critic aggregate and user rating.
+    #[serde(rename = "igdbCriticScore")]
+    IgdbCriticScore,
+    #[serde(rename = "igdbUserRating")]
+    IgdbUserRating,
+    /// Other integration supplied metrics.
+    #[serde(rename = "gamedbCriticScore")]
+    GamedbCriticScore,
+    #[serde(rename = "playniteCriticScore")]
+    PlayniteCriticScore,
+    #[serde(rename = "launchboxCommunityRating")]
+    LaunchboxCommunityRating,
+    #[serde(rename = "manualScore")]
+    ManualScore,
+    /// Steam review positivity over the game's lifetime.
+    #[serde(rename = "steamReviewsAllTime")]
+    SteamReviewsAllTime,
+    /// Steam review positivity over the last 30 days.
+    #[serde(rename = "steamReviewsRecent")]
+    SteamReviewsRecent,
+    /// GOG's all-time community average.
+    #[serde(rename = "gogReviewsAllTime")]
+    GogReviewsAllTime,
+    /// Epic Games Store's all-time community average.
+    #[serde(rename = "epicReviewsAllTime")]
+    EpicReviewsAllTime,
+    /// A review metric supplied by an integration without a dedicated enum entry.
+    #[serde(rename = "communityRating")]
+    CommunityRating,
 }
 
 impl SortMode {
-    pub const ALL: [SortMode; 9] = [
+    pub const ALL: [SortMode; 10] = [
         SortMode::Title,
         SortMode::LastPlayed,
         SortMode::Playtime,
@@ -77,7 +113,8 @@ impl SortMode {
         SortMode::InstallSize,
         SortMode::ReleaseDate,
         SortMode::Rating,
-        SortMode::CriticScore,
+        SortMode::CriticReviews,
+        SortMode::UserReviews,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -90,12 +127,38 @@ impl SortMode {
             Self::InstallSize => "installSize",
             Self::ReleaseDate => "releaseDate",
             Self::Rating => "rating",
-            Self::CriticScore => "criticScore",
+            Self::CriticReviews => "criticReviews",
+            Self::UserReviews => "userReviews",
+            Self::MetacriticScore => "metacriticScore",
+            Self::IgdbCriticScore => "igdbCriticScore",
+            Self::IgdbUserRating => "igdbUserRating",
+            Self::GamedbCriticScore => "gamedbCriticScore",
+            Self::PlayniteCriticScore => "playniteCriticScore",
+            Self::LaunchboxCommunityRating => "launchboxCommunityRating",
+            Self::ManualScore => "manualScore",
+            Self::SteamReviewsAllTime => "steamReviewsAllTime",
+            Self::SteamReviewsRecent => "steamReviewsRecent",
+            Self::GogReviewsAllTime => "gogReviewsAllTime",
+            Self::EpicReviewsAllTime => "epicReviewsAllTime",
+            Self::CommunityRating => "communityRating",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|m| m.as_str() == value)
+        match value {
+            // Migrate old provider-specific review sorts to the two review groups.
+            "criticScore" | "metacriticScore" | "igdbCriticScore" | "gamedbCriticScore" | "playniteCriticScore" | "manualScore" => {
+                Some(Self::CriticReviews)
+            }
+            "igdbUserRating"
+            | "launchboxCommunityRating"
+            | "steamReviewsAllTime"
+            | "steamReviewsRecent"
+            | "gogReviewsAllTime"
+            | "epicReviewsAllTime" => Some(Self::UserReviews),
+            "communityRating" => Some(Self::UserReviews),
+            _ => Self::ALL.into_iter().find(|m| m.as_str() == value),
+        }
     }
 }
 
@@ -603,6 +666,8 @@ pub struct ViewQuery {
     pub install: InstallFilter,
     pub facets: FacetFilters,
     pub sort: SortMode,
+    /// Provider metric id when `sort` is [`SortMode::CommunityRating`].
+    pub sort_metric: Option<String>,
     /// The sort's order turned around (Z-A, least played, played longest ago).
     pub descending: bool,
     pub favourites_only: bool,
@@ -665,7 +730,7 @@ pub fn filter_games_organized(games: &[Game], query: &ViewQuery, keep: &dyn Fn(&
         })
         .filter_map(|g| {
             let score = if tokens.is_empty() { Some(0) } else { search_score(g, &tokens) };
-            score.map(|s| (s, Keyed::of(g, query.sort, organize), g.clone()))
+            score.map(|s| (s, Keyed::of(g, query.sort, query.sort_metric.as_deref(), organize), g.clone()))
         })
         .collect();
     out.sort_by(|(sa, ka, _), (sb, kb, _)| sb.cmp(sa).then_with(|| compare_keyed(ka, kb, query.sort, query.descending)));

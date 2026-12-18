@@ -113,6 +113,10 @@ pub struct MetadataCandidate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub match_id: Option<String>,
     pub metadata: CollectionGameMetadata,
+    /// Exact score metrics checked by a source that combines independent
+    /// lookups. None means the source's own score metrics were checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_ratings: Option<Vec<String>>,
     /// The pictures of `metadata` the source flags as adult, by field id
     /// (`cover`, `hero`, `coverSquare`, `coverWide`). Unless
     /// `settings.metadata.allowAdultCovers` is on, the gather drops them
@@ -140,6 +144,7 @@ impl MetadataCandidate {
             matched_by,
             match_id: None,
             metadata,
+            checked_ratings: None,
             adult_pictures: Vec::new(),
             series_options: Vec::new(),
             series_needs_review: false,
@@ -159,6 +164,18 @@ impl MetadataCandidate {
     pub fn with_id(mut self, id: Option<String>) -> Self {
         self.match_id = id.filter(|i| !i.is_empty());
         self
+    }
+
+    pub fn with_checked_ratings(mut self, ratings: Vec<String>) -> Self {
+        self.checked_ratings = Some(ratings);
+        self
+    }
+
+    pub fn checks_rating(&self, id: &str) -> bool {
+        match &self.checked_ratings {
+            Some(ids) => ids.iter().any(|checked| checked == id),
+            None => id.split('.').next() == Some(self.source.as_str()),
+        }
     }
 
     /// The candidate as a choice the user can pick: its game, where it is
@@ -453,8 +470,8 @@ pub struct BulkProgress {
     pub can_undo: bool,
 }
 
-/// `CollectionGameDetailsPatch`. `critic_score`: `None` leaves it, `Some(None)`
-/// clears it (JSON `null`), `Some(Some(n))` sets it.
+/// `CollectionGameDetailsPatch`. `manual_score`: `None` leaves it,
+/// `Some(None)` clears the manual score (JSON `null`), `Some(Some(n))` sets it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DetailsPatch {
@@ -487,8 +504,10 @@ pub struct DetailsPatch {
     pub series: Option<String>,
     #[serde(default)]
     pub features: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub critic_score: Option<Option<f64>>,
+    /// Old clients send this property as `criticScore`; treat it as a manual
+    /// provider score and store it under `manual.criticScore`.
+    #[serde(default, rename = "criticScore", deserialize_with = "double_option")]
+    pub manual_score: Option<Option<f64>>,
     #[serde(default)]
     pub websites: Option<Vec<String>>,
 }

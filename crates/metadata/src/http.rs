@@ -36,6 +36,12 @@ pub struct Endpoints {
     pub bottles_steamgrid: String,
     /// GOG's product API (`/products/<id>`).
     pub gog_api: String,
+    /// GOG's public store review summary service.
+    pub gog_reviews: String,
+    /// Epic Games Store's public ratings GraphQL service.
+    pub epic_graphql: String,
+    /// Epic Games Store catalog GraphQL endpoint.
+    pub epic_store_graphql: String,
     pub hltb: String,
     pub protondb: String,
     pub duckduckgo: String,
@@ -66,6 +72,9 @@ impl Default for Endpoints {
             steamgriddb: "https://www.steamgriddb.com/api/v2".into(),
             bottles_steamgrid: "https://steamgrid.usebottles.com".into(),
             gog_api: "https://api.gog.com".into(),
+            gog_reviews: "https://reviews.gog.com".into(),
+            epic_graphql: "https://graphql.epicgames.com".into(),
+            epic_store_graphql: "https://launcher.store.epicgames.com".into(),
             hltb: "https://howlongtobeat.com".into(),
             protondb: "https://www.protondb.com".into(),
             duckduckgo: "https://duckduckgo.com".into(),

@@ -140,13 +140,35 @@ pub struct CompletionStatus {
 }
 
 // local_library/metadata.json
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataFile {
     #[serde(default)]
     pub games: IndexMap<String, CollectionGameMetadata>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MetadataFileWire {
+    #[serde(default)]
+    games: IndexMap<String, CollectionGameMetadata>,
+    #[serde(flatten)]
+    extra: Extra,
+}
+
+impl<'de> Deserialize<'de> for MetadataFile {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let mut wire = MetadataFileWire::deserialize(deserializer)?;
+        for metadata in wire.games.values_mut() {
+            metadata.migrate_legacy_critic_score();
+        }
+        Ok(Self { games: wire.games, extra: wire.extra })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -187,8 +209,11 @@ pub struct CollectionGameMetadata {
     pub series: Option<String>,
     #[serde(default)]
     pub features: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub critic_score: Option<JsNum>,
+    /// Scores and review summaries that belong to specific integrations,
+    /// keyed by stable provider metric ids from integrations.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub community_ratings: IndexMap<String, crate::reviews::IntegrationRating>,
+    /// One per board ([`crate::age_rating::merge`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub age_ratings: Vec<AgeRating>,
     #[serde(default)]
@@ -213,6 +238,91 @@ pub struct CollectionGameMetadata {
     pub fetch_error: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+impl CollectionGameMetadata {
+    /// Moves a pre-provider `criticScore` from `extra` into its provider-keyed
+    /// `communityRatings` entry before this record is used or written.
+    pub fn migrate_legacy_critic_score(&mut self) {
+        use crate::reviews::{
+            COMMUNITY_RATINGS, GAMEDB_CRITIC_SCORE, IGDB_CRITIC_SCORE, LAUNCHBOX_COMMUNITY_RATING, LEGACY_CRITIC_SCORE_ID,
+            MANUAL_CRITIC_SCORE, METACRITIC_SCORE, PLAYNITE_CRITIC_SCORE,
+        };
+        use serde_json::Value;
+
+        // Earlier versions stored extension scores under the same suffix as
+        // built-in critic scores. Extensions now publish their `.score` field.
+        let old_ids: Vec<_> = self
+            .community_ratings
+            .keys()
+            .filter_map(|id| {
+                let provider = id.strip_suffix(".criticScore")?;
+                (!matches!(provider, "igdb" | "gamedb" | "playnite" | "manual")).then(|| (id.clone(), format!("{provider}.score")))
+            })
+            .collect();
+        for (old, new) in old_ids {
+            if let Some(mut rating) = self.community_ratings.shift_remove(&old) {
+                // Older standalone integrations have no built-in source match.
+                // Keep their saved result visible after changing its metric id.
+                if matches!(old.split('.').next(), Some("metacritic" | "opencritic")) {
+                    rating.explicitly_selected = true;
+                }
+                self.community_ratings.entry(new.clone()).or_insert(rating);
+            }
+            if self.extra.get(LEGACY_CRITIC_SCORE_ID).and_then(Value::as_str) == Some(old.as_str()) {
+                self.extra.insert(LEGACY_CRITIC_SCORE_ID.into(), Value::String(new));
+            }
+        }
+
+        // Locks were stored separately from field values. Preserve them even
+        // when the old score was empty or has already been migrated.
+        if let Some(locks) = self.extra.get_mut("lockedFields").and_then(Value::as_array_mut) {
+            if locks.iter().any(|field| field.as_str() == Some("criticScore")) {
+                locks.retain(|field| field.as_str() != Some("criticScore"));
+                if !locks.iter().any(|field| field.as_str() == Some(COMMUNITY_RATINGS)) {
+                    locks.push(Value::String(COMMUNITY_RATINGS.into()));
+                }
+            }
+        }
+        let source = self.field_sources.shift_remove("criticScore");
+        let legacy = self.extra.remove("criticScore").and_then(|value| value.as_f64()).filter(|n| n.is_finite());
+        let Some(legacy) = legacy else {
+            // The old editor marked a cleared score as manual and omitted
+            // the numeric field entirely. Keep that clear through Fill.
+            if source.as_deref() == Some("manual") && self.community_ratings.is_empty() {
+                let clears = self.extra.entry("manualClears").or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(clears) = clears.as_array_mut() {
+                    if !clears.iter().any(|v| v.as_str() == Some(COMMUNITY_RATINGS)) {
+                        clears.push(Value::String(COMMUNITY_RATINGS.into()));
+                    }
+                    self.field_sources.insert(COMMUNITY_RATINGS.into(), "manual".into());
+                }
+            }
+            return;
+        };
+        let source = source.as_deref().unwrap_or("manual");
+        let id = match source {
+            "steam" => METACRITIC_SCORE.to_owned(),
+            "igdb" => IGDB_CRITIC_SCORE.to_owned(),
+            "gamedb" => GAMEDB_CRITIC_SCORE.to_owned(),
+            "playnite" => PLAYNITE_CRITIC_SCORE.to_owned(),
+            "launchbox" => LAUNCHBOX_COMMUNITY_RATING.to_owned(),
+            "manual" => MANUAL_CRITIC_SCORE.to_owned(),
+            _ => format!("{source}.score"),
+        };
+        self.extra.entry(LEGACY_CRITIC_SCORE_ID).or_insert_with(|| Value::String(id.clone()));
+        self.community_ratings.entry(id).or_insert_with(|| {
+            let mut rating = crate::reviews::IntegrationRating::score(legacy);
+            if matches!(source, "metacritic" | "opencritic") {
+                rating.explicitly_selected = true;
+            }
+            if source == "launchbox" {
+                rating.score_label = Some("Community rating".into());
+                rating.score_scale = Some(5.0);
+            }
+            rating
+        });
+    }
 }
 
 // local_library/art.json
@@ -240,4 +350,66 @@ pub struct CollectionGameArt {
     pub logo_url: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+#[cfg(test)]
+mod review_migration_tests {
+    use super::*;
+    use crate::reviews::{COMMUNITY_RATINGS, IGDB_CRITIC_SCORE, LEGACY_CRITIC_SCORE_ID};
+
+    #[test]
+    fn migrates_manual_clear_without_losing_other_clears() {
+        let mut md = CollectionGameMetadata::default();
+        md.field_sources.insert("criticScore".into(), "manual".into());
+        md.extra.insert("manualClears".into(), serde_json::json!(["description"]));
+        md.migrate_legacy_critic_score();
+        md.migrate_legacy_critic_score();
+        assert_eq!(md.extra["manualClears"], serde_json::json!(["description", COMMUNITY_RATINGS]));
+        assert_eq!(md.field_sources[COMMUNITY_RATINGS], "manual");
+    }
+
+    #[test]
+    fn migrates_legacy_locks_even_without_a_score() {
+        let mut md = CollectionGameMetadata::default();
+        md.extra.insert("lockedFields".into(), serde_json::json!(["criticScore", "description", COMMUNITY_RATINGS]));
+        md.migrate_legacy_critic_score();
+        md.migrate_legacy_critic_score();
+        assert_eq!(md.extra["lockedFields"], serde_json::json!(["description", COMMUNITY_RATINGS]));
+    }
+
+    #[test]
+    fn preserves_standalone_provider_scores_without_a_source_match() {
+        for provider in ["metacritic", "opencritic"] {
+            let mut md = CollectionGameMetadata::default();
+            md.field_sources.insert("criticScore".into(), provider.into());
+            md.extra.insert("criticScore".into(), serde_json::json!(84));
+            let old = format!("{provider}.criticScore");
+            md.community_ratings.insert(old.clone(), crate::reviews::IntegrationRating::score(81.0));
+            md.extra.insert(LEGACY_CRITIC_SCORE_ID.into(), serde_json::json!(old));
+            md.migrate_legacy_critic_score();
+            let id = format!("{provider}.score");
+            assert!(md.community_ratings[&id].explicitly_selected);
+            assert_eq!(md.extra[LEGACY_CRITIC_SCORE_ID], serde_json::json!(id));
+
+            let mut older = CollectionGameMetadata::default();
+            older.field_sources.insert("criticScore".into(), provider.into());
+            older.extra.insert("criticScore".into(), serde_json::json!(84));
+            older.migrate_legacy_critic_score();
+            assert!(older.community_ratings[&id].explicitly_selected);
+        }
+    }
+
+    #[test]
+    fn migrates_builtin_and_extension_score_ids() {
+        let mut md = CollectionGameMetadata::default();
+        md.field_sources.insert("criticScore".into(), "igdb".into());
+        md.extra.insert("criticScore".into(), serde_json::json!(82));
+        md.community_ratings.insert("myExtension.criticScore".into(), crate::reviews::IntegrationRating::score(74.0));
+        md.extra.insert(LEGACY_CRITIC_SCORE_ID.into(), serde_json::json!("myExtension.criticScore"));
+        md.migrate_legacy_critic_score();
+        assert!(md.community_ratings.contains_key(IGDB_CRITIC_SCORE));
+        assert!(md.community_ratings.contains_key("myExtension.score"));
+        assert!(!md.community_ratings.contains_key("myExtension.criticScore"));
+        assert_eq!(md.extra[LEGACY_CRITIC_SCORE_ID], serde_json::json!("myExtension.score"));
+    }
 }

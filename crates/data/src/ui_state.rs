@@ -20,6 +20,9 @@ pub struct UiState {
     /// Facet kinds of `facetFilters` this version does not know, kept as read.
     pub unknown_facets: Map<String, Value>,
     pub sort: SortMode,
+    /// Metric id used when `sort` is `CommunityRating`.
+    pub sort_metric: Option<String>,
+    /// The sort turned around (View menu's arrow).
     pub sort_descending: bool,
     pub only: OnlyFilters,
     pub age: AgeFilter,
@@ -314,6 +317,7 @@ impl Default for UiState {
             facet_filters: FacetFilters::default(),
             unknown_facets: Map::new(),
             sort: SortMode::Title,
+            sort_metric: None,
             sort_descending: false,
             only: OnlyFilters::default(),
             age: AgeFilter::default(),
@@ -720,6 +724,7 @@ impl UiState {
         ViewFilters {
             install_filter: self.install_filter,
             sort: self.sort,
+            sort_metric: self.sort_metric.clone(),
             sort_descending: self.sort_descending,
             only: self.only,
             age: self.age,
@@ -740,6 +745,7 @@ impl UiState {
     pub fn apply_view(&mut self, view: &ViewFilters) {
         self.install_filter = view.install_filter;
         self.sort = view.sort;
+        self.sort_metric = view.sort_metric.clone();
         self.sort_descending = view.sort_descending;
         self.only = view.only;
         self.age = view.age;
@@ -762,6 +768,7 @@ impl UiState {
     pub fn shows_view(&self, view: &ViewFilters) -> bool {
         self.install_filter == view.install_filter
             && self.sort == view.sort
+            && self.sort_metric == view.sort_metric
             && self.sort_descending == view.sort_descending
             && self.only == view.only
             && self.age == view.age
@@ -812,6 +819,7 @@ impl UiState {
 pub struct ViewFilters {
     pub install_filter: InstallFilter,
     pub sort: SortMode,
+    pub sort_metric: Option<String>,
     pub sort_descending: bool,
     pub only: OnlyFilters,
     pub age: AgeFilter,
@@ -836,7 +844,14 @@ impl ViewFilters {
         if let Some(f) = value.get("installFilter").and_then(Value::as_str).and_then(InstallFilter::parse) {
             v.install_filter = f;
         }
-        if let Some(sort) = value.get("sort").and_then(Value::as_str).and_then(SortMode::parse) {
+        let legacy_metric = value.get("sortMetric").and_then(Value::as_str).filter(|id| !id.is_empty());
+        if value.get("sort").and_then(Value::as_str) == Some("communityRating") {
+            v.sort = if legacy_metric.is_some_and(|id| id.to_ascii_lowercase().contains("critic")) {
+                SortMode::CriticReviews
+            } else {
+                SortMode::UserReviews
+            };
+        } else if let Some(sort) = value.get("sort").and_then(Value::as_str).and_then(SortMode::parse) {
             v.sort = sort;
         }
         if let Some(obj) = value.get("facetFilters").and_then(Value::as_object) {
@@ -899,6 +914,7 @@ impl ViewFilters {
             "installFilter": self.install_filter,
             "facetFilters": facets,
             "sort": self.sort,
+            "sortMetric": self.sort_metric,
             "sortDescending": self.sort_descending,
             "onlyFavourites": self.only.favourites,
             "onlyUpdates": self.only.updates,
@@ -977,11 +993,14 @@ pub struct SavedView {
     pub extra: Map<String, Value>,
 }
 
-const VIEW_KEYS: [&str; 18] = [
+/// Keys of a stored view that [`ViewFilters::from_value`] and the name cover;
+/// `groupByStatus` is replaced by `groupBy` when written.
+const VIEW_KEYS: [&str; 19] = [
     "name",
     "installFilter",
     "facetFilters",
     "sort",
+    "sortMetric",
     "sortDescending",
     "onlyFavourites",
     "onlyUpdates",

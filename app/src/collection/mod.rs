@@ -66,6 +66,7 @@ mod render_focus;
 mod replays;
 mod reshade_menu;
 mod resize;
+mod review_display;
 mod screenshot_viewer;
 mod screenshots;
 mod script_install;

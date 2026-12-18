@@ -184,6 +184,7 @@ pub(super) fn row_audience(r: &SourceRow) -> String {
 /// A field a source fills, as its chip says it.
 pub(crate) fn field_name(field: &str) -> &str {
     match field {
+        heronite_data::reviews::COMMUNITY_RATINGS => tr!("Reviews & scores"),
         extra_fields::TIME_TO_BEAT => tr!("Time to beat"),
         extra_fields::STEAM_TAGS => tr!("Steam tags"),
         extra_fields::LINUX_RATING => tr!("Linux rating"),
@@ -206,18 +207,20 @@ pub(crate) fn gives(fields: &[String]) -> String {
     }
     const COVERS: [&str; 3] = ["cover", "coverSquare", "coverWide"];
     for (field, label) in [
-        ("criticScore", tr!("Scores")),
+        (heronite_data::reviews::COMMUNITY_RATINGS, tr!("Reviews & scores")),
         ("ageRatings", tr!("Age ratings")),
         ("cover", tr!("Covers")),
         ("hero", tr!("Backgrounds")),
         ("logo", tr!("Logos")),
     ] {
         let given = if field == "cover" { COVERS.iter().any(|f| has(f)) } else { has(field) };
-        if given {
+        if given && !parts.contains(&label) {
             parts.push(label);
         }
     }
-    let known = |f: &str| TEXT.contains(&f) || COVERS.contains(&f) || ["criticScore", "ageRatings", "hero", "logo"].contains(&f);
+    let known = |f: &str| {
+        TEXT.contains(&f) || COVERS.contains(&f) || [heronite_data::reviews::COMMUNITY_RATINGS, "ageRatings", "hero", "logo"].contains(&f)
+    };
     parts.extend(fields.iter().filter(|f| !known(f)).map(|f| field_name(f)));
     parts.join(" \u{b7} ")
 }
@@ -230,6 +233,9 @@ pub(super) fn about(d: &SourceDescriptor) -> Option<&str> {
     }
     Some(match d.id.as_str() {
         "store" => tr!("What the store a game comes from says about it, read from this PC."),
+        "storeReviews" => tr!("Collects GOG and Epic player ratings for games from or linked to those stores."),
+        "steam" => tr!("Collects Steam player reviews and the Metacritic score listed by Steam, when available."),
+        "igdb" => tr!("Collects IGDB critic and player ratings when available."),
         ids::STEAMGRIDDB => tr!("Adds SteamGridDB covers and backgrounds to the image search."),
         ids::WEB_IMAGES => tr!("Asked only when you look for a picture by hand."),
         ids::HOW_LONG_TO_BEAT => {
@@ -289,11 +295,11 @@ mod tests {
             "id": "novels", "name": "Novels", "kind": "details", "asked": "asFallback",
             "gameKind": {"name": "Visual novels", "signals": ["Visual Novel"]},
             "about": "A database of visual novels.",
-            "provides": ["description", "releaseDate", "developers", "genres", "themes", "criticScore", "cover", "hero"]
+            "provides": ["description", "releaseDate", "developers", "genres", "themes", "communityRatings", "cover", "hero"]
         }))
         .unwrap();
         assert_eq!(super::audience(&novels), "Visual novels");
-        assert_eq!(gives(&novels.provides), "Text \u{b7} Scores \u{b7} Covers \u{b7} Backgrounds");
+        assert_eq!(gives(&novels.provides), "Text \u{b7} Reviews & scores \u{b7} Covers \u{b7} Backgrounds");
         assert_eq!(super::about(&novels), Some("A database of visual novels."));
         assert!(super::when_asked(&novels).is_some_and(|w| w.contains("Visual novels")));
         let unknown = heronite_metadata::sources::GameKind { name: "Kinetic novels".into(), signals: Vec::new() };

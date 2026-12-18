@@ -83,6 +83,14 @@ impl SourceRegistry {
                         list.push(id.to_string());
                     }
                 }
+                // IGDB was already a source, but its community rating only
+                // joined this field after earlier custom priorities existed.
+                if field == heronite_data::reviews::COMMUNITY_RATINGS
+                    && default.iter().any(|id| id == "igdb")
+                    && !list.iter().any(|id| id == "igdb")
+                {
+                    list.push("igdb".into());
+                }
                 self.with_extensions(m, field, list)
             }
             _ => self.base_order(m, field),
@@ -210,7 +218,10 @@ mod tests {
         m.field_priority.insert("genres".into(), vec!["steam".into(), "igdb".into()]);
         moved(&reg, &mut m, "lutris", 0);
         assert!(reg.is_order_customised(&m));
-        assert_eq!(ids(&reg.ordered(&m, SourceKind::Details)), ["lutris", "igdb", "steam", "store", "playnite", "launchbox", "gamedb"]);
+        assert_eq!(
+            ids(&reg.ordered(&m, SourceKind::Details)),
+            ["lutris", "igdb", "steam", "storeReviews", "store", "gog", "epic", "playnite", "launchbox", "gamedb"]
+        );
         for field in METADATA_FIELDS {
             let order = reg.field_order(&m, field);
             if field == "genres" {
@@ -230,7 +241,7 @@ mod tests {
         assert_eq!(reg.field_order(&m, "coverSquare"), ["launchbox", "steamgriddb", "libretro"]);
 
         assert_eq!(m.source_order.len(), reg.descriptors().count());
-        moved(&reg, &mut m, "lutris", 3);
+        moved(&reg, &mut m, "lutris", 5);
         assert!(m.source_order.is_empty() && !reg.is_order_customised(&m));
         assert_eq!(reg.field_order(&m, "cover"), enabled_default(&m, "cover"));
         assert!(reg.order_after_move(&m, "playnite", 0).is_none());

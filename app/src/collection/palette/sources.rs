@@ -527,7 +527,8 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (SortMode::InstallSize, "install-size", tr!("Sort by install size")),
         (SortMode::ReleaseDate, "release-date", tr!("Sort by release date")),
         (SortMode::Rating, "rating", tr!("Sort by your rating")),
-        (SortMode::CriticScore, "critic-score", tr!("Sort by critic score")),
+        (SortMode::CriticReviews, "critic-reviews", tr!("Sort by critic reviews")),
+        (SortMode::UserReviews, "user-reviews", tr!("Sort by user reviews")),
     ] {
         let mut e = cmd(
             ViewCmd::Sort(mode),
@@ -665,6 +666,9 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::Playtime, tr!("Group by playtime")),
         (GroupBy::InstallSize, tr!("Group by install size")),
         (GroupBy::Installed, tr!("Group by installation")),
+        (GroupBy::CriticReviews, tr!("Group by critic reviews")),
+        (GroupBy::UserReviews, tr!("Group by user reviews")),
+        (GroupBy::MyScore, tr!("Group by my score")),
         (GroupBy::None, tr!("Stop grouping")),
     ] {
         let mut e = cmd(

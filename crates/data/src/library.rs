@@ -298,10 +298,6 @@ impl CollectionGame {
             .or_else(|| non_empty(self.game.extra.as_ref().and_then(|e| e.get("releaseDate")).and_then(Value::as_str)))
     }
 
-    pub fn critic_score(&self) -> Option<f64> {
-        self.metadata.as_deref().and_then(|m| m.critic_score).map(|n| n.get())
-    }
-
     pub fn notes(&self) -> Option<&str> {
         non_empty(self.metadata.as_deref().and_then(|m| m.notes.as_deref()))
             .or_else(|| non_empty(self.meta.as_deref().and_then(|m| m.notes.as_deref())))

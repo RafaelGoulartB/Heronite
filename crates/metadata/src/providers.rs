@@ -8,8 +8,8 @@ use std::time::SystemTime;
 
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, GameInfo, LocalMetaFile};
-use heronite_data::num::JsNum;
 use heronite_data::paths::DataPaths;
+use heronite_data::reviews::{IntegrationRating, PLAYNITE_CRITIC_SCORE};
 use heronite_data::text::platform_names;
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -316,7 +316,11 @@ pub fn metadata_from_playnite_game(app_name: &str, runner: &str, game: &Playnite
     md.series = game.series.clone().filter(|s| !s.is_empty());
     md.features = list(&game.features);
     md.game_modes = playnite_game_modes(&md.features);
-    md.critic_score = game.critic_score.filter(|s| (0..=100).contains(s)).map(|s| JsNum(s as f64));
+    if let Some(score) = game.critic_score.filter(|s| (0..=100).contains(s)) {
+        let mut rating = IntegrationRating::score(score as f64);
+        rating.score_label = Some("Critic score".into());
+        md.community_ratings.insert(PLAYNITE_CRITIC_SCORE.into(), rating);
+    }
     md.websites = unique_names(game.links.iter().filter(|l| l.contains("://")).map(|l| Some(l.as_str())), PLAYNITE_LIST_MAX);
     md.age_ratings = heronite_data::age_rating::parse_texts(&game.age_ratings);
     md.cover_url = playnite_image(library_path, game.cover_image.as_deref(), PLAYNITE_IMAGE_MAX_BYTES);
@@ -345,6 +349,7 @@ pub fn fetch_playnite_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heronite_data::num::JsNum;
     use serde_json::json;
 
     #[test]
@@ -386,7 +391,7 @@ mod tests {
         };
         let md = metadata_from_playnite_game("a", "sideload", &g, dir.path());
         assert_eq!(md.themes, ["Action"]);
-        assert_eq!(md.critic_score, Some(JsNum(87.0)));
+        assert_eq!(md.community_ratings[PLAYNITE_CRITIC_SCORE].score, Some(JsNum(87.0)));
         assert_eq!(md.websites, ["https://store.example/game"]);
         assert_eq!(md.description.as_deref(), Some("Hi\n\nThere & back"));
         assert_eq!(md.cover_url.as_deref().map(Path::new), Some(dir.path().join("files/abc/cover.png").as_path()));

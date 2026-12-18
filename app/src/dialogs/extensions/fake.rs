@@ -37,7 +37,7 @@ pub(super) const MADE_UP: &str = r#"{
       "id": "critic-scores", "name": "Critic Scores", "version": "1.0.3", "api": 1, "author": "mira-dev",
       "kind": "extras",
       "description": "The critics' average score of PC and console releases.",
-      "fields": ["criticScore"],
+      "fields": ["communityRatings"],
       "applies": { "to": "pc" },
       "hosts": ["api.criticscores.example.org"],
       "files": {
@@ -75,7 +75,7 @@ pub(super) const MADE_UP: &str = r#"{
       "id": "vndb", "name": "VNDB", "version": "1.0.0", "api": 1, "author": "Heronite",
       "homepage": "https://vndb.org", "kind": "details",
       "description": "The Visual Novel Database (vndb.org), for visual novels and Japanese titles: found by the Japanese, romaji or English name, or by a VNDB id such as v17. Not affiliated with VNDB.",
-      "fields": ["description", "releaseDate", "developers", "genres", "themes", "criticScore", "cover", "hero"],
+      "fields": ["description", "releaseDate", "developers", "genres", "themes", "communityRatings", "cover", "hero"],
       "applies": { "to": "all", "asked": "fallback", "game_kind": { "name": "Visual novels", "signals": ["Visual Novel"] } },
       "hosts": ["api.vndb.org"],
       "images": ["t.vndb.org"],

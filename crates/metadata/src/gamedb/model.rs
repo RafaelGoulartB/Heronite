@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use chrono::{Datelike, NaiveDate};
 use heronite_data::age_rating::{self, AgeRating, RatingSystem};
 use heronite_data::models::{CollectionGameMetadata, LocalGameMeta};
-use heronite_data::num::JsNum;
+use heronite_data::reviews::{IntegrationRating, GAMEDB_CRITIC_SCORE};
 use serde::{Deserialize, Serialize};
 
 use super::ID;
@@ -331,7 +331,11 @@ impl Game {
         md.themes = names(&self.themes);
         md.game_modes = names(&self.game_modes);
         md.platforms = unique_names(self.platforms.iter().map(|id| platforms.get(id).and_then(|p| p.name.as_deref())), 10);
-        md.critic_score = self.aggregated_rating.filter(|v| v.is_finite() && (0.0..=100.0).contains(v)).map(|v| JsNum(v.round()));
+        if let Some(score) = self.aggregated_rating.filter(|v| v.is_finite() && (0.0..=100.0).contains(v)) {
+            let mut rating = IntegrationRating::score(score.round());
+            rating.score_label = Some("Critic aggregate".into());
+            md.community_ratings.insert(GAMEDB_CRITIC_SCORE.into(), rating);
+        }
         md.age_ratings = self.ratings();
         md.cover_url = self.cover.as_ref().and_then(|i| i.url("cover_big_2x"));
         md.hero_url =

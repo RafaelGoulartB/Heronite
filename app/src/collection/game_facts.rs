@@ -38,6 +38,13 @@ pub(super) struct Linux {
 }
 
 impl Facts {
+    fn note_score_edit(&mut self, keys: &[String]) {
+        self.score_revision += 1;
+        for key in keys {
+            self.score_edits.insert(key.clone(), self.score_revision);
+        }
+    }
+
     /// The game the facts belong to.
     pub fn key(&self) -> Option<&SharedString> {
         self.key.as_ref()
@@ -67,9 +74,18 @@ pub(super) struct Facts {
     pub size_generation: super::folder_size::SizeGeneration,
     /// Stars by game key; `None` until `ratings.json` was read.
     ratings: Option<HashMap<String, u8>>,
-    ratings_loading: bool,
-    /// Star under the pointer (preview of a new rating).
+    /// Personal 10-point scores and the day each was set.
+    my_scores: Option<HashMap<String, ratings::MyScore>>,
+    scores_loaded: bool,
+    scores_loading: bool,
+    score_load_generation: u64,
+    score_revision: u64,
+    score_edits: HashMap<String, u64>,
+    /// Score under the pointer (preview of a new personal score).
     pub rating_hover: Option<u8>,
+    /// The chosen source tabs stay selected while moving between games.
+    pub critic_review_source: Option<String>,
+    pub player_review_source: Option<String>,
     /// The "Age rating" row is pointed at: its hide button shows.
     pub age_hovered: bool,
     /// The section whose title shows its chevron, and the title menu open.
@@ -101,29 +117,30 @@ impl Facts {
     pub fn rating(&self, key: &str) -> Option<u8> {
         self.ratings.as_ref().and_then(|r| r.get(key).copied())
     }
+
+    pub fn my_score(&self, key: &str) -> Option<ratings::MyScore> {
+        self.my_scores.as_ref().and_then(|scores| scores.get(key).copied())
+    }
+
+    pub fn my_scores(&self) -> Option<&HashMap<String, ratings::MyScore>> {
+        self.my_scores.as_ref()
+    }
 }
 
 impl CollectionView {
+    /// Personal scores can affect ordering, score bands, and smart groups.
+    fn refresh_personal_score_groups(&mut self) {
+        if self.ui.sort == heronite_data::SortMode::Rating
+            || matches!(self.ui.group_by, heronite_data::GroupBy::MyScore | heronite_data::GroupBy::Category)
+            || !self.ui.smart_groups.is_empty()
+        {
+            self.refresh_groups();
+        }
+    }
+
     pub(super) fn sync_facts(&mut self, cx: &mut Context<Self>) {
-        if self.facts.ratings.is_none() && !self.facts.ratings_loading {
-            self.facts.ratings_loading = true;
-            let paths = self.data_paths.clone();
-            cx.spawn(async move |this, cx| {
-                let map = cx.background_spawn(async move { ratings::load(&paths) }).await;
-                this.update(cx, |this, cx| {
-                    // Ratings set while the file loaded win over the file.
-                    let have = this.facts.ratings.get_or_insert_with(HashMap::new);
-                    for (k, v) in map {
-                        have.entry(k).or_insert(v);
-                    }
-                    if this.ui.sort == heronite_data::SortMode::Rating {
-                        this.refresh_groups();
-                    }
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+        if !self.facts.scores_loaded && !self.facts.scores_loading {
+            self.reload_scores(cx);
         }
 
         let target = self.selected.clone();
@@ -252,6 +269,53 @@ impl CollectionView {
         .detach();
     }
 
+    /// Reads both score maps after a sync. A newer load supersedes an older
+    /// one, and edits made while the read was in flight remain visible.
+    pub(super) fn reload_scores(&mut self, cx: &mut Context<Self>) {
+        self.facts.scores_loading = true;
+        self.facts.score_load_generation += 1;
+        let generation = self.facts.score_load_generation;
+        let revision = if self.facts.scores_loaded { self.facts.score_revision } else { 0 };
+        let paths = self.data_paths.clone();
+        cx.spawn(async move |this, cx| {
+            let (mut stars, mut scores) =
+                cx.background_spawn(async move { (ratings::load(&paths), ratings::load_my_scores(&paths)) }).await;
+            this.update(cx, |this, cx| {
+                let facts = &mut this.facts;
+                if facts.score_load_generation != generation {
+                    return;
+                }
+                for (key, _) in facts.score_edits.iter().filter(|(_, rev)| **rev > revision) {
+                    match facts.ratings.as_ref().and_then(|map| map.get(key)).copied() {
+                        Some(value) => {
+                            stars.insert(key.clone(), value);
+                        }
+                        None => {
+                            stars.remove(key);
+                        }
+                    }
+                    match facts.my_scores.as_ref().and_then(|map| map.get(key)).copied() {
+                        Some(value) => {
+                            scores.insert(key.clone(), value);
+                        }
+                        None => {
+                            scores.remove(key);
+                        }
+                    }
+                }
+                facts.ratings = Some(stars);
+                facts.my_scores = Some(scores);
+                facts.scores_loaded = true;
+                facts.scores_loading = false;
+                facts.score_edits.clear();
+                this.refresh_personal_score_groups();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn load_new_ratings(&mut self, cx: &mut Context<Self>) {
         if self.facts.ratings.is_none() {
             return;
@@ -266,9 +330,7 @@ impl CollectionView {
                     have.entry(k).or_insert(v);
                 }
                 if have.len() != before {
-                    if this.ui.sort == heronite_data::SortMode::Rating {
-                        this.refresh_groups();
-                    }
+                    this.refresh_personal_score_groups();
                     cx.notify();
                 }
             })
@@ -277,24 +339,24 @@ impl CollectionView {
         .detach();
     }
 
-    pub(super) fn set_rating(&mut self, key: &str, stars: Option<u8>, cx: &mut Context<Self>) {
+    pub(super) fn set_my_score(&mut self, key: &str, score: u8, cx: &mut Context<Self>) {
+        let score = ratings::MyScore { score: score.clamp(1, 10), scored_at: chrono::Local::now().date_naive() };
         let mut keys: Vec<String> = self.with_copies(key).iter().map(|g| g.key.clone()).collect();
         if keys.is_empty() {
             keys.push(key.to_string());
         }
-        let map = self.facts.ratings.get_or_insert_with(HashMap::new);
+        self.facts.note_score_edit(&keys);
+        let scores = self.facts.my_scores.get_or_insert_with(HashMap::new);
+        let stars = score.score.div_ceil(2);
+        let old_ratings = self.facts.ratings.get_or_insert_with(HashMap::new);
         for k in &keys {
-            match stars {
-                Some(s) => map.insert(k.clone(), s),
-                None => map.remove(k),
-            };
+            scores.insert(k.clone(), score);
+            old_ratings.insert(k.clone(), stars);
         }
-        if self.ui.sort == heronite_data::SortMode::Rating {
-            self.refresh_groups();
-        }
+        self.refresh_personal_score_groups();
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { keys.iter().try_for_each(|k| ratings::set_rating(&paths, k, stars)) }).await;
+            let res = cx.background_spawn(async move { keys.iter().try_for_each(|k| ratings::set_my_score(&paths, k, score)) }).await;
             if let Err(err) = res {
                 this.update(cx, |this, cx| this.show_toast(tr!("Could not save the rating: {err}", err = format!("{err:#}")), true, cx))
                     .ok();
@@ -302,6 +364,43 @@ impl CollectionView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Clears the focused game's personal score and compatible star value.
+    pub(super) fn clear_my_score(&mut self, key: &str, cx: &mut Context<Self>) {
+        let mut keys: Vec<String> = self.with_copies(key).iter().map(|g| g.key.clone()).collect();
+        if keys.is_empty() {
+            keys.push(key.to_string());
+        }
+        self.facts.note_score_edit(&keys);
+        let scores = self.facts.my_scores.get_or_insert_with(HashMap::new);
+        let old_ratings = self.facts.ratings.get_or_insert_with(HashMap::new);
+        for k in &keys {
+            scores.remove(k);
+            old_ratings.remove(k);
+        }
+        self.facts.rating_hover = None;
+        self.refresh_personal_score_groups();
+        let paths = self.data_paths.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_spawn(async move { keys.iter().try_for_each(|k| ratings::clear_my_score(&paths, k)) }).await;
+            if let Err(err) = res {
+                this.update(cx, |this, cx| this.show_toast(tr!("Could not save the rating: {err}", err = format!("{err:#}")), true, cx))
+                    .ok();
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Clicking the selected value clears it; clicking another value sets it.
+    pub(super) fn toggle_my_score(&mut self, key: &str, score: u8, cx: &mut Context<Self>) {
+        let current = self.facts.my_score(key).map(|record| record.score).or_else(|| self.facts.rating(key).map(|stars| stars * 2));
+        if current == Some(score) {
+            self.clear_my_score(key, cx);
+        } else {
+            self.set_my_score(key, score, cx);
+        }
     }
 
     pub(super) fn timeline_days(&mut self, key: &SharedString) -> Option<Arc<Vec<TimelineDay>>> {

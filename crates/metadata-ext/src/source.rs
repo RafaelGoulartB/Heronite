@@ -144,6 +144,7 @@ impl ScriptSource {
         let adult_source = self.manifest.adult;
         let Some(fetched) = record::record(
             value,
+            &self.descriptor.id,
             &game.app_name,
             &game.runner,
             &self.descriptor.provides,

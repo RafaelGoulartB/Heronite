@@ -338,6 +338,7 @@ fn needs_fill(record: Option<&CollectionGameMetadata>, title: &str) -> Option<bo
             None | Some("") => true,
             Some(at) => chrono::DateTime::parse_from_rfc3339(at).map(|t| now_ms() - t.timestamp_millis() > WEEK_MS).unwrap_or(false),
         },
+        Some(c) if c.fetched_at.as_deref().is_none_or(str::is_empty) && super::counts::waits_for_details(Some(c)) => true,
         Some(c) => return needs_playnite_fill(c).then_some(true),
     };
     needs.then_some(false)

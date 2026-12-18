@@ -2,7 +2,7 @@
 
 use heronite_data::age_rating::{self, AgeRating};
 use heronite_data::models::CollectionGameMetadata;
-use heronite_data::num::JsNum;
+use heronite_data::reviews::{IntegrationRating, COMMUNITY_RATINGS};
 use heronite_data::settings::{ALL_FIELDS, METADATA_FIELDS};
 use indexmap::IndexMap;
 
@@ -21,9 +21,9 @@ pub const CLEAR: &str = "clear";
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldValue {
     Text(String),
-    Number(f64),
     List(Vec<String>),
     AgeRatings(Vec<AgeRating>),
+    CommunityRatings(IndexMap<String, IntegrationRating>),
 }
 
 fn list_of<'a>(md: &'a CollectionGameMetadata, field: &str) -> Option<&'a Vec<String>> {
@@ -69,8 +69,8 @@ fn text_of<'a>(md: &'a CollectionGameMetadata, field: &str) -> Option<&'a Option
 /// `hasFieldValue`.
 pub fn has_field_value(metadata: Option<&CollectionGameMetadata>, field: &str) -> bool {
     let Some(md) = metadata else { return false };
-    if field == "criticScore" {
-        return md.critic_score.is_some();
+    if field == COMMUNITY_RATINGS {
+        return md.community_ratings.values().any(IntegrationRating::has_value);
     }
     if field == AGE_RATINGS {
         return !md.age_ratings.is_empty();
@@ -84,8 +84,8 @@ pub fn has_field_value(metadata: Option<&CollectionGameMetadata>, field: &str) -
 /// `readField`.
 pub fn read_field(metadata: Option<&CollectionGameMetadata>, field: &str) -> Option<FieldValue> {
     let md = metadata?;
-    if field == "criticScore" {
-        return md.critic_score.map(|n| FieldValue::Number(n.get()));
+    if field == COMMUNITY_RATINGS {
+        return Some(FieldValue::CommunityRatings(md.community_ratings.clone()));
     }
     if field == AGE_RATINGS {
         return Some(FieldValue::AgeRatings(md.age_ratings.clone()));
@@ -97,11 +97,15 @@ pub fn read_field(metadata: Option<&CollectionGameMetadata>, field: &str) -> Opt
 }
 
 fn set_field(target: &mut CollectionGameMetadata, field: &str, value: FieldValue) -> bool {
+    if field == COMMUNITY_RATINGS {
+        let FieldValue::CommunityRatings(value) = value else { return false };
+        target.community_ratings = value;
+        return true;
+    }
     match (field, value) {
         ("description", FieldValue::Text(v)) => target.description = Some(v),
         ("releaseDate", FieldValue::Text(v)) => target.release_date = Some(v),
         ("series", FieldValue::Text(v)) => target.series = Some(v),
-        ("criticScore", FieldValue::Number(v)) => target.critic_score = Some(JsNum(v)),
         ("cover", FieldValue::Text(v)) => target.cover_url = Some(v),
         ("hero", FieldValue::Text(v)) => target.hero_url = Some(v),
         ("coverSquare", FieldValue::Text(v)) => target.cover_square_url = Some(v),
@@ -137,12 +141,15 @@ pub fn copy_field(from: Option<&CollectionGameMetadata>, target: &mut Collection
             target.field_sources.shift_remove(field);
         }
     }
+    if field == COMMUNITY_RATINGS {
+        crate::record::set_manually_cleared(target, field, from.is_some_and(|md| crate::record::is_manually_cleared(md, field)));
+    }
 }
 
 /// Empties `field` of `md` (a `METADATA_FIELDS` entry; others are ignored).
 pub fn clear_field(md: &mut CollectionGameMetadata, field: &str) {
     match field {
-        "criticScore" => md.critic_score = None,
+        COMMUNITY_RATINGS => md.community_ratings.clear(),
         AGE_RATINGS => md.age_ratings.clear(),
         f => {
             if let Some(list) = list_of_mut(md, f) {
@@ -206,6 +213,9 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
         if pick == Some(CLEAR) {
             clear_field(&mut next, field);
             next.field_sources.insert(field.to_owned(), "manual".to_owned());
+            if field == COMMUNITY_RATINGS {
+                crate::record::set_manually_cleared(&mut next, field, true);
+            }
             continue;
         }
         if matches!(pick, Some("keep") | Some("manual")) {
@@ -213,13 +223,21 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
             next.field_sources.insert(field.to_owned(), kept);
             continue;
         }
+        let is_manual_clear =
+            field == COMMUNITY_RATINGS && args.current.is_some_and(|current| crate::record::is_manually_cleared(current, field));
         let locked_manual = pick.is_none()
             && args.preserve_manual
-            && args.current.and_then(|c| c.field_sources.get(field)).map(String::as_str) == Some("manual");
+            && (is_manual_clear
+                || (field != COMMUNITY_RATINGS
+                    && args.current.and_then(|c| c.field_sources.get(field)).map(String::as_str) == Some("manual")));
         if locked_manual {
             continue;
         }
-        if !args.overwrite_existing && has_field_value(args.current, field) && pick.is_none() {
+        if field == COMMUNITY_RATINGS {
+            // A provider pick or an overwrite explicitly resumes provider merging.
+            crate::record::set_manually_cleared(&mut next, field, false);
+        }
+        if field != COMMUNITY_RATINGS && !args.overwrite_existing && has_field_value(args.current, field) && pick.is_none() {
             continue;
         }
 
@@ -239,6 +257,47 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
             if let Some((first, _)) = rated.first() {
                 let merged = age_rating::merge(rated.iter().map(|(_, md)| md.age_ratings.as_slice()));
                 write_field(&mut next, field, FieldValue::AgeRatings(merged), first);
+            }
+            continue;
+        }
+        if field == COMMUNITY_RATINGS {
+            let mut merged = IndexMap::new();
+            let mut first_source = None;
+            // Fill adds missing metrics while keeping each existing result.
+            // Refresh and explicit picks may replace a provider's result.
+            for source in order.iter().copied().filter(|s| *s != "manual") {
+                let Some(candidate) = by_source.get(source).copied() else { continue };
+                for (id, rating) in &candidate.community_ratings {
+                    if rating.has_value() {
+                        if !args.overwrite_existing && pick.is_none() {
+                            if let Some(current) = args.current.and_then(|md| md.community_ratings.get(id)).filter(|r| r.has_value()) {
+                                // Fill a missing review link without replacing the
+                                // score the user already has.
+                                if current.review_url.is_none() && rating.review_url.is_some() && !merged.contains_key(id) {
+                                    let mut enriched = current.clone();
+                                    enriched.review_url = rating.review_url.clone();
+                                    first_source.get_or_insert(source);
+                                    merged.insert(id.clone(), enriched);
+                                }
+                                continue;
+                            }
+                        }
+                        if !merged.contains_key(id) {
+                            first_source.get_or_insert(source);
+                            merged.insert(id.clone(), rating.clone());
+                        }
+                    }
+                }
+            }
+            if let Some(current) = args.current {
+                for (id, rating) in &current.community_ratings {
+                    if rating.has_value() {
+                        merged.entry(id.clone()).or_insert_with(|| rating.clone());
+                    }
+                }
+            }
+            if let Some(source) = first_source {
+                write_field(&mut next, field, FieldValue::CommunityRatings(merged), source);
             }
             continue;
         }
@@ -310,6 +369,7 @@ pub fn with_preferred_source(priority: &IndexMap<String, Vec<String>>, source: O
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heronite_data::num::JsNum;
     use heronite_data::settings::default_field_priority;
 
     fn priority() -> IndexMap<String, Vec<String>> {
@@ -344,10 +404,51 @@ mod tests {
     }
 
     #[test]
+    fn review_fill_keeps_existing_metrics_and_adds_missing_ones() {
+        use heronite_data::reviews::{IGDB_CRITIC_SCORE, IGDB_USER_RATING};
+        let current = md(|m| {
+            m.community_ratings.insert(IGDB_CRITIC_SCORE.into(), IntegrationRating::score(70.0));
+        });
+        let igdb = md(|m| {
+            m.community_ratings.insert(IGDB_CRITIC_SCORE.into(), IntegrationRating::score(85.0));
+            m.community_ratings.insert(IGDB_USER_RATING.into(), IntegrationRating::average_rating(90.0, Some(12), "User rating"));
+        });
+        let pr = priority();
+        let candidates = [MergeCandidate { source: "igdb", metadata: &igdb }];
+        let filled = merge(Some(&current), &candidates, &pr, false, true, None);
+        assert_eq!(filled.community_ratings[IGDB_CRITIC_SCORE].score, Some(JsNum(70.0)));
+        assert_eq!(filled.community_ratings[IGDB_USER_RATING].total_reviews, Some(12));
+        let refreshed = merge(Some(&current), &candidates, &pr, true, false, None);
+        assert_eq!(refreshed.community_ratings[IGDB_CRITIC_SCORE].score, Some(JsNum(85.0)));
+        let picks = [(COMMUNITY_RATINGS.to_owned(), "igdb".to_owned())].into_iter().collect();
+        let picked = merge(Some(&current), &candidates, &pr, false, false, Some(&picks));
+        assert_eq!(picked.community_ratings[IGDB_CRITIC_SCORE].score, Some(JsNum(85.0)));
+    }
+
+    #[test]
+    fn review_fill_adds_a_missing_link_without_replacing_the_score() {
+        use heronite_data::reviews::GOG_REVIEWS_ALL_TIME;
+        let current = md(|m| {
+            m.community_ratings.insert(GOG_REVIEWS_ALL_TIME.into(), IntegrationRating::score(70.0));
+        });
+        let gog = md(|m| {
+            let mut rating = IntegrationRating::score(85.0);
+            rating.review_url = Some("https://www.gog.com/en/game/example#reviews".into());
+            m.community_ratings.insert(GOG_REVIEWS_ALL_TIME.into(), rating);
+        });
+        let candidates = [MergeCandidate { source: "storeReviews", metadata: &gog }];
+        let filled = merge(Some(&current), &candidates, &priority(), false, true, None);
+        let rating = &filled.community_ratings[GOG_REVIEWS_ALL_TIME];
+        assert_eq!(rating.score, Some(JsNum(70.0)));
+        assert_eq!(rating.review_url, gog.community_ratings[GOG_REVIEWS_ALL_TIME].review_url);
+    }
+
+    #[test]
     fn highest_priority_source_with_a_value_wins_per_field() {
         let igdb = md(|m| {
             m.description = Some("igdb text".into());
             m.genres = vec!["RPG".into()];
+            m.community_ratings.insert(heronite_data::reviews::IGDB_CRITIC_SCORE.into(), IntegrationRating::score(0.0));
             m.igdb_id = Some(JsNum(7.0));
             m.igdb_slug = Some("slug".into());
             m.title = Some("Title".into());
@@ -356,7 +457,6 @@ mod tests {
             m.description = Some("steam text".into());
             m.release_date = Some("2020".into());
             m.features = vec!["Co-op".into()];
-            m.critic_score = Some(JsNum(0.0));
             m.steam_app_id = Some("42".into());
         });
         let pr = priority();
@@ -367,7 +467,8 @@ mod tests {
         assert_eq!(out.release_date.as_deref(), Some("2020"));
         assert_eq!(out.field_sources["releaseDate"], "steam");
         assert_eq!(out.field_sources["features"], "steam");
-        assert_eq!(out.critic_score, Some(JsNum(0.0)));
+        assert_eq!(out.community_ratings[heronite_data::reviews::IGDB_CRITIC_SCORE].score, Some(JsNum(0.0)));
+        assert_eq!(out.field_sources[heronite_data::reviews::COMMUNITY_RATINGS], "igdb");
         assert_eq!(out.igdb_id, Some(JsNum(7.0)));
         assert_eq!(out.igdb_slug.as_deref(), Some("slug"));
         assert_eq!(out.steam_app_id.as_deref(), Some("42"));

@@ -15,7 +15,7 @@ use indexmap::IndexMap;
 
 use super::bulk::initial;
 use super::counts::{missing_details, tag_steam_id, waits_for_details};
-use super::fetch::{asks_details, decide_in, found, mark_not_found, review_candidates, SourceUnreachable};
+use super::fetch::{asks_details, asks_reviews, decide_in, found, mark_not_found, review_candidates, SourceUnreachable};
 use super::gather::Gathered;
 use super::undo::{clear_backups, Pictures, UndoLog};
 use super::{tag_fill, MetadataService, Offline, NO_DATA};
@@ -281,7 +281,8 @@ impl MetadataService {
             Some(_) => (!plan.fillable.is_empty()).then(|| Ask { fields: plan.only_fields.clone(), full: plan.full }),
         };
         // A game whose details were never fetched gets its pictures with them, from the idle fill.
-        let no_details = ask.as_ref().is_some_and(|a| !asks_details(a.fields.as_deref())) && waits_for_details(stored);
+        let no_details = ask.as_ref().is_some_and(|a| !asks_details(a.fields.as_deref()) && !asks_reviews(a.fields.as_deref()))
+            && waits_for_details(stored);
         let ask = ask.filter(|_| !in_no_source && !all_locked && !no_details);
         let details = ask.map(|ask| self.job_details(plan, &ask, game, &key, known, undo));
 

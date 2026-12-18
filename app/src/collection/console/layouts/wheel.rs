@@ -313,8 +313,7 @@ impl CollectionView {
             .child(
                 row()
                     .child(fact_cell(tr!("Release year"), value(release_year(g).map_or_else(dash, |y| y.to_string()))))
-                    .child(fact_cell(tr!("Genre"), value(g.genres().first().map(|s| (*s).to_owned()).unwrap_or_else(dash))))
-                    .child(fact_cell(tr!("Rating"), value(g.critic_score().map_or_else(dash, |s| format!("{s:.0}"))))),
+                    .child(fact_cell(tr!("Genre"), value(g.genres().first().map(|s| (*s).to_owned()).unwrap_or_else(dash)))),
             )
             .child(
                 row()

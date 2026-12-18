@@ -239,6 +239,19 @@ pub struct SourceGame {
     pub overlay_title: Option<String>,
     /// The argument's, else the overlay's. `None` = not on Steam as far as we know.
     pub steam_app_id: Option<String>,
+    /// Store review IDs the user explicitly linked in metadata. Internal only;
+    /// review lookups use these when the game itself belongs to another store.
+    #[serde(skip)]
+    pub review_store_ids: BTreeMap<String, String>,
+    /// Individual store providers requested by a source-limited fetch.
+    #[serde(skip)]
+    pub review_providers: Option<Vec<String>>,
+    /// An explicit refresh bypasses provider caches; background fills do not.
+    #[serde(skip)]
+    pub force_refresh: bool,
+    /// Whether this request includes community ratings.
+    #[serde(skip)]
+    pub fetch_ratings: bool,
     /// Native Steam or GOG identity, excluding linked copies. Not part of
     /// the extension API.
     #[serde(skip)]
@@ -295,6 +308,13 @@ impl SourceGame {
             title: args.title.clone(),
             overlay_title: overlay.map(|m| &m.title).filter(|title| !title.trim().is_empty()).cloned(),
             steam_app_id: non_empty(args.steam_app_id.as_ref()).or_else(|| non_empty(overlay.and_then(|m| m.steam_app_id.as_ref()))),
+            review_store_ids: BTreeMap::new(),
+            review_providers: None,
+            force_refresh: args.overwrite_existing == Some(true),
+            fetch_ratings: args
+                .only_fields
+                .as_ref()
+                .is_none_or(|fields| fields.iter().any(|field| field == heronite_data::reviews::COMMUNITY_RATINGS)),
             metadata_store_id: crate::gamedb::store_key(args, overlay),
             igdb_id: args.igdb_id,
             lutris_slug: args.lutris_slug.clone(),

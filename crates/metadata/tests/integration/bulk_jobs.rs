@@ -144,6 +144,32 @@ fn run(svc: &MetadataService, args: BulkArgs) -> BulkProgress {
 }
 
 #[test]
+fn review_only_refresh_can_run_before_details_and_does_not_block_idle_fill() {
+    let server = Server::start(|req| match req.path() {
+        "/steam/api/appdetails" => steam_body(req),
+        "/steamapi/IUserReviewsService/GetAppReviews/v1/" => {
+            Resp::json(json!({"response":{"query_summary":{"total_positive":8,"total_reviews":10,"review_score_desc":"Very Positive"}}}))
+        }
+        _ => Resp::status(404),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let paths = make_root(dir.path(), &server.base);
+    let mut overlay = json_store::read_value(&paths.local_meta()).unwrap();
+    overlay["games"].as_object_mut().unwrap().retain(|key, _| key == "steam_620");
+    json_store::write(&paths.local_meta(), &overlay).unwrap();
+    let svc = MetadataService::with_endpoints(paths, server.endpoints());
+    let fields = Some(vec![heronite_data::reviews::COMMUNITY_RATINGS.to_owned()]);
+    let done = run(&svc, BulkArgs::update(vec![portal()], UpdateMode::Refresh, fields, Some(vec!["steam".into()])));
+    assert_eq!(done.updated, 1);
+    let scored = get(&svc, "steam_620").unwrap();
+    assert!(scored.community_ratings.contains_key(heronite_data::reviews::STEAM_REVIEWS_ALL_TIME));
+    assert!(scored.description.is_none());
+    assert!(scored.fetched_at.is_none());
+    assert_eq!(svc.refresh_missing_collection_metadata().unwrap(), 1);
+    assert!(get(&svc, "steam_620").unwrap().description.is_some());
+}
+
+#[test]
 fn each_mode_on_empty_source_filled_and_hand_edited_fields() {
     let s = setup();
     let mode = |m: UpdateMode| {

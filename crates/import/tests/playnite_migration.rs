@@ -691,7 +691,13 @@ fn syncs_full_multi_year_library_end_to_end() {
     {
         assert!(description.contains(part), "{part}");
     }
-    assert_eq!((md.sort_name.as_deref(), md.critic_score.map(|s| s.get())), (Some("Elden Saga 1"), Some(92.0)));
+    assert_eq!(
+        (
+            md.sort_name.as_deref(),
+            md.community_ratings.get(heronite_data::reviews::PLAYNITE_CRITIC_SCORE).and_then(|r| r.score).map(|s| s.get())
+        ),
+        (Some("Elden Saga 1"), Some(92.0))
+    );
     assert!(md.field_sources.values().all(|s| s == "playnite"));
     let page = heronite_data::focus::focus_details(&paths, e, "en", None);
     assert!(page.description.contains("日本語の説明") && page.description.contains("\n\n"), "{}", page.description);

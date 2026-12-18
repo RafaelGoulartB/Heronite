@@ -29,6 +29,7 @@ pub mod steam_name;
 pub mod steam_tags;
 pub mod store;
 pub mod store_media;
+pub mod store_reviews;
 pub mod types;
 pub mod util;
 pub mod web_images;

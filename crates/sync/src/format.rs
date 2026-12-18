@@ -2,6 +2,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use heronite_data::models::{CompletionStatus, LocalGameSession};
+use heronite_data::ratings::MyScore;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -153,6 +154,9 @@ impl PartialOrd for Stamp {
 #[serde(rename_all = "camelCase")]
 pub struct Stamped {
     pub value: Value,
+    /// Exact personal score accompanying the legacy star value of a rating.
+    #[serde(default, rename = "myScore", skip_serializing_if = "Option::is_none")]
+    pub my_score: Option<MyScore>,
     #[serde(flatten)]
     pub stamp: Stamp,
 }

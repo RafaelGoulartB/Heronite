@@ -30,13 +30,20 @@ fn ids<'a>(list: impl Iterator<Item = &'a SourceDescriptor>) -> Vec<&'a str> {
 fn lookups_keep_the_provider_order() {
     let reg = registry();
     let lookups: Vec<&str> = reg.lookups().map(|s| s.descriptor().id.as_str()).collect();
-    assert_eq!(lookups, ["igdb", "steam", "store", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]);
+    assert_eq!(
+        lookups,
+        ["igdb", "steam", "store", "storeReviews", "gog", "epic", "lutris", "playnite", "launchbox", "steamgriddb", "libretro", "gamedb"]
+    );
     let online: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.network).map(|d| d.id.as_str()).collect();
-    assert_eq!(online, ["igdb", "steam", "lutris", "steamgriddb", "libretro", "gamedb"], "the sources that use the network");
+    assert_eq!(
+        online,
+        ["igdb", "steam", "storeReviews", "lutris", "steamgriddb", "libretro", "gamedb"],
+        "the sources that use the network"
+    );
     let searchable: Vec<&str> = reg.lookups().map(|s| s.descriptor()).filter(|d| d.searchable).map(|d| d.id.as_str()).collect();
     assert_eq!(
         searchable,
-        ["igdb", "steam", "lutris", "launchbox", "steamgriddb", "gamedb"],
+        ["igdb", "steam", "gog", "epic", "lutris", "launchbox", "steamgriddb", "gamedb"],
         "the sources a game can be linked to and unlinked from"
     );
     assert_eq!(
@@ -45,6 +52,9 @@ fn lookups_keep_the_provider_order() {
             "igdb",
             "steam",
             "store",
+            "storeReviews",
+            "gog",
+            "epic",
             "lutris",
             "playnite",
             "launchbox",
@@ -133,7 +143,7 @@ fn gamedb_offers_only_supported_pc_game_metadata() {
             "gameModes",
             "platforms",
             "series",
-            "criticScore",
+            heronite_data::reviews::COMMUNITY_RATINGS,
             "ageRatings",
             "cover",
             "hero",

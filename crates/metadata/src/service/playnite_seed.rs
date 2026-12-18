@@ -325,7 +325,7 @@ mod tests {
         let md = stored(&svc);
         assert_eq!(md.description.as_deref(), Some("From Playnite.\n\nSecond paragraph."));
         assert_eq!(md.field_sources["description"], PLAYNITE);
-        assert_eq!(md.critic_score, Some(JsNum(80.0)));
+        assert_eq!(md.community_ratings[heronite_data::reviews::PLAYNITE_CRITIC_SCORE].score, Some(JsNum(80.0)));
         assert_eq!(md.age_ratings, [rating(RatingSystem::Pegi, "16")]);
         assert_eq!(md.field_sources[AGE_RATINGS], PLAYNITE);
         assert!(md.cover_url.as_deref().is_some_and(|u| u.starts_with("localart://metadata-art/")), "{:?}", md.cover_url);

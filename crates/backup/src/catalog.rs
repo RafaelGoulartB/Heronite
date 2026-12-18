@@ -161,6 +161,8 @@ pub fn classify_data(rel: &str) -> Class {
     }
     let caches = [
         "local_library/steam-details",
+        "local_library/steam-reviews",
+        "local_library/review-cache",
         "legendaryConfig/legendary/metadata",
         "legendaryConfig/legendary/tmp",
         "save-restore-undo",

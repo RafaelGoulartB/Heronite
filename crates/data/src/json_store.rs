@@ -85,6 +85,7 @@ pub fn sweep_stale_temps_for(data_paths: &crate::paths::DataPaths, app: &crate::
     let mut dirs = vec![r.clone(), app.config.clone()];
     for sub in [
         "local_library",
+        "local_library/review-cache",
         "store",
         "store_cache",
         "GamesConfig",

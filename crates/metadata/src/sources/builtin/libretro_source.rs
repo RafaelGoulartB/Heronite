@@ -46,6 +46,7 @@ impl MetadataSource for LibretroSource {
                 matched_by: Some(found.matched_by),
                 match_id: None,
                 metadata: md,
+                checked_ratings: Some(Vec::new()),
                 adult_pictures: Vec::new(),
                 series_options: Vec::new(),
                 series_needs_review: false,

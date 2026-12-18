@@ -49,9 +49,21 @@ pub enum Field {
     /// Days since the game entered the library ([`crate::added`]).
     Added,
     ReleaseYear,
+    /// Legacy star rating, kept for existing saved rules.
     Rating,
-    /// As the metadata gives it (IGDB's 0 to 100).
+    /// The user's personal score, `1..=10`.
+    MyScore,
+    /// Saved rules from before scores had provider-specific fields.
     CriticScore,
+    /// Scores reported by named providers.
+    MetacriticScore,
+    IgdbCriticScore,
+    IgdbUserRating,
+    GamedbCriticScore,
+    PlayniteCriticScore,
+    LaunchboxCommunityRating,
+    ManualScore,
+    /// GiB on disk, installed games only.
     InstallSize,
     /// The youngest age its rating is for ([`CollectionGame::age_rating`]).
     AgeRating,
@@ -68,7 +80,7 @@ pub enum ValueKind {
 }
 
 impl Field {
-    /// Every field, in the order the editor lists them.
+    /// Editable fields, in the order the editor lists them.
     pub fn all() -> Vec<Field> {
         let mut out = vec![
             Field::Installed,
@@ -92,8 +104,14 @@ impl Field {
             Field::Hltb,
             Field::Added,
             Field::ReleaseYear,
-            Field::Rating,
-            Field::CriticScore,
+            Field::MyScore,
+            Field::MetacriticScore,
+            Field::IgdbCriticScore,
+            Field::IgdbUserRating,
+            Field::GamedbCriticScore,
+            Field::PlayniteCriticScore,
+            Field::LaunchboxCommunityRating,
+            Field::ManualScore,
             Field::AgeRating,
             Field::InstallSize,
             Field::System,
@@ -130,14 +148,26 @@ impl Field {
             Field::Added => "dateAdded",
             Field::ReleaseYear => "releaseYear",
             Field::Rating => "rating",
+            Field::MyScore => "myScore",
             Field::CriticScore => "criticScore",
+            Field::MetacriticScore => "metacriticScore",
+            Field::IgdbCriticScore => "igdbCriticScore",
+            Field::IgdbUserRating => "igdbUserRating",
+            Field::GamedbCriticScore => "gamedbCriticScore",
+            Field::PlayniteCriticScore => "playniteCriticScore",
+            Field::LaunchboxCommunityRating => "launchboxCommunityRating",
+            Field::ManualScore => "manualScore",
             Field::InstallSize => "installSize",
             Field::Hltb => "hltb",
         }
     }
 
     pub fn parse(value: &str) -> Option<Field> {
-        Field::all().into_iter().find(|f| f.as_str() == value)
+        match value {
+            "rating" => Some(Field::Rating),
+            "criticScore" => Some(Field::CriticScore),
+            _ => Field::all().into_iter().find(|f| f.as_str() == value),
+        }
     }
 
     pub fn kind(self) -> ValueKind {
@@ -306,6 +336,28 @@ fn local_day<Tz: chrono::TimeZone>(text: &str, tz: &Tz) -> Option<NaiveDate> {
     }
 }
 
+fn integration_score(g: &CollectionGame, id: &str) -> Option<f64> {
+    crate::reviews::rating_available(g, id).then_some(())?;
+    g.metadata.as_ref()?.community_ratings.get(id)?.score.map(|score| score.get())
+}
+
+/// Resolve the old score for existing rules without exposing a universal
+/// critic score in the editor. Older migrated records may lack its source id.
+fn legacy_critic_score(g: &CollectionGame) -> Option<f64> {
+    let metadata = g.metadata.as_deref()?;
+    let ratings = &metadata.community_ratings;
+    let score = |rating: &crate::reviews::IntegrationRating| rating.score.map(|score| score.get());
+    let original = metadata.extra.get(crate::reviews::LEGACY_CRITIC_SCORE_ID).and_then(Value::as_str);
+    if let Some(rating) = original.and_then(|id| ratings.get(id)) {
+        return score(rating).filter(|score| *score > 0.);
+    }
+    crate::reviews::preferred_rating(g, true)
+        .and_then(|(_, rating)| score(rating))
+        .or_else(|| ratings.get(crate::reviews::LAUNCHBOX_COMMUNITY_RATING).and_then(score))
+        .or_else(|| ratings.iter().find_map(|(id, rating)| crate::reviews::is_critic_rating(id, rating).then(|| score(rating)).flatten()))
+        .filter(|score| *score > 0.)
+}
+
 fn number(field: Field, g: &CollectionGame, facts: &Facts) -> Option<f64> {
     let o = &facts.organize;
     match field {
@@ -314,7 +366,15 @@ fn number(field: Field, g: &CollectionGame, facts: &Facts) -> Option<f64> {
         Field::Added => o.added(g).and_then(|s| days_ago(s, facts.today)),
         Field::ReleaseYear => release_year(g).map(f64::from),
         Field::Rating => o.rating(g).map(f64::from),
-        Field::CriticScore => g.critic_score().filter(|s| *s > 0.),
+        Field::MyScore => o.my_score(g).map(f64::from),
+        Field::CriticScore => legacy_critic_score(g),
+        Field::MetacriticScore => integration_score(g, crate::reviews::METACRITIC_SCORE),
+        Field::IgdbCriticScore => integration_score(g, crate::reviews::IGDB_CRITIC_SCORE),
+        Field::IgdbUserRating => integration_score(g, crate::reviews::IGDB_USER_RATING),
+        Field::GamedbCriticScore => integration_score(g, crate::reviews::GAMEDB_CRITIC_SCORE),
+        Field::PlayniteCriticScore => integration_score(g, crate::reviews::PLAYNITE_CRITIC_SCORE),
+        Field::LaunchboxCommunityRating => integration_score(g, crate::reviews::LAUNCHBOX_COMMUNITY_RATING),
+        Field::ManualScore => integration_score(g, crate::reviews::MANUAL_CRITIC_SCORE),
         Field::InstallSize => o.size(g).filter(|_| g.installed).map(|b| b as f64 / (1024. * 1024. * 1024.)),
         Field::Hltb => facts.wiki?.main_story(&g.title, &g.game.title),
         Field::FirstPlayed => g.first_played.as_deref().and_then(|s| days_ago(s, facts.today)),
@@ -743,7 +803,7 @@ mod tests {
 
     fn with<'a>(extras: &'a GameExtras, ratings: &'a HashMap<String, u8>, statuses: &'a [crate::models::CompletionStatus]) -> Facts<'a> {
         Facts {
-            organize: Organize { extras: Some(extras), ratings: Some(ratings), categories: None, statuses },
+            organize: Organize { extras: Some(extras), ratings: Some(ratings), my_scores: None, categories: None, statuses },
             wiki: None,
             updates: None,
             today: today(),

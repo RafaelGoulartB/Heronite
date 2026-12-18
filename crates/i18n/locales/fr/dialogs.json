@@ -122,7 +122,6 @@
   "Saved": "Enregistré",
   "Saved a Ludusavi backup for {name} in {path}.": "Copie de sauvegarde Ludusavi de {name} enregistrée dans {path}.",
   "Saved a Ludusavi backup for {name}.": "Copie de sauvegarde Ludusavi de {name} enregistrée.",
-  "Score must be a number, or empty.": "La note doit être un nombre ou être vide.",
   "Screenshot": "Capture d’écran",
   "Screenshot failed": "Échec de la capture d’écran",
   "Screenshot not found.": "Capture d’écran introuvable.",

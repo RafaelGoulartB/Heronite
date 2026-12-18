@@ -663,10 +663,18 @@ pub(super) fn caption_line(vm: &CardVm) -> Div {
                 |el, t| el.opacity(0.4 + 0.6 * (1. - (2. * t - 1.).abs())),
             ))
         })
-        .map(|d| match c.stars {
-            Some(n) => d.child(div().flex().items_center().children((1..=5u8).map(|i| {
-                icon(Icon::Star, px(13.), if i <= n { theme::readable(theme::rgb_a(244, 211, 94, 1.)) } else { theme::ink_a(0.2) })
-            }))),
+        .map(|d| match &c.score {
+            Some(score) => d.child(
+                div().flex().items_center().gap(px(5.)).min_w_0().child(div().min_w_0().truncate().child(c.text.clone())).child(
+                    div()
+                        .flex_none()
+                        .px(px(6.))
+                        .rounded_full()
+                        .bg(super::focus_left::score_color_background(score.normalized))
+                        .text_color(theme::readable(super::focus_left::score_color(score.normalized)))
+                        .child(score.value.clone()),
+                ),
+            ),
             None => d.child(div().min_w_0().truncate().child(c.text.clone())),
         })
 }

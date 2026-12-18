@@ -70,6 +70,7 @@ impl CollectionView {
         let organize = heronite_data::organize::Organize {
             extras: Some(&self.game_extras),
             ratings: self.facts.ratings(),
+            my_scores: self.facts.my_scores(),
             categories: Some(&self.categories),
             statuses: &lib.statuses,
         };

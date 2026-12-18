@@ -25,7 +25,8 @@ fn tidy(mut md: CollectionGameMetadata) -> CollectionGameMetadata {
 }
 
 /// `upsertGameMetadata`; returns what was stored.
-pub fn upsert_game_metadata(paths: &DataPaths, metadata: CollectionGameMetadata) -> Result<CollectionGameMetadata> {
+pub fn upsert_game_metadata(paths: &DataPaths, mut metadata: CollectionGameMetadata) -> Result<CollectionGameMetadata> {
+    metadata.migrate_legacy_critic_score();
     json_store::update::<MetadataFile, _>(&paths.metadata(), |file| {
         file.games.insert(metadata_key(&metadata.runner, &metadata.app_name), metadata.clone());
         Ok(())

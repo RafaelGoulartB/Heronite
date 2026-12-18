@@ -59,7 +59,7 @@ pub(super) struct DetailsUi {
 pub(super) struct Layout {
     /// Everything stacked in one scrolling column (the left column becomes a row).
     pub narrow: bool,
-    /// Fixed left column (cover, Play, status, rating, facts); 0 when narrow.
+    /// Fixed left column (cover, Play, status, facts); 0 when narrow.
     pub left_w: f32,
     pub stacked: bool,
     pub main_w: f32,
@@ -114,6 +114,8 @@ pub(super) struct FocusProps {
     pub active_facets: Vec<(&'static str, SharedString)>,
     pub scroll: ScrollHandle,
     pub left: AnyElement,
+    /// Reviews and scores, at the top of the right sidebar.
+    pub reviews: Option<AnyElement>,
     /// "Screenshots" section (first block of the main column).
     pub screenshots: Option<AnyElement>,
     /// Sessions and screenshots by day (after the overview).
@@ -307,6 +309,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         active_facets,
         scroll,
         left,
+        reviews,
         screenshots,
         timeline,
         extras,
@@ -345,6 +348,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         actions.on_expand_detail,
     );
     let sections = Sections {
+        reviews,
         screenshots,
         overview: overview(&vm, &html_images, main_column_width(panel_w)),
         timeline,
@@ -464,6 +468,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
     body(
         &lay,
         Sections {
+            reviews: None,
             screenshots,
             overview: overview(&vm, &html_images, width),
             timeline,
@@ -575,6 +580,7 @@ fn header(vm: &FocusVm, title_size: f32) -> Div {
 
 /// The blocks of the details, placed by [`body`].
 struct Sections {
+    reviews: Option<AnyElement>,
     screenshots: Option<AnyElement>,
     overview: Div,
     timeline: Option<AnyElement>,
@@ -601,7 +607,7 @@ fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
 }
 
 fn body(lay: &Layout, s: Sections) -> Div {
-    let Sections { screenshots, overview, timeline, related, achievements, media, links, ext_sections, details, hltb } = s;
+    let Sections { mut reviews, screenshots, overview, timeline, related, achievements, media, links, ext_sections, details, hltb } = s;
     let look = theme::appearance().sections;
     let mut main_parts = [
         (Section::Screenshots, screenshots),
@@ -633,6 +639,10 @@ fn body(lay: &Layout, s: Sections) -> Div {
     if lay.stacked {
         let mut col = div().flex().flex_col().gap(px(24.)).min_w_0();
         for block in &blocks {
+            // The sidebar joins the main column when there is no room for it.
+            if matches!(block, Block::Own(section) if is_side(section)) {
+                col = col.children(reviews.take());
+            }
             col = match block {
                 Block::Own(section) if is_side(section) => col.children(side_part(*section)),
                 Block::Own(section) if look.shown(*section) => col.children(take(*section)),
@@ -640,10 +650,10 @@ fn body(lay: &Layout, s: Sections) -> Div {
                 Block::Ext(id) => col.children(ext.remove(id)),
             };
         }
-        return col;
+        return col.children(reviews);
     }
     let mut main = div().flex().flex_col().gap(px(24.)).min_w_0();
-    let mut side = div().flex().flex_col().gap(px(24.)).min_w_0();
+    let mut side = div().flex().flex_col().gap(px(24.)).min_w_0().children(reviews);
     for block in &blocks {
         match block {
             Block::Own(section) if is_side(section) => side = side.children(side_part(*section)),

@@ -279,7 +279,7 @@ impl CollectionView {
                     let narrow = s.w < 200.;
                     let left_w = if narrow { 0. } else { s.w.min(320.) };
                     let lay = focus::Layout { narrow, left_w, stacked: true, main_w: s.w, side_w: s.w, offset: 0. };
-                    Some(self.focus_left(vm, &lay, epic, p.scale, p.vh, cx))
+                    Some(self.focus_left(vm, &lay, epic, p.scale, p.vh, true, cx))
                 }
                 "game.left_off" => self.left_off_card(&vm.key, cx),
                 "game.copies" => focus::with_bare_panels(s.styled_box, || self.copies_card(&vm.key, cx).map(IntoElement::into_any_element)),
@@ -357,7 +357,9 @@ impl CollectionView {
         let lay = focus::layout(vw - list_w);
         // The store's progress and Update of the copy Play acts on (`vm.installed` is its).
         let epic_focus = self.epic_focus(&self.acting_key(&vm.key), vm.installed, cx);
-        let left = self.focus_left(&vm, &lay, epic_focus, scale, vh, cx);
+        let left = self.focus_left(&vm, &lay, epic_focus, scale, vh, false, cx);
+        let on_title = self.on_title(cx);
+        let reviews = self.reviews_card(&vm, &on_title, cx).map(IntoElement::into_any_element);
         let screenshots = self.screenshots_section(cx);
         let timeline = self.timeline_section(&vm.key, lay.main_w, scale, cx);
         let mut focus_extras = self.focus_extras(&vm.key, scale, cx);
@@ -383,6 +385,7 @@ impl CollectionView {
                 panel_w: vw - list_w,
                 active_facets,
                 left,
+                reviews,
                 screenshots,
                 timeline,
                 extras: focus_extras,
@@ -420,8 +423,8 @@ impl CollectionView {
     /// The section titles that are menus, into the view.
     pub(super) fn on_title(&self, cx: &mut Context<Self>) -> focus::OnTitle {
         let weak = cx.entity().downgrade();
-        Rc::new(move |action, _, cx| {
-            weak.update(cx, |this, cx| this.on_title_action(action, cx)).ok();
+        Rc::new(move |action, window, cx| {
+            weak.update(cx, |this, cx| this.on_title_action(action, window, cx)).ok();
         })
     }
 

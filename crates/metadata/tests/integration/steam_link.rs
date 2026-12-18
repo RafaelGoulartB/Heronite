@@ -115,6 +115,43 @@ fn appdetails(server: &Server) -> usize {
 }
 
 #[test]
+fn a_failed_steam_refresh_keeps_the_saved_metascore_instead_of_using_stale_details() {
+    use heronite_data::reviews::{COMMUNITY_RATINGS, METACRITIC_SCORE};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let failing = Arc::new(AtomicBool::new(false));
+    let state = failing.clone();
+    let server = mock_over(move |req| (state.load(Ordering::SeqCst) && req.path() == "/steam/api/appdetails").then(|| Resp::status(503)));
+    let (_dir, paths, _server, svc) = setup_with(server);
+    let mut args = args("steam_620", None);
+    args.language = Some("en".into());
+    args.only_sources = Some(vec!["steam".into()]);
+    args.only_fields = Some(vec![COMMUNITY_RATINGS.into()]);
+    args.download_images = Some(false);
+    let saved = svc.apply_game_metadata(&args).unwrap();
+    assert_eq!(saved.community_ratings[METACRITIC_SCORE].score.map(|s| s.get()), Some(90.0));
+
+    let cache_path = paths.steam_details("620", "english");
+    let mut cached = json_store::read_value(&cache_path).unwrap();
+    cached["fetchedAt"] = json!(1);
+    failing.store(true, Ordering::SeqCst);
+    for stale_score in [Value::Null, json!(70)] {
+        let empty = stale_score.is_null();
+        cached["metacritic"] = stale_score;
+        json_store::write(&cache_path, &cached).unwrap();
+        // An empty stale cache may report no data. Either way, the saved
+        // score must survive the failed refresh.
+        let result = svc.apply_game_metadata(&args);
+        if !empty {
+            assert!(result.is_ok());
+        }
+        let stored = svc.get_game_metadata("sideload", "steam_620").unwrap().unwrap();
+        assert_eq!(stored.community_ratings[METACRITIC_SCORE].score.map(|s| s.get()), Some(90.0));
+    }
+}
+
+#[test]
 fn with_the_search_by_name_on_a_game_is_found_on_steam_by_its_exact_name_and_never_by_a_like_one() {
     let (_dir, paths, server, svc) = setup();
     let preview = svc.preview_game_metadata(&args("manual", None)).unwrap();

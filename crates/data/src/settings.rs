@@ -27,7 +27,7 @@ pub const METADATA_FIELDS: [&str; 15] = [
     "platforms",
     "series",
     "features",
-    "criticScore",
+    crate::reviews::COMMUNITY_RATINGS,
     "ageRatings",
     "cover",
     "hero",
@@ -47,7 +47,7 @@ pub const ALL_FIELDS: [&str; 17] = [
     "platforms",
     "series",
     "features",
-    "criticScore",
+    crate::reviews::COMMUNITY_RATINGS,
     "ageRatings",
     "cover",
     "hero",
@@ -61,11 +61,20 @@ pub const STORE_MEDIA: &str = "storeMedia";
 /// `MetadataSourceId`: the built-in ids of a `fieldPriority`. Every one but
 /// `manual` is a details source of `heronite_metadata::sources` (its tests
 /// check the two agree). A saved list keeps other ids too.
-pub const SOURCE_IDS: [&str; 8] = ["igdb", "steam", "store", "playnite", "lutris", "launchbox", "manual", "gamedb"];
+pub const SOURCE_IDS: [&str; 11] =
+    ["igdb", "steam", "store", "storeReviews", "gog", "epic", "playnite", "lutris", "launchbox", "manual", "gamedb"];
 
-pub const ADDED_SOURCES: [&str; 3] = ["launchbox", "libretro", "gamedb"];
+/// Sources added after `fieldPriority` lists were already saved in
+/// every settings file (the lists are written whole), to some fields or
+/// later to more fields (LaunchBox to the wide cover after libretro). A
+/// saved list that is the default without some of them still reads as the
+/// default, and a list the user set that lacks one gets it at the end
+/// where the default names it (see `heronite_metadata::sources::order`),
+/// so a new source fills those fields without a migration of the file.
+pub const ADDED_SOURCES: [&str; 4] = ["launchbox", "libretro", "gamedb", "storeReviews"];
 
-pub const ADDED_TO_FIELDS: [(&str, &str); 3] = [("ageRatings", "playnite"), ("criticScore", "playnite"), ("gameModes", "playnite")];
+pub const ADDED_TO_FIELDS: [(&str, &str); 3] =
+    [("ageRatings", "playnite"), (crate::reviews::COMMUNITY_RATINGS, "playnite"), ("gameModes", "playnite")];
 
 /// The sources added to `field`'s default after files had saved it: the
 /// [`ADDED_SOURCES`] and that field's [`ADDED_TO_FIELDS`].
@@ -86,7 +95,7 @@ pub fn default_field_priority(field: &str) -> Vec<String> {
         "gameModes" => &["igdb", "gamedb", "playnite", "launchbox"],
         "platforms" => &["igdb", "gamedb", "store", "playnite", "lutris", "launchbox"],
         "features" => &["igdb", "steam", "playnite"],
-        "criticScore" => &["igdb", "gamedb", "steam", "playnite", "launchbox"],
+        crate::reviews::COMMUNITY_RATINGS => &["steam", "storeReviews", "igdb", "gamedb", "playnite", "launchbox"],
         // All are read: the first fills the boards it has, the next the rest.
         // Playnite's (asked when its games come over) last.
         "ageRatings" => &["igdb", "gamedb", "steam", "playnite"],
@@ -385,20 +394,57 @@ fn https_only(urls: Vec<String>) -> Vec<String> {
 }
 
 fn normalize_source_prefs(value: Option<&IndexMap<String, SourcePrefs>>) -> IndexMap<String, SourcePrefs> {
-    value
+    let mut sources: IndexMap<String, SourcePrefs> = value
         .into_iter()
         .flatten()
         .filter(|(id, _)| !id.trim().is_empty())
-        .map(|(id, p)| (id.clone(), SourcePrefs { fields_off: clean_ids(&p.fields_off), ..p.clone() }))
+        .map(|(id, p)| {
+            let mut fields_off = Vec::new();
+            for field in clean_ids(&p.fields_off) {
+                let field = if field == "criticScore" { crate::reviews::COMMUNITY_RATINGS.to_owned() } else { field };
+                if !fields_off.contains(&field) {
+                    fields_off.push(field);
+                }
+            }
+            (id.clone(), SourcePrefs { fields_off, ..p.clone() })
+        })
         .filter(|(_, p)| !p.is_empty())
-        .collect()
+        .collect();
+    if let Some(store) = sources.get("store").cloned() {
+        let store_reviews = sources.entry("storeReviews".to_owned()).or_default();
+        if store.enabled == Some(false) && store_reviews.enabled.is_none() {
+            store_reviews.enabled = Some(false);
+        }
+        if store.fields_off.iter().any(|field| field == crate::reviews::COMMUNITY_RATINGS)
+            && !store_reviews.fields_off.iter().any(|field| field == crate::reviews::COMMUNITY_RATINGS)
+        {
+            store_reviews.fields_off.push(crate::reviews::COMMUNITY_RATINGS.to_owned());
+        }
+    }
+    sources.retain(|_, prefs| !prefs.is_empty());
+    sources
 }
 
 pub fn normalize_metadata(value: Option<&MetadataSettings>) -> MetadataSettings {
     let mut field_priority: IndexMap<String, Vec<String>> = IndexMap::new();
     for field in ALL_FIELDS.into_iter().chain([STORE_MEDIA]) {
-        let current = value.and_then(|v| v.field_priority.get(field));
-        field_priority.insert(field.to_owned(), as_source_list(current, default_field_priority(field)));
+        let current = value.and_then(|v| {
+            v.field_priority
+                .get(field)
+                .or_else(|| (field == crate::reviews::COMMUNITY_RATINGS).then(|| v.field_priority.get("criticScore")).flatten())
+        });
+        let mut sources = as_source_list(current, default_field_priority(field));
+        if field == crate::reviews::COMMUNITY_RATINGS {
+            let mut migrated = Vec::with_capacity(sources.len());
+            for source in sources {
+                let source = if source == "store" { "storeReviews".to_owned() } else { source };
+                if !migrated.contains(&source) {
+                    migrated.push(source);
+                }
+            }
+            sources = migrated;
+        }
+        field_priority.insert(field.to_owned(), sources);
     }
     MetadataSettings {
         igdb_client_id: value.map(|v| v.igdb_client_id.trim().to_owned()).unwrap_or_default(),

@@ -122,7 +122,6 @@ pub(super) fn window_start(start: usize, focus: usize, visible: usize) -> usize 
 pub(super) fn detail_facts(f: &FocusVm) -> Vec<(SharedString, String)> {
     let head = [
         f.status.as_ref().map(|s| (SharedString::from(tr!("Status")), s.name.to_string())),
-        f.score.map(|s| (SharedString::from(tr!("Score")), format!("{s:.0}"))),
         Some((SharedString::from(tr!("Library")), f.library.to_string())),
     ];
     head.into_iter().flatten().chain(f.details.iter().map(|d| (d.label.clone(), detail_text(&d.value)))).collect()

@@ -32,8 +32,21 @@ pub(in crate::collection) fn sort_label(mode: SortMode) -> &'static str {
         SortMode::TimesPlayed => tr!("Times played"),
         SortMode::InstallSize => tr!("Install size"),
         SortMode::ReleaseDate => tr!("Release date"),
-        SortMode::Rating => tr!("Your rating"),
-        SortMode::CriticScore => tr!("Critic score"),
+        SortMode::Rating => tr!("My score"),
+        SortMode::CriticReviews => tr!("Critic reviews"),
+        SortMode::UserReviews => tr!("User reviews"),
+        SortMode::MetacriticScore => tr!("Metacritic score"),
+        SortMode::IgdbCriticScore => tr!("IGDB critic score"),
+        SortMode::IgdbUserRating => tr!("IGDB user rating"),
+        SortMode::GamedbCriticScore => tr!("GameDB critic score"),
+        SortMode::PlayniteCriticScore => tr!("Playnite critic score"),
+        SortMode::LaunchboxCommunityRating => tr!("LaunchBox rating"),
+        SortMode::ManualScore => tr!("Manual score"),
+        SortMode::SteamReviewsAllTime => tr!("Steam reviews, all time"),
+        SortMode::SteamReviewsRecent => tr!("Steam reviews, last 30 days"),
+        SortMode::GogReviewsAllTime => tr!("GOG rating"),
+        SortMode::EpicReviewsAllTime => tr!("Epic rating"),
+        SortMode::CommunityRating => tr!("Community rating"),
     }
 }
 
@@ -45,8 +58,18 @@ fn sort_short(mode: SortMode) -> &'static str {
         SortMode::TimesPlayed => tr!("Sessions"),
         SortMode::InstallSize => tr!("Size"),
         SortMode::ReleaseDate => tr!("Release"),
-        SortMode::Rating => tr!("Rating"),
-        SortMode::CriticScore => tr!("Score"),
+        SortMode::Rating => tr!("My score"),
+        SortMode::CriticReviews => tr!("Critic reviews"),
+        SortMode::UserReviews => tr!("User reviews"),
+        SortMode::MetacriticScore => tr!("Metacritic"),
+        SortMode::IgdbCriticScore | SortMode::IgdbUserRating => tr!("IGDB"),
+        SortMode::GamedbCriticScore => tr!("GameDB"),
+        SortMode::PlayniteCriticScore => tr!("Playnite"),
+        SortMode::LaunchboxCommunityRating => tr!("LaunchBox"),
+        SortMode::ManualScore => tr!("Manual"),
+        SortMode::SteamReviewsAllTime | SortMode::SteamReviewsRecent => tr!("Reviews"),
+        SortMode::GogReviewsAllTime => tr!("GOG"),
+        SortMode::EpicReviewsAllTime => tr!("Epic"),
         other => sort_label(other),
     }
 }
@@ -61,7 +84,19 @@ pub(in crate::collection) fn sort_icon(mode: SortMode) -> Icon {
         SortMode::InstallSize => Icon::FaHardDrive,
         SortMode::ReleaseDate => Icon::Event,
         SortMode::Rating => Icon::Star,
-        SortMode::CriticScore => Icon::BarChart,
+        SortMode::CriticReviews | SortMode::UserReviews => Icon::BarChart,
+        SortMode::MetacriticScore => Icon::BarChart,
+        SortMode::IgdbCriticScore
+        | SortMode::IgdbUserRating
+        | SortMode::GamedbCriticScore
+        | SortMode::PlayniteCriticScore
+        | SortMode::LaunchboxCommunityRating
+        | SortMode::ManualScore
+        | SortMode::SteamReviewsAllTime
+        | SortMode::SteamReviewsRecent
+        | SortMode::GogReviewsAllTime
+        | SortMode::EpicReviewsAllTime
+        | SortMode::CommunityRating => Icon::BarChart,
     }
 }
 
@@ -72,8 +107,19 @@ pub(in crate::collection) fn sort_direction(mode: SortMode, descending: bool) ->
         SortMode::Playtime | SortMode::TimesPlayed => (tr!("Most first"), tr!("Least first")),
         SortMode::DateAdded | SortMode::ReleaseDate => (tr!("Newest first"), tr!("Oldest first")),
         SortMode::InstallSize => (tr!("Largest first"), tr!("Smallest first")),
-        SortMode::Rating => (tr!("Best first"), tr!("Worst first")),
-        SortMode::CriticScore => (tr!("Highest first"), tr!("Lowest first")),
+        SortMode::Rating | SortMode::CriticReviews | SortMode::UserReviews => (tr!("Highest first"), tr!("Lowest first")),
+        SortMode::MetacriticScore
+        | SortMode::IgdbCriticScore
+        | SortMode::IgdbUserRating
+        | SortMode::GamedbCriticScore
+        | SortMode::PlayniteCriticScore
+        | SortMode::LaunchboxCommunityRating
+        | SortMode::ManualScore
+        | SortMode::SteamReviewsAllTime
+        | SortMode::SteamReviewsRecent
+        | SortMode::GogReviewsAllTime
+        | SortMode::EpicReviewsAllTime
+        | SortMode::CommunityRating => (tr!("Highest first"), tr!("Lowest first")),
     };
     if descending {
         turned
@@ -94,6 +140,7 @@ pub(in crate::collection) fn sort_direction_icon(mode: SortMode, descending: boo
 fn sort_section(mode: SortMode) -> &'static str {
     match mode {
         SortMode::DateAdded | SortMode::TimesPlayed | SortMode::InstallSize => tr!("Library"),
+        SortMode::Rating | SortMode::CriticReviews | SortMode::UserReviews => tr!("Reviews & scores"),
         _ => tr!("Game info"),
     }
 }
@@ -114,6 +161,9 @@ pub(in crate::collection) fn group_label(by: GroupBy) -> &'static str {
         GroupBy::Playtime => tr!("Playtime"),
         GroupBy::InstallSize => tr!("Install size"),
         GroupBy::Installed => tr!("Installation"),
+        GroupBy::CriticReviews => tr!("Critic reviews"),
+        GroupBy::UserReviews => tr!("User reviews"),
+        GroupBy::MyScore => tr!("My score"),
     }
 }
 
@@ -129,15 +179,21 @@ fn group_section(by: GroupBy) -> &'static str {
     match by {
         GroupBy::Category | GroupBy::Platform | GroupBy::Emulator | GroupBy::Installed => tr!("Library"),
         GroupBy::Playtime | GroupBy::InstallSize => tr!("Activity"),
+        GroupBy::CriticReviews | GroupBy::UserReviews | GroupBy::MyScore => tr!("Reviews & scores"),
         _ => tr!("Game info"),
     }
 }
 
 impl CollectionView {
+    pub(in crate::collection) fn selected_sort_label(&self) -> String {
+        sort_label(self.ui.sort).to_owned()
+    }
+
     pub(in crate::collection) fn set_sort(&mut self, mode: SortMode, cx: &mut Context<Self>) {
         self.view_menu.more = None;
-        if self.ui.sort != mode {
+        if self.ui.sort != mode || self.ui.sort_metric.is_some() {
             self.ui.sort = mode;
+            self.ui.sort_metric = None;
             self.save_ui();
             self.refresh_groups();
         }
@@ -177,7 +233,7 @@ impl CollectionView {
         let more = self.more_segment("vm-group-more", More::Group, extra.map(|by| (group_icon(by), group_short(by))), d, cx);
         let options = GroupBy::ALL.into_iter().filter(|by| !QUICK_GROUPS.contains(by)).map(|by| MoreOption {
             id: by as usize,
-            label: group_label(by),
+            label: group_label(by).into(),
             icon: group_icon(by).unwrap_or(Icon::Flag),
             section: group_section(by),
             on: current == by,
@@ -213,15 +269,19 @@ impl CollectionView {
         let quick: Vec<_> = quick.collect();
         let extra = (!QUICK_SORTS.contains(&current)).then_some(current);
         let more = self.more_segment("vm-sort-more", More::Sort, extra.map(|m| (Some(sort_icon(m)), sort_short(m))), d, cx);
-        let options = SortMode::ALL.into_iter().filter(|m| !QUICK_SORTS.contains(m)).map(|m| MoreOption {
-            id: m as usize,
-            label: sort_label(m),
-            icon: sort_icon(m),
-            section: sort_section(m),
-            on: current == m,
-        });
+        let options: Vec<MoreOption> = SortMode::ALL
+            .into_iter()
+            .filter(|m| !QUICK_SORTS.contains(m))
+            .map(|m| MoreOption {
+                id: m as usize,
+                label: sort_label(m).into(),
+                icon: sort_icon(m),
+                section: sort_section(m),
+                on: current == m,
+            })
+            .collect();
         let list = (self.view_menu.more == Some(More::Sort)).then(|| {
-            self.more_list("vm-sort-list", options.collect(), cx, |this, id, cx| {
+            self.more_list("vm-sort-list", options, cx, |this, id, cx| {
                 if let Some(mode) = SortMode::ALL.into_iter().find(|m| *m as usize == id) {
                     this.set_sort(mode, cx);
                 }
@@ -327,7 +387,7 @@ impl CollectionView {
 
 struct MoreOption {
     id: usize,
-    label: &'static str,
+    label: SharedString,
     icon: Icon,
     section: &'static str,
     on: bool,

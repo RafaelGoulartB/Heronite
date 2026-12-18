@@ -114,6 +114,9 @@ impl Server {
             steamgriddb: format!("{b}/sgdb/api/v2"),
             bottles_steamgrid: format!("{b}/bottles"),
             gog_api: format!("{b}/gog"),
+            gog_reviews: format!("{b}/gog-reviews"),
+            epic_graphql: format!("{b}/epic-graphql"),
+            epic_store_graphql: format!("{b}/epic-store-graphql"),
             hltb: format!("{b}/hltb"),
             protondb: format!("{b}/protondb"),
             duckduckgo: format!("{b}/ddg"),
@@ -205,7 +208,7 @@ pub const FALLBACK: &str = "novels";
 pub fn fallback() -> Arc<Fallback> {
     let descriptor = serde_json::from_value(serde_json::json!({
         "id": FALLBACK, "name": "Novels", "kind": "details", "network": true, "searchable": true,
-        "provides": ["description", "releaseDate", "developers", "genres", "themes", "criticScore", "cover", "hero"],
+        "provides": ["description", "releaseDate", "developers", "genres", "themes", "communityRatings", "cover", "hero"],
         "asked": "asFallback", "gameKind": {"name": "Visual novels", "signals": ["Visual Novel"]},
         "extension": {"version": "1.0.0", "author": "tests"}
     }))

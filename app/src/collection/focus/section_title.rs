@@ -17,6 +17,7 @@ pub(in crate::collection) enum TitleMenu {
     Details,
     Hltb,
     Links,
+    Reviews,
 }
 
 impl TitleMenu {
@@ -26,6 +27,7 @@ impl TitleMenu {
             Self::Details => "details",
             Self::Hltb => "hltb",
             Self::Links => "links",
+            Self::Reviews => "reviews",
         }
     }
 }
@@ -39,6 +41,12 @@ pub(in crate::collection) enum TitleAction {
     /// A click outside the menu, or an item was picked.
     Close,
     EditDetails,
+    /// Reviews & scores → refresh metadata for the focused game.
+    UpdateMetadata,
+    /// Reviews & scores → refresh community ratings for the focused game.
+    RefreshReviews,
+    /// Reviews & scores → choose the metadata matches for the focused game.
+    EditMetadataMatches,
 }
 
 pub(in crate::collection) type OnTitle = Rc<dyn Fn(TitleAction, &mut Window, &mut App)>;

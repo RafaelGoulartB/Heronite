@@ -222,7 +222,7 @@ fn a_game_no_other_source_has_is_found_by_its_title() {
     assert_eq!(saved.release_date.as_deref(), Some("2009-10-15"));
     assert_eq!(saved.developers, ["NITRO PLUS", "MAGES.", "MAGES. Inc."]);
     assert_eq!(saved.genres, ["Visual Novel"]);
-    assert_eq!(saved.critic_score.map(|n| n.get()), Some(90.0), "VNDB's 10..=100 rating, rounded");
+    assert_eq!(saved.community_ratings["vndb.score"].score.map(|n| n.get()), Some(90.0), "VNDB's 10..=100 rating, rounded");
     let text = saved.description.as_deref().unwrap();
     assert!(text.starts_with("-Decide The Fate Of All Mankind- CAN YOU CHANGE"), "{text}");
     assert!(text.ends_with("[From Steam]") && !text.contains("[b]") && !text.contains("[url"), "{text}");
@@ -232,7 +232,7 @@ fn a_game_no_other_source_has_is_found_by_its_title() {
     assert!(!saved.themes.iter().any(|t| t == "One True End" || t == "ADV"), "technical tags");
     assert_eq!(saved.cover_url.as_deref(), Some("https://t.vndb.org/cv/19/77819.jpg#heronite-extension"));
     assert!(saved.hero_url.as_deref().is_some_and(|u| u.starts_with("https://t.vndb.org/sf/")));
-    for field in ["description", "releaseDate", "developers", "genres", "themes", "criticScore", "cover", "hero"] {
+    for field in ["description", "releaseDate", "developers", "genres", "themes", "communityRatings", "cover", "hero"] {
         assert_eq!(saved.field_sources[field], "vndb", "{field}");
     }
     assert!(saved.publishers.is_empty() && saved.platforms.is_empty() && saved.series.is_none() && saved.age_ratings.is_empty());

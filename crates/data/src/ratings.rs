@@ -1,8 +1,13 @@
-//! User star ratings (`local_library/ratings.json`), one per game.
+//! User ratings (`local_library/ratings.json`), one per game.
+//!
+//! The legacy `ratings` map stores 1..=5 stars for launcher integrations.
+//! The `my_scores` map stores the Collection's 1..=10 score and scored date.
+//! Other fields in the file are kept on write.
 
 use std::collections::HashMap;
 
 use anyhow::Result;
+use chrono::NaiveDate;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,15 +16,45 @@ use crate::json_store;
 use crate::models::Extra;
 use crate::paths::DataPaths;
 
-/// Values stay raw JSON so an odd entry never blocks the others; clamped on read.
+/// `ratings.json`. Values stay raw JSON so an odd entry never blocks the
+/// others; each rating map is validated on read.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct RatingsFile {
     #[serde(default)]
     ratings: IndexMap<String, Value>,
+    /// The Collection's newer 10-point personal rating, kept alongside the
+    /// legacy 5-star ratings used by launcher imports and integrations.
+    #[serde(default)]
+    my_scores: IndexMap<String, Value>,
     #[serde(flatten)]
     extra: Extra,
 }
 
+/// A personal score on the Collection's 10-point scale and the local day it
+/// was set. The separate field preserves older 1..=5 ratings in `ratings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MyScore {
+    pub score: u8,
+    pub scored_at: NaiveDate,
+}
+
+#[derive(Debug, Deserialize)]
+struct StoredMyScore {
+    score: u8,
+    scored_at: String,
+}
+
+fn parse_my_score(value: &Value) -> Option<MyScore> {
+    let stored: StoredMyScore = serde_json::from_value(value.clone()).ok()?;
+    if stored.score == 0 {
+        return None;
+    }
+    let score = stored.score.clamp(1, 10);
+    let scored_at = NaiveDate::parse_from_str(&stored.scored_at, "%Y-%m-%d").ok()?;
+    Some(MyScore { score, scored_at })
+}
+
+/// `0` for anything that is not a positive number.
 fn clamp(value: &Value) -> u8 {
     value.as_f64().map_or(0, |v| v.round().clamp(0., 5.) as u8)
 }
@@ -28,19 +63,89 @@ fn clamp(value: &Value) -> u8 {
 /// empty map; zeros are dropped.
 pub fn load(paths: &DataPaths) -> HashMap<String, u8> {
     let file: RatingsFile = json_store::read(&paths.ratings()).unwrap_or_default();
-    file.ratings.into_iter().map(|(key, stars)| (key, clamp(&stars))).filter(|(_, stars)| *stars > 0).collect()
+    let mut ratings: HashMap<String, u8> =
+        file.ratings.into_iter().map(|(key, stars)| (key, clamp(&stars))).filter(|(_, stars)| *stars > 0).collect();
+    // Keep sorting and older launcher APIs useful: a 10-point score maps to
+    // the nearest 1..=5 star value. Its exact value and date remain in
+    // `my_scores`.
+    for (key, value) in file.my_scores {
+        if let Some(score) = parse_my_score(&value) {
+            ratings.insert(key, score.score.div_ceil(2));
+        }
+    }
+    ratings
+}
+
+/// Personal scores by game key. Invalid entries are ignored independently.
+pub fn load_my_scores(paths: &DataPaths) -> HashMap<String, MyScore> {
+    let file: RatingsFile = json_store::read(&paths.ratings()).unwrap_or_default();
+    file.my_scores.into_iter().filter_map(|(key, value)| parse_my_score(&value).map(|score| (key, score))).collect()
 }
 
 /// Sets the rating of a game. `None` or `Some(0)` removes it; other values
-/// are clamped to `1..=5`.
+/// are clamped to `1..=5`. A different rating replaces any precise personal
+/// score whose rounded star value no longer matches.
 pub fn set_rating(paths: &DataPaths, key: &str, stars: Option<u8>) -> Result<()> {
     json_store::update::<RatingsFile, _>(&paths.ratings(), |file| {
-        match stars.filter(|s| *s > 0) {
+        let stars = stars.filter(|s| *s > 0).map(|s| s.min(5));
+        let personal_stars = file.my_scores.get(key).and_then(parse_my_score).map(|score| score.score.div_ceil(2));
+        if personal_stars.is_some() && personal_stars != stars {
+            file.my_scores.shift_remove(key);
+        }
+        match stars {
             Some(s) => {
-                file.ratings.insert(key.to_owned(), Value::from(s.min(5)));
+                file.ratings.insert(key.to_owned(), Value::from(s));
             }
             None => {
                 file.ratings.shift_remove(key);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Sets the Collection's personal 10-point score. The companion star value
+/// keeps the existing rating sort and launcher APIs compatible.
+pub fn set_my_score(paths: &DataPaths, key: &str, score: MyScore) -> Result<()> {
+    json_store::update::<RatingsFile, _>(&paths.ratings(), |file| {
+        let score = MyScore { score: score.score.clamp(1, 10), ..score };
+        file.my_scores.insert(key.to_owned(), serde_json::to_value(score)?);
+        file.ratings.insert(key.to_owned(), Value::from(score.score.div_ceil(2)));
+        Ok(())
+    })
+}
+
+/// Clears the Collection's personal score and its compatible star value.
+pub fn clear_my_score(paths: &DataPaths, key: &str) -> Result<()> {
+    json_store::update::<RatingsFile, _>(&paths.ratings(), |file| {
+        file.my_scores.shift_remove(key);
+        file.ratings.shift_remove(key);
+        Ok(())
+    })
+}
+
+/// Applies synchronized ratings in one write. A legacy star update replaces
+/// any previously recorded precise score, even when the stars are unchanged.
+pub fn set_synced<'a>(paths: &DataPaths, entries: impl IntoIterator<Item = (&'a str, Option<u8>, Option<MyScore>)>) -> Result<()> {
+    json_store::update::<RatingsFile, _>(&paths.ratings(), |file| {
+        for (key, stars, precise) in entries {
+            match stars.filter(|s| *s > 0) {
+                Some(stars) => {
+                    let stars = stars.min(5);
+                    file.ratings.insert(key.to_owned(), Value::from(stars));
+                    match precise.filter(|s| (1..=10).contains(&s.score) && s.score.div_ceil(2) == stars) {
+                        Some(score) => {
+                            file.my_scores.insert(key.to_owned(), serde_json::to_value(score)?);
+                        }
+                        None => {
+                            file.my_scores.shift_remove(key);
+                        }
+                    }
+                }
+                None => {
+                    file.ratings.shift_remove(key);
+                    file.my_scores.shift_remove(key);
+                }
             }
         }
         Ok(())
@@ -91,6 +196,21 @@ mod tests {
         let map = load(&paths);
         assert_eq!(map.len(), 2);
         assert_eq!((map["b"], map["c"]), (3, 5));
+    }
+
+    #[test]
+    fn synced_legacy_stars_replace_precise_scores_and_clear_removes_both() {
+        let (_dir, paths) = paths();
+        let score = MyScore { score: 7, scored_at: NaiveDate::from_ymd_opt(2026, 12, 10).unwrap() };
+        set_synced(&paths, [("a", Some(4), Some(score))]).unwrap();
+        assert_eq!(load_my_scores(&paths)["a"], score);
+        set_synced(&paths, [("a", Some(4), None)]).unwrap();
+        assert!(load_my_scores(&paths).is_empty());
+        assert_eq!(load(&paths)["a"], 4);
+        set_synced(&paths, [("a", Some(4), Some(score))]).unwrap();
+        set_synced(&paths, [("a", None, None)]).unwrap();
+        assert!(load(&paths).is_empty());
+        assert!(load_my_scores(&paths).is_empty());
     }
 
     #[test]

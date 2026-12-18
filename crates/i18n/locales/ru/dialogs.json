@@ -122,7 +122,6 @@
   "Saved": "Сохранено",
   "Saved a Ludusavi backup for {name} in {path}.": "Резервная копия Ludusavi для «{name}» сохранена в {path}.",
   "Saved a Ludusavi backup for {name}.": "Резервная копия Ludusavi для «{name}» сохранена.",
-  "Score must be a number, or empty.": "Оценка должна быть числом или пустым полем.",
   "Screenshot": "Скриншот",
   "Screenshot failed": "Не удалось сделать скриншот",
   "Screenshot not found.": "Скриншот не найден.",

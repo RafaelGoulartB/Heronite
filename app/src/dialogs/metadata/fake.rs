@@ -1,6 +1,6 @@
 use heronite_data::collection::Game;
 use heronite_data::models::CollectionGameMetadata;
-use heronite_data::num::JsNum;
+use heronite_data::reviews::{IntegrationRating, IGDB_CRITIC_SCORE, LAUNCHBOX_COMMUNITY_RATING, METACRITIC_SCORE};
 use heronite_metadata::service::SourceSearch;
 use heronite_metadata::{MatchChoice, MatchedBy, MetadataCandidate, MetadataPreview, NotAsked, SourceAnswer, SourceHit, SourceState};
 use indexmap::IndexMap;
@@ -60,7 +60,7 @@ impl FakePreview {
                     m.developers = strings(&["North Studio"]);
                     m.genres = strings(&["Action", "Adventure"]);
                     m.series = Some(t.split(':').next().unwrap_or(t).trim().to_string());
-                    m.critic_score = Some(JsNum(91.));
+                    m.community_ratings.insert(IGDB_CRITIC_SCORE.into(), IntegrationRating::score(91.));
                     m.cover_url = self.thumb(0);
                     m.hero_url = self.thumb(1);
                 }),
@@ -68,7 +68,7 @@ impl FakePreview {
                     m.description = Some(format!("{t}, as its Steam page tells it."));
                     m.developers = strings(&["North Studio", "Port House"]);
                     m.genres = strings(&["Action"]);
-                    m.critic_score = Some(JsNum(88.));
+                    m.community_ratings.insert(METACRITIC_SCORE.into(), IntegrationRating::score(88.));
                     m.cover_url = self.thumb(2);
                 }),
                 // A pictures source: a cover of each shape.
@@ -80,7 +80,7 @@ impl FakePreview {
                 }),
                 self.candidate("lutris", &format!("{t}: Subsistence"), "2005", MatchedBy::FuzzyTitle, "subsistence", |m| {
                     m.genres = strings(&["Action"]);
-                    m.critic_score = Some(JsNum(90.));
+                    m.community_ratings.insert("lutris.score".into(), IntegrationRating::score(90.));
                 }),
             ]
         };
@@ -92,7 +92,7 @@ impl FakePreview {
                 m.developers = strings(&["North Studio"]);
                 m.genres = strings(&["Action", "Platform"]);
                 m.platforms = strings(&["PlayStation"]);
-                m.critic_score = Some(JsNum(94.));
+                m.community_ratings.insert(LAUNCHBOX_COMMUNITY_RATING.into(), IntegrationRating::score(94.));
                 m.cover_url = self.thumb(4);
             }));
             candidates.push(self.candidate("libretro", t, "", MatchedBy::ExactTitle, "", |m| {
@@ -107,7 +107,7 @@ impl FakePreview {
                 m.developers = strings(&["North Studio"]);
                 m.genres = strings(&["Visual Novel"]);
                 m.themes = strings(&["Time Travel", "Conspiracy", "Male Protagonist"]);
-                m.critic_score = Some(JsNum(90.));
+                m.community_ratings.insert("novels.score".into(), IntegrationRating::score(90.));
                 m.cover_url = self.thumb(4);
                 m.hero_url = self.thumb(5);
             }));
@@ -187,7 +187,7 @@ impl FakePreview {
                 ("releaseDate", true),
                 ("developers", true),
                 ("series", true),
-                ("criticScore", true),
+                (heronite_data::reviews::COMMUNITY_RATINGS, true),
                 ("cover", true),
                 ("hero", true),
             ] {

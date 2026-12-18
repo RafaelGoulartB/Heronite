@@ -7,6 +7,7 @@ use anyhow::{anyhow, Result};
 use heronite_data::age_rating::{self, AgeRating, RatingSystem};
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
+use heronite_data::reviews::{IntegrationRating, IGDB_CRITIC_SCORE, IGDB_USER_RATING};
 use heronite_i18n::tr;
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -95,7 +96,11 @@ pub struct IgdbGame {
     #[serde(default)]
     pub aggregated_rating: Option<f64>,
     #[serde(default)]
-    pub total_rating: Option<f64>,
+    pub aggregated_rating_count: Option<u64>,
+    #[serde(default)]
+    pub rating: Option<f64>,
+    #[serde(default)]
+    pub rating_count: Option<u64>,
     #[serde(default)]
     pub url: Option<String>,
     #[serde(default)]
@@ -150,7 +155,7 @@ macro_rules! age_fields {
 }
 
 const GAME_FIELDS: &str = concat!(
-    "name,slug,summary,storyline,first_release_date,aggregated_rating,total_rating,url,cover.image_id,screenshots.image_id,artworks.image_id,genres.name,themes.name,game_modes.name,platforms.name,collection.name,collections.name,franchises.name,involved_companies.developer,involved_companies.publisher,involved_companies.company.name,websites.url,websites.category,external_games.uid,external_games.category,external_games.external_game_source,",
+    "name,slug,summary,storyline,first_release_date,aggregated_rating,aggregated_rating_count,rating,rating_count,url,cover.image_id,screenshots.image_id,artworks.image_id,genres.name,themes.name,game_modes.name,platforms.name,collection.name,collections.name,franchises.name,involved_companies.developer,involved_companies.publisher,involved_companies.company.name,websites.url,websites.category,external_games.uid,external_games.category,external_games.external_game_source,",
     age_fields!()
 );
 
@@ -226,8 +231,6 @@ pub fn map_game(app_name: &str, runner: &str, game: &IgdbGame) -> CollectionGame
         .and_then(non_empty)
         .or_else(|| game.collections.first().and_then(non_empty))
         .or_else(|| game.franchises.first().and_then(non_empty));
-    let score = game.aggregated_rating.or(game.total_rating).map(|r| JsNum(r.round()));
-
     let mut md = blank_metadata(app_name, runner);
     md.igdb_id = Some(JsNum(game.id as f64));
     md.igdb_slug = game.slug.clone();
@@ -242,7 +245,18 @@ pub fn map_game(app_name: &str, runner: &str, game: &IgdbGame) -> CollectionGame
     md.game_modes = names(&game.game_modes, 12);
     md.platforms = names(&game.platforms, 10);
     md.series = series;
-    md.critic_score = score;
+    if let Some(score) = game.aggregated_rating.filter(|score| score.is_finite() && *score > 0.0 && *score <= 100.0) {
+        let mut rating = IntegrationRating::score(score.round());
+        rating.score_label = Some("Critic aggregate".into());
+        rating.total_reviews = game.aggregated_rating_count.filter(|count| *count > 0);
+        rating.review_url = game.url.clone();
+        md.community_ratings.insert(IGDB_CRITIC_SCORE.into(), rating);
+    }
+    if let Some(user_score) = game.rating.filter(|score| score.is_finite() && *score > 0.0) {
+        let mut rating = IntegrationRating::average_rating(user_score, game.rating_count.filter(|count| *count > 0), "User rating");
+        rating.review_url = game.url.clone();
+        md.community_ratings.insert(IGDB_USER_RATING.into(), rating);
+    }
     md.age_ratings = age_ratings(game);
     md.websites = websites;
     md.cover_url = cover;
@@ -594,7 +608,7 @@ mod tests {
         assert!(!md.genres.is_empty() && !md.game_modes.is_empty() && !md.platforms.is_empty());
         assert!(md.platforms.len() <= 10);
         assert_eq!(md.series.as_deref(), Some("Portal"));
-        assert!(md.critic_score.is_some_and(|s| s.get() >= 80.0));
+        assert!(md.community_ratings[IGDB_CRITIC_SCORE].score.is_some_and(|s| s.get() >= 80.0));
         let cover = md.cover_url.unwrap();
         assert!(cover.starts_with("https://images.igdb.com/igdb/image/upload/t_cover_big_2x/") && cover.ends_with(".jpg"));
         assert!(md.hero_url.unwrap().contains("/t_720p/"));

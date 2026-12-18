@@ -19,6 +19,7 @@ pub struct GroupCtx {
     pub categories: Categories,
     pub extras: Arc<GameExtras>,
     pub ratings: HashMap<String, u8>,
+    pub my_scores: HashMap<String, heronite_data::ratings::MyScore>,
     pub wiki: Arc<WikiCache>,
     pub updates: HashSet<String>,
 }
@@ -102,8 +103,14 @@ fn default_cond(field: Field) -> Cond {
         Field::Hltb => Op::Lt(10.),
         Field::Added => Op::Lt(30.),
         Field::ReleaseYear => Op::Gt(2020.),
-        Field::Rating => Op::Gt(3.),
-        Field::CriticScore => Op::Gt(80.),
+        Field::MyScore => Op::Gt(6.),
+        Field::MetacriticScore
+        | Field::IgdbCriticScore
+        | Field::IgdbUserRating
+        | Field::GamedbCriticScore
+        | Field::PlayniteCriticScore
+        | Field::LaunchboxCommunityRating
+        | Field::ManualScore => Op::Gt(80.),
         Field::InstallSize => Op::Gt(50.),
         Field::FirstPlayed => Op::Gt(365.),
         Field::TimesPlayed => Op::Lt(3.),
@@ -215,6 +222,7 @@ impl SmartGroupDialog {
             organize: Organize {
                 extras: Some(&self.facts.extras),
                 ratings: Some(&self.facts.ratings),
+                my_scores: Some(&self.facts.my_scores),
                 categories: Some(&self.facts.categories),
                 statuses: &lib.statuses,
             },

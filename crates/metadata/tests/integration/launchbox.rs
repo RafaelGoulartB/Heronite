@@ -191,7 +191,7 @@ fn the_download_makes_it_ready_and_an_emulated_game_finds_its_dump() {
     assert_eq!(hit.platform.as_deref(), Some("Super Nintendo Entertainment System"), "Found as shows the platform");
     let saved = s.svc.apply_game_metadata(&args("sm", "Super Metroid")).unwrap();
     assert_eq!(saved.field_sources.get("cover").map(String::as_str), Some("launchbox"));
-    assert_eq!(saved.critic_score.map(|n| n.get()), Some(94.0));
+    assert_eq!(saved.community_ratings[heronite_data::reviews::LAUNCHBOX_COMMUNITY_RATING].score.map(|n| n.get()), Some(94.0));
     assert!(saved.cover_url.is_some());
     assert_eq!(record::source_match(&saved, "launchbox").map(|m| m.id), Some("299".to_string()));
 
