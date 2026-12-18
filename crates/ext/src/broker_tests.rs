@@ -578,10 +578,23 @@ fn http_redirect_is_follow_or_manual() {
 }
 
 #[test]
-fn store_sync_refuses_a_last_played_that_is_not_a_date() {
+fn store_sync_ignores_a_last_played_that_is_not_a_date_and_syncs_the_rest() {
     let r = rig("\n[permissions.library]\nstore = true\n\n[library]\nstore = \"demo\"\nname = \"Demo\"\n");
-    let e = r.call("store.sync", json!({ "games": [{ "storeGameId": "1", "title": "A", "lastPlayed": "soon" }] }), 1).unwrap_err();
-    assert!(e.contains("lastPlayed \"soon\" is not a date and time"), "{e}");
+    let noted = Arc::new(Mutex::new(Vec::new()));
+    let sink = noted.clone();
+    r.broker.set_activity_recorders(|_, _| {}, move |id: &str, msg: &str| sink.lock().push(format!("{id}: {msg}")));
+    let games = json!([
+        { "storeGameId": "1", "title": "A", "lastPlayed": "soon" },
+        { "storeGameId": "2", "title": "B", "lastPlayed": "2026-11-07T12:00:00Z" },
+        { "storeGameId": "3", "title": "C", "lastPlayed": "2999-01-01T00:00:00Z" },
+    ]);
+    r.call("store.sync", json!({ "games": games }), 1).unwrap();
+    let synced = r.host.synced.lock().clone();
+    let last: Vec<Option<&str>> = synced.iter().map(|g| g.last_played.as_deref()).collect();
+    assert_eq!(last, [None, Some("2026-11-07T12:00:00.000Z"), None]);
+    let noted = noted.lock().clone();
+    assert_eq!(noted.len(), 1, "said once for the call: {noted:?}");
+    assert!(noted[0].contains("lastPlayed of 2 game(s) was ignored") && noted[0].contains("\"soon\" is not a date and time"), "{noted:?}");
 }
 
 const ROMS: &str = r#"

@@ -1149,9 +1149,13 @@ impl RuntimeBroker {
 
             "store.sync" => {
                 let lib_plugin = self.need_store(ctx, call)?;
-                let games: Vec<StoreGameEntry> =
-                    serde_json::from_value(args.get("games").cloned().ok_or_else(|| "store.sync requires \"games\"".to_owned())?)
-                        .map_err(|e| format!("invalid store games: {e}"))?;
+                let raw = args.get("games").cloned().ok_or_else(|| "store.sync requires \"games\"".to_owned())?;
+                if let Some((n, why)) = crate::store_sync::ignored_last_played(&raw) {
+                    let note = format!("store.sync: the lastPlayed of {n} game(s) was ignored, the rest synced: {why}");
+                    log::info!("extension {ext_id}: {note}");
+                    self.record_error(ext_id, &note);
+                }
+                let games: Vec<StoreGameEntry> = serde_json::from_value(raw).map_err(|e| format!("invalid store games: {e}"))?;
                 let mut filtered: Vec<StoreGameEntry> =
                     games.into_iter().filter(|g| !ctx.removed_store_games.is_removed(&g.store_game_id)).collect();
                 for entry in &mut filtered {

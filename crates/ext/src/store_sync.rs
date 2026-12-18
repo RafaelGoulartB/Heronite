@@ -265,6 +265,8 @@ pub struct StoreGameEntry {
     pub playtime_mins: Option<u64>,
     /// When the store last saw the game played: read as RFC 3339, kept in the
     /// library's own form (UTC, milliseconds: `2026-11-07T12:00:00.000Z`).
+    /// One that is not a date and time, or is more than a day ahead, is
+    /// ignored ([`ignored_last_played`] says so), the entry still taken.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "last_played")]
     pub last_played: Option<String>,
     /// A public `https://` picture the app's image loader fetches (no token).
@@ -297,17 +299,40 @@ impl StoreGameEntry {
 /// would stay the game's last play until it is really played past it.
 const MAX_FUTURE_SECS: i64 = 24 * 60 * 60;
 
-/// `lastPlayed` of a [`StoreGameEntry`]: a date and time that is not in the future, in UTC.
-fn last_played<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    let Some(text) = Option::<String>::deserialize(d)? else { return Ok(None) };
-    let shown = crate::manifest::shown(&text);
+/// `lastPlayed` of a [`StoreGameEntry`] as the library keeps it (a date and
+/// time that is not in the future, in UTC), or why it is not one.
+fn last_played_of(value: &Value) -> Result<Option<String>, String> {
+    let text = match value {
+        Value::Null => return Ok(None),
+        Value::String(text) => text.as_str(),
+        other => {
+            return Err(format!(
+                "lastPlayed {} is not a date and time such as 2026-11-07T12:00:00.000Z",
+                crate::manifest::shown(&other.to_string())
+            ))
+        }
+    };
+    let shown = crate::manifest::shown(text);
     let at = DateTime::parse_from_rfc3339(text.trim())
-        .map_err(|_| serde::de::Error::custom(format!("lastPlayed \"{shown}\" is not a date and time such as 2026-11-07T12:00:00.000Z")))?
+        .map_err(|_| format!("lastPlayed \"{shown}\" is not a date and time such as 2026-11-07T12:00:00.000Z"))?
         .with_timezone(&Utc);
     if (at - Utc::now()).num_seconds() > MAX_FUTURE_SECS {
-        return Err(serde::de::Error::custom(format!("lastPlayed \"{shown}\" is in the future")));
+        return Err(format!("lastPlayed \"{shown}\" is in the future"));
     }
     Ok(Some(at.to_rfc3339_opts(SecondsFormat::Millis, true)))
+}
+
+/// A `lastPlayed` that is not one is ignored: the rest of its entry is taken.
+fn last_played<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(last_played_of(&Value::deserialize(d)?).unwrap_or(None))
+}
+
+/// The `lastPlayed` values of `games` (the list a `store.sync` call gives)
+/// that are ignored: how many, and why the first one is.
+pub(crate) fn ignored_last_played(games: &Value) -> Option<(usize, String)> {
+    let mut why = games.as_array()?.iter().filter_map(|g| last_played_of(g.get("lastPlayed")?).err());
+    let first = why.next()?;
+    Some((1 + why.count(), first))
 }
 
 /// Summary of what a `sync_store_games` call applied.
@@ -415,13 +440,26 @@ mod tests {
         assert_eq!(entry(Value::Null).unwrap().last_played, None);
         assert_eq!(entry("2026-11-07T12:00:00Z".into()).unwrap().last_played.as_deref(), Some("2026-11-07T12:00:00.000Z"));
         assert_eq!(entry("2026-11-07T14:30:00.5+02:00".into()).unwrap().last_played.as_deref(), Some("2026-11-07T12:30:00.500Z"));
-        let e = entry("yesterday".into()).unwrap_err().to_string();
-        assert!(e.contains("lastPlayed \"yesterday\" is not a date and time"), "{e}");
-        assert!(entry("2026-11-07".into()).is_err(), "a date needs its time");
-        assert!(entry(1_700_000_000.into()).is_err());
-        assert!(entry("2999-01-01T00:00:00Z".into()).unwrap_err().to_string().contains("in the future"));
         let absent: StoreGameEntry = serde_json::from_value(serde_json::json!({ "storeGameId": "1", "title": "A" })).unwrap();
         assert_eq!(absent.last_played, None);
+
+        // One that is not a date, or is ahead, is ignored: the entry is still taken, and the call says why.
+        let bad: [Value; 4] = ["yesterday".into(), "2026-11-07".into(), 1_700_000_000.into(), "2999-01-01T00:00:00Z".into()];
+        for last in &bad {
+            let e = entry(last.clone()).unwrap();
+            assert_eq!((e.store_game_id.as_str(), e.last_played), ("1", None), "{last}");
+        }
+        let games: Value = bad
+            .iter()
+            .chain([&Value::from("2026-11-07T12:00:00Z"), &Value::Null])
+            .map(|l| serde_json::json!({ "lastPlayed": l }))
+            .collect();
+        let (n, why) = ignored_last_played(&games).unwrap();
+        assert_eq!(n, 4);
+        assert!(why.contains("lastPlayed \"yesterday\" is not a date and time"), "{why}");
+        assert!(last_played_of(&bad[3]).unwrap_err().contains("in the future"));
+        assert!(last_played_of(&bad[2]).unwrap_err().contains("lastPlayed 1700000000 is not a date"));
+        assert_eq!(ignored_last_played(&serde_json::json!([{ "lastPlayed": "2026-11-07T12:00:00Z" }, {}])), None);
     }
 
     #[test]
