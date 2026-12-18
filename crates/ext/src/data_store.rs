@@ -672,7 +672,7 @@ fn badges_for(schemas: &BTreeMap<String, RegisteredExt>, game: &BTreeMap<(String
         for spec in &reg.card_badges {
             let Some(data_key) = reg.data_keys.get(&spec.from) else { continue };
             // A badge reads a game-scoped key whether or not it is exposed
-            // to themes (`expose` is about themes and smart groups).
+            // (`expose` is about other extensions' scripts).
             if data_key.scope != DataScope::Game {
                 continue;
             }

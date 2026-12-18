@@ -165,11 +165,24 @@ impl CheckReport {
                 let languages: Vec<&str> = m.translations.keys().map(String::as_str).collect();
                 out.push_str(&format!("Translated into: {}\n", languages.join(", ")));
             }
-            // The parts it hides, and the pages it replaces, read as one
-            // line each, as in the installer.
+            if let Some(m) = &self.manifest {
+                let data: Vec<&str> = m.data.iter().filter(|d| d.expose).map(|d| d.key.as_str()).collect();
+                let commands: Vec<&str> = m.contributes.commands.iter().filter(|c| c.expose).map(|c| c.id.as_str()).collect();
+                let parts: Vec<String> = [("data", data), ("commands", commands)]
+                    .into_iter()
+                    .filter(|(_, names)| !names.is_empty())
+                    .map(|(what, names)| format!("{what} {}", names.join(", ")))
+                    .collect();
+                if !parts.is_empty() {
+                    out.push_str(&format!("For other extensions: {}\n", parts.join("; ")));
+                }
+            }
+            // The parts it hides, the pages it replaces and the extensions it
+            // builds on read as one line each, as in the installer.
             let mut lines_shown: Vec<&str> = Vec::new();
             for p in &self.permissions {
-                if let Some(prefix) = ["ui.hide.", "ui.replace."].into_iter().find(|prefix| p.key.starts_with(prefix)) {
+                let prefixes = ["ui.hide.", "ui.replace.", "extensions.read.", "extensions.run."];
+                if let Some(prefix) = prefixes.into_iter().find(|prefix| p.key.starts_with(prefix)) {
                     if lines_shown.contains(&prefix) {
                         continue;
                     }
@@ -434,6 +447,23 @@ mod tests {
         assert!(report.ok());
         assert!(report.warnings.iter().any(|w| w.contains("onCommand")) && report.warnings.iter().any(|w| w.contains("onSurface")));
         assert!(!report.warnings.iter().any(|w| w.contains("onSearch")), "it has no search");
+    }
+
+    #[test]
+    fn check_names_what_it_shares_and_the_extensions_it_builds_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let ext = scaffold(dir.path(), "shares-ext");
+        assert!(!check(&ext).render().contains("For other extensions"), "it shares nothing");
+        let manifest = std::fs::read_to_string(ext.join("extension.toml")).unwrap();
+        let manifest = manifest.replacen("label = \"Hello Ext: say hello\" }", "label = \"Hello Ext: say hello\", expose = true }", 1);
+        let extra = "[[data]]\nkey = \"main_h\"\nscope = \"game\"\ntype = \"number\"\nexpose = true\n\n[[data]]\nkey = \"own\"\nscope = \"global\"\ntype = \"bool\"\n\n[permissions.extensions]\nread = [\"a-one\", \"b-two\"]\nrun = [\"a-one\"]\n";
+        std::fs::write(ext.join("extension.toml"), format!("{manifest}\n{extra}")).unwrap();
+        let report = check(&ext);
+        assert!(report.ok(), "{:?}", report.errors);
+        let text = report.render();
+        assert!(text.contains("For other extensions: data main_h; commands hello\n"), "{text}");
+        assert_eq!(text.matches("Reads what these extensions publish for other extensions: a-one, b-two").count(), 1, "{text}");
+        assert!(text.contains("[Low] permission: Runs commands of these extensions: a-one\n"), "{text}");
     }
 
     #[test]

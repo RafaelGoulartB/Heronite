@@ -779,7 +779,10 @@ impl Inner {
             threads.push(spawn_counted(&self.threads_alive, format!("ext-{}-out", spec.id), move || {
                 read_output(&p, stdout, &call_tx, &weak)
             })?);
-            for i in 0..cfg.call_workers.max(1) {
+            // At least two: a worker waiting for an `ext.run` (one at a time
+            // per extension) leaves another for the calls of the command
+            // another extension runs here meanwhile.
+            for i in 0..cfg.call_workers.max(2) {
                 let (p, rx, broker) = (proc.clone(), call_rx.clone(), self.broker.clone());
                 threads
                     .push(spawn_counted(&self.threads_alive, format!("ext-{}-call{i}", spec.id), move || answer_calls(&p, &rx, &*broker))?);
@@ -1094,6 +1097,12 @@ impl ExtensionSupervisor {
         self.inner.state.lock().exts.contains_key(id)
     }
 
+    /// Whether `id` was stopped after failing too often (until
+    /// [`Self::reenable`]).
+    pub fn is_stopped(&self, id: &str) -> bool {
+        self.inner.state.lock().exts.get(id).is_some_and(|e| e.stopped.is_some())
+    }
+
     pub fn is_running(&self, id: &str) -> bool {
         self.inner.state.lock().exts.get(id).and_then(|e| e.process.as_ref()).is_some_and(|p| !p.has_ended())
     }
@@ -1319,6 +1328,18 @@ impl ExtensionSupervisor {
     /// leaked by.
     pub fn live_threads(&self) -> usize {
         self.inner.threads_alive.load(Ordering::SeqCst)
+    }
+}
+
+/// `ext.run` runs the command as the palette does: `onCommand`, with a
+/// command's limits, counted for the extension that runs it.
+impl crate::broker::ExtRunner for ExtensionSupervisor {
+    fn run_command(&self, ext_id: &str, payload: Value, invocation: u64) -> Result<Value, ExtError> {
+        self.invoke_as(ext_id, "onCommand", payload, InvokeOptions::command(), invocation)
+    }
+
+    fn is_stopped(&self, ext_id: &str) -> bool {
+        ExtensionSupervisor::is_stopped(self, ext_id)
     }
 }
 

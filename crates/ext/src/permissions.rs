@@ -341,6 +341,19 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
             out.push(item(key, Low, title, ""));
         }
     }
+    // One item per extension, so an update that names one more waits for
+    // the user; they read the same, so the installer shows one line. Low:
+    // what it reads is what the other extension chose to share, and what it
+    // runs is a command the other one offers.
+    for (list, ids, what) in [
+        ("extensions.read", &p.extensions.read, "Reads what these extensions publish for other extensions"),
+        ("extensions.run", &p.extensions.run, "Runs commands of these extensions"),
+    ] {
+        let title = format!("{what}: {}", ids.join(", "));
+        for id in ids {
+            out.push(item(format!("{list}.{id}"), Low, title.clone(), ""));
+        }
+    }
     for w in &p.auth.web_login {
         out.push(item(
             format!("auth.web_login.{}", w.id),
@@ -522,7 +535,8 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
 
 fn is_optional(optional: &[String], key: &str) -> bool {
     let base = key.split(':').next().unwrap_or(key);
-    optional.iter().any(|o| o == base || (o == "network.hosts" && base.starts_with("network.hosts.")))
+    let list = crate::manifest::list_key_of(base);
+    optional.iter().any(|o| o == base || Some(o.as_str()) == list)
 }
 
 fn rate_text(m: &Manifest) -> String {
@@ -658,6 +672,9 @@ pub fn granted_modules(m: &Manifest) -> Vec<String> {
     }
     if p.downloads.observe || p.downloads.control {
         out.push("downloads");
+    }
+    if !p.extensions.run.is_empty() {
+        out.push("ext");
     }
     out.into_iter().map(str::to_owned).collect()
 }

@@ -9,7 +9,7 @@ fn edit(base: &str, from: &str, to: &str) -> Manifest {
 
 #[test]
 fn every_operation_the_broker_answers_is_importable_with_the_right_permissions() {
-    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout", "system", "downloads"];
+    let all = ["library", "http", "files", "store", "launch", "auth", "secrets", "images", "layout", "system", "downloads", "ext"];
     let mut granted: Vec<String> =
         ["settings", "storage", "data", "ui", "log", "ids", "text", "app", "notify", "assets"].iter().map(|m| (*m).to_owned()).collect();
     granted.extend(all.iter().map(|m| (*m).to_owned()));
@@ -437,4 +437,46 @@ fn the_download_queue_is_two_low_lines_that_wait_for_the_user() {
     ))
     .unwrap();
     assert!(summary(&later).iter().filter(|i| i.key.starts_with("downloads.")).all(|i| i.optional));
+}
+
+#[test]
+fn other_extensions_are_one_low_line_each_and_one_more_waits_for_the_user() {
+    let base = "api = 1\nid = \"uses\"\nname = \"Uses\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n";
+    let both = |read: &str, run: &str| parse(&format!("{base}[permissions.extensions]\nread = [{read}]\nrun = [{run}]\n")).unwrap();
+    let m = both("\"hltb-provider\", \"stats\"", "\"hltb-provider\"");
+    let read = line_of(&m, "extensions.read.stats");
+    assert_eq!(
+        (read.title.as_str(), read.level),
+        ("Reads what these extensions publish for other extensions: hltb-provider, stats", RiskLevel::Low)
+    );
+    assert_eq!(line_of(&m, "extensions.read.hltb-provider").title, read.title, "one line in the installer");
+    let run = line_of(&m, "extensions.run.hltb-provider");
+    assert_eq!((run.title.as_str(), run.level), ("Runs commands of these extensions: hltb-provider", RiskLevel::Low));
+    assert_eq!(risk_level(&m), RiskLevel::Low, "no Sensitive access mark");
+    assert_eq!(merged(&summary(&m)).iter().filter(|i| i.item.title.starts_with("Reads what these")).count(), 1);
+    assert!(crate::ops::allowed(&granted_modules(&m), "ext.run") && crate::ops::allowed(&granted_modules(&m), "data.read"));
+    let reader = both("\"stats\"", "");
+    assert!(!crate::ops::allowed(&granted_modules(&reader), "ext.run"), "no run list, no ext.run");
+
+    let added = |old: &Manifest, new: &Manifest| {
+        let diff = PermissionDiff::between(old, new);
+        (diff.added.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), diff.needs_approval())
+    };
+    let none = parse(base).unwrap();
+    let one = both("\"stats\"", "\"hltb-provider\"");
+    assert!(added(&none, &one).1);
+    // One more id in either list waits for the user; the same ids, or fewer, do not.
+    assert_eq!(
+        added(&one, &both("\"stats\", \"hltb-provider\"", "\"hltb-provider\"")),
+        (vec!["extensions.read.hltb-provider".to_owned()], true)
+    );
+    assert_eq!(added(&one, &both("\"stats\"", "\"hltb-provider\", \"helper\"")), (vec!["extensions.run.helper".to_owned()], true));
+    assert_eq!(added(&one, &both("\"stats\"", "\"hltb-provider\"")), (Vec::new(), false));
+    assert_eq!(added(&one, &both("", "\"hltb-provider\"")), (Vec::new(), false));
+
+    let later = parse(&format!(
+        "{base}[permissions.extensions]\nread = [\"stats\"]\nrun = [\"helper\"]\n[permissions.optional]\nlist = [\"extensions.read\"]\n"
+    ))
+    .unwrap();
+    assert!(line_of(&later, "extensions.read.stats").optional && !line_of(&later, "extensions.run.helper").optional);
 }

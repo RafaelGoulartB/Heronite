@@ -34,6 +34,8 @@ const MAX_MENU_ITEMS: usize = 16;
 const MAX_DATA: usize = 64;
 const MAX_ENUM_VALUES: usize = 32;
 const MAX_ACTIVATION: usize = 32;
+/// The most ids each list of `[permissions.extensions]` may name.
+const MAX_OTHER_EXTENSIONS: usize = 16;
 
 pub(crate) fn err(msg: impl Into<String>) -> ExtError {
     ExtError::Manifest(msg.into())
@@ -499,6 +501,34 @@ pub struct DownloadsPermission {
     pub control: bool,
 }
 
+/// `[permissions.extensions]`: the other extensions it builds on, by id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtensionsPermission {
+    /// `data.read`: what these extensions publish with `expose = true`.
+    #[serde(default)]
+    pub read: Vec<String>,
+    /// `ext.run`: the commands these extensions mark `expose = true`.
+    #[serde(default)]
+    pub run: Vec<String>,
+}
+
+impl ExtensionsPermission {
+    pub fn is_empty(&self) -> bool {
+        self.read.is_empty() && self.run.is_empty()
+    }
+}
+
+/// The optional-permission keys that stand for a whole list
+/// (`network.hosts`, `extensions.read`): each entry of the list is a key of
+/// its own under it (`network.hosts.api.example.org`, `extensions.read.<id>`).
+pub const LIST_KEYS: [&str; 3] = ["network.hosts", "extensions.read", "extensions.run"];
+
+/// The list key `key` is an entry of ([`LIST_KEYS`]), if it is one.
+pub fn list_key_of(key: &str) -> Option<&'static str> {
+    LIST_KEYS.into_iter().find(|list| key.strip_prefix(list).is_some_and(|rest| rest.starts_with('.') && rest.len() > 1))
+}
+
 /// `[permissions]`, checked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Permissions {
@@ -512,6 +542,7 @@ pub struct Permissions {
     pub ui: UiPermission,
     pub system: SystemPermission,
     pub downloads: DownloadsPermission,
+    pub extensions: ExtensionsPermission,
     pub optional: Vec<String>,
 }
 
@@ -566,6 +597,12 @@ impl Permissions {
             }
         }
         keys.extend(self.auth.web_login.iter().map(|w| format!("auth.web_login.{}", w.id)));
+        for (list, ids) in [("extensions.read", &self.extensions.read), ("extensions.run", &self.extensions.run)] {
+            if !ids.is_empty() {
+                keys.push(list.to_owned());
+            }
+            keys.extend(ids.iter().map(|id| format!("{list}.{id}")));
+        }
         keys
     }
 
@@ -574,10 +611,11 @@ impl Permissions {
         self.optional.iter().any(|o| o == key)
     }
 
-    /// Whether `key` is asked at run time: listed in `optional`, or one host
-    /// (`network.hosts.<host>`) while `network.hosts` as a whole is listed.
+    /// Whether `key` is asked at run time: listed in `optional`, or one entry
+    /// of a list (`network.hosts.<host>`, `extensions.read.<id>`) while the
+    /// list as a whole is listed.
     pub fn covers_optional(&self, key: &str) -> bool {
-        self.is_optional(key) || (key.starts_with("network.hosts.") && self.is_optional("network.hosts"))
+        self.is_optional(key) || list_key_of(key).is_some_and(|list| self.is_optional(list))
     }
 }
 
@@ -610,6 +648,10 @@ pub struct CommandContribution {
     pub label: String,
     #[serde(default)]
     pub icon: Option<String>,
+    /// Other extensions with this one in `[permissions.extensions] run` may
+    /// run it (`ext.run`).
+    #[serde(default)]
+    pub expose: bool,
 }
 
 /// `[contributes] nav_pages`: a page of its own in the navigation.
@@ -990,6 +1032,9 @@ pub struct DataKey {
     pub values: Vec<String>,
     #[serde(default)]
     pub sync: bool,
+    /// Other extensions' scripts with this one in `[permissions.extensions]
+    /// read` may read it (`data.read`). Themes and expressions read every
+    /// value whatever it says.
     #[serde(default)]
     pub expose: bool,
 }
@@ -1148,6 +1193,8 @@ struct RawPermissions {
     system: Option<SystemPermission>,
     #[serde(default)]
     downloads: Option<DownloadsPermission>,
+    #[serde(default)]
+    extensions: Option<ExtensionsPermission>,
     #[serde(default)]
     optional: Option<RawOptional>,
 }
@@ -1328,7 +1375,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     }
 
     let mut contributes = raw.contributes.unwrap_or_default();
-    let permissions = permissions(raw.permissions.unwrap_or_default())?;
+    let permissions = permissions(&id, raw.permissions.unwrap_or_default())?;
     let data = check_data(raw.data)?;
     check_contributes(&id, &contributes, &data)?;
     check_keybindings(&mut contributes)?;
@@ -1387,7 +1434,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     Ok(manifest)
 }
 
-fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
+fn permissions(ext_id: &str, raw: RawPermissions) -> Result<Permissions, ExtError> {
     let network = match raw.network {
         Some(n) => {
             if n.hosts.len() > MAX_HOSTS {
@@ -1514,6 +1561,7 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
         ui: raw.ui.unwrap_or_default(),
         system: raw.system.unwrap_or_default(),
         downloads: raw.downloads.unwrap_or_default(),
+        extensions: check_extensions(ext_id, raw.extensions.unwrap_or_default())?,
         optional: Vec::new(),
     };
     if permissions.launch.veto && !permissions.launch.hook {
@@ -1535,6 +1583,27 @@ fn permissions(raw: RawPermissions) -> Result<Permissions, ExtError> {
     }
     permissions.optional = optional;
     Ok(permissions)
+}
+
+/// `[permissions.extensions]`: valid ids, each once per list, never its own.
+fn check_extensions(ext_id: &str, mut p: ExtensionsPermission) -> Result<ExtensionsPermission, ExtError> {
+    for (name, ids) in [("read", &mut p.read), ("run", &mut p.run)] {
+        let at = format!("permissions.extensions.{name}");
+        if ids.len() > MAX_OTHER_EXTENSIONS {
+            return Err(err(format!("{at} lists more than {MAX_OTHER_EXTENSIONS} extensions")));
+        }
+        for id in ids.iter_mut() {
+            *id = id.trim().to_owned();
+            if !valid_id(id) {
+                return Err(err(format!("{at}: \"{}\" is not an extension id", shown(id))));
+            }
+            if id == ext_id {
+                return Err(err(format!("{at}: \"{id}\" is this extension's own id")));
+            }
+        }
+        unique(&at, ids.iter().map(String::as_str))?;
+    }
+    Ok(p)
 }
 
 trait SortDedup {

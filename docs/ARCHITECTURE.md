@@ -455,6 +455,20 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   when that extension is turned off, removed, revoked, unregistered or
   stopped by the circuit breaker. The broker allows 6 pauses and resumes a
   minute per extension.
+- **One extension building on another** (`[permissions.extensions]`,
+  `data.read`, `ext.run`): `data.read` is answered by the broker from the
+  `ExtDataStore` snapshot (direct lookups, no process started), for the
+  `[[data]]` keys the other manifest marks `expose = true`, without the
+  values of games hidden to the reader. `ext.run` calls the other
+  extension's `onCommand({ command, args, from })` through
+  `RuntimeBroker::set_runner` (the `ExtensionSupervisor`, held weakly) as a
+  request of its own, with a command's limits, counted for that extension.
+  A gesture is minted for that request only when the caller's request has
+  one. The broker keeps the requests it started (`run_by_other`): their
+  handlers cannot call `ext.run`, so there are no chains and no request
+  waits on one that waits on it. Each extension has one `ext.run` waiting
+  at a time (one of its call workers at most), 30 a minute, and the wait
+  is not counted against the caller's request.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile, or

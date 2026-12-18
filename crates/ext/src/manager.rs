@@ -181,6 +181,9 @@ impl ExtManager {
             let _ = healed.record_success(id);
         });
 
+        let runner: Arc<dyn crate::broker::ExtRunner> = supervisor.clone();
+        broker.set_runner(Arc::downgrade(&runner));
+        drop(runner);
         let sup_req = Arc::downgrade(&supervisor);
         let sup_err = Arc::downgrade(&supervisor);
         broker.set_activity_recorders(

@@ -319,7 +319,7 @@ main = "main.js"
 "#;
 
 struct Rig {
-    broker: RuntimeBroker,
+    broker: Arc<RuntimeBroker>,
     host: Arc<Fake>,
     gestures: Arc<GestureGuard>,
     dir: tempfile::TempDir,
@@ -335,7 +335,7 @@ fn rig_with(manifest: &str, package_dir: Option<PathBuf>) -> Rig {
     let secrets = Arc::new(MemorySecretBackend::new());
     let gestures = Arc::new(GestureGuard::new());
     let cookies = Arc::new(CookieJarStore::new(secrets.clone()));
-    let broker = RuntimeBroker::new(Arc::new(ExtDataStore::new()), host.clone(), gestures.clone(), cookies, secrets);
+    let broker = Arc::new(RuntimeBroker::new(Arc::new(ExtDataStore::new()), host.clone(), gestures.clone(), cookies, secrets));
     let m = parse(manifest).unwrap();
     broker.register_extension_in(m, dir.path().join("data"), &dir.path().join("undo"), package_dir).unwrap();
     Rig { broker, host, gestures, dir }
@@ -1540,4 +1540,239 @@ fn set_many_refuses_a_bad_batch_whole() {
     assert!(err.contains("games[\"g2\"].tier"), "{err}");
     assert!(Arc::ptr_eq(&before, &r.broker.data_store.snapshot()));
     assert!(!r.dir.path().join("data").join(crate::synced::SYNCED_FILE).exists());
+}
+
+const PROVIDER: &str = r#"
+api = 1
+id = "hltb-provider"
+name = "HLTB"
+version = "1.0.0"
+author = "Tests"
+main = "main.js"
+
+[[data]]
+key = "ready"
+scope = "global"
+type = "bool"
+expose = true
+
+[[data]]
+key = "main_h"
+scope = "game"
+type = "number"
+expose = true
+
+[[data]]
+key = "private"
+scope = "global"
+type = "string"
+
+[[contributes.commands]]
+id = "refresh"
+label = "Refresh"
+expose = true
+
+[[contributes.commands]]
+id = "own"
+label = "Own"
+"#;
+
+/// Runs the other extension's command as the supervisor would, and notes
+/// what it was given.
+#[derive(Default)]
+struct Runner {
+    broker: Mutex<Option<Arc<RuntimeBroker>>>,
+    stopped: Mutex<Vec<String>>,
+    /// The extension, the payload, and whether the request had a gesture.
+    ran: Mutex<Vec<(String, Value, bool)>>,
+    answer: Mutex<Value>,
+    fail: AtomicBool,
+    /// What the command's own `ext.run` was answered.
+    nested: Mutex<Option<Result<Value, String>>>,
+}
+
+impl ExtRunner for Runner {
+    fn run_command(&self, ext_id: &str, payload: Value, invocation: u64) -> Result<Value, ExtError> {
+        let broker = self.broker.lock().clone().unwrap();
+        let gesture = broker.gestures.current_for(ext_id, invocation).is_some();
+        self.ran.lock().push((ext_id.to_owned(), payload, gesture));
+        // The command tries to run one of another extension in turn.
+        let nested = broker.handle_call_in(ext_id, "ext.run", json!({ "extension": "gate-demo", "command": "x" }), invocation);
+        *self.nested.lock() = Some(nested);
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(ExtError::Runtime("it did not finish within 30 s".into()));
+        }
+        Ok(self.answer.lock().clone())
+    }
+    fn is_stopped(&self, ext_id: &str) -> bool {
+        self.stopped.lock().iter().any(|id| id == ext_id)
+    }
+}
+
+/// `gate-demo` with `extra`, beside `hltb-provider`, and the runner of `ext.run`.
+fn with_provider(extra: &str) -> (Rig, Arc<Runner>) {
+    let r = rig(extra);
+    let provider = parse(&format!("{PROVIDER}\n[permissions.extensions]\nrun = [\"gate-demo\"]\n")).unwrap();
+    r.broker.register_extension_in(provider, r.dir.path().join("provider"), &r.dir.path().join("undo"), None).unwrap();
+    let runner = Arc::new(Runner::default());
+    *runner.broker.lock() = Some(r.broker.clone());
+    let as_runner: Arc<dyn ExtRunner> = runner.clone();
+    r.broker.set_runner(Arc::downgrade(&as_runner));
+    (r, runner)
+}
+
+const USES: &str = "[permissions.extensions]\nread = [\"hltb-provider\", \"absent\"]\nrun = [\"hltb-provider\", \"absent\"]\n";
+
+fn publish(r: &Rig, op: &str, args: Value) {
+    r.broker.handle_call_in("hltb-provider", op, args, 1).unwrap();
+}
+
+#[test]
+fn data_read_reads_what_another_extension_exposes() {
+    let (r, _) = with_provider(USES);
+    let read = |args: Value| r.call("data.read", args, 1);
+    assert_eq!(read(json!({ "extension": "hltb-provider", "key": "ready" })).unwrap(), Value::Null, "nothing published yet");
+    publish(&r, "data.set", json!({ "key": "ready", "value": true }));
+    publish(&r, "data.setMany", json!({ "games": { "g1": { "main_h": 12 }, "g2": { "main_h": 30.5 } } }));
+    assert_eq!(read(json!({ "extension": "hltb-provider", "key": "ready" })).unwrap(), json!(true));
+    assert_eq!(read(json!({ "extension": "hltb-provider", "key": "main_h", "gameKey": "g1" })).unwrap(), json!(12));
+    assert_eq!(read(json!({ "extension": "hltb-provider", "key": "main_h", "gameKey": "g9" })).unwrap(), Value::Null);
+    let many = read(json!({ "extension": "hltb-provider", "key": "main_h", "gameKeys": ["g1", "g2", "g9"] })).unwrap();
+    assert_eq!(many, json!({ "g1": 12, "g2": 30.5 }), "a game without a value is left out");
+
+    // The wrong scope says which scope the key has.
+    let e = read(json!({ "extension": "hltb-provider", "key": "ready", "gameKey": "g1" })).unwrap_err();
+    assert!(e.contains("\"ready\" of \"hltb-provider\" is a global key"), "{e}");
+    let e = read(json!({ "extension": "hltb-provider", "key": "main_h" })).unwrap_err();
+    assert!(e.contains("\"main_h\" of \"hltb-provider\" is a game key"), "{e}");
+    let e = read(json!({ "extension": "hltb-provider", "key": "main_h", "gameKey": "g1", "gameKeys": ["g2"] })).unwrap_err();
+    assert!(e.contains("not both"), "{e}");
+    let too_many: Vec<String> = (0..501).map(|i| format!("g{i}")).collect();
+    assert!(read(json!({ "extension": "hltb-provider", "key": "main_h", "gameKeys": too_many })).unwrap_err().contains("more than 500"));
+
+    // Only what it marks `expose = true`, and only from the extensions named.
+    for key in ["private", "nothing"] {
+        let e = read(json!({ "extension": "hltb-provider", "key": key })).unwrap_err();
+        assert_eq!(e, format!("\"hltb-provider\" does not expose \"{key}\" to other extensions"));
+    }
+    let e = r.broker.handle_call_in("hltb-provider", "data.read", json!({ "extension": "gate-demo", "key": "x" }), 1).unwrap_err();
+    assert_eq!(e, "\"gate-demo\" is not in [permissions.extensions] read");
+}
+
+#[test]
+fn data_read_of_an_extension_that_is_not_there_is_empty() {
+    let (r, runner) = with_provider(USES);
+    publish(&r, "data.set", json!({ "key": "ready", "value": true }));
+    publish(&r, "data.setGame", json!({ "gameKey": "g1", "key": "main_h", "value": 2 }));
+    let read = |key: &str, games: Option<Value>| {
+        let mut args = json!({ "extension": "hltb-provider", "key": key });
+        if let Some(g) = games {
+            args["gameKeys"] = g;
+        }
+        r.call("data.read", args, 1).unwrap()
+    };
+    runner.stopped.lock().push("hltb-provider".into());
+    assert_eq!(read("ready", None), Value::Null, "stopped after its failures");
+    assert_eq!(read("main_h", Some(json!(["g1"]))), json!({}));
+    runner.stopped.lock().clear();
+    assert_eq!(read("ready", None), json!(true));
+    // Turned off or removed: neither its values nor an error.
+    r.broker.unregister_extension("hltb-provider");
+    assert_eq!(read("ready", None), Value::Null);
+    assert_eq!(read("private", Some(json!(["g1"]))), json!({}), "what it declares is not known either");
+    assert_eq!(r.call("data.read", json!({ "extension": "absent", "key": "ready" }), 1).unwrap(), Value::Null);
+}
+
+#[test]
+fn data_read_withholds_the_values_of_games_hidden_to_the_reader() {
+    let games = |r: &Rig| {
+        r.host.games.lock().extend([
+            GameRecord { key: "shown".into(), ..Default::default() },
+            GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+        ]);
+        publish(r, "data.setMany", json!({ "games": { "shown": { "main_h": 1 }, "secret": { "main_h": 2 } } }));
+    };
+    let one =
+        |r: &Rig, game: &str| r.call("data.read", json!({ "extension": "hltb-provider", "key": "main_h", "gameKey": game }), 1).unwrap();
+    let all = |r: &Rig| {
+        r.call("data.read", json!({ "extension": "hltb-provider", "key": "main_h", "gameKeys": ["shown", "secret"] }), 1).unwrap()
+    };
+    let (r, _) = with_provider(USES);
+    games(&r);
+    assert_eq!((one(&r, "shown"), one(&r, "secret")), (json!(1), Value::Null), "no library permission needed for a game it sees");
+    assert_eq!(all(&r), json!({ "shown": 1 }));
+
+    let (r, _) = with_provider(&format!("{USES}[permissions.library]\nread = [\"games\", \"hidden\"]\n"));
+    games(&r);
+    assert_eq!(one(&r, "secret"), json!(2));
+    assert_eq!(all(&r), json!({ "shown": 1, "secret": 2 }));
+    r.host.locked.store(true, Ordering::SeqCst);
+    assert_eq!((one(&r, "secret"), all(&r)), (Value::Null, json!({ "shown": 1 })), "locked behind the PIN");
+}
+
+#[test]
+fn ext_run_runs_an_exposed_command_of_another_extension() {
+    let (r, runner) = with_provider(USES);
+    *runner.answer.lock() = json!({ "refreshed": 3 });
+    let run = |command: &str, invocation: u64| {
+        r.call("ext.run", json!({ "extension": "hltb-provider", "command": command, "args": { "gameKey": "g1" } }), invocation)
+    };
+    assert_eq!(run("refresh", 1).unwrap(), json!({ "refreshed": 3 }));
+    let (ext, payload, gesture) = runner.ran.lock()[0].clone();
+    assert_eq!(ext, "hltb-provider");
+    assert_eq!(payload, json!({ "command": "refresh", "args": { "gameKey": "g1" }, "from": "gate-demo" }));
+    assert!(!gesture, "the caller answered no user action: neither does the command");
+    let nested = runner.nested.lock().clone().unwrap();
+    assert_eq!(nested.unwrap_err(), "ext.run cannot be called from a command another extension ran");
+
+    r.with_gesture(2);
+    run("refresh", 2).unwrap();
+    assert!(runner.ran.lock()[1].2, "a click on the caller is a click on the command");
+    assert_eq!(runner.nested.lock().clone().unwrap().unwrap_err(), "ext.run cannot be called from a command another extension ran");
+    assert!(r.broker.gestures.current_for("hltb-provider", 2).is_none() && r.broker.run_by_other.lock().is_empty(), "nothing is left");
+
+    let e = run("own", 1).unwrap_err();
+    assert_eq!(e, "\"hltb-provider\" does not expose the command \"own\" to other extensions");
+    assert!(run("nothing", 1).unwrap_err().contains("does not expose the command \"nothing\""));
+    let e = r.call("ext.run", json!({ "extension": "absent", "command": "refresh" }), 1).unwrap_err();
+    assert!(e.contains("\"absent\" is not installed"), "{e}");
+    runner.stopped.lock().push("hltb-provider".into());
+    assert!(run("refresh", 1).unwrap_err().contains("was stopped after its failures"));
+    runner.stopped.lock().clear();
+    assert_eq!(runner.ran.lock().len(), 2, "none of those ran");
+
+    // Its answer comes back as JSON, its failure as an error of the call.
+    *runner.answer.lock() = Value::Null;
+    assert_eq!(run("refresh", 1).unwrap(), Value::Null);
+    *runner.answer.lock() = json!("x".repeat(70_000));
+    assert!(run("refresh", 1).unwrap_err().contains("more than 64 KiB"));
+    runner.fail.store(true, Ordering::SeqCst);
+    let e = run("refresh", 1).unwrap_err();
+    assert_eq!(e, "\"hltb-provider\" did not run \"refresh\": extension process: it did not finish within 30 s");
+    let big = json!({ "extension": "hltb-provider", "command": "refresh", "args": { "text": "x".repeat(3000) } });
+    assert!(r.call("ext.run", big, 1).unwrap_err().contains("more than 2048 bytes"));
+}
+
+#[test]
+fn ext_run_needs_its_permission_a_running_request_and_a_budget() {
+    let (r, runner) = with_provider("[permissions.extensions]\nread = [\"hltb-provider\"]\n");
+    let args = json!({ "extension": "hltb-provider", "command": "refresh" });
+    assert_eq!(r.call("ext.run", args.clone(), 1).unwrap_err(), "\"hltb-provider\" is not in [permissions.extensions] run");
+    assert_eq!(
+        r.call("ext.run", json!({ "extension": "gate-demo", "command": "x" }), 1).unwrap_err(),
+        "ext.run runs another extension's command: call your own code directly"
+    );
+
+    let (r, runner2) = with_provider(USES);
+    drop(runner);
+    assert!(r.call("ext.run", args.clone(), 0).unwrap_err().contains("not from work left running"));
+    for _ in 0..EXT_RUN_MAX {
+        r.call("ext.run", args.clone(), 1).unwrap();
+    }
+    let e = r.call("ext.run", args.clone(), 1).unwrap_err();
+    assert_eq!(e, "ext.run is limited to 30 calls a minute: try again later");
+    assert_eq!(runner2.ran.lock().len(), EXT_RUN_MAX);
+    // One at a time: a second while the first waits is refused.
+    r.broker.ext_running.lock().insert("gate-demo".into());
+    assert!(r.call("ext.run", args, 1).unwrap_err().contains("still running"));
 }

@@ -38,7 +38,7 @@ pub mod supervisor;
 pub mod synced;
 pub mod translations;
 
-pub use broker::{ExtRuntimeContext, RuntimeBroker};
+pub use broker::{ExtRunner, ExtRuntimeContext, RuntimeBroker};
 pub use data_store::{DataBatch, ExtCardBadge, ExtDataStore, ExtSnapshot};
 pub use error::ExtError;
 pub use events::{EventBus, EventCause, ExtEvent, Scheduler};

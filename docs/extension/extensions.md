@@ -88,6 +88,7 @@ access" badge. Ask only for what you use.
 | `[permissions.ui]` | `layout`, `notifications`: `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
 | `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
 | `[permissions.downloads]` | `observe`: the download queue (`downloads.list`, the `downloads.changed` event); `control`: `downloads.pause` and `downloads.resume`, only with `observe` (see [The download queue](#the-download-queue)) |
+| `[permissions.extensions]` | `read = ["<id>"]`: what these extensions publish for other extensions (`data.read`); `run = ["<id>"]`: the commands these extensions offer to other extensions (`ext.run`). Up to 16 ids each (see [Building on another extension](#building-on-another-extension)) |
 | `[permissions.optional]` | `list = ["network.hosts", "files.pick.source"]`: asked when first used, not at install |
 
 `local` lets the extension reach a server the user typed into one of its
@@ -828,7 +829,7 @@ Host calls (the permission each needs is in the table above):
 `games.createCategory/renameCategory/deleteCategory/createSmartGroup/deleteSmartGroup/createStatus`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readBytes/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
-`secrets.get/set/delete/has`, `data.set/setGame/setMany/publishList`, `store.sync/removeOwned`, `emulators.list`,
+`secrets.get/set/delete/has`, `data.set/setGame/setMany/publishList/read`, `ext.run`, `store.sync/removeOwned`, `emulators.list`,
 `launch.start/stop/install/uninstall/running`, `downloads.list/pause/resume`, `images.palette/render`, `system.hardware`, `assets.list/readText/readBytes`,
 `ui.notify`, `ui.copy`, `ui.openSurface`, `ui.confirm/prompt/choose`, `auth.webLogin`, `auth.openBrowser`,
 `app.info/navigate/openMetadataEditor/openCovers/openGameSettings/removeGame`, `log.info/warn/error/debug`.
@@ -1728,7 +1729,7 @@ sync = true          # optional
 | `type` | `bool`, `number` (finite), `string`, `enum` (one of `values`), `color` (`#rrggbb` or `#rrggbbaa`, kept in lowercase), `status` (`{ tone?, text }`: `tone` one of `neutral`, `accent`, `info`, `success`, `warning`, `danger`, `muted`; `text` one line of at most 200 characters) or `list` (a JSON array) |
 | `values` | an `enum`'s values: 1 to 32, each one line of at most 40 characters; only an `enum` has them |
 | `sync` | `false` by default. `true`: the value is kept on this computer and published again when Heronite starts, before the script runs, and Heronite's sync carries it to the user's other computers |
-| `expose` | read, but it changes nothing yet: every value is readable as below, whatever it says |
+| `expose` | `false` by default. `true`: the scripts of other extensions that name this one in `[permissions.extensions] read` may read it with `data.read` (see [Building on another extension](#building-on-another-extension)) |
 
 Up to 64 keys. The script publishes with four calls; none needs a
 permission:
@@ -1811,11 +1812,129 @@ Who reads them:
   `enum` or `status` key and a `sorts` entry sorts by a game-scoped `number`
   or `string` key ([Collections, filters and sort orders](#collections-filters-and-sort-orders)).
   Nothing else reads a list.
+- **Other extensions' scripts**: only the keys marked `expose = true`, and
+  only an extension that names this one in `[permissions.extensions] read`
+  (`data.read`, [Building on another extension](#building-on-another-extension)).
 
 A `list` or `status` value is nothing to a condition or a theme's text; an
 `enum` reads as its text. Every theme and every extension's expression can
-read every published value: publish nothing private (an account's name, a
-token).
+read every published value, whatever `expose` says: publish nothing private
+(an account's name, a token).
+
+## Building on another extension
+
+An extension can build on another one: one extension finds how long each
+game takes to beat, and several others show it; one extension offers a
+"Refresh" that others call.
+
+The extension that offers marks what others may use with `expose = true`:
+a `[[data]]` key, a command, or both.
+
+```toml
+# hltb-provider: the extension that offers
+[[data]]
+key = "main_h"
+scope = "game"
+type = "number"
+expose = true        # other extensions' scripts may read it
+
+[[data]]
+key = "ready"
+scope = "global"
+type = "bool"
+expose = true
+
+[[contributes.commands]]
+id = "refresh"
+label = "Refresh"
+expose = true        # other extensions may run it
+```
+
+The extension that uses it names it, by id:
+
+```toml
+# The extension that uses it
+[permissions.extensions]
+read = ["hltb-provider"]   # may read what these extensions expose
+run = ["hltb-provider"]    # may run the commands these extensions expose
+```
+
+Reading with `data.read`:
+
+```js
+// A global key: its value, or null
+const ready = await ctx.call("data.read", { extension: "hltb-provider", key: "ready" });
+// A game key, for one game: its value, or null
+const hours = await ctx.call("data.read", { extension: "hltb-provider", key: "main_h", gameKey });
+// A game key, for up to 500 games: { "<gameKey>": value }, games without a value left out
+const all = await ctx.call("data.read", { extension: "hltb-provider", key: "main_h", gameKeys: keys });
+```
+
+Running a command with `ext.run`:
+
+```js
+const answer = await ctx.call("ext.run", { extension: "hltb-provider", command: "refresh", args: { gameKey } });
+```
+
+The other extension's `onCommand` gets `{ command, args, from }`, `from`
+being the id of the extension that ran it, and `ext.run` answers what it
+returned (`null` when it returned nothing).
+
+- `data.read` needs the extension in `read`, `ext.run` in `run`; else the
+  call is refused ("… is not in [permissions.extensions] read"). The lists
+  hold valid extension ids, each once, never the extension's own id, at
+  most 16 each.
+- `data.read` reads only the keys marked `expose = true`, `ext.run` runs
+  only the commands marked so: anything else is an error that says so
+  (`"hltb-provider" does not expose "main_h" to other extensions`).
+  A global key read with `gameKey` or `gameKeys`, or a game key read
+  without one, is an error that says which scope the key has.
+- The other extension not installed, turned off, or stopped after its
+  failures: `data.read` answers `null` (`{}` for `gameKeys`), so an
+  extension works without the one it reads; `ext.run` fails with an error
+  that says so. Call it in a `try`.
+- `data.read` reads what was published: it starts nothing and asks the
+  other extension nothing, so it is cheap. It needs no library permission
+  (the values are the other extension's, by game key), but the values of
+  hidden games are left out (`null`) unless the extension reads hidden
+  games (`[permissions.library] read = ["hidden"]`, and the hidden games
+  not locked behind the PIN).
+- The command runs in the other extension's process with the limits of a
+  command (500 ms a turn, 30 s in all). When it fails or runs over, that
+  counts for that extension, as any of its failures does, and `ext.run`
+  fails with its message. The time the caller waits for it is not counted
+  in the caller's own call. Its answer is at most 64 KiB of JSON, its
+  `args` at most 2,048 bytes.
+- The command counts as something the user did only when the call that
+  runs it does: an extension that answers a click may have the command
+  open a surface, a file chooser or a page; from an event or a timer it
+  cannot.
+- No chains: a command another extension ran cannot call `ext.run` itself
+  ("ext.run cannot be called from a command another extension ran"). An
+  extension waits for one `ext.run` at a time (`await` each before the
+  next), at most 30 a minute, and only from a handler that is running.
+- Neither needs a user action.
+
+The installer and `heronite-rs ext check` say it in one line each,
+without the "Sensitive access" mark: "Reads what these extensions publish
+for other extensions: hltb-provider" and "Runs commands of these
+extensions: hltb-provider". An update that names one more extension in
+either list waits for the user, as a new permission does. `ext check` also
+lists what the extension itself exposes ("For other extensions: data
+main_h, ready; commands refresh").
+
+An extension still never learns which other extensions are installed
+beyond the ones it names: the answer of `data.read` is the same `null` for
+one that is not installed and one that published nothing yet. Themes and
+expressions (`ext.<id>.<key>`) keep reading every published value,
+whatever `expose` says.
+
+`[permissions.extensions]` and a command's `expose` are new in the
+Heronite release after 2.2. An older release refuses the unknown table and
+key in the manifest, so the extension that uses another one does not
+install there, nor does one that marks a command `expose`: ship a version
+without them until that release is out. `expose` on a `[[data]]` key is
+accepted by older releases, where it does nothing.
 
 ## Surfaces (HUI)
 

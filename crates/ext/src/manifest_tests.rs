@@ -41,6 +41,7 @@ fn unknown_permissions_are_refused() {
         "[permissions.ui]\nlayout = true\noverlay = true",
         "[permissions.system]\nhardware = true\nserial = true",
         "[permissions.downloads]\nobserve = true\ncancel = true",
+        "[permissions.extensions]\nread = [\"other\"]\nwrite = [\"other\"]",
         "[permissions.optional]\nlist = []\nall = true",
     ] {
         assert_refused(&with(MINIMAL, extra), "unknown field");
@@ -65,6 +66,60 @@ fn the_download_queue_is_watched_before_it_is_controlled() {
     assert_refused(&with(MINIMAL, "[permissions.downloads]\ncontrol = true"), "permissions.downloads.control needs observe = true");
     let none = parse(MINIMAL).unwrap();
     assert!(!none.permissions.downloads.observe && !none.permissions.downloads.control, "both default to false");
+}
+
+#[test]
+fn other_extensions_are_named_by_id_once_and_never_its_own() {
+    let m = parse(&with(MINIMAL, "[permissions.extensions]\nread = [\"hltb-provider\", \" stats \"]\nrun = [\"hltb-provider\"]")).unwrap();
+    assert_eq!(m.permissions.extensions.read, ["hltb-provider", "stats"]);
+    assert_eq!(m.permissions.extensions.run, ["hltb-provider"]);
+    let keys = m.permissions.keys();
+    for key in
+        ["extensions.read", "extensions.read.hltb-provider", "extensions.read.stats", "extensions.run", "extensions.run.hltb-provider"]
+    {
+        assert!(keys.contains(&key.to_owned()), "{key}");
+    }
+    assert!(parse(MINIMAL).unwrap().permissions.extensions.is_empty());
+    assert_refused(
+        &with(MINIMAL, "[permissions.extensions]\nread = [\"minimal\"]"),
+        "permissions.extensions.read: \"minimal\" is this extension's own id",
+    );
+    assert_refused(
+        &with(MINIMAL, "[permissions.extensions]\nrun = [\"a-b\", \"a-b\"]"),
+        "permissions.extensions.run: \"a-b\" is given twice",
+    );
+    for bad in ["Upper", "a--b", "x", "-a", "a_b"] {
+        assert_refused(&with(MINIMAL, &format!("[permissions.extensions]\nread = [\"{bad}\"]")), "is not an extension id");
+    }
+    let many: Vec<String> = (0..17).map(|i| format!("\"ext-{i}\"")).collect();
+    assert_refused(&with(MINIMAL, &format!("[permissions.extensions]\nrun = [{}]", many.join(", "))), "lists more than 16 extensions");
+    assert!(parse(&with(MINIMAL, &format!("[permissions.extensions]\nrun = [{}]", many[..16].join(", ")))).is_ok());
+    // Either list, or one of its ids, may be asked only when first used.
+    let later = parse(&with(
+        MINIMAL,
+        "[permissions.extensions]\nread = [\"hltb-provider\"]\nrun = [\"helper\"]\n[permissions.optional]\nlist = [\"extensions.read\", \"extensions.run.helper\"]",
+    ))
+    .unwrap();
+    assert!(
+        later.permissions.covers_optional("extensions.read.hltb-provider") && later.permissions.covers_optional("extensions.run.helper")
+    );
+    assert!(!later.permissions.covers_optional("extensions.run.other"));
+    assert_refused(
+        &with(MINIMAL, "[permissions.extensions]\nread = [\"a-b\"]\n[permissions.optional]\nlist = [\"extensions.run\"]"),
+        "names no permission",
+    );
+}
+
+#[test]
+fn a_command_is_exposed_to_other_extensions_only_when_it_says_so() {
+    let m = parse(&with(
+        MINIMAL,
+        "[[contributes.commands]]\nid = \"refresh\"\nlabel = \"Refresh\"\nexpose = true\n[[contributes.commands]]\nid = \"own\"\nlabel = \"Own\"",
+    ))
+    .unwrap();
+    let exposed: Vec<(&str, bool)> = m.contributes.commands.iter().map(|c| (c.id.as_str(), c.expose)).collect();
+    assert_eq!(exposed, [("refresh", true), ("own", false)]);
+    assert_refused(&with(MINIMAL, "[[contributes.commands]]\nid = \"a\"\nlabel = \"A\"\nexpose = \"yes\""), "expose");
 }
 
 #[test]

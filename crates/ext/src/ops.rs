@@ -60,6 +60,7 @@ pub const OPS: &[&str] = &[
     "data.setGame",
     "data.publishList",
     "data.setMany",
+    "data.read",
     "games.get",
     "games.query",
     "games.statuses",
@@ -114,6 +115,7 @@ pub const OPS: &[&str] = &[
     "downloads.list",
     "downloads.pause",
     "downloads.resume",
+    "ext.run",
     "images.palette",
     "images.render",
     "system.hardware",
@@ -214,6 +216,8 @@ mod tests {
         let downloads = granted(&["downloads"]);
         assert!(["downloads.list", "downloads.pause", "downloads.resume"].iter().all(|op| allowed(&downloads, op)));
         assert!(!allowed(&launch, "downloads.list") && !allowed(&lib, "downloads.pause") && !allowed(&ui, "downloads.resume"));
+        assert!(allowed(&granted(&["ext"]), "ext.run") && !allowed(&ui, "ext.run") && !allowed(&lib, "ext.run"));
+        assert!(allowed(&granted(&["data"]), "data.read"));
     }
 
     #[test]

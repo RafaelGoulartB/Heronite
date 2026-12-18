@@ -1,8 +1,8 @@
 //! Unified [`RuntimeBroker`] implementing [`crate::supervisor::HostBroker`].
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -16,8 +16,8 @@ use serde_json::{json, Value};
 
 use crate::data_store::{DataBatch, ExtDataStore};
 use crate::fs_broker::{
-    parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, DEFAULT_PROGRAM_DEPTH, DEFAULT_PROGRAM_RESULTS,
-    MAX_READ_CHUNK, MAX_WRITE_BYTES,
+    parse_relative_components, ConfinedFsBroker, GestureGuard, ListOptions, UserGesture, DEFAULT_GESTURE_TTL, DEFAULT_PROGRAM_DEPTH,
+    DEFAULT_PROGRAM_RESULTS, MAX_READ_CHUNK, MAX_WRITE_BYTES,
 };
 use crate::hui::Tone;
 use crate::library_host::{
@@ -34,11 +34,22 @@ use crate::package::{asset_kind, asset_path, ASSETS_DIR};
 use crate::permissions::{self, GrantStore, HandleId, RiskLevel};
 use crate::storage::{ExtKvStore, ExtSettingsStore, SecretRegistry, UndoEntry, UndoJournal};
 use crate::store_sync::{check_cover, check_install_plan, ext_store_app_name, RemovedStoreGames, StoreGameEntry, StoreLaunchKind};
-use crate::supervisor::{waiting_for_user, HostBroker};
+use crate::supervisor::{next_invocation, waiting_for_user, HostBroker};
 use crate::synced::SyncedStore;
 use crate::ExtError;
 
 type RequestRecorder = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+/// Runs a command of another extension for `ext.run`: the
+/// [`crate::supervisor::ExtensionSupervisor`] in the app.
+pub trait ExtRunner: Send + Sync {
+    /// Calls `onCommand(payload)` of `ext_id` as request `invocation` (from
+    /// [`next_invocation`]), with a command's limits; what it settles to.
+    fn run_command(&self, ext_id: &str, payload: Value, invocation: u64) -> Result<Value, ExtError>;
+    /// Whether `ext_id` was stopped after failing too often, until the user
+    /// turns it on again.
+    fn is_stopped(&self, ext_id: &str) -> bool;
+}
 type ErrorRecorder = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 /// Per-extension broker context held by [`RuntimeBroker`].
@@ -92,6 +103,16 @@ const SYSTEM_NOTIFY_PER_SEC: f64 = 1.0 / 30.0;
 /// restart a download from its beginning, so the queue must not flap.
 const DOWNLOADS_CONTROL_MAX: usize = 6;
 const DOWNLOADS_CONTROL_WINDOW: Duration = Duration::from_secs(60);
+/// `ext.run` at most this many times in [`EXT_RUN_WINDOW`] for each calling
+/// extension.
+const EXT_RUN_MAX: usize = 30;
+const EXT_RUN_WINDOW: Duration = Duration::from_secs(60);
+/// The JSON of `ext.run`'s `args`, as a command's arguments elsewhere.
+const MAX_EXT_RUN_ARGS: usize = MAX_ACTION_ARGS;
+/// The JSON of what `ext.run` answers.
+const MAX_EXT_RUN_ANSWER: usize = 64 * 1024;
+/// The games one `data.read` asks for (`gameKeys`).
+const MAX_READ_GAMES: usize = 500;
 /// The most characters `ui.copy` puts on the clipboard.
 const MAX_COPY_TEXT: usize = 100_000;
 /// `ui.copy`'s `label`, as a toast's button label.
@@ -147,6 +168,16 @@ pub struct RuntimeBroker {
     denied: Mutex<HashMap<(String, String), Instant>>,
     /// The extensions with a question (`ui.confirm`, ...) open now: one each.
     questions: Mutex<BTreeSet<String>>,
+    /// What runs another extension's command (`ext.run`); weak, as it holds
+    /// this broker.
+    runner: RwLock<Option<Weak<dyn ExtRunner>>>,
+    /// When each extension called `ext.run`, within [`EXT_RUN_WINDOW`].
+    ext_runs: Mutex<HashMap<String, VecDeque<Instant>>>,
+    /// The extensions waiting for an `ext.run` now: one each.
+    ext_running: Mutex<HashSet<String>>,
+    /// The requests that run a command for `ext.run`: their handler may not
+    /// call it again.
+    run_by_other: Mutex<HashSet<u64>>,
 }
 
 impl RuntimeBroker {
@@ -172,7 +203,31 @@ impl RuntimeBroker {
             asking: Mutex::new(()),
             denied: Mutex::new(HashMap::new()),
             questions: Mutex::new(BTreeSet::new()),
+            runner: RwLock::new(None),
+            ext_runs: Mutex::new(HashMap::new()),
+            ext_running: Mutex::new(HashSet::new()),
+            run_by_other: Mutex::new(HashSet::new()),
         }
+    }
+
+    /// Sets what runs another extension's command for `ext.run` (without it
+    /// `ext.run` is refused, and no extension counts as stopped).
+    pub fn set_runner(&self, runner: Weak<dyn ExtRunner>) {
+        *self.runner.write() = Some(runner);
+    }
+
+    fn runner(&self) -> Option<Arc<dyn ExtRunner>> {
+        self.runner.read().as_ref().and_then(Weak::upgrade)
+    }
+
+    /// Extension `ext_id` as another extension may reach it: registered (installed
+    /// and turned on) and not stopped after its failures.
+    fn reachable(&self, ext_id: &str) -> Option<Arc<ExtRuntimeContext>> {
+        let ctx = self.context(ext_id)?;
+        if self.runner().is_some_and(|r| r.is_stopped(ext_id)) {
+            return None;
+        }
+        Some(ctx)
     }
 
     /// Attaches callbacks for recording network host requests and broker errors
@@ -259,6 +314,7 @@ impl RuntimeBroker {
         self.budgets.lock().retain(|(id, _), _| id != ext_id);
         self.buckets.lock().retain(|(id, _), _| id != ext_id);
         self.download_controls.lock().remove(ext_id);
+        self.ext_runs.lock().remove(ext_id);
         self.denied.lock().retain(|(id, _), _| id != ext_id);
     }
 
@@ -369,6 +425,127 @@ impl RuntimeBroker {
     fn allow_download_control(&self, ext_id: &str) -> bool {
         let mut map = self.download_controls.lock();
         take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), DOWNLOADS_CONTROL_MAX, DOWNLOADS_CONTROL_WINDOW)
+    }
+
+    /// `data.read`: a value another extension publishes with `expose = true`,
+    /// from the snapshot (that extension is not asked).
+    fn data_read(&self, ctx: &ExtRuntimeContext, args: &Value, call: &CallCtx) -> Result<Value, String> {
+        let other = req_str(args, "extension")?;
+        let key = req_str(args, "key")?;
+        if !ctx.manifest.permissions.extensions.read.iter().any(|id| id == other) {
+            return Err(format!("\"{}\" is not in [permissions.extensions] read", crate::manifest::shown(other)));
+        }
+        self.gate(ctx, call, &format!("extensions.read.{other}"))?;
+        let one = args.get("gameKey").filter(|v| !v.is_null());
+        let many = args.get("gameKeys").filter(|v| !v.is_null());
+        let game_keys: Option<Vec<&str>> = match (one, many) {
+            (Some(_), Some(_)) => return Err("data.read takes gameKey or gameKeys, not both".into()),
+            (Some(v), None) => Some(vec![v.as_str().ok_or("gameKey is a string")?]),
+            (None, Some(v)) => {
+                let list = v.as_array().ok_or("gameKeys is a list of game keys")?;
+                if list.len() > MAX_READ_GAMES {
+                    return Err(format!("gameKeys lists more than {MAX_READ_GAMES} games: split it into several calls"));
+                }
+                Some(list.iter().map(|k| k.as_str().ok_or("gameKeys is a list of game keys")).collect::<Result<_, _>>()?)
+            }
+            (None, None) => None,
+        };
+        let nothing = if many.is_some() { json!({}) } else { Value::Null };
+        // An extension that is not there (or not running) publishes nothing:
+        // the one that reads it works without it.
+        let Some(theirs) = self.reachable(other) else { return Ok(nothing) };
+        let spec = theirs
+            .manifest
+            .data_key(key)
+            .filter(|d| d.expose)
+            .ok_or_else(|| format!("\"{other}\" does not expose \"{}\" to other extensions", crate::manifest::shown(key)))?;
+        let snapshot = self.data_store.snapshot();
+        match (spec.scope, game_keys) {
+            (DataScope::Global, None) => Ok(snapshot.get_global(other, key).cloned().unwrap_or(Value::Null)),
+            (DataScope::Global, Some(_)) => Err(format!("\"{key}\" of \"{other}\" is a global key: read it without gameKey or gameKeys")),
+            (DataScope::Game, None) => Err(format!("\"{key}\" of \"{other}\" is a game key: read it with gameKey or gameKeys")),
+            (DataScope::Game, Some(keys)) => {
+                let reads_hidden = self.reads_hidden(&ctx.manifest, &ctx.grants);
+                let seen = |game: &str| snapshot.get_game(game, other, key).filter(|_| reads_hidden || !self.is_hidden(game)).cloned();
+                if many.is_none() {
+                    return Ok(keys.first().and_then(|game| seen(game)).unwrap_or(Value::Null));
+                }
+                let values: serde_json::Map<String, Value> =
+                    keys.into_iter().filter_map(|game| seen(game).map(|v| (game.to_owned(), v))).collect();
+                Ok(Value::Object(values))
+            }
+        }
+    }
+
+    /// `ext.run`: runs a command another extension marks `expose = true`, as
+    /// a click on it would, and answers what its `onCommand` returned.
+    fn ext_run(&self, ctx: &ExtRuntimeContext, args: &Value, call: &CallCtx) -> Result<Value, String> {
+        let ext_id = &ctx.manifest.id;
+        let other = req_str(args, "extension")?;
+        let command = req_str(args, "command")?;
+        let (other_shown, command_shown) = (crate::manifest::shown(other), crate::manifest::shown(command));
+        // No chains: the command another extension runs never runs a third
+        // one (nor the first back), so no request waits on one that waits on it.
+        if self.run_by_other.lock().contains(&call.invocation) {
+            return Err("ext.run cannot be called from a command another extension ran".into());
+        }
+        if call.invocation == 0 {
+            return Err("ext.run is called from a handler while it runs, not from work left running after it returned".into());
+        }
+        if other == ext_id.as_str() {
+            return Err("ext.run runs another extension's command: call your own code directly".into());
+        }
+        if !ctx.manifest.permissions.extensions.run.iter().any(|id| id == other) {
+            return Err(format!("\"{other_shown}\" is not in [permissions.extensions] run"));
+        }
+        self.gate(ctx, call, &format!("extensions.run.{other}"))?;
+        let given = args.get("args").cloned().unwrap_or(Value::Null);
+        if serde_json::to_string(&given).map_or(usize::MAX, |t| t.len()) > MAX_EXT_RUN_ARGS {
+            return Err(format!("ext.run's args are more than {MAX_EXT_RUN_ARGS} bytes of JSON"));
+        }
+        let Some(theirs) = self.reachable(other) else {
+            return Err(format!("\"{other_shown}\" is not installed, is turned off or was stopped after its failures"));
+        };
+        if !theirs.manifest.contributes.commands.iter().any(|c| c.id == command && c.expose) {
+            return Err(format!("\"{other_shown}\" does not expose the command \"{command_shown}\" to other extensions"));
+        }
+        let Some(runner) = self.runner() else { return Err("ext.run is not available".into()) };
+        if !self.ext_running.lock().insert(ext_id.clone()) {
+            return Err("an ext.run of this extension is still running: await it before the next".into());
+        }
+        let _running = Released(|| {
+            self.ext_running.lock().remove(ext_id);
+        });
+        let allowed = {
+            let mut map = self.ext_runs.lock();
+            take_from_window(map.entry(ext_id.clone()).or_default(), Instant::now(), EXT_RUN_MAX, EXT_RUN_WINDOW)
+        };
+        if !allowed {
+            return Err(format!("ext.run is limited to {EXT_RUN_MAX} calls a minute: try again later"));
+        }
+        let invocation = next_invocation();
+        self.run_by_other.lock().insert(invocation);
+        // The command counts as something the user did only when the call
+        // that runs it does.
+        if call.gesture.is_some() {
+            self.gestures.mint_for(other, invocation, DEFAULT_GESTURE_TTL);
+        }
+        let _ended = Released(|| {
+            self.gestures.clear_for(other, invocation);
+            self.run_by_other.lock().remove(&invocation);
+        });
+        let payload = json!({ "command": command, "args": given, "from": ext_id });
+        let answer = {
+            // The other extension's command has its own limits; the wait for
+            // it is not counted against this request's.
+            let _waiting = waiting_for_user(call.invocation);
+            runner.run_command(other, payload, invocation)
+        };
+        let answer = answer.map_err(|e| format!("\"{other_shown}\" did not run \"{command_shown}\": {e}"))?;
+        if serde_json::to_string(&answer).map_or(usize::MAX, |t| t.len()) > MAX_EXT_RUN_ANSWER {
+            return Err(format!("\"{other_shown}\" answered \"{command_shown}\" with more than {} KiB of JSON", MAX_EXT_RUN_ANSWER / 1024));
+        }
+        Ok(answer)
     }
 
     /// Lets the call through when `key` is not an optional permission of the
@@ -710,6 +887,9 @@ impl RuntimeBroker {
                 }
                 Ok(json!({ "epoch": epoch, "changed": changed }))
             }
+
+            "data.read" => self.data_read(ctx, &args, call),
+            "ext.run" => self.ext_run(ctx, &args, call),
 
             "games.get" | "library.get" => {
                 self.need_read(ctx, call, LibraryReadScope::Games)?;
@@ -1731,7 +1911,7 @@ fn notify_action(m: &Manifest, action: Option<&Value>) -> Result<Option<Notifica
 }
 
 fn optional_approved(ctx: &ExtRuntimeContext, key: &str) -> bool {
-    ctx.grants.is_optional_approved(key) || (key.starts_with("network.hosts.") && ctx.grants.is_optional_approved("network.hosts"))
+    ctx.grants.is_optional_approved(key) || crate::manifest::list_key_of(key).is_some_and(|list| ctx.grants.is_optional_approved(list))
 }
 
 fn describe_key(m: &Manifest, key: &str) -> (String, RiskLevel) {
@@ -1868,6 +2048,15 @@ fn collect_assets(dir: &Path, prefix: &str, out: &mut Vec<Value>) {
             let size = entry.metadata().map_or(0, |m| m.len());
             out.push(json!({ "name": rel, "size": size, "kind": format!("{asset:?}").to_ascii_lowercase() }));
         }
+    }
+}
+
+/// Runs its closure when dropped: what a call undoes however it ends.
+struct Released<F: FnMut()>(F);
+
+impl<F: FnMut()> Drop for Released<F> {
+    fn drop(&mut self) {
+        (self.0)();
     }
 }
 
