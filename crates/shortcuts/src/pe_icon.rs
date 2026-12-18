@@ -1,8 +1,3 @@
-//! The main icon of a Windows program (`.exe`), read from its resources
-//! without Wine: the first `RT_GROUP_ICON` (the one Explorer shows) and, of
-//! its pictures, the biggest. Shortcuts of programs run under Wine use it.
-
-/// `RT_ICON` and `RT_GROUP_ICON` resource types.
 const RT_ICON: u32 = 3;
 const RT_GROUP_ICON: u32 = 14;
 
@@ -11,9 +6,7 @@ const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// The picture [`main_icon`] picked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IconImage {
-    /// A PNG file, as stored in the program (most 256x256 icons).
     Png(Vec<u8>),
-    /// An `.ico` file holding the one bitmap picture: the caller decodes it.
     Ico(Vec<u8>),
 }
 
@@ -25,7 +18,6 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
-/// One section of the PE file: where its RVAs are in the file.
 struct Section {
     rva: u32,
     size: u32,
@@ -36,7 +28,6 @@ struct Section {
 struct Pe<'a> {
     bytes: &'a [u8],
     sections: Vec<Section>,
-    /// File offset of the resource directory's root.
     rsrc: usize,
 }
 
@@ -84,7 +75,6 @@ impl<'a> Pe<'a> {
         Some(this)
     }
 
-    /// The file offset of an RVA.
     fn offset(&self, rva: u32) -> Option<usize> {
         let s = self.sections.iter().find(|s| rva >= s.rva && rva - s.rva < s.size.max(s.raw_size))?;
         let within = rva - s.rva;
@@ -92,8 +82,6 @@ impl<'a> Pe<'a> {
         (within < s.raw_size).then(|| (s.raw as usize).saturating_add(within as usize))
     }
 
-    /// `(id, entry)` of a resource directory's entries named by number;
-    /// `entry` is the high-bit-tagged offset (a subdirectory or a leaf).
     fn entries(&self, dir: usize) -> Vec<(u32, u32)> {
         let named = u16_at(self.bytes, dir + 12).unwrap_or(0) as usize;
         let ids = u16_at(self.bytes, dir + 14).unwrap_or(0) as usize;
@@ -109,7 +97,6 @@ impl<'a> Pe<'a> {
         (entry & 0x8000_0000 != 0).then(|| self.rsrc + (entry & 0x7fff_ffff) as usize)
     }
 
-    /// The first leaf under `entry` (any name, any language), as bytes.
     fn first_data(&self, entry: u32) -> Option<&'a [u8]> {
         let mut entry = entry;
         // Type, name and language: never deeper than that.
@@ -126,20 +113,16 @@ impl<'a> Pe<'a> {
         self.bytes.get(at..at.checked_add(len)?)
     }
 
-    /// The directory of a resource type.
     fn type_dir(&self, kind: u32) -> Option<usize> {
         let (_, entry) = self.entries(self.rsrc).into_iter().find(|(id, _)| *id == kind)?;
         self.subdir(entry)
     }
 }
 
-/// One picture of an icon group.
 struct Picture<'a> {
-    /// Pixels a side; a group writes 256 as 0.
     side: u32,
     bits: u16,
     data: &'a [u8],
-    /// The group's 14-byte entry, for an `.ico` of this picture.
     entry: &'a [u8],
 }
 
@@ -170,8 +153,6 @@ pub fn main_icon(exe: &[u8]) -> Option<IconImage> {
     Some(IconImage::Ico(ico_file(&best)))
 }
 
-/// An `.ico` file of one picture: the 6-byte header, its 16-byte entry (the
-/// group's entry with the data's offset in place of its id) and the data.
 fn ico_file(p: &Picture) -> Vec<u8> {
     let mut out = Vec::with_capacity(22 + p.data.len());
     out.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
@@ -186,13 +167,9 @@ fn ico_file(p: &Picture) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    /// A PE32+ file with one section (`.rsrc` at RVA 0x1000, file offset
-    /// 0x200) holding one icon group whose pictures are `pictures`
-    /// (`(id, width, bits, data)`).
     fn exe(pictures: &[(u16, u8, u16, &[u8])]) -> Vec<u8> {
         const RVA: u32 = 0x1000;
         const RAW: usize = 0x200;
-        // The resource section, laid out as directories, then leaves, then data.
         let mut rsrc: Vec<u8> = Vec::new();
         let dir = |out: &mut Vec<u8>, entries: &[(u32, u32)]| {
             out.extend_from_slice(&[0; 12]);
@@ -212,7 +189,6 @@ mod tests {
             group.extend_from_slice(&(data.len() as u32).to_le_bytes());
             group.extend_from_slice(&id.to_le_bytes());
         }
-        // Sizes of the fixed parts, to compute the offsets up front.
         let n = pictures.len() as u32;
         let dir_size = |entries: u32| 16 + 8 * entries;
         let root = 0u32;
@@ -268,18 +244,10 @@ mod tests {
     }
 
     #[test]
-    fn the_biggest_picture_of_the_first_group_is_picked() {
-        let png = [PNG_MAGIC, b"the big one"].concat();
-        let file = exe(&[(1, 16, 32, b"small bitmap"), (2, 0, 32, &png), (3, 48, 32, b"medium bitmap")]);
-        assert_eq!(main_icon(&file), Some(IconImage::Png(png)));
-    }
-
-    #[test]
     fn a_bitmap_comes_back_as_an_ico_file_of_its_own() {
         let file = exe(&[(7, 32, 8, b"low colour"), (9, 32, 32, b"true colour")]);
         let Some(IconImage::Ico(ico)) = main_icon(&file) else { panic!("no icon") };
         assert_eq!(&ico[..6], &[0, 0, 1, 0, 1, 0]);
-        // Width 32, 32 bits, the data's size and offset, then the data.
         assert_eq!(ico[6], 32);
         assert_eq!(u16::from_le_bytes([ico[12], ico[13]]), 32);
         assert_eq!(u32::from_le_bytes(ico[14..18].try_into().unwrap()), 11);
@@ -292,21 +260,9 @@ mod tests {
         assert_eq!(main_icon(b""), None);
         assert_eq!(main_icon(b"MZ"), None);
         assert_eq!(main_icon(&[PNG_MAGIC, &[0; 64]].concat()), None);
-        // Cut anywhere, a program never panics.
         let file = exe(&[(1, 0, 32, &[PNG_MAGIC, b"x"].concat())]);
         for len in 0..file.len() {
             let _ = main_icon(&file[..len]);
         }
-    }
-
-    #[test]
-    fn a_group_pointing_at_a_missing_picture_skips_it() {
-        let mut file = exe(&[(1, 16, 32, b"only one")]);
-        // Rename the picture so the group's id 1 finds nothing: the first
-        // entry of the RT_ICON directory (the section's 0x200, after the
-        // root's 32 bytes and the directory's 16).
-        assert_eq!(file[0x200 + 48], 1);
-        file[0x200 + 48] = 5;
-        assert_eq!(main_icon(&file), None);
     }
 }

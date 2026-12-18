@@ -1,7 +1,3 @@
-//! The client pages in console mode: the client's state and actions as
-//! console rows, its games below. Removing a client asks first (a sheet);
-//! the prefix of an existing install is picked with the console browser.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};

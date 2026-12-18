@@ -1,19 +1,5 @@
-//! The local index of the LaunchBox Games Database: one SQLite file the
-//! lookups query in place (nothing is loaded whole).
-//!
-//! - `games`: id (LaunchBox's DatabaseID), platform, name, release date,
-//!   Steam app id, and the game's place among the `details` blocks.
-//! - `details`: the long texts and numbers (overview, developer, publisher,
-//!   genres, players, rating), 64 games per block, JSON deflated: the
-//!   overviews are most of the database, and compress twice as well in
-//!   blocks as one by one. A lookup inflates one block (about 40 KB).
-//! - `names`: each game's name and alternate names as `rom_names::match_key`
-//!   leaves them, by platform (`alt` = 1 for an alternate name).
-//! - `files`: LaunchBox's own file name → title table (`Files.xml`), by
-//!   platform: WHDLoad and MAME set names, and dump names it knows.
-//! - `images`: the pictures the source uses (box fronts of every region,
-//!   one fan art background, one square cover, a few gameplay screenshots), regions by number
-//!   (`regions`) and file names packed ([`pack_file`]): most are a UUID.
+//! The local index of the LaunchBox Games Database: one SQLite file the lookups query in place
+//! (nothing is loaded whole).
 
 use std::io::Read;
 use std::path::Path;
@@ -23,9 +9,7 @@ use flate2::read::DeflateDecoder;
 use rusqlite::{params, params_from_iter, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-/// Bumped when the schema changes: an index of another version is built again.
 pub(super) const SCHEMA_VERSION: &str = "1";
-/// Games per `details` block.
 pub(super) const BLOCK: i64 = 64;
 
 pub(super) const SCHEMA: &str = "
@@ -39,30 +23,20 @@ CREATE TABLE regions (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
 CREATE TABLE images (game INTEGER NOT NULL, kind INTEGER NOT NULL, region INTEGER NOT NULL, file BLOB NOT NULL, PRIMARY KEY (game, kind, region, file)) WITHOUT ROWID;
 ";
 
-/// Built after the rows are in (faster than keeping it up to date).
 pub(super) const SCHEMA_AFTER: &str = "CREATE INDEX games_steam ON games (steam) WHERE steam IS NOT NULL;";
 
 /// The picture types the source uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ImageKind {
-    /// "Box - Front".
     BoxFront = 1,
-    /// "Box - Front - Reconstructed": a box made up from scans, when there is no front.
     BoxFrontReconstructed = 2,
-    /// "Fanart - Background": 16:9 art without text.
     Background = 3,
-    /// "Square": a 1:1 cover.
     Square = 4,
-    /// "Screenshot - Gameplay" (the store media's screenshots). An index
-    /// built before has none until the database is downloaded again.
     Screenshot = 5,
-    /// "Clear Logo": the title on a transparent background. An index built
-    /// before has none until the database is downloaded again.
     ClearLogo = 6,
 }
 
-/// Gameplay screenshots kept of one game at most.
 pub(super) const MAX_SCREENSHOTS: usize = 8;
 
 impl ImageKind {
@@ -113,16 +87,11 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-/// Extensions of the picture files whose name is a UUID.
 const EXTENSIONS: [&str; 4] = ["jpg", "png", "jpeg", "webp"];
 
-/// The prefix of LaunchBox's newer picture names (`r2_<uuid>.jpg`).
 const R2: &str = "r2_";
-/// Set in the extension code of a name with [`R2`].
 const R2_FLAG: u8 = 0x80;
 
-/// A picture's file name in 17 bytes when it is `[r2_]<uuid>.<ext>` (an
-/// extension code, then the UUID's bytes), else 0 and the name.
 pub(super) fn pack_file(name: &str) -> Vec<u8> {
     let (flag, rest) = match name.strip_prefix(R2) {
         Some(rest) => (R2_FLAG, rest),
@@ -143,7 +112,6 @@ pub(super) fn pack_file(name: &str) -> Vec<u8> {
     packed.unwrap_or_else(|| std::iter::once(0).chain(name.bytes()).collect())
 }
 
-/// The name [`pack_file`] packed.
 pub(super) fn unpack_file(bytes: &[u8]) -> Option<String> {
     let (&code, rest) = bytes.split_first()?;
     if code == 0 {
@@ -250,7 +218,6 @@ impl Index {
             placeholders(platforms.len())
         );
         let mut stmt = self.conn.prepare_cached(&sql)?;
-        // Past every key that starts with `key` (U+10FFFF sorts after any text).
         let upper = format!("{key}\u{10FFFF}");
         let args = [rusqlite::types::Value::Text(key.to_owned()), rusqlite::types::Value::Text(upper)]
             .into_iter()
@@ -286,7 +253,6 @@ impl Index {
     /// Games of any platform with a name or alternate name that is `key`,
     /// at most `limit` (for a search by hand).
     pub fn named(&self, key: &str, limit: usize) -> Result<Vec<i64>> {
-        // Every platform named, so the key's primary index is used.
         self.games_where("platform IN (SELECT id FROM platforms) AND key = ?1", "game", key, limit)
     }
 
@@ -296,7 +262,6 @@ impl Index {
         if key.is_empty() {
             return Ok(Vec::new());
         }
-        // Past every key that starts with `key` (U+10FFFF sorts after any text).
         let upper = format!("{key}\u{10FFFF}");
         let sql = "SELECT game FROM names WHERE platform IN (SELECT id FROM platforms) AND key > ?1 AND key < ?3 ORDER BY length(key), game LIMIT ?2";
         let mut stmt = self.conn.prepare_cached(sql)?;
@@ -350,7 +315,6 @@ impl Index {
         Ok(Some(LbGame { id, platform, name, released, steam_app_id: steam, detail, images }))
     }
 
-    /// The details of the game at `seq`.
     fn detail(&self, seq: i64) -> Result<Detail> {
         let mut stmt = self.conn.prepare_cached("SELECT data FROM details WHERE block = ?")?;
         let Some(data) = stmt.query_row([seq / BLOCK], |r| r.get::<_, Vec<u8>>(0)).optional()? else { return Ok(Detail::default()) };

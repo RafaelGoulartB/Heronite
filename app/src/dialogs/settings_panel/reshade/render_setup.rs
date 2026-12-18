@@ -1,9 +1,3 @@
-//! Before ReShade is installed: a switch like the other settings of the
-//! tab. Turning it on opens, in the same card, what the install needs (an
-//! optional preset, the shader packages as chips) and the install button;
-//! the install shows its progress there. The drawer scrolls to the card
-//! when it opens or grows, so nothing opens out of sight.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -44,8 +38,6 @@ pub(super) fn title_row(title: impl Into<SharedString>, about: impl IntoElement,
         .child(div().flex_none().child(control))
 }
 
-/// The small text under a title.
-/// The deepest folder holding every one of `paths`.
 fn common_dir<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
     let mut base: Option<PathBuf> = None;
     for p in paths {
@@ -66,7 +58,6 @@ pub(super) fn separator() -> Div {
     div().h(px(1.)).w_full().bg(theme::row_separator())
 }
 
-/// A part of the card under a separator: a small label, then its content.
 fn part(label: Option<Div>, body: Vec<AnyElement>) -> Div {
     div().flex().flex_col().gap(px(8.)).py(px(12.)).children(label).children(body)
 }
@@ -197,7 +188,6 @@ impl SettingsPanel {
             .child(probe)
     }
 
-    /// "Change": the executable and the DLL name.
     fn reshade_target_fields(&mut self, o: &Arc<Overview>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out: Vec<AnyElement> = Vec::new();
         out.push(self.reshade_exe_select(o, cx).into_any_element());
@@ -324,7 +314,6 @@ impl SettingsPanel {
         part(Some(label(tr!("Shaders"), None)), body)
     }
 
-    /// Every package with its switch (the catalog's usual ones first).
     fn reshade_package_list(&self, o: &Arc<Overview>, cx: &mut Context<Self>) -> Div {
         let picked = self.reshade_picked();
         let needed = self.reshade_preset_needs().packages;
@@ -363,8 +352,6 @@ impl SettingsPanel {
         list
     }
 
-    /// The install button with what it does, or the anti-cheat question; a
-    /// failed try's error under it.
     fn reshade_install_part(&mut self, o: &Arc<Overview>, cx: &mut Context<Self>) -> Div {
         if matches!(self.reshade.confirm, Some(Confirm::AntiCheat { .. })) {
             return part(None, vec![self.reshade_anticheat_card(o, cx).into_any_element()]);
@@ -452,7 +439,6 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// The switch turned off before installing: back to the short card.
     fn close_reshade_setup(&mut self, cx: &mut Context<Self>) {
         self.reshade.setup = false;
         self.reshade.advanced = false;

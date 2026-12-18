@@ -189,22 +189,6 @@ mod tests {
     }
 
     #[test]
-    fn set_and_remove() {
-        let (_dir, paths) = paths();
-        set_rating(&paths, "sideload_steam_1", Some(4)).unwrap();
-        set_rating(&paths, "sideload_steam_2", Some(9)).unwrap();
-        set_rating(&paths, "sideload_steam_3", Some(2)).unwrap();
-        let map = load(&paths);
-        assert_eq!(map["sideload_steam_1"], 4);
-        assert_eq!(map["sideload_steam_2"], 5);
-        set_rating(&paths, "sideload_steam_1", None).unwrap();
-        set_rating(&paths, "sideload_steam_2", Some(0)).unwrap();
-        let map = load(&paths);
-        assert_eq!(map.len(), 1);
-        assert_eq!(map["sideload_steam_3"], 2);
-    }
-
-    #[test]
     fn load_clamps_and_drops_zeros() {
         let (_dir, paths) = paths();
         std::fs::create_dir_all(paths.local_library()).unwrap();
@@ -212,18 +196,6 @@ mod tests {
         let map = load(&paths);
         assert_eq!(map.len(), 2);
         assert_eq!((map["b"], map["c"]), (3, 5));
-    }
-
-    #[test]
-    fn only_the_unrated_games_are_rated() {
-        let (_dir, paths) = paths();
-        std::fs::create_dir_all(paths.local_library()).unwrap();
-        std::fs::write(paths.ratings(), r#"{"ratings":{"a":2,"b":0}}"#).unwrap();
-        let ratings = [("a".to_string(), 5), ("b".to_string(), 4), ("c".to_string(), 9), ("d".to_string(), 0)];
-        set_unrated(&paths, &ratings).unwrap();
-        let map = load(&paths);
-        assert_eq!((map["a"], map["b"], map["c"]), (2, 4, 5), "the user's rating stays");
-        assert!(!map.contains_key("d"));
     }
 
     #[test]

@@ -1,5 +1,4 @@
-//! The same settings through the running client (`SteamClient.Apps`), which
-//! applies them at once and saves them itself.
+//! The same settings through the running client (`SteamClient.Apps`), which applies them at once and saves them itself.
 
 use anyhow::{anyhow, Result};
 use heronite_shortcuts::steam_client::SteamClient;
@@ -13,11 +12,9 @@ pub struct ClientApp {
     pub launch_options: String,
     /// `""`: Steam's default.
     pub compat_tool: String,
-    /// What Steam's default is for this game (display name), when the user
-    /// has not picked a tool: the client reports its own pick then.
+    /// What Steam's default is for this game (display name), when the user has not picked a tool: the client reports its own pick then.
     pub automatic: Option<String>,
-    /// Every tool the client offers for the game. `None`: this client has
-    /// no call for it (Steam dropped `GetAvailableCompatTools` in 2026-10).
+    /// Every tool the client offers for the game.
     pub tools: Option<Vec<CompatTool>>,
 }
 

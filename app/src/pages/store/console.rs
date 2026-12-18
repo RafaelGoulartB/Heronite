@@ -1,8 +1,3 @@
-//! GOG / Amazon Games in console mode: the account and the library actions as
-//! console rows; logging out asks first. Logging in: the store's window
-//! (typing the password needs a keyboard), or the browser page plus the code
-//! typed on the on-screen keyboard.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
@@ -50,7 +45,6 @@ impl<K: StoreKind> StorePage<K> {
             if updates > 0 {
                 rows.push(Row::action("update-all", tr!("Update all ({updates})", updates)).icon(Icon::Update));
             }
-            // butler cannot import a copy already on disk.
             if store != Store::Itch {
                 rows.push(
                     Row::action("import", tr!("Import an installed game"))
@@ -78,7 +72,6 @@ impl<K: StoreKind> StorePage<K> {
             }
             rows.push(Row::action("logout", tr!("Log out\u{2026}")).icon(Icon::Logout).danger());
         } else if store == Store::Itch {
-            // An API key made on itch.io's site, typed or pasted.
             rows.push(Row::action("browser", tr!("Open itch.io's API keys page")).icon(Icon::OpenInNew));
             rows.push(
                 Row::action("code", tr!("Enter the API key"))

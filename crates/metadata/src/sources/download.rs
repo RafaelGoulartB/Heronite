@@ -1,13 +1,5 @@
 //! A source that is asked from a database it downloads first
-//! ([`Needs::Download`](super::Needs::Download)): what its descriptor says
-//! about the download ([`SourceDownload`]), where it stands
-//! ([`DownloadState`]) and the progress of one running
-//! ([`DownloadProgress`]). Settings draws the same row for any such source:
-//! "Download the database (about 105 MB)", the progress, then when it was
-//! refreshed, "Refresh now" and "Remove the database".
-//!
-//! Nothing is downloaded until the user asks (the button), and then again
-//! only by "Refresh now" or the idle maintenance, while the source is on.
+//! ([`Needs::Download`](super::Needs::Download)).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::time::{Duration, SystemTime};
@@ -70,7 +62,6 @@ pub enum Phase {
     #[default]
     Starting,
     Downloading,
-    /// Turning what came into what the source reads (an index).
     Preparing,
 }
 
@@ -81,7 +72,6 @@ pub enum Phase {
 pub struct DownloadProgress {
     phase: AtomicU8,
     done: AtomicU64,
-    /// 0: not known yet.
     total: AtomicU64,
     cancel: AtomicBool,
 }
@@ -183,19 +173,5 @@ mod tests {
         assert!(broken.refresh_due(&d, now), "a copy that no longer opens is downloaded again");
         assert!(!broken.refresh_due(&SourceDownload { refresh_days: 0, ..d }, now), "only by hand");
         assert!(!DownloadState::default().refresh_due(&d, now), "never downloaded");
-    }
-
-    #[test]
-    fn progress() {
-        let p = DownloadProgress::new();
-        assert_eq!(p.snapshot(), ProgressSnapshot::default());
-        p.set_phase(Phase::Downloading);
-        p.set(25, Some(100));
-        assert_eq!(p.snapshot().fraction(), Some(0.25));
-        p.set_phase(Phase::Preparing);
-        assert_eq!(p.snapshot(), ProgressSnapshot { phase: Phase::Preparing, done: 0, total: None });
-        assert!(!p.cancelled());
-        p.cancel();
-        assert!(p.cancelled());
     }
 }

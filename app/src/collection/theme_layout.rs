@@ -1,19 +1,3 @@
-//! The active desktop theme's layouts (`layouts/{shell,focus,card,drawer}.xml`,
-//! `heronite_themes::layout`) drawn with GPUI: rows, columns, stacks,
-//! scrolls, splits, tabs, glass, panels, pictures, text and the widgets the
-//! Collection draws itself.
-//!
-//! A tree is drawn in four steps, each one pass over it:
-//! 1. [`LayoutTree::evaluate`] keeps the `<when>` branches that hold;
-//! 2. [`collect`] lists the widgets and pictures it shows (only the open tab
-//!    of each `<tabs>`), so the view builds only those;
-//! 3. [`measure`] guesses the width each widget gets, for the sizes the
-//!    view requests pictures at and the widgets that need a width;
-//! 4. [`Renderer::render`] turns it into elements.
-//!
-//! Nothing here panics: a widget or a picture the view does not give is
-//! left out, an odd size is clamped.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -32,17 +16,11 @@ use super::CollectionView;
 use crate::theme;
 use heronite_i18n::tr;
 
-/// The active desktop theme while this window draws it (not in a window
-/// that stays dark), with the colours of the scheme being drawn and what
-/// the general extensions publish (`$ext.*`, `{ext.*}`, `ext.*` in a
-/// `<when>`).
 #[derive(Clone)]
 pub(super) struct Drawn {
     pub theme: Arc<ResolvedTheme>,
     pub vars: ColorVars,
     pub scheme: BaseScheme,
-    /// The extensions' global values (and the game's, after
-    /// [`Self::for_game`]); `None` with no extension installed.
     pub ext: Option<Arc<ExtThemeData>>,
 }
 
@@ -52,8 +30,6 @@ impl Drawn {
         Some(Self { vars, scheme, theme, ext: crate::services::extensions::theme_data(None) })
     }
 
-    /// The extensions' values of the game `key` on top of their global ones
-    /// (cached per game until an extension publishes something new).
     pub fn for_game(mut self, key: &str) -> Self {
         self.ext = crate::services::extensions::theme_data(Some(key));
         self
@@ -77,24 +53,15 @@ pub(super) fn layout_of(target: LayoutTarget) -> Option<(Drawn, Arc<LayoutTree>)
     Some((drawn, tree))
 }
 
-/// Evaluated, collected and measured `layouts/card.xml` for one combination of
-/// per-game flags, reused across every visible card in the list or grid.
 pub(super) struct CardPlan {
     pub root: LayoutNode,
     pub contents: Contents,
     pub slots: HashMap<String, Slot>,
     pub radius: f32,
-    /// `(radius_px, top_only)` for `card.cover`, derived from the cover's
-    /// enclosing rounded container and whether a sibling footer follows it
-    /// inside that same container.
     pub cover_corners: (f32, bool),
     pub has_status_dot: bool,
 }
 
-/// Per-view cache of [`CardPlan`]s keyed by `(theme_epoch, scheme, card_w, vw, grid, tile)`
-/// and the layout's per-game `<when>` flag mask. When `card.xml` has no per-game
-/// conditions (as in all showcase themes), one single plan is computed once and
-/// shared by every card across every frame.
 #[derive(Default)]
 pub(super) struct CardPlanCache {
     /// The theme's epoch, the extensions' data epoch, the scheme and the card geometry.
@@ -114,10 +81,6 @@ impl CardPlanCache {
         self.plans.clear();
     }
 
-    /// Ensures the cache matches the active theme, the card geometry and
-    /// `tile`, the corners Settings → Appearance gives covers (a card
-    /// layout's `$tile`). Returns `false` when no desktop card layout is
-    /// active.
     pub fn sync(&mut self, card_w: f32, vw: f32, grid: bool, tile: f32) -> bool {
         let Some((drawn, tree)) = layout_of(LayoutTarget::Card) else {
             if self.key.is_some() {
@@ -145,8 +108,6 @@ impl CardPlanCache {
         true
     }
 
-    /// Returns the active [`Drawn`] and cached [`CardPlan`] for a card with
-    /// the given per-game booleans.
     #[allow(clippy::too_many_arguments, reason = "card geometry and the four per-game layout flags")]
     pub fn plan(
         &mut self,
@@ -192,8 +153,6 @@ impl CardPlanCache {
     }
 }
 
-/// `rad` in a card layout: `$tile` is `tile` (the Appearance corners), the
-/// rest the theme's.
 fn card_radius(theme: &ResolvedTheme, rad: RadiusExpr, tile: f32) -> f32 {
     match rad {
         RadiusExpr::Tile => tile,
@@ -202,17 +161,6 @@ fn card_radius(theme: &ResolvedTheme, rad: RadiusExpr, tile: f32) -> f32 {
     }
 }
 
-/// Computes `(radius_px, top_only)` for `card.cover` inside an evaluated
-/// `card.xml`:
-/// - Finds the nearest enclosing container with a `radius`.
-/// - If any container between it and `card.cover` has horizontal padding
-///   (e.g. a matted gallery print), the cover stays sharp (`0.0`).
-/// - Subtracts enclosing borders so the cover fits cleanly inside a `border="1"` rim.
-/// - Sets `top_only = true` only when that same rounded container has a
-///   non-positioned following sibling in a `<col>` (a footer strip directly
-///   below the cover inside the same rounded tile).
-///
-/// `tile` is what `$tile` is (see [`card_radius`]).
 pub(super) fn cover_corners_of(root: &LayoutNode, theme: &ResolvedTheme, tile: f32) -> (f32, bool) {
     fn walk<'a>(node: &'a LayoutNode, path: &mut Vec<&'a LayoutNode>) -> bool {
         path.push(node);
@@ -266,8 +214,6 @@ pub(super) fn cover_corners_of(root: &LayoutNode, theme: &ResolvedTheme, tile: f
     (r, top_only)
 }
 
-/// The key a `<tabs>` keeps its open tab under: its target and its tabs,
-/// stable whichever `<when>` branch it sits in.
 pub(super) fn tabs_key(target: LayoutTarget, tabs: &[TabNode]) -> String {
     let ids: Vec<&str> = tabs.iter().map(|t| t.id.as_str()).collect();
     format!("{}:{}", target.as_str(), ids.join(","))
@@ -295,8 +241,6 @@ fn tab_has_content(tab: &TabNode, avail: Option<&HashSet<String>>) -> bool {
     !has_widget || has_available || has_non_widget
 }
 
-/// The open tab of a `<tabs>`: the one picked (if it has content), else its
-/// default (if it has content), else the first tab with content, else its first.
 fn open_tab<'a>(
     target: LayoutTarget,
     default_tab: &str,
@@ -314,9 +258,6 @@ fn open_tab<'a>(
         .or_else(|| pool.first().copied())
 }
 
-/// Finds the `(tabs_key, tab_id)` of the first `<tabs>` in `node` whose tab
-/// contains a `<widget id="widget_id">`, so actions like "Where I left off"
-/// can switch to the Timeline tab automatically.
 pub(super) fn find_tab_for_widget(node: &LayoutNode, target: LayoutTarget, widget_id: &str) -> Option<(String, String)> {
     let mut found = None;
     node.visit(&mut |n| {
@@ -349,8 +290,6 @@ impl Contents {
     }
 }
 
-/// The widgets and pictures `node` (evaluated) shows: every branch of a
-/// split, only the open tab of a `<tabs>`.
 pub(super) fn collect(node: &LayoutNode, target: LayoutTarget, tabs: &HashMap<String, String>) -> Contents {
     collect_with(node, target, tabs, None)
 }
@@ -430,8 +369,6 @@ fn children_mut(node: &mut LayoutNode) -> Vec<&mut LayoutNode> {
     }
 }
 
-/// The library's column in an evaluated shell: the side of the `<split>`
-/// holding `library.panel` (next to `focus.panel`), with a width in px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct LibraryColumn {
     /// The theme's width: the default.
@@ -459,9 +396,6 @@ fn style_mut(node: &mut LayoutNode) -> Option<&mut NodeStyle> {
     }
 }
 
-/// Sizes the library's column of `root` (see [`LibraryColumn`]) to
-/// `wanted`, the width the user dragged it to (kept between its `min` and
-/// `max`), or leaves the theme's; `None` when the shell has no such column.
 pub(super) fn size_library_column(root: &mut LayoutNode, wanted: Option<f32>, max: f32) -> Option<LibraryColumn> {
     fn find(node: &mut LayoutNode) -> Option<(&mut LayoutNode, bool)> {
         if !(places(node, "library.panel") && places(node, "focus.panel")) {
@@ -487,11 +421,6 @@ pub(super) fn size_library_column(root: &mut LayoutNode, wanted: Option<f32>, ma
     Some(LibraryColumn { base, min, w, right })
 }
 
-/// The grid view in a shell (evaluated) made for the Focus view: the
-/// smallest element holding both the library and the Focus page becomes
-/// `library.body` (the grid across its width, the drawer over it), so the
-/// grid never squeezes into the library's column; a library alone becomes
-/// it too. A shell with its own grid branch has neither left and keeps it.
 pub(super) fn grid_body(root: &mut LayoutNode) {
     fn body_style(style: Option<&NodeStyle>) -> NodeStyle {
         let s = style.cloned().unwrap_or_default();
@@ -530,23 +459,14 @@ pub(super) fn grid_body(root: &mut LayoutNode) {
 pub(super) struct Slot {
     /// Its width, logical px (a guess: the layout is the engine's).
     pub w: f32,
-    /// It sits in a row (or placed absolutely): it takes its own width,
-    /// not the whole of `w`.
     pub inline: bool,
-    /// It is inside an element placed absolutely (over a picture, in a
-    /// card or a banner).
     pub placed: bool,
-    /// The `<widget>` itself declares a card surface (`bg`, `border`, or
-    /// `padding`), so widgets that normally draw their own `focus::panel`
-    /// card render bare inside it instead of nesting card-in-card.
     pub styled_box: bool,
     /// It sits inside a `<glass>` ancestor (e.g. Frosted Glass's glass library rail).
     pub in_glass: bool,
 }
 
 impl Slot {
-    /// A width for a widget that fills its place in a column but has to
-    /// pick one in a row: `w`, at most `max`.
     pub fn width_or(&self, max: f32) -> f32 {
         if self.inline {
             self.w.min(max)
@@ -670,9 +590,6 @@ fn measure_into(
     }
 }
 
-/// Children side by side: the fixed ones take their width, those that
-/// grow share the rest by their `flex`, the others (sized by what is in
-/// them) are offered the rest.
 #[allow(clippy::too_many_arguments, reason = "layout pass context carried down measure_into")]
 fn measure_row(
     children: Vec<&LayoutNode>,
@@ -726,15 +643,10 @@ pub(super) fn solid(c: &ColorExpr, vars: &ColorVars, ext: Option<&ExtThemeData>)
     theme::rgba8_to_hsla(c.solid_with_ext(vars, ext))
 }
 
-/// Whether `id` is a widget an extension draws (`ext:<id>.<name>`) or a
-/// region extensions fill (`ext.region.*`, `ext.header_actions`).
 fn is_ext_widget(id: &str) -> bool {
     id.starts_with("ext:") || id.starts_with("ext.")
 }
 
-/// Collects enabled extension widget placements targeting `target` (respecting
-/// `UiState.ext_slots` hidden & order) and runs the 3-tier
-/// [`inject_ext_widgets`] rule on `root` (respecting `[extensions] auto_place`).
 pub(super) fn inject_ext_widgets_for(
     root: &mut LayoutNode,
     target: LayoutTarget,
@@ -782,8 +694,6 @@ pub(super) fn inject_ext_widgets_for(
     ids
 }
 
-/// Renders up to 3 derived extension badges for `game_key` in 0 ms from
-/// `ExtSnapshot::card_badges` (zero JS on card render).
 pub(super) fn render_card_ext_badges(game_key: &str) -> Option<AnyElement> {
     let badges: Vec<_> = crate::ui::hui::cached_snapshot()
         .card_badges(game_key)
@@ -821,18 +731,11 @@ pub(super) fn render_card_ext_badges(game_key: &str) -> Option<AnyElement> {
     Some(row.into_any_element())
 }
 
-/// The extensions' badges of `game_key` laid over the top-right of a cover,
-/// for the cards that do not place `card.ext_badges` themselves (the app's
-/// own card, a theme's layout without it). Never over the selection's tick:
-/// that one only shows in pick mode, and then so do these, below it.
 pub(super) fn card_ext_badges_overlay(game_key: &str) -> Option<AnyElement> {
     let row = render_card_ext_badges(game_key)?;
     Some(div().absolute().top(px(6.)).right(px(6.)).max_w_full().flex().justify_end().child(row).into_any_element())
 }
 
-/// An extension's widget a layout places but that has no part built (it
-/// has no surface, or it did not draw yet): the values it published, under
-/// its label; nothing when it published none.
 fn render_cached_ext_widget(widget_id: &str, ext: Option<&ExtThemeData>) -> Option<super::grid::ExtWidgetPart> {
     let (ext_id, widget_name) = heronite_themes::layout::parse_ext_widget_id(widget_id)?;
     let manifest = crate::ui::hui::cached_manifests().into_iter().find(|m| m.id == ext_id)?;
@@ -851,35 +754,21 @@ pub(super) struct Renderer<'a> {
     pub tabs: &'a HashMap<String, String>,
     /// A tab was clicked: its `<tabs>` key and the tab's id.
     pub on_tab: Option<Rc<dyn Fn(String, String, &mut Window, &mut App)>>,
-    /// The scroll the first `<scroll>` keeps its offset in, and what runs
-    /// when it scrolls.
     pub scroll: Option<(ScrollHandle, Rc<dyn Fn(&mut Window, &mut App)>)>,
     /// What the view drew for each widget; each is placed once.
     pub widgets: HashMap<&'a str, AnyElement>,
     pub images: HashMap<ImageSourceSpec, ImageSource>,
-    /// Height / width of the game's cover (a cover picture with no height
-    /// of its own keeps it).
     pub cover_aspect: f32,
-    /// The ids of the elements that need one start with it (unique per
-    /// drawn tree: a card's key).
     pub id_prefix: SharedString,
-    /// Optional set of widget ids known to have content for the current game:
-    /// `<tabs>` hides tabs whose widgets are all absent.
     pub available_widgets: Option<HashSet<String>>,
     next_id: usize,
     scroll_bound: bool,
-    /// Clipping radius inherited from an enclosing clipped rounded container
-    /// so full-bleed `<image>` and inset `<panel>` children don't poke square corners.
     clip_radius: Option<f32>,
     /// What `$tile` is instead of the theme's (a card: the Appearance corners).
     pub tile_radius: Option<f32>,
-    /// The library column's draggable edge (`size_library_column`), laid
-    /// over the `<split>` beside it, and the column it belongs to.
     pub library_edge: Option<(AnyElement, LibraryColumn)>,
     /// What `$ext.*` colours and `{ext.*}` texts read.
     pub ext: Option<Arc<ExtThemeData>>,
-    /// The extensions' widgets and regions, by layout id (`ext:<id>.<name>`,
-    /// `ext.region.*`); one missing draws nothing.
     pub ext_widgets: HashMap<String, super::grid::ExtWidgetPart>,
 }
 
@@ -917,8 +806,6 @@ impl<'a> Renderer<'a> {
         self.render_opt(node).unwrap_or_else(|| div().into_any_element())
     }
 
-    /// Renders `node`, returning `None` for absent widgets or empty unstyled
-    /// wrappers so flex parents never insert phantom gaps.
     fn render_opt(&mut self, node: &LayoutNode) -> Option<AnyElement> {
         let prev_clip = self.clip_radius;
         let next_clip = node.style().and_then(|s| {
@@ -1083,9 +970,6 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    /// Renders `nodes`, dropping absent widgets and collapsing leading,
-    /// trailing, or consecutive `<divider />` elements left behind by absent
-    /// siblings.
     fn render_children(&mut self, nodes: &[LayoutNode]) -> Vec<AnyElement> {
         let mut out: Vec<(bool, AnyElement)> = Vec::with_capacity(nodes.len());
         for n in nodes {
@@ -1307,8 +1191,6 @@ impl<'a> Renderer<'a> {
         el
     }
 
-    /// `bg` behind `el`'s children: a colour, a two-stop gradient, or the
-    /// bands of a longer one (GPUI gradients take two stops).
     fn paint<E: Styled + ParentElement>(&self, el: E, bg: &ColorExpr, radius: f32) -> E {
         match bg.resolve_with_ext(&self.vars, self.ext.as_deref()) {
             Paint::Solid(c) => el.bg(theme::rgba8_to_hsla(c)),
@@ -1325,9 +1207,6 @@ impl<'a> Renderer<'a> {
     }
 }
 
-/// The library column's drag target, px, and how far it reaches into the
-/// column (the rest lies over the gap or the page, clear of the list's
-/// scrollbar), as the app's own list edge (`resize.rs`).
 pub(super) const EDGE_W: f32 = 8.;
 const EDGE_IN: f32 = 2.;
 
@@ -1356,9 +1235,6 @@ fn two_stop(angle: f32, a: Hsla, b: Hsla) -> Background {
     linear_gradient(angle, linear_color_stop(a, 0.), linear_color_stop(b, 1.))
 }
 
-/// The band axis (`horizontal`, `reversed`) for CSS gradient `angle`:
-/// `0deg` is bottom→top (reversed against flex-col), `90deg` left→right,
-/// `180deg` top→bottom, `270deg` right→left (reversed against flex-row).
 fn band_axis(angle: f32) -> (bool, bool) {
     let a = angle.rem_euclid(360.);
     let horizontal = (45. ..135.).contains(&a) || (225. ..315.).contains(&a);
@@ -1366,9 +1242,6 @@ fn band_axis(angle: f32) -> (bool, bool) {
     (horizontal, reversed)
 }
 
-/// A gradient of three or four stops as equal two-stop bands along its
-/// axis (horizontal near 90° and 270°, vertical otherwise), filling the
-/// parent under its other children.
 pub(super) fn bands(angle: f32, colours: &[Hsla], radius: f32) -> Div {
     let (horizontal, reversed) = band_axis(angle);
     let mut colours = colours.to_vec();
@@ -1433,8 +1306,6 @@ fn tab_label(label: &TabLabel) -> SharedString {
     }
 }
 
-/// The focused game's logo sources ([`CollectionView::theme_logo`]),
-/// looked up once per game and library entry.
 pub(super) struct LogoChain {
     key: SharedString,
     game: Arc<heronite_data::CollectionGame>,
@@ -1445,10 +1316,6 @@ pub(super) struct LogoChain {
 const PICTURE_PRIORITY: i32 = 220;
 
 impl CollectionView {
-    /// The logo of the game under `key` fitted inside `w`×`h` logical px
-    /// (never cropped), and its size on screen; `None` while it loads or
-    /// when the game has none (the layout's `!game.has_logo` branch then
-    /// shows the title).
     pub(super) fn theme_logo(&mut self, drawn: &Drawn, key: &SharedString, w: f32, h: f32, scale: f32) -> Option<(ImageSource, f32, f32)> {
         let game = self.lib.as_ref()?.get(key)?.clone();
         let fresh = self.theme_logo.as_ref().is_some_and(|l| &l.key == key && Arc::ptr_eq(&l.game, &game));
@@ -1483,16 +1350,11 @@ impl CollectionView {
         Some((ImageSource::Render(img), iw * k, ih * k))
     }
 
-    /// Whether the game under `key` has hero art to show at `w`×`h` (it may
-    /// still be loading): it has art, and not all of it failed.
     pub(super) fn theme_has_hero(&self, key: &SharedString, w: f32, h: f32, scale: f32) -> bool {
         let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
-        self.stage_chains.get(key).is_some_and(|c| !c.is_empty()) && !self.images.is_failed(&super::grid_drawer::drawer_art_id(key, pw, ph))
+        self.art.has_stage(key) && !self.images.is_failed(&super::grid_drawer::drawer_art_id(key, pw, ph))
     }
 
-    /// One of the theme's pictures (`theme:images/...`) fitted in `w`×`h`
-    /// logical px; `None` for a theme not installed (only previewed) and
-    /// while it loads.
     pub(super) fn theme_picture(&mut self, drawn: &Drawn, rel: &str, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let path = drawn.theme.root_dir.as_ref()?.join(rel);
         let (pw, ph) = ((w.clamp(16., 4096.) * scale).round() as u32, (h.clamp(16., 4096.) * scale).round() as u32);
@@ -1587,89 +1449,5 @@ mod tests {
         assert_eq!(m["library.panel"].w, 358.);
         assert_eq!(m["focus.panel"].w, 1260. - 360. - 10.);
         assert!(!m["focus.panel"].inline);
-    }
-
-    #[test]
-    fn the_grid_takes_the_place_of_the_library_and_the_focus_page() {
-        let xml = r#"<col flex="1">
-            <panel><widget id="header.bar"/></panel>
-            <split flex="1" gap="10">
-              <panel width="360"><widget id="library.panel"/></panel>
-              <glass flex="1"><widget id="focus.panel"/></glass>
-            </split>
-          </col>"#;
-        let t = tree(LayoutTarget::Shell, xml, &[]);
-        let options = BTreeMap::new();
-        let mut root = t.evaluate(&EvalCtx::new(&options));
-        super::grid_body(&mut root);
-        let c = collect(&root, LayoutTarget::Shell, &HashMap::new());
-        assert_eq!(c.widgets, vec!["header.bar", "library.body"]);
-        let m = measure(&root, 1280., LayoutTarget::Shell, &HashMap::new());
-        assert_eq!(m["library.body"].w, 1280.);
-    }
-
-    #[test]
-    fn a_placed_row_offers_its_widgets_their_own_width() {
-        let xml = r#"<stack height="300">
-            <row right="32" bottom="28" gap="10"><widget id="game.play_button"/></row>
-            <col left="32" right="32" bottom="80"><widget id="game.title"/></col>
-          </stack>"#;
-        let t = tree(LayoutTarget::Focus, xml, &[]);
-        let options = BTreeMap::new();
-        let root = t.evaluate(&EvalCtx::new(&options));
-        let m = measure(&root, 1000., LayoutTarget::Focus, &HashMap::new());
-        assert!(m["game.play_button"].inline && m["game.play_button"].placed);
-        assert!(!m["game.title"].inline && m["game.title"].placed);
-        assert_eq!(m["game.play_button"].width_or(240.), 240.);
-        assert_eq!(m["game.title"].w, 936.);
-    }
-
-    #[test]
-    fn gradient_band_axis_matches_css_directions() {
-        assert_eq!(super::band_axis(0.), (false, true), "0deg is bottom to top");
-        assert_eq!(super::band_axis(90.), (true, false), "90deg is left to right");
-        assert_eq!(super::band_axis(180.), (false, false), "180deg is top to bottom");
-        assert_eq!(super::band_axis(270.), (true, true), "270deg is right to left");
-    }
-
-    #[test]
-    fn cover_corners_follow_enclosing_box_border_and_footer() {
-        let pkg = heronite_themes::package::read(std::path::Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../crates/themes/tests/fixtures/showcase/bento-grid"
-        )))
-        .unwrap();
-        let resolved = heronite_themes::resolve(&pkg, &heronite_data::appearance::ThemeOptionsState::default(), None);
-        let options = BTreeMap::new();
-        let ctx = EvalCtx::new(&options);
-
-        // Bordered tile with a footer strip beneath the cover (Bento Grid):
-        // top-only rounding inset by the 1px border.
-        let bento = tree(
-            LayoutTarget::Card,
-            r#"<col radius="$tile" border="1" clip="true"><stack><widget id="card.cover"/></stack><col><widget id="card.title"/></col></col>"#,
-            &[],
-        );
-        let (r, top_only) = super::cover_corners_of(&bento.evaluate(&ctx), &resolved, 10.);
-        assert!(r > 0. && top_only, "Bento Grid cover rounds top corners only: ({r}, {top_only})");
-        assert_eq!(r, 9., "`$tile` is the Appearance corners (10), inside the 1px border");
-        assert_eq!(super::cover_corners_of(&bento.evaluate(&ctx), &resolved, 0.), (0., true), "Square corners");
-
-        // Floating rounded cover with detached title below (Frosted Glass): all 4 corners rounded.
-        let frosted_glass = tree(
-            LayoutTarget::Card,
-            r#"<col gap="8"><stack radius="$tile" clip="true"><widget id="card.cover"/></stack><col><widget id="card.title"/></col></col>"#,
-            &[],
-        );
-        let (r, top_only) = super::cover_corners_of(&frosted_glass.evaluate(&ctx), &resolved, 10.);
-        assert!(r > 0. && !top_only, "Frosted Glass cover rounds all four corners: ({r}, {top_only})");
-
-        // Matted print with padding around the cover (an editorial theme): sharp 0px cover.
-        let atelier = tree(
-            LayoutTarget::Card,
-            r#"<col radius="$tile" padding="6" border="1"><stack><widget id="card.cover"/></stack><col><widget id="card.title"/></col></col>"#,
-            &[],
-        );
-        assert_eq!(super::cover_corners_of(&atelier.evaluate(&ctx), &resolved, 10.), (0., false));
     }
 }

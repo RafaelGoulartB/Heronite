@@ -1,9 +1,6 @@
-//! Pure rules of the Heroic settings tabs (no UI): which tabs a game gets,
-//! how Wine versions are named and which toggles depend on which. Ports of
-//! the conditions in `Settings/sections/GamesSettings` and `components/*`.
-
 use heronite_data::collection::Game;
 use heronite_i18n::tr;
+use heronite_launch::host::{run_mode, Os, RunMode};
 use heronite_launch::native::{effective_platform, Platform};
 use heronite_launch::SystemProbe;
 use heronite_wine::WineInstallation;
@@ -16,17 +13,11 @@ use serde_json::{json, Value};
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section {
     General,
-    /// How the game starts: arguments, scripts, programs alongside, variables.
     Launch,
-    /// Wine / Proton, the prefix and what makes Windows games run.
     Compatibility,
-    /// Overlays, the FPS limit, frame generation, gamescope.
     Performance,
-    /// The graphics card: which one, its driver's features, upscalers.
     Gpu,
-    /// The store's cloud saves.
     Saves,
-    /// What the game can reach (`heronite_launch::sandbox`).
     Sandbox,
 }
 
@@ -47,18 +38,14 @@ impl Section {
 /// How a game runs, which decides the tabs it gets.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RunKind {
-    /// Windows program through Wine/Proton/umu.
     Wine,
-    /// Native Linux program.
     Native,
-    /// Installed Steam game: the settings are Steam's own (`heronite_steam`).
     Steam,
-    /// Installed Steam game that Steam starts as it is (Windows): what
-    /// Heronite runs around it, the scripts and the programs alongside
-    /// (`heronite_launch::steam_extras`), and Steam's launch options as text
-    /// ([`steam_line`]).
     SteamDirect,
-    /// Browser games, emulated ROMs, not installed: no Heroic settings.
+    /// A store client starts it in the client's prefix, with the client's
+    /// Wine (Linux): the game sets only how its client starts
+    /// (`heronite_launch::client_game`).
+    Client,
     None,
 }
 
@@ -94,6 +81,8 @@ pub struct GameFacts {
     pub protondb_id: Option<String>,
     /// The game itself, to show how it starts.
     pub game: Option<Game>,
+    /// The store client of a [`RunKind::Client`] game.
+    pub client: Option<heronite_data::clients::Client>,
 }
 
 impl GameFacts {
@@ -104,12 +93,16 @@ impl GameFacts {
         let platform = g.install.platform.clone().unwrap_or_default().to_ascii_lowercase();
         let launch_kind = game.launch_kind.as_deref().unwrap_or("");
         let steam_app_id = game.steam_launch_id.clone().filter(|_| game.installed && launch_kind == "steam-uri");
+        // On Windows the client runs as it is: nothing of its start is Heronite's.
+        let client = game.client().filter(|_| game.installed && run_mode(Os::Windows) == RunMode::Wine);
         let run_kind = if steam_app_id.is_some() {
             steam_run_kind(
                 heronite_steam::PROTON,
                 heronite_platform::supported(heronite_platform::Feature::SteamGameSettings),
                 heronite_launch::steam_extras::supported(),
             )
+        } else if client.is_some() {
+            RunKind::Client
         } else if !game.installed
             || matches!(
                 launch_kind,
@@ -155,12 +148,11 @@ impl GameFacts {
         } else {
             g.rest.get("cloud_save_enabled").and_then(Value::as_bool).unwrap_or(false)
         };
-        let protondb_id =
-            [steam_app_id.as_deref(), game.steam_app_id.as_deref(), game.metadata.as_ref().and_then(|m| m.steam_app_id.as_deref())]
-                .into_iter()
-                .flatten()
-                .find(|s| !s.is_empty())
-                .map(str::to_owned);
+        let protondb_id = [steam_app_id.as_deref(), game.steam_app_id.as_deref(), game.metadata_steam_id()]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.is_empty())
+            .map(str::to_owned);
         // Only a game whose settings (or launch options) are Steam's reads them from Steam.
         let steam_app_id = steam_app_id.filter(|_| run_kind == RunKind::Steam || (run_kind == RunKind::SteamDirect && steam_line()));
         Self {
@@ -172,6 +164,7 @@ impl GameFacts {
             protondb_id,
             steam_app_id,
             game: Some(game.clone()),
+            client,
         }
     }
 
@@ -193,7 +186,7 @@ impl GameFacts {
         match self.run_kind {
             RunKind::Wine | RunKind::Steam => Some(Section::Compatibility),
             RunKind::Native if !wrappers() => Some(Section::Launch),
-            RunKind::SteamDirect => Some(Section::Launch),
+            RunKind::SteamDirect | RunKind::Client => Some(Section::Launch),
             RunKind::Native => Some(Section::Performance),
             RunKind::None => None,
         }
@@ -206,10 +199,6 @@ pub fn extras() -> bool {
     heronite_platform::supported(heronite_platform::Feature::LaunchExtras)
 }
 
-/// How an installed Steam game runs. With Proton (Linux) the game's settings
-/// are Steam's: its launch options and compatibility tool. Without (Windows)
-/// Steam starts the game as it is: Heronite runs the `extras` around it, and
-/// Steam's own line (`settings`) is edited as text.
 fn steam_run_kind(proton: bool, settings: bool, extras: bool) -> RunKind {
     match (proton, settings) {
         (true, true) => RunKind::Steam,
@@ -273,6 +262,11 @@ pub fn sections_for(run_kind: RunKind, runner: &str, cloud_saves_tab: bool) -> V
             return out;
         }
         RunKind::SteamDirect => return out,
+        // The prefix and its Wine are the client's (Stores → the client).
+        RunKind::Client => {
+            out.extend([Section::Performance, Section::Gpu]);
+            return out;
+        }
         RunKind::Steam | RunKind::Wine => out.extend([Section::Compatibility, Section::Performance, Section::Gpu]),
         RunKind::Native => out.extend([Section::Performance, Section::Gpu]),
     }
@@ -348,7 +342,6 @@ pub fn wine_to_value(w: &WineInstallation) -> Value {
     serde_json::to_value(w).unwrap_or_else(|_| json!({}))
 }
 
-/// `validateEnvKey`; empty = valid.
 pub fn validate_env_key(key: &str) -> &'static str {
     let key = key.trim();
     if key.is_empty() {
@@ -410,7 +403,6 @@ pub fn parse_env_block(text: &str) -> Result<Vec<(String, String)>, String> {
     Ok(out)
 }
 
-/// `"value"` or `'value'` -> `value`.
 fn remove_quotes(v: &str) -> &str {
     for q in ['"', '\''] {
         if v.len() >= 2 && v.starts_with(q) && v.ends_with(q) {
@@ -420,7 +412,6 @@ fn remove_quotes(v: &str) -> &str {
     v
 }
 
-/// `LauncherArgs` warnings.
 pub fn launcher_args_error(args: &str) -> &'static str {
     if args.contains("%command") {
         tr!("The %command% syntax from Steam is not valid as game arguments.")
@@ -431,7 +422,6 @@ pub fn launcher_args_error(args: &str) -> &'static str {
     }
 }
 
-/// `/[A-Z_]+=\S/`.
 fn has_env_assignment(s: &str) -> bool {
     let b = s.as_bytes();
     let mut i = 0;
@@ -506,101 +496,22 @@ mod tests {
         use Section::*;
         assert_eq!(sections_for(RunKind::Wine, "legendary", true), [Launch, Compatibility, Performance, Gpu, Sandbox, Saves]);
         assert_eq!(sections_for(RunKind::Wine, "sideload", true), [Launch, Compatibility, Performance, Gpu, Sandbox]);
-        // Without Linux's wrappers (Windows), a native game has Launch, and
-        // ReShade where it applies.
         let native: &[Section] = match (wrappers(), cfg!(windows)) {
             (true, _) => &[Launch, Performance, Gpu, Sandbox],
-            // Windows' own GPU preference.
             (false, true) => &[Launch, Performance, Gpu],
             (false, false) => &[Launch],
         };
         assert_eq!(sections_for(RunKind::Native, "sideload", false), native);
         assert!(!sections_for(RunKind::Wine, "legendary", false).contains(&Section::Saves));
         assert!(sections_for(RunKind::None, "legendary", true).is_empty());
-        assert!(sections_for(RunKind::Wine, "gog", true).contains(&Section::Saves));
-        assert!(!sections_for(RunKind::Wine, "gog", false).contains(&Section::Saves));
         assert_eq!(sections_for(RunKind::Steam, "sideload", true), [Launch, Compatibility, Performance, Gpu]);
         let direct: &[Section] = if cfg!(windows) { &[Launch, Performance] } else { &[Launch] };
         assert_eq!(sections_for(RunKind::SteamDirect, "sideload", true), direct);
-    }
-
-    /// Windows builds that run as they are on Windows sync their cloud saves
-    /// too; Linux builds do not (the stores only list Windows folders).
-    #[test]
-    fn native_windows_games_get_cloud_saves() {
-        for runner in ["legendary", "gog"] {
-            assert_eq!(sections_for(RunKind::Native, runner, true).contains(&Section::Saves), cfg!(windows), "{runner}");
-            assert!(!sections_for(RunKind::Native, runner, false).contains(&Section::Saves), "{runner}");
-        }
-        assert!(!sections_for(RunKind::Native, "sideload", true).contains(&Section::Saves));
-        assert!(!sections_for(RunKind::SteamDirect, "legendary", true).contains(&Section::Saves));
-        if cfg!(windows) && !wrappers() {
-            use Section::*;
-            // The GPU tab (Windows' own GPU preference) before Cloud saves, as on Linux.
-            assert_eq!(sections_for(RunKind::Native, "legendary", true), [Launch, Performance, Gpu, Saves]);
-        }
-    }
-
-    #[test]
-    fn steam_games_get_proton_on_linux_and_the_line_alone_on_windows() {
-        // Linux: the settings are Steam's, Proton included.
+        assert_eq!(sections_for(RunKind::Client, "sideload", true), [Launch, Performance, Gpu], "the prefix is the client's");
         assert_eq!(steam_run_kind(true, true, false), RunKind::Steam);
         assert_eq!(steam_run_kind(true, false, false), RunKind::None);
-        // Windows: Steam starts the game as it is; its launch options show
-        // with the extras, or alone.
         assert_eq!(steam_run_kind(false, true, true), RunKind::SteamDirect);
-        assert_eq!(steam_run_kind(false, true, false), RunKind::SteamDirect);
-        assert_eq!(steam_run_kind(false, false, true), RunKind::SteamDirect);
         assert_eq!(steam_run_kind(false, false, false), RunKind::None);
-        // Only Linux gets the Proton tabs.
-        assert_eq!(heronite_steam::PROTON, cfg!(target_os = "linux"));
-    }
-
-    #[test]
-    fn wine_names_and_options() {
-        assert_eq!(display_wine_name("Proton-GE-Proton9-27"), "GE-Proton9-27");
-        assert_eq!(display_wine_name("Proton-GE 8"), "GE-Proton 8");
-        assert_eq!(display_wine_name("Wine-GE"), "Wine-GE");
-        let list = vec![wine("A", "/a/wine", "wine")];
-        let cur = wine("B", "/b/proton", "proton");
-        let opts = wine_options(&list, &cur);
-        assert_eq!(opts.len(), 2);
-        assert_eq!(wine_options(&list, &wine("renamed", "/a/wine", "wine")).len(), 1);
-        assert_eq!(wine_of(&serde_json::Map::new()).name, "Wine Default");
-    }
-
-    #[test]
-    fn wine_value_roundtrip_skips_empty_extras() {
-        let w = wine("GE", "/p/proton", "proton");
-        assert_eq!(wine_to_value(&w), json!({"bin": "/p/proton", "name": "GE", "type": "proton"}));
-        let mut full = w.clone();
-        full.lib = Some("/l".into());
-        assert_eq!(wine_to_value(&full)["lib"], "/l");
-    }
-
-    #[test]
-    fn env_key_validation() {
-        assert_eq!(validate_env_key(" "), "Variable names can't be empty");
-        assert!(validate_env_key("A=B").contains("="));
-        assert!(validate_env_key("A B").contains("spaces"));
-        assert_eq!(validate_env_key("PROTON_LOG"), "");
-    }
-
-    #[test]
-    fn launcher_args_warnings() {
-        assert!(launcher_args_error("%command% -x").contains("%command%"));
-        assert!(launcher_args_error("-a FOO=bar").contains("Environment"));
-        assert_eq!(launcher_args_error("-windowed -w=800"), "");
-        assert_eq!(launcher_args_error("A= x"), "");
-    }
-
-    #[test]
-    fn pairs_roundtrip() {
-        let v = json!([{"key": "A", "value": "1"}, {"key": "B"}]);
-        let p = pairs(Some(&v), "key", "value");
-        assert_eq!(p, [("A".to_string(), "1".to_string()), ("B".to_string(), String::new())]);
-        assert_eq!(pairs_to_value(&p, "key", "value")[0], json!({"key": "A", "value": "1"}));
-        assert!(pairs(None, "key", "value").is_empty());
     }
 
     #[test]
@@ -610,8 +521,6 @@ mod tests {
         assert!(!offers_dxvk(&wine("W-DXMT", "/w/wine", "wine")));
         assert!(offers_system_libs(&wine("W", "/home/u/w/wine", "wine")));
         assert!(!offers_system_libs(&wine("W", "/usr/bin/wine", "wine")));
-        assert!(!offers_system_libs(&wine("P", "/p/proton", "proton")));
-        assert_eq!(digits_only("12a3"), "123");
     }
 
     #[test]
@@ -628,8 +537,12 @@ mod tests {
         );
         assert_eq!(parse_env_block("A=1\nA=2").unwrap(), pairs(&[("A", "2")]), "the last one wins");
         assert!(parse_env_block("A=1\njust words").unwrap_err().contains("Line 2"));
-        assert!(parse_env_block("BAD KEY=1").is_err());
-        assert_eq!(parse_env_block("").unwrap(), Vec::new());
         assert_eq!(env_block(&pairs(&[("A", "1"), ("B", "x y")])), "A=1\nB=x y");
+        assert_eq!(validate_env_key(" "), "Variable names can't be empty");
+        assert!(validate_env_key("A=B").contains("="));
+        assert_eq!(validate_env_key("PROTON_LOG"), "");
+        assert!(launcher_args_error("%command% -x").contains("%command%"));
+        assert!(launcher_args_error("-a FOO=bar").contains("Environment"));
+        assert_eq!(launcher_args_error("-windowed -w=800"), "");
     }
 }

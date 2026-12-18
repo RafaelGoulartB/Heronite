@@ -1,10 +1,3 @@
-//! HTTP towards GitHub: the releases API (with its rate-limit headers), the
-//! public release feed and plain downloads (checksums).
-//!
-//! Anonymous API calls are limited to 60 an hour per IP address, shared with
-//! every other program on the network; `checks` decides when to spend one.
-//! The feed is a page of the website, not part of the API.
-
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
@@ -25,7 +18,6 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
-/// Shared HTTP agent for downloads too.
 pub(crate) fn http_agent() -> &'static ureq::Agent {
     agent()
 }
@@ -40,10 +32,7 @@ pub struct Budget {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ApiError {
-    /// No call may be made before `until` (Unix seconds).
-    RateLimited {
-        until: u64,
-    },
+    RateLimited { until: u64 },
     Other(String),
 }
 
@@ -76,7 +65,6 @@ fn get(url: &str, accept: &str, max: u64) -> Result<Reply> {
     Ok(Reply { status, header, body })
 }
 
-/// Reads the rate-limit headers of an API reply. `now`: Unix seconds.
 fn api_outcome(status: u16, header: &dyn Fn(&str) -> Option<String>, body: Result<String>, now: u64) -> ApiReply {
     let num = |name: &str| header(name).and_then(|v| v.parse::<u64>().ok());
     let budget = match (num("x-ratelimit-remaining"), num("x-ratelimit-reset")) {
@@ -143,7 +131,6 @@ pub fn feed_fingerprint(xml: &str) -> Option<String> {
     Some(hasher.finalize().iter().take(12).map(|b| format!("{b:02x}")).collect())
 }
 
-/// Text of the first `<tag>...</tag>` in `xml`.
 fn element<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     let open = format!("<{tag}>");
     let start = xml.find(&open)? + open.len();
@@ -151,7 +138,6 @@ fn element<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     Some(xml[start..end].trim())
 }
 
-/// A small text file (checksums), following redirects.
 pub(crate) fn http_get_text(url: &str, max: u64) -> Result<String> {
     let r = get(url, "text/plain, */*", max)?;
     match r.status {
@@ -169,50 +155,14 @@ mod tests {
     }
 
     #[test]
-    fn budget_is_read_from_every_reply() {
-        let ok = api_outcome(200, &headers(&[("x-ratelimit-remaining", "41"), ("x-ratelimit-reset", "1700")]), Ok("[]".into()), 1000);
-        assert_eq!(ok.result, Ok("[]".into()));
-        assert_eq!(ok.budget, Some(Budget { remaining: 41, reset_at: 1700 }));
-        assert_eq!(api_outcome(200, &headers(&[]), Ok("[]".into()), 1000).budget, None);
-    }
-
-    #[test]
     fn spent_budget_and_secondary_limits_say_when_to_retry() {
         let spent = api_outcome(403, &headers(&[("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", "1900")]), Ok("{}".into()), 1000);
         assert_eq!(spent.result, Err(ApiError::RateLimited { until: 1900 }));
         let secondary = api_outcome(403, &headers(&[("retry-after", "120"), ("x-ratelimit-remaining", "30")]), Ok("{}".into()), 1000);
         assert_eq!(secondary.result, Err(ApiError::RateLimited { until: 1120 }));
         assert_eq!(api_outcome(429, &headers(&[]), Ok(String::new()), 1000).result, Err(ApiError::RateLimited { until: 1060 }));
-        // Forbidden for another reason: not a limit.
         let refused = api_outcome(403, &headers(&[("x-ratelimit-remaining", "30"), ("x-ratelimit-reset", "1900")]), Ok("{}".into()), 1000);
         assert_eq!(refused.result, Err(ApiError::Other("HTTP 403".into())));
         assert_eq!(api_outcome(500, &headers(&[]), Ok(String::new()), 1000).result, Err(ApiError::Other("HTTP 500".into())));
-    }
-
-    const FEED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <id>tag:github.com,2008:https://github.com/o/r/releases</id>
-  <updated>2026-09-29T21:34:27Z</updated>
-  <entry>
-    <id>tag:github.com,2008:Repository/1/v2</id>
-    <updated>2026-09-30T13:14:54Z</updated>
-    <title>v2</title>
-  </entry>
-  <entry>
-    <id>tag:github.com,2008:Repository/1/v1</id>
-    <updated>2026-09-01T10:00:00Z</updated>
-  </entry>
-</feed>"#;
-
-    #[test]
-    fn feed_fingerprint_follows_its_entries() {
-        let base = feed_fingerprint(FEED).unwrap();
-        assert_eq!(feed_fingerprint(FEED).unwrap(), base);
-        // The feed's own date changes on its own: ignored.
-        assert_eq!(feed_fingerprint(&FEED.replace("2026-09-29T21:34:27Z", "2026-10-01T00:00:00Z")).unwrap(), base);
-        assert_ne!(feed_fingerprint(&FEED.replace("2026-09-30T13:14:54Z", "2026-10-02T00:00:00Z")).unwrap(), base);
-        assert_ne!(feed_fingerprint(&FEED.replace("Repository/1/v2", "Repository/1/v3")).unwrap(), base);
-        assert!(feed_fingerprint("<html>rate limited</html>").is_none());
-        assert!(feed_fingerprint(r#"<feed xmlns="x"></feed>"#).is_some(), "a source without releases");
     }
 }

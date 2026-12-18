@@ -1,7 +1,3 @@
-//! "Compatibility" tab of games run through Wine: the Wine / Proton build,
-//! the prefix and its tools, DXVK & co., sync, experimental drivers and the
-//! anti-cheat runtimes (Heroic's Wine tab).
-
 use std::path::Path;
 
 use futures::StreamExt;
@@ -176,7 +172,6 @@ impl SettingsPanel {
         })
     }
 
-    /// BattlEye and EasyAntiCheat runtimes (downloaded before the next launch).
     fn anticheat_section(&self, cx: &mut Context<Self>) -> Div {
         let note = |on: bool, installed: bool| (on && !installed).then(|| tr!("Downloaded before the next launch"));
         let be = note(self.flag("battlEyeRuntime", false), self.runtimes.0);
@@ -341,13 +336,11 @@ pub(super) fn prefix_tool(key: &str) -> Option<Tool> {
     }
 }
 
-/// What the background install/remove reports.
 enum ToolMsg {
     Progress(String),
     Done(Result<dxvk::Outcome, String>),
 }
 
-/// Text for a finished install/remove (no error).
 fn outcome_text(tool: Tool, outcome: &dxvk::Outcome) -> String {
     let name = tool.label();
     match outcome {
@@ -433,7 +426,6 @@ fn run_tool_blocking(paths: &heronite_data::DataPaths, home: &str, app: &str, to
     run_settings_tool(paths, &settings, tool)
 }
 
-/// Runs a tool with `settings`' Wine and prefix, waiting for it to exit.
 fn run_settings_tool(paths: &heronite_data::DataPaths, settings: &GameSettings, tool: &WineTool) -> Result<String, String> {
     let ctx = PlanContext::load(paths);
     let built = build_tool_command(&ctx, &SystemProbe, settings, tool)?;

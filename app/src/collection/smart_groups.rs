@@ -1,9 +1,3 @@
-//! Smart groups in the Collection (`heronite_data::smart_groups`): a picked
-//! group filters the list like a category (the games of any picked group),
-//! the View menu lists them, the editor makes and changes them, and the
-//! pinned ones sit in the header. Nothing of it shows until the user makes a
-//! group.
-
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
@@ -22,8 +16,6 @@ pub(super) fn group_colour(group: &SmartGroup) -> Rgba {
     group.colour.as_deref().and_then(theme::parse_hex).unwrap_or_else(theme::accent)
 }
 
-/// The console filter's `group` (0 = any, else `groups[group - 1]`) of
-/// `old` in `new`: the same group at its new place, or 0 when it is gone.
 fn follow_group(group: usize, old: &[SmartGroup], new: &[SmartGroup]) -> usize {
     let id = group.checked_sub(1).and_then(|i| old.get(i)).map(|g| &g.id);
     id.and_then(|id| new.iter().position(|g| &g.id == id)).map_or(0, |i| i + 1)
@@ -46,9 +38,6 @@ impl CollectionView {
         }
     }
 
-    /// The game is in one of the picked categories, manual or smart (or
-    /// none is picked): they share one section, so they add up as the
-    /// manual ones do among themselves.
     pub(super) fn in_picked_categories(&self, g: &CollectionGame) -> bool {
         let (manual, smart) = (&self.ui.categories, &self.ui.smart_groups);
         if manual.is_empty() && smart.is_empty() {
@@ -58,8 +47,6 @@ impl CollectionView {
             || smart.iter().filter_map(|id| self.smart_groups.get(id)).any(|group| self.group_members(group).contains(&g.key))
     }
 
-    /// Keys of the library's games in `group`, worked out once until the
-    /// list is built again (for its count, the covers and Group by).
     pub(super) fn group_members(&self, group: &SmartGroup) -> Rc<HashSet<String>> {
         if let Some(keys) = self.group_members.borrow().get(&group.id) {
             return keys.clone();
@@ -76,14 +63,10 @@ impl CollectionView {
         self.group_members(group).len()
     }
 
-    /// Some group asks whether a game has an update: keep the list current
-    /// as "Only with an update" does.
     pub(super) fn groups_need_updates(&self) -> bool {
         self.smart_groups.groups.iter().any(|g| g.rule.uses(Field::HasUpdate))
     }
 
-    /// Reads `groups.json` again (after an edit) and drops picked groups that
-    /// are gone.
     pub(super) fn reload_smart_groups(&mut self, cx: &mut Context<Self>) {
         let groups = SmartGroups::load(&self.data_paths);
         // Console mode's Filters panel keeps a group by its place in the
@@ -137,8 +120,6 @@ impl CollectionView {
         }
     }
 
-    /// The editor on the group `id`, or on a new group of `rule` (the
-    /// current filters, or none).
     pub(super) fn open_group_editor(&mut self, id: Option<&str>, rule: Option<Rule>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ctx) = self.dialog_ctx() else { return };
         self.open_menu = None;

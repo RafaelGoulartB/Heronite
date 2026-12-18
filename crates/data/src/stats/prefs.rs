@@ -1,10 +1,3 @@
-//! What the Statistics page remembers: its last tab, the goal of beaten
-//! games of each year, the games planned to fill it, and the discoveries
-//! pinned or hidden. They live in the app's `ui-state.json` under keys of
-//! their own (`statsTab`, `statsGoals`, `statsPlans`, `statsPinned`,
-//! `statsHidden`), which [`crate::ui_state::UiState`] keeps
-//! when it saves, so the page writes them without touching the Collection's.
-
 use std::collections::BTreeMap;
 
 use anyhow::Result;
@@ -15,15 +8,11 @@ use crate::paths::AppPaths;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StatsPrefs {
-    /// Id of the tab shown last.
     pub tab: Option<String>,
-    /// Games to beat in each year.
     pub goals: BTreeMap<i32, u32>,
     /// Games planned to beat in each year, in order (game keys).
     pub plans: BTreeMap<i32, Vec<String>>,
-    /// Kinds of discoveries kept first.
     pub pinned: Vec<String>,
-    /// Kinds of discoveries not shown.
     pub hidden: Vec<String>,
 }
 

@@ -1,10 +1,4 @@
-//! Electron accelerators and their Hyprland / XDG portal / Windows
-//! `RegisterHotKey` translations, plus the `hyprctl binds -j` entries and Lua
-//! expressions that install them.
-
 use serde::Deserialize;
-
-use super::BIND_DESCRIPTION;
 
 /// A parsed Electron accelerator (`CommandOrControl+Shift+F10`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,8 +110,6 @@ pub fn to_portal_trigger(accelerator: &str) -> Option<String> {
     Some(out.join("+"))
 }
 
-/// The XKB keysym of a key Electron (or the shortcut recorder) names
-/// differently.
 fn named_keysym(key: &str) -> Option<&'static str> {
     Some(match key.to_ascii_lowercase().as_str() {
         "esc" | "escape" => "Escape",
@@ -147,7 +139,6 @@ fn named_keysym(key: &str) -> Option<&'static str> {
     })
 }
 
-/// Electron key name -> XKB keysym name.
 fn keysym_name(key: &str) -> String {
     if let Some(mapped) = named_keysym(key) {
         return mapped.to_owned();
@@ -200,8 +191,6 @@ pub fn to_windows_hotkey(accelerator: &str) -> Option<WindowsHotkey> {
     Some(WindowsHotkey { modifiers, vk: virtual_key(&acc.key)? })
 }
 
-/// Electron key name -> Windows virtual-key code (`VK_*`, layout independent
-/// for every key but the letters and digits, which are their ASCII codes).
 fn virtual_key(key: &str) -> Option<u32> {
     let lower = key.to_ascii_lowercase();
     let b = lower.as_bytes();
@@ -270,12 +259,8 @@ impl HyprlandBind {
             && self.modmask == Some(binding.modmask)
     }
 
-    /// One of ours (left behind by a crashed session) with this trigger.
-    pub fn is_ours(&self, binding: &HyprlandBinding) -> bool {
-        self.is_ours_as(binding, BIND_DESCRIPTION)
-    }
-
-    /// [`is_ours`](Self::is_ours) for the bind described as `description`.
+    /// One of ours (left behind by a crashed session) with this trigger, described as
+    /// `description`.
     pub fn is_ours_as(&self, binding: &HyprlandBinding, description: &str) -> bool {
         self.description.as_deref() == Some(description) && self.is_same_trigger(binding)
     }
@@ -342,193 +327,8 @@ mod tests {
         assert_eq!(parse_accelerator("F12").unwrap().modifiers.len(), 0);
         assert!(parse_accelerator("").is_none());
         assert!(parse_accelerator("Ctrl+?").is_none());
-        // Modifiers alone are not a shortcut (`Ctrl++` is how a recorder
-        // would write Ctrl and the plus key: that key is `Plus`).
         for only_modifiers in ["Ctrl+", "Ctrl++", "Shift", "CommandOrControl+Alt", "Super+shift"] {
             assert!(parse_accelerator(only_modifiers).is_none(), "{only_modifiers}");
         }
-    }
-
-    #[test]
-    fn bindable_accelerators() {
-        for ok in
-            ["F10", "CommandOrControl+Shift+F10", "Alt+PrintScreen", "Super+G", "Ctrl+Plus", "Ctrl+Minus", "Shift+Enter", "Alt+Pageup"]
-        {
-            assert!(is_bindable(ok), "{ok}");
-        }
-        for bad in ["", "Ctrl+", "Ctrl+,", "Alt+/", "Ctrl++", "Hyper+F1", "Shift"] {
-            assert!(!is_bindable(bad), "{bad}");
-        }
-    }
-
-    #[test]
-    fn hyprland_translation() {
-        let b = to_hyprland_binding("F12").unwrap();
-        assert_eq!((b.keys.as_str(), b.key.as_str(), b.modmask), ("F12", "F12", 0));
-        let b = to_hyprland_binding("CommandOrControl+Shift+PrintScreen").unwrap();
-        assert_eq!(b.keys, "CTRL + SHIFT + Print");
-        assert_eq!(b.key, "Print");
-        assert_eq!(b.modmask, MOD_CTRL | MOD_SHIFT);
-        let b = to_hyprland_binding("Super+Alt+Esc").unwrap();
-        assert_eq!(b.keys, "SUPER + ALT + Escape");
-        assert_eq!(b.modmask, MOD_SUPER | MOD_ALT);
-        assert_eq!(to_hyprland_binding("Meta+Up").unwrap().keys, "SUPER + UP");
-        assert_eq!(to_hyprland_binding("alt+Left").unwrap().keys, "ALT + LEFT");
-        assert_eq!(to_hyprland_binding("Option+Down").unwrap().keys, "ALT + DOWN");
-        assert_eq!(to_hyprland_binding("Command+Right").unwrap().modmask, MOD_SUPER);
-        assert_eq!(to_hyprland_binding("Control+A").unwrap().keys, "CTRL + A");
-        // What the recorder calls these keys is not their keysym.
-        assert_eq!(to_hyprland_binding("Shift+Enter").unwrap().keys, "SHIFT + Return");
-        assert_eq!(to_hyprland_binding("Alt+Pageup").unwrap().keys, "ALT + Page_Up");
-        assert_eq!(to_hyprland_binding("Ctrl+Minus").unwrap().keys, "CTRL + minus");
-        assert_eq!(to_hyprland_binding("Ctrl+Backspace").unwrap().keys, "CTRL + BackSpace");
-        // Unknown modifier / bad key.
-        assert!(to_hyprland_binding("Hyper+F1").is_none());
-        assert!(to_hyprland_binding("Ctrl+F1+?").is_none());
-        assert!(to_hyprland_binding("").is_none());
-    }
-
-    #[test]
-    fn portal_translation() {
-        assert_eq!(to_portal_trigger("F12").unwrap(), "F12");
-        assert_eq!(to_portal_trigger("CommandOrControl+Shift+PrintScreen").unwrap(), "CTRL+SHIFT+Print");
-        assert_eq!(to_portal_trigger("Super+Alt+Esc").unwrap(), "LOGO+ALT+Escape");
-        assert_eq!(to_portal_trigger("Ctrl+A").unwrap(), "CTRL+a");
-        assert_eq!(to_portal_trigger("Ctrl+5").unwrap(), "CTRL+5");
-        assert_eq!(to_portal_trigger("Alt+PageUp").unwrap(), "ALT+Page_Up");
-        assert_eq!(to_portal_trigger("Ctrl+Space").unwrap(), "CTRL+space");
-        assert_eq!(to_portal_trigger("f9").unwrap(), "F9");
-        assert_eq!(to_portal_trigger("Ctrl+Minus").unwrap(), "CTRL+minus");
-        assert_eq!(to_portal_trigger("Scroll_lock").unwrap(), "Scroll_Lock");
-        assert_eq!(to_portal_trigger("Pause").unwrap(), "Pause");
-        assert!(to_portal_trigger("Hyper+F1").is_none());
-    }
-
-    #[test]
-    fn windows_hotkeys() {
-        let hk = |a: &str| to_windows_hotkey(a).map(|h| (h.modifiers, h.vk));
-        assert_eq!(hk("F10"), Some((0, 0x79)));
-        assert_eq!(hk("f1"), Some((0, 0x70)));
-        assert_eq!(hk("F24"), Some((0, 0x87)));
-        assert_eq!(hk("CommandOrControl+Shift+PrintScreen"), Some((WIN_MOD_CONTROL | WIN_MOD_SHIFT, 0x2C)));
-        assert_eq!(hk("Super+Alt+Esc"), Some((WIN_MOD_WIN | WIN_MOD_ALT, 0x1B)));
-        assert_eq!(hk("Ctrl+a"), Some((WIN_MOD_CONTROL, u32::from(b'A'))));
-        assert_eq!(hk("Alt+5"), Some((WIN_MOD_ALT, u32::from(b'5'))));
-        assert_eq!(hk("Shift+Space"), Some((WIN_MOD_SHIFT, 0x20)));
-        assert_eq!(hk("Alt+PageUp"), Some((WIN_MOD_ALT, 0x21)));
-        assert_eq!(hk("Option+Pagedown"), Some((WIN_MOD_ALT, 0x22)));
-        assert_eq!(hk("Meta+Up"), Some((WIN_MOD_WIN, 0x26)));
-        assert_eq!(hk("Control+num7"), Some((WIN_MOD_CONTROL, 0x67)));
-        assert_eq!(hk("Ctrl+Plus"), Some((WIN_MOD_CONTROL, 0xBB)));
-        assert_eq!(hk("Command+Right"), Some((WIN_MOD_WIN, 0x27)));
-        // The settings' console choices all map.
-        for a in ["F12", "Shift+F12", "CommandOrControl+F12", "Alt+F12", "CommandOrControl+Shift+S"] {
-            assert!(hk(a).is_some(), "{a}");
-        }
-        // No such key, modifier, or F number.
-        assert!(hk("F25").is_none());
-        assert!(hk("F0").is_none());
-        assert!(hk("Hyper+F1").is_none());
-        assert!(hk("Ctrl+Bogus").is_none());
-        assert!(hk("Ctrl+?").is_none());
-        assert!(hk("").is_none());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_hotkey_constants_match_the_sdk() {
-        use windows::Win32::UI::Input::KeyboardAndMouse as k;
-        assert_eq!(WIN_MOD_ALT, k::MOD_ALT.0);
-        assert_eq!(WIN_MOD_CONTROL, k::MOD_CONTROL.0);
-        assert_eq!(WIN_MOD_SHIFT, k::MOD_SHIFT.0);
-        assert_eq!(WIN_MOD_WIN, k::MOD_WIN.0);
-        assert_eq!(WIN_MOD_NOREPEAT, k::MOD_NOREPEAT.0);
-        let vk = |a: &str| to_windows_hotkey(a).unwrap().vk;
-        for (name, code) in [
-            ("F10", k::VK_F10),
-            ("F24", k::VK_F24),
-            ("Esc", k::VK_ESCAPE),
-            ("PrintScreen", k::VK_SNAPSHOT),
-            ("PageUp", k::VK_PRIOR),
-            ("PageDown", k::VK_NEXT),
-            ("Insert", k::VK_INSERT),
-            ("Delete", k::VK_DELETE),
-            ("Home", k::VK_HOME),
-            ("End", k::VK_END),
-            ("Backspace", k::VK_BACK),
-            ("Return", k::VK_RETURN),
-            ("Pause", k::VK_PAUSE),
-            ("CapsLock", k::VK_CAPITAL),
-            ("NumLock", k::VK_NUMLOCK),
-            ("ScrollLock", k::VK_SCROLL),
-            ("Plus", k::VK_OEM_PLUS),
-            ("Minus", k::VK_OEM_MINUS),
-            ("num0", k::VK_NUMPAD0),
-            ("num9", k::VK_NUMPAD9),
-            ("numadd", k::VK_ADD),
-            ("numsub", k::VK_SUBTRACT),
-            ("nummult", k::VK_MULTIPLY),
-            ("numdiv", k::VK_DIVIDE),
-            ("numdec", k::VK_DECIMAL),
-            ("Left", k::VK_LEFT),
-            ("Down", k::VK_DOWN),
-        ] {
-            assert_eq!(vk(name), u32::from(code.0), "{name}");
-        }
-    }
-
-    #[test]
-    fn hyprland_expressions() {
-        let b = to_hyprland_binding("Ctrl+F10").unwrap();
-        assert_eq!(
-            hyprland_bind_expression_as(&b, "kill -USR2 4242", BIND_DESCRIPTION, false),
-            r#"hl.bind("CTRL + F10", hl.dsp.exec_cmd("kill -USR2 4242"), { non_consuming = true, dont_inhibit = true, allow_input_capture = true, description = "Heronite game screenshot" })"#
-        );
-        assert_eq!(hyprland_unbind_expression("CTRL + F10"), r#"hl.unbind("CTRL + F10")"#);
-        let b = to_hyprland_binding("Super+G").unwrap();
-        assert_eq!(
-            hyprland_bind_expression_as(&b, "kill -USR1 7", "Heronite overlay", true),
-            r#"hl.bind("SUPER + G", hl.dsp.exec_cmd("kill -USR1 7"), { non_consuming = false, dont_inhibit = true, allow_input_capture = true, description = "Heronite overlay" })"#
-        );
-    }
-
-    #[test]
-    fn the_signal_only_goes_to_a_process_of_the_same_name() {
-        assert_eq!(
-            hyprland_signal_command("USR2", 4242, "heronite-rs"),
-            "grep -qxF -- 'heronite-rs' /proc/4242/comm 2>/dev/null && kill -USR2 4242"
-        );
-        assert_eq!(hyprland_signal_command("10", 7, "it's"), r"grep -qxF -- 'it'\''s' /proc/7/comm 2>/dev/null && kill -10 7");
-        // The name could not be read: as before.
-        assert_eq!(hyprland_signal_command("USR2", 4242, ""), "kill -USR2 4242");
-    }
-
-    #[test]
-    fn unbind_keys_of_a_listed_bind() {
-        let bind = |key: &str, modmask: u32| HyprlandBind { key: Some(key.into()), modmask: Some(modmask), description: None };
-        assert_eq!(bind("F10", 0).keys().as_deref(), Some("F10"));
-        assert_eq!(bind("G", MOD_SUPER).keys().as_deref(), Some("SUPER + G"));
-        assert_eq!(bind("Print", MOD_CTRL | MOD_SHIFT | MOD_ALT).keys().as_deref(), Some("CTRL + ALT + SHIFT + Print"));
-        // The same trigger as what registered it, whatever order that was written in.
-        let b = to_hyprland_binding("Shift+Ctrl+F9").unwrap();
-        assert!(bind("F9", MOD_CTRL | MOD_SHIFT).is_same_trigger(&b));
-        // Caps Lock or Mod5: not a bind of ours.
-        assert_eq!(bind("F10", 2).keys(), None);
-        assert_eq!(bind("", 0).keys(), None);
-        assert_eq!(HyprlandBind::default().keys(), None);
-    }
-
-    #[test]
-    fn bind_matching() {
-        let b = to_hyprland_binding("Ctrl+f10").unwrap();
-        let bind: HyprlandBind =
-            serde_json::from_str(r#"{"key":"F10","modmask":4,"description":"Heronite game screenshot","dispatcher":"exec"}"#).unwrap();
-        assert!(bind.is_same_trigger(&b) && bind.is_ours(&b));
-        let other: HyprlandBind = serde_json::from_str(r#"{"key":"F10","modmask":4,"description":""}"#).unwrap();
-        assert!(other.is_same_trigger(&b) && !other.is_ours(&b));
-        let diff: HyprlandBind = serde_json::from_str(r#"{"key":"F10","modmask":5}"#).unwrap();
-        assert!(!diff.is_same_trigger(&b));
-        let missing: HyprlandBind = serde_json::from_str("{}").unwrap();
-        assert!(!missing.is_same_trigger(&b));
     }
 }

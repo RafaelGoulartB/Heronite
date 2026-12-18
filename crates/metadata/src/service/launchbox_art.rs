@@ -1,7 +1,5 @@
-//! LaunchBox's pictures of one game for the Covers dialog: every region's
-//! box art (those of the slot's shape first) and its background, beside
-//! what SteamGridDB and the web found. The game's real boxes, which a fetch
-//! may not have picked for every shape.
+//! LaunchBox's pictures of one game for the Covers dialog: every region's box art (those of the
+//! slot's shape first) and its background.
 
 use anyhow::Result;
 use heronite_data::source_prefs::is_on;
@@ -14,17 +12,12 @@ use crate::sources::{box_regions, SourceContext};
 use crate::store::get_game_metadata;
 use crate::types::{ArtImages, ArtKind, MetadataApplyArgs, RegionImage};
 
-/// Pictures listed at most; each costs a small request for its size.
 const MAX_PICTURES: usize = 24;
-/// Sizes read at once.
 const AT_ONCE: usize = 6;
 
 impl MetadataService {
-    /// The Covers dialog's search for `game`: [`Self::search_art_images`] of
-    /// `query` and, apart, LaunchBox's pictures of the game for `typed`
-    /// (the words in the search field: [`Self::launchbox_pictures`]). A
-    /// failing image search only leaves its part empty when LaunchBox has
-    /// pictures.
+    /// The Covers dialog's search for `game`: [`Self::search_game_images`] of `query`, plus
+    /// LaunchBox's pictures apart.
     pub fn search_game_art_images(&self, game: &MetadataApplyArgs, typed: &str, query: &str, kind: ArtKind) -> Result<ArtImages> {
         let (launchbox, rest) = std::thread::scope(|s| {
             let launchbox = s.spawn(|| self.launchbox_pictures(game, typed, kind));
@@ -40,12 +33,8 @@ impl MetadataService {
         Ok(images)
     }
 
-    /// LaunchBox's pictures of `game` for a picture of `kind`
-    /// ([`lb_map::choices`]), with their sizes. Only while LaunchBox is on,
-    /// its database is downloaded and it is asked for this game. The game is
-    /// the one the record matched on LaunchBox, else the one a lookup finds;
-    /// with other words than the title in `typed`, the first game of that
-    /// name (on the game's platform when one is there).
+    /// LaunchBox's pictures of `game` for a picture of `kind` ([`lb_map::choices`]), with their
+    /// sizes.
     pub fn launchbox_pictures(&self, game: &MetadataApplyArgs, typed: &str, kind: ArtKind) -> Vec<RegionImage> {
         let sources = self.sources();
         let settings = self.metadata_settings();
@@ -73,7 +62,6 @@ impl MetadataService {
         let regions = box_regions(d, &ctx);
         let base = &self.http.endpoints.launchbox_images;
         let files: Vec<String> = lb_map::pictures_for(&lb, kind).into_iter().take(MAX_PICTURES).map(|i| i.file.clone()).collect();
-        // Only the pictures listed (and sized): another kind's stay.
         let mut lb = lb;
         let listed = lb_map::pictures_for(&lb, kind).into_iter().map(|i| i.file.clone()).collect::<Vec<_>>();
         lb.images.retain(|i| files.contains(&i.file) || !listed.contains(&i.file));

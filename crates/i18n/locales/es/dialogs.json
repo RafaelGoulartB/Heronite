@@ -580,5 +580,8 @@
   "Shown instead of the name in console mode": "Se muestra en lugar del nombre en el modo consola",
   "Console mode shows the name instead": "El modo consola muestra el nombre en su lugar",
   "Set in Images": "Elegido en Imágenes",
-  "Your logo from Images is shown instead": "Se muestra en su lugar tu logo de Imágenes"
+  "Your logo from Images is shown instead": "Se muestra en su lugar tu logo de Imágenes",
+  "Store ({store})": "Tienda ({store})",
+  "This game's own entry": "La entrada propia de este juego",
+  "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings → Metadata.": "Lo que {store} guarda sobre este juego en su biblioteca de este PC. Siempre es este juego, así que no se puede desvincular; desactívalo en Ajustes → Metadatos."
 }

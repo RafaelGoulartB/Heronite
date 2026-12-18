@@ -1,18 +1,3 @@
-//! The one set of form helpers (Heroic `TextInputField`, `PathSelectionBox`,
-//! `SelectField`, textarea and the Collection tag field) plus the dialog
-//! typography and the grey panel box. Everything shares the same look: the
-//! `--input-background` surface of [`input::input_surface`], the label of
-//! [`text::field_label`] and the `Rubik` input font.
-//!
-//! * [`text`]: paragraphs, labels, [`text::labeled`] and [`text::panel`].
-//! * [`input`]: single-line / multi-line inputs, path fields, file chooser.
-//! * [`select`]: [`select::select_field`] (label, select, open menu).
-//! * [`hotkey`]: a keyboard shortcut field.
-//! * [`tags`]: [`tags::TagField`] (chips + autocomplete) and tag helpers.
-//!
-//! Values come from Heroic's `TextInputField/index.css` and
-//! `SelectField/index.css`. Callers import from `crate::ui::fields` only.
-
 mod hotkey;
 mod input;
 mod select;

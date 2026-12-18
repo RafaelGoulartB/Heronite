@@ -1,6 +1,3 @@
-//! The emulator / ROM folder removal confirmation in console mode: the
-//! message, then Cancel (focused first) and Remove.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

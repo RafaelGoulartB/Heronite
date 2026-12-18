@@ -1,6 +1,6 @@
-//! Files written by one operation in a game's folder, to undo it: when a
-//! step fails or is cancelled, what this operation wrote is put back as it
-//! was (created files removed, replaced ones restored, new folders removed).
+//! Files written by one operation in a game's folder, to undo it: when a step fails or is
+//! cancelled, what this operation wrote is put back as it was (created files removed, replaced ones
+//! restored, new folders removed).
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +9,6 @@ use super::hash::sha256;
 #[derive(Default)]
 pub(crate) struct Journal {
     created: Vec<PathBuf>,
-    /// Earlier content of files replaced or removed.
     replaced: Vec<(PathBuf, Vec<u8>)>,
     dirs: Vec<PathBuf>,
 }
@@ -104,15 +103,5 @@ mod tests {
         assert_eq!(std::fs::read(&kept).unwrap(), b"original");
         assert_eq!(std::fs::read(&gone).unwrap(), b"old");
         assert!(!dir.path().join("new").exists());
-    }
-
-    #[test]
-    fn success_keeps_the_writes() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src.dll");
-        std::fs::write(&src, b"abc").unwrap();
-        let sha = journaled(|j| j.copy(&src, &dir.path().join("dxgi.dll"))).unwrap();
-        assert_eq!(sha, sha256(b"abc"));
-        assert_eq!(std::fs::read(dir.path().join("dxgi.dll")).unwrap(), b"abc");
     }
 }

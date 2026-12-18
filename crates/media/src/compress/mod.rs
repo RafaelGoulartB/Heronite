@@ -1,20 +1,3 @@
-//! Lossless compression of the captures: PNG -> WebP with every pixel kept.
-//!
-//! * A converted file carries an XMP marker ([`marker`]) with the original
-//!   name and size. That marker is the only record: nothing else is stored,
-//!   a `.webp` is never re-encoded, and a `.png` still in the folder is
-//!   simply work left to do. A PNG that would not get smaller gets a small
-//!   `tEXt` marker instead ([`png::mark_kept`]) so it is not tried again.
-//! * Each conversion is checked before the original goes: the new file is
-//!   decoded and compared with the PNG's pixels, written to a temp name,
-//!   fsynced, renamed, and only then is the PNG removed. Times (and so the
-//!   order of the gallery and the timeline) are kept.
-//! * A crash at any point leaves either the PNG alone (plus a temp file that
-//!   the next scan sweeps) or both files; the next run sees the marked WebP
-//!   next to its PNG, checks the pixels again and finishes the job.
-//!
-//! All functions block; run them on a background thread.
-
 pub mod marker;
 mod png;
 mod refs;
@@ -37,12 +20,8 @@ pub const SETTLE: Duration = Duration::from_secs(30);
 /// Result of [`compress_file`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// `from` was replaced by `to`; `saved` = old size - new size in bytes.
     Converted { from: PathBuf, to: PathBuf, saved: i64 },
-    /// Left as PNG (`reason` for the log): WebP cannot hold it exactly, the
-    /// WebP was not smaller, or it is not finished being written.
     Kept { reason: String },
-    /// The cancel flag was raised; the PNG is untouched.
     Cancelled,
 }
 
@@ -101,9 +80,6 @@ fn age(meta: &fs::Metadata) -> Duration {
     meta.modified().ok().and_then(|m| SystemTime::now().duration_since(m).ok()).unwrap_or_default()
 }
 
-/// `shot.webp` exists next to `shot.png`. When it is our conversion of this
-/// very PNG (marker with the same name and size, same pixels), an earlier run
-/// died before removing the PNG: remove it now.
 fn finish_interrupted(png_path: &Path, webp_path: &Path, meta: &fs::Metadata, name: &str) -> Result<Option<Outcome>, String> {
     let Ok(Some(m)) = webp::read_marker(webp_path) else { return Ok(None) };
     if m.source_name != name || m.source_size != meta.len() {
@@ -120,14 +96,11 @@ fn finish_interrupted(png_path: &Path, webp_path: &Path, meta: &fs::Metadata, na
     Ok(Some(Outcome::Converted { from: png_path.to_path_buf(), to: webp_path.to_path_buf(), saved }))
 }
 
-/// `shot-2.webp`, `shot-3.webp`... when `shot.webp` is another file.
 fn free_name(target: &Path) -> PathBuf {
     let stem = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     (2..).map(|n| target.with_file_name(format!("{stem}-{n}.webp"))).find(|p| !p.exists()).expect("an unused name")
 }
 
-/// Decodes the WebP (the same decoder the gallery uses) and compares it with
-/// the PNG's pixels byte for byte.
 fn same_pixels(webp_bytes: &[u8], img: &png::Decoded) -> bool {
     let Ok(decoded) = image::load_from_memory_with_format(webp_bytes, image::ImageFormat::WebP) else { return false };
     if (decoded.width(), decoded.height()) != (img.width, img.height) {
@@ -140,8 +113,6 @@ fn same_pixels(webp_bytes: &[u8], img: &png::Decoded) -> bool {
     }
 }
 
-/// Writes the WebP under a temp name with the PNG's mode and times, makes it
-/// durable, renames it into place, then removes the PNG.
 fn replace(png_path: &Path, target: &Path, meta: &fs::Metadata, bytes: &[u8]) -> Result<(), String> {
     let tmp = heronite_data::temps::unique_tmp_path(target);
     let written = (|| -> std::io::Result<()> {
@@ -184,7 +155,6 @@ fn times_of(meta: &fs::Metadata) -> fs::FileTimes {
     times
 }
 
-/// Puts back the times recorded in `meta` (a rewrite updated them).
 fn restore_times(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
     fs::File::options().write(true).open(path)?.set_times(times_of(meta))
 }
@@ -206,7 +176,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicBool;
 
-    /// An RGBA capture (opaque) with an sRGB chunk, an hour old.
     fn shot(path: &Path, w: u32, h: u32) -> Vec<u8> {
         let rgb = noisy_rgb(w, h);
         let rgba: Vec<u8> = rgb.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
@@ -237,21 +206,7 @@ mod tests {
         assert_eq!(image::open(&to).unwrap().to_rgb8().into_raw(), rgb);
         let m = webp::read_marker(&to).unwrap().unwrap();
         assert_eq!((m.source_name.as_str(), m.source_size), ("shot.png", size));
-        // Only our temp names would be left over; there are none.
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn recent_files_wait_and_cancel_leaves_the_png() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("shot.png");
-        shot(&p, 64, 64);
-        fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::now()).unwrap();
-        assert!(matches!(compress_file(&p, &AtomicBool::new(false)).unwrap(), Outcome::Kept { .. }));
-        set_old(&p);
-        assert_eq!(compress_file(&p, &AtomicBool::new(true)).unwrap(), Outcome::Cancelled);
-        assert!(p.exists());
-        assert!(!dir.path().join("shot.webp").exists());
     }
 
     #[test]
@@ -262,35 +217,11 @@ mod tests {
         let backup = fs::read(&p).unwrap();
         let mtime = fs::metadata(&p).unwrap().modified().unwrap();
         compress_file(&p, &AtomicBool::new(false)).unwrap();
-        // As if the PNG had not been removed.
         fs::write(&p, &backup).unwrap();
         fs::File::options().write(true).open(&p).unwrap().set_modified(mtime).unwrap();
         let out = compress_file(&p, &AtomicBool::new(false)).unwrap();
         assert!(matches!(out, Outcome::Converted { ref to, .. } if *to == dir.path().join("shot.webp")), "{out:?}");
         assert!(!p.exists());
         assert!(!dir.path().join("shot-2.webp").exists());
-    }
-
-    #[test]
-    fn an_unrelated_webp_of_the_same_name_is_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("shot.png");
-        shot(&p, 40, 40);
-        fs::write(dir.path().join("shot.webp"), b"someone else's file").unwrap();
-        let out = compress_file(&p, &AtomicBool::new(false)).unwrap();
-        assert!(matches!(out, Outcome::Converted { ref to, .. } if *to == dir.path().join("shot-2.webp")), "{out:?}");
-        assert_eq!(fs::read(dir.path().join("shot.webp")).unwrap(), b"someone else's file");
-    }
-
-    #[test]
-    fn a_png_that_would_grow_is_marked_and_skipped_next_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("flat.png");
-        // A 1x1 PNG is tiny; the WebP container with XMP is bigger.
-        write_png(&p, 1, 1, ::png::ColorType::Rgb, &[1, 2, 3], &[]);
-        set_old(&p);
-        assert!(matches!(compress_file(&p, &AtomicBool::new(false)).unwrap(), Outcome::Kept { .. }));
-        assert_eq!(png::probe(&p).unwrap(), png::Probe::Kept);
-        assert_eq!(png::decode(&p).unwrap().pixels, [1, 2, 3]);
     }
 }

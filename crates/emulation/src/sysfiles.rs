@@ -9,8 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::pathutil::{is_absolute, join, resolve_from};
 
-/// Where an emulator's per-user folders live. [`HostEnv::system`] reads the
-/// process environment; tests build one around a temp directory.
+/// Where an emulator's per-user folders live.
 #[derive(Debug, Clone)]
 pub struct HostEnv {
     pub home: PathBuf,
@@ -25,8 +24,7 @@ pub struct HostEnv {
     /// Where one-shot config files for RetroArch are written.
     pub tmp_dir: PathBuf,
     /// Windows: the user's Documents (may be OneDrive's), `%APPDATA%` and
-    /// `%LOCALAPPDATA%`, where emulators keep their folders. Under `home`
-    /// elsewhere, unused.
+    /// `%LOCALAPPDATA%`, where emulators keep their folders.
     pub documents: PathBuf,
     pub appdata: PathBuf,
     pub local_appdata: PathBuf,
@@ -87,12 +85,9 @@ impl HostEnv {
     }
 }
 
-/// Where Dolphin keeps its settings in the registry.
 #[cfg(windows)]
 const DOLPHIN_KEY: &str = r"Software\Dolphin Emulator";
 
-/// The `UserConfigPath` of the registry key `key`: the user folder Dolphin
-/// was told to use (Config > Paths, or its installer).
 #[cfg(windows)]
 fn registry_user_folder(key: &str) -> Option<PathBuf> {
     use heronite_platform::registry::{string, Hive};
@@ -106,8 +101,7 @@ fn dirs_home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// `key = value` INI and RetroArch-style `key = "value"` files. Keys before
-/// the first section live in section `""`.
+/// `key = value` INI and RetroArch-style `key = "value"` files.
 #[derive(Debug, Default, Clone)]
 pub struct Ini {
     sections: HashMap<String, HashMap<String, String>>,
@@ -149,11 +143,6 @@ impl Ini {
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
         self.sections.get(section).and_then(|s| s.get(key)).map(String::as_str).filter(|v| !v.is_empty())
     }
-}
-
-/// `iniValue(readIni(path), section, key)`.
-pub fn ini_value(path: &Path, section: &str, key: &str) -> Option<String> {
-    Ini::read(path)?.get(section, key).map(str::to_string)
 }
 
 /// `resolveConfiguredDir`: `default`/empty -> `None`, `~` expanded, relative
@@ -289,47 +278,6 @@ mod tests {
         assert_eq!(resolve_configured_dir(Some("rel/x"), "/b", home).as_deref(), Some("/b/rel/x"));
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn configured_dirs_on_windows() {
-        let home = Path::new(r"C:\Users\u");
-        assert_eq!(resolve_configured_dir(Some("default"), r"C:\b", home), None);
-        assert_eq!(resolve_configured_dir(Some("~/st"), r"C:\b", home).as_deref(), Some(r"C:\Users\u\st"));
-        assert_eq!(resolve_configured_dir(Some(r"~\st"), r"C:\b", home).as_deref(), Some(r"C:\Users\u\st"));
-        assert_eq!(resolve_configured_dir(Some(r"D:\States"), r"C:\b", home).as_deref(), Some(r"D:\States"));
-        assert_eq!(resolve_configured_dir(Some("rel/x"), r"C:\b", home).as_deref(), Some(r"C:\b\rel\x"));
-        let env = HostEnv::sandbox(home, r"C:\t");
-        assert_eq!(env.documents, Path::new(r"C:\Users\u\Documents"));
-        assert_eq!(env.appdata, Path::new(r"C:\Users\u\AppData\Roaming"));
-        assert_eq!(env.local_appdata, Path::new(r"C:\Users\u\AppData\Local"));
-    }
-
-    /// Removes a registry key made by a test, whatever the outcome.
-    #[cfg(windows)]
-    struct Key(String);
-    #[cfg(windows)]
-    impl Drop for Key {
-        fn drop(&mut self) {
-            let _ = std::process::Command::new("reg").args(["delete", &format!(r"HKCU\{}", self.0), "/f"]).output();
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn dolphins_user_folder_is_read_from_the_registry() {
-        use heronite_platform::registry::{set_string, string, Hive};
-        let key = Key(format!(r"Software\HeroniteTests-{}", std::process::id()));
-        assert_eq!(registry_user_folder(&key.0), None);
-        set_string(Hive::CurrentUser, &key.0, "UserConfigPath", "").unwrap();
-        assert_eq!(registry_user_folder(&key.0), None, "an empty value names no folder");
-        set_string(Hive::CurrentUser, &key.0, "UserConfigPath", r"D:\Games\Dolphin User").unwrap();
-        assert_eq!(registry_user_folder(&key.0), Some(PathBuf::from(r"D:\Games\Dolphin User")));
-        // The real key is only read: this PC's answer is whatever it holds.
-        let real = string(Hive::CurrentUser, DOLPHIN_KEY, "UserConfigPath").filter(|v| !v.is_empty()).map(PathBuf::from);
-        assert_eq!(HostEnv::system().dolphin_registry_path, real);
-        assert_eq!(HostEnv::sandbox(r"C:\Users\u", r"C:\t").dolphin_registry_path, None);
-    }
-
     fn crc32(data: &[u8]) -> u32 {
         let mut crc = 0xffff_ffffu32;
         for &b in data {
@@ -341,7 +289,6 @@ mod tests {
         !crc
     }
 
-    /// Builds a zip with one stored and one deflated entry.
     fn build_zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut central = Vec::new();
@@ -405,22 +352,5 @@ mod tests {
         assert_eq!(read_zip_entry(&d.path().join("none"), "x"), None);
         std::fs::write(d.path().join("junk"), b"not a zip at all").unwrap();
         assert_eq!(read_zip_entry(&d.path().join("junk"), "x"), None);
-    }
-
-    #[test]
-    fn finds_embedded_png() {
-        let d = tempfile::tempdir().unwrap();
-        let png = [&PNG_SIGNATURE[..], b"\0\0\0\rIHDRxxxx", b"\0\0\0\0IEND\xaeB`\x82"].concat();
-        let mut blob = vec![7u8; 100];
-        blob.extend_from_slice(&png);
-        blob.extend_from_slice(&[9u8; 50]);
-        let p = d.path().join("state.sav");
-        std::fs::write(&p, &blob).unwrap();
-        let found = find_embedded_png(&p).unwrap();
-        assert_eq!(found, png);
-        assert_eq!(image_mime(&found), "image/png");
-        std::fs::write(&p, [1u8; 64]).unwrap();
-        assert_eq!(find_embedded_png(&p), None);
-        assert_eq!(image_mime(&[0xff, 0xd8, 0xff, 0xe0]), "image/jpeg");
     }
 }

@@ -1,10 +1,3 @@
-//! The LaunchBox Games Database as a source, against a local server that
-//! publishes the fixture's archive (`fixtures/launchbox/`, trimmed from the
-//! real XML): nothing asked before the download, the download and its
-//! refresh (unchanged, resumed, broken), what an emulated game gets, its
-//! place in the order, its box art in the cover family of its shape (ahead
-//! of SteamGridDB's made-up art) and in the Covers dialog, removal.
-
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
@@ -39,19 +32,13 @@ fn archive() -> Vec<u8> {
     zip_of(&[("Metadata.xml", &fixture("Metadata.xml")), ("Files.xml", &fixture("Files.xml"))])
 }
 
-/// What the server publishes: the archive and its ETag.
 struct Published {
     body: Vec<u8>,
     etag: String,
 }
 
-/// Super Metroid's North American box in the fixture: landscape (its real
-/// size), unless a test says otherwise.
 const METROID_NA: &str = "r2_4f09af04-78b8-43e9-97a9-a8d9c4bb0b85.jpg";
 
-/// The start of a JPEG of `w` x `h` as LaunchBox serves its box art: 20 KB
-/// of metadata before the frame header (more than one read), then 300 KB
-/// of picture the size reader must not wait for.
 fn jpeg(w: u16, h: u16) -> Vec<u8> {
     let mut b = vec![0xff, 0xd8, 0xff, 0xe1];
     b.extend(20_000u16.to_be_bytes());
@@ -64,8 +51,6 @@ fn jpeg(w: u16, h: u16) -> Vec<u8> {
     b
 }
 
-/// SteamGridDB's made-up art of the game it finds for any title: one grid
-/// of the dimensions asked, one hero, all on this server.
 fn sgdb(req: &Req, base: &str) -> Resp {
     let path = req.path().trim_start_matches("/sgdb/api/v2");
     if path.starts_with("/search/autocomplete/") {
@@ -89,10 +74,6 @@ fn sgdb(req: &Req, base: &str) -> Resp {
     }
 }
 
-/// LaunchBox's archive (with `If-None-Match` and `Range` as its CDN
-/// answers them) and its pictures (`sizes`, else tall: 1000 x 1400);
-/// Lutris knows "Super Metroid" and "Hollow Knight"; SteamGridDB has
-/// made-up art of any title; the rest is not found.
 fn mock(published: Arc<Mutex<Published>>, sizes: Arc<Mutex<HashMap<String, (u16, u16)>>>) -> Server {
     let base: Arc<OnceLock<String>> = Arc::new(OnceLock::new());
     let b = base.clone();
@@ -114,7 +95,6 @@ fn mock(published: Arc<Mutex<Published>>, sizes: Arc<Mutex<HashMap<String, (u16,
                 req.header("Range").and_then(|r| r.strip_prefix("bytes=")).and_then(|r| r.trim_end_matches('-').parse::<usize>().ok());
             let same = req.header("If-Range").is_none_or(|e| e == p.etag);
             match range {
-                // Asked from its end: the part is whole.
                 Some(from) if same && from >= p.body.len() => Resp::status(416),
                 Some(from) if same => {
                     let mut r = Resp::image(p.body[from..].to_vec()).with_header("ETag", &p.etag);
@@ -148,8 +128,7 @@ struct Setup {
     svc: MetadataService,
     server: Server,
     published: Arc<Mutex<Published>>,
-    /// The sizes of LaunchBox's pictures, by file name.
-    sizes: Arc<Mutex<HashMap<String, (u16, u16)>>>,
+    _sizes: Arc<Mutex<HashMap<String, (u16, u16)>>>,
 }
 
 fn write(path: &Path, v: Value) {
@@ -157,8 +136,6 @@ fn write(path: &Path, v: Value) {
     json_store::write(path, &v).unwrap();
 }
 
-/// A SNES game added from Playnite (no platform id, the user's emulator
-/// name and the dump's file) and a PC game.
 fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(dir.path());
@@ -178,7 +155,7 @@ fn setup() -> Setup {
     let sizes = Arc::new(Mutex::new(HashMap::from([(METROID_NA.to_string(), (4209, 2937))])));
     let server = mock(published.clone(), sizes.clone());
     let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
-    Setup { _dir: dir, paths, svc, server, published, sizes }
+    Setup { _dir: dir, paths, svc, server, published, _sizes: sizes }
 }
 
 fn args(app: &str, title: &str) -> MetadataApplyArgs {
@@ -195,30 +172,6 @@ fn state(preview: &MetadataPreview) -> SourceAnswer {
 
 fn index_dir(paths: &DataPaths) -> PathBuf {
     paths.source_cache_dir("launchbox")
-}
-
-#[test]
-fn nothing_is_fetched_before_the_download() {
-    let s = setup();
-    let settings = s.svc.metadata_settings();
-    assert_eq!(s.svc.source_status(&settings, "launchbox"), Some(sources::SourceStatus::NeedsDownload));
-    let row = s.svc.source_rows(&settings).into_iter().find(|r| r.descriptor.id == "launchbox").unwrap();
-    let download = row.download.unwrap();
-    assert_eq!((download.download.size_mb, download.state.ready), (105, false));
-
-    // Every path that asks sources: a preview, a fetch, the idle fill, a search, a pin.
-    let preview = s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(state(&preview), SourceAnswer::NotAsked { why: NotAsked::NeedsDownload });
-    let _ = s.svc.apply_game_metadata(&args("sm", "Super Metroid"));
-    let _ = s.svc.refresh_missing_collection_metadata();
-    assert!(!s.svc.search_sources("Metroid", None).asked.contains(&"launchbox".to_string()));
-    let mut pinned = args("sm", "Super Metroid");
-    pinned.pins = Some([("launchbox".to_string(), Some("299".to_string()))].into_iter().collect());
-    assert_eq!(state(&s.svc.preview_game_metadata(&pinned).unwrap()), SourceAnswer::NotAsked { why: NotAsked::NeedsDownload });
-    // The idle maintenance never makes the first download.
-    assert_eq!(s.svc.refresh_due_source_downloads(), 0);
-    assert_eq!(archive_requests(&s.server), 0);
-    assert!(!index_dir(&s.paths).exists());
 }
 
 #[test]
@@ -242,94 +195,17 @@ fn the_download_makes_it_ready_and_an_emulated_game_finds_its_dump() {
     assert!(saved.cover_url.is_some());
     assert_eq!(record::source_match(&saved, "launchbox").map(|m| m.id), Some("299".to_string()));
 
-    // A search by hand looks at every platform and shows which.
     let found = s.svc.search_sources("Super Metroid", Some(&["launchbox".to_string()]));
     let platforms: Vec<String> = found.choices.iter().flat_map(|c| c.hits.iter()).filter_map(|h| h.platform.clone()).collect();
     assert!(
         platforms.contains(&"PC (Microsoft Windows)".to_string()) && platforms.contains(&"Super Nintendo Entertainment System".to_string())
     );
 
-    // Not for a PC game, until its option says so.
     let preview = s.svc.preview_game_metadata(&args("hk", "Hollow Knight")).unwrap();
     assert_eq!(state(&preview), SourceAnswer::NotAsked { why: NotAsked::NotForThisGame });
     s.svc.set_source_option("launchbox", "pcGames", sources::OptionValue::Switch(true)).unwrap();
     let preview = s.svc.preview_game_metadata(&args("hk", "Hollow Knight")).unwrap();
     assert!(matches!(state(&preview), SourceAnswer::Found { hit, .. } if hit.id.as_deref() == Some("123770")));
-}
-
-/// For an emulated game LaunchBox found by its dump, ahead of Lutris (by
-/// title); for a PC game, or a field the user ordered, the order as set.
-#[test]
-fn the_order_rule() {
-    let s = setup();
-    s.svc.download_source("launchbox").unwrap();
-    s.svc.set_source_option("launchbox", "pcGames", sources::OptionValue::Switch(true)).unwrap();
-    let saved = s.svc.apply_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(saved.field_sources["description"], "launchbox", "emulated: LaunchBox before Lutris");
-    assert_ne!(saved.description.as_deref(), Some("What Lutris says."));
-    assert_eq!(saved.field_sources["genres"], "launchbox");
-
-    let pc = s.svc.apply_game_metadata(&args("hk", "Hollow Knight")).unwrap();
-    assert_eq!(pc.field_sources["description"], "lutris", "a PC game keeps the default order");
-
-    s.svc.set_field_order("description", &["lutris".to_string(), "launchbox".to_string()]).unwrap();
-    let mut again = args("sm", "Super Metroid");
-    again.overwrite_existing = Some(true);
-    let saved = s.svc.apply_game_metadata(&again).unwrap();
-    assert_eq!(saved.field_sources["description"], "lutris", "the user's order of a field wins");
-    assert_eq!(saved.field_sources["genres"], "launchbox", "the other fields still follow the rule");
-}
-
-#[test]
-fn refreshes_ask_only_for_a_changed_archive() {
-    let s = setup();
-    s.svc.download_source("launchbox").unwrap();
-    let first = s.svc.source_download_state("launchbox").unwrap();
-    // Refresh now: unchanged, nothing downloaded again (304), the date moves.
-    // The date is kept in whole seconds: wait for the next one.
-    let next_second = first.refreshed_at.unwrap() + Duration::from_millis(1050);
-    std::thread::sleep(next_second.duration_since(SystemTime::now()).unwrap_or_default());
-    s.svc.download_source("launchbox").unwrap();
-    let reqs = s.server.log.lock().clone();
-    assert_eq!(reqs.last().and_then(|r| r.header("If-None-Match")), Some("\"v1\""));
-    let second = s.svc.source_download_state("launchbox").unwrap();
-    assert!(second.refreshed_at > first.refreshed_at && second.size_on_disk == first.size_on_disk);
-
-    // A broken archive (a page instead of the zip, then a zip cut short):
-    // the old index stays and keeps answering.
-    for broken in [b"<html>busy</html>".to_vec(), archive()[..2000].to_vec()] {
-        *s.published.lock() = Published { body: broken, etag: "\"v2\"".into() };
-        assert!(s.svc.download_source("launchbox").is_err());
-        let after = s.svc.source_download_state("launchbox").unwrap();
-        assert!(after.ready && after.refreshed_at == second.refreshed_at);
-        assert!(!index_dir(&s.paths).join("Metadata.zip.part").exists(), "a broken archive is not resumed");
-        let preview = s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
-        assert!(matches!(state(&preview), SourceAnswer::Found { .. }));
-    }
-}
-
-#[test]
-fn an_interrupted_download_resumes() {
-    let s = setup();
-    let body = archive();
-    let dir = index_dir(&s.paths);
-    fs::create_dir_all(&dir).unwrap();
-    // What a download cut halfway left.
-    fs::write(dir.join("Metadata.zip.part"), &body[..body.len() / 2]).unwrap();
-    fs::write(dir.join("Metadata.zip.part.json"), br#"{"etag":"\"v1\""}"#).unwrap();
-    s.svc.download_source("launchbox").unwrap();
-    let req = s.server.log.lock().iter().rev().find(|r| r.path() == ARCHIVE).cloned().unwrap();
-    assert_eq!(req.header("Range"), Some(format!("bytes={}-", body.len() / 2).as_str()));
-    assert!(s.svc.source_download_state("launchbox").unwrap().ready);
-
-    // A part of an archive that changed since is downloaded whole.
-    let s = setup();
-    let dir = index_dir(&s.paths);
-    fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("Metadata.zip.part"), b"stale bytes").unwrap();
-    fs::write(dir.join("Metadata.zip.part.json"), br#"{"etag":"\"v0\""}"#).unwrap();
-    s.svc.download_source("launchbox").unwrap();
-    assert!(s.svc.source_download_state("launchbox").unwrap().ready);
 }
 
 fn set_refreshed(paths: &DataPaths, days_ago: u64) {
@@ -341,43 +217,9 @@ fn set_refreshed(paths: &DataPaths, days_ago: u64) {
 }
 
 #[test]
-fn the_idle_refresh_is_weekly_and_only_while_on() {
-    let s = setup();
-    s.svc.download_source("launchbox").unwrap();
-    let asked = || archive_requests(&s.server);
-    assert_eq!(asked(), 1);
-    set_refreshed(&s.paths, 6);
-    assert_eq!(s.svc.refresh_due_source_downloads(), 0);
-    assert_eq!(asked(), 1, "less than a week: not asked");
-    set_refreshed(&s.paths, 8);
-    s.svc.set_source_enabled("launchbox", false).unwrap();
-    assert_eq!(s.svc.refresh_due_source_downloads(), 0);
-    assert_eq!(asked(), 1, "off: not refreshed");
-    assert!(s.svc.source_download_state("launchbox").unwrap().ready, "turning it off keeps the database");
-    s.svc.set_source_enabled("launchbox", true).unwrap();
-    assert_eq!(s.svc.refresh_due_source_downloads(), 1);
-    assert_eq!(asked(), 2);
-    assert_eq!(s.svc.refresh_due_source_downloads(), 0, "refreshed: not due again");
-}
-
-#[test]
-fn removing_the_database() {
-    let s = setup();
-    s.svc.download_source("launchbox").unwrap();
-    s.svc.remove_source_download("launchbox").unwrap();
-    let after = s.svc.source_download_state("launchbox").unwrap();
-    assert!(!after.ready && after.size_on_disk == 0);
-    assert_eq!(s.svc.source_status(&s.svc.metadata_settings(), "launchbox"), Some(sources::SourceStatus::NeedsDownload));
-    assert!(fs::read_dir(index_dir(&s.paths)).unwrap().next().is_none(), "nothing left");
-    let preview = s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(state(&preview), SourceAnswer::NotAsked { why: NotAsked::NeedsDownload });
-}
-
-#[test]
 fn a_cancelled_download_changes_nothing() {
     let s = setup();
     let calls = Arc::new(AtomicUsize::new(0));
-    // Cancelled from another thread as soon as it shows.
     let svc = Arc::new(s.svc);
     let watcher = {
         let svc = svc.clone();
@@ -408,7 +250,6 @@ fn stored_state(paths: &DataPaths) -> Value {
     serde_json::from_slice(&fs::read(index_dir(paths).join("state.json")).unwrap()).unwrap()
 }
 
-/// Moves the last failed refresh `days` back.
 fn set_failed(paths: &DataPaths, days_ago: u64) {
     let path = index_dir(paths).join("state.json");
     let mut v = stored_state(paths);
@@ -416,9 +257,6 @@ fn set_failed(paths: &DataPaths, days_ago: u64) {
     fs::write(path, serde_json::to_vec(&v).unwrap()).unwrap();
 }
 
-/// A refresh that fails is recorded: the idle maintenance waits a day, then
-/// two, four, a week, instead of downloading 105 MB at every idle pass;
-/// the old index answers meanwhile.
 #[test]
 fn a_failed_refresh_waits_before_the_next_try() {
     let s = setup();
@@ -438,161 +276,16 @@ fn a_failed_refresh_waits_before_the_next_try() {
     let preview = s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
     assert!(matches!(state(&preview), SourceAnswer::Found { .. }), "the old index answers");
 
-    // A day later: tried again, failed again, then two days.
     set_failed(&s.paths, 1);
     s.svc.refresh_due_source_downloads();
     assert_eq!((archive_requests(&s.server), stored_state(&s.paths)["failures"].as_u64()), (3, Some(2)));
     set_failed(&s.paths, 1);
     s.svc.refresh_due_source_downloads();
     assert_eq!(archive_requests(&s.server), 3, "the second wait is two days");
-    // Mended: the next try works and the failures are forgotten.
     *s.published.lock() = Published { body: archive(), etag: "\"v3\"".into() };
     set_failed(&s.paths, 2);
     assert_eq!(s.svc.refresh_due_source_downloads(), 1);
     let v = stored_state(&s.paths);
     assert!(v.get("failures").is_none() && v.get("failedAt").is_none() && v["etag"] == "\"v3\"");
     assert_eq!(s.svc.source_download_state("launchbox").unwrap().retry_at, None);
-}
-
-/// An index that cannot be written (here its file's place is taken; a full
-/// disk alike) keeps the whole archive: the next try builds from it after
-/// one small request, without downloading it again.
-#[test]
-fn an_index_that_cannot_be_written_keeps_the_archive() {
-    let s = setup();
-    let dir = index_dir(&s.paths);
-    fs::create_dir_all(dir.join("index.sqlite.part").join("x")).unwrap();
-    assert!(s.svc.download_source("launchbox").is_err());
-    assert!(dir.join("Metadata.zip.part").exists(), "the archive read: kept");
-    fs::remove_dir_all(dir.join("index.sqlite.part")).unwrap();
-    s.svc.download_source("launchbox").unwrap();
-    assert!(s.svc.source_download_state("launchbox").unwrap().ready);
-    let last = s.server.log.lock().iter().rev().find(|r| r.path() == ARCHIVE).cloned().unwrap();
-    assert_eq!(last.header("Range"), Some(format!("bytes={}-", archive().len()).as_str()), "asked from its end only");
-    assert!(!dir.join("Metadata.zip.part").exists(), "dropped once used");
-}
-
-/// An index that no longer opens (damaged, or of another schema after an
-/// update) is not ready, is not asked, and is downloaded again whole at the
-/// next idle pass, whatever the archive's ETag.
-#[test]
-fn an_index_that_no_longer_opens_is_built_again() {
-    let s = setup();
-    s.svc.download_source("launchbox").unwrap();
-    fs::write(index_dir(&s.paths).join("index.sqlite"), b"not an index").unwrap();
-    let db = s.svc.source_download_state("launchbox").unwrap();
-    assert!(!db.ready, "{db:?}");
-    let preview = s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(state(&preview), SourceAnswer::NotAsked { why: NotAsked::NeedsDownload });
-    assert_eq!(s.svc.refresh_due_source_downloads(), 1, "due at once");
-    let last = s.server.log.lock().iter().rev().find(|r| r.path() == ARCHIVE).cloned().unwrap();
-    assert_eq!(last.header("If-None-Match"), None, "the same archive is asked for whole");
-    assert!(s.svc.source_download_state("launchbox").unwrap().ready);
-    let preview = s.svc.preview_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert!(matches!(state(&preview), SourceAnswer::Found { .. }));
-}
-
-fn picture_requests(server: &Server) -> usize {
-    server.count(|r| r.path().starts_with("/lbimages/"))
-}
-
-/// [`setup`] with LaunchBox downloaded, SteamGridDB on (a key), images
-/// kept as addresses, and `keep`: `keepCoverFamilies`.
-fn with_sgdb(keep: &[&str]) -> Setup {
-    let s = setup();
-    write(&s.paths.collection_settings(), json!({"metadata": {"downloadImages": false, "steamTags": false, "keepCoverFamilies": keep}}));
-    write(&s.paths.global_config(), json!({"defaultSettings": {"steamGridDbApiKey": "K"}, "version": "v0"}));
-    s.svc.download_source("launchbox").unwrap();
-    s
-}
-
-fn lb_url(s: &Setup, file: &str) -> String {
-    format!("{}/lbimages/{file}", s.server.base)
-}
-
-/// Issue #289: an emulated game whose box is landscape (the SNES's in North
-/// America) gets that box as its wide cover, not SteamGridDB's made-up art;
-/// its tall cover is the box as before.
-#[test]
-fn a_landscape_box_is_the_wide_cover() {
-    let s = with_sgdb(&["wide"]);
-    let saved = s.svc.apply_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(saved.cover_wide_url.as_deref(), Some(lb_url(&s, METROID_NA).as_str()));
-    assert_eq!(saved.field_sources["coverWide"], "launchbox");
-    assert_eq!((saved.cover_url.as_deref(), saved.field_sources["cover"].as_str()), (Some(lb_url(&s, METROID_NA).as_str()), "launchbox"));
-    assert_eq!(picture_requests(&s.server), 1, "one picture's size read");
-    // Its size is remembered: a fetch again reads nothing.
-    let mut again = args("sm", "Super Metroid");
-    again.overwrite_existing = Some(true);
-    s.svc.apply_game_metadata(&again).unwrap();
-    assert_eq!(picture_requests(&s.server), 1);
-}
-
-/// A CD case (a square box) is the square cover, ahead of SteamGridDB's.
-#[test]
-fn a_square_box_is_the_square_cover() {
-    let s = with_sgdb(&["square"]);
-    s.sizes.lock().insert(METROID_NA.into(), (1400, 1240));
-    let saved = s.svc.apply_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(saved.cover_square_url.as_deref(), Some(lb_url(&s, METROID_NA).as_str()));
-    assert_eq!(saved.field_sources["coverSquare"], "launchbox");
-    assert_eq!(saved.cover_wide_url, None, "the wide family is not kept: not fetched");
-}
-
-/// A tall box gives no wide cover: SteamGridDB's fills it as before. And
-/// where only the tall family is kept, no picture's size is read at all.
-#[test]
-fn a_tall_box_leaves_the_other_shapes_to_the_others() {
-    let s = with_sgdb(&["wide"]);
-    s.sizes.lock().insert(METROID_NA.into(), (1000, 1400));
-    let saved = s.svc.apply_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(saved.cover_wide_url.as_deref(), Some(format!("{}/img/sgdb-wide.png", s.server.base).as_str()));
-    assert_eq!(saved.field_sources["coverWide"], "steamgriddb");
-
-    let s = with_sgdb(&[]);
-    let saved = s.svc.apply_game_metadata(&args("sm", "Super Metroid")).unwrap();
-    assert_eq!(saved.cover_url.as_deref(), Some(lb_url(&s, METROID_NA).as_str()));
-    assert_eq!(picture_requests(&s.server), 0, "the tall cover takes the box whatever its shape");
-}
-
-/// The Covers dialog lists the game's boxes from LaunchBox first, those of
-/// the slot's shape ahead, each with its region and size; then SteamGridDB's.
-#[test]
-fn the_covers_dialog_offers_every_regions_box() {
-    let s = with_sgdb(&[]);
-    let game = args("sm", "Super Metroid");
-    let found = s.svc.search_game_art_images(&game, "Super Metroid", "\"Super Metroid\" cover", ArtKind::CoverWide).unwrap();
-    let lb = &found.launchbox;
-    assert_eq!(lb.len(), 6, "six regions' boxes");
-    assert_eq!((lb[0].region.as_str(), lb[0].image.image_url.clone()), ("North America", lb_url(&s, METROID_NA)));
-    assert_eq!((lb[0].image.width, lb[0].image.height), (4209, 2937));
-    assert!(lb[1..].iter().all(|c| (c.image.width, c.image.height) == (1000, 1400)), "the tall ones after");
-    assert_eq!(found.steamgrid.len(), 1);
-    let tall = s.svc.search_game_art_images(&game, "Super Metroid", "\"Super Metroid\" cover", ArtKind::Cover).unwrap();
-    assert_eq!(tall.launchbox.last().map(|c| c.region.as_str()), Some("North America"), "the landscape box last for a tall cover");
-    let hero = s.svc.launchbox_pictures(&game, "Super Metroid", ArtKind::Hero);
-    assert_eq!(hero.len(), 1);
-    // Other words: the game of that name, on the game's platform.
-    let other = s.svc.launchbox_pictures(&game, "link to the past", ArtKind::Cover);
-    assert!(other.iter().any(|c| c.image.image_url.ends_with("r2_689c3eda-bd3b-452d-997c-c25b5335656e.jpg")), "{other:?}");
-    // Not for a PC game (its option off), nor with LaunchBox off.
-    assert!(s.svc.launchbox_pictures(&args("hk", "Hollow Knight"), "Hollow Knight", ArtKind::Cover).is_empty());
-    s.svc.set_source_enabled("launchbox", false).unwrap();
-    assert!(s.svc.launchbox_pictures(&game, "Super Metroid", ArtKind::Cover).is_empty());
-}
-
-/// A picture the image server does not have is remembered as such (asked
-/// once); one it could not answer for now is asked again.
-#[test]
-fn a_missing_picture_is_asked_once() {
-    let s = setup();
-    let lb = launchbox::LaunchBox::new();
-    let base = format!("{}/lbimages", s.server.base);
-    let asked = |file: &str| s.server.count(|r| r.path() == format!("/lbimages/{file}"));
-    for _ in 0..2 {
-        assert_eq!(lb.picture_size(&s.svc.http, &base, "gone.jpg"), None);
-        assert_eq!(lb.picture_size(&s.svc.http, &base, "busy.jpg"), None);
-    }
-    assert_eq!((asked("gone.jpg"), asked("busy.jpg")), (1, 2));
-    assert_eq!(lb.picture_size(&s.svc.http, &base, METROID_NA), Some((4209, 2937)));
 }

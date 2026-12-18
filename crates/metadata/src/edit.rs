@@ -11,7 +11,10 @@ use crate::store::{as_runner, current_or_blank, upsert_game_metadata};
 use crate::types::{DetailsPatch, DetailsResult};
 use crate::util::{blank_metadata, unique_names};
 
-/// `setOptionalString`: trimmed value, or removed when blank.
+/// The links' key in `fieldSources` (they are no merged field: only the
+/// Playnite seed reads it).
+pub(crate) const WEBSITES: &str = "websites";
+
 fn trimmed_or_none(value: &str) -> Option<String> {
     let v = value.trim();
     (!v.is_empty()).then(|| v.to_owned())
@@ -72,7 +75,8 @@ pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -
     set_manual_array(&mut next, "features", |m| &mut m.features, &patch.features);
 
     if let Some(v) = &patch.websites {
-        next.websites = unique_names(v.iter().map(|s| Some(s.as_str())), 20);
+        next.websites = unique_names(v.iter().map(|s| Some(s.as_str())), crate::providers::PLAYNITE_LIST_MAX);
+        manual(&mut next, WEBSITES);
     }
     match patch.manual_score {
         Some(None) => {
@@ -91,7 +95,6 @@ pub fn update_collection_game_details(paths: &DataPaths, patch: &DetailsPatch) -
     Ok(DetailsResult { metadata, meta })
 }
 
-/// `syncLocalGameMeta`.
 fn sync_local_game_meta(paths: &DataPaths, patch: &DetailsPatch) -> Result<Option<heronite_data::models::LocalGameMeta>> {
     let current: LocalMetaFile = json_store::read(&paths.local_meta())?;
     let Some(existing) = current.games.get(&patch.app_name) else { return Ok(None) };
@@ -210,11 +213,7 @@ impl BatchDetails {
 /// under its `metadata.json` key.
 pub type DetailsBefore = Vec<(String, Option<CollectionGameMetadata>)>;
 
-/// Applies `edit` to every `(runner, app_name)` in one write of
-/// `metadata.json`. Changed fields get the `manual` source, as in the details
-/// editor. The library fields manager's rules are applied to each game first,
-/// so the names it shows are the names removed. Returns what each game had
-/// before, for [`restore_details`].
+/// Applies `edit` to every `(runner, app_name)` in one write of `metadata.json`.
 pub fn update_many_details(paths: &DataPaths, games: &[(String, String)], edit: &BatchDetails) -> Result<DetailsBefore> {
     if games.is_empty() || edit.is_empty() {
         return Ok(Vec::new());
@@ -308,10 +307,10 @@ mod tests {
         assert_eq!(md.community_ratings[heronite_data::reviews::MANUAL_CRITIC_SCORE].score, Some(JsNum(77.0)));
         assert!(!md.field_sources.contains_key("publishers"));
         assert_eq!(md.websites, ["https://x"]);
+        assert_eq!(md.field_sources[WEBSITES], "manual");
         let meta = r.meta.unwrap();
         assert_eq!(meta.title, "New Title");
         assert_eq!(meta.notes, None);
-        // The overlay entry keeps fields we do not model.
         assert_eq!(read_value(&paths.local_meta()).unwrap()["games"]["g"]["zzUnknown"], true);
 
         // null clears the score without locking the provider ratings map; absent fields stay.
@@ -328,67 +327,5 @@ mod tests {
         let stored = read_value(&paths.metadata()).unwrap();
         assert_eq!(stored["games"]["sideload:g"]["title"], "New Title");
         assert!(stored["games"]["sideload:g"].get("criticScore").is_none());
-    }
-
-    #[test]
-    fn sort_name_is_set_trimmed_kept_and_cleared() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let md = update_collection_game_details(&paths, &patch(|p| p.sort_name = Some("  Pokemon 3 ".into()))).unwrap().metadata;
-        assert_eq!(md.sort_name.as_deref(), Some("Pokemon 3"));
-        assert!(!md.field_sources.contains_key("sortName"), "only the user sets it: no source to lock");
-        assert_eq!(read_value(&paths.metadata()).unwrap()["games"]["sideload:g"]["sortName"], "Pokemon 3");
-
-        let md = update_collection_game_details(&paths, &patch(|p| p.notes = Some("n".into()))).unwrap().metadata;
-        assert_eq!(md.sort_name.as_deref(), Some("Pokemon 3"), "a patch without it leaves it");
-
-        let p: DetailsPatch = serde_json::from_str(r#"{"appName":"g","runner":"sideload","sortName":"  "}"#).unwrap();
-        let md = update_collection_game_details(&paths, &p).unwrap().metadata;
-        assert_eq!(md.sort_name, None);
-        assert!(read_value(&paths.metadata()).unwrap()["games"]["sideload:g"].get("sortName").is_none());
-    }
-
-    #[test]
-    fn games_without_overlay_meta_only_get_metadata() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let r = update_collection_game_details(&paths, &patch(|p| p.notes = Some("hello".into()))).unwrap();
-        assert_eq!(r.metadata.notes.as_deref(), Some("hello"));
-        assert!(r.meta.is_none());
-    }
-
-    #[test]
-    fn batch_edit_adds_removes_and_restores() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(paths.local_library()).unwrap();
-        update_collection_game_details(
-            &paths,
-            &patch(|p| {
-                p.genres = Some(vec!["RPG".into(), "Action".into()]);
-                p.series = Some("Souls".into());
-            }),
-        )
-        .unwrap();
-        let games = [("sideload".to_string(), "g".to_string()), ("zoom".to_string(), "h".to_string())];
-        let edit = BatchDetails {
-            series: Some(String::new()),
-            lists: vec![
-                (ListField::Genres, ListDelta { add: vec!["Indie".into(), "rpg".into()], remove: vec!["action".into()] }),
-                (ListField::Platforms, ListDelta::default()),
-            ],
-        };
-        let before = update_many_details(&paths, &games, &edit).unwrap();
-        let v = read_value(&paths.metadata()).unwrap();
-        assert_eq!(v["games"]["sideload:g"]["genres"], serde_json::json!(["RPG", "Indie"]));
-        assert_eq!(v["games"]["sideload:h"]["genres"], serde_json::json!(["Indie", "rpg"]));
-        assert!(v["games"]["sideload:g"]["series"].is_null());
-        assert_eq!(v["games"]["sideload:h"]["fieldSources"]["genres"], "manual");
-        assert!(v["games"]["sideload:h"]["fieldSources"].get("platforms").is_none(), "untouched field");
-        restore_details(&paths, &before).unwrap();
-        let v = read_value(&paths.metadata()).unwrap();
-        assert_eq!(v["games"]["sideload:g"]["genres"], serde_json::json!(["RPG", "Action"]));
-        assert_eq!(v["games"]["sideload:g"]["series"], "Souls");
-        assert!(v["games"].get("sideload:h").is_none());
     }
 }

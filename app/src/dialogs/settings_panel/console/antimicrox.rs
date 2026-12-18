@@ -1,6 +1,3 @@
-//! "AntiMicroX profiles" in console mode: one row per player (A picks
-//! another profile), then add and remove, like the desktop section.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -13,7 +10,6 @@ use crate::dialogs::settings_panel::companions::file_name;
 use crate::dialogs::settings_panel::SettingsPanel;
 use crate::icons::Icon;
 
-/// The files the console browser offers.
 fn profile_exts() -> Vec<String> {
     vec!["amgp".into()]
 }

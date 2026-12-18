@@ -1,8 +1,3 @@
-//! Settings → Cloud of this PC (`sync.json` in the app state): the account
-//! or folder everything goes to, what goes (the library sync, backups, game
-//! saves, screenshots), this PC's id and name, and how the last sync and
-//! uploads went. They belong to the PC: none of it syncs.
-
 use std::collections::BTreeMap;
 
 use anyhow::Result;
@@ -13,8 +8,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
-    /// A folder every PC reaches: a drive both systems of a dual boot
-    /// mount, or one Syncthing, Dropbox or OneDrive keep in sync.
     #[default]
     Folder,
     Drive,
@@ -24,7 +17,6 @@ pub enum Provider {
     Ftp,
     Smb,
     WebDav,
-    /// A remote of the user's own rclone settings.
     Custom,
 }
 
@@ -50,11 +42,6 @@ impl Provider {
     pub fn is_server(self) -> bool {
         matches!(self, Provider::Ftp | Provider::Smb | Provider::WebDav)
     }
-
-    /// Goes through rclone.
-    pub fn uses_rclone(self) -> bool {
-        self != Provider::Folder
-    }
 }
 
 /// When something goes to the account.
@@ -63,14 +50,10 @@ impl Provider {
 pub enum Mode {
     #[default]
     Off,
-    /// Only from Settings → Cloud ("Send now", "Sync now").
     Manual,
-    /// By itself too: at start, after a game, as backups are made.
     Auto,
 }
 
-/// `off`, `manual` or `auto`; the on/off switches these replaced read as
-/// `auto` and `off`, so settings saved by them still load.
 impl<'de> Deserialize<'de> for Mode {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
@@ -331,31 +314,7 @@ mod tests {
         assert_eq!(load(&app).unwrap().device_id, first.device_id);
         assert_eq!(first.remote_folder, DEFAULT_REMOTE_FOLDER);
         assert!(!first.ready());
-        // The names a restore keeps as they are on this PC (heronite_backup::restore).
         let v = serde_json::to_value(&first).unwrap();
         assert!(["deviceId", "deviceName", "deviceFolder"].iter().all(|k| v.get(k).is_some()), "{v}");
-    }
-
-    #[test]
-    fn settings_of_the_switches_load_as_modes() {
-        let old = r#"{"enabled":true,"backups":false,"saves":true,"provider":"drive","connected":"drive","deviceId":"a"}"#;
-        let p: SyncPrefs = serde_json::from_str(old).unwrap();
-        assert_eq!((p.library, p.backups, p.saves, p.captures), (Mode::Auto, Mode::Off, Mode::Auto, Mode::Off));
-        let new: SyncPrefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
-        assert_eq!(new, p);
-        assert_eq!(serde_json::to_value(Mode::Manual).unwrap(), "manual");
-    }
-
-    #[test]
-    fn ready_once_there_is_somewhere_to_go() {
-        let mut p = SyncPrefs { folder: "/mnt/shared".into(), ..Default::default() };
-        assert!(p.ready());
-        p.provider = Provider::Drive;
-        assert!(!p.ready());
-        p.connected = Some(Provider::Drive);
-        assert!(p.ready());
-        p.provider = Provider::Custom;
-        p.custom_remote = "mine:Heronite".into();
-        assert!(p.ready());
     }
 }

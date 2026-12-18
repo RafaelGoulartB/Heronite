@@ -1,10 +1,3 @@
-//! The real Comet beside a stand-in GOG game (`sleep`): started before it,
-//! listening on GOG Galaxy's port, stopped with Ctrl+C after it, its log
-//! written without the tokens. Built only with `--features manual-tests` and
-//! ignored by default (downloads Comet, about 15 MB, and needs the port free):
-//!   cargo test -p heronite-launch --features manual-tests --test real_comet -- --ignored --nocapture
-
-// `sleep` plays the game.
 #![cfg(unix)]
 
 use std::sync::mpsc::channel;
@@ -70,7 +63,6 @@ fn the_real_comet_serves_the_game_and_stops_after_it() {
             break;
         }
     }
-    // Ctrl+C: it shuts down (and would upload) well before being ended.
     wait_for("Comet to stop", 10, || !port_taken());
     let log = std::fs::read_to_string(paths.logs_dir().join("runners/comet.log")).unwrap();
     println!("{log}");

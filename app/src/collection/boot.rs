@@ -1,20 +1,3 @@
-//! The extensions' full-window layer: an `overlay` surface drawn over
-//! everything ([`CollectionView::show_ext_overlay`]), and the boot moment.
-//!
-//! At the first window of a run, the moments due at boot are looked for
-//! before anything is drawn (`heronite_ext::moments::boot_moments`: a few
-//! small files). When one is, the window draws black from its very first
-//! frame ([`CollectionView::boot_cover_active`]) and the extension's surface
-//! is asked for; its overlay is the first thing seen, and the app shows when
-//! it closes (its video ended, or the user pressed a key, clicked or pressed
-//! a controller button). An extension that does not load, answers nothing,
-//! or takes longer than [`FIRST_FRAME_WAIT`] never holds the app back.
-//! Without such an extension nothing here runs and the app opens as before.
-//!
-//! Entering console mode while the app runs is a moment too
-//! (`console_enter`): the window goes black at once and the extension's
-//! overlay follows, the same way.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -30,8 +13,6 @@ use crate::ui::hui::HuiSurfaceView;
 /// The longest the window stays black waiting for the boot moment's frame.
 const FIRST_FRAME_WAIT: Duration = Duration::from_millis(3500);
 
-/// Whether this run looked for its boot moment already (a window reopened
-/// from the tray does not play it again).
 static LOOKED: AtomicBool = AtomicBool::new(false);
 
 /// The black window of a boot moment, until its overlay closes.
@@ -41,8 +22,6 @@ pub(super) struct BootCover {
 }
 
 impl CollectionView {
-    /// Looks for a boot moment (once a run) and, when one is due, covers the
-    /// window and asks for its surface.
     pub(super) fn start_boot_moment(&mut self, cx: &mut Context<Self>) {
         if LOOKED.swap(true, Ordering::SeqCst) {
             return;
@@ -51,7 +30,6 @@ impl CollectionView {
     }
 
     /// Console mode was entered while the app shows: its moment, if one is due.
-    /// At startup (nothing drawn yet) the boot moment is the one.
     pub(super) fn start_console_enter_moment(&mut self, cx: &mut Context<Self>) {
         if !self.first_frame_logged || self.boot_cover.is_some() || self.ext_overlay.is_some() {
             return;
@@ -126,8 +104,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Tells the start guard whether the intro covering the window can be
-    /// dismissed (its latest frame says; called again as frames come).
     pub(super) fn note_boot_intro(&self, cx: &App) {
         let (Some(cover), Some(view)) = (self.boot_cover.as_ref(), self.ext_overlay.as_ref()) else { return };
         if !cover.shown {
@@ -145,8 +121,7 @@ impl CollectionView {
         crate::system::start_guard::boot_intro_dismissible(dismissible);
     }
 
-    /// The overlay `surface_id` closed: the app shows again. `false` when
-    /// it is not the one shown.
+    /// The overlay `surface_id` closed: the app shows again.
     pub(super) fn close_ext_overlay(&mut self, surface_id: ActiveSurfaceId, cx: &mut Context<Self>) -> bool {
         if !self.ext_overlay.as_ref().is_some_and(|v| v.read(cx).surface_id() == surface_id) {
             return false;
@@ -158,8 +133,6 @@ impl CollectionView {
         true
     }
 
-    /// A key, click or controller button while an overlay shows: it is
-    /// dismissed when it may be. `true` when an overlay took the press.
     pub(super) fn dismiss_ext_overlay(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(view) = self.ext_overlay.clone() else { return self.boot_cover_active() };
         view.update(cx, |v, cx| {
@@ -181,8 +154,6 @@ impl CollectionView {
         }
     }
 
-    /// The window while a boot moment is due: black, with its overlay once
-    /// it has a frame. Keys reach the Collection (they dismiss the overlay).
     pub(super) fn render_boot_cover(&mut self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("collection")

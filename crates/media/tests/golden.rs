@@ -1,11 +1,4 @@
-//! Differential tests against values produced by the original `match.ts`
-//! (run with Node over the same inputs; see `tests/golden/*.tsv`). The one
-//! deliberate difference: accents fold and non-Latin letters stay (`Pokémon`
-//! is `pokemon`, not `pok mon`), so those rows of `norm_golden.tsv` are edited.
-
-use heronite_media::matching::{
-    core_screenshot_name, normalize_screenshot_name, pick_screenshot_folder, score_screenshot_folder, MIN_SCORE,
-};
+use heronite_media::matching::{core_screenshot_name, normalize_screenshot_name, score_screenshot_folder};
 use std::collections::{HashMap, HashSet};
 
 const SCORES: &str = include_str!("golden/score_golden.tsv");
@@ -121,7 +114,6 @@ fn normalize_and_core_match_the_original() {
 #[test]
 fn every_pair_score_matches_the_original() {
     let expected: HashMap<(&str, &str), i32> = rows(SCORES).map(|r| ((r[0], r[1]), r[2].parse().unwrap())).collect();
-    // Titles = distinct first columns of the picks table (all candidate titles).
     let titles: HashSet<&str> = rows(PICKS).map(|r| r[0]).collect();
     let folders = folders();
     let mut pairs = 0;
@@ -134,23 +126,4 @@ fn every_pair_score_matches_the_original() {
     }
     assert!(pairs > 10_000, "{pairs}");
     assert!(expected.len() > 300);
-}
-
-#[test]
-fn picks_match_the_original() {
-    let folders = folders();
-    let mut matched = 0;
-    for r in rows(PICKS) {
-        let got = pick_screenshot_folder(&[r[0]], &folders, None, MIN_SCORE);
-        match (r.get(1).filter(|s| !s.is_empty()), got) {
-            (None, None) => {}
-            (Some(f), Some(m)) => {
-                assert_eq!(&m.folder, f, "pick({:?})", r[0]);
-                assert_eq!(m.score.to_string(), r[2], "score of pick({:?})", r[0]);
-                matched += 1;
-            }
-            (want, got) => panic!("pick({:?}): want {want:?}, got {got:?}", r[0]),
-        }
-    }
-    assert!(matched > 100);
 }

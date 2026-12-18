@@ -34,8 +34,8 @@ pub fn pick_rom_path(meta: &LocalGameMeta, extra_args: &[String], probe: &dyn Pr
     meta.roms.as_ref()?.iter().find(|r| probe.exists(&r.path)).map(|r| r.path.clone())
 }
 
-/// `emulatorExecutablePath`: `flatpak` for flatpak emulators, else the
-/// emulator's executable, else the game's remapped executable.
+/// `emulatorExecutablePath`: `flatpak` for flatpak emulators, else the emulator's executable, else
+/// the game's remapped executable.
 pub fn emulator_executable(ctx: &PlanContext, meta: &LocalGameMeta) -> Option<String> {
     let emulator = meta.emulator_id.as_deref().and_then(|id| ctx.emulators.get(id));
     if let Some(e) = emulator {
@@ -49,10 +49,8 @@ pub fn emulator_executable(ctx: &PlanContext, meta: &LocalGameMeta) -> Option<St
     meta.remapped_executable.clone().filter(|s| !s.is_empty())
 }
 
-/// The emulator on its own, without a game (the Emulators page's "Open"):
-/// `flatpak run <id>`, on Linux the Windows executable in the default Wine
-/// prefix, or the executable from its folder. `settings` are the global
-/// defaults.
+/// The emulator on its own, without a game (the Emulators page's "Open"): `flatpak run <id>`, on
+/// Linux the Windows executable in the default Wine prefix, or the executable from its folder.
 pub fn open_emulator_command(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings, e: &UserEmulator) -> Result<Command, String> {
     if e.launch_kind == "flatpak" {
         if cfg!(windows) {
@@ -70,10 +68,6 @@ pub fn open_emulator_command(ctx: &PlanContext, probe: &dyn Probe, settings: &Ga
     Ok(Command { program: e.executable.clone(), args: vec![], env: Env::new(), cwd: Some(e.folder()) })
 }
 
-/// Whether an emulator runs through Wine: one set up as a Windows program or
-/// an `.exe`, where Windows builds run through Wine (`crate::host`). Windows
-/// runs every emulator as it is (one set up for Wine comes from a Linux
-/// backup).
 fn runs_under_wine(wine_kind: bool, executable: &str) -> bool {
     (wine_kind || executable.to_lowercase().ends_with(".exe")) && run_mode(Os::Windows) == RunMode::Wine
 }

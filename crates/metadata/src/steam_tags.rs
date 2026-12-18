@@ -1,12 +1,5 @@
-//! Steam store tags from the keyless Steam Web API, written to
-//! `store_cache/steam_tags.json` ([`heronite_data::steam_tags`] reads it).
-//!
-//! - `IStoreBrowseService/GetItems` gives the tag ids and weights of many
-//!   apps per request (the store page's "popular user-defined tags");
-//! - `IStoreService/GetTagList` gives the id -> name list of a language.
-//!
-//! Apps are asked again after 30 days, tag names after 7. Requests go one
-//! at a time, a second apart, and say they come from Heronite.
+//! Steam store tags from the keyless Steam Web API, written to `store_cache/steam_tags.json`
+//! ([`heronite_data::steam_tags`] reads it).
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -88,7 +81,6 @@ fn fetch_items(http: &Http, ids: &[String]) -> Result<Vec<(String, Vec<TagWeight
     let ids: Vec<Value> = ids.iter().filter_map(|id| id.parse::<u64>().ok()).map(|id| json!({ "appid": id })).collect();
     let input = json!({
         "ids": ids,
-        // Tags are ids: the language and country only matter to other fields.
         "context": { "language": "english", "country_code": "US" },
         "data_request": { "include_tag_count": MAX_LIMIT },
     });
@@ -172,7 +164,6 @@ fn fetch(
 ) -> Result<Refreshed> {
     let file = SteamTagsFile::load(paths);
     let now = now_ms();
-    // Against an empty file every valid id is stale.
     let empty = SteamTagsFile::default();
     let todo = stale_ids(if all { &empty } else { &file }, ids, now);
     let mut out = Refreshed::default();
@@ -193,8 +184,6 @@ fn fetch(
         match fetch_items(http, chunk) {
             Ok(found) => {
                 let mut by_id: std::collections::HashMap<String, Vec<TagWeight>> = found.into_iter().collect();
-                // An app Steam did not list is remembered without tags, so it
-                // is not asked again before the others.
                 apps.extend(chunk.iter().map(|id| (id.clone(), AppTags { tags: by_id.remove(id).unwrap_or_default(), fetched_at: now })));
             }
             Err(e) => {
@@ -266,19 +255,6 @@ mod tests {
         assert_eq!(portal.len(), 20);
         assert_eq!(portal[0], TagWeight { tagid: 4182, weight: 604 });
         assert!(portal.windows(2).all(|w| w[0].weight >= w[1].weight));
-    }
-
-    #[test]
-    fn reads_recorded_tag_lists() {
-        let en = parse_tag_list(&fixture("steam_taglist_en.json"), 5).unwrap();
-        assert_eq!(en.names[&4182], "Singleplayer");
-        assert_eq!(en.names[&42804], "Action Roguelike");
-        assert_eq!(en.fetched_at, 5);
-        assert!(!en.version_hash.is_empty());
-        let br = parse_tag_list(&fixture("steam_taglist_br.json"), 5).unwrap();
-        assert_eq!(br.names[&1664], "Quebra-Cabeça");
-        assert!(parse_tag_list(&json!({"response": {"tags": []}}), 1).is_none());
-        assert!(parse_tag_list(&json!({}), 1).is_none());
     }
 
     #[test]

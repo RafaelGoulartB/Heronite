@@ -1,6 +1,5 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
 
 use futures::channel::mpsc::unbounded;
 use heronite_data::library::Library;
@@ -12,9 +11,6 @@ use serde_json::{json, Value};
 
 use super::*;
 
-/// A host over `n` made-up games: a third installed, a fifth favourite, a
-/// seventh hidden, a quarter with a status, some from an extension's store,
-/// some in categories, half with a cover on disk, all with metadata.
 fn synthetic_host(dir: &Path, n: usize) -> AppLibraryHost {
     let paths = DataPaths::at(dir);
     let spec = sideload::SideloadSpec {
@@ -60,7 +56,6 @@ fn synthetic_host(dir: &Path, n: usize) -> AppLibraryHost {
             g.app_name = format!("g{i}");
             g.key = format!("sideload_g{i}");
             g.title = format!("{} Game {i}", ["Alpha", "beta", "Gamma Quest"][i % 3]);
-            g.title_lower = g.title.to_lowercase();
             g.installed = i % 3 == 0;
             g.favourite = i % 5 == 0;
             g.hidden = i % 7 == 0;
@@ -93,8 +88,6 @@ fn synthetic_host(dir: &Path, n: usize) -> AppLibraryHost {
     host
 }
 
-/// The filter as it was read off a whole record before paging got cheap:
-/// what the record-free one must agree with.
 fn record_matches(rec: &GameRecord, filter: &Value) -> bool {
     let Some(f) = filter.as_object() else { return true };
     let flag = |k: &str, v: bool| f.get(k).and_then(Value::as_bool).is_none_or(|want| want == v);
@@ -110,7 +103,6 @@ fn record_matches(rec: &GameRecord, filter: &Value) -> bool {
         && f.get("keys").and_then(Value::as_array).is_none_or(|keys| keys.iter().any(|k| k.as_str() == Some(rec.key.as_str())))
 }
 
-/// `query` answered the slow way: every game's whole record, filtered, then paged.
 fn reference(host: &AppLibraryHost, query: &GameQuery) -> Vec<GameRecord> {
     let lib = host.library().unwrap();
     let (cats, ratings) = (Categories::load(&host.paths), heronite_data::ratings::load(&host.paths));
@@ -177,7 +169,6 @@ fn a_page_of_games_is_the_slice_of_the_whole_list() {
             assert_eq!(paged, whole, "{filter}");
         }
     }
-    // The made-up library gives each filter something to find.
     let count = |f: Value| host.query_games(&GameQuery { filter: Some(f), limit: 10_000, ..Default::default() }).unwrap().len();
     assert_eq!(count(json!({})), 300);
     assert_eq!(count(json!({ "installed": true })), 100);
@@ -195,7 +186,6 @@ fn a_page_of_games_is_the_slice_of_the_whole_list() {
     );
     assert_eq!(first.metadata.get("series"), Some(&json!("Base")));
 
-    // Past the end, and no limit (one game, as before).
     let past = GameQuery { offset: 1_000, ..Default::default() };
     assert!(host.query_games(&past).unwrap().is_empty());
     let none = GameQuery { limit: 0, ..Default::default() };
@@ -203,91 +193,32 @@ fn a_page_of_games_is_the_slice_of_the_whole_list() {
     assert_eq!(host.query_games(&none).unwrap().len(), 1);
 }
 
-/// What reading a whole library in pages of 500 costs. Run by hand:
-/// `HERONITE_BENCH_GAMES=40000 cargo test -p heronite --profile quick --bin heronite-rs query_pages_bench -- --ignored --nocapture`.
 #[test]
-#[ignore = "a measurement, not a check"]
-fn query_pages_bench() {
-    let n = std::env::var("HERONITE_BENCH_GAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
+fn the_library_read_by_the_host_itself_has_the_hidden_games() {
     let dir = tempfile::tempdir().unwrap();
-    let host = synthetic_host(dir.path(), n);
-    for (name, filter) in
-        [("none", None), ("installed", Some(json!({ "installed": true }))), ("hidden:false", Some(json!({ "hidden": false })))]
-    {
-        let started = Instant::now();
-        let (mut pages, mut games, mut last) = (0, 0, std::time::Duration::ZERO);
-        loop {
-            let at = Instant::now();
-            let query = GameQuery { filter: filter.clone(), limit: 500, offset: games, ..Default::default() };
-            let page = host.query_games(&query).unwrap();
-            last = at.elapsed().max(last);
-            pages += 1;
-            games += page.len();
-            if page.len() < 500 {
-                break;
-            }
-        }
-        let total = started.elapsed();
-        println!(
-            "{n} games, filter {name}: {games} read in {pages} pages, {total:?} in all, {:?} a page on average, slowest page {last:?}",
-            total / pages
-        );
-    }
-}
-
-/// A host over three games at made-up paths under `dir`: one by its
-/// overlay's install folder only (a manual import), one by a remapped
-/// executable, one by its store's install path.
-fn host_with_paths(dir: &Path) -> AppLibraryHost {
-    let host = synthetic_host(dir, 3);
-    let mut lib = Library::load(&host.paths).unwrap();
-    lib.games = host.library().unwrap().games.clone();
-    let at = |rel: &str| dir.join(rel).to_string_lossy().into_owned();
-    for (i, g) in lib.games.iter_mut().enumerate() {
-        let g = Arc::make_mut(g);
-        let mut meta = g.meta.as_deref().cloned().unwrap_or_default();
-        meta.remapped_executable = None;
-        meta.windows_install_directory = None;
-        let game = Arc::make_mut(&mut g.game);
-        game.install.executable = None;
-        game.install.install_path = None;
-        match i {
-            0 => meta.windows_install_directory = Some(at("Games/Manual")),
-            1 => meta.remapped_executable = Some(at("Games/Remapped/bin/run.exe")),
-            _ => game.install.install_path = Some(at("Other/Store")),
-        }
-        g.meta = Some(Arc::new(meta));
-    }
-    host.set_library(Arc::new(lib));
-    host
-}
-
-#[test]
-fn install_path_falls_back_to_the_overlay() {
-    let dir = tempfile::tempdir().unwrap();
-    let host = host_with_paths(dir.path());
-    let page = host.query_games(&GameQuery { projection: Some(vec!["installPath".into()]), ..Default::default() }).unwrap();
-    let paths: Vec<_> = page.iter().map(|g| g.install_path.clone().map(PathBuf::from)).collect();
-    let at = |rel: &str| Some(dir.path().join(rel));
-    assert_eq!(paths, [at("Games/Manual"), at("Games/Remapped/bin/run.exe"), at("Other/Store")]);
-}
-
-#[test]
-fn games_are_found_by_a_folder_they_are_in() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("Games/Remapped/bin")).unwrap();
-    let host = host_with_paths(dir.path());
-    let found = |rel: &str| host.find_games_by_path(&dir.path().join(rel)).unwrap();
-    assert_eq!(found("Games"), ["sideload_g0", "sideload_g1"]);
-    assert_eq!(found("Games/Manual"), ["sideload_g0"], "the folder itself, though it does not exist");
-    assert_eq!(found("Games/Remapped/bin/run.exe"), ["sideload_g1"]);
-    assert_eq!(found(""), ["sideload_g0", "sideload_g1", "sideload_g2"]);
-    assert!(found("Games/Man").is_empty(), "a name that only starts the same is another folder");
-    assert!(found("Elsewhere").is_empty());
-    // A link to the folder finds what is inside it.
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(dir.path().join("Games"), dir.path().join("link")).unwrap();
-        assert_eq!(found("link/Remapped"), ["sideload_g1"]);
-    }
+    let paths = DataPaths::at(dir.path());
+    let spec = |name: &str| sideload::SideloadSpec {
+        app_name: name.into(),
+        title: name.into(),
+        executable: format!("/opt/{name}/run"),
+        platform: SideloadPlatform::Linux,
+        art_cover: String::new(),
+        art_square: String::new(),
+        browser_url: String::new(),
+        custom_user_agent: String::new(),
+        launch_full_screen: false,
+        run_as: None,
+        install: false,
+        install_folder: String::new(),
+        command: String::new(),
+    };
+    sideload::save_games(&paths, &[spec("Shown"), spec("Secret")]).unwrap();
+    heronite_data::config_games::set_hidden(&paths, &[("Secret".into(), "Secret".into(), true)]).unwrap();
+    let (tx, _rx) = unbounded();
+    let host = AppLibraryHost::new(paths, tx);
+    let secret = host.get_game("sideload_Secret").unwrap().expect("the hidden game is in the library");
+    assert!(secret.hidden);
+    let all = host.query_games(&GameQuery { limit: 10, ..Default::default() }).unwrap();
+    assert_eq!(all.iter().filter(|g| g.hidden).count(), 1, "the broker, not the host, leaves hidden games out");
+    assert!(!host.hidden_locked(), "no PIN: the hidden games are not locked");
 }

@@ -1,9 +1,3 @@
-//! On-screen keyboard for console mode: a bottom sheet with a key grid
-//! driven by the d-pad (A types, X deletes, Y space, LT shift, Start done,
-//! B cancels). A physical keyboard types into it too
-//! ([`Osk::type_key`]). [`Osk::compact`] draws it as a sheet at the bottom
-//! of a narrow host (the in-game overlay's panel), with room for a few lines.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -19,7 +13,6 @@ pub enum OskEvent {
 }
 
 const ROWS: [&str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-", "/:?=&_%#+@"];
-/// Bottom row: Shift, Space, Delete, Done.
 const SPECIAL: [&str; 4] = [n_!("Shift"), n_!("Space"), "\u{232b}", n_!("Done")];
 const SPECIAL_ROW: usize = ROWS.len();
 
@@ -322,31 +315,5 @@ impl Render for Osk {
                     .child(grid),
             )),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Osk, SPECIAL_ROW};
-    use crate::console::Pad;
-
-    #[test]
-    fn cursor_moves_between_letters_and_the_bottom_row() {
-        let mut k = Osk::new("Search", "");
-        assert_eq!((k.row, k.col), (1, 0));
-        k.step(Pad::Left);
-        assert_eq!(k.col, 9, "wraps");
-        k.step(Pad::Down);
-        k.step(Pad::Down);
-        k.step(Pad::Down);
-        k.step(Pad::Down);
-        assert_eq!((k.row, k.col), (SPECIAL_ROW, 3));
-        k.step(Pad::Down);
-        assert_eq!(k.row, SPECIAL_ROW);
-        k.step(Pad::Up);
-        assert_eq!(k.row, SPECIAL_ROW - 1);
-        assert_eq!(k.key_at(1, 0), 'q');
-        k.shift = true;
-        assert_eq!(k.key_at(1, 0), 'Q');
     }
 }

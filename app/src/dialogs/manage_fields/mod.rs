@@ -1,10 +1,3 @@
-//! `ManageFieldsDialog`: the library fields manager. Lists the genres,
-//! companies, series, themes, features and platforms of the Collection with
-//! their games, suggests names that look like one, and renames, merges or
-//! removes them (`heronite_data::field_names`).
-//! The changes are remembered for metadata downloaded later; "Remembered
-//! changes" lists them and forgets one.
-
 mod actions;
 mod render;
 
@@ -27,28 +20,22 @@ use crate::ui::fields::new_input;
 pub struct NamesChanged {
     pub field: Field,
     pub from: Vec<String>,
-    /// `None` = removed.
     pub to: Option<String>,
 }
 
-/// The names of one field and the groups that look like one name.
 #[derive(Default)]
 struct FieldData {
     values: Vec<FieldValue>,
-    /// Indexes into `values`, most used first.
     similar: Vec<Vec<usize>>,
 }
 
-/// Everything the dialog shows, read off the UI thread.
 #[derive(Default)]
 struct Overview {
-    /// In [`FIELDS`] order.
     fields: Vec<FieldData>,
     rules: Vec<Rule>,
 }
 
 impl Overview {
-    /// Reads the library (hidden games too) and `names.json`.
     fn load(paths: &DataPaths) -> anyhow::Result<Self> {
         let lib = Library::load_with(paths, true)?;
         let names = NamesFile::load(paths)?;
@@ -69,7 +56,6 @@ impl Overview {
     }
 }
 
-/// What the body shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pane {
     Names,
@@ -82,17 +68,11 @@ pub struct ManageFieldsDialog {
     pane: Pane,
     data: Option<Arc<Overview>>,
     search: Entity<InputState>,
-    /// Keys of the selected names of `field`, in the order they were picked.
     selected: Vec<String>,
-    /// Name of a merge of the selected names.
     merge_name: Entity<InputState>,
-    /// The name being renamed (key) and its input.
     renaming: Option<(String, Entity<InputState>)>,
-    /// Keys whose removal waits for a confirmation.
     confirm_remove: Option<Vec<String>>,
-    /// Every suggestion is listed, not only the first ones.
     all_similar: bool,
-    /// The body's scroll, for its scrollbar.
     scroll: ScrollHandle,
     busy: bool,
     notice: Option<SharedString>,
@@ -148,9 +128,6 @@ impl ManageFieldsDialog {
         this
     }
 
-    /// `HERONITE_DEBUG_FIELDS=select:<name>,<name>|search:<text>|rules|similar`
-    /// opens the dialog with names selected or a search typed (`_` for
-    /// spaces), on the remembered changes, or with every suggestion listed.
     fn debug_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(value) = crate::env::value("HERONITE_DEBUG_FIELDS") else { return };
         match value.split_once(':') {
@@ -230,7 +207,6 @@ impl ManageFieldsDialog {
         cx.notify();
     }
 
-    /// The merge keeps the most used of the selected names by default.
     fn sync_merge_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let best = self.selected.iter().filter_map(|k| self.value(k)).max_by_key(|v| v.games).map(|v| v.name.clone());
         if let Some(name) = best {

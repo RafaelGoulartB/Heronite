@@ -1,7 +1,3 @@
-//! Settings → Appearance → Theme (dark, light or the desktop's style) and
-//! the solid panels' colour of each theme, with their console rows and
-//! command palette entries.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{is_light_colour, own_panel, Appearance, InterfaceMode, Rgb, SolidTint, Theme};
@@ -24,9 +20,6 @@ pub(super) fn theme_items() -> [(Theme, &'static str); 4] {
     ]
 }
 
-/// A small window in the colours of `scheme`, with the current accent and
-/// solid colour (and the desktop theme in use, or the one a
-/// [`theme::drawn_as_theme`] around it forces).
 pub(crate) fn window_picture(scheme: Scheme) -> Div {
     theme::drawn_as(scheme, || {
         let bar = |top: f32, w: f32, a: f32| {
@@ -127,13 +120,8 @@ pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Any
         .into_any_element()
 }
 
-/// Solid's colour: a dot per tint, the dark ones above the light ones,
-/// then the desktop's window colour (while it has one) and a dot that opens
-/// a colour picker for one of your own. A light colour turns the theme
-/// light and a dark one dark; with System each side keeps its own.
 pub(super) fn tint_rows(a: &State, cx: &mut Context<SettingsPage>) -> Vec<AnyElement> {
     let ui = a.ui;
-    // The custom theme's panels are its own Panels colour.
     if ui.theme == Theme::Custom {
         return Vec::new();
     }

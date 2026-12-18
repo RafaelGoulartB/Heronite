@@ -1,9 +1,3 @@
-//! The desktop look of Settings → Storage: a bar per disk, the "Free up
-//! space" card, the games as a treemap of their art over a list, then a
-//! list per kind of thing (prefixes, Proton, Steam leftovers, caches,
-//! leftover folders; on Windows store tools, caches, leftover folders and old
-//! downloads), each row with a bar of its size.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::maintenance::human_size;
@@ -23,13 +17,10 @@ use crate::theme;
 use crate::ui::controls::{action_button, button_sm, caption, card_box, mini_checkbox, tabs, ButtonKind};
 use crate::ui::icon;
 
-/// Widest the section's column gets (the treemap wants the room).
 pub(in crate::pages::settings) const MAX_W: f32 = 1080.;
 
-/// Rows a list shows before "Show all".
 const ROWS: usize = 6;
 
-/// Games with a tile of their own; the rest share one.
 const TILES: usize = 12;
 
 fn hover(h: Hover, cx: &mut Context<SettingsPage>) -> impl Fn(&bool, &mut Window, &mut App) + 'static + use<> {
@@ -101,7 +92,6 @@ fn overview(st: &State, cx: &mut Context<SettingsPage>) -> Div {
     let Some(inv) = st.inv.as_ref() else { return div() };
     let mut card = card_box().py(px(14.)).gap(px(16.));
     let mut order: Vec<usize> = (0..inv.disks.len()).collect();
-    // The disk holding most of the games first.
     order.sort_by_key(|i| std::cmp::Reverse(st.items().filter(|it| it.disk == Some(*i)).filter_map(|it| st.own(it)).sum::<u64>()));
     for i in order {
         let disk = &inv.disks[i];
@@ -264,7 +254,6 @@ fn free_up(st: &State, cx: &mut Context<SettingsPage>) -> AnyElement {
         ))
         .child(button);
 
-    // How the total splits, in the choices' colours.
     let split = div().flex().w_full().h(px(8.)).rounded(px(4.)).overflow_hidden().bg(theme::chart_empty()).children(
         parts.iter().filter(|(_, _, b)| *b > 0).map(|(s, _, b)| {
             let on = st.sweeps.contains(s);
@@ -291,7 +280,6 @@ fn free_up(st: &State, cx: &mut Context<SettingsPage>) -> AnyElement {
             .cursor_pointer()
             .hover(|d| d.bg(theme::ink_a(0.08)))
             .on_click(cx.listener(move |d, _, _, cx| {
-                // Not a click on the row: the choice stays as it is.
                 cx.stop_propagation();
                 let st = &mut d.storage;
                 if !st.open_sweeps.remove(&s) {
@@ -436,7 +424,6 @@ fn games(d: &mut SettingsPage, column: f32, window: &mut Window, cx: &mut Contex
     let st = &d.storage;
     match sort {
         GameSort::Size => games.sort_by_key(|i| std::cmp::Reverse(i.size.unwrap_or(0))),
-        // Least recently played first: what to uninstall.
         GameSort::Played => games.sort_by_key(|i| std::cmp::Reverse(days_since(i.last_played.as_deref()).unwrap_or(i64::MAX))),
     }
     let biggest = games.iter().filter_map(|i| i.size).max().unwrap_or(1).max(1);
@@ -448,12 +435,9 @@ fn games(d: &mut SettingsPage, column: f32, window: &mut Window, cx: &mut Contex
         let Kind::Game { key } = &item.kind else { continue };
         let days = days_since(item.last_played.as_deref());
         let old = stale(days);
-        let cover = d
-            .storage
-            .chains
-            .get(key.as_str())
-            .cloned()
-            .and_then(|chain| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &chain, 30., 40., scale));
+        let chain = d.storage.art.cover(key.as_str());
+        let cover =
+            (!chain.is_empty()).then(|| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &chain, 30., 40., scale)).flatten();
         let source = item.source.clone().map(|s| format!("{s} \u{b7} ")).unwrap_or_default();
         let content = div()
             .flex()
@@ -498,7 +482,6 @@ fn treemap(d: &mut SettingsPage, games: &[Item], width: f32, window: &mut Window
     let rest_bytes: u64 = rest.iter().filter_map(|i| i.size).sum();
     let mut values: Vec<f64> = own.iter().map(|i| i.size.unwrap_or(0) as f64).collect();
     if !rest.is_empty() {
-        // Big enough to read, however small the games.
         values.push((rest_bytes as f64).max(total as f64 * 0.04));
     }
     let tiles = squarify(&values, width, height);
@@ -535,8 +518,11 @@ fn treemap(d: &mut SettingsPage, games: &[Item], width: f32, window: &mut Window
             continue;
         };
         let Kind::Game { key } = &item.kind else { continue };
-        let chain = d.storage.stages.get(key.as_str()).filter(|c| !c.is_empty()).or_else(|| d.storage.chains.get(key.as_str())).cloned();
-        let art = chain.and_then(|c| d.storage.covers.as_mut()?.get_art(&format!("st-tile:{key}"), &c, w.max(1.), h.max(1.), scale));
+        let stage = d.storage.art.stage(key.as_str());
+        let chain = if !stage.is_empty() { stage } else { d.storage.art.cover(key.as_str()) };
+        let art = (!chain.is_empty())
+            .then(|| d.storage.covers.as_mut()?.get_art(&format!("st-tile:{key}"), &chain, w.max(1.), h.max(1.), scale))
+            .flatten();
         let on = hovered.as_ref().is_some_and(|h| h.id == item.id);
         let label = h >= 46. && w >= 76.;
         area = area.child(
@@ -639,8 +625,9 @@ fn leading(d: &mut SettingsPage, item: &Item, scale: f32) -> AnyElement {
     if !keys.is_empty() {
         let mut stack = div().relative().flex_none().w(px(32. + 10. * (keys.len() as f32 - 1.))).h(px(40.));
         for (i, key) in keys.iter().enumerate() {
-            let chain = d.storage.chains.get(key.as_str()).cloned();
-            let src = chain.and_then(|c| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &c, 30., 40., scale));
+            let chain = d.storage.art.cover(key.as_str());
+            let src =
+                (!chain.is_empty()).then(|| d.storage.covers.as_mut()?.get_chain(&format!("st:{key}"), &chain, 30., 40., scale)).flatten();
             stack = stack
                 .child(cover_box(src, 30., 40.).absolute().left(px(10. * i as f32)).top_0().border_1().border_color(theme::black_a(0.6)));
         }
@@ -708,7 +695,6 @@ fn trailing(d: &SettingsPage, item: &Item, cx: &mut Context<SettingsPage>) -> An
                 })
                 .into_any_element()
         }
-        // Keeps the columns lined up.
         _ => div().size(px(32.)).into_any_element(),
     };
     div().flex().items_center().gap(px(6.)).child(size).child(open_btn).child(remove_btn).into_any_element()

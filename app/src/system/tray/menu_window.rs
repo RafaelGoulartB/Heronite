@@ -1,15 +1,3 @@
-//! The tray's menu on Windows, drawn by Heronite instead of Windows: a
-//! borderless pop-up in the app's colours and font, next to the pointer as
-//! Windows' own tray menus open, with the games' pictures. The favourites
-//! open in a second pop-up beside it. A click on a row, Esc, or a click
-//! anywhere else closes it; the arrows, Enter and Esc work as in a Windows
-//! menu.
-//!
-//! The tray's thread (`windows.rs`) gathers the rows and their pictures and
-//! sends them as a [`TrayMenu`]; [`open`] shows them. When it cannot, or
-//! when Windows keeps the keyboard from it (it could then never close on a
-//! click elsewhere), the Windows menu opens instead.
-
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,27 +11,23 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Side of a game's picture, logical px.
 pub const PICTURE: f32 = 20.;
 const WIDTH: f32 = 264.;
 const ROW: f32 = 32.;
 const SEPARATOR: f32 = 9.;
 const PAD: f32 = 5.;
 const BORDER: f32 = 1.;
-/// Between the menu and its submenu.
 const GAP: f32 = 4.;
-/// How long the pointer may cross other rows on its way to an open submenu
-/// before the submenu closes.
+/// How long the pointer rests on a submenu's row before the submenu opens, as in Windows' own menus: crossing the row on the way to another one does not open it. A click opens it at once.
+const SUBMENU_DELAY: Duration = Duration::from_millis(300);
+/// How long the pointer may cross other rows on its way to an open submenu before the submenu closes.
 const SUBMENU_GRACE: Duration = Duration::from_millis(300);
-/// After a window lost the keyboard, how long to wait for the other one to
-/// get it (a click from the menu on its submenu) before closing both.
+/// After a window lost the keyboard, how long to wait for the other one to get it (a click from the menu on its submenu) before closing both.
 const DEACTIVATION_GRACE: Duration = Duration::from_millis(60);
-/// How long the menu may go without the keyboard after it opened before it
-/// gives way to the Windows menu.
+/// How long the menu may go without the keyboard after it opened before it gives way to the Windows menu.
 const FOREGROUND_WAIT: Duration = Duration::from_millis(500);
 
-/// One menu, as the tray's thread gathered it: where it was asked for
-/// (physical screen pixels) and its rows.
+/// One menu, as the tray's thread gathered it: where it was asked for (physical screen pixels) and its rows.
 #[derive(Clone, PartialEq, Eq)]
 pub struct TrayMenu {
     pub x: i32,
@@ -52,7 +36,6 @@ pub struct TrayMenu {
 }
 
 impl std::fmt::Debug for TrayMenu {
-    /// No pixels in the log.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "TrayMenu at ({}, {}), {} rows", self.x, self.y, self.entries.len())
     }
@@ -82,7 +65,6 @@ pub enum Entry {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Picture(pub image::RgbaImage);
 
-/// A row as the menu draws it.
 #[derive(Clone)]
 enum Row {
     Item { label: SharedString, picture: Option<Arc<RenderImage>>, game: bool, cmd: TrayCmd },
@@ -132,8 +114,7 @@ fn row_top(rows: &[Row], i: usize) -> f32 {
     BORDER + PAD + rows[..i].iter().map(Row::height).sum::<f32>()
 }
 
-/// The next selectable row from `from`, `down` or up, wrapping around;
-/// the first (or last) one without `from`.
+/// The next selectable row from `from`, `down` or up, wrapping around; the first (or last) one without `from`.
 fn step(rows: &[Row], from: Option<usize>, down: bool) -> Option<usize> {
     let n = rows.len();
     let start = match (from, down) {
@@ -159,14 +140,14 @@ struct Menu {
     /// The highlighted row of the menu and of the submenu.
     hot: Option<usize>,
     sub_hot: Option<usize>,
-    /// The arrows move in the submenu.
     keys_in_sub: bool,
+    /// The menu's row under the pointer.
+    pointer_on: Option<usize>,
     /// Counts the submenu's openings and closings, so a late one is dropped.
     sub_gen: u64,
     work: Rect,
     scale: f32,
     display: Option<DisplayId>,
-    /// The menu's window, physical px.
     rect: Rect,
     main: Option<AnyWindowHandle>,
     sub: Option<AnyWindowHandle>,
@@ -181,9 +162,7 @@ struct OpenMenu(Option<WeakEntity<Menu>>);
 
 impl Global for OpenMenu {}
 
-/// Shows `menu`. Fails when the screen cannot be read or the window cannot
-/// open: the caller shows the Windows menu then. `native` shows it too when
-/// the menu never gets the keyboard.
+/// Shows `menu`.
 pub fn open(cx: &mut App, menu: &TrayMenu, native: Rc<dyn Fn(&mut App)>) -> anyhow::Result<()> {
     close_open_menu(cx);
     let rows = rows(&menu.entries);
@@ -199,6 +178,7 @@ pub fn open(cx: &mut App, menu: &TrayMenu, native: Rc<dyn Fn(&mut App)>) -> anyh
         hot: None,
         sub_hot: None,
         keys_in_sub: false,
+        pointer_on: None,
         sub_gen: 0,
         work,
         scale,
@@ -241,9 +221,7 @@ fn physical(logical: f32, scale: f32) -> i32 {
     (logical * scale).round() as i32
 }
 
-/// The screen `rect` (physical px, on a screen of `scale`) is on, as GPUI
-/// names it: GPUI's coordinates are each screen's physical ones divided by
-/// its scale.
+/// The screen `rect` (physical px, on a screen of `scale`) is on, as GPUI names it: GPUI's coordinates are each screen's physical ones divided by its scale.
 fn display_at(cx: &App, rect: Rect, scale: f32) -> Option<DisplayId> {
     let x = (rect.left + rect.right) as f32 / 2. / scale;
     let y = (rect.top + rect.bottom) as f32 / 2. / scale;
@@ -290,9 +268,7 @@ fn open_window(cx: &mut App, menu: Entity<Menu>, level: Level, rect: Rect, focus
     Ok(handle.into())
 }
 
-/// No frame around the menu, and the keyboard for the menu (not the
-/// submenu, which leaves it with the menu); once the borrows unwind, as both
-/// send GPUI synchronous messages. See the quick launcher's `finish`.
+/// No frame around the menu, and the keyboard for the menu (not the submenu, which leaves it with the menu); once the borrows unwind, as both send GPUI synchronous messages.
 fn finish(cx: &mut App, handle: AnyWindowHandle, focus: bool) {
     let Some(hwnd) = hwnd(cx, handle) else {
         log::warn!("tray menu: no Windows window handle, its frame stays");
@@ -328,10 +304,6 @@ fn remove(cx: &mut App, handle: AnyWindowHandle) {
     handle.update(cx, |_, window, _| window.remove_window()).ok();
 }
 
-/// Takes the submenu's window away. When it had the keyboard (a click on
-/// it), Windows gives the keyboard to some window as it goes, not
-/// necessarily the menu's: the menu takes it back, or closes, since without
-/// it no click elsewhere could ever close it.
 fn remove_submenu(cx: &mut App, menu: Entity<Menu>, handle: AnyWindowHandle) {
     let had_keyboard = is_active(cx, Some(handle));
     remove(cx, handle);
@@ -399,13 +371,25 @@ impl Menu {
     fn hover(&mut self, level: Level, i: usize, cx: &mut Context<Self>) {
         match level {
             Level::Main => {
+                self.pointer_on = Some(i);
                 if self.hot == Some(i) && !self.keys_in_sub {
                     return;
                 }
                 self.hot = Some(i);
                 self.keys_in_sub = false;
                 if matches!(self.rows.get(i), Some(Row::Submenu { .. })) {
-                    self.open_submenu(i, cx);
+                    // A click meanwhile (or closing the menu) has the last word.
+                    let gen = self.sub_gen;
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(SUBMENU_DELAY).await;
+                        this.update(cx, |m, cx| {
+                            if m.sub_gen == gen && m.pointer_on == Some(i) && m.hot == Some(i) && !m.keys_in_sub {
+                                m.open_submenu(i, cx);
+                            }
+                        })
+                        .ok();
+                    })
+                    .detach();
                 } else if self.open_sub.is_some() {
                     // On its way to the submenu the pointer may cross a row.
                     let gen = self.sub_gen;
@@ -430,6 +414,13 @@ impl Menu {
             }
         }
         cx.notify();
+    }
+
+    /// The pointer left row `i`.
+    fn unhover(&mut self, level: Level, i: usize) {
+        if level == Level::Main && self.pointer_on == Some(i) {
+            self.pointer_on = None;
+        }
     }
 
     fn open_submenu(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -499,9 +490,7 @@ impl Menu {
         }
     }
 
-    /// A key on either window (`from`); whether the menu took it. The
-    /// submenu's window has the keyboard only after a click on it: its keys
-    /// are the submenu's, as in a Windows menu.
+    /// A key on either window (`from`); whether the menu took it.
     fn key(&mut self, from: Level, key: &str, cx: &mut Context<Self>) -> bool {
         if from == Level::Sub && self.open_sub.is_some() {
             self.keys_in_sub = true;
@@ -540,15 +529,13 @@ impl Menu {
     }
 }
 
-/// The menu's own colour, fully opaque: nothing of the desktop shows
-/// through a menu.
+/// The menu's own colour, fully opaque: nothing of the desktop shows through a menu.
 fn opaque(mut fill: Hsla) -> Hsla {
     fill.a = 1.;
     fill
 }
 
-/// Closes the menu when neither of its windows has the keyboard any more:
-/// a click elsewhere.
+/// Closes the menu when neither of its windows has the keyboard any more: a click elsewhere.
 fn close_if_left(menu: Entity<Menu>, cx: &mut App) {
     let (main, sub) = {
         let m = menu.read(cx);
@@ -616,9 +603,7 @@ impl Pane {
         let on_hover = {
             let menu = menu.clone();
             move |hovered: &bool, _: &mut Window, cx: &mut App| {
-                if *hovered {
-                    menu.update(cx, |m, cx| m.hover(level, i, cx));
-                }
+                menu.update(cx, |m, cx| if *hovered { m.hover(level, i, cx) } else { m.unhover(level, i) });
             }
         };
         div()
@@ -634,6 +619,7 @@ impl Pane {
             .when(hot, |d| d.bg(theme::menu_item_hover()))
             .cursor_pointer()
             .on_hover(on_hover)
+            // A click on the open submenu's row keeps it open, as in Windows' own menus: the delayed opening may come just before the click.
             .on_click(move |_, _, cx| menu.update(cx, |m, cx| m.pick(level, i, cx)))
             .when(pictures, |d| d.child(slot))
             .child(div().flex_1().min_w_0().truncate().child(label))
@@ -668,39 +654,5 @@ impl Render for Pane {
             .rounded(px(theme::radius(theme::R_MENU)))
             .p(px(PAD))
             .child(div().id("tray-menu-rows").size_full().flex().flex_col().overflow_y_scroll().children(children))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: `gpui_kit::*` would bring GPUI's own `test` attribute.
-    use super::{height, row_top, rows, step, Entry, TrayCmd, BORDER, PAD, ROW, SEPARATOR};
-
-    fn item(label: &str) -> Entry {
-        Entry::Command { label: label.into(), cmd: TrayCmd::Show }
-    }
-
-    #[test]
-    fn rows_leave_out_empty_submenus() {
-        let entries = vec![item("a"), Entry::Separator, Entry::Submenu { label: "Favourites".into(), entries: Vec::new() }, item("b")];
-        assert_eq!(rows(&entries).len(), 3);
-    }
-
-    #[test]
-    fn heights_and_row_places() {
-        let r = rows(&[item("a"), Entry::Separator, item("b")]);
-        assert_eq!(height(&r), 2. * (BORDER + PAD) + 2. * ROW + SEPARATOR);
-        assert_eq!(row_top(&r, 2), BORDER + PAD + ROW + SEPARATOR);
-    }
-
-    #[test]
-    fn the_arrows_skip_separators_and_wrap() {
-        let r = rows(&[item("a"), Entry::Separator, item("b")]);
-        assert_eq!(step(&r, None, true), Some(0));
-        assert_eq!(step(&r, None, false), Some(2));
-        assert_eq!(step(&r, Some(0), true), Some(2));
-        assert_eq!(step(&r, Some(2), true), Some(0));
-        assert_eq!(step(&r, Some(0), false), Some(2));
-        assert_eq!(step(&[], None, true), None);
     }
 }

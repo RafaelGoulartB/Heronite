@@ -1,8 +1,3 @@
-//! A global keyboard shortcut besides the screenshot one (the in-game
-//! overlay's), registered the same two ways: a temporary Hyprland bind that
-//! sends this process a signal, else the XDG GlobalShortcuts portal.
-//! Like the rest of the service, not exercised by the unit tests.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -14,7 +9,6 @@ use super::{hyprland, to_hyprland_binding, to_portal_trigger, HotkeySpec, Shortc
 #[derive(Default)]
 struct Shared {
     stopped: AtomicBool,
-    /// Keys of the Hyprland bind, once installed.
     hyprland: Mutex<Option<String>>,
     portal: Mutex<Option<PortalShortcut>>,
     signals: Mutex<Option<signal_hook::iterator::Handle>>,

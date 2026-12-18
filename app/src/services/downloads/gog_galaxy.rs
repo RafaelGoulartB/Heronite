@@ -1,8 +1,3 @@
-//! Games GOG Galaxy installed on this PC (Windows): shown as installed GOG
-//! games without downloading them again (`heronite_gog::galaxy`). Runs
-//! quietly after every GOG library refresh (so after logging in) and from the
-//! GOG page's button.
-
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 
@@ -14,8 +9,7 @@ impl Downloads {
         self.gog_galaxy_importing
     }
 
-    /// Looks for the games of the library GOG Galaxy installed and shows
-    /// them as installed (and takes off the ones Galaxy no longer has).
+    /// Looks for the games of the library GOG Galaxy installed and shows them as installed (and takes off the ones Galaxy no longer has).
     pub fn gog_import_galaxy(&mut self, cx: &mut Context<Self>) {
         if self.gog_galaxy_importing || !self.store(Store::Gog).account.logged_in {
             return;

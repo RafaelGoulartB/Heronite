@@ -1,9 +1,4 @@
-//! The games planned for the year's goal (Backlog tab). The slots the goal
-//! still asks for on the year's line take games you mean to beat next: a
-//! slot opens a picker (the queue, the games in progress, or any game by
-//! name) and the pick sits there as an outlined cover until it is beaten,
-//! when it becomes one of the year's beaten games. Plans live in
-//! `ui-state.json` ([`heronite_data::stats::StatsPrefs::plans`]), by game key.
+//! The games planned for the year's goal (Backlog tab).
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
@@ -18,10 +13,8 @@ use crate::ui::controls::{button_sm, close_button, ButtonKind};
 use crate::ui::fields::{input_box, new_input};
 use crate::ui::icon;
 
-/// Rows of each list of the picker.
 const PICK_MAX: usize = 40;
 
-/// The picker over the page: which year's slot it fills, and the search.
 pub(super) struct Planner {
     year: i32,
     slot: usize,
@@ -160,7 +153,7 @@ impl StatsPage {
             lists.push((tr!("Your queue").into(), queue));
             lists.push((tr!("In progress").into(), self.facts.with(&["playing", "on-going", "on-hold", "played"])));
         } else {
-            let found = (0..lib.games.len()).filter(|g| open(*g) && lib.games[*g].title_lower.contains(&text)).collect();
+            let found = (0..lib.games.len()).filter(|g| open(*g) && lib.games[*g].title_contains_lower(&text)).collect();
             lists.push((tr!("Results").into(), found));
         }
         let mut body = div().flex().flex_col().gap(px(18.));

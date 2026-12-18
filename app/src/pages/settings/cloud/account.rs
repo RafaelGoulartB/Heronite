@@ -1,6 +1,3 @@
-//! Settings → Cloud: where things go (the service, connecting it) and its
-//! advanced options (the folder in the account, a Google app of one's own).
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -168,8 +165,7 @@ fn render_account(d: &mut SettingsPage, p: &SyncPrefs, provider: Provider, cx: &
 }
 
 /// What few need to change: the folder in the account, and for Google
-/// Drive the Google app it signs in with. `None` for a shared folder or a
-/// remote of one's own (nothing to set there).
+/// Drive the Google app it signs in with.
 pub(super) fn render_advanced(d: &SettingsPage, p: &SyncPrefs) -> Option<Div> {
     if matches!(p.provider, Provider::Folder | Provider::Custom) {
         return None;
@@ -184,10 +180,7 @@ pub(super) fn render_advanced(d: &SettingsPage, p: &SyncPrefs) -> Option<Div> {
     Some(div().flex().flex_col().gap(px(16.)).child(folder).children(google))
 }
 
-/// Google Drive: the Google app it signs in with. Google limits the
-/// requests an app makes a minute; the one this build carries is shared by
-/// everyone using Heronite (rclone's, by everyone using rclone, when it
-/// carries none), and one of the user's own has the limit to itself.
+/// Google Drive: the Google app it signs in with.
 fn render_google_app(d: &SettingsPage, p: &SyncPrefs) -> Div {
     let about = if !p.google_client_id.trim().is_empty() {
         tr!("Google Drive signs in with your own Google app.")

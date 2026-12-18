@@ -1,19 +1,3 @@
-//! Backups of this app's data (Settings → Backups).
-//!
-//! * [`catalog`]: what each file is: a [`Part`] a backup holds (Collection,
-//!   settings, art, sign-ins) or something left out because it is downloaded
-//!   or rebuilt again (Wine builds, image caches, logs).
-//! * [`snapshot`]: incremental backups (hard links to the previous one),
-//!   their list and the retention.
-//! * [`run`]: the schedule and "Back up now", recorded in `settings.json`.
-//! * [`restore`]: putting a backup back. The files are checked first, what is
-//!   there now is backed up, and the copy happens at the next start, before
-//!   anything reads the data.
-//! * [`usage`]: the size of each part, for the settings page.
-//!
-//! Game saves are not here: Ludusavi backs them up (Settings → Saves).
-//! All functions block; the app runs them off the UI thread.
-
 pub mod catalog;
 pub mod manifest;
 pub mod restore;
@@ -34,14 +18,11 @@ pub enum Error {
     NoData,
     NotAFolder,
     FolderMissing,
-    /// A backup file is missing or not what the manifest says.
     Damaged(String),
-    /// Made by a newer version of the app.
     TooNew,
 }
 
 impl std::fmt::Display for Error {
-    /// English, as stored in `settings.json`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::InsideData => write!(f, "Backup folder cannot be inside the data folder"),
@@ -79,7 +60,6 @@ pub fn describe(e: &anyhow::Error) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    /// Backups and restores share one process-wide lock: tests that take it run one at a time.
     pub(crate) fn serial() -> std::sync::MutexGuard<'static, ()> {
         static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
         L.lock().unwrap_or_else(|e| e.into_inner())

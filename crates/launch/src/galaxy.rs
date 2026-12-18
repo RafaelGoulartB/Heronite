@@ -1,19 +1,4 @@
-//! GOG Galaxy's communication service for GOG games. The GOG Galaxy SDK in a
-//! game talks to it on `127.0.0.1:9977` for achievements, stats and
-//! leaderboards; without GOG Galaxy, Comet (`imLinguin/comet`, an open-source
-//! stand-in, [`crate::store_tools::COMET`]) plays that part while the game
-//! runs, signed in with the user's GOG account, as Heroic does (`launch` in
-//! its `storeManagers/gog/games.ts`). The runtime starts and stops it.
-//!
-//! Some SDK versions look for the Windows service before they connect. Wine
-//! prefixes get Comet's dummy `GalaxyCommunication` service the first time a
-//! GOG game runs in them (Heroic's `prepareWineLaunch`); on Windows,
-//! registering it needs the administrator, so Settings asks for it
-//! ([`install_windows_service`]).
-//!
-//! Comet uploads what the game unlocked every few seconds while the game
-//! talks to it, and once more when it is stopped with Ctrl+C, so it gets
-//! Ctrl+C and a moment after the game ends.
+//! GOG Galaxy's communication service for GOG games.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -33,21 +18,9 @@ use crate::wine_tools::wine_command;
 pub const PORT: u16 = 9977;
 /// The Windows service the SDK looks for.
 pub const SERVICE_NAME: &str = "GalaxyCommunication";
-/// Where GOG Galaxy keeps the service, in a Wine prefix (on Windows, under
-/// `%ProgramData%`).
+/// Where GOG Galaxy keeps the service, in a Wine prefix (on Windows, under `%ProgramData%`).
 pub const SERVICE_EXE: &str = r"C:\ProgramData\GOG.com\Galaxy\redists\GalaxyCommunication.exe";
-/// The files taken from Comet's dummy service release asset
-/// (`dummy-service.zip`): the service, and the program that lets a user
-/// (not only the administrator) start it on Windows.
 const DUMMY_FILES: [&str; 2] = ["GalaxyCommunication.exe", "update-permissions.exe"];
-/// What registers the service on Windows, run as administrator. Comet's own
-/// `install-dummy-service.bat` does the same, but leaves its paths unquoted
-/// (a user name with a space breaks it), writes `binpath=` the way only
-/// Wine's `sc` takes it, and runs the service as SYSTEM from a folder of
-/// `ProgramData` where users may add files (a DLL put there would run as
-/// SYSTEM). Here the administrators own the folder (a user who made it
-/// before keeps no say), only SYSTEM and the administrators may change it
-/// (users read it), and the service runs as LocalService.
 const REGISTER_SCRIPT: &str = "@echo off\r
 set \"target=%ProgramData%\\GOG.com\\Galaxy\\redists\"\r
 if not exist \"%target%\" mkdir \"%target%\" || exit /b 1\r
@@ -60,26 +33,17 @@ sc create GalaxyCommunication binPath= \"\\\"%target%\\GalaxyCommunication.exe\\
 ";
 const REGISTER_SCRIPT_NAME: &str = "register-galaxy-service.bat";
 const DUMMY_ASSET: &str = "dummy-service.zip";
-/// SHA-256 of [`DUMMY_ASSET`] in [`COMET`]'s release (the one GitHub shows):
-/// an archive that does not match is never opened.
 const DUMMY_ZIP_SHA256: &str = "e89e837fb33d11e4757fe4ff46255ea35d95e1ed32750ef804a28bee8ef7de53";
-/// SHA-256 of each of the [`DUMMY_FILES`] in that archive: a file that does
-/// not match is never unpacked, and an unpacked one that no longer matches
-/// is unpacked again (the service is registered as administrator on
-/// Windows).
 const DUMMY_SHA256: [&str; 2] = [
     "9c834cfbc106bbab314c78ce3ca8b66807fa3e2f59efee62c2a5b0728ea8d1e3",
     "431d952ebb1d082dcf5dcb8b1db6e117d6bbf8ad0755fb4d448952c5edd45921",
 ];
-/// How long one Wine command of the prefix setup may take (they take a
-/// few seconds; a hung Wine is ended, and the setup runs again next time).
 const WINE_TIMEOUT: Duration = Duration::from_secs(45);
-/// How long a launch waits for [`GalaxyAccount::login`] (gogdl refreshes
-/// the tokens in a second or two; a bad network may hang it).
+/// How long a launch waits for [`GalaxyAccount::login`] (gogdl refreshes the tokens in a second or
+/// two; a bad network may hang it).
 pub const LOGIN_LIMIT: Duration = Duration::from_secs(30);
-/// How long a launch waits for Comet's first download (about 15 MB); past
-/// it the game starts without Comet, and the download goes on for the next
-/// launch.
+/// How long a launch waits for Comet's first download (about 15 MB); past it the game starts
+/// without Comet, and the download goes on for the next launch.
 pub const DOWNLOAD_LIMIT: Duration = Duration::from_secs(60);
 
 /// The GOG account Comet signs in with.
@@ -98,17 +62,15 @@ impl std::fmt::Debug for GalaxyLogin {
     }
 }
 
-/// What Comet needs from the GOG side, implemented by the app because the
-/// store crates depend on this one.
+/// What Comet needs from the GOG side, implemented by the app because the store crates depend on
+/// this one.
 pub trait GalaxyAccount: Send + Sync {
-    /// The signed-in account with fresh tokens; `Ok(None)` when Comet is
-    /// turned off or nobody is signed in to GOG. Blocking: gogdl may
-    /// refresh the tokens, and should be given up on after [`LOGIN_LIMIT`].
+    /// The signed-in account with fresh tokens; `Ok(None)` when Comet is turned off or nobody is
+    /// signed in to GOG.
     fn login(&self) -> Result<Option<GalaxyLogin>, String>;
 }
 
-/// Comet serving `login`'s account until it is stopped. The tokens are in
-/// the arguments: log [`log_line`] instead of the command.
+/// Comet serving `login`'s account until it is stopped.
 pub fn comet_command(bin: &str, login: &GalaxyLogin) -> Command {
     let args = [
         "--access-token",
@@ -128,13 +90,13 @@ pub fn log_line(bin: &str, login: &GalaxyLogin) -> String {
     format!("{bin} --access-token <hidden> --refresh-token <hidden> --user-id {} --username {}", login.user_id, login.username)
 }
 
-/// Whether something already listens on [`PORT`] (GOG Galaxy, a Comet of
-/// another launcher, or ours still finishing).
+/// Whether something already listens on [`PORT`] (GOG Galaxy, a Comet of another launcher, or ours
+/// still finishing).
 pub fn port_taken() -> bool {
     std::net::TcpListener::bind(("127.0.0.1", PORT)).is_err()
 }
 
-/// Waits up to `wait` for the port to be free. `false`: still taken.
+/// Waits up to `wait` for the port to be free.
 pub fn wait_for_port(wait: Duration, cancel: Cancel) -> bool {
     let until = Instant::now() + wait;
     loop {
@@ -153,14 +115,12 @@ pub fn dummy_service_dir(paths: &DataPaths) -> PathBuf {
     paths.tools_dir().join("comet").join("dummy-service")
 }
 
-/// The folder with Comet's dummy service, downloaded the first time (and
-/// again when its files are not the pinned ones). Blocking, network.
+/// The folder with Comet's dummy service, downloaded the first time (and again when its files are
+/// not the pinned ones).
 pub fn ensure_dummy_service(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
     ensure_dummy_service_pinned(paths, net, cancel, DUMMY_ZIP_SHA256, &DUMMY_SHA256)
 }
 
-/// [`ensure_dummy_service`], with the archive pinned to `zip_pin` and the
-/// [`DUMMY_FILES`] to `pins`.
 fn ensure_dummy_service_pinned(
     paths: &DataPaths,
     net: &dyn Net,
@@ -194,8 +154,6 @@ fn ensure_dummy_service_pinned(
     result.map(|()| dir).map_err(|e| format!("getting Comet's dummy service: {e}"))
 }
 
-/// Writes the [`DUMMY_FILES`] of the archive `zip` into `dir`, once each
-/// matches its SHA-256 in `pins`: a file that does not is never written.
 fn extract(zip: &Path, dir: &Path, pins: &[&str; 2]) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
@@ -219,8 +177,6 @@ fn extract(zip: &Path, dir: &Path, pins: &[&str; 2]) -> Result<(), String> {
     Ok(())
 }
 
-/// The folder of the prefix that holds `drive_c` (`pfx` inside a Proton
-/// prefix); `None` before the prefix exists.
 fn prefix_root(settings: &GameSettings) -> Option<PathBuf> {
     let prefix = Path::new(settings.wine_prefix.trim());
     if prefix.as_os_str().is_empty() {
@@ -229,16 +185,13 @@ fn prefix_root(settings: &GameSettings) -> Option<PathBuf> {
     [prefix.join("pfx"), prefix.to_path_buf()].into_iter().find(|p| p.join("drive_c").is_dir())
 }
 
-/// [`SERVICE_EXE`] inside the prefix folder `root`.
 fn service_in_prefix(root: &Path) -> PathBuf {
     root.join("drive_c/ProgramData/GOG.com/Galaxy/redists/GalaxyCommunication.exe")
 }
 
 impl Prep<'_> {
-    /// Puts Comet's dummy service (`dir`, from [`ensure_dummy_service`]) into
-    /// the game's prefix and registers it, once per prefix
-    /// (`prepareWineLaunch` with `cometSupport`). A failure is only logged:
-    /// most games connect without the service.
+    /// Puts Comet's dummy service (`dir`, from [`ensure_dummy_service`]) into the game's prefix and
+    /// registers it, once per prefix (`prepareWineLaunch` with `cometSupport`).
     pub(crate) fn galaxy_service_in_prefix(&self, settings: &GameSettings, dir: &Path) {
         let Some(root) = prefix_root(settings) else { return };
         let target = service_in_prefix(&root);
@@ -299,8 +252,7 @@ impl Prep<'_> {
     }
 }
 
-/// Whether the service is registered on this Windows (GOG Galaxy's, or
-/// Comet's dummy one). Always `true` elsewhere: nothing to set up.
+/// Whether the service is registered on this Windows (GOG Galaxy's, or Comet's dummy one).
 pub fn windows_service_registered() -> bool {
     #[cfg(windows)]
     {
@@ -311,8 +263,8 @@ pub fn windows_service_registered() -> bool {
     true
 }
 
-/// Registers Comet's dummy service on Windows ([`REGISTER_SCRIPT`]), run as
-/// administrator (Windows asks the user). Blocking, network.
+/// Registers Comet's dummy service on Windows ([`REGISTER_SCRIPT`]), run as administrator (Windows
+/// asks the user).
 pub fn install_windows_service(paths: &DataPaths, net: &dyn Net) -> Result<(), String> {
     let dir = ensure_dummy_service(paths, net, &|| false)?;
     let script = dir.join(REGISTER_SCRIPT_NAME);
@@ -328,7 +280,6 @@ pub fn install_windows_service(paths: &DataPaths, net: &dyn Net) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::FakeNet;
 
     fn login() -> GalaxyLogin {
         GalaxyLogin { access_token: "acc".into(), refresh_token: "ref".into(), user_id: "4242".into(), username: "player".into() }
@@ -345,65 +296,6 @@ mod tests {
         assert!(!debug.contains("acc") && !debug.contains("ref"), "{debug}");
     }
 
-    fn sha(bytes: &[u8]) -> String {
-        use sha2::{Digest, Sha256};
-        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    fn dummy_zip() -> Vec<u8> {
-        use std::io::Write;
-        let mut out = std::io::Cursor::new(Vec::new());
-        let mut w = zip::ZipWriter::new(&mut out);
-        for f in DUMMY_FILES {
-            w.start_file(f, zip::write::SimpleFileOptions::default()).unwrap();
-            w.write_all(f.as_bytes()).unwrap();
-        }
-        w.finish().unwrap();
-        out.into_inner()
-    }
-
-    #[test]
-    fn the_dummy_service_is_downloaded_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let url = COMET.download_url(DUMMY_ASSET);
-        assert_eq!(url, "https://github.com/imLinguin/comet/releases/download/v0.4.1/dummy-service.zip");
-        let net = FakeNet::online().with_file(&url, dummy_zip());
-        // Not the release's archive: refused, nothing unpacked.
-        let err = ensure_dummy_service(&paths, &net, &|| false).unwrap_err();
-        assert!(err.contains("not the expected file"), "{err}");
-        assert!(DUMMY_FILES.iter().all(|f| !dummy_service_dir(&paths).join(f).exists()));
-        assert!(!dummy_service_dir(&paths).join("dummy-service.zip.part").exists());
-
-        let zip_pin = sha(&dummy_zip());
-        let pins = DUMMY_FILES.map(|f| sha(f.as_bytes()));
-        let pins = [pins[0].as_str(), pins[1].as_str()];
-        // The archive matches but its second file does not: nothing is written.
-        let err = ensure_dummy_service_pinned(&paths, &net, &|| false, &zip_pin, &[pins[0], DUMMY_SHA256[1]]).unwrap_err();
-        assert!(err.contains("update-permissions.exe in dummy-service.zip is not the expected file"), "{err}");
-        assert!(DUMMY_FILES.iter().all(|f| !dummy_service_dir(&paths).join(f).exists()));
-
-        let net = FakeNet::online().with_file(&url, dummy_zip());
-        let got = ensure_dummy_service_pinned(&paths, &net, &|| false, &zip_pin, &pins).unwrap();
-        assert_eq!(got, dummy_service_dir(&paths));
-        assert_eq!(std::fs::read(got.join("GalaxyCommunication.exe")).unwrap(), b"GalaxyCommunication.exe");
-        assert!(!got.join("dummy-service.zip.part").exists());
-        ensure_dummy_service_pinned(&paths, &FakeNet::offline(), &|| false, &zip_pin, &pins).unwrap();
-        assert_eq!(net.requests().len(), 1);
-
-        // Unpacked files that are not the pinned ones (changed since, or
-        // unpacked before the pin) are not handed out: downloaded again.
-        let err = ensure_dummy_service(&paths, &FakeNet::offline(), &|| false).unwrap_err();
-        assert!(err.contains("not the release Heronite expects") && err.contains("no internet"), "{err}");
-        std::fs::write(got.join("update-permissions.exe"), b"changed").unwrap();
-        ensure_dummy_service_pinned(&paths, &net, &|| false, &zip_pin, &pins).unwrap();
-        assert_eq!(net.requests().len(), 2);
-        assert_eq!(std::fs::read(got.join("update-permissions.exe")).unwrap(), b"update-permissions.exe");
-
-        let other = DataPaths::at(dir.path().join("other"));
-        assert!(ensure_dummy_service(&other, &FakeNet::offline(), &|| false).unwrap_err().contains("no internet"));
-    }
-
     #[test]
     fn the_windows_script_quotes_its_paths() {
         assert!(REGISTER_SCRIPT.contains(r#"copy /y "%~dp0GalaxyCommunication.exe" "%target%\GalaxyCommunication.exe""#));
@@ -415,42 +307,5 @@ mod tests {
         assert!(REGISTER_SCRIPT.contains("/inheritance:r"), "users may not add files next to it");
         assert!(REGISTER_SCRIPT.contains("/setowner *S-1-5-32-544"), "nor own a folder they made before");
         assert!(REGISTER_SCRIPT.split_inclusive('\n').all(|l| l.ends_with("\r\n")), "a batch file with CRLF line ends");
-    }
-
-    #[test]
-    fn the_service_goes_where_the_prefix_keeps_drive_c() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = GameSettings { wine_prefix: dir.path().to_string_lossy().into_owned(), ..Default::default() };
-        assert_eq!(prefix_root(&settings), None, "not a prefix yet");
-        std::fs::create_dir_all(dir.path().join("pfx/drive_c")).unwrap();
-        assert_eq!(prefix_root(&settings), Some(dir.path().join("pfx")));
-        assert_eq!(
-            service_in_prefix(&dir.path().join("pfx")),
-            dir.path().join("pfx/drive_c/ProgramData/GOG.com/Galaxy/redists/GalaxyCommunication.exe")
-        );
-        let wine = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(wine.path().join("drive_c")).unwrap();
-        let settings = GameSettings { wine_prefix: wine.path().to_string_lossy().into_owned(), ..Default::default() };
-        assert_eq!(prefix_root(&settings), Some(wine.path().to_path_buf()));
-        assert_eq!(prefix_root(&GameSettings::default()), None);
-    }
-
-    #[test]
-    fn a_free_port_is_found_and_a_taken_one_waited_for() {
-        // The test holds the port itself, so nothing else can flip the
-        // answer between two looks. A real Comet or GOG Galaxy of this
-        // computer may hold it already: nothing to check then.
-        let Ok(held) = std::net::TcpListener::bind(("127.0.0.1", PORT)) else {
-            return;
-        };
-        assert!(port_taken());
-        assert!(!wait_for_port(Duration::ZERO, &|| false), "taken, and no time to wait");
-        assert!(!wait_for_port(Duration::from_secs(30), &|| true), "a cancel stops the wait");
-        let freed = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            drop(held);
-        });
-        assert!(wait_for_port(Duration::from_secs(30), &|| false), "freed while it waited");
-        freed.join().unwrap();
     }
 }

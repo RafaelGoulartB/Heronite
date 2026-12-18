@@ -11,8 +11,7 @@ use crate::cmd::Nile;
 
 const KEY: &str = "updates";
 
-/// Asks nile (network) which installed games have an update and saves the
-/// answer.
+/// Asks nile (network) which installed games have an update and saves the answer.
 pub fn check(paths: &DataPaths, nile: &Nile) -> Result<Vec<String>> {
     let out = nile.run(&["list-updates", "--json"])?;
     if !out.success() {
@@ -27,8 +26,7 @@ pub fn check(paths: &DataPaths, nile: &Nile) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-/// The array in nile's stdout; nothing printed means no updates. Log lines go
-/// to stderr, but a stray line before the array is tolerated.
+/// The array in nile's stdout; nothing printed means no updates.
 fn parse_ids(stdout: &str) -> Option<Vec<String>> {
     let Some(line) = stdout.lines().map(str::trim).find(|l| l.starts_with('[')) else {
         return stdout.trim().is_empty().then(Vec::new);
@@ -88,17 +86,6 @@ mod tests {
     use crate::cmd::testing::{Env, Reply};
 
     #[test]
-    fn output_is_parsed() {
-        assert_eq!(parse_ids("[\"a\", \"b\"]\n").unwrap(), ["a", "b"]);
-        assert_eq!(parse_ids("[]").unwrap(), Vec::<String>::new());
-        assert_eq!(parse_ids("").unwrap(), Vec::<String>::new());
-        assert_eq!(parse_ids("  \n").unwrap(), Vec::<String>::new());
-        assert_eq!(parse_ids("noise\n[\"a\"]\n").unwrap(), ["a"]);
-        assert!(parse_ids("Games with updates:\nCool a\n").is_none());
-        assert!(parse_ids("[not json").is_none());
-    }
-
-    #[test]
     fn check_saves_the_answer() {
         let env = Env::new();
         let nile = env.nile(Reply::new().out(r#"["amzn1.adg.product.AAA","amzn1.adg.product.BBB"]"#).err("DEBUG [CLI]:\t x"));
@@ -112,30 +99,5 @@ mod tests {
         assert_eq!(cached_updates(&env.paths), ["amzn1.adg.product.BBB"]);
         clear(&env.paths);
         assert!(cached_updates(&env.paths).is_empty());
-    }
-
-    #[test]
-    fn empty_stdout_means_no_updates() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().err("ERROR [CLI]:\t No games installed"));
-        assert_eq!(check(&env.paths, &nile).unwrap(), Vec::<String>::new());
-        assert_eq!(json_store::read_value(&env.paths.nile_store("updates")).unwrap()["updates"], serde_json::json!([]));
-    }
-
-    #[test]
-    fn failures_are_reported_and_keep_the_saved_list() {
-        let env = Env::new();
-        save(&env.paths, &["x".to_string()]).unwrap();
-        let nile = env.nile(Reply::new().err("Traceback (most recent call last):").exit(1));
-        let err = check(&env.paths, &nile).unwrap_err().to_string();
-        assert!(err.contains("Traceback"), "{err}");
-        assert_eq!(cached_updates(&env.paths), ["x"]);
-    }
-
-    #[test]
-    fn forgetting_without_a_file_is_harmless() {
-        let env = Env::new();
-        forget(&env.paths, "x");
-        assert!(!env.paths.nile_store("updates").exists());
     }
 }

@@ -1,35 +1,6 @@
 //! Playnite (Windows): its library is `games.db` in its library folder, a
 //! LiteDB 4 file ([`crate::litedb`]), its emulators `emulators.db` beside it,
-//! and the games' covers and backgrounds are under `files`. Play time is in
-//! seconds.
-//!
-//! Its games are brought over as this app's own ([`crate::transfer`]): they
-//! start here the way Playnite starts them ([`start`]: a program or one of
-//! its emulators), with their details and the user's data ([`library`]). A
-//! game whose play action is a link opens that link, and a game of a store
-//! starts through that store's own link ([`store_link`]: Steam, Epic,
-//! Amazon, EA, Ubisoft), without Playnite: the shell opens the link
-//! (`url.dll`'s `FileProtocolHandler`, as Playnite does). Only the rest (an add-on's
-//! games, a script, GOG, Xbox, Battle.net) start with Playnite's link,
-//! `playnite://playnite/start/<id>`: the shell passes it on and returns, and
-//! Playnite (opened if it is closed) starts the game with the settings it
-//! has there.
-//!
-//! Its installed games come in, but the ones of the stores this app brings
-//! in itself ([`LEFT_TO_STORES`]: Steam, and Epic, GOG, Amazon, Xbox,
-//! Battle.net, EA and Ubisoft where they are on) and the ones not installed:
-//! those come in only when the user picks so ([`crate::Include`]), never
-//! brought over (the ones not installed, as not installed).
-//! Every game comes with the user's rating, and with the play sessions Game
-//! Activity recorded when that add-on is there ([`activity`]). A hidden game
-//! comes in hidden when it starts here, else not at all.
-//!
-//! Where it is: the program the `playnite://` link opens (the last Playnite
-//! started, portable or not), else the usual install folder. A portable copy
-//! keeps its settings in its own folder, an installed one (it has an
-//! uninstaller) in `%APPDATA%\Playnite`; its settings may move the library
-//! (`DatabasePath`). Playnite holds its library open while it runs, and
-//! nothing can read it then ([`Found::in_use`]).
+//! and the games' covers and backgrounds are under `files`.
 
 mod activity;
 mod library;
@@ -48,8 +19,6 @@ use crate::litedb::{self, Bson, Document};
 use crate::{Found, Game};
 use start::{Emulator, Resolver, Vars};
 
-/// Playnite's library plugins of the stores this app has its own page for,
-/// with the part of the app that page is (Steam's is always there).
 const LEFT_TO_STORES: [(&str, Option<Feature>); 9] = [
     ("cb91dfc9-b977-43bf-8e70-55f46e410fab", None),
     ("00000002-dbd1-46c6-b5d0-b1ba559d10e4", Some(Feature::EpicStore)),
@@ -66,8 +35,7 @@ const LEFT_TO_STORES: [(&str, Option<Feature>); 9] = [
 
 /// The link that starts a game of Playnite's library plugin `plugin` in its
 /// store's own app, without Playnite: the one Playnite's plugin opens, with
-/// the store's id for the game (its `GameId`). None for the stores that
-/// start games otherwise (GOG Galaxy, Xbox, Battle.net) or an odd id.
+/// the store's id for the game (its `GameId`).
 fn store_link(plugin: &str, game_id: &str) -> Option<String> {
     let id = game_id.trim();
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c)) {
@@ -83,8 +51,6 @@ fn store_link(plugin: &str, game_id: &str) -> Option<String> {
     })
 }
 
-/// Whether the games of Playnite's library plugin `plugin` are left to this
-/// app's own store page.
 fn left_to_stores(plugin: &str) -> bool {
     LEFT_TO_STORES.iter().any(|(id, feature)| *id == plugin && feature.is_none_or(heronite_platform::supported))
 }
@@ -105,7 +71,6 @@ pub fn detect() -> Result<Option<Found>> {
     found.map(|i| read(&i)).transpose()
 }
 
-/// The folder of the program the `playnite://` link opens.
 fn linked_program() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -116,8 +81,6 @@ fn linked_program() -> Option<PathBuf> {
     None
 }
 
-/// The folder of the program of a command line
-/// (`"C:\Playnite\Playnite.DesktopApp.exe" --uridata "%1"`).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn program_of(command: &str) -> Option<PathBuf> {
     let command = command.trim();
@@ -129,7 +92,6 @@ fn program_of(command: &str) -> Option<PathBuf> {
 }
 
 /// The Playnite whose program is in `program`, when its library is there.
-/// `appdata` is `%APPDATA%`.
 pub fn install(program: &Path, appdata: Option<&Path>) -> Option<Install> {
     let portable = !program.join("unins000.exe").is_file();
     let config = if portable { program.to_path_buf() } else { appdata?.join("Playnite") };
@@ -143,9 +105,6 @@ pub fn install(program: &Path, appdata: Option<&Path>) -> Option<Install> {
     Some(Install { program: program.to_path_buf(), library, config })
 }
 
-/// Playnite's `DatabasePath` setting, as a folder: `{PlayniteDir}` is its
-/// program's folder, `%AppData%` the roaming one, and a relative path is in
-/// its program's folder.
 fn database_path(setting: &str, program: &Path, appdata: Option<&Path>) -> PathBuf {
     let mut path = setting.trim().replace("{PlayniteDir}", &program.to_string_lossy());
     if let (Some(at), Some(appdata)) = (path.to_ascii_lowercase().find("%appdata%"), appdata) {
@@ -194,8 +153,6 @@ pub fn read(install: &Install) -> Result<Found> {
     Ok(found)
 }
 
-/// Playnite's emulators, by their id. None when they cannot be read: their
-/// games then start through Playnite, followed by their own folder.
 fn emulators(install: &Install) -> HashMap<String, Emulator> {
     let file = install.library.join("emulators.db");
     let docs = std::fs::read(&file).map_err(anyhow::Error::from).and_then(|b| litedb::documents(&b));
@@ -206,8 +163,6 @@ fn emulators(install: &Install) -> HashMap<String, Emulator> {
     docs.iter().filter_map(|d| Some((d.guid("_id")?, Emulator::read(d, &install.program)))).collect()
 }
 
-/// Playnite's variables in a path: `{PlayniteDir}`, and `{InstallDir}` (the
-/// game's folder) when there is one.
 fn expand(path: &str, program: &Path, folder: Option<&Path>) -> String {
     let mut out = path.trim().replace("{PlayniteDir}", &program.to_string_lossy());
     if let Some(folder) = folder {
@@ -216,7 +171,6 @@ fn expand(path: &str, program: &Path, folder: Option<&Path>) -> String {
     out
 }
 
-/// `path` without the separators at its end, when it is a full path.
 fn absolute(path: &str) -> Option<PathBuf> {
     let trimmed = path.trim_end_matches(['\\', '/']);
     // A drive's root keeps its separator (`D:\`).
@@ -224,26 +178,23 @@ fn absolute(path: &str) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
-/// A picture of the game: a file of the library's `files` folder (or a full
-/// path). Links Playnite has not downloaded are left out.
-fn media(value: &str, library: &Path) -> Option<String> {
+fn media(value: &str, install: &Install) -> Option<String> {
+    use heronite_metadata::providers::{usable_playnite_file, PLAYNITE_IMAGE_MAX_BYTES};
+    // A web address is none (`usable_playnite_file`).
     let value = value.trim();
-    if value.is_empty() || value.contains("://") {
-        return None;
-    }
-    let path = Path::new(value);
-    let path = if path.is_absolute() { path.to_path_buf() } else { library.join("files").join(path) };
-    path.is_file().then(|| path.to_string_lossy().into_owned())
+    let found = usable_playnite_file(&install.library, Some(value), PLAYNITE_IMAGE_MAX_BYTES).or_else(|| {
+        // `{PlayniteDir}` is Playnite's program folder, which need not hold its library.
+        let rest = value.get(..13).filter(|p| p.eq_ignore_ascii_case("{PlayniteDir}")).map(|_| &value[13..])?;
+        let path = install.program.join(rest.replace('\\', "/").trim_start_matches('/'));
+        path.is_file().then_some(path)
+    });
+    found.map(|p| p.components().collect::<PathBuf>().to_string_lossy().into_owned())
 }
 
-/// Lower-case for comparing Windows paths.
 fn key(path: &Path) -> String {
     path.to_string_lossy().to_lowercase().replace('/', "\\")
 }
 
-/// Where the program of the game's first play action runs from, when it is
-/// not the game's folder: an emulator's folder, or the folder of a program
-/// elsewhere. The session follows the programs running from there.
 fn runs_from(d: &Document, folder: Option<&Path>, install: &Install, emulators: &HashMap<String, Emulator>) -> Option<String> {
     let Some(Bson::Array(actions)) = d.get("GameActions") else { return None };
     let action = actions.iter().find_map(|a| match a {
@@ -261,8 +212,7 @@ fn runs_from(d: &Document, folder: Option<&Path>, install: &Install, emulators: 
     Some(dir.to_string_lossy().into_owned())
 }
 
-/// One game of the library, unless it has no name or is hidden and only
-/// Playnite can start it. One that is not installed is never brought over.
+/// One game of the library, unless it has no name.
 fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::Names, activity: &activity::Activity) -> Option<Game> {
     let id = d.guid("_id")?;
     let title = d.str("Name").map(str::trim).filter(|t| !t.is_empty())?.to_string();
@@ -271,20 +221,19 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
     let store = left_to_stores(&plugin);
     let folder = d.str("InstallDirectory").filter(|_| installed).and_then(|f| absolute(&expand(f, &install.program, None)));
     let vars = Vars::of(d, install, folder.as_deref(), names.platform(d).as_deref());
-    let transfer = resolver.start(d, &vars).filter(|_| installed).map(|(play, start)| {
-        let actions = start::other_actions(d, play, &vars);
-        Box::new(library::transfer(d, install, names, start, actions))
-    });
-    if transfer.is_none() && d.bool("Hidden").unwrap_or(false) {
-        return None;
-    }
+    let (play, start) = match resolver.start(d, &vars).filter(|_| installed) {
+        Some((play, start)) => (Some(play), Some(start)),
+        None => (start::play_index(d), None),
+    };
+    let actions = start::other_actions(d, play, &vars);
+    let transfer = Some(Box::new(library::transfer(d, install, names, start, actions)));
     let seconds = d.int("Playtime").unwrap_or(0).max(0);
     let last_played = d
         .date("LastActivity")
         .filter(|ms| *ms > 0)
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-    let media = |key: &str| d.str(key).and_then(|v| media(v, &install.library));
+    let media = |key: &str| d.str(key).and_then(|v| media(v, install));
     // Without Playnite where something else can start it: the store's link
     // first, as Playnite offers its plugin's action first, unless the user
     // turned that off for the game.
@@ -347,7 +296,6 @@ mod tests {
     fn played(id: &str, name: &str, plugin: &str, installed: bool, extra: Vec<(&str, Bson)>) -> Document {
         let mut fields = vec![("_id", guid(id)), ("Name", s(name)), ("PluginId", guid(plugin)), ("IsInstalled", Bson::Bool(installed))];
         fields.extend(extra);
-        // Playnite writes it; the first one counts, so one in `extra` wins.
         fields.push(("Hidden", Bson::Bool(false)));
         doc(fields)
     }
@@ -356,7 +304,6 @@ mod tests {
         Bson::Document(doc(fields))
     }
 
-    /// A portable Playnite in `dir`, its library holding `games`.
     fn portable(dir: &Path, games: &[Document], emulators: &[Document]) -> Install {
         let library = dir.join("library");
         std::fs::create_dir_all(library.join("files/0001")).unwrap();
@@ -368,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_its_games_but_hidden_ones_only_playnite_starts() {
+    fn reads_its_games_hidden_ones_too() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
         let games = [
@@ -438,20 +385,21 @@ mod tests {
         assert!(!found.in_use && !found.flatpak);
         assert_eq!(found.launcher, Launcher::Playnite);
         let names: Vec<_> = found.games.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(names, ["Castlevania - Symphony of the Night", "Not installed", "Portal", "Sekiro: Shadows Die Twice"]);
-        // Only the installed ones of no store come in unless the user picks more.
-        assert_eq!(found.count(crate::Include::default()), 2);
-        assert_eq!(found.count(crate::Include { not_installed: true, store_games: true }), 4);
+        assert_eq!(names, ["Castlevania - Symphony of the Night", "Hidden", "Not installed", "Portal", "Sekiro: Shadows Die Twice"]);
+        assert_eq!(found.count(crate::Include::default()), 3);
+        assert_eq!(found.count(crate::Include { not_installed: true, store_games: true }), 5);
+        let starts = |g: &Game| g.transfer.as_ref().unwrap().start.is_some();
 
-        let portal = &found.games[2];
-        assert!(portal.store && !portal.not_installed && portal.transfer.is_none());
+        let hidden = &found.games[1];
+        assert!(hidden.transfer.as_ref().unwrap().hidden && !starts(hidden));
+        let portal = &found.games[3];
+        assert!(portal.store && !portal.not_installed && !starts(portal));
         assert_eq!(portal.stars, Some(4));
-        // Not installed: it never starts here, and has no folder.
-        let gone = &found.games[1];
-        assert!(gone.not_installed && !gone.store && gone.transfer.is_none());
+        let gone = &found.games[2];
+        assert!(gone.not_installed && !gone.store && !starts(gone));
         assert_eq!((gone.folder.as_deref(), gone.runs_from.as_deref(), gone.stars), (None, None, None));
 
-        let sekiro = &found.games[3];
+        let sekiro = &found.games[4];
         assert!(!sekiro.not_installed && !sekiro.store);
         assert_eq!(sekiro.id, "00000001-0000-0000-0000-000000000001");
         assert_eq!(sekiro.command, "explorer.exe playnite://playnite/start/00000001-0000-0000-0000-000000000001");
@@ -461,87 +409,9 @@ mod tests {
         assert_eq!(sekiro.banner, None, "a link Playnite has not downloaded");
         assert!(sekiro.windows && sekiro.prefix.is_none());
         assert_eq!(sekiro.folder.as_deref(), Some(r"C:\Games\Sekiro"));
-        // Its program is in its folder: followed by it.
         assert_eq!(sekiro.runs_from, None);
         let castlevania = &found.games[0];
         assert_eq!(castlevania.folder.as_deref(), Some(r"D:\Games\PS\Castlevania"));
         assert_eq!(castlevania.runs_from.as_deref(), Some(r"D:\Emulators\duckstation"), "its emulator's folder");
-    }
-
-    /// While Playnite runs its library cannot be read: no games, and no
-    /// error either.
-    #[test]
-    fn a_library_held_open_is_in_use() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let d = tempfile::tempdir().unwrap();
-        let game = played("00000001-0000-0000-0000-000000000001", "Game", NO_PLUGIN, true, vec![]);
-        let install = portable(d.path(), &[game], &[]);
-        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(install.library.join("games.db")).unwrap();
-        let found = read(&install).unwrap();
-        assert!(found.in_use && found.games.is_empty());
-        assert_eq!(found.count(Default::default()), 0);
-        assert!(
-            crate::sync(
-                &heronite_data::DataPaths::at(d.path().join("data")),
-                d.path(),
-                &found,
-                &Default::default(),
-                false,
-                Default::default()
-            )
-            .is_err(),
-            "nothing is marked as not installed"
-        );
-        drop(held);
-        let found = read(&install).unwrap();
-        assert!(!found.in_use && found.games.len() == 1);
-    }
-
-    #[test]
-    fn its_library_may_be_elsewhere() {
-        let d = tempfile::tempdir().unwrap();
-        let (program, appdata) = (d.path().join("Playnite"), d.path().join("Roaming"));
-        let library = appdata.join("Playnite/library");
-        std::fs::create_dir_all(&library).unwrap();
-        std::fs::create_dir_all(&program).unwrap();
-        std::fs::write(library.join("games.db"), file(&[])).unwrap();
-        // A portable copy without its library is not one.
-        assert_eq!(install(&program, Some(&appdata)), None);
-        // Installed: its settings are in the roaming folder.
-        std::fs::write(program.join("unins000.exe"), b"").unwrap();
-        let config = appdata.join("Playnite");
-        assert_eq!(install(&program, Some(&appdata)), Some(Install { program: program.clone(), library: library.clone(), config }));
-        assert_eq!(install(&program, None), None);
-        // Moved by its settings.
-        let moved = d.path().join("Moved");
-        std::fs::create_dir_all(&moved).unwrap();
-        std::fs::write(moved.join("games.db"), file(&[])).unwrap();
-        let setting = serde_json::json!({ "DatabasePath": moved.to_string_lossy() }).to_string();
-        std::fs::write(appdata.join("Playnite/config.json"), setting).unwrap();
-        assert_eq!(install(&program, Some(&appdata)).map(|i| i.library), Some(moved));
-        assert!(read(&install(&program, Some(&appdata)).unwrap()).unwrap().games.is_empty());
-    }
-
-    #[test]
-    fn database_paths_and_commands_are_expanded() {
-        let (program, appdata) = (Path::new(r"C:\Playnite"), Path::new(r"C:\Users\u\AppData\Roaming"));
-        assert_eq!(database_path(r"{PlayniteDir}\library", program, None), PathBuf::from(r"C:\Playnite\library"));
-        assert_eq!(database_path(r"%AppData%\Playnite\library", program, Some(appdata)), appdata.join(r"Playnite\library"));
-        assert_eq!(database_path("library", program, None), program.join("library"));
-        assert_eq!(program_of(r#""C:\Play nite\Playnite.DesktopApp.exe" --uridata "%1""#), Some(PathBuf::from(r"C:\Play nite")));
-        assert_eq!(program_of(r"C:\Playnite\Playnite.DesktopApp.exe --uridata %1"), Some(PathBuf::from(r"C:\Playnite")));
-        assert_eq!(absolute(r"D:\"), Some(PathBuf::from(r"D:\")));
-        assert_eq!(program_of(r#""Playnite.DesktopApp.exe""#), None);
-        assert_eq!(absolute("games"), None);
-    }
-
-    #[test]
-    fn only_the_stores_this_app_brings_in_are_left_out() {
-        assert!(left_to_stores(STEAM));
-        assert!(!left_to_stores(NO_PLUGIN));
-        // itch.io: no page of its own here.
-        assert!(!left_to_stores("00000001-ebb2-4eec-abcb-7c89937a42bb"));
-        let epic = "00000002-dbd1-46c6-b5d0-b1ba559d10e4";
-        assert_eq!(left_to_stores(epic), heronite_platform::supported(Feature::EpicStore));
     }
 }

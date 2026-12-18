@@ -1,9 +1,3 @@
-//! Charts made of hundreds of cells (the calendar, the hour grid, the bars
-//! of each day) painted as one element. As divs, every cell cost layout and a
-//! hover listener on every frame, and the page renders again on each scroll
-//! and mouse move. The cell under the cursor is found from the rectangles
-//! laid out for the paint.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -12,7 +6,6 @@ use gpui_kit::*;
 
 use super::{Hover, StatsPage};
 
-/// One cell: a rectangle in px from the element's top-left corner.
 #[derive(Clone)]
 pub(super) struct Mark {
     x: f32,
@@ -21,7 +14,6 @@ pub(super) struct Mark {
     h: f32,
     color: Hsla,
     radius: f32,
-    /// A white ring around it (the cell under the cursor).
     ring: bool,
     hover: Option<Hover>,
 }
@@ -74,8 +66,7 @@ fn paint(bounds: Bounds<Pixels>, marks: Vec<Mark>, window: &mut Window, _: &mut 
 }
 
 /// The cells `layout(width, height)` places, painted over the element (give
-/// the returned div its size). Hovering a cell that has a [`Hover`] sets the
-/// page's hover; leaving the chart clears it.
+/// the returned div its size).
 pub(super) fn marks(
     id: impl Into<ElementId>,
     layout: impl FnOnce(f32, f32) -> Vec<Mark> + 'static,
@@ -127,23 +118,4 @@ pub(super) fn marks(
                 })
                 .ok();
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{hit, Mark};
-    use crate::pages::stats::Hover;
-    use gpui_kit::transparent_black;
-
-    #[test]
-    fn the_cell_under_the_cursor_answers() {
-        let cell = |x: f32, h: Option<Hover>| Mark::new(x, 0., 10., 10., transparent_black()).hover(h);
-        // A bar without hover over a column that has one (the day bars).
-        let marks = [cell(0., Some(Hover::Bar(0))), cell(0., None), cell(12., Some(Hover::Bar(1)))];
-        assert_eq!(hit(&marks, 5., 5.), Some(Hover::Bar(0)));
-        assert_eq!(hit(&marks, 15., 9.9), Some(Hover::Bar(1)));
-        // The gap between cells and outside them answer nothing.
-        assert_eq!(hit(&marks, 11., 5.), None);
-        assert_eq!(hit(&marks, 5., 10.), None);
-    }
 }

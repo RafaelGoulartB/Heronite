@@ -1,6 +1,3 @@
-//! The install while it runs and once it ended: stages, progress, the
-//! script's questions, the output, and what to do next.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -31,8 +28,6 @@ enum End {
     Failed { message: String, created_dir: bool, cancelled: bool, step: Option<usize> },
 }
 
-/// What the view needs of the run, copied out of the service so the
-/// listeners can borrow the context.
 struct Snapshot {
     title: String,
     folder: String,

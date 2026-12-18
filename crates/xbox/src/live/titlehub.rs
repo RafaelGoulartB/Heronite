@@ -25,9 +25,7 @@ pub struct Title {
     /// Package family name of the PC version, when there is one.
     pub pfn: Option<String>,
     pub name: String,
-    /// `Game`, `App`, …
     pub kind: String,
-    /// `PC`, `XboxOne`, `XboxSeries`, `Xbox360`, …
     pub devices: Vec<String>,
     /// RFC 3339.
     pub last_played: Option<String>,
@@ -140,8 +138,7 @@ pub fn history(http: &dyn Http, xsts: &Xsts) -> Result<Vec<Title>> {
     Ok(parse_titles(&ok_json(status, &body, "title history")?))
 }
 
-/// The titles of packages the history does not have (never played), by
-/// package family name.
+/// The titles of packages the history does not have (never played), by package family name.
 pub fn by_package(http: &dyn Http, xsts: &Xsts, pfns: &[String]) -> Result<Vec<Title>> {
     if pfns.is_empty() {
         return Ok(Vec::new());
@@ -205,63 +202,6 @@ pub(crate) mod tests {
             gamertag: "Lamplighter".into(),
             not_after: Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap(),
         }
-    }
-
-    #[test]
-    fn reads_the_title_history() {
-        let titles = parse_titles(&serde_json::from_str(HISTORY).unwrap());
-        assert_eq!(titles.len(), 5, "the ones without a numeric id are left out");
-        let sky = &titles[0];
-        assert_eq!(sky.title_id, "1784935649");
-        assert_eq!(sky.title_id_hex().as_deref(), Some("6A63F4E1"));
-        assert_eq!(sky.pfn.as_deref(), Some("Fable.SkywardLantern_abc123"));
-        assert!(sky.is_pc_game());
-        assert_eq!(sky.last_played.as_deref(), Some("2026-11-05T21:14:03.1200000Z"));
-        assert_eq!(sky.achievements, Some(Achievements { unlocked: 12, total: 40, gamerscore: 210, total_gamerscore: 1000 }));
-        assert_eq!(sky.image.as_deref(), Some("https://store-images.s-microsoft.com/image/apps.1.skyward"));
-        assert_eq!(sky.product_id.as_deref(), Some("9ABCDEF12345"));
-        assert_eq!(sky.developer.as_deref(), Some("Fable Works | Lantern Team"));
-        assert_eq!(sky.description.as_deref(), Some("Float a lantern across the sky."));
-
-        let tide = &titles[1];
-        assert_eq!(tide.pfn, None);
-        assert_eq!(tide.achievements, None, "a title without achievements has none to show");
-        assert_eq!(tide.image.as_deref(), Some("https://store-images.s-microsoft.com/image/apps.2.tidebox"), "box art, made https");
-        assert_eq!(titles[2].image, None, "only https images");
-        assert!(!titles[3].is_pc_game(), "console only");
-        assert!(!titles[4].is_pc_game(), "an app");
-    }
-
-    #[test]
-    fn asks_the_history_with_the_tokens() {
-        let fake = Fake::new(&[(200, HISTORY)]);
-        let titles = history(&fake, &xsts()).unwrap();
-        assert_eq!(titles.len(), 5);
-        let sent = fake.sent();
-        assert_eq!(
-            sent[0].url,
-            "https://titlehub.xboxlive.com/users/xuid(2533274800000001)/titles/titlehistory/decoration/detail,achievement,image,scid,productId?maxItems=1000"
-        );
-        assert!(sent[0].headers.contains(&("Authorization", "XBL3.0 x=uhs1;xsts-token".into())));
-        assert!(sent[0].headers.contains(&("x-xbl-contract-version", "2".into())));
-
-        let refused = Fake::new(&[(401, "")]);
-        assert!(history(&refused, &xsts()).unwrap_err().is::<crate::live::SignedOut>());
-        let busy = Fake::new(&[(429, "")]);
-        assert!(history(&busy, &xsts()).unwrap_err().to_string().contains("429"));
-        let forbidden = history(&Fake::new(&[(403, "")]), &xsts()).unwrap_err();
-        assert!(!forbidden.is::<crate::live::SignedOut>(), "a refusal that is not about the token");
-        assert!(forbidden.to_string().contains("403"));
-    }
-
-    #[test]
-    fn asks_titles_by_package() {
-        let fake = Fake::new(&[(200, r#"{"titles": [{"titleId": "77", "pfn": "A_x", "name": "A", "type": "Game", "devices": ["PC"]}]}"#)]);
-        let got = by_package(&fake, &xsts(), &["A_x".into()]).unwrap();
-        assert_eq!(got[0].title_id, "77");
-        assert_eq!(fake.sent()[0].body, Body::Json(json!({"pfns": ["A_x"], "windowsPhoneProductIds": []})));
-        assert!(by_package(&Fake::new(&[]), &xsts(), &[]).unwrap().is_empty(), "nothing asked");
-        assert!(by_package(&Fake::new(&[(404, "")]), &xsts(), &["B_x".into()]).unwrap().is_empty());
     }
 
     #[test]

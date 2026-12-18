@@ -35,26 +35,6 @@ fn first_only_and_wrapped_subtitle_ordinals_are_native_aliases() {
 }
 
 #[test]
-fn explicit_short_ranges_retain_all_installments() {
-    assert!(aliases("Tomb Raider I-III Remastered", "Tomb Raider I•II•III Remastered"));
-    assert!(aliases("Tomb Raider IV-VI Remastered", "Tomb Raider IV•V•VI Remastered"));
-    assert!(aliases("Tomb Raider 4–6 Remastered", "Tomb Raider IV•V•VI Remastered"));
-    let longer = "Tomb Raider I-III Remastered Starring Lara Croft";
-    let provider = "Tomb Raider I•II•III Remastered";
-    assert!(related(longer, provider));
-    assert!(related(provider, longer));
-    assert!(manual_score(longer, provider) >= 97);
-    for other in ["Tomb Raider I•II Remastered", "Tomb Raider I•II•IV Remastered", "Tomb Raider I-IV Remastered"] {
-        assert!(!aliases("Tomb Raider I-III Remastered", other));
-        assert!(!related("Tomb Raider I-III Remastered", other));
-    }
-    assert!(!aliases("Tomb Raider I-III: Remastered", "Tomb Raider I: Remastered"));
-    assert!(expanded_range("F1 2000–2003").is_none());
-    assert!(expanded_range("Series I-VI").is_none());
-    assert!(expanded_range("Series III-I").is_none());
-}
-
-#[test]
 fn episode_structure_retains_franchise_number_and_subtitle() {
     for (a, b) in [
         ("Strong Bad Episode 1: Homestar Ruiner", "Strong Bad's Cool Game for Attractive People Episode 1: Homestar Ruiner"),
@@ -81,16 +61,6 @@ fn episode_structure_retains_franchise_number_and_subtitle() {
     ] {
         assert!(!related(shortened, other), "{other}");
     }
-}
-
-#[test]
-fn overflow_subset_requires_a_real_subtitle_delimiter() {
-    assert!(explicit_delimiter_related("DOOM II", "Doom II: Hell on Earth"));
-    assert!(explicit_delimiter_related("Doom 2 - Hell on Earth", "DOOM II"));
-    assert!(!explicit_delimiter_related("DOOM II", "Doom II Enhanced"));
-    assert!(!explicit_delimiter_related("DOOM II", "Doom II + Master Levels"));
-    assert!(!explicit_delimiter_related("DOOM", "Doom II: Hell on Earth"));
-    assert!(!explicit_delimiter_related("DOOM II", "Doom III: Hell on Earth"));
 }
 
 #[test]

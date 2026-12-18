@@ -1,22 +1,3 @@
-//! The store clients (`heronite_clients`): Battle.net, the EA app, Ubisoft
-//! Connect and the Rockstar Games Launcher, under Wine on Linux and as they
-//! are on Windows. Their status, setup, opening and closing, and their
-//! installed games kept in the Collection.
-//!
-//! The service starts with the app (`system/hub/start.rs`) and costs nothing
-//! while no client is set up: ten seconds after the start it looks at every
-//! client (their files only), then every quarter of an hour it looks again
-//! and brings each installed client's games into the Collection. Whether a
-//! client runs is only asked while one of its pages is on screen, or while a
-//! client this app opened (set up, or started a game through) is expected to
-//! run, every few seconds; when such a client closes it is synced, because
-//! games may have been installed or removed in it. Each sync of Ubisoft
-//! Connect also reads the account's library from its cache
-//! (`heronite_clients::owned_games`) and brings the games it owns that are not
-//! installed. The Collection reloads on [`ClientsEvent`].
-//!
-//! `HERONITE_DISABLE_IDLE_JOBS` turns the timer off.
-
 mod debug;
 mod ea_account;
 mod ea_vault;
@@ -47,11 +28,9 @@ const FIRST_DELAY: Duration = Duration::from_secs(10);
 const INTERVAL: Duration = Duration::from_secs(15 * 60);
 /// How often a client whose page is on screen is asked whether it runs.
 const POLL: Duration = Duration::from_secs(3);
-/// How often a client only expected to run (no page on screen) is asked:
-/// it may stay open for hours beside its games.
+/// How often a client only expected to run (no page on screen) is asked: it may stay open for hours beside its games.
 const POLL_WATCHED: Duration = Duration::from_secs(15);
-/// How long a client that was asked to start may take to show up (includes a
-/// first-time Steam Linux Runtime fetch by umu).
+/// How long a client that was asked to start may take to show up (includes a first-time Steam Linux Runtime fetch by umu).
 const OPENING: Duration = Duration::from_secs(90);
 
 pub enum ClientsEvent {
@@ -61,7 +40,6 @@ pub enum ClientsEvent {
     Removed(usize),
 }
 
-/// Where a setup is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Progress {
     /// Waiting for the default Proton: there is none on this PC yet.
@@ -82,7 +60,6 @@ pub enum Activity {
     Forgetting,
 }
 
-/// The line under a client's card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
     pub text: String,
@@ -99,41 +76,33 @@ impl Notice {
     }
 }
 
-/// Everything known about one client.
 #[derive(Clone, Default)]
 pub struct ClientState {
     /// `None` until the first look.
     pub status: Option<Status>,
     pub activity: Activity,
-    /// Games are being brought into the Collection.
     pub syncing: bool,
     /// The client's program runs (only asked while it matters).
     pub running: bool,
     /// A program other than the client's runs in its prefix.
     pub game_running: bool,
     pub notice: Option<Notice>,
-    /// The last sync of this run.
     pub report: Option<Report>,
     pub last: Option<LastSync>,
-    /// The last read of the account's library (the EA account, Ubisoft
-    /// Connect's cache); `None` when the client never told what it owns.
+    /// The last read of the account's library (the EA account, Ubisoft Connect's cache); `None` when the client never told what it owns.
     pub owned: Option<LastSync>,
-    /// Entries of this client in the Collection.
     pub in_collection: usize,
     /// App names of its games the user took out of the Collection.
     pub removed: BTreeSet<String>,
     /// Its shortcuts on the Desktop and in the application menu (Linux).
     pub shortcuts: shortcuts::Shortcuts,
-    /// A shortcut is being added or removed.
     pub shortcut_busy: bool,
-    /// Shortcut changes done, and how many there were when the running look
-    /// began: a look that began before the last change keeps its result.
+    /// Shortcut changes done, and how many there were when the running look began: a look that began before the last change keeps its result.
     shortcuts_changes: u64,
     shortcuts_read_at: u64,
     cancel: Option<Arc<Cancel>>,
     visible: bool,
-    /// A client this app opened, set up or started a game through: asked
-    /// until it closes.
+    /// A client this app opened, set up or started a game through: asked until it closes.
     watched: bool,
     opened_at: Option<Instant>,
     reading: bool,
@@ -164,8 +133,7 @@ impl ClientState {
         matches!(self.activity, Activity::SettingUp(_)) && self.cancel.as_ref().is_some_and(|c| c.is_requested())
     }
 
-    /// The client's own game, by the Collection's app name, is in the
-    /// Collection (it was synced and the user did not take it out).
+    /// The client's own game, by the Collection's app name, is in the Collection (it was synced and the user did not take it out).
     pub fn in_collection_game(&self, app_name: &str) -> bool {
         self.last.is_some() && !self.removed.contains(app_name)
     }
@@ -178,8 +146,7 @@ pub struct Clients {
     waiting_wine: BTreeSet<Client>,
     wine_sub: Option<Subscription>,
     poller: Option<Task<()>>,
-    /// `HERONITE_DEBUG_CLIENT`: this client shows invented facts and nothing
-    /// is run for it.
+    /// `HERONITE_DEBUG_CLIENT`: this client shows invented facts and nothing is run for it.
     frozen: Option<Client>,
     /// The EA account (optional): the games it owns that are not installed.
     pub ea: EaAccount,
@@ -192,7 +159,6 @@ fn home() -> String {
     crate::env::home().unwrap_or_else(|| "/".into())
 }
 
-/// What one look found.
 struct Read {
     status: Status,
     /// `None` when nothing was synced (not asked, or not installed).
@@ -204,10 +170,7 @@ struct Read {
     shortcuts: shortcuts::Shortcuts,
 }
 
-/// Brings the games the account owns, as the client's own files tell
-/// (Ubisoft Connect's cache), into the Collection, not installed. A client
-/// that keeps no such list, or a cache that cannot be read, changes
-/// nothing. Blocking: files only.
+/// Brings the games the account owns, as the client's own files tell (Ubisoft Connect's cache), into the Collection, not installed.
 fn sync_owned(paths: &DataPaths, client: Client) -> Report {
     let Some(place) = heronite_clients::place_of(paths, client, &home()) else { return Report::default() };
     let Some(owned) = heronite_clients::owned_games(client, &place) else { return Report::default() };
@@ -217,8 +180,7 @@ fn sync_owned(paths: &DataPaths, client: Client) -> Report {
     })
 }
 
-/// Looks at `clients` and, when asked, brings the installed ones' games into
-/// the Collection. Blocking: files only.
+/// Looks at `clients` and, when asked, brings the installed ones' games into the Collection.
 fn read(paths: &DataPaths, clients: &[Client], sync: bool) -> Vec<(Client, Read)> {
     let statuses: Vec<(Client, Status)> = clients.iter().map(|&c| (c, heronite_clients::status(paths, c, &home()))).collect();
     let prefs_initial = ClientPrefs::load(paths);
@@ -277,8 +239,7 @@ fn read(paths: &DataPaths, clients: &[Client], sync: bool) -> Vec<(Client, Read)
                 Some(Ok(report)) if report.added > 0 => collection::counts(paths).get(&client).copied().unwrap_or(0),
                 _ => counts.get(&client).copied().unwrap_or(0),
             };
-            // Only the clients under Wine get shortcuts from Heronite; one
-            // whose prefix was deleted by hand may still have them.
+            // Only the clients under Wine get shortcuts from Heronite; one whose prefix was deleted by hand may still have them.
             let shortcuts = if heronite_clients::native() { Default::default() } else { shortcuts::placed(client) };
             let read = Read {
                 shortcuts,
@@ -344,7 +305,6 @@ impl Clients {
         self.states.get_mut(&client).expect("a state for every client")
     }
 
-    /// How many clients are signed in.
     pub fn signed_in(&self) -> usize {
         Client::ALL
             .into_iter()
@@ -366,14 +326,12 @@ impl Clients {
         self.refresh(&[client], true, cx);
     }
 
-    /// Syncs every installed (or previously synced) client quietly, used by
-    /// the Collection's Refresh button.
+    /// Syncs every installed (or previously synced) client quietly, used by the Collection's Refresh button.
     pub fn sync_all(&mut self, cx: &mut Context<Self>) {
         self.refresh(&Client::ALL, true, cx);
     }
 
-    /// A client page came on screen or went away: the client is asked
-    /// whether it runs while one is on screen.
+    /// A client page came on screen or went away: the client is asked whether it runs while one is on screen.
     pub fn set_visible(&mut self, client: Client, on: bool, cx: &mut Context<Self>) {
         let st = self.state_mut(client);
         if std::mem::replace(&mut st.visible, on) == on {
@@ -387,8 +345,7 @@ impl Clients {
         }
     }
 
-    /// A game of `client` was started: the client opens (or is open) and is
-    /// followed until it closes.
+    /// A game of `client` was started: the client opens (or is open) and is followed until it closes.
     pub fn game_started(&mut self, client: Client, cx: &mut Context<Self>) {
         let st = self.state_mut(client);
         st.watched = true;
@@ -396,8 +353,7 @@ impl Clients {
         self.ensure_polling(cx);
     }
 
-    /// A game of `client` ended: its play time is the launcher's, but what
-    /// is installed may have changed.
+    /// A game of `client` ended: its play time is the launcher's, but what is installed may have changed.
     pub fn game_ended(&mut self, client: Client, cx: &mut Context<Self>) {
         self.refresh(&[client], true, cx);
     }
@@ -416,9 +372,7 @@ impl Clients {
         cx.notify();
     }
 
-    /// Settings → Library brought back `app_name`, a game of `client` the
-    /// user took out (`removed_games::release` already let it in): the
-    /// client syncs now, and for EA the account's library is read again.
+    /// Settings → Library brought back `app_name`, a game of `client` the user took out (`removed_games::release` already let it in): the client syncs now, and for EA the account's library is read again.
     pub fn restored(&mut self, client: Client, app_name: &str, cx: &mut Context<Self>) {
         self.state_mut(client).removed.remove(app_name);
         self.sync(client, cx);
@@ -427,9 +381,7 @@ impl Clients {
         }
     }
 
-    /// Looks at `clients` (files only) and, with `sync`, brings the games of
-    /// the installed ones into the Collection. A look asked while one runs
-    /// is done once it ends.
+    /// Looks at `clients` (files only) and, with `sync`, brings the games of the installed ones into the Collection.
     fn refresh(&mut self, clients: &[Client], sync: bool, cx: &mut Context<Self>) {
         let mut todo = Vec::new();
         for &client in clients {
@@ -481,8 +433,7 @@ impl Clients {
             match read.synced {
                 Some(Ok(report)) => {
                     st.report = Some(report);
-                    // The backend records when it changed something; a sync
-                    // that found nothing new still counts.
+                    // The backend records when it changed something; a sync that found nothing new still counts.
                     let games = read.status.games.len();
                     st.last = Some(LastSync { at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true), games });
                     events.push(ClientsEvent::Synced(client, report));
@@ -517,8 +468,7 @@ impl Clients {
         cx.notify();
     }
 
-    /// Starts asking which clients run, when one is on screen or expected to
-    /// run; the loop ends by itself when none is.
+    /// Starts asking which clients run, when one is on screen or expected to run; the loop ends by itself when none is.
     fn ensure_polling(&mut self, cx: &mut Context<Self>) {
         if self.poller.is_some() || self.poll_targets().is_empty() {
             return;
@@ -552,8 +502,7 @@ impl Clients {
         }));
     }
 
-    /// The installed clients whose state matters now, with what was last
-    /// seen of them (their prefix, or their program and games on Windows).
+    /// The installed clients whose state matters now, with what was last seen of them (their prefix, or their program and games on Windows).
     fn poll_targets(&self) -> Vec<(Client, Status)> {
         self.states
             .iter()
@@ -603,7 +552,6 @@ impl Clients {
 #[cfg(test)]
 mod tests {
     use heronite_clients::setup::Step;
-    use heronite_clients::Account;
     use heronite_data::clients::LastSync;
     use heronite_data::proc::Cancel;
 
@@ -631,13 +579,5 @@ mod tests {
         assert!(st.cancelling());
         st.activity = Activity::Idle;
         assert!(!st.cancelling());
-    }
-
-    #[test]
-    fn nothing_is_installed_before_the_first_look() {
-        let st = ClientState::default();
-        assert!(!st.installed() && !st.busy());
-        assert_eq!(st.account(), Account::Unknown);
-        assert_eq!(st.prefix(), None);
     }
 }

@@ -1,6 +1,3 @@
-//! Command palette commands of the Wine Manager (see `pages/commands.rs`):
-//! check the source on screen and install the newest build of a source.
-
 use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_wine::{CheckMode, Repository, Source, WineVersionInfo};

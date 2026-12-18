@@ -1,10 +1,3 @@
-//! The menu of the header's Focus / Grid switch (`view_mode.rs`): the active
-//! mode's options, then the covers' look, the picture behind the Collection
-//! and the panels as sections that open one at a time, each saying what it
-//! is set to while closed (the same settings as Settings → Appearance, which
-//! shows them too), a link to Appearance and "Reset to defaults", which puts
-//! back what this menu shows.
-
 use std::f32::consts::FRAC_PI_2;
 use std::rc::Rc;
 use std::time::Duration;
@@ -56,8 +49,6 @@ fn shape_name(shape: CoverAspect) -> &'static str {
     }
 }
 
-/// The pictures, with the names Settings → Appearance → "Picture" gives
-/// them and the icons of their tiles.
 fn pictures() -> [(BackgroundSource, &'static str, Icon); 5] {
     [
         (BackgroundSource::GameArt, tr!("The game's artwork"), Icon::Image),
@@ -130,8 +121,6 @@ impl LookField {
 pub(super) struct LookSlider {
     field: LookField,
     state: Entity<SliderState>,
-    /// The value in use when the slider last matched it: when it changes
-    /// elsewhere (Settings, a reload, "Reset to defaults"), the slider follows.
     seen: f32,
 }
 
@@ -176,10 +165,6 @@ impl CollectionView {
             .child(self.options_footer(cx))
     }
 
-    /// A section: its icon, its name and what it is set to, and under them
-    /// its options while open. A click on the name opens it and closes the
-    /// others; the options fade and slide in (only while they appear, so
-    /// nothing animates once they are there).
     fn look_section(&mut self, group: LookGroup, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let open = self.view_look.open == Some(group);
         let a = theme::appearance();
@@ -389,10 +374,6 @@ impl CollectionView {
             )
     }
 
-    /// The grid's columns (Auto fits them to the cover size), spacing and
-    /// whether the details drawer pushes the grid aside or floats over it.
-    /// They show the user's own choices; a theme's `[grid]` or an
-    /// extension fills in those left at Auto / Normal / Push.
     fn grid_layout_options(&mut self, cx: &mut Context<Self>) -> Div {
         let columns: [(Option<u8>, &'static str); 8] = [
             (None, tr!("Auto")),
@@ -522,8 +503,6 @@ impl CollectionView {
             )
     }
 
-    /// The picture behind the Collection: on or off, which one, how much
-    /// of it shows.
     fn background_options(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let on = self.stage_enabled;
         let body = div().flex().flex_col().gap(px(10.)).child(
@@ -616,8 +595,6 @@ impl CollectionView {
         })
     }
 
-    /// Menus, dialogs and pages: glass (with its opacity and blur) or solid
-    /// (its colour is picked in Appearance).
     fn panel_options(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mode = theme::appearance().interface_mode;
         let modes = [(InterfaceMode::Transparent, tr!("Transparent")), (InterfaceMode::Solid, tr!("Solid"))];
@@ -677,8 +654,6 @@ impl CollectionView {
         }
     }
 
-    /// `field`'s slider, made on first use and moved to the value in use
-    /// when that changed elsewhere.
     fn look_slider(&mut self, field: LookField, window: &mut Window, cx: &mut Context<Self>) -> Entity<SliderState> {
         let value = self.look_value(field);
         if let Some(s) = self.view_look.sliders.iter_mut().find(|s| s.field == field) {
@@ -735,9 +710,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The Collection background as the menu has it, to
-    /// `local_library/settings.json` off the UI thread (the library reloads
-    /// it from there).
     fn save_background(&self, cx: &mut Context<Self>) {
         let patch = PartialBackground {
             enabled: Some(self.stage_enabled),
@@ -836,9 +808,6 @@ impl CollectionView {
         covers && background && panels && mode && self.ui.group_copies
     }
 
-    /// "Reset to defaults": the current mode's options, the covers' look,
-    /// the background and the panels. The order of the game's sections stays
-    /// (it is set in Appearance), and so do the solid panels' colour.
     fn reset_view_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let grid = self.ui.grid_view;
         if grid {
@@ -925,8 +894,6 @@ impl CollectionView {
         self.relayout_cards(cx);
     }
 
-    /// Changes Settings → Appearance at once and saves it off the UI thread,
-    /// like the Appearance page.
     pub(super) fn set_look(&mut self, edit: impl FnOnce(&mut Appearance), cx: &mut Context<Self>) {
         self.apply_look(edit, true, cx);
     }
@@ -951,8 +918,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The cards changed height (shape, size, the lines under them): the
-    /// list is laid out again, keeping the selected game in view.
     fn relayout_cards(&mut self, cx: &mut Context<Self>) {
         self.rebuild_items();
         self.grid.reveal = true;
@@ -983,8 +948,6 @@ impl CollectionView {
         state
     }
 
-    /// Closes the menu when a press lands outside it (not on the active
-    /// mode, whose click closes it itself).
     pub(super) fn view_options_press_out(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.grid.menu_press) {
             return;
@@ -1076,8 +1039,6 @@ fn segments<T: Copy + PartialEq + 'static>(
     div().flex().flex_none().p(px(2.)).gap(px(2.)).rounded(px(9.)).bg(theme::ink_a(0.06)).when(full, |d| d.w_full()).children(buttons)
 }
 
-/// A way to show the Focus list: a sketch of the list beside the page, and
-/// its name; the active one is ringed with the accent.
 fn list_option(id: &'static str, label: &'static str, rows: bool, active: bool) -> Stateful<Div> {
     div()
         .id(id)

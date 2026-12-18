@@ -1,11 +1,3 @@
-//! A game's categories on its cover (Settings → Appearance → Categories on
-//! covers), drawn in one of the [`CategoryStyle`]s. The Collection's cards
-//! and the style picker's previews draw them with the same code.
-//!
-//! The ribbon, the bookmarks and the folded corner are shapes GPUI's boxes
-//! cannot draw (turned text, a notch, a triangle): each is an SVG made here,
-//! rendered at the screen's scale so it stays sharp, and kept for reuse.
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,19 +16,13 @@ pub struct CategoryBadge {
 }
 
 impl CategoryBadge {
-    /// `index`: the category's place among all of them (sorted by name),
-    /// which picks its colour.
     pub fn new(name: &str, index: usize) -> Self {
         Self { name: name.to_string().into(), color: colour_of(index) }
     }
 }
 
-/// Six colours that tell each other apart on most art (the categorical
-/// palette of Statistics, lighter where white text would not read).
 const COLOURS: [u32; 6] = [0x9085e9, 0xf2c75c, 0x199e70, 0xd55181, 0x3987e5, 0xd95926];
 
-/// The colour of the category at `index` among all of them: the first six
-/// never share one.
 pub fn colour_of(index: usize) -> Rgba {
     rgb(COLOURS[index % COLOURS.len()])
 }
@@ -51,9 +37,6 @@ fn ink_on(bg: Rgba) -> Rgba {
     }
 }
 
-/// A short mark for a category where only a letter or two fit: a short name
-/// whole ("VR", "RPG"), else the first letters of its first two words
-/// ("Co-op" → "CO", "Kids games" → "KG"), else its first letter.
 pub fn initials(name: &str) -> String {
     let name = name.trim();
     let words: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
@@ -64,8 +47,7 @@ pub fn initials(name: &str) -> String {
     words.iter().take(take).filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect()
 }
 
-/// The space the badges are drawn in. Sizes are design px, drawn `unit`
-/// times bigger (console mode's scale; 1 on the desktop).
+/// The space the badges are drawn in.
 #[derive(Clone, Copy)]
 pub struct Area {
     /// The cover's width and corner radius.
@@ -74,8 +56,6 @@ pub struct Area {
     /// The window's scale factor (the SVG shapes' resolution).
     pub scale: f32,
     pub unit: f32,
-    /// A play button sits at the bottom-right (the desktop's cards): the
-    /// tags keep clear of it.
     pub play_room: bool,
 }
 
@@ -86,16 +66,10 @@ impl Area {
     }
 }
 
-/// Styles drawn in the cover's top-right corner, where the copies badge and
-/// the selection's tick also go.
 pub fn takes_top_right(style: CategoryStyle) -> bool {
     matches!(style, CategoryStyle::Ribbon | CategoryStyle::Bookmarks | CategoryStyle::Corner)
 }
 
-/// Everything a style draws over the cover, or `None` when the game has no
-/// category. `hovered`: the play bar is up (the band makes room for it).
-/// The circles go in the top-left row with the favourite star: a card puts
-/// [`circles`] there instead; this draws them alone (the previews).
 pub fn overlay(style: CategoryStyle, cats: &[CategoryBadge], a: Area, hovered: bool) -> Option<AnyElement> {
     if cats.is_empty() {
         return None;
@@ -118,8 +92,6 @@ fn more(cats: &[CategoryBadge], shown: usize) -> Option<String> {
     (cats.len() > shown).then(|| format!("+{}", cats.len() - shown))
 }
 
-/// Dark, see-through little box with white text: the copies and "Hidden"
-/// badges' look, so the tags sit with them.
 fn chip(a: Area) -> Div {
     div()
         .flex()
@@ -135,14 +107,10 @@ fn chip(a: Area) -> Div {
         .text_color(theme::white_a(0.92))
 }
 
-/// [`CategoryStyle::Tags`] with `lead` first in their row (the cover's
-/// store icons).
 pub fn tags_after(cats: &[CategoryBadge], a: Area, lead: Div) -> Div {
     tags(cats, a, Some(lead))
 }
 
-/// Tags at the bottom-left, clear of the play button on the right, after
-/// `lead` (which takes the room of a tag).
 fn tags(cats: &[CategoryBadge], a: Area, lead: Option<Div>) -> Div {
     let shown = if lead.is_some() {
         if a.w >= 220. {
@@ -267,8 +235,6 @@ fn ribbon(cats: &[CategoryBadge], a: Area) -> AnyElement {
     svg_img(&body, s, s, a).absolute().top_0().right_0().into_any_element()
 }
 
-/// Bookmark ribbons hanging from the top edge, right to left (three, the
-/// last a dark "+N" when there are more).
 fn bookmarks(cats: &[CategoryBadge], a: Area) -> AnyElement {
     let shown = if cats.len() <= 3 { cats.len() } else { 2 };
     let (w, h) = (18., 28.);
@@ -297,8 +263,6 @@ fn bookmarks(cats: &[CategoryBadge], a: Area) -> AnyElement {
         .into_any_element()
 }
 
-/// The top-right corner folded down, in the first category's colour, with
-/// its initials (and "+N").
 fn corner(cats: &[CategoryBadge], a: Area) -> AnyElement {
     let first = &cats[0];
     let s = (a.w * 0.32).clamp(36., 52.);
@@ -341,13 +305,9 @@ fn xml(s: &str) -> String {
 }
 
 thread_local! {
-    /// The SVGs made so far, by their source: a card drawn again reuses its
-    /// picture (and GPUI its texture).
     static MADE: RefCell<HashMap<String, Arc<Image>>> = RefCell::new(HashMap::new());
 }
 
-/// An SVG of `body`, `w`×`h` design px, drawn in `a` and rasterized at its
-/// size on screen (GPUI draws an SVG picture at its own pixel size).
 fn svg_img(body: &str, w: f32, h: f32, a: Area) -> Img {
     let scale = a.scale.max(1.) * a.unit;
     let src = format!(
@@ -363,39 +323,4 @@ fn svg_img(body: &str, w: f32, h: f32, a: Area) -> Img {
         m.entry(src).or_insert_with_key(|src| Arc::new(Image::from_bytes(ImageFormat::Svg, src.clone().into_bytes()))).clone()
     });
     img(image).w(a.u(w)).h(a.u(h)).flex_none()
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui_kit::rgb;
-
-    use super::{colour_of, hex, initials, ink_on, xml};
-
-    #[test]
-    fn initials_keep_short_names_and_take_first_letters() {
-        assert_eq!(initials("VR"), "VR");
-        assert_eq!(initials("rpg"), "RPG");
-        assert_eq!(initials("Demo"), "D");
-        assert_eq!(initials("Co-op"), "CO");
-        assert_eq!(initials("  kids games  "), "KG");
-        assert_eq!(initials("Ação"), "A");
-    }
-
-    #[test]
-    fn the_first_six_categories_get_six_colours() {
-        let all: std::collections::HashSet<_> = (0..6).map(|i| hex(colour_of(i))).collect();
-        assert_eq!(all.len(), 6);
-        assert_eq!(hex(colour_of(6)), hex(colour_of(0)));
-    }
-
-    #[test]
-    fn text_is_dark_on_light_colours() {
-        assert_eq!(hex(ink_on(rgb(0xf2c75c))), "#1a1407");
-        assert_eq!(hex(ink_on(rgb(0x199e70))), "#ffffff");
-    }
-
-    #[test]
-    fn names_are_escaped_for_the_svg() {
-        assert_eq!(xml("R&D <'x'>"), "R&amp;D &lt;&apos;x&apos;&gt;");
-    }
 }

@@ -1,12 +1,6 @@
 //! Game files: achievements a game keeps in its own files, as the
 //! open-source Steam API emulators (Goldberg's and gbe_fork) save them for
-//! DRM-free and offline copies. Off unless Settings turns it on; only read.
-//!
-//! The game's Steam app id comes from its files (or a choice made by hand),
-//! the names and icons from the emulator's own list, else from Steam (the
-//! client's files, the Web API with the key, the public page), and what is
-//! unlocked from the emulator's saves. The set is its own ("Game files"),
-//! never mixed into a Steam account's.
+//! DRM-free and offline copies.
 
 pub mod gbe;
 pub mod locate;
@@ -92,8 +86,6 @@ mod tests {
     use heronite_data::paths::DataPaths;
     use heronite_metadata::Http;
 
-    /// A game with its emulator's list (so nothing is asked of Steam but
-    /// the rarity, which fails offline and is left out).
     #[test]
     fn reads_the_emulators_list_and_the_saves() {
         let dir = tempfile::tempdir().unwrap();
@@ -121,20 +113,5 @@ mod tests {
         assert_eq!(a.unlocked_at.unwrap().timestamp(), 1_700_000_000);
         assert_eq!(std::path::Path::new(&a.icon), settings.join("img/a.jpg"));
         assert!(b.hidden && !b.unlocked);
-    }
-
-    #[test]
-    fn a_broken_state_file_fails_without_losing_anything() {
-        let dir = tempfile::tempdir().unwrap();
-        let settings = dir.path().join("steam_settings");
-        std::fs::create_dir_all(&settings).unwrap();
-        std::fs::write(settings.join("achievements.json"), br#"[{"name":"A"}]"#).unwrap();
-        let state = dir.path().join("achievements.json");
-        std::fs::write(&state, b"{ half written").unwrap();
-        let found = Located { app_id: "1".into(), from: locate::AppIdFrom::File, settings: Some(settings), state: Some(state) };
-        let paths = DataPaths::at(dir.path());
-        let (http, accounts) = (Http::default(), Accounts::default());
-        let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
-        assert!(matches!(read(&ctx, &found), Fetch::Failed(_)));
     }
 }

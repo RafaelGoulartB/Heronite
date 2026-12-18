@@ -1,5 +1,4 @@
-//! The little of protobuf the clients' files need: the fields of a message
-//! by number, without a schema.
+//! The little of protobuf the clients' files need: the fields of a message by number, without a schema.
 
 /// A field's value. Fixed-width fields (wire types 1 and 5) are skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +17,7 @@ impl<'a> Value<'a> {
     }
 }
 
-/// The `(number, value)` fields of a message, in order. It stops at the
-/// first byte that is not a field ([`Fields::is_malformed`]).
+/// The `(number, value)` fields of a message, in order.
 pub(crate) struct Fields<'a> {
     rest: &'a [u8],
     bad: bool,
@@ -30,8 +28,7 @@ impl<'a> Fields<'a> {
         Self { rest: message, bad: false }
     }
 
-    /// Whether the message ended in the middle of a field, or held bytes
-    /// that are no field (a file that is not this message at all).
+    /// Whether the message ended in the middle of a field, or held bytes that are no field (a file that is not this message at all).
     pub fn is_malformed(&self) -> bool {
         self.bad
     }
@@ -93,7 +90,6 @@ impl<'a> Iterator for Fields<'a> {
 pub(crate) mod tests {
     use super::*;
 
-    /// Writes messages for the tests of the files that hold them.
     #[derive(Default)]
     pub struct Writer(pub Vec<u8>);
 
@@ -149,13 +145,11 @@ pub(crate) mod tests {
 
     #[test]
     fn stops_at_what_is_no_field() {
-        // A length that runs past the end.
         let mut cut = Writer::default().text(1, "ok").0;
         cut.extend_from_slice(&[0x12, 0x09, b'x']);
         let mut fields = Fields::new(&cut);
         assert_eq!(fields.by_ref().count(), 1);
         assert!(fields.is_malformed());
-        // Field zero and the group wire types are not fields.
         for bad in [&[0x00u8, 0x01][..], &[0x0B][..], &[0x80][..]] {
             let mut fields = Fields::new(bad);
             assert_eq!(fields.by_ref().count(), 0);

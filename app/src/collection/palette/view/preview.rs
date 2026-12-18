@@ -1,30 +1,21 @@
-//! The pane beside the list: what the selected item is. A game shows its
-//! cover and its facts (store, installed or running, playtime, last played,
-//! status); a page or an action its icon, what it does and its shortcut.
-//! The game rows' small covers come from the same image store.
-
-use std::collections::HashMap;
-use std::rc::Rc;
-
 use futures::StreamExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::tr;
-use heronite_images::{ImageRef, Variant};
+use heronite_images::Variant;
 
 use super::super::launcher;
 use super::super::sources::{Entry, GameBits, GameCard, Kind};
 use super::{Mode, PaletteView};
 use crate::icons::Icon;
-use crate::images::ImageStore;
+use crate::images::{ArtChains, ImageStore};
 use crate::theme;
 use crate::ui::controls::kbd;
 use crate::ui::icon;
 
 /// Width of the pane; the panel is this much wider when it shows.
 pub(super) const PANE_W: f32 = 268.;
-/// A game row's cover.
 pub(super) const THUMB_W: f32 = 22.;
 pub(super) const THUMB_H: f32 = 30.;
 const COVER_W: f32 = 112.;
@@ -32,28 +23,27 @@ const COVER_H: f32 = 168.;
 
 /// The listed games' covers, loaded at the sizes they are drawn.
 pub(super) struct Covers {
-    /// Each game's cover chain (`art::card_cover`), by key.
-    chains: Rc<HashMap<SharedString, Vec<ImageRef>>>,
+    art: ArtChains,
     data_paths: DataPaths,
-    /// Made on the first cover asked for.
     store: Option<ImageStore>,
 }
 
 impl Covers {
-    pub fn new(chains: Rc<HashMap<SharedString, Vec<ImageRef>>>, data_paths: DataPaths) -> Self {
-        Self { chains, data_paths, store: None }
+    pub fn new(art: ArtChains, data_paths: DataPaths) -> Self {
+        Self { art, data_paths, store: None }
     }
 
-    pub fn set_chains(&mut self, chains: Rc<HashMap<SharedString, Vec<ImageRef>>>) {
-        self.chains = chains;
+    pub fn set_art(&mut self, art: ArtChains) {
+        self.art = art;
     }
 }
 
 impl PaletteView {
-    /// The cover of the game `key` at `w`×`h` logical px; `None` while it
-    /// loads, or when the game has none.
     pub(super) fn cover(&mut self, key: &str, w: f32, h: f32, scale: f32, priority: i32, cx: &mut Context<Self>) -> Option<ImageSource> {
-        let chain = self.covers.chains.get(key)?.clone();
+        let chain = self.covers.art.cover(key);
+        if chain.is_empty() {
+            return None;
+        }
         if self.covers.store.is_none() {
             let paths = &self.covers.data_paths;
             let (store, mut rx) = ImageStore::new(paths.images_cache_dir(), &AppPaths::for_data(paths));
@@ -87,8 +77,6 @@ impl PaletteView {
         store.get_or_request(&id, || chain, pw, ph, Variant::Cover, priority).map(ImageSource::Render)
     }
 
-    /// Frees every cover's GPU memory: the palette is closing and its window
-    /// stays (Ctrl K).
     pub fn release_covers(&mut self, window: &mut Window) {
         if let Some(store) = &mut self.covers.store {
             store.forget_matching(|_| true);

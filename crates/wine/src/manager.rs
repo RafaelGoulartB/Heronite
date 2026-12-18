@@ -1,8 +1,3 @@
-//! Background jobs of the Wine Manager (installs with progress and cancel,
-//! removals, release checks). The state lives here, not in a view, so
-//! downloads continue while the page is closed. Threads are plain
-//! `std::thread`s; the UI polls [`WineManager::job`] / [`WineManager::take_events`].
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -24,15 +19,8 @@ pub enum JobKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum JobPhase {
-    /// Queued/starting (fetching the checksum, no bytes yet).
     Starting,
-    Downloading {
-        percentage: f64,
-        downloaded: u64,
-        total: u64,
-        speed: f64,
-        eta_secs: Option<u64>,
-    },
+    Downloading { percentage: f64, downloaded: u64, total: u64, speed: f64, eta_secs: Option<u64> },
     Unzipping,
     Removing,
 }
@@ -46,26 +34,11 @@ pub struct Job {
 /// Something the UI should react to (toast, reload the list).
 #[derive(Clone, Debug, PartialEq)]
 pub enum JobEvent {
-    Installed {
-        version: String,
-        update: bool,
-    },
-    Cancelled {
-        version: String,
-    },
-    Removed {
-        version: String,
-    },
-    Failed {
-        version: String,
-        message: String,
-    },
-    /// The releases of `source` were checked (see [`checks`]).
-    Checked {
-        source: Source,
-        mode: CheckMode,
-        outcome: CheckOutcome,
-    },
+    Installed { version: String, update: bool },
+    Cancelled { version: String },
+    Removed { version: String },
+    Failed { version: String, message: String },
+    Checked { source: Source, mode: CheckMode, outcome: CheckOutcome },
 }
 
 struct Active {
@@ -77,8 +50,6 @@ struct Active {
 struct State {
     jobs: HashMap<String, Active>,
     events: Vec<JobEvent>,
-    /// Sources waiting to be checked, in order; the first one is being checked
-    /// while `checking` is set.
     checks: Vec<(Source, CheckMode)>,
     checking: bool,
 }
@@ -145,7 +116,6 @@ impl WineManager {
         }
     }
 
-    /// Registers a job; `false` when one for that version is already running.
     fn begin(&self, version: &str, kind: JobKind, phase: JobPhase) -> Option<Arc<AtomicBool>> {
         let mut s = self.inner.state.lock();
         if s.jobs.contains_key(version) {
@@ -302,7 +272,6 @@ mod tests {
     fn checks_run_one_at_a_time_in_order_without_duplicates() {
         let dir = tempfile::tempdir().unwrap();
         let fake = Arc::new(Fake::new("<feed></feed>"));
-        // Holds the first check until every request is queued.
         let gate = fake.feed.lock().unwrap();
         let m = WineManager::with_remote(DataPaths::at(dir.path()), fake.clone());
         let dw = Source::Builtin(Repository::DwProton);

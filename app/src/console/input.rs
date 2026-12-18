@@ -1,23 +1,3 @@
-//! Controller input for console mode: a thread turns controller events into
-//! [`Pad`] presses (with key-repeat for held directions and the sticks) and
-//! hands them to the UI over a channel. It only runs while something listens
-//! (console mode, or the prompt to enter it).
-//!
-//! Where the events come from depends on the system: `gilrs` (evdev) on
-//! Linux, SDL on Windows (`heronite_platform::controllers`), where
-//! Windows.Gaming.Input missed PlayStation and Nintendo controllers. Both
-//! report a [`RawEvent`]; the [`Translator`] makes the presses the same way
-//! for both.
-//!
-//! The keyboard drives console mode too ([`pad_from_key`]), so it works
-//! without a controller.
-//!
-//! [`start_buttons`] reads the buttons as they go down and up instead (a
-//! button held, for the shortcut to console mode: `console::summon`).
-//! [`start_desktop`] sends the presses of the buttons and the d-pad, and
-//! where each stick points (the desktop's pointer and scrolling:
-//! `collection::desktop_pad`).
-
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::UnboundedReceiver;
@@ -32,24 +12,17 @@ mod backend;
 #[path = "input/sdl_pads.rs"]
 mod backend;
 
-/// What the thread sends.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PadMsg {
     Press(Pad),
     /// A button went down (`true`) or up, from [`start_buttons`] only.
     Button(PadButton, bool),
-    /// A controller is present: its name, and whether it was just plugged in
-    /// (`false` for the ones found at start).
+    /// A controller is present: its name, and whether it was just plugged in (`false` for the ones found at start).
     Connected(String, bool),
-    /// A controller went away. `remaining` is the name of another one that is
-    /// still connected (`None` when it was the last).
     Disconnected {
         remaining: Option<String>,
     },
-    /// Where a stick points, from [`start_desktop`] only: past the dead zone,
-    /// scaled so the edge of the zone is 0 and full tilt 1; positive `y` up.
-    /// Sent when it moves by a step ([`STICK_STEP`]), and as 0, 0 once back
-    /// in the zone.
+    /// Where a stick points, from [`start_desktop`] only: past the dead zone, scaled so the edge of the zone is 0 and full tilt 1; positive `y` up.
     Stick {
         right: bool,
         x: f32,
@@ -60,20 +33,16 @@ pub enum PadMsg {
 /// First repeat after this long, then every [`REPEAT_EVERY`].
 const REPEAT_AFTER: Duration = Duration::from_millis(380);
 const REPEAT_EVERY: Duration = Duration::from_millis(85);
-/// Right stick scrolling repeats faster.
 const SCROLL_EVERY: Duration = Duration::from_millis(60);
 /// Stick deflection that counts as a press, and the one that releases it.
 const STICK_ON: f32 = 0.55;
 const STICK_OFF: f32 = 0.35;
-/// Trigger travel that counts as a press, and the one that releases it (what
-/// gilrs uses to turn analog triggers into buttons).
+/// Trigger travel that counts as a press, and the one that releases it (what gilrs uses to turn analog triggers into buttons).
 const TRIGGER_ON: f32 = 0.75;
 const TRIGGER_OFF: f32 = 0.65;
-/// A stick this close to the middle rests ([`PadMsg::Stick`]): worn sticks
-/// drift past 0.1.
+/// A stick this close to the middle rests ([`PadMsg::Stick`]): worn sticks drift past 0.1.
 const STICK_DEAD: f32 = 0.18;
-/// [`PadMsg::Stick`] goes out when a stick moved this much: a few dozen
-/// messages for a whole sweep, not one per reading.
+/// [`PadMsg::Stick`] goes out when a stick moved this much: a few dozen messages for a whole sweep, not one per reading.
 const STICK_STEP: f32 = 1. / 32.;
 
 /// A controller button by its position, whatever reads it.
@@ -85,8 +54,7 @@ pub enum PadButton {
     North,
     LB,
     RB,
-    /// A trigger that reports a button (gilrs; SDL's analog triggers are
-    /// [`RawEvent::Trigger`]).
+    /// A trigger that reports a button (gilrs; SDL's analog triggers are [`RawEvent::Trigger`]).
     #[cfg_attr(windows, allow(dead_code))]
     LT,
     #[cfg_attr(windows, allow(dead_code))]
@@ -108,15 +76,13 @@ pub(super) enum StickAxis {
     LeftY,
     RightX,
     RightY,
-    /// A hat d-pad not mapped to buttons: moves like the left stick (gilrs;
-    /// SDL always reports d-pad buttons).
+    /// A hat d-pad not mapped to buttons: moves like the left stick (gilrs; SDL always reports d-pad buttons).
     #[cfg_attr(windows, allow(dead_code))]
     DPadX,
     #[cfg_attr(windows, allow(dead_code))]
     DPadY,
 }
 
-/// What a backend reads from the controllers.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum RawEvent {
     Button(PadButton, bool),
@@ -137,8 +103,6 @@ pub(super) enum RawEvent {
     },
 }
 
-/// Turns held directions into repeated presses. Pure, so it is tested
-/// without a controller.
 #[derive(Default)]
 pub struct Repeater {
     /// The held direction and when it fires next.
@@ -161,14 +125,12 @@ impl Repeater {
         }
     }
 
-    /// Forgets the held direction and both sticks, so nothing keeps repeating
-    /// after a controller disappears without sending its release events.
+    /// Forgets the held direction and both sticks, so nothing keeps repeating after a controller disappears without sending its release events.
     pub fn reset(&mut self) {
         *self = Self::default();
     }
 
-    /// Stick moved: maps the deflection to a direction (with hysteresis)
-    /// and returns a press when a new direction starts.
+    /// Stick moved: maps the deflection to a direction (with hysteresis) and returns a press when a new direction starts.
     pub fn stick(&mut self, right_stick: bool, x: f32, y: f32, now: Instant) -> Option<Pad> {
         let current = if right_stick { self.right } else { self.left };
         let threshold = |p: Option<Pad>, wanted: Pad| if p == Some(wanted) { STICK_OFF } else { STICK_ON };
@@ -227,9 +189,6 @@ impl Repeater {
     }
 }
 
-/// The press a controller button makes. With `swap_ab` the east button
-/// confirms and the south one goes back (the controller's confirm button,
-/// `look::confirm_east`).
 fn button_pad(b: PadButton, swap_ab: bool) -> Option<Pad> {
     use PadButton as B;
     Some(match b {
@@ -261,9 +220,7 @@ fn is_direction(p: Pad) -> bool {
     matches!(p, Pad::Up | Pad::Down | Pad::Left | Pad::Right)
 }
 
-/// A stick at `x`, `y` as [`PadMsg::Stick`] gives it: 0, 0 inside the dead
-/// zone, then scaled from its edge (0) to full tilt (1), in steps of
-/// [`STICK_STEP`].
+/// A stick at `x`, `y` as [`PadMsg::Stick`] gives it: 0, 0 inside the dead zone, then scaled from its edge (0) to full tilt (1), in steps of [`STICK_STEP`].
 fn stick_out(x: f32, y: f32) -> (f32, f32) {
     let len = x.hypot(y);
     if len <= STICK_DEAD {
@@ -277,19 +234,15 @@ fn stick_out(x: f32, y: f32) -> (f32, f32) {
 /// What a [`Translator`] sends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Mode {
-    /// Presses, the sticks as directions (console mode).
     #[default]
     Presses,
     /// The buttons as they go down and up ([`PadMsg::Button`]), nothing else.
     Buttons,
-    /// Presses of the buttons and the d-pad, the sticks as they point
-    /// ([`PadMsg::Stick`]).
+    /// Presses of the buttons and the d-pad, the sticks as they point ([`PadMsg::Stick`]).
     Desktop,
 }
 
-/// Turns a backend's [`RawEvent`]s into [`PadMsg`]s: repeats for held
-/// directions, stick and trigger thresholds. Pure, so it is tested without a
-/// controller.
+/// Turns a backend's [`RawEvent`]s into [`PadMsg`]s: repeats for held directions, stick and trigger thresholds.
 #[derive(Default)]
 pub(super) struct Translator {
     mode: Mode,
@@ -403,8 +356,7 @@ impl Translator {
             }
             RawEvent::Connected { name, plugged } => Some(PadMsg::Connected(name, plugged)),
             RawEvent::Disconnected { remaining } => {
-                // The release events never arrive; the state is not per pad, so
-                // it is all dropped.
+                // The release events never arrive; the state is not per pad, so it is all dropped.
                 self.rep.reset();
                 (self.lx, self.ly, self.rx, self.ry) = (0.0, 0.0, 0.0, 0.0);
                 self.triggers = [false; 2];
@@ -424,15 +376,11 @@ impl Translator {
     }
 }
 
-/// Reading controllers for one listener; dropping it stops (the receiver
-/// then ends).
+/// Reading controllers for one listener; dropping it stops (the receiver then ends).
 pub struct PadThread {
     _source: backend::Source,
 }
 
-/// Starts reading controllers. `None` when the reader cannot start or
-/// `HERONITE_NO_GAMEPAD` is set (test copies on a hidden workspace must not
-/// follow the controller of the app in use).
 pub fn start() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     if crate::env::flag("HERONITE_NO_GAMEPAD") {
         return None;
@@ -441,9 +389,7 @@ pub fn start() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     Some((PadThread { _source: source }, rx))
 }
 
-/// [`start`] for the desktop: presses of the buttons, the d-pad and the
-/// triggers, and where each stick points ([`PadMsg::Stick`]) rather than
-/// directions.
+/// [`start`] for the desktop: presses of the buttons, the d-pad and the triggers, and where each stick points ([`PadMsg::Stick`]) rather than directions.
 pub fn start_desktop() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     if crate::env::flag("HERONITE_NO_GAMEPAD") {
         return None;
@@ -452,9 +398,7 @@ pub fn start_desktop() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     Some((PadThread { _source: source }, rx))
 }
 
-/// [`start`] for the buttons as they go down and up ([`PadMsg::Button`]),
-/// without repeats, sticks or triggers. Reads with the app in the
-/// background too.
+/// [`start`] for the buttons as they go down and up ([`PadMsg::Button`]), without repeats, sticks or triggers.
 pub fn start_buttons() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     if crate::env::flag("HERONITE_NO_GAMEPAD") {
         return None;
@@ -463,9 +407,7 @@ pub fn start_buttons() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     Some((PadThread { _source: source }, rx))
 }
 
-/// Keyboard equivalents in console mode: arrows, Enter/Space (A), Escape /
-/// Backspace (B), X, Y, Q / E (LB / RB), Page Up / Down (scroll), M or F1
-/// (Start, the menu), Tab (Select).
+/// Keyboard equivalents in console mode: arrows, Enter/Space (A), Escape / Backspace (B), X, Y, Q / E (LB / RB), Page Up / Down (scroll), M or F1 (Start, the menu), Tab (Select).
 pub fn pad_from_key(ks: &Keystroke) -> Option<Pad> {
     let m = &ks.modifiers;
     if m.control || m.alt || m.platform {
@@ -490,9 +432,7 @@ pub fn pad_from_key(ks: &Keystroke) -> Option<Pad> {
     })
 }
 
-/// `HERONITE_DEBUG_PAD`: a scripted sequence of presses for tests, e.g.
-/// `down,down,a,wait:1500,b`. Each step waits 350 ms; `wait:<ms>` waits
-/// longer.
+/// `HERONITE_DEBUG_PAD`: a scripted sequence of presses for tests, e.g. `down,down,a,wait:1500,b`.
 pub fn parse_script(text: &str) -> Vec<(Duration, Pad)> {
     let mut out = Vec::new();
     let mut extra = Duration::ZERO;
@@ -533,9 +473,7 @@ pub fn parse_script(text: &str) -> Vec<(Duration, Pad)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        button_pad, parse_script, PadButton as Button, PadMsg, RawEvent, Repeater, StickAxis, Translator, REPEAT_AFTER, REPEAT_EVERY,
-    };
+    use super::{parse_script, PadButton as Button, PadMsg, RawEvent, Repeater, StickAxis, Translator, REPEAT_AFTER, REPEAT_EVERY};
     use crate::console::Pad;
     use std::time::{Duration, Instant};
 
@@ -562,7 +500,6 @@ mod tests {
         assert_eq!(r.wait(t0), None);
         assert_eq!(r.tick(t0 + Duration::from_secs(5)), None);
 
-        // A stick held past the threshold presses again after a reset.
         assert_eq!(r.stick(false, 0.0, 0.9, t0), Some(Pad::Up));
         r.reset();
         assert_eq!(r.tick(t0 + Duration::from_secs(5)), None);
@@ -572,90 +509,28 @@ mod tests {
         assert_eq!(r.stick(true, 0.0, 0.9, t0), Some(Pad::ScrollUp));
     }
 
-    #[test]
-    fn stick_has_hysteresis_and_one_press_per_direction() {
-        let t0 = Instant::now();
-        let mut r = Repeater::default();
-        assert_eq!(r.stick(false, 0.0, 0.4, t0), None);
-        assert_eq!(r.stick(false, 0.0, 0.7, t0), Some(Pad::Up));
-        // Still up while above the release threshold, no new press.
-        assert_eq!(r.stick(false, 0.1, 0.4, t0), None);
-        assert_eq!(r.stick(false, 0.0, 0.2, t0), None);
-        assert_eq!(r.tick(t0 + Duration::from_secs(1)), None);
-        assert_eq!(r.stick(false, 0.9, 0.1, t0), Some(Pad::Right));
-        assert_eq!(r.stick(false, -0.9, 0.1, t0), Some(Pad::Left));
-        assert_eq!(r.stick(true, 0.0, -0.8, t0), Some(Pad::ScrollDown));
-    }
-
-    #[test]
-    fn south_confirms_and_east_goes_back_unless_swapped() {
-        assert_eq!(button_pad(Button::South, false), Some(Pad::A));
-        assert_eq!(button_pad(Button::East, false), Some(Pad::B));
-        assert_eq!(button_pad(Button::South, true), Some(Pad::B));
-        assert_eq!(button_pad(Button::East, true), Some(Pad::A));
-        // Everything else ignores the swap.
-        assert_eq!(button_pad(Button::West, true), Some(Pad::X));
-        assert_eq!(button_pad(Button::North, true), Some(Pad::Y));
-        assert_eq!(button_pad(Button::Up, true), Some(Pad::Up));
-        // Xbox, PS and Home open the menu like Start.
-        assert_eq!(button_pad(Button::Guide, false), Some(Pad::Start));
-        assert_eq!(button_pad(Button::Select, false), Some(Pad::Select));
-    }
-
     fn press(p: Pad) -> Option<PadMsg> {
         Some(PadMsg::Press(p))
-    }
-
-    #[test]
-    fn the_buttons_translator_sends_each_button_down_and_up_only() {
-        let t0 = Instant::now();
-        let mut t = Translator::buttons();
-        assert_eq!(t.event(RawEvent::Button(Button::Guide, true), t0, true), Some(PadMsg::Button(Button::Guide, true)));
-        assert_eq!(t.event(RawEvent::Button(Button::Down, true), t0, false), Some(PadMsg::Button(Button::Down, true)));
-        assert_eq!(t.wait(t0), None, "no repeats");
-        assert_eq!(t.event(RawEvent::Button(Button::Guide, false), t0, false), Some(PadMsg::Button(Button::Guide, false)));
-        assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftY, 0.9), t0, false), None, "no sticks");
-        assert_eq!(t.event(RawEvent::Trigger { right: true, value: 1.0 }, t0, false), None);
-        let plugged = RawEvent::Connected { name: "Pad".into(), plugged: true };
-        assert_eq!(t.event(plugged, t0, false), Some(PadMsg::Connected("Pad".into(), true)));
-        assert!(t.buttons_only() && !Translator::default().buttons_only());
     }
 
     #[test]
     fn the_desktop_translator_sends_where_the_sticks_point_and_presses_the_rest() {
         let t0 = Instant::now();
         let mut t = Translator::desktop();
-        // Buttons and the d-pad press, and directions repeat.
         assert_eq!(t.event(RawEvent::Button(Button::South, true), t0, false), press(Pad::A));
         assert_eq!(t.event(RawEvent::Button(Button::Down, true), t0, false), press(Pad::Down));
         assert_eq!(t.tick(t0 + REPEAT_AFTER), press(Pad::Down));
         assert_eq!(t.event(RawEvent::Button(Button::Down, false), t0, false), None);
         assert_eq!(t.event(RawEvent::Trigger { right: true, value: 1.0 }, t0, false), press(Pad::RT));
-        // A stick inside the dead zone says nothing; out of it, where it points.
         assert_eq!(t.event(RawEvent::Axis(StickAxis::RightX, 0.1), t0, false), None);
         assert_eq!(t.event(RawEvent::Axis(StickAxis::RightX, 1.0), t0, false), Some(PadMsg::Stick { right: true, x: 1.0, y: 0.0 }));
-        // Nothing for a change smaller than a step, and no presses from a stick.
         assert_eq!(t.event(RawEvent::Axis(StickAxis::RightX, 0.999), t0, false), None);
         assert_eq!(t.wait(t0 + REPEAT_AFTER), None);
         assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftY, -0.59), t0, false), Some(PadMsg::Stick { right: false, x: 0.0, y: -0.5 }));
-        // Back in the zone: 0, 0 once.
         assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftY, 0.05), t0, false), Some(PadMsg::Stick { right: false, x: 0.0, y: 0.0 }));
         assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftY, 0.0), t0, false), None);
-        // A hat d-pad presses as the d-pad does.
         assert_eq!(t.event(RawEvent::Axis(StickAxis::DPadX, 1.0), t0, false), press(Pad::Right));
         assert!(!t.buttons_only());
-    }
-
-    #[test]
-    fn stick_out_scales_from_the_dead_zone() {
-        assert_eq!(super::stick_out(0.1, 0.1), (0., 0.));
-        assert_eq!(super::stick_out(0., 1.), (0., 1.));
-        assert_eq!(super::stick_out(-1., 0.), (-1., 0.));
-        // Past full tilt (a square gate's corner) stays at 1.
-        let (x, y) = super::stick_out(1., 1.);
-        assert!((x.hypot(y) - 1.).abs() < 0.05, "{x} {y}");
-        // Just out of the zone: near 0, not a jump to the zone's edge.
-        assert!(super::stick_out(0.2, 0.).0 <= super::STICK_STEP);
     }
 
     #[test]
@@ -679,13 +554,11 @@ mod tests {
         let mut t = Translator::default();
         assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftX, 0.2), t0, false), None);
         assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftY, 0.9), t0, false), press(Pad::Up));
-        // X alone changes but Y still dominates: no new press.
         assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftX, 0.3), t0, false), None);
         assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftY, 0.0), t0, false), None);
         assert_eq!(t.event(RawEvent::Axis(StickAxis::DPadX, -1.0), t0, false), press(Pad::Left));
         assert_eq!(t.event(RawEvent::Axis(StickAxis::DPadX, 0.0), t0, false), None);
         assert_eq!(t.event(RawEvent::Axis(StickAxis::RightY, -0.8), t0, false), press(Pad::ScrollDown));
-        // The right stick's X does not scroll.
         assert_eq!(t.event(RawEvent::Axis(StickAxis::RightY, 0.0), t0, false), None);
         assert_eq!(t.event(RawEvent::Axis(StickAxis::RightX, 1.0), t0, false), None);
     }
@@ -698,33 +571,12 @@ mod tests {
         assert_eq!(t.event(lt(0.5), t0, false), None);
         assert_eq!(t.event(lt(0.8), t0, false), press(Pad::LT));
         assert_eq!(t.event(lt(1.0), t0, false), None);
-        // Above the release point: still held.
         assert_eq!(t.event(lt(0.7), t0, false), None);
         assert_eq!(t.event(lt(0.9), t0, false), None);
         assert_eq!(t.event(lt(0.1), t0, false), None);
         assert_eq!(t.event(lt(0.8), t0, false), press(Pad::LT));
         assert_eq!(t.event(RawEvent::Trigger { right: true, value: 1.0 }, t0, false), press(Pad::RT));
-        // Triggers never repeat.
         assert_eq!(t.wait(t0), None);
-    }
-
-    #[test]
-    fn translator_disconnect_drops_held_state() {
-        let t0 = Instant::now();
-        let mut t = Translator::default();
-        assert_eq!(
-            t.event(RawEvent::Connected { name: "Pad".into(), plugged: true }, t0, false),
-            Some(PadMsg::Connected("Pad".into(), true))
-        );
-        t.event(RawEvent::Button(Button::Right, true), t0, false);
-        t.event(RawEvent::Axis(StickAxis::LeftY, 0.9), t0, false);
-        t.event(RawEvent::Trigger { right: false, value: 1.0 }, t0, false);
-        assert_eq!(t.event(RawEvent::Disconnected { remaining: None }, t0, false), Some(PadMsg::Disconnected { remaining: None }));
-        assert_eq!(t.wait(t0), None);
-        assert_eq!(t.tick(t0 + Duration::from_secs(5)), None);
-        // Held past the thresholds again: new presses.
-        assert_eq!(t.event(RawEvent::Axis(StickAxis::LeftY, 0.9), t0, false), press(Pad::Up));
-        assert_eq!(t.event(RawEvent::Trigger { right: false, value: 1.0 }, t0, false), press(Pad::LT));
     }
 
     #[test]

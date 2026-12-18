@@ -1,10 +1,9 @@
-//! `ScanFolderDialog` ("Add games from a folder"): pick a folder, see the
-//! games whose programs [`scan`] finds in it and add the chosen ones to the
-//! Collection at once, as local games (what "Add game" adds one at a time).
-
 mod actions;
 mod render;
 pub mod scan;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -15,29 +14,31 @@ use super::{text_of, DialogCtx, DialogEvent};
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{meta_text, new_input, on_commit, paragraph};
+use crate::ui::fields::{new_input, on_commit, paragraph};
 use scan::Scan;
 
 pub struct ScanFolderDialog {
     ctx: DialogCtx,
     directory: Entity<InputState>,
-    /// The folder of the last scan, `scan` its result.
     scanned: String,
     scan: Option<Scan>,
     scanning: bool,
-    /// Bumped by each scan: the result of an older one is dropped.
     generation: u64,
+    /// Set to end the scan running (a newer one, or the dialog closed).
+    stop: Arc<AtomicBool>,
+    /// The games hidden from searches show in the list.
+    show_hidden: bool,
     importing: bool,
     error: String,
-    /// Linux: each Windows game gets a Wine prefix named after it (else
-    /// they share the default one).
     own_prefixes: bool,
-    /// The game whose title is being edited, in `rename`.
     renaming: Option<usize>,
     rename: Entity<InputState>,
-    /// The game whose list of programs is open.
     programs_open: Option<usize>,
-    /// A folder to put in the input once a `Window` is at hand.
+    /// The rows of a long list of games, built only while in view.
+    games_list: ListState,
+    /// The games the list shows (indices in `scan.games`), as `games_list`
+    /// last knew them.
+    list_rows: Vec<usize>,
     pending_dir: Option<String>,
     _subs: Vec<Subscription>,
 }
@@ -72,12 +73,16 @@ impl ScanFolderDialog {
             scan: None,
             scanning: false,
             generation: 0,
+            stop: Arc::new(AtomicBool::new(false)),
+            show_hidden: false,
             importing: false,
             error: String::new(),
             own_prefixes: true,
             renaming: None,
             rename,
             programs_open: None,
+            games_list: ListState::new(0, ListAlignment::Top, px(200.)),
+            list_rows: Vec::new(),
             pending_dir: None,
             _subs: subs,
         }
@@ -94,13 +99,16 @@ impl ScanFolderDialog {
     }
 
     /// Debug hook: `folder` searched at once, then the `+`-joined states:
-    /// `programs` (the first game with several programs shows them),
-    /// `rename` (the first game's title in its field), `none` (nothing
-    /// selected), `import` (adds the selected games).
+    /// `limit=<n>` (the search stops after n files and folders), `hidden`
+    /// (the hidden games show), `programs` (the first game with several
+    /// programs shows them), `rename` (the first game's title in its field),
+    /// `none` (nothing selected), `import` (adds the selected games).
     pub fn debug_state(&mut self, folder: &str, states: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.scan_now(folder);
+        let limit = states.split('+').find_map(|s| s.strip_prefix("limit=")).and_then(|n| n.parse().ok());
+        self.scan_now(folder, Some(limit.unwrap_or(scan::MAX_ENTRIES)));
         for state in states.split('+') {
             match state {
+                "hidden" => self.show_hidden = true,
                 "programs" => self.programs_open = self.scan.as_ref().and_then(|s| s.games.iter().position(|g| g.programs.len() > 1)),
                 "rename" => self.start_rename(0, window, cx),
                 "none" => self.select_all(false),
@@ -112,20 +120,56 @@ impl ScanFolderDialog {
     }
 
     fn selected(&self) -> usize {
-        self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.import).count())
+        self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.import && !g.hidden).count())
     }
 
-    /// The line above the list: how many games the last scan found, and how
-    /// many of them the Collection has.
+    fn hidden(&self) -> usize {
+        self.scan.as_ref().map_or(0, |s| s.games.iter().filter(|g| g.hidden).count())
+    }
+
+    /// The list starts again from its top: new results, or none.
+    fn reset_rows(&mut self) {
+        self.list_rows.clear();
+        self.games_list.reset(0);
+    }
+
+    /// Keeps the list in step with the games it shows. Only the rows that
+    /// changed (one hidden, the hidden ones shown) are measured again, and
+    /// the list stays where it was scrolled.
+    fn sync_rows(&mut self) {
+        let show_hidden = self.show_hidden;
+        let rows: Vec<usize> = self
+            .scan
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.games.iter().enumerate().filter(|(_, g)| show_hidden || !g.hidden).map(|(i, _)| i).collect());
+        if rows == self.list_rows {
+            return;
+        }
+        let old = &self.list_rows;
+        let head = old.iter().zip(&rows).take_while(|(a, b)| a == b).count();
+        let tail = old[head..].iter().rev().zip(rows[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+        self.games_list.splice(head..old.len() - tail, rows.len() - head - tail);
+        self.list_rows = rows;
+    }
+
     fn summary(&self) -> Option<String> {
         let scan = self.scan.as_ref()?;
-        let found = trn!(scan.games.len(), "{n} game found", "{n} games found");
-        let known = scan.games.iter().filter(|g| g.known == scan::Known::Path).count();
-        Some(if known > 0 {
-            format!("{found} \u{b7} {}", trn!(known, "{n} already in Collection", "{n} already in Collection"))
-        } else {
-            found
-        })
+        let hidden = self.hidden();
+        let mut parts = vec![trn!(scan.games.len() - hidden, "{n} game found", "{n} games found")];
+        let known = scan.games.iter().filter(|g| g.known == scan::Known::Path && !g.hidden).count();
+        if known > 0 {
+            parts.push(trn!(known, "{n} already in Collection", "{n} already in Collection"));
+        }
+        if hidden > 0 {
+            parts.push(trn!(hidden, "{n} game hidden", "{n} games hidden"));
+        }
+        Some(parts.join(" \u{b7} "))
+    }
+}
+
+impl Drop for ScanFolderDialog {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -134,6 +178,7 @@ impl Render for ScanFolderDialog {
         if let Some(dir) = self.pending_dir.take() {
             self.directory.update(cx, |s, cx| s.set_value(dir, window, cx));
         }
+        self.sync_rows();
         let dir_value = text_of(&self.directory, cx);
         let selected = self.selected();
         let busy = self.scanning || self.importing;
@@ -160,14 +205,7 @@ impl Render for ScanFolderDialog {
                 "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add."
             )))
             .child(self.render_folder(&dir_value, cx))
-            .child(
-                div().flex().items_center().gap(px(12.)).child(scan_button).children(
-                    self.scan
-                        .as_ref()
-                        .filter(|s| s.truncated)
-                        .map(|_| meta_text(tr!("This folder is very big: only part of it was searched."))),
-                ),
-            )
+            .child(div().flex().items_center().gap(px(12.)).child(scan_button).children(self.render_truncated(&dir_value, busy, cx)))
             .children(self.render_results(cx))
             .children(self.render_prefix_option(cx))
             .children(

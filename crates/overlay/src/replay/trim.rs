@@ -56,7 +56,6 @@ fn cut_end(path: &Path, seconds: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// Length in seconds (ffprobe).
 fn duration(path: &Path) -> Result<f64, String> {
     let mut cmd = command(Tool::Ffprobe);
     cmd.args(["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"]).arg(path);

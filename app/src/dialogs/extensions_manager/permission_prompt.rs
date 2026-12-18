@@ -1,9 +1,3 @@
-//! The question an extension raises at run time for an optional permission
-//! (`ctx.requestPermission`): who asks (the host's "Extension · <name>"
-//! badge, which no script can draw), what it would allow and how risky that
-//! is, and Allow / Not now. The extension's worker thread waits for the
-//! answer; closing the dialog any other way is "not now".
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::library_host::PermissionRequest;

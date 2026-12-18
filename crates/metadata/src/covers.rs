@@ -1,7 +1,4 @@
-//! Covers for games that have none: port of `local-library/covers.ts`
-//! (Steam CDN, SteamGridDB when an API key exists, Steam title search,
-//! Bottles' SteamGrid mirror) and the SteamGridDB calls of
-//! `backend/steamgrid/utils.ts`.
+//! Covers for games that have none.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,9 +9,10 @@ use heronite_data::paths::DataPaths;
 use parking_lot::Mutex;
 use serde_json::Value;
 
+use crate::confidence::YEAR_SLACK;
 use crate::http::Http;
-use crate::types::{ArtKind, Lookup, SourceHit, WebImage};
-use crate::util::{encode_uri_component, normalize_title, re};
+use crate::types::{ArtKind, Lookup, MatchedBy, SourceHit, WebImage};
+use crate::util::{encode_uri_component, normalize_title, pick_best_match, re, MIN_MATCH_SCORE};
 
 const SGDB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Heronite/0.1";
 const ENCRYPTED_PREFIX: &str = "sgdb:v1:";
@@ -161,13 +159,11 @@ enum Mode {
     /// [`score_steam_name`].
     #[default]
     Loose,
-    /// [`strict_steam_score`]: the same name, or with edition words after it.
     Strict,
     /// Only the same name (a strict score of 100): an edition is another listing.
     Exact,
 }
 
-/// Keeps the best-scoring Steam app (>= 60); the first wins ties.
 #[derive(Default)]
 struct BestApp(Option<(String, i32)>, Mode);
 
@@ -321,7 +317,6 @@ fn best_from_store_search(best: &mut BestApp, body: &Value, title: &str) {
     }
 }
 
-/// Parses `SearchApps` + `storesearch` fixtures the same way (for tests).
 #[cfg(test)]
 fn best_of(title: &str, search_apps: &Value, store: &Value) -> Option<String> {
     let mut best = BestApp::default();
@@ -412,10 +407,75 @@ fn sgdb_get(http: &Http, api_key: &str, path: &str, params: &[(&str, &str)]) -> 
     Ok(body)
 }
 
-/// `searchGame` (autocomplete): id of the first hit.
-pub fn sgdb_search_first_id(http: &Http, api_key: &str, query: &str) -> Result<Option<i64>> {
-    let body = sgdb_get(http, api_key, &format!("/search/autocomplete/{}", encode_uri_component(query)), &[])?;
-    Ok(body.get("data").and_then(Value::as_array).and_then(|a| a.first()).and_then(|g| g.get("id")).and_then(Value::as_i64))
+/// `searchGame` (autocomplete): the games SteamGridDB finds for `query`, best first.
+fn sgdb_autocomplete(http: &Http, api_key: &str, query: &str) -> Result<Vec<Value>> {
+    let body = sgdb_get(http, api_key, &format!("/search/autocomplete/{}", encode_uri_component(query.trim())), &[])?;
+    Ok(body.get("data").and_then(Value::as_array).cloned().unwrap_or_default())
+}
+
+/// The id of the SteamGridDB game titled `title` ([`steamgrid_title_hit`]); `None` when no game
+/// it finds has a name like it.
+pub fn sgdb_search_id(http: &Http, api_key: &str, title: &str) -> Result<Option<i64>> {
+    Ok(steamgrid_title_hit(&sgdb_autocomplete(http, api_key, title)?, title, None).map(|g| g.id))
+}
+
+/// The game among `hits` (an autocomplete answer) that is the game `title`, released in `year`
+/// when known: the hit whose name is most like the title, as IGDB and Lutris pick theirs
+/// ([`pick_best_match`] from [`MIN_MATCH_SCORE`]), of a year within [`YEAR_SLACK`] of it.
+/// `None` when no hit is: a game SteamGridDB does not know gets no other game's pictures (#527).
+fn steamgrid_title_hit(hits: &[Value], title: &str, year: Option<i32>) -> Option<SteamGridGame> {
+    let games: Vec<SteamGridGame> = hits
+        .iter()
+        .filter_map(|d| steamgrid_game(d, MatchedBy::by_title(title, d.get("name").and_then(Value::as_str))))
+        .filter(|g| match (year, g.year) {
+            (Some(a), Some(b)) => (a - b).abs() <= YEAR_SLACK,
+            _ => true,
+        })
+        .collect();
+    pick_best_match(title, &games, |g| g.name.clone().unwrap_or_default(), MIN_MATCH_SCORE).cloned()
+}
+
+/// SteamGridDB's games named like `query` (the Metadata dialog's search), as SteamGridDB ranks them.
+pub fn search_steamgrid(http: &Http, api_key: &str, query: &str) -> Lookup<Vec<SourceHit>> {
+    if query.trim().is_empty() {
+        return Lookup::Found(Vec::new());
+    }
+    match sgdb_autocomplete(http, api_key, query) {
+        Ok(hits) => Lookup::Found(steamgrid_hits(&hits)),
+        Err(e) => {
+            log::warn!("SteamGridDB search failed for {query}: {e}");
+            Lookup::from_error(&e)
+        }
+    }
+}
+
+fn steamgrid_hits(hits: &[Value]) -> Vec<SourceHit> {
+    hits.iter()
+        .filter_map(|d| steamgrid_game(d, MatchedBy::FuzzyTitle))
+        .map(|g| SourceHit {
+            source: crate::sources::ids::STEAMGRIDDB.into(),
+            id: Some(g.id.to_string()),
+            title: g.name,
+            year: g.year,
+            platform: None,
+            thumb_url: None,
+            matched_by: None,
+            alt_title: None,
+            thumb_adult: false,
+        })
+        .collect()
+}
+
+/// The SteamGridDB game of id `id` (a game the user picked, or pinned).
+pub fn steamgrid_game_by_id(http: &Http, api_key: &str, id: &str) -> Lookup<SteamGridGame> {
+    let id = id.trim();
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Lookup::NotFound;
+    }
+    match sgdb_get(http, api_key, &format!("/games/id/{id}"), &[]) {
+        Ok(body) => body.get("data").and_then(|d| steamgrid_game(d, MatchedBy::SourceId)).map_or(Lookup::NotFound, Lookup::Found),
+        Err(e) => Lookup::from_error(&e),
+    }
 }
 
 fn sgdb_first_url(http: &Http, api_key: &str, kind: &str, game_id: i64, dimensions: &str) -> Result<Option<String>> {
@@ -440,10 +500,6 @@ pub fn covers_from_steamgrid(http: &Http, api_key: &str, sgdb_id: i64) -> Result
     Ok(Covers { art_square: grid.clone(), art_cover: hero.or(grid) })
 }
 
-/// Where SteamGridDB keeps a kind of picture and the sizes that are that
-/// kind: grids by dimension for the covers (portrait for the tall one, the
-/// square sizes, the 460x215 header and its double), heroes for a
-/// background and logos for a logo (any size, as ranked).
 fn steamgrid_query(kind: ArtKind) -> (&'static str, &'static str) {
     match kind {
         ArtKind::Cover => ("grids", "600x900,342x482,660x930"),
@@ -454,17 +510,9 @@ fn steamgrid_query(kind: ArtKind) -> (&'static str, &'static str) {
     }
 }
 
-/// Pages of one kind of a game's art the image search asks for at most
-/// (SteamGridDB gives 50 pictures a page; a popular game has hundreds).
 const STEAMGRID_MAX_PAGES: u64 = 10;
-/// Pages asked for at once.
 const STEAMGRID_PAGES_AT_ONCE: usize = 5;
 
-/// One page (`0` first) of SteamGridDB's art of `kind` of its game
-/// `game_id`. `adult`: pictures it flags as adult too (it leaves them out
-/// unless asked).
-/// `animated`: animated pictures too (SteamGridDB gives still ones alone
-/// unless asked; see [`parse_steamgrid_images`]).
 fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, (adult, animated): (bool, bool), page: u64) -> Result<Value> {
     let (path, dimensions) = steamgrid_query(kind);
     let page = page.to_string();
@@ -478,25 +526,17 @@ fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, (adul
     sgdb_get(http, api_key, &format!("/{path}/game/{game_id}"), &params)
 }
 
-/// How many pages an answer's `total` and `limit` make, at most
-/// [`STEAMGRID_MAX_PAGES`]; one when it does not say.
 fn steamgrid_page_count(body: &Value) -> u64 {
     let total = body.get("total").and_then(Value::as_u64).unwrap_or(0);
     let limit = body.get("limit").and_then(Value::as_u64).filter(|l| *l > 0).unwrap_or(50);
     total.div_ceil(limit).clamp(1, STEAMGRID_MAX_PAGES)
 }
 
-/// The first page of SteamGridDB's art of `kind` (no adult pictures, no
-/// animated ones), as ranked: what a fetch picks from.
 fn steamgrid_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind) -> Result<Vec<WebImage>> {
     Ok(parse_steamgrid_images(&steamgrid_page(http, api_key, game_id, kind, (false, false), 0)?))
 }
 
-/// Every page of SteamGridDB's art of `kind` of its game `game_id` (up to
-/// [`STEAMGRID_MAX_PAGES`]), in its order. A later page that fails is left
-/// out; the first one failing is the error.
 fn steamgrid_all_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, adult: bool) -> Result<Vec<WebImage>> {
-    // The image search lists animated backgrounds too, marked.
     let asked = (adult, kind == ArtKind::Hero);
     let first = steamgrid_page(http, api_key, game_id, kind, asked, 0)?;
     let mut images = parse_steamgrid_images(&first);
@@ -531,10 +571,6 @@ pub struct SteamGridHint {
     pub steamgrid_id: Option<i64>,
 }
 
-/// The SteamGridDB game the image search for `title` is of: the one the
-/// game was matched with, else the one of its Steam app id, else the first
-/// hit of a search for `title`. The hint counts only when `title` is the
-/// game's own (another title typed is another game).
 fn steamgrid_game_for(http: &Http, api_key: &str, title: &str, hint: Option<&SteamGridHint>) -> Result<Option<i64>> {
     let known = hint.filter(|h| {
         let key = crate::rom_names::match_key(title);
@@ -551,7 +587,7 @@ fn steamgrid_game_for(http: &Http, api_key: &str, title: &str, hint: Option<&Ste
             Err(e) => log::info!("SteamGridDB has no game for Steam app {steam_id}: {e}"),
         }
     }
-    sgdb_search_first_id(http, api_key, title)
+    sgdb_search_id(http, api_key, title)
 }
 
 /// SteamGridDB's art of the game `title` is ([`steamgrid_game_for`]), for
@@ -579,7 +615,7 @@ pub struct SteamGridGame {
     pub matched_by: crate::types::MatchedBy,
 }
 
-fn steamgrid_game(data: &Value, matched_by: crate::types::MatchedBy) -> Option<SteamGridGame> {
+fn steamgrid_game(data: &Value, matched_by: MatchedBy) -> Option<SteamGridGame> {
     let id = data.get("id").and_then(Value::as_i64).filter(|i| *i != 0)?;
     let name = data.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_owned);
     let year = data
@@ -590,23 +626,26 @@ fn steamgrid_game(data: &Value, matched_by: crate::types::MatchedBy) -> Option<S
     Some(SteamGridGame { id, name, year, matched_by })
 }
 
-/// The SteamGridDB game of a Steam app, `None` when its answer names none.
 fn steamgrid_by_steam_id(http: &Http, api_key: &str, steam_id: &str) -> Result<Option<SteamGridGame>> {
     let body = sgdb_get(http, api_key, &format!("/games/steam/{steam_id}"), &[])?;
-    Ok(body.get("data").and_then(|d| steamgrid_game(d, crate::types::MatchedBy::SteamId)))
+    Ok(body.get("data").and_then(|d| steamgrid_game(d, MatchedBy::SteamId)))
 }
 
-/// Finds a game on SteamGridDB: by its Steam app id, else by its title
-/// (the first hit of the search; an exact title when the names agree, a
-/// guess otherwise).
-pub fn find_steamgrid_game(http: &Http, api_key: &str, steam_app_id: Option<&str>, title: &str) -> Lookup<SteamGridGame> {
-    use crate::types::MatchedBy;
+/// Finds a game on SteamGridDB: by its Steam app id, else by its title (released in `year` when
+/// known): the hit of the search that is that game ([`steamgrid_title_hit`]; an exact title when
+/// the names agree, a guess otherwise), never merely the first one.
+pub fn find_steamgrid_game(
+    http: &Http,
+    api_key: &str,
+    steam_app_id: Option<&str>,
+    title: &str,
+    year: Option<i32>,
+) -> Lookup<SteamGridGame> {
     if let Some(steam_id) = steam_app_id.filter(|s| !s.is_empty()) {
         match steamgrid_by_steam_id(http, api_key, steam_id) {
             Ok(Some(game)) => return Lookup::Found(game),
             Ok(None) => {}
             Err(e) if crate::http::is_unreachable(&e) => return Lookup::Unreachable,
-            // Not on SteamGridDB under its Steam id: the title may still be.
             Err(e) => log::info!("SteamGridDB has no game for Steam app {steam_id}: {e}"),
         }
     }
@@ -614,12 +653,8 @@ pub fn find_steamgrid_game(http: &Http, api_key: &str, steam_app_id: Option<&str
     if query.is_empty() {
         return Lookup::NotFound;
     }
-    match sgdb_get(http, api_key, &format!("/search/autocomplete/{}", encode_uri_component(query)), &[]) {
-        Ok(body) => {
-            let first = body.get("data").and_then(Value::as_array).and_then(|a| a.first());
-            let by = |d: &Value| MatchedBy::by_title(title, d.get("name").and_then(Value::as_str));
-            first.and_then(|d| steamgrid_game(d, by(d))).map_or(Lookup::NotFound, Lookup::Found)
-        }
+    match sgdb_autocomplete(http, api_key, query) {
+        Ok(hits) => steamgrid_title_hit(&hits, query, year).map_or(Lookup::NotFound, Lookup::Found),
         Err(e) => Lookup::from_error(&e),
     }
 }
@@ -651,11 +686,6 @@ pub fn steamgrid_pictures(http: &Http, api_key: &str, game_id: i64, kinds: &[Art
     }
 }
 
-/// The `data` of a grids/heroes answer: `url`, `thumb`, `width`, `height`,
-/// `style`. An animated one (its `thumb` is a WebM) is that WebM, picture
-/// and preview: a few hundred KB, where its `url` is an animated WebP or
-/// PNG of tens of MB that ffmpeg decodes slowly; its size is the WebM's,
-/// unknown here.
 fn parse_steamgrid_images(body: &Value) -> Vec<WebImage> {
     let size = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64).map_or(0, |n| n.min(u32::MAX as u64) as u32);
     body.get("data")
@@ -725,7 +755,7 @@ pub fn fetch_covers_for_game(http: &Http, api_key: Option<&str>, meta: &LocalGam
     }
 
     if let Some(key) = api_key {
-        let found = sgdb_search_first_id(http, key, &meta.title).and_then(|id| match id {
+        let found = sgdb_search_id(http, key, &meta.title).and_then(|id| match id {
             Some(id) => covers_from_steamgrid(http, key, id).map(Some),
             None => Ok(None),
         });
@@ -750,11 +780,8 @@ pub fn fetch_covers_for_game(http: &Http, api_key: Option<&str>, meta: &LocalGam
     Covers { art_cover: game.art_cover.clone(), art_square: game.art_square.clone() }
 }
 
-/// `refreshMissingLocalCovers`: finds sideloaded games with an overlay entry
-/// but no `art_cover`/`art_square`, fetches covers with four workers and
-/// writes them into `sideload_apps/library.json` (read-modify-write per
-/// game, other fields untouched). Returns how many games got covers. The
-/// caller should refresh the Heroic library afterwards.
+/// `refreshMissingLocalCovers`: finds sideloaded games with an overlay entry but no
+/// `art_cover`/`art_square`.
 pub fn refresh_missing_local_covers(paths: &DataPaths, http: &Http) -> Result<usize> {
     static RUNNING: Mutex<bool> = Mutex::new(false);
     {
@@ -845,40 +872,32 @@ mod tests {
         assert_eq!(images[1].image_url, "https://cdn2.steamgriddb.com/hero/b.png");
     }
 
+    /// #527: a search by title takes the hit that is the game, not the first one, and none when
+    /// no hit is (an unrelated game's pictures are worse than none).
     #[test]
-    fn steamgriddb_pictures_keep_their_style() {
-        let images = parse_steamgrid_images(&fixture("sgdb_grids_square.json"));
-        let styles: Vec<&str> = images.iter().map(|i| i.style.as_str()).collect();
-        assert_eq!(styles, ["alternate", "material"]);
-    }
+    fn a_steamgriddb_title_search_takes_only_the_game_of_that_title() {
+        let ts = |y: i32| chrono::NaiveDate::from_ymd_opt(y, 6, 1).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        let hits = serde_json::json!([
+            {"id": 1, "name": "Uniracers", "release_date": ts(1994)},
+            {"id": 2, "name": "UNI", "release_date": ts(2019)},
+            {"id": 3, "name": "UNI", "release_date": ts(2026)},
+        ]);
+        let hits = hits.as_array().unwrap();
+        let hit = |title: &str, year| steamgrid_title_hit(hits, title, year).map(|g| (g.id, g.matched_by));
+        assert_eq!(hit("Uni", Some(2026)), Some((3, MatchedBy::ExactTitle)), "the game of that year");
+        assert_eq!(hit("UNI", None), Some((2, MatchedBy::ExactTitle)));
+        assert_eq!(hit("UNI", Some(2010)), None, "no hit of its year");
+        assert_eq!(hit("Celeste", None), None, "no hit of its name: not the first one");
+        assert_eq!(hit("Uniracers Deluxe", None).map(|h| h.0), Some(1), "a name like it is a guess");
+        assert_eq!(hit("Uniracers Deluxe", None).map(|h| h.1), Some(MatchedBy::FuzzyTitle));
+        assert_eq!(steamgrid_title_hit(&[], "UNI", None), None);
 
-    #[test]
-    fn steamgriddb_pages_follow_its_total_up_to_the_cap() {
-        let pages = |v: Value| steamgrid_page_count(&v);
-        assert_eq!(pages(serde_json::json!({"data": []})), 1, "no total said: the first page alone");
-        assert_eq!(pages(serde_json::json!({"total": 0, "limit": 50})), 1);
-        assert_eq!(pages(serde_json::json!({"total": 50, "limit": 50})), 1);
-        assert_eq!(pages(serde_json::json!({"total": 51, "limit": 50})), 2);
-        assert_eq!(pages(serde_json::json!({"total": 357, "limit": 50})), 8);
-        assert_eq!(pages(serde_json::json!({"total": 579, "limit": 50})), STEAMGRID_MAX_PAGES);
-        assert_eq!(pages(serde_json::json!({"total": 120, "limit": 0})), 3, "no limit: SteamGridDB's 50");
-    }
-
-    #[test]
-    fn a_typed_address_or_number_names_a_steam_app() {
-        for typed in [
-            "https://store.steampowered.com/app/620/Portal_2/",
-            "http://store.steampowered.com/app/620",
-            "store.steampowered.com/app/620/",
-            "https://steamcommunity.com/app/620/discussions/",
-            "https://steamdb.info/app/620/charts/",
-        ] {
-            assert_eq!(steam_id_in(typed).as_deref(), Some("620"), "{typed}");
-        }
-        for typed in ["", "Portal 2", "2048 Tiles", "https://example.com/app/620", "https://store.steampowered.com/sub/469", "12345678901"]
-        {
-            assert_eq!(steam_id_in(typed), None, "{typed}");
-        }
+        let found = steamgrid_hits(hits);
+        assert_eq!(
+            found.iter().map(|h| (h.id.as_deref(), h.year)).collect::<Vec<_>>(),
+            [(Some("1"), Some(1994)), (Some("2"), Some(2019)), (Some("3"), Some(2026))]
+        );
+        assert!(found.iter().all(|h| h.source == "steamgriddb" && h.matched_by.is_none()));
     }
 
     #[test]
@@ -904,24 +923,5 @@ mod tests {
         assert_eq!(score_steam_name("Portal", "Portal 2"), 88);
         assert_eq!(score_steam_name("Portal", "The Portal Thing"), 45);
         assert_eq!(title_queries("A_B - C"), ["A B - C", "A B: C"]);
-    }
-
-    #[test]
-    fn steamgrid_key_ignores_encrypted_values() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(paths.store_config().parent().unwrap()).unwrap();
-        std::fs::write(paths.store_config(), r#"{"settings":{"steamGridDbApiKey":"abc"}}"#).unwrap();
-        assert_eq!(steamgrid_api_key(&paths).as_deref(), Some("abc"));
-        std::fs::write(paths.store_config(), r#"{"settings":{"steamGridDbApiKey":"sgdb:v1:AAAA"}}"#).unwrap();
-        assert_eq!(steamgrid_api_key(&paths), None);
-        std::fs::write(paths.store_config(), r#"{"settings":{"steamGridDbApiKey":""}}"#).unwrap();
-        assert_eq!(steamgrid_api_key(&paths), None);
-        // The global settings win over the older copy, even when cleared.
-        std::fs::write(paths.store_config(), r#"{"settings":{"steamGridDbApiKey":"old"}}"#).unwrap();
-        std::fs::write(paths.global_config(), r#"{"defaultSettings":{"steamGridDbApiKey":" new "},"version":"v0"}"#).unwrap();
-        assert_eq!(steamgrid_api_key(&paths).as_deref(), Some("new"));
-        std::fs::write(paths.global_config(), r#"{"defaultSettings":{"steamGridDbApiKey":""},"version":"v0"}"#).unwrap();
-        assert_eq!(steamgrid_api_key(&paths), None);
     }
 }

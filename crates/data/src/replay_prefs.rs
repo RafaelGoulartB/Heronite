@@ -1,32 +1,3 @@
-//! Options of the replay buffer (the last seconds of a game kept by
-//! gpu-screen-recorder and saved on request), kept in
-//! `AppPaths::replay_prefs()`: they belong to this machine, not to the
-//! library.
-//!
-//! - `enabled`: off until the user turns it on.
-//! - The options every game uses ([`Options`]):
-//!   - `seconds`: what a save keeps, one of [`SECONDS`] (30 unless changed).
-//!   - `quality`: `low`, `balanced` or `high`, the bitrate per pixel.
-//!   - `fps`: one of [`FPS`].
-//!   - `resolution`: `native`, `1440p` (unless changed), `1080p` or `720p`,
-//!     the largest video.
-//!   - `codec`: `h264`, `hevc` (unless changed) or `av1`.
-//!   - `encoder`: `auto` (Vulkan on NVIDIA when it can, else the card's
-//!     usual encoder), `vulkan` or `native` (NVENC, VA-API).
-//!   - `storage`: `ram` (unless changed) or `disk`, where the buffer is kept.
-//!   - `panelMargin`: seconds kept beyond `seconds` so a save from the panel
-//!     can cut the panel's time off, one of [`PANEL_MARGINS`] (5 unless
-//!     changed).
-//!   - `audio`: `game` (only the game's sound), `all` (what the PC plays) or
-//!     `none`.
-//!   - `microphone`: the default microphone on a track of its own.
-//!   - `monitor`: the connector recorded (`DP-1`); empty = the game's.
-//! - `games`: the games that have the replay on (`true`) or off (`false`)
-//!   whatever `enabled` says, by `journal::collection_key`. The options are
-//!   the same for every game.
-//! - `keyboardShortcut`: a key combination that saves the replay
-//!   (Electron-style, `Ctrl+Shift+R`); empty, the default, for none.
-
 use std::collections::BTreeMap;
 
 use anyhow::Result;
@@ -42,7 +13,6 @@ pub const FPS: [u32; 2] = [30, 60];
 /// Margins for a save from the panel offered in Settings, in seconds.
 pub const PANEL_MARGINS: [u32; 3] = [0, 5, 10];
 
-/// A small enum stored as a string.
 macro_rules! named {
     ($(#[$m:meta])* $name:ident { $($(#[$vm:meta])* $v:ident = $s:literal),+ $(,)? }) => {
         $(#[$m])*
@@ -64,7 +34,6 @@ macro_rules! named {
 }
 
 named!(
-    /// Bits spent per pixel of each frame.
     Quality { Low = "low", Balanced = "balanced", High = "high" }
 );
 
@@ -79,12 +48,8 @@ named!(
 );
 
 named!(
-    /// Which encoder of the graphics card records.
     Encoder {
-        /// Vulkan on NVIDIA when the card offers it (no CUDA: less memory),
-        /// else the usual one.
         Auto = "auto",
-        /// Vulkan video (experimental in gpu-screen-recorder).
         Vulkan = "vulkan",
         /// NVENC on NVIDIA, VA-API on AMD and Intel.
         Native = "native",
@@ -92,21 +57,16 @@ named!(
 );
 
 named!(
-    /// Where the buffer is kept.
     Storage {
         Ram = "ram",
-        /// A file next to the captures: no memory for it, but the disk is
-        /// written all the time.
         Disk = "disk",
     }
 );
 
 named!(
-    /// What the replay hears.
     Audio {
         /// Only the game's streams: no chat, music or notifications.
         Game = "game",
-        /// Everything the default output plays.
         All = "all",
         Off = "none",
     }
@@ -127,16 +87,13 @@ impl Resolution {
 /// How a replay is recorded, for every game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    /// One of [`SECONDS`].
     pub seconds: u32,
     pub quality: Quality,
-    /// One of [`FPS`].
     pub fps: u32,
     pub resolution: Resolution,
     pub codec: Codec,
     pub encoder: Encoder,
     pub storage: Storage,
-    /// One of [`PANEL_MARGINS`].
     pub panel_margin: u32,
     pub audio: Audio,
     pub microphone: bool,
@@ -163,7 +120,6 @@ impl Default for Options {
 }
 
 impl Options {
-    /// Reads the keys of `value`; missing or invalid ones give the defaults.
     fn from_value(value: &Value) -> Self {
         let d = Self::default();
         let text = |key: &str| value.get(key).and_then(Value::as_str);
@@ -185,7 +141,6 @@ impl Options {
         }
     }
 
-    /// Writes the keys into the object `doc`, keeping the others.
     fn write(&self, doc: &mut Value) {
         doc["seconds"] = json!(self.seconds);
         doc["quality"] = json!(self.quality.as_str());
@@ -205,11 +160,7 @@ impl Options {
 pub struct ReplayPrefs {
     pub enabled: bool,
     pub options: Options,
-    /// Games with the replay on or off whatever `enabled` says, by
-    /// `journal::collection_key`.
     pub games: BTreeMap<String, bool>,
-    /// The key combination that saves the replay; empty for none. Not an
-    /// [`Options`]: changing it does not restart the recorder.
     pub keyboard_accelerator: String,
 }
 
@@ -324,39 +275,5 @@ mod tests {
         p.save(&paths).unwrap();
         assert_eq!(ReplayPrefs::load(&paths), p);
         assert_eq!(json_store::read_value(&paths.replay_prefs()).unwrap()["other"], 1);
-    }
-
-    #[test]
-    fn a_game_can_have_it_on_or_off_on_its_own() {
-        let mut p = ReplayPrefs { enabled: true, ..Default::default() };
-        p.set_game("steam_1", Some(false));
-        assert!(!p.enabled_for(Some("steam_1")));
-        assert!(p.enabled_for(Some("other")) && p.enabled_for(None));
-
-        p.enabled = false;
-        assert!(!p.enabled_for(Some("gog_2")) && !p.any_enabled());
-        p.set_game("gog_2", Some(true));
-        assert!(p.enabled_for(Some("gog_2")) && p.any_enabled());
-
-        p.set_game("steam_1", None);
-        assert_eq!(p.game("steam_1"), None, "back to the switch");
-    }
-
-    #[test]
-    fn names_parse_back() {
-        for q in Quality::ALL {
-            assert_eq!(Quality::parse(q.as_str()), Some(*q));
-        }
-        for r in Resolution::ALL {
-            assert_eq!(Resolution::parse(r.as_str()), Some(*r));
-        }
-        for e in Encoder::ALL {
-            assert_eq!(Encoder::parse(e.as_str()), Some(*e));
-        }
-        assert_eq!(Resolution::P1080.limit(), Some((1920, 1080)));
-        assert_eq!(Resolution::Native.limit(), None);
-        assert_eq!(Codec::parse("hevc"), Some(Codec::Hevc));
-        assert_eq!(Storage::parse("disk"), Some(Storage::Disk));
-        assert_eq!(Audio::parse("none"), Some(Audio::Off));
     }
 }

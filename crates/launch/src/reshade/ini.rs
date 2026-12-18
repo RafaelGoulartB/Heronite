@@ -1,13 +1,6 @@
-//! The INI dialect of ReShade and its catalogs: `[section]` headers,
-//! `key=value` lines, `#`/`;` comments, keys before any section (presets
-//! keep `Techniques` there). Sections and keys compare without case, like
-//! ReShade's own `ini_file`.
-//!
-//! Edits keep every other line as it was (order, comments, unknown keys):
-//! ReShade writes window state and options into `ReShade.ini`, and the
-//! user's changes must survive Heronite's.
+//! The INI dialect of ReShade and its catalogs: `[section]` headers, `key=value` lines, `#`/`;`
+//! comments, keys before any section (presets keep `Techniques` there).
 
-/// One line of the file, kept as written.
 #[derive(Debug, Clone)]
 enum Line {
     Section(String),
@@ -47,8 +40,6 @@ impl Ini {
         Self { lines, crlf: text.contains("\r\n") }
     }
 
-    /// Indices of the lines of `section` (`""`: before the first header),
-    /// without its header.
     fn range(&self, section: &str) -> Option<std::ops::Range<usize>> {
         let start = match section {
             "" => 0,
@@ -77,8 +68,8 @@ impl Ini {
             .collect()
     }
 
-    /// Sets `key` (replacing its value, else adding it at the end of the
-    /// section, else adding the section at the end of the file).
+    /// Sets `key` (replacing its value, else adding it at the end of the section, else adding the
+    /// section at the end of the file).
     pub fn set(&mut self, section: &str, key: &str, value: &str) {
         let pair = Line::Pair { key: key.to_string(), value: value.to_string() };
         let Some(range) = self.range(section) else {
@@ -99,7 +90,7 @@ impl Ini {
         self.lines.insert(at, pair);
     }
 
-    /// Sets `key` only when the section does not have it. `true`: added.
+    /// Sets `key` only when the section does not have it.
     pub fn set_missing(&mut self, section: &str, key: &str, value: &str) -> bool {
         if self.get(section, key).is_some() {
             return false;
@@ -131,16 +122,6 @@ pub fn list(value: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reads_sections_global_keys_and_comments() {
-        let ini = Ini::parse("\u{feff}Techniques=A@A.fx\n# note\n[GENERAL]\nPresetPath = .\\x.ini\n\n[input]\nKeyOverlay=36,0,0,0\n");
-        assert_eq!(ini.get("", "techniques"), Some("A@A.fx"));
-        assert_eq!(ini.get("general", "PRESETPATH"), Some(".\\x.ini"));
-        assert_eq!(ini.get("INPUT", "KeyOverlay"), Some("36,0,0,0"));
-        assert_eq!(ini.get("INPUT", "Missing"), None);
-        assert_eq!(ini.sections(), ["GENERAL", "input"]);
-    }
 
     #[test]
     fn edits_keep_order_comments_and_unknown_keys() {

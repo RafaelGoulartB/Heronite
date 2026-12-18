@@ -1,14 +1,3 @@
-//! Steam games. Steam keeps launching them with its own Proton and prefix;
-//! these tabs read and change Steam's settings for the game (its launch
-//! options and compatibility tool, `heronite_steam`) instead of this app's
-//! game config. The panel's settings map holds the launch options as fields
-//! (`heronite_steam::options`), and every change rebuilds the line and hands
-//! it to Steam.
-//!
-//! On Windows Steam starts its games as they are: the game's settings stay
-//! this app's (`RunKind::SteamDirect`), and only Steam's launch options are
-//! read and changed here, as text ([`SteamState::line_only`]).
-
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -28,8 +17,6 @@ use super::protondb::{best_ge, runs_well, ProtonDb, Recommendation};
 use super::{Notice, SettingsPanel};
 use crate::ui::fields::{choose_path, SelectOption};
 
-/// How long Steam may run without its client answering before the panel
-/// reads it anyway (it then shows why nothing can change).
 const CLIENT_WAIT: Duration = Duration::from_secs(20);
 
 /// The "Restart Steam" button: idle, asking to confirm, or restarting.
@@ -47,7 +34,6 @@ pub(super) struct ToolOption {
     /// What Steam stores (`""`: its default).
     pub(super) name: String,
     pub(super) group: Option<&'static str>,
-    /// "last used".
     pub(super) note: Option<&'static str>,
 }
 
@@ -60,16 +46,12 @@ pub(super) struct SteamState {
     pub(super) line: String,
     /// `false`: the line uses shell syntax; only the text field edits it.
     pub(super) editable: bool,
-    /// The inputs still show values from before the last read or change.
     inputs_stale: bool,
     pending: Change,
     writing: bool,
     pub(super) restart: Restart,
-    /// Last `(running, client answers)` of Steam, to read again when it changes.
     seen: Option<(bool, bool)>,
-    /// Since when Steam runs without its client answering yet.
     starting_since: Option<Instant>,
-    /// Steam opened or closed: read it again once no change is on its way.
     reload_wanted: bool,
     /// Steam can be restarted from here (not in a gamescope session).
     pub(super) can_restart: bool,
@@ -235,7 +217,6 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// Sends the pending change to Steam off the UI thread, one at a time.
     fn steam_flush(&mut self, cx: &mut Context<Self>) {
         let paths = self.paths.clone();
         let st = self.steam_mut();
@@ -437,7 +418,6 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// "Restart Steam", which asks once before closing Steam's games.
     fn restart_buttons(&self, cx: &mut Context<Self>) -> Div {
         let state = self.steam.as_ref().map(|s| s.restart).unwrap_or_default();
         let row = div().flex().flex_wrap().items_center().gap(px(8.));
@@ -501,7 +481,6 @@ impl SettingsPanel {
         (text.to_string(), false)
     }
 
-    /// The status box at the top of every Steam tab, with "Read again".
     fn steam_banner(&self, cx: &mut Context<Self>) -> Div {
         let (text, error) = self.steam_status();
         let loading = self.steam.as_ref().is_some_and(|s| s.snapshot.is_none());
@@ -607,7 +586,6 @@ impl SettingsPanel {
             ))
     }
 
-    /// Wayland, HDR and WoW64 (Proton 10 or newer, or GE-Proton).
     fn proton_experimental(&self, off: bool, cx: &mut Context<Self>) -> super::parts::Rows {
         let mut r = rows().child(self.toggle_row(
             "p-wayland",

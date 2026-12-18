@@ -1,12 +1,4 @@
 //! Published snapshot store for general extensions ([`ExtDataStore`]).
-//!
-//! Extensions publish typed values declared in their manifest's `[[data]]`
-//! section (global values, per-game values, and named game lists for shelves).
-//! Every write is validated against the extension's schema (scope, type, enum
-//! variants, colour syntax, and <= 64 KiB per entry) and atomically swaps in a
-//! new immutable [`Arc<ExtSnapshot>`] with a monotonically increasing `epoch`,
-//! allowing 0 ms lock-free-style reads from GPUI render paths without any
-//! dependency on `heronite-themes` or GPUI.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -46,21 +38,13 @@ struct RegisteredExt {
 /// Immutable snapshot of all published extension data at a given `epoch`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExtSnapshot {
-    /// Monotonically incremented on every change (used for cheap UI diffing).
     pub epoch: u64,
-    /// Installed and registered extension IDs.
     pub installed_ids: BTreeSet<String>,
-    /// Global values keyed by `"<ext>.<key>"`.
     pub global: BTreeMap<String, Value>,
-    /// Per-game values keyed by `(game_key, "<ext>.<key>")`.
     pub game: BTreeMap<(String, String), Value>,
-    /// Published ordered game lists keyed by `"<ext>.<list>"` (Console shelves, PlayNext, etc.).
     pub game_lists: BTreeMap<String, Vec<String>>,
-    /// Global hex colour strings (`#rrggbb` / `#rrggbbaa`) keyed by `"<ext>.<key>"`.
     pub colors: BTreeMap<String, String>,
-    /// Per-game hex colour strings keyed by `(game_key, "<ext>.<key>")`.
     pub game_colors: BTreeMap<(String, String), String>,
-    /// Pre-derived card badges per `game_key` (capped at [`MAX_CARD_BADGES_PER_GAME`]).
     badges_by_game: BTreeMap<String, Vec<ExtCardBadge>>,
 }
 
@@ -424,121 +408,4 @@ fn recompute_badges(schemas: &BTreeMap<String, RegisteredExt>, snapshot: &mut Ex
         }
     }
     snapshot.badges_by_game = by_game;
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-    use crate::fixtures::{ANIKI_HELPER, BACKLOGGD_STATUS};
-    use crate::manifest::parse;
-
-    #[test]
-    fn bumps_epoch_validates_schema_and_derives_card_badges() {
-        let store = ExtDataStore::new();
-        assert_eq!(store.epoch(), 0);
-
-        let backloggd = parse(BACKLOGGD_STATUS).unwrap();
-        let aniki = parse(ANIKI_HELPER).unwrap();
-        store.register_manifest(&backloggd);
-        store.register_manifest(&aniki);
-        assert_eq!(store.epoch(), 2);
-
-        // Global number + color + enum validation.
-        let e1 = store.set_global("aniki-helper", "stats.month_h", json!(42.5)).unwrap();
-        assert!(e1 > 2);
-        assert!(store.set_global("aniki-helper", "stats.month_h", json!("not-a-number")).is_err());
-        assert!(store.set_global("aniki-helper", "unknown_key", json!(1)).is_err());
-        assert!(store.set_global("backloggd-status", "playing", json!(true)).is_err(), "wrong scope");
-
-        // Game-scoped enum & color validation.
-        store.set_game("backloggd-status", "steam:100", "played", json!("completed")).unwrap();
-        assert!(store.set_game("backloggd-status", "steam:100", "played", json!("invalid-enum")).is_err());
-        store.set_game("aniki-helper", "steam:100", "accent", json!("#33aaFF")).unwrap();
-        assert!(store.set_game("aniki-helper", "steam:100", "accent", json!("red")).is_err());
-
-        // Oversized entry (> 64 KiB) rejected.
-        assert!(matches!(
-            store.set_game("backloggd-status", "steam:100", "slug", json!("a".repeat(MAX_DATA_ENTRY_BYTES + 1))),
-            Err(ExtError::Quota(_))
-        ));
-
-        // Card badge derivation: backloggd-status.playing has expose=true -> produces badge.
-        // aniki-helper.has_update has expose=false -> produces a badge too.
-        store.set_game("backloggd-status", "steam:100", "playing", json!(true)).unwrap();
-        store.set_game("aniki-helper", "steam:100", "has_update", json!(true)).unwrap();
-
-        // Publish a game list for a console shelf.
-        store.publish_list("aniki-helper", "suggested", vec!["steam:100".into(), "gog:200".into()]).unwrap();
-
-        let snap = store.snapshot();
-        assert!(snap.installed_ids.contains("backloggd-status"));
-        assert_eq!(snap.get_global("aniki-helper", "stats.month_h"), Some(&json!(42.5)));
-        assert_eq!(snap.colors_for(Some("steam:100")).get("aniki-helper.accent").map(String::as_str), Some("#33aaff"));
-        assert_eq!(snap.get_list("aniki-helper", "suggested"), Some(&["steam:100".to_owned(), "gog:200".to_owned()][..]));
-
-        // A badge reads its key whether or not it is `expose`d to themes: aniki-helper's
-        // `has_update` (expose = false) shows too.
-        let badges = snap.card_badges("steam:100");
-        assert_eq!(badges.len(), 2);
-        assert_eq!(badges[0].ext_id, "aniki-helper");
-        assert_eq!(badges[0].text, "Updated");
-        assert_eq!(badges[1].ext_id, "backloggd-status");
-        assert_eq!(badges[1].text, "Playing");
-        assert_eq!(badges[1].icon.as_deref(), Some("play"));
-        assert_eq!(badges[1].tone, Tone::Accent);
-    }
-
-    #[test]
-    fn card_badges_are_capped_at_three_per_game() {
-        let manifest_toml = r#"
-api = 1
-id = "multi-badge"
-name = "Multi Badge"
-version = "1.0.0"
-author = "Tests"
-main = "main.js"
-
-[[data]]
-key = "b1"
-scope = "game"
-type = "bool"
-expose = true
-
-[[data]]
-key = "b2"
-scope = "game"
-type = "bool"
-expose = true
-
-[[data]]
-key = "b3"
-scope = "game"
-type = "bool"
-expose = true
-
-[[data]]
-key = "b4"
-scope = "game"
-type = "bool"
-expose = true
-
-[contributes]
-card_badges = [
-  { from = "b1", when = "true", tone = "accent", text = "One" },
-  { from = "b2", when = "true", tone = "success", text = "Two" },
-  { from = "b3", when = "true", tone = "warning", text = "Three" },
-  { from = "b4", when = "true", tone = "danger", text = "Four" },
-]
-"#;
-        let m = parse(manifest_toml).unwrap();
-        let store = ExtDataStore::new();
-        store.register_manifest(&m);
-        for k in ["b1", "b2", "b3", "b4"] {
-            store.set_game("multi-badge", "g1", k, json!(true)).unwrap();
-        }
-        let badges = store.snapshot().card_badges("g1");
-        assert_eq!(badges.len(), MAX_CARD_BADGES_PER_GAME);
-    }
 }

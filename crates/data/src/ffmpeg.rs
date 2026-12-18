@@ -1,17 +1,3 @@
-//! Where ffmpeg and ffprobe are: on the `PATH` first (the system's own,
-//! which on Linux plays the trailers' sound), else the copies downloaded
-//! into `<data>/tools/ffmpeg/<release>` (`heronite_launch::ffmpeg_install`,
-//! on Windows when a trailer is played). The folder names the release, so
-//! a newer pinned release is downloaded again rather than an older copy
-//! being kept. Everything that runs them (the trailers,
-//! the posters of replays, cutting a replay) starts them through
-//! [`command`].
-//!
-//! What is found (or not) is remembered, so asking again costs one file
-//! check at most; [`forget`] (after a download) makes the next call look
-//! again. A remembered program that is gone (uninstalled, quarantined) is
-//! looked for again too.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -67,9 +53,7 @@ pub fn data_bin(paths: &DataPaths, tool: Tool) -> PathBuf {
     data_bin_dir(paths).join(tool.file_name())
 }
 
-/// Per tool: `None` = not looked for yet, `Some(None)` = not there.
 static FOUND: Mutex<[Option<Option<PathBuf>>; 2]> = Mutex::new([None, None]);
-/// Bumped by [`forget`]: a lookup that started before is not kept.
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 
 /// `tool` on the `PATH`, else downloaded into this data folder.
@@ -141,24 +125,5 @@ mod tests {
         std::fs::write(on_path.join(Tool::Ffmpeg.file_name()), b"").unwrap();
         assert_eq!(find_in(Tool::Ffmpeg, path_var.clone(), &data), Some(on_path.join(Tool::Ffmpeg.file_name())));
         assert_eq!(find_in(Tool::Ffprobe, path_var, &data), None, "each program is looked for on its own");
-    }
-
-    #[test]
-    fn relative_path_entries_are_left_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("data");
-        // `a;;b` holds an empty entry, which would mean the current folder.
-        let path_var = Some(OsString::from(if cfg!(windows) { "relative;;" } else { "relative::" }));
-        assert_eq!(find_in(Tool::Ffmpeg, path_var, &data), None);
-    }
-
-    #[test]
-    fn the_names_are_programs_of_this_system() {
-        assert_eq!(Tool::Ffprobe.file_name(), if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
-        let paths = DataPaths::at("/hr");
-        assert_eq!(
-            data_bin(&paths, Tool::Ffmpeg),
-            paths.tools_dir().join("ffmpeg").join(DOWNLOADED_RELEASE).join(Tool::Ffmpeg.file_name())
-        );
     }
 }

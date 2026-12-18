@@ -1,7 +1,5 @@
-//! Installing ReShade into a game's folder, like its installer: the DLL
-//! under the proxy's name, `d3dcompiler_47` under Wine, the shader
-//! packages, the preset and `ReShade.ini`. Every write is journaled: when a
-//! step fails or is cancelled, what this operation wrote is undone.
+//! Installing ReShade into a game's folder, like its installer: the DLL under the proxy's name,
+//! `d3dcompiler_47` under Wine, the shader packages, the preset and `ReShade.ini`.
 
 use std::path::{Path, PathBuf};
 
@@ -53,7 +51,6 @@ pub struct Request {
     pub compat: Option<Compat>,
 }
 
-/// A folder the game can be written to (a test file, removed at once).
 fn check_writable(dir: &Path) -> Result<(), String> {
     let probe = dir.join(".heronite-write-test");
     std::fs::write(&probe, b"").map_err(|e| format!("cannot write to {}: {e}", dir.display()))?;
@@ -65,9 +62,7 @@ pub(super) fn now() -> String {
     chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-/// Installs ReShade for `req`. `previous`: the game's manifest, when there
-/// is one (a reinstall, or replacing an adopted install): its files may be
-/// overwritten.
+/// Installs ReShade for `req`.
 pub fn install(ops: &Ops, req: &Request, previous: Option<&Manifest>) -> Result<Manifest, String> {
     let dir = &req.target.dir;
     check_writable(dir)?;
@@ -153,9 +148,6 @@ fn write_install(
     Ok(m)
 }
 
-/// Puts the checked `d3dcompiler_47.dll` next to the game. A different one
-/// already there (the game's own) is left alone. `Some("fxc2")`: Heronite's
-/// copy is there.
 fn add_compiler(ops: &Ops, cache: &Cache, arch: Arch, dir: &Path, j: &mut Journal, m: &mut Manifest) -> Result<Option<String>, String> {
     let dest = dir.join(COMPILER);
     if dest.is_file() {
@@ -173,8 +165,8 @@ fn add_compiler(ops: &Ops, cache: &Cache, arch: Arch, dir: &Path, j: &mut Journa
     Ok(Some("fxc2".into()))
 }
 
-/// Whether a file may be replaced: written by this operation, or recorded
-/// in a manifest and unchanged since.
+/// Whether a file may be replaced: written by this operation, or recorded in a manifest and
+/// unchanged since.
 pub(super) fn ours(rel: &str, path: &Path, manifests: &[Option<&Manifest>], j: &Journal) -> bool {
     if j.touched(path) {
         return true;
@@ -229,9 +221,8 @@ pub(super) fn install_archive(
     Ok(())
 }
 
-/// Copies the preset into the game's folder (the original is never
-/// changed: ReShade saves into its copy). A preset already in that folder
-/// is used where it is. Gives the copy's file name.
+/// Copies the preset into the game's folder (the original is never changed: ReShade saves into its
+/// copy).
 pub(super) fn copy_preset(
     preset: &Path,
     dir: &Path,
@@ -262,8 +253,7 @@ pub(super) fn copy_preset(
     Ok(chosen)
 }
 
-/// `ReShade.ini` with what Heronite needs added (and the preset set when
-/// one was imported). Everything else in an existing file stays.
+/// `ReShade.ini` with what Heronite needs added (and the preset set when one was imported).
 pub fn config_text(existing: Option<&str>, preset: Option<&str>, compat: Option<&Compat>) -> String {
     let mut ini = Ini::parse(existing.unwrap_or(""));
     ini.set_missing("GENERAL", "EffectSearchPaths", ".\\reshade-shaders\\Shaders\\**");

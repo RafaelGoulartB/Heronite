@@ -1,11 +1,3 @@
-//! A game that closed right after starting: the Collection diagnoses the
-//! run (`crate::diagnosis`, off the UI thread) and opens the "Launch
-//! problem" dialog by itself only for a known cause with a fix (a toast
-//! offers it while another dialog is open). A bad exit without one keeps the
-//! plain "closed right after starting" toast, whose Details shows what was
-//! found. "Troubleshoot" (the context menu, always there) opens it for the
-//! last session on demand, with every finding, however long the game ran.
-
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,17 +14,10 @@ use crate::dialogs::launch_problem::{Actions, LaunchProblemDialog};
 const TOAST_SECS: u64 = 12;
 
 impl CollectionView {
-    /// `app_name` ended `elapsed` after starting, on its own: tells why
-    /// when the analysis knows (`log`: another log to read, debug hooks).
-    /// A run that ended well (exit code 0, or no exit known) says nothing:
-    /// what the game's data alone suggests (an anti-cheat runtime, DirectX
-    /// 12) is no reason to interrupt a player who closed the game.
     pub(super) fn diagnose_exit(&mut self, app_name: &str, ended: Ended, log: Option<PathBuf>, cx: &mut Context<Self>) {
         self.diagnose_exit_with(app_name, ended, log, false, cx);
     }
 
-    /// [`Self::diagnose_exit`]; `toast`: offer the dialog in a toast even
-    /// when nothing else is open.
     fn diagnose_exit_with(&mut self, app_name: &str, ended: Ended, log: Option<PathBuf>, toast: bool, cx: &mut Context<Self>) {
         let Some(exit) = ended.exit.filter(|_| ended.failed()) else { return };
         let Some(game) = self.lib.as_ref().and_then(|l| l.games.iter().find(|g| g.app_name == app_name)).cloned() else { return };
@@ -66,8 +51,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// "Troubleshoot": the report of the game's last session (`log`:
-    /// another log to read, debug hooks).
     pub(super) fn troubleshoot_launch(&mut self, key: &str, log: Option<PathBuf>, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         let paths = self.data_paths.clone();
@@ -90,8 +73,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Opens the dialog at once unless another dialog is open (or `toast`),
-    /// where a toast offers it instead.
     fn show_launch_problem(&mut self, report: Arc<Report>, toast: bool, cx: &mut Context<Self>) {
         if self.dialog.is_none() && !toast {
             return self.open_launch_problem(report, cx);
@@ -162,8 +143,6 @@ impl CollectionView {
         app.is_some_and(|a| self.playing.contains_key(a) || self.preparing.contains_key(a))
     }
 
-    /// A game that died right after starting, when the analysis cannot tell
-    /// why: says so, and offers its log.
     pub(super) fn show_failed_launch_toast(&mut self, title: &str, key: &str, exit: ExitInfo, cx: &mut Context<Self>) {
         self.show_toast(crate::runtime::failed_launch_message(title, exit), true, cx);
         self.toast_action = Some(ToastAction::ViewLog(key.to_string()));

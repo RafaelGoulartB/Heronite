@@ -1,8 +1,3 @@
-//! `ShortcutsDialog` ("Keyboard shortcuts", the `?` key or the palette):
-//! every shortcut, grouped by where it works. Keep it in step with the
-//! handlers it describes (`collection/keys.rs`, `grid.rs`, `selection.rs`,
-//! `palette/mod.rs`, `pages/settings/nav_keys.rs`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -12,7 +7,6 @@ use crate::theme;
 use crate::ui::controls::{caption, kbd};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 
-/// One line: what it does and its keys (each a chip; `/` between options).
 struct Line {
     what: &'static str,
     keys: &'static [&'static str],
@@ -22,7 +16,6 @@ const fn line(what: &'static str, keys: &'static [&'static str]) -> Line {
     Line { what, keys }
 }
 
-/// The groups: their caption and lines (English, translated when drawn).
 fn groups() -> [(&'static str, Vec<Line>); 5] {
     [
         (

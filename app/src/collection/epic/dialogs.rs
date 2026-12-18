@@ -1,6 +1,3 @@
-//! Store dialogs opened from the context menu and the confirmations behind
-//! them (Epic, GOG, Amazon Games).
-
 use std::path::Path;
 use std::rc::Rc;
 
@@ -183,9 +180,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// Points the install at the folder the game is in now (moved or renamed
-    /// by hand; nothing is moved). `missing`: Play found the folder gone, so
-    /// forgetting the install is offered too.
     pub(super) fn epic_open_relocate(&mut self, key: &str, missing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
         if self.epic_busy_guard(cx, tr!("Changing the install location is not possible while a game is being installed.")) {
@@ -310,8 +304,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// Play was pressed when a store game's folder still exists on disk
-    /// (e.g. leftover mods or logs) but the game's own files are gone.
     pub(super) fn epic_open_incomplete(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
         if self.epic_busy_guard(cx, tr!("Verifying a game is not possible while an Epic game is being installed.")) {
@@ -440,9 +432,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// Play while signed out of Epic: legendary cannot start the game
-    /// without the account, so log in again (the Epic Games page) or start
-    /// it offline this once.
     pub(super) fn epic_open_signed_out(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
         let mut spec = Confirm::new(

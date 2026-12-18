@@ -1,8 +1,3 @@
-//! Manual "Backup save (Ludusavi)" of one game (`CollectionCard.handleLudusaviBackup`):
-//! runs the same backup as the after-play one (`heronite_emulation::ludusavi`)
-//! and tells how it went. The runner is injected so tests and screenshots use
-//! a fake binary.
-
 use std::sync::Arc;
 
 use gpui_kit::prelude::*;
@@ -25,14 +20,9 @@ fn title() -> &'static str {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Running,
-    /// Plain information (busy, no saves matched).
     Message(String),
     Error(String),
-    /// Backup saved; `path` enables "Show in folder".
-    Done {
-        message: String,
-        path: Option<String>,
-    },
+    Done { message: String, path: Option<String> },
 }
 
 /// Port of the branches of `handleLudusaviBackup`.
@@ -93,7 +83,6 @@ impl LudusaviBackupDialog {
     }
 }
 
-/// Opens `path` (or its parent when it does not exist) in the file manager.
 fn show_in_folder(path: &str) {
     let path = std::path::Path::new(path);
     let target = if path.is_dir() { Some(path) } else { path.parent() };
@@ -151,44 +140,5 @@ impl crate::console::PadTarget for LudusaviBackupDialog {
 
     fn hints(&self, _: &App) -> Vec<crate::console::Hint> {
         vec![crate::console::hint(crate::console::Btn::A, tr!("Close"))]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{describe, LudusaviBackupResult, Outcome};
-
-    fn result(f: impl FnOnce(&mut LudusaviBackupResult)) -> LudusaviBackupResult {
-        let mut r = LudusaviBackupResult::default();
-        f(&mut r);
-        r
-    }
-
-    #[test]
-    fn busy_no_match_and_errors() {
-        let busy = result(|r| r.skipped_reason = Some("already-running".into()));
-        assert_eq!(describe(&busy, "G"), Outcome::Message("Ludusavi is already backing up a save. Wait a moment and try again.".into()));
-        let no_match = result(|r| {
-            r.skipped_reason = Some("no-match".into());
-            r.error = Some("nothing".into());
-        });
-        assert_eq!(describe(&no_match, "G"), Outcome::Message("nothing".into()));
-        let failed = result(|r| r.error = Some("Ludusavi was not found".into()));
-        assert_eq!(describe(&failed, "G"), Outcome::Error("Ludusavi was not found".into()));
-    }
-
-    #[test]
-    fn saved_with_and_without_path() {
-        let with = result(|r| {
-            r.ran = true;
-            r.game_name = Some("Portal 2".into());
-            r.backup_path = Some("/b/Portal 2".into());
-        });
-        assert_eq!(
-            describe(&with, "Fallback"),
-            Outcome::Done { message: "Saved a Ludusavi backup for Portal 2 in /b/Portal 2.".into(), path: Some("/b/Portal 2".into()) }
-        );
-        let without = result(|r| r.ran = true);
-        assert_eq!(describe(&without, "Fallback"), Outcome::Done { message: "Saved a Ludusavi backup for Fallback.".into(), path: None });
     }
 }

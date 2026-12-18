@@ -1,6 +1,3 @@
-//! The Sandbox tab in console mode: the same switch, home folder and
-//! exceptions as the desktop tab.
-
 use gpui_kit::SharedString;
 use heronite_i18n::tr;
 use heronite_launch::sandbox::Exception;

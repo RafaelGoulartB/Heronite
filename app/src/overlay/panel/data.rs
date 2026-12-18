@@ -1,7 +1,3 @@
-//! What the panel reads off the UI thread when it opens: total play time,
-//! the game's status, its journal, its recent captures and their previews,
-//! the audio state and the controllers' batteries.
-
 use std::path::PathBuf;
 
 use gpui_kit::*;
@@ -17,7 +13,6 @@ use heronite_overlay::mangohud::WatchedHud;
 use super::OverlayPanel;
 use crate::runtime::SessionInfo;
 
-/// Captures listed (newest first).
 const SHOTS: usize = 12;
 
 #[derive(Default)]
@@ -33,14 +28,11 @@ pub struct Data {
     /// `None` until read; `Some(None)` = no audio control.
     pub audio: Option<Option<AudioState>>,
     pub controllers: Vec<(Controller, Option<Battery>)>,
-    /// The game's journal key and journal (`None` while read, or without
-    /// the session's runner).
+    /// The game's journal key and journal (`None` while read, or without the session's runner).
     pub journal: Option<(String, GameJournal)>,
-    /// The game has a window and another one has the focus (`false` where
-    /// the desktop cannot say: see `heronite_overlay::game_window`).
+    /// The game has a window and another one has the focus (`false` where the desktop cannot say: see `heronite_overlay::game_window`).
     pub game_away: bool,
-    /// MangoHud's HUD in a game whose MangoHud config is the user's own (a
-    /// Steam game's, say): shown and hidden through that file.
+    /// MangoHud's HUD in a game whose MangoHud config is the user's own (a Steam game's, say): shown and hidden through that file.
     pub watched_hud: Option<WatchedHud>,
 }
 
@@ -132,13 +124,11 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// MangoHud's HUD of a game Heronite did not set MangoHud up for (its
-    /// own limiter file has it otherwise).
+    /// MangoHud's HUD of a game Heronite did not set MangoHud up for (its own limiter file has it otherwise).
     fn load_watched_hud(&mut self, cx: &mut Context<Self>) {
         let Some(game) = self.game.as_ref().filter(|g| g.fps.is_none()) else { return };
         let Some(pid) = game.game.pid else { return };
-        // A Steam game runs apart from the pid Steam names (see `find`); only
-        // a game Steam runs (the metadata's id is on other stores' copies too).
+        // A Steam game runs apart from the pid Steam names (see `find`); only a game Steam runs (the metadata's id is on other stores' copies too).
         let steam_app_id = game
             .game
             .app_name
@@ -175,9 +165,7 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// Reads every controller's battery, side by side (a receiver whose
-    /// controller sleeps takes a couple of seconds to give up). The readings
-    /// land only while the list they were made for is still the panel's.
+    /// Reads every controller's battery, side by side (a receiver whose controller sleeps takes a couple of seconds to give up).
     pub(super) fn load_batteries(&mut self, cx: &mut Context<Self>) {
         let asked = self.controllers.clone();
         let reads: Vec<_> = asked
@@ -203,8 +191,7 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// Makes the previews of the listed captures, newest first, then of the
-    /// captures the journal's notes are about, one at a time.
+    /// Makes the previews of the listed captures, newest first, then of the captures the journal's notes are about, one at a time.
     fn load_thumbs(&mut self, cx: &mut Context<Self>) {
         let Some(cache) = self.data.thumb_cache.clone() else { return };
         let mut paths: Vec<PathBuf> = self.data.shots.iter().map(|s| s.path.clone()).collect();
@@ -234,13 +221,11 @@ impl OverlayPanel {
         .detach();
     }
 
-    /// The file of a capture a note names: the listed one with that name
-    /// (a compressed `.png` is now a `.webp`), else the path as written.
+    /// The file of a capture a note names: the listed one with that name (a compressed `.png` is now a `.webp`), else the path as written.
     pub(super) fn shot_source(&self, stored: &str) -> PathBuf {
         self.data.shots.iter().find(|s| journal::is_shot(stored, &s.path)).map(|s| s.path.clone()).unwrap_or_else(|| PathBuf::from(stored))
     }
 
-    /// The preview of a capture, once made.
     pub(super) fn thumb(&self, path: &std::path::Path) -> Option<PathBuf> {
         self.data.thumbs.get(path).cloned().flatten()
     }

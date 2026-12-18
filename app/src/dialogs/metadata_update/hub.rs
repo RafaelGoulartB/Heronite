@@ -1,8 +1,3 @@
-//! [`MetadataHub`]: owns the `MetadataService`, the bulk jobs' progress, their
-//! undo, the idle auto-fill and the answers to the review queue; lives as
-//! long as the window. The "Update metadata" dialog, the dock's Metadata
-//! menu, the header pill and Settings → Metadata read it.
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,32 +13,16 @@ use super::family_notice::FamilyNotice;
 use super::source_downloads::{FakeDownload, SourceDownloads};
 
 pub enum HubEvent {
-    /// The metadata job or idle fill changed data on disk: reload the library.
     DataChanged,
-    /// The settings page asks the Collection to open the "Update metadata" dialog.
     OpenUpdate,
-    /// A job finished or stopped (its last progress).
     JobDone(Box<BulkProgress>),
-    /// The last job was undone.
     Undone(UndoReport),
-    /// The review queue changed (a job or the idle fill queued games, a
-    /// game was answered, an undo): [`MetadataHub::queue`] holds it again.
     ReviewChanged,
-    /// Someone asks the Collection to open "Review matches".
     OpenReview(ReviewRequest),
-    /// Someone asks for "Update metadata" on the games that need attention.
     OpenAttention,
-    /// Someone asks for Settings → Metadata (a key is missing).
     OpenSettings,
-    /// The database of a source was downloaded, refreshed or removed (or
-    /// that failed): its row reads its state again.
     SourceDownloaded,
-    /// Someone asks the Collection for "Get more sources" or for the
-    /// installer of a file (`dialogs/extensions`).
     OpenSources(crate::dialogs::extensions::SourcesRequest),
-    /// Extensions were loaded, installed or removed, or their lists read
-    /// again ([`MetadataHub::extensions`]): Settings → Metadata reads its
-    /// rows again.
     ExtensionsChanged,
 }
 
@@ -66,7 +45,6 @@ pub struct MetadataHub {
     pub undoing: bool,
     /// What the last undo did, until the next job starts.
     pub undone: Option<UndoReport>,
-    /// The service's review revision last announced.
     review_revision: u64,
     /// The review queue, oldest first, read off the UI thread at start and
     /// whenever the service changed it.
@@ -74,8 +52,6 @@ pub struct MetadataHub {
     /// The idle fill queued games nobody looked at yet: the header pill
     /// says so until the review or its popover opens.
     pub idle_review: bool,
-    /// The idle fill ended: the next read of the queue tells whether it
-    /// queued games.
     idle_check: Option<usize>,
     /// The notice under the Cover aspect pickers (`family_notice.rs`).
     pub notice: Option<FamilyNotice>,
@@ -83,13 +59,11 @@ pub struct MetadataHub {
     /// family (a count, so the same answer twice still counts): console
     /// mode's activity says so.
     pub nothing_to_download: Option<(u64, heronite_data::cover_family::CoverFamily)>,
-    /// `HERONITE_DEBUG_METADATA_JOB`: jobs are made up (see `fake.rs`).
     fake: Option<Fake>,
     /// The sources' database downloads (`source_downloads.rs`).
     pub(super) source_downloads: SourceDownloads,
     /// A loop follows the running downloads.
     pub(super) following_downloads: bool,
-    /// `HERONITE_DEBUG_SOURCE_DOWNLOAD`.
     pub(super) fake_download: Option<FakeDownload>,
     /// The installed extensions and their lists, as last read
     /// (`dialogs/extensions/state.rs`).
@@ -230,6 +204,7 @@ impl MetadataHub {
             }
             cx.emit(HubEvent::JobDone(Box::new(self.progress.clone())));
             self.note_review(cx);
+            crate::trim_heap_later();
         }
         cx.notify();
     }
@@ -273,7 +248,6 @@ impl MetadataHub {
         self.progress.is_running()
     }
 
-    /// Hands every progress of the service's jobs to the hub's loop.
     fn sender(&self) -> impl Fn(&BulkProgress) + Send + Sync + 'static {
         let tx = self.tx.clone();
         move |p| {
@@ -452,9 +426,11 @@ impl MetadataHub {
                             0
                         }
                     };
+                    service.clear_idle_caches();
                     filled + rated + covers + tags
                 })
                 .await;
+            crate::trim_heap_later();
             if changed > 0 {
                 log::info!("idle fill updated {changed} item(s)");
                 this.update(cx, |_, cx| cx.emit(HubEvent::DataChanged)).ok();
@@ -472,7 +448,6 @@ impl MetadataHub {
         .detach();
     }
 
-    /// The idle maintenance's refresh of the sources' databases.
     fn refresh_source_downloads(&mut self, cx: &mut Context<Self>) {
         if self.fake_download.is_some() {
             return;

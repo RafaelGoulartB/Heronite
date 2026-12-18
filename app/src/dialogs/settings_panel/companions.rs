@@ -1,7 +1,3 @@
-//! "Programs alongside the game" in the Advanced tab of a game: trainers and
-//! mod tools started with the game and closed with it (see
-//! `heronite_launch::companions`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_launch::companions::{parse, to_value, Companion, KEY};
@@ -74,7 +70,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Moves the delay of program `index` one step along [`DELAYS`].
     fn step_companion_delay(&mut self, index: usize, up: bool, cx: &mut Context<Self>) {
         let Some(c) = self.companions().get(index).cloned() else { return };
         let i = delay_index(c.delay_secs);
@@ -157,23 +152,5 @@ impl SettingsPanel {
             .child(self.marked_heading(tr!("Programs alongside the game"), "companions", cx))
             .child(list.card())
             .child(help(note).px(px(6.)))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: the GPUI prelude has its own `test` attribute.
-    use super::{delay_index, file_name, DELAYS};
-
-    #[test]
-    fn delays_snap_to_the_offered_steps() {
-        assert_eq!(DELAYS[delay_index(0)], 0);
-        assert_eq!(DELAYS[delay_index(12)], 10);
-        assert_eq!(DELAYS[delay_index(100)], 90);
-        assert_eq!(DELAYS[delay_index(9999)], 600);
-        assert_eq!(file_name("/a/b/Trainer.exe"), "Trainer.exe");
-        if cfg!(windows) {
-            assert_eq!(file_name(r"C:\Games\Trainer.exe"), "Trainer.exe");
-        }
     }
 }

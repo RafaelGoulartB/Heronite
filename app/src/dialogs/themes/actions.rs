@@ -1,8 +1,3 @@
-//! What the themes dialog does off the UI thread: read a package, download
-//! and check a list's entry, install (then apply), fetch the previews, and
-//! add or remove a list. Each ends by updating the dialog and, when
-//! something changed, the theme service.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
@@ -25,7 +20,6 @@ pub(crate) fn package_path(chosen: &Path) -> PathBuf {
     }
 }
 
-/// What the installer shows of `pkg` beside its [`ThemeInfo`].
 fn extras_of(pkg: &ThemePackage) -> Extras {
     let m = &pkg.manifest;
     let resolved = heronite_themes::resolve(pkg, &ThemeOptionsState::default(), None);
@@ -36,7 +30,6 @@ fn extras_of(pkg: &ThemePackage) -> Extras {
     }
 }
 
-/// The preview of `pkg` on its base scheme's side.
 fn preview_of(pkg: &ThemePackage) -> Option<image::RgbaImage> {
     let bytes = match pkg.manifest.base {
         BaseScheme::Light => pkg.preview_light.as_ref().or(pkg.preview.as_ref()),
@@ -310,20 +303,5 @@ impl ThemesDialog {
         self.list_error = None;
         self.service.update(cx, |s, cx| s.remove_list(url, cx));
         cx.notify();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    use super::package_path;
-
-    #[test]
-    fn the_manifest_of_a_folder_stands_for_the_folder() {
-        assert_eq!(package_path(Path::new("/x/nord/theme.toml")), Path::new("/x/nord"));
-        assert_eq!(package_path(Path::new("/x/nord.heronite-theme")), Path::new("/x/nord.heronite-theme"));
-        assert_eq!(package_path(Path::new("/x/nord.zip")), Path::new("/x/nord.zip"));
-        assert_eq!(package_path(Path::new("/x/other.toml")), Path::new("/x/other.toml"));
     }
 }

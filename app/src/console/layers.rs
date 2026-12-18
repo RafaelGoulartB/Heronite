@@ -1,7 +1,3 @@
-//! Helpers to open the common overlays (sheet, on-screen keyboard, file
-//! picker) in the [`Layer`] of a page or dialog. The owner implements
-//! [`HasLayer`] so the overlay can close itself when it is done.
-
 use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
@@ -18,8 +14,7 @@ pub trait HasLayer {
     fn layer_mut(&mut self) -> &mut Layer;
 }
 
-/// Opens the keyboard on `initial`; `done` gets the typed text (cancelling
-/// just closes it).
+/// Opens the keyboard on `initial`; `done` gets the typed text (cancelling just closes it).
 pub fn open_osk<T: HasLayer + 'static>(
     layer: &mut Layer,
     title: &str,
@@ -60,8 +55,7 @@ pub fn open_browser<T: HasLayer + 'static>(
     layer.open(&browser, sub);
 }
 
-/// Opens a sheet of action rows; `chosen` gets the id of the row activated
-/// (the sheet closes first).
+/// Opens a sheet of action rows; `chosen` gets the id of the row activated (the sheet closes first).
 pub fn open_sheet<T: HasLayer + 'static>(
     layer: &mut Layer,
     title: impl Into<SharedString>,

@@ -1,6 +1,3 @@
-//! `CollectionScreenshotArtDialog`: pick one of the game's screenshots as its
-//! cover or background.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;

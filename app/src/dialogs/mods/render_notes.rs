@@ -1,7 +1,3 @@
-//! Installed tab notices about the game itself: what to expect of its mods
-//! (`heronite_mods::support`), a Linux build, anti-cheat, and the mod loaders
-//! that the game has to be started through.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -14,7 +10,6 @@ use crate::services::mods::{LoaderCard, LoaderStart};
 use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 
-/// A notice's text: an optional title over a muted body.
 fn words(title: Option<SharedString>, text: impl Into<SharedString>) -> Div {
     div()
         .flex()
@@ -26,7 +21,6 @@ fn words(title: Option<SharedString>, text: impl Into<SharedString>) -> Div {
         .child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.into()))
 }
 
-/// Games on which online play with mods risks the account.
 const BAN_RISK: [&str; 2] = ["eldenring", "darksouls3"];
 
 impl ModsDialog {

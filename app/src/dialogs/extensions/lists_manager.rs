@@ -1,8 +1,3 @@
-//! "Lists…": the lists the gallery reads (the app's own, which stays, then
-//! the ones added), a field to add one by its address with a word of
-//! caution, and Remove on each added list. The sources installed from a
-//! list stay when it is removed.
-
 use std::time::SystemTime;
 
 use gpui_kit::prelude::*;

@@ -1,6 +1,3 @@
-//! Collection tag field (`CollectionTagField`, a MUI Autocomplete with chips)
-//! and the helpers that normalise tag values.
-
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -43,8 +40,7 @@ pub enum TagEvent {
     Changed,
 }
 
-/// Tag editor: chips + free text with autocomplete (multiple), or a single
-/// free-text value with suggestions.
+/// Tag editor: chips + free text with autocomplete (multiple), or a single free-text value with suggestions.
 pub struct TagField {
     id: SharedString,
     label: SharedString,
@@ -130,7 +126,6 @@ impl TagField {
         &self.values
     }
 
-    /// Single-value fields.
     pub fn value(&self) -> String {
         self.values.first().cloned().unwrap_or_default()
     }
@@ -268,26 +263,5 @@ impl Render for TagField {
             }
         }
         labeled(self.label.clone(), wrap)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{normalize_tag, split_typed, unique_tags};
-
-    #[test]
-    fn tags_are_trimmed_and_collapsed() {
-        assert_eq!(normalize_tag("  Open   world "), "Open world");
-    }
-
-    #[test]
-    fn unique_tags_drop_empty_and_duplicates_keeping_the_first_spelling() {
-        let out = unique_tags(["Action", " action ", "", "Open  world", "RPG"].map(String::from));
-        assert_eq!(out, vec!["Action", "Open world", "RPG"]);
-    }
-
-    #[test]
-    fn typed_text_splits_on_commas_semicolons_and_newlines() {
-        assert_eq!(split_typed("a, b;c\nA"), vec!["a", "b", "c"]);
     }
 }

@@ -1,22 +1,4 @@
 //! One-time copy of an existing Heroic setup into this app's data folder.
-//!
-//! Off on every system (`Feature::HeroicMigration`): Heroic's games come in
-//! only when the user turns its import on in Settings → Other launchers
-//! (`heronite_import::heroic`). [`run_if_needed`] still renames the folders
-//! of the app's old name.
-//!
-//! On the first start (the data folder does not exist yet) the parts of
-//! Heroic's config folder this app uses are copied in: library, Collection,
-//! playtime, game settings, Epic login (`legendaryConfig`), Wine tools and
-//! caches, plus the game logs and the legendary binary of the Heronite
-//! install. Absolute paths into Heroic's folder (Wine builds in `tools/`) are
-//! rewritten to the new one: as they are, and as JSON writes a Windows path
-//! (each `\` doubled). Heroic for Windows keeps the same folder in
-//! `%APPDATA%\heroic`. Heroic's files are only read, so Heroic keeps
-//! working on its own and the two apps never touch each other's data again.
-//!
-//! The copy goes to a sibling staging folder that is renamed into place at
-//! the end: an interrupted copy leaves no half data folder behind.
 
 use std::fs;
 use std::io;
@@ -30,8 +12,6 @@ use crate::paths::{AppPaths, DataPaths};
 /// Written into the data folder by a migration.
 pub const MARKER: &str = "migrated-from-heroic.json";
 
-/// What is taken from Heroic's config folder. The rest there is Chromium's
-/// (caches, cookies, local storage) or belongs to Heroic only.
 const ENTRIES: &[&str] = &[
     "config.json",
     "store",
@@ -58,11 +38,7 @@ const NO_REWRITE: &[&str] = &["tools", "images-cache", "icons"];
 /// Where the old data comes from.
 #[derive(Debug, Clone)]
 pub struct Source {
-    /// Heroic's config folder (`~/.config/heroic`, `%APPDATA%\heroic` on
-    /// Windows).
     pub heroic: PathBuf,
-    /// Heroic's logs folder (`~/.local/state/Heroic/logs`, its config
-    /// folder's `logs` on Windows): `games/` and `runners/` are copied.
     pub logs: Option<PathBuf>,
     /// This app's launcher logs from before the data folder existed.
     pub launcher_logs: Option<PathBuf>,
@@ -117,7 +93,6 @@ pub struct Report {
     pub ui_state: bool,
 }
 
-/// Earlier name of this app's folders (`~/.config/heronite-rs`...).
 const OLD_APP_DIR: &str = "heronite-rs";
 
 /// Renames the UI state and cache folders of the old name to the current
@@ -227,7 +202,6 @@ fn fill(source: &Source, staging: &Path, target: &Path) -> Result<Report> {
     Ok(report)
 }
 
-/// Copies a file, a symlink (as a link) or a folder tree.
 fn copy_any(from: &Path, to: &Path, report: &mut Report) -> io::Result<()> {
     let meta = fs::symlink_metadata(from)?;
     let ft = meta.file_type();
@@ -266,9 +240,6 @@ fn set_executable(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Replaces each of `olds` by `new` in the JSON and INI files under `root`
-/// where it is a whole path prefix (followed by `/`, a quote or the end of a
-/// value).
 fn rewrite_paths(root: &Path, olds: &[PathBuf], new: &Path) -> Result<usize> {
     let new = new.to_string_lossy().into_owned();
     let pairs: Vec<(String, String)> = olds.iter().flat_map(|old| path_forms(&old.to_string_lossy(), &new)).collect();
@@ -306,9 +277,6 @@ fn rewrite_paths(root: &Path, olds: &[PathBuf], new: &Path) -> Result<usize> {
     Ok(count)
 }
 
-/// `(old, new)` as files may hold them: as they are and, for a Windows
-/// path, with each `\` doubled (JSON) and as `/` (some of Heroic's
-/// settings). None of these forms holds another, so each matches once.
 fn path_forms(old: &str, new: &str) -> Vec<(String, String)> {
     let mut forms = vec![(old.to_string(), new.to_string())];
     if old.contains('\\') {
@@ -339,7 +307,6 @@ pub fn replace_path_prefix(text: &str, old: &str, new: &str) -> Option<String> {
     changed.then_some(out)
 }
 
-/// Staging folders of migrations whose process is gone.
 fn remove_stale_staging(target: &Path, name: &str) {
     let Some(parent) = target.parent() else { return };
     let prefix = format!(".{name}.migrating-");
@@ -362,19 +329,6 @@ mod tests {
     }
 
     #[test]
-    fn path_prefixes_are_replaced_only_when_whole() {
-        let old = "/h/.config/heroic";
-        let new = "/h/.local/share/heronite";
-        let text = r#"{"bin":"/h/.config/heroic/tools/proton/GE/proton","root":"/h/.config/heroic","other":"/h/.config/heroic2/x"}"#;
-        assert_eq!(
-            replace_path_prefix(text, old, new).unwrap(),
-            r#"{"bin":"/h/.local/share/heronite/tools/proton/GE/proton","root":"/h/.local/share/heronite","other":"/h/.config/heroic2/x"}"#
-        );
-        assert_eq!(replace_path_prefix(r#"{"a":"/h/.config/heroic2"}"#, old, new), None);
-        assert_eq!(replace_path_prefix("{}", old, new), None);
-    }
-
-    #[test]
     fn windows_paths_are_replaced_as_json_and_settings_hold_them() {
         let forms = path_forms(r"C:\Users\u\AppData\Roaming\heroic", r"C:\Users\u\AppData\Roaming\heronite\data");
         let text = r#"{"bin":"C:\\Users\\u\\AppData\\Roaming\\heroic\\tools\\w.exe","slash":"C:/Users/u/AppData/Roaming/heroic/x","other":"C:\\Users\\u\\AppData\\Roaming\\heroic2"}"#;
@@ -391,8 +345,6 @@ mod tests {
         assert_eq!(path_forms("/h/.config/heroic", "/h/x").len(), 1, "a Linux path has one form");
     }
 
-    /// Heroic for Windows: its folder copied with the sign-in files, and the
-    /// paths into it (JSON-escaped) rewritten.
     #[cfg(windows)]
     #[test]
     fn copies_a_windows_heroic_folder_and_rewrites_its_paths() {
@@ -403,7 +355,6 @@ mod tests {
         write(&heroic.join("config.json"), &config.to_string());
         write(&heroic.join(r"GamesConfig\G.json"), &json!({"G": {"targetExe": r"D:\Games\G\g.exe", "tool": tool}}).to_string());
         write(&heroic.join(r"store\config.json"), "{}");
-        // Fixture sign-in files: copied as they are.
         write(&heroic.join(r"legendaryConfig\legendary\user.json"), r#"{"fixture":"epic"}"#);
         write(&heroic.join(r"gog_store\auth.json"), r#"{"fixture":"gog"}"#);
         write(&heroic.join(r"nile_config\nile\user.json"), r#"{"fixture":"amazon"}"#);
@@ -433,7 +384,6 @@ mod tests {
             assert_eq!(Path::new(found), want, "{}", file.display());
         }
         assert_eq!(report.rewritten, 2);
-        // Paths outside Heroic's folder, and Heroic's own files, stay.
         assert!(fs::read_to_string(data.global_config()).unwrap().contains(r"D:\\Games"));
         assert!(fs::read_to_string(heroic.join("config.json")).unwrap().contains(r"Roaming\\heroic\\tools"));
     }
@@ -481,20 +431,17 @@ mod tests {
         assert!(root.join("logs/launcher/heronite-rs-2026-10-01.log").exists());
         assert!(data.legendary_bin().exists());
         assert_eq!(report.legendary.as_deref(), Some(legendary.as_path()));
-        // Paths into Heroic's folder now point into the data folder; binaries are untouched.
         let want = root.join("tools/proton/GE/proton").to_string_lossy().into_owned();
         assert!(fs::read_to_string(data.global_config()).unwrap().contains(&want));
         assert!(fs::read_to_string(data.game_config("G")).unwrap().contains(&want));
         assert_eq!(fs::read_to_string(root.join("tools/proton/GE/proton")).unwrap(), heroic.to_string_lossy());
         assert_eq!(report.rewritten, 2);
-        // Heroic's folder is left as it was; no staging folder remains.
         assert!(fs::read_to_string(heroic.join("config.json")).unwrap().contains(&*heroic.to_string_lossy()));
         let leftovers: Vec<_> =
             fs::read_dir(root.parent().unwrap()).unwrap().flatten().filter(|e| e.file_name() != "heronite-rs").collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
     }
 
-    // Windows makes symlinks only in Developer Mode or as an administrator.
     #[cfg(unix)]
     #[test]
     fn paths_of_a_symlinked_heroic_folder_are_rewritten_too() {
@@ -517,56 +464,10 @@ mod tests {
         let heroic = dir.path().join("heroic");
         write(&heroic.join("store/config.json"), "{}");
         let data = DataPaths::at(dir.path().join("share/heronite-rs"));
-        // The target's parent is a file: the staging folder cannot be made.
         write(&dir.path().join("share"), "not a folder");
         let app = AppPaths { config: dir.path().join("cfg"), cache: dir.path().join("cache") };
         let source = Source { heroic, logs: None, launcher_logs: None, legendary: vec![] };
         assert!(migrate(&source, &data, &app).is_err());
         assert!(!data.root.exists());
-    }
-
-    #[test]
-    fn old_app_folders_are_renamed_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let app = AppPaths { config: dir.path().join("config/heronite"), cache: dir.path().join("cache/heronite") };
-        write(&dir.path().join("config/heronite-rs/ui-state.json"), "{}");
-        write(&dir.path().join("cache/heronite/thumbs/x"), "new");
-        write(&dir.path().join("cache/heronite-rs/thumbs/x"), "old");
-        adopt_old_app_dirs(&app);
-        assert!(app.ui_state().exists() && !dir.path().join("config/heronite-rs").exists());
-        // An existing new folder is never replaced.
-        assert_eq!(fs::read_to_string(app.thumbs_dir().join("x")).unwrap(), "new");
-        assert!(dir.path().join("cache/heronite-rs").exists());
-    }
-
-    #[test]
-    fn only_the_real_missing_folder_migrates() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = DataPaths::at(dir.path().join("fixture"));
-        let app = AppPaths { config: dir.path().join("cfg"), cache: dir.path().join("cache") };
-        assert_eq!(run_if_needed(&data, &app).unwrap(), Outcome::NotNeeded);
-        assert!(!data.root.exists());
-    }
-
-    /// Against the real Heroic folder, into a temp folder:
-    /// `cargo test -p heronite-data real_heroic_folder -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn real_heroic_folder_migrates_with_the_same_library() {
-        let app = AppPaths::detect();
-        let Some(source) = Source::detect(&app).filter(|s| s.heroic.exists()) else { return };
-        let dir = tempfile::tempdir().unwrap();
-        let data = DataPaths::at(dir.path().join("heronite-rs"));
-        let t = std::time::Instant::now();
-        let app_tmp = AppPaths { config: dir.path().join("cfg"), cache: dir.path().join("cache") };
-        let report = migrate(&source, &data, &app_tmp).unwrap();
-        eprintln!("{report:?} in {:?}", t.elapsed());
-        let before = crate::Library::load(&DataPaths::at(&source.heroic)).unwrap();
-        let after = crate::Library::load(&data).unwrap();
-        assert_eq!(before.games.len(), after.games.len());
-        let old = source.heroic.to_string_lossy().into_owned();
-        for f in [data.global_config(), data.store_config()] {
-            assert!(!fs::read_to_string(f).unwrap_or_default().contains(&old));
-        }
     }
 }

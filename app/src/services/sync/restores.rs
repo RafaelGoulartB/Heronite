@@ -1,12 +1,3 @@
-//! Bringing things back from the cloud account (Settings → Cloud, "Restore
-//! from the cloud"), for a new or formatted PC: what is there, listed when
-//! the user asks; a PC's Heronite backup (into the backup folder, then
-//! Settings → Backups asks to restore it); its game saves (into Ludusavi's
-//! backup folder only: a game's own save folder is never touched, restoring
-//! one is Ludusavi's); the screenshots (into the captures folder, the ones
-//! here kept); or all of it, the backup last since its restore restarts.
-//! One at a time, on a thread of its own.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,18 +14,15 @@ use heronite_sync::SyncError;
 
 use super::LibrarySync;
 
-/// What is being brought back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bring {
     Backup(CloudBackup),
-    /// The saves of a PC.
     Saves(String),
     Captures,
     /// A PC's saves and newest backup, and the screenshots.
     Everything(String),
 }
 
-/// What runs now.
 pub struct Bringing {
     pub what: Bring,
     /// The step running (`Everything`: saves, screenshots, then the backup).
@@ -52,7 +40,6 @@ pub enum Step {
 
 #[derive(Default)]
 pub(super) struct Restores {
-    /// The last listing, or why it failed.
     listed: Option<Result<InCloud, String>>,
     listing: bool,
     current: Option<Bringing>,
@@ -116,7 +103,6 @@ impl LibrarySync {
         .detach();
     }
 
-    /// Stops what is being brought back.
     pub fn stop_bringing(&mut self, cx: &mut Context<Self>) {
         if let Some(b) = &self.restores.current {
             b.cancel.request();
@@ -241,7 +227,6 @@ fn run(
     }
 }
 
-/// Brings a backup into the backup folder.
 fn backup(data: &DataPaths, app: &AppPaths, b: &CloudBackup, cancel: &Cancel) -> Result<PathBuf, String> {
     let folder = settings::load(data).map(|s| s.backup.folder).unwrap_or_default();
     if folder.trim().is_empty() {
@@ -250,8 +235,7 @@ fn backup(data: &DataPaths, app: &AppPaths, b: &CloudBackup, cancel: &Cancel) ->
     cloud::download_backup(data, app, b, Path::new(folder.trim()), cancel).map_err(|e| e.localized())
 }
 
-/// Ludusavi's backup folder: the one set in Settings → Saves, else the one
-/// of the Ludusavi installed, else where its last backup went.
+/// Ludusavi's backup folder: the one set in Settings → Saves, else the one of the Ludusavi installed, else where its last backup went.
 fn saves_folder(data: &DataPaths) -> Result<PathBuf, String> {
     let s = settings::load(data).map_err(|e| format!("{e:#}"))?;
     let l = &s.ludusavi;

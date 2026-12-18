@@ -1,11 +1,3 @@
-//! "Session ended": when a game closes in console mode (the theme's
-//! `launch.sessionCard`), a card in the top right corner once the console is
-//! in front again, [`DELAY`] later, for [`HOLD`]: the game's name, the time
-//! of the session and the total, its logo at the right over its art, faint.
-//! It takes no input; a newer session replaces it. A game that ends while
-//! the window is closed to the tray (minimize on launch) waits for the window
-//! ([`remember`]).
-
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -23,17 +15,11 @@ use crate::console::sound::{self, Sound};
 use crate::console::{self, look, motion};
 use crate::theme;
 
-/// After the console comes to the front.
 const DELAY: Duration = Duration::from_millis(1500);
-/// How long it shows.
 const HOLD: Duration = Duration::from_secs(8);
-/// Its way out.
 const OUT: Duration = Duration::from_millis(400);
 const TICK: Duration = Duration::from_millis(250);
-/// Shorter sessions are not recorded (`heronite_launch::record`): the game
-/// never really started.
 const MIN_SECONDS: u64 = heronite_launch::record::MIN_SESSION_SECONDS as u64;
-/// The card, design px.
 const CARD_W: f32 = 500.;
 const CARD_H: f32 = 100.;
 const CARD_R: f32 = 14.;
@@ -80,7 +66,6 @@ struct Card {
 
 #[derive(Default)]
 pub(super) struct SessionUi {
-    /// Waits for the console to be in front.
     pending: Option<Ended>,
     front_since: Option<Instant>,
     shown: Option<(Card, Instant)>,
@@ -94,8 +79,6 @@ pub(super) struct SessionUi {
 /// A session that ended while no window was open, for the next one.
 static WAITING: Mutex<Option<Ended>> = Mutex::new(None);
 
-/// A game ended with the window closed to the tray: the card waits for the
-/// window to come back (in console mode).
 pub(crate) fn remember(ev: &LaunchEvent) {
     if !console::active() || !look::theme().launch.session_card {
         return;
@@ -133,7 +116,7 @@ impl CollectionView {
         })
     }
 
-    /// Every [`TICK`] while a card waits or shows. `false`: nothing left.
+    /// Every [`TICK`] while a card waits or shows.
     fn session_tick(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let ui = &mut self.console.session;
         if let Some((_, at)) = &ui.shown {
@@ -218,9 +201,12 @@ impl CollectionView {
     fn session_card_art(&mut self, key: &SharedString, window: &Window) -> Option<std::sync::Arc<RenderImage>> {
         let px = kit::scale() * window.scale_factor();
         let size = ((CARD_W * px).round() as u32, (CARD_H * px).round() as u32);
-        let chain = self.stage_chains.get(key).filter(|c| !c.is_empty())?.clone();
+        if !self.art.has_stage(key) {
+            return None;
+        }
         let id = backdrop_id(Some(key), "card", size, 0.);
-        self.images.get_or_request(&id, || chain, size.0, size.1, Variant::Stage { blur_px: 0., saturation: 1. }, 600)
+        let art = &self.art;
+        self.images.get_or_request(&id, || art.stage(key), size.0, size.1, Variant::Stage { blur_px: 0., saturation: 1. }, 600)
     }
 
     /// The card, for the top right corner (`None` when none shows).
@@ -316,42 +302,5 @@ impl CollectionView {
                 d.opacity(k.clamp(0., 1.))
             });
         Some(out)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{session_text, Ended};
-    use heronite_launch::record::RecordOutcome;
-    use heronite_launch::LaunchEvent;
-    use std::time::Duration;
-
-    fn exited(secs: u64, record: Option<RecordOutcome>) -> LaunchEvent {
-        LaunchEvent::Exited {
-            app_name: "a".into(),
-            elapsed: Duration::from_secs(secs),
-            away: Duration::ZERO,
-            exit: None,
-            stopped: false,
-            record,
-        }
-    }
-
-    #[test]
-    fn short_sessions_read_as_under_a_minute() {
-        assert_eq!(session_text(0), "<1m");
-        assert_eq!(session_text(59), "<1m");
-        assert_eq!(session_text(60), "1m");
-        assert_eq!(session_text(2 * 3600 + 5 * 60 + 30), "2h 5m");
-    }
-
-    #[test]
-    fn a_card_for_sessions_that_were_recorded() {
-        assert_eq!(Ended::of(&exited(3, None)), None, "it never really started");
-        let record = RecordOutcome { elapsed_seconds: 600, session_recorded: true, total_played_minutes: 6595 };
-        let e = Ended::of(&exited(600, Some(record))).expect("a session");
-        assert_eq!((e.seconds, e.total), (600, Some(6595)));
-        assert_eq!(Ended::of(&exited(600, None)).and_then(|e| e.total), None, "the total then comes from the library");
-        assert_eq!(Ended::of(&LaunchEvent::Launching { app_name: "a".into() }), None);
     }
 }

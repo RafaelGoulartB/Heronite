@@ -1,5 +1,3 @@
-//! The Collection screen: stage background, header, grouped list, focus panel.
-
 mod achievements;
 mod actions;
 mod add_game;
@@ -114,7 +112,6 @@ use gpui_kit::*;
 use heronite_data::hltb::WikiCache;
 use heronite_data::ui_state::UiState;
 use heronite_data::{AppPaths, DataPaths, Library};
-use heronite_images::ImageRef;
 
 use crate::images::ImageStore;
 use crate::runtime::GameRuntime;
@@ -126,7 +123,6 @@ use vm::{FocusVm, GroupVm, ListItem};
 /// The button a toast offers.
 #[derive(Clone)]
 enum ToastAction {
-    /// Puts back the last batch change.
     Undo,
     /// Opens the log of the game under this key.
     ViewLog(String),
@@ -138,14 +134,9 @@ enum ToastAction {
     RestoreLeftOff(String, Box<heronite_data::journal::LeftOff>),
     /// Opens the Mods manager of this game (key).
     OpenMods(String),
-    /// Opens Settings → Other launchers, where games in the Collection twice
-    /// are merged.
     ReviewDuplicates,
-    /// Opens "Launch problem" with this report.
     LaunchProblem(std::sync::Arc<crate::diagnosis::Report>),
-    /// Shows the age ratings just hidden again.
     ShowAgeRatings,
-    /// Undoes the last bulk metadata update.
     UndoMetadata,
     /// Puts back the copies as they were before a link (Merge).
     UndoCopies(std::sync::Arc<heronite_data::copies::CopiesFile>),
@@ -165,11 +156,7 @@ pub struct CollectionView {
     /// Games whose HowLongToBeat times were looked up this session.
     hltb_tried: std::collections::HashSet<String>,
     ui: UiState,
-    /// The focused game changed and is not saved yet; `ui_save` writes it a
-    /// moment later (holding an arrow key selects many games a second).
     ui_focus_dirty: bool,
-    /// The grid policy an extension with `ui.layout` proposed last
-    /// (`ext_glue.rs`); the user's and the theme's choices come first.
     ext_grid: crate::services::extensions::GridProposal,
     /// The window is black for an extension's boot moment (`boot.rs`).
     boot_cover: Option<boot::BootCover>,
@@ -181,11 +168,7 @@ pub struct CollectionView {
     categories: heronite_data::categories::Categories,
     /// Smart groups (`local_library/groups.json`), loaded with the library.
     smart_groups: heronite_data::smart_groups::SmartGroups,
-    /// Today, while [`refresh_groups`](Self::refresh_groups) runs: the
-    /// groups' day counts read it once per pass, not once per game.
     group_today: std::cell::Cell<Option<chrono::NaiveDate>>,
-    /// Games per smart group (by id) for the View menu, until the list is
-    /// built again.
     group_members: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<std::collections::HashSet<String>>>>,
     /// Dates added, sizes and systems the extra sorts and groups read (`organize.rs`).
     game_extras: Arc<heronite_data::organize::GameExtras>,
@@ -193,16 +176,14 @@ pub struct CollectionView {
     user_actions: std::collections::HashMap<String, Vec<heronite_data::game_actions::Action>>,
     /// Games whose Play asks how to play (`game_actions::load_ask_on_play`).
     ask_on_play: std::collections::HashSet<String>,
-    /// The way to play picked last in "Choose how to start the game", by game
-    /// key (`None`: Play itself); focused first the next time.
+    /// How each game's own Play shows and what Play starts (`game_actions::load_play`).
+    play_setups: HashMap<String, heronite_data::game_actions::PlaySetup>,
     last_play_choice: HashMap<String, Option<String>>,
     /// Games with an update waiting (app names), for "Only with updates".
     update_apps: std::collections::HashSet<String>,
     search: String,
     search_input: Entity<InputState>,
     open_menu: Option<Menu>,
-    /// The ☰ menu's "Add-ons" flyout: what the pointer is on (its row, its
-    /// flyout) and the close waiting for it to leave both (`nav.rs`).
     nav_addons: u8,
     nav_addons_close: Option<Task<()>>,
     /// Pending hover-intent open of a header menu.
@@ -224,7 +205,6 @@ pub struct CollectionView {
     /// app_name -> the step of a launch that has not started the game yet.
     preparing: HashMap<String, launch_progress::LaunchStep>,
     toast: Option<(SharedString, bool)>,
-    /// The button the toast offers, if any.
     toast_action: Option<ToastAction>,
     context_menu: Option<context_menu::ContextMenuState>,
     focus_handle: FocusHandle,
@@ -240,7 +220,6 @@ pub struct CollectionView {
     onboarding: onboarding::OnboardingGlue,
     /// Rating, save backup, Linux facts and timeline of the focused game.
     facts: game_facts::Facts,
-    /// The focused game's journal (`journal/`).
     journal: journal::JournalUi,
     focus_scroll: ScrollHandle,
     /// The Mods manager, FOMOD wizard and game picker (`mods.rs`).
@@ -250,49 +229,33 @@ pub struct CollectionView {
     media: store_media::StoreMediaUi,
     toast_task: Option<Task<()>>,
     images: ImageStore,
-    /// Shared with the command palette (Ctrl K), which only reads it.
-    cover_chains: std::rc::Rc<HashMap<SharedString, Vec<ImageRef>>>,
-    stage_chains: HashMap<SharedString, Vec<ImageRef>>,
-    /// The games' own square and wide covers (`family_art.rs`).
-    family_chains: family_art::FamilyChains,
+    /// Computes cover, stage and cover-family image chains on demand from `lib`.
+    art: crate::images::ArtChains,
     /// Last stage texture shown, kept while the next one loads.
     shown_stage: Option<(SharedString, Arc<RenderImage>)>,
     /// The background playing, when it moves (`live_stage.rs`).
     live: live_stage::LiveStage,
-    /// Last glass backdrop (blurred art behind menus and dialogs), kept while
-    /// the next one loads.
     shown_glass: Option<(SharedString, Arc<RenderImage>)>,
     groups: Vec<GroupVm>,
     items: Vec<ListItem>,
     columns: usize,
-    /// Card width of the list or the grid (a row's, when the Focus list shows
-    /// rows), in logical px.
     card_w: f32,
-    /// Grid view state (`grid.rs`).
     grid: grid::GridUi,
     /// Settings → Appearance applied to the Collection (`look.rs`).
     look: look::LookState,
     /// The picture behind the Collection with no game selected (`home.rs`).
     home: home::HomeState,
-    /// The panel whose edge is being dragged (`resize.rs`) and where the
-    /// pointer grabbed it (pointer x − edge x).
     resizing: Option<(resize::Panel, f32)>,
-    /// Dragging a desktop theme's library edge: where it was grabbed (window
-    /// x) and the column's width then (`resize.rs`).
     theme_resizing: Option<(f32, f32)>,
     list_state: ListState,
     /// The heights the list gives the rows it has not drawn (`list_heights.rs`).
     row_heights: list_heights::RowHeights,
-    /// Group whose header row sits under the pinned copy (hidden so the two
-    /// don't show at once).
     stuck_group: Option<usize>,
     selected: Option<SharedString>,
     /// Several games picked at once (`selection.rs`, the dock in `dock.rs`).
     sel: selection::Selection,
     /// The counts of the selection's Metadata menu (`metadata_menu.rs`).
     meta_menu: metadata_menu::MetaMenu,
-    /// The metadata pill's popover was opened while it announced games the
-    /// idle fill sent to review: it stops announcing them once closed.
     metadata_idle_opened: bool,
     hovered: Option<SharedString>,
     leaving: Option<SharedString>,
@@ -300,16 +263,12 @@ pub struct CollectionView {
     scrim: stage::Scrim,
     blur_px: f32,
     saturation: f32,
-    /// How much the stage's highlights are rolled off (0-1): follows the
-    /// Darkening, settled (the slider changes it when let go).
     rolloff: f32,
     stage_enabled: bool,
     /// The view menu's sections and sliders (`view_options.rs`).
     view_look: view_options::LookMenu,
     grey_uninstalled: bool,
     cover_aspect: f32,
-    /// Settings → Appearance → "Cover aspect" of the list's and the grid's
-    /// cards (`settings.json`), and its height / width.
     card_shape: heronite_data::settings::CoverAspect,
     card_aspect: f32,
     /// Page shown (☰ menu); the Collection itself is `Page::Collection`.
@@ -317,28 +276,17 @@ pub struct CollectionView {
     pages: nav::Pages,
     /// Command palette (Ctrl K), see `palette/mod.rs`.
     palette: palette::Host,
-    /// Console mode state (`console/`).
     console: console::ConsoleUi,
     /// The controller outside console mode (`desktop_pad.rs`).
     desktop_pad: desktop_pad::DesktopPad,
-    /// Language the precomputed view models and the search placeholder were
-    /// built in.
     lang: heronite_i18n::Lang,
-    /// The open tab of each `<tabs>` of the desktop theme's layouts
-    /// (`theme_layout::tabs_key` → tab id); cleared with another theme.
     theme_tabs: HashMap<String, String>,
-    /// The focused game's logo for the theme's layouts (`game.logo`): its
-    /// key, the library entry and the images to try.
     theme_logo: Option<theme_layout::LogoChain>,
     /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
     theme_card_cache: theme_layout::CardPlanCache,
-    /// Re-checks install presence and Steam's install states (each with a
-    /// cooldown) when the window regains focus.
     _health_activation: Subscription,
     /// The watch on Steam's libraries (`steam_installs.rs`), with the idle jobs.
     steam_watch: Option<crate::services::steam_watch::SteamWatch>,
-    /// When the window becoming active last read Steam's install states
-    /// (`steam_installs.rs`, at most once per its cooldown).
     steam_recheck: Option<Instant>,
 }
 
@@ -398,7 +346,7 @@ impl CollectionView {
         })
         .detach();
         // "From the desktop": its accent and window colour, now and when they
-        // change. A look that uses them waits a moment for them at start.
+        // change.
         let uses_desktop = {
             let a = crate::theme::appearance();
             a.accent == heronite_data::appearance::Accent::Desktop || a.solid_desktop
@@ -478,6 +426,7 @@ impl CollectionView {
             user_actions: Default::default(),
             last_play_choice: HashMap::new(),
             ask_on_play: Default::default(),
+            play_setups: Default::default(),
             update_apps: Default::default(),
             search: String::new(),
             search_input,
@@ -515,9 +464,7 @@ impl CollectionView {
             shots: Default::default(),
             media: Default::default(),
             images,
-            cover_chains: Default::default(),
-            stage_chains: HashMap::new(),
-            family_chains: Default::default(),
+            art: Default::default(),
             shown_stage: None,
             live: Default::default(),
             shown_glass: None,
@@ -866,8 +813,6 @@ impl CollectionView {
         let vh = f32::from(area.height);
         // Under a page only the stage shows: the library side is not built
         // (every frame of the page would build and throw it away).
-        // Under a page only the stage shows: the library side is not built
-        // (every frame of the page would build and throw it away).
         let library = if on_page {
             None
         } else if let Some(sh) = shell {
@@ -941,8 +886,6 @@ struct ThemeShell {
 }
 
 impl CollectionView {
-    /// Wires desktop theme events (`ThemeService`): opening the gallery /
-    /// installer dialog, showing notices as toasts, and redrawing on change.
     fn init_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::services::themes::ThemeEvent;
         let themes = crate::services::themes(cx);
@@ -987,10 +930,6 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The active theme's shell for a window `vw` wide, when it has one and
-    /// there is a library to show (the welcome and a load error keep the
-    /// app's own frame). In the grid view the grid takes the place of the
-    /// library and the Focus page ([`theme_layout::grid_body`]).
     fn theme_shell(&self, vw: f32) -> Option<ThemeShell> {
         use heronite_themes::LayoutTarget;
         if !self.lib.as_ref().is_some_and(|lib| !lib.games.is_empty()) {
@@ -1010,7 +949,7 @@ impl CollectionView {
                 ctx.game_installed = f.installed;
                 ctx.game_playing = f.playing;
                 ctx.game_favourite = f.favourite;
-                ctx.game_has_hero = self.stage_chains.get(&f.key).is_some_and(|c| !c.is_empty());
+                ctx.game_has_hero = self.art.has_stage(&f.key);
             }
             tree.evaluate(&ctx)
         };
@@ -1027,9 +966,6 @@ impl CollectionView {
         Some(ThemeShell { drawn, root, contents, slots, library })
     }
 
-    /// The Focus list's columns and card width in a library panel `w` wide
-    /// (a theme's shell sets it), as `list_layout` picks them for its own
-    /// column.
     fn fit_theme_list(&mut self, w: f32) -> (f32, usize) {
         use heronite_data::ui_state::FocusCoverSize;
         let w = w.max(theme::LIST_COL_W_SM);
@@ -1065,8 +1001,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The Focus page `panel_w` wide: the active theme's `layouts/focus.xml`,
-    /// else the app's own.
     fn render_focus_page(&mut self, panel_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         match theme_layout::layout_of(heronite_themes::LayoutTarget::Focus) {
             Some((drawn, tree)) => self.render_theme_focus(&drawn, &tree, panel_w, vw, vh, scale, cx),
@@ -1074,8 +1008,6 @@ impl CollectionView {
         }
     }
 
-    /// The window as the theme's shell lays it out, with the Collection's
-    /// own pieces as its widgets.
     #[allow(clippy::too_many_arguments, reason = "the frame's sizes, as `render_desktop` has them")]
     fn render_theme_shell(
         &mut self,
@@ -1143,8 +1075,6 @@ impl CollectionView {
     }
 }
 
-/// Logs how long `CollectionView::render` took (RUST_LOG=debug), and any
-/// render that took more than a frame at 60 Hz in the normal log.
 struct RenderTimer(Instant);
 
 impl Drop for RenderTimer {

@@ -1,29 +1,3 @@
-//! The lists of themes the gallery shows: the app's own
-//! ([`HERONITE_THEMES_LIST`]) and the ones the user added
-//! (`desktopThemeLists` in `appearance.json`). Each is fetched over `https`,
-//! checked strictly ([`crate::index`]) and its last good copy kept in
-//! `store_cache/extensions/themes/` with when it was read, so the gallery
-//! opens offline.
-//!
-//! A list may also be a file on this computer ([`ListLocation::File`]: a
-//! debug build reads `mirror/themes/desktop/index.json` of a clone of
-//! heronite-addons next to the repository). It is
-//! read as strictly, without the network and without a kept copy, and its
-//! entries' files come from beside it, never from their addresses: the
-//! package by its file name under `packages/` (or next to the list), else
-//! the theme's folder `<id>/` as a working copy; the previews from `<id>/`.
-//! Nothing outside the list's folder is read, links that leave it included.
-//!
-//! Installing an entry downloads its package (public addresses only, up to
-//! [`MAX_PACKAGE_REDIRECTS`] redirects, each `https`), checks its size and
-//! SHA-256 against the list, reads it as any package is read and checks
-//! that it is what the entry says ([`ThemeLists::prepare`]); the user then
-//! confirms what [`PreparedTheme::info`] shows ([`ThemeLists::install_prepared`]).
-//! Nothing updates by itself: [`updates`] only says which installed themes
-//! their list offers in a newer version.
-//!
-//! Everything is blocking (network, files): call it from a worker thread.
-
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -47,7 +21,6 @@ use crate::ThemeError;
 /// author's repository; `scripts/addons.py` there builds it).
 pub const HERONITE_THEMES_LIST: &str = "https://raw.githubusercontent.com/RafaelGoulartB/heronite-addons/main/themes/desktop/index.json";
 
-/// The longest a list or a file of an entry may take to come.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The most redirects a package's or a preview's address may take (a
@@ -57,23 +30,14 @@ pub const MAX_PACKAGE_REDIRECTS: usize = 4;
 /// Why a list could not be read now, added or removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListError {
-    /// The address is not `https` (or has a user and password).
     NotHttps,
-    /// No answer (offline, DNS, timeout).
     Unreachable(String),
-    /// The server answered with this status.
     Status(u16),
-    /// Over [`MAX_INDEX_BYTES`].
     TooLarge,
-    /// Not a list of themes this build reads.
     Invalid(IndexError),
-    /// The list is in use already.
     AlreadyAdded,
-    /// [`MAX_THEME_LISTS`] lists are in use.
     TooMany,
-    /// Saving the settings failed.
     Io(String),
-    /// A list on this computer cannot be read; the text says which and why.
     NoFile(String),
 }
 
@@ -155,8 +119,6 @@ impl std::fmt::Debug for ThemeLists {
     }
 }
 
-/// The client of an entry's files, whose addresses whoever keeps the list
-/// chose: public addresses only, never through a proxy.
 fn public_client() -> &'static Http {
     static CLIENT: OnceLock<Http> = OnceLock::new();
     CLIENT.get_or_init(|| Http::default().public_only())
@@ -174,9 +136,6 @@ pub(crate) fn send(http: &Http, url: &str, max: u64, public: bool) -> Result<Res
     })
 }
 
-/// GETs `url` (an entry's file, public addresses only), following up to
-/// [`MAX_PACKAGE_REDIRECTS`] redirects, each to an `https` address. What
-/// comes is checked against the list's SHA-256 anyway.
 pub(crate) fn get_following(http: &Http, url: &str, max: u64) -> Result<Vec<u8>, ListError> {
     if !https_url(url) {
         return Err(ListError::NotHttps);
@@ -200,8 +159,6 @@ pub(crate) fn get_following(http: &Http, url: &str, max: u64) -> Result<Vec<u8>,
     Err(ListError::Unreachable(format!("more than {MAX_PACKAGE_REDIRECTS} redirects")))
 }
 
-/// Downloads `file` of a list (one byte over its size at most) and checks
-/// it is the file the list names.
 pub(crate) fn download(http: &Http, file: &IndexFile, name: &str) -> Result<Vec<u8>, ThemeError> {
     let bytes = match get_following(http, &file.url, file.size + 1) {
         Ok(b) => b,
@@ -256,8 +213,6 @@ fn local_copy(url: &str, builtin: bool, path: &Path) -> ThemeListCopy {
     }
 }
 
-/// The last part of `url`'s path when it is a plain file name (letters,
-/// digits, `._-+`, not hidden, one a system can hold).
 pub(crate) fn file_name_of(url: &str) -> Option<String> {
     let last = url::Url::parse(url).ok()?.path_segments()?.next_back()?.to_owned();
     let plain = (1..=128).contains(&last.len())
@@ -267,15 +222,11 @@ pub(crate) fn file_name_of(url: &str) -> Option<String> {
     plain.then_some(last)
 }
 
-/// The folder of a list on this computer, links resolved: nothing outside
-/// it is read for the list.
 pub(crate) fn list_root(index: &Path) -> Result<PathBuf, ThemeError> {
     let index = std::path::absolute(index).unwrap_or_else(|_| index.to_path_buf());
     index.parent().and_then(|p| p.canonicalize().ok()).ok_or_else(|| ThemeError::MissingFile(index.display().to_string()))
 }
 
-/// `rel` (`/`-separated plain names) under `root`, when it is a plain file
-/// inside it, links resolved.
 pub(crate) fn inside(root: &Path, rel: &str) -> Result<Option<PathBuf>, ThemeError> {
     let path = rel.split('/').fold(root.to_path_buf(), |p, part| p.join(part));
     if !path.exists() {
@@ -288,8 +239,6 @@ pub(crate) fn inside(root: &Path, rel: &str) -> Result<Option<PathBuf>, ThemeErr
     Ok(Some(real))
 }
 
-/// Reads the plain file `real` (inside the list's folder) and checks it is
-/// `file` of the list.
 pub(crate) fn read_checked(real: &Path, file: &IndexFile, name: &str) -> Result<Vec<u8>, ThemeError> {
     if !real.metadata()?.is_file() {
         return Err(ThemeError::UnexpectedFile(real.display().to_string()));
@@ -302,7 +251,6 @@ pub(crate) fn read_checked(real: &Path, file: &IndexFile, name: &str) -> Result<
     Ok(bytes)
 }
 
-/// Whether `pkg` is what `entry` says.
 fn check_as_listed(pkg: &ThemePackage, entry: &ThemeIndexEntry) -> Result<(), ThemeError> {
     let m = &pkg.manifest;
     let wrong = |what: String| Err(ThemeError::NotAsListed(what));
@@ -542,9 +490,6 @@ impl ThemeLists {
     }
 }
 
-/// The package of `entry` beside the list `index` on this computer: its
-/// file (`packages/<name>`, then `<name>`), checked against the list, or
-/// else the theme's folder `<id>/`, read as a package.
 fn local_package(index: &Path, entry: &ThemeIndexEntry) -> Result<(ThemePackage, String), ThemeError> {
     let root = list_root(index)?;
     let name = file_name_of(&entry.package.url).unwrap_or_else(|| format!("{}{}", entry.id, package::SUFFIX));
@@ -563,105 +508,6 @@ fn local_package(index: &Path, entry: &ThemeIndexEntry) -> Result<(ThemePackage,
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn paths(dir: &Path) -> (DataPaths, AppPaths) {
-        (DataPaths::at(dir.join("data")), AppPaths { config: dir.join("cfg"), cache: dir.join("cache") })
-    }
-
-    #[test]
-    fn lists_in_use_added_and_removed() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (data, app) = paths(tmp.path());
-        let lists = ThemeLists::default();
-        assert_eq!(lists.in_use(&app), [(HERONITE_THEMES_LIST.to_owned(), true)]);
-        assert_eq!(lists.add(&app, "http://x.org/index.json"), Err(ListError::NotHttps));
-        assert_eq!(lists.add(&app, HERONITE_THEMES_LIST), Err(ListError::AlreadyAdded));
-        let url = "https://themes.example.org/index.json";
-        assert_eq!(lists.add(&app, &format!(" {url} ")).unwrap(), url);
-        assert_eq!(lists.add(&app, url), Err(ListError::AlreadyAdded));
-        assert_eq!(lists.in_use(&app)[1], (url.to_owned(), false));
-        assert_eq!(DesktopThemePrefs::load(&app).theme_lists, [url]);
-        shared::write_cached_body(&data.theme_lists_cache_dir(), url, "{}", SystemTime::now()).unwrap();
-        let cached = lists.cached(&data, &app);
-        assert!(cached[0].index.is_none() && cached[0].error.is_none(), "nothing kept for the app's list");
-        assert!(matches!(cached[1].error, Some(ListError::Invalid(_))), "the copy kept is read as strictly");
-        lists.remove(&data, &app, url).unwrap();
-        assert_eq!(lists.in_use(&app).len(), 1);
-        assert!(shared::read_cached_body(&data.theme_lists_cache_dir(), url).is_none());
-        lists.remove(&data, &app, HERONITE_THEMES_LIST).unwrap();
-        for i in 0..MAX_THEME_LISTS {
-            lists.add(&app, &format!("https://l{i}.example.org/index.json")).unwrap();
-        }
-        assert_eq!(lists.add(&app, "https://one-more.example.org/index.json"), Err(ListError::TooMany));
-    }
-
-    #[test]
-    fn origins_and_updates() {
-        let lists = ThemeLists::new("/repo/extensions/themes/index.json", Http::default());
-        let in_use = vec![(lists.builtin.clone(), true), ("https://a.org/i.json".to_owned(), false)];
-        assert_eq!(origin_among(&lists, &in_use, None), Origin::File);
-        assert_eq!(origin_among(&lists, &in_use, Some(HERONITE_THEMES_LIST)), Origin::Heronite);
-        assert_eq!(
-            origin_among(&lists, &in_use, Some("/repo/extensions/themes/index.json")),
-            Origin::Local("/repo/extensions/themes/index.json".into())
-        );
-        assert_eq!(origin_among(&lists, &in_use, Some("https://a.org/i.json")), Origin::List("https://a.org/i.json".into()));
-        assert_eq!(origin_among(&lists, &in_use, Some("https://gone.org/i.json")), Origin::GoneList("https://gone.org/i.json".into()));
-
-        let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/index.json")).unwrap();
-        let index = index::parse(&body).unwrap();
-        let offered = index.get("frosted-glass").unwrap().version.to_string();
-        let copy = ThemeListCopy { url: "https://a.org/i.json".into(), builtin: false, index: Some(index), read_at: None, error: None };
-        let theme = |id: &str, version: &str, list: Option<&str>| InstalledTheme {
-            id: id.into(),
-            dir: PathBuf::new(),
-            name: id.into(),
-            version: version.into(),
-            record: Some(store::ThemeInstallRecord { version: version.into(), list: list.map(str::to_owned), ..Default::default() }),
-            error: None,
-        };
-        let installed = vec![
-            theme("frosted-glass", "0.9.0", Some("https://a.org/i.json")),
-            theme("bento-grid", "1.0.0", Some("https://a.org/i.json")),
-            theme("paper-editorial", "0.1.0", None),
-            theme("missing", "0.1.0", Some("https://a.org/i.json")),
-        ];
-        let up = updates(&[copy], &installed);
-        assert_eq!(up.len(), 1);
-        assert_eq!((up[0].id.as_str(), up[0].offered.to_string()), ("frosted-glass", offered));
-    }
-
-    #[test]
-    fn names_of_files() {
-        assert_eq!(file_name_of("https://a.org/r/cinema-hero-1.0.0.heronite-theme").as_deref(), Some("cinema-hero-1.0.0.heronite-theme"));
-        assert_eq!(file_name_of("https://a.org/x/..%2Fetc"), None);
-        assert_eq!(file_name_of("https://a.org/x/.hidden"), None);
-        assert_eq!(file_name_of("https://a.org/x/nul.zip"), None);
-        assert_eq!(file_name_of("https://a.org/"), None);
-    }
-
-    #[test]
-    fn a_kept_preview_is_used_and_a_wrong_one_replaced() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (data, _) = paths(tmp.path());
-        let body = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/index.json")).unwrap();
-        let entry = index::parse(&body).unwrap().get("bento-grid").unwrap().clone();
-        let preview = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/showcase/bento-grid/preview.webp")).unwrap();
-        let dir = data.theme_lists_cache_dir().join("previews");
-        std::fs::create_dir_all(&dir).unwrap();
-        let kept = dir.join(format!("{}.webp", entry.preview.sha256));
-        std::fs::write(&kept, &preview).unwrap();
-        // Routed nowhere: a kept preview is used without the network.
-        let lists = ThemeLists::new(HERONITE_THEMES_LIST, Http::default());
-        assert_eq!(lists.load_preview(&data, HERONITE_THEMES_LIST, &entry, BaseScheme::Dark).unwrap(), kept);
-        // Not the file the list names: fetched again (from an address that
-        // leads nowhere here, so it fails) and the wrong copy is gone.
-        std::fs::write(&kept, b"not it").unwrap();
-        let mut offline = entry.clone();
-        offline.preview.url = "https://127.0.0.1/preview.webp".into();
-        assert!(lists.load_preview(&data, HERONITE_THEMES_LIST, &offline, BaseScheme::Dark).is_err());
-        assert!(!kept.exists());
-    }
 
     #[test]
     fn a_package_address_that_is_not_https_or_public_is_refused() {

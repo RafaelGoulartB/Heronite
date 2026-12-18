@@ -1,7 +1,3 @@
-//! Where the PCs' files are read and written: `Sync/` of a folder, or of a
-//! cloud account through rclone (its files copied into
-//! `AppPaths::sync_mirror_dir` first).
-
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,13 +11,8 @@ use crate::rclone::{remote_path, Rclone, RcloneError};
 use crate::SyncError;
 
 pub enum Place {
-    /// The chosen folder (its `Sync/` holds the files); read and written
-    /// directly, so a folder needs no rclone.
     Folder(PathBuf),
-    Cloud {
-        rclone: Rclone,
-        root: String,
-    },
+    Cloud { rclone: Rclone, root: String },
 }
 
 /// Where `prefs` sync to. A cloud account needs rclone, downloaded here when
@@ -92,8 +83,6 @@ fn write_error(folder: &Path, e: io::Error) -> SyncError {
     }
 }
 
-/// `devices/*/state.json` under `root`. A file that cannot be read (being
-/// copied, broken, newer) is skipped until the next sync.
 fn read_devices(root: &Path) -> Vec<DeviceFile> {
     let Ok(dirs) = fs::read_dir(root.join(DEVICES_DIR)) else { return Vec::new() };
     let mut files = Vec::new();

@@ -1,14 +1,3 @@
-//! A theme's layouts (`layouts/<target>.xml`): the window's frame
-//! (`shell`), the Focus view (`focus`), a cover in the grid (`card`) and the
-//! game drawer (`drawer`), each a tree of containers, widgets the app draws
-//! (`<widget id="game.play_button"/>`), pictures, text and conditions
-//! (`<when expr="...">`).
-//!
-//! A layout only arranges: it names widgets from a fixed list per target,
-//! colours of the theme, and pictures of the game or the theme. Nothing in
-//! it runs; [`parser`] reads it strictly and [`LayoutTree::evaluate`] picks
-//! the branches of its `<when>`s.
-
 pub mod expr;
 pub mod ext_data;
 pub mod parser;
@@ -32,13 +21,9 @@ pub const MAX_LAYOUT_BYTES: usize = 64 * 1024;
 /// What a layout lays out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum LayoutTarget {
-    /// The window: header, library and Focus page.
     Shell,
-    /// The Focus view of the selected game.
     Focus,
-    /// One cover of the grid.
     Card,
-    /// The game drawer.
     Drawer,
 }
 
@@ -168,14 +153,9 @@ pub const TAB_LABELS: &[&str] = &["overview", "screenshots", "achievements", "ti
 /// Where a picture comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ImageSourceSpec {
-    /// `game.hero`.
     GameHero,
-    /// `game.cover`.
     GameCover,
-    /// `game.logo`.
     GameLogo,
-    /// `theme:images/<file>`: one of the theme's pictures (the path inside
-    /// the package).
     Theme(String),
 }
 
@@ -206,7 +186,6 @@ pub enum ImageFit {
 /// A tab's label: one of the app's (translated) or the theme's own text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TabLabel {
-    /// `@overview`: the name without the `@`.
     Builtin(String),
     Text(String),
 }
@@ -305,77 +284,20 @@ pub struct TabNode {
 /// An element of a layout.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LayoutNode {
-    /// Children side by side.
-    Row {
-        style: NodeStyle,
-        children: Vec<LayoutNode>,
-    },
-    /// Children one under the other.
-    Col {
-        style: NodeStyle,
-        children: Vec<LayoutNode>,
-    },
-    /// Children over each other (positioned ones by their offsets).
-    Stack {
-        style: NodeStyle,
-        children: Vec<LayoutNode>,
-    },
-    /// A column that scrolls.
-    Scroll {
-        style: NodeStyle,
-        children: Vec<LayoutNode>,
-    },
-    /// Two panes side by side with a handle between.
-    Split {
-        style: NodeStyle,
-        first: Box<LayoutNode>,
-        second: Box<LayoutNode>,
-    },
-    Tabs {
-        style: NodeStyle,
-        default_tab: String,
-        tabs: Vec<TabNode>,
-    },
-    /// A frosted panel (the theme's glass).
-    Glass {
-        style: NodeStyle,
-        children: Vec<LayoutNode>,
-    },
-    /// A plain box.
-    Panel {
-        style: NodeStyle,
-        children: Vec<LayoutNode>,
-    },
-    /// Takes the room left (its share: `flex`, 1 by default).
-    Spacer {
-        flex: f32,
-    },
-    /// A line in the scheme's border colour.
-    Divider {
-        style: NodeStyle,
-    },
-    /// Something the app draws.
-    Widget {
-        id: String,
-        style: NodeStyle,
-    },
-    Image {
-        source: ImageSourceSpec,
-        fit: ImageFit,
-        style: NodeStyle,
-    },
-    Text {
-        value: String,
-        size: Option<f32>,
-        bold: bool,
-        color: Option<ColorExpr>,
-        style: NodeStyle,
-    },
-    /// Its children while `expr` holds.
-    When {
-        expr: WhenExpr,
-        children: Vec<LayoutNode>,
-    },
+    Row { style: NodeStyle, children: Vec<LayoutNode> },
+    Col { style: NodeStyle, children: Vec<LayoutNode> },
+    Stack { style: NodeStyle, children: Vec<LayoutNode> },
+    Scroll { style: NodeStyle, children: Vec<LayoutNode> },
+    Split { style: NodeStyle, first: Box<LayoutNode>, second: Box<LayoutNode> },
+    Tabs { style: NodeStyle, default_tab: String, tabs: Vec<TabNode> },
+    Glass { style: NodeStyle, children: Vec<LayoutNode> },
+    Panel { style: NodeStyle, children: Vec<LayoutNode> },
+    Spacer { flex: f32 },
+    Divider { style: NodeStyle },
+    Widget { id: String, style: NodeStyle },
+    Image { source: ImageSourceSpec, fit: ImageFit, style: NodeStyle },
+    Text { value: String, size: Option<f32>, bold: bool, color: Option<ColorExpr>, style: NodeStyle },
+    When { expr: WhenExpr, children: Vec<LayoutNode> },
 }
 
 impl LayoutNode {

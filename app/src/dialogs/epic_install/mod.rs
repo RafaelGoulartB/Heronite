@@ -1,10 +1,3 @@
-//! Install dialog of an Epic game (port of Heroic's `InstallModal` ->
-//! `DownloadDialog` / `ImportDialog`): install path with free space, sizes
-//! from `legendary info`, DLC and selective-download (SDL) choices, Wine
-//! settings on Linux, and "Import Game" for an existing install. EA app /
-//! Ubisoft Connect games get Heroic's `ThirdPartyDialog` instead: a notice and
-//! the Wine settings.
-
 mod console;
 mod render;
 
@@ -38,15 +31,12 @@ pub struct EpicInstallDialog {
     app_name: String,
     title: String,
     mode: Mode,
-    /// Managed by a store app: `Err(name)` when Heroic does not support it.
     third_party: Option<Result<Provider, String>>,
     platform: String,
-    /// `legendary info` result (None while loading).
     info: Option<InstallInfo>,
     info_error: Option<String>,
     path: Entity<InputState>,
     space: Option<DiskSpace>,
-    /// Bytes the downloads already queued will take on that filesystem.
     reserved: u64,
     dlcs: Vec<(Dlc, bool)>,
     sdl: Vec<(Sdl, bool)>,
@@ -58,13 +48,11 @@ pub struct EpicInstallDialog {
     wine_details: bool,
     shared_prefix: bool,
     prefix: Entity<InputState>,
-    /// `defaultWinePrefixDir/<title>` and the shared prefix of the settings.
     suggested_prefix: String,
     shared_prefix_path: String,
     default_wine: Option<Value>,
     import_path: Entity<InputState>,
     busy: bool,
-    /// Console mode: focused row and the folder picker.
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
 }
@@ -233,13 +221,10 @@ impl EpicInstallDialog {
         .detach();
     }
 
-    /// Free space left for this game once the downloads queued before it are in.
     fn free_after_queue(&self) -> Option<f64> {
         self.space.as_ref().map(|s| s.free.saturating_sub(self.reserved) as f64)
     }
 
-    /// Too little room: the button says "Force install", which tells
-    /// legendary to skip its own free space check.
     fn not_enough(&self) -> bool {
         self.third_party.is_none() && self.info.is_some() && self.free_after_queue().is_some_and(|free| free < self.disk_bytes())
     }
@@ -257,7 +242,6 @@ impl EpicInstallDialog {
         i.disk_size() + extra
     }
 
-    /// Tags of the required and chosen selective downloads.
     fn selected_tags(&self) -> Vec<String> {
         self.sdl.iter().filter(|(s, on)| s.required || *on).flat_map(|(s, _)| s.tags.iter().cloned()).filter(|t| !t.is_empty()).collect()
     }
@@ -307,8 +291,6 @@ impl EpicInstallDialog {
         cx.emit(DialogEvent::Close);
     }
 
-    /// Heroic queues these with the path `thirdParty`: the job only fetches
-    /// the store's installer, which the first launch runs in the prefix.
     fn install_third_party(&mut self, cx: &mut Context<Self>) {
         let (wine_prefix, wine_version) = self.wine_selection(cx);
         let req = InstallRequest {
@@ -328,8 +310,6 @@ impl EpicInstallDialog {
         cx.emit(DialogEvent::Close);
     }
 
-    /// Heroic's `ThirdPartyDialog` text, told the Linux way (the installer
-    /// runs at the first launch, not at install).
     fn third_party_notice(&self) -> Option<(String, String)> {
         Some(match self.third_party.as_ref()? {
             Ok(p) if !self.linux_windows_game() => (

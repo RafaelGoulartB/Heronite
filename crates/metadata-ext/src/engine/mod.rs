@@ -1,16 +1,5 @@
-//! The sandbox: an extension's `source.js` in a one-shot session of
-//! [`heronite_ext_runtime`] (QuickJS with no `eval`, no module loader and
-//! nothing of the host but the `ctx` argument).
-//!
-//! Lifecycle: the script is compiled once, when the extension is loaded, to
-//! QuickJS bytecode ([`Script`], shared by every call). Each lookup then
-//! runs in a runtime of its own on a thread of its own ([`session`]), with
-//! the memory, stack and time limits of [`crate::Limits`]; a call left
-//! running past its time is left behind ([`Limit::Stuck`]), at most
-//! [`MAX_STUCK_PER_EXTENSION`] of one extension and [`MAX_STUCK`] in all
-//! (see [`heronite_ext_runtime::session`]). What `ctx` offers, and how an
-//! error of the engine reads for a metadata source, is this module's own
-//! ([`HostEnv`]).
+//! The sandbox: an extension's `source.js` in a one-shot session of [`heronite_ext_runtime`]
+//! (QuickJS with no `eval`, no module loader and nothing of the host but the `ctx` argument).
 
 mod host;
 mod request;

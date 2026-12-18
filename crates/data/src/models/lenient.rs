@@ -1,7 +1,3 @@
-//! Tolerant serde deserializers for files written by Heroic, `gogdl`, `nile`
-//! or older versions of Heronite, where text fields may arrive as numbers or
-//! `null` (e.g. GOG `buildId: 44535815`, numeric `appName`, `versionEtag: null`).
-
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 

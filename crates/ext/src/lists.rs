@@ -4,13 +4,6 @@
 //! asks for other permissions before anything is downloaded), which
 //! installed ones a list revoked ([`revocations`]), and downloading an
 //! entry ([`download`]), every file checked against the list.
-//!
-//! The network is the caller's ([`ListFetcher`]), so tests and the app's
-//! own client plug in; a list on this computer
-//! ([`ListLocation::File`]) is read without it, its entries' files from
-//! beside it (`<id>.heronite-ext`, or the folder `<id>/`).
-//!
-//! Everything is blocking: call it from a worker thread.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -21,7 +14,6 @@ use heronite_package::revocation::RevokedEntry;
 use crate::index::{self, EntryFiles, Index, IndexEntry, MAX_INDEX_BYTES};
 use crate::package::{self, ExtPackage, PACKAGE_EXTENSION};
 use crate::permissions::permissions_digest;
-use crate::store::InstallOrigin;
 use crate::ExtError;
 
 /// Heronite's own list of general extensions.
@@ -41,20 +33,14 @@ impl<F: Fn(&str, u64) -> Result<Vec<u8>, String>> ListFetcher for F {
 /// A list as read now, or as last kept.
 #[derive(Debug, Clone)]
 pub struct ListCopy {
-    /// [`ListLocation::key`].
     pub key: String,
     pub index: Option<Index>,
-    /// When the copy was read.
     pub read_at: Option<SystemTime>,
-    /// Read from the copy kept offline (the list could not be read now).
     pub from_cache: bool,
-    /// Why the list could not be read now.
     pub error: Option<String>,
 }
 
-/// Reads the list at `location`. An address is fetched with `fetcher`; its
-/// good copy is kept in `cache_dir`, and read back when the list cannot be
-/// fetched now. A file is read as it is.
+/// Reads the list at `location`.
 pub fn read_list(fetcher: &dyn ListFetcher, cache_dir: &Path, location: &ListLocation) -> ListCopy {
     let key = location.key();
     match location {
@@ -103,26 +89,12 @@ pub fn read_list(fetcher: &dyn ListFetcher, cache_dir: &Path, location: &ListLoc
     }
 }
 
-/// Where an extension installed from the list at `location` is said to have
-/// come from ([`InstallRecord::origin`](crate::store::InstallRecord)): a list
-/// on this computer is [`InstallOrigin::Local`] (its path), Heronite's own is
-/// [`InstallOrigin::Heronite`], any other address [`InstallOrigin::List`].
-pub fn install_origin(location: &ListLocation) -> InstallOrigin {
-    match location {
-        ListLocation::File(path) => InstallOrigin::Local(path.display().to_string()),
-        ListLocation::Address(url) if url == HERONITE_LIST => InstallOrigin::Heronite,
-        ListLocation::Address(url) => InstallOrigin::List(url.clone()),
-    }
-}
-
 /// An installed extension, as the update check needs it.
 #[derive(Debug, Clone)]
 pub struct InstalledVersion {
     pub id: String,
     pub version: semver::Version,
-    /// The list it came from ([`ListLocation::key`]); `None` for a file.
     pub list: Option<String>,
-    /// [`permissions_digest`] of what the user approved.
     pub permissions_digest: String,
 }
 
@@ -133,8 +105,6 @@ pub struct Available {
     pub list: String,
     pub current: semver::Version,
     pub entry: IndexEntry,
-    /// The entry's permissions are not the ones approved: the update waits
-    /// for the user (shown before anything is downloaded).
     pub permissions_changed: bool,
 }
 
@@ -175,7 +145,6 @@ pub fn revocations(copies: &[ListCopy], installed: &[(String, String)]) -> Vec<(
         .collect()
 }
 
-/// What differs between `file` (what the list says) and `bytes` (what came).
 fn checksum_detail(name: &str, file: &IndexFile, bytes: &[u8]) -> String {
     let got = heronite_package::id::sha256_hex(bytes);
     let short = |h: &str| h.chars().take(12).collect::<String>();
@@ -200,8 +169,7 @@ fn fetch_checked(fetcher: &dyn ListFetcher, file: &IndexFile, name: &str) -> Res
 /// Downloads `entry` of the list at `location` and checks it: every file's
 /// size and SHA-256 against the list, then the package as any other, then
 /// that it is the extension the entry describes (its id, version and
-/// permissions digest). A list on this computer gives its files from
-/// beside it.
+/// permissions digest).
 pub fn download(fetcher: &dyn ListFetcher, location: &ListLocation, entry: &IndexEntry) -> Result<ExtPackage, ExtError> {
     let pkg = match location {
         ListLocation::File(index_path) => {

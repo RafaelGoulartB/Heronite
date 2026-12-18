@@ -1,7 +1,3 @@
-//! Collection hooks of the metadata / game-settings dialogs: openers (the
-//! "Update metadata" dialog included), the hub's events (reload, the toast of
-//! a finished one-click update), the idle auto-fill and the debug dialogs.
-
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
@@ -18,8 +14,6 @@ use crate::dialogs::metadata_update::hub::{hub, HubEvent, HubGlobal, MetadataHub
 use crate::dialogs::metadata_update::{words, MetadataUpdate, UpdateGames};
 
 impl CollectionView {
-    /// Creates the metadata hub (service, bulk job, idle fill) and wires its
-    /// events. Called once from `CollectionView::new`.
     pub(super) fn init_metadata(&self, window: &mut Window, cx: &mut Context<Self>) {
         let hub_entity = cx.new(|cx| MetadataHub::new(self.data_paths.clone(), cx));
         cx.set_global(HubGlobal(hub_entity.clone()));
@@ -87,8 +81,6 @@ impl CollectionView {
         }
     }
 
-    /// Fills the metadata of games that have none right away (new games
-    /// arrived), instead of waiting for the idle fill.
     pub(super) fn fill_metadata_now(&self, cx: &mut Context<Self>) {
         if cx.has_global::<HubGlobal>() {
             hub(cx).update(cx, |h, cx| h.schedule_idle(Duration::ZERO, cx));
@@ -99,8 +91,6 @@ impl CollectionView {
         self.lib.as_ref()?.get(key).cloned()
     }
 
-    /// "Get more sources", or the installer of a file
-    /// (`dialogs/extensions`).
     pub(super) fn open_sources(&mut self, request: SourcesRequest, window: &mut Window, cx: &mut Context<Self>) {
         let view = match request {
             SourcesRequest::Gallery { pick } => cx.new(|cx| ExtensionsDialog::gallery(pick, window, cx)),
@@ -193,26 +183,19 @@ impl CollectionView {
         (!words.is_empty()).then(|| words.join(", "))
     }
 
-    /// The games the dialog offers: the selection (when `selection`), the
-    /// games on screen and the whole Collection, with their covers.
     fn update_games(&self, selection: bool) -> Option<UpdateGames> {
         let lib = self.lib.clone()?;
         let shown = self.groups.iter().flat_map(|g| g.cards.iter()).filter_map(|c| lib.get(&c.key)).map(|g| bulk_item(g)).collect();
         let selected: Vec<BulkItem> = if selection { self.selected_games().iter().map(|g| bulk_item(g)).collect() } else { Vec::new() };
-        let covers =
-            lib.games.iter().filter_map(|g| self.cover_chains.get(g.key.as_str()).map(|chain| (g.metadata_key(), chain.clone()))).collect();
         Some(UpdateGames {
             selected: (!selected.is_empty()).then_some(selected),
             shown,
             all: lib.games.iter().map(|g| bulk_item(g)).collect(),
             filters: self.filters_in_words(),
-            covers,
+            art: self.art.clone(),
         })
     }
 
-    /// "Update metadata": on the selection when `selection` and games are
-    /// selected, else on the games on screen; straight to the running job's
-    /// results when one runs.
     pub(super) fn open_metadata_update(
         &mut self,
         selection: bool,

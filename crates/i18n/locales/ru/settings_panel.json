@@ -599,5 +599,8 @@
   "Screen {n} (main)": "Экран {n} (основной)",
   "Applies the next time the window opens. Screens are numbered from left to right. If the screen is not connected, the window opens where it was left.": "Применится при следующем открытии окна. Экраны нумеруются слева направо; если экран отключён, окно откроется на прежнем месте.",
   "Applies the next time the window opens.": "Применится при следующем открытии окна.",
-  "A screen that is not connected": "Отключённый экран"
+  "A screen that is not connected": "Отключённый экран",
+  "Restore default": "Восстановить по умолчанию",
+  "Steam launch command": "Команда запуска игр Steam",
+  "What Play runs for Steam games, to start them with another Steam client, such as Aurora. {token} is the game's Steam ID.": "Что «Играть» запускает для игр Steam, чтобы открывать их другим клиентом Steam, например Aurora. {token} — Steam ID игры."
 }

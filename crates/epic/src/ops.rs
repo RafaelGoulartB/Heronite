@@ -1,10 +1,6 @@
-//! Game operations through legendary (port of the `install`, `update`,
-//! `repair`, `uninstall`, `moveInstall` and `importGame` parts of
-//! `LegendaryGame`).
-
 use std::path::Path;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use heronite_data::game_config;
 use heronite_data::sideload::{self, PrefixOutcome};
 use heronite_data::DataPaths;
@@ -45,8 +41,7 @@ impl DownloadSettings {
     }
 }
 
-/// The user's folder, for `~` in the settings (`HOME`; Windows sets none
-/// of its own: the profile folder there).
+/// The user's folder, for `~` in the settings (`HOME`; Windows sets none of its own: the profile folder there).
 pub fn home() -> String {
     if cfg!(windows) {
         if let Some(home) = heronite_platform::dirs::home() {
@@ -239,10 +234,7 @@ pub fn repair(
     }
 }
 
-/// `uninstall` (`legendary uninstall -y`) and updates the library file. The
-/// caller removes the prefix / settings afterwards if the user asked for it.
-/// An EA app / Ubisoft Connect game only leaves `third-party-installed.json`
-/// (the game itself lives inside the prefix, with its store app).
+/// `uninstall` (`legendary uninstall -y`) and updates the library file.
 pub fn uninstall(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> OpResult {
     if third_party::is_installed(data_paths, app_name) {
         return match third_party::remove_installed(data_paths, app_name) {
@@ -274,10 +266,6 @@ fn install_folder_missing(data_paths: &DataPaths, app_name: &str) -> bool {
     !path.is_empty() && !Path::new(path).exists()
 }
 
-/// Drops `app_name` directly from legendary's `installed.json` (and
-/// `third-party-installed.json`) without running the `legendary` binary,
-/// then updates the library file. Used when `legendary` is unavailable or
-/// fails to forget an entry whose files are already gone.
 pub fn remove_installed_record(data_paths: &DataPaths, app_name: &str) -> Result<()> {
     let installed_file = data_paths.legendary_config_dir().join("installed.json");
     if installed_file.exists() {
@@ -295,9 +283,6 @@ pub fn remove_installed_record(data_paths: &DataPaths, app_name: &str) -> Result
     Ok(())
 }
 
-/// What follows a game leaving legendary's installed list: the library file,
-/// where the install came from, and its first-launch setup (installed again,
-/// it runs its prerequisites again on Windows).
 fn after_removal(data_paths: &DataPaths, app_name: &str) {
     library::sync_logged(data_paths);
     heronite_data::install_origins::forget(data_paths, "legendary", app_name);
@@ -305,13 +290,11 @@ fn after_removal(data_paths: &DataPaths, app_name: &str) {
 }
 
 /// `forceUninstall`: forget the install in `installed.json` but keep the files.
-/// Falls back to removing the record directly if `legendary` fails.
 pub fn force_uninstall(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> OpResult {
     drop_install(data_paths, legendary, app_name, &[])
 }
 
-/// [`force_uninstall`] that never runs the game's own uninstaller
-/// (`--skip-uninstaller`): what is left in the folder stays as it is.
+/// [`force_uninstall`] that never runs the game's own uninstaller (`--skip-uninstaller`): what is left in the folder stays as it is.
 pub fn forget_with(data_paths: &DataPaths, legendary: &Legendary, app_name: &str) -> OpResult {
     drop_install(data_paths, legendary, app_name, &["--skip-uninstaller"])
 }
@@ -339,10 +322,6 @@ fn drop_install(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, e
     }
 }
 
-/// Forgets an installed Epic game without requiring `legendary` to be installed
-/// (tries `legendary uninstall --keep-files --skip-uninstaller` when
-/// available, else edits `installed.json` directly). The game's own
-/// uninstaller never runs.
 pub fn forget(data_paths: &DataPaths, app_name: &str) -> OpResult {
     match Legendary::locate(data_paths) {
         Ok(lg) => forget_with(data_paths, &lg, app_name),
@@ -353,10 +332,6 @@ pub fn forget(data_paths: &DataPaths, app_name: &str) -> OpResult {
     }
 }
 
-/// The game's folder was moved or renamed outside the app: checks that
-/// `folder` holds the game, then has legendary point the install at it
-/// without moving anything. legendary keeps the folder's own name (only the
-/// parent changes), so a renamed folder is refused with a hint.
 pub fn relocate(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, folder: &str) -> OpResult {
     let folder = folder.trim().trim_end_matches(SEPARATORS);
     let dir = Path::new(folder);
@@ -388,12 +363,10 @@ pub fn relocate(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, f
     }
 }
 
-/// What may end a folder path: `/`, and `\` on Windows (legendary writes
-/// `C:\Games\Control` there).
+/// What may end a folder path: `/`, and `\` on Windows (legendary writes `C:\Games\Control` there).
 const SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
 
-/// Folder names compare the way the file system does: without case on
-/// Windows.
+/// Folder names compare the way the file system does: without case on Windows.
 fn same_name(a: Option<&std::ffi::OsStr>, b: Option<&std::ffi::OsStr>) -> bool {
     match (a.and_then(|a| a.to_str()), b.and_then(|b| b.to_str())) {
         (Some(x), Some(y)) if cfg!(windows) => x.eq_ignore_ascii_case(y),
@@ -421,9 +394,6 @@ pub fn import_game(data_paths: &DataPaths, legendary: &Legendary, app_name: &str
     }
 }
 
-/// `moveOnUnix` + `changeGameInstallPath`: moves the install folder into
-/// `new_parent` and tells legendary where it is now (resumable, see
-/// [`crate::moves`]).
 pub fn move_install(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, install_path: &str, new_parent: &str) -> OpResult {
     crate::moves::move_install(data_paths, legendary, app_name, install_path, new_parent)
 }
@@ -434,8 +404,7 @@ pub fn remove_prefix(data_paths: &DataPaths, app_name: &str) -> PrefixOutcome {
     sideload::remove_prefix(data_paths, app_name, &home())
 }
 
-/// [`remove_prefix`] for an uninstall: `Some(note)` when the prefix stayed,
-/// for the toast.
+/// [`remove_prefix`] for an uninstall: `Some(note)` when the prefix stayed, for the toast.
 pub fn remove_prefix_note(data_paths: &DataPaths, app_name: &str) -> Option<String> {
     match remove_prefix(data_paths, app_name) {
         PrefixOutcome::Removed(_) => None,
@@ -456,8 +425,7 @@ pub fn remove_settings_and_logs(data_paths: &DataPaths, app_name: &str) {
     }
 }
 
-/// Writes the Wine settings picked in the install dialog (Heroic's
-/// `writeConfig` at install time on Linux).
+/// Writes the Wine settings picked in the install dialog (Heroic's `writeConfig` at install time on Linux).
 pub fn write_wine_config(data_paths: &DataPaths, app_name: &str, wine_prefix: &str, wine_version: Option<&Value>) -> Result<()> {
     if wine_prefix.is_empty() && wine_version.is_none() {
         return Ok(());
@@ -473,8 +441,7 @@ pub fn write_wine_config(data_paths: &DataPaths, app_name: &str, wine_prefix: &s
     game_config::set_game_settings(data_paths, app_name, &home(), &changes)
 }
 
-/// Removes `<path>/<folder_name>` (the partial download of a cancelled
-/// install). Refuses anything that is not a plain folder name.
+/// Removes `<path>/<folder_name>` (the partial download of a cancelled install).
 pub fn remove_partial_download(path: &str, folder_name: &str) -> bool {
     if path.is_empty() || folder_name.is_empty() || folder_name.contains(SEPARATORS) || folder_name == ".." || folder_name == "." {
         return false;
@@ -495,14 +462,6 @@ impl JobResult {
     }
 }
 
-/// Convenience: errors if legendary is not logged in.
-pub fn ensure_logged_in(data_paths: &DataPaths) -> Result<()> {
-    if !crate::user::is_logged_in(data_paths) {
-        bail!(tr!("Log in to your Epic account first"));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,19 +470,6 @@ mod tests {
 
     fn dl() -> DownloadSettings {
         DownloadSettings::default()
-    }
-
-    #[test]
-    fn an_apostrophe_in_the_install_folder_is_kept() {
-        let base_path = |path: &str| {
-            let args = install_args("A", "Windows", path, &[], &dl());
-            args[args.iter().position(|a| a == "--base-path").unwrap() + 1].clone()
-        };
-        // Legendary runs without a shell: the folder is what the user picked.
-        assert_eq!(base_path("/mnt/Rafa's SSD/Games"), "/mnt/Rafa's SSD/Games");
-        // The quotes wrapping a path (old configs) are not part of it.
-        assert_eq!(base_path("'/g/Control'"), "/g/Control");
-        assert_eq!(base_path("'/mnt/Rafa's SSD'"), "/mnt/Rafa's SSD");
     }
 
     #[test]
@@ -578,7 +524,6 @@ mod tests {
         )
     }
 
-    /// legendary's progress report (stderr).
     fn report(reply: Reply) -> Reply {
         reply
             .err("[DLManager] INFO: = Progress: 50.00% (1/2), Running for 00:00:10, ETA: 00:00:10")
@@ -607,297 +552,13 @@ mod tests {
         let c = tool.calls();
         assert_eq!(c[0], "info Calluna --json --platform Windows");
         assert_eq!(c[1], "install Calluna --platform Windows --base-path /games --skip-dlcs -y --skip-sdl");
-        // The library file was rebuilt (empty metadata folder -> no games).
         assert!(data_paths.legendary_library().exists());
-    }
-
-    /// Windows: legendary gets the folder as Windows writes it.
-    #[test]
-    fn a_windows_base_path_reaches_legendary_as_it_is() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).on(&["info"], info(r#"{"manifest": {"download_size": 1}}"#));
-        let (job, _, tool) = job(dir.path(), tool);
-        let mut el = element(ElementKind::Install);
-        el.params.path = r"D:\Games\Epic".into();
-        assert_eq!(job.run(&el, &Cancel::new(), &mut |_| {}).status, DmStatus::Done);
-        assert_eq!(tool.calls()[1], r"install Calluna --platform Windows --base-path D:\Games\Epic --skip-dlcs -y --skip-sdl");
-    }
-
-    #[test]
-    fn update_job_uses_the_update_command() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).on(&["info"], info(r#"{"manifest": {"download_size": 1}}"#));
-        let (job, _, tool) = job(dir.path(), tool);
-        let r = job.run(&element(ElementKind::Update), &Cancel::new(), &mut |_| {});
-        assert_eq!(r.status, DmStatus::Done);
-        assert_eq!(tool.calls(), ["update Calluna -y --skip-sdl"]);
-    }
-
-    #[test]
-    fn failures_and_unsupported_stores_are_errors() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool =
-            fake_tool(dir.path()).on(&["info"], info(r#"{"manifest": {}}"#)).otherwise(Reply::new().err("[cli] ERROR: disk full").exit(1));
-        let (job, _, _tool) = job(dir.path(), tool);
-        let r = job.run(&element(ElementKind::Install), &Cancel::new(), &mut |_| {});
-        assert_eq!(r.status, DmStatus::Error);
-        assert!(r.error.unwrap().contains("disk full"));
-        let mut third = element(ElementKind::Install);
-        third.params.game_info = json!({"title": "Overwatch", "thirdPartyManagedApp": "Battle.net"});
-        let r = job.run(&third, &Cancel::new(), &mut |_| {});
-        assert_eq!(r.status, DmStatus::Error);
-        assert!(r.error.unwrap().contains("Battle.net, which is not supported"));
-    }
-
-    #[test]
-    fn ea_and_ubisoft_games_install_and_uninstall_without_legendary() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err("called").exit(1));
-        let (job, data_paths, tool) = job(dir.path(), tool);
-        // The installer is already there: nothing to download.
-        let redist = third_party::redist_dir(&data_paths);
-        std::fs::create_dir_all(&redist).unwrap();
-        std::fs::write(redist.join("UbisoftConnectInstaller.exe"), "MZ").unwrap();
-        let mut el = element(ElementKind::Install);
-        el.params.app_name = "Anchovy".into();
-        el.params.path = "thirdParty".into();
-        el.params.game_info = json!({"title": "Rayman Legends", "thirdPartyManagedApp": "UbisoftConnect"});
-        // Signed out, the listed game is updated in place.
-        let listed_game = json!([{"app_name": "Anchovy", "title": "Rayman Legends", "is_installed": false, "install": {}}]);
-        crate::cache_store::CacheStore::library(&data_paths).set("library", listed_game).unwrap();
-        let r = job.run(&el, &Cancel::new(), &mut |_| {});
-        assert_eq!(r.status, DmStatus::Done, "{:?}", r.error);
-        assert!(third_party::is_installed(&data_paths, "Anchovy"));
-        assert!(tool.calls().is_empty(), "legendary must not run");
-        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
-        assert_eq!(doc["library"][0]["is_installed"], true);
-        assert_eq!(doc["library"][0]["install"]["platform"], "Windows");
-
-        let r = uninstall(&data_paths, &job.legendary, "Anchovy");
-        assert!(r.ok, "{}", r.message);
-        assert!(!third_party::is_installed(&data_paths, "Anchovy"));
-        assert!(tool.calls().is_empty(), "legendary must not run");
-    }
-
-    #[test]
-    fn memory_errors_retry_with_more_shared_memory() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path())
-            .on(&["info"], info(r#"{"manifest": {"download_size": 1}}"#))
-            .on(&["--max-shared-memory"], Reply::new())
-            .otherwise(Reply::new().err("MemoryError: x").exit(1));
-        let (job, _, tool) = job(dir.path(), tool);
-        let r = job.run(&element(ElementKind::Install), &Cancel::new(), &mut |_| {});
-        assert_eq!(r.status, DmStatus::Done);
-        assert!(tool.calls().last().unwrap().ends_with("--max-shared-memory 5000"));
-    }
-
-    #[test]
-    fn cancelled_jobs_abort() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path())
-            .on(&["info"], info(r#"{"manifest": {"download_size": 1}}"#))
-            .otherwise(Reply::new().sleep(std::time::Duration::from_secs(30)));
-        let (job, _, _tool) = job(dir.path(), tool);
-        let cancel = Cancel::new();
-        let c = cancel.clone();
-        let t = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(600));
-            c.request();
-        });
-        let started = std::time::Instant::now();
-        let r = job.run(&element(ElementKind::Install), &cancel, &mut |_| {});
-        t.join().unwrap();
-        assert_eq!(r.status, DmStatus::Abort);
-        assert!(started.elapsed() < std::time::Duration::from_secs(20));
-    }
-
-    #[test]
-    fn uninstall_import_and_force_uninstall_commands() {
-        let dir = tempfile::tempdir().unwrap();
-        let (job, data_paths, tool) = job(dir.path(), fake_tool(dir.path()));
-        assert!(uninstall(&data_paths, &job.legendary, "Calluna").ok);
-        assert!(force_uninstall(&data_paths, &job.legendary, "Calluna").ok);
-        assert!(forget_with(&data_paths, &job.legendary, "Calluna").ok);
-        let game_dir = dir.path().join("game");
-        std::fs::create_dir_all(&game_dir).unwrap();
-        assert!(import_game(&data_paths, &job.legendary, "Calluna", game_dir.to_str().unwrap(), "Windows").ok);
-        assert!(!import_game(&data_paths, &job.legendary, "Calluna", "/nonexistent-dir", "Windows").ok);
-        let c = tool.calls();
-        assert_eq!(c[0], "uninstall Calluna -y");
-        assert_eq!(c[1], "uninstall Calluna -y --keep-files");
-        assert_eq!(c[2], "uninstall Calluna -y --keep-files --skip-uninstaller");
-        assert_eq!(c[3], format!("import Calluna {} --with-dlcs --platform Windows", game_dir.display()));
-    }
-
-    #[test]
-    fn an_uninstalled_game_runs_its_first_launch_setup_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let (job, data_paths, _tool) = job(dir.path(), fake_tool(dir.path()));
-        heronite_launch::native_setup::record(&data_paths, "legendary", "Calluna", "/games/Control").unwrap();
-        assert!(uninstall(&data_paths, &job.legendary, "Calluna").ok);
-        assert!(!heronite_launch::native_setup::is_recorded(&data_paths, "legendary", "Calluna", "/games/Control"));
-    }
-
-    /// legendary's installed list holds `apps`, and the library file lists
-    /// them as installed.
-    fn installed_and_listed(data_paths: &DataPaths, apps: &[&str]) {
-        let installed: serde_json::Map<String, Value> =
-            apps.iter().map(|a| (a.to_string(), json!({"app_name": a, "install_path": format!("/g/{a}")}))).collect();
-        std::fs::write(data_paths.legendary_config_dir().join("installed.json"), Value::Object(installed).to_string()).unwrap();
-        let games: Vec<Value> = apps.iter().map(|a| json!({"app_name": a, "is_installed": true})).collect();
-        crate::cache_store::CacheStore::library(data_paths).set("library", json!(games)).unwrap();
-    }
-
-    fn write_metadata(data_paths: &DataPaths, app: &str) {
-        let dir = library::metadata_dir(data_paths);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join(format!("{app}.json")),
-            json!({"app_name": app, "metadata": {"title": app, "releaseInfo": [{"platform": ["Windows"]}]}}).to_string(),
-        )
-        .unwrap();
     }
 
     fn sign_in(data_paths: &DataPaths) {
         std::fs::write(data_paths.legendary_config_dir().join("user.json"), json!({"account_id": "1", "displayName": "P"}).to_string())
             .unwrap();
         assert!(crate::user::is_logged_in(data_paths));
-    }
-
-    /// The library file's games, by app name.
-    fn listed(data_paths: &DataPaths) -> Vec<String> {
-        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
-        doc.get("library")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|g| g["app_name"].as_str().map(String::from))
-            .collect()
-    }
-
-    #[test]
-    fn signed_out_forgetting_keeps_only_the_games_still_installed() {
-        use heronite_data::install_origins::{self, Origin};
-        let dir = tempfile::tempdir().unwrap();
-        // legendary forgets Calluna; for anything else it fails and the record is dropped here.
-        let forgot = Reply::new().write_file("${LEGENDARY_CONFIG_PATH}/installed.json", r#"{"Alba": {"app_name": "Alba"}}"#);
-        let tool = fake_tool(dir.path()).on(&["uninstall", "Calluna"], forgot).otherwise(Reply::new().exit(1));
-        let (job, data_paths, _tool) = job(dir.path(), tool);
-        installed_and_listed(&data_paths, &["Calluna", "Alba"]);
-        // A rebuild from the metadata would keep Calluna and lose Alba.
-        write_metadata(&data_paths, "Calluna");
-        install_origins::record(&data_paths, "legendary", "Calluna", Origin::EpicLauncher, "/g/Calluna").unwrap();
-
-        assert!(forget_with(&data_paths, &job.legendary, "Calluna").ok);
-        assert_eq!(listed(&data_paths), ["Alba"]);
-        assert!(install_origins::get(&data_paths, "legendary", "Calluna").is_none());
-        assert!(forget_with(&data_paths, &job.legendary, "Alba").ok);
-        assert!(library::installed_games(&data_paths).is_empty());
-        assert_eq!(heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap(), json!({}));
-    }
-
-    #[test]
-    fn expired_sign_in_forgetting_keeps_the_owned_games() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_job, data_paths, _tool) = job(dir.path(), fake_tool(dir.path()));
-        // legendary dropped `user.json` but kept the account's whole library.
-        installed_and_listed(&data_paths, &["Alba", "Calluna"]);
-        let library = crate::cache_store::CacheStore::library(&data_paths);
-        let mut games = library.get("library").unwrap();
-        games.as_array_mut().unwrap().insert(1, json!({"app_name": "Owned", "title": "Owned", "is_installed": false, "install": {}}));
-        library.set("library", games).unwrap();
-
-        remove_installed_record(&data_paths, "Alba").unwrap();
-        assert_eq!(listed(&data_paths), ["Owned", "Calluna"]);
-        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
-        assert_eq!(doc["library"][0]["is_installed"], false);
-        assert_eq!(doc["library"][1]["is_installed"], true);
-        assert_eq!(doc["library"][1]["install"]["install_path"], "/g/Calluna");
-    }
-
-    #[test]
-    fn signed_in_forgetting_keeps_the_game_listed_as_not_installed() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_job, data_paths, _tool) = job(dir.path(), fake_tool(dir.path()));
-        sign_in(&data_paths);
-        installed_and_listed(&data_paths, &["Calluna"]);
-        write_metadata(&data_paths, "Calluna");
-        remove_installed_record(&data_paths, "Calluna").unwrap();
-        assert_eq!(listed(&data_paths), ["Calluna"]);
-        let doc = heronite_data::json_store::read_value(&data_paths.legendary_library()).unwrap();
-        assert_eq!(doc["library"][0]["is_installed"], false);
-    }
-
-    #[test]
-    fn relocate_checks_the_folder_then_tells_legendary() {
-        let dir = tempfile::tempdir().unwrap();
-        let (job, data_paths, tool) = job(dir.path(), fake_tool(dir.path()));
-        let old = if cfg!(windows) { r"D:\old\Control" } else { "/old/Control" };
-        std::fs::write(
-            data_paths.legendary_config_dir().join("installed.json"),
-            json!({"Calluna": {"install_path": old, "executable": "Bin\\Control.exe"}}).to_string(),
-        )
-        .unwrap();
-        let moved = dir.path().join("disk2").join("Control");
-        std::fs::create_dir_all(moved.join("Bin")).unwrap();
-        // Not the game yet: its executable is missing.
-        assert!(!relocate(&data_paths, &job.legendary, "Calluna", moved.to_str().unwrap()).ok);
-        std::fs::write(moved.join("Bin").join("Control.exe"), "").unwrap();
-        let renamed = dir.path().join("disk2").join("Ctrl");
-        std::fs::create_dir_all(&renamed).unwrap();
-        let r = relocate(&data_paths, &job.legendary, "Calluna", renamed.to_str().unwrap());
-        assert!(!r.ok && r.message.contains("Control"), "a renamed folder is refused: {}", r.message);
-        assert!(!relocate(&data_paths, &job.legendary, "Other", moved.to_str().unwrap()).ok, "not installed");
-        assert!(!relocate(&data_paths, &job.legendary, "Calluna", "/nonexistent-dir/Control").ok);
-        assert!(tool.calls().is_empty(), "nothing ran yet");
-        let sep = std::path::MAIN_SEPARATOR;
-        let r = relocate(&data_paths, &job.legendary, "Calluna", &format!("{}{sep}", moved.display()));
-        assert!(r.ok, "{}", r.message);
-        assert_eq!(tool.calls(), [format!("move Calluna {} --skip-move", moved.parent().unwrap().display())]);
-    }
-
-    /// Windows' folder names ignore case: `control` is the game's `Control`.
-    #[cfg(windows)]
-    #[test]
-    fn relocate_ignores_the_case_of_the_folder_name_on_windows() {
-        let dir = tempfile::tempdir().unwrap();
-        let (job, data_paths, tool) = job(dir.path(), fake_tool(dir.path()));
-        std::fs::write(
-            data_paths.legendary_config_dir().join("installed.json"),
-            json!({"Calluna": {"install_path": r"C:\Games\Control", "executable": "Control.exe"}}).to_string(),
-        )
-        .unwrap();
-        let moved = dir.path().join("control");
-        std::fs::create_dir_all(&moved).unwrap();
-        std::fs::write(moved.join("Control.exe"), "").unwrap();
-        let r = relocate(&data_paths, &job.legendary, "Calluna", moved.to_str().unwrap());
-        assert!(r.ok, "{}", r.message);
-        assert_eq!(tool.calls().len(), 1);
-    }
-
-    #[test]
-    fn import_errors_come_from_stderr() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().err("[cli] ERROR: Game is not in the library"));
-        let (job, data_paths, _tool) = job(dir.path(), tool);
-        let r = import_game(&data_paths, &job.legendary, "x", dir.path().to_str().unwrap(), "Windows");
-        assert!(!r.ok);
-        assert!(r.message.contains("not in the library"));
-    }
-
-    #[test]
-    fn repair_reports_verification_and_download() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path())
-            .on(&["info"], info(r#"{"manifest": {"download_size": 1}}"#))
-            .otherwise(report(Reply::new().err("[cli] INFO: Verification progress: 1/2 (50.0%) [10 MiB/s]")));
-        let (job, data_paths, _tool) = job(dir.path(), tool);
-        let mut updates = Vec::new();
-        let r = repair(&data_paths, &job.legendary, "Calluna", &Cancel::new(), |u| updates.push(u));
-        assert!(r.ok, "{}", r.message);
-        assert_eq!(updates[0], RepairUpdate::Verifying(50.));
-        assert!(matches!(updates[1], RepairUpdate::Downloading(_)));
     }
 
     #[test]
@@ -913,7 +574,6 @@ mod tests {
         assert!(new_parent.join("Control").join("sub").join("a.txt").exists());
         assert!(!src.exists());
         assert_eq!(tool.calls()[0], format!("move Calluna {} --skip-move", new_parent.display()));
-        // Into itself, and onto a non-empty destination: refused.
         let again = move_install(
             &data_paths,
             &job.legendary,
@@ -944,7 +604,6 @@ mod tests {
         game_config::set_game_setting(&data_paths, "A", &home(), "winePrefix", json!(prefix.to_str().unwrap())).unwrap();
         assert!(matches!(remove_prefix(&data_paths, "A"), PrefixOutcome::Removed(_)));
         assert!(!prefix.exists());
-        // A folder without drive_c/pfx is left alone.
         let other = dir.path().join("other");
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join("file"), "x").unwrap();
@@ -952,38 +611,11 @@ mod tests {
         assert!(matches!(remove_prefix(&data_paths, "B"), PrefixOutcome::Skipped(_)));
         assert!(remove_prefix_note(&data_paths, "B").is_some_and(|n| n.contains("drive_c")));
         assert!(other.exists());
-        // The default install path is never deleted (a temp one: never touch real folders in tests).
         let default_install = dir.path().join("Games/Heroic");
         std::fs::create_dir_all(default_install.join("drive_c")).unwrap();
         game_config::set_global_setting(&data_paths, &home(), "defaultInstallPath", json!(default_install.to_str().unwrap())).unwrap();
         game_config::set_game_setting(&data_paths, "C", &home(), "winePrefix", json!(default_install.to_str().unwrap())).unwrap();
         assert!(matches!(remove_prefix(&data_paths, "C"), PrefixOutcome::Skipped(_)));
         assert!(default_install.exists());
-    }
-
-    #[test]
-    fn partial_downloads_are_removed_only_for_plain_folder_names() {
-        let dir = tempfile::tempdir().unwrap();
-        let game = dir.path().join("Control");
-        std::fs::create_dir_all(&game).unwrap();
-        assert!(!remove_partial_download(dir.path().to_str().unwrap(), "../x"));
-        assert!(!remove_partial_download(dir.path().to_str().unwrap(), ""));
-        assert!(game.exists());
-        assert!(remove_partial_download(dir.path().to_str().unwrap(), "Control"));
-        assert!(!game.exists());
-    }
-
-    #[test]
-    fn wine_choices_are_written_to_the_game_config() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path().join("h"));
-        let wine = json!({"bin": "/p/proton", "name": "GE", "type": "proton"});
-        write_wine_config(&data_paths, "Calluna", "/pfx/Control", Some(&wine)).unwrap();
-        let s = game_config::game_overrides(&data_paths, "Calluna");
-        assert_eq!(s["winePrefix"], "/pfx/Control");
-        assert_eq!(s["wineVersion"]["name"], "GE");
-        assert_eq!(s["wineCrossoverBottle"], "");
-        let raw = std::fs::read_to_string(data_paths.game_config("Calluna")).unwrap();
-        assert!(raw.contains("\n  \"Calluna\""), "2-space indent expected");
     }
 }

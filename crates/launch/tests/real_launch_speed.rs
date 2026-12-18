@@ -1,12 +1,3 @@
-//! How long a launch takes until the game's process exists, through the app
-//! and through a bare `umu-run` (what lighter launchers do), in the same
-//! prefix with the same Proton. Wine's Notepad plays the game. Built only
-//! with `--features manual-tests` and ignored by default (opens windows, needs
-//! a Proton build, umu and the network):
-//!   HERONITE_REAL_PROTON=~/.local/share/heronite/tools/proton/GE-Proton-latest \
-//!   cargo test -p heronite-launch --features manual-tests --test real_launch_speed -- --ignored --nocapture
-
-// Real Proton: Linux only.
 #![cfg(unix)]
 
 use std::process::Stdio;
@@ -50,13 +41,11 @@ fn wait_for(secs: u64, mut f: impl FnMut() -> bool) -> bool {
     false
 }
 
-/// Closes Notepad and waits until nothing of the prefix runs.
 fn close(prefix: &str) {
     if let Some(pid) = notepad_pid(prefix) {
         unsafe { libc::kill(pid as i32, libc::SIGTERM) };
     }
     assert!(wait_for(60, || !SystemProcs.windows_programs(prefix).iter().any(|n| n == "notepad.exe")));
-    // Let wineserver go away like it does between two plays.
     std::thread::sleep(Duration::from_secs(4));
 }
 
@@ -85,7 +74,6 @@ fn launch_speed_against_bare_umu() {
         }
     }
     let prefix = dir.path().join("pfx").to_string_lossy().into_owned();
-    // The defaults of a new setup that matter for a launch.
     let settings = json!({
         "wineVersion": {"bin": format!("{proton}/proton"), "name": "Proton", "type": "proton"},
         "winePrefix": prefix, "autoInstallDxvk": true, "autoInstallVkd3d": true, "autoInstallDxvkNvapi": true,

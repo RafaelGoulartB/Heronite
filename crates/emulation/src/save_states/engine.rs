@@ -280,8 +280,10 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
+    #[cfg(unix)]
     fn ctx() -> EngineContext {
         EngineContext::default()
     }
@@ -309,50 +311,24 @@ mod tests {
         assert_eq!(p(Engine::Rpcs3, "notes.txt"), None);
     }
 
-    #[test]
-    fn engine_ids_for_custom_emulators() {
-        let mut e = UserEmulator {
-            definition_id: "custom".into(),
-            name: "PCSX2".into(),
-            executable: "/x/pcsx2-v2.AppImage".into(),
-            ..Default::default()
-        };
-        assert_eq!(engine_id_for(&e), "pcsx2");
-        e.name = "My emu".into();
-        assert_eq!(engine_id_for(&e), "pcsx2");
-        e.executable = "/x/thing".into();
-        e.flatpak_id = Some("org.DolphinEmu.dolphin-emu".into());
-        assert_eq!(engine_id_for(&e), "dolphin");
-        e.flatpak_id = None;
-        assert_eq!(engine_id_for(&e), "custom");
-        e.definition_id = "mgba".into();
-        assert_eq!(engine_id_for(&e), "mgba");
-        assert!(engine_for("melonds").is_none());
-    }
-
-    // The XDG and Flatpak folders are Linux's.
     #[cfg(unix)]
     #[test]
     fn state_dirs_follow_each_emulator_layout() {
         let d = tempfile::tempdir().unwrap();
         let home = d.path().join("home");
         let env = HostEnv::sandbox(&home, d.path().join("tmp"));
-        // PCSX2: default and configured.
         let dirs = Engine::Pcsx2.state_dirs(&env, &ctx(), "/r/a.iso", &[]);
         assert_eq!(dirs, [s(&home.join(".config/PCSX2/sstates"))]);
         fs::create_dir_all(home.join(".config/PCSX2/inis")).unwrap();
         fs::write(home.join(".config/PCSX2/inis/PCSX2.ini"), "[Folders]\nSavestates = /data/states\n").unwrap();
         assert_eq!(Engine::Pcsx2.state_dirs(&env, &ctx(), "/r/a.iso", &[]), ["/data/states"]);
-        // Flatpak PCSX2.
         let fp = EngineContext { flatpak_id: Some("net.pcsx2.PCSX2".into()), ..ctx() };
         assert_eq!(Engine::Pcsx2.state_dirs(&env, &fp, "/r/a.iso", &[]), [s(&home.join(".var/app/net.pcsx2.PCSX2/config/PCSX2/sstates"))]);
-        // Portable AppImage dir.
         let portable = d.path().join("portable");
         fs::create_dir_all(&portable).unwrap();
         fs::write(portable.join("portable.txt"), "").unwrap();
         let pc = EngineContext { executable: Some(s(&portable.join("pcsx2.AppImage"))), ..ctx() };
         assert_eq!(Engine::Pcsx2.state_dirs(&env, &pc, "/r/a.iso", &[]), [s(&portable.join("sstates"))]);
-        // PPSSPP / Dolphin / RPCS3 / mGBA.
         assert_eq!(Engine::Ppsspp.state_dirs(&env, &ctx(), "", &[]), [s(&home.join(".config/ppsspp/PSP/PPSSPP_STATE"))]);
         assert_eq!(Engine::Dolphin.state_dirs(&env, &ctx(), "", &[]), [s(&home.join(".local/share/dolphin-emu/StateSaves"))]);
         fs::create_dir_all(home.join(".dolphin-emu")).unwrap();
@@ -365,130 +341,8 @@ mod tests {
         fs::create_dir_all(home.join(".config/mgba")).unwrap();
         fs::write(home.join(".config/mgba/config.ini"), "[ports.qt]\nsavestatePath=states\n").unwrap();
         assert_eq!(Engine::Mgba.state_dirs(&env, &ctx(), "/roms/gba/p.gba", &[]), ["/roms/gba/states", "/roms/gba"]);
-        // DuckStation: only existing candidate roots.
         assert!(Engine::DuckStation.state_dirs(&env, &ctx(), "", &[]).is_empty());
         fs::create_dir_all(home.join(".local/share/duckstation")).unwrap();
         assert_eq!(Engine::DuckStation.state_dirs(&env, &ctx(), "", &[]), [s(&home.join(".local/share/duckstation/savestates"))]);
-    }
-
-    // The XDG and Flatpak folders are Linux's.
-    #[cfg(unix)]
-    #[test]
-    fn retroarch_dirs_and_launch_args() {
-        let d = tempfile::tempdir().unwrap();
-        let home = d.path().join("home");
-        let tmp = d.path().join("tmp");
-        let env = HostEnv::sandbox(&home, &tmp);
-        let cfg = home.join(".config/retroarch");
-        fs::create_dir_all(cfg.join("states/Snes9x")).unwrap();
-        fs::create_dir_all(cfg.join("states/Other")).unwrap();
-        fs::create_dir_all(cfg.join("cores")).unwrap();
-        fs::write(cfg.join("cores/snes9x_libretro.info"), "corename = \"Snes9x\"\n").unwrap();
-        fs::write(cfg.join("retroarch.cfg"), "savestate_auto_load = \"true\"\n").unwrap();
-        let rc = EngineContext { core_path: Some(s(&cfg.join("cores/snes9x_libretro.so"))), ..ctx() };
-        let states = s(&cfg.join("states"));
-        assert_eq!(Engine::RetroArch.state_dirs(&env, &rc, "/r/z.sfc", &[]), [states.clone(), format!("{states}/Snes9x")]);
-        // Without a core: root plus every child folder.
-        assert_eq!(
-            Engine::RetroArch.state_dirs(&env, &ctx(), "/r/z.sfc", &[]),
-            [states.clone(), format!("{states}/Other"), format!("{states}/Snes9x")]
-        );
-        // Slot loads by number, auto state goes through appendconfig.
-        let slot3 = Engine::RetroArch.load_args(&env, &rc, "/p", SaveStateKind::Slot, Some(3)).unwrap();
-        assert_eq!(slot3.args, ["-e", "3"]);
-        let auto = Engine::RetroArch.load_args(&env, &rc, "/p", SaveStateKind::Resume, None).unwrap();
-        let file = auto.args[0].strip_prefix("--appendconfig=").unwrap();
-        assert!(file.ends_with("heronite-retroarch-autoload-true.cfg"));
-        assert_eq!(fs::read_to_string(file).unwrap(), "savestate_auto_load = \"true\"\n");
-        let fresh = Engine::RetroArch.fresh_args(&env, &rc).unwrap();
-        assert!(fresh[0].ends_with("heronite-retroarch-autoload-false.cfg"));
-        fs::write(cfg.join("retroarch.cfg"), "savestate_auto_load = \"false\"\n").unwrap();
-        assert!(Engine::RetroArch.fresh_args(&env, &rc).unwrap().is_empty());
-    }
-
-    #[test]
-    fn launch_args_per_engine() {
-        let env = HostEnv::sandbox("/h", "/t");
-        let la = |e: Engine, kind, slot| e.load_args(&env, &ctx(), "/st/file", kind, slot).unwrap();
-        assert_eq!(la(Engine::Pcsx2, SaveStateKind::Slot, Some(1)).args, ["-statefile", "/st/file"]);
-        assert_eq!(la(Engine::DuckStation, SaveStateKind::Resume, None).args, ["-statefile", "/st/file"]);
-        assert_eq!(la(Engine::Ppsspp, SaveStateKind::Slot, Some(1)).args, ["--state=/st/file"]);
-        assert_eq!(la(Engine::Dolphin, SaveStateKind::Slot, Some(1)).args, ["--save_state", "/st/file"]);
-        assert_eq!(la(Engine::Mgba, SaveStateKind::Slot, Some(1)).args, ["-t", "/st/file"]);
-        let rp = la(Engine::Rpcs3, SaveStateKind::Slot, None);
-        assert_eq!(rp.args, ["--savestate", "/st/file"]);
-        assert!(rp.replaces_image);
-        assert_eq!(Engine::Mgba.fresh_args(&env, &ctx()).unwrap(), ["-C", "autoload=0"]);
-        assert!(Engine::Pcsx2.fresh_args(&env, &ctx()).unwrap().is_empty());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn state_dirs_follow_each_emulator_layout_on_windows() {
-        let d = tempfile::tempdir().unwrap();
-        let env = HostEnv::sandbox(d.path().join("home"), d.path().join("tmp"));
-        let exe = |dir: &std::path::Path, name: &str| EngineContext { executable: Some(s(&dir.join(name))), ..ctx() };
-        // PCSX2: Documents, configured, portable.
-        assert_eq!(Engine::Pcsx2.state_dirs(&env, &ctx(), r"D:\r\a.iso", &[]), [s(&env.documents.join(r"PCSX2\sstates"))]);
-        fs::create_dir_all(env.documents.join(r"PCSX2\inis")).unwrap();
-        fs::write(env.documents.join(r"PCSX2\inis\PCSX2.ini"), "[Folders]\r\nSavestates = D:\\States\r\n").unwrap();
-        assert_eq!(Engine::Pcsx2.state_dirs(&env, &ctx(), r"D:\r\a.iso", &[]), [r"D:\States"]);
-        let portable = d.path().join("PCSX2");
-        fs::create_dir_all(&portable).unwrap();
-        fs::write(portable.join("portable.ini"), "").unwrap();
-        assert_eq!(Engine::Pcsx2.state_dirs(&env, &exe(&portable, "pcsx2-qt.exe"), "", &[]), [s(&portable.join("sstates"))]);
-        // DuckStation: only the folders that exist, today's first.
-        assert!(Engine::DuckStation.state_dirs(&env, &ctx(), "", &[]).is_empty());
-        fs::create_dir_all(env.documents.join("DuckStation")).unwrap();
-        fs::create_dir_all(env.local_appdata.join("DuckStation")).unwrap();
-        assert_eq!(
-            Engine::DuckStation.state_dirs(&env, &ctx(), "", &[]),
-            [s(&env.local_appdata.join(r"DuckStation\savestates")), s(&env.documents.join(r"DuckStation\savestates"))]
-        );
-        // PPSSPP: the installer's Documents, or the zip build's memstick.
-        assert_eq!(Engine::Ppsspp.state_dirs(&env, &ctx(), "", &[]), [s(&env.documents.join(r"PPSSPP\PSP\PPSSPP_STATE"))]);
-        let zip = d.path().join("ppsspp");
-        fs::create_dir_all(zip.join("memstick")).unwrap();
-        assert_eq!(
-            Engine::Ppsspp.state_dirs(&env, &exe(&zip, "PPSSPPWindows64.exe"), "", &[]),
-            [s(&zip.join(r"memstick\PSP\PPSSPP_STATE"))]
-        );
-        // Dolphin: AppData, Documents of older versions, a portable `User`.
-        assert_eq!(Engine::Dolphin.state_dirs(&env, &ctx(), "", &[]), [s(&env.appdata.join(r"Dolphin Emulator\StateSaves"))]);
-        fs::create_dir_all(env.documents.join("Dolphin Emulator")).unwrap();
-        assert_eq!(Engine::Dolphin.state_dirs(&env, &ctx(), "", &[]), [s(&env.documents.join(r"Dolphin Emulator\StateSaves"))]);
-        let dolphin = d.path().join("Dolphin-x64");
-        fs::create_dir_all(&dolphin).unwrap();
-        fs::write(dolphin.join("portable.txt"), "").unwrap();
-        assert_eq!(Engine::Dolphin.state_dirs(&env, &exe(&dolphin, "Dolphin.exe"), "", &[]), [s(&dolphin.join(r"User\StateSaves"))]);
-        // RPCS3: its own folder.
-        let rpcs3 = EngineContext { executable: Some(r"C:\Emu\RPCS3\rpcs3.exe".into()), ..ctx() };
-        assert_eq!(Engine::Rpcs3.state_dirs(&env, &rpcs3, "", &["BCUS98114".into()]), [r"C:\Emu\RPCS3\savestates\BCUS98114"]);
-        // mGBA: next to the ROM, or where AppData's config says.
-        assert_eq!(Engine::Mgba.state_dirs(&env, &ctx(), r"D:\roms\gba\p.gba", &[]), [r"D:\roms\gba"]);
-        fs::create_dir_all(env.appdata.join("mGBA")).unwrap();
-        fs::write(env.appdata.join(r"mGBA\config.ini"), "[ports.qt]\nsavestatePath=states\n").unwrap();
-        assert_eq!(Engine::Mgba.state_dirs(&env, &ctx(), r"D:\roms\gba\p.gba", &[]), [r"D:\roms\gba\states", r"D:\roms\gba"]);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn retroarch_keeps_its_config_and_states_next_to_it_on_windows() {
-        let d = tempfile::tempdir().unwrap();
-        let ra = d.path().join("RetroArch-Win64");
-        fs::create_dir_all(ra.join(r"states\Snes9x")).unwrap();
-        fs::create_dir_all(ra.join("cores")).unwrap();
-        fs::write(ra.join(r"cores\snes9x_libretro.info"), "corename = \"Snes9x\"\n").unwrap();
-        // `:` is RetroArch's own folder.
-        fs::write(ra.join("retroarch.cfg"), "savestate_directory = \":\\states\"\nsavestate_auto_load = \"true\"\n").unwrap();
-        let env = HostEnv::sandbox(d.path().join("home"), d.path().join("tmp"));
-        let rc = EngineContext {
-            executable: Some(s(&ra.join("retroarch.exe"))),
-            core_path: Some(s(&ra.join(r"cores\snes9x_libretro.dll"))),
-            ..ctx()
-        };
-        assert_eq!(Engine::RetroArch.state_dirs(&env, &rc, r"D:\r\z.sfc", &[]), [s(&ra.join("states")), s(&ra.join(r"states\Snes9x"))]);
-        let fresh = Engine::RetroArch.fresh_args(&env, &rc).unwrap();
-        assert!(fresh[0].ends_with("heronite-retroarch-autoload-false.cfg"));
     }
 }

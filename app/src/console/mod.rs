@@ -1,14 +1,3 @@
-//! Console mode: a controller-first TV interface. It is an extra mode: the
-//! desktop UI does not change. While it is on, the Collection draws the
-//! console shell (`collection/console/`) and every
-//! page / dialog renders its console layout (`render_console`) and takes
-//! [`Pad`] presses through [`PadTarget`].
-//!
-//! Building blocks: [`kit`] (look), [`list`] (focusable rows with values
-//! changed by ◀ ▶), [`osk`] (on-screen keyboard), [`browser`] (folder /
-//! file picker), [`input`] (controller thread + keyboard mapping),
-//! [`pointer`] (the mouse, as presses).
-
 pub mod browser;
 pub mod ext_settings;
 pub mod ext_surface;
@@ -47,16 +36,13 @@ pub fn set_active(on: bool) {
     ACTIVE.store(on, Ordering::Relaxed);
 }
 
-/// One controller press (or its keyboard equivalent).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Pad {
     Up,
     Down,
     Left,
     Right,
-    /// Confirm (south button).
     A,
-    /// Back (east button).
     B,
     X,
     Y,
@@ -64,10 +50,8 @@ pub enum Pad {
     RB,
     LT,
     RT,
-    /// Menu (opens the sidebar).
     Start,
     Select,
-    /// Right stick: scroll long text.
     ScrollUp,
     ScrollDown,
     /// Right stick ← →: the overlay's media row goes to another player.
@@ -76,8 +60,7 @@ pub enum Pad {
 }
 
 impl Pad {
-    /// Which way the press goes along a list: 1 for → ↓ RB RT and the stick
-    /// down, -1 for ← ↑ LB LT and the stick up, 0 for any other.
+    /// Which way the press goes along a list: 1 for → ↓ RB RT and the stick down, -1 for ← ↑ LB LT and the stick up, 0 for any other.
     pub fn dir(self) -> isize {
         match self {
             Pad::Right | Pad::Down | Pad::RB | Pad::RT | Pad::ScrollDown => 1,
@@ -87,7 +70,6 @@ impl Pad {
     }
 }
 
-/// Button glyph in the hint bar.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Btn {
     A,
@@ -112,8 +94,7 @@ pub enum Btn {
 pub struct Hint {
     pub btn: Btn,
     pub label: SharedString,
-    /// A small muted second line under the label (what else the button
-    /// leads to), when a screen wants one.
+    /// A small muted second line under the label (what else the button leads to), when a screen wants one.
     pub sub: Option<SharedString>,
 }
 
@@ -131,18 +112,15 @@ impl Hint {
 
 /// A view that takes controller presses in console mode.
 pub trait PadTarget: Sized + 'static {
-    /// Handles `pad`; `false` lets the shell use it (B on a top screen
-    /// opens the menu, ...).
+    /// Handles `pad`; `false` lets the shell use it (B on a top screen opens the menu, ...).
     fn on_pad(&mut self, pad: Pad, window: &mut Window, cx: &mut Context<Self>) -> bool;
-    /// Button hints for the footer.
     fn hints(&self, cx: &App) -> Vec<Hint>;
 }
 
 type PadFn = Rc<dyn Fn(Pad, &mut Window, &mut App) -> bool>;
 type HintsFn = Rc<dyn Fn(&App) -> Vec<Hint>>;
 
-/// Type-erased handle on a [`PadTarget`] entity, for hosts that keep views
-/// as `AnyView` (pages, dialogs, overlays).
+/// Type-erased handle on a [`PadTarget`] entity, for hosts that keep views as `AnyView` (pages, dialogs, overlays).
 #[derive(Clone)]
 pub struct PadHook {
     pad: PadFn,
@@ -180,9 +158,7 @@ impl Overlay {
     }
 }
 
-/// An overlay owned by a page or dialog (its own sheets, keyboard,
-/// picker): drawn on top of the owner's console layout, gets the presses
-/// first.
+/// An overlay owned by a page or dialog (its own sheets, keyboard, picker): drawn on top of the owner's console layout, gets the presses first.
 #[derive(Default)]
 pub struct Layer {
     overlay: Option<Overlay>,
@@ -204,8 +180,7 @@ impl Layer {
         self.overlay.is_some()
     }
 
-    /// `true` when the layer took `pad` (B on an overlay that ignores it
-    /// closes the layer).
+    /// `true` when the layer took `pad` (B on an overlay that ignores it closes the layer).
     pub fn pad(&mut self, pad: Pad, window: &mut Window, cx: &mut App) -> bool {
         let Some(o) = self.overlay.clone() else { return false };
         if !o.hook.pad(pad, window, cx) && pad == Pad::B {

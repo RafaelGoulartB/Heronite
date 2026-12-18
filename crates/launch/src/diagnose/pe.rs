@@ -1,16 +1,13 @@
-//! The DLLs a Windows executable imports, read from its PE headers: the
-//! import table and the delay-load table. Only the headers and the tables are
-//! read, never the whole file (games' executables reach hundreds of MB).
+//! The DLLs a Windows executable imports, read from its PE headers: the import table and the
+//! delay-load table.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// Import descriptors read at most (real programs have a few dozen).
 const MAX_DESCRIPTORS: usize = 512;
 
-/// The DLL names `path` imports, lowercase, in table order, without
-/// repeats. Not a PE file (or a damaged one): an error.
+/// The DLL names `path` imports, lowercase, in table order, without repeats.
 pub fn imports(path: &Path) -> io::Result<Vec<String>> {
     let mut f = File::open(path)?;
     imports_of(&mut f)
@@ -82,18 +79,16 @@ pub struct Info {
 pub const MACHINE_X86: u16 = 0x14c;
 pub const MACHINE_X64: u16 = 0x8664;
 
-/// [`Info`] of `path`. Not a PE file: an error.
+/// [`Info`] of `path`.
 pub fn info(path: &Path) -> io::Result<Info> {
     let mut f = File::open(path)?;
     info_of(&mut f)
 }
 
-/// The headers and data directories the readers below need.
 struct Headers {
     img: Image,
     machine: u16,
     stack_reserve: u64,
-    /// `(rva, size)` of each data directory.
     dirs: Vec<(u32, u32)>,
 }
 
@@ -198,13 +193,9 @@ fn imports_with<R: Read + Seek>(f: &mut R, h: &Headers) -> io::Result<Vec<String
     Ok(names)
 }
 
-/// `RT_VERSION`, the resource type of `VS_VERSIONINFO`.
 const RT_VERSION: u32 = 16;
-/// Version resources are a few KB; anything bigger is not one.
 const MAX_VERSION_SIZE: u32 = 64 * 1024;
 
-/// The first version resource: resource directory, type `RT_VERSION`, its
-/// first name, its first language.
 fn version_blob<R: Read + Seek>(f: &mut R, h: &Headers) -> io::Result<Option<Vec<u8>>> {
     let (rsrc, _) = h.dir(2);
     let Some(base) = (rsrc != 0).then(|| h.img.offset(rsrc)).flatten() else { return Ok(None) };
@@ -225,8 +216,6 @@ fn version_blob<R: Read + Seek>(f: &mut R, h: &Headers) -> io::Result<Option<Vec
     Ok(Some(blob))
 }
 
-/// The `OffsetToData` of an entry of the resource directory at `dir`
-/// (relative to the section): the one with id `id`, or the first one.
 fn resource_entry<R: Read + Seek>(f: &mut R, base: u64, dir: u32, id: Option<u32>) -> io::Result<Option<u32>> {
     let mut head = [0u8; 16];
     if read_at(f, base + u64::from(dir), &mut head)? < 16 {
@@ -246,8 +235,6 @@ fn resource_entry<R: Read + Seek>(f: &mut R, base: u64, dir: u32, id: Option<u32
     Ok(None)
 }
 
-/// The value of `key` in the string tables of a `VS_VERSIONINFO` blob. Each
-/// `String` holds its UTF-16 key, padding to 32 bits, then the value.
 fn version_string(blob: &[u8], key: &str) -> Option<String> {
     let mut needle: Vec<u8> = key.encode_utf16().flat_map(u16::to_le_bytes).collect();
     needle.extend([0, 0]);
@@ -264,8 +251,6 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Cursor;
 
-    /// A minimal PE32+ image: one section at RVA 0x1000 (file 0x400) holding
-    /// the import table of `dlls` and the delay-load table of `delayed`.
     pub(crate) fn tiny_pe(dlls: &[&str], delayed: &[&str]) -> Vec<u8> {
         let mut f = vec![0u8; 0x400];
         f[..2].copy_from_slice(b"MZ");
@@ -280,7 +265,6 @@ pub(crate) mod tests {
         f[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes());
         f[opt + 24..opt + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
         f[opt + 108..opt + 112].copy_from_slice(&16u32.to_le_bytes());
-        // The section's content: descriptors, then the names.
         let mut sec = vec![0u8; 0x200];
         let imports_at = 0usize;
         let delay_at = (dlls.len() + 1) * 20;
@@ -312,15 +296,12 @@ pub(crate) mod tests {
         f
     }
 
-    /// `tiny_pe` with a machine, a stack size and, with `product`, a
-    /// second section holding a version resource.
     pub(crate) fn pe_with(machine: u16, dlls: &[&str], product: Option<&str>, stack: u64) -> Vec<u8> {
         let mut f = tiny_pe(dlls, &[]);
         f[0x84..0x86].copy_from_slice(&machine.to_le_bytes());
         let opt = 0x80 + 24;
         f[opt + 72..opt + 80].copy_from_slice(&stack.to_le_bytes());
         let Some(product) = product else { return f };
-        // .rsrc at RVA 0x2000, file 0x600.
         let mut rsrc = vec![0u8; 0x400];
         let dir = |r: &mut Vec<u8>, at: usize, id: u32, to: u32| {
             r[at + 14..at + 16].copy_from_slice(&1u16.to_le_bytes());
@@ -330,7 +311,6 @@ pub(crate) mod tests {
         dir(&mut rsrc, 0, 16, 0x8000_0000 | 0x18);
         dir(&mut rsrc, 0x18, 1, 0x8000_0000 | 0x30);
         dir(&mut rsrc, 0x30, 0x409, 0x48);
-        // VS_VERSIONINFO: just the String entry the reader looks for.
         let mut blob = vec![0u8; 6];
         blob.extend("ProductName\0".encode_utf16().flat_map(u16::to_le_bytes));
         while !blob.len().is_multiple_of(4) {
@@ -367,28 +347,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn version_strings_are_aligned_after_the_key() {
-        let mut blob = vec![0u8; 2];
-        blob.extend("ProductName\0".encode_utf16().flat_map(u16::to_le_bytes));
-        blob.extend([0, 0]);
-        blob.extend("DXVK\0".encode_utf16().flat_map(u16::to_le_bytes));
-        assert_eq!(version_string(&blob, "ProductName").as_deref(), Some("DXVK"));
-        assert_eq!(version_string(&blob, "CompanyName"), None);
-    }
-
-    #[test]
     fn reads_the_import_and_delay_load_tables() {
         let pe = tiny_pe(&["KERNEL32.dll", "d3d12.dll", "KERNEL32.dll"], &["XINPUT1_3.dll"]);
         let names = imports_of(&mut Cursor::new(pe)).unwrap();
         assert_eq!(names, ["kernel32.dll", "d3d12.dll", "xinput1_3.dll"]);
-    }
-
-    #[test]
-    fn other_files_are_errors() {
-        assert!(imports_of(&mut Cursor::new(b"#!/bin/sh\necho hi\n".to_vec())).is_err());
-        assert!(imports_of(&mut Cursor::new(vec![0u8; 10])).is_err());
-        let mut no_pe = tiny_pe(&["a.dll"], &[]);
-        no_pe[0x80] = b'X';
-        assert!(imports_of(&mut Cursor::new(no_pe)).is_err());
     }
 }

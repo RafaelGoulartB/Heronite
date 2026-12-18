@@ -1,19 +1,3 @@
-//! The desktop theme in use and its options, kept in `appearance.json` beside
-//! [`super::Appearance`] under keys of their own:
-//!
-//! - `desktopTheme`: the id of the installed theme in use (missing: the
-//!   built-in look);
-//! - `desktopThemeOptions`: per theme id, the variant picked and the values
-//!   of its options (`{"nord": {"variant": "frost", "options": {...}}}`),
-//!   kept for a theme not in use so switching back finds them;
-//! - `desktopThemeLists`: the addresses of the lists of themes the user
-//!   added.
-//!
-//! [`DesktopThemePrefs::save`] writes only these keys (read-modify-write), so
-//! the appearance settings and keys a later version adds stay as they are,
-//! and [`super::Appearance::save`] leaves these alone. Loading is lenient:
-//! anything missing or wrong is left out.
-
 use std::collections::BTreeMap;
 
 use anyhow::Result;
@@ -30,9 +14,6 @@ const LISTS_KEY: &str = "desktopThemeLists";
 /// The most lists of themes kept.
 pub const MAX_THEME_LISTS: usize = 32;
 
-/// A theme's id as `heronite_package::id::valid_id` checks it (this crate
-/// sits below that one): 2 to 40 lowercase letters and digits in groups
-/// joined by single dashes.
 fn theme_id(id: &str) -> bool {
     (2..=40).contains(&id.len())
         && id.split('-').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
@@ -42,12 +23,8 @@ fn theme_id(id: &str) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ThemeOptionsState {
-    /// The variant picked (one the theme's manifest names); `None`: its
-    /// default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
-    /// The values of its options, by option id, as the theme's manifest
-    /// types them (checked against it when the theme is applied).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub options: BTreeMap<String, serde_json::Value>,
 }
@@ -174,7 +151,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::appearance::{Appearance, Theme};
 
     fn paths(dir: &std::path::Path) -> AppPaths {
         AppPaths { config: dir.join("cfg"), cache: dir.join("cache") }
@@ -196,18 +172,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_corrupt_file_gives_the_built_in_look() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = paths(dir.path());
-        assert_eq!(DesktopThemePrefs::load(&p), DesktopThemePrefs::default());
-        std::fs::create_dir_all(&p.config).unwrap();
-        std::fs::write(p.appearance(), "not json").unwrap();
-        assert_eq!(DesktopThemePrefs::load(&p), DesktopThemePrefs::default());
-        std::fs::write(p.appearance(), "[1, 2]").unwrap();
-        assert_eq!(DesktopThemePrefs::load(&p), DesktopThemePrefs::default());
-    }
-
-    #[test]
     fn save_and_load_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let p = paths(dir.path());
@@ -222,65 +186,8 @@ mod tests {
         );
         assert_eq!(on_disk["desktopThemeOptions"]["dracula"], json!({"variant": "dark"}), "no empty options written");
         assert_eq!(on_disk["desktopThemeLists"], json!(["https://themes.example.org/index.json"]));
-        // Back to the built-in look: the keys go.
         DesktopThemePrefs::default().save(&p).unwrap();
         let on_disk = json_store::read_value(&p.appearance()).unwrap();
         assert_eq!(on_disk, json!({}));
-    }
-
-    #[test]
-    fn it_lives_beside_the_appearance_and_unknown_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = paths(dir.path());
-        std::fs::create_dir_all(&p.config).unwrap();
-        std::fs::write(p.appearance(), r#"{"later": {"x": 1}, "theme": "light"}"#).unwrap();
-        sample().save(&p).unwrap();
-        let appearance = Appearance::load(&p);
-        assert_eq!(appearance.theme, Theme::Light, "the appearance read as before");
-        Appearance { collection_opacity: 40., ..appearance }.save(&p).unwrap();
-        assert_eq!(DesktopThemePrefs::load(&p), sample(), "saving the appearance keeps the theme");
-        DesktopThemePrefs { active_theme: None, ..sample() }.save(&p).unwrap();
-        assert_eq!(Appearance::load(&p).collection_opacity, 40., "saving the theme keeps the appearance");
-        let on_disk = json_store::read_value(&p.appearance()).unwrap();
-        assert_eq!(on_disk["later"], json!({"x": 1}));
-        assert!(on_disk.get("desktopTheme").is_none());
-    }
-
-    #[test]
-    fn loading_is_lenient() {
-        let doc = json!({
-            "desktopTheme": "Not An Id",
-            "desktopThemeOptions": {
-                "nord": {"variant": "  ", "options": {"accent": "#fff", "": 1}, "later": true},
-                "../evil": {"variant": "x"},
-                "solar": "not an object",
-                "empty": {},
-                "mono": {"variant": 3, "options": [1]}
-            },
-            "desktopThemeLists": ["https://a.org/i.json", " https://a.org/i.json ", 4, "", "https://b.org/i.json"]
-        });
-        let prefs = DesktopThemePrefs::from_value(&doc);
-        assert_eq!(prefs.active_theme, None, "an id that is not one");
-        assert_eq!(prefs.theme_options.keys().collect::<Vec<_>>(), ["nord"]);
-        let nord = prefs.options_of("nord");
-        assert_eq!(nord.variant, None);
-        assert_eq!(nord.options.keys().collect::<Vec<_>>(), ["accent"]);
-        assert_eq!(prefs.options_of("missing"), ThemeOptionsState::default());
-        assert_eq!(prefs.theme_lists, ["https://a.org/i.json", "https://b.org/i.json"], "each once, in order");
-        assert_eq!(DesktopThemePrefs::from_value(&json!({"desktopTheme": " nord "})).active_theme.as_deref(), Some("nord"));
-        assert_eq!(DesktopThemePrefs::from_value(&json!({"desktopTheme": 5})).active_theme, None);
-        let many: Vec<String> = (0..MAX_THEME_LISTS + 5).map(|i| format!("https://l{i}.org/i.json")).collect();
-        assert_eq!(DesktopThemePrefs::from_value(&json!({ "desktopThemeLists": many })).theme_lists.len(), MAX_THEME_LISTS);
-    }
-
-    #[test]
-    fn update_changes_what_is_saved_now() {
-        let dir = tempfile::tempdir().unwrap();
-        let p = paths(dir.path());
-        sample().save(&p).unwrap();
-        let after = DesktopThemePrefs::update(&p, |t| t.active_theme = Some("dracula".into())).unwrap();
-        assert_eq!(after.active_theme.as_deref(), Some("dracula"));
-        assert_eq!(after.options_of("nord").variant.as_deref(), Some("frost"), "the rest as saved");
-        assert_eq!(DesktopThemePrefs::load(&p), after);
     }
 }

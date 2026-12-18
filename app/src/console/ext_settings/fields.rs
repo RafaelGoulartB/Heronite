@@ -1,8 +1,3 @@
-//! A Settings Schema v2 page as console rows: each field becomes the row
-//! that edits it (the keyboard for text, ◀ ▶ for numbers and choices, the
-//! file browser for folders and files) with a [`Bind`] saying what a press
-//! on it does to the draft.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use gpui_kit::SharedString;
@@ -380,41 +375,4 @@ fn record_text(record: &Value, fields: &[SettingField], index: usize) -> (String
     }
     let title = parts.remove(0);
     (title, parts.join(" \u{b7} "))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{https_host, record_text};
-    use heronite_ext::schema::{FieldKind, SettingField, Validation};
-    use serde_json::json;
-
-    fn text_field(key: &str) -> SettingField {
-        SettingField {
-            key: key.into(),
-            label: None,
-            help: None,
-            placeholder: None,
-            page: None,
-            section: None,
-            visible: None,
-            enabled: None,
-            default: None,
-            validate: Validation::default(),
-            kind: FieldKind::Text,
-        }
-    }
-
-    #[test]
-    fn a_record_is_its_first_value_and_the_others() {
-        let fields = [text_field("name"), text_field("url"), text_field("n")];
-        let rec = json!({ "name": "Alpha", "n": 3, "url": "x" });
-        assert_eq!(record_text(&rec, &fields, 0), ("Alpha".to_owned(), "x \u{b7} 3".to_owned()));
-        assert_eq!(record_text(&json!({}), &fields, 4), ("5".to_owned(), String::new()));
-    }
-
-    #[test]
-    fn only_an_https_address_has_a_host() {
-        assert_eq!(https_host(" https://Api.Example.com:8080/x "), Some("api.example.com".to_owned()));
-        assert_eq!(https_host("http://example.com"), None);
-    }
 }

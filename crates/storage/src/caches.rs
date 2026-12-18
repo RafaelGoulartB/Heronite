@@ -1,9 +1,3 @@
-//! Caches that rebuild themselves: this app's resized and downloaded images, store info and
-//! install script downloads, winetricks' downloads, the GPU drivers' compiled
-//! shaders and Steam's shader caches of the installed games. Only what
-//! exists is listed. Without Wine (Windows) only this app's own caches are:
-//! the shaders of Windows' drivers are theirs to manage.
-
 use std::path::PathBuf;
 
 use heronite_data::maintenance;

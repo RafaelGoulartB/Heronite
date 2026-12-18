@@ -1,13 +1,3 @@
-//! The cloud account (`heronite_sync`, Settings → Cloud): the library sync
-//! between PCs [`AFTER_START`] after the app starts, [`AFTER_GAME`] after
-//! each game and every [`EVERY`] (never while a game launched from here
-//! runs), plus "Sync now", and the uploads (`uploads`: backups, game saves,
-//! screenshots). Connecting the account runs here too, so the page can close
-//! while the browser sign-in waits.
-//!
-//! A sync that changed the Collection sends [`SyncEvent::Changed`]: the
-//! Collection reads it again.
-
 mod restores;
 mod uploads;
 
@@ -27,17 +17,14 @@ use heronite_sync::{Provider, Server, SyncError};
 const AFTER_START: Duration = Duration::from_secs(20);
 const AFTER_GAME: Duration = Duration::from_secs(5);
 const EVERY: Duration = Duration::from_secs(10 * 60);
-/// The screenshots are looked at every this many syncs too (hourly), in case
-/// a capture came in without a game or a compression run.
+/// The screenshots are looked at every this many syncs too (hourly), in case a capture came in without a game or a compression run.
 const CAPTURES_EVERY: u32 = 6;
 
 #[derive(Clone, Debug)]
 pub enum SyncEvent {
-    /// A sync brought changes into the Collection.
     Changed,
 }
 
-/// A cloud account being connected.
 pub struct Connecting {
     pub provider: Provider,
     /// The sign-in page, once rclone gave it (for "Open the page").
@@ -50,14 +37,12 @@ pub struct LibrarySync {
     app_paths: AppPaths,
     running: bool,
     connecting: Option<Connecting>,
-    /// Why the last connection failed.
     connect_error: Option<String>,
     queue: uploads::Queue,
     restores: restores::Restores,
     /// Whether the compression was busy at its last change.
     compressing: bool,
-    /// Goes up each time `sync.json` may have changed (a sign-in or
-    /// sign-out, a sync, an upload ended): Settings → Cloud reads it again.
+    /// Goes up each time `sync.json` may have changed (a sign-in or sign-out, a sync, an upload ended): Settings → Cloud reads it again.
     changes: u64,
 }
 
@@ -131,9 +116,7 @@ pub fn get(cx: &App) -> Option<Entity<LibrarySync>> {
     cx.try_global::<SyncGlobal>().map(|g| g.0.clone())
 }
 
-/// A game ended (its post-game work, the Ludusavi backup too, is done):
-/// its session goes to the other PCs and its saves to the account. Its
-/// screenshots follow the compression (or go now when it is off).
+/// A game ended (its post-game work, the Ludusavi backup too, is done): its session goes to the other PCs and its saves to the account.
 pub fn after_game(cx: &mut App) {
     let Some(svc) = get(cx) else { return };
     let compression_on = crate::services::compression::get(cx).is_some_and(|c| c.read(cx).enabled());
@@ -153,8 +136,7 @@ pub fn after_game(cx: &mut App) {
     });
 }
 
-/// A game started: uploads stop until it ends, so they do not take its
-/// bandwidth.
+/// A game started: uploads stop until it ends, so they do not take its bandwidth.
 pub fn game_started(cx: &mut App) {
     if let Some(svc) = get(cx) {
         svc.update(cx, |s, cx| s.pause_for_game(cx));
@@ -194,8 +176,7 @@ impl LibrarySync {
         self.connect_error.as_deref()
     }
 
-    /// Moves each time `sync.json` may have changed: Settings → Cloud reads
-    /// it again then.
+    /// Moves each time `sync.json` may have changed: Settings → Cloud reads it again then.
     pub fn changes(&self) -> u64 {
         self.changes
     }
@@ -204,18 +185,12 @@ impl LibrarySync {
         self.changes = self.changes.wrapping_add(1);
     }
 
-    /// Syncs now ("Sync now": `manual`, the timer, after a game). Does
-    /// nothing while one runs, when the sync is off, or when it is manual and
-    /// this is not.
+    /// Syncs now ("Sync now": `manual`, the timer, after a game).
     pub fn sync(&mut self, manual: bool, cx: &mut Context<Self>) {
         if self.running {
             return;
         }
-        // With the extensions off for this run (safe mode, a start that
-        // failed), their values with `sync = true` would read as cleared
-        // and be cleared on the other PCs too: the sync waits for a run
-        // with them on. Settings → Cloud says so while this run lasts
-        // (nothing is saved: the next run syncs as usual).
+        // With the extensions off for this run (safe mode, a start that failed), their values with `sync = true` would read as cleared and be cleared on the other PCs too: the sync waits for a run with them on.
         if crate::services::extensions::off_for_this_run().is_some() {
             static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -249,6 +224,7 @@ impl LibrarySync {
                     Ok(_) | Err(SyncError::Off) => {}
                     Err(e) => log::warn!("sync: {}", e.localized()),
                 }
+                crate::trim_heap_later();
                 cx.notify();
             })
             .ok();
@@ -256,8 +232,7 @@ impl LibrarySync {
         .detach();
     }
 
-    /// Connects `provider` (a browser sign-in, or `server`'s login) and syncs
-    /// once it works.
+    /// Connects `provider` (a browser sign-in, or `server`'s login) and syncs once it works.
     pub fn connect(&mut self, provider: Provider, server: Server, cx: &mut Context<Self>) {
         if self.connecting.is_some() {
             return;
@@ -343,8 +318,7 @@ impl LibrarySync {
     }
 }
 
-/// The general extensions' `[[data]]` values with `sync = true`, as
-/// `heronite-sync` reads and writes them.
+/// The general extensions' `[[data]]` values with `sync = true`, as `heronite-sync` reads and writes them.
 struct ExtSync(Arc<heronite_ext::ExtManager>);
 
 impl heronite_sync::ExtBridge for ExtSync {

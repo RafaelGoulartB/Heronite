@@ -1,7 +1,3 @@
-//! The Winetricks page as console rows: what the prefix has, a search typed
-//! on the on-screen keyboard, the kind of components, and one row per
-//! component (A installs it). B goes back to the tab.
-
 use std::rc::Rc;
 
 use gpui_kit::*;
@@ -15,7 +11,6 @@ use crate::dialogs::settings_panel::SettingsPanel;
 use crate::icons::Icon;
 use heronite_i18n::tr;
 
-/// Component rows drawn at once (the search narrows the rest).
 const SHOWN: usize = 60;
 
 impl SettingsPanel {

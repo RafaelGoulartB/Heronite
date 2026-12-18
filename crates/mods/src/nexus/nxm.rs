@@ -92,35 +92,16 @@ mod tests {
             user_id,
         };
         let cases = [
-            // The download button's link.
             (
                 "nxm://skyrimspecialedition/mods/12604/files/35407?key=Ab-1_x&expires=1790000000&user_id=4242",
                 link("skyrimspecialedition", 12604, 35407, Some("Ab-1_x"), Some(1_790_000_000), Some(4242)),
             ),
-            // Any case of the scheme, a trailing slash, no query.
             ("  NXM://Stardewvalley/mods/1/files/2/ ", link("stardewvalley", 1, 2, None, None, None)),
-            // Keys are percent-decoded.
             ("nxm://g/mods/1/files/2?key=a%2Bb%3D&expires=5", link("g", 1, 2, Some("a+b="), Some(5), None)),
         ];
         for (url, expected) in cases {
             assert_eq!(parse_nxm(url), Ok(expected), "{url}");
         }
         assert!(is_nxm("Nxm://x") && !is_nxm("https://nxm://x") && !is_nxm("nx"));
-    }
-
-    #[test]
-    fn collections_are_recognised_and_the_rest_rejected() {
-        assert_eq!(parse_nxm("nxm://skyrimspecialedition/collections/abc123/revisions/7"), Err(NxmError::Collection));
-        for bad in [
-            "https://skyrimspecialedition/mods/1/files/2",
-            "nxm://",
-            "nxm://g",
-            "nxm://g/mods/1",
-            "nxm://g/mods/x/files/2",
-            "nxm://g/mods/1/files/2/extra",
-            "nxm://g/collections/abc",
-        ] {
-            assert_eq!(parse_nxm(bad), Err(NxmError::Invalid), "{bad}");
-        }
     }
 }

@@ -12,7 +12,6 @@
   "Linux programs do not run on Windows": "Les programmes Linux ne fonctionnent pas sous Windows",
   "Maximize": "Agrandir",
   "Minimize": "Réduire",
-  "Runs the program from its folder.": "Lance le programme depuis son dossier.",
   "This shortcut does not start a program. Choose the program it opens instead.": "Ce raccourci ne lance pas de programme. Choisissez plutôt le programme qu’il ouvre.",
   "What Steam adds to the game's command, however the game starts (Properties → General in Steam), like -novid or -dx11.": "Ce que Steam ajoute à la commande du jeu, quel que soit son mode de lancement (Propriétés → Général dans Steam), comme -novid ou -dx11.",
   "Windows or browser": "Windows ou navigateur",

@@ -1,21 +1,3 @@
-//! Desktop themes, with no interface code: a theme is a folder (shared as a
-//! `.heronite-theme` zip of it) with a manifest (`theme.toml`), layouts
-//! (`layouts/*.xml`), icons, pictures and fonts. Nothing in a theme runs: a
-//! layout only arranges widgets the app draws.
-//!
-//! - [`manifest`]: `theme.toml`, read strictly.
-//! - [`tokens`]: colours and the stable public tokens a theme may set.
-//! - [`layout`]: the layouts' tree, its values and `<when>` conditions.
-//! - [`validate`]: pictures, fonts, icons and contrast, checked.
-//! - [`package`]: reading a folder or a zip safely, packing, a starter theme.
-//! - [`resolve`]: a theme as drawn, for the variant and options picked.
-//! - [`store`]: what is installed under the data folder, and the guard
-//!   against a theme that crashes the app.
-//! - [`index`] and [`lists`]: lists of themes, kept offline, their updates
-//!   and installing an entry.
-//! - [`repo`]: a theme taken from a Git repository's address.
-//! - [`console`]: console mode's themes as packages, installed and listed.
-
 pub mod console;
 pub mod error;
 pub mod index;

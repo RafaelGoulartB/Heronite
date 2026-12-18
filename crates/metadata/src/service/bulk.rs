@@ -1,25 +1,20 @@
-//! Bulk metadata jobs: one runs at a time, the others wait in a queue
-//! (FIFO); and the idle auto-fill.
-//!
-//! The idle fills (this one, the age ratings and the Steam tags) never run
-//! with a job: a fill does not start while a job runs or waits, and stops
-//! before its next game when one is started; the job waits for it (at most
-//! [`IDLE_FILL_WAIT`]: one game's lookup in practice) before its first game.
-//! Both would otherwise fetch the same games and write the same records.
+//! Bulk metadata jobs: one runs at a time, the others wait in a queue (FIFO); and the idle
+//! auto-fill.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::library::metadata_key;
-use heronite_data::models::LocalMetaFile;
+use heronite_data::models::{CollectionGameMetadata, LocalMetaFile, MetadataFile};
 use heronite_data::status::STATUS_ONLY_KEY;
 
 use super::fetch::{NoSourceAsked, SourceUnreachable};
 use super::job_run::result_of;
+use super::playnite_seed::{needs_playnite_fill, PLAYNITE_FILLED};
 use super::undo::UndoLog;
 use super::{is_offline, is_sent_to_review, tag_fill, MetadataService};
 use crate::job::{GameOutcome, JobKind, QueuedJob, SkipReason};
@@ -32,8 +27,6 @@ use crate::{record, review};
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Games filled per idle pass.
 pub const AUTO_FILL_BATCH: usize = 40;
-/// The longest a job waits for an idle fill to stop. Past it the job runs
-/// anyway: each write is a locked read-modify-write, so nothing is lost.
 const IDLE_FILL_WAIT: Duration = Duration::from_secs(30);
 
 pub(super) type OnProgress = Arc<dyn Fn(&BulkProgress) + Send + Sync>;
@@ -44,16 +37,12 @@ pub(super) struct Queued {
     on_progress: OnProgress,
 }
 
-/// The jobs' shared state, behind `MetadataService::jobs`.
 #[derive(Default)]
 pub(super) struct Jobs {
-    /// What was last published.
     pub(super) progress: BulkProgress,
     queue: VecDeque<Queued>,
     next_id: u64,
-    /// A thread owns the queue: it runs a job or is about to.
     pub(super) running: bool,
-    /// The last finished or stopped job's undo, until the next job starts.
     pub(super) undo: Option<UndoLog>,
 }
 
@@ -68,7 +57,6 @@ impl Jobs {
     }
 }
 
-/// The progress a job starts with.
 pub(super) fn initial(id: u64, args: &BulkArgs) -> BulkProgress {
     BulkProgress {
         state: BulkState::Running,
@@ -88,8 +76,6 @@ impl MetadataService {
         self.jobs.lock().progress.clone()
     }
 
-    /// Stores `next` (with the queue and the undo as they are now) and
-    /// hands it to `on_progress`, outside the lock.
     pub(super) fn publish(&self, next: &mut BulkProgress, on_progress: &dyn Fn(&BulkProgress)) {
         {
             let mut jobs = self.jobs.lock();
@@ -100,18 +86,15 @@ impl MetadataService {
         on_progress(next);
     }
 
-    /// Whether a job runs or waits (the idle fills give way to it).
     pub(super) fn job_pending(&self) -> bool {
         self.jobs.lock().running
     }
 
-    /// Whether a job of `kind` runs or waits.
     pub(super) fn job_of_kind(&self, kind: JobKind) -> bool {
         let jobs = self.jobs.lock();
         (jobs.running && jobs.progress.is_running() && jobs.progress.kind == kind) || jobs.queue.iter().any(|q| q.args.kind == kind)
     }
 
-    /// Whether job `id` was asked to stop.
     pub(super) fn stopping(&self, id: u64) -> bool {
         self.stop_job.load(Ordering::SeqCst) == id
     }
@@ -145,12 +128,7 @@ impl MetadataService {
         p
     }
 
-    /// `startBulkMetadata`: runs the job on its own thread, or queues it
-    /// behind the running one, and returns the progress right away (the new
-    /// job's when it started, else the running one's with this job last in
-    /// `queued`). `on_progress` is called after every step of this job (and
-    /// when it is queued) from the job's thread; it must not wait for the
-    /// service.
+    /// `startBulkMetadata`: runs the job on its own thread, or queues it behind the running one.
     pub fn start_bulk_metadata(
         self: &Arc<Self>,
         args: BulkArgs,
@@ -212,7 +190,6 @@ impl MetadataService {
         done
     }
 
-    /// The job thread: runs `first`, then the queue until it is empty.
     fn work(&self, first: Queued) {
         let mut release = Release { service: self, current: None };
         let mut next = Some(first);
@@ -222,21 +199,12 @@ impl MetadataService {
         }
     }
 
-    /// Publishes a job's final progress and takes the next job waiting; with
-    /// none, lets the queue go first, so a caller that reacts to `Done` can
-    /// start the next job at once.
-    ///
-    /// With a next job, the stored progress is already that job's start: it
-    /// is taken off the queue here, and its own first progress comes only
-    /// after the undo is cleared, so storing the `Done` would show no job
-    /// running and none waiting in between.
     fn finish(&self, mut done: BulkProgress, on_progress: &dyn Fn(&BulkProgress)) -> (BulkProgress, Option<Queued>) {
         let next = {
             let mut jobs = self.jobs.lock();
             let next = jobs.queue.pop_front();
             jobs.running = next.is_some();
             done.queued = jobs.queued();
-            // The next job drops this undo as it starts.
             done.can_undo = jobs.undo.is_some() && next.is_none();
             jobs.progress = match &next {
                 Some(job) => BulkProgress { queued: done.queued.clone(), ..initial(job.id, &job.args) },
@@ -248,7 +216,6 @@ impl MetadataService {
         (done, next)
     }
 
-    /// Before a job's first game: lets a running idle fill stop.
     pub(super) fn wait_for_idle_fill(&self) {
         let deadline = Instant::now() + IDLE_FILL_WAIT;
         while (self.filling.load(Ordering::SeqCst) || self.rating_fill.load(Ordering::SeqCst) || tag_fill::running())
@@ -258,15 +225,8 @@ impl MetadataService {
         }
     }
 
-    /// `refreshMissingCollectionMetadata`: when `autoFillMissing` is on,
-    /// fetches metadata for up to 40 overlay games that have none (or whose
-    /// last attempt failed more than a week ago) and returns how many got
-    /// data. Games waiting for review, or that the user said are in no
-    /// source (under their title), are left alone, as are those no source
-    /// that is on is for; a game the sources are not sure about goes to
-    /// review. Stops at the first game when offline
-    /// (nothing is saved, so the next call tries again); a game some source
-    /// could not answer for is left as it was. Call it when the app is idle.
+    /// `refreshMissingCollectionMetadata`: fetches metadata for games still missing it when
+    /// `autoFillMissing` is on.
     pub fn refresh_missing_collection_metadata(&self) -> Result<usize> {
         self.refresh_missing_while(&|| false)
     }
@@ -276,119 +236,124 @@ impl MetadataService {
         if self.filling.swap(true, Ordering::SeqCst) {
             return Ok(0);
         }
-        struct Done<'a>(&'a AtomicBool);
+        struct Done<'a>(&'a MetadataService);
         impl Drop for Done<'_> {
             fn drop(&mut self) {
-                self.0.store(false, Ordering::SeqCst);
+                self.0.filling.store(false, Ordering::SeqCst);
+                self.0.clear_idle_caches();
             }
         }
-        let _done = Done(&self.filling);
+        let _done = Done(self);
         if self.job_pending() {
             return Ok(0);
         }
 
         let settings = self.metadata_settings();
-        // With every source off there is nothing to ask.
         if !settings.auto_fill_missing || !self.sources().lookups().any(|s| is_on(&settings, &s.descriptor().id)) {
             return Ok(0);
         }
-        let overlay: LocalMetaFile = json_store::read(&self.paths.local_meta())?;
-        // Nothing writes metadata.json while this scan runs.
-        let known = get_all_game_metadata(&self.paths)?;
-        let queued = review::load(&self.paths).games;
-        let mut missing = Vec::new();
-        for meta in overlay.games.values() {
-            // An entry that only holds a status was never a game to search for.
-            if meta.extra.get(STATUS_ONLY_KEY) == Some(&serde_json::Value::Bool(true)) {
-                continue;
-            }
-            let key = metadata_key(&meta.runner, &meta.app_name);
-            if queued.contains_key(&key) {
-                continue;
-            }
-            let needs = match known.get(&key) {
-                // Asked again only once renamed.
-                Some(c) if record::no_match(c).is_some() => !record::marked_no_match(c, &meta.title),
-                None => true,
-                Some(c) if c.fetch_error.is_some() => match c.fetched_at.as_deref() {
-                    None | Some("") => true,
-                    Some(at) => {
-                        chrono::DateTime::parse_from_rfc3339(at).map(|t| now_ms() - t.timestamp_millis() > WEEK_MS).unwrap_or(false)
+        // Extract only the lightweight fields needed for the batch and drop the
+        // full `LocalMetaFile`, `MetadataFile` and review queue before hitting
+        // the network or loading store libraries.
+        let missing: Vec<(String, String, String, Option<String>, bool)> = {
+            let overlay: LocalMetaFile = json_store::read(&self.paths.local_meta())?;
+            let known = get_all_game_metadata(&self.paths)?;
+            let queued = review::load(&self.paths).games;
+            overlay
+                .games
+                .into_values()
+                .filter(|meta| meta.extra.get(STATUS_ONLY_KEY) != Some(&serde_json::Value::Bool(true)))
+                .filter_map(|meta| {
+                    let key = metadata_key(&meta.runner, &meta.app_name);
+                    if queued.contains_key(&key) {
+                        return None;
                     }
-                },
-                Some(c)
-                    if c.fetched_at.as_deref().is_none_or(str::is_empty)
-                        && super::counts::waits_for_details(Some(c)) =>
-                {
-                    true
-                }
-                Some(_) => false,
-            };
-            if needs {
-                missing.push(meta);
-            }
-        }
+                    let playnite_pass = needs_fill(known.get(&key), &meta.title)?;
+                    Some((meta.app_name, meta.runner, meta.title, meta.steam_app_id, playnite_pass))
+                })
+                .collect()
+        };
         if missing.is_empty() {
             return Ok(0);
         }
         log::info!("Filling Collection metadata for {} game(s)", missing.len());
         let (mut filled, mut tried) = (0, 0);
-        for meta in missing {
+        for (app_name, runner, title, steam_app_id, playnite_pass) in missing {
             if tried == AUTO_FILL_BATCH || should_stop() || self.job_pending() {
                 break;
             }
+            let key = metadata_key(&runner, &app_name);
             let fetched = self.apply_game_metadata(&MetadataApplyArgs {
-                app_name: meta.app_name.clone(),
-                runner: meta.runner.clone(),
-                title: meta.title.clone(),
-                steam_app_id: meta.steam_app_id.clone(),
+                app_name,
+                runner,
+                title,
+                steam_app_id,
                 source: Some("auto".into()),
                 overwrite_existing: Some(false),
                 preserve_manual: Some(true),
                 download_images: Some(settings.download_images),
                 ..Default::default()
             });
-            // No source is for this game: nothing was asked or saved, and it
-            // does not take a place in the batch.
             if fetched.as_ref().is_err_and(|e| e.is::<NoSourceAsked>()) {
                 continue;
             }
             tried += 1;
             let saved = match fetched {
-                Ok(saved) => saved,
-                // Offline: the other games would fail the same way. They stay
-                // unfetched, so the next start tries again.
+                Ok(saved) => Some(saved),
                 Err(e) if is_offline(&e) => {
                     log::info!("Collection metadata fill stopped: {e}");
                     break;
                 }
-                Err(e) if is_sent_to_review(&e).is_some() => continue,
-                // Left as it was: asked again at the next pass.
+                Err(e) if is_sent_to_review(&e).is_some() => None,
                 Err(e) if e.is::<SourceUnreachable>() => continue,
                 Err(e) => return Err(e),
             };
-            if saved.fetch_error.is_none() {
+            if playnite_pass {
+                self.mark_playnite_filled(&key)?;
+            }
+            if saved.is_some_and(|s| s.fetch_error.is_none()) {
                 filled += 1;
             }
         }
         Ok(filled)
     }
+
+    fn mark_playnite_filled(&self, key: &str) -> Result<()> {
+        json_store::update_if_changed::<MetadataFile, _>(&self.paths.metadata(), |file| {
+            if let Some(md) = file.games.get_mut(key) {
+                md.extra.insert(PLAYNITE_FILLED.into(), serde_json::Value::Bool(true));
+                md.fetch_error = None;
+            }
+            Ok(())
+        })
+    }
 }
 
-/// When the job thread panics outside a job's games (those end the job as a
-/// stop does, see `run_job`): lets the queue go, so later jobs can start,
-/// and hands a `Done` to the running job's callback and to each waiting
-/// job's, so nothing goes on showing them as running. Every normal exit
-/// lets the queue go in `finish`. Only builds that unwind get here (debug,
-/// tests): the release profile aborts on a panic.
+fn needs_fill(record: Option<&CollectionGameMetadata>, title: &str) -> Option<bool> {
+    let needs = match record {
+        Some(c) if record::no_match(c).is_some() => !record::marked_no_match(c, title),
+        None => true,
+        Some(c) if c.extra.get(PLAYNITE_FILLED).and_then(serde_json::Value::as_bool) == Some(true) => return None,
+        Some(c) if c.fetch_error.is_some() => match c.fetched_at.as_deref() {
+            None | Some("") => true,
+            Some(at) => chrono::DateTime::parse_from_rfc3339(at).map(|t| now_ms() - t.timestamp_millis() > WEEK_MS).unwrap_or(false),
+        },
+        Some(c) if c.fetched_at.as_deref().is_none_or(str::is_empty) && super::counts::waits_for_details(Some(c)) => true,
+        Some(c) => return needs_playnite_fill(c).then_some(true),
+    };
+    needs.then_some(false)
+}
+
+/// When the job thread panics outside a job's games (those end the job as a stop does, see
+/// `run_job`): lets the queue go, so later jobs can start.
 struct Release<'a> {
     service: &'a MetadataService,
-    /// The running job and its callback.
     current: Option<(u64, OnProgress)>,
 }
 
 impl Drop for Release<'_> {
     fn drop(&mut self) {
+        self.service.clear_idle_caches();
         if !std::thread::panicking() {
             return;
         }
@@ -407,7 +372,6 @@ impl Drop for Release<'_> {
             (jobs.progress.clone(), dropped)
         };
         if let Some((id, on_progress)) = &self.current {
-            // Before its first progress the last one stored is the job before.
             let done = if last.job == *id {
                 last
             } else {
@@ -421,5 +385,53 @@ impl Drop for Release<'_> {
                 BulkProgress { state: BulkState::Done, results: stopped.collect(), finished_at_ms: now_ms(), ..initial(q.id, &q.args) };
             (q.on_progress)(&done);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::playnite_seed::{PLAYNITE_SEED, PLAYNITE_SEED_VERSION};
+
+    fn seeded() -> CollectionGameMetadata {
+        let mut md = crate::util::blank_metadata("a", "sideload");
+        md.extra.insert(PLAYNITE_SEED.into(), PLAYNITE_SEED_VERSION.into());
+        md.fetched_at = Some(crate::util::now_iso());
+        md
+    }
+
+    fn complete() -> CollectionGameMetadata {
+        let mut md = seeded();
+        md.description = Some("From Playnite.".into());
+        md.release_date = Some("2001-02-03".into());
+        md.developers = vec!["Dev".into()];
+        md.genres = vec!["Action".into()];
+        md.cover_url = Some("localart://metadata-art/sideload_a/cover.jpg".into());
+        md
+    }
+
+    #[test]
+    fn a_partial_playnite_record_gets_one_pass() {
+        let mut partial = complete();
+        partial.genres.clear();
+        partial.release_date = None;
+        assert_eq!(needs_fill(Some(&partial), "Game"), Some(true));
+        partial.extra.insert(PLAYNITE_FILLED.into(), true.into());
+        assert_eq!(needs_fill(Some(&partial), "Game"), None);
+        partial.fetch_error = Some("not found".into());
+        partial.fetched_at = Some("2020-01-01T00:00:00Z".into());
+        assert_eq!(needs_fill(Some(&partial), "Game"), None);
+    }
+
+    #[test]
+    fn the_details_the_user_emptied_or_locked_are_not_missing() {
+        let mut md = complete();
+        md.genres.clear();
+        md.field_sources.insert("genres".into(), "manual".into());
+        assert_eq!(needs_fill(Some(&md), "Game"), None);
+        let mut md = complete();
+        md.description = None;
+        record::set_locked(&mut md, "description", true);
+        assert_eq!(needs_fill(Some(&md), "Game"), None);
     }
 }

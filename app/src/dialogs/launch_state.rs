@@ -1,6 +1,3 @@
-//! `LaunchStateDialog` ("How do you want to play?"): continue from one of the
-//! emulator's save states or start from the beginning.
-
 mod console;
 
 use std::rc::Rc;
@@ -50,7 +47,6 @@ pub struct StateRow {
     pub path: String,
     pub resume: bool,
     pub slot: Option<u32>,
-    /// ISO 8601 UTC.
     pub modified_at: String,
     pub thumb: Option<ThumbRaw>,
 }
@@ -68,7 +64,6 @@ pub struct LaunchStateDialog {
     title: String,
     emulator: String,
     rows: Vec<Row>,
-    /// Index into `rows`; `None` = start from the beginning.
     selected: Option<usize>,
     on_play: Rc<dyn Fn(Option<String>, &mut App)>,
     console_scroll: ScrollHandle,
@@ -90,7 +85,6 @@ fn relative(dt: DateTime<Utc>) -> String {
     }
 }
 
-/// `Oct 12, 2026, 3:04 PM` / `12 de Out de 2026, 15:04`.
 fn local_time(dt: DateTime<Local>) -> String {
     let clock = if heronite_i18n::current().clock_24h() { "%H:%M" } else { "%-I:%M %p" };
     let (month, day, year) = (month_short(dt.month()), dt.day(), dt.year());

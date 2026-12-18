@@ -1,7 +1,3 @@
-//! "Prefixes" in the Wine Manager: the Wine prefixes on this machine with
-//! their size and the games that use them; create, duplicate, move to the
-//! trash (see `heronite_wine::prefixes`). Shown in place of a source's builds.
-
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,18 +20,11 @@ use crate::ui::fields;
 use crate::ui::icon;
 
 pub(super) struct PrefixesState {
-    /// `None` until the first list is read.
     pub(super) list: Option<Vec<Prefix>>,
-    /// App name -> (title, Collection key) of the installed games that run
-    /// through Wine: only they use a prefix (a game not installed keeps its
-    /// settings file, and the default prefix as its fallback).
     titles: HashMap<String, (String, String)>,
-    /// Bytes on disk, filled in one by one after the list.
     sizes: HashMap<PathBuf, u64>,
     pub(super) new_name: Entity<InputState>,
-    /// Prefix whose "Duplicate" form is open, with the name input.
     duplicate: Option<(PathBuf, Entity<InputState>)>,
-    /// Prefix being copied (one at a time).
     copying: Option<(PathBuf, Arc<Cancel>)>,
     confirm_trash: Option<PathBuf>,
     loading: bool,
@@ -55,15 +44,12 @@ impl PrefixesState {
         }
     }
 
-    /// Esc: drops the open question or Duplicate form. True when one was open.
+    /// Esc: drops the open question or Duplicate form.
     pub(super) fn close_question(&mut self) -> bool {
         self.confirm_trash.take().is_some() || self.duplicate.take().is_some()
     }
 }
 
-/// Whether a game of the library runs through Wine in a prefix of its own
-/// (emulated games, Steam games and the ones another launcher or a store
-/// client starts do not, whatever their platform).
 fn runs_through_wine(g: &heronite_data::library::CollectionGame) -> bool {
     let windows = g.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("windows"));
     windows

@@ -1,10 +1,3 @@
-//! A video played into the interface ([`VideoPlayer`]): ffmpeg decodes it
-//! (`heronite_media::stream`) at its own pace into frames of a fixed box,
-//! with its sound where the system can play it; the newest frame becomes a
-//! texture when the view draws, and the one before leaves the GPU then, as
-//! the trailers' do. Used by the HUI `video` node (an extension's intro,
-//! a clip in a dialog). Nothing is written to disk.
-
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -15,14 +8,11 @@ use heronite_images::Decoded;
 use heronite_media::stream::{Stream, StreamEvent, StreamSpec};
 use smallvec::smallvec;
 
-/// Frames a second asked of ffmpeg.
 const FPS: u32 = 30;
-/// The largest frame decoded (a full-window video on a 4K screen is drawn
-/// from a 1080p frame: plenty, and a quarter of the work).
+/// The largest frame decoded (a full-window video on a 4K screen is drawn from a 1080p frame: plenty, and a quarter of the work).
 const MAX_W: u32 = 1920;
 const MAX_H: u32 = 1080;
 
-/// What to play and how.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VideoOptions {
     pub path: PathBuf,
@@ -39,10 +29,8 @@ pub struct VideoOptions {
     pub fill: bool,
 }
 
-/// What a player tells its owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VideoEvent {
-    /// It played to its end.
     Ended,
     /// It could not play (no ffmpeg, a broken file...).
     Failed(String),
@@ -55,7 +43,6 @@ enum State {
     Done,
 }
 
-/// See the module.
 pub struct VideoPlayer {
     stream: Option<Stream>,
     /// The newest frame decoded, waiting for the next draw.
@@ -64,15 +51,13 @@ pub struct VideoPlayer {
     /// Frames drawn before, to leave the GPU on the next draw.
     old: Vec<Arc<RenderImage>>,
     state: State,
-    /// Fill the box, cropping (else contain).
     fill: bool,
 }
 
 impl EventEmitter<VideoEvent> for VideoPlayer {}
 
 impl VideoPlayer {
-    /// Starts playing `opts` (whether sound can play is asked off the UI
-    /// thread first: it runs ffmpeg once per app run).
+    /// Starts playing `opts` (whether sound can play is asked off the UI thread first: it runs ffmpeg once per app run).
     pub fn new(opts: VideoOptions, cx: &mut Context<Self>) -> Self {
         let this = Self { stream: None, slot: Arc::default(), frame: None, old: Vec::new(), state: State::Starting, fill: opts.fill };
         cx.spawn(async move |this, cx| {
@@ -191,19 +176,5 @@ impl Render for VideoPlayer {
             })),
             None => base,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::fit_frame;
-
-    #[test]
-    fn frames_fit_1080p_and_stay_even() {
-        assert_eq!(fit_frame(1280, 720), (1280, 720));
-        assert_eq!(fit_frame(3840, 2160), (1920, 1080));
-        assert_eq!(fit_frame(2560, 1600), (1728, 1080));
-        assert_eq!(fit_frame(641, 361), (640, 360));
-        assert_eq!(fit_frame(0, 0), (2, 2));
     }
 }

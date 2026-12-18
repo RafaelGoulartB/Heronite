@@ -1,9 +1,5 @@
-//! Running plans: spawning, tracking until the game is really gone, stopping,
-//! and recording the session. All side effects on processes go through the
-//! [`Spawner`] and [`crate::procs::Procs`] traits so tests use fakes.
-//!
-//! Like Heroic's backend, several games may run at once (one per app name);
-//! launching an app that is already tracked is refused.
+//! Running plans: spawning, tracking until the game is really gone, stopping, and recording the
+//! session.
 
 mod adopt;
 mod client;
@@ -45,7 +41,7 @@ pub use types::{
     StopOptions, SystemInfoFn, CHECKPOINT_INTERVAL, FAILED_LAUNCH_WINDOW,
 };
 
-/// Tracks running games. Cheap to clone.
+/// Tracks running games.
 #[derive(Clone)]
 pub struct Launcher {
     shared: Arc<Shared>,
@@ -92,14 +88,14 @@ impl Launcher {
         *self.shared.system_info.lock().unwrap() = Some(f);
     }
 
-    /// What the first launch of an Epic game in a prefix asks legendary
-    /// (prerequisites, EOS overlay).
+    /// What the first launch of an Epic game in a prefix asks legendary (prerequisites, EOS
+    /// overlay).
     pub fn set_epic_setup(&self, epic: Arc<dyn EpicSetup>) {
         *self.shared.epic.lock().unwrap() = Some(epic);
     }
 
-    /// What the first launch of a GOG game in a prefix asks gogdl
-    /// (redistributables, the game's install scripts).
+    /// What the first launch of a GOG game in a prefix asks gogdl (redistributables, the game's
+    /// install scripts).
     pub fn set_store_setup(&self, store: Arc<dyn StoreSetup>) {
         *self.shared.store_setup.lock().unwrap() = Some(store);
     }
@@ -109,35 +105,26 @@ impl Launcher {
         *self.shared.mods.lock().unwrap() = Some(mods);
     }
 
-    /// The GOG account Comet signs in with while a GOG game runs (see
-    /// [`crate::galaxy`]). Without it, Comet never starts.
+    /// The GOG account Comet signs in with while a GOG game runs (see [`crate::galaxy`]).
     pub fn set_galaxy_account(&self, account: Arc<dyn GalaxyAccount>) {
         *self.shared.galaxy.lock().unwrap() = Some(account);
     }
 
-    /// What tells which window has the focus, for play time counted only
-    /// while the game has it (see [`crate::focus`]). Set it before any game
-    /// starts: a session looks for it once.
+    /// What tells which window has the focus, for play time counted only while the game has it (see
+    /// [`crate::focus`]).
     pub fn set_focus_probe(&self, probe: Arc<dyn crate::focus::FocusProbe>) {
         *self.shared.focus.lock().unwrap() = Some(probe);
     }
 
-    /// Time played so far in a running game's session, and the time in the
-    /// background left out of it (see [`crate::focus`]).
+    /// Time played so far in a running game's session, and the time in the background left out of
+    /// it (see [`crate::focus`]).
     pub fn played(&self, app_name: &str) -> Option<(Duration, Duration)> {
         let s = self.shared.sessions.lock().unwrap();
         let (ran, away) = s.get(app_name).filter(|c| c.playing.load(Ordering::SeqCst))?.times();
         Some((ran - away, away))
     }
 
-    /// Changes how often running games' playtime is saved (tests).
-    pub fn set_checkpoint_interval(&self, every: Duration) {
-        self.shared.checkpoint_ms.store(every.as_millis().max(1) as u64, Ordering::SeqCst);
-    }
-
-    /// Saves the playtime of every running game right now (before the app
-    /// quits). Blocking file I/O: call it off the UI thread. Returns how
-    /// many games were running.
+    /// Saves the playtime of every running game right now (before the app quits).
     pub fn checkpoint_all(&self) -> usize {
         let running: Vec<(String, Arc<Control>)> =
             self.shared.sessions.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
@@ -223,9 +210,8 @@ impl Launcher {
         Ok(())
     }
 
-    /// Stops a game: kills its process tree (not for Steam games unless
-    /// asked), runs the plan's stop commands and `pkill` patterns.
-    /// Returns false if the game is not being tracked.
+    /// Stops a game: kills its process tree (not for Steam games unless asked), runs the plan's
+    /// stop commands and `pkill` patterns.
     pub fn stop(&self, app_name: &str) -> bool {
         self.stop_with(app_name, StopOptions::default())
     }
@@ -271,8 +257,7 @@ impl Launcher {
         true
     }
 
-    /// "Force clear playing": forget the game without killing anything. The
-    /// session is still recorded with the time elapsed so far (as Heroic does).
+    /// "Force clear playing": forget the game without killing anything.
     pub fn force_clear(&self, app_name: &str) -> bool {
         self.force_clear_with(app_name, true)
     }

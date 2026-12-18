@@ -1,12 +1,4 @@
 //! Search in console Settings.
-//!
-//! Search types on the on-screen keyboard and looks through every section
-//! the sidebar lists: its name, group and description, and the label and
-//! description of each of its rows (the Heroic panel's sections too). The
-//! sections that match come first, then the settings whose name matches,
-//! then the ones whose description does.
-//!
-//! A on a result shows its section with that row focused.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -19,7 +11,6 @@ use crate::console::Pad;
 use crate::dialogs::settings_panel::logic::Section as HSection;
 use crate::dialogs::settings_panel::GlobalView;
 
-/// Results listed at most.
 const MAX_HITS: usize = 80;
 
 #[derive(Default)]
@@ -28,11 +19,9 @@ pub(super) struct State {
     hits: Vec<Hit>,
 }
 
-/// A result: where it is, and how it reads.
 #[derive(Clone)]
 struct Hit {
     sec: CSec,
-    /// The row to focus; `None`: the section itself.
     row: Option<SharedString>,
     title: SharedString,
     desc: Option<SharedString>,
@@ -80,7 +69,6 @@ fn search(words: &[&str], sources: &[(CSec, Vec<Row>)]) -> Vec<Hit> {
                 continue;
             };
             let mut hit = Hit::of_row(*sec, r);
-            // A sub-setting says which setting it belongs to.
             if let Some(parent) = r.parent.as_ref().and_then(|p| rows.iter().find(|x| &x.id == p)) {
                 hit.title = format!("{} \u{b7} {} \u{203a} {}", sec.label(), parent.label, r.label).into();
             }
@@ -217,7 +205,6 @@ mod tests {
         let hits = search(&["library"], &sources);
         assert_eq!(hits[0].row, None, "the Library section itself first");
         assert!(hits.iter().any(|h| h.row.as_deref() == Some("x")), "a description matches too");
-        // The row's own label ranks before the section whose description has the words.
         let hits = search(&["show", "hidden"], &sources);
         assert_eq!(hits[0].row.as_deref(), Some("show-hidden"));
         assert!(hits[1..].iter().all(|h| h.row.is_none()));

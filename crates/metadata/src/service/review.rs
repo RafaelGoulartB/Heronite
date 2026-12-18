@@ -1,5 +1,5 @@
-//! The review queue's entry points: listing it, reading one game, searching
-//! the sources by another name, and the user's answer ([`Resolution`]).
+//! The review queue's entry points: listing it, reading one game, searching the sources by another
+//! name, and the user's answer ([`Resolution`]).
 
 use std::sync::atomic::Ordering;
 
@@ -19,14 +19,8 @@ use crate::types::{BulkItem, Lookup, MetadataApplyArgs, SourceAnswer, SourceHit}
 /// The user's answer for a game of the review.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolution {
-    /// "Use this match": the game of each source (a [`MatchChoice`]'s
-    /// picks). They are looked up, merged and saved pinned, so the game is
-    /// not asked again and later updates use them.
     UseMatch(Vec<MatchPick>),
-    /// "In no source": automatic updates stop asking about the game until
-    /// it is fetched by hand or its title changes.
     InNoSource,
-    /// It stays in the queue.
     Skip,
 }
 
@@ -94,7 +88,6 @@ impl MetadataService {
     /// proposed ([`ReviewEntry::choices`]). No network.
     pub fn review_entry(&self, key: &str) -> Option<ReviewEntry> {
         let mut entry = review::load(&self.paths).games.shift_remove(key)?;
-        // Queued while adult covers were allowed: not shown now they are not.
         if !self.metadata_settings().allow_adult_covers {
             entry.hits.iter_mut().for_each(SourceHit::drop_adult);
         }
@@ -134,7 +127,6 @@ impl MetadataService {
             .lookups()
             .map(|s| s.descriptor())
             .filter(|d| d.searchable && is_on(settings, &d.id) && only.is_none_or(|o| o.contains(&d.id)))
-            // Not asked before the user downloads its database, nor while it cannot be asked.
             .filter(|d| sources.downloaded(&self.paths, &d.id) && sources.health(&d.id).is_ok())
             .map(|d| d.id.as_str())
             .collect();
@@ -182,9 +174,6 @@ impl MetadataService {
                 if picks.is_empty() {
                     bail!("no match was chosen");
                 }
-                // The other sources find the game again (an id the record
-                // has may be the wrong game being fixed): what is not the
-                // chosen game is left out, and forgotten.
                 let mut pins: IndexMap<String, Option<String>> = picks.iter().map(|p| (p.source.clone(), Some(p.id.clone()))).collect();
                 let current = get_game_metadata(&self.paths, runner, &game.app_name)?;
                 for (source, m) in current.as_ref().map(record::source_matches).unwrap_or_default() {
@@ -231,7 +220,6 @@ impl MetadataService {
         }
     }
 
-    /// Queues (or queues again) a game; returns the entry it replaced.
     pub(super) fn queue_review(&self, entry: ReviewEntry) -> Result<Option<ReviewEntry>> {
         let key = metadata_key(&entry.runner, &entry.app_name);
         let before = review::update(&self.paths, |file| Ok(file.games.insert(key, entry)))?;
@@ -239,8 +227,6 @@ impl MetadataService {
         Ok(before)
     }
 
-    /// Takes `key` out of the queue; returns the entry it had. Writes only
-    /// when it was there.
     pub(super) fn unqueue(&self, key: &str) -> Result<Option<ReviewEntry>> {
         if !review::load(&self.paths).games.contains_key(key) {
             return Ok(None);
@@ -250,8 +236,6 @@ impl MetadataService {
         Ok(removed)
     }
 
-    /// Puts entries back as they were (`None`: none) where they still hold
-    /// what was written after (`after`). Returns how many changed.
     pub(super) fn restore_queue(&self, entries: &[(String, Option<ReviewEntry>, Option<ReviewEntry>)]) -> Result<usize> {
         if entries.is_empty() {
             return Ok(0);

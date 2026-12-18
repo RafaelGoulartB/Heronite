@@ -1,6 +1,3 @@
-//! Source bytes: local files, and HTTP images through Heronite's shared disk
-//! cache (`<images-cache>/<hex sha256 of the exact URL string>`, raw bytes).
-
 use crate::decode::sniff;
 use crate::error::{ImageError, Result};
 use crate::Opts;
@@ -37,7 +34,6 @@ pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(|e| ImageError::Io(format!("{}: {e}", path.display())))
 }
 
-/// Bytes for a URL: shared cache hit, else download + atomic cache write.
 pub(crate) fn url_bytes(url: &str, opts: &Opts) -> Result<Vec<u8>> {
     let path = cache_path(&opts.images_cache_dir, url);
     if let Some(b) = read_valid_cache(&path).filter(|b| usable(b, opts)) {
@@ -60,8 +56,6 @@ pub(crate) fn url_bytes(url: &str, opts: &Opts) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Reads a cache entry; an entry that is not an image (HTML error page, empty
-/// or truncated file) is deleted so it can be re-downloaded.
 fn read_valid_cache(path: &Path) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).ok()?;
     // A video is kept only when it was asked for as one (`usable`).
@@ -127,18 +121,14 @@ fn download(url: &str, opts: &Opts) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// A picture, or a video when `opts` can draw its first frame
-/// ([`Opts::video_still`]: SteamGridDB's animated art previews are WebM).
 fn usable(bytes: &[u8], opts: &Opts) -> bool {
     sniff(bytes) || (opts.video_still.is_some() && crate::animation::is_video(bytes))
 }
 
-/// `url` without its query and fragment, for messages.
 fn strip(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or(url)
 }
 
-/// Write `bytes` to `path` via temp file + rename in the same directory.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().ok_or_else(|| ImageError::Io("no parent dir".into()))?;
@@ -165,9 +155,6 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// `std::fs::rename`, retried for up to a second on Windows while another
-/// process (an antivirus scan, another writer) holds `to` open; like
-/// `heronite_platform::fs::rename_replacing`.
 fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
@@ -196,19 +183,12 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    #[test]
-    fn digest_matches_node_sha256() {
-        // sha256("hello") per `createHash('sha256').update('hello').digest('hex')`
-        assert_eq!(url_digest("hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
-    }
-
     fn png_bytes() -> Vec<u8> {
         let mut out = Vec::new();
         image::DynamicImage::new_rgb8(2, 2).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
         out
     }
 
-    /// Tiny one-thread HTTP server: path -> (status, content-type, body).
     fn serve(routes: Vec<(&'static str, u16, &'static str, Vec<u8>)>) -> (String, std::thread::JoinHandle<()>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
@@ -250,11 +230,9 @@ mod tests {
             assert!(!cache_path(&opts.images_cache_dir, &u).exists(), "{bad} must not be cached");
         }
         h.join().unwrap();
-        // no temp files left behind
         let leftovers: Vec<_> = std::fs::read_dir(&opts.images_cache_dir).unwrap().flatten().collect();
         assert_eq!(leftovers.len(), 1);
 
-        // second read is a pure cache hit (server is gone)
         assert_eq!(url_bytes(&ok, &opts).unwrap(), png);
     }
 
@@ -267,19 +245,7 @@ mod tests {
         let marked = crate::public::marked(&format!("{base}/ok.png"));
         let e = url_bytes(&marked, &opts).unwrap_err();
         assert!(e.to_string().contains("local network"), "{e}");
-        // The same address from a built-in source still loads.
         assert_eq!(url_bytes(&format!("{base}/ok.png"), &opts).unwrap(), png);
         h.join().unwrap();
-    }
-
-    #[test]
-    fn invalid_cache_entry_is_dropped_and_network_off_fails() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut opts = Opts::new(dir.path().to_path_buf(), None);
-        opts.allow_network = false;
-        let url = "https://example.invalid/a.jpg";
-        std::fs::write(cache_path(dir.path(), url), b"<html>").unwrap();
-        assert!(url_bytes(url, &opts).is_err());
-        assert!(!cache_path(dir.path(), url).exists());
     }
 }

@@ -11,19 +11,16 @@ use super::s;
 use crate::pathutil::{base_no_ext, dirname, join, unique};
 use crate::sysfiles::{resolve_configured_dir, HostEnv, Ini};
 
-/// The executable's folder.
 fn exe_dir(ctx: &EngineContext) -> Option<PathBuf> {
     ctx.executable.as_deref().map(|exe| PathBuf::from(dirname(exe)))
 }
 
-/// The executable's folder when it holds one of the portable-mode marker files.
 fn portable_dir(ctx: &EngineContext, markers: &[&str]) -> Option<PathBuf> {
     let exe = ctx.executable.as_deref()?;
     let dir = dirname(exe);
     markers.iter().any(|m| Path::new(&dir).join(m).exists()).then(|| PathBuf::from(dir))
 }
 
-/// Sorted full paths of the sub-folders of `root`.
 pub(super) fn child_dirs(root: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(root)
         .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false)).map(|e| s(&e.path())).collect())
@@ -32,8 +29,6 @@ pub(super) fn child_dirs(root: &Path) -> Vec<String> {
     v
 }
 
-/// PCSX2: `{Serial} ({CRC}).{NN}.p2s`, `{Serial} ({CRC}).resume.p2s` in
-/// inis/PCSX2.ini [Folders] Savestates. `-statefile <file>` boots and loads.
 pub(super) fn pcsx2_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<PathBuf> {
     if let Some(id) = &ctx.flatpak_id {
         return vec![env.flatpak_dir(id, "config", &["PCSX2"])];
@@ -46,10 +41,7 @@ pub(super) fn pcsx2_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<PathBuf
 }
 
 /// DuckStation: `{Serial}_{N}.sav`, `{Serial}_resume.sav` in settings.ini
-/// [Folders] SaveStates. Data root: $XDG_CONFIG_HOME/duckstation when that
-/// variable is set, otherwise ~/.local/share/duckstation; on Windows
-/// `%LOCALAPPDATA%\DuckStation` (older versions: `Documents\DuckStation`).
-/// `-statefile <file>` loads.
+/// [Folders] SaveStates.
 pub(super) fn duckstation_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<PathBuf> {
     if let Some(id) = &ctx.flatpak_id {
         return vec![env.flatpak_dir(id, "data", &["duckstation"])];
@@ -71,8 +63,6 @@ pub(super) fn duckstation_data_dirs(env: &HostEnv, ctx: &EngineContext) -> Vec<P
     .collect()
 }
 
-/// PPSSPP: `{DISC_ID}_{DISC_VERSION}_{slot}.ppst` (slot 0-based) with a `.jpg`
-/// next to it, in <memstick>/PSP/PPSSPP_STATE. `--state=<file>` loads after boot.
 pub(super) fn ppsspp_state_dir(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     let memstick = match &ctx.flatpak_id {
         Some(id) => env.flatpak_dir(id, "config", &["ppsspp"]),
@@ -82,8 +72,6 @@ pub(super) fn ppsspp_state_dir(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     memstick.join("PSP").join("PPSSPP_STATE")
 }
 
-/// PPSSPP on Windows: the `memstick` folder next to it (the zip build), the
-/// folder its installer wrote in `installed.txt`, else `Documents\PPSSPP`.
 fn ppsspp_windows_memstick(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     let dir = exe_dir(ctx);
     if let Some(memstick) = dir.as_ref().map(|d| d.join("memstick")).filter(|m| m.is_dir()) {
@@ -96,8 +84,6 @@ fn ppsspp_windows_memstick(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     }
 }
 
-/// Dolphin: `{GameID}.s{NN}` in <user>/StateSaves. `--save_state <file>` loads
-/// at boot.
 pub(super) fn dolphin_user_dir(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     if let Some(id) = &ctx.flatpak_id {
         return env.flatpak_dir(id, "data", &["dolphin-emu"]);
@@ -140,8 +126,6 @@ fn dolphin_windows_user_dir(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
 // `-e N` loads slot N at boot (normal slot files need RetroArch 1.21+); the
 // auto state needs `savestate_auto_load`, passed via --appendconfig.
 
-/// Where `retroarch.cfg` is: on Windows next to `retroarch.exe` (else
-/// `%APPDATA%\RetroArch`).
 pub(super) fn retroarch_config_dir(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     match &ctx.flatpak_id {
         Some(id) => env.flatpak_dir(id, "config", &["retroarch"]),
@@ -150,7 +134,6 @@ pub(super) fn retroarch_config_dir(env: &HostEnv, ctx: &EngineContext) -> PathBu
     }
 }
 
-/// `corename` from the libretro `.info` file of the game's core.
 pub(super) fn retroarch_core_name(env: &HostEnv, ctx: &EngineContext) -> Option<String> {
     let core = ctx.core_path.as_deref()?;
     let info_name = format!("{}.info", base_no_ext(core));
@@ -175,7 +158,6 @@ pub(super) fn retroarch_core_name(env: &HostEnv, ctx: &EngineContext) -> Option<
     None
 }
 
-/// Flatpak RetroArch cannot read the host /tmp; use the app's cache folder.
 pub(super) fn retroarch_append_config(env: &HostEnv, ctx: &EngineContext, auto_load: bool) -> Result<String> {
     let dir = match &ctx.flatpak_id {
         Some(id) => env.home.join(".var/app").join(id).join("cache"),
@@ -187,10 +169,6 @@ pub(super) fn retroarch_append_config(env: &HostEnv, ctx: &EngineContext, auto_l
     Ok(s(&file))
 }
 
-/// mGBA: `{rom}.ss{N}` next to the ROM or in [ports.qt] savestatePath. ss0 is
-/// the auto slot that mGBA-Qt loads on boot by default (`autoload`). States are
-/// PNG files with the emulator data embedded. `-t <file>` loads at boot. Its
-/// config is in `%APPDATA%\mGBA` on Windows, next to it when portable.
 pub(super) fn mgba_config_path(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     match &ctx.flatpak_id {
         Some(id) => env.flatpak_dir(id, "config", &["mgba", "config.ini"]),
@@ -200,8 +178,6 @@ pub(super) fn mgba_config_path(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
 }
 
 /// RPCS3: `<config>/savestates/{TITLE_ID}/{TITLE_ID}_*.SAVESTAT[.zst|.gz]`.
-/// `--savestate <file>` boots the state instead of the game. On Windows its
-/// config is its own folder.
 pub(super) fn rpcs3_states_root(env: &HostEnv, ctx: &EngineContext) -> PathBuf {
     match &ctx.flatpak_id {
         Some(id) => env.flatpak_dir(id, "config", &["rpcs3", "savestates"]),
@@ -222,21 +198,17 @@ mod tests {
         let user = |env: &HostEnv, ctx: &EngineContext| dolphin_windows_user_dir(env, ctx);
         let none = EngineContext::default();
         assert_eq!(user(&env, &none), env.appdata.join("Dolphin Emulator"));
-        // Documents of older versions, while it is there.
         fs::create_dir_all(env.documents.join("Dolphin Emulator")).unwrap();
         assert_eq!(user(&env, &none), env.documents.join("Dolphin Emulator"));
-        // The registry's folder comes before both, only while it exists.
         let custom = d.path().join("Games").join("Dolphin User");
         env.dolphin_registry_path = Some(custom.clone());
         assert_eq!(user(&env, &none), env.documents.join("Dolphin Emulator"));
         fs::create_dir_all(&custom).unwrap();
         assert_eq!(user(&env, &none), custom);
-        // A file is no folder.
         let file = d.path().join("file");
         fs::write(&file, "x").unwrap();
         env.dolphin_registry_path = Some(file);
         assert_eq!(user(&env, &none), env.documents.join("Dolphin Emulator"));
-        // A portable copy has its own `User`, whatever the registry says.
         env.dolphin_registry_path = Some(custom.clone());
         let portable = d.path().join("Dolphin-x64");
         fs::create_dir_all(&portable).unwrap();

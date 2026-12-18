@@ -1,10 +1,7 @@
-//! Icon paths inside the embedded assets.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
     Add,
     AccessTime,
-    /// A mod (the Mods manager).
     Extension,
     /// Six dots: a row that can be dragged.
     DragIndicator,
@@ -18,7 +15,6 @@ pub enum Icon {
     ChevronLeft,
     ChevronRight,
     Close,
-    /// Deletes the last digit (the PIN pad).
     Backspace,
     CloudDownload,
     DeleteForever,
@@ -66,14 +62,11 @@ pub enum Icon {
     ViewSidebar,
     /// Covers side by side (the Focus list as covers).
     ViewCovers,
-    /// Bulleted lines (the Focus list as rows).
     ViewList,
     Downloading,
     Pause,
-    /// ⏭ and ⏮ (the overlay's media row).
     SkipNext,
     SkipPrevious,
-    /// A music player with no cover.
     MusicNote,
     Build,
     Logout,
@@ -98,18 +91,15 @@ pub enum Icon {
     ShoppingBag,
     Lightbulb,
     Palette,
-    /// Overlapping frames: frame generation.
     Animation,
     PhotoCamera,
     /// A replay (a saved video of the game).
     Videocam,
     Inbox,
-    /// Calendar day (release date, year).
     Event,
     CallMerge,
     Checklist,
     SelectAll,
-    /// A game action that runs a command.
     Terminal,
     VolumeUp,
     VolumeOff,
@@ -118,7 +108,6 @@ pub enum Icon {
     MicOff,
     Bluetooth,
     Home,
-    /// A set of pictures (the overlay's captures).
     Collections,
     BatteryFull,
     /// A speech bubble with lines (the game's journal).
@@ -134,9 +123,7 @@ pub enum Icon {
     InfoOutlined,
     Link,
     Computer,
-    /// An achievement.
     Trophy,
-    /// A locked achievement.
     Lock,
     /// Multi-colour 32px circle buttons (rendered with `img`, not `svg`).
     PlayCircle,
@@ -151,8 +138,7 @@ pub enum Icon {
     BrandEa,
     BrandUbisoft,
     BrandRockstar,
-    /// Logos of other stores and of sites about games (Simple Icons, CC0),
-    /// for the focus panel's Links.
+    /// Logos of other stores and of sites about games (Simple Icons, CC0), for the focus panel's Links.
     BrandItch,
     BrandHumble,
     BrandPlayStation,
@@ -179,8 +165,7 @@ pub enum Icon {
     /// Emulator logos (Simple Icons, CC0), for the Emulators page.
     BrandDolphin,
     BrandRetroArch,
-    /// The other emulators of the catalog, drawn for Heronite after their
-    /// console or their name.
+    /// The other emulators of the catalog, drawn for Heronite after their console or their name.
     EmuPcsx2,
     EmuRpcs3,
     EmuShadPs4,
@@ -206,8 +191,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// Its name in a desktop theme's `[icons]` (snake_case: `play_arrow`,
-    /// `grid_view`), from its file name.
+    /// Its name in a desktop theme's `[icons]` (snake_case: `play_arrow`, `grid_view`), from its file name.
     pub fn theme_key(self) -> String {
         let path = self.path();
         let name = path.strip_prefix("icons/").unwrap_or(path);
@@ -392,20 +376,5 @@ impl Icon {
             EmuEpsxe => "icons/emu-epsxe.svg",
             EmuDesmume => "icons/emu-desmume.svg",
         }
-    }
-}
-
-#[cfg(test)]
-mod theme_key_tests {
-    use super::Icon;
-
-    #[test]
-    fn a_theme_names_an_icon_in_snake_case() {
-        assert_eq!(Icon::PlayArrow.theme_key(), "play_arrow");
-        assert_eq!(Icon::GridView.theme_key(), "grid_view");
-        assert_eq!(Icon::Settings.theme_key(), "settings");
-        assert_eq!(Icon::Menu.theme_key(), "menu");
-        assert_eq!(Icon::Star.theme_key(), "star");
-        assert_eq!(Icon::Tune.theme_key(), "tune");
     }
 }

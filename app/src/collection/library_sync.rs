@@ -1,6 +1,3 @@
-//! The Collection's side of the library sync (`services::sync`): it reads
-//! the library again when a sync brought changes from another PC.
-
 use gpui_kit::*;
 
 use super::CollectionView;

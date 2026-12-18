@@ -1,9 +1,3 @@
-//! Shelves: the focused game large over its art (name or logo, facts,
-//! overview) with the theme's shelves of covers below. ← → move along a
-//! shelf, LT / RT a page along it, ↑ ↓ between shelves (the focused one
-//! rises to the top). A shelf the theme's limit cut ends with a "View all"
-//! tile that opens the Library on the same games.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{FactStyle, Size3, TabSpec};
@@ -26,8 +20,6 @@ const GAP: f32 = 18.;
 const SIDE: f32 = 46.;
 /// Room around a row of covers for the lifted one and its ring.
 const PAD: f32 = 10.;
-/// How far the focused game's text slides in from the side the focus came
-/// from (design px, across / down).
 const SLIDE: (f32, f32) = (18., 12.);
 
 /// Height of the game shown on top, design px.
@@ -39,11 +31,6 @@ fn hero_height(size: Size3) -> f32 {
     }
 }
 
-/// A soft shade with no edges behind the focused game's text (a blurred
-/// shadow of the background colour), so it reads over bright art without
-/// darkening the rest of the picture. A shadow is not drawn inside its
-/// element: the element is a line with no height and the shadow spreads
-/// from it.
 fn text_shade(hero_h: f32) -> Div {
     let mut c = theme::console_bg();
     c.a = if kit::light() { 0.6 } else { 0.62 };
@@ -57,8 +44,6 @@ fn text_shade(hero_h: f32) -> Div {
     }])
 }
 
-/// The tile at the end of a cut shelf: "View all" and how many games it has
-/// ("More" for the surface an extension shelf offers).
 pub(super) fn more_tile(id: impl Into<ElementId>, focused: bool, shelf: &Shelf, w: f32, h: f32) -> Div {
     let radius = u(look::tile_radius());
     let (disc, mark) = if focused {
@@ -91,8 +76,6 @@ pub(super) fn more_tile(id: impl Into<ElementId>, focused: bool, shelf: &Shelf, 
     div().flex_none().relative().w(u(w)).h(u(h)).child(focus_frame(id, focused, w, h, face))
 }
 
-/// What the top shows while a "View all" tile has the focus: the shelf's
-/// name and size, and what A does.
 fn shelf_summary(shelf: &Shelf, si: usize, how: HeroMotion) -> AnyElement {
     let block = div()
         .relative()

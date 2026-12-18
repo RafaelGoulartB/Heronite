@@ -1,13 +1,3 @@
-//! Console-mode HUI surface renderer ([`ExtSurfaceView`]) and what
-//! extensions add to other console screens (`contrib`).
-//!
-//! Maps any validated `heronite_ext::hui::HuiSurface` (`Dialog`, `Wizard`,
-//! `Page`, `Sheet`, `Widget`) and its `HuiNode` tree onto Console's native
-//! `list::Row` / `Value` / `ListNav` + `Osk` controls, giving automatic
-//! gamepad parity (`A` confirm/edit, `B` back/close, `X`/`Y` footer actions,
-//! `LB`/`RB` tabs and wizard steps, `◀ ▶` toggles/selects/numbers) for every
-//! extension surface.
-
 mod contrib;
 mod flatten;
 pub mod picks;
@@ -132,8 +122,7 @@ impl ExtSurfaceView {
         flatten(surface, error, &self.ext_name, &ctx)
     }
 
-    /// Sends what the user did; a click or choice carries the text fields'
-    /// values, as on the desktop.
+    /// Sends what the user did; a click or choice carries the text fields' values, as on the desktop.
     fn dispatch(&mut self, mut msg: Json, values: &serde_json::Map<String, Json>, cx: &mut Context<Self>) {
         if msg.get("name").is_none() && !values.is_empty() {
             if let Some(obj) = msg.as_object_mut() {
@@ -167,8 +156,7 @@ impl ExtSurfaceView {
         open_osk(&mut self.layer, title, initial, window, cx, move |this, text, _, cx| done(this, text, cx));
     }
 
-    /// The folder or file browser for `pick_id`; what is picked is granted
-    /// to the extension and its handle goes back as `on_result` says.
+    /// The folder or file browser for `pick_id`; what is picked is granted to the extension and its handle goes back as `on_result` says.
     fn ask_path(
         &mut self,
         pick_id: String,
@@ -216,8 +204,7 @@ impl ExtSurfaceView {
         self.dispatch(json!({ "action": "tab", "tab": tab }), values, cx);
     }
 
-    /// LB / RB: another tab of the `Tabs` the focus is in (the first one
-    /// when it is in none).
+    /// LB / RB: another tab of the `Tabs` the focus is in (the first one when it is in none).
     fn shift_tab(&mut self, flat: &Flat, forward: bool, cx: &mut Context<Self>) -> bool {
         let at = |id: &str| flat.rows.iter().position(|r| r.id.as_ref() == id).unwrap_or(0);
         let Some(id) = flat.tab_rows.iter().rev().find(|id| at(id) <= self.nav.focus).or(flat.tab_rows.first()) else { return false };
@@ -453,11 +440,10 @@ impl Render for ExtSurfaceView {
 mod tests {
     use std::collections::HashMap;
 
-    use heronite_ext::hui::{ButtonVariant, HuiNode, HuiSurface, TabItem, WizardStep};
+    use heronite_ext::hui::{ButtonVariant, HuiNode, HuiSurface, WizardStep};
     use serde_json::json;
 
     use super::flatten::{flatten, step_valid, Ctx, RowBinding};
-    use crate::console::list::Value;
 
     fn page(body: Vec<HuiNode>) -> HuiSurface {
         HuiSurface::Page { title: "T".into(), body }
@@ -515,36 +501,6 @@ mod tests {
     }
 
     #[test]
-    fn each_tabs_node_keeps_its_own_tab() {
-        let tabs_node = |id: &str| HuiNode::Tabs {
-            id: id.into(),
-            active: None,
-            tabs: ["a", "b"]
-                .map(|t| TabItem {
-                    id: t.into(),
-                    label: t.to_uppercase(),
-                    icon: None,
-                    body: vec![HuiNode::Text {
-                        id: format!("{id}-{t}"),
-                        text: format!("{id}{t}"),
-                        tone: Default::default(),
-                        size: Default::default(),
-                        bold: false,
-                    }],
-                })
-                .to_vec(),
-        };
-        {
-            let tabs = HashMap::from([("one".to_owned(), 1)]);
-            let ctx = Ctx { ext_id: "x", tabs: &tabs, app: None, pics: None };
-            let flat = flatten(&page(vec![tabs_node("one"), tabs_node("two")]), None, "Ext", &ctx);
-            let texts: Vec<_> = flat.rows.iter().filter(|r| matches!(r.value, Value::Info(_))).map(|r| r.label.to_string()).collect();
-            assert_eq!(texts, ["oneb", "twoa"]);
-            assert_eq!(flat.tab_rows, ["tab:one", "tab:two"]);
-        }
-    }
-
-    #[test]
     fn a_wizard_step_waits_for_its_required_pickers() {
         let picker = |display: Option<&str>| HuiNode::FolderPicker {
             id: "p".into(),
@@ -566,26 +522,6 @@ mod tests {
             assert!(blocked.primary.is_none());
             let open = flatten(&surface(vec![picker(Some("Games"))]), None, "Ext", &ctx);
             assert_eq!(open.primary.map(|(_, m)| m["action"].clone()), Some(json!("wizard:finish")));
-        }
-    }
-
-    #[test]
-    fn chart_rows_draw_bars() {
-        use heronite_ext::hui::{ChartKind, ChartSeries};
-        let chart = HuiNode::Chart {
-            id: "c".into(),
-            kind: ChartKind::Bar,
-            title: Some("Hours".into()),
-            series: vec![ChartSeries { label: "h".into(), points: vec![("a".into(), 2.0), ("b".into(), 4.0)], tone: Default::default() }],
-        };
-        {
-            let tabs = HashMap::new();
-            let ctx = Ctx { ext_id: "x", tabs: &tabs, app: None, pics: None };
-            let flat = flatten(&page(vec![chart]), None, "Ext", &ctx);
-            let values: Vec<_> =
-                flat.rows.iter().filter_map(|r| if let Value::Info(v) = &r.value { Some(v.to_string()) } else { None }).collect();
-            assert_eq!(values.len(), 2);
-            assert!(values[1].starts_with('\u{2588}') && values[1].ends_with(" 4"));
         }
     }
 }

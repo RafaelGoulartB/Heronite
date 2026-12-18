@@ -1,9 +1,3 @@
-//! Benchmark on real Heronite covers (read-only use of the Heroic image cache).
-//!
-//! cargo run --release -p heronite-images --example bench -- [cache_dir] [N] [--tw 250 --th 375] [--keep] [--threads 3]
-//!
-//! Each phase resets the kernel's peak-RSS counter first, so "peak" is the
-//! high-water mark of that phase alone (baseline RSS is printed too).
 use heronite_images::*;
 use std::io::Cursor;
 use std::path::PathBuf;

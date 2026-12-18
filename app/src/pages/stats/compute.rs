@@ -1,11 +1,4 @@
-//! Everything a period shows, computed off the UI thread. Changing the
-//! period, the tab or the album's game starts a [`Job`]; the page keeps
-//! showing what it has until the [`Snapshot`] is back (a few milliseconds,
-//! more for all time on a big library), so the UI never waits on numbers.
-//!
-//! The render code only reads what is here. Anything that grows with the
-//! library (games, sessions, screenshots) is worked out once per period, not
-//! once per frame: the page renders again on every scroll and mouse move.
+//! Everything a period shows, computed off the UI thread.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,53 +14,37 @@ use super::facts::GameFacts;
 use super::viewer::Photo;
 use super::Shot;
 
-/// Numbers of the period that need the library (not only the sessions).
 #[derive(Default)]
 pub(super) struct Derived {
-    /// Time per genre (a game's time split over its first three genres).
     pub genres: Vec<(String, f64)>,
-    /// Time per store ("Steam", "Epic", "Emulator", "Local"...).
     pub sources: Vec<(&'static str, f64)>,
-    /// Games played in the period that are Beaten or Completed, most played first.
     pub beaten: Vec<usize>,
-    /// Screenshots taken in the period, per game (most first).
     pub shots: Vec<(usize, Vec<Shot>)>,
     pub shots_total: usize,
 }
 
-/// What a month card shows besides the numbers of [`Stats`].
 #[derive(Default)]
 pub(super) struct MonthExtra {
-    /// Games beaten in the month.
     pub beaten: Vec<usize>,
-    /// Up to two screenshots of the month's top games (any game if none).
     pub shots: Vec<(usize, PathBuf)>,
 }
 
-/// A period at a glance: its time and its games, most played first.
 pub(super) struct Glance {
     pub period: Period,
     pub secs: f64,
-    /// The five most played.
     pub top: Vec<usize>,
     pub games: usize,
 }
 
-/// The Discoveries' look back: the same span a year before, this month a
-/// year ago, the screenshots of that week and where the history began.
 #[derive(Default)]
 pub(super) struct Memories {
     pub year_ago: Option<Glance>,
     pub month_ago: Option<Glance>,
     pub week_shots: Vec<Photo>,
-    /// First day of the history and the game played most that month.
     pub first: Option<(NaiveDate, Option<usize>)>,
-    /// All-time time, sessions and games.
     pub all: (f64, usize, usize),
 }
 
-/// The inputs of a period, cheap to clone (shared data) and sent to a
-/// background thread.
 pub(super) struct Job {
     pub history: Arc<History>,
     pub lib: Option<Arc<Library>>,
@@ -83,11 +60,9 @@ pub(super) struct Snapshot {
     pub insights: Arc<Vec<Insight>>,
     pub milestones: Arc<Vec<Milestone>>,
     pub journeys: Arc<Journeys>,
-    /// Year of the review button, its total and its top three games.
     pub year_summary: Option<(i32, f64, Vec<usize>)>,
     pub derived: Arc<Derived>,
     pub album: Option<Arc<AlbumView>>,
-    /// One per bucket of [`Stats::buckets`].
     pub months: Arc<Vec<MonthExtra>>,
     pub memories: Arc<Memories>,
 }
@@ -136,9 +111,9 @@ pub(super) fn derive(st: &Stats, lib: &Library, shots: Option<&HashMap<usize, Ve
     let mut beaten = Vec::new();
     for g in &st.games {
         let Some(game) = lib.games.get(g.game) else { continue };
-        let names: Vec<&String> = game.details.genres.iter().take(3).collect();
+        let names: Vec<&str> = game.genres().into_iter().take(3).collect();
         for name in &names {
-            *genres.entry((*name).clone()).or_default() += g.secs / names.len() as f64;
+            *genres.entry((*name).to_owned()).or_default() += g.secs / names.len() as f64;
         }
         *sources.entry(game.source_label).or_default() += g.secs;
         let slug = slug_of.get(game.status_id.as_str()).copied().unwrap_or(game.status_id.as_str());

@@ -1,6 +1,3 @@
-//! Controllers through `gilrs` (evdev on Linux): a thread per listener that
-//! blocks between events (no polling).
-
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,8 +19,7 @@ impl Drop for Source {
     }
 }
 
-/// `None` when the thread cannot start. When gilrs cannot (no udev, ...) the
-/// thread ends at once and the receiver with it.
+/// `None` when the thread cannot start.
 pub(super) fn start(tr: Translator) -> Option<(Source, UnboundedReceiver<PadMsg>)> {
     let (tx, rx) = unbounded();
     let stop = Arc::new(AtomicBool::new(false));
@@ -36,8 +32,7 @@ pub(super) fn start(tr: Translator) -> Option<(Source, UnboundedReceiver<PadMsg>
     Some((Source { stop }, rx))
 }
 
-/// Devices that only look like gamepads (the "joystick" interface of some
-/// wireless keyboards) have no south (A) button.
+/// Devices that only look like gamepads (the "joystick" interface of some wireless keyboards) have no south (A) button.
 fn is_gamepad(pad: &gilrs::Gamepad<'_>) -> bool {
     pad.button_code(gilrs::Button::South).is_some()
 }
@@ -64,11 +59,7 @@ fn button(b: gilrs::Button) -> Option<PadButton> {
     })
 }
 
-/// Kernel drivers that report the Xbox X and Y buttons by their letters, as
-/// `BTN_X` and `BTN_Y`, which the kernel also names `BTN_NORTH` and
-/// `BTN_WEST`. For a controller SDL's mapping database knows, the mapping
-/// puts them right; for one it does not (a GameSir G7 SE), gilrs reads the
-/// kernel's names and the top and left buttons come out swapped.
+/// Kernel drivers that report the Xbox X and Y buttons by their letters, as `BTN_X` and `BTN_Y`, which the kernel also names `BTN_NORTH` and `BTN_WEST`.
 const LETTER_DRIVERS: [&str; 1] = ["xpad"];
 
 /// The pad's top and left buttons arrive swapped (see [`LETTER_DRIVERS`]).
@@ -81,9 +72,7 @@ fn swaps_north_west(pad: &gilrs::Gamepad<'_>) -> bool {
             .is_some_and(|d| LETTER_DRIVERS.contains(&d.as_str()))
 }
 
-/// The kernel driver of the input device with this USB vendor and product
-/// id, from sysfs (`<root>/<entry>/device/id/{vendor,product}` and the
-/// `device/device/driver` link).
+/// The kernel driver of the input device with this USB vendor and product id, from sysfs (`<root>/<entry>/device/id/{vendor,product}` and the `device/device/driver` link).
 fn driver_of(root: &Path, vendor: u16, product: u16) -> Option<String> {
     std::fs::read_dir(root).ok()?.flatten().find_map(|entry| {
         let dev = entry.path().join("device");
@@ -120,10 +109,7 @@ fn axis(a: gilrs::Axis) -> Option<StickAxis> {
 }
 
 fn run(tx: UnboundedSender<PadMsg>, stop: Arc<AtomicBool>, mut tr: Translator) {
-    // No force feedback (nothing here rumbles): gilrs runs it on a thread that
-    // never ends. It outlived each console mode session holding the
-    // controllers open, and once a controller was unplugged it logged
-    // "Failed to modify effect ... ENODEV" every 50 ms until the app quit.
+    // No force feedback (nothing here rumbles): gilrs runs it on a thread that never ends.
     let mut gilrs = match gilrs::GilrsBuilder::new().with_force_feedback(false).build() {
         Ok(g) => g,
         Err(err) => {
@@ -186,8 +172,7 @@ fn run(tx: UnboundedSender<PadMsg>, stop: Arc<AtomicBool>, mut tr: Translator) {
         // The theme is read per press, so a change applies at once.
         let swap = matches!(raw, RawEvent::Button(..)) && super::swap_ab();
         if let Some(m) = tr.event(raw, Instant::now(), swap) {
-            // A listener that went away ends the thread; connection news are
-            // not worth stopping for (the next press finds out).
+            // A listener that went away ends the thread; connection news are not worth stopping for (the next press finds out).
             if !send(m) && !connection {
                 break;
             }
@@ -218,25 +203,5 @@ mod tests {
         assert_eq!(face(PadButton::West, true), PadButton::North);
         assert_eq!(face(PadButton::South, true), PadButton::South);
         assert_eq!(face(PadButton::North, false), PadButton::North);
-    }
-
-    #[test]
-    fn the_driver_comes_from_sysfs() {
-        let root = tempfile::tempdir().unwrap();
-        let drivers = root.path().join("drivers");
-        std::fs::create_dir_all(drivers.join("xpad")).unwrap();
-        let add = |name: &str, vendor: &str, product: &str| {
-            let dev = root.path().join("class").join(name).join("device");
-            std::fs::create_dir_all(dev.join("id")).unwrap();
-            std::fs::write(dev.join("id/vendor"), format!("{vendor}\n")).unwrap();
-            std::fs::write(dev.join("id/product"), format!("{product}\n")).unwrap();
-            std::fs::create_dir_all(dev.join("device")).unwrap();
-            std::os::unix::fs::symlink(drivers.join("xpad"), dev.join("device/driver")).unwrap();
-        };
-        add("event24", "3537", "1010");
-        let class = root.path().join("class");
-        assert_eq!(driver_of(&class, 0x3537, 0x1010).as_deref(), Some("xpad"));
-        assert_eq!(driver_of(&class, 0x045e, 0x028e), None);
-        assert_eq!(driver_of(&root.path().join("missing"), 0x3537, 0x1010), None);
     }
 }

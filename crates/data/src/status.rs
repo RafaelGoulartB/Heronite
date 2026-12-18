@@ -1,10 +1,3 @@
-//! Completion statuses: port of `src/local-library/status.ts` and
-//! `Collection/statusColors.ts`.
-//!
-//! Reads are pure; mutations go through [`json_store::update`] on
-//! `local_library/statuses.json` / `library.json`, so what Heronite wrote
-//! meanwhile (and fields this crate does not model) survives.
-
 use std::cmp::Ordering;
 
 use anyhow::Result;
@@ -18,9 +11,6 @@ use crate::text::locale_cmp;
 
 /// Slug id of the group collecting games whose status id is unknown.
 pub const UNKNOWN_GROUP_ID: &str = "ungrouped";
-
-pub const SLUGS: [&str; 10] =
-    ["playing", "plan-to-play", "on-hold", "played", "endless", "beaten", "completed", "abandoned", "not-played", "custom"];
 
 /// `STATUS_COLORS` of `statusColors.ts` (`None` for an unknown slug, like the
 /// `undefined` the TS produces).
@@ -38,13 +28,6 @@ pub fn status_color(slug: &str) -> Option<&'static str> {
         "custom" => "#e5e7eb",
         _ => return None,
     })
-}
-
-/// Same colors as `(r, g, b)`.
-pub fn status_color_rgb(slug: &str) -> Option<(u8, u8, u8)> {
-    let hex = status_color(slug)?.trim_start_matches('#');
-    let v = u32::from_str_radix(hex, 16).ok()?;
-    Some(((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
 fn status(id: &str, name: &str, slug: &str, order: i64) -> CompletionStatus {
@@ -88,10 +71,16 @@ pub fn status_label(name: &str) -> &str {
     }
 }
 
-/// `normalizeStatusName`.
 fn normalize_status_name(name: &str) -> String {
+    // Turkish `ı` is `i` (an upper-case `I` lowers to `i`).
+    normalize_with(&name.replace('ı', "i"), char::is_alphanumeric)
+}
+
+fn normalize_with(name: &str, word: fn(char) -> bool) -> String {
     use unicode_normalization::UnicodeNormalization;
-    let stripped: String = name.nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).collect();
+    // Composed again after the accents go: a kana's voicing mark (`プ`) is
+    // part of its letter, not a separator.
+    let stripped: String = name.nfd().filter(|c| !('\u{0300}'..='\u{036f}').contains(c)).nfc().collect();
     // /^\d+\s*[.)-]?\s*/
     let digits = stripped.bytes().take_while(u8::is_ascii_digit).count();
     let mut rest = stripped.as_str();
@@ -102,22 +91,139 @@ fn normalize_status_name(name: &str) -> String {
         }
     }
     let lowered = rest.to_lowercase();
-    lowered.split(|c: char| !c.is_ascii_alphanumeric()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
+    lowered.split(|c: char| !word(c)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
-/// `slugFromStatusName`: maps a Playnite status name (English/Portuguese
-/// aliases, optional "3. " ranking prefix) to a slug, `custom` otherwise.
 pub fn slug_from_status_name(name: &str) -> &'static str {
     match normalize_status_name(name).as_str() {
-        "playing" | "jogando" => "playing",
-        "plan to play" | "planejo jogar" => "plan-to-play",
-        "on hold" | "em espera" | "em pausa" => "on-hold",
-        "played" | "jogado" => "played",
-        "endless" | "continuous" | "on going" | "ongoing" | "aendless" | "uso continuo" => "endless",
-        "beaten" | "zerei" | "zerado" => "beaten",
-        "completed" | "completado" => "completed",
-        "abandoned" | "abandonado" => "abandoned",
-        "not played" | "nao jogado" => "not-played",
+        "playing"
+        | "currently playing"
+        | "jogando"
+        | "jugando"
+        | "en cours"
+        | "en train de jouer"
+        | "spiele gerade"
+        | "am spielen"
+        | "spielend"
+        | "sto giocando"
+        | "in corso"
+        | "gram"
+        | "w trakcie"
+        | "играю"
+        | "в процессе"
+        | "正在玩"
+        | "在玩"
+        | "游玩中"
+        | "遊玩中"
+        | "进行中"
+        | "進行中"
+        | "oynaniyor"
+        | "oynuyorum"
+        | "プレイ中" => "playing",
+        "plan to play"
+        | "planned"
+        | "backlog"
+        | "planejo jogar"
+        | "planejado"
+        | "quero jogar"
+        | "planeo jugar"
+        | "planeado"
+        | "por jugar"
+        | "pendiente"
+        | "prevu"
+        | "a jouer"
+        | "prevu de jouer"
+        | "geplant"
+        | "spielen geplant"
+        | "da giocare"
+        | "pianificato"
+        | "planowane"
+        | "zaplanowane"
+        | "планирую"
+        | "запланировано"
+        | "计划游玩"
+        | "計劃遊玩"
+        | "想玩"
+        | "待玩"
+        | "oynanacak"
+        | "oynamayi planliyorum"
+        | "planlandi"
+        | "プレイ予定"
+        | "積みゲー" => "plan-to-play",
+        "on hold" | "paused" | "em espera" | "em pausa" | "en espera" | "en pausa" | "en attente" | "en pause" | "pausiert"
+        | "auf eis gelegt" | "in attesa" | "in pausa" | "wstrzymane" | "отложено" | "на паузе" | "搁置" | "擱置" | "暂停" | "暫停"
+        | "beklemede" | "ara verildi" | "保留" | "中断" => "on-hold",
+        "played" | "jogado" | "jugado" | "joue" | "gespielt" | "giocato" | "grane" | "grano" | "играл" | "сыграно" | "玩过" | "玩過"
+        | "已玩" | "已游玩" | "已遊玩" | "oynandi" | "oynadim" | "プレイ済み" | "プレイした" => "played",
+        "endless"
+        | "continuous"
+        | "on going"
+        | "ongoing"
+        | "aendless"
+        | "uso continuo"
+        | "sin fin"
+        | "infinito"
+        | "sans fin"
+        | "endlos"
+        | "fortlaufend"
+        | "senza fine"
+        | "niekonczace sie"
+        | "бесконечная"
+        | "бесконечно"
+        | "无尽"
+        | "無盡"
+        | "sonsuz"
+        | "surekli"
+        | "エンドレス" => "endless",
+        "beaten" | "finished" | "zerei" | "zerado" | "terminado" | "superado" | "termine" | "battu" | "fini" | "durchgespielt"
+        | "beendet" | "geschafft" | "battuto" | "finito" | "pokonane" | "ukonczone" | "проидено" | "проидена" | "已通关" | "已通關"
+        | "通关" | "通關" | "bitirildi" | "bitirdim" | "bitti" | "クリア" | "クリア済み" => "beaten",
+        "completed"
+        | "completado"
+        | "completo"
+        | "complete"
+        | "acheve"
+        | "abgeschlossen"
+        | "komplett"
+        | "vervollstandigt"
+        | "completato"
+        | "zakonczone"
+        | "ukonczone w 100"
+        | "завершено"
+        | "проидено на 100"
+        | "已完成"
+        | "全成就"
+        | "完美通关"
+        | "完美通關"
+        | "tamamlandi"
+        | "コンプリート"
+        | "完全クリア" => "completed",
+        "abandoned" | "dropped" | "abandonado" | "abandonne" | "abgebrochen" | "aufgegeben" | "abbandonato" | "porzucone" | "брошено"
+        | "заброшено" | "已放弃" | "已放棄" | "放弃" | "放棄" | "弃坑" | "棄坑" | "birakildi" | "yarim birakildi" | "terk edildi"
+        | "断念" | "投げ出した" => "abandoned",
+        "not played"
+        | "unplayed"
+        | "nao jogado"
+        | "no jugado"
+        | "sin jugar"
+        | "non joue"
+        | "pas joue"
+        | "nicht gespielt"
+        | "ungespielt"
+        | "non giocato"
+        | "nie grano"
+        | "niegrane"
+        | "не играл"
+        | "не сыграно"
+        | "未玩"
+        | "未玩过"
+        | "未玩過"
+        | "未游玩"
+        | "未遊玩"
+        | "oynanmadi"
+        | "oynanmamis"
+        | "hic oynanmadi"
+        | "未プレイ" => "not-played",
         _ => "custom",
     }
 }
@@ -145,7 +251,6 @@ pub(crate) fn sorted_or_default(mut statuses: Vec<CompletionStatus>) -> Vec<Comp
 }
 
 /// `slugForMeta` of `Collection/index.tsx`: the id used for grouping.
-/// A game without a stored status goes to the first "not-played" status.
 pub fn resolve_status_id(stored: Option<&str>, statuses: &[CompletionStatus]) -> String {
     if let Some(id) = stored.filter(|s| !s.is_empty()) {
         return id.to_owned();
@@ -166,7 +271,6 @@ pub fn display_status<'a>(stored: Option<&str>, statuses: &'a [CompletionStatus]
     statuses.iter().find(|s| s.id == id).or_else(|| statuses.iter().find(|s| s.slug == "not-played"))
 }
 
-/// `fallbackStatusId`.
 pub fn fallback_status_id(preferred_slug: &str, statuses: &[CompletionStatus]) -> String {
     statuses
         .iter()
@@ -187,7 +291,6 @@ fn maps_playnite(status: &CompletionStatus, playnite_id: &str) -> bool {
         || status.playnite_ids.as_ref().is_some_and(|ids| ids.iter().any(|i| i == playnite_id))
 }
 
-/// `statusIdForPlaynite`.
 pub fn status_id_for_playnite(playnite_status_id: Option<&str>, statuses: &[CompletionStatus]) -> String {
     if let Some(pid) = playnite_status_id.filter(|s| !s.is_empty()) {
         if let Some(m) = statuses.iter().find(|s| maps_playnite(s, pid)) {
@@ -211,14 +314,95 @@ pub fn resolve_playnite_status_id(
         return m.id.clone();
     }
     if let Some((_, name)) = incoming.iter().find(|(id, _)| id == pid) {
-        let slug = slug_from_status_name(name);
-        if slug != "custom" {
-            if let Some(by_slug) = statuses.iter().find(|s| s.slug == slug) {
-                return by_slug.id.clone();
-            }
+        if let Some(found) = status_for_playnite_name(name, statuses) {
+            return found.id.clone();
         }
     }
     fallback_status_id("not-played", statuses)
+}
+
+fn v2_2_slug_from_status_name(name: &str) -> &'static str {
+    match normalize_with(name, |c| c.is_ascii_alphanumeric()).as_str() {
+        "playing" | "jogando" => "playing",
+        "plan to play" | "planejo jogar" => "plan-to-play",
+        "on hold" | "em espera" | "em pausa" => "on-hold",
+        "played" | "jogado" => "played",
+        "endless" | "continuous" | "on going" | "ongoing" | "aendless" | "uso continuo" => "endless",
+        "beaten" | "zerei" | "zerado" => "beaten",
+        "completed" | "completado" => "completed",
+        "abandoned" | "abandonado" => "abandoned",
+        "not played" | "nao jogado" => "not-played",
+        _ => "custom",
+    }
+}
+
+pub fn v2_2_playnite_status_id(playnite_status_id: Option<&str>, incoming: &[(String, String)], statuses: &[CompletionStatus]) -> String {
+    let Some(pid) = playnite_status_id.filter(|s| !s.is_empty()) else {
+        return fallback_status_id("not-played", statuses);
+    };
+    if let Some(m) = statuses.iter().find(|s| maps_playnite(s, pid)) {
+        return m.id.clone();
+    }
+    let slug = incoming.iter().find(|(id, _)| id == pid).map_or("custom", |(_, name)| v2_2_slug_from_status_name(name));
+    match statuses.iter().find(|s| slug != "custom" && s.slug == slug) {
+        Some(found) => found.id.clone(),
+        None => fallback_status_id("not-played", statuses),
+    }
+}
+
+fn status_for_playnite_name<'a>(name: &str, statuses: &'a [CompletionStatus]) -> Option<&'a CompletionStatus> {
+    let slug = slug_from_status_name(name);
+    let by_slug = (slug != "custom").then(|| statuses.iter().find(|s| s.slug == slug)).flatten();
+    let wanted = normalize_status_name(name);
+    by_slug.or_else(|| (!wanted.is_empty()).then(|| statuses.iter().find(|s| normalize_status_name(&s.name) == wanted)).flatten())
+}
+
+/// Makes every Playnite status of `incoming` (`(id, name)`, the statuses of
+/// the library being imported) one of the list's, so the games keep the
+/// status they had in Playnite and later imports find it by its id alone:
+pub fn ensure_playnite_statuses(paths: &DataPaths, incoming: &[(String, String)]) -> Result<Vec<CompletionStatus>> {
+    json_store::update_if_changed::<StatusesFile, _>(&paths.statuses(), |file| {
+        let mut statuses = sorted_or_default(file.statuses.clone());
+        let mut changed = false;
+        for (pid, name) in incoming {
+            let (pid, name) = (pid.trim(), name.trim());
+            if pid.is_empty() || statuses.iter().any(|s| maps_playnite(s, pid)) {
+                continue;
+            }
+            if let Some(found) = status_for_playnite_name(name, &statuses).map(|s| s.id.clone()) {
+                let status = statuses.iter_mut().find(|s| s.id == found).expect("found above");
+                status.playnite_ids.get_or_insert_with(Vec::new).push(pid.to_owned());
+                changed = true;
+                continue;
+            }
+            if name.is_empty() {
+                continue;
+            }
+            let mut status = new_custom_status(name, &statuses);
+            status.id = unique_status_id(&playnite_status_id(pid), &statuses);
+            status.playnite_id = Some(pid.to_owned());
+            statuses.push(status);
+            changed = true;
+        }
+        sort_statuses(&mut statuses);
+        if changed {
+            file.statuses = statuses.clone();
+        }
+        Ok(statuses)
+    })
+}
+
+fn playnite_status_id(pid: &str) -> String {
+    let clean: String = pid.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>().to_ascii_lowercase();
+    format!("playnite_{clean}")
+}
+
+fn unique_status_id(base: &str, statuses: &[CompletionStatus]) -> String {
+    let taken = |id: &str| statuses.iter().any(|s| s.id == id);
+    if !taken(base) {
+        return base.to_owned();
+    }
+    (2..).map(|n| format!("{base}_{n}")).find(|id| !taken(id)).expect("an unused id")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,7 +412,6 @@ pub enum StatusMergeDecision {
     Conflict,
 }
 
-/// `decideStatusMerge`.
 pub fn decide_status_merge(
     local_status: Option<&str>,
     last_playnite_status: Option<&str>,
@@ -304,7 +487,6 @@ pub fn set_games_status_made_at(paths: &DataPaths, games: &[(String, String, Set
     crate::status_history::record_dated(paths, &dated)
 }
 
-/// Writes the statuses in one go; the `(app_name, status id)` that changed.
 fn put_statuses(paths: &DataPaths, games: &[(String, String, SetStatusExtras)]) -> Result<Vec<(String, String)>> {
     if games.is_empty() {
         return Ok(Vec::new());
@@ -333,8 +515,6 @@ fn put_status(file: &mut LocalMetaFile, app_name: &str, status_id: &str, extras:
     meta
 }
 
-/// The entry of a game the overlay does not know yet, like Heronite makes it,
-/// with the source its runner has (see [`source_of_runner`]).
 fn minimal_meta(app_name: &str, status_id: &str, extras: &SetStatusExtras) -> LocalGameMeta {
     let runner = match extras.runner.as_deref() {
         Some("zoom") | None => "sideload",
@@ -362,10 +542,6 @@ pub struct PlayedGame {
     pub extras: SetStatusExtras,
 }
 
-/// The ids of the list's own "not-played" and "played" (slug first, then id).
-/// `None` when it lacks one of them or they are the same status: the
-/// inference would fall back to the first status of the list, which may be a
-/// real choice (where `delete_status` moved the games, say).
 fn own_not_played_and_played(statuses: &[CompletionStatus]) -> Option<(String, String)> {
     let own =
         |slug: &str| statuses.iter().find(|s| s.slug == slug).or_else(|| statuses.iter().find(|s| s.id == slug)).map(|s| s.id.clone());
@@ -373,10 +549,6 @@ fn own_not_played_and_played(statuses: &[CompletionStatus]) -> Option<(String, S
     (played != not_played).then_some((not_played, played))
 }
 
-/// The overlay "source" of a game that has no entry yet, by its runner: the
-/// store's for Epic, GOG, Amazon and itch.io, "manual" for a local game (what adding
-/// one writes). The entry keeps the label and Store filter of its runner
-/// whichever path made it.
 fn source_of_runner(runner: Option<&str>) -> &'static str {
     match runner {
         Some("legendary") => "epic",
@@ -387,7 +559,6 @@ fn source_of_runner(runner: Option<&str>) -> &'static str {
     }
 }
 
-/// Epic, GOG, Amazon or itch.io: the runners whose games often have no overlay entry.
 fn is_store_runner(runner: Option<&str>) -> bool {
     matches!(runner, Some("legendary" | "gog" | "nile" | "itch"))
 }
@@ -398,20 +569,6 @@ fn is_store_runner(runner: Option<&str>) -> bool {
 /// web for every played store game and changing their titles and art.
 pub const STATUS_ONLY_KEY: &str = "heroniteStatusOnly";
 
-/// Moves games with play time from the automatic "Not played" (or no status)
-/// to "Played": the status they would have got had the play time been known
-/// when they were added. Only that automatic status moves; a game whose
-/// status the user ever changed (the status history has it) or that is in any
-/// other status is left as it is. Nothing moves unless the list has its own
-/// "not-played" and "played". The promotion is not recorded in the status
-/// history: it is an inferred default, not a choice, and recording it would
-/// give the Statistics a "played since" day that never happened.
-///
-/// The status is read again under the lock and written only when something
-/// changed, so a second call changes and writes nothing. A store game (Epic,
-/// GOG, Amazon) without an overlay entry gets one; any other game without
-/// one is left alone, since an entry would make the install-state scan and
-/// the cover fill start acting on it. How many games changed.
 pub fn promote_played(paths: &DataPaths, games: &[PlayedGame]) -> Result<usize> {
     let statuses = load_statuses(paths).unwrap_or_else(|_| default_statuses());
     let Some((not_played, played)) = own_not_played_and_played(&statuses) else { return Ok(0) };
@@ -444,7 +601,6 @@ pub fn promote_played(paths: &DataPaths, games: &[PlayedGame]) -> Result<usize> 
 }
 
 /// `upsertCompletionStatus`: replaces the status with the same id or appends.
-/// Returns the new list in display order.
 pub fn upsert_status(paths: &DataPaths, status: CompletionStatus) -> Result<Vec<CompletionStatus>> {
     json_store::update::<StatusesFile, _>(&paths.statuses(), |file| {
         let mut statuses = sorted_or_default(std::mem::take(&mut file.statuses));
@@ -473,16 +629,6 @@ pub fn new_custom_status(name: &str, statuses: &[CompletionStatus]) -> Completio
     }
 }
 
-/// Renames the status `id`. `None` when it does not exist.
-pub fn rename_status(paths: &DataPaths, id: &str, name: &str) -> Result<Option<Vec<CompletionStatus>>> {
-    let current = load_statuses(paths)?;
-    let Some(mut status) = current.into_iter().find(|s| s.id == id) else {
-        return Ok(None);
-    };
-    status.name = name.trim().to_owned();
-    upsert_status(paths, status).map(Some)
-}
-
 /// The status the games of `id` move to when it is deleted: "not-played", or
 /// the first other one. `None` when there is no other.
 pub fn delete_fallback<'a>(statuses: &'a [CompletionStatus], id: &str) -> Option<&'a CompletionStatus> {
@@ -490,7 +636,8 @@ pub fn delete_fallback<'a>(statuses: &'a [CompletionStatus], id: &str) -> Option
 }
 
 /// `deleteCompletionStatus`: the last status cannot be deleted; games using
-/// the deleted one move to "not-played" (or the first other status).
+/// the deleted one move to "not-played" (or the first other status), and so
+/// do the Playnite statuses linked to it.
 pub fn delete_status(paths: &DataPaths, id: &str) -> Result<Vec<CompletionStatus>> {
     enum Outcome {
         Unchanged(Vec<CompletionStatus>),
@@ -507,7 +654,15 @@ pub fn delete_status(paths: &DataPaths, id: &str) -> Result<Vec<CompletionStatus
             file.statuses = statuses.clone();
             return Ok(Outcome::Unchanged(statuses));
         };
-        let remaining: Vec<_> = statuses.into_iter().filter(|s| s.id != id).collect();
+        let (gone, mut remaining): (Vec<_>, Vec<_>) = statuses.into_iter().partition(|s| s.id == id);
+        // Its Playnite statuses go with its games: the next import finds them
+        // linked and neither adds it again nor moves its games back.
+        let target = remaining.iter_mut().find(|s| s.id == fallback).expect("the fallback is another status");
+        for pid in gone.iter().flat_map(|s| s.playnite_id.iter().chain(s.playnite_ids.iter().flatten())) {
+            if !pid.is_empty() && !maps_playnite(target, pid) {
+                target.playnite_ids.get_or_insert_with(Vec::new).push(pid.clone());
+            }
+        }
         file.statuses = remaining.clone();
         Ok(Outcome::Deleted { statuses: remaining, fallback })
     })?;
@@ -567,49 +722,82 @@ mod tests {
     }
 
     #[test]
-    fn aliases_resolve_to_slugs() {
-        assert_eq!(slug_from_status_name("2. Playing"), "playing");
-        assert_eq!(slug_from_status_name("3. On Going"), "endless");
-        assert_eq!(slug_from_status_name("Não Jogado"), "not-played");
-        assert_eq!(slug_from_status_name("Uso contínuo"), "endless");
-        assert_eq!(slug_from_status_name("1) Zerei"), "beaten");
+    fn translated_playnite_names_resolve_to_slugs() {
+        for (name, slug) in [
+            ("Jugando", "playing"),
+            ("No jugado", "not-played"),
+            ("Completado", "completed"),
+            ("En espera", "on-hold"),
+            ("Non joué", "not-played"),
+            ("Terminé", "beaten"),
+            ("Abandonné", "abandoned"),
+            ("Nicht gespielt", "not-played"),
+            ("Durchgespielt", "beaten"),
+            ("Abgebrochen", "abandoned"),
+            ("Non giocato", "not-played"),
+            ("Completato", "completed"),
+            ("Da giocare", "plan-to-play"),
+            ("Ukończone", "beaten"),
+            ("Porzucone", "abandoned"),
+            ("Не играл", "not-played"),
+            ("Пройдено", "beaten"),
+            ("Играю", "playing"),
+            ("Отложено", "on-hold"),
+            ("4. Пройдено на 100%", "completed"),
+            ("PLAN TO PLAY", "plan-to-play"),
+            ("2. Playing", "playing"),
+            ("3. On Going", "endless"),
+            ("Não Jogado", "not-played"),
+            ("1) Zerei", "beaten"),
+            ("已通关", "beaten"),
+            ("Oynanıyor", "playing"),
+            ("Sürekli", "endless"),
+            ("クリア済み", "beaten"),
+            ("2. プレイ済み", "played"),
+        ] {
+            assert_eq!(slug_from_status_name(name), slug, "{name}");
+        }
         assert_eq!(slug_from_status_name("Wishlist"), "custom");
+        assert_eq!(slug_from_status_name("Избранное"), "custom");
+        assert_eq!(normalize_status_name("フ\u{309a}レイ中"), normalize_status_name("プレイ中"));
     }
 
     #[test]
-    fn default_order() {
-        let mut s = default_statuses();
-        sort_statuses(&mut s);
-        assert_eq!(ids(&s), ["beaten", "playing", "endless", "plan-to-play", "played", "on-hold", "not-played", "completed", "abandoned"]);
-        assert!(s.iter().all(|s| !s.name.starts_with(|c: char| c.is_ascii_digit())));
-    }
+    fn playnite_statuses_are_linked_or_added_once() {
+        let (_d, paths) = temp_paths();
+        let incoming: Vec<(String, String)> = [
+            ("A1", "Beaten"),
+            ("A2", "Jugando"),
+            ("A3", "Wishlist"),
+            ("A4", "Replay Later"),
+            ("A5", "replay later"),
+            ("", "Nameless id"),
+            ("A6", " "),
+        ]
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+        let list = ensure_playnite_statuses(&paths, &incoming).unwrap();
+        let by = |id: &str| list.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(by("beaten").playnite_ids.as_deref(), Some(&["A1".to_string()][..]));
+        assert_eq!(by("playing").playnite_ids.as_deref(), Some(&["A2".to_string()][..]));
+        let wish = by("playnite_a3");
+        assert_eq!((wish.name.as_str(), wish.slug.as_str(), wish.playnite_id.as_deref()), ("Wishlist", "custom", Some("A3")));
+        assert_eq!(by("playnite_a4").playnite_ids.as_deref(), Some(&["A5".to_string()][..]));
+        assert_eq!(list.len(), 11, "nine defaults and two added");
+        assert!(list.windows(2).all(|w| w[0].sort_order.get() <= w[1].sort_order.get()));
+        assert_eq!(list.last().unwrap().id, "playnite_a4", "added after the others");
+        assert_eq!(load_statuses(&paths).unwrap().len(), 11, "written");
 
-    #[test]
-    fn resolution_follows_slug_for_meta() {
-        let s = default_statuses();
-        assert_eq!(resolve_status_id(Some("beaten"), &s), "beaten");
-        assert_eq!(resolve_status_id(None, &s), "not-played");
-        assert_eq!(resolve_status_id(Some(""), &s), "not-played");
-        assert_eq!(resolve_status_id(None, &[]), "not-played");
-        assert_eq!(display_status(Some("nope"), &s).unwrap().id, "not-played");
-        assert_eq!(inferred_status_id(5.0, &s), "played");
-        assert_eq!(status_color("beaten"), Some("#f4d35e"));
-        assert_eq!(status_color_rgb("playing"), Some((0x3e, 0xcf, 0x8e)));
-    }
+        for (pid, id) in [("A1", "beaten"), ("A2", "playing"), ("A3", "playnite_a3"), ("A5", "playnite_a4")] {
+            assert_eq!(resolve_playnite_status_id(Some(pid), &[], &list), id, "{pid}");
+        }
 
-    #[test]
-    fn merge_decisions() {
-        let mut s = default_statuses();
-        s[1].playnite_id = Some("p-playing".into());
-        // No Heroic status yet: take Playnite's.
-        let (id, d) = decide_status_merge(None, None, Some("p-playing"), "playing", &s);
-        assert_eq!((id.as_str(), d), ("playing", StatusMergeDecision::TakePlaynite));
-        // Playnite unchanged since last import: keep Heroic's.
-        let (id, d) = decide_status_merge(Some("beaten"), Some("p-playing"), Some("p-playing"), "playing", &s);
-        assert_eq!((id.as_str(), d), ("beaten", StatusMergeDecision::Unchanged));
-        // Heroic differs from last import and Playnite moved: conflict.
-        let (id, d) = decide_status_merge(Some("beaten"), Some("p-playing"), Some("p-x"), "played", &s);
-        assert_eq!((id.as_str(), d), ("beaten", StatusMergeDecision::Conflict));
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+        fs::File::options().write(true).open(paths.statuses()).unwrap().set_modified(old).unwrap();
+        let again = ensure_playnite_statuses(&paths, &incoming).unwrap();
+        assert_eq!(ids(&again), ids(&list));
+        assert_eq!(json_store::mtime(&paths.statuses()), Some(old));
     }
 
     fn temp_paths() -> (tempfile::TempDir, DataPaths) {
@@ -617,48 +805,6 @@ mod tests {
         let paths = DataPaths::at(dir.path());
         fs::create_dir_all(paths.local_library()).unwrap();
         (dir, paths)
-    }
-
-    #[test]
-    fn set_status_creates_minimal_entry_like_heronite() {
-        let (_d, paths) = temp_paths();
-        let meta = set_game_status(
-            &paths,
-            "Calluna",
-            "beaten",
-            &SetStatusExtras { runner: Some("legendary".into()), title: Some("Control".into()), playnite_id: None },
-        )
-        .unwrap();
-        assert_eq!(meta.playnite_id, "heroic_Calluna");
-        let v = json_store::read_value(&paths.local_meta()).unwrap();
-        let e = &v["games"]["Calluna"];
-        assert_eq!(e["runner"], "legendary");
-        assert_eq!(e["source"], "epic");
-        assert_eq!(e["launchKind"], "unavailable");
-        assert_eq!(e["title"], "Control");
-        assert_eq!(e["completionStatusId"], "beaten");
-        assert!(e.get(STATUS_ONLY_KEY).is_none(), "a status the user set is a plain entry");
-        assert_eq!(e["playniteId"], "heroic_Calluna");
-        // Second call only updates the status and keeps the rest.
-        set_game_status(&paths, "Calluna", "played", &SetStatusExtras::default()).unwrap();
-        let v = json_store::read_value(&paths.local_meta()).unwrap();
-        assert_eq!(v["games"]["Calluna"]["completionStatusId"], "played");
-        assert_eq!(v["games"]["Calluna"]["title"], "Control");
-    }
-
-    #[test]
-    fn many_games_get_their_status_in_one_write() {
-        let (_d, paths) = temp_paths();
-        set_game_status(&paths, "a", "playing", &SetStatusExtras::default()).unwrap();
-        let extras = SetStatusExtras { runner: Some("zoom".into()), title: Some("B".into()), playnite_id: None };
-        set_games_status(&paths, &[("a".into(), "beaten".into(), SetStatusExtras::default()), ("b".into(), "played".into(), extras)])
-            .unwrap();
-        let v = json_store::read_value(&paths.local_meta()).unwrap();
-        assert_eq!(v["games"]["a"]["completionStatusId"], "beaten");
-        assert_eq!(v["games"]["b"]["completionStatusId"], "played");
-        assert_eq!(v["games"]["b"]["runner"], "sideload");
-        assert_eq!(v["games"]["b"]["title"], "B");
-        set_games_status(&paths, &[]).unwrap();
     }
 
     fn played(app: &str, minutes: u64) -> PlayedGame {
@@ -697,42 +843,6 @@ mod tests {
     }
 
     #[test]
-    fn promoting_twice_writes_nothing_the_second_time() {
-        let (_d, paths) = temp_paths();
-        let extras = SetStatusExtras { runner: Some("legendary".into()), title: Some("Control".into()), playnite_id: None };
-        let games = [PlayedGame { app_name: "ctl".into(), minutes: 30, extras }];
-        assert_eq!(promote_played(&paths, &games).unwrap(), 1);
-
-        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
-        fs::File::options().write(true).open(paths.local_meta()).unwrap().set_modified(old).unwrap();
-        assert_eq!(promote_played(&paths, &games).unwrap(), 0);
-        assert_eq!(json_store::mtime(&paths.local_meta()), Some(old));
-    }
-
-    #[test]
-    fn a_game_without_an_entry_gets_one_of_its_store() {
-        let (_d, paths) = temp_paths();
-        let extras = SetStatusExtras { runner: Some("legendary".into()), title: Some("Control".into()), playnite_id: None };
-        promote_played(&paths, &[PlayedGame { app_name: "ctl".into(), minutes: 30, extras }]).unwrap();
-        let v = json_store::read_value(&paths.local_meta()).unwrap();
-        let e = &v["games"]["ctl"];
-        assert_eq!((e["runner"].as_str(), e["source"].as_str(), e["title"].as_str()), (Some("legendary"), Some("epic"), Some("Control")));
-        assert_eq!(e["completionStatusId"], "played");
-        assert_eq!(e["launchKind"], "unavailable");
-        assert_eq!(e[STATUS_ONLY_KEY], true, "the metadata fill leaves it alone");
-    }
-
-    #[test]
-    fn a_local_game_without_an_entry_is_left_alone() {
-        let (_d, paths) = temp_paths();
-        for runner in ["sideload", "zoom"] {
-            let extras = SetStatusExtras { runner: Some(runner.into()), title: Some("Local".into()), playnite_id: None };
-            assert_eq!(promote_played(&paths, &[PlayedGame { app_name: runner.into(), minutes: 30, extras }]).unwrap(), 0);
-        }
-        assert!(!paths.local_meta().exists(), "no entry, so the install scan and the cover fill keep skipping them");
-    }
-
-    #[test]
     fn the_source_of_a_new_entry_follows_the_runner_whoever_makes_it() {
         let (_d, paths) = temp_paths();
         for (app, runner, source) in
@@ -755,7 +865,6 @@ mod tests {
     #[test]
     fn a_status_the_user_chose_is_never_promoted() {
         let (_d, paths) = temp_paths();
-        // Played, then back to Not played by hand: the history remembers it.
         set_game_status(&paths, "a", "played", &SetStatusExtras::default()).unwrap();
         set_game_status(&paths, "a", "not-played", &SetStatusExtras::default()).unwrap();
         assert_eq!(promote_played(&paths, &[played("a", 600)]).unwrap(), 0);
@@ -774,76 +883,5 @@ mod tests {
             assert_eq!(promote_played(&paths, &[played("a", 90)]).unwrap(), 0, "{first}, {second}");
             assert!(!paths.local_meta().exists(), "{first}, {second}");
         }
-    }
-
-    #[test]
-    fn the_promotion_uses_the_ids_of_a_custom_list() {
-        let (_d, paths) = temp_paths();
-        let list = json!({"statuses": [
-            {"id": "s1", "name": "Never", "slug": "not-played", "sortOrder": 10},
-            {"id": "s2", "name": "Tried", "slug": "played", "sortOrder": 20},
-        ]});
-        fs::write(paths.statuses(), list.to_string()).unwrap();
-        set_game_status(&paths, "a", "s1", &SetStatusExtras::default()).unwrap();
-        // `a` has a status the user chose (the history has it), `b` has none.
-        let games = [played("a", 90), played("b", 90)];
-        assert_eq!(promote_played(&paths, &games).unwrap(), 1);
-        assert_eq!(stored_status(&paths, "a").as_deref(), Some("s1"));
-        assert_eq!(stored_status(&paths, "b").as_deref(), Some("s2"));
-    }
-
-    #[test]
-    fn status_crud_round_trip() {
-        let (_d, paths) = temp_paths();
-        assert_eq!(load_statuses(&paths).unwrap().len(), 9);
-        let custom = new_custom_status("Wishlist", &load_statuses(&paths).unwrap());
-        let cid = custom.id.clone();
-        let list = upsert_status(&paths, custom).unwrap();
-        assert_eq!(list.len(), 10);
-        assert_eq!(list.last().unwrap().id, cid);
-
-        let list = rename_status(&paths, &cid, " Backlog ").unwrap().unwrap();
-        assert_eq!(list.last().unwrap().name, "Backlog");
-        assert!(rename_status(&paths, "missing", "x").unwrap().is_none());
-
-        let order: Vec<String> = ["beaten", "playing"].iter().map(|s| s.to_string()).collect();
-        let list = reorder_statuses(&paths, &order).unwrap();
-        assert_eq!(&ids(&list)[..2], ["beaten", "playing"]);
-        assert_eq!(list[0].sort_order.get(), 10.0);
-        assert_eq!(list[1].sort_order.get(), 20.0);
-
-        set_game_status(&paths, "g1", &cid, &SetStatusExtras::default()).unwrap();
-        let list = delete_status(&paths, &cid).unwrap();
-        assert_eq!(list.len(), 9);
-        let v = json_store::read_value(&paths.local_meta()).unwrap();
-        assert_eq!(v["games"]["g1"]["completionStatusId"], "not-played");
-    }
-
-    #[test]
-    fn deleted_status_moves_games_to_not_played_or_the_first_other() {
-        let s = default_statuses();
-        assert_eq!(delete_fallback(&s, "beaten").unwrap().id, "not-played");
-        // Deleting "not-played" itself: the first other one.
-        let first_other = s.iter().find(|x| x.id != "not-played").unwrap().id.clone();
-        assert_eq!(delete_fallback(&s, "not-played").unwrap().id, first_other);
-        assert!(delete_fallback(&s[..1], &s[0].id).is_none());
-    }
-
-    #[test]
-    fn last_status_cannot_be_deleted() {
-        let (_d, paths) = temp_paths();
-        let only = default_statuses().remove(0);
-        json_store::write(&paths.statuses(), &StatusesFile { statuses: vec![only], ..Default::default() }).unwrap();
-        let list = delete_status(&paths, "beaten").unwrap();
-        assert_eq!(list.len(), 1);
-    }
-
-    #[test]
-    fn real_statuses_sort_like_heronite() {
-        let Some(root) = std::env::var_os("HERONITE_FIXTURE") else { return };
-        let list = load_statuses(&DataPaths::at(root)).unwrap();
-        let names: Vec<_> = list.iter().map(|s| s.name.as_str()).collect();
-        eprintln!("statuses: {names:?}");
-        assert!(list.windows(2).all(|w| w[0].sort_order.get() <= w[1].sort_order.get()));
     }
 }

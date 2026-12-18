@@ -1,14 +1,3 @@
-//! The pictures (each kept cover family and the background), above the
-//! other fields: a row each, where every value a source has is a tile in
-//! the picture's shape (one height for all, so the rows stay low) with the
-//! sources' marks over it and its resolution, dimmed, under it; a click picks
-//! it (the tile under the pointer shows its details). Beside the tiles,
-//! the details of that value: who has it, its size (read from the
-//! picture's first bytes, `MetadataService::picture_sizes`) and what to
-//! know before picking it: whether it is of the field's shape or a view
-//! crops it, a low resolution, and a picture set by hand in Covers that is
-//! shown instead. "Empty" beside the lock saves the picture empty.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::cover_family::CoverFamily;
@@ -19,27 +8,19 @@ use heronite_metadata::ArtKind;
 use super::fields::{Choice, LABEL_W};
 use super::{field_label, is_picture, MetadataDialog};
 use crate::dialogs::covers::Slot;
-use crate::dialogs::metadata_update::words;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
 use crate::ui::icon;
 
-/// Width of the details beside the tiles.
 const DETAILS_W: f32 = 210.;
-/// Below this many pixels on its short side a cover is low resolution (IGDB's
-/// usual cover is 264 wide); a background below this width.
 const LOW_COVER: u32 = 200;
 const LOW_BACKGROUND: u32 = 960;
 
-/// The height of every tile's picture.
 const TILE_H: f32 = 60.;
-/// The height of the resolution under each tile's picture.
 const CAPTION_H: f32 = 13.;
-/// The size of the arrows over a row of tiles that does not fit.
 const ARROW: f32 = 28.;
 
-/// The size of a field's tile picture: [`TILE_H`] high, in its shape.
 fn tile_size(field: &str) -> (f32, f32) {
     let w = match field {
         "cover" => 40.,
@@ -50,21 +31,16 @@ fn tile_size(field: &str) -> (f32, f32) {
     (w, TILE_H)
 }
 
-/// The shape a field's picture is meant to have (a background is wide).
 fn shape_of(field: &str) -> CoverFamily {
     CoverFamily::from_field(field).unwrap_or(CoverFamily::Wide)
 }
 
-/// What a size says of a picture for `field`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fit {
     Own,
-    /// Of another shape: views crop it.
     Cropped(CoverFamily),
 }
 
-/// The badge of a picture of `family`, another shape than its field's, when
-/// it is [`MetadataDialog::shown_whole`].
 fn whole_badge(family: CoverFamily) -> &'static str {
     match family {
         CoverFamily::Square => tr!("Shown whole: the picture is square"),
@@ -95,7 +71,6 @@ fn low_resolution(field: &str, (w, h): (u32, u32)) -> bool {
     }
 }
 
-/// A badge under the details, in the colour of its `tone`.
 fn badge(text: String, tone: Tone) -> Div {
     let (fg, bg): (Hsla, Hsla) = match tone {
         Tone::Good => (theme::success().into(), Hsla { a: 0.13, ..theme::success().into() }),
@@ -113,15 +88,10 @@ enum Tone {
 }
 
 impl MetadataDialog {
-    /// A picture of another shape for `field` is drawn whole, not cropped:
-    /// "Cover fit" is on "Whole cover" and the desktop's covers draw the
-    /// field's family (backgrounds, and the other families, crop).
     fn shown_whole(&self, field: &str) -> bool {
         theme::appearance().whole_covers() && CoverFamily::from_field(field) == Some(self.ctx.lib.settings.cover_aspect.family())
     }
 
-    /// The size read of `url`: `None` while unknown (not read, or not a
-    /// picture whose size can be read).
     fn size_of(&self, url: &str) -> Option<(u32, u32)> {
         self.sizes.get(url).copied().flatten()
     }
@@ -153,17 +123,14 @@ impl MetadataDialog {
         .detach();
     }
 
-    /// A picture set by hand in Covers for `field`, which views show
-    /// whatever is saved here.
     fn custom_art(&self, field: &str) -> bool {
         let Some(kind) = ArtKind::from_field(field) else { return false };
         let art = self.covers_art.as_ref().or(self.game.art.as_deref());
         art.and_then(|a| kind.of_art(a)).is_some_and(|u| !u.is_empty())
     }
 
-    /// Who has a value: the sources' names, "Now" for what the game has alone.
     fn choice_name(&self, choice: &Choice) -> String {
-        let names = choice.sources().map(|id| words::source_name(&self.service, id)).collect::<Vec<_>>().join(" + ");
+        let names = choice.sources().map(|id| self.source_name(id)).collect::<Vec<_>>().join(" + ");
         match (names.is_empty(), choice.keeps()) {
             (true, _) => tr!("Now").to_string(),
             (false, true) => tr!("{from} \u{b7} now", from = names),
@@ -174,14 +141,11 @@ impl MetadataDialog {
     fn marks(&self, choice: &Choice, size: f32) -> Div {
         let mut row = div().flex().flex_none().items_center().gap(px(2.));
         for id in choice.sources() {
-            row = row.child(labels::mark(id, &words::source_name(&self.service, id), size));
+            row = row.child(labels::mark(id, &self.source_name(id), size));
         }
         row
     }
 
-    /// A value of `field` as a tile: its picture in the field's shape with
-    /// the sources' marks over it ("Now" for what only the game has), a
-    /// check when picked and a warning when its size says something is off.
     fn picture_tile(&mut self, field: &'static str, choice: &Choice, picked: bool, frozen: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let (w, h) = tile_size(field);
         let url = self.value_of(field, &choice.pick);
@@ -301,8 +265,6 @@ impl MetadataDialog {
         .child(badges)
     }
 
-    /// The scroll of `field`'s tiles. A new one knows how far it can move
-    /// only once drawn: the next frame draws its arrows.
     fn tile_scroll(&mut self, field: &'static str, window: &mut Window, cx: &mut Context<Self>) -> ScrollHandle {
         if let Some(s) = self.tile_scrolls.get(field) {
             return s.clone();
@@ -375,9 +337,6 @@ impl MetadataDialog {
     }
 }
 
-/// The ‹ › over the ends of a row of tiles wider than its room: each
-/// moves it by most of what is in view, and shows only while there is more
-/// that way (known from the last frame).
 fn scroll_arrows(field: &'static str, scroll: &ScrollHandle) -> Vec<Stateful<Div>> {
     let max = f32::from(scroll.max_offset().x);
     if max <= 0.5 {

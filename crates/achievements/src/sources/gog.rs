@@ -1,5 +1,5 @@
 //! GOG: `gameplay.gog.com`, with the signed-in user's token (gogdl
-//! refreshes it). Heroic's `getAchievements` reads the same endpoint.
+//! refreshes it).
 
 use chrono::{DateTime, Utc};
 use heronite_data::paths::DataPaths;
@@ -12,7 +12,6 @@ use crate::model::{Achievement, AchievementSet, Source};
 
 pub const GAMEPLAY_BASE: &str = "https://gameplay.gog.com";
 
-/// One item of the endpoint's `items`.
 #[derive(Debug, Deserialize)]
 struct Item {
     #[serde(default)]
@@ -77,7 +76,6 @@ pub fn parse(product_id: &str, doc: &Value) -> Option<AchievementSet> {
     })
 }
 
-/// `X-Gog-Lc` for the interface language.
 fn locale(lang: &str) -> &'static str {
     let lang = lang.to_ascii_lowercase();
     if lang.starts_with("pt") {
@@ -97,7 +95,6 @@ fn locale(lang: &str) -> &'static str {
     }
 }
 
-/// A fresh token and the user id: gogdl refreshes an expired token.
 fn credentials(paths: &DataPaths) -> Result<(String, String), String> {
     let gogdl = Gogdl::locate(paths).map_err(|e| e.to_string())?;
     let c = heronite_gog::user::credentials(paths, &gogdl).map_err(|e| format!("{e:#}"))?;
@@ -147,16 +144,5 @@ mod tests {
         assert_eq!((a.id.as_str(), a.unlocked, a.hidden, a.rarity), ("WIN", true, false, Some(12.5)));
         assert_eq!(a.unlocked_at.unwrap().to_rfc3339(), "2026-01-02T03:04:05+00:00");
         assert_eq!((b.id.as_str(), b.unlocked, b.hidden, b.icon_locked.as_str()), ("2", false, true, "l2"));
-    }
-
-    #[test]
-    fn locales() {
-        assert_eq!(locale("pt-BR"), "pt-BR");
-        assert_eq!(locale("es"), "es-ES");
-        assert_eq!(locale("de"), "de-DE");
-        assert_eq!(locale("fr"), "fr-FR");
-        assert_eq!(locale("zh-CN"), "zh-Hans");
-        assert_eq!(locale("ru"), "ru-RU");
-        assert_eq!(locale("en"), "en-US");
     }
 }

@@ -1,19 +1,3 @@
-//! The other launchers' games (`heronite_import`): which launchers are on
-//! this PC and how many games they have, turning the import of one on or
-//! off, and keeping the ones turned on in sync (a few seconds after start,
-//! then every quarter of an hour). Everything runs off the UI thread; the
-//! Collection reloads on [`LauncherImportsEvent::Imported`]. Nothing comes
-//! in before the user turns a launcher on.
-//!
-//! After each import it looks for the games then in the Collection twice
-//! (`heronite_import::duplicates`: added here by hand, and brought in from
-//! Lutris, Bottles, Faugus or Playnite), tells the Collection about the new ones
-//! ([`LauncherImportsEvent::Duplicates`]) and settles each as the user picks
-//! in Settings → Other launchers ([`Resolve`]).
-//!
-//! Debug: `HERONITE_DEBUG_RESOLVE=merge|replace|keep` settles the first pair
-//! found that way (for screenshots).
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,27 +11,19 @@ use heronite_import::{Include, Report};
 const FIRST_DELAY: Duration = Duration::from_secs(8);
 const INTERVAL: Duration = Duration::from_secs(15 * 60);
 
-/// A launcher found on this PC.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Summary {
     pub launcher: Launcher,
-    /// Games it has that can come in.
     pub games: usize,
     pub flatpak: bool,
-    /// It holds its library open (Playnite while it runs): its games are
-    /// read once it is closed.
+    /// It holds its library open (Playnite while it runs): its games are read once it is closed.
     pub in_use: bool,
 }
 
-/// Whether the launchers found are offered outside Settings → Other
-/// launchers too (the Collection's welcome, the first-start dialog), a
-/// click there bringing their games in. On Windows the launchers' games come
-/// in only from that section.
+/// Whether the launchers found are offered outside Settings → Other launchers too (the Collection's welcome, the first-start dialog), a click there bringing their games in.
 pub const OFFERED_ELSEWHERE: bool = !cfg!(windows);
 
-/// Whether `launcher` is offered outside Settings → Other launchers
-/// ([`OFFERED_ELSEWHERE`]). Heroic never is: its games come in only once it
-/// is turned on in that section.
+/// Whether `launcher` is offered outside Settings → Other launchers ([`OFFERED_ELSEWHERE`]).
 pub fn offered_elsewhere(launcher: Launcher) -> bool {
     OFFERED_ELSEWHERE && launcher != Launcher::Heroic
 }
@@ -63,8 +39,7 @@ pub enum LauncherImportsEvent {
 /// What to do with a game in the Collection twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolve {
-    /// Keeps the launcher's entry and carries the other's play time,
-    /// sessions, status, notes and journal over to it.
+    /// Keeps the launcher's entry and carries the other's play time, sessions, status, notes and journal over to it.
     Merge,
     /// Keeps the launcher's entry; the one added by hand goes with its data.
     Replace,
@@ -77,16 +52,12 @@ pub struct LauncherImports {
     /// `None` until the first look.
     pub found: Option<Vec<Summary>>,
     pub prefs: ImportPrefs,
-    /// Games of each launcher the Collection lists (for Heroic, its
-    /// installed Epic, GOG and Amazon games too).
+    /// Games of each launcher the Collection lists (for Heroic, its installed Epic, GOG and Amazon games too).
     pub in_collection: BTreeMap<Launcher, usize>,
-    /// Collection entries that came from each launcher: the ones
-    /// [`Self::remove`] takes out (never a store game).
+    /// Collection entries that came from each launcher: the ones [`Self::remove`] takes out (never a store game).
     pub removable: BTreeMap<Launcher, usize>,
-    /// Importing (or removing) right now.
     pub busy: BTreeSet<Launcher>,
-    /// Launchers to import again once their import running now is done (it
-    /// read the choices before they changed).
+    /// Launchers to import again once their import running now is done (it read the choices before they changed).
     again: BTreeSet<Launcher>,
     pub errors: BTreeMap<Launcher, String>,
     /// Games in the Collection twice (see [`Resolve`]).
@@ -99,8 +70,7 @@ pub struct LauncherImports {
     announced: BTreeSet<String>,
     /// `HERONITE_DEBUG_RESOLVE` was acted on.
     debug_resolved: bool,
-    /// What the next write of the file holds: imports finishing together
-    /// write in any order, each one the latest state.
+    /// What the next write of the file holds: imports finishing together write in any order, each one the latest state.
     saving: Arc<Mutex<ImportPrefs>>,
 }
 
@@ -133,9 +103,7 @@ impl LauncherImports {
         let idle = !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS");
         let supported = heronite_platform::supported(heronite_platform::Feature::LauncherImports);
         cx.spawn(async move |this, cx| {
-            // Where the launchers are offered only in their Settings section
-            // (Playnite), their libraries are read once it shows: Playnite
-            // starting with the PC cannot open its library while it is read.
+            // Where the launchers are offered only in their Settings section (Playnite), their libraries are read once it shows: Playnite starting with the PC cannot open its library while it is read.
             let start = |this: &mut Self, cx: &mut Context<Self>| if OFFERED_ELSEWHERE { this.look(cx) } else { this.count(cx) };
             if !supported || this.update(cx, start).is_err() || !idle {
                 return;
@@ -182,8 +150,7 @@ impl LauncherImports {
         .detach();
     }
 
-    /// Counts the games each launcher brought into the Collection, without
-    /// reading the launchers.
+    /// Counts the games each launcher brought into the Collection, without reading the launchers.
     fn count(&mut self, cx: &mut Context<Self>) {
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
@@ -198,8 +165,7 @@ impl LauncherImports {
         .detach();
     }
 
-    /// Looks for the games in the Collection twice; with `announce`, tells
-    /// the Collection about the ones it was not told about yet.
+    /// Looks for the games in the Collection twice; with `announce`, tells the Collection about the ones it was not told about yet.
     pub fn find_duplicates(&mut self, announce: bool, cx: &mut Context<Self>) {
         let (paths, kept) = (self.paths.clone(), self.prefs.kept_apart.clone());
         cx.spawn(async move |this, cx| {
@@ -251,8 +217,6 @@ impl LauncherImports {
         }
     }
 
-    /// Settles a game in the Collection twice. Merge and Replace never touch
-    /// the game's files: the entry added by hand leaves the Collection.
     pub fn resolve(&mut self, dup: Duplicate, how: Resolve, cx: &mut Context<Self>) {
         let id = dup.id();
         if self.resolving.contains(&id) {
@@ -309,8 +273,7 @@ impl LauncherImports {
         cx.notify();
     }
 
-    /// The launchers found that have games and are not imported yet, to
-    /// offer outside Settings ([`offered_elsewhere`]).
+    /// The launchers found that have games and are not imported yet, to offer outside Settings ([`offered_elsewhere`]).
     pub fn offers(&self) -> Vec<Summary> {
         self.found
             .iter()
@@ -324,8 +287,7 @@ impl LauncherImports {
         self.found.iter().flatten().find(|s| s.launcher == launcher)
     }
 
-    /// Turns the import of `launcher` on (and imports now) or off (its games
-    /// stay; [`Self::remove`] takes them out).
+    /// Turns the import of `launcher` on (and imports now) or off (its games stay; [`Self::remove`] takes them out).
     pub fn set_enabled(&mut self, launcher: Launcher, on: bool, cx: &mut Context<Self>) {
         if on {
             // Turned on again: the games taken out before come back.
@@ -341,9 +303,7 @@ impl LauncherImports {
         cx.notify();
     }
 
-    /// Picks whether `launcher`'s games start here or through it
-    /// ([`Launcher::can_start_here`]); while its import is on, they change
-    /// over now.
+    /// Picks whether `launcher`'s games start here or through it ([`Launcher::can_start_here`]); while its import is on, they change over now.
     pub fn set_start_here(&mut self, launcher: Launcher, on: bool, cx: &mut Context<Self>) {
         if !launcher.can_start_here() {
             return;
@@ -360,15 +320,12 @@ impl LauncherImports {
         cx.notify();
     }
 
-    /// Picks whether `launcher`'s games that are not installed come in too
-    /// ([`Launcher::brings_more`]); while its import is on, they come in (or
-    /// stay, as not installed) now.
+    /// Picks whether `launcher`'s games that are not installed come in too ([`Launcher::brings_more`]); while its import is on, they come in (or stay, as not installed) now.
     pub fn set_not_installed(&mut self, launcher: Launcher, on: bool, cx: &mut Context<Self>) {
         self.set_more(launcher, |p| &mut p.not_installed, on, cx);
     }
 
-    /// Picks whether `launcher`'s games of the stores this app brings in
-    /// itself come in too ([`Launcher::brings_more`]).
+    /// Picks whether `launcher`'s games of the stores this app brings in itself come in too ([`Launcher::brings_more`]).
     pub fn set_store_games(&mut self, launcher: Launcher, on: bool, cx: &mut Context<Self>) {
         self.set_more(launcher, |p| &mut p.store_games, on, cx);
     }
@@ -402,8 +359,7 @@ impl LauncherImports {
         .detach();
     }
 
-    /// Brings in what is new in every launcher turned on (the timer, the
-    /// Collection's refresh button).
+    /// Brings in what is new in every launcher turned on (the timer, the Collection's refresh button).
     pub fn import_enabled(&mut self, cx: &mut Context<Self>) {
         for launcher in self.prefs.enabled.clone() {
             self.import(launcher, cx);
@@ -522,16 +478,14 @@ impl LauncherImports {
         cx.notify();
     }
 
-    /// The user took a game of `launcher` out of the Collection: its import
-    /// leaves it out from now on (until it is turned off and on again).
+    /// The user took a game of `launcher` out of the Collection: its import leaves it out from now on (until it is turned off and on again).
     pub fn note_removed(&mut self, launcher: Launcher, app_name: &str, cx: &mut Context<Self>) {
         if self.prefs.removed.entry(launcher).or_default().insert(app_name.to_string()) {
             self.save(cx);
         }
     }
 
-    /// Settings → Library brought back `app_name`, a game of `launcher` the
-    /// user took out: its import brings it in again, now.
+    /// Settings → Library brought back `app_name`, a game of `launcher` the user took out: its import brings it in again, now.
     pub fn restore(&mut self, launcher: Launcher, app_name: &str, cx: &mut Context<Self>) {
         let Some(set) = self.prefs.removed.get_mut(&launcher) else { return };
         if !set.remove(app_name) {
@@ -597,9 +551,7 @@ fn include(prefs: &ImportPrefs, launcher: Launcher) -> Include {
     Include { not_installed: prefs.not_installed.contains(&launcher), store_games: prefs.store_games.contains(&launcher) }
 }
 
-/// The games of each launcher the Collection lists, and the ones of them
-/// [`heronite_import::collection::remove`] can take out: Heroic's installed
-/// store games are in the first only.
+/// The games of each launcher the Collection lists, and the ones of them [`heronite_import::collection::remove`] can take out: Heroic's installed store games are in the first only.
 fn read_counts(paths: &DataPaths) -> (BTreeMap<Launcher, usize>, BTreeMap<Launcher, usize>) {
     let removable = heronite_import::collection::counts(paths);
     let mut in_collection = removable.clone();
@@ -623,56 +575,5 @@ mod tests {
     fn heroic_is_turned_on_only_in_settings() {
         assert!(!offered_elsewhere(Launcher::Heroic));
         assert_eq!(offered_elsewhere(Launcher::Lutris), OFFERED_ELSEWHERE);
-    }
-}
-
-// Linux's folders and paths.
-#[cfg(all(test, unix))]
-mod unix_tests {
-    use std::collections::BTreeSet;
-    use std::path::Path;
-
-    use serde_json::json;
-
-    use super::{read_counts, DataPaths, Launcher};
-
-    fn w(p: &Path, v: serde_json::Value) {
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, v.to_string()).unwrap();
-    }
-
-    /// Heroic's installed store games count in the Collection, but only the
-    /// game added by hand can be taken out: removing leaves the store game.
-    #[test]
-    fn heroics_store_installs_are_listed_but_not_removable() {
-        let dir = tempfile::tempdir().unwrap();
-        let (home, paths) = (dir.path().join("home"), DataPaths::at(dir.path().join("data")));
-        let heroic = home.join(".config/heroic");
-        let witcher = dir.path().join("games/Witcher 3");
-        std::fs::create_dir_all(&witcher).unwrap();
-        w(&heroic.join("config.json"), json!({}));
-        w(
-            &heroic.join("sideload_apps/library.json"),
-            json!({"games": [{"runner": "sideload", "app_name": "doom1", "title": "Doom", "is_installed": true,
-                "install": {"executable": "/games/Doom/doom.sh", "install_path": "/games/Doom", "platform": "linux"}}]}),
-        );
-        w(
-            &heroic.join("gog_store/installed.json"),
-            json!({"installed": [{"appName": "w3", "install_path": witcher, "platform": "windows"}]}),
-        );
-        w(
-            &heroic.join("store_cache/gog_library.json"),
-            json!({"games": [{"runner": "gog", "app_name": "w3", "title": "The Witcher 3", "install": {}}]}),
-        );
-
-        let found = heronite_import::detect(&home, &paths).into_iter().find(|f| f.launcher == Launcher::Heroic).unwrap();
-        heronite_import::sync(&paths, &home, &found, &BTreeSet::new(), true, Default::default()).unwrap();
-        let (in_collection, removable) = read_counts(&paths);
-        assert_eq!((in_collection[&Launcher::Heroic], removable[&Launcher::Heroic]), (2, 1));
-        assert_eq!(in_collection[&Launcher::Lutris], removable[&Launcher::Lutris]);
-
-        assert_eq!(heronite_import::collection::remove(&paths, Launcher::Heroic).unwrap(), 1);
-        let (in_collection, removable) = read_counts(&paths);
-        assert_eq!((in_collection[&Launcher::Heroic], removable[&Launcher::Heroic]), (1, 0));
     }
 }

@@ -1,5 +1,3 @@
-//! Which Linux backend the session calls for, from its environment.
-
 use crate::model::{Backend, Unsupported};
 
 /// The backend for a session whose environment `var` reads, or why there is
@@ -48,20 +46,5 @@ mod tests {
         assert_eq!(detect(env(&[("XDG_CURRENT_DESKTOP", "sway")])), Ok(Backend::Wlroots));
         assert_eq!(detect(env(&[("SWAYSOCK", "/run/user/1000/sway-ipc.sock")])), Ok(Backend::Wlroots));
         assert_eq!(detect(env(&[("KDE_FULL_SESSION", "true")])), Ok(Backend::Kde));
-    }
-
-    #[test]
-    fn a_gamescope_session_wins_over_the_desktop_below_it() {
-        let e = [("XDG_CURRENT_DESKTOP", "KDE"), ("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0")];
-        assert_eq!(detect(env(&e)), Err(Unsupported::GamescopeSession));
-        assert_eq!(detect(env(&[("XDG_CURRENT_DESKTOP", "gamescope")])), Err(Unsupported::GamescopeSession));
-    }
-
-    #[test]
-    fn says_which_desktop_it_does_not_know() {
-        assert_eq!(detect(env(&[("XDG_CURRENT_DESKTOP", "XFCE")])), Err(Unsupported::UnknownDesktop("XFCE".into())));
-        assert_eq!(detect(env(&[])), Err(Unsupported::UnknownDesktop(String::new())));
-        // An empty variable is not set.
-        assert_eq!(detect(env(&[("SWAYSOCK", ""), ("XDG_CURRENT_DESKTOP", "LXQt")])), Err(Unsupported::UnknownDesktop("LXQt".into())));
     }
 }

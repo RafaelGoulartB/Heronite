@@ -1,15 +1,4 @@
-//! Games that outlive the app. A game runs in its own process group and
-//! writes its output straight to its log, so it keeps going when the app
-//! quits or crashes. What identifies its processes is written down in
-//! `local_library/running.json` once it really runs (and again with every
-//! checkpoint); the next run of the app picks the session up
-//! ([`Launcher::adopt`]): the game shows as playing again, Stop works, and its
-//! playtime goes on from what was saved, without counting it twice.
-//!
-//! A process is recognised by the boot, its pid and its start time, so a pid
-//! reused by another program is never taken for the game. A game that ended
-//! while the app was closed keeps the playtime of the last checkpoint (the
-//! exact end is unknown) and its entry is dropped.
+//! Games that outlive the app.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -58,8 +47,8 @@ pub(super) struct RunningEntry {
     pub(super) boot_id: String,
     /// The session row's `startedAt`, exactly: the row is found by it.
     pub(super) started_at: String,
-    /// [`monotonic_ms`] when the game started: rebuilds the session clock
-    /// (suspend not counted, as for a session that never stopped being tracked).
+    /// [`monotonic_ms`] when the game started: rebuilds the session clock (suspend not counted, as
+    /// for a session that never stopped being tracked).
     pub(super) mono_start_ms: u64,
     /// `totalPlayed` before the session (see [`Checkpointer::resume`]).
     #[serde(default)]
@@ -67,8 +56,8 @@ pub(super) struct RunningEntry {
     /// `awaySeconds` before the session, like `base_total`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_away: Option<f64>,
-    /// Milliseconds of the session the game spent in the background, which
-    /// are not play time (see [`crate::focus`]).
+    /// Milliseconds of the session the game spent in the background, which are not play time (see
+    /// [`crate::focus`]).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(super) away_ms: u64,
     /// A checkpoint already stored part of the session.
@@ -108,11 +97,8 @@ pub(super) enum Tracked {
         cloud_saves: Option<CloudSaves>,
         #[serde(default)]
         keep_awake: bool,
-        /// The app itself held the computer awake (Windows).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         hold_awake: bool,
-        /// The program whose GPU preference Heronite wrote, put back once
-        /// the game ends (Windows, see `crate::gpu::preference`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gpu_exe: Option<String>,
     },
@@ -122,10 +108,8 @@ pub(super) enum Tracked {
         app_id: String,
         #[serde(default)]
         pids: Vec<(u32, u64)>,
-        /// Steam was not running before the launch (see `steam::close_steam`).
         #[serde(default)]
         opened_steam: bool,
-        /// The game's script after it (Windows, see `crate::steam_extras`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_script: Option<Command>,
     },
@@ -166,9 +150,7 @@ fn remove(paths: &DataPaths, app_name: &str) {
     }
 }
 
-/// Writes the session down once the game really runs (right after
-/// [`Control::set_playing`]). Nothing is written without a boot id or for a
-/// process that is already gone.
+/// Writes the session down once the game really runs (right after [`Control::set_playing`]).
 pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, tracked: Tracked) {
     let Some(boot_id) = shared.procs.boot_id() else { return };
     let Some(started_at) = control.started_at() else { return };
@@ -219,13 +201,12 @@ pub(super) fn steam_entry(shared: &Shared, control: &Control, app_id: &str, open
     Tracked::Steam { app_id: app_id.to_string(), pids, opened_steam, after_script }
 }
 
-/// The Steam game's pids that are still the same processes.
 fn steam_pids(procs: &dyn Procs, pids: &BTreeSet<u32>) -> Vec<(u32, u64)> {
     pids.iter().filter_map(|p| procs.start_ticks(*p).map(|t| (*p, t))).collect()
 }
 
-/// After a checkpoint: the base, the time in the background, whether
-/// something was written, Steam's current pids.
+/// After a checkpoint: the base, the time in the background, whether something was written, Steam's
+/// current pids.
 pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
     let mut running = control.running.lock().unwrap();
     let Some(entry) = running.as_mut() else { return };
@@ -251,9 +232,6 @@ pub(super) fn forget(shared: &Shared, control: &Control, app_name: &str) {
     }
 }
 
-/// Whether the process group the app started for a game still runs. The
-/// leader is ours if it started when it did; once it is gone, the group's id
-/// cannot be given to another process while any member is left.
 fn group_running(procs: &dyn Procs, pid: u32, start_ticks: u64) -> bool {
     match procs.start_ticks(pid) {
         Some(t) => t == start_ticks,
@@ -272,15 +250,12 @@ fn still_running(procs: &dyn Procs, boot_id: Option<&str>, entry: &RunningEntry)
 }
 
 impl Launcher {
-    /// Picks up the games a previous run of the app left running (see the
-    /// module docs). `on_adopt` is called for each before its `Running` event,
-    /// so the app can register what it shows. Returns how many were adopted.
+    /// Picks up the games a previous run of the app left running (see the module docs).
     pub fn adopt(&self, on_adopt: &mut dyn FnMut(&AdoptedGame)) -> usize {
         let shared = &self.shared;
         let file = load(&shared.paths);
-        // The GPU preferences of games that still run go back when they end;
-        // the others (a game that ended while the app was closed, a launch
-        // the app died in) go back now.
+        // The GPU preferences of games that still run go back when they end; the others (a game
+        // that ended while the app was closed, a launch the app died in) go back now.
         let mut gpu_exes: Vec<String> = Vec::new();
         let put_back_gpu = |running: &[String]| {
             let reg = shared.services.lock().unwrap().gpu_registry.clone();
@@ -479,8 +454,6 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
     }
 }
 
-/// Waits for the game's process group to end, terminating it when stopped.
-/// Returns true when tracking was aborted (force clear).
 fn follow_group(shared: &Shared, control: &Control, pid: u32, start_ticks: u64) -> bool {
     let procs = &*shared.procs;
     let mut terminated_at: Option<Instant> = None;

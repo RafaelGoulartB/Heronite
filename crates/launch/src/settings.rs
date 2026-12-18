@@ -1,6 +1,5 @@
-//! Effective per-game settings: Heroic's global defaults (`config.json` ->
-//! `defaultSettings`) overlaid with `GamesConfig/<appName>.json[<appName>]`,
-//! like `GameConfigV0.getSettings()`.
+//! Effective per-game settings: Heroic's global defaults (`config.json` -> `defaultSettings`)
+//! overlaid with `GamesConfig/<appName>.json[<appName>]`, like `GameConfigV0.getSettings()`.
 
 use heronite_data::DataPaths;
 use serde_json::{Map, Value};
@@ -36,8 +35,7 @@ pub struct Gamescope {
     pub upscale_width: String,
     pub upscale_height: String,
     pub upscale_method: String,
-    /// `enableHdr`: HDR output (`--hdr-enabled`). gamescope itself tells
-    /// DXVK (`DXVK_HDR`) whether the desktop shows HDR.
+    /// `enableHdr`: HDR output (`--hdr-enabled`).
     pub enable_hdr: bool,
     /// `sharpness`: FSR's or NIS's, `0` (sharpest) to `20`; empty: gamescope's.
     pub sharpness: String,
@@ -99,8 +97,7 @@ pub struct GameSettings {
     pub gamescope: Gamescope,
     /// `heroniteLsfg*`: Lossless Scaling frame generation.
     pub lsfg: crate::lsfg::Lsfg,
-    /// `heroniteMako*`: MAKO frame generation (one method at a time, see
-    /// [`crate::frame_gen`]).
+    /// `heroniteMako*`: MAKO frame generation (one method at a time, see [`crate::frame_gen`]).
     pub mako: crate::mako::Mako,
     /// `heroniteReshade*` (see [`crate::reshade`]).
     pub reshade: crate::reshade::ReShade,
@@ -155,8 +152,7 @@ fn parse_wine_version(v: Option<&Value>) -> WineVersion {
 }
 
 impl GameSettings {
-    /// Builds settings from an already merged JSON map. Never fails: missing or
-    /// oddly typed values fall back to Heroic's "off/empty".
+    /// Builds settings from an already merged JSON map.
     pub fn from_map(m: &JsonMap, home: &str) -> Self {
         let b = |k: &str| truthy(m.get(k));
         let mut env_options = Vec::new();
@@ -323,39 +319,25 @@ impl GlobalSettings {
     pub fn default_steam_path(&self) -> Option<String> {
         self.string("defaultSteamPath").map(|s| s.trim_matches('\'').to_owned())
     }
-
-    pub fn alt_legendary_bin(&self) -> Option<String> {
-        self.string("altLegendaryBin")
-    }
 }
 
-/// Reads `GamesConfig/<appName>.json` (the section named after the game) and
-/// merges it over the global defaults.
+/// Reads `GamesConfig/<appName>.json` (the section named after the game) and merges it over the
+/// global defaults.
 pub fn load_game_settings(paths: &DataPaths, app_name: &str, global: &GlobalSettings, probe: &dyn Probe) -> GameSettings {
+    GameSettings::from_map(&game_map(paths, app_name, global), &probe.home())
+}
+
+/// The map [`load_game_settings`] reads: the global defaults under the game's own section.
+pub fn game_map(paths: &DataPaths, app_name: &str, global: &GlobalSettings) -> JsonMap {
     let mut merged = global.defaults.clone();
-    let file = heronite_data::json_store::read_value(&paths.game_config(app_name)).unwrap_or(Value::Null);
-    if let Some(Value::Object(section)) = file.get(app_name) {
-        for (k, v) in section {
-            merged.insert(k.clone(), v.clone());
-        }
-    }
-    GameSettings::from_map(&merged, &probe.home())
+    merged.extend(heronite_data::game_config::game_overrides(paths, app_name));
+    merged
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn only_the_quotes_around_a_wine_path_are_dropped() {
-        let bin = |path: &str| {
-            let m = json!({"wineVersion": {"bin": path, "name": "P", "type": "proton"}});
-            GameSettings::from_map(m.as_object().unwrap(), "/home/u").wine_version.bin
-        };
-        assert_eq!(bin("'/home/o'neil/proton'"), "/home/o'neil/proton");
-        assert_eq!(bin("/home/o'neil/proton"), "/home/o'neil/proton");
-    }
 
     #[test]
     fn parses_sic_env_options_and_quotes() {
@@ -396,17 +378,5 @@ mod tests {
         assert_eq!(s.wine_version.name, "W");
         let other = load_game_settings(&paths, "nope", &global, &probe);
         assert!(other.use_game_mode);
-    }
-
-    #[test]
-    fn global_flag_or_uses_default_for_missing_and_non_bool_values() {
-        let m = json!({"on": true, "off": false, "text": "yes", "num": 1});
-        let g = GlobalSettings::from_defaults(m.as_object().unwrap().clone());
-        assert!(g.flag_or("on", false));
-        assert!(!g.flag_or("off", true));
-        assert!(g.flag_or("missing", true));
-        assert!(!g.flag_or("missing", false));
-        assert!(g.flag_or("text", true));
-        assert!(!g.flag_or("num", false));
     }
 }

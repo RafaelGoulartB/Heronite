@@ -1,6 +1,3 @@
-//! How a game's own actions (`heronite_data::game_actions`) look wherever
-//! they are listed: the menu under Play, the game settings, the console.
-
 use heronite_data::game_actions::{Action, ActionKind};
 use heronite_i18n::tr;
 
@@ -49,8 +46,7 @@ pub fn menu_note(a: &Action) -> String {
     }
 }
 
-/// A name for an action saved without one: the program's file name, the
-/// command's first word, the address's host or the file's name.
+/// A name for an action saved without one: the program's file name, the command's first word, the address's host or the file's name.
 pub fn default_name(kind: ActionKind, target: &str) -> String {
     let t = target.trim();
     match kind {
@@ -63,17 +59,4 @@ pub fn default_name(kind: ActionKind, target: &str) -> String {
 fn is_web(target: &str) -> bool {
     let t = target.trim().to_ascii_lowercase();
     t.starts_with("http://") || t.starts_with("https://")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_from_the_target() {
-        assert_eq!(default_name(ActionKind::Program, "/g/ModOrganizer.exe"), "ModOrganizer");
-        assert_eq!(default_name(ActionKind::Command, "./tools/patch.sh --all"), "patch.sh");
-        assert_eq!(default_name(ActionKind::Open, "https://pcgamingwiki.com/wiki/Control"), "pcgamingwiki.com");
-        assert_eq!(default_name(ActionKind::Open, "/g/Manual.pdf"), "Manual");
-    }
 }

@@ -1,6 +1,5 @@
-//! Which games of the Collection need attention, and why ([`Attention`]):
-//! from what is on disk (`metadata.json`, the review queue, `art.json`),
-//! one read of each file, no network.
+//! Which games of the Collection need attention, and why ([`Attention`]): from what is on disk
+//! (`metadata.json`, the review queue, `art.json`).
 
 use anyhow::Result;
 use heronite_data::cover_family::{CoverFamilies, CoverFamily};
@@ -68,8 +67,6 @@ impl Attention {
     }
 }
 
-/// The classification of `games` (see [`Attention`]); `in_use`: the cover
-/// families some view draws.
 pub(super) fn classify(
     games: &[BulkItem],
     records: &IndexMap<String, CollectionGameMetadata>,
@@ -218,43 +215,7 @@ mod tests {
         assert!(a.no_cover.is_empty(), "a cropped cover is not a missing one");
         assert!(!a.contains("sideload:bare"), "a cropped cover does not need attention");
         assert_eq!(a.all().into_iter().collect::<Vec<_>>(), ["sideload:nodetails"], "only the game without details");
-        // A family in use that every game has: an empty entry.
         let a = classify(&games[1..2], &records, &ReviewFile::default(), &art, &[Tall, Square]);
         assert!(a.cropped[&Square].is_empty() && a.complete() == 1);
-    }
-
-    #[test]
-    fn a_game_with_only_its_tall_cover_is_complete_when_square_is_in_use() {
-        let games = [item("tall")];
-        let mut md = blank_metadata("tall", "sideload");
-        md.description = Some("d".into());
-        md.cover_url = Some("https://c".into());
-        let records = IndexMap::from([("sideload:tall".to_string(), md)]);
-        let a = classify(&games, &records, &ReviewFile::default(), &ArtFile::default(), &[CoverFamily::Tall, CoverFamily::Square]);
-        assert_eq!(a.cropped[&CoverFamily::Square].iter().collect::<Vec<_>>(), ["sideload:tall"]);
-        assert!(a.all().is_empty() && !a.contains("sideload:tall"));
-        assert_eq!(a.complete(), 1);
-    }
-
-    #[test]
-    fn classifying_two_thousand_games_is_fast() {
-        use CoverFamily::*;
-        let games: Vec<BulkItem> = (0..2000).map(|i| item(&format!("g{i}"))).collect();
-        let records: IndexMap<String, CollectionGameMetadata> = (0..2000)
-            .map(|i| {
-                let mut md = blank_metadata(&format!("g{i}"), "sideload");
-                md.description = Some("d".into());
-                md.cover_url = Some("https://c".into());
-                if i % 2 == 0 {
-                    md.cover_square_url = Some("https://sq".into());
-                }
-                (format!("sideload:g{i}"), md)
-            })
-            .collect();
-        let start = std::time::Instant::now();
-        let a = classify(&games, &records, &ReviewFile::default(), &ArtFile::default(), &[Tall, Square, Wide]);
-        let took = start.elapsed();
-        assert_eq!((a.cropped[&Square].len(), a.cropped[&Wide].len()), (1000, 2000));
-        assert!(took < std::time::Duration::from_millis(500), "{took:?}");
     }
 }

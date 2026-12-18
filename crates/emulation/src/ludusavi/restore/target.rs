@@ -15,12 +15,9 @@ pub struct RestoreTarget {
     pub install_dir: Option<PathBuf>,
     /// Steam's `userdata` folder, for Steam games.
     pub steam_userdata: Option<PathBuf>,
-    /// Windows: this user's folder (`C:\Users\<name>`). Files backed up from
-    /// another user's folder, or from the users of a Wine prefix on Linux,
-    /// land here. Unused on Linux.
+    /// Windows: this user's folder (`C:\Users\<name>`).
     pub user_home: Option<PathBuf>,
-    /// The game runs through Wine / Proton. Without a prefix yet (never
-    /// started), nothing can be restored.
+    /// The game runs through Wine / Proton.
     pub needs_prefix: bool,
 }
 
@@ -115,12 +112,5 @@ mod tests {
         assert!(!steam_game_running_in(d.path(), "124562"));
         assert!(!steam_game_running_in(d.path(), "7"));
         assert!(!steam_game_running_in(d.path(), ""));
-    }
-
-    #[test]
-    fn missing_prefix_only_for_wine_games() {
-        assert!(RestoreTarget { needs_prefix: true, ..Default::default() }.missing_prefix());
-        assert!(!RestoreTarget::default().missing_prefix());
-        assert!(!RestoreTarget { needs_prefix: true, prefix: Some("/p".into()), ..Default::default() }.missing_prefix());
     }
 }

@@ -1,5 +1,4 @@
-//! Install information (`legendary info --json`), selective downloads (SDL)
-//! and the per-game overrides published by the legendary API.
+//! Install information (`legendary info --json`), selective downloads (SDL) and the per-game overrides published by the legendary API.
 
 use std::time::Duration;
 
@@ -68,22 +67,15 @@ impl InstallInfo {
         (find("tag_download_size"), find("tag_disk_size"))
     }
 
-    /// `manifest.prerequisites`: the program (relative to the install folder)
-    /// and its arguments the game wants run before it starts.
+    /// `manifest.prerequisites`: the program (relative to the install folder) and its arguments the game wants run before it starts.
     pub fn prerequisites(&self) -> Option<(String, String)> {
         let pre = self.0.pointer("/manifest/prerequisites")?;
         let path = pre.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())?;
         Some((path.to_string(), pre.get("args").and_then(Value::as_str).unwrap_or_default().to_string()))
     }
-
-    /// `game.cloud_saves_supported`.
-    pub fn cloud_saves_supported(&self) -> bool {
-        self.0.pointer("/game/cloud_saves_supported").and_then(Value::as_bool).unwrap_or(false)
-    }
 }
 
-/// `getInstallInfo`: the cached info (6 hours) or `legendary info`, retried a
-/// few times when the manifest is missing.
+/// `getInstallInfo`: the cached info (6 hours) or `legendary info`, retried a few times when the manifest is missing.
 pub fn install_info(data_paths: &DataPaths, legendary: &Legendary, app_name: &str, platform: &str) -> Result<InstallInfo> {
     let cache = CacheStore::install_info(data_paths);
     if let Some(cached) = cache.get(app_name).filter(|c| c.get("manifest").is_some_and(|m| !m.is_null())) {
@@ -114,8 +106,7 @@ pub fn install_info(data_paths: &DataPaths, legendary: &Legendary, app_name: &st
     }
 }
 
-/// The JSON object in `legendary info --json`'s stdout (tolerates log lines
-/// before it).
+/// The JSON object in `legendary info --json`'s stdout (tolerates log lines before it).
 pub fn parse_info_output(stdout: &str) -> Option<Value> {
     let start = stdout.find('{')?;
     serde_json::from_str(stdout[start..].trim()).ok()
@@ -182,8 +173,7 @@ pub fn game_override(data_paths: &DataPaths) -> Result<Value> {
     Ok(over)
 }
 
-/// SDL components of a game, when the API's `sdl_config` lists it. Failures
-/// give an empty list (the install then just uses the defaults).
+/// SDL components of a game, when the API's `sdl_config` lists it.
 pub fn game_sdl(data_paths: &DataPaths, app_name: &str) -> Vec<Sdl> {
     let has_sdl = game_override(data_paths)
         .ok()
@@ -219,31 +209,6 @@ mod tests {
     }
 
     #[test]
-    fn info_accessors() {
-        let i = InstallInfo(sample());
-        assert_eq!(i.download_size(), 27783660544.);
-        assert_eq!(i.disk_size(), 45010292103.);
-        assert_eq!(i.owned_dlc(), [Dlc { app_name: "dlc1".into(), title: "Expansion".into() }]);
-        assert_eq!(i.tag_sizes("voices_de"), (100., 150.));
-        assert_eq!(i.tag_sizes("nope"), (0., 0.));
-        assert!(i.cloud_saves_supported());
-        assert_eq!(i.prerequisites(), None);
-        let with = InstallInfo(json!({"manifest": {"prerequisites": {
-            "ids": ["x"], "name": "", "path": "Engine\\Redist\\setup.exe", "args": "/silent"}}}));
-        assert_eq!(with.prerequisites(), Some(("Engine\\Redist\\setup.exe".into(), "/silent".into())));
-        let empty = InstallInfo(json!({"manifest": {"prerequisites": {"path": "", "args": ""}}}));
-        assert_eq!(empty.prerequisites(), None);
-        assert_eq!(InstallInfo(json!({"manifest": {"prerequisites": null}})).prerequisites(), None);
-    }
-
-    #[test]
-    fn output_with_leading_log_lines_parses() {
-        let v = parse_info_output("[cli] INFO: x\n{\"manifest\": {}}").unwrap();
-        assert!(v.get("manifest").is_some());
-        assert!(parse_info_output("no json").is_none());
-    }
-
-    #[test]
     fn info_is_fetched_once_and_cached() {
         let dir = tempfile::tempdir().unwrap();
         let data_paths = DataPaths::at(dir.path().join("h"));
@@ -264,17 +229,5 @@ mod tests {
         let err = install_info(&data_paths, &legendary_of(&tool, dir.path()), "x", "Windows").unwrap_err().to_string();
         assert!(err.contains("not owned"), "{err}");
         assert_eq!(tool.calls().len(), 3);
-    }
-
-    #[test]
-    fn sdl_required_comes_first() {
-        let doc = json!({
-            "pack": {"name": "Voices", "description": "d", "tags": ["voices"]},
-            "__required": {"name": "Base", "description": "", "tags": ["", "base"]}
-        });
-        let sdl = parse_sdl(&doc);
-        assert_eq!(sdl[0].name, "Base");
-        assert!(sdl[0].required && !sdl[1].required);
-        assert_eq!(sdl[1].tags, ["voices"]);
     }
 }

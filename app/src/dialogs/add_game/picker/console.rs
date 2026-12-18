@@ -1,7 +1,3 @@
-//! The web image search in console mode: a full-window grid of thumbnails
-//! moved with the d-pad, A picks, Y edits the search text with the
-//! on-screen keyboard, X shows more results.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -16,7 +12,6 @@ use crate::icons::Icon;
 use crate::theme;
 
 impl ImagePicker {
-    /// Thumbnails per row and their size (design px).
     fn console_grid(&self) -> (usize, f32, f32) {
         if self.slot == Slot::Square {
             (6, 150., 225.)

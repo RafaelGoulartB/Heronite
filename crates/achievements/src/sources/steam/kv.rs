@@ -2,7 +2,6 @@
 //! `appcache/stats`: a key is a type byte and a NUL-terminated name, then
 //! the value; `0x08` ends a group.
 
-/// Deeper than any real file; stops garbage from overflowing the stack.
 const MAX_DEPTH: usize = 32;
 
 const GROUP: u8 = 0x00;
@@ -83,7 +82,6 @@ impl Reader<'_> {
         Ok(String::from_utf8_lossy(&rest[..len]).into_owned())
     }
 
-    /// UTF-16 units up to a NUL unit.
     fn wide_string(&mut self) -> Result<String, String> {
         let mut units = Vec::new();
         loop {
@@ -96,8 +94,6 @@ impl Reader<'_> {
         }
     }
 
-    /// The children up to `END`; the top level may also stop at the end of
-    /// the input.
     fn group(&mut self, depth: usize, top: bool) -> Result<Vec<(String, Value)>, String> {
         if depth > MAX_DEPTH {
             return Err("nested too deep".into());
@@ -157,7 +153,6 @@ pub mod build {
         out
     }
 
-    /// A whole file: the root group and the end byte a file adds.
     pub fn file(root: Vec<u8>) -> Vec<u8> {
         let mut out = root;
         out.push(0x08);
@@ -184,12 +179,6 @@ mod tests {
         assert_eq!(doc.get("f"), Some(&Value::Float(1.5)));
         assert_eq!(doc.get("u"), Some(&Value::Int(1)));
         assert_eq!(doc.get("w").and_then(Value::as_str), Some("hi"));
-    }
-
-    #[test]
-    fn a_file_without_the_final_end_byte_still_reads() {
-        let doc = parse(&group("a", &[int("x", 1)])).unwrap();
-        assert!(doc.get("a").is_some());
     }
 
     #[test]

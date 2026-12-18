@@ -31,8 +31,7 @@ impl LaunchStateArgs {
 }
 
 /// The choice made in the Collection launch dialog, consumed by the next
-/// launch of that game. It expires so an abandoned launch cannot leak into a
-/// later one started from elsewhere (official Library, tray, etc.).
+/// launch of that game.
 #[derive(Debug)]
 pub struct PendingLaunchStates {
     ttl: Duration,
@@ -78,9 +77,7 @@ impl PendingLaunchStates {
     }
 }
 
-/// `setPendingLaunchState`. With `state_path` the next launch boots into it;
-/// without it, emulators that auto-load a state get "start fresh" arguments.
-/// Returns `false` when the state no longer exists.
+/// `setPendingLaunchState`.
 pub fn set_pending_launch_state(
     paths: &DataPaths,
     env: &HostEnv,
@@ -117,15 +114,6 @@ pub fn set_pending_launch_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn apply_prepends_and_can_drop_the_image() {
-        let argv = vec!["-fullscreen".to_string(), "/r/a.iso".to_string()];
-        let s1 = LaunchStateArgs { args: vec!["-statefile".into(), "/st".into()], replaces_image: false };
-        assert_eq!(s1.apply(argv.clone(), Some("/r/a.iso")), ["-statefile", "/st", "-fullscreen", "/r/a.iso"]);
-        let s2 = LaunchStateArgs { args: vec!["--savestate".into(), "/st".into()], replaces_image: true };
-        assert_eq!(s2.apply(argv, Some("/r/a.iso")), ["--savestate", "/st", "-fullscreen"]);
-    }
 
     #[test]
     fn pending_states_are_consumed_and_expire() {

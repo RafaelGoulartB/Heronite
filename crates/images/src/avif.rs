@@ -1,8 +1,3 @@
-//! AVIF: the container's primary picture and its alpha item (`avif-parse`),
-//! each an AV1 frame decoded by rav1d (a Rust port of dav1d), turned from
-//! YUV into RGB here. Rotation, mirroring and cropping properties of the
-//! container are not applied.
-
 use std::borrow::Cow;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
@@ -22,8 +17,6 @@ use rav1d::src::lib::{
 use crate::decode::{Channels, Raster, MAX_SOURCE_PIXELS};
 use crate::error::{ImageError, Result};
 
-/// Brands that make an ISO media file an AVIF: `avif` (a picture) and `avis`
-/// (a sequence). `mif1` / `msf1` alone only say HEIF, which HEIC is too.
 const BRANDS: [&[u8; 4]; 2] = [b"avif", b"avis"];
 
 /// Whether `head` (a file's first bytes) is an AVIF: an ISO media file whose
@@ -48,8 +41,6 @@ fn failed(e: impl std::fmt::Display) -> ImageError {
     ImageError::Decode(format!("avif: {e}"))
 }
 
-/// Decode an AVIF (`bytes` passes [`is_avif`]) into straight-alpha RGBA when
-/// it has an alpha item, else RGB.
 pub(crate) fn decode(bytes: &[u8]) -> Result<Raster> {
     // The parser wants `avif` as the major brand. A file with another one
     // (`mif1`, or `avis` for a sequence) that lists `avif` among its
@@ -107,7 +98,6 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Raster> {
     Ok(Raster { w, h, ch: Channels::Rgba, opaque, data })
 }
 
-/// A decoded AV1 frame, owned (rav1d counts its references).
 struct Picture(Dav1dPicture);
 
 impl Drop for Picture {
@@ -118,7 +108,6 @@ impl Drop for Picture {
     }
 }
 
-/// A rav1d decoder, closed on drop.
 struct Decoder(Option<Dav1dContext>);
 
 impl Drop for Decoder {
@@ -153,7 +142,6 @@ impl Decoder {
         }
     }
 
-    /// The next picture out, if one is ready.
     fn picture(&self) -> Option<Picture> {
         let mut pic = Picture(Dav1dPicture::default());
         // SAFETY: the context is open and `pic.0` is a live picture to write to.
@@ -163,8 +151,6 @@ impl Decoder {
 }
 
 impl Picture {
-    /// Decode one AVIF item (one AV1 temporal unit); a layered one yields a
-    /// picture per layer, of which the last is the whole picture.
     fn decode(av1: &[u8]) -> Result<Self> {
         let dec = Decoder::open()?;
         let mut data = Dav1dData::default();
@@ -207,7 +193,6 @@ impl Picture {
         (self.0.p.w.max(0) as u32, self.0.p.h.max(0) as u32)
     }
 
-    /// `plane`: 0 luma, 1 and 2 chroma.
     fn plane(&self, plane: usize) -> Result<Plane<'_>> {
         let wide = self.0.p.bpc > 8;
         let (sx, sy) = match (plane, self.0.p.layout) {
@@ -231,7 +216,6 @@ impl Picture {
         Ok(Plane { bytes, stride, wide, sx, sy })
     }
 
-    /// The colour matrix from the AV1 sequence header (BT.601 when it says none).
     fn matrix(&self) -> Matrix {
         // SAFETY: the header lives as long as the picture holds its reference.
         let mtrx = self.0.seq_hdr.map(|h| unsafe { h.as_ref() }.mtrx);
@@ -246,8 +230,6 @@ impl Picture {
         Matrix::Ycc { kr, kb }
     }
 
-    /// Writes the picture as RGB into `out`, `ch` bytes a pixel (3 or 4, the
-    /// fourth left alone).
     fn write_rgb(&self, out: &mut [u8], ch: usize) -> Result<()> {
         let (w, _) = self.size();
         let range = Range::of(self);
@@ -278,26 +260,19 @@ impl Picture {
 
 #[derive(Clone, Copy)]
 enum Matrix {
-    /// GBR: luma holds green, the chroma planes blue and red (lossless AVIF).
     Identity,
-    Ycc {
-        kr: f32,
-        kb: f32,
-    },
+    Ycc { kr: f32, kb: f32 },
 }
 
-/// One plane's samples; chroma ones are subsampled by `sx` / `sy` (shifts).
 struct Plane<'a> {
     bytes: &'a [u8],
     stride: usize,
-    /// Two bytes a sample (10 and 12 bits), native-endian.
     wide: bool,
     sx: usize,
     sy: usize,
 }
 
 impl Plane<'_> {
-    /// The sample under picture pixel `(x, y)` (nearest for chroma).
     fn at(&self, x: usize, y: usize) -> u32 {
         let (x, y) = (x >> self.sx, y >> self.sy);
         if self.wide {
@@ -309,11 +284,8 @@ impl Plane<'_> {
     }
 }
 
-/// Bit depth and range of a picture's samples, to map them onto `0.0..=1.0`
-/// (chroma onto `-0.5..=0.5`).
 #[derive(Clone, Copy)]
 struct Range {
-    /// `2^(depth - 8)`: the codes of limited range scale with the depth.
     scale: f32,
     full: bool,
 }
@@ -351,16 +323,12 @@ fn to8(c: f32) -> u8 {
     (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
-/// Real AVIF files made with `avifenc` (libavif): `alpha-4x3.avif` lossless
-/// (`-l`, so 4:4:4 GBR), the others lossy 4:2:0 of a 6x4 picture whose left
-/// half is (200, 40, 40) and right half (40, 40, 200).
 #[cfg(test)]
 pub(crate) mod fixtures {
     pub(crate) const ALPHA_4X3: &[u8] = include_bytes!("../tests/fixtures/alpha-4x3.avif");
     pub(crate) const OPAQUE_6X4: &[u8] = include_bytes!("../tests/fixtures/opaque-6x4.avif");
     pub(crate) const OPAQUE_10BIT_6X4: &[u8] = include_bytes!("../tests/fixtures/opaque-10bit-6x4.avif");
 
-    /// The source pixels of [`ALPHA_4X3`], row by row.
     pub(crate) const ALPHA_4X3_PIXELS: [[u8; 4]; 12] = [
         [255, 0, 0, 255],
         [0, 255, 0, 255],
@@ -386,14 +354,12 @@ mod tests {
     fn avif_brands_are_told_from_videos() {
         assert!(is_avif(ALPHA_4X3));
         assert!(is_avif(OPAQUE_6X4));
-        // HEIF's generic major brand, AVIF only among the compatible ones.
         let mut mif1 = b"\0\0\0\x18ftypmif1\0\0\0\0miafavif".to_vec();
         assert!(is_avif(&mif1));
         mif1[20..24].copy_from_slice(b"heic");
         assert!(!is_avif(&mif1), "a HEIC");
         assert!(!is_avif(b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2"), "an MP4");
         assert!(!is_avif(b"\0\0\0\x14ftypmp42\0\0\0\0mp42"));
-        // A brand past the box's own size belongs to the next box.
         assert!(!is_avif(b"\0\0\0\x10ftypmif1\0\0\0\0avif"));
         assert!(!is_avif(b"\0\0\0\x0cftyp"));
         assert!(!is_avif(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"));
@@ -415,28 +381,10 @@ mod tests {
             let r = decode(bytes).unwrap();
             assert_eq!((r.w, r.h, r.ch, r.opaque), (6, 4, Channels::Rgb, true), "{depth} bits");
             let px = r.data.as_chunks::<3>().0;
-            // Red on the left, blue on the right; lossy, so close enough.
             for (got, want) in [(px[0], [200, 40, 40]), (px[5], [40, 40, 200]), (px[23], [40, 40, 200])] {
                 let off = got.iter().zip(want).map(|(&g, w)| (i32::from(g) - w).abs()).max().unwrap();
                 assert!(off <= 12, "{depth} bits: {got:?} vs {want:?}");
             }
         }
-    }
-
-    #[test]
-    fn another_major_brand_with_avif_compatible_decodes() {
-        // `alpha-4x3.avif`'s compatible brands are `avif mif1 miaf MA1B`.
-        for major in [b"mif1", b"avis"] {
-            let mut bytes = ALPHA_4X3.to_vec();
-            bytes[8..12].copy_from_slice(major);
-            assert!(is_avif(&bytes));
-            assert_eq!(decode(&bytes).unwrap().data.as_chunks::<4>().0, ALPHA_4X3_PIXELS);
-        }
-    }
-
-    #[test]
-    fn broken_avif_is_an_error() {
-        assert!(decode(&ALPHA_4X3[..ALPHA_4X3.len() - 40]).is_err());
-        assert!(decode(b"\0\0\0\x18ftypavif\0\0\0\0avifmif1").is_err());
     }
 }

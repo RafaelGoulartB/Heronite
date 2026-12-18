@@ -1,7 +1,3 @@
-//! Statistics in console mode: the same numbers as the desktop page, laid
-//! out for a TV — LB / RB pick the span, ◀ ▶ the period, ↑ ↓ (or the right
-//! stick) scroll, Y shows every game.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::stats::{fmt_hours_short, fmt_secs, Span, Stats, TOP_N};
@@ -128,7 +124,8 @@ impl StatsPage {
         let mut p = panel(tr!("Most played"));
         for g in st.games.iter().take(limit) {
             let Some(key) = self.game_key(g.game) else { continue };
-            let cover = self.chains.get(&key).and_then(|c| self.covers.get_chain(&key, c, 40. * s, 54. * s, scale));
+            let chain = self.art.cover(&key);
+            let cover = (!chain.is_empty()).then(|| self.covers.get_chain(&key, &chain, 40. * s, 54. * s, scale)).flatten();
             p = p.child(
                 div()
                     .flex()

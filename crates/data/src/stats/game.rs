@@ -1,6 +1,3 @@
-//! One game inside a period: what the Statistics page's game sheet shows
-//! (its time, a bar per day or week, its best session and its habits).
-
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
 
 use super::{History, Period, Played, Span};
@@ -8,32 +5,19 @@ use super::{History, Period, Played, Span};
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameSheet {
     pub game: usize,
-    /// Seconds played inside the period.
     pub secs: f64,
-    /// Sessions that started inside the period.
     pub sessions: usize,
-    /// Days of the period with play.
     pub days_played: usize,
-    /// Recorded session time of every period, or the lifetime total when it
-    /// is bigger (it also counts time from before sessions were recorded).
     pub life_secs: f64,
-    /// First day the game was ever played.
     pub first: Option<NaiveDate>,
-    /// Start of the last session ever.
     pub last: Option<NaiveDateTime>,
-    /// One bar per day (week, month) or per week starting on Monday (year,
-    /// all time) across the period: `(start, seconds)`.
     pub bars: Vec<(NaiveDate, f64)>,
-    /// Longest session inside the period.
     pub best: Option<Played>,
-    /// Usual start hour of its sessions in the period (median, with the day
-    /// turning at 6h so a night of play stays in one evening).
     pub usual_hour: Option<u32>,
     /// Share of its time in the period played on Saturdays and Sundays (0..=1).
     pub weekend: f64,
 }
 
-/// Where the bars of `period` start and how long each is (days).
 fn bar_steps(period: Period, today: NaiveDate) -> (NaiveDate, NaiveDate, i64) {
     let end = period.end.min(today + Duration::days(1));
     match period.span {
@@ -145,11 +129,9 @@ mod tests {
         assert_eq!(m.last.map(|l| l.date()), Some(day(2026, 10, 7)));
 
         let y = game_sheet(&h, 0, Period::of(Span::Year, today), today);
-        // Weeks from Monday Dec 29, 2025 to today.
         assert_eq!(y.bars.first().map(|b| b.0), Some(day(2025, 12, 29)));
         assert_eq!(y.bars.len(), 41);
         assert_eq!(y.secs, 13200.);
-        // Lifetime minutes beat the recorded sessions.
         assert_eq!(game_sheet(&h, 1, Period::of(Span::Year, today), today).life_secs, 30000.);
     }
 }

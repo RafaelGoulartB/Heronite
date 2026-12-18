@@ -12,7 +12,6 @@
   "Linux programs do not run on Windows": "Программы Linux не запускаются в Windows",
   "Maximize": "Развернуть",
   "Minimize": "Свернуть",
-  "Runs the program from its folder.": "Запускает программу из её рабочего каталога.",
   "This shortcut does not start a program. Choose the program it opens instead.": "Этот ярлык не указывает на программу — выберите запускаемый файл вручную.",
   "What Steam adds to the game's command, however the game starts (Properties → General in Steam), like -novid or -dx11.": "Аргументы запуска из Steam («Свойства → Общие»), например -novid или -dx11.",
   "Windows or browser": "Windows или браузер",

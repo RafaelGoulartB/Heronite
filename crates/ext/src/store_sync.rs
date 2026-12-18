@@ -1,10 +1,5 @@
 //! Store-plugin (library extension) sync types, deterministic app naming, and
 //! removed-game tombstone persistence.
-//!
-//! Store extensions (`[permissions.library] store = true` + `[library]`) own
-//! games under source `ext:<store>`. Each game receives a stable, deterministic
-//! `app_name` computed with FNV-1a 64-bit ([`ext_store_app_name`]):
-//! `ext-<store>-<hex16>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -37,8 +32,7 @@ fn fnv1a_64(parts: &[&[u8]]) -> u64 {
     hash
 }
 
-/// Deterministic, cross-platform `app_name` for an extension-owned store game:
-/// `ext-<store>-<hex16>` using stable FNV-1a 64-bit.
+/// Deterministic, cross-platform `app_name` for an extension-owned store game.
 pub fn ext_store_app_name(store: &str, store_game_id: &str) -> String {
     let store_norm = store.trim().to_ascii_lowercase();
     let hash = fnv1a_64(&[store_norm.as_bytes(), store_game_id.as_bytes()]);
@@ -204,7 +198,6 @@ mod tests {
         assert_eq!(a1.len(), "ext-romm-".len() + 16);
         assert_ne!(a1, b);
         assert_ne!(a1, c);
-        // Boundary separation: ("ab", "c") != ("a", "bc")
         assert_ne!(ext_store_app_name("ab", "c"), ext_store_app_name("a", "bc"));
     }
 

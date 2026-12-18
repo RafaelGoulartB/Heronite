@@ -1,19 +1,3 @@
-//! Settings → Appearance: profiles, colour, reading, the
-//! two backgrounds, covers, motion and layout.
-//!
-//! - Profiles (`profiles.rs`): built-in and saved looks, export / import.
-//! - Colour, zoom, reading, the cover options, the background picture,
-//!   motion and layout (`look.rs`): `appearance.json`, applied at once (zoom:
-//!   `system::ui_scale`).
-//! - Collection background (the selected game's art behind the Collection):
-//!   on/off, blur, darkening, colour intensity, edge shading live in
-//!   `local_library/settings.json` (`background`); its
-//!   Opacity lives in this app's `appearance.json` (`collectionOpacity`).
-//! - Interface background (menus, dialogs, pages, palette...): Transparent
-//!   (glass) or Solid, opacity, blur, solid tint; all in `appearance.json`
-//!   (`heronite_data::appearance`). Sliders apply live through
-//!   `theme::set_appearance` and are saved on release.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,16 +36,10 @@ enum Field {
     Dimming,
     Saturation,
     Scrim,
-    /// Collection art opacity (%).
     CollectionOpacity,
-    /// Interface panel opacity (%).
     PanelOpacity,
-    /// Interface blur (px).
     PanelBlur,
-    /// Window width of the Focus / Grid switch (px).
     AutoViewWidth,
-    /// Interface scale (%), applied when let go: the slider would move
-    /// under the pointer as the window rescales.
     InterfaceScale,
 }
 
@@ -76,37 +54,23 @@ pub struct State {
     preview_chain: Vec<ImageRef>,
     preview: Option<Arc<RenderImage>>,
     preview_task: Option<Task<()>>,
-    /// The theme the preview was made for (its highlights are rolled off on
-    /// the dark one only): a switch makes it again.
     preview_light: bool,
     opts: Opts,
     aspect_open: bool,
-    /// Follows the metadata hub while its Cover aspect notice may show.
     notice_watch: Option<Subscription>,
-    /// The "Under the cover" and background picture selects are open.
     label_open: bool,
     picture_open: bool,
-    /// ffmpeg is there to play animated backgrounds (looked for when the page opens).
     ffmpeg: bool,
-    /// The "With no game selected" select is open.
     home_open: bool,
-    /// The Collection background's finer sliders (blur, colour intensity,
-    /// edge shading) show.
     more_background: bool,
-    /// The user's saved looks; `None` until read (`profiles::ensure_loaded`).
     profiles: Option<Vec<Profile>>,
     profiles_task: Option<Task<()>>,
-    /// Name typed for "Save as profile".
     profile_name: Entity<InputState>,
-    /// The custom theme's editor.
     custom_editor: custom::Editor,
-    /// The picker of a solid colour of your own, and whether it shows.
     tint_picker: Entity<crate::ui::colour_picker::ColourPicker>,
     tint_picker_open: bool,
-    /// The same for the accent.
     accent_picker: Entity<crate::ui::colour_picker::ColourPicker>,
     accent_picker_open: bool,
-    /// The interface scale under the pointer while its slider is dragged, %.
     scale_drag: Option<f32>,
 }
 
@@ -128,7 +92,6 @@ impl State {
         cx: &mut Context<SettingsPage>,
     ) -> Self {
         let b = &s.background;
-        // Already loaded by the Collection (no I/O here).
         let ui = theme::appearance();
         let mut sliders = Vec::new();
         for (field, min, max, step, value) in [
@@ -228,20 +191,15 @@ impl State {
     }
 }
 
-/// `appearance.json` rewritten from outside while the page is open (a theme
-/// script following the wallpaper): the page takes the new look, so its
-/// controls show it and its next change does not write the old one back.
 fn follow_file(ctx: &PageCtx, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let mut changes = crate::system::appearance_file::watch(&ctx.app);
     cx.spawn_in(window, async move |this, cx| {
         use futures::StreamExt;
         while let Some(a) = changes.next().await {
             let open = this.update_in(cx, |d, window, cx| {
-                // The page's own saves come back as the look it holds.
                 if d.appearance.ui != a {
                     d.appearance.ui = a;
                     custom::sync_controls(d, window, cx);
-                    // Ctrl + / Ctrl − save the scale from outside the page.
                     set_sliders(&d.appearance, &[(Field::InterfaceScale, ui_scale::percent_of(&a))], window, cx);
                     cx.notify();
                 }
@@ -264,8 +222,6 @@ impl State {
 }
 
 /// Recomputes the blurred preview off the UI thread (debounced 60ms).
-/// The Cover aspect picked here: the notice about the new family (kept by
-/// the metadata hub, which the page follows from now on).
 fn aspect_picked(d: &mut SettingsPage, after: CoverAspect, cx: &mut Context<SettingsPage>) {
     use crate::dialogs::metadata_update::hub::{hub, HubGlobal};
     if !cx.has_global::<HubGlobal>() {
@@ -288,7 +244,6 @@ fn schedule_preview(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let chain = a.preview_chain.clone();
     let opts = a.opts.clone();
     let (blur, sat) = (a.blur, a.saturation / 100.);
-    // As the Collection draws it (`collection/backdrop.rs`).
     let rolloff = if a.preview_light { 0. } else { heronite_images::backdrop_rolloff(a.dimming / 100.) };
     d.appearance.preview_task = Some(cx.spawn(async move |this, cx| {
         cx.background_executor().timer(Duration::from_millis(60)).await;
@@ -382,9 +337,6 @@ fn slider_of(a: &State, field: Field) -> &Entity<SliderState> {
     &a.sliders.iter().find(|(f, _)| *f == field).expect("slider created in State::new").1
 }
 
-/// The panels' rows of the Colour card: Transparent or Solid, and under it
-/// the glass's opacity and blur or the solid colour (the custom theme's own
-/// panel colour needs no row).
 pub(super) fn panel_rows(a: &State, cx: &mut Context<SettingsPage>) -> (AnyElement, Vec<AnyElement>) {
     let this = cx.entity();
     let mode =
@@ -418,10 +370,6 @@ pub(super) fn panel_rows(a: &State, cx: &mut Context<SettingsPage>) -> (AnyEleme
     (panels, rows)
 }
 
-/// Everything of the Colour card back to today's look: Heronite's own look
-/// (no desktop theme), the Dark theme (never Light or System, whatever the
-/// desktop uses), glass panels, the first accent. The custom theme's
-/// colours stay for the next time.
 fn reset_theme(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let defaults = Appearance::default();
     let a = &mut d.appearance;
@@ -440,7 +388,6 @@ fn reset_theme(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Setti
     a.tint_picker_open = false;
     a.accent_picker_open = false;
     set_sliders(a, &[(Field::PanelOpacity, defaults.interface_opacity), (Field::PanelBlur, defaults.interface_blur)], window, cx);
-    // And Heronite's own look, without a desktop theme.
     crate::services::themes(cx).update(cx, |s, cx| s.activate_theme(None, cx));
     apply_interface(d, true, cx);
     cx.emit(crate::pages::PageEvent::AppearanceChanged);
@@ -530,7 +477,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
             };
             rows.push(row);
         }
-        // The finer sliders under their switch.
         let more_link = div()
             .id("bg-more")
             .flex()
@@ -699,9 +645,6 @@ fn console_home_pictures() -> Vec<(heronite_data::appearance::HomeBackground, &'
 }
 
 /// Console rows of `look.rs` and the profiles (the sections' order stays a desktop setting).
-/// "Animated backgrounds": it plays console mode's background too, so
-/// console's Settings shows it under Console mode (Appearance is the
-/// desktop's). Console mode has no header pill: ffmpeg missing is said here.
 pub(super) fn console_animated_row(d: &SettingsPage) -> crate::console::list::Row {
     use crate::console::list::Row;
     let a = d.appearance.ui;

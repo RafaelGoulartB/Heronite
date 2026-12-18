@@ -1,6 +1,3 @@
-//! Store items of the focus panel footer and of the game actions (context
-//! menu, palette).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::CollectionGame;

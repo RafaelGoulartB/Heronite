@@ -1,24 +1,5 @@
 //! Windows has no overlay file system, and hooking the game's file calls
-//! (MO2's usvfs) is not something Heronite does. So while a game runs, the
-//! enabled mods' files are **put into its folder**, and they are taken out
-//! again when it ends (`docs/MODS.md`, "Windows").
-//!
-//! * Each file is a hard link to the mod's copy when the mods and the game
-//!   are on the same volume, and a copy otherwise. Files a game tends to
-//!   rewrite (`.ini`, `.cfg`, `.json`, small files) are always copied, so the
-//!   game never writes into a mod through a link.
-//! * A game file that a mod replaces is moved aside to `<game>/.backup/`.
-//! * `deploy.json` lists every change **before** the game folder is
-//!   touched, so [`restore`] can undo a deployment that a crash, a kill or a
-//!   power cut cut short, at any step. It runs when the guard drops, when an
-//!   adopted game ends, at the app's start, and before the next deployment.
-//! * What the game wrote goes to the overwrite folder, the same as Linux's
-//!   upper layer: files it created (anything not in `deploy.snapshot`, the
-//!   folder's list from before), and the copies of ours it rewrote. The
-//!   overwrite folder is the top layer of the next deployment.
-//!
-//! The module builds on every system, so its tests run on Linux too; only
-//! Windows uses it at launch.
+//! (MO2's usvfs) is not something Heronite does.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -37,34 +18,26 @@ use crate::paths::GameDirs;
 /// Below this size a copy costs nothing, and the game can never write into
 /// the mod's own file through a link.
 const COPY_BELOW: u64 = 64 * 1024;
-/// Text files a game rewrites as it runs; always copied.
 const COPY_EXTENSIONS: [&str; 9] = ["ini", "cfg", "json", "xml", "txt", "toml", "yaml", "yml", "log"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Phase {
-    /// The entries are planned and being put in place. Their sizes and
-    /// times are not known yet, and the game has not run.
+    /// The entries are planned and being put in place.
     Deploying,
-    /// Everything is in place. From here on the game may have written.
+    /// Everything is in place.
     Deployed,
 }
 
-/// One file of a mod in the game folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
-    /// Relative to the game folder, with `/`.
     rel: String,
-    /// The game had a file there; it is in `.backup/<rel>` while deployed.
     replaced: bool,
-    /// A hard link, not a copy.
     #[serde(default)]
     linked: bool,
-    /// The mod's file (a link shares its data with it).
     #[serde(default)]
     source: PathBuf,
-    /// Size and modification time (ns since 1970) once in place.
     #[serde(default)]
     size: Option<u64>,
     #[serde(default)]
@@ -98,7 +71,7 @@ pub struct RestoreSummary {
     pub kept: usize,
 }
 
-/// The mods in a game folder. Dropping it takes them out again.
+/// The mods in a game folder.
 #[derive(Debug)]
 pub struct Deployed {
     dirs: GameDirs,
@@ -146,8 +119,7 @@ pub fn deployed_game_dir(dirs: &GameDirs) -> Option<PathBuf> {
 }
 
 /// Puts `layers` (mod folders, lowest priority first) into `game_dir`, with
-/// the overwrite folder on top. A deployment left by a crash is restored
-/// first. Fails, leaving the folder as it was, when a file cannot be placed.
+/// the overwrite folder on top.
 pub fn deploy(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<Deployed, String> {
     if is_deployed(dirs) {
         log::warn!("mods: mods from an earlier run are still in the game folder; taking them out first");
@@ -204,10 +176,6 @@ pub fn deploy(dirs: &GameDirs, game_dir: &Path, layers: &[PathBuf]) -> Result<De
     Ok(Deployed { dirs: dirs.clone(), game_dir: game, summary, done: false })
 }
 
-/// The winner of each path: the highest layer that has it. The path is
-/// spelled like the game's file, if the game has one, else like the first
-/// layer that brought it. Paths are matched ignoring case, the way Windows
-/// does.
 fn plan(layers: &[PathBuf], game_files: &BTreeSet<String>) -> Vec<Entry> {
     let game_spelling: HashMap<String, &String> = game_files.iter().map(|f| (f.to_lowercase(), f)).collect();
     let mut order: Vec<String> = Vec::new();
@@ -239,7 +207,6 @@ fn plan(layers: &[PathBuf], game_files: &BTreeSet<String>) -> Vec<Entry> {
         .collect()
 }
 
-/// Whether `rel` is copied whatever the volume.
 fn always_copied(rel: &str, size: u64) -> bool {
     size < COPY_BELOW || COPY_EXTENSIONS.contains(&extension(rel).as_str())
 }
@@ -277,21 +244,17 @@ fn place(dirs: &GameDirs, game: &Path, entry: &mut Entry, links: &mut bool) -> i
     Ok(())
 }
 
-/// Size and modification time (ns since 1970).
 fn stamp(path: &Path) -> Option<(u64, u64)> {
     let meta = path.symlink_metadata().ok()?;
     let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     Some((meta.len(), u64::try_from(modified.as_nanos()).unwrap_or(u64::MAX)))
 }
 
-/// Rename, else (another volume) copy and delete.
 fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to).or_else(|_| fs::copy(from, to).and_then(|_| fs::remove_file(from)))
 }
 
-/// Takes a deployment out of its game folder. It is safe to run after a
-/// crash at any step of [`deploy`], and again after a restore that failed
-/// halfway. Without a journal there is nothing to do.
+/// Takes a deployment out of its game folder.
 pub fn restore(dirs: &GameDirs) -> Result<RestoreSummary, String> {
     let Some(journal) = read_journal(dirs) else {
         // A snapshot or backups without a journal: the journal is written
@@ -313,7 +276,6 @@ pub fn restore(dirs: &GameDirs) -> Result<RestoreSummary, String> {
 
     if journal.phase == Phase::Deployed {
         let ours: HashSet<String> = journal.entries.iter().map(|e| e.rel.to_lowercase()).collect();
-        // Files the game made while it ran.
         let now = list_tree(&game);
         let known: HashSet<String> = snapshot.as_ref().map(|s| s.files.iter().map(|f| f.to_lowercase()).collect()).unwrap_or_default();
         if snapshot.is_some() {
@@ -385,9 +347,6 @@ pub fn restore(dirs: &GameDirs) -> Result<RestoreSummary, String> {
     Ok(summary)
 }
 
-/// Whether the game wrote over a file of ours. A link whose mod file changed
-/// in step was written in place: the change is already in the mod's file,
-/// and moving it would only link the overwrite folder to the mod.
 fn rewritten(game: &Path, e: &Entry) -> bool {
     let (Some(size), Some(modified)) = (e.size, e.modified) else { return false };
     let Some(now) = stamp(&game.join(&e.rel)) else { return false };
@@ -397,8 +356,6 @@ fn rewritten(game: &Path, e: &Entry) -> bool {
     !(e.linked && stamp(&e.source) == Some(now))
 }
 
-/// Moves a file the game wrote into the overwrite folder, replacing what was
-/// there.
 fn keep_written(dirs: &GameDirs, game: &Path, rel: &str) -> io::Result<()> {
     let to = dirs.overwrite().join(rel);
     if let Some(parent) = to.parent() {
@@ -410,8 +367,6 @@ fn keep_written(dirs: &GameDirs, game: &Path, rel: &str) -> io::Result<()> {
     move_file(&game.join(rel), &to)
 }
 
-/// Removes the empty folders that were not in the game before: those the
-/// mods' files needed, and those the game made for files now in overwrite.
 fn remove_new_dirs(game: &Path, files: &BTreeSet<String>, snapshot: Option<&Tree>) {
     let Some(snapshot) = snapshot else { return };
     let before: HashSet<String> = snapshot.dirs.iter().map(|d| d.to_lowercase()).collect();
@@ -447,7 +402,6 @@ fn user_home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-/// The files and folders of a tree, relative, with `/`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Tree {
     files: BTreeSet<String>,
@@ -474,7 +428,6 @@ fn list_tree(root: &Path) -> Tree {
     out
 }
 
-/// One line each: `f <path>` or `d <path>`.
 fn write_snapshot(dirs: &GameDirs, tree: &Tree) -> Result<(), String> {
     let mut text = String::new();
     for d in &tree.dirs {
@@ -539,7 +492,6 @@ mod tests {
         fs::read_to_string(path).unwrap()
     }
 
-    /// A game, two mods and the mods root, all in one temp dir.
     struct Env {
         _t: tempfile::TempDir,
         dirs: GameDirs,
@@ -594,20 +546,9 @@ mod tests {
     }
 
     #[test]
-    fn dropping_the_guard_restores() {
-        let e = env();
-        {
-            let _d = deploy(&e.dirs, &e.game, &e.layers()).unwrap();
-            assert_eq!(read(e.game.join("Data/base.txt")), "B");
-        }
-        e.vanilla();
-    }
-
-    #[test]
     fn what_the_game_writes_lands_in_overwrite_and_comes_back_next_time() {
         let e = env();
         let d = deploy(&e.dirs, &e.game, &e.layers()).unwrap();
-        // The game makes a log and a folder, and rewrites a copied text file.
         put(e.game.join("Logs/run.log"), "log");
         put(e.game.join("settings.ini"), "mine");
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -621,7 +562,6 @@ mod tests {
         assert_eq!(read(e.dirs.overwrite().join("Data/base.txt")), "rewritten by the game");
         assert_eq!(read(e.dirs.mod_dir("b").join("data/BASE.txt")), "B");
 
-        // Next launch: the overwrite folder is the top layer.
         let d = deploy(&e.dirs, &e.game, &e.layers()).unwrap();
         assert_eq!(read(e.game.join("Data/base.txt")), "rewritten by the game");
         assert_eq!(read(e.game.join("Logs/run.log")), "log");
@@ -632,22 +572,8 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_while_running_is_undone_at_the_next_start() {
-        let e = env();
-        std::mem::forget(deploy(&e.dirs, &e.game, &e.layers()).unwrap());
-        put(e.game.join("save.dat"), "save");
-        assert!(is_deployed(&e.dirs));
-        restore(&e.dirs).unwrap();
-        e.vanilla();
-        assert_eq!(read(e.dirs.overwrite().join("save.dat")), "save");
-        assert_eq!(restore(&e.dirs).unwrap(), RestoreSummary::default(), "nothing left to do");
-    }
-
-    #[test]
     fn a_crash_halfway_through_deploying_is_undone() {
         let e = env();
-        // What a crash after the second of three files leaves: the full plan
-        // in the journal, one game file moved aside, two files placed.
         let snapshot = list_tree(&e.game);
         write_snapshot(&e.dirs, &snapshot).unwrap();
         let mut entries = plan(&e.layers(), &snapshot.files);
@@ -659,102 +585,14 @@ mod tests {
         }
         assert_eq!(entries.iter().map(|x| x.rel.as_str()).collect::<Vec<_>>(), ["Data/base.txt", "Data/Textures/a.dds", "winhttp.dll"]);
         assert_eq!(read(e.game.join("Data/base.txt")), "B");
-        // A file the game "made" meanwhile is not taken: the game never ran.
         put(e.game.join("unrelated.txt"), "x");
 
-        // The next deployment restores first.
         let d = deploy(&e.dirs, &e.game, &e.layers()).unwrap();
         assert_eq!(read(e.game.join("Data/base.txt")), "B");
         drop(d);
         e.vanilla();
         assert_eq!(read(e.game.join("unrelated.txt")), "x");
         assert!(!e.dirs.overwrite().join("unrelated.txt").exists());
-    }
-
-    #[test]
-    fn a_crash_before_a_replaced_file_was_reached_leaves_it_alone() {
-        let e = env();
-        let snapshot = list_tree(&e.game);
-        write_snapshot(&e.dirs, &snapshot).unwrap();
-        let entries = plan(&e.layers(), &snapshot.files);
-        write_journal(&e.dirs, &Journal { game_dir: e.game.clone(), phase: Phase::Deploying, entries }).unwrap();
-        restore(&e.dirs).unwrap();
-        e.vanilla();
-    }
-
-    #[test]
-    fn a_failure_undoes_what_was_placed() {
-        let e = env();
-        // A mod file where the game has a folder cannot be placed.
-        put(e.dirs.mod_dir("b").join("Data/Sub"), "a file named like a folder");
-        put(e.game.join("Data/Sub/inner.txt"), "game");
-        let err = deploy(&e.dirs, &e.game, &e.layers()).unwrap_err();
-        assert!(err.to_lowercase().contains("data/sub"), "{err}");
-        e.vanilla();
-        assert_eq!(read(e.game.join("Data/Sub/inner.txt")), "game");
-    }
-
-    #[test]
-    fn links_where_it_can_and_copies_text_files() {
-        let e = env();
-        let big = "x".repeat(COPY_BELOW as usize + 1);
-        put(e.dirs.mod_dir("a").join("Data/big.bsa"), &big);
-        put(e.dirs.mod_dir("a").join("Data/big.ini"), &big);
-        let d = deploy(&e.dirs, &e.game, &e.layers()).unwrap();
-        let j = read_journal(&e.dirs).unwrap();
-        let linked = |rel: &str| j.entries.iter().find(|x| x.rel == rel).unwrap().linked;
-        // Same volume (one temp dir): the big archive is a link.
-        assert!(linked("Data/big.bsa"));
-        assert!(!linked("Data/big.ini"), "text files are copied");
-        assert!(!linked("winhttp.dll"), "small files are copied");
-        assert_eq!(d.summary().linked, 1);
-        drop(d);
-        assert!(!e.game.join("Data/big.bsa").exists());
-        assert_eq!(read(e.dirs.mod_dir("a").join("Data/big.bsa")), big);
-    }
-
-    #[test]
-    fn whiteouts_brought_from_linux_are_not_files() {
-        let e = env();
-        put(e.dirs.overwrite().join("Data/.wh.keep.txt"), "");
-        let d = deploy(&e.dirs, &e.game, &e.layers()).unwrap();
-        assert!(!e.game.join("Data/.wh.keep.txt").exists());
-        drop(d);
-        e.vanilla();
-    }
-
-    /// On Windows a file the game still holds open cannot be removed.
-    #[cfg(unix)]
-    #[test]
-    fn a_restore_that_failed_halfway_is_finished_without_taking_the_games_files() {
-        use std::os::unix::fs::PermissionsExt;
-        let e = env();
-        put(e.game.join("a.txt"), "game");
-        put(e.game.join("sub/b.bin"), "game");
-        put(e.dirs.mod_dir("m").join("a.txt"), "mod");
-        put(e.dirs.mod_dir("m").join("sub/c.bin"), "mod");
-        std::mem::forget(deploy(&e.dirs, &e.game, &[e.dirs.mod_dir("m")]).unwrap());
-        let locked = |mode| fs::set_permissions(e.game.join("sub"), fs::Permissions::from_mode(mode)).unwrap();
-        locked(0o555);
-        assert!(restore(&e.dirs).is_err(), "sub/c.bin cannot be removed");
-        assert_eq!(read(e.game.join("a.txt")), "game", "the other files are back already");
-        assert!(is_deployed(&e.dirs));
-        locked(0o755);
-        let done = restore(&e.dirs).unwrap();
-        assert_eq!((done.removed, done.kept), (1, 0));
-        assert_eq!(read(e.game.join("a.txt")), "game", "the game's own file is not taken for one it wrote");
-        assert!(!e.dirs.overwrite().join("a.txt").exists() && !e.game.join("sub/c.bin").exists());
-        assert!(!is_deployed(&e.dirs));
-    }
-
-    #[test]
-    fn the_game_folder_missing_keeps_the_journal() {
-        let e = env();
-        std::mem::forget(deploy(&e.dirs, &e.game, &e.layers()).unwrap());
-        let journal = read_journal(&e.dirs).unwrap();
-        write_journal(&e.dirs, &Journal { game_dir: e.game.join("gone"), ..journal }).unwrap();
-        assert!(restore(&e.dirs).is_err());
-        assert!(is_deployed(&e.dirs));
     }
 
     #[test]

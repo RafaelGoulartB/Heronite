@@ -33,39 +33,37 @@ pub(super) struct Control {
     pub(super) pid: AtomicU32,
     pub(super) stop: StopSpec,
     pub(super) steam_pids: Arc<Mutex<BTreeSet<u32>>>,
-    /// The processes of a game another launcher or a store client started,
-    /// as its tracking finds them.
+    /// The processes of a game another launcher or a store client started, as its tracking finds
+    /// them.
     pub(super) found_pids: Mutex<BTreeSet<u32>>,
     pub(super) title: String,
     pub(super) runner: String,
-    /// When the game really started; preparing the prefix, cloud saves, scripts
-    /// or Steam's start-up is not playtime.
+    /// When the game really started; preparing the prefix, cloud saves, scripts or Steam's start-up
+    /// is not playtime.
     pub(super) clock: OnceLock<(chrono::DateTime<Utc>, Instant)>,
-    /// The time the game spent in the background, which is not play time
-    /// (see [`crate::focus`]).
+    /// The time the game spent in the background, which is not play time (see [`crate::focus`]).
     pub(super) away: Mutex<AwayClock>,
-    /// The session's times once it ended ([`Self::stop_clock`]): how long
-    /// the game ran, and how much of it in the background.
+    /// The session's times once it ended ([`Self::stop_clock`]): how long the game ran, and how
+    /// much of it in the background.
     pub(super) ended: OnceLock<(Duration, Duration)>,
-    /// When the launch began, in `/proc` start-time ticks: stop patterns
-    /// only reach processes started since.
+    /// When the launch began, in `/proc` start-time ticks: stop patterns only reach processes
+    /// started since.
     pub(super) since_ticks: u64,
     /// The game is running (the session has playtime to checkpoint).
     pub(super) playing: AtomicBool,
     pub(super) ledger: Mutex<Ledger>,
-    /// Notified whenever `abort`, `kill`, `playing` or `ledger.finished`
-    /// change, so the tracking threads sleep instead of polling them.
+    /// Notified whenever `abort`, `kill`, `playing` or `ledger.finished` change, so the tracking
+    /// threads sleep instead of polling them.
     pub(super) wake: Wake,
-    /// What `running.json` holds for this session, once the game runs (see
-    /// [`super::adopt`]).
+    /// What `running.json` holds for this session, once the game runs (see [`super::adopt`]).
     pub(super) running: Mutex<Option<super::adopt::RunningEntry>>,
     /// How the limit can change while the game runs (see [`crate::live_fps`]).
     pub(super) live_fps: Mutex<Option<crate::live_fps::LiveFps>>,
 }
 
 impl Control {
-    /// Copies a change of the user's MangoHud config into the game's, while
-    /// it runs (see [`crate::live_fps::follow_user_config`]). Blocking read.
+    /// Copies a change of the user's MangoHud config into the game's, while it runs (see
+    /// [`crate::live_fps::follow_user_config`]).
     pub(super) fn follow_mangohud_config(&self) {
         let live = self.live_fps.lock().unwrap().clone();
         if let Some(live) = live {
@@ -83,8 +81,7 @@ impl Control {
         self.wake.notify();
     }
 
-    /// The game is really running now: starts the session clock and returns
-    /// when it started.
+    /// The game is really running now: starts the session clock and returns when it started.
     pub(super) fn set_playing(&self) -> chrono::DateTime<Utc> {
         let (started_at, _) = *self.clock.get_or_init(|| (Utc::now(), Instant::now()));
         self.playing.store(true, Ordering::SeqCst);
@@ -96,16 +93,14 @@ impl Control {
         self.clock.get().map(|(at, _)| *at)
     }
 
-    /// How long the game has run and how much of that in the background,
-    /// which is not play time; zeros if it never started. The same two once
-    /// the session ended.
+    /// How long the game has run and how much of that in the background, which is not play time;
+    /// zeros if it never started.
     pub(super) fn times(&self) -> (Duration, Duration) {
         self.ended.get().copied().unwrap_or_else(|| self.times_running())
     }
 
-    /// The session ends here: what runs after the game (scripts, cloud
-    /// saves) is neither play time nor time in the background. Returns the
-    /// time played.
+    /// The session ends here: what runs after the game (scripts, cloud saves) is neither play time
+    /// nor time in the background.
     pub(super) fn stop_clock(&self) -> Duration {
         let (ran, away) = *self.ended.get_or_init(|| self.times_running());
         ran - away
@@ -164,8 +159,7 @@ pub(super) struct Shared {
     pub(super) paths: DataPaths,
     pub(super) spawner: Arc<dyn Spawner>,
     pub(super) procs: Arc<dyn Procs>,
-    /// Which window has the focus; without it every game counts as played
-    /// the whole time it runs.
+    /// Which window has the focus; without it every game counts as played the whole time it runs.
     pub(super) focus: Mutex<Option<Arc<dyn FocusProbe>>>,
     pub(super) steam: SteamLocator,
     pub(super) cfg: LauncherConfig,
@@ -176,9 +170,7 @@ pub(super) struct Shared {
 }
 
 impl Shared {
-    /// Saves the playtime of a running session so far (see
-    /// [`record::Checkpointer`]). Cheap no-op for games that are not running,
-    /// whose recording is off, or that already finished.
+    /// Saves the playtime of a running session so far (see [`record::Checkpointer`]).
     pub(super) fn checkpoint(&self, control: &Control, app_name: &str) {
         if !self.cfg.record || !control.record.load(Ordering::SeqCst) || !control.playing.load(Ordering::SeqCst) {
             return;

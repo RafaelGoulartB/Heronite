@@ -1,8 +1,3 @@
-//! Add / edit an emulator in console mode: the fields as rows (text typed on
-//! the on-screen keyboard, the executable and folders picked with the console
-//! browser, choices with ◀ ▶), then the profiles. A on a profile opens its
-//! own page of rows; B goes back to the emulator, B again closes the dialog.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -29,7 +24,6 @@ impl HasLayer for EmulatorEditDialog {
     }
 }
 
-/// Ids of the catalog definitions in the order of the "Emulator" choice.
 fn definition_ids() -> Vec<String> {
     std::iter::once("custom".to_string()).chain(emulator_definitions().iter().filter(|d| d.id != "custom").map(|d| d.id.clone())).collect()
 }
@@ -161,9 +155,6 @@ impl EmulatorEditDialog {
         rows
     }
 
-    /// The choice of a custom game for the entry: "None" (each game under
-    /// its own name), the user's custom games, and the entry typed when it is
-    /// none of them.
     fn console_ludusavi_choices(&self, cx: &App) -> (Vec<SharedString>, usize) {
         let current = text_of(&self.ludusavi_entry, cx);
         let mut options: Vec<SharedString> = vec![tr!("None").into()];
@@ -332,7 +323,6 @@ impl EmulatorEditDialog {
         }
     }
 
-    /// The input a path row edits (X clears it).
     fn console_path_input(&self, id: &str) -> Option<Entity<InputState>> {
         match id {
             "exe" => Some(self.executable.clone()),

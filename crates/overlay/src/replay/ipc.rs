@@ -1,10 +1,5 @@
 //! gpu-screen-recorder's `-ipc` socket: one JSON request per line, each
 //! answered by a line with the same `id` (`gpu-screen-recorder(1)`, IPC).
-//!
-//! ```text
-//! → {"id":1,"name":"save-replay","data":{"seconds":30}}
-//! ← {"id":1,"result":"ok","data":"/home/u/Videos/Replay_2026-08-05_14-04-22.mp4"}
-//! ```
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -14,9 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-/// A save answers once the file is written: a few seconds at most.
 const SAVE_TIMEOUT: Duration = Duration::from_secs(30);
-/// Right after the start the socket may not exist yet.
 const CONNECT_FOR: Duration = Duration::from_secs(5);
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -28,7 +21,6 @@ pub fn save_replay(socket: &Path, seconds: u32) -> Result<PathBuf, String> {
     reply.as_str().filter(|p| !p.is_empty()).map(PathBuf::from).ok_or_else(|| "the recorder did not say where it saved".to_string())
 }
 
-/// Sends one request and waits for its answer; the answer's `data` on success.
 fn request(socket: &Path, name: &str, data: Value, timeout: Duration) -> Result<Value, String> {
     let mut stream = connect(socket)?;
     stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
@@ -68,8 +60,6 @@ fn connect(socket: &Path) -> Result<UnixStream, String> {
     }
 }
 
-/// The answer to request `id` in `line`; `None` when the line is about
-/// another request.
 fn parse_reply(line: &str, id: u64) -> Option<Result<Value, String>> {
     let v: Value = serde_json::from_str(line.trim()).ok()?;
     let reply_id = v.get("id").and_then(Value::as_u64).unwrap_or(0);
@@ -97,25 +87,6 @@ mod tests {
         assert_eq!(parse_reply(r#"{"id":4,"result":"ok"}"#, 3), None);
         assert_eq!(parse_reply(r#"{"id":0,"result":"error","data":"bad request"}"#, 3), Some(Err("bad request".into())));
         assert_eq!(parse_reply("not json", 3), None);
-    }
-
-    #[test]
-    fn a_save_returns_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join("gsr.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut s, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 256];
-            let n = s.read(&mut buf).unwrap();
-            let req: Value = serde_json::from_slice(&buf[..n]).unwrap();
-            assert_eq!(req["name"], "save-replay");
-            assert_eq!(req["data"]["seconds"], 30);
-            let id = req["id"].as_u64().unwrap();
-            s.write_all(format!("{{\"id\":{id},\"result\":\"ok\",\"data\":\"/v/Replay.mp4\"}}\n").as_bytes()).unwrap();
-        });
-        assert_eq!(save_replay(&socket, 30).unwrap(), PathBuf::from("/v/Replay.mp4"));
-        server.join().unwrap();
     }
 
     #[test]

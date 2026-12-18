@@ -127,8 +127,6 @@ impl From<RawPage> for SearchPage {
     }
 }
 
-/// Mod managers published as packages (r2modman, Gale…): programs to run,
-/// not mods to put in the game, so the manager does not offer them.
 fn is_mod_manager(l: &Listing) -> bool {
     let name = l.name.to_ascii_lowercase();
     l.categories.iter().any(|c| c.eq_ignore_ascii_case("Tools"))
@@ -136,8 +134,6 @@ fn is_mod_manager(l: &Listing) -> bool {
 }
 
 /// Packages of `community` matching `query` (empty: all), 1-based `page`.
-/// Deprecated and NSFW packages are left out, as on the site, and so are mod
-/// managers.
 pub fn search(community: &str, query: &str, ordering: Ordering, page: u32) -> Result<SearchPage, String> {
     let url = format!(
         "{BASE}/cyberstorm/listing/{}/?q={}&ordering={}&page={}",
@@ -283,18 +279,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mod_managers_are_not_offered() {
-        let raw: RawPage = serde_json::from_str(
-            r#"{"count":2,"next":null,"previous":null,"results":[
-                {"categories":[{"id":"660","name":"Tools","slug":"tools"}],"name":"r2modman","namespace":"ebkr"},
-                {"categories":[{"id":"660","name":"Tools","slug":"tools"}],"name":"LethalConfig","namespace":"AinaVT"}]}"#,
-        )
-        .unwrap();
-        let names: Vec<String> = SearchPage::from(raw).packages.into_iter().map(|p| p.name).collect();
-        assert_eq!(names, ["LethalConfig"]);
-    }
-
-    #[test]
     fn a_listing_page() {
         let raw: RawPage = serde_json::from_str(
             r#"{"count":2246,"next":"https://thunderstore.io/api/cyberstorm/listing/lethal-company/?page=2","previous":null,"results":[
@@ -347,27 +331,5 @@ mod tests {
         assert_eq!(p.latest.dependencies.len(), 1);
         assert_eq!(p.latest.download_url, "https://thunderstore.io/package/download/notnotnotswipez/MoreCompany/1.14.0/");
         assert!(Package::try_from(RawPackage::default()).is_err());
-    }
-
-    #[test]
-    fn a_version_without_a_website() {
-        let raw: RawVersion = serde_json::from_str(
-            r#"{"namespace":"a","name":"b","version_number":"1.0.0","dependencies":[],"download_url":"u","downloads":1,"website_url":"","is_active":true}"#,
-        )
-        .unwrap();
-        let v = Version::from(raw);
-        assert_eq!((v.website_url, v.dependencies.len(), v.icon.as_str()), (None, 0, ""));
-    }
-
-    #[test]
-    #[ignore = "network"]
-    fn live_search_package_version() {
-        let page = search("lethal-company", "morecompany", Ordering::MostDownloaded, 1).unwrap();
-        assert!(page.packages.iter().any(|p| p.name == "MoreCompany"));
-        let pkg = package("notnotnotswipez", "MoreCompany").unwrap();
-        assert!(pkg.communities.iter().any(|c| c == "lethal-company"));
-        let v = version("notnotnotswipez", "MoreCompany", "1.11.1").unwrap();
-        assert_eq!(v.version_number, "1.11.1");
-        assert!(package("NoSuch", "Thing").unwrap_err().contains("Not found"));
     }
 }

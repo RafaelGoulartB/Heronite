@@ -1,5 +1,5 @@
-//! The LaunchBox Games Database's adapter: its lookups from the local
-//! index ([`crate::launchbox`]), its box art region and shape, its download.
+//! The LaunchBox Games Database's adapter: its lookups from the local index ([`crate::launchbox`]),
+//! its box art region and shape, its download.
 
 use std::sync::Arc;
 
@@ -13,7 +13,6 @@ use crate::sources::download::{DownloadProgress, DownloadState};
 use crate::sources::{MetadataSource, SourceContext, SourceDescriptor, SourceGame};
 use crate::types::{Lookup, MatchedBy, MetadataCandidate, SourceHit};
 
-/// A region of the "Box art region" option, as a `tr!` key.
 pub(super) fn region_label(region: &str) -> &'static str {
     match region {
         "North America" => n_!("North America"),
@@ -40,7 +39,6 @@ pub(crate) fn box_regions(d: &SourceDescriptor, ctx: &SourceContext<'_>) -> Vec<
     lb_map::region_order(chosen.as_text(), heronite_i18n::current())
 }
 
-/// The LaunchBox Games Database, from its local index ([`launchbox`]).
 pub(super) struct LaunchBoxSource {
     pub(super) d: &'static SourceDescriptor,
     pub(super) db: Arc<LaunchBox>,
@@ -51,10 +49,6 @@ impl LaunchBoxSource {
         box_regions(self.d, ctx)
     }
 
-    /// The family of the box art of `lb`, read from its size only while
-    /// this PC keeps the square or the wide family (the tall cover takes
-    /// the box art whatever its shape): one small request per game, none
-    /// for one read before.
     fn box_family(&self, ctx: &SourceContext<'_>, lb: &LbGame, regions: &[String]) -> Option<CoverFamily> {
         let front = lb_map::box_front(lb, regions)?;
         if !CoverFamilies::load(ctx.paths).kept().iter().any(|f| *f != CoverFamily::Tall) {

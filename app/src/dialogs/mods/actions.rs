@@ -1,6 +1,3 @@
-//! What the manager's buttons do: calls into the mods service, the file
-//! chooser, the browser and the file manager.
-
 use std::path::PathBuf;
 
 use gpui_kit::component::input::InputState;

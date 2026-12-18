@@ -458,7 +458,10 @@ close and reopen it (`HERONITE_DEBUG_STORE_FOLDER=reopen` with `HERONITE_DEBUG_C
 have none. A client's page
 (`pages/clients/`, one `ClientPage<K>` for the four) is a card with the client's state and its main action (Set up, the
 setup's step with Cancel, Open, Close), its prefix and Wine with "Wine settings" (`dialogs/client_settings`: the game
-settings panel bound to the client's own settings), the sign-in the client's files show, on Linux its Shortcuts (a
+settings panel bound to the client's own settings; under Wine a game of the client gets the Launch, Performance and GPU
+tabs in its own settings, `RunKind::Client`, showing the client's values until changed, with a line saying the client
+starts the game and restarts when open with other settings, and without the game arguments, which are the client's to
+give), the sign-in the client's files show, on Linux its Shortcuts (a
 switch for the Desktop and one for the application menu: `heronite-client-<id>.desktop` running `--open-client <id>`,
 with the icon read from the client's `.exe`; `services/clients/shortcuts.rs`, `HERONITE_DEBUG_CLIENT=<id>:shortcuts`),
 the games it installed (Show selects one in the Collection) and an About card with the anti-cheats that keep some of
@@ -744,7 +747,10 @@ source…"), and again after a match is pinned and after "Search every source ag
   a sideloaded one, one from another store; not an emulated game), keeps its row too: "Not linked" with "Link" (tooltip
   "Pick this game's page to get its details from there."); once linked it reads like any match, with the pin and
   "Change". So does any source the user unlinked the game from (tooltip "Unlinked: pick its game to use this source
-  again."). The other sources not asked fold into one muted line per
+  again."). The game's own store entry (the "Store" source: what Epic, GOG, Amazon, itch.io or the entry added by hand
+  keeps about the game on this PC) is named after that store, "Store (Epic)", here and in the field chips, reads "This
+  game's own entry", and has no Change: it is always this game, which its tooltip says ("…so it cannot be unlinked;
+  turn it off in Settings → Metadata."). The other sources not asked fold into one muted line per
   reason under the rows: "Not for this game: Lutris", "Off: …", "Needs a key: …", "Not asked: …". Above the rows: the offline line, the IGDB key hint with
   "Open Settings → Metadata" (closes the dialog), and, for a game that waits for review, "The sources are not sure which
   game this is: nothing is picked for you. Pick the values, or change a match." The refresh button below ("Search every
@@ -801,7 +807,8 @@ source…"), and again after a match is pinned and after "Search every source ag
   pins, unlinks and locks of what is on screen without asking the sources again ("Saving…") and closes; with no source
   having answered it saves only the unlinks, the fields emptied and the locks.
 `HERONITE_DEBUG_DIALOG=metadata:<state>` opens the selected game's "Metadata" over a made-up preview: `fake` (a pinned
-match, a match left out, a locked field, a field picked from another source, a fallback source not asked), `fallback` (as
+match, a match left out, a locked field, a field picked from another source, a fallback source not asked, SteamGridDB's
+row: a pictures source the user can pick a game in, so Change and Unlink), `fallback` (as
 `fake`, with that source found by name; `novels`, a made-up extension id, shows by its id and cannot be searched),
 `link` (a game that is not on Steam: Steam "Not linked" with "Link"), `link-change` (the same with "Change" open on Steam, whose
 made-up hits have covers) and `linked` (Steam pinned for it; the debug game must have no Steam id of its own, as a game
@@ -1011,15 +1018,22 @@ its own for scripts (the palette still opens them directly). `HERONITE_DEBUG_DIA
 searches the chosen folder at once; a typed path when the field is left), "Scan folder" / "Scan again", then the games
 found: one row each with a switch, the title (the pencil edits it in place; Enter or leaving the field keeps it), the
 program that starts it relative to the folder (a chevron when there are others: a menu lists them with their platform)
-and a Windows / Linux pill. A game whose program or folder is already in the Collection is dimmed and locked ("Already in
-Collection"); one with the same name only starts unselected. On Linux, "Give each Windows game its own Wine prefix"
+and a Windows / Linux pill. A game whose program or folder is already in the Collection (its own program, or one its
+actions start) is dimmed and locked ("Already in Collection"); one with the same name only starts unselected. The eye
+at the end of a row hides it from later searches (all its programs, kept in `local_library/scan-hidden.json`,
+`heronite_data::scan_hidden`): a game all of whose programs are hidden is left out and counted in the summary ("{n}
+games hidden"); "Show {n} hidden" lists them dimmed, each with an eye to unhide it. On Linux, "Give each Windows game its own Wine prefix"
 (on: a prefix named after the title, as in Add game; off: the default prefix) shows while a Windows game is selected.
-"Add {n} to Collection" writes them in one go and their covers are fetched afterwards. `scan::scan` walks up to six
-levels (links to folders are not followed; redistributables, anti-cheat installers, runtimes and Windows' folders are
+"Add {n} to Collection" writes them in one go and their covers are fetched afterwards. A list of more than 12 games is a
+virtual `list` (only the rows in view are built). `scan::scan` walks up to six
+levels, level by level, and stops after `scan::MAX_ENTRIES` files and folders ("This folder is very big: only part of it
+was searched." with "Search the whole folder", which has no limit; a new search or closing the dialog stops the one
+running, also within one big folder) (a file's name is looked at first: only possible programs are read further; links to folders are not followed; redistributables, anti-cheat installers, runtimes and Windows' folders are
 skipped), groups programs by the game's folder (past `bin` / `Win64` folders; one folder takes in the ones with
 programs close inside it, unless that is many: a folder of games) and puts first the program named after the folder,
 near its top, big, and native on Linux (a `start.sh` at the top wins). `HERONITE_DEBUG_DIALOG=scan-folder[:<folder>[#<states>]]`
-(joined with `+`): `programs`, `rename`, `none`, `import`.
+(joined with `+`): `limit=<n>` (the search stops after n files and folders), `hidden`, `programs`, `rename`, `none`,
+`import`.
 
 **Launch problem** (`dialogs/launch_problem/`, `crate::diagnosis`): when a game ends on its own within 30 s with an
 error (a non-zero exit code or a signal; an exit code 0 opens nothing) and the diagnosis knows the cause and a fix for
@@ -1060,10 +1074,15 @@ ended with that log (`launch-problem-toast:` for the toast, `troubleshoot[:<log>
 segmented pills in the header slot; each tab is a stack of `caption` + `card`. The tabs are the same for
 every game, by what the user wants to change: Game (images, details, the time played and, in the same card, the "Sessions" row:
 their sum, Recalculate, and when expanded the sessions 3 per page to fix, delete or add by hand, `sessions.rs`; `HERONITE_DEBUG_SESSION=open|page:<n>|new|invalid|edit:<row>|delete:<row>|recalc`;
-the card menu has no "Edit playtime"), Actions (one card: Play, then "In the menu next to Play" with the
-user's actions; each is a one-line summary that opens its editor in place, one at a time, with its own Cancel / Save while
-the other rows dim; Play opens only for local games, others show a lock; actions reorder by dragging, an empty menu
-offers shortcuts (Mod manager, Settings tool...); `HERONITE_DEBUG_PLAY_EDIT=1`, `HERONITE_DEBUG_ACTION_EDIT=new|<id>`),
+the card menu has no "Edit playtime"), Actions (one card, "Play and the menu next to it": the game's own way to start
+(tagged "Original" once there are actions, renamable) among the user's actions; each is a one-line summary that opens its
+editor in place, one at a time, with its own Cancel / Save while the other rows dim; the own way's editor names it and,
+for store games, shows how it starts behind a lock. Dragging (the own way too) sets the order of the menu next to Play and
+of "Ask how to play"; it never picks what Play does: the "Main action" toggle of an action that counts as playing does,
+with a "Main" pill, and only that action's editor offers "Start with {name} again" to give Play back. Below the list an
+"Add action" row; while the menu is empty the templates sit beside it as icons named by their tooltip (Mod manager,
+Settings tool...);
+`HERONITE_DEBUG_PLAY_EDIT=1`, `HERONITE_DEBUG_ACTION_EDIT=new|<id>`),
 Launch (the panel's launch settings), Compatibility (Wine / Proton), Performance (overlays, FPS limit, frame
 generation, image, system) and Saves (Ludusavi backups + cloud saves); a tab only goes away when the
 game has nothing for it. Sandbox shows only for a game whose settings have the sandbox on (set when it

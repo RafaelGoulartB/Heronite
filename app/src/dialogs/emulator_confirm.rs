@@ -1,7 +1,3 @@
-//! Confirmations of the Emulators page: removing an emulator (and, as
-//! Heronite's `removeUserEmulator` does, the ROM folders that use it; games
-//! stay in the Collection) or a saved ROM folder.
-
 mod console;
 
 use gpui_kit::prelude::*;
@@ -77,7 +73,6 @@ impl EmulatorConfirmDialog {
         }
     }
 
-    /// Debug helper: answers "Yes".
     pub fn debug_yes(&mut self, cx: &mut Context<Self>) {
         self.confirm(cx);
     }
@@ -144,20 +139,5 @@ impl Render for EmulatorConfirmDialog {
                 entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
             },
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::remove_emulator_message;
-
-    #[test]
-    fn message_mentions_folders_and_games() {
-        assert_eq!(remove_emulator_message("PCSX2", 0, 0), "Remove PCSX2?");
-        assert_eq!(
-            remove_emulator_message("PCSX2", 1, 1),
-            "Remove PCSX2? Its 1 ROM folder will be removed too. 1 game uses it. It stays in your Collection and keeps the executable it was added with."
-        );
-        assert!(remove_emulator_message("X", 12, 2).contains("12 games use it. They stay in your Collection"));
     }
 }

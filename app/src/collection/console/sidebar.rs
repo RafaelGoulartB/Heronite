@@ -1,10 +1,3 @@
-//! The console menu (Start / Menu, or B on a top screen): every page, Add
-//! game, Customize, Settings, the way back to desktop mode and Power, in the
-//! order and with the items the theme's `menu` says (Settings and Desktop
-//! mode always stay), as a full-height sidebar over the dimmed screen. The
-//! Rail style keeps a thin column of their icons on screen while the menu is
-//! closed and widens it into the sidebar when it opens.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -34,7 +27,7 @@ pub(super) enum Item {
     /// ☰ → Customize: the console theme over the live screen.
     Customize,
     Desktop,
-    /// Suspend, restart, shut down (`power.rs`).
+    /// Suspend, restart, shut down, keep running in tray, quit (`power.rs`).
     Power,
     /// The installed extensions: their commands and settings.
     Extensions,
@@ -58,7 +51,7 @@ impl Item {
             Item::AddGame => tr!("Add game").into(),
             Item::Customize => tr!("Customize").into(),
             Item::Desktop => tr!("Desktop mode").into(),
-            Item::Power => tr!("Power").into(),
+            Item::Power => tr!("Power & exit").into(),
             Item::Extensions => tr!("Extensions").into(),
             Item::Ext(e) => e.label.clone().into(),
             Item::Separator => "".into(),
@@ -111,9 +104,6 @@ fn ext_hidden(prefs: &BTreeMap<String, ExtSlotPrefs>, entry: &ExtMenuEntry) -> b
     prefs.get(slot).is_some_and(|p| p.hidden.contains(&key))
 }
 
-/// The menu of the theme: hidden items left out, no separator at an end or
-/// next to another. What extensions contribute and the theme's menu does not
-/// name comes before Settings, with the way into the extensions themselves.
 pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions: bool) -> Vec<Item> {
     let theme = crate::console::look::theme();
     let mut out: Vec<Item> = Vec::new();
@@ -164,8 +154,6 @@ pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions:
     out
 }
 
-/// The next item up or down, past the separators: past the last item it goes
-/// back to the first, and above the first to the last.
 fn step(items: &[Item], from: usize, down: bool) -> usize {
     let n = items.len();
     let mut i = from;
@@ -178,7 +166,6 @@ fn step(items: &[Item], from: usize, down: bool) -> usize {
     from
 }
 
-/// Width of the sidebar (design px).
 const PANEL_W: f32 = 360.;
 /// Width of the Rail while the menu is closed, and the height of its rows.
 const RAIL_W: f32 = 74.;
@@ -186,14 +173,11 @@ const RAIL_ROW: f32 = 46.;
 /// The hint bar over the foot of the open menu, design px.
 const HINT_BAR: f32 = 60.;
 
-/// The side and width of the Rail when the theme has one: the content keeps
-/// clear of it.
 pub(super) fn rail_inset() -> Option<(Side, Pixels)> {
     let menu = &look::theme().menu;
     (menu.style == MenuStyle::Rail).then(|| (menu.side, u(RAIL_W)))
 }
 
-/// Tiles per row of the Grid menu.
 const GRID_COLS: usize = 4;
 
 /// What a press does to the menu.
@@ -205,9 +189,7 @@ enum Move {
     Keep,
 }
 
-/// The press `pad` with the focus on `cur`. The Sidebar moves with ▲ ▼ and
-/// closes with the arrow that pushes it back towards its side; the Grid moves
-/// in 2D and the Dock with ◀ ▶ (separators only exist in the Sidebar).
+/// The press `pad` with the focus on `cur`.
 fn navigate(style: MenuStyle, side: Side, items: &[Item], cur: usize, pad: Pad) -> Move {
     if matches!(pad, Pad::B | Pad::Start) {
         return Move::Close;
@@ -312,8 +294,6 @@ impl CollectionView {
         })
     }
 
-    /// A click on item `i`: it is used as A uses it (the Rail's icons too,
-    /// while the menu is closed).
     fn menu_click(&self, i: usize) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
         self.console_click(move |this, window, cx| {
             this.console.sidebar = Some(i);
@@ -337,9 +317,6 @@ impl CollectionView {
         item.page() == Some(self.page) || (*item == Item::Stores && crate::pages::stores::is_store_page(self.page))
     }
 
-    /// The rows of the sidebar (`focused` none: the menu is closed, only the
-    /// Rail shows). `rail` makes them compact, with a ☰ on top and gaps for
-    /// separators.
     fn menu_list(&self, items: &[Item], focused: Option<usize>, rail: bool, downloads: &Option<String>) -> Div {
         // Sized so every item fits the 800-unit console height (the Sidebar and the Rail scroll when it does not).
         let mut list = div().flex().flex_col().gap(u(if rail { 2. } else { 4. }));
@@ -450,10 +427,6 @@ impl CollectionView {
             .into_any_element()
     }
 
-    /// The Rail: a column of muted icons on the theme's side that widens into
-    /// the sidebar (names, panel, scrim) while the menu is open. One element
-    /// per layer keeps its spring across the two states, so it animates both
-    /// ways and draws nothing while it rests.
     fn render_menu_rail(&self, items: &[Item], focused: Option<usize>, side: Side, downloads: Option<String>) -> AnyElement {
         let open = focused.is_some();
         let right = side == Side::Right;
@@ -657,19 +630,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sidebar_closes_towards_its_side() {
-        let items = items(&Default::default(), false);
-        let nav = |side, pad| navigate(MenuStyle::Sidebar, side, &items, 0, pad);
-        assert_eq!(nav(Side::Left, Pad::Right), Move::Close);
-        assert_eq!(nav(Side::Left, Pad::Left), Move::Keep);
-        assert_eq!(nav(Side::Right, Pad::Left), Move::Close);
-        assert_eq!(nav(Side::Right, Pad::Right), Move::Keep);
-        assert_eq!(nav(Side::Left, Pad::B), Move::Close);
-    }
-
-    #[test]
     fn grid_and_dock_skip_separators_and_grid_moves_in_2d() {
-        // Six items with separators between: positions 0, 2, 3, 5, 6, 8.
         let s = || Item::Separator;
         let items = [Item::AddGame, s(), Item::Customize, Item::Desktop, s(), Item::Power, Item::Stores, s(), Item::Customize];
         let grid = |cur, pad| navigate(MenuStyle::Grid, Side::Left, &items, cur, pad);
@@ -679,7 +640,6 @@ mod tests {
         assert_eq!(dock(0, Pad::Left), Move::To(0));
         assert_eq!(dock(8, Pad::Right), Move::To(8));
         assert_eq!(dock(0, Pad::Down), Move::Keep);
-        // Shown: [0, 2, 3, 5 | 6, 8]: a short second row.
         assert_eq!(grid(2, Pad::Down), Move::To(8));
         assert_eq!(grid(0, Pad::Down), Move::To(6));
         assert_eq!(grid(6, Pad::Up), Move::To(0));

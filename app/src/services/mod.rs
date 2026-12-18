@@ -1,6 +1,3 @@
-//! Long-lived services shared by pages, dialogs and the Collection. They are
-//! GPUI entities kept in a global, created on first use.
-
 pub mod achievements;
 pub mod clients;
 pub mod compression;
@@ -36,14 +33,12 @@ pub use themes::{themes, themes_started};
 struct DownloadsGlobal(Entity<Downloads>);
 impl Global for DownloadsGlobal {}
 
-/// The Epic service when something started it already (read-only callers
-/// that must not start it, e.g. the command palette's listing).
+/// The Epic service when something started it already (read-only callers that must not start it, e.g. the command palette's listing).
 pub fn downloads_started(cx: &App) -> Option<Entity<Downloads>> {
     cx.try_global::<DownloadsGlobal>().map(|g| g.0.clone())
 }
 
-/// The Epic service: download queue, account, library refresh and game
-/// operations (see [`Downloads`]).
+/// The Epic service: download queue, account, library refresh and game operations (see [`Downloads`]).
 pub fn downloads(cx: &mut App) -> Entity<Downloads> {
     if let Some(g) = cx.try_global::<DownloadsGlobal>() {
         return g.0.clone();
@@ -57,8 +52,7 @@ pub fn downloads(cx: &mut App) -> Entity<Downloads> {
 struct LauncherImportsGlobal(Entity<launcher_imports::LauncherImports>);
 impl Global for LauncherImportsGlobal {}
 
-/// The other launchers' games (created, and its first look started, on
-/// first use).
+/// The other launchers' games (created, and its first look started, on first use).
 pub fn launcher_imports(cx: &mut App) -> Entity<launcher_imports::LauncherImports> {
     if let Some(g) = cx.try_global::<LauncherImportsGlobal>() {
         return g.0.clone();
@@ -130,7 +124,6 @@ pub fn clients(cx: &mut App) -> Entity<clients::Clients> {
 struct InstallHealthGlobal(Entity<install_health::InstallHealth>);
 impl Global for InstallHealthGlobal {}
 
-/// The install health cache when already started.
 pub fn install_health_started(cx: &App) -> Option<Entity<install_health::InstallHealth>> {
     cx.try_global::<InstallHealthGlobal>().map(|g| g.0.clone())
 }

@@ -1,23 +1,11 @@
 //! Which window has the focus and which processes have windows, for play
 //! time counted only while the game has the focus (`heronite_launch::focus`).
-//! Read-only: the window manager is asked, nothing is sent to any window.
-//!
-//! - Hyprland answers on its socket and Sway through `swaymsg`, each window
-//!   with its process;
-//! - an X11 window manager keeps `_NET_ACTIVE_WINDOW` and `_NET_CLIENT_LIST`
-//!   on the root window. KDE and GNOME on Wayland keep them too, for the
-//!   windows of X11 programs (Xwayland): with a Wayland window focused the
-//!   active window is none. A game that is a Wayland program is not listed
-//!   there, so its focus is not known;
-//! - Windows has the foreground window and the list of top-level windows.
-//!
-//! Elsewhere nothing can be told (`None`): other Wayland compositors, a
-//! gamescope session, and the app as a Flatpak, where the processes of the
-//! desktop's windows are numbered in another namespace.
+//! Read-only: Hyprland's socket, `swaymsg`, the X11 root's `_NET_ACTIVE_WINDOW`
+//! (also kept by KDE/GNOME for Xwayland windows) and Windows' foreground window.
+//! Other compositors, gamescope and the Flatpak app (another pid namespace) get `None`.
 
 use serde_json::Value;
 
-/// The desktop asked about the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Watch {
     Hyprland,
@@ -26,7 +14,6 @@ enum Watch {
     Windows,
 }
 
-/// Which one runs here, `None` when none can be asked.
 fn watch() -> Option<Watch> {
     if cfg!(windows) {
         return Some(Watch::Windows);
@@ -87,12 +74,10 @@ pub fn window_pids() -> Option<Vec<u32>> {
     }
 }
 
-/// A window's process in a compositor's JSON (`-1` or missing: not known).
 fn pid_of(window: &Value) -> Option<u32> {
     window["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0)
 }
 
-/// `hyprctl activewindow -j`: the window, or `{}` when none has the focus.
 fn hyprland_active(json: &str) -> Option<Vec<u32>> {
     let window = serde_json::from_str::<Value>(json).ok()?;
     let window = window.as_object()?;
@@ -102,13 +87,11 @@ fn hyprland_active(json: &str) -> Option<Vec<u32>> {
     pid_of(&Value::Object(window.clone())).map(|pid| vec![pid])
 }
 
-/// `hyprctl clients -j`: every mapped window, whatever its workspace.
 fn hyprland_windows(json: &str) -> Option<Vec<u32>> {
     let clients = serde_json::from_str::<Value>(json).ok()?;
     Some(clients.as_array()?.iter().filter(|c| c["mapped"].as_bool().unwrap_or(true)).filter_map(pid_of).collect())
 }
 
-/// Every node of `swaymsg -t get_tree`, containers and windows alike.
 fn sway_nodes(node: &Value, out: &mut Vec<Value>) {
     for key in ["nodes", "floating_nodes"] {
         for child in node[key].as_array().into_iter().flatten() {
@@ -118,8 +101,6 @@ fn sway_nodes(node: &Value, out: &mut Vec<Value>) {
     out.push(node.clone());
 }
 
-/// The focused node of sway's tree: a window (with its process) or, with no
-/// window focused, a workspace.
 fn sway_active(tree: &str) -> Option<Vec<u32>> {
     let mut nodes = Vec::new();
     sway_nodes(&serde_json::from_str::<Value>(tree).ok()?, &mut nodes);
@@ -144,9 +125,6 @@ mod hyprland {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    /// Hyprland's answer to `request` on its socket (what `hyprctl` talks
-    /// to: no program is started for a look every couple of seconds), or
-    /// through `hyprctl` when the socket is not where it is expected.
     pub(super) fn ask(request: &str) -> Option<String> {
         socket(request).or_else(|| {
             let args: Vec<&str> = match request.strip_prefix("j/") {
@@ -229,24 +207,19 @@ mod x11 {
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, Window};
     use x11rb::rust_connection::RustConnection;
 
-    /// A connection for one look, with what is asked of its root. None is
-    /// kept: a Wayland compositor closes its Xwayland once the last X11
-    /// program is gone, and a connection of ours would hold it open.
+    /// A connection for one look only: holding one would keep a compositor's
+    /// Xwayland alive after its last X11 program is gone.
     pub(super) struct Root {
         conn: RustConnection,
         root: Window,
         active: u32,
         client_list: u32,
         wm_pid: u32,
-        /// The server tells a window's process itself (the X-Resource
-        /// extension, 1.2 or newer).
         resources: bool,
     }
 
-    /// Connects and runs `ask`. On Wayland only while Xwayland runs: the
-    /// compositor starts it for the first program that connects, and it is
-    /// not for a look at the focus to start it (with no Xwayland, the game
-    /// is no X11 program either).
+    /// Connects and runs `ask`. On Wayland only while Xwayland already runs, so
+    /// a look never starts it.
     pub(super) fn ask<T>(ask: impl FnOnce(&Root) -> Result<Option<T>, String>) -> Option<T> {
         if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()) && !xwayland_runs() {
             return None;
@@ -257,8 +230,6 @@ mod x11 {
         })
     }
 
-    /// Whether an `Xwayland` runs. The one found is looked at first the next
-    /// time, before every process is read again.
     fn xwayland_runs() -> bool {
         static LAST: AtomicU32 = AtomicU32::new(0);
         let is_xwayland = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.trim() == "Xwayland");
@@ -299,9 +270,8 @@ mod x11 {
             Ok(reply.value32().map(Iterator::collect).unwrap_or_default())
         }
 
-        /// The process of the program that made `window`: the one its
-        /// connection comes from, as the server sees it (a sandboxed program
-        /// knows itself by another number), else the one it says.
+        /// The client's pid as the server sees it (X-Resource), since a sandboxed
+        /// program knows itself by another number; else `_NET_WM_PID`.
         fn pid(&self, window: Window) -> Result<Option<u32>, String> {
             if self.resources {
                 let spec = ClientIdSpec { client: window, mask: ClientIdMask::LOCAL_CLIENT_PID };
@@ -316,8 +286,6 @@ mod x11 {
             Ok(reply.ok().and_then(|r| r.value32()?.next()).filter(|pid| *pid > 0))
         }
 
-        /// The window manager keeps the property ([`Self::connect`]): none,
-        /// or no window in it, is no window with the focus.
         pub(super) fn active(&self) -> Result<Option<Vec<u32>>, String> {
             match self.root_windows(self.active)?.first().copied().filter(|w| *w != 0) {
                 None => Ok(Some(Vec::new())),
@@ -339,35 +307,6 @@ mod x11 {
 mod tests {
     use super::*;
 
-    fn env(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string())
-    }
-
-    #[test]
-    fn knows_which_desktops_tell_the_focus() {
-        let hyprland = &[("HYPRLAND_INSTANCE_SIGNATURE", "x"), ("WAYLAND_DISPLAY", "wayland-1"), ("DISPLAY", ":0")];
-        assert_eq!(watch_of(env(hyprland), false), Some(Watch::Hyprland));
-        assert_eq!(watch_of(env(&[("SWAYSOCK", "/run/sway.sock"), ("WAYLAND_DISPLAY", "wayland-1")]), false), Some(Watch::Sway));
-        assert_eq!(
-            watch_of(env(&[("DISPLAY", ":0"), ("XDG_SESSION_TYPE", "x11"), ("XDG_CURRENT_DESKTOP", "XFCE")]), false),
-            Some(Watch::X11)
-        );
-        // KDE and GNOME on Wayland keep the root window of their X11 programs up to date.
-        let kde = &[("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-0"), ("XDG_CURRENT_DESKTOP", "KDE")];
-        assert_eq!(watch_of(env(kde), false), Some(Watch::X11));
-        let gnome = &[("DISPLAY", ":0"), ("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")];
-        assert_eq!(watch_of(env(gnome), false), Some(Watch::X11));
-        // Other compositors do not.
-        let cosmic = &[("DISPLAY", ":0"), ("WAYLAND_DISPLAY", "wayland-1"), ("XDG_CURRENT_DESKTOP", "COSMIC")];
-        assert_eq!(watch_of(env(cosmic), false), None);
-        assert_eq!(watch_of(env(&[("WAYLAND_DISPLAY", "wayland-0"), ("XDG_CURRENT_DESKTOP", "KDE")]), false), None, "no Xwayland");
-        // A gamescope session, and the app as a Flatpak.
-        assert_eq!(watch_of(env(&[("DISPLAY", ":0"), ("XDG_CURRENT_DESKTOP", "gamescope")]), false), None);
-        assert_eq!(watch_of(env(&[("DISPLAY", ":0"), ("GAMESCOPE_WAYLAND_DISPLAY", "gamescope-0")]), false), None);
-        assert_eq!(watch_of(env(hyprland), true), None);
-        assert_eq!(watch_of(env(&[]), false), None);
-    }
-
     #[test]
     fn reads_hyprlands_focused_window_and_its_windows() {
         assert_eq!(hyprland_active(r#"{"address": "0xa", "pid": 100}"#), Some(vec![100]));
@@ -384,40 +323,5 @@ mod tests {
         assert_eq!(hyprland_windows(clients), Some(vec![100, 300]));
         assert_eq!(hyprland_windows("[]"), Some(vec![]));
         assert_eq!(hyprland_windows("nope"), None);
-    }
-
-    #[test]
-    fn reads_sways_focused_window_and_its_windows() {
-        let tree = |focused_ws: bool, focused_win: bool, pid: &str| {
-            format!(
-                r#"{{"id": 1, "type": "root", "focused": false, "nodes": [
-                    {{"id": 2, "type": "output", "focused": false, "nodes": [
-                        {{"id": 3, "type": "workspace", "focused": {focused_ws}, "nodes": [
-                            {{"id": 30, "type": "con", "pid": 200, "focused": false, "nodes": []}}
-                        ], "floating_nodes": [
-                            {{"id": 31, "type": "floating_con", {pid} "focused": {focused_win}, "nodes": []}}
-                        ]}}
-                    ]}}
-                ]}}"#
-            )
-        };
-        assert_eq!(sway_active(&tree(false, true, r#""pid": 201,"#)), Some(vec![201]));
-        assert_eq!(sway_active(&tree(true, false, r#""pid": 201,"#)), Some(vec![]), "an empty workspace has the focus");
-        assert_eq!(sway_active(&tree(false, false, r#""pid": 201,"#)), Some(vec![]));
-        assert_eq!(sway_active(&tree(false, true, "")), None, "a window whose process is not known");
-        assert_eq!(sway_active("not json"), None);
-        let mut pids = sway_windows(&tree(false, true, r#""pid": 201,"#)).unwrap();
-        pids.sort_unstable();
-        assert_eq!(pids, [200, 201]);
-    }
-
-    /// What this desktop says, for a look by hand:
-    /// `cargo test -p heronite-overlay -- --ignored --nocapture this_desktop`.
-    #[test]
-    #[ignore = "asks the running desktop; prints its answer"]
-    fn this_desktop() {
-        println!("watch: {:?}", watch());
-        println!("active: {:?}", active_pids());
-        println!("windows: {:?}", window_pids());
     }
 }

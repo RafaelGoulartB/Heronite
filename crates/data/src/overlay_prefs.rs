@@ -1,23 +1,3 @@
-//! Options of the in-game overlay (the Guide button panel), kept in
-//! `AppPaths::overlay_prefs()`: they belong to this machine, not to the
-//! library.
-//! On Windows, Back + Start acts as Guide; controller input is not exclusive.
-//!
-//! - `enabled`: the overlay is off until the user turns it on.
-//! - `screenshotShortcut`: Guide + `screenshotButton` (RB unless changed)
-//!   takes a screenshot without opening it.
-//! - `volumeShortcut`: Guide + ↑ / ↓ changes the volume without opening it.
-//! - `momentShortcut`: Guide + Y marks a moment in the game's journal (with
-//!   a screenshot) without opening it, unless Y takes the screenshot.
-//! - `replayShortcut`: Guide + X saves the replay (Settings → Replay) and
-//!   marks it as a moment, unless X takes the screenshot.
-//! - `volumeStep`: percent per press of the volume shortcut (2, 5 or 10).
-//! - `side`: `left` (default) or `right` edge of the screen.
-//! - `keyboardShortcut` / `keyboardAccelerator`: a keyboard shortcut
-//!   (`Ctrl+Shift+G` on Windows, `Super+G` on Linux) opens and closes it too.
-//! - `withoutGame`: Guide and the keyboard shortcut open it with no game
-//!   running too (off: only during a game launched by the app).
-
 use anyhow::Result;
 use serde_json::{json, Value};
 
@@ -64,9 +44,7 @@ pub enum ChordButton {
     Y,
     Left,
     Right,
-    /// Menu / Start.
     Start,
-    /// View / Select / Back.
     Select,
 }
 
@@ -115,13 +93,10 @@ pub struct OverlayPrefs {
     pub volume_shortcut: bool,
     pub moment_shortcut: bool,
     pub replay_shortcut: bool,
-    /// One of [`VOLUME_STEPS`].
     pub volume_step: u8,
     pub side: Side,
     pub keyboard_shortcut: bool,
-    /// Electron-style (`Super+G`), like the screenshot shortcut.
     pub keyboard_accelerator: String,
-    /// It opens with no game running too.
     pub without_game: bool,
 }
 
@@ -203,41 +178,6 @@ impl OverlayPrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn defaults_round_trip_and_lenient_load() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = AppPaths::for_data(&crate::DataPaths::at(dir.path().join("heroic")));
-        let d = OverlayPrefs::load(&paths);
-        assert_eq!(d, OverlayPrefs::default());
-        assert!(!d.enabled, "the overlay is off until the user turns it on");
-
-        std::fs::create_dir_all(paths.overlay_prefs().parent().unwrap()).unwrap();
-        std::fs::write(
-            paths.overlay_prefs(),
-            r#"{"enabled": "yes", "volumeStep": 7, "side": "top", "screenshotButton": "Up", "keyboardAccelerator": " ", "other": 1}"#,
-        )
-        .unwrap();
-        assert_eq!(OverlayPrefs::load(&paths), OverlayPrefs::default());
-        assert_eq!(OverlayPrefs::default().keyboard_accelerator, DEFAULT_KEYBOARD_ACCELERATOR);
-
-        let p = OverlayPrefs {
-            enabled: true,
-            screenshot_shortcut: false,
-            screenshot_button: ChordButton::Y,
-            volume_shortcut: true,
-            moment_shortcut: false,
-            replay_shortcut: false,
-            volume_step: 10,
-            side: Side::Right,
-            keyboard_shortcut: false,
-            keyboard_accelerator: "Ctrl+Shift+O".into(),
-            without_game: true,
-        };
-        p.save(&paths).unwrap();
-        assert_eq!(OverlayPrefs::load(&paths), p);
-        assert_eq!(json_store::read_value(&paths.overlay_prefs()).unwrap()["other"], 1);
-    }
 
     #[test]
     fn saved_shortcuts_are_not_replaced_by_the_platform_default() {

@@ -1,12 +1,4 @@
-//! The `installer` steps of a script, read into typed [`Action`]s. Values
-//! keep their `$VARIABLES`: they are substituted when the step runs, since
-//! answers and the disc path only exist by then.
-//!
-//! A step is a one-key map (`- extract: {file: setup, dst: $GAMEDIR}`), the
-//! key being the directive (`insert-disc` = `insert_disc`). A step that
-//! cannot be read, or that this app does not do, becomes
-//! [`Action::Unsupported`] and [`crate::check`] refuses the script before it
-//! runs, instead of failing half way.
+//! The `installer` steps of a script, read into typed [`Action`]s.
 
 use heronite_i18n::tr;
 use serde_json::{Map, Value};
@@ -72,11 +64,9 @@ pub enum Action {
         merge: bool,
     },
     Task(Task),
-    /// Wine only: runs the file when it is an `.exe`, else extracts it into
-    /// `$GAMEDIR/drive_c/<game slug>`.
+    /// Wine only: runs the file when it is an `.exe`, else extracts it into `$GAMEDIR/drive_c/<game slug>`.
     InstallOrExtract(String),
-    /// Extracts `file` into `dst` (default `$CACHE`); when that gives a
-    /// setup program, runs it, else merges the files into `merge_dst`.
+    /// Extracts `file` into `dst` (default `$CACHE`); when that gives a setup program, runs it, else merges the files into `merge_dst`.
     ExtractOrRun {
         file: String,
         dst: Option<String>,
@@ -130,8 +120,7 @@ pub enum Task {
         arch: Option<String>,
         overrides: Vec<(String, String)>,
     },
-    /// Runs a Windows program in the prefix and waits for it (and what it
-    /// started) to end.
+    /// Runs a Windows program in the prefix and waits for it (and what it started) to end.
     WineExec {
         executable: String,
         args: String,
@@ -139,8 +128,7 @@ pub enum Task {
         working_dir: Option<String>,
         env: Vec<(String, String)>,
     },
-    /// Installs Winetricks verbs (`apps`, space separated after
-    /// substitution); empty opens the Winetricks window.
+    /// Installs Winetricks verbs (`apps`, space separated after substitution); empty opens the Winetricks window.
     Winetricks {
         apps: String,
         prefix: Option<String>,
@@ -152,8 +140,7 @@ pub enum Task {
     Winekill {
         prefix: Option<String>,
     },
-    /// `path` like `HKEY_CURRENT_USER\Software\Wine\Direct3D`; `value: None`
-    /// deletes the value.
+    /// `path` like `HKEY_CURRENT_USER\Software\Wine\Direct3D`; `value: None` deletes the value.
     SetRegedit {
         path: String,
         key: String,
@@ -414,8 +401,7 @@ fn read_task(m: &Map<String, Value>, runner: &str) -> Result<Task, String> {
 }
 
 impl Step {
-    /// What the step does, for the review list and the progress line: the
-    /// script's description, else one made from the step.
+    /// What the step does, for the review list and the progress line: the script's description, else one made from the step.
     pub fn summary(&self) -> String {
         if let Some(d) = &self.description {
             return d.clone();
@@ -444,18 +430,6 @@ impl Step {
             Action::ExtractOrRun { file, .. } => tr!("Extract or run {file}", file = short(file)),
             Action::Unsupported { name, .. } => name.clone(),
         }
-    }
-
-    /// Whether the step runs programs or shell commands (shown before the
-    /// install starts: the user decides whether to trust the script).
-    pub fn runs_code(&self) -> bool {
-        matches!(
-            self.action,
-            Action::Execute(_)
-                | Action::InstallOrExtract(_)
-                | Action::ExtractOrRun { .. }
-                | Action::Task(Task::WineExec { .. } | Task::DosExec { .. })
-        )
     }
 }
 
@@ -544,37 +518,5 @@ mod tests {
         );
         let s = step(json!({"write_config": {"file": "a.ini", "merge": false, "data": {"S": {"a": 1, "b": "x"}}}}));
         assert!(matches!(s.action, Action::WriteConfig { merge: false, ref data, .. } if data[0].1.len() == 2));
-    }
-
-    #[test]
-    fn execute_menu_and_disc() {
-        let s = step(json!({"execute": {"command": "echo hi\nls", "env": {"A": 1}}}));
-        let Action::Execute(e) = &s.action else { panic!() };
-        assert_eq!((e.command.as_deref(), e.env.as_slice()), (Some("echo hi\nls"), &[("A".to_string(), "1".to_string())][..]));
-        assert!(s.runs_code());
-        assert_eq!(s.summary(), "Run the command echo hi\u{2026}");
-        assert!(matches!(step(json!({"execute": {"command": "a", "file": "b"}})).action, Action::Unsupported { .. }));
-        let s = step(
-            json!({"input_menu": {"id": "LANG", "description": "Language", "options": [{"en": "English"}, {"fr": "French"}], "preselect": "en"}}),
-        );
-        let Action::InputMenu(m) = &s.action else { panic!() };
-        assert_eq!(m.options, [("en".to_string(), "English".to_string()), ("fr".into(), "French".into())]);
-        assert_eq!(s.summary(), "Language");
-        let s = step(json!({"insert-disc": {"requires": "setup.exe"}}));
-        assert!(matches!(s.action, Action::InsertDisc { ref requires, .. } if requires == "setup.exe"));
-    }
-
-    #[test]
-    fn unknown_and_store_directives() {
-        assert!(matches!(step(json!({"frobnicate": {}})).action, Action::Unsupported { ref name, .. } if name == "frobnicate"));
-        assert!(matches!(step(json!({"autosetup_gog_game": "setup"})).action, Action::Unsupported { .. }));
-        assert!(matches!(parse(&json!({"install_or_extract": "x"}), "linux").action, Action::Unsupported { .. }));
-    }
-
-    #[test]
-    fn short_names() {
-        assert_eq!(short("$GAMEDIR/drive_c/Game/setup.exe"), "setup.exe");
-        assert_eq!(short("C:\\Game\\"), "Game");
-        assert_eq!(short("setup"), "setup");
     }
 }

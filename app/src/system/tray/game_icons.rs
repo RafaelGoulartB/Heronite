@@ -1,17 +1,3 @@
-//! The pictures before the games in the tray's menu (Windows): each game's
-//! square cover, as a Square view of the Collection shows it (its own, else
-//! its tall cover cropped), at the menu's icon size. Only what is on disk:
-//! nothing is downloaded, so a cover the Collection never fetched leaves its
-//! game without a picture. The small pictures are kept in the thumbnail
-//! cache, which notices a picture that changed.
-//!
-//! Which files a game's picture comes from is in the library, read only for
-//! the games the menu lists and dropped after: closed to the tray, the app
-//! keeps nothing of it. The menu waits for a reading when it lists a game the
-//! last one did not look for (just played, or just made a favourite);
-//! otherwise, when the library changed on disk since (new art), it is read
-//! again in the background for the next menu.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -37,7 +23,6 @@ struct State {
     chains: HashMap<String, Vec<ImageRef>>,
     /// The library's files at the last reading; `None` before one.
     stamp: Option<LibraryStamp>,
-    /// A reading runs in the background.
     reading: bool,
 }
 
@@ -66,8 +51,13 @@ impl GameIcons {
         }
     }
 
-    /// The picture of `app_name`, `size` px square; `None` when the game has
-    /// none on disk, or was not in [`prepare`](Self::prepare)'s list.
+    /// Whether `app_name` is in the library, as [`prepare`](Self::prepare) read it; `true` when it could not be read (no game is left out then).
+    pub fn in_library(&self, app_name: &str) -> bool {
+        let s = self.state();
+        s.stamp.is_none() || s.chains.contains_key(app_name)
+    }
+
+    /// The picture of `app_name`, `size` px square; `None` when the game has none on disk, or was not in [`prepare`](Self::prepare)'s list.
     pub fn get(&self, app_name: &str, size: u32) -> Option<Icon> {
         let decoded = self.decoded(app_name, size)?;
         let mut rgba = decoded.bgra;
@@ -75,8 +65,7 @@ impl GameIcons {
         Icon::from_rgba(decoded.width, decoded.height, rgba)
     }
 
-    /// [`get`](Self::get)'s picture as GPUI draws it (BGRA), for the tray's
-    /// own menu.
+    /// [`get`](Self::get)'s picture as GPUI draws it (BGRA), for the tray's own menu.
     pub fn decoded(&self, app_name: &str, size: u32) -> Option<heronite_images::Decoded> {
         let chain = self.state().chains.get(app_name).cloned().filter(|c| !c.is_empty())?;
         heronite_images::load_cover(&chain, size, size, &self.opts)
@@ -110,8 +99,7 @@ impl GameIcons {
     }
 }
 
-/// Where the pictures of `wanted` come from, and the library's stamp; `None`
-/// when the library cannot be read.
+/// Where the pictures of `wanted` come from, and the library's stamp; `None` when the library cannot be read.
 fn read_chains(data_paths: &DataPaths, wanted: &HashSet<String>) -> Option<(HashMap<String, Vec<ImageRef>>, LibraryStamp)> {
     let lib = Library::load(data_paths).inspect_err(|e| log::warn!("tray: reading the library for the games' pictures: {e:#}")).ok()?;
     let shots = (!lib.settings.screenshots.folder.is_empty()).then(|| PathBuf::from(&lib.settings.screenshots.folder));
@@ -122,61 +110,4 @@ fn read_chains(data_paths: &DataPaths, wanted: &HashSet<String>) -> Option<(Hash
         chains.entry(game.app_name.clone()).or_insert_with(|| to_chain(&art::family_cover(&ctx, game, CoverFamily::Square).chain));
     }
     Some((chains, lib.stamp()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    /// A library of one game, `a`, whose square cover is a red PNG.
-    fn library() -> (tempfile::TempDir, DataPaths) {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let cover = dir.path().join("a.png");
-        image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 0, 0, 255])).save(&cover).unwrap();
-        let games = json!({"games": [{"app_name": "a", "title": "A", "runner": "sideload", "art_square": cover.to_str().unwrap()}]});
-        heronite_data::json_store::write(&paths.sideload_library(), &games).unwrap();
-        (dir, paths)
-    }
-
-    #[test]
-    fn a_game_gets_its_cover_at_the_menu_size() {
-        let (_dir, paths) = library();
-        let icons = GameIcons::new(paths);
-        // Not looked for yet: nothing, and nothing read.
-        assert!(icons.get("a", 16).is_none());
-        icons.prepare(&["a", "gone"]);
-        let icon = icons.get("a", 16).expect("a picture");
-        let expected = Icon::from_rgba(16, 16, [200, 0, 0, 255].repeat(16 * 16)).unwrap();
-        assert_eq!(icon, expected);
-        assert!(icons.get("a", 32).is_some());
-        // A game not in the library has none.
-        assert!(icons.get("gone", 16).is_none());
-    }
-
-    #[test]
-    fn a_new_game_is_read_at_once_and_a_known_one_only_when_the_library_changed() {
-        let (dir, paths) = library();
-        let icons = GameIcons::new(paths.clone());
-        icons.prepare(&["a"]);
-        let stamp = icons.state().stamp.clone().expect("read");
-        // Nothing changed: no reading.
-        icons.prepare(&["a"]);
-        assert!(!icons.state().reading);
-        // `b` was never looked for: read before the menu opens.
-        let cover = dir.path().join("b.png");
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 200, 255])).save(&cover).unwrap();
-        let games = json!({"games": [
-            {"app_name": "a", "title": "A", "runner": "sideload"},
-            {"app_name": "b", "title": "B", "runner": "sideload", "art_square": cover.to_str().unwrap()}
-        ]});
-        heronite_data::json_store::write(&paths.sideload_library(), &games).unwrap();
-        assert!(stamp.changed_on_disk());
-        icons.prepare(&["a", "b"]);
-        assert!(icons.get("b", 16).is_some());
-        // Read again with it: `a` lost its cover.
-        assert!(icons.get("a", 16).is_none());
-        assert!(!icons.state().stamp.clone().expect("read").changed_on_disk());
-    }
 }

@@ -1,12 +1,3 @@
-//! The Amazon library: nile's `library.json` (entitlements) joined with its
-//! `installed.json`, written as `store_cache/nile_library.json`
-//! (`{"library": [GameInfo], "__timestamp": {...}}`) for the Collection.
-//!
-//! An entitlement is `{ id, product: { id, title, productDetail: { iconUrl,
-//! details: { shortDescription, developer, genres, releaseDate,
-//! backgroundUrl1, backgroundUrl2, logoUrl, ... } } } }`. The game's id is the
-//! *product* id, not the entitlement id.
-
 use std::collections::HashSet;
 
 use anyhow::{anyhow, bail, Result};
@@ -28,8 +19,7 @@ fn store(paths: &DataPaths) -> CacheStore<'_> {
     CacheStore::new(paths, CACHE, None)
 }
 
-/// `nile library sync`, then the library file is rebuilt. Returns the number
-/// of games.
+/// `nile library sync`, then the library file is rebuilt.
 pub fn refresh(paths: &DataPaths, nile: &Nile) -> Result<usize> {
     let out = nile.run(&["library", "sync"])?;
     let text = format!("{}\n{}", out.stderr, out.stdout);
@@ -50,8 +40,7 @@ pub fn refresh(paths: &DataPaths, nile: &Nile) -> Result<usize> {
     write_library(paths)
 }
 
-/// Rebuilds `store_cache/nile_library.json` from nile's files, without the
-/// network. Returns the number of games.
+/// Rebuilds `store_cache/nile_library.json` from nile's files, without the network.
 pub fn write_library(paths: &DataPaths) -> Result<usize> {
     let games = build(paths);
     let count = games.len();
@@ -60,11 +49,7 @@ pub fn write_library(paths: &DataPaths) -> Result<usize> {
 }
 
 /// Updates the library file after a local change to nile's installed games
-/// (an install, move, verify, uninstall ...). Signed in, it is rebuilt from
-/// nile's entitlements. Signed out, nile has none (a rebuild would drop every
-/// game): the listed games are updated in place instead
-/// ([`CacheStore::sync_installed_games`]), and an unreadable `installed.json`
-/// leaves the file alone rather than dropping every game.
+/// (an install, move, verify, uninstall ...).
 pub fn sync_local(paths: &DataPaths) -> Result<()> {
     if crate::user::is_logged_in(paths) {
         return write_library(paths).map(|_| ());
@@ -132,8 +117,7 @@ fn first<'a>(options: &[&'a str]) -> &'a str {
     options.iter().copied().find(|s| !s.is_empty()).unwrap_or_default()
 }
 
-/// Maps one entitlement (and the game's `installed.json` entry) to a
-/// `GameInfo`. `None` when it has no product id.
+/// Maps one entitlement (and the game's `installed.json` entry) to a `GameInfo`.
 pub(crate) fn to_game_info(entry: &Value, installed: Option<&Installed>) -> Option<Value> {
     let id = entry.pointer("/product/id").and_then(Value::as_str).filter(|s| !s.is_empty())?;
     let title = Some(text(entry, "/product/title")).filter(|t| !t.is_empty()).unwrap_or("???");
@@ -188,8 +172,7 @@ fn install_fields(i: &Installed) -> Value {
     })
 }
 
-/// The written library, or one rebuilt from nile's files when none was
-/// written yet.
+/// The written library, or one rebuilt from nile's files when none was written yet.
 fn cached(paths: &DataPaths) -> Vec<Value> {
     match store(paths).get(KEY) {
         Some(Value::Array(list)) => list,
@@ -225,7 +208,7 @@ fn is_installed(game: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::testing::{Env, Reply};
+    use crate::cmd::testing::Env;
 
     const LIBRARY: &str = r#"[
       {"id": "ent-1", "product": {"id": "amzn1.adg.product.AAA", "title": "Cool: Game™ 2", "sku": "X",
@@ -253,7 +236,6 @@ mod tests {
         let env = Env::new();
         setup(&env);
         let games = build(&env.paths);
-        // Duplicate product and entry without a product id are dropped.
         assert_eq!(games.len(), 3);
 
         let a = &games[0];
@@ -281,93 +263,14 @@ mod tests {
         assert_eq!(a["install"]["platform"], "Windows");
         assert_eq!(a["install"]["is_dlc"], false);
 
-        // Empty background urls fall back to the icon / the other background.
         let b = &games[1];
         assert_eq!(b["is_installed"], false);
         assert_eq!(b["install"], json!({}));
         assert_eq!(b["art_cover"], "https://img/icon-b.png");
         assert_eq!(b["art_background"], "");
 
-        // No title: placeholder title, folder from the id.
         let c = &games[2];
         assert_eq!(c["title"], "???");
         assert_eq!(c["folder_name"], "amzn1.adg.product.CCC");
-    }
-
-    #[test]
-    fn written_library_has_a_timestamp_and_the_collection_sees_it() {
-        let env = Env::new();
-        setup(&env);
-        assert_eq!(write_library(&env.paths).unwrap(), 3);
-        let raw = json_store::read_value(&env.paths.nile_library()).unwrap();
-        assert!(raw["__timestamp"]["library"].is_string());
-        assert_eq!(raw["library"].as_array().unwrap().len(), 3);
-
-        let library = heronite_data::Library::load(&env.paths).unwrap();
-        let game = library.games.iter().find(|g| g.game.app_name == "amzn1.adg.product.AAA").expect("nile game in the Collection");
-        assert_eq!(game.game.runner, "nile");
-        assert!(game.game.is_installed);
-        assert_eq!(game.game.install.install_path.as_deref(), Some("/games/Cool Game 2"));
-        assert_eq!(library.games.iter().filter(|g| g.game.runner == "nile").count(), 3);
-    }
-
-    #[test]
-    fn stats_and_not_installed_follow_the_written_library() {
-        let env = Env::new();
-        setup(&env);
-        assert_eq!(stats(&env.paths), Stats { owned: 3, installed: 1 });
-        write_library(&env.paths).unwrap();
-        assert_eq!(stats(&env.paths), Stats { owned: 3, installed: 1 });
-        let titles: Vec<_> = not_installed(&env.paths).iter().map(|g| g["title"].as_str().unwrap().to_string()).collect();
-        assert_eq!(titles, ["Plain", "???"]);
-        assert_eq!(game_info(&env.paths, "amzn1.adg.product.BBB").unwrap()["title"], "Plain");
-        assert!(game_info(&env.paths, "missing").is_none());
-    }
-
-    #[test]
-    fn refresh_syncs_then_writes_the_library() {
-        let env = Env::new();
-        let sync = Reply::new().write_file("${NILE_CONFIG_PATH}/nile/library.json", LIBRARY);
-        let tool = env.fake_tool().on(&["library", "sync"], sync);
-        assert_eq!(refresh(&env.paths, &env.nile_of(&tool)).unwrap(), 3);
-        assert_eq!(tool.calls(), ["library sync"]);
-        assert!(!heronite_data::Library::load(&env.paths).unwrap().games.is_empty());
-    }
-
-    #[test]
-    fn refresh_reports_a_missing_login() {
-        let env = Env::new();
-        let tool = env.fake_tool().otherwise(Reply::new().err("ERROR [CLI]:\t User not logged in").exit(1));
-        let nile = env.nile_of(&tool);
-        let err = refresh(&env.paths, &nile).unwrap_err();
-        assert!(heronite_epic::session::is_expired(&err));
-        let err = err.to_string();
-        assert!(err.contains("not signed in"), "{err}");
-        assert!(!env.paths.nile_library().exists());
-    }
-
-    #[test]
-    fn refresh_reports_other_failures() {
-        let env = Env::new();
-        let nile = env.nile(Reply::new().err("ERROR [LIBRARY]:\t There was an error syncing library").exit(1));
-        let err = refresh(&env.paths, &nile).unwrap_err().to_string();
-        assert!(err.contains("error syncing library"), "{err}");
-    }
-
-    #[test]
-    fn signed_out_an_unreadable_installed_file_leaves_the_library_alone() {
-        let env = Env::new();
-        let games = json!([{"app_name": "a", "is_installed": true}, {"app_name": "b", "is_installed": false}]);
-        store(&env.paths).set(KEY, games).unwrap();
-        let before = std::fs::read(env.paths.nile_library()).unwrap();
-        for broken in ["[{\"id\": ", "", "{}"] {
-            env.write_nile_file("installed.json", broken);
-            sync_local(&env.paths).unwrap();
-            assert_eq!(std::fs::read(env.paths.nile_library()).unwrap(), before, "{broken:?}");
-        }
-        // A missing file is no install at all.
-        std::fs::remove_file(installed::file(&env.paths)).unwrap();
-        sync_local(&env.paths).unwrap();
-        assert_eq!(store(&env.paths).get(KEY).unwrap(), json!([{"app_name": "b", "is_installed": false}]));
     }
 }

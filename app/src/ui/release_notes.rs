@@ -1,14 +1,10 @@
-//! Release notes (`services::update::notes`) drawn as lines: Settings →
-//! About's card and the "What's new" dialog.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::services::update::notes;
 use crate::theme;
 
-/// The notes, one element per line. `paragraphs`: the lines that are neither
-/// headings nor list items too (the download guide, the closing line).
+/// The notes, one element per line.
 pub fn list(markdown: &str, paragraphs: bool) -> Div {
     let mut col = div().flex().flex_col().gap(px(4.)).py(px(12.));
     let mut after_list = false;

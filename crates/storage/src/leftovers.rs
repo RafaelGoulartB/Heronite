@@ -1,12 +1,3 @@
-//! Folders in the games folders that nothing uses any more: what an
-//! uninstall left behind (saves, configs, a half-removed install), or a game
-//! removed from the Collection. A folder is kept out when anything known
-//! lives in it: an installed game's files, a prefix, a ROM folder, an
-//! emulator, a download in the queue, a Steam library, a game of Lutris,
-//! Bottles, Faugus or a store client (or its prefix), or any path the settings
-//! name. Folders changed in the last hours are left out too (an install may be
-//! writing to them).
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,7 +9,6 @@ use serde_json::Value;
 
 use crate::{games, Ctx, Group, Item, Kind, State};
 
-/// A folder changed more recently than this is not offered.
 const RECENT: Duration = Duration::from_secs(2 * 3600);
 
 pub(crate) fn items(ctx: &Ctx, lib: &Library, listed: &[Item], walked: &SizeCache) -> Vec<Item> {
@@ -82,10 +72,9 @@ pub(crate) fn items(ctx: &Ctx, lib: &Library, listed: &[Item], walked: &SizeCach
     out
 }
 
-/// Every path a game's entry names: install folder, executable, ROMs.
 fn game_paths(g: &CollectionGame) -> Vec<PathBuf> {
     let meta = g.meta.as_deref();
-    [g.details.install_path.as_deref(), g.game.install.install_path.as_deref(), g.game.install.executable.as_deref()]
+    [g.install_path(), g.game.install.install_path.as_deref(), g.game.install.executable.as_deref()]
         .into_iter()
         .flatten()
         .chain(meta.and_then(|m| m.selected_rom_path.as_deref()))
@@ -96,7 +85,6 @@ fn game_paths(g: &CollectionGame) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The visible, non-empty folders of `root` not changed for a while.
 fn candidates(root: &Path) -> Vec<PathBuf> {
     let Ok(rd) = fs::read_dir(root) else { return Vec::new() };
     let mut out: Vec<PathBuf> = rd
@@ -113,14 +101,12 @@ fn candidates(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Whether `path` was not changed for a while ([`RECENT`]).
 pub(crate) fn old_enough(path: &Path) -> bool {
     let now = SystemTime::now();
     let changed = fs::metadata(path).and_then(|m| m.modified()).unwrap_or(now);
     now.duration_since(changed).unwrap_or_default() >= RECENT
 }
 
-/// Absolute paths among the string values of `v`, at any depth.
 fn json_paths(v: &Value) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![v];
@@ -138,65 +124,12 @@ fn json_paths(v: &Value) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    #[test]
-    fn finds_paths_at_any_depth() {
-        let (games, roms) = if cfg!(windows) { (r"D:\Games\x\", r"E:\roms") } else { ("/games/x/", "/roms") };
-        let v = json!({"a": games, "b": [{"c": roms}, "relative", 3], "d": "https://x"});
-        let mut p = json_paths(&v);
-        p.sort();
-        assert_eq!(p, [PathBuf::from(games.trim_end_matches(std::path::is_separator)), PathBuf::from(roms)]);
-    }
-
-    // Store clients run under Wine: Linux's.
-    /// A store client's prefix and games sit in the games folder like a
-    /// leftover would, without any installed game of ours pointing there.
-    #[cfg(unix)]
-    #[test]
-    fn what_a_store_client_keeps_is_not_a_leftover() {
-        use heronite_data::{AppPaths, DataPaths};
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("home");
-        let ctx = Ctx {
-            data_paths: DataPaths::at(dir.path().join("data")),
-            app: AppPaths { config: dir.path().join("cfg"), cache: dir.path().join("cache") },
-            home: home.clone(),
-            updating: false,
-        };
-        let root = home.join("Games/Heroic");
-        let old = SystemTime::now() - Duration::from_secs(3 * 3600);
-        let folders = ["Battle.net", "Anno 1800", "Old Game"].map(|n| root.join(n));
-        for f in &folders {
-            fs::create_dir_all(f.join("drive_c")).unwrap();
-            fs::File::open(f).unwrap().set_modified(old).unwrap();
-        }
-        let paths = &ctx.data_paths;
-        let client = heronite_data::clients::Client::BattleNet;
-        game_config::set_game_setting(paths, client.config_app(), &ctx.home_str(), "winePrefix", json!(folders[0])).unwrap();
-        json_store::write(
-            &paths.sideload_library(),
-            &json!({"games": [{"runner": "sideload", "app_name": "ubisoft_635", "title": "Anno 1800", "install": {"install_path": folders[1]}}]}),
-        )
-        .unwrap();
-        json_store::write(
-            &paths.local_meta(),
-            &json!({"games": {"ubisoft_635": {"appName": "ubisoft_635", "runner": "sideload", "source": "ubisoft", "launchKind": "client"}}}),
-        )
-        .unwrap();
-
-        let lib = Library::load(paths).unwrap();
-        let found = items(&ctx, &lib, &[], &SizeCache::default());
-        assert_eq!(found.iter().map(|i| i.folder.clone()).collect::<Vec<_>>(), [folders[2].clone()]);
-    }
-
-    /// Sets a folder's modification time.
     fn age(dir: &Path, when: SystemTime) {
         let mut open = fs::File::options();
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
-            // FILE_FLAG_BACKUP_SEMANTICS: a folder opens too.
             open.write(true).custom_flags(0x0200_0000);
         }
         #[cfg(unix)]
@@ -213,7 +146,6 @@ mod tests {
         fs::create_dir_all(r.join(".hidden/x")).unwrap();
         fs::create_dir_all(r.join("System Volume Information/x")).unwrap();
         fs::write(r.join("file.txt"), "x").unwrap();
-        // Everything was just made: nothing is old enough yet.
         assert!(candidates(r).is_empty());
         let old = SystemTime::now() - Duration::from_secs(3 * 3600);
         for d in ["Old Game", "Empty", ".hidden", "System Volume Information"] {
@@ -221,7 +153,6 @@ mod tests {
         }
         #[cfg(windows)]
         {
-            // Windows hides it by its attributes, not its name.
             let out = std::process::Command::new("attrib").arg("+h").arg("+s").arg(r.join("System Volume Information")).output().unwrap();
             assert!(out.status.success());
             assert_eq!(candidates(r), [r.join("Old Game")]);

@@ -4,6 +4,14 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
+  # The binary cache that .github/workflows/nix.yml pushes the package to.
+  # Nix asks before using it, and only a trusted user may say yes: see
+  # "Binary cache" in packaging/nix/README.md.
+  nixConfig = {
+    extra-substituters = [ "https://heronite.cachix.org" ];
+    extra-trusted-public-keys = [ "heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=" ];
+  };
+
   outputs =
     { self, nixpkgs }:
     let
@@ -37,9 +45,13 @@
       });
 
       # Builds the package, which runs its install check (the binaries start,
-      # the desktop file and the AppStream metadata are valid).
+      # the desktop file and the AppStream metadata are valid). ci-fast is the
+      # same package unoptimised, which pull-request CI builds.
       checks = forAllSystems (pkgs: {
         inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) heronite;
+        ci-fast = self.packages.${pkgs.stdenv.hostPlatform.system}.heronite.override {
+          fastBuild = true;
+        };
       });
 
       # `nix develop`: the toolchain and libraries for `cargo build` and

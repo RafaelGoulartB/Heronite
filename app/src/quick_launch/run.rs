@@ -1,10 +1,3 @@
-//! Carrying out what was chosen in the launcher. What needs no window runs
-//! here (through the hub, like the tray's recent games); the rest opens
-//! Heronite and runs there as Ctrl K would.
-//!
-//! Favourites and hiding go through the open window when there is one, so
-//! it reloads its library and shows the change at once.
-
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -15,8 +8,7 @@ use heronite_i18n::tr;
 use crate::collection::palette::launcher::{chosen, Chosen};
 use crate::collection::palette::{self, Act, GameBits};
 
-/// Runs `act` (`id` goes to the palette's history). `bits`: the game it is
-/// about; `lib`: the library the launcher read.
+/// Runs `act` (`id` goes to the palette's history).
 pub(super) fn run(act: Act, id: &str, bits: Option<GameBits>, lib: Option<Arc<Library>>, paths: &DataPaths, cx: &mut App) {
     let game = |key: &str| lib.as_ref().and_then(|l| l.get(key)).cloned();
     match chosen(&act, bits.as_ref()) {
@@ -88,14 +80,12 @@ pub(super) fn run(act: Act, id: &str, bits: Option<GameBits>, lib: Option<Arc<Li
     }
 }
 
-/// A notification, handed over before returning: the app may quit right
-/// after (a start made only for the launcher). Off the UI thread.
+/// A notification, handed over before returning: the app may quit right after (a start made only for the launcher).
 fn tell(message: String) {
     crate::system::notify::send_and_wait("Heronite", message, std::time::Duration::from_secs(2));
 }
 
-/// Runs `act` in the main window, opening it (`raise`) or leaving it where
-/// it is.
+/// Runs `act` in the main window, opening it (`raise`) or leaving it where it is.
 fn in_app(act: Act, id: &str, raise: bool, cx: &mut App) {
     if raise {
         crate::system::show_main_window(cx);
@@ -104,8 +94,7 @@ fn in_app(act: Act, id: &str, raise: bool, cx: &mut App) {
     crate::system::update_main(cx, move |view, window, cx| view.run_from_launcher(act, &id, window, cx));
 }
 
-/// Puts `id` first in the palette's history: the open window's, else the
-/// file's.
+/// Puts `id` first in the palette's history: the open window's, else the file's.
 fn remember(id: &str, paths: &DataPaths, cx: &mut App) {
     let id = id.to_string();
     if crate::system::update_main(cx, |view, _, _| view.remember_launcher_item(&id)).is_some() {
@@ -119,8 +108,7 @@ fn remember(id: &str, paths: &DataPaths, cx: &mut App) {
     }
 }
 
-/// The copies of `game` a change of the Collection is made to: all of them
-/// while they are grouped (as the Collection does).
+/// The copies of `game` a change of the Collection is made to: all of them while they are grouped (as the Collection does).
 fn copies<'a>(paths: &DataPaths, lib: &'a Library, game: &CollectionGame) -> Vec<&'a Arc<CollectionGame>> {
     let grouped = UiState::load(&AppPaths::for_data(paths)).group_copies;
     if grouped {
@@ -130,8 +118,7 @@ fn copies<'a>(paths: &DataPaths, lib: &'a Library, game: &CollectionGame) -> Vec
     }
 }
 
-/// Sets the status of `game` (and its copies while they are grouped), with
-/// no window open, as the Collection's "Status:" does.
+/// Sets the status of `game` (and its copies while they are grouped), with no window open, as the Collection's "Status:" does.
 fn set_status(paths: &DataPaths, lib: Option<&Library>, game: &CollectionGame, status_id: &str) -> anyhow::Result<()> {
     let one = [game];
     let games: Vec<&CollectionGame> = match lib {
@@ -152,8 +139,7 @@ fn set_status(paths: &DataPaths, lib: Option<&Library>, game: &CollectionGame, s
     heronite_data::status::set_games_status(paths, &writes)
 }
 
-/// Favourite or hide `game` (and its copies while they are grouped), as it
-/// is not now; with no window open.
+/// Favourite or hide `game` (and its copies while they are grouped), as it is not now; with no window open.
 fn toggle_list(paths: &DataPaths, lib: &Library, game: &CollectionGame, favourite: bool) -> anyhow::Result<()> {
     let games = copies(paths, lib, game);
     let on = if favourite { !game.favourite } else { !game.hidden };

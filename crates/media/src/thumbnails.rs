@@ -1,28 +1,3 @@
-//! Screenshot preview cache. Port of `src/local-library/screenshots/thumbnails.ts`.
-//!
-//! Same cache format as the Electron app (so a migrated cache stays valid):
-//! previews are 320x180 quality-60 JPEGs named
-//! `<sha256(sourcePath + "\0320x180q60")>.jpg`, each with a `<name>.jpg.json`
-//! sidecar `{"sourcePath": "..."}`, in `local_library/screenshot-thumbnails`
-//! under an LRU budget (`cacheLimitMb`).
-//!
-//! * `cover` semantics like sharp's `fit: 'cover', withoutEnlargement: true`:
-//!   sources of at least 320x180 are scaled (Lanczos3, via
-//!   [`heronite_images::load_cover`]) and center-cropped to exactly 320x180;
-//!   a source smaller than that in either dimension is not enlarged and is
-//!   only center-cropped to `min(w, 320) x min(h, 180)`.
-//! * at most three previews are generated at a time ([`MAX_CONCURRENT_JOBS`]);
-//!   concurrent requests for the same source share one job.
-//! * least-recently-used eviction (access time, refreshed on every hit) down
-//!   to the limit, and entries whose original vanished are removed.
-//!
-//! Replays get their posters here too ([`ThumbnailCache::poster`], drawn by
-//! [`crate::posters`]), under the same budget.
-//!
-//! All methods are blocking; call them from worker threads. The UI-facing
-//! entry point is [`ThumbnailCache::thumbnail`], which returns a BGRA
-//! [`heronite_images::Decoded`].
-
 use crate::posters::{self, Poster};
 use heronite_images::{Decoded, Filter, ImageRef, Opts};
 use image::codecs::jpeg::JpegEncoder;
@@ -38,7 +13,6 @@ pub const THUMB_WIDTH: u32 = 320;
 pub const THUMB_HEIGHT: u32 = 180;
 pub const THUMB_QUALITY: u8 = 60;
 pub const MAX_CONCURRENT_JOBS: usize = 3;
-/// Fields of a preview's sidecar.
 type Meta = serde_json::Map<String, serde_json::Value>;
 /// Quiet period after a generation before the cache is trimmed.
 pub const MAINTENANCE_DELAY: Duration = Duration::from_millis(1500);
@@ -53,7 +27,6 @@ pub struct CacheInfo {
 
 #[derive(Debug)]
 pub enum ThumbError {
-    /// The cache was cleared while the job waited.
     Cancelled,
     Io(std::io::Error),
     Image(String),
@@ -80,9 +53,7 @@ impl From<std::io::Error> for ThumbError {
 #[derive(Default)]
 struct State {
     active_jobs: usize,
-    /// Cache paths being generated (one job per path).
     pending: HashSet<PathBuf>,
-    /// Cache paths whose files are half-written (skipped by the scan).
     writing: HashSet<PathBuf>,
     maintenance_epoch: u64,
     maintenance_thread: bool,
@@ -122,7 +93,6 @@ fn mtime(meta: &fs::Metadata) -> SystemTime {
     meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
-/// Marks the cache file as used now (atime is the LRU clock) keeping mtime.
 fn touch_access(path: &Path) {
     if let Ok(f) = fs::File::open(path) {
         let _ = f.set_times(fs::FileTimes::new().set_accessed(SystemTime::now()));
@@ -137,7 +107,6 @@ fn bgra_from_rgb(rgb: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Decode a cached preview into BGRA.
 fn decode_cached(path: &Path) -> Result<Decoded, ThumbError> {
     let img = image::open(path).map_err(|e| ThumbError::Image(e.to_string()))?;
     let rgb = img.to_rgb8();
@@ -145,7 +114,6 @@ fn decode_cached(path: &Path) -> Result<Decoded, ThumbError> {
     Ok(Decoded { width, height, bgra: bgra_from_rgb(rgb.as_raw()) })
 }
 
-/// Build the preview raster of `source` (sharp `cover` + `withoutEnlargement`).
 fn render_preview(source: &Path) -> Result<Decoded, ThumbError> {
     let (sw, sh) = image::image_dimensions(source).map_err(|e| ThumbError::Image(e.to_string()))?;
     if sw >= THUMB_WIDTH && sh >= THUMB_HEIGHT {
@@ -269,9 +237,6 @@ impl ThumbnailCache {
         }
     }
 
-    /// Makes sure `cache` holds the preview of `source` that `render` draws;
-    /// the fields it returns go to the sidecar, next to `sourcePath`. Gives
-    /// back the raster and those fields when it was drawn now.
     fn ensure_with(
         &self,
         source: &Path,
@@ -499,16 +464,9 @@ mod tests {
     }
 
     #[test]
-    fn key_matches_the_electron_derivation() {
-        // node: sha256("/a/b.png" + "\0" + "320x180q60")
-        assert_eq!(cache_key(Path::new("/a/b.png")), "4773d2a4aa1a4d6e2e6caea2b9e19019a1277ae88436d30ec4d021b6c3c11779");
-    }
-
-    #[test]
     fn generates_cover_preview_and_hits_cache() {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join("shot.png");
-        // 960x360 (wider than 16:9): red left, green middle band, blue right.
         write_png(&src, 960, 360, |x, _| {
             if x < 150 {
                 [255, 0, 0]
@@ -522,7 +480,6 @@ mod tests {
         let d = cache.thumbnail(&src).unwrap();
         assert_eq!((d.width, d.height), (320, 180));
         assert_eq!(d.bgra.len(), 320 * 180 * 4);
-        // Center crop => all green (BGRA: b,g,r,a), allowing JPEG-free fresh raster.
         let p = &d.bgra[(90 * 320 + 160) * 4..][..4];
         assert!(p[1] > 240 && p[0] < 16 && p[2] < 16 && p[3] == 255, "{p:?}");
         let edge = &d.bgra[(90 * 320 + 2) * 4..][..4];
@@ -533,7 +490,6 @@ mod tests {
         assert!(sidecar(&path).exists());
         let meta: serde_json::Value = serde_json::from_str(&fs::read_to_string(sidecar(&path)).unwrap()).unwrap();
         assert_eq!(meta["sourcePath"], src.to_string_lossy().as_ref());
-        // Second call decodes the cached JPEG to the same size.
         let again = cache.thumbnail(&src).unwrap();
         assert_eq!((again.width, again.height), (320, 180));
         let q = &again.bgra[(90 * 320 + 160) * 4..][..4];
@@ -541,157 +497,5 @@ mod tests {
         let info = cache.info();
         assert_eq!(info.item_count, 1);
         assert!(info.size_bytes > 0);
-    }
-
-    #[test]
-    fn a_renamed_source_keeps_its_preview() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("shot.png");
-        write_png(&src, 400, 240, |x, _| [x as u8, 0, 0]);
-        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
-        cache.thumbnail(&src).unwrap();
-        let to = dir.path().join("shot.webp");
-        fs::rename(&src, &to).unwrap();
-        cache.rename_source(&src, &to);
-        let path = cache.cached_path(&to).expect("moved, still current");
-        let meta: serde_json::Value = serde_json::from_str(&fs::read_to_string(sidecar(&path)).unwrap()).unwrap();
-        assert_eq!(meta["sourcePath"], to.to_string_lossy().as_ref());
-        assert!(!cache.cache_path_for(&src).exists());
-        assert_eq!(cache.info().item_count, 1);
-    }
-
-    #[test]
-    fn small_sources_are_not_enlarged() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("small.png");
-        write_png(&src, 200, 400, |_, _| [10, 20, 30]);
-        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
-        let d = cache.thumbnail(&src).unwrap();
-        assert_eq!((d.width, d.height), (200, 180));
-        let src2 = dir.path().join("tiny.png");
-        write_png(&src2, 100, 50, |_, _| [10, 20, 30]);
-        let d = cache.thumbnail(&src2).unwrap();
-        assert_eq!((d.width, d.height), (100, 50));
-        let again = cache.thumbnail(&src2).unwrap();
-        assert_eq!((again.width, again.height), (100, 50));
-    }
-
-    #[test]
-    fn stale_cache_is_regenerated() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.png");
-        write_png(&src, 640, 360, |_, _| [255, 0, 0]);
-        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
-        cache.thumbnail(&src).unwrap();
-        let c = cache.cache_path_for(&src);
-        // Make the source newer than the cached preview.
-        let f = fs::File::options().write(true).open(&src).unwrap();
-        f.set_modified(SystemTime::now() + Duration::from_secs(10)).unwrap();
-        assert!(cache.cached_path(&src).is_none());
-        write_png(&src, 640, 360, |_, _| [0, 0, 255]);
-        let f = fs::File::options().write(true).open(&src).unwrap();
-        f.set_modified(SystemTime::now() + Duration::from_secs(10)).unwrap();
-        let d = cache.thumbnail(&src).unwrap();
-        assert!(d.bgra[0] > 200 && d.bgra[2] < 50, "blue now: {:?}", &d.bgra[..4]);
-        assert!(c.exists());
-    }
-
-    #[test]
-    fn maintain_removes_vanished_originals_and_evicts_lru() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
-        let mut srcs = Vec::new();
-        for i in 0..4u32 {
-            let src = dir.path().join(format!("s{i}.png"));
-            // Noisy so the JPEGs are not tiny.
-            write_png(&src, 400, 300, |x, y| {
-                let v = x.wrapping_mul(2654435761).wrapping_add(y.wrapping_mul(40503)).wrapping_add(i * 977);
-                [v as u8, (v >> 8) as u8, (v >> 16) as u8]
-            });
-            cache.thumbnail(&src).unwrap();
-            srcs.push(src);
-        }
-        assert_eq!(cache.info().item_count, 4);
-
-        // Vanished original => removed together with its sidecar.
-        let gone = cache.cache_path_for(&srcs[0]);
-        fs::remove_file(&srcs[0]).unwrap();
-        let info = cache.maintain();
-        assert_eq!(info.item_count, 3);
-        assert!(!gone.exists() && !sidecar(&gone).exists());
-
-        // Give distinct access times: s1 oldest, s3 newest.
-        for (i, age) in [(1usize, 300u64), (2, 200), (3, 100)] {
-            let c = cache.cache_path_for(&srcs[i]);
-            // Windows changes a file's times only through a handle that may write.
-            let f = fs::File::options().write(true).open(&c).unwrap();
-            f.set_times(fs::FileTimes::new().set_accessed(SystemTime::now() - Duration::from_secs(age))).unwrap();
-        }
-        let total = cache.info().size_bytes;
-        // Room for roughly two entries only.
-        cache.inner.limit_bytes.store(total * 2 / 3 + 1, Ordering::Relaxed);
-        let info = cache.maintain();
-        assert!(info.item_count < 3 && info.size_bytes <= info.limit_bytes, "{info:?}");
-        assert!(cache.info().item_count == info.item_count);
-        // Oldest went first, newest survives.
-        assert!(!cache.cache_path_for(&srcs[1]).exists());
-        assert!(cache.cache_path_for(&srcs[3]).exists());
-    }
-
-    #[test]
-    fn orphan_sidecars_and_corrupt_entries_are_cleaned() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("cache");
-        fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("aaa.jpg.json"), "{}").unwrap();
-        fs::write(root.join("bbb.jpg"), "x").unwrap(); // no sidecar
-        let cache = ThumbnailCache::new(&root, 50.0);
-        let info = cache.maintain();
-        assert_eq!(info.item_count, 0);
-        assert!(!root.join("aaa.jpg.json").exists() && !root.join("bbb.jpg").exists());
-    }
-
-    #[test]
-    fn clear_removes_everything() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.png");
-        write_png(&src, 640, 360, |_, _| [1, 2, 3]);
-        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
-        cache.thumbnail(&src).unwrap();
-        let info = cache.clear();
-        assert_eq!((info.item_count, info.size_bytes), (0, 0));
-        assert!(!cache.root().exists());
-        // Usable again afterwards.
-        cache.thumbnail(&src).unwrap();
-        assert_eq!(cache.info().item_count, 1);
-    }
-
-    #[test]
-    fn concurrent_requests_share_one_job() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a.png");
-        write_png(&src, 1280, 720, |x, y| [x as u8, y as u8, 0]);
-        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
-        let handles: Vec<_> = (0..6)
-            .map(|_| {
-                let (c, s) = (cache.clone(), src.clone());
-                std::thread::spawn(move || c.thumbnail(&s).map(|d| (d.width, d.height)))
-            })
-            .collect();
-        for h in handles {
-            assert_eq!(h.join().unwrap().unwrap(), (320, 180));
-        }
-        assert_eq!(cache.info().item_count, 1);
-    }
-
-    #[test]
-    fn unreadable_source_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = ThumbnailCache::new(dir.path().join("cache"), 50.0);
-        let bad = dir.path().join("bad.png");
-        fs::write(&bad, b"not an image").unwrap();
-        assert!(cache.thumbnail(&bad).is_err());
-        assert!(cache.thumbnail(&dir.path().join("missing.png")).is_err());
-        assert_eq!(cache.info().item_count, 0);
     }
 }

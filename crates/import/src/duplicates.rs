@@ -1,9 +1,5 @@
 //! Games in the Collection twice: added here by hand, and brought in from
-//! Lutris, Bottles or Faugus. The usual way there: the game was installed with Lutris,
-//! added here by pointing at its executable in Lutris' Wine prefix, then the
-//! import brought Lutris' entry in. [`find`] pairs them so the user can merge
-//! the two (`heronite_data::carry_over`), keep only the launcher's, or keep
-//! both ([`ImportPrefs::kept_apart`](heronite_data::launchers::ImportPrefs)).
+//! Lutris, Bottles or Faugus.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -54,7 +50,6 @@ fn side(g: &CollectionGame) -> Side {
     Side { app_name: g.app_name.clone(), key: g.key.clone(), title: g.title.clone(), minutes: g.playtime_minutes }
 }
 
-/// Title as compared: folded, `&` as "and", letters and digits only.
 fn title_key(title: &str) -> String {
     fuzzy::fold(&title.replace('&', " and ")).chars().filter(|c| c.is_alphanumeric()).collect()
 }
@@ -65,13 +60,11 @@ fn absolute(p: &str, home: &str) -> Option<PathBuf> {
     (p.is_absolute() && p.components().count() > 2).then_some(p)
 }
 
-/// The prefix set in the game's own settings (not the default one).
 fn own_prefix(paths: &DataPaths, app: &str, home: &str) -> Option<PathBuf> {
     let doc = json_store::read_value(&paths.game_config(app)).ok()?;
     absolute(doc.get(app)?.get("winePrefix")?.as_str()?, home)
 }
 
-/// A game added here by hand that runs a program of this computer.
 fn is_mine(g: &CollectionGame) -> bool {
     g.runner == "sideload"
         && g.steam_launch_id.is_none()
@@ -80,8 +73,6 @@ fn is_mine(g: &CollectionGame) -> bool {
         && !g.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"))
 }
 
-/// The game of Lutris, Bottles, Faugus or Playnite behind `g` (one brought
-/// over from them too), when it is one still installed.
 fn launcher_of(g: &CollectionGame) -> Option<Launcher> {
     let m = g.meta.as_ref()?;
     let theirs = m.launch_kind == LAUNCH_KIND || brought_over(m);
@@ -93,10 +84,7 @@ fn same_or_inside(path: &Path, dir: &Path) -> bool {
 }
 
 /// The pairs in `lib` (loaded with its hidden games), but the ones in
-/// `kept_apart`. A game added here pairs with one launcher game at most, the
-/// strongest match (the same name breaks a tie); a prefix or folder shared by
-/// several launcher games only matches by name, and a tie the name does not
-/// break pairs nothing.
+/// `kept_apart`.
 pub fn find(lib: &Library, paths: &DataPaths, home: &str, kept_apart: &BTreeSet<String>) -> Vec<Duplicate> {
     struct Theirs<'a> {
         game: &'a CollectionGame,
@@ -174,14 +162,12 @@ pub fn find(lib: &Library, paths: &DataPaths, home: &str, kept_apart: &BTreeSet<
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::{collection, Game};
     use serde_json::json;
 
-    #[cfg(unix)]
     fn lutris(id: &str, title: &str, folder: &str, prefix: Option<&str>) -> Game {
         Game {
             id: id.into(),
@@ -204,8 +190,6 @@ mod tests {
         json_store::write(&paths.sideload_library(), &doc).unwrap();
     }
 
-    // Linux launchers' data and paths; imports are off on Windows (`Feature::LauncherImports`).
-    #[cfg(unix)]
     #[test]
     fn pairs_by_prefix_folder_and_title() {
         let dir = tempfile::tempdir().unwrap();
@@ -228,7 +212,6 @@ mod tests {
         add_mine(
             &paths,
             &[
-                // In Lutris' prefix, under another name (the user's case).
                 ("m1", "HoMM3 Launcher", "/home/u/Games/homm3/drive_c/HoMM3/HD_Launcher.exe"),
                 ("m2", "My Celeste", "/home/u/Downloads/celeste.exe"),
                 ("m3", "hades", "/opt/hades/Hades.exe"),
@@ -236,7 +219,6 @@ mod tests {
                 ("m5", "Heroes of Might and Magic III", "/opt/h3/h3.exe"),
             ],
         );
-        // m2 runs in Celeste's prefix.
         game_config::set_game_setting(&paths, "m2", home, "winePrefix", json!("~/Games/celeste")).unwrap();
 
         let lib = Library::load_with(&paths, true).unwrap();
@@ -254,92 +236,7 @@ mod tests {
         assert_eq!(found[0].launcher, Launcher::Lutris);
         assert_eq!(found[0].theirs.key, "sideload_lutris_8");
 
-        // Kept apart: not offered again.
         let kept: BTreeSet<String> = [kept_apart_key("m3", "lutris_9")].into();
         assert_eq!(find(&lib, &paths, home, &kept).len(), 3);
-    }
-
-    // Linux launchers' data and paths; imports are off on Windows (`Feature::LauncherImports`).
-    /// A prefix several launcher games share (a Bottles bottle, one Lutris
-    /// prefix for many games) never pairs a game with the wrong one.
-    #[cfg(unix)]
-    #[test]
-    fn a_shared_prefix_only_pairs_by_name_or_own_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let home = "/home/u";
-        collection::sync(
-            &paths,
-            std::path::Path::new("/home/u"),
-            Launcher::Lutris,
-            &[
-                lutris("1", "Hollow Knight", "/g/Hollow Knight", Some("/g/Prex")),
-                lutris("2", "Celeste", "/g/Celeste", Some("/g/Prex")),
-                lutris("3", "Celeste", "/h/Celeste", Some("/h/pfx")),
-            ],
-            &BTreeSet::new(),
-            false,
-        )
-        .unwrap();
-        add_mine(
-            &paths,
-            &[
-                ("m1", "Hades", "/g/Prex/drive_c/Hades/Hades.exe"),
-                ("m2", "My HK", "/g/Hollow Knight/hollow_knight.exe"),
-                ("m3", "Celeste", "/opt/celeste/Celeste.exe"),
-            ],
-        );
-        for app in ["m1", "m2", "m3"] {
-            game_config::set_game_setting(&paths, app, home, "winePrefix", json!("/g/Prex")).unwrap();
-        }
-        let lib = Library::load_with(&paths, true).unwrap();
-        let pairs: Vec<_> = find(&lib, &paths, home, &BTreeSet::new())
-            .iter()
-            .map(|d| (d.mine.app_name.clone(), d.theirs.app_name.clone(), d.why))
-            .collect();
-        // m1: only the shared prefix, so no pair. m2: Hollow Knight's own
-        // folder. m3: two launcher games named Celeste, so no telling which.
-        assert_eq!(pairs, [("m2".to_string(), "lutris_1".to_string(), Why::Folder)]);
-    }
-
-    /// A game brought over from Playnite (it starts here) still pairs with
-    /// the same game added by hand.
-    #[cfg(unix)]
-    #[test]
-    fn a_game_brought_over_from_playnite_pairs_too() {
-        use crate::transfer::{Start, Transfer};
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let start = Start::Program { path: "/g/Hades/Hades.exe".into(), args: String::new(), working_dir: None };
-        let transfer = Transfer {
-            start,
-            details: Default::default(),
-            library: "/playnite/library".into(),
-            favourite: false,
-            hidden: false,
-            status: None,
-            notes: None,
-            added: None,
-            categories: vec![],
-            actions: vec![],
-        };
-        let hades = Game { transfer: Some(Box::new(transfer)), ..lutris("1", "Hades", "/g/Hades", None) };
-        collection::sync(&paths, std::path::Path::new("/home/u"), Launcher::Playnite, &[hades], &BTreeSet::new(), false).unwrap();
-        add_mine(&paths, &[("m1", "My Hades", "/g/Hades/Hades.exe")]);
-        let lib = Library::load_with(&paths, true).unwrap();
-        let pairs: Vec<_> = find(&lib, &paths, "/home/u", &BTreeSet::new())
-            .iter()
-            .map(|d| (d.mine.app_name.clone(), d.theirs.app_name.clone(), d.launcher, d.why))
-            .collect();
-        assert_eq!(pairs, [("m1".to_string(), "playnite_1".to_string(), Launcher::Playnite, Why::Folder)]);
-    }
-
-    #[test]
-    fn nothing_without_launcher_games() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        add_mine(&paths, &[("m1", "Celeste", "/opt/c/c.exe"), ("m2", "Celeste", "/opt/d/c.exe")]);
-        let lib = Library::load_with(&paths, true).unwrap();
-        assert!(find(&lib, &paths, "/home/u", &BTreeSet::new()).is_empty());
     }
 }

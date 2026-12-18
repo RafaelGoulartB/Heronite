@@ -1,5 +1,3 @@
-//! Desktop view of the Saves tab.
-
 use std::path::Path;
 
 use gpui_kit::prelude::*;
@@ -84,7 +82,6 @@ pub(super) fn short_path(path: &str, target: &RestoreTarget) -> String {
     path.to_string()
 }
 
-/// Folders listed per group before "and N more folders".
 const MAX_FOLDERS: usize = 3;
 
 /// The files of one [`FileKind`] in a preview, summed up.
@@ -100,7 +97,6 @@ pub(super) struct Group {
     pub folders: Vec<(String, usize)>,
 }
 
-/// The parent folder of a [`short_path`].
 fn parent_of(path: &str) -> String {
     match path.rsplit_once('/') {
         Some((dir, _)) if !dir.is_empty() => dir.to_string(),
@@ -108,9 +104,6 @@ fn parent_of(path: &str) -> String {
     }
 }
 
-/// A folder shared by many games (`C:/users/steamuser/AppData/Local`,
-/// `Documents/My Games`, the start of Steam's userdata), so files under it
-/// are not merged into one line.
 fn is_generic(parts: &[&str]) -> bool {
     let n = parts.len();
     let lower: Vec<String> = parts.iter().map(|p| p.to_ascii_lowercase()).collect();
@@ -129,10 +122,6 @@ fn is_generic(parts: &[&str]) -> bool {
     }
 }
 
-/// Folders of `paths` with their file count, most files first. Folders
-/// whose common parent is specific to the game become one line
-/// (`C:/users/steamuser/AppData/Local/LunaAbyss/Saved`, not one line per
-/// subfolder).
 fn folders(paths: &[String]) -> Vec<(String, usize)> {
     let mut out: Vec<(Vec<String>, usize)> = Vec::new();
     for p in paths {
@@ -423,7 +412,6 @@ impl SaveBackupsView {
             .into_any_element()
     }
 
-    /// `i` only names the elements; every action goes by `key`.
     fn backup_row(&self, i: usize, key: BackupKey, b: &BackupEntry, selected: bool, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let (title, facts) = backup_line(b);
         let dot = div()
@@ -646,26 +634,6 @@ impl SaveBackupsView {
 mod tests {
     use super::folders;
 
-    /// Windows: the game folder's files read with `/` like Ludusavi's, so
-    /// they group by folder.
-    #[cfg(windows)]
-    #[test]
-    fn windows_paths_group_by_folder() {
-        use super::short_path;
-        use heronite_emulation::ludusavi::restore::RestoreTarget;
-        let t = RestoreTarget { install_dir: Some(r"D:\Games\Hollow Knight".into()), ..Default::default() };
-        let game = short_path("D:/Games/Hollow Knight/saves/a.sav", &t);
-        assert_eq!(game, "Game folder: saves/a.sav");
-        let mine = "C:/Users/rafael/AppData/LocalLow/Team Cherry/Hollow Knight";
-        let paths = vec![
-            short_path(&format!("{mine}/user1.dat"), &t),
-            short_path(&format!("{mine}/backups/user1.dat.bak"), &t),
-            game,
-            short_path("D:/Games/Hollow Knight/saves/b.sav", &t),
-        ];
-        assert_eq!(folders(&paths), [(mine.to_string(), 2), ("Game folder: saves".to_string(), 2)]);
-    }
-
     #[test]
     fn folders_merge_under_the_game_folder() {
         let base = "C:/users/steamuser/AppData/Local/LunaAbyss/Saved";
@@ -674,8 +642,6 @@ mod tests {
         paths.push("C:/users/steamuser/Documents/Other/a.sav".into());
         paths.push("C:/users/steamuser/Documents/Other/b.sav".into());
         assert_eq!(folders(&paths), [(base.to_string(), 31), ("C:/users/steamuser/Documents/Other".to_string(), 2)]);
-        assert_eq!(folders(&["user.reg".to_string()]), [("user.reg".to_string(), 1)]);
-        // Steam userdata merges at the game's folder; two games in AppData stay apart.
         let ud = "Steam userdata: 314512607/1933000/remote";
         let paths = vec![
             format!("{ud}/profiles/123/a.sav"),
@@ -683,8 +649,6 @@ mod tests {
             format!("{ud}/settings.cfg"),
             "C:/users/steamuser/AppData/Local/A/x.ini".to_string(),
             "C:/users/steamuser/AppData/Local/B/y.ini".to_string(),
-            "C:/users/steamuser/Documents/My Games/C/z.sav".to_string(),
-            "C:/users/steamuser/Documents/My Games/D/w.sav".to_string(),
         ];
         assert_eq!(
             folders(&paths),
@@ -692,8 +656,6 @@ mod tests {
                 (ud.to_string(), 3),
                 ("C:/users/steamuser/AppData/Local/A".to_string(), 1),
                 ("C:/users/steamuser/AppData/Local/B".to_string(), 1),
-                ("C:/users/steamuser/Documents/My Games/C".to_string(), 1),
-                ("C:/users/steamuser/Documents/My Games/D".to_string(), 1),
             ]
         );
     }

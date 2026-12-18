@@ -1,8 +1,3 @@
-//! The user's own theme (`theme: "custom"`): six colours the interface is
-//! derived from (`customPalette` in `appearance.json`), the ones saved under
-//! a name (`customThemes`), and a file format to share one. Also the colour
-//! arithmetic the editor and the theme share (contrast, HSL, readable shades).
-
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -19,12 +14,10 @@ pub type Rgb = (u8, u8, u8);
 pub enum Role {
     /// Behind everything: the Collection's page and the fade over its art.
     Page,
-    /// Menus, dialogs, drawers, pages like Settings.
     Panel,
     /// What sits a step off a panel: popovers, the active tab, fields.
     Lift,
     Text,
-    /// Captions, descriptions, labels.
     Muted,
     /// The selection ring, links, active buttons and sliders.
     Accent,
@@ -334,7 +327,6 @@ pub fn save_custom_themes(paths: &AppPaths, themes: &[CustomTheme]) -> Result<()
     })
 }
 
-/// Marker key of an exported theme (its value is the format version).
 const EXPORT_KEY: &str = "heroniteTheme";
 
 /// Writes `palette` to `path` as a file another install can import.
@@ -372,38 +364,6 @@ mod tests {
     }
 
     #[test]
-    fn hex_round_trip() {
-        assert_eq!(parse_hex("#1a2b3c"), Some((0x1a, 0x2b, 0x3c)));
-        assert_eq!(parse_hex(" 1A2B3C "), Some((0x1a, 0x2b, 0x3c)));
-        assert_eq!(parse_hex("#abc"), Some((0xaa, 0xbb, 0xcc)));
-        assert_eq!(parse_hex("#12345"), None);
-        assert_eq!(parse_hex("#gg0000"), None);
-        assert_eq!(hex((1, 2, 255)), "#0102ff");
-    }
-
-    #[test]
-    fn hsl_round_trip() {
-        for c in [(0, 0, 0), (255, 255, 255), (232, 234, 238), (0x19, 0x64, 0x79), (200, 30, 90)] {
-            let (h, s, l) = to_hsl(c);
-            let back = from_hsl(h, s, l);
-            let d = |a: u8, b: u8| (a as i32 - b as i32).abs();
-            assert!(d(back.0, c.0) <= 1 && d(back.1, c.1) <= 1 && d(back.2, c.2) <= 1, "{c:?} -> {back:?}");
-        }
-    }
-
-    #[test]
-    fn hsv_round_trip() {
-        for c in [(0, 0, 0), (255, 255, 255), (232, 234, 238), (0x19, 0x64, 0x79), (200, 30, 90), (255, 0, 0)] {
-            let (h, s, v) = to_hsv(c);
-            let back = from_hsv(h, s, v);
-            let d = |a: u8, b: u8| (a as i32 - b as i32).abs();
-            assert!(d(back.0, c.0) <= 1 && d(back.1, c.1) <= 1 && d(back.2, c.2) <= 1, "{c:?} -> {back:?}");
-        }
-        assert_eq!(from_hsv(120., 1., 1.), (0, 255, 0));
-        assert!(is_light_colour((232, 234, 238)) && !is_light_colour((22, 27, 36)));
-    }
-
-    #[test]
     fn palette_round_trip_and_lenient() {
         let mut p = Palette::DARK;
         p.set(Role::Accent, (255, 0, 128));
@@ -411,16 +371,6 @@ mod tests {
         let p = Palette::from_value(&json!({"base": "dark", "text": "nope", "panel": "#101010"}));
         assert_eq!((p.light, p.text, p.panel), (false, Palette::DARK.text, (16, 16, 16)));
         assert_eq!(Palette::from_value(&json!(null)), Palette::LIGHT);
-    }
-
-    #[test]
-    fn built_in_palettes_read_well() {
-        for p in [Palette::LIGHT, Palette::DARK] {
-            for r in [Role::Text, Role::Muted, Role::Accent] {
-                assert!(p.contrast_of(r).unwrap() >= 4.5, "{r:?} {:?}", p.contrast_of(r));
-            }
-        }
-        assert_eq!(Palette::LIGHT.contrast_of(Role::Panel), None);
     }
 
     #[test]

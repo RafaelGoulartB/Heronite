@@ -214,7 +214,11 @@ pub fn for_game(
     force_refresh: bool,
 ) -> Lookup<IndexMap<String, IntegrationRating>> {
     for_game_checked(paths, http, game, linked_store_ids, enabled, force_refresh).and_then(|(ratings, _)| {
-        if ratings.is_empty() { Lookup::NotFound } else { Lookup::Found(ratings) }
+        if ratings.is_empty() {
+            Lookup::NotFound
+        } else {
+            Lookup::Found(ratings)
+        }
     })
 }
 

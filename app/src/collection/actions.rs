@@ -1,6 +1,3 @@
-//! State changes of the Collection view: dialogs, selection, grouping, launch
-//! events and toasts.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::organize::{GroupBy, SMART_SECTION};
@@ -61,9 +58,6 @@ impl CollectionView {
         self.rebuild_list();
     }
 
-    /// [`refresh_groups`](Self::refresh_groups) for a change of the search
-    /// alone: the smart categories' games stay as worked out (their rules
-    /// don't read the search), so typing doesn't run every rule again.
     pub(super) fn refresh_search(&mut self) {
         self.rebuild_list();
     }
@@ -108,8 +102,6 @@ impl CollectionView {
         self.prune_selection_to_list();
     }
 
-    /// The list's conditions that live in the app: the selected categories
-    /// (manual and smart), statuses, and "Only with an update".
     pub(super) fn keeps_game(&self, g: &heronite_data::CollectionGame, statuses: &[heronite_data::models::CompletionStatus]) -> bool {
         let ui = &self.ui;
         self.in_picked_categories(g)
@@ -118,8 +110,6 @@ impl CollectionView {
                 || ui.statuses.contains(&heronite_data::status::resolve_status_id(g.status_raw.as_deref(), statuses)))
     }
 
-    /// The focus panel of `game`, whose Play stands for the copy it starts
-    /// (see [`copy_to_play`](Self::copy_to_play)).
     fn focus_vm_of(&self, lib: &heronite_data::Library, game: &heronite_data::collection::Game) -> super::vm::FocusVm {
         let target = self.copy_to_play(lib, &game.key).unwrap_or(game);
         let mut vm = data::focus_vm(lib, &self.wiki, game, self.playing.contains_key(&target.app_name));
@@ -176,8 +166,6 @@ impl CollectionView {
         self.toast_action = Some(ToastAction::Undo);
     }
 
-    /// For launches that skip the Play button's dialogs: refuses (with a
-    /// toast) while a download or an operation owns the game's files.
     pub(super) fn refuse_busy_launch(&mut self, game: &heronite_data::CollectionGame, cx: &mut Context<Self>) -> bool {
         let blocker = launch_blocker(cx, game).filter(Blocker::is_busy);
         let Some(text) = blocker.and_then(|b| b.refusal(&game.title)) else { return false };
@@ -229,9 +217,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The copy a card's play button acts on: with "Group copies of a game",
-    /// the copy of the group that is starting or running, else an installed
-    /// copy when this one is not (see `Library::launch_copy`).
     pub(super) fn copy_to_play<'a>(&self, lib: &'a heronite_data::Library, key: &str) -> Option<&'a heronite_data::collection::Game> {
         let game = lib.get(key)?;
         if !self.ui.group_copies || lib.copies.get(key).is_none() {
@@ -248,11 +233,6 @@ impl CollectionView {
         lib.launch_copy(key)
     }
 
-    /// The copy the card of `key` acts on: the one its Play starts (see
-    /// [`copy_to_play`](Self::copy_to_play)). Its menu, the palette's
-    /// actions of the selected game, its console page, Game settings and the
-    /// store footer are that copy's, so Uninstall, Settings or Verify never
-    /// go to a default copy that is not installed while another copy plays.
     pub(super) fn acting_copy(&self, key: &str) -> Option<heronite_data::collection::Game> {
         let lib = self.lib.as_ref()?;
         self.copy_to_play(lib, key).cloned()
@@ -263,9 +243,7 @@ impl CollectionView {
         self.acting_copy(key).map_or_else(|| key.clone(), |g| g.key.clone().into())
     }
 
-    /// Card play button / focus primary button. A game with actions that
-    /// count as playing asks how to play first ([`Self::ask_how_to_play`]).
-    /// A group of ROM versions asks which one first ([`Self::ask_which_version`]).
+    /// Card play button / focus primary button.
     pub(super) fn primary_action(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.ask_which_version(key, cx) {
             return;
@@ -273,27 +251,21 @@ impl CollectionView {
         self.play_copy_now(key, cx);
     }
 
-    /// [`Self::primary_action`] for the copy `key` itself, without asking
-    /// which version (a version just chosen, a launch tried again).
     pub(super) fn play_copy_now(&mut self, key: &str, cx: &mut Context<Self>) {
-        if self.ask_how_to_play(key, cx) {
+        if self.ask_how_to_play(key, cx) || self.play_main(key, cx) {
             return;
         }
         self.play_now(key, cx);
     }
 
-    /// [`Self::primary_action`] without asking how to play: the game's own
-    /// Play (or Stop, or Install).
+    /// Starts the game its own way (its store, launcher or program), also when
+    /// the Play button starts one of its actions instead.
     pub(super) fn play_now(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let Some(game) = self.copy_to_play(&lib, key).cloned() else { return };
         self.primary_action_on(&game, cx);
     }
 
-    /// What Play / Install does for `game` itself, never another copy of it:
-    /// a store game opens its install dialog (or the Downloads page, or asks
-    /// to update first), an emulated one its pre-launch flow, a store
-    /// client's or an Xbox game opens what installs it.
     pub(super) fn primary_action_on(&mut self, game: &heronite_data::collection::Game, cx: &mut Context<Self>) {
         let key = game.key.as_str();
         if self.preparing.contains_key(&game.app_name) {
@@ -376,12 +348,9 @@ impl CollectionView {
         }
     }
 
-    /// "Library" of the facts card: shows only the games of the store this
-    /// one comes from (Steam, Epic Games, Emulated...), in place of any other
-    /// store filter.
     pub(super) fn filter_by_store_of(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(g) = self.lib.as_ref().and_then(|l| l.get(key)) else { return };
-        let Some(store) = g.facets[FacetKind::Store.index()].first().map(|i| i.value.clone()) else { return };
+        let Some(store) = g.facets[FacetKind::Store.index()].first().map(|i| i.value.to_string()) else { return };
         self.ui.facet_filters.store = vec![store];
         self.save_ui();
         self.refresh_groups();
@@ -395,9 +364,6 @@ impl CollectionView {
         self.rebuild_with(anchor);
     }
 
-    /// Folds or opens group `gid`, from its header in the list or from the
-    /// copy pinned over it. Folding from far down the group lands on its
-    /// header (see `vm::resolve_anchor`).
     pub(super) fn toggle_group_fold(&mut self, gid: &SharedString, cx: &mut Context<Self>) {
         let Some(g) = self.groups.iter_mut().find(|g| g.id == *gid) else { return };
         g.collapsed = !g.collapsed;
@@ -417,9 +383,6 @@ impl CollectionView {
         vm::scroll_anchor(&self.items, &self.groups, top.item_ix, top.offset_in_item)
     }
 
-    /// Rebuilds the rows and keeps the user's place: the list state is reset
-    /// (the row heights changed), which would send it to the top, so the
-    /// anchored card or header is scrolled back to.
     fn rebuild_with(&mut self, anchor: Option<vm::ScrollAnchor>) {
         self.items = vm::build_items(&self.groups, self.columns);
         self.reset_list();
@@ -429,14 +392,10 @@ impl CollectionView {
         }
     }
 
-    /// Back to the first row: a new search is a new list, not the old one
-    /// narrowed down.
     pub(super) fn scroll_list_to_top(&self) {
         self.list_state.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) });
     }
 
-    /// Scrolls the list so the selected card's row is visible
-    /// (`scrollIntoView({ block: 'nearest' })`).
     pub(super) fn reveal_selected(&mut self) {
         let Some(sel) = self.selected.clone() else { return };
         let ix = self.items.iter().position(|it| match *it {

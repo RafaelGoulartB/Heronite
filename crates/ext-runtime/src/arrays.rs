@@ -1,16 +1,5 @@
 //! The generic methods of `Array.prototype`, wrapped so they refuse an
-//! object whose `length` no array of the sandbox can reach. Called on an
-//! array-like such as `{ length: 2 ** 53 - 1 }`, the engine's own `join`,
-//! `reverse`, `copyWithin`, `flat`... loop up to that length in C, where
-//! the interrupt handler never runs. The wrappers are a module of their own
-//! run before the extension's, so its code never sees the originals; they
-//! are JavaScript, so the engine's collector sees what they hold.
-//!
-//! A first line only: a `length` that changes between this check and the
-//! method's own read, or another built-in that loops the same way, still
-//! gets through; the session's time limit ([`crate::session`]) or the turn budget
-//! ([`crate::PersistentEngine`]) is what
-//! keeps the caller from being blocked.
+//! object whose `length` no array of the sandbox can reach.
 
 use std::sync::OnceLock;
 
@@ -42,7 +31,6 @@ for (const name of ["at", "concat", "copyWithin", "every", "fill", "filter", "fi
 }
 "#;
 
-/// The wrappers' module as bytecode, compiled once.
 fn bytecode() -> &'static [u8] {
     static CODE: OnceLock<Vec<u8>> = OnceLock::new();
     CODE.get_or_init(|| {
@@ -53,7 +41,6 @@ fn bytecode() -> &'static [u8] {
     })
 }
 
-/// Wraps the methods in `ctx`; returns the module's promise.
 pub(crate) fn guard<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Promise<'js>> {
     // SAFETY: the bytes are what `bytecode` compiled with this build's
     // engine; they live as long as the process.

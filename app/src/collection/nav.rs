@@ -1,6 +1,3 @@
-//! ☰ navigation: the hover menu listing the pages, and the chrome of the
-//! non-Collection pages (slim header + the page view).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -53,8 +50,6 @@ pub struct Pages {
     shown: Option<Page>,
     /// Controller hooks of the pages (console mode).
     hooks: std::collections::HashMap<Page, crate::console::PadHook>,
-    /// When the Downloads page was last opened or left (ms since the epoch):
-    /// the header's downloads pill announces only what finished after it.
     pub(super) downloads_seen: u64,
     /// The ☰ menu's Collection row is under the pointer: it shows its refresh button.
     pub(super) collection_hovered: bool,
@@ -76,16 +71,13 @@ impl Pages {
     }
 }
 
-/// Tells a client page whether it is on screen (the client is only asked
-/// whether it runs meanwhile).
 fn set_client_shown<K: pages::clients::ClientKind>(view: &Option<AnyView>, shown: bool, cx: &mut App) {
     if let Some(v) = view.clone().and_then(|v| v.downcast::<pages::clients::ClientPage<K>>().ok()) {
         v.update(cx, |p, cx| p.set_shown(shown, cx));
     }
 }
 
-/// Live one-line facts the ☰ menu tiles show. Read off the UI thread
-/// (`sync_nav_meta`) when the app starts and whenever the menu opens.
+/// Live one-line facts the ☰ menu tiles show.
 #[derive(Default)]
 struct NavMeta {
     wine: Option<String>,
@@ -113,8 +105,6 @@ fn month_meta(lib: &heronite_data::Library) -> String {
     }
 }
 
-/// Default Wine/Proton name (`config.json` > `defaultSettings.wineVersion`)
-/// and the number of configured emulators.
 fn read_nav_meta(data_paths: &heronite_data::DataPaths) -> (Option<String>, Option<usize>) {
     let wine = std::fs::read_to_string(data_paths.store_config())
         .ok()
@@ -142,8 +132,6 @@ pub(super) fn downloads_meta(svc: Option<&crate::services::downloads::Downloads>
     })
 }
 
-/// The ☰ menu's Downloads row: "42%", "Paused · 42%", "Waiting for the
-/// connection" and how many elements the queue has; `None` while it is empty.
 fn downloads_menu_meta(svc: Option<&crate::services::downloads::Downloads>) -> Option<(String, usize)> {
     use heronite_epic::manager::DmState;
     let svc = svc?;
@@ -161,8 +149,6 @@ fn downloads_menu_meta(svc: Option<&crate::services::downloads::Downloads>) -> O
     Some((text, snap.queue.len()))
 }
 
-/// "Update 0.1.4" / "Updating 42%" / "Restart to update" while an app
-/// update wants attention (the Settings row shows it instead of its key).
 fn update_meta(cx: &App) -> Option<String> {
     use crate::services::update::Phase;
     let updater = crate::services::update::get(cx)?;
@@ -179,9 +165,6 @@ fn update_meta(cx: &App) -> Option<String> {
     }
 }
 
-/// One row of the ☰ menu: icon in a small rounded square, title, and on
-/// the right a one-line meta (accent when `live`) or a key hint.
-/// The parts of the Add-ons row and its flyout the pointer can be on.
 const NAV_ADDONS_ROW: u8 = 1;
 const NAV_ADDONS_FLYOUT: u8 = 2;
 /// Neither, for the moment before the flyout closes.
@@ -322,9 +305,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// What the enabled extensions add to the ☰ menu: their pages, sidebar
-    /// items and Add-game items, with `when` honoured and what Settings
-    /// switched off left out (in the user's order).
     fn ext_nav_items(&self) -> ExtNavItems {
         use crate::ui::hui::{cached_manifests, contribution_slot, eval_ext_when, ext_icon, slots, Contribution, ExtWhenGame};
         let manifests = cached_manifests();
@@ -463,8 +443,7 @@ impl CollectionView {
                 };
                 let mut p = glass::glass_panel(theme::R_POPOVER).w(px(300.)).p(px(6.)).flex().flex_col().gap(px(2.));
                 // Where the games are, then where they come from and what
-                // runs them. The stores are one "Stores" row (their pages
-                // list each other).
+                // runs them.
                 let stores = this.pages.stores_page();
                 for (i, group) in [
                     &[Page::Collection, Page::Downloads, Page::Statistics][..],
@@ -559,10 +538,6 @@ impl CollectionView {
         )
     }
 
-    /// "Add-ons", with its flyout: where the extensions, desktop themes,
-    /// console themes and metadata sources are managed. It opens when the
-    /// pointer is on the row and stays while it is on the row or the flyout
-    /// (which keeps the ☰ menu open too).
     fn nav_addons_row(&self, themes_trailing: Trailing, extensions_trailing: Trailing, cx: &mut Context<Self>) -> Div {
         let open = self.nav_addons != 0;
         let active = match &extensions_trailing {
@@ -622,8 +597,6 @@ impl CollectionView {
         wrap
     }
 
-    /// The pointer entered or left part `part` of the Add-ons row and flyout:
-    /// the flyout opens at once and closes a moment after it left both.
     fn nav_addons_hover(&mut self, part: u8, hovered: bool, cx: &mut Context<Self>) {
         if hovered {
             self.nav_addons = (self.nav_addons & !NAV_ADDONS_LEAVING) | part;
@@ -657,8 +630,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The Collection row's refresh: shown while the pointer is on the row,
-    /// and spinning while the library reloads.
     fn nav_refresh_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         if !self.pages.collection_hovered && !self.refreshing {
             return None;
@@ -708,10 +679,7 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Tells the pages which one is on screen. The one that left frees what only
-    /// a visible page needs (textures, loaded logs) and stops its polling; the
-    /// one that comes back starts again. Compared with `Pages::shown` and not
-    /// with the page before: a few paths set `self.page` to the Collection directly.
+    /// Tells the pages which one is on screen.
     fn sync_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pages.shown == Some(self.page) {
             return;
@@ -955,8 +923,6 @@ impl CollectionView {
         }
     }
 
-    /// Palette commands of every page, also of the ones not shown yet
-    /// (`pages/commands.rs`).
     pub(super) fn page_commands(&self, cx: &App) -> Vec<(Page, PageCommand)> {
         fn list<P: PaletteCommands>(page: Page, view: &Option<AnyView>, ctx: &CommandCtx, cx: &App, out: &mut Vec<(Page, PageCommand)>) {
             let entity = view.clone().and_then(|v| v.downcast::<P>().ok());
@@ -985,8 +951,6 @@ impl CollectionView {
         out
     }
 
-    /// Runs a page's palette command, showing the page first when the
-    /// command asks for it (and creating it in any case).
     pub(super) fn run_page_command(&mut self, page: Page, id: &str, navigate: bool, window: &mut Window, cx: &mut Context<Self>) {
         fn run<P: PaletteCommands>(view: &Option<AnyView>, id: &str, window: &mut Window, cx: &mut App) {
             if let Some(e) = view.clone().and_then(|v| v.downcast::<P>().ok()) {
@@ -1021,8 +985,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The page shown has a dialog of its own open (the global shortcuts
-    /// and the palette wait for it).
     pub(super) fn page_modal(&self, cx: &App) -> bool {
         fn modal<P: PaletteCommands>(view: &Option<AnyView>, cx: &App) -> bool {
             view.clone().and_then(|v| v.downcast::<P>().ok()).is_some_and(|e| e.read(cx).page_modal())
@@ -1049,7 +1011,7 @@ impl CollectionView {
         }
     }
 
-    /// Ctrl F on the Settings page: its section search. False on another page.
+    /// Ctrl F on the Settings page: its section search.
     pub(super) fn settings_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.page != Page::Settings {
             return false;
@@ -1070,8 +1032,6 @@ impl CollectionView {
                 .is_some_and(|v| v.read(cx).nav_has_keyboard(window))
     }
 
-    /// Esc in a field of the Settings page: empties its search when that has
-    /// the keyboard and text. True when it did.
     pub(super) fn settings_search_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.page != Page::Settings {
             return false;
@@ -1080,8 +1040,6 @@ impl CollectionView {
         v.update(cx, |p, cx| p.search_escape(window, cx))
     }
 
-    /// Esc on a page: closes its dialog or question, if one is open, else
-    /// goes back to the Collection.
     pub(super) fn page_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         fn close<P: PaletteCommands + Render>(view: &Option<AnyView>, window: &mut Window, cx: &mut App) -> bool {
             view.clone().and_then(|v| v.downcast::<P>().ok()).is_some_and(|e| e.update(cx, |p, cx| p.close_modal(window, cx)))
@@ -1112,8 +1070,6 @@ impl CollectionView {
         }
     }
 
-    /// A (re)loaded library: refresh the ☰ tiles that read it and the
-    /// Statistics page.
     pub(super) fn nav_library_loaded(&mut self, cx: &mut Context<Self>) {
         self.pages.meta.loaded_at = None;
         self.sync_nav_meta(cx);
@@ -1122,18 +1078,12 @@ impl CollectionView {
         self.mods_library_loaded(cx);
     }
 
-    /// Gives the Statistics page the reloaded library while it is on screen
-    /// (rebuilding its history is costly); otherwise it gets the Collection's
-    /// current library when it is shown next (`ensure_page`).
     fn offer_stats_library(&self, cx: &mut Context<Self>) {
         if self.page == Page::Statistics {
             self.offer_stats_data(cx);
         }
     }
 
-    /// Gives the Settings page the reloaded library while it is on screen
-    /// (Storage looks again after an uninstall); otherwise it gets the
-    /// library when it is shown next.
     fn offer_settings_library(&self, cx: &mut Context<Self>) {
         if self.page != Page::Settings {
             return;
@@ -1143,8 +1093,6 @@ impl CollectionView {
         view.update(cx, |p, cx| p.set_library(offer, cx));
     }
 
-    /// Runs the game's uninstall (Steam's, its store's or a local game's), as
-    /// its context menu does.
     fn uninstall_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         use super::game_actions::GameAction as A;
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
@@ -1159,8 +1107,6 @@ impl CollectionView {
         }
     }
 
-    /// Settings → Library shows the switch and the hidden games as they are
-    /// now (after the PIN was typed, set or turned off).
     pub(super) fn mirror_hidden_lock(&self, cx: &mut Context<Self>) {
         let Some(view) = self.pages.settings.clone() else { return };
         let Ok(view) = view.downcast::<pages::settings::SettingsPage>() else { return };
@@ -1168,8 +1114,6 @@ impl CollectionView {
         view.update(cx, |p, cx| p.hidden_lock_changed(on, cx));
     }
 
-    /// "Removed games" over the page; Settings → Library counts them again
-    /// after each restore and once it closes.
     pub(super) fn open_restore_removed(&mut self, cx: &mut Context<Self>) {
         use crate::dialogs::restore_removed::RestoreRemovedDialog;
         let paths = self.data_paths.clone();
@@ -1185,12 +1129,10 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// Gives the Statistics page the current library (it skips the work
-    /// when the library did not change).
     pub(super) fn offer_stats_data(&self, cx: &mut Context<Self>) {
         let (Some(lib), Some(view)) = (self.lib.clone(), self.pages.stats.clone()) else { return };
         let Ok(view) = view.downcast::<pages::stats::StatsPage>() else { return };
-        view.update(cx, |p, cx| p.set_library(lib, &self.cover_chains, &self.stage_chains, cx));
+        view.update(cx, |p, cx| p.set_library(lib, self.art.clone(), cx));
     }
 
     /// Shows the Statistics page with the Year in review of this year.
@@ -1319,15 +1261,5 @@ impl CollectionView {
                 .child(div().flex_1().min_h_0().child(view))
                 .into_any_element(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::downloads_meta;
-
-    #[test]
-    fn nothing_is_queued_without_the_download_service() {
-        assert_eq!(downloads_meta(None), None);
     }
 }

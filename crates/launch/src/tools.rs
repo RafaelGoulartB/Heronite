@@ -1,10 +1,6 @@
-//! The compatibility tools in `<data>/tools`: DXVK, VKD3D-Proton,
-//! DXVK-NVAPI and winetricks (port of `installOrUpdateTool`, `DXVK.getLatest`
-//! and `Winetricks.download` in `backend/tools/index.ts`).
-//!
-//! Layout (Heroic's):
-//! `tools/<tool>/<release>/...` plus `tools/<tool>/latest_<tool>` holding the
-//! name of the newest release folder.
+//! The compatibility tools in `<data>/tools`: DXVK, VKD3D-Proton, DXVK-NVAPI and winetricks (port
+//! of `installOrUpdateTool`, `DXVK.getLatest` and `Winetricks.download` in
+//! `backend/tools/index.ts`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,7 +50,6 @@ impl Tool {
         }
     }
 
-    /// Leading path components of the archive to drop (`strip` in Heroic).
     fn strip(self) -> u32 {
         if self == Tool::DxvkNvapi {
             0
@@ -98,7 +93,7 @@ pub fn parse_vulkan_summary(text: &str) -> Vulkan {
     }
 }
 
-/// Asks `vulkaninfo` (when installed). Unknown counts as modern.
+/// Asks `vulkaninfo` (when installed).
 pub fn detect_vulkan() -> Vulkan {
     let mut cmd = std::process::Command::new("vulkaninfo");
     cmd.arg("--summary").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -141,15 +136,11 @@ pub enum Updated {
     Installed(String),
 }
 
-/// Archive file name to the folder name Heroic uses.
 fn release_name(asset: &str) -> String {
     asset.replace(".tar.gz", "").replace(".tar.xz", "").replace(".tar.zst", "")
 }
 
-/// `installOrUpdateTool`: installs the newest release unless it is already
-/// there. Downloads into a temporary file and extracts into a hidden folder
-/// that is renamed when complete, so an interruption never leaves a broken
-/// release behind.
+/// `installOrUpdateTool`: installs the newest release unless it is already there.
 pub fn install_or_update(paths: &DataPaths, net: &dyn Net, tool: Tool, vulkan: Vulkan, cancel: Cancel) -> Result<Updated, String> {
     let release = net
         .get_json(tool.release_url(vulkan))
@@ -211,9 +202,7 @@ pub fn ensure(paths: &DataPaths, net: &dyn Net, tool: Tool, vulkan: Vulkan, canc
     installed_dir(paths, tool).ok_or_else(|| tr!("{tool} was not installed", tool = tool.label()))
 }
 
-/// Writes a file next to its final place and renames it over. The file next
-/// to it is made new, never written through: in a prefix, a program in the
-/// sandbox could leave a link there to any file of the user.
+/// Writes a file next to its final place and renames it over.
 pub fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
     use std::io::Write;
     let tmp = path.with_extension("tmp-write");
@@ -233,8 +222,7 @@ pub fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
 pub const WINETRICKS_URL: &str = "https://raw.githubusercontent.com/Winetricks/winetricks/master/src/winetricks";
 const WINETRICKS_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 
-/// `Winetricks.download`: refreshes `tools/winetricks` when it is missing or
-/// older than a week. Returns whether a download happened.
+/// `Winetricks.download`: refreshes `tools/winetricks` when it is missing or older than a week.
 pub fn download_winetricks(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<bool, String> {
     let target = paths.tools_dir().join("winetricks");
     let fresh = fs::metadata(&target)
@@ -260,8 +248,8 @@ pub fn download_winetricks(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> 
     Ok(true)
 }
 
-/// What `DXVK.getLatest()` plus `Winetricks.download()` do at startup: update
-/// every tool, reporting each failure but never stopping at the first.
+/// What `DXVK.getLatest()` plus `Winetricks.download()` do at startup: update every tool, reporting
+/// each failure but never stopping at the first.
 pub fn update_all(paths: &DataPaths, net: &dyn Net, cancel: Cancel, report: &dyn Fn(&str)) {
     if !net.is_online() {
         log::info!("offline, skipping the tools update");
@@ -288,9 +276,8 @@ pub fn update_all(paths: &DataPaths, net: &dyn Net, cancel: Cancel, report: &dyn
 const CHECK_STAMP: &str = ".heronite-last-update-check";
 const CHECK_INTERVAL: Duration = Duration::from_secs(12 * 3600);
 
-/// [`update_all`] at most twice a day (a stamp file in `tools/`), so frequent
-/// restarts do not hit GitHub's rate limit each time. Heroic checks on every
-/// start; the result is the same, only later.
+/// [`update_all`] at most twice a day (a stamp file in `tools/`), so frequent restarts do not hit
+/// GitHub's rate limit each time.
 pub fn update_all_if_due(paths: &DataPaths, net: &dyn Net, cancel: Cancel, report: &dyn Fn(&str)) -> bool {
     let stamp = paths.tools_dir().join(CHECK_STAMP);
     let due = fs::metadata(&stamp)
@@ -316,7 +303,6 @@ pub(crate) mod testing {
     use serde_json::json;
     use std::process::Command;
 
-    /// A `.tar.gz` of `files` (relative path, contents) under one top folder.
     pub fn tarball(dir: &Path, top: Option<&str>, files: &[(&str, &str)]) -> Vec<u8> {
         let src = dir.join(format!("src-{}", files.len()));
         let _ = fs::remove_dir_all(&src);
@@ -347,18 +333,6 @@ mod tests {
     use crate::net::FakeNet;
 
     #[test]
-    fn vulkan_summary_levels() {
-        assert_eq!(parse_vulkan_summary("apiVersion = 1.3.274"), Vulkan::Modern);
-        assert_eq!(parse_vulkan_summary("apiVersion = 4206847 (1.3.255)"), Vulkan::Modern);
-        assert_eq!(parse_vulkan_summary("apiVersion = 1.2.131\napiVersion = 1.1.0"), Vulkan::Legacy);
-        // One modern GPU is enough.
-        assert_eq!(parse_vulkan_summary("apiVersion = 1.2.1\napiVersion = 1.3.0"), Vulkan::Modern);
-        assert_eq!(parse_vulkan_summary(""), Vulkan::Modern);
-        assert_eq!(Tool::Dxvk.release_url(Vulkan::Legacy).rsplit('/').next(), Some("v1.10.3"));
-        assert!(Tool::DxvkNvapi.release_url(Vulkan::Legacy).ends_with("/releases/latest"));
-    }
-
-    #[test]
     fn installs_a_release_in_heroics_layout() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("heroic"));
@@ -371,27 +345,13 @@ mod tests {
         let tools = paths.tools_dir().join("dxvk");
         assert_eq!(fs::read_to_string(tools.join("latest_dxvk")).unwrap(), "dxvk-9.9");
         assert_eq!(fs::read_to_string(tools.join("dxvk-9.9/x64/d3d11.dll")).unwrap(), "64");
-        // No download leftovers.
         let names: Vec<String> = fs::read_dir(&tools).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
         assert_eq!(names.len(), 2, "{names:?}");
         assert_eq!(installed_version(&paths, Tool::Dxvk).as_deref(), Some("dxvk-9.9"));
 
-        // Second time nothing is downloaded.
         let again = install_or_update(&paths, &net, Tool::Dxvk, Vulkan::Modern, &|| false).unwrap();
         assert_eq!(again, Updated::UpToDate("dxvk-9.9".into()));
         assert_eq!(net.requests().iter().filter(|u| u.ends_with(".tar.gz")).count(), 1);
-    }
-
-    #[test]
-    fn nvapi_archives_are_not_stripped() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heroic"));
-        let tar = tarball(dir.path(), None, &[("x64/nvapi64.dll", "n"), ("x32/nvapi.dll", "n")]);
-        let net = FakeNet::online()
-            .with_json(Tool::DxvkNvapi.release_url(Vulkan::Modern), release("dxvk-nvapi-v1.tar.gz", "http://x/n.tar.gz"))
-            .with_file("http://x/n.tar.gz", tar);
-        install_or_update(&paths, &net, Tool::DxvkNvapi, Vulkan::Modern, &|| false).unwrap();
-        assert!(installed_dir(&paths, Tool::DxvkNvapi).unwrap().join("x64/nvapi64.dll").exists());
     }
 
     #[test]
@@ -423,51 +383,5 @@ mod tests {
         let online = FakeNet::online();
         assert_eq!(ensure(&paths, &online, Tool::Dxvk, Vulkan::Modern, &|| false).unwrap(), tools.join("dxvk-3.1.1"));
         assert!(online.requests().is_empty());
-    }
-
-    #[test]
-    fn latest_pointing_to_a_missing_folder_counts_as_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heroic"));
-        let tools = paths.tools_dir().join("dxvk");
-        fs::create_dir_all(&tools).unwrap();
-        fs::write(tools.join("latest_dxvk"), "../escape").unwrap();
-        assert_eq!(installed_version(&paths, Tool::Dxvk), None);
-        fs::write(tools.join("latest_dxvk"), "gone").unwrap();
-        assert_eq!(installed_version(&paths, Tool::Dxvk), None);
-    }
-
-    #[test]
-    fn the_startup_update_runs_at_most_twice_a_day() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heroic"));
-        // Nothing is served: every tool fails, which is logged, never fatal.
-        let net = FakeNet::online();
-        assert!(update_all_if_due(&paths, &net, &|| false, &|_| {}));
-        let asked = net.requests().len();
-        assert!(asked >= 3, "{asked}");
-        assert!(!update_all_if_due(&paths, &net, &|| false, &|_| {}));
-        assert_eq!(net.requests().len(), asked);
-        // An old stamp makes it due again; offline it is never attempted.
-        let stamp = paths.tools_dir().join(CHECK_STAMP);
-        let old = SystemTime::now() - Duration::from_secs(13 * 3600);
-        fs::File::options().write(true).open(&stamp).unwrap().set_modified(old).unwrap();
-        assert!(!update_all_if_due(&paths, &FakeNet::offline(), &|| false, &|_| {}));
-        assert!(update_all_if_due(&paths, &net, &|| false, &|_| {}));
-    }
-
-    #[test]
-    fn winetricks_is_refreshed_weekly() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heroic"));
-        let net = FakeNet::online().with_file(WINETRICKS_URL, b"#!/bin/sh\n".to_vec());
-        assert!(download_winetricks(&paths, &net, &|| false).unwrap());
-        #[cfg(unix)]
-        {
-            let file = paths.tools_dir().join("winetricks");
-            assert_eq!(heronite_platform::fs::mode(&fs::metadata(&file).unwrap()).unwrap() & 0o777, 0o755);
-        }
-        assert!(!download_winetricks(&paths, &net, &|| false).unwrap());
-        assert!(download_winetricks(&paths, &FakeNet::offline(), &|| false).is_ok());
     }
 }

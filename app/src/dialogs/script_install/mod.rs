@@ -1,17 +1,3 @@
-//! "Install from script": installs a game from a YAML (or JSON) install
-//! script file. Three faces:
-//!
-//! * nothing chosen yet: a button that picks the file (the file chooser
-//!   opens by itself when the dialog does);
-//! * review: what the script is, what it needs (files to pick, the
-//!   install folder, Wine), what it runs, and what stops it ([`check`]);
-//! * the install itself, owned by `services::script_install` so it keeps
-//!   going when the dialog closes: stages, progress, output, the script's
-//!   questions, and the end (notes, or the error and what to do with the
-//!   files).
-//!
-//! The rules live in `heronite_installer`; this is only the face.
-
 mod render;
 mod run;
 
@@ -47,42 +33,29 @@ pub struct ScriptInstallDialog {
     file: Option<PathBuf>,
     loading: bool,
     load_error: Option<String>,
-    /// The scripts of the file, each with its check.
     scripts: Vec<(Script, Check)>,
     pick: usize,
     title: Entity<InputState>,
     folder: Entity<InputState>,
-    /// The folder this dialog filled in (typing over it keeps the typed one
-    /// when another script is picked).
     folder_suggested: String,
-    /// The chosen folder already has files.
     folder_used: bool,
     picked: HashMap<String, PathBuf>,
-    /// The step the install starts at (index into the script's steps): a
-    /// script run again over a folder that has the first part of it.
     start_at: usize,
     wine_list: Option<Vec<WineInstallation>>,
     wine: Option<WineInstallation>,
     open_select: Option<Select>,
     show_runs: bool,
     show_log: bool,
-    /// The option ticked in the script's question.
     menu_choice: Option<String>,
     error: String,
     scroll: ScrollHandle,
     log_scroll: ScrollHandle,
-    /// `log_count` of the run when the output last scrolled to its end.
     log_seen: usize,
     log_was_open: bool,
-    /// Debug hook: install as soon as the script is read.
     auto_start: bool,
-    /// Debug hook: takes the preselected answer of the script's questions.
     auto_answer: bool,
-    /// The game's sandbox: the install runs in it too.
     sandbox: heronite_launch::sandbox::Sandbox,
-    /// Why the sandbox cannot run here (looked at when it is turned on).
     sandbox_problem: Option<String>,
-    /// Shown as a step of "Add game": its title, a back arrow to the form.
     in_add_game: bool,
     _subs: Vec<Subscription>,
 }
@@ -199,7 +172,6 @@ impl ScriptInstallDialog {
         });
     }
 
-    /// Reads and checks the scripts of `file` off the UI thread.
     fn load(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.file = Some(file.clone());
         self.loading = true;
@@ -249,8 +221,6 @@ impl ScriptInstallDialog {
         self.scripts.get(self.pick).map(|(_, c)| c)
     }
 
-    /// Shows the `i`-th script of the file: its title and folder, and the
-    /// Wine list when it needs one.
     fn set_pick(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some((script, check)) = self.scripts.get(i) else { return };
         self.pick = i;
@@ -309,7 +279,6 @@ impl ScriptInstallDialog {
         self.wine = by_script.or(by_default).cloned().or(first);
     }
 
-    /// Turns the sandbox (`network: false`) or its Internet exception on or off.
     fn toggle_sandbox(&mut self, network: bool, cx: &mut Context<Self>) {
         let s = self.sandbox;
         self.sandbox = match network {
@@ -330,7 +299,6 @@ impl ScriptInstallDialog {
         cx.notify();
     }
 
-    /// Why Install cannot be pressed yet (`None`: it can).
     fn not_ready(&self, cx: &App) -> Option<String> {
         if let Some(why) = self.sandbox_problem.as_ref().filter(|_| self.sandbox.enabled) {
             return Some(why.clone());
@@ -406,7 +374,6 @@ impl ScriptInstallDialog {
     }
 }
 
-/// Whether `path` is a folder with something in it (tiny read).
 fn folder_has_files(path: &str) -> bool {
     !path.is_empty() && std::fs::read_dir(path).map(|mut d| d.next().is_some()).unwrap_or(false)
 }

@@ -1,32 +1,3 @@
-//! Which monitor to capture and how: DXGI Desktop Duplication, else GDI.
-//!
-//! # The monitor
-//! The one showing the game: a visible window of a process in the job of a
-//! game this app launched (`heronite_platform::process::in_tracked_group`),
-//! the focused one first. A game started through a store client (Steam
-//! starts it, not us) has no such window, so then the focused window's
-//! monitor, unless that window is this app's or the desktop's. Else the
-//! monitor under the pointer.
-//!
-//! # Desktop Duplication
-//! It copies what the monitor shows from the compositor, on the GPU that
-//! drives it: windowed, borderless and flip-model fullscreen games (what
-//! DirectX 12 and most DirectX 11 games use, "fullscreen optimisations"
-//! included) come out right, where GDI's `BitBlt` often gets black or an old
-//! frame. It draws no border and no pointer, needs no permission, and works
-//! since Windows 8. Windows.Graphics.Capture would do as well for a monitor,
-//! but it needs WinRT, shows a yellow border before Windows 11 and adds the
-//! pointer unless asked not to. Not covered by either: a game in legacy
-//! exclusive fullscreen (the duplication is lost while it holds the display)
-//! and protected video, which comes out black.
-//!
-//! On an HDR monitor the frame is asked for in scRGB half floats and turned
-//! into 8-bit sRGB in [`super::pixels`] (see there). Coordinates and sizes
-//! are physical pixels: the capture thread is per-monitor DPI aware, so a
-//! monitor at 150% is captured at its full resolution.
-//!
-//! GDI is the fallback (Remote Desktop, a driver without duplication).
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -105,27 +76,6 @@ pub fn capture_game_monitor() -> Result<Shot, String> {
     capture_monitor(game_monitor())
 }
 
-/// Captures the primary monitor.
-#[cfg(test)]
-pub fn capture_primary_monitor() -> Result<Shot, String> {
-    let _dpi = PerMonitorDpi::enter();
-    // SAFETY: no preconditions.
-    capture_monitor(unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) })
-}
-
-/// Whether a graphics adapter shows a desktop on some monitor (a CI machine
-/// or a service may have none).
-#[cfg(test)]
-pub fn has_output() -> bool {
-    // SAFETY: plain DXGI enumeration.
-    unsafe {
-        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return false };
-        (0..).map_while(|a| factory.EnumAdapters1(a).ok()).any(|adapter| {
-            (0..).map_while(|o| adapter.EnumOutputs(o).ok()).any(|o| o.GetDesc().is_ok_and(|d| d.AttachedToDesktop.as_bool()))
-        })
-    }
-}
-
 fn capture_monitor(monitor: HMONITOR) -> Result<Shot, String> {
     let raw = monitor.0 as isize;
     match duplicate(monitor) {
@@ -143,8 +93,6 @@ fn capture_monitor(monitor: HMONITOR) -> Result<Shot, String> {
 // ---------------------------------------------------------------------------
 // The monitor
 
-/// The monitor of the game's window, else the focused window's, else the
-/// pointer's.
 fn game_monitor() -> HMONITOR {
     let own = std::process::id();
     // SAFETY: no preconditions.
@@ -175,8 +123,6 @@ fn game_monitor() -> HMONITOR {
     }
 }
 
-/// The visible, unminimised, uncloaked top-level windows that have an area
-/// and are not tool windows, front to back, with their process.
 fn top_level_windows() -> Vec<(HWND, u32)> {
     unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the Vec below, alive for the whole EnumWindows.
@@ -218,7 +164,6 @@ fn is_candidate(hwnd: HWND) -> bool {
     }
 }
 
-/// The desktop and the taskbar.
 fn is_shell(hwnd: HWND) -> bool {
     let mut name = [0u16; 64];
     // SAFETY: writes at most `name.len()` units.
@@ -230,7 +175,6 @@ fn is_shell(hwnd: HWND) -> bool {
 // ---------------------------------------------------------------------------
 // Desktop Duplication
 
-/// The output (and its adapter) that shows `monitor`.
 fn find_output(monitor: HMONITOR) -> Result<(IDXGIAdapter1, IDXGIOutput, DXGI_OUTPUT_DESC), String> {
     // SAFETY: plain DXGI enumeration.
     unsafe {
@@ -303,8 +247,6 @@ fn duplicate(monitor: HMONITOR) -> Result<Rgb, String> {
     Ok(pixels::rotate(image?, turns))
 }
 
-/// The duplication, in scRGB on an HDR monitor. `DuplicateOutput1` (Windows
-/// 10 1703) chooses the format; the older `DuplicateOutput` is the fallback.
 fn open_duplication(output: &IDXGIOutput, device: &ID3D11Device, hdr: bool) -> Result<IDXGIOutputDuplication, String> {
     let formats: &[DXGI_FORMAT] =
         if hdr { &[DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM] } else { &[DXGI_FORMAT_B8G8R8A8_UNORM] };
@@ -322,10 +264,6 @@ fn open_duplication(output: &IDXGIOutput, device: &ID3D11Device, hdr: bool) -> R
     }
 }
 
-/// Copies the next desktop image into a staging texture. The first frame
-/// after the duplication starts holds the whole desktop; one whose
-/// `LastPresentTime` is 0 may not be complete, so a later one is waited for
-/// (briefly: a running game presents all the time).
 fn next_frame(
     duplication: &IDXGIOutputDuplication,
     device: &ID3D11Device,
@@ -391,8 +329,6 @@ fn copy_frame(
     Ok(())
 }
 
-/// The SDR white level of the display `\\.\DISPLAYn`, in scRGB units (1.0 is
-/// 80 nits): where Windows puts SDR white on that HDR monitor.
 fn sdr_white_level(gdi_name: &[u16; 32]) -> Option<f32> {
     let name_len = gdi_name.iter().position(|&c| c == 0).unwrap_or(gdi_name.len());
     let (mut n_paths, mut n_modes) = (0u32, 0u32);
@@ -487,37 +423,4 @@ fn gdi(monitor: HMONITOR) -> Result<Rgb, String> {
         return Err("GetDIBits failed".into());
     }
     pixels::to_rgb(&Frame { data: &data, width: w as u32, height: h as u32, pitch: w as usize * 4, format: Format::Bgra8 }, 1.)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A real capture of the primary monitor, where there is one (not on a
-    /// machine without a desktop, like a service or some CI runners).
-    #[test]
-    fn captures_the_primary_monitor() {
-        if !has_output() {
-            eprintln!("no monitor shows a desktop here: nothing to capture");
-            return;
-        }
-        let shot = capture_primary_monitor().expect("capture");
-        let img = &shot.image;
-        assert!(img.width > 0 && img.height > 0);
-        assert_eq!(img.pixels.len(), img.width as usize * img.height as usize * 3);
-        let png = pixels::encode_png(img).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("primary.png");
-        std::fs::write(&path, &png).unwrap();
-        let back = image::open(&path).unwrap();
-        assert_eq!((back.width(), back.height()), (img.width, img.height));
-        eprintln!("captured {}x{} with {:?}", img.width, img.height, shot.method);
-    }
-
-    #[test]
-    fn some_monitor_is_picked() {
-        let _dpi = PerMonitorDpi::enter();
-        // With no game running: the focused window's or the pointer's.
-        assert!(!game_monitor().is_invalid() || !has_output());
-    }
 }

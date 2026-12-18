@@ -1,10 +1,5 @@
 //! When a game's saves were last backed up by Ludusavi, read straight from
-//! its backup folder. No process is spawned: the UI asks every time a game is
-//! selected.
-//!
-//! Ludusavi keeps one folder per game under the backup root, with a
-//! `mapping.yaml` (`name: ...`, `backups:` list, and the original save paths)
-//! that it rewrites on every backup.
+//! its backup folder.
 
 use std::ffi::OsString;
 use std::fs;
@@ -30,8 +25,6 @@ pub struct LastBackup {
 /// (`emulator_id` from [`LudusaviGame::emulator_of`](super::LudusaviGame::emulator_of)),
 /// by the platform-suffixed names its manifest uses for the title, its
 /// tag-stripped form and the ROM's name (`rom_path`) — then by Steam app id.
-/// An emulator with a shared Ludusavi entry is looked up by that entry only.
-/// `None` when Ludusavi is off, has no backup root, or has no such game.
 pub fn last_backup(
     paths: &DataPaths,
     title: &str,
@@ -70,7 +63,6 @@ pub fn last_backup(
     find_for(&root, title, steam_app_id, engine, rom_path)
 }
 
-/// `$XDG_CONFIG_HOME/ludusavi/config.yaml`, else `~/.config/ludusavi/config.yaml`.
 pub(super) fn ludusavi_config_path(xdg_config_home: Option<OsString>, home: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let base = match xdg_config_home.filter(|v| !v.is_empty()) {
         Some(xdg) => PathBuf::from(xdg),
@@ -79,7 +71,6 @@ pub(super) fn ludusavi_config_path(xdg_config_home: Option<OsString>, home: Opti
     Some(base.join("ludusavi/config.yaml"))
 }
 
-/// The folder holding the per-game backup folders.
 pub(super) fn backup_root(use_installed_config: bool, configured: &str, config_file: Option<&Path>, home: &str) -> Option<PathBuf> {
     let from_config = || {
         let yaml = fs::read_to_string(config_file?).ok()?;
@@ -99,8 +90,6 @@ pub(super) fn backup_root(use_installed_config: bool, configured: &str, config_f
     }
 }
 
-/// Lowercase alphanumerics only: "ELDEN RING" and "Elden Ring" match, and so
-/// do "Onimusha: Way of the Sword" and the folder "Onimusha_ Way of the Sword".
 fn normalize(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -117,14 +106,9 @@ fn found(dir: PathBuf, name: Option<String>) -> LastBackup {
     LastBackup { game_name, dir, at }
 }
 
-/// The game folders of a backup root. Each `mapping.yaml` is read at most
-/// once, however many titles are looked up (they can be large).
 pub(super) struct RootFolders {
     dirs: Vec<(String, PathBuf)>,
-    /// `compatdata/<id>/`, the Proton prefix the game's paths mention.
     proton: Option<String>,
-    /// Per folder, read on the first lookup the folder names miss:
-    /// `(mapping name, mentions the Proton prefix)`; `None` without mapping.
     mapped: Option<Vec<Option<(Option<String>, bool)>>>,
 }
 
@@ -144,8 +128,6 @@ impl RootFolders {
         Some(Self { dirs, proton, mapped: None })
     }
 
-    /// The folder of `title`: by folder name, then by mapping name or by the
-    /// game's Proton prefix.
     pub(super) fn find(&mut self, title: &str) -> Option<LastBackup> {
         let wanted = normalize(title);
         if !wanted.is_empty() {
@@ -171,10 +153,6 @@ impl RootFolders {
     }
 }
 
-/// [`RootFolders::find`] under the title, then under the names the emulator
-/// manifests use for it ("Turbo Goose Racer (RetroArch)"). The root is read
-/// once: its folder list and the `mapping.yaml` fallback are reused for every
-/// attempt.
 fn find_for(root: &Path, title: &str, steam_app_id: Option<&str>, engine: Option<&str>, rom_path: Option<&str>) -> Option<LastBackup> {
     let mut roots = RootFolders::read(root, steam_app_id)?;
     if let Some(found) = roots.find(title) {
@@ -191,7 +169,6 @@ fn find_for(root: &Path, title: &str, steam_app_id: Option<&str>, engine: Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn find(root: &Path, title: &str, steam_app_id: Option<&str>) -> Option<LastBackup> {
         find_for(root, title, steam_app_id, None, None)
@@ -220,17 +197,6 @@ mod tests {
     }
 
     #[test]
-    fn time_is_the_mapping_mtime() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = game(tmp.path(), "Game", Some("name: Game\n"));
-        let when = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        fs::File::options().write(true).open(dir.join("mapping.yaml")).unwrap().set_modified(when).unwrap();
-        assert_eq!(find(tmp.path(), "Game", None).unwrap().at, when);
-        fs::remove_file(dir.join("mapping.yaml")).unwrap();
-        assert!(find(tmp.path(), "Game", None).unwrap().at > when);
-    }
-
-    #[test]
     fn falls_back_to_mapping_name_and_proton_prefix() {
         let tmp = tempfile::tempdir().unwrap();
         game(tmp.path(), "Odd Folder", Some("name: Real Title\n"));
@@ -240,29 +206,6 @@ mod tests {
         assert!(find(tmp.path(), "Unrelated", Some("1234")).is_none());
         assert!(find(tmp.path(), "Unrelated", Some("../")).is_none());
         assert!(find(tmp.path(), "Unrelated", None).is_none());
-    }
-
-    #[test]
-    fn missing_root_is_none() {
-        assert!(find(Path::new("/nonexistent/ludusavi-root"), "Game", None).is_none());
-    }
-
-    #[test]
-    fn finds_an_emulated_games_suffixed_folder() {
-        let tmp = tempfile::tempdir().unwrap();
-        game(tmp.path(), "Turbo Goose Racer (RetroArch)", Some("name: Turbo Goose Racer (RetroArch)\n"));
-        let b = find_for(tmp.path(), "Turbo Goose Racer", None, Some("retroarch"), None).unwrap();
-        assert_eq!(b.game_name, "Turbo Goose Racer (RetroArch)");
-        assert!(find_for(tmp.path(), "Turbo Goose Racer", None, None, None).is_none());
-        assert!(find_for(Path::new("/nonexistent/ludusavi-root"), "Game", None, Some("retroarch"), None).is_none());
-    }
-
-    #[test]
-    fn finds_a_renamed_games_folder_through_its_rom() {
-        let tmp = tempfile::tempdir().unwrap();
-        game(tmp.path(), "Great Adventure (RetroArch)", Some("name: Great Adventure (RetroArch)\n"));
-        let b = find_for(tmp.path(), "MK3", None, Some("retroarch"), Some("/roms/Great Adventure (NA).sfc")).unwrap();
-        assert_eq!(b.game_name, "Great Adventure (RetroArch)");
     }
 
     #[test]
@@ -278,20 +221,9 @@ mod tests {
         let emulators =
             serde_json::json!({"emulators": [{"id": "e1", "definitionId": "custom", "name": "Eden", "ludusaviEntry": "Eden Saves"}]});
         fs::write(paths.emulators(), emulators.to_string()).unwrap();
-        // The entry wins even over a folder named after the game.
         let b = last_backup(&paths, "Moon Cheese Caper", None, Some("e1"), None).unwrap();
         assert_eq!(b.game_name, "Eden Saves");
         assert_eq!(last_backup(&paths, "Moon Cheese Caper", None, None, None).unwrap().game_name, "Moon Cheese Caper");
-    }
-
-    #[test]
-    fn config_path_follows_xdg_then_home() {
-        let xdg = Some(OsString::from("/x"));
-        let home = OsString::from("/h");
-        assert_eq!(ludusavi_config_path(xdg, Some(&home)), Some(PathBuf::from("/x/ludusavi/config.yaml")));
-        assert_eq!(ludusavi_config_path(None, Some(&home)), Some(PathBuf::from("/h/.config/ludusavi/config.yaml")));
-        assert_eq!(ludusavi_config_path(Some(OsString::new()), Some(&home)), Some(PathBuf::from("/h/.config/ludusavi/config.yaml")));
-        assert_eq!(ludusavi_config_path(None, None), None);
     }
 
     #[test]

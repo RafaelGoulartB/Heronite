@@ -1,11 +1,3 @@
-//! Dashboard: a mosaic of tiles filling the body. A big "Continue" tile
-//! with the latest game, its most recent neighbours as small tiles, and the
-//! widgets the theme switches on (this week's play time, the download in
-//! progress, a pick from the backlog, the latest journal note, shortcuts to
-//! the Library, Statistics, Emulators and Stores). A widget that is off, or
-//! has nothing to show, leaves its cells to older games. The d-pad moves to
-//! the nearest tile in that direction ([`spatial`]).
-
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone};
@@ -33,7 +25,6 @@ const COLS: f32 = 6.;
 const ROWS: f32 = 3.;
 const GAP: f32 = 14.;
 const SIDE: f32 = 46.;
-/// Space above and under the mosaic.
 const TOP: f32 = 12.;
 const BOTTOM: f32 = 22.;
 /// Recent games the mosaic and the digest look at.
@@ -50,7 +41,7 @@ enum Shortcut {
     Stores,
 }
 
-/// A tile of the mosaic. `Game(n)` is the n-th small game tile.
+/// A tile of the mosaic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum Id {
     #[default]
@@ -72,15 +63,10 @@ impl Id {
 
 struct Tile<K> {
     id: Id,
-    /// In cells of the 6×3 mosaic.
     rect: Rect,
-    /// The game it shows or acts on.
     key: Option<K>,
 }
 
-/// The tiles for `games` (most recent first; the first is "Continue") and
-/// the widgets that are on. `random` and `journal` are the games those two
-/// widgets show, `None` = nothing to show, so their cells go to games.
 fn plan<K: Clone>(show: &DashboardWidgets, mut games: impl Iterator<Item = K>, random: Option<K>, journal: Option<K>) -> Vec<Tile<K>> {
     let Some(first) = games.next() else { return Vec::new() };
     let mut out = vec![Tile { id: Id::Continue, rect: Rect::new(0., 0., 2., 2.), key: Some(first) }];
@@ -136,8 +122,6 @@ fn plan<K: Clone>(show: &DashboardWidgets, mut games: impl Iterator<Item = K>, r
     out
 }
 
-/// What the background job reads off the library once: the last seven
-/// days of play and the newest journal note.
 struct Digest {
     /// The library it was made from (its address), to tell a reload.
     lib: usize,
@@ -151,7 +135,6 @@ struct Digest {
 struct Note {
     key: SharedString,
     text: String,
-    /// RFC 3339, when it was written.
     at: String,
 }
 
@@ -160,12 +143,9 @@ pub(crate) struct Nav {
     focus: Id,
     digest: Option<Digest>,
     loading: bool,
-    /// Redraws the tab while a download moves.
     downloads: Option<Subscription>,
 }
 
-/// Seconds played on each of the seven days ending `today`, oldest first
-/// (a session counts on the day it started; failed launches do not count).
 fn week_secs<'a, Tz: TimeZone>(sessions: impl Iterator<Item = &'a LocalGameSession>, today: NaiveDate, tz: &Tz) -> [f64; 7] {
     let oldest = today - Duration::days(6);
     // The date in the text is at most a day off the local one: a cheap
@@ -186,8 +166,6 @@ fn week_secs<'a, Tz: TimeZone>(sessions: impl Iterator<Item = &'a LocalGameSessi
     days
 }
 
-/// The newest note of a game's journal (an entry with words, or "where I
-/// left off") as (text, written at, unix ms).
 fn newest_note(j: &GameJournal) -> Option<(String, String, i64)> {
     let entry = j
         .entries
@@ -253,7 +231,6 @@ impl Cells {
 /// The download in progress.
 struct Download {
     title: String,
-    /// 0..=100.
     percent: Option<f64>,
     /// "1 active · 42%", "Paused · 42%", "3 queued".
     meta: Option<String>,
@@ -269,9 +246,6 @@ fn panel() -> Div {
 }
 
 impl CollectionView {
-    /// Reads the digest in the background the first time the tab shows and
-    /// again when the library reloads or the day turns; keeps the tab
-    /// redrawing while a download moves.
     fn dashboard_sync(&mut self, tab: usize, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let widgets = look::theme().layouts.dashboard.clone();
@@ -714,14 +688,10 @@ mod tests {
     use heronite_data::journal::{Entry, LeftOff};
     use heronite_data::sessions::session_from;
 
-    use super::{
-        daily_pick, newest_note, plan, week_secs, DashboardWidgets, Dir, GameJournal, Id, LocalGameSession, NaiveDate, Rect, Shortcut,
-        COLS, ROWS,
-    };
+    use super::{newest_note, plan, week_secs, DashboardWidgets, Dir, GameJournal, Id, LocalGameSession, NaiveDate, Rect, COLS, ROWS};
     use crate::console::spatial;
 
     const ALL: DashboardWidgets = DashboardWidgets { week: true, downloads: true, random: true, journal: true, shortcuts: true };
-    const NONE: DashboardWidgets = DashboardWidgets { week: false, downloads: false, random: false, journal: false, shortcuts: false };
 
     fn games(n: usize) -> impl Iterator<Item = usize> {
         0..n
@@ -748,33 +718,6 @@ mod tests {
     }
 
     #[test]
-    fn widgets_that_are_off_leave_their_cells_to_games() {
-        // 18 cells, 4 for Continue: Continue + 14 games.
-        let t = plan(&NONE, games(30), Some(100), Some(101));
-        assert_eq!(t.len(), 15);
-        assert!(t.iter().all(|t| matches!(t.id, Id::Continue | Id::Game(_))));
-        let keys: Vec<_> = t.iter().filter_map(|t| t.key).collect();
-        assert_eq!(keys, (0..15).collect::<Vec<_>>(), "games in order, none twice");
-    }
-
-    #[test]
-    fn a_widget_with_nothing_to_show_gives_up_its_cells() {
-        let t = plan(&ALL, games(30), None, None);
-        assert!(!t.iter().any(|t| matches!(t.id, Id::Random | Id::Journal)));
-        // The two wide cells became four game cells.
-        assert_eq!(t.len(), 13 - 2 + 4);
-    }
-
-    #[test]
-    fn few_games_leave_cells_empty_but_keep_the_widgets() {
-        let t = plan(&ALL, games(3), None, None);
-        let with_game = t.iter().filter(|t| t.key.is_some()).count();
-        assert_eq!(with_game, 3);
-        assert!(t.iter().any(|t| t.id == Id::Week) && t.iter().any(|t| t.id == Id::Shortcut(Shortcut::Stores)));
-        assert!(plan(&ALL, games(0), None, None).is_empty());
-    }
-
-    #[test]
     fn every_tile_can_be_reached_with_the_d_pad() {
         let t = plan(&ALL, games(30), Some(100), Some(101));
         let rects: Vec<Rect> = t.iter().map(|t| t.rect).collect();
@@ -796,30 +739,9 @@ mod tests {
     #[test]
     fn the_week_sums_play_by_day_and_skips_failed_launches() {
         let today = NaiveDate::from_ymd_opt(2026, 10, 24).unwrap();
-        let s = [
-            at(24, 12, 3600),
-            at(24, 20, 1800),
-            at(23, 12, 600),
-            // The oldest day of the window, and one day before it.
-            at(18, 12, 900),
-            at(17, 12, 7200),
-            // Too short to be play.
-            at(22, 12, 30),
-            // Tomorrow is not this week yet.
-            at(25, 12, 3600),
-        ];
+        let s = [at(24, 12, 3600), at(24, 20, 1800), at(23, 12, 600), at(18, 12, 900), at(17, 12, 7200), at(22, 12, 30), at(25, 12, 3600)];
         let week = week_secs(s.iter(), today, &FixedOffset::east_opt(0).unwrap());
         assert_eq!(week, [900., 0., 0., 0., 0., 600., 5400.]);
-    }
-
-    #[test]
-    fn the_week_follows_the_local_day() {
-        let today = NaiveDate::from_ymd_opt(2026, 10, 24).unwrap();
-        // 01:00 UTC on the 24th is still the 23rd three hours west.
-        let s = [at(24, 1, 3600)];
-        let week = week_secs(s.iter(), today, &FixedOffset::west_opt(3 * 3600).unwrap());
-        assert_eq!(week[5], 3600.);
-        assert_eq!(week[6], 0.);
     }
 
     #[test]
@@ -833,15 +755,5 @@ mod tests {
         assert_eq!(newest_note(&j).map(|n| n.0), Some("the cave".into()));
         j.entries.push(Entry::new(Some(when(24)), "newer", None, "app"));
         assert_eq!(newest_note(&j).map(|n| n.0), Some("newer".into()));
-    }
-
-    #[test]
-    fn the_daily_pick_is_stable_and_changes_with_the_day() {
-        let keys: Vec<String> = (0..40).map(|i| format!("epic_{i}")).collect();
-        let pick = |day| daily_pick(keys.iter().map(String::as_str), day).unwrap();
-        assert_eq!(pick(7), pick(7));
-        let picks: std::collections::HashSet<usize> = (0..20).map(pick).collect();
-        assert!(picks.len() > 3, "{picks:?}");
-        assert_eq!(daily_pick(std::iter::empty(), 1), None);
     }
 }

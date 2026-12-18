@@ -45,7 +45,6 @@ use super::game_actions::GameAction;
 use super::CollectionView;
 use crate::pages::Page;
 
-/// Items kept in the palette's history.
 const HISTORY: usize = 20;
 
 /// Puts `id` first in a palette history (ids, most recent first).
@@ -55,8 +54,6 @@ pub(crate) fn remember(recent: &mut Vec<String>, id: &str) {
     recent.truncate(HISTORY);
 }
 
-/// The pages, the Settings sections and the global actions, dimmed when they
-/// cannot run now.
 pub(crate) fn global_entries(cx: &App) -> Vec<Entry> {
     let mut v = sources::static_entries();
     let signed_in = crate::services::downloads_started(cx).map(|s| s.read(cx).account().logged_in);
@@ -79,7 +76,6 @@ pub(crate) fn global_entries(cx: &App) -> Vec<Entry> {
 pub(super) struct Host {
     view: Option<Entity<PaletteView>>,
     sub: Option<Subscription>,
-    /// Keeps the keystroke interceptor alive.
     _keys: Option<Subscription>,
     debug_done: bool,
     /// The last random picks, most recent first (`random.rs`).
@@ -104,15 +100,12 @@ impl Host {
 }
 
 impl CollectionView {
-    /// Opens the palette (the ☰ menu offers it too). Does nothing while a
-    /// dialog is open.
+    /// Opens the palette (the ☰ menu offers it too).
     pub(super) fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.mark_onboarding(crate::dialogs::onboarding::Step::Palette);
         self.open_palette_with("", window, cx);
     }
 
-    /// A dialog (the Collection's or the shown page's own) or the screenshot
-    /// viewer is up.
     pub(super) fn modal_open(&self, cx: &App) -> bool {
         self.dialog.is_some() || self.shots.is_open() || self.page_modal(cx)
     }
@@ -128,7 +121,7 @@ impl CollectionView {
         self.context_menu = None;
         let entries = Rc::new(self.palette_entries(cx));
         let recent = Rc::new(self.ui.palette_recent.clone());
-        let setup = Setup { entries, recent, covers: self.cover_chains.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp };
+        let setup = Setup { entries, recent, art: self.art.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp };
         let view = cx.new(|cx| PaletteView::new(setup, query, window, cx));
         self.palette.sub = Some(cx.subscribe_in(&view, window, Self::on_palette_event));
         self.palette.view = Some(view.clone());
@@ -136,8 +129,6 @@ impl CollectionView {
         Some(view)
     }
 
-    /// Opens the palette on the actions of the game `key` (the controller's
-    /// X on the desktop). Esc goes back to the palette's list.
     pub(super) fn open_palette_on_game(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return };
         let Some(view) = self.open_palette_with("", window, cx) else { return };
@@ -187,9 +178,6 @@ impl CollectionView {
         self.save_ui();
     }
 
-    /// An item chosen in the quick launcher that runs here: kept in the
-    /// history and run as if chosen in Ctrl K.
-    /// A window that has just opened runs it once its library is loaded.
     pub(crate) fn run_from_launcher(&mut self, act: Act, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         // A dialog is up, or console mode is on (Ctrl K is not there either):
         // the window comes up and nothing runs under them.
@@ -238,9 +226,6 @@ impl CollectionView {
         self.ui.palette_recent.clone()
     }
 
-    /// Everything the palette offers now: pages and global actions, the
-    /// selected game's actions, the View menu, the pages' commands and the
-    /// games of the library.
     fn palette_entries(&mut self, cx: &mut Context<Self>) -> Vec<sources::Entry> {
         let mut v = global_entries(cx);
         // The game selected in the Collection: its actions, by name (those
@@ -266,8 +251,7 @@ impl CollectionView {
         v
     }
 
-    /// Every keystroke of the window, before anything else sees it. Returns
-    /// whether it was taken.
+    /// Every keystroke of the window, before anything else sees it.
     fn palette_key(&mut self, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // F11: fullscreen on / off, in both modes (`--fullscreen` starts there).
         let plain = !ks.modifiers.control && !ks.modifiers.alt && !ks.modifiers.platform && !ks.modifiers.shift;
@@ -326,8 +310,6 @@ impl CollectionView {
         false
     }
 
-    /// Runs what the palette item asks for, through the same paths as the
-    /// menus, buttons and context menu.
     fn run_palette_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::Go(page) => self.navigate(page, window, cx),
@@ -450,8 +432,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Called from `render`: opens the palette the debug hook asks for and
-    /// drops it when a dialog came up (e.g. the quit question).
     pub(super) fn drive_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.view.is_some() && self.modal_open(cx) {
             self.close_palette(window, cx);

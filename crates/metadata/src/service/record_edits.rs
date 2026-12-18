@@ -1,6 +1,5 @@
-//! Changes to a stored record the user makes without asking any source:
-//! its locks, the links taken away and the fields emptied. None creates a
-//! record.
+//! Changes to a stored record the user makes without asking any source: its locks, the links taken
+//! away and the fields emptied.
 
 use anyhow::Result;
 use heronite_data::json_store;
@@ -57,8 +56,6 @@ impl MetadataService {
         Ok(saved)
     }
 
-    /// Removes the kept copies of the pictures among `fields` that `saved`
-    /// has none of (a locked one may have kept its picture).
     pub(super) fn remove_cleared_art<'a>(&self, saved: &CollectionGameMetadata, fields: impl Iterator<Item = &'a str>) {
         for kind in fields.filter_map(ArtKind::from_field) {
             if kind.of_record(saved).is_none_or(str::is_empty) {
@@ -67,7 +64,6 @@ impl MetadataService {
         }
     }
 
-    /// Runs `edit` on the stored record of the game, if it has one, and saves it.
     fn edit_record(
         &self,
         runner: &str,

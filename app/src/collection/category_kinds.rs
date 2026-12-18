@@ -1,9 +1,3 @@
-//! Categories of both kinds as one list: the manual ones
-//! (`heronite_data::categories`, whose colour and pin live in
-//! `UiState::category_looks`) and the smart ones (`heronite_data::smart_groups`,
-//! which keep theirs in `groups.json`). The View menu, the header's pins,
-//! the covers, Group by and the console read them from here.
-
 use std::collections::BTreeSet;
 
 use gpui_kit::*;
@@ -39,8 +33,6 @@ impl CategoryEntry {
 }
 
 impl CollectionView {
-    /// The colour of the manual category `name`: its own, else the one its
-    /// place among the categories picks (as the covers always did).
     pub(in crate::collection) fn manual_colour(&self, name: &str) -> Rgba {
         let own = self.ui.category_looks.get(name).and_then(|l| l.colour.as_deref()).and_then(theme::parse_hex);
         own.unwrap_or_else(|| colour_of(self.categories.names().position(|n| n == name).unwrap_or(0)))
@@ -104,8 +96,6 @@ impl CollectionView {
         }
     }
 
-    /// Shows only the games of the category (a click on a pin): picking the
-    /// one already shown alone shows every game again.
     pub(in crate::collection) fn show_only_category(&mut self, r: &CategoryRef, cx: &mut Context<Self>) {
         let alone = self.category_alone(r);
         self.ui.categories.clear();
@@ -156,9 +146,6 @@ impl CollectionView {
             .collect()
     }
 
-    /// The badges of the game under `key` (and, while copies are grouped,
-    /// of its other copies), each once: its manual categories A-Z, then its
-    /// smart ones in their order.
     pub(in crate::collection) fn card_categories(&self, key: &str) -> Vec<CategoryBadge> {
         if self.categories.is_empty() && self.smart_groups.is_empty() {
             return Vec::new();

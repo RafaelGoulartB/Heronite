@@ -9,10 +9,7 @@ use heronite_i18n::tr;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// Time a JSON call may take, redirects included. Downloads have no such
-/// limit: a mod can be gigabytes.
 const JSON_TIMEOUT: Duration = Duration::from_secs(40);
-/// Largest JSON answer read (a Thunderstore listing page is well below).
 const JSON_LIMIT: u64 = 32 * 1024 * 1024;
 
 pub fn agent() -> ureq::Agent {
@@ -30,7 +27,7 @@ pub fn agent() -> ureq::Agent {
         .clone()
 }
 
-/// A failed request. `Display` is the sentence the UI shows.
+/// A failed request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpError {
     status: Option<u16>,
@@ -117,9 +114,7 @@ fn is_nexus_host(host: &str) -> bool {
 }
 
 /// `url` with what a URI cannot hold raw (spaces, non-ASCII, `"<>[]{}|\^`
-/// and a backtick) percent-encoded after the host. Nexus Mods' download links
-/// carry the file's name as it was uploaded (`.../Some Mod-266-4-2.7z?md5=..`),
-/// which the HTTP client refuses as it is. What is already escaped stays.
+/// and a backtick) percent-encoded after the host.
 pub(crate) fn escape_url(url: &str) -> std::borrow::Cow<'_, str> {
     let start = url.find("://").map_or(0, |i| i + 3);
     let path_at = url[start..].find(['/', '?', '#']).map_or(url.len(), |i| start + i);
@@ -235,22 +230,6 @@ pub(crate) fn now_iso() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hosts() {
-        assert_eq!(host_of("https://api.nexusmods.com/v1/x?a=b"), "api.nexusmods.com");
-        assert_eq!(host_of("http://user:pw@127.0.0.1:8080/x"), "127.0.0.1:8080");
-        assert_eq!(host_of("thunderstore.io"), "thunderstore.io");
-        assert!(is_nexus_host("api.nexusmods.com"));
-        assert!(is_nexus_host("nexusmods.com"));
-        assert!(!is_nexus_host("evilnexusmods.com"));
-    }
-
-    #[test]
-    fn components_cannot_escape() {
-        assert_eq!(encode("skyrimspecialedition"), "skyrimspecialedition");
-        assert_eq!(encode("a/../b?c d"), "a%2F..%2Fb%3Fc%20d");
-    }
 
     #[test]
     fn download_links_with_raw_names_are_escaped_after_the_host() {

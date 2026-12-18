@@ -1,10 +1,3 @@
-//! The volume mixer of Home and Audio: one block with a bar for the system's
-//! output, one for the game's own streams and one per other app playing (a
-//! browser tab, a music player; [`HOME_APPS`] on Home, [`AUDIO_APPS`] on
-//! Audio), and the output under them. The bars are rows of the list
-//! (`mix-system`, `mix-game`, `mix-app-<n>`), so ↑ ↓ move between them like
-//! any row; ◀ ▶ change the focused one, A mutes it, Y switches output.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -27,12 +20,10 @@ const APP: &str = "mix-app-";
 pub const HOME_APPS: usize = 2;
 pub const AUDIO_APPS: usize = 6;
 
-/// Output names are long ("Family 17h/19h HD Audio Controller Analog
-/// Stereo"); the chip keeps the start.
+/// Output names are long ("Family 17h/19h HD Audio Controller Analog Stereo"); the chip keeps the start.
 const OUTPUT_CHARS: usize = 28;
 
-/// The mixer rows (values for ◀ ▶; the block draws them): the game's only
-/// with a game, then up to `apps` other apps.
+/// The mixer rows (values for ◀ ▶; the block draws them): the game's only with a game, then up to `apps` other apps.
 pub fn rows(a: &AudioState, game: bool, apps: usize) -> Vec<Row> {
     let mut rows = vec![Row::number(SYSTEM, tr!("System"), i64::from(a.volume), 0, i64::from(a.volume.max(100)), 5, "%")];
     if game {
@@ -51,7 +42,6 @@ fn app_id(i: usize) -> SharedString {
     format!("{APP}{i}").into()
 }
 
-/// The app of a mixer row id.
 pub fn app_index(id: &str) -> Option<usize> {
     id.strip_prefix(APP)?.parse().ok()
 }
@@ -153,10 +143,7 @@ impl OverlayPanel {
         }
     }
 
-    /// The block, with up to `apps` other apps; `focus` is the focused mixer
-    /// row, if one is.
-    /// A click on the bar of `id` at `k` (0..=1 of its width): the focus
-    /// goes to it and its level to there (in whole percents, unmuted).
+    /// The block, with up to `apps` other apps; `focus` is the focused mixer row, if one is.
     fn mixer_click(&mut self, id: &str, k: f32, cx: &mut Context<Self>) {
         let rows = self.rows();
         let Some(i) = rows.iter().position(|r| r.id.as_ref() == id) else { return };
@@ -198,8 +185,7 @@ impl OverlayPanel {
         }
     }
 
-    /// `routes`: the presses that bring the focus to each line (by id); a
-    /// click on a line's icon then mutes it (A), one on its bar sets the level.
+    /// `routes`: the presses that bring the focus to each line (by id); a click on a line's icon then mutes it (A), one on its bar sets the level.
     pub(super) fn render_mixer(
         &self,
         a: &AudioState,

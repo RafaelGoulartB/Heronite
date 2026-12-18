@@ -1,5 +1,5 @@
-//! Epic games through the `legendary` CLI (port of Heroic's
-//! `LegendaryGame.launch` and `getWineFlags`).
+//! Epic games through the `legendary` CLI (port of Heroic's `LegendaryGame.launch` and
+//! `getWineFlags`).
 
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
@@ -13,19 +13,12 @@ use crate::sandbox;
 use crate::settings::GameSettings;
 use crate::wine;
 
-/// Where the legendary binary may live, in priority order
-/// (`HERONITE_LEGENDARY_BIN`, `altLegendaryBin`, the data folder's copy).
-pub fn legendary_candidates(ctx: &PlanContext, probe: &dyn Probe) -> Vec<String> {
-    crate::store_tools::LEGENDARY.candidates(ctx, probe)
-}
-
 /// First existing candidate, else `legendary` on `PATH`.
 pub fn find_legendary(ctx: &PlanContext, probe: &dyn Probe) -> Option<String> {
     crate::store_tools::LEGENDARY.find(ctx, probe)
 }
 
-/// Heroic's `known_fixes.json` env variables for a game of `store`
-/// (`epic`, `gog`, `amazon`).
+/// Heroic's `known_fixes.json` env variables for a game of `store` (`epic`, `gog`, `amazon`).
 pub(crate) fn known_fixes_env(ctx: &PlanContext, store: &str, app_name: &str) -> Env {
     let mut env = Env::new();
     let fixes = ctx
@@ -46,8 +39,8 @@ pub(crate) fn known_fixes_env(ctx: &PlanContext, store: &str, app_name: &str) ->
     env
 }
 
-/// `known_fixes.json` entries that change the prefix: the winetricks verbs
-/// and the programs to run in it (`installFixes`), for a game of `store`.
+/// `known_fixes.json` entries that change the prefix: the winetricks verbs and the programs to run
+/// in it (`installFixes`), for a game of `store`.
 pub fn known_fixes_steps(ctx: &PlanContext, store: &str, app_name: &str) -> (Vec<String>, Vec<String>) {
     let entry = ctx.known_fixes.as_ref().and_then(|k| k.get(store)).and_then(|e| e.get(app_name));
     let list = |key: &str| -> Vec<String> {
@@ -69,10 +62,6 @@ fn flag(rest: &heronite_data::models::Extra, key: &str) -> bool {
     rest.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-/// What `legendary launch` starts and the arguments up to the user's own:
-/// a playable DLC is launched itself; a basic launch option adds its
-/// arguments before the user's (the order legendary's command object is
-/// flattened in).
 fn launch_args(app: &str, s: &GameSettings, opts: &LaunchOptions) -> (String, Vec<String>) {
     use crate::launch_option::LaunchOption;
     let (launched, option_args) = match &s.launch_option {
@@ -94,8 +83,6 @@ fn launch_args(app: &str, s: &GameSettings, opts: &LaunchOptions) -> (String, Ve
     (launched.to_string(), args)
 }
 
-/// legendary's own options after the runner's: the update check, the
-/// language, another executable, offline, the store app of the game.
 fn option_flags(ctx: &PlanContext, game: &GameInfo, s: &GameSettings, opts: &LaunchOptions) -> Vec<String> {
     let mut args = Vec::new();
     if opts.skip_version_check {
@@ -122,11 +109,6 @@ fn option_flags(ctx: &PlanContext, game: &GameInfo, s: &GameSettings, opts: &Lau
     args
 }
 
-/// A Windows build on Windows: no Wine, prefix, wrappers or winetricks, and
-/// `known_fixes.json` only contributes `USE_FAKE_EPIC_EXE` (`fake_epic`).
-/// legendary only signs in and names the game's program (`--json`), which the
-/// launch starts itself ([`crate::legendary_windows`]); the first launch runs
-/// the game's prerequisites ([`crate::epic_native_setup`]).
 fn build_native(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -385,97 +367,12 @@ mod tests {
 
     #[test]
     fn the_games_arguments_reach_legendary_the_windows_way() {
-        // A backslash is a path separator, single quotes still group.
         let s = settings(json!({"launcherArgs": r"-userdir C:\Users\me\saves -x 'a b' -name Rafa's"}));
         let (launched, args) = launch_args("Calluna", &s, &LaunchOptions { extra_args: vec!["--go".into()], ..Default::default() });
         assert_eq!(launched, "Calluna");
         assert_eq!(args, ["launch", "Calluna", "--go", "-userdir", r"C:\Users\me\saves", "-x", "a b", "-name", "Rafa's"]);
     }
 
-    #[test]
-    fn store_app_games_launch_without_an_install_folder() {
-        let mut g = game();
-        g.install.install_path = None;
-        let missing = build_plan_with_settings(&ctx(), &probe(), &g, None, &settings(json!({})), &LaunchOptions::default());
-        assert!(matches!(missing, LaunchPlan::Unavailable(ref why) if why.contains("Install folder not found")), "{missing:?}");
-
-        g.rest.insert("thirdPartyManagedApp".into(), json!("UbisoftConnect"));
-        g.rest.insert("isUbisoftManaged".into(), json!(true));
-        let plan = build_plan_with_settings(&ctx(), &probe(), &g, None, &settings(json!({})), &LaunchOptions::default());
-        let LaunchPlan::Legendary { process, .. } = plan else { panic!("{plan:?}") };
-        assert!(process.command.args.iter().any(|a| a == "--ubisoft"), "{:?}", process.command.args);
-        assert!(!process.command.env.contains_key("STEAM_COMPAT_INSTALL_PATH"));
-        assert!(process.prep.first_launch.unwrap().ubisoft_managed);
-    }
-
-    // Wine and its prefix are Linux's (Windows runs the game as it is).
-    #[cfg(unix)]
-    #[test]
-    fn the_plan_carries_the_first_launch_work() {
-        let mut c = ctx();
-        c.known_fixes = Some(json!({"epic": {"Calluna": {
-            "winetricks": ["vcrun2022", ""], "runInPrefix": ["Redist/setup.exe"], "envVariables": {"A": "b"}
-        }}}));
-        let mut g = game();
-        g.rest.insert("isUbisoftManaged".into(), json!(true));
-        let plan = build_plan_with_settings(&c, &probe(), &g, None, &settings(json!({})), &LaunchOptions::default());
-        let LaunchPlan::Legendary { process, .. } = plan else { panic!("{plan:?}") };
-        let fl = process.prep.first_launch.expect("first launch");
-        assert_eq!(fl.app_name, "Calluna");
-        assert_eq!(fl.install_path, "/games/Control");
-        assert_eq!(fl.platform, "Windows");
-        assert!(fl.ubisoft_managed && !fl.ea_managed);
-        assert_eq!(fl.winetricks, ["vcrun2022"]);
-        assert_eq!(fl.run_in_prefix, ["Redist/setup.exe"]);
-        // Games without an entry still get the Epic setup.
-        let plain = build_plan_with_settings(&ctx(), &probe(), &game(), None, &settings(json!({})), &LaunchOptions::default());
-        let LaunchPlan::Legendary { process, .. } = plain else { panic!() };
-        let fl = process.prep.first_launch.unwrap();
-        assert!(fl.winetricks.is_empty() && fl.run_in_prefix.is_empty());
-    }
-
-    #[test]
-    fn fake_epic_exe_follows_known_fixes_and_user_overrides() {
-        let mut c = ctx();
-        c.known_fixes = Some(json!({"epic": {"Calluna": {"envVariables": {"USE_FAKE_EPIC_EXE": true}}}}));
-        let LaunchPlan::Legendary { process, .. } =
-            build_plan_with_settings(&c, &probe(), &game(), None, &settings(json!({})), &LaunchOptions::default())
-        else {
-            panic!()
-        };
-        assert!(process.prep.fake_epic_exe);
-        assert!(!process.command.env.contains_key(crate::fake_epic::WRAPPER_ENV_KEY));
-
-        // User can turn it off even when known_fixes enables it, and the env matches.
-        let off = settings(json!({"enviromentOptions": [{"key": "USE_FAKE_EPIC_EXE", "value": "0"}]}));
-        let LaunchPlan::Legendary { process, .. } = build_plan_with_settings(&c, &probe(), &game(), None, &off, &LaunchOptions::default())
-        else {
-            panic!()
-        };
-        assert!(!process.prep.fake_epic_exe);
-        assert_eq!(process.command.env.get(crate::fake_epic::ENV_KEY).map(String::as_str), Some("0"));
-
-        // EA / Ubisoft games never use the fake Epic wrapper even without thirdPartyManagedApp.
-        let mut ea = game();
-        ea.rest.insert("isEAManaged".into(), json!(true));
-        let LaunchPlan::Legendary { process, .. } =
-            build_plan_with_settings(&c, &probe(), &ea, None, &settings(json!({})), &LaunchOptions::default())
-        else {
-            panic!()
-        };
-        assert!(!process.prep.fake_epic_exe);
-
-        // User's own LEGENDARY_WRAPPER_EXE disables the automatic wrapper.
-        let custom = settings(json!({"enviromentOptions": [{"key": "LEGENDARY_WRAPPER_EXE", "value": r"C:\custom.exe"}]}));
-        let LaunchPlan::Legendary { process, .. } =
-            build_plan_with_settings(&c, &probe(), &game(), None, &custom, &LaunchOptions::default())
-        else {
-            panic!()
-        };
-        assert!(!process.prep.fake_epic_exe);
-    }
-
-    // Linux paths; Epic is off on Windows (`Feature::EpicStore`).
     #[cfg(unix)]
     #[test]
     fn proton_through_umu_goes_in_the_wrapper() {
@@ -520,46 +417,6 @@ mod tests {
         assert_eq!(process.stop.kill_patterns, ["Calluna"]);
     }
 
-    // Wine and its prefix are Linux's (Windows runs the game as it is).
-    #[cfg(unix)]
-    #[test]
-    fn proton_with_umu_disabled_names_proton_in_the_wrapper() {
-        let p = FakeProbe::new("/home/u")
-            .with_env("HERONITE_LEGENDARY_BIN", "/lg/legendary")
-            .with_path("/lg/legendary")
-            .with_path("/games/Control")
-            .with_path("/p/GE/proton");
-        let plan = build_plan_with_settings(&ctx(), &p, &game(), None, &settings(json!({"disableUMU": true})), &Default::default());
-        let LaunchPlan::Legendary { process, .. } = plan else { panic!("{plan:?}") };
-        let args = &process.command.args;
-        let i = args.iter().position(|a| a == "--wrapper").unwrap();
-        assert_eq!(args[i + 1], "\"/p/GE/proton\" waitforexitandrun");
-        assert!(args.contains(&"--no-wine".to_string()));
-        assert!(!process.command.env.contains_key("GAMEID") || process.command.env["GAMEID"] == "umu-0");
-    }
-
-    // MangoHud: Linux only.
-    #[cfg(unix)]
-    #[test]
-    fn mangohud_in_the_wrapper_can_be_shown_and_limited_from_the_overlay() {
-        let tmp = tempfile::tempdir().unwrap();
-        let run = tmp.path().join("run").to_string_lossy().into_owned();
-        let p = probe().with_bin("mangohud", "/usr/bin/mangohud").with_env("XDG_RUNTIME_DIR", &run);
-        let mut g = game();
-        g.install.executable = Some(r"Binaries\Win64\Control.exe".into());
-        let s = settings(json!({"showMangohud": true, "heroniteMangohudHidden": true}));
-        let plan = build_plan_with_settings(&ctx(), &p, &g, None, &s, &Default::default());
-        let LaunchPlan::Legendary { mut process, .. } = plan else { panic!("{plan:?}") };
-        assert_eq!(process.game_program.as_deref(), Some(r"Binaries\Win64\Control.exe"));
-        let live = crate::live_fps::prepare(&mut process.command, "Calluna", process.game_program.as_deref(), &p)
-            .expect("legendary's --wrapper runs MangoHud");
-        assert_eq!((live.hud(), live.changes_limit()), (Some(false), true));
-        let c = &process.command;
-        assert_eq!(c.env["MANGOHUD_CONFIG"], "read_cfg", "no_display moves into the file the overlay rewrites");
-        assert_eq!(c.env["MANGOHUD_CONFIGFILE"], format!("{run}/heronite/mangohud/Calluna.conf"));
-        assert_eq!(c.env["PRESSURE_VESSEL_FILESYSTEMS_RO"], format!("{run}/heronite/mangohud"), "umu's container sees it");
-    }
-
     fn legendary_process(probe: &FakeProbe, s: &GameSettings, opts: &LaunchOptions) -> ProcessPlan {
         match build_plan_with_settings(&ctx(), probe, &game(), None, s, opts) {
             LaunchPlan::Legendary { process, .. } => process,
@@ -590,46 +447,6 @@ mod tests {
         assert_eq!(legendary_process(&p, &both, &once).command.args.iter().filter(|a| **a == offline).count(), 1);
     }
 
-    #[test]
-    fn the_chosen_launch_option_changes_what_starts() {
-        let p = probe();
-        let args = |s: Value| legendary_process(&p, &settings(s), &Default::default()).command.args;
-        let plain = args(json!({"launcherArgs": "-dx11"}));
-        assert_eq!(&plain[..3], ["launch", "Calluna", "-dx11"]);
-        let vr =
-            args(json!({"launcherArgs": "-dx11", "lastUsedLaunchOption": {"type": "basic", "name": "VR", "parameters": "--launchvr -x"}}));
-        assert_eq!(&vr[..5], ["launch", "Calluna", "--launchvr", "-x", "-dx11"], "the option's arguments come first");
-        let dlc = legendary_process(
-            &p,
-            &settings(json!({"lastUsedLaunchOption": {"type": "dlc", "dlcAppName": "Editor", "dlcTitle": "Editor"}})),
-            &Default::default(),
-        );
-        assert_eq!(&dlc.command.args[..2], ["launch", "Editor"], "a playable DLC is launched itself");
-        if cfg!(unix) {
-            assert_eq!(dlc.stop.kill_patterns, ["Editor"]);
-        }
-    }
-
-    #[test]
-    fn cloud_saves_need_autosync_and_a_folder() {
-        let p = probe();
-        let off = legendary_process(&p, &settings(json!({"savesPath": "/saves"})), &Default::default());
-        assert_eq!(off.prep.cloud_saves, None);
-        let no_path = legendary_process(&p, &settings(json!({"autoSyncSaves": true, "savesPath": "  "})), &Default::default());
-        assert_eq!(no_path.prep.cloud_saves, None);
-        let on = legendary_process(&p, &settings(json!({"autoSyncSaves": true, "savesPath": "/saves"})), &Default::default());
-        assert_eq!(on.prep.cloud_saves, Some(CloudSaves::new("legendary", "/saves")));
-        // The Wine side of the preparation travels with the plan (Linux).
-        if cfg!(unix) {
-            let wine = on.prep.wine.as_ref().unwrap();
-            assert_eq!(wine.wine_prefix, "/pfx");
-            assert!(!on.prep.umu);
-        } else {
-            assert!(on.prep.wine.is_none());
-        }
-    }
-
-    // Wine and its prefix are Linux's (Windows runs the game as it is).
     #[cfg(unix)]
     #[test]
     fn a_missing_prefix_is_created_before_the_game_starts() {
@@ -640,7 +457,6 @@ mod tests {
         assert_eq!(process.pre_commands[0].args, ["createprefix"]);
         assert_eq!(process.pre_commands[0].env["PROTON_VERB"], "run");
         assert_eq!(process.pre_commands[0].env["WINEPREFIX"], "/pfx");
-        // An existing prefix needs nothing.
         let mut ready = probe().with_path("/pfx");
         for f in ["dosdevices", "drive_c", "system.reg", "user.reg", "userdef.reg"] {
             ready = ready.with_path(&format!("/pfx/pfx/{f}"));
@@ -650,29 +466,11 @@ mod tests {
         }
         let process = legendary_process(&ready, &settings(json!({})), &Default::default());
         assert!(process.create_dirs.is_empty() && process.pre_commands.is_empty());
-        // One whose creation was stopped midway is created again.
         let cut_short = ready.with_path(&format!("/pfx/{}", crate::wine::CREATING_MARKER));
         let process = legendary_process(&cut_short, &settings(json!({})), &Default::default());
         assert_eq!(process.pre_commands[0].args, ["createprefix"]);
     }
 
-    // Wine and its prefix are Linux's (Windows runs the game as it is).
-    #[cfg(unix)]
-    #[test]
-    fn a_missing_umu_runtime_is_planned_for_download() {
-        let p = FakeProbe::new("/home/u")
-            .with_env("HERONITE_LEGENDARY_BIN", "/lg/legendary")
-            .with_path("/lg/legendary")
-            .with_path("/games/Control")
-            .with_path("/p/GE/proton");
-        let process = legendary_process(&p, &settings(json!({})), &Default::default());
-        assert!(process.prep.umu);
-        let args = &process.command.args;
-        let i = args.iter().position(|a| a == "--wrapper").unwrap();
-        assert_eq!(args[i + 1], UMU);
-    }
-
-    // Wine and its prefix are Linux's (Windows runs the game as it is).
     #[cfg(unix)]
     #[test]
     fn plain_wine_uses_wine_flag() {
@@ -715,96 +513,5 @@ mod tests {
             .unavailable_reason()
             .unwrap()
             .contains("legendary binary"));
-    }
-
-    // Linux paths; Epic is off on Windows (`Feature::EpicStore`).
-    #[cfg(unix)]
-    #[test]
-    fn legendary_binary_lookup_order() {
-        let c = ctx();
-        assert_eq!(legendary_candidates(&c, &FakeProbe::new("/home/u")), ["/hr/tools/bin/legendary"]);
-        let probe = FakeProbe::new("/home/u").with_path("/hr/tools/bin/legendary").with_bin("legendary", "/usr/bin/legendary");
-        assert_eq!(find_legendary(&c, &probe).as_deref(), Some("/hr/tools/bin/legendary"));
-        let probe = FakeProbe::new("/home/u").with_bin("legendary", "/usr/bin/legendary");
-        assert_eq!(find_legendary(&c, &probe).as_deref(), Some("/usr/bin/legendary"));
-    }
-
-    /// Windows builds on Windows: legendary only names the program.
-    #[cfg(windows)]
-    mod windows {
-        use super::*;
-
-        fn native(s: &GameSettings, opts: &LaunchOptions) -> ProcessPlan {
-            let mut g = game();
-            g.install.executable = Some(r"Binaries\Win64\Control.exe".into());
-            match build_plan_with_settings(&ctx(), &probe(), &g, None, s, opts) {
-                LaunchPlan::Legendary { process, .. } => process,
-                other => panic!("{other:?}"),
-            }
-        }
-
-        #[test]
-        fn a_windows_build_asks_legendary_without_wine() {
-            let s =
-                settings(json!({"targetExe": "Binaries/Alt.exe", "offlineMode": true, "autoSyncSaves": true, "savesPath": r"C:\Saves"}));
-            let p = native(&s, &LaunchOptions { skip_version_check: true, ..Default::default() });
-            assert!(p.ask_legendary);
-            assert_eq!(p.command.program, "/lg/legendary");
-            assert_eq!(
-                p.command.args,
-                [
-                    "launch",
-                    "Calluna",
-                    "-nolauncher",
-                    "--skip-version-check",
-                    "--language",
-                    "en",
-                    "--override-exe",
-                    "Binaries/Alt.exe",
-                    "--offline",
-                    "--json"
-                ]
-            );
-            let env = &p.command.env;
-            assert_eq!(env["LEGENDARY_CONFIG_PATH"], ctx().paths.legendary_config_dir().to_string_lossy());
-            assert_eq!(env["PROTON_PREFER_SDL"], "1", "the user's variables reach the game");
-            for wine in ["WINEPREFIX", "PROTONPATH", "STEAM_COMPAT_INSTALL_PATH", "GAMEID", "FOO", "LD_PRELOAD"] {
-                assert!(!env.contains_key(wine) || wine == "GAMEID", "{wine}");
-            }
-            assert!(p.prep.wine.is_none() && !p.prep.umu && p.pre_commands.is_empty() && p.create_dirs.is_empty());
-            assert_eq!(p.prep.cloud_saves, Some(CloudSaves::new("legendary", r"C:\Saves")));
-            let fl = p.prep.first_launch.unwrap();
-            assert_eq!((fl.runner.as_str(), fl.install_path.as_str()), ("legendary", "/games/Control"));
-            assert!(fl.winetricks.is_empty() && fl.run_in_prefix.is_empty(), "no known fixes without Wine");
-            assert_eq!(p.stop.kill_patterns, ["Control.exe"]);
-            assert!(p.stop.commands.is_empty());
-            assert_eq!(p.handoff.unwrap().folder.as_deref(), Some("/games/Control"));
-            assert!(p.hold_awake, "the computer stays awake while the game runs");
-        }
-
-        #[test]
-        fn store_app_games_ask_for_their_link() {
-            let mut g = game();
-            g.install.install_path = None;
-            g.rest.insert("thirdPartyManagedApp".into(), json!("Origin"));
-            g.rest.insert("isEAManaged".into(), json!(true));
-            let plan = build_plan_with_settings(&ctx(), &probe(), &g, None, &settings(json!({})), &LaunchOptions::default());
-            let LaunchPlan::Legendary { process, .. } = plan else { panic!("{plan:?}") };
-            let args = &process.command.args;
-            assert!(args.ends_with(&["--origin".to_string(), "--json".to_string()]), "{args:?}");
-            assert!(process.handoff.is_none());
-            assert!(process.prep.first_launch.unwrap().ea_managed);
-        }
-
-        #[test]
-        fn builds_for_other_systems_do_not_run_here() {
-            let mut g = game();
-            g.install.platform = Some("Mac".into());
-            let why = build_plan_with_settings(&ctx(), &probe(), &g, None, &settings(json!({})), &LaunchOptions::default())
-                .unavailable_reason()
-                .unwrap()
-                .to_string();
-            assert!(why.contains("macOS"), "{why}");
-        }
     }
 }

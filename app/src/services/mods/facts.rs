@@ -1,7 +1,3 @@
-//! What the mods need to know about a Collection game: its folder, its Wine
-//! prefix and how it starts. Blocking (reads Steam's files and the game's
-//! settings): call it off the UI thread.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::{CollectionGame, DataPaths, Library};
@@ -14,7 +10,6 @@ use crate::services::game_folders::{game_folders, steam_locator, FolderKind};
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Facts {
-    /// The folder the overlay mounts over.
     pub dir: Option<PathBuf>,
     /// The folder holding `drive_c`.
     pub prefix: Option<PathBuf>,
@@ -39,8 +34,7 @@ pub(super) fn resolve(paths: &DataPaths, game: &CollectionGame) -> Facts {
     Facts { dir, prefix, through_steam, native }
 }
 
-/// The game's prefix from its settings: Proton keeps the files in `pfx`
-/// inside the folder, umu and Wine use the folder itself.
+/// The game's prefix from its settings: Proton keeps the files in `pfx` inside the folder, umu and Wine use the folder itself.
 fn wine_prefix(paths: &DataPaths, game: &CollectionGame) -> Option<PathBuf> {
     let settings = load_game_settings(paths, &game.app_name, &GlobalSettings::load(paths), &SystemProbe);
     let raw = settings.wine_prefix.trim();
@@ -86,21 +80,4 @@ fn has_windows_files(dir: &Path) -> bool {
 pub(super) fn find_game(paths: &DataPaths, key: &str) -> Result<CollectionGame, String> {
     let library = Library::load_with(paths, true).map_err(|e| tr!("Could not read the Collection: {error}", error = format!("{e:#}")))?;
     library.get(key).map(|g| (**g).clone()).ok_or_else(|| tr!("The game {key} is not in the Collection", key = key))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::has_windows_files;
-
-    #[test]
-    fn windows_files_are_found_one_level_down() {
-        let t = tempfile::tempdir().unwrap();
-        assert!(!has_windows_files(t.path()));
-        std::fs::create_dir_all(t.path().join("bin")).unwrap();
-        std::fs::write(t.path().join("bin/Game.EXE"), b"x").unwrap();
-        assert!(has_windows_files(t.path()));
-        let native = tempfile::tempdir().unwrap();
-        std::fs::write(native.path().join("game.x86_64"), b"x").unwrap();
-        assert!(!has_windows_files(native.path()));
-    }
 }

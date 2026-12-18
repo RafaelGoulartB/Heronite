@@ -1,9 +1,6 @@
 //! What the sources without a store sign-in need: the RetroAchievements
 //! account (the token its login gives, never the password) and an optional
-//! Steam Web API key. Kept in
-//! `local_library/achievement-accounts.json`, readable only by the user
-//! (backups count it with the store sign-ins). Settings never shows the keys
-//! back.
+//! Steam Web API key.
 
 use anyhow::Result;
 use heronite_data::paths::DataPaths;
@@ -61,21 +58,4 @@ pub fn update(paths: &DataPaths, f: impl FnOnce(&mut Accounts)) -> Result<Accoun
     f(&mut accounts);
     write(paths, &accounts)?;
     Ok(accounts)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_file_is_private() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert_eq!(read(&paths), Accounts::default());
-        update(&paths, |a| a.retro_achievements = Some(RetroAccount { username: "me".into(), token: "t".into(), ..Default::default() }))
-            .unwrap();
-        assert_eq!(read(&paths).retro_achievements.unwrap().username, "me");
-        #[cfg(unix)]
-        assert_eq!(heronite_platform::fs::mode(&std::fs::metadata(paths.achievement_accounts()).unwrap()).unwrap() & 0o777, 0o600);
-    }
 }

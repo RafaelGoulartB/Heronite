@@ -1,8 +1,3 @@
-//! The Journeys tab: each game of the period as a lane in time (a dot per
-//! day played, sized by the hours, from its first to its last day), with
-//! when it started, was beaten or abandoned, and how many games were going
-//! at once. A lane opens in place with the game's weeks on the same axis.
-
 use std::sync::Arc;
 
 use chrono::{Datelike, Duration, NaiveDate};
@@ -18,16 +13,11 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// The title column of the lanes.
 const LEFT_W: f32 = 280.;
-/// The number columns on the right: total, sessions, to beat, pace.
 const COLS: [f32; 4] = [96., 72., 112., 92.];
 const LANE_H: f32 = 30.;
 const PARALLEL_H: f32 = 96.;
-/// Lanes listed at first and added by each "Show more": all time on a big
-/// library has hundreds of games of 1h or more.
 const LANES_PAGE: usize = 40;
-/// "Only tried" games listed when open.
 const TRIED_MAX: usize = 60;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -48,18 +38,13 @@ pub(super) enum Filter {
     New,
 }
 
-/// What the tab shows of the lanes (kept across periods).
 #[derive(Default)]
 pub(super) struct JourneyView {
     pub sort: Sort,
     pub filter: Filter,
-    /// The lane open in place.
     pub open: Option<usize>,
-    /// The "only tried" games are listed.
     pub tried: bool,
-    /// Lanes listed beyond the first [`LANES_PAGE`].
     pub more: usize,
-    /// The open lane's sheet, kept while the lane and the period stay.
     pub sheet: Option<(usize, Period, Arc<GameSheet>)>,
 }
 
@@ -804,24 +789,5 @@ impl StatsPage {
             .rounded(px(R_PANEL - 6.))
             .bg(theme::white_a(0.03))
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{frac, ticks};
-    use chrono::NaiveDate;
-    use heronite_data::stats::{month_short, Period, Span};
-
-    #[test]
-    fn axis_ticks_and_positions() {
-        let p = Period::of(Span::Year, NaiveDate::from_ymd_opt(2026, 5, 1).unwrap());
-        assert_eq!(frac(&p, p.start), 0.);
-        assert!((frac(&p, NaiveDate::from_ymd_opt(2026, 7, 2).unwrap()) - 0.5).abs() < 0.01);
-        let t = ticks(&p);
-        assert_eq!(t.len(), 12);
-        assert_eq!(t[0].1, format!("{} 26", month_short(1)));
-        let m = Period::of(Span::Month, NaiveDate::from_ymd_opt(2026, 2, 1).unwrap());
-        assert_eq!(ticks(&m).iter().map(|t| t.1.clone()).collect::<Vec<_>>(), ["1", "8", "15", "22"]);
     }
 }

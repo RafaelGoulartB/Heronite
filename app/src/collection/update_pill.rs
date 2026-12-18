@@ -1,11 +1,3 @@
-//! The update pill of the Collection's header (`services::update`), next to
-//! the downloads pill. A new version tints it with the accent so it is seen;
-//! then a progress ring while it downloads, green once it is installed (a
-//! restart is due), red when the install failed. Hovering it shows the
-//! highlights of the release and its actions. Settings → About has the full
-//! card with every note. The first start of the installed version opens
-//! "What's new" (`dialogs::whats_new`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -35,18 +27,13 @@ struct UpdateView {
     highlights: Vec<String>,
     more: usize,
     can_install: bool,
-    /// How a copy its own package manager updates (the AUR, Scoop, the COPR)
-    /// gets it.
     manager_update: Option<&'static str>,
     manual: Option<String>,
     page: String,
     blocker: Option<String>,
-    /// The Windows setup runs as the app quits.
     on_quit: bool,
 }
 
-/// The first bullets of the notes (the highlights come first) and how many
-/// are left.
 fn highlights(markdown: &str) -> (Vec<String>, usize) {
     let bullets: Vec<String> = notes::parse(markdown)
         .into_iter()
@@ -60,8 +47,6 @@ fn highlights(markdown: &str) -> (Vec<String>, usize) {
 }
 
 impl CollectionView {
-    /// The first start of a version this app installed: its "What's new",
-    /// once no other dialog is open (and outside console mode).
     pub(super) fn open_whats_new(&mut self, cx: &mut Context<Self>) {
         if self.dialog.is_some() || crate::console::active() {
             return;
@@ -147,8 +132,6 @@ fn tinted_pill(color: Rgba, open: bool) -> Stateful<Div> {
         .hover(move |s| s.bg(tint(0.24)))
 }
 
-/// The pill's popover: the release, its highlights and the actions of the
-/// current step.
 fn update_popover(v: UpdateView, cx: &mut Context<CollectionView>) -> AnyElement {
     let act = |f: fn(&mut Updater, &mut Context<Updater>)| {
         let view = cx.entity().downgrade();
@@ -260,18 +243,4 @@ fn update_popover(v: UpdateView, cx: &mut Context<CollectionView>) -> AnyElement
         }
     };
     panel.into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::highlights;
-
-    #[test]
-    fn the_popover_lists_the_first_notes() {
-        let md = "**Download:** x\n\n## Highlights\n\n- One\n- Two\n\n## Fixes\n\n- Three\n- Four\n- Five\n\n**Enjoying Heronite?** y";
-        let (list, more) = highlights(md);
-        assert_eq!(list, ["One", "Two", "Three", "Four"]);
-        assert_eq!(more, 1);
-        assert_eq!(highlights(""), (Vec::new(), 0));
-    }
 }

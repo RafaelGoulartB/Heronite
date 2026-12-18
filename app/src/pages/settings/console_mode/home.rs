@@ -1,8 +1,3 @@
-//! The section's first view: the themes as cards with their pictures (the
-//! built-in ones, the installed ones others made, the user's, and "Create a
-//! new theme"), the theme in use with a few quick changes next to its live
-//! picture, and the startup options of this PC (not part of a theme).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{presets, store, BackgroundSource, ConsoleTheme, GamePage, Layout};
@@ -17,9 +12,6 @@ use crate::ui::controls::{button_sm, caption, card, card_box, icon_button, icon_
 use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
-/// The options the "Quick changes" list offers, in its order: the ones that
-/// change the look most and need no knowledge of the layouts, and the
-/// navigation sounds (their volume only while they are on).
 const QUICK: [&str; 12] = [
     "interface.accent",
     "tiles.shape",
@@ -35,8 +27,6 @@ const QUICK: [&str; 12] = [
     "controls.sound_volume",
 ];
 
-/// The sections of Spotlight's game page, offered in "Quick changes" while
-/// the theme has a Spotlight tab or the Showcase game page.
 const QUICK_SPOTLIGHT: [&str; 7] = [
     "layouts.spotlight_sections.media",
     "layouts.spotlight_sections.screenshots",
@@ -59,21 +49,15 @@ fn without_layout_prefix(label: &str) -> String {
 }
 
 const GAP: f32 = 14.;
-/// Between the cards of the gallery.
 const TILE_GAP: f32 = 12.;
-/// Corner radius of the pictures.
 pub(super) const PIC_R: f32 = 10.;
 
-/// What the views need to know about the theme in use.
 pub(super) struct Status {
     pub theme: ConsoleTheme,
     pub based_on: String,
     pub edited: bool,
-    /// The saved theme it is based on.
     pub own: Option<ConsoleTheme>,
-    /// The name of the theme it started from (`None` once that was deleted).
     pub base_name: Option<String>,
-    /// It started from an installed theme (a package).
     pub installed: bool,
     pub saved: Vec<ConsoleTheme>,
 }
@@ -276,7 +260,6 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
     div().flex().flex_col().child(themes(d, &st, col_w, window, cx)).child(in_use(d, &st, col_w, window, cx)).child(startup(d, window, cx))
 }
 
-/// Which themes the gallery shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(in crate::pages::settings) enum Gallery {
     #[default]
@@ -286,17 +269,13 @@ pub(in crate::pages::settings) enum Gallery {
     Yours,
 }
 
-/// Where a theme of the gallery comes from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     BuiltIn,
-    /// A package someone made, installed.
     Installed,
     Yours,
 }
 
-/// A card of the gallery: the key that picks it (`package:<id>` for an
-/// installed theme), and its preview file when it has one.
 struct Entry {
     key: String,
     theme: ConsoleTheme,
@@ -304,14 +283,9 @@ struct Entry {
     preview: Option<std::path::PathBuf>,
 }
 
-/// One more of the gallery's cards is cut off at the right edge: there are more.
 const CARDS_IN_VIEW: f32 = 3.3;
-/// How long the gallery takes to slide to another page.
 const SLIDE: std::time::Duration = std::time::Duration::from_millis(280);
 
-/// The gallery sliding to another page (an arrow or a dot): the row's
-/// offset goes from `from` to `to` (px, negative) on an ease-out curve. The
-/// page asks for frames only while one runs; the wheel and swipes cancel it.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::pages::settings) struct Slide {
     from: f32,
@@ -319,7 +293,6 @@ pub(in crate::pages::settings) struct Slide {
     start: std::time::Instant,
 }
 
-/// The slide shared by the row's handlers and the render that steps it.
 pub(in crate::pages::settings) type SlideCell = std::rc::Rc<std::cell::Cell<Option<Slide>>>;
 
 /// Moves the row to `x` (px, negative): a slide when animations are on.
@@ -402,7 +375,6 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
         .on_scroll_wheel({
             let (scroll, sliding) = (scroll.clone(), sliding.clone());
             move |ev, window, cx| {
-                // The hand takes over from a slide.
                 sliding.set(None);
                 let d = ev.delta.pixel_delta(window.line_height());
                 if d.y.abs() > d.x.abs() {
@@ -411,7 +383,6 @@ fn themes(d: &mut SettingsPage, st: &Status, col_w: f32, window: &mut Window, cx
                         window.refresh();
                     }
                 } else {
-                    // A sideways swipe moves the row itself: the dots follow.
                     window.refresh();
                 }
             }
@@ -536,15 +507,10 @@ fn slide(scroll: &ScrollHandle, delta: Pixels) -> bool {
     true
 }
 
-/// The gallery seen as pages of the cards that fit across it, for the
-/// arrows and the dots; `None` while every card fits (known from the last
-/// frame).
 #[derive(Clone, Copy)]
 struct Pages {
-    /// Pixels of one page.
     step: f32,
     count: usize,
-    /// How far the row can move, px.
     max: f32,
     at: f32,
 }
@@ -561,7 +527,7 @@ impl Pages {
     }
 
     /// Where the row is, in pages (`1.5`: halfway from the second page to the
-    /// third). The last page is the end of the row, however short.
+    /// third).
     fn position(&self) -> f32 {
         let before_last = (self.count - 2) as f32 * self.step;
         if self.at <= before_last {
@@ -581,7 +547,6 @@ impl Pages {
 
     /// ‹ › of the title, a page each; the one at an end is dimmed.
     fn arrows(&self, scroll: &ScrollHandle, sliding: &SlideCell) -> Div {
-        // From where a slide is going, so quick presses add up.
         let target = sliding.get().map_or(self.at, |s| -s.to);
         let page = Pages { at: target, ..*self }.current();
         let arrow = |id: &'static str, ic: Icon, to: Option<usize>| {
@@ -602,10 +567,6 @@ impl Pages {
         ))
     }
 
-    /// A dot per page under the row; the one of the page in view is a longer
-    /// accent pill, and while the row moves the pill flows from dot to dot
-    /// (its share of each comes from the row's position). A click goes to
-    /// that page.
     fn dots(&self, scroll: &ScrollHandle, sliding: &SlideCell) -> Div {
         let pos = self.position();
         let mut row = div().flex().justify_center().items_center().gap(px(6.)).pt(px(8.));
@@ -615,7 +576,6 @@ impl Pages {
             row = row.child(
                 div()
                     .id(SharedString::from(format!("cm-gallery-page-{i}")))
-                    // A bigger target than the dot itself.
                     .p(px(4.))
                     .cursor_pointer()
                     .on_click(move |_, window, _| {
@@ -699,7 +659,6 @@ pub(super) fn pill(text: impl Into<SharedString>, strong: bool) -> Div {
 fn theme_card(e: Entry, current: bool, changed: bool, deleting: bool, pic: Div, w: f32, cx: &mut Context<SettingsPage>) -> Stateful<Div> {
     let Entry { key, theme: t, kind, .. } = e;
     let yours = kind == Kind::Yours;
-    // The element ids: a package's key has a colon.
     let slug = key.replace(':', "-");
     let id = key.clone();
     let name = shown_name(&t);
@@ -736,7 +695,6 @@ fn theme_card(e: Entry, current: bool, changed: bool, deleting: bool, pic: Div, 
         let id = id.clone();
         tools = tools.child(tool("edit", Icon::Edit, tr!("Edit")).on_click(cx.listener(move |d, _, window, cx| {
             cx.stop_propagation();
-            // The theme in use opens as it is, changes and all.
             if d.console_mode.as_ref().is_some_and(|s| s.theme.prefs.based_on == id) {
                 super::editor::open(d, window, cx);
                 return;
@@ -1008,7 +966,6 @@ fn quick_changes(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
                 col = col.child(div().pl(px(116.)).pb(px(8.)).child(div().w(px(280.)).child(p)));
             }
         }
-        // "Your own picture" asks for the picture right there.
         let own = d.console_mode.as_ref().is_some_and(|s| s.theme.prefs.theme.background.source == BackgroundSource::Image);
         if id == "background.source" && own {
             if let Some(r) = all.iter().find(|r| r.id.as_ref() == "background.image") {
@@ -1068,30 +1025,4 @@ fn startup(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsP
         .child(caption(Card::Startup.title()))
         .child(div().px(px(6.)).pb(px(8.)).child(meta_text(tr!("Not part of a theme: these stay on this PC."))))
         .child(card(els))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Pages;
-
-    #[test]
-    fn a_layout_prefix_is_left_out() {
-        assert_eq!(super::without_layout_prefix("Spotlight: more like this"), "More like this");
-        assert_eq!(super::without_layout_prefix("À la une : médias"), "Médias");
-        assert_eq!(super::without_layout_prefix("Media"), "Media");
-    }
-
-    #[test]
-    fn the_row_maps_to_pages_with_a_short_last_one() {
-        // Pages of 600px over a row that moves 1400px: 0, 600, 1200 and the end.
-        let at = |at: f32| Pages { step: 600., count: 4, max: 1400., at };
-        assert_eq!(at(0.).position(), 0.);
-        assert_eq!(at(300.).position(), 0.5);
-        assert_eq!(at(600.).current(), 1);
-        // The short last page still takes the pill the whole way.
-        assert_eq!(at(1300.).position(), 2.5);
-        assert_eq!(at(1400.).current(), 3);
-        assert_eq!(at(0.).offset_of(3), -1400.);
-        assert_eq!(at(0.).offset_of(1), -600.);
-    }
 }

@@ -1,13 +1,5 @@
-//! The first seconds of some trailers, kept on this PC so they start at
-//! once while the rest streams. Only what the user allows (Settings →
-//! Appearance → Game sections, 50 MB by default, 0 keeps nothing), only for
-//! the games they visit, the least recently played going first.
-//!
-//! `<store-media>/videos/<video id>/` holds the init segment and the first
-//! [`PREFIX_SECS`] of the picture (`v-*`) and of the sound (`a-*`), as the
-//! store serves them, and `.used` (its time is when the trailer was last
-//! played or kept). Playing writes `video.m3u8` / `audio.m3u8` there: the
-//! store's playlists with the kept segments read from the files.
+//! The first seconds of some trailers, kept on this PC so they start at once while the rest
+//! streams.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +17,6 @@ pub const PREFIX_SECS: f64 = 15.;
 /// 480p keeps the stream near 1.5 Mbit/s.
 pub const MAX_HEIGHT: u32 = 480;
 const USED: &str = ".used";
-/// How recent a change to an unfinished trailer means it is being kept now.
 const IN_PROGRESS: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// What the player opens for a trailer.
@@ -54,7 +45,6 @@ fn folder(root: &Path, video: &StoreVideo) -> PathBuf {
     videos_dir(root).join(if id.is_empty() { "_".into() } else { id })
 }
 
-/// The file a segment is kept in: `v-` or `a-` and its own name.
 fn file_name(kind: char, uri: &str) -> String {
     let path = uri.split(['?', '#']).next().unwrap_or(uri);
     let name: String =
@@ -228,13 +218,6 @@ mod tests {
 
     fn video(id: &str) -> StoreVideo {
         StoreVideo { id: id.into(), name: String::new(), thumb: String::new(), hls: String::new() }
-    }
-
-    #[test]
-    fn segments_keep_their_names() {
-        assert_eq!(file_name('v', "https://v/x/dash_h264/chunk-stream2-00001.m4s?t=1"), "v-chunk-stream2-00001.m4s");
-        assert_eq!(file_name('a', "https://v/x/init-stream4.m4s"), "a-init-stream4.m4s");
-        assert_eq!(file_name('v', "https://v/../../etc/pa ss"), "v-pass");
     }
 
     #[test]

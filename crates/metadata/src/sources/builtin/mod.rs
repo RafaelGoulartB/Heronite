@@ -1,5 +1,5 @@
-//! The built-in sources: their descriptors, in the order the merge lists
-//! candidates, and thin adapters over the provider modules.
+//! The built-in sources: their descriptors, in the order the merge lists candidates, and thin
+//! adapters over the provider modules.
 
 use std::sync::{Arc, LazyLock};
 
@@ -17,7 +17,8 @@ use super::{
     SourceTest,
 };
 use crate::covers::{
-    find_steamgrid_game, search_steam, steam_id_alone, steam_id_in, steamgrid_api_key, steamgrid_pictures, strict_steam_score,
+    find_steamgrid_game, search_steam, search_steamgrid, steam_id_alone, steam_id_in, steamgrid_api_key, steamgrid_game_by_id,
+    steamgrid_pictures, strict_steam_score, SteamGridGame,
 };
 use crate::gamedb::{GameDbSource, GameDbState};
 use crate::igdb::{Igdb, IgdbCredentials};
@@ -45,14 +46,10 @@ const LIBRETRO: &str = libretro::SOURCE;
 
 mod launchbox_source;
 mod libretro_source;
-/// LaunchBox's options.
 const BOX_REGION: &str = "boxRegion";
 const PC_GAMES: &str = "pcGames";
-/// Steam's option (on by default): PC games with no Steam id are looked up
-/// by their exact title.
 const BY_NAME: &str = "byName";
 
-/// Every field of the record but the logo, which IGDB does not have.
 const IGDB_FIELDS: [&str; 14] = [
     "description",
     "releaseDate",
@@ -70,7 +67,6 @@ const IGDB_FIELDS: [&str; 14] = [
     "hero",
 ];
 
-// The static GameDB catalogue omits publisher roles and does not provide features.
 const GAMEDB_FIELDS: [&str; 12] = [
     "description",
     "releaseDate",
@@ -131,14 +127,10 @@ fn option(key: &str, label: &str, kind: OptionKind) -> SourceOption {
     SourceOption { key: key.into(), label: label.into(), kind, choices: Vec::new(), default: None, help: None, link: None, required: false }
 }
 
-/// A key the source cannot be asked without.
 fn key(key: &str, label: &str, kind: OptionKind, help: Option<&str>, link: Option<&str>) -> SourceOption {
     SourceOption { help: help.map(Into::into), link: link.map(Into::into), required: true, ..option(key, label, kind) }
 }
 
-/// The sources that give the Store media (`STORE_MEDIA`, not a field of
-/// the record): Steam's trailers and screenshots, the others' screenshots
-/// ([`crate::store_media::shots`]).
 const STORE_MEDIA_SOURCES: [&str; 6] = [STEAM, IGDB, GAMEDB, STORE, LAUNCHBOX, LIBRETRO];
 
 static BUILTIN: LazyLock<Vec<SourceDescriptor>> = LazyLock::new(|| {
@@ -180,8 +172,6 @@ fn descriptors() -> Vec<SourceDescriptor> {
                     n_!("A PC game with no Steam page is looked up on Steam by its exact title. A title that is only alike is never taken.")
                         .into(),
                 ),
-                // Off unless turned on: a game of the same title from another
-                // year is taken when neither side knows the year.
                 default: Some(OptionValue::Switch(false)),
                 ..option(BY_NAME, n_!("Find games not on Steam by name"), OptionKind::Switch)
             }],
@@ -245,8 +235,6 @@ fn descriptors() -> Vec<SourceDescriptor> {
             searchable: true,
             ..source(LUTRIS, "Lutris", Details, &["description", "releaseDate", "genres", "platforms", "cover", "hero"])
         },
-        // Not offered: it is asked only once, when a game comes over from
-        // Playnite (`MetadataService::seed_playnite_metadata`).
         SourceDescriptor {
             finds_by: vec![SourceId],
             network: false,
@@ -263,21 +251,18 @@ fn descriptors() -> Vec<SourceDescriptor> {
                     "publishers",
                     "genres",
                     "themes",
+                    "gameModes",
                     "platforms",
                     "series",
                     "features",
                     heronite_data::reviews::COMMUNITY_RATINGS,
+                    "ageRatings",
                     "cover",
                     "hero",
                 ],
             )
         },
-        // Asked from a database downloaded once (about 105 MB), never before
-        // the user asks for it. For emulated games: off for PC games unless
-        // the user turns that on (Steam and IGDB know them better, and
-        // LaunchBox's Windows list has fan ports named like the console
-        // games). An emulated game it finds by platform and dump name goes
-        // ahead of the sources that found it only by title.
+        // Asked from a database downloaded once (about 105 MB), never before the user asks for it.
         SourceDescriptor {
             applies_to: AppliesTo::Emulated,
             finds_by: vec![SourceId, SteamId, ExactTitle, FuzzyTitle],
@@ -325,9 +310,12 @@ fn descriptors() -> Vec<SourceDescriptor> {
                 ],
             )
         },
+        // Searchable like the sources of details: the user can pick its game, pin it or unlink
+        // it (#527), as a title it does not know gets no other game's pictures.
         SourceDescriptor {
-            finds_by: vec![SteamId, FuzzyTitle],
+            finds_by: vec![SourceId, SteamId, ExactTitle, FuzzyTitle],
             needs: Needs::ApiKey,
+            searchable: true,
             options: vec![key(
                 "apiKey",
                 n_!("SteamGridDB API key"),
@@ -337,10 +325,6 @@ fn descriptors() -> Vec<SourceDescriptor> {
             )],
             ..source(STEAMGRIDDB, "SteamGridDB", Pictures, &["cover", "hero", "coverSquare", "coverWide", "logo"])
         },
-        // Box art by the dump's own file name: for the emulated games of the
-        // platforms that have a folder on the server. It goes ahead of the
-        // sources that found such a game only by its title. It has no
-        // background: its screenshots are 240 to 512 px wide.
         SourceDescriptor {
             applies_to: AppliesTo::Platforms(libretro_platforms()),
             finds_by: vec![ExactTitle, FuzzyTitle],
@@ -386,7 +370,6 @@ fn descriptors() -> Vec<SourceDescriptor> {
     ]
 }
 
-/// The platforms that have a system folder on libretro's server.
 fn libretro_platforms() -> Vec<String> {
     crate::platforms::PLATFORMS
         .iter()
@@ -426,7 +409,6 @@ pub(super) fn registry(shared: Shared) -> SourceRegistry {
     SourceRegistry { entries }
 }
 
-/// Local sources have nothing to be unreachable about.
 fn local(found: Option<CollectionGameMetadata>) -> Lookup<CollectionGameMetadata> {
     found.map_or(Lookup::NotFound, Lookup::Found)
 }
@@ -449,8 +431,6 @@ impl MetadataSource for IgdbSource {
         let creds = igdb_credentials(ctx);
         let steam_id = game.steam_app_id.as_deref();
         let found = self.igdb.fetch(ctx.http, &creds, &game.app_name, &game.runner, &game.title, steam_id, game.igdb_id);
-        // `fetch` tries the IGDB id, then the Steam id, then the title: the
-        // first that gives this game is how it was found.
         let pinned = game.igdb_id.filter(|i| *i != 0);
         found.map(|md| {
             let matched_by = if pinned.is_some() && md.igdb_id.map(|n| n.get() as i64) == pinned {
@@ -479,7 +459,6 @@ impl MetadataSource for IgdbSource {
         true
     }
 
-    /// Asks Twitch for a token and IGDB for one game with the saved keys.
     fn test(&self, ctx: &SourceContext<'_>) -> Option<SourceTest> {
         Some(self.igdb.test_credentials(ctx.http, &igdb_credentials(ctx)))
     }
@@ -536,8 +515,6 @@ impl MetadataSource for SteamSource {
     }
 
     fn search(&self, ctx: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {
-        // A store address names its game: it comes first. A number alone may be an
-        // app id or a title ("2048"): it comes after the games of that name.
         let from_address = steam_id_in(query).and_then(|id| self.hit_of(ctx, &id));
         let from_number = steam_id_alone(query).and_then(|id| self.hit_of(ctx, &id));
         let by_name = search_steam(ctx.http, query);
@@ -552,15 +529,12 @@ impl MetadataSource for SteamSource {
                 ranked.push((score, hit));
             }
         }
-        // Stable: the store's own order among equals (it lists a sequel first).
         ranked.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
         Lookup::Found(ranked.into_iter().map(|(_, h)| h).collect())
     }
 }
 
 impl SteamSource {
-    /// The game of `id` as a search hit: its name, year and cover (`None`:
-    /// Steam has no such app, or could not be asked).
     fn hit_of(&self, ctx: &SourceContext<'_>, id: &str) -> Option<SourceHit> {
         let details = steam::get_steam_app_details(ctx.paths, ctx.http, &self.state, id, None)?;
         Some(SourceHit {
@@ -634,9 +608,7 @@ impl MetadataSource for StoreLinkSource {
         let Some(id) = crate::store_reviews::parse_linked_id(&self.d.id, input) else { return Lookup::NotFound };
         let mut metadata = crate::util::blank_metadata(&game.app_name, &game.runner);
         metadata.title = Some(game.title.clone());
-        Lookup::Found(
-            candidate(self.d, MatchedBy::SourceId)(metadata).with_id(Some(id.to_owned())).with_checked_ratings(Vec::new()),
-        )
+        Lookup::Found(candidate(self.d, MatchedBy::SourceId)(metadata).with_id(Some(id.to_owned())).with_checked_ratings(Vec::new()))
     }
 
     fn search(&self, _: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {
@@ -748,11 +720,6 @@ impl MetadataSource for PlayniteDump {
     }
 }
 
-/// SteamGridDB as a pictures source: the game by its Steam id or its title,
-/// then the first picture it ranks of each field asked (the covers by
-/// dimension, see [`crate::covers`]). It is asked only for the fields it is
-/// in the order of, so a fetch with the default orders asks it for the
-/// square and wide covers only when those are kept.
 struct SteamGridSource {
     d: &'static SourceDescriptor,
 }
@@ -763,20 +730,40 @@ impl MetadataSource for SteamGridSource {
     }
 
     fn lookup(&self, ctx: &SourceContext<'_>, game: &SourceGame) -> Lookup<MetadataCandidate> {
+        self.pictures(ctx, game, |key| find_steamgrid_game(ctx.http, key, game.steam_app_id.as_deref(), &game.title, game.year))
+    }
+
+    fn lookup_id(&self, ctx: &SourceContext<'_>, game: &SourceGame, id: &str) -> Lookup<MetadataCandidate> {
+        self.pictures(ctx, game, |key| steamgrid_game_by_id(ctx.http, key, id))
+    }
+
+    fn search(&self, ctx: &SourceContext<'_>, query: &str) -> Lookup<Vec<SourceHit>> {
+        let Some(key) = steamgrid_api_key(ctx.paths) else { return Lookup::Skipped };
+        search_steamgrid(ctx.http, &key, query)
+    }
+}
+
+impl SteamGridSource {
+    /// The pictures of the SteamGridDB game `find` finds, for the fields asked.
+    fn pictures(
+        &self,
+        ctx: &SourceContext<'_>,
+        game: &SourceGame,
+        find: impl FnOnce(&str) -> Lookup<SteamGridGame>,
+    ) -> Lookup<MetadataCandidate> {
         let Some(key) = steamgrid_api_key(ctx.paths) else { return Lookup::Skipped };
         let wanted = |f: &String| game.fields.as_ref().is_none_or(|list| list.contains(f));
         let kinds: Vec<ArtKind> = self.d.provides.iter().filter(|f| wanted(f)).filter_map(|f| ArtKind::from_field(f)).collect();
         if kinds.is_empty() {
             return Lookup::Skipped;
         }
-        let found = match find_steamgrid_game(ctx.http, &key, game.steam_app_id.as_deref(), &game.title) {
+        let found = match find(&key) {
             Lookup::Found(found) => found,
             Lookup::NotFound => return Lookup::NotFound,
             Lookup::Unreachable => return Lookup::Unreachable,
             Lookup::Skipped => return Lookup::Skipped,
         };
         steamgrid_pictures(ctx.http, &key, found.id, &kinds).map(|pictures| {
-            // No title: the record keeps the one the details sources give.
             let mut md = crate::util::blank_metadata(&game.app_name, &game.runner);
             for (kind, url) in pictures {
                 *kind.of_record_mut(&mut md) = Some(url);

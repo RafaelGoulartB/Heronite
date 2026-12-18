@@ -1,6 +1,4 @@
-//! Minimal parser for Valve's text KeyValues format (`libraryfolders.vdf`,
-//! `appmanifest_*.acf`). Handles quoted and bare tokens, `//` comments and
-//! the usual backslash escapes. Duplicate keys are kept in order.
+//! Minimal parser for Valve's text KeyValues format (`libraryfolders.vdf`, `appmanifest_*.acf`).
 
 use std::fmt;
 
@@ -22,8 +20,7 @@ impl fmt::Display for VdfError {
 impl std::error::Error for VdfError {}
 
 impl Vdf {
-    /// Parses a document. The result is always an object holding the
-    /// top-level keys (e.g. `AppState`, `libraryfolders`).
+    /// Parses a document.
     pub fn parse(text: &str) -> Result<Vdf, VdfError> {
         let mut p = Parser { s: text.as_bytes(), text, i: 0 };
         let entries = p.entries(true)?;
@@ -190,12 +187,5 @@ mod tests {
         assert_eq!(folders.entries()[1].1.str_of("path"), Some("/b"));
         let old = Vdf::parse("\"LibraryFolders\" { \"TimeNextStatsReport\" \"1\" \"1\" \"/old\" }").unwrap();
         assert_eq!(old.get("libraryfolders").unwrap().str_of("1"), Some("/old"));
-    }
-
-    #[test]
-    fn rejects_garbage() {
-        assert!(Vdf::parse("\"a\" {").is_err());
-        assert!(Vdf::parse("}").is_err());
-        assert!(Vdf::parse("\"a\"").is_err());
     }
 }

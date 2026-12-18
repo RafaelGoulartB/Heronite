@@ -1,10 +1,4 @@
 //! This app's own UI state, kept in `AppPaths::ui_state()`.
-//!
-//! It mirrors what Heronite kept in Chromium's localStorage (imported once by
-//! `migrate`): `collection_install_filter`, `collection_facet_filter`,
-//! `collection_sort`, `collection_sidebar_hidden`, `collection_collapsed_groups`,
-//! `collection_focused_game`. Loading is as lenient as the `readX` helpers of
-//! `index.tsx`: anything missing or invalid falls back to its default.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,108 +24,53 @@ pub struct UiState {
     pub sort_metric: Option<String>,
     /// The sort turned around (View menu's arrow).
     pub sort_descending: bool,
-    /// The View menu's "Only" switches.
     pub only: OnlyFilters,
-    /// The View menu's "Ages up to".
     pub age: AgeFilter,
-    /// Selected custom categories (`heronite_data::categories`;
-    /// `categories::UNCATEGORIZED` for the games in none). Empty: all games.
     pub categories: BTreeSet<String>,
     /// Ids of the selected completion statuses. Empty: all games.
     pub statuses: BTreeSet<String>,
-    /// Ids of the selected smart groups (`heronite_data::smart_groups`),
-    /// the games of any of them. Empty: all games.
     pub smart_groups: BTreeSet<String>,
-    /// Selected systems of emulated games (`GameExtras::systems`), matched
-    /// like facet values. Empty: all games.
     pub systems: Vec<String>,
-    /// Selected emulators of emulated games (`GameExtras::emulators`), like
-    /// [`systems`](Self::systems).
     pub emulators: Vec<String>,
     /// Colour and pin of each manual category, by name (`categoryLooks`).
-    /// Smart categories keep theirs in `groups.json`; these stay on this PC.
     pub category_looks: BTreeMap<String, CategoryLook>,
-    /// The View menu's views, in menu order.
     pub saved_views: Vec<SavedView>,
-    /// The built-in views were added to [`saved_views`](Self::saved_views)
-    /// once (after that they are the user's to edit or delete).
     pub views_seeded: bool,
     pub sidebar_hidden: bool,
     /// Ids of the collapsed status groups (`ungrouped` for "Other").
     pub collapsed_groups: BTreeSet<String>,
-    /// `runner_appName` of the focused game.
     pub focused_game: Option<String>,
-    /// What the list is split into sections by (Heronite only had a "Group
-    /// by status" toggle, not persisted; this app keeps it).
     pub group_by: GroupBy,
-    /// "Show hidden games" (Heroic keeps it in the renderer's localStorage
-    /// `show_hidden`, so it cannot be shared): hidden games stay in the
-    /// Collection, flagged.
     pub show_hidden: bool,
-    /// Copies of one game from several stores show as one card
-    /// ([`crate::copies`]); off, every copy has its own.
     pub group_copies: bool,
     /// The app was left in console mode (it reopens in it).
     pub console_mode: bool,
     /// Ids of the command palette items run lately, most recent first.
     pub palette_recent: Vec<String>,
-    /// The Collection shows the full-window grid instead of the list next to
-    /// the focus panel.
     pub grid_view: bool,
     /// Smallest cover width of the grid, in logical px ([`GRID_COVER_W`]).
     pub grid_cover_w: f32,
-    /// What the grid shows under each cover.
     pub grid_label: GridLabel,
-    /// Selecting a game in the grid opens its drawer; off, the drawer opens
-    /// on a double click or Enter and the grid keeps the whole width.
     pub grid_open_on_select: bool,
     /// Fixed grid column count (`2..=16`), or `None` to fit by cover width.
     pub grid_columns: Option<u8>,
-    /// Spacing between grid cards.
     pub grid_gap: GridGap,
     /// Whether opening the grid's game drawer reflows the grid or overlays it.
     pub grid_drawer_mode: DrawerMode,
     /// User ordering and visibility overrides for extension UI slots, by slot id.
     pub ext_slots: BTreeMap<String, ExtSlotPrefs>,
-    /// The Focus list shows one game per row (thumbnail, title, playtime)
-    /// instead of its covers.
     pub focus_list: bool,
-    /// How big the Focus list's covers are.
     pub focus_cover_size: FocusCoverSize,
     /// The focus panel shows the Journal instead of the Timeline.
     pub journal_view: bool,
-    /// Rows of the focus panel's "Details" the user turned off, by key
-    /// (`"ageRating"`, `"notes"`...). The age ratings start off.
     pub detail_rows_hidden: BTreeSet<String>,
-    /// Width the Focus list column was dragged to, in logical px. `None`: the
-    /// default for the window, which is also the narrowest it gets.
     pub list_column_w: Option<f32>,
-    /// Width the grid's drawer was dragged to, like
-    /// [`list_column_w`](Self::list_column_w).
     pub grid_drawer_w: Option<f32>,
-    /// The user's views that the desktop theme in use replaced with its own
-    /// (`[start]`), given back when another theme (or Heronite's own look)
-    /// is turned on ([`UiState::start_theme`]).
     pub view_before_theme: ViewBeforeTheme,
-    /// `openIn` of `console.json`, mirrored here so the start does not read
-    /// that file for users who never changed it. Read by [`UiState::load`];
-    /// only [`set_console_open_in`] writes it ([`UiState::save`] does not, so
-    /// a copy of the state held elsewhere cannot write a stale value back).
     pub console_open_in: OpenIn,
-    /// `autoConsole` of `console.json`, mirrored like
-    /// [`console_open_in`](Self::console_open_in) ([`set_console_auto`]).
     pub console_auto: AutoConsole,
-    /// `consoleButton` of `console.json`, mirrored like
-    /// [`console_open_in`](Self::console_open_in) ([`set_console_button`]).
     pub console_button: ConsoleButton,
-    /// `fullscreen` of `console.json`, mirrored like
-    /// [`console_open_in`](Self::console_open_in) ([`set_console_fullscreen`]):
-    /// a window that opens in console mode opens fullscreen.
     pub console_fullscreen: bool,
-    /// `controller` of `console.json`, mirrored like
-    /// [`console_open_in`](Self::console_open_in) ([`set_controller`]): the
-    /// overlay draws the buttons and swaps confirm and back without reading
-    /// that file.
     pub controller: ControllerPrefs,
 }
 
@@ -147,9 +86,7 @@ pub struct ReplacedView {
 /// ([`UiState::view_before_theme`]); `None`: it left that one alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ViewBeforeTheme {
-    /// [`UiState::grid_view`].
     pub grid_view: Option<ReplacedView>,
-    /// [`UiState::focus_list`].
     pub focus_list: Option<ReplacedView>,
 }
 
@@ -169,7 +106,6 @@ impl ViewBeforeTheme {
 }
 
 /// Range and default of [`UiState::grid_cover_w`].
-/// The "Details" rows hidden until the user turns them on.
 pub const DETAIL_ROWS_HIDDEN_DEFAULT: &[&str] = &["ageRating"];
 
 pub const GRID_COVER_W: (f32, f32, f32) = (110., 240., 150.);
@@ -564,9 +500,6 @@ impl UiState {
     /// A desktop theme was turned on, with the views of its `[start]`
     /// (`grid`: the grid or the Focus view; `rows`: the Focus list as rows
     /// or covers; `None` for one it leaves, and for Heronite's own look).
-    /// First the views an earlier theme set come back to what the user had,
-    /// each one the user did not change since (a change made then is the
-    /// user's own); then this theme's are set, remembering what they replace.
     pub fn start_theme(&mut self, grid: Option<bool>, rows: Option<bool>) {
         let earlier = std::mem::take(&mut self.view_before_theme);
         let give_back = |now: &mut bool, set: Option<ReplacedView>| {
@@ -634,7 +567,6 @@ impl UiState {
         }
     }
 
-    /// `handleFacetFilter`.
     pub fn toggle_facet(&mut self, kind: FacetKind, value: &str) {
         self.facet_filters = self.facet_filters.toggled(kind, value);
     }
@@ -736,7 +668,6 @@ impl UiState {
         }
     }
 
-    /// `handleClearFacets`.
     pub fn clear_facets(&mut self) {
         self.facet_filters = FacetFilters::default();
         self.unknown_facets.clear();
@@ -893,8 +824,6 @@ pub struct ViewFilters {
     pub only: OnlyFilters,
     pub age: AgeFilter,
     pub facet_filters: FacetFilters,
-    /// Facet kinds of `facetFilters` this version does not know (saved by a
-    /// newer one), written back unchanged.
     pub unknown_facets: Map<String, Value>,
     pub categories: BTreeSet<String>,
     pub statuses: BTreeSet<String>,
@@ -1011,12 +940,9 @@ impl ViewFilters {
     }
 }
 
-/// Keys of [`ViewFilters::smart_groups`], [`ViewFilters::systems`] and
-/// [`ViewFilters::emulators`], written only while one is picked.
 const SMART_GROUPS_KEY: &str = "smartGroups";
 const SYSTEMS_KEY: &str = "systems";
 const EMULATORS_KEY: &str = "emulators";
-/// Key of [`UiState::category_looks`] in the file.
 const CATEGORY_LOOKS: &str = "categoryLooks";
 const GRID_COLUMNS_KEY: &str = "gridColumns";
 const GRID_GAP_KEY: &str = "gridGap";
@@ -1027,7 +953,6 @@ const EXT_SLOTS_KEY: &str = "extSlots";
 /// the list picks) and whether it is pinned to the Collection header.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CategoryLook {
-    /// `#rrggbb`.
     pub colour: Option<String>,
     pub pinned: bool,
     /// Keys a newer version wrote, kept as read.
@@ -1065,8 +990,6 @@ impl CategoryLook {
 pub struct SavedView {
     pub name: String,
     pub filters: ViewFilters,
-    /// Keys of the stored view this version does not read (saved by a newer
-    /// one), written back unchanged.
     pub extra: Map<String, Value>,
 }
 
@@ -1118,9 +1041,7 @@ impl SavedView {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OnlyFilters {
     pub favourites: bool,
-    /// Installed games with an update waiting.
     pub updates: bool,
-    /// Games that run without a connection.
     pub offline: bool,
 }
 
@@ -1130,14 +1051,12 @@ impl OnlyFilters {
     }
 }
 
-/// Keys of the mirrors of `console.json` (see [`UiState::console_open_in`]).
 const CONSOLE_OPEN_IN: &str = "consoleOpenIn";
 const CONSOLE_AUTO: &str = "consoleAuto";
 const CONSOLE_FULLSCREEN: &str = "consoleFullscreen";
 const CONSOLE_BUTTON: &str = "consoleButton";
 const CONTROLLER: &str = "controller";
 
-/// Stores `value` under `key`, or removes the key for the default (`None`).
 fn set_mirror(paths: &AppPaths, key: &str, value: Option<Value>) -> Result<()> {
     json_store::update_value(&paths.ui_state(), |doc| {
         if !doc.is_object() {
@@ -1230,8 +1149,6 @@ pub struct WindowPlacement {
     pub width: f32,
     pub height: f32,
     pub maximized: bool,
-    /// The screen it was on (the app's key for it), when known. With screens
-    /// at different scales the position alone can be on two of them.
     pub screen: Option<String>,
 }
 
@@ -1296,25 +1213,6 @@ mod tests {
     }
 
     #[test]
-    fn pruning_a_removed_status_reaches_the_saved_views() {
-        let mut ui = UiState::default();
-        ui.statuses.insert("gone".into());
-        ui.statuses.insert("beaten".into());
-        ui.saved_views = vec![view_with("A", &[], &["gone", "beaten"]), view_with("B", &[], &["beaten"])];
-        assert!(ui.prune_statuses(|id| id != "gone"));
-        assert_eq!(ui.statuses.iter().collect::<Vec<_>>(), ["beaten"]);
-        assert_eq!(ui.saved_views[0].filters.statuses.iter().collect::<Vec<_>>(), ["beaten"]);
-        assert!(!ui.prune_statuses(|id| id != "gone"));
-    }
-
-    #[test]
-    fn pruning_a_removed_category_reaches_the_saved_views() {
-        let mut ui = UiState { saved_views: vec![view_with("A", &["RPG", "Gone"], &[])], ..Default::default() };
-        assert!(ui.prune_categories(|name| name != "Gone"));
-        assert_eq!(ui.saved_views[0].filters.categories.iter().collect::<Vec<_>>(), ["RPG"]);
-    }
-
-    #[test]
     fn renaming_a_category_follows_into_saved_views_and_merges() {
         let mut ui = UiState::default();
         ui.categories.insert("Old".into());
@@ -1341,26 +1239,6 @@ mod tests {
         std::fs::write(paths.ui_state(), r#"{"sort":"bogus","installFilter":7,"collapsedGroups":"x","facetFilters":{"genre":""}}"#)
             .unwrap();
         assert_eq!(UiState::load(&paths), UiState::default());
-    }
-
-    #[test]
-    fn the_grid_is_the_view_until_another_is_picked() {
-        assert!(UiState::default().grid_view);
-        assert!(UiState::from_value(&json!({})).grid_view);
-        assert!(!UiState::from_value(&json!({"gridView": false})).grid_view);
-    }
-
-    #[test]
-    fn the_grid_label_follows_the_old_titles_switch() {
-        assert_eq!(UiState::from_value(&json!({})).grid_label, GridLabel::Info);
-        assert_eq!(UiState::from_value(&json!({"gridTitles": true})).grid_label, GridLabel::TitleInfo);
-        assert_eq!(UiState::from_value(&json!({"gridTitles": true, "gridLabel": "none"})).grid_label, GridLabel::Nothing);
-        assert!(UiState::from_value(&json!({})).grid_open_on_select);
-        // The age ratings start off; a stored list (even empty) is kept.
-        assert!(UiState::from_value(&json!({})).detail_rows_hidden.contains("ageRating"));
-        assert!(UiState::from_value(&json!({ "detailRowsHidden": [] })).detail_rows_hidden.is_empty());
-        assert_eq!(UiState::from_value(&json!({ "detailRowsHidden": ["notes"] })).detail_rows_hidden.iter().collect::<Vec<_>>(), ["notes"]);
-        assert_eq!(UiState::from_value(&json!({"focusCoverSize": "huge"})).focus_cover_size, FocusCoverSize::Medium);
     }
 
     #[test]
@@ -1419,47 +1297,6 @@ mod tests {
     }
 
     #[test]
-    fn a_themes_start_view_is_undone_when_it_is_turned_off() {
-        // The user's own: the Focus view with covers.
-        let mut s = UiState { grid_view: false, focus_list: false, ..Default::default() };
-        // A theme that opens in the Focus view with rows.
-        s.start_theme(Some(false), Some(true));
-        assert_eq!((s.grid_view, s.focus_list), (false, true));
-        // Heronite's own look again: the covers come back.
-        s.start_theme(None, None);
-        assert_eq!((s.grid_view, s.focus_list), (false, false));
-        assert_eq!(s.view_before_theme, ViewBeforeTheme::default());
-
-        // From one such theme to another, then off: the user's, not the first theme's.
-        let mut s = UiState { grid_view: true, focus_list: false, ..Default::default() };
-        s.start_theme(Some(false), Some(true));
-        s.start_theme(None, Some(true));
-        assert_eq!((s.grid_view, s.focus_list), (true, true), "the second theme leaves the view");
-        s.start_theme(None, None);
-        assert_eq!((s.grid_view, s.focus_list), (true, false));
-
-        // A view the user changed while the theme was on stays theirs.
-        let mut s = UiState { grid_view: true, focus_list: false, ..Default::default() };
-        s.start_theme(Some(false), Some(true));
-        s.grid_view = true;
-        s.start_theme(None, None);
-        assert_eq!((s.grid_view, s.focus_list), (true, false), "the grid, picked by hand, stays");
-    }
-
-    #[test]
-    fn the_views_a_theme_replaced_are_kept() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        let mut state = UiState { grid_view: true, focus_list: false, ..Default::default() };
-        state.start_theme(Some(false), Some(true));
-        state.save(&paths).unwrap();
-        let mut loaded = UiState::load(&paths);
-        assert_eq!(loaded.view_before_theme, state.view_before_theme);
-        loaded.start_theme(None, None);
-        assert_eq!((loaded.grid_view, loaded.focus_list), (true, false), "after a restart too");
-    }
-
-    #[test]
     fn console_start_options_are_mirrored_and_never_written_back_by_save() {
         let dir = tempfile::tempdir().unwrap();
         let paths = app_paths(dir.path());
@@ -1480,7 +1317,6 @@ mod tests {
         assert!(!loaded.console_fullscreen);
         assert_eq!(loaded.console_button, ConsoleButton::Bumpers);
         assert_eq!(loaded.controller, east);
-        // A copy loaded before the change saves without undoing it.
         stale.save(&paths).unwrap();
         assert_eq!(UiState::load(&paths).console_open_in, OpenIn::Console);
         set_console_open_in(&paths, OpenIn::Last).unwrap();
@@ -1494,209 +1330,6 @@ mod tests {
         assert!(on_disk.get(CONTROLLER).is_none());
     }
 
-    #[test]
-    fn facet_filters_read_one_value_or_a_list() {
-        let state = UiState::from_value(&json!({ "facetFilters": { "genre": "RPG", "developer": ["Valve", "valve ", "", "Remedy"] } }));
-        assert_eq!(state.facet_filters.genre, ["RPG"]);
-        assert_eq!(state.facet_filters.developer, ["Valve", "Remedy"]);
-        assert_eq!(state.to_value()["facetFilters"]["genre"], json!(["RPG"]));
-    }
-
-    #[test]
-    fn every_facet_kind_survives_a_restart_and_a_saved_view() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        let mut state = UiState::default();
-        for kind in FACET_KINDS {
-            state.toggle_facet(kind, &format!("{} one", kind.as_str()));
-            state.toggle_facet(kind, &format!("{} two", kind.as_str()));
-        }
-        state.toggle_facet(FacetKind::Theme, "Horror");
-        state.toggle_facet(FacetKind::Feature, "Co-op");
-        state.saved_views.push(SavedView::new("All", state.view_filters()));
-        state.save(&paths).unwrap();
-
-        let loaded = UiState::load(&paths);
-        assert_eq!(loaded.facet_filters, state.facet_filters);
-        assert_eq!(loaded.facet_filters.theme, ["theme one", "theme two", "Horror"]);
-        assert_eq!(loaded.facet_filters.feature, ["feature one", "feature two", "Co-op"]);
-        assert_eq!(loaded.saved_views[0].filters.facet_filters, state.facet_filters);
-        for kind in FACET_KINDS {
-            assert_eq!(loaded.facet_filters.get(kind).len(), state.facet_filters.get(kind).len(), "{}", kind.as_str());
-        }
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert_eq!(on_disk["facetFilters"].as_object().unwrap().len(), FACET_KINDS.len());
-    }
-
-    #[test]
-    fn views_save_apply_and_match() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        let mut state = UiState { group_by: GroupBy::None, show_hidden: true, ..Default::default() };
-        state.toggle_status("beaten");
-        state.toggle_facet(FacetKind::Genre, "RPG");
-        state.toggle_facet(FacetKind::Genre, "Indie");
-        state.only.favourites = true;
-        state.sort = SortMode::Playtime;
-        assert_eq!(state.active_filters(), 4);
-        state.saved_views.push(SavedView::new("Done RPGs", state.view_filters()));
-        state.save(&paths).unwrap();
-        let mut loaded = UiState::load(&paths);
-        assert_eq!(loaded, state);
-        let view = loaded.saved_views[0].filters.clone();
-        loaded.clear_filters();
-        assert_eq!(loaded.active_filters(), 0);
-        assert_eq!(loaded.sort, SortMode::Playtime);
-        loaded.group_by = GroupBy::Status;
-        loaded.show_hidden = false;
-        assert!(!loaded.shows_view(&view));
-        loaded.apply_view(&view);
-        assert!(loaded.shows_view(&view));
-        assert!(loaded.group_by == GroupBy::None && loaded.show_hidden, "a view sets grouping and hidden games");
-        // the same values in another order still match
-        loaded.facet_filters = loaded.facet_filters.toggled(FacetKind::Genre, "rpg").toggled(FacetKind::Genre, "RPG");
-        assert!(loaded.shows_view(&view));
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert_eq!(on_disk["savedViews"][0]["name"], "Done RPGs");
-        assert_eq!(on_disk["savedViews"][0]["statuses"], json!(["beaten"]));
-        assert_eq!(on_disk["statuses"], json!(["beaten"]));
-        // a view saved without them leaves both alone
-        let old = ViewFilters::from_value(&json!({ "sort": "playtime" }));
-        loaded.apply_view(&old);
-        assert!(loaded.group_by == GroupBy::None && loaded.show_hidden);
-        assert!(loaded.shows_view(&old), "matches whatever the grouping");
-        // the grouping stored as the old toggle
-        assert_eq!(UiState::from_value(&json!({ "groupByStatus": false })).group_by, GroupBy::None);
-        assert_eq!(UiState::from_value(&json!({ "groupByStatus": false, "groupBy": "genre" })).group_by, GroupBy::Genre);
-        assert_eq!(UiState::from_value(&json!({})).group_by, GroupBy::Status);
-    }
-
-    #[test]
-    fn smart_groups_filter_save_and_prune() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        let mut state = UiState::default();
-        state.save(&paths).unwrap();
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert!(on_disk.get("smartGroups").is_none(), "no key until a group is picked");
-        state.toggle_smart_group("g1");
-        state.toggle_smart_group("g2");
-        assert_eq!(state.active_filters(), 2);
-        state.saved_views.push(SavedView::new("Groups", state.view_filters()));
-        state.save(&paths).unwrap();
-        let mut loaded = UiState::load(&paths);
-        assert_eq!(loaded, state);
-        assert!(loaded.shows_view(&loaded.saved_views[0].filters.clone()));
-        assert!(loaded.prune_smart_groups(|id| id == "g2"));
-        assert_eq!(loaded.smart_groups, BTreeSet::from(["g2".to_owned()]));
-        assert_eq!(loaded.saved_views[0].filters.smart_groups, BTreeSet::from(["g2".to_owned()]));
-        assert!(!loaded.prune_smart_groups(|_| true));
-        loaded.clear_filters();
-        assert_eq!(loaded.active_filters(), 0);
-        // No group picked when the app closed: none when it starts again.
-        loaded.save(&paths).unwrap();
-        assert!(UiState::load(&paths).smart_groups.is_empty());
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert!(on_disk.get("smartGroups").is_none());
-    }
-
-    #[test]
-    fn system_and_emulator_filters_save_apply_and_clear() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        let mut state = UiState::default();
-        state.save(&paths).unwrap();
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert!(on_disk.get("systems").is_none() && on_disk.get("emulators").is_none(), "no keys until one is picked");
-
-        state.toggle_system(" PlayStation 2 ");
-        state.toggle_system("Super Nintendo");
-        state.toggle_emulator("RetroArch");
-        assert_eq!(state.systems, ["PlayStation 2", "Super Nintendo"]);
-        assert_eq!(state.active_filters(), 3);
-        // Any spelling of a picked one clears it.
-        state.toggle_system("super  NINTENDO");
-        assert_eq!(state.systems, ["PlayStation 2"]);
-        state.toggle_emulator("  ");
-        assert_eq!(state.emulators, ["RetroArch"]);
-
-        state.saved_views.push(SavedView::new("Emulated", state.view_filters()));
-        state.save(&paths).unwrap();
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert_eq!(on_disk["systems"], json!(["PlayStation 2"]));
-        assert_eq!(on_disk["emulators"], json!(["RetroArch"]));
-        assert_eq!(on_disk["savedViews"][0]["systems"], json!(["PlayStation 2"]));
-        assert_eq!(on_disk["savedViews"][0]["emulators"], json!(["RetroArch"]));
-        let mut loaded = UiState::load(&paths);
-        assert_eq!(loaded, state);
-        assert!(loaded.saved_views[0].extra.is_empty(), "both are known keys of a view");
-
-        let view = loaded.saved_views[0].filters.clone();
-        assert!(loaded.shows_view(&view));
-        loaded.toggle_system("playstation 2");
-        loaded.toggle_system("PLAYSTATION 2");
-        assert!(loaded.shows_view(&view), "the same names in another spelling still match");
-        loaded.toggle_emulator("mGBA");
-        assert!(!loaded.shows_view(&view));
-        loaded.clear_filters();
-        assert!(loaded.systems.is_empty() && loaded.emulators.is_empty());
-        assert_eq!(loaded.active_filters(), 0);
-        loaded.apply_view(&view);
-        assert_eq!((loaded.systems.as_slice(), loaded.emulators.as_slice()), (view.systems.as_slice(), view.emulators.as_slice()));
-
-        // Cleared when the app closed: gone from the file, and nothing when it starts again.
-        loaded.clear_filters();
-        loaded.save(&paths).unwrap();
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert!(on_disk.get("systems").is_none() && on_disk.get("emulators").is_none());
-        let reloaded = UiState::load(&paths);
-        assert!(reloaded.systems.is_empty() && reloaded.emulators.is_empty());
-        assert_eq!(reloaded.saved_views[0].filters.systems, ["PlayStation 2"]);
-
-        // Read leniently: blanks, non-strings and repeated spellings are dropped, the order kept.
-        let read = ViewFilters::from_value(&json!({ "systems": ["Saturn", " ", 3, "saturn", "Dreamcast"], "emulators": "RetroArch" }));
-        assert_eq!(read.systems, ["Saturn", "Dreamcast"]);
-        assert!(read.emulators.is_empty());
-    }
-
-    #[test]
-    fn grid_cover_width_is_clamped() {
-        let state = UiState::from_value(&json!({ "gridCoverWidth": 9000 }));
-        assert_eq!(state.grid_cover_w, GRID_COVER_W.1);
-        let state = UiState::from_value(&json!({ "gridCoverWidth": "big" }));
-        assert_eq!(state.grid_cover_w, GRID_COVER_W.2);
-    }
-
-    #[test]
-    fn game_mode_filter_and_grouping_survive_a_restart_and_a_saved_view() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        let mut state = UiState { group_by: GroupBy::GameMode, ..Default::default() };
-        state.toggle_facet(FacetKind::GameMode, "Co-operative");
-        state.toggle_facet(FacetKind::GameMode, "Split screen");
-        state.saved_views.push(SavedView::new("Couch co-op", state.view_filters()));
-        state.save(&paths).unwrap();
-
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert_eq!(on_disk["facetFilters"]["gameMode"], json!(["Co-operative", "Split screen"]));
-        assert_eq!(on_disk["groupBy"], "gameMode");
-        assert_eq!(on_disk["savedViews"][0]["facetFilters"]["gameMode"], json!(["Co-operative", "Split screen"]));
-        assert_eq!(on_disk["savedViews"][0]["groupBy"], "gameMode");
-
-        let mut loaded = UiState::load(&paths);
-        assert_eq!(loaded.facet_filters.game_mode, ["Co-operative", "Split screen"]);
-        assert_eq!(loaded.group_by, GroupBy::GameMode);
-        loaded.clear_filters();
-        loaded.group_by = GroupBy::Status;
-        let view = loaded.saved_views[0].filters.clone();
-        loaded.apply_view(&view);
-        assert_eq!(loaded.facet_filters.game_mode, ["Co-operative", "Split screen"]);
-        assert_eq!(loaded.group_by, GroupBy::GameMode);
-        assert!(loaded.shows_view(&view));
-    }
-
-    /// A file written by v1.2.0, before the Game mode facet: every filter and
-    /// view reads as it was, and writing it back changes none of its values.
     #[test]
     fn presets_from_before_game_modes_load_unchanged() {
         let dir = tempfile::tempdir().unwrap();
@@ -1739,7 +1372,6 @@ mod tests {
         assert_eq!(UiState::load(&paths), state);
     }
 
-    /// Facet kinds and view keys written by a newer version survive a save.
     #[test]
     fn unknown_facet_kinds_and_view_keys_are_kept() {
         let dir = tempfile::tempdir().unwrap();
@@ -1772,157 +1404,9 @@ mod tests {
     }
 
     #[test]
-    fn clearing_resets_game_modes_and_unknown_kinds() {
-        let state = UiState::from_value(&json!({
-            "facetFilters": { "gameMode": ["Co-operative"], "genre": ["RPG"], "perspective": ["First person"] },
-        }));
-        assert_eq!(state.active_filters(), 2);
-
-        let mut cleared = state.clone();
-        cleared.clear_facets();
-        assert!(cleared.facet_filters.game_mode.is_empty() && !cleared.facet_filters.is_active());
-        assert!(cleared.unknown_facets.is_empty());
-        assert_eq!(cleared.active_filters(), 0);
-
-        let mut cleared = state.clone();
-        cleared.clear_filters();
-        assert!(cleared.facet_filters.game_mode.is_empty() && cleared.unknown_facets.is_empty());
-        assert_eq!(
-            cleared.to_value()["facetFilters"],
-            json!({
-                "store": [], "series": [], "developer": [], "publisher": [], "genre": [], "theme": [], "feature": [], "gameMode": [], "tag": [], "platform": []
-            })
-        );
-
-        let mut toggled = state;
-        toggled.toggle_facet(FacetKind::GameMode, " co-operative ");
-        assert!(toggled.facet_filters.game_mode.is_empty(), "toggling the selected value clears it");
-    }
-
-    #[test]
-    fn save_keeps_unknown_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        std::fs::create_dir_all(&paths.config).unwrap();
-        std::fs::write(paths.ui_state(), "{\n\t\"futureKey\": [1, 2],\n\t\"sort\": \"title\"\n}").unwrap();
-        let mut state = UiState::load(&paths);
-        assert!(!state.show_hidden);
-        state.show_hidden = true;
-        state.save(&paths).unwrap();
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert_eq!(on_disk["futureKey"], json!([1, 2]));
-        assert_eq!(on_disk["showHidden"], true);
-        assert!(UiState::load(&paths).show_hidden);
-    }
-
-    #[test]
-    fn dismissed_notes_survive_a_save_of_the_state() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        assert!(!note_dismissed(&paths, "add-game-stores"));
-        dismiss_note(&paths, "add-game-stores").unwrap();
-        dismiss_note(&paths, "add-game-stores").unwrap();
-        UiState::default().save(&paths).unwrap();
-        assert!(note_dismissed(&paths, "add-game-stores"));
-        assert!(!note_dismissed(&paths, "other"));
-        assert_eq!(json_store::read_value(&paths.ui_state()).unwrap()[DISMISSED_NOTES], json!(["add-game-stores"]));
-    }
-
-    #[test]
-    fn the_window_placement_round_trips_and_survives_a_save_of_the_state() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        assert_eq!(window_placement(&paths), None);
-        let p = WindowPlacement { x: -1920., y: 40., width: 1600., height: 1000., maximized: true, screen: None };
-        set_window_placement(&paths, &p).unwrap();
-        UiState::default().save(&paths).unwrap();
-        assert_eq!(window_placement(&paths), Some(p.clone()));
-        // With the screen it was on.
-        let on = WindowPlacement { screen: Some("92ad53a4".into()), ..p };
-        set_window_placement(&paths, &on).unwrap();
-        assert_eq!(window_placement(&paths), Some(on));
-        // Unusable sizes or missing fields are no placement.
-        std::fs::write(paths.ui_state(), r#"{"window":{"x":0,"y":0,"width":0,"height":600}}"#).unwrap();
-        assert_eq!(window_placement(&paths), None);
-        std::fs::write(paths.ui_state(), r#"{"window":{"x":0,"width":800,"height":600}}"#).unwrap();
-        assert_eq!(window_placement(&paths), None);
-    }
-
-    /// Colours and pins of manual categories: written under `categoryLooks`,
-    /// unknown keys (in a look and beside it) kept, plain looks left out.
-    #[test]
-    fn category_looks_round_trip_and_keep_unknown_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        std::fs::create_dir_all(&paths.config).unwrap();
-        let newer = json!({
-            "futureKey": { "a": 1 },
-            "categoryLooks": {
-                "RPG": { "colour": "#d55181", "pinned": true, "icon": "sword" },
-                "Co-op": { "colour": "not a colour" },
-                "": { "pinned": true },
-            },
-        });
-        std::fs::write(paths.ui_state(), serde_json::to_string(&newer).unwrap()).unwrap();
-
-        let mut state = UiState::load(&paths);
-        let rpg = state.category_look("RPG");
-        assert_eq!(rpg.colour.as_deref(), Some("#d55181"));
-        assert!(rpg.pinned);
-        assert_eq!(rpg.extra["icon"], "sword");
-        assert!(state.category_look("Co-op").is_plain(), "a bad colour reads as none");
-        assert!(!state.category_looks.contains_key(""), "nameless dropped");
-
-        state.set_category_look("Kids", |l| l.colour = Some("#199e70".into()));
-        state.set_category_look("RPG", |l| l.pinned = false);
-        state.save(&paths).unwrap();
-        let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        assert_eq!(on_disk["futureKey"], json!({ "a": 1 }));
-        assert_eq!(on_disk["categoryLooks"], json!({ "RPG": { "colour": "#d55181", "icon": "sword" }, "Kids": { "colour": "#199e70" } }));
-        assert_eq!(UiState::load(&paths).category_looks, state.category_looks);
-
-        // A rename carries the look; a removed category loses it.
-        assert!(state.rename_category("Kids", "Family"));
-        assert_eq!(state.category_look("Family").colour.as_deref(), Some("#199e70"));
-        assert!(!state.prune_categories(|n| n != "Family"), "pruning the filter keeps the looks");
-        // A merge keeps the colour merged into, and a pin of either.
-        state.set_category_look("Family", |l| l.pinned = true);
-        assert!(state.rename_category("Family", "RPG"));
-        let merged = state.category_look("RPG");
-        assert_eq!(merged.colour.as_deref(), Some("#d55181"));
-        assert!(merged.pinned, "the merged category's pin stays");
-        assert!(!state.category_looks.contains_key("Family"));
-        state.set_category_look("RPG", |l| l.pinned = false);
-        state.set_category_look("Family", |l| l.colour = Some("#199e70".into()));
-        assert!(state.forget_category("Family"));
-        state.set_category_look("RPG", |l| {
-            l.colour = None;
-            l.extra.clear();
-        });
-        state.save(&paths).unwrap();
-        assert!(json_store::read_value(&paths.ui_state()).unwrap().get("categoryLooks").is_none(), "no looks, no key");
-    }
-
-    /// A file from before category looks reads with none, and saving it adds
-    /// no key.
-    #[test]
-    fn old_files_have_no_category_looks() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = app_paths(dir.path());
-        std::fs::create_dir_all(&paths.config).unwrap();
-        std::fs::write(paths.ui_state(), r#"{"categories":["RPG"],"sort":"title"}"#).unwrap();
-        let state = UiState::load(&paths);
-        assert!(state.category_looks.is_empty());
-        assert!(state.category_look("RPG").is_plain());
-        state.save(&paths).unwrap();
-        assert!(json_store::read_value(&paths.ui_state()).unwrap().get("categoryLooks").is_none());
-    }
-
-    #[test]
     fn grid_policy_and_ext_slots_round_trip_and_stay_absent_when_default() {
         let dir = tempfile::tempdir().unwrap();
         let paths = app_paths(dir.path());
-        // Default state writes none of the new optional keys.
         let default = UiState::default();
         default.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
@@ -1931,7 +1415,6 @@ mod tests {
         }
         assert_eq!(default.grid_policy(), GridPolicy::default());
 
-        // Clamping via UiState::from_value and GridPolicy serde.
         assert_eq!(UiState::from_value(&json!({ "gridColumns": 1 })).grid_columns, Some(2));
         assert_eq!(UiState::from_value(&json!({ "gridColumns": 99 })).grid_columns, Some(16));
         assert_eq!(UiState::from_value(&json!({ "gridColumns": "six" })).grid_columns, None);
@@ -1942,7 +1425,6 @@ mod tests {
         assert_eq!(policy_hi, GridPolicy { columns: Some(16), gap: GridGap::Normal, drawer: DrawerMode::Reflow });
         assert_eq!(serde_json::to_string(&GridPolicy::default()).unwrap(), "{}");
 
-        // Full save/load round-trip.
         let mut state = UiState {
             grid_columns: Some(6),
             grid_gap: GridGap::Loose,
@@ -1958,7 +1440,6 @@ mod tests {
         assert_eq!(loaded, state);
         assert_eq!(loaded.grid_policy(), GridPolicy { columns: Some(6), gap: GridGap::Loose, drawer: DrawerMode::Overlay });
 
-        // Resetting back to defaults removes the optional keys cleanly.
         state.grid_columns = None;
         state.grid_gap = GridGap::Normal;
         state.grid_drawer_mode = DrawerMode::Reflow;

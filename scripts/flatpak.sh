@@ -14,6 +14,9 @@
 #          else flatpak run org.flatpak.Builder)
 #          FLATPAK_STATE=flatpak-builder's cache folder (default:
 #          target/flatpak/state; CI keeps it between runs)
+#          HERONITE_FLATPAK_FAST=1 builds unoptimized, without LTO, with
+#          256 codegen units and unstripped (pull-request CI); off by default,
+#          so releases and local builds use the manifest as it is
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -46,7 +49,10 @@ OUT=target/flatpak
 STATE=${FLATPAK_STATE:-$OUT/state}
 mkdir -p "$OUT"
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+# Beside the manifest, so its relative paths (`path: ../..`,
+# cargo-sources.json) resolve the same.
+FAST_MANIFEST=packaging/flatpak/.ci-fast.yml
+trap 'rm -rf "$WORK" "$FAST_MANIFEST"' EXIT
 
 # The crates of Cargo.lock as flatpak-builder sources. The generator runs in
 # a virtual environment of its own, with the libraries it needs.
@@ -57,6 +63,44 @@ python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/pip" install --quiet --disable-pip-version-check 'aiohttp>=3.9.5,<4' 'PyYAML>=6.0.2,<7' 'tomlkit>=0.13.3,<1'
 "$WORK/venv/bin/python" -I "$WORK/flatpak-cargo-generator.py" Cargo.lock -o packaging/flatpak/cargo-sources.json
 
+# HERONITE_FLATPAK_FAST=1: a copy of the manifest whose heronite module
+# overrides the release profile, for a quicker CI build. The real manifest
+# is never changed.
+BUILD_MANIFEST=$MANIFEST
+if [[ ${HERONITE_FLATPAK_FAST:-0} == 1 ]]; then
+  "$WORK/venv/bin/python" -I - "$MANIFEST" "$FAST_MANIFEST" <<'PY'
+import re
+import sys
+
+import yaml
+
+src, dst = sys.argv[1], sys.argv[2]
+text = open(src, encoding="utf-8").read()
+pattern = re.compile(r"^( +)CARGO_NET_OFFLINE: 'true'\n", re.M)
+found = len(pattern.findall(text))
+if found != 1:
+    sys.exit(f"{src}: expected one CARGO_NET_OFFLINE: 'true' line, found {found}")
+overrides = {
+    "CARGO_PROFILE_RELEASE_OPT_LEVEL": "0",
+    "CARGO_PROFILE_RELEASE_LTO": "false",
+    "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "256",
+    "CARGO_PROFILE_RELEASE_STRIP": "false",
+}
+text = pattern.sub(
+    lambda m: m.group(0) + "".join(f"{m.group(1)}{k}: '{v}'\n" for k, v in overrides.items()),
+    text,
+)
+modules = {m["name"]: m for m in yaml.safe_load(text)["modules"] if isinstance(m, dict)}
+env = modules["heronite"]["build-options"]["env"]
+if env.get("CARGO_NET_OFFLINE") != "true" or any(env.get(k) != v for k, v in overrides.items()):
+    sys.exit(f"{dst}: the overrides did not land in the heronite module's env")
+with open(dst, "w", encoding="utf-8") as f:
+    f.write(text)
+PY
+  BUILD_MANIFEST=$FAST_MANIFEST
+  echo "HERONITE_FLATPAK_FAST=1: building $BUILD_MANIFEST (opt-level 0, no LTO, 256 codegen units)"
+fi
+
 # The repository is the build's output; the bundle is made from it. Like
 # Flathub's own build (`flathub-build`), the AppStream data's screenshots and
 # icon are copied into the repository with their links changed to Flathub's
@@ -64,7 +108,7 @@ python3 -m venv "$WORK/venv"
 # builds with --sandbox, which does not take this manifest's `dir` source.
 "${BUILDER[@]}" --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
   --mirror-screenshots-url=https://dl.flathub.org/media --compose-url-policy=full \
-  --state-dir="$STATE" --repo="$OUT/repo" "$OUT/build" "$MANIFEST"
+  --state-dir="$STATE" --repo="$OUT/repo" "$OUT/build" "$BUILD_MANIFEST"
 
 mkdir -p dist
 rm -f "dist/$NAME"

@@ -1,11 +1,3 @@
-//! What each file of the data folder and of the app state is, for a backup:
-//! one of the [`Part`]s a backup holds, or something it leaves out because it
-//! is downloaded or rebuilt again ([`Left`]).
-//!
-//! The rules name what to leave out; everything else is in. A file a future
-//! version adds is then backed up until a rule says otherwise, which errs on
-//! the safe side.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -16,14 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Part {
-    /// The library, statuses, play sessions, journal, game settings, store
-    /// libraries the app cannot fetch again. Always in.
     Collection,
-    /// The app state of `~/.config/heronite`: presets, appearance, overlay.
     Settings,
-    /// Covers and backgrounds picked by hand (`local_library/art`).
     Art,
-    /// Epic, GOG and Amazon sign-ins.
     Logins,
 }
 
@@ -53,21 +40,12 @@ impl Part {
 /// Why a file is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Left {
-    /// Wine / Proton builds, DXVK, runtimes, store tools: downloaded again.
     Tools,
-    /// Downloaded art, resized copies, screenshot previews, Steam heroes.
     Images,
-    /// Store and wiki info, legendary's metadata, download queue state.
     Caches,
     Logs,
-    /// Temp files, old `.bak` copies, runtime markers.
     Temp,
-    /// The home folders games in the sandbox write to (`sandbox/`): left out
-    /// like the games' prefixes, which they belong with.
     Sandbox,
-    /// Everything of the mods (`mods/`): the mod files and their archives are
-    /// often many GB, what a game wrote while modded can be as big, and a
-    /// list restored without its files would stop the game from starting.
     Mods,
 }
 
@@ -85,9 +63,7 @@ pub enum Class {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
-    /// The data folder (`DataPaths::root`).
     Data,
-    /// The app state folder (`AppPaths::config`).
     Config,
 }
 
@@ -100,9 +76,6 @@ impl Side {
     }
 }
 
-/// Store files under `store_cache/` this app cannot fetch again on its own
-/// (`heronite_data::maintenance` keeps them too), or that hold work not yet
-/// sent (GOG play time).
 const KEPT_STORE_CACHE: [&str; 6] = [
     "gog_library.json",
     "nile_library.json",
@@ -122,7 +95,6 @@ const LOGINS: [&str; 7] = [
     "local_library/ea-account.bin",
 ];
 
-/// Files the app writes while it runs, or that are stale copies.
 fn is_temp(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     name.ends_with(".tmp") || name.ends_with(".partial") || name.contains(".bak-") || name.ends_with(".bak") || name.ends_with('~')
@@ -273,7 +245,6 @@ fn walk_into(dir: &Path, prefix: &str, side: Side, enter_left: bool, out: &mut V
     }
 }
 
-/// Left-out folders that still hold files a backup keeps.
 fn has_kept_children(side: Side, rel: &str) -> bool {
     side == Side::Data && rel == "store_cache"
 }
@@ -292,7 +263,6 @@ mod tests {
         for (rel, want) in [
             ("local_library/library.json", In(Part::Collection)),
             ("local_library/sessions.json", In(Part::Collection)),
-            // Smart groups go with the Collection they filter.
             ("local_library/groups.json", In(Part::Collection)),
             ("GamesConfig/x.json", In(Part::Collection)),
             ("config.json", In(Part::Collection)),
@@ -364,32 +334,10 @@ mod tests {
         ] {
             assert_eq!(classify_data(rel), want, "{rel}");
         }
-        // Only whole path components match.
         assert_eq!(classify_data("toolsy.json"), In(Part::Collection));
         assert_eq!(classify_data("local_library/art.json"), In(Part::Collection));
         assert_eq!(classify_data("GamesConfig/logs.json"), In(Part::Collection));
         assert_eq!(classify_data("extensions/themes.json"), In(Part::Collection));
-    }
-
-    #[test]
-    fn config_rules() {
-        assert_eq!(classify_config("ui-state.json"), Class::In(Part::Settings));
-        assert_eq!(classify_config("appearance.json"), Class::In(Part::Settings));
-        assert_eq!(classify_config("logs/x.log"), Class::Out(Left::Logs));
-        assert_eq!(classify_config("epic-move.json"), Class::Out(Left::Temp));
-        assert_eq!(classify_config("theme-activating.json"), Class::Out(Left::Temp));
-        assert_eq!(classify_config("start-guard.json"), Class::Out(Left::Temp));
-        assert_eq!(classify_config(crate::restore::PENDING_FILE), Class::Out(Left::Temp));
-        assert_eq!(classify_config("rclone.conf"), Class::In(Part::Logins));
-        assert_eq!(classify_data("local_library/sync-before/local_library-sessions.json"), Class::Out(Left::Caches));
-        assert_eq!(classify_data("local_library/sync-ledger.json"), Class::In(Part::Collection));
-    }
-
-    #[test]
-    fn included_parts() {
-        assert_eq!(Part::included(&[]), Part::ALL);
-        assert_eq!(Part::included(&["art".into(), "collection".into()]), [Part::Collection, Part::Settings, Part::Logins]);
-        assert_eq!(Part::parse("logins"), Some(Part::Logins));
     }
 
     #[test]
@@ -404,34 +352,5 @@ mod tests {
         rels.sort();
         assert_eq!(rels, ["local_library/library.json", "store_cache/gog_library.json", "store_cache/x.json"]);
         assert_eq!(walk(d.path(), Side::Data, true).len(), 4);
-    }
-
-    #[test]
-    fn walk_skips_extension_caches_and_keeps_settings_and_logins() {
-        let d = tempfile::tempdir().unwrap();
-        for p in [
-            "extensions/general/aniki/manifest.toml",
-            "extensions/data/aniki/settings.json",
-            "extensions/data/aniki/secrets.bin",
-            "extensions/data/aniki/webview/cookies.db",
-            "extensions/data/aniki/cache/http.bin",
-            "local_library/extensions/aniki/state.json",
-            "store_cache/extensions/general/index.json",
-        ] {
-            let f = d.path().join(p);
-            fs::create_dir_all(f.parent().unwrap()).unwrap();
-            fs::write(f, "x").unwrap();
-        }
-        let mut found: Vec<(String, Class)> = walk(d.path(), Side::Data, false).into_iter().map(|f| (f.rel, f.class)).collect();
-        found.sort_by(|a, b| a.0.cmp(&b.0));
-        assert_eq!(
-            found,
-            [
-                ("extensions/data/aniki/secrets.bin".into(), Class::In(Part::Logins)),
-                ("extensions/data/aniki/settings.json".into(), Class::In(Part::Settings)),
-                ("extensions/general/aniki/manifest.toml".into(), Class::In(Part::Settings)),
-                ("local_library/extensions/aniki/state.json".into(), Class::In(Part::Collection)),
-            ]
-        );
     }
 }

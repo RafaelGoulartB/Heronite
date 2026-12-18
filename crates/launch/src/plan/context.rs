@@ -58,20 +58,20 @@ impl PlanContext {
 /// Per-launch inputs from the caller.
 #[derive(Debug, Clone, Default)]
 pub struct LaunchOptions {
-    /// Extra arguments after the game's configured `launcherArgs`. For
-    /// emulators the first one may name the ROM to run.
+    /// Extra arguments after the game's configured `launcherArgs`.
     pub extra_args: Vec<String>,
     /// legendary `--skip-version-check`.
     pub skip_version_check: bool,
-    /// legendary `--offline` for this launch only, whatever `offlineMode`
-    /// says: no Epic sign-in and no update check.
+    /// legendary `--offline` for this launch only, whatever `offlineMode` says: no Epic sign-in and
+    /// no update check.
     pub offline: bool,
     /// legendary `--override-exe` for an alternative executable.
     pub alt_exe: Option<String>,
-    /// Emulators: arguments that boot into a save state, put before the rest
-    /// of argv.
+    /// Emulators: arguments that boot into a save state, put before the rest of argv.
     pub state_args: Vec<String>,
-    /// Emulators: the state boots the game by itself, so the ROM argument is
-    /// dropped from argv.
+    /// Emulators: the state boots the game by itself, so the ROM argument is dropped from argv.
     pub state_replaces_image: bool,
+    /// A store client's game: what it sets for itself of how its client starts, instead of what its
+    /// file says (a settings panel shows the launch before it saves, see [`crate::client_game`]).
+    pub client_own: Option<crate::settings::JsonMap>,
 }

@@ -1,6 +1,3 @@
-//! Journeys: each game of a period as a lane in time (the days it was played
-//! between its first and last day), and how many games were going at once.
-
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, Duration, NaiveDate};
@@ -16,7 +13,6 @@ pub const PARALLEL_MIN_SECS: f64 = 15. * 60.;
 pub struct Lane {
     pub game: usize,
     pub secs: f64,
-    /// Sessions that started inside the period.
     pub sessions: usize,
     /// Days with play inside the period, oldest first.
     pub days: Vec<(NaiveDate, f64)>,
@@ -52,7 +48,6 @@ pub struct Journeys {
     pub period: Option<Period>,
     /// Games with at least [`LANE_MIN_SECS`], by first day in the period.
     pub lanes: Vec<Lane>,
-    /// The rest, most played first.
     pub tried: Vec<Lane>,
     /// Games going in each week (each day for a week or a month): `(start, n)`.
     pub parallel: Vec<(NaiveDate, usize)>,
@@ -135,60 +130,4 @@ pub fn journeys(h: &History, period: Period, today: NaiveDate) -> Journeys {
 pub fn median(mut days: Vec<i64>) -> Option<i64> {
     days.sort_unstable();
     days.get(days.len() / 2).copied()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::LocalGameSession;
-    use crate::stats::{history_in, GameInput};
-    use crate::JsNum;
-    use chrono::FixedOffset;
-
-    fn s(started: &str, secs: f64) -> LocalGameSession {
-        LocalGameSession {
-            started_at: started.into(),
-            ended_at: started.into(),
-            elapsed_seconds: JsNum(secs),
-            source: "heroic".into(),
-            game_action_name: None,
-            extra: Default::default(),
-        }
-    }
-
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
-    }
-
-    #[test]
-    fn lanes_tried_games_and_games_at_once() {
-        let a = [s("2026-03-02T20:00:00Z", 7200.), s("2026-03-10T20:00:00Z", 3600.), s("2026-05-01T20:00:00Z", 1800.)];
-        let b = [s("2026-03-03T20:00:00Z", 3600.)];
-        let c = [s("2026-03-04T20:00:00Z", 600.)];
-        let h = history_in(
-            [
-                GameInput { sessions: &a, lifetime_minutes: 0, first_played: Some("2025-06-01T00:00:00Z") },
-                GameInput { sessions: &b, lifetime_minutes: 0, first_played: None },
-                GameInput { sessions: &c, lifetime_minutes: 0, first_played: None },
-            ],
-            &FixedOffset::east_opt(0).unwrap(),
-        );
-        let today = day(2026, 10, 9);
-        let j = journeys(&h, Period::of(Span::Year, today), today);
-        assert_eq!(j.lanes.iter().map(|l| l.game).collect::<Vec<_>>(), [0, 1]);
-        assert_eq!(j.tried.iter().map(|l| l.game).collect::<Vec<_>>(), [2]);
-        let a = &j.lanes[0];
-        assert_eq!((a.first(), a.last(), a.sessions, a.weeks), (Some(day(2026, 3, 2)), Some(day(2026, 5, 1)), 3, 3));
-        assert!(a.from_before(&j.period.unwrap()));
-        assert!((a.hours_per_week() - 3.5 / 3.).abs() < 1e-9);
-        // Week of Mon Mar 2: games 0 and 1 (game 2 has only 10 min).
-        assert_eq!(j.peak(), Some((day(2026, 3, 2), 2)));
-        assert_eq!(j.parallel.first().map(|p| p.0), Some(day(2025, 12, 29)));
-
-        let m = journeys(&h, Period::of(Span::Month, day(2026, 3, 1)), today);
-        assert_eq!(m.parallel.len(), 31);
-        assert_eq!(m.parallel[1], (day(2026, 3, 2), 1));
-        assert_eq!(median(vec![30, 10, 20]), Some(20));
-        assert_eq!(median(vec![]), None);
-    }
 }

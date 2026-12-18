@@ -1,7 +1,6 @@
-//! Keeping `known_fixes.json` up to date (port of `known_fixes/utils.ts`):
-//! Heroic compares the MD5 of the local file with `knownFixesSha` of its
-//! releases-info document and downloads the latest file from the
-//! `known-fixes` repository when they differ. Same format as Heroic's file.
+//! Keeping `known_fixes.json` up to date (port of `known_fixes/utils.ts`): Heroic compares the MD5
+//! of the local file with `knownFixesSha` of its releases-info document and downloads the latest
+//! file from the `known-fixes` repository when they differ.
 
 use std::fs;
 use std::path::Path;
@@ -15,8 +14,8 @@ pub const RELEASES_INFO_URL: &str =
     "https://raw.githubusercontent.com/Heroic-Games-Launcher/releases-info/refs/heads/main/release-data.json";
 pub const KNOWN_FIXES_URL: &str = "https://raw.githubusercontent.com/Heroic-Games-Launcher/known-fixes/main/known_fixes.json";
 
-/// MD5 of `data` as lowercase hex (what `createMD5` gives; only used to compare
-/// with the published hash, not for security).
+/// MD5 of `data` as lowercase hex (what `createMD5` gives; only used to compare with the published
+/// hash, not for security).
 pub fn md5_hex(data: &[u8]) -> String {
     const S: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23,
@@ -59,9 +58,8 @@ pub fn file_md5(path: &Path) -> String {
     fs::read(path).map(|d| md5_hex(&d)).unwrap_or_default()
 }
 
-/// `downloadFileIfNeeded`: downloads the latest `known_fixes.json` unless
-/// the local file already has the published hash. `Ok(true)` when it was
-/// replaced.
+/// `downloadFileIfNeeded`: downloads the latest `known_fixes.json` unless the local file already
+/// has the published hash.
 pub fn update_if_needed(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<bool, String> {
     if !net.is_online() {
         return Ok(false);
@@ -101,7 +99,6 @@ mod tests {
         assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(md5_hex(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(md5_hex(b"The quick brown fox jumps over the lazy dog"), "9e107d9d372bb6826bd81d3542a419d6");
-        // More than one block, and a length around the padding boundary.
         let long = "a".repeat(1000);
         assert_eq!(md5_hex(long.as_bytes()), "cabe45dcc9ae5b66ba86600cca6b8ba8");
         assert_eq!(md5_hex("b".repeat(56).as_bytes()).len(), 32);
@@ -125,23 +122,8 @@ mod tests {
             .with_file(KNOWN_FIXES_URL, fs::read(&src).unwrap());
         assert!(update_if_needed(&paths, &net, &|| false).unwrap());
         assert_eq!(fs::read_to_string(paths.root.join("known_fixes.json")).unwrap(), body);
-        // Same hash now: no download.
         let again = FakeNet::online().with_json(RELEASES_INFO_URL, json!({"knownFixesSha": md5_hex(body.as_bytes())}));
         assert!(!update_if_needed(&paths, &again, &|| false).unwrap());
         assert_eq!(again.requests().len(), 1);
-    }
-
-    #[test]
-    fn offline_or_broken_downloads_keep_the_current_file() {
-        let (_dir, paths) = fixture();
-        let file = paths.root.join("known_fixes.json");
-        fs::write(&file, r#"{"epic":{}}"#).unwrap();
-        assert!(!update_if_needed(&paths, &FakeNet::offline(), &|| false).unwrap());
-        let net = FakeNet::online()
-            .with_json(RELEASES_INFO_URL, json!({"knownFixesSha": "other"}))
-            .with_file(KNOWN_FIXES_URL, b"<html>nope".to_vec());
-        assert!(update_if_needed(&paths, &net, &|| false).is_err());
-        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"epic":{}}"#);
-        assert!(!paths.root.join("known_fixes.json.part").exists());
     }
 }

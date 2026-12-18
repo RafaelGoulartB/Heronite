@@ -1,16 +1,12 @@
-//! What the dialog asks and saves, and the rules of its picks and locks.
-//! The sources are asked off the UI thread; Apply saves the preview on
-//! screen with the picks, pins, unlinks and locks (`apply_preview`), or only
-//! the links taken away, the fields emptied and the locks when no source
-//! answered (`unlink_sources`, `clear_fields`, `set_field_locks`).
-
 use heronite_data::settings::METADATA_FIELDS;
 use heronite_metadata::{MetadataApplyArgs, MetadataPreview, SourceAnswer};
 use indexmap::IndexMap;
 
 use gpui_kit::*;
 
-use super::{format_value, Busy, MetadataDialog, CLEAR, KEEP};
+use heronite_i18n::tr;
+
+use super::{format_value, Busy, MetadataDialog, CLEAR, KEEP, STORE_SOURCE};
 use crate::dialogs::metadata_update::words;
 use crate::dialogs::DialogEvent;
 
@@ -167,7 +163,7 @@ impl MetadataDialog {
     /// The sources "Everything from…" offers: those that found the game.
     pub(super) fn everything_sources(&self) -> Vec<(String, String)> {
         let Some(p) = &self.preview else { return Vec::new() };
-        p.candidates.iter().map(|c| (c.source.clone(), words::source_name(&self.service, &c.source))).collect()
+        p.candidates.iter().map(|c| (c.source.clone(), self.source_name(&c.source))).collect()
     }
 
     /// Picks `source` for every field it has (locked fields stay).
@@ -216,6 +212,16 @@ impl MetadataDialog {
         self.run_preview(cx);
     }
 
+    /// A source's name as the dialog shows it. "Store" is the game's own entry in the library of
+    /// the store it comes from, named after that store ("Store (Epic)", #606), so it does not
+    /// read as another game's store.
+    pub(super) fn source_name(&self, id: &str) -> String {
+        if id == STORE_SOURCE {
+            return tr!("Store ({store})", store = self.game.source_label);
+        }
+        words::source_name(&self.service, id)
+    }
+
     /// Whether `source`'s match is pinned (here or in the record).
     pub(super) fn pinned(&self, source: &str) -> bool {
         match self.pins.get(source) {
@@ -228,12 +234,10 @@ impl MetadataDialog {
         }
     }
 
-    /// The preview holds something a source found.
     fn has_fetch(&self) -> bool {
         self.preview.as_ref().is_some_and(|p| !p.offline && !p.candidates.is_empty())
     }
 
-    /// The fields emptied on Apply.
     fn cleared_fields(&self) -> Vec<String> {
         self.visible_fields().into_iter().filter(|f| self.cleared(f)).map(str::to_owned).collect()
     }

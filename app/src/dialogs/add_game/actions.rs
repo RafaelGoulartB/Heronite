@@ -1,5 +1,3 @@
-//! Saving, removing and running an installer.
-
 use std::path::Path;
 
 use futures::channel::oneshot;
@@ -216,8 +214,6 @@ impl AddGameDialog {
     }
 }
 
-/// Adding a game also creates its shortcuts when Heroic's settings ask for
-/// them (`addDesktopShortcuts`, `addStartMenuShortcuts`, `addSteamShortcuts`).
 fn after_added(paths: &heronite_data::DataPaths, spec: &SideloadSpec) {
     let outcome = crate::system::shortcuts::on_game_added(paths, "sideload", &spec.app_name);
     for m in outcome.messages {

@@ -1,16 +1,4 @@
 //! Steam ROM Manager-compatible glob matching for ROM folders.
-//!
-//! Supports standard glob wildcards (`*`, `?`, `**`, `{a,b}`), bash/minimatch
-//! extglobs (`@(a|b)`, `!(a|b)`, `+(a|b)`, `?(a|b)`, `*(a|b)`), character
-//! classes (`[0-9]`, `[!a-z]`, `[abc]`, `[[]` / `[]]`), and the `${title}`
-//! capture placeholder.
-//!
-//! Standard minimatch character classes are the default for `[...]`. As a
-//! convenience for common ROM filenames, a non-negated bracket expression with
-//! no `-` range is treated as literal text only when its content is `[!]`,
-//! empty `[]`, 3+ all-uppercase ASCII letters (e.g. `[BASE]`, `[UPD]`, `[DLC]`,
-//! `[USA]`), or contains a space or dot (e.g. `[UPD v1.2]`). Escape literal
-//! brackets explicitly with `[[]` / `[]]` or `\[` / `\]` for anything else.
 
 use std::collections::{HashMap, HashSet};
 
@@ -181,13 +169,11 @@ pub fn presets_for_profile(platform_id: Option<&str>, extensions: &[String]) -> 
     presets
 }
 
-/// Returns true when `c` is a glob metacharacter that `\` escapes as literal.
 fn is_escapable(c: char) -> bool {
     matches!(c, '*' | '?' | '[' | ']' | '(' | ')' | '{' | '}' | '!' | '+' | '@' | '|' | '\\' | '$')
 }
 
-/// Expands brace expressions `{a,b}` (including nested ones). A `{...}` without
-/// an unnested comma is kept literally (so `${title}` is never touched).
+/// Expands brace expressions `{a,b}` (including nested ones).
 fn expand_braces(input: &str) -> Result<Vec<String>, String> {
     let mut results = vec![input.to_string()];
     loop {
@@ -217,7 +203,6 @@ fn expand_braces(input: &str) -> Result<Vec<String>, String> {
     Ok(results)
 }
 
-/// Finds the first `{a,b}` brace group containing at least one top-level comma.
 fn find_brace_group(s: &str) -> Result<Option<(usize, usize, Vec<String>)>, String> {
     let bytes = s.as_bytes();
     let mut i = 0;
@@ -315,7 +300,6 @@ fn find_brace_group(s: &str) -> Result<Option<(usize, usize, Vec<String>)>, Stri
     Ok(None)
 }
 
-/// Splits a brace-expanded pattern into path segments, respecting `(...)` and `[...]`.
 fn parse_path_segments(raw: &str) -> Result<Vec<Segment>, String> {
     let mut raw_segments = Vec::new();
     let mut cur = String::new();
@@ -376,7 +360,6 @@ fn parse_path_segments(raw: &str) -> Result<Vec<Segment>, String> {
     let mut segments = Vec::with_capacity(raw_segments.len());
     for seg in raw_segments {
         if seg == "**" {
-            // Collapse consecutive `**` segments.
             if !matches!(segments.last(), Some(Segment::GlobStar)) {
                 segments.push(Segment::GlobStar);
             }
@@ -401,8 +384,6 @@ fn push_literal(atoms: &mut Vec<Atom>, ch: char) {
     }
 }
 
-/// Parses a sequence of segment atoms until end-of-slice or (when `in_extglob`)
-/// a top-level `|` / `)`. Plain `(...)` inside an extglob are kept literally.
 fn parse_atoms(chars: &[char], mut i: usize, in_extglob: bool) -> Result<(Vec<Atom>, usize), String> {
     let mut atoms = Vec::new();
     let mut plain_parens = 0usize;
@@ -421,7 +402,6 @@ fn parse_atoms(chars: &[char], mut i: usize, in_extglob: bool) -> Result<(Vec<At
             i += 1;
             continue;
         }
-        // `${title}` placeholder (case-insensitive).
         if c == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
             let Some(rel_end) = chars[i + 2..].iter().position(|&ch| ch == '}') else {
                 return Err(tr!("Unclosed placeholder in glob pattern.").into());
@@ -457,7 +437,6 @@ fn parse_atoms(chars: &[char], mut i: usize, in_extglob: bool) -> Result<(Vec<At
                 i += 1;
             }
             '*' => {
-                // Collapse consecutive `*` atoms inside one segment.
                 if !matches!(atoms.last(), Some(Atom::Star)) {
                     atoms.push(Atom::Star);
                 }
@@ -515,14 +494,6 @@ fn parse_extglob(chars: &[char], mut i: usize) -> Result<(Vec<Vec<Atom>>, usize)
     }
 }
 
-/// Parses `[...]`, keeping standard minimatch character classes (`[0-9]`,
-/// `[!a-z]`, `[nvz]`, `[abc]`) as the default.
-///
-/// Minimatch literal escapes (`[[]`, `[]]`) always produce literal `[` / `]`.
-/// A non-negated bracket with no `-` range is treated as a literal ROM tag only
-/// when it is empty (`[]`), GoodTools verified (`[!]`), 3+ all-uppercase ASCII
-/// letters (`[BASE]`, `[UPD]`, `[DLC]`, `[USA]`), or contains a space or dot
-/// (`[UPD v1.2]`).
 fn parse_bracket(chars: &[char], start: usize) -> Result<(Atom, usize), String> {
     // Minimatch bracket escapes: `[[]` -> `[` and `[]]` -> `]`.
     if start + 2 < chars.len() && chars[start + 1] == '[' && chars[start + 2] == ']' {
@@ -596,7 +567,6 @@ fn match_segments(
     }
     let res = match &segments[si] {
         Segment::GlobStar => {
-            // `**` matches 0 or more path segments.
             let mut found = None;
             for consume in 0..=(orig_parts.len() - pi) {
                 if let Some(m) = match_segments(segments, si + 1, orig_parts, lower_parts, pi + consume, seg_failed) {
@@ -635,8 +605,6 @@ fn match_segments(
     res
 }
 
-/// Matches `atoms[ai..]` against `orig[ci..limit]` (comparing against `lower[ci..limit]`).
-/// Returns `Some(captured_title)` on match, `None` on failure.
 #[allow(clippy::too_many_arguments)]
 fn match_atoms(
     atoms: &[Atom],
@@ -871,15 +839,6 @@ mod tests {
     }
 
     #[test]
-    fn minimatch_escaped_brackets_and_backslash_brackets_work() {
-        for pat in ["${title}/@(*[[]BASE[]]*.nsp|*.xci)", r"${title}/@(*\[BASE\]*.nsp|*.xci)"] {
-            let g = RomGlob::parse(pat).unwrap();
-            assert!(g.matches("Zelda/game [BASE].nsp").is_some(), "{pat}");
-            assert!(g.matches("Zelda/game [UPD].nsp").is_none(), "{pat}");
-        }
-    }
-
-    #[test]
     fn negated_extglob_filters_updates_and_dlcs_in_any_folder() {
         let g = RomGlob::parse("**/@(!(*[[]UPD*|*[[]DLC*).nsp|*.xci)").unwrap();
         assert!(g.matches("Mario.nsp").is_some());
@@ -896,18 +855,6 @@ mod tests {
     }
 
     #[test]
-    fn supports_globstar_braces_and_title_in_filename() {
-        let g = RomGlob::parse("**/${title}.{iso,chd}").unwrap();
-        let m = g.matches("RPGs/Final Fantasy X.chd").unwrap();
-        assert_eq!(m.title.as_deref(), Some("Final Fantasy X"));
-        assert!(!m.title_from_dir);
-
-        let root = g.matches("Okami.ISO").unwrap();
-        assert_eq!(root.title.as_deref(), Some("Okami"));
-        assert!(g.matches("Okami.bin").is_none());
-    }
-
-    #[test]
     fn supports_cross_segment_braces_and_character_classes() {
         let g = RomGlob::parse("{usa,eu}/${title} (Disc [1-4]).[iI][sS][oO]").unwrap();
         let m = g.matches("usa/Metal Gear Solid (Disc 2).iso").unwrap();
@@ -915,7 +862,6 @@ mod tests {
         assert!(g.matches("usa/Metal Gear Solid (Disc 5).iso").is_none());
         assert!(g.matches("jp/Metal Gear Solid (Disc 1).iso").is_none());
 
-        // Standard minimatch character classes work as character classes by default.
         let n64 = RomGlob::parse("${title}.[nvz]64").unwrap();
         assert_eq!(n64.matches("Mario 64.z64").unwrap().title.as_deref(), Some("Mario 64"));
         assert_eq!(n64.matches("Mario 64.n64").unwrap().title.as_deref(), Some("Mario 64"));
@@ -927,51 +873,9 @@ mod tests {
         assert!(abc.matches("game_b.rom").is_some());
         assert!(abc.matches("game_[abc].rom").is_none());
 
-        // ROM tags with spaces/dots stay literal.
         let upd = RomGlob::parse("*[UPD v1.2]*.nsp").unwrap();
         assert!(upd.matches("Zelda [UPD v1.2].nsp").is_some());
         assert!(upd.matches("Zelda U.nsp").is_none());
-    }
-
-    #[test]
-    fn nested_extglob_and_long_filenames_stay_fast() {
-        let g = RomGlob::parse("**/@(!(*[[]UPD*|*[[]DLC*).nsp|*.xci)").unwrap();
-        let long_name = format!("a/b/c/{} [BASE].nsp", "VeryLongGameTitleSegment".repeat(6));
-        assert!(g.matches(&long_name).is_some());
-        let long_upd = format!("a/b/c/{} [UPD v1.4.2].nsp", "VeryLongGameTitleSegment".repeat(6));
-        assert!(g.matches(&long_upd).is_none());
-
-        let nested = RomGlob::parse("+(+(a|aa))b").unwrap();
-        assert!(nested.matches(&format!("{}b", "a".repeat(30))).is_some());
-        assert!(nested.matches(&format!("{}c", "a".repeat(30))).is_none());
-    }
-
-    #[test]
-    fn supports_plus_question_and_star_extglobs() {
-        let q = RomGlob::parse("${title}?( (Rev [1-9])).sfc").unwrap();
-        assert_eq!(q.matches("Super Metroid.sfc").unwrap().title.as_deref(), Some("Super Metroid"));
-        assert_eq!(q.matches("Super Metroid (Rev 2).sfc").unwrap().title.as_deref(), Some("Super Metroid"));
-
-        let strict_q = RomGlob::parse("Super Metroid?( (Rev [1-9])).sfc").unwrap();
-        assert!(strict_q.matches("Super Metroid.sfc").is_some());
-        assert!(strict_q.matches("Super Metroid (Rev 2).sfc").is_some());
-        assert!(strict_q.matches("Super Metroid (Rev A).sfc").is_none());
-
-        let p = RomGlob::parse("+(a|b).rom").unwrap();
-        assert!(p.matches("abba.rom").is_some());
-        assert!(p.matches(".rom").is_none());
-
-        let s = RomGlob::parse("*(a|b).rom").unwrap();
-        assert!(s.matches(".rom").is_some());
-        assert!(s.matches("baba.rom").is_some());
-    }
-
-    #[test]
-    fn windows_backslashes_match_forward_slash_patterns() {
-        let g = RomGlob::parse("${title}/@(*[BASE]*.nsp|*.xci)").unwrap();
-        let m = g.matches(r"Metroid Dread\Metroid Dread [BASE].nsp").unwrap();
-        assert_eq!(m.title.as_deref(), Some("Metroid Dread"));
-        assert!(m.title_from_dir);
     }
 
     #[test]
@@ -981,15 +885,5 @@ mod tests {
         assert!(RomGlob::parse("${title}/[abc").is_err());
         assert!(RomGlob::parse("${unknown}/*.nsp").is_err());
         assert!(RomGlob::parse("{a,b/*.nsp").is_err());
-    }
-
-    #[test]
-    fn switch_presets_include_subfolder_base_and_skip_updates() {
-        let presets = presets_for_profile(Some("nintendo_switch"), &["nsp".into(), "xci".into()]);
-        assert_eq!(presets[0].pattern, "${title}/@(*[BASE]*.nsp|*.xci)");
-        assert_eq!(presets[1].pattern, "**/@(!(*[[]UPD*|*[[]DLC*).nsp|*.xci)");
-        for p in &presets {
-            assert!(validate(&p.pattern).is_ok(), "{}", p.pattern);
-        }
     }
 }

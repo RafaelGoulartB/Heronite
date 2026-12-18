@@ -1,11 +1,3 @@
-//! The focused game's journal (`heronite_data::journal`): state, loading and
-//! the edits. The Journal view (`render`) replaces the Timeline in the focus
-//! panel when picked; the Timeline shows each day's count of notes.
-//!
-//! A note is written in place: its paragraph turns into a borderless text
-//! area. Enter (or leaving it) saves, Shift + Enter breaks the line, Esc
-//! puts the text back.
-
 mod render;
 
 use std::sync::Arc;
@@ -20,14 +12,12 @@ use heronite_i18n::tr;
 
 use super::{CollectionView, ToastAction};
 
-/// Days listed before "Show more".
 const DAYS: usize = 8;
 
 /// What the open text area writes.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Target {
     Entry(String),
-    /// A new note about this moment (unix ms).
     New(i64),
     LeftOff,
 }
@@ -50,8 +40,6 @@ pub(super) struct JournalUi {
     pub query: String,
     pub only_notes: bool,
     pub days_shown: usize,
-    /// The days last built and the timeline and journal they came from
-    /// (both are replaced, never changed in place).
     days: Option<(Arc<Vec<TimelineDay>>, Arc<GameJournal>, Arc<Vec<JournalDay>>)>,
     /// `HERONITE_DEBUG_JOURNAL_EDIT` not applied yet.
     debug_edit: Option<Option<String>>,

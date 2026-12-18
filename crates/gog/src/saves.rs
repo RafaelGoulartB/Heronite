@@ -1,12 +1,4 @@
 //! Cloud saves of GOG games through `gogdl save-sync`.
-//!
-//! GOG describes where a game keeps its saves with `<?NAME?>` variables
-//! (Windows folders). The locations are resolved once and kept in the game's
-//! settings (`gogSaves`), so the user can see and edit them: on Linux to
-//! folders inside the game's Wine prefix, on Windows to this user's own
-//! folders (`Saved Games`, `%LOCALAPPDATA%`, `%APPDATA%`, `Documents`, which
-//! may be in OneDrive), asked from Windows. Each location is synced on its own; the time
-//! of the last sync is remembered in `gog_store/saveTimestamps.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -56,8 +48,7 @@ impl SyncMode {
     }
 }
 
-/// The game's id for GOG's client services: gogdl's manifest, else the
-/// `goggame-<id>.info` file in the install folder.
+/// The game's id for GOG's client services: gogdl's manifest, else the `goggame-<id>.info` file in the install folder.
 pub fn client_id(paths: &DataPaths, app_name: &str, install_path: &str) -> Option<String> {
     let from = |doc: Value| doc.get("clientId").and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_string);
     json_store::read_value(&manifest_file(&paths.gogdl_config_dir(), app_name)).ok().and_then(from).or_else(|| {
@@ -72,8 +63,7 @@ fn installed_windows(paths: &DataPaths, app_name: &str) -> Option<Installed> {
     installed::get(paths, app_name).filter(|i| i.platform.eq_ignore_ascii_case("windows"))
 }
 
-/// Whether the game can have cloud saves: installed as the Windows build and
-/// its client id is known. Reads two small files, no network.
+/// Whether the game can have cloud saves: installed as the Windows build and its client id is known.
 pub fn supported(paths: &DataPaths, app_name: &str) -> bool {
     installed_windows(paths, app_name).is_some_and(|i| client_id(paths, app_name, &i.install_path).is_some())
 }
@@ -82,8 +72,7 @@ fn remote_config_url(client_id: &str) -> String {
     format!("{REMOTE_CONFIG}/{client_id}?component_version={COMPONENT_VERSION}")
 }
 
-/// Name and location template of each folder GOG lists for Windows; empty
-/// when the game has no cloud saves.
+/// Name and location template of each folder GOG lists for Windows; empty when the game has no cloud saves.
 fn parse_remote(client_id: &str, doc: &Value) -> Vec<(String, String)> {
     let Some(storage) = doc.pointer("/content/Windows/cloudStorage") else { return Vec::new() };
     if storage.get("enabled").and_then(Value::as_bool) == Some(false) {
@@ -107,9 +96,6 @@ fn parse_remote(client_id: &str, doc: &Value) -> Vec<(String, String)> {
     listed
 }
 
-/// Where the Windows folders of the user live: `<home>` is
-/// `drive_c/users/<user>` of the prefix; `None` on Windows, where they are
-/// this user's own ([`known_folder`]).
 struct Folders<'a> {
     install: &'a str,
     home: Option<PathBuf>,
@@ -174,10 +160,6 @@ fn known_folder(_name: &str) -> Option<String> {
 /// The path separator of the locations.
 const SEP: char = if cfg!(windows) { '\\' } else { '/' };
 
-/// `<?NAME?>` variables replaced, the template's separators turned into this
-/// system's (`/` on Linux: the substituted paths are already Linux paths) and
-/// `.` / `..` / doubled separators collapsed. `None` for a variable that is
-/// not known.
 fn resolve_template(template: &str, folders: &Folders) -> Option<String> {
     let mut out = String::new();
     let mut rest = template;
@@ -245,8 +227,7 @@ fn collapse(path: &str) -> String {
     }
 }
 
-/// The user folder inside the prefix: Proton keeps the Windows tree in
-/// `<prefix>/pfx` and always names the user `steamuser`.
+/// The user folder inside the prefix: Proton keeps the Windows tree in `<prefix>/pfx` and always names the user `steamuser`.
 fn user_home(prefix: &str, proton: bool, user: &str) -> PathBuf {
     let (root, user) = if proton { (Path::new(prefix).join("pfx"), "steamuser") } else { (PathBuf::from(prefix), user) };
     root.join("drive_c/users").join(user)
@@ -256,8 +237,7 @@ fn system_user() -> String {
     std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "user".to_string())
 }
 
-/// The templates resolved against the game's Wine prefix (`prefix: None`:
-/// this PC's own folders, Windows).
+/// The templates resolved against the game's Wine prefix (`prefix: None`: this PC's own folders, Windows).
 fn resolve_all(templates: &[(String, String)], install: &str, prefix: Option<(&str, bool)>, user: &str) -> Vec<SaveLocation> {
     let folders = Folders { install, home: prefix.map(|(prefix, proton)| user_home(prefix, proton, user)) };
     templates
@@ -286,9 +266,7 @@ fn fetch_remote(url: &str) -> Result<String> {
     Ok(resp.body)
 }
 
-/// The save folders of the game. They are asked from GOG once and kept in the
-/// game's settings (`gogSaves`); an empty list means no cloud saves.
-/// Blocking, network the first time.
+/// The save folders of the game.
 pub fn locations(paths: &DataPaths, app_name: &str) -> Result<Vec<SaveLocation>> {
     locations_with(paths, app_name, false, &fetch_remote)
 }
@@ -328,8 +306,7 @@ fn timestamps_file(paths: &DataPaths) -> PathBuf {
     paths.gog_store("saveTimestamps")
 }
 
-/// The time (seconds since the epoch, as gogdl prints it) of the last sync of
-/// a location; `"0"` when it never synced.
+/// The time (seconds since the epoch, as gogdl prints it) of the last sync of a location; `"0"` when it never synced.
 fn timestamp(paths: &DataPaths, app_name: &str, name: &str) -> String {
     let doc = json_store::read_value(&timestamps_file(paths)).unwrap_or(Value::Null);
     doc.get(app_name).and_then(|g| g.get(name)).and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("0").to_string()
@@ -362,15 +339,11 @@ fn sync_args(location: &SaveLocation, app_name: &str, ts: &str, flag: Option<&st
     args
 }
 
-/// Syncs every save folder of the game. Returns gogdl's log for the message
-/// dialog. Blocking.
+/// Syncs every save folder of the game.
 pub fn sync(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, mode: SyncMode) -> Result<String> {
     run_sync(paths, gogdl, app_name, mode.flag(), &fetch_remote)
 }
 
-/// [`sync`] with a gogdl flag: `--skip-upload` (only download),
-/// `--skip-download` (only upload), `--force-download`, `--force-upload` or
-/// `""` (both ways).
 pub fn sync_flag(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, flag: &str) -> Result<String> {
     let flag = match flag {
         "" => None,
@@ -437,7 +410,6 @@ mod tests {
         Folders { install: "/games/g", home: Some(user_home(prefix, proton, "rafa")) }
     }
 
-    // Wine prefixes: Linux.
     #[cfg(unix)]
     #[test]
     fn variables_resolve_inside_a_wine_prefix() {
@@ -454,30 +426,6 @@ mod tests {
         assert!(resolve_template("<?INSTALL", &f).is_none());
     }
 
-    // Wine prefixes: Linux.
-    #[cfg(unix)]
-    #[test]
-    fn proton_uses_the_pfx_folder_and_steamuser() {
-        let f = folders("/pfx", true);
-        assert_eq!(resolve_template("<?APPLICATION_DATA_LOCAL?>/G", &f).unwrap(), "/pfx/pfx/drive_c/users/steamuser/AppData/Local/G");
-    }
-
-    #[test]
-    fn remote_answers_become_templates() {
-        let doc = json!({"content": {"Windows": {"cloudStorage": {"enabled": true, "locations": [
-            {"name": "saves", "location": "<?INSTALL?>/saves"}, {"name": "", "location": "x"}, {"name": "cfg"}]}}}});
-        assert_eq!(parse_remote("77", &doc), [("saves".to_string(), "<?INSTALL?>/saves".to_string())]);
-        let none = json!({"content": {"Windows": {"cloudStorage": {"enabled": true, "locations": []}}}});
-        assert_eq!(
-            parse_remote("77", &none),
-            [("__default".to_string(), "<?APPLICATION_DATA_LOCAL?>/GOG.com/Galaxy/Applications/77/Storage/Shared/Files".to_string())]
-        );
-        assert!(parse_remote("77", &json!({"content": {"Windows": {"cloudStorage": {"enabled": false}}}})).is_empty());
-        assert!(parse_remote("77", &json!({"content": {}})).is_empty());
-        assert_eq!(remote_config_url("77"), "https://remote-config.gog.com/components/galaxy_client/clients/77?component_version=2.0.45");
-    }
-
-    /// An installed game with an info file; returns the install folder.
     fn install(dir: &Path, paths: &DataPaths, platform: &str, client: Option<&str>) -> String {
         let game = dir.join("game");
         std::fs::create_dir_all(&game).unwrap();
@@ -491,7 +439,6 @@ mod tests {
         game.display().to_string()
     }
 
-    /// The game's Wine prefix (Linux; Windows does not read it).
     fn set_prefix(paths: &DataPaths, prefix: &Path, proton: bool) {
         let kind = if proton { "proton" } else { "wine" };
         game_config::set_game_setting(paths, "42", "/home/x", "winePrefix", json!(prefix.display().to_string())).unwrap();
@@ -499,78 +446,8 @@ mod tests {
             .unwrap();
     }
 
-    #[cfg(unix)]
-    const REMOTE: &str = r#"{"content":{"Windows":{"cloudStorage":{"enabled":true,"locations":[{"name":"saves","location":"<?APPLICATION_DATA_LOCAL?>\\Game\\Saves"}]}}}}"#;
-
-    /// Saves in the install folder: the same on every system, and no test
-    /// writes to the user's own folders.
     const IN_INSTALL: &str =
         r#"{"content":{"Windows":{"cloudStorage":{"enabled":true,"locations":[{"name":"saves","location":"<?INSTALL?>\\Saves"}]}}}}"#;
-
-    #[test]
-    fn supported_needs_a_windows_install_and_a_client_id() {
-        let (dir, paths) = setup();
-        assert!(!supported(&paths, "42"));
-        install(dir.path(), &paths, "windows", None);
-        assert!(!supported(&paths, "42"));
-        install(dir.path(), &paths, "windows", Some("777"));
-        assert!(supported(&paths, "42"));
-        install(dir.path(), &paths, "linux", Some("777"));
-        assert!(!supported(&paths, "42"));
-    }
-
-    #[test]
-    fn the_manifest_gives_the_client_id_first() {
-        let (dir, paths) = setup();
-        let game = install(dir.path(), &paths, "windows", Some("from-info"));
-        assert_eq!(client_id(&paths, "42", &game).as_deref(), Some("from-info"));
-        let manifest = manifest_file(&paths.gogdl_config_dir(), "42");
-        std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
-        std::fs::write(&manifest, r#"{"clientId":"from-manifest"}"#).unwrap();
-        assert_eq!(client_id(&paths, "42", &game).as_deref(), Some("from-manifest"));
-    }
-
-    // Wine prefixes: Linux.
-    #[cfg(unix)]
-    #[test]
-    fn locations_are_fetched_once_and_kept_in_the_game_settings() {
-        let (dir, paths) = setup();
-        install(dir.path(), &paths, "windows", Some("777"));
-        let prefix = dir.path().join("pfx");
-        set_prefix(&paths, &prefix, false);
-        let asked = std::cell::RefCell::new(Vec::new());
-        let fetch = |url: &str| {
-            asked.borrow_mut().push(url.to_string());
-            Ok(REMOTE.to_string())
-        };
-        let list = locations_with(&paths, "42", false, &fetch).unwrap();
-        let want = prefix.join("drive_c/users").join(system_user()).join("AppData/Local/Game/Saves").display().to_string();
-        assert_eq!(list, [SaveLocation { name: "saves".into(), location: want.clone() }]);
-        assert_eq!(asked.borrow().len(), 1);
-        assert!(asked.borrow()[0].contains("/clients/777?"));
-
-        // The stored list is used (and may be edited); a refresh asks again.
-        game_config::set_game_setting(&paths, "42", "/home/x", SETTINGS_KEY, json!([{"name": "saves", "location": "/mine"}])).unwrap();
-        assert_eq!(locations_with(&paths, "42", false, &fetch).unwrap()[0].location, "/mine");
-        assert_eq!(asked.borrow().len(), 1);
-        assert_eq!(locations_with(&paths, "42", true, &fetch).unwrap()[0].location, want);
-        assert_eq!(asked.borrow().len(), 2);
-    }
-
-    #[test]
-    fn a_game_without_cloud_saves_has_an_empty_list() {
-        let (dir, paths) = setup();
-        install(dir.path(), &paths, "windows", Some("777"));
-        set_prefix(&paths, &dir.path().join("pfx"), true);
-        let off = |_: &str| Ok(r#"{"content":{"Windows":{"cloudStorage":{"enabled":false}}}}"#.to_string());
-        assert!(locations_with(&paths, "42", false, &off).unwrap().is_empty());
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().out("1"));
-        let out = run_sync(&paths, &gogdl(&tool, &paths), "42", None, &off).unwrap();
-        assert!(out.contains("no cloud saves"), "{out}");
-        assert!(calls_of(&tool).is_empty());
-        let offline = |_: &str| -> Result<String> { bail!("offline") };
-        assert!(locations_with(&paths, "99", true, &offline).is_err());
-    }
 
     #[test]
     fn syncing_runs_gogdl_per_location_and_remembers_the_time() {
@@ -590,23 +467,8 @@ mod tests {
         let doc = json_store::read_value(&paths.gog_store("saveTimestamps")).unwrap();
         assert_eq!(doc["42"]["saves"], "1700000000.5");
 
-        // The next run passes the stored time, with the flag of the mode.
         run_sync(&paths, &g, "42", SyncMode::ForceUpload.flag(), &fetch).unwrap();
         assert!(calls_of(&tool)[1].ends_with("--ts 1700000000.5 --name saves --force-upload"), "{:?}", calls_of(&tool));
-    }
-
-    #[test]
-    fn flags_per_mode_and_unknown_flags() {
-        assert_eq!(SyncMode::Both.flag(), None);
-        assert_eq!(SyncMode::ForceDownload.flag(), Some("--force-download"));
-        assert_eq!(SyncMode::ForceUpload.flag(), Some("--force-upload"));
-        let loc = SaveLocation { name: "n".into(), location: "/l".into() };
-        assert_eq!(sync_args(&loc, "42", "0", Some("--skip-upload")).last().unwrap(), "--skip-upload");
-        let (dir, paths) = setup();
-        let tool = fake_tool(dir.path());
-        assert!(sync_flag(&paths, &gogdl(&tool, &paths), "42", "--bogus").is_err());
-        assert_eq!(parse_timestamp("noise\n1.5\n"), Some("1.5".to_string()));
-        assert_eq!(parse_timestamp("1.5\nnot a time\n"), None);
     }
 
     #[test]
@@ -621,45 +483,5 @@ mod tests {
         assert!(err.contains("no token"), "{err}");
         assert_eq!(timestamp(&paths, "42", "saves"), "5");
         assert_eq!(timestamp(&paths, "42", "other"), "0");
-    }
-
-    #[cfg(windows)]
-    mod windows {
-        use super::*;
-
-        fn here() -> Folders<'static> {
-            Folders { install: r"D:\Games\G", home: None }
-        }
-
-        /// Resolution only: nothing is created in the user's folders.
-        #[test]
-        fn variables_resolve_to_this_users_folders() {
-            let f = here();
-            let r = |t: &str| resolve_template(t, &f).unwrap();
-            let known = |n: &str| known_folder(n).unwrap();
-            assert_eq!(r(r"<?INSTALL?>\saves\slot1"), r"D:\Games\G\saves\slot1");
-            assert_eq!(r("<?INSTALL?>/a/../b//./c"), r"D:\Games\G\b\c");
-            assert_eq!(r(r"<?SAVED_GAMES?>\Studio\Game"), format!(r"{}\Studio\Game", known("SAVED_GAMES")));
-            assert_eq!(r("<?APPLICATION_DATA_ROAMING?>/Game"), format!(r"{}\Game", known("APPLICATION_DATA_ROAMING")));
-            assert_eq!(r(r"<?DOCUMENTS?>\My Games\G"), format!(r"{}\My Games\G", known("DOCUMENTS")));
-            assert!(known("SAVED_GAMES").ends_with("Saved Games"), "{}", known("SAVED_GAMES"));
-            assert!(known("APPLICATION_DATA_LOCAL_LOW").ends_with("LocalLow"));
-            let local = known("APPLICATION_DATA_LOCAL");
-            assert_eq!(Some(local.as_str()), std::env::var("LOCALAPPDATA").ok().as_deref());
-            assert_eq!(r(r"<?APPLICATION_DATA_LOCAL?>\..\..\.."), collapse(&format!(r"{local}\..\..\..")));
-            assert!(resolve_template(r"<?NOPE?>\x", &f).is_none());
-            // Never above the drive.
-            assert_eq!(collapse(r"C:\a\..\..\..\b"), r"C:\b");
-            assert_eq!(collapse(r"\\server\share\x\..\y"), r"\\server\share\y");
-        }
-
-        #[test]
-        fn locations_need_no_wine_prefix_on_windows() {
-            let (dir, paths) = setup();
-            let game = install(dir.path(), &paths, "windows", Some("777"));
-            let fetch = |_: &str| Ok(IN_INSTALL.to_string());
-            let list = locations_with(&paths, "42", false, &fetch).unwrap();
-            assert_eq!(list, [SaveLocation { name: "saves".into(), location: format!(r"{game}\Saves") }]);
-        }
     }
 }

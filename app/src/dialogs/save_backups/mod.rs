@@ -1,10 +1,3 @@
-//! The "Backups" tab of a game's settings: its Ludusavi backups in each
-//! backup folder, and restoring one into the game's prefix as it is now
-//! (`heronite_emulation::ludusavi::restore`), with an undo.
-//!
-//! Layout: this file holds the state and the background work, `render` the
-//! desktop view and `console` the console mode rows.
-
 mod console;
 mod render;
 
@@ -31,21 +24,17 @@ use super::ludusavi_backup::{describe, Outcome};
 use super::settings_panel::logic::{GameFacts, RunKind};
 use render::{groups, Group};
 
-/// A restore copies the whole backup; give big ones time.
 const RESTORE_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// What the tab knows once loaded.
 pub(crate) struct Loaded {
     tool: Tool,
     target: RestoreTarget,
-    /// One entry per backup folder, in the order of Settings → Saves.
     sources: Vec<GameBackups>,
-    /// The copy of what the last restore replaced.
     undo: Option<undo::UndoRecord>,
 }
 
 impl Loaded {
-    /// A backup by its key, with the folder it is in.
     fn find(&self, key: &BackupKey) -> Option<(&GameBackups, &BackupEntry)> {
         let src = self.sources.iter().find(|s| s.source.root == key.root)?;
         Some((src, src.backups.iter().find(|b| key.is(b))?))
@@ -65,8 +54,6 @@ impl Loaded {
 pub(crate) struct BackupKey {
     root: PathBuf,
     id: String,
-    /// Ludusavi can give two differential backups made in the same second
-    /// the same id.
     when: String,
 }
 
@@ -96,17 +83,14 @@ impl Preview {
 enum Load {
     Idle,
     Loading,
-    /// Ludusavi is not installed: the tab says how to get it.
     Missing,
     Failed(String),
     Ready(Box<Loaded>),
 }
 
-/// Where the restore is.
 enum Stage {
     List,
     Planning,
-    /// Preview: the user picks the files.
     Plan(Box<Preview>),
     Restoring,
     Done(RestoreOutcome),
@@ -116,33 +100,22 @@ pub struct SaveBackupsView {
     paths: DataPaths,
     game: LudusaviGame,
     run_kind: RunKind,
-    /// Not installed: backups can be listed, locked and taken, and restored
-    /// only while a prefix of the game is still on this PC.
     installed: bool,
     steam_app_id: Option<String>,
     install_dir: Option<PathBuf>,
     load: Load,
-    /// A folder picked for this game only (desktop "Other folder…").
     picked: Option<PathBuf>,
-    /// Index into `Loaded::sources`.
     source: usize,
     source_open: bool,
-    /// The backup picked (`None` or gone: the newest of the folder).
     backup: Option<BackupKey>,
     stage: Stage,
-    /// Background job besides the restore (backup, lock, undo).
     working: bool,
     notice: Option<(String, bool)>,
-    /// Desktop: the backup being named and its text field.
     renaming: Option<(BackupKey, Entity<InputState>, Subscription)>,
-    /// The backup asking "delete?".
     confirm_delete: Option<BackupKey>,
-    /// Console mode: the backup whose actions are listed.
     console_backup: Option<BackupKey>,
     console_list: crate::console::list::ListNav,
-    /// Console mode: the on-screen keyboard for the name.
     layer: crate::console::Layer,
-    /// Global `ludusavi.enabled` and this game's own override (`None` = follow Settings).
     auto_backup_global: bool,
     auto_backup: Option<bool>,
 }
@@ -160,9 +133,6 @@ pub(super) fn auto_backup_label(choice: Option<bool>) -> &'static str {
 
 impl EventEmitter<()> for SaveBackupsView {}
 
-/// How the game runs, for its saves: installed games as their settings
-/// say, others from their store data. `None` (no tab) for emulated ROMs,
-/// browser games and macOS builds.
 fn save_kind(game: &Game) -> Option<RunKind> {
     let g = &game.game;
     let launch_kind = game.launch_kind.as_deref().unwrap_or("");
@@ -174,7 +144,7 @@ fn save_kind(game: &Game) -> Option<RunKind> {
         return windows_save_kind(game, &platform);
     }
     if game.installed {
-        return Some(GameFacts::of(game).run_kind).filter(|k| *k != RunKind::None);
+        return Some(GameFacts::of(game).run_kind).filter(|k| !matches!(k, RunKind::None | RunKind::Client));
     }
     Some(if game.steam_launch_id.as_deref().is_some_and(|s| !s.is_empty()) {
         RunKind::Steam
@@ -187,9 +157,6 @@ fn save_kind(game: &Game) -> Option<RunKind> {
     })
 }
 
-/// Windows: games run as they are. Steam games (installed or not, their
-/// settings are Steam's), installed games that run here (a Windows
-/// program), and games not installed unless they are Linux or macOS builds.
 fn windows_save_kind(game: &Game, platform: &str) -> Option<RunKind> {
     if game.steam_launch_id.as_deref().is_some_and(|s| !s.is_empty()) {
         return Some(RunKind::Steam);
@@ -297,7 +264,6 @@ impl SaveBackupsView {
         }
     }
 
-    /// The backups of the folder shown.
     fn current_source(&self) -> Option<&GameBackups> {
         self.loaded()?.sources.get(self.source)
     }
@@ -313,7 +279,6 @@ impl SaveBackupsView {
         self.working || matches!(self.stage, Stage::Planning | Stage::Restoring)
     }
 
-    /// Runs `job` with a Ludusavi environment off the UI thread.
     fn background<R: Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
@@ -391,9 +356,6 @@ impl SaveBackupsView {
         );
     }
 
-    /// `HERONITE_DEBUG_BACKUPS=plan|folder[@<folder index>]`: once loaded,
-    /// previews the selected backup (only reads it) or opens the folder menu
-    /// (screenshots).
     fn apply_debug_env(&mut self, cx: &mut Context<Self>) {
         let Some(value) = crate::env::value("HERONITE_DEBUG_BACKUPS") else { return };
         let (which, folder) = value.split_once('@').unwrap_or((value.as_str(), ""));
@@ -623,14 +585,12 @@ impl SaveBackupsView {
         }
     }
 
-    /// The tool, folder, game folder, game name and id of a backup.
     fn backup_ref(&self, key: &BackupKey) -> Option<(Tool, PathBuf, Option<PathBuf>, String, String)> {
         let l = self.loaded()?;
         let (src, b) = l.find(key)?;
         Some((l.tool.clone(), src.source.root.clone(), src.dir.clone(), src.game_name.clone()?, b.id.clone()))
     }
 
-    /// A backup's name, if it has one.
     fn backup_name(&self, key: &BackupKey) -> String {
         self.loaded().and_then(|l| l.find(key)).and_then(|(_, b)| b.comment.clone()).unwrap_or_default()
     }
@@ -764,7 +724,6 @@ impl SaveBackupsView {
     }
 }
 
-/// The prefix and folders the game writes saves to on this PC.
 fn resolve_target(
     env: &LudusaviEnv,
     kind: RunKind,
@@ -805,9 +764,6 @@ fn resolve_target(
     }
 }
 
-/// Windows: no prefix, the game writes to its own folders. The game's
-/// folder and Steam's `userdata` (for Steam games), and this user's folder
-/// for backups made by another user or on Linux.
 fn windows_target(env: &LudusaviEnv, steam: Option<&str>, install: Option<PathBuf>) -> RestoreTarget {
     let (install_dir, steam_userdata) = match steam {
         Some(id) => {

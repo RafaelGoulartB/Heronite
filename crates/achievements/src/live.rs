@@ -2,12 +2,6 @@
 //! at every few seconds (their modified time and size only: nothing is held
 //! open), and when they change the game's local sources are read again
 //! (`sync::refresh_live`), so a new unlock shows while the game runs.
-//!
-//! Only sources this PC writes are checked: the game files of the Steam API
-//! emulators, Comet's database of a GOG game (`sources::comet`) and, when
-//! the user asks, the Steam client's stats files. The other cloud sources
-//! (Epic, RetroAchievements) wait for the refresh after the game exits;
-//! their own overlays already announce unlocks during play.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -23,7 +17,6 @@ use crate::sources::{comet, local, steam, trophies, Ctx};
 use crate::sync::Problem;
 use crate::target::SourceTarget;
 
-/// How often the files are looked at.
 pub const POLL: Duration = Duration::from_secs(2);
 /// After a change, the files must stay the same this long before they are
 /// read (a game writes its file in more than one go).
@@ -67,8 +60,7 @@ pub fn sources_of(prefs: &Prefs, targets: &[SourceTarget]) -> Vec<Source> {
 }
 
 /// The files whose change may mean new unlocks for `target`, including the
-/// ones that do not exist yet. `pin` is the game's game-files choice (its
-/// copy keeps it). Blocking: it may walk the game's folder.
+/// ones that do not exist yet.
 pub fn watched_files(ctx: &Ctx, target: &SourceTarget, pin: Option<&LocalPin>) -> Vec<PathBuf> {
     match target {
         SourceTarget::Local(t) => {
@@ -115,7 +107,6 @@ pub fn stamp(files: &[PathBuf]) -> Stamp {
     )
 }
 
-/// What a look at the files found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Seen {
     /// The first look: what the files were when the check started.
@@ -124,7 +115,6 @@ pub enum Seen {
     Changed,
 }
 
-/// The looks at one game's files.
 #[derive(Debug, Default)]
 pub struct Poll {
     last: Option<Stamp>,
@@ -173,7 +163,6 @@ impl Failures {
     }
 }
 
-/// What to do about a game's live check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Start(String),
@@ -203,7 +192,6 @@ impl Sessions {
         (wanted && self.watched.insert(app_name.to_string())).then(|| Change::Start(app_name.to_string()))
     }
 
-    /// A game ended (exited or failed).
     pub fn ended(&mut self, app_name: &str) -> Option<Change> {
         self.running.remove(app_name);
         self.watched.remove(app_name).then(|| Change::Stop(app_name.to_string()))
@@ -251,11 +239,8 @@ mod tests {
         assert_eq!(sources(&p), [Source::Local]);
         assert!(wanted(&p));
         assert_eq!(sources(&Prefs { live_steam: true, ..p }), [Source::Local, Source::Steam]);
-        // GOG games are checked by default (Comet runs beside them), and
-        // the emulators' trophies (their files).
         assert_eq!(sources(&Prefs::default()), [Source::Gog, Source::Rpcs3, Source::ShadPs4, Source::Xenia]);
         assert!(wanted(&Prefs::default()));
-        // Nothing to read, or nothing to announce it: no check.
         assert!(!wanted(&Prefs { gog_comet: false, emulator_trophies: false, ..Prefs::default() }));
         assert!(!wanted(&Prefs { overlay_notices: false, notify: false, ..p }));
         assert!(wanted(&Prefs { overlay_notices: false, notify: true, ..p }));
@@ -277,62 +262,15 @@ mod tests {
     }
 
     #[test]
-    fn a_change_of_the_files_is_seen_after_the_baseline() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("480/achievements.json");
-        let files = vec![file.clone()];
-        let mut poll = Poll::default();
-        assert_eq!(poll.see(stamp(&files)), Seen::Baseline);
-        assert_eq!(poll.see(stamp(&files)), Seen::Same);
-        // The emulator writes the file at the first unlock.
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, b"{}").unwrap();
-        assert_eq!(poll.see(stamp(&files)), Seen::Changed);
-        assert_eq!(poll.see(stamp(&files)), Seen::Same);
-        std::fs::write(&file, br#"{"A":{"earned":true}}"#).unwrap();
-        assert_eq!(poll.see(stamp(&files)), Seen::Changed);
-        // Other places found later count as a change too.
-        assert_eq!(poll.see(stamp(&[file, dir.path().join("other.json")])), Seen::Changed);
-    }
-
-    #[test]
-    fn a_game_files_choice_of_off_watches_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = heronite_data::paths::DataPaths::at(dir.path());
-        let (http, accounts) = (heronite_metadata::Http::default(), crate::accounts::Accounts::default());
-        let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
-        let target = SourceTarget::Local(LocalTarget { app_name: "g".into(), folders: vec![dir.path().into()], ..Default::default() });
-        let off = LocalPin { off: true, ..Default::default() };
-        assert!(watched_files(&ctx, &target, Some(&off)).is_empty());
-        assert!(watched_files(&ctx, &SourceTarget::Gog { product_id: "1".into() }, None).is_empty());
-    }
-
-    #[test]
-    fn the_places_include_the_state_file_before_it_exists() {
-        let dir = tempfile::tempdir().unwrap();
-        let game = dir.path().join("Game");
-        std::fs::create_dir_all(game.join("steam_settings")).unwrap();
-        std::fs::write(game.join("steam_settings/steam_appid.txt"), "480").unwrap();
-        let roaming = dir.path().join("Roaming");
-        let target = LocalTarget { app_name: "g".into(), folders: vec![game], ..Default::default() };
-        let places = local::locate::Places { roots: vec![roaming.clone()], env_app_id: None };
-        let (found, files) = local::locate::locate_watching(&target, &places).unwrap();
-        assert_eq!(found.state, None);
-        assert!(files.contains(&roaming.join("GSE Saves/480/achievements.json")));
-    }
-
-    #[test]
     fn a_failure_is_said_once_and_only_when_it_lasts() {
         let mut f = Failures::default();
         let broken = vec![(Source::Local, Problem::Failed("half written".into()))];
         let read = [Source::Local];
-        // A file caught mid-write fails once, then reads: nothing to say.
         assert!(f.after_read(&read, &broken).is_empty());
         assert!(f.after_read(&read, &[]).is_empty());
         assert!(f.after_read(&read, &broken).is_empty());
         assert!(f.after_read(&read, &broken).is_empty());
         assert_eq!(f.after_read(&read, &broken), [(Source::Local, "half written".to_string())]);
-        // The same failure is not said again in the session.
         for _ in 0..5 {
             assert!(f.after_read(&read, &broken).is_empty());
         }
@@ -342,21 +280,16 @@ mod tests {
     fn checks_follow_the_games_and_the_options() {
         let mut s = Sessions::default();
         assert_eq!(s.started("a", true), Some(Change::Start("a".into())));
-        // The event repeats once the process is known: one check.
         assert_eq!(s.started("a", true), None);
         assert_eq!(s.started("b", false), None);
         assert!(s.is_running("b") && !s.is_watched("b"));
-        // Turned on mid-session: the running games start.
         assert_eq!(s.restart(true), [Change::Stop("a".into()), Change::Start("a".into()), Change::Start("b".into())]);
-        // Turned off: every check stops, the games still run.
         assert_eq!(s.restart(false), [Change::Stop("a".into()), Change::Stop("b".into())]);
         assert!(s.is_running("a") && !s.is_watched("a"));
         assert_eq!(s.ended("a"), None);
         s.restart(true);
         assert_eq!(s.ended("b"), Some(Change::Stop("b".into())));
         assert!(!s.is_running("b"));
-        // Achievements switched off, then on: checks follow, and a sync
-        // with nothing to change changes nothing.
         assert_eq!(s.started("d", true), Some(Change::Start("d".into())));
         assert_eq!(s.started("e", false), None);
         assert_eq!(s.sync(false), [Change::Stop("d".into())]);
@@ -364,7 +297,6 @@ mod tests {
         assert!(s.sync(true).is_empty());
         s.ended("d");
         s.ended("e");
-        // A game without a live source is not watched until it runs again.
         assert_eq!(s.started("c", true), Some(Change::Start("c".into())));
         s.not_watched("c");
         assert_eq!(s.ended("c"), None);

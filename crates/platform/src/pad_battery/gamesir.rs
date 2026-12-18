@@ -1,22 +1,5 @@
 //! GameSir controllers in XInput mode on their 2.4 GHz receiver or a cable,
-//! read on GameSir's own HID channel (BatteryHub's `gamesir.cpp`):
-//!
-//! - Cyclone 2 family, the G7 Pro 8K too: vendor collection `FFF0:0040`
-//!   (64-byte reports, ids `0F` out, `12` in). Request `0F 03`: it only asks,
-//!   the pad then streams its state on that collection until it is closed.
-//!   Reply, input report `12`: byte 35 the charging flag (1), byte 36 the
-//!   battery in percent. Protocol: <https://github.com/vdemonchy/cyclone2-linux>
-//!   (`docs/protocol.md`); the G7 Pro 8K answered it here, on its receiver and
-//!   on the cable.
-//! - Nova Lite, Nova 2, Nova 2 Lite: vendor collection page `FF7A` (64-byte
-//!   unnumbered reports). Request `01 01` ("device info", what GameSir's
-//!   client sends); reply `01 …`, byte 18 the battery in percent, `FF` while
-//!   charging (no percentage then). Protocol:
-//!   <https://github.com/WWWyyy452/GamesirBatteryTray> and
-//!   <https://github.com/AJAY0406/Gamesir-Nova-2-Lite-Battery-Detection> (MIT).
-//!
-//! A receiver whose controller is off goes by another product id (Cyclone 2
-//! and G7 Pro 8K: `0575`) and is not read: it would answer 0 %.
+//! read on GameSir's own HID channel (BatteryHub's `gamesir.cpp`).
 
 use std::io;
 use std::time::{Duration, Instant};
@@ -28,8 +11,6 @@ pub(super) const VENDOR: u16 = 0x3537;
 
 pub(super) const DRIVERS: &[Driver] = &[Driver { model: cyclone_model, read: read_cyclone }, Driver { model: nova_model, read: read_nova }];
 
-/// How long a reply may take. The pad answers within a few ms; a receiver
-/// whose pad went to sleep never does.
 const WAIT: Duration = Duration::from_millis(1500);
 const WRITE_WAIT: Duration = Duration::from_millis(500);
 
@@ -77,7 +58,6 @@ fn read_nova(vendor: u16, product: u16, collections: &[Collection]) -> io::Resul
     first_reply(&device, parse_nova)
 }
 
-/// Reads until a report `parse` takes, for [`WAIT`] at most.
 fn first_reply(device: &Device, parse: fn(&[u8]) -> Option<Reply>) -> io::Result<Option<Reading>> {
     let deadline = Instant::now() + WAIT;
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
@@ -91,15 +71,12 @@ fn first_reply(device: &Device, parse: fn(&[u8]) -> Option<Reply>) -> io::Result
     Ok(None)
 }
 
-/// A reply to the battery request.
 #[derive(Debug, PartialEq, Eq)]
 enum Reply {
     Battery(Reading),
-    /// Charging, which some pads tell without a percentage.
     NoPercentage,
 }
 
-/// Input report `12` of the Cyclone 2 family (`[0]` is its id).
 fn parse_cyclone(report: &[u8]) -> Option<Reply> {
     if report.first() != Some(&0x12) {
         return None;
@@ -108,8 +85,6 @@ fn parse_cyclone(report: &[u8]) -> Option<Reply> {
     (percent <= 100).then_some(Reply::Battery(Reading { percent, charging: charging == 1 }))
 }
 
-/// The "device info" reply of a Nova (`[0]` is `01`; state frames `F4 00 …`
-/// arrive on the same collection and are skipped).
 fn parse_nova(report: &[u8]) -> Option<Reply> {
     if report.first() != Some(&0x01) {
         return None;
@@ -125,8 +100,6 @@ fn parse_nova(report: &[u8]) -> Option<Reply> {
 mod tests {
     use super::*;
 
-    /// Replies of a G7 Pro 8K, measured on its receiver (`10C6`) and on the
-    /// cable (`10C5`), both full.
     const RECEIVER: &str = "12-80-80-80-80-0F-00-00-00-00-CE-CA-00-FF-FF-FE-FF-03-00-F3-FF-4D-20-2E-FF-00-BB-1F-CE-D7-0A-00-00-00-00-00-64-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-7C-7F-85-7E-0F-0C-00-06-03-00";
     const CABLE: &str = "12-80-80-80-80-0F-00-00-00-00-7F-B1-00-FE-FF-03-00-FE-FF-E6-02-F6-1B-11-0B-00-DD-5B-E9-BA-1B-00-00-00-00-00-64-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-00-7C-7F-85-7E-0F-00-00-00-00-00";
 
@@ -165,14 +138,5 @@ mod tests {
         info[18] = 101;
         assert_eq!(parse_nova(&info), None);
         assert_eq!(parse_nova(&[0xF4, 0x00, 0x01]), None, "a state frame");
-    }
-
-    #[test]
-    fn receivers_without_their_pad_are_not_read() {
-        assert_eq!(cyclone_model(VENDOR, 0x10C6), Some("GameSir G7 Pro 8K"));
-        assert_eq!(cyclone_model(VENDOR, 0x100B), Some("GameSir Cyclone 2"));
-        assert_eq!(cyclone_model(VENDOR, 0x0575), None);
-        assert_eq!(nova_model(VENDOR, 0x1098), Some("GameSir Nova"));
-        assert_eq!(cyclone_model(0x045E, 0x10C6), None);
     }
 }

@@ -1,14 +1,3 @@
-//! Several games at once: picking them (Ctrl / Shift click, Ctrl A, the
-//! context menu's "Select multiple") and the batch changes the dock
-//! (`dock.rs`) and the context menu make to all of them (status, categories,
-//! favourite, hide, fields), each with an Undo; their Metadata menu is
-//! `metadata_menu.rs`.
-//!
-//! Selecting is a mode: while games are selected the cards show a tick
-//! circle, a plain click ticks or unticks one, the cards' play bar and the
-//! grid's drawer step aside and the dock floats at the bottom. Esc or the
-//! dock's × ends it.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -62,9 +51,6 @@ pub(super) enum Step {
     None,
 }
 
-/// The clicks of a category, from how it was when the selection was made:
-/// some of them → all → none → as it was; all → none → as it was; none →
-/// all → as it was. Playnite's "assign / remove / leave alone".
 fn cycle(orig: Tri) -> &'static [Step] {
     match orig {
         Tri::Some => &[Step::AsWas, Step::All, Step::None],
@@ -79,24 +65,15 @@ pub(super) struct Selection {
     pub keys: Vec<SharedString>,
     /// Last card clicked: where a Shift click range starts.
     pub anchor: Option<SharedString>,
-    /// The games the last Shift + arrow move picked (`keys.rs`); the next
-    /// one replaces them. Any other change of the selection forgets them.
     pub shift_range: Vec<SharedString>,
-    /// Games in each category when the selection was made (a category's
-    /// last click puts them back).
     orig: HashMap<String, HashSet<SharedString>>,
     /// Clicks on each category since then (position in its [`cycle`]).
     steps: HashMap<String, usize>,
     /// Take `orig` again once the library reloads (after an undo).
     reseed: bool,
     pub pop: Option<DockPop>,
-    /// Newest last.
     undo: Vec<Undo>,
-    /// A batch change or an undo was written and the library has not been
-    /// reloaded yet (since then): an undo now would compare stale games.
     reloading: Option<std::time::Instant>,
-    /// An undo was asked for during that reload: it runs once the reload
-    /// ends, or when `undo_timer` gives up waiting.
     undo_waiting: bool,
     undo_timer: Option<Task<()>>,
 }
@@ -115,9 +92,7 @@ impl Selection {
     }
 }
 
-/// What a batch change touched and what it left each game with. An undo
-/// only puts back the games that still have it: a later change to one of
-/// them stays.
+/// What a batch change touched and what it left each game with.
 enum After {
     Status(String),
     /// The category and whether each game (in `Undo::games` order) is in it.
@@ -169,16 +144,12 @@ struct Undo {
     after: After,
     keys: Vec<SharedString>,
     games: Vec<Snap>,
-    /// Metadata entries before a fields edit, in `games` order
-    /// (`update_many_details` keeps the order it was given).
     details: Option<DetailsBefore>,
     /// What the change was, for the undo's toast.
     message: String,
 }
 
 const UNDO_DEPTH: usize = 20;
-/// How long an undo waits for the reload after a change before it goes ahead
-/// anyway (a reload that failed must not block it for good).
 const RELOAD_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn extras_of(g: &CollectionGame) -> SetStatusExtras {
@@ -196,8 +167,6 @@ impl CollectionView {
         self.sel.keys.iter().filter_map(|k| lib.get(k).cloned()).collect()
     }
 
-    /// The selected games and, while copies are grouped, their other copies:
-    /// what a batch change writes to.
     pub(super) fn selected_with_copies(&self) -> Vec<Arc<CollectionGame>> {
         let mut seen = HashSet::new();
         self.selected_games().iter().flat_map(|g| self.with_copies(&g.key)).filter(|g| seen.insert(g.key.clone())).collect()
@@ -248,10 +217,7 @@ impl CollectionView {
         self.groups.iter().filter(|g| !(g.collapsed && g.show_header)).flat_map(|g| g.cards.iter().map(|c| c.key.clone())).collect()
     }
 
-    /// A card was clicked. Shift adds the cards from the last one clicked;
-    /// Ctrl, or any click while selecting, ticks or unticks it (Ctrl on a
-    /// second game also keeps the focused one); a plain click focuses it and
-    /// a plain double click does what Enter does (Play or Install).
+    /// A card was clicked.
     pub(super) fn card_clicked(&mut self, key: SharedString, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers();
         let ctrl = m.control || m.platform;
@@ -328,9 +294,6 @@ impl CollectionView {
         Some((g.cards.iter().filter(|c| self.sel.contains(&c.key)).count(), g.cards.len()))
     }
 
-    /// After a reload: games gone from the list (hidden, removed) leave the
-    /// selection; after an undo the categories' starting point is taken again,
-    /// and an undo that waited for the reload runs.
     pub(super) fn prune_selection(&mut self, cx: &mut Context<Self>) {
         // A load that read the files before the change is followed by another.
         if !self.reload_again {
@@ -358,10 +321,6 @@ impl CollectionView {
         self.prune_selection_to_list();
     }
 
-    /// Games the list no longer shows (the search or a filter changed) leave
-    /// the selection: the dock acts on the games on screen only. Folded
-    /// groups still count. Not while an undo waits for its reload (its games
-    /// may only come back with it).
     pub(super) fn prune_selection_to_list(&mut self) {
         if !self.sel.active() || self.sel.reseed {
             return;
@@ -404,8 +363,6 @@ impl CollectionView {
         Undo { after, keys: self.sel.keys.clone(), games, details: None, message: String::new() }
     }
 
-    /// Runs a batch write off the UI thread, then keeps its undo, says what
-    /// changed (with Undo) and reloads.
     fn run_batch(
         &mut self,
         mut undo: Undo,
@@ -456,8 +413,6 @@ impl CollectionView {
         self.mark_onboarding(crate::dialogs::onboarding::Step::Statuses);
     }
 
-    /// A click on a category: the next step of its [`cycle`] for every
-    /// selected game. The menu stays open for the next click.
     pub(super) fn batch_category(&mut self, name: String, cx: &mut Context<Self>) {
         let games = self.selected_games();
         if games.is_empty() {
@@ -497,8 +452,6 @@ impl CollectionView {
         self.run_batch(undo, message, move |p| heronite_data::categories::set_many_in_category(p, &name, &writes).map(|_| None), cx);
     }
 
-    /// Adds every selected game to the favourites, or takes them all out when
-    /// they all are.
     pub(super) fn batch_favourite(&mut self, cx: &mut Context<Self>) {
         let games = self.selected_with_copies();
         if games.is_empty() {
@@ -517,8 +470,6 @@ impl CollectionView {
         self.run_batch(undo, message, move |p| heronite_data::config_games::set_favourites(p, &writes).map(|_| None), cx);
     }
 
-    /// Hides every selected game (they leave the list unless hidden games
-    /// are shown), or shows them again when they all are hidden.
     pub(super) fn batch_hide(&mut self, cx: &mut Context<Self>) {
         let games = self.selected_with_copies();
         if games.is_empty() {
@@ -534,8 +485,6 @@ impl CollectionView {
         self.run_batch(undo, message, move |p| heronite_data::config_games::set_hidden(p, &writes).map(|_| None), cx);
     }
 
-    /// The selected games "Remove from Collection" can take out, and how
-    /// many of the others stay.
     pub(super) fn removable_selection(&self) -> (Vec<Arc<CollectionGame>>, usize) {
         let games = self.selected_games();
         let total = games.len();
@@ -545,7 +494,6 @@ impl CollectionView {
     }
 
     /// Asks before taking the removable selected games out of the Collection.
-    /// The removed games leave the selection with the reload.
     pub(super) fn open_batch_remove(&mut self, cx: &mut Context<Self>) {
         self.context_menu = None;
         self.sel.pop = None;
@@ -592,15 +540,11 @@ impl CollectionView {
         self.run_batch(undo, message, move |p| heronite_metadata::edit::update_many_details(p, &pairs, &edit).map(Some), cx);
     }
 
-    /// Puts back what the last batch change changed (Ctrl Z, the toast's
-    /// Undo) and selects its games again. A game changed since keeps its
-    /// newer state. False when there is nothing to undo.
     pub(super) fn undo_batch(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sel.undo.is_empty() {
             return false;
         }
         // The last change is not on screen yet: its games cannot be compared.
-        // The undo waits for the reload, or RELOAD_WAIT at most.
         if let Some(at) = self.sel.reloading.filter(|at| at.elapsed() < RELOAD_WAIT) {
             if !self.sel.undo_waiting {
                 self.sel.undo_waiting = true;
@@ -692,11 +636,6 @@ impl CollectionView {
         true
     }
 
-    /// Keys of the selection mode: Esc ends it, Ctrl A selects every game on
-    /// screen, Enter fills what is missing while the dock's Metadata menu is
-    /// open, Ctrl Z undoes the last batch change, F3 edits the fields of the
-    /// selected games (the focused game's details when none is). True when
-    /// the key was used.
     pub(super) fn selection_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let free = self.page == crate::pages::Page::Collection
             && !crate::console::active()

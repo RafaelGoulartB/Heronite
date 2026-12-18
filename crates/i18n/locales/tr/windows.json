@@ -12,7 +12,6 @@
   "Linux programs do not run on Windows": "Linux programları Windows’ta çalışmaz",
   "Maximize": "Büyüt",
   "Minimize": "Simge durumuna küçült",
-  "Runs the program from its folder.": "Programı kendi klasöründen çalıştırır.",
   "This shortcut does not start a program. Choose the program it opens instead.": "Bu kısayol bir program başlatmıyor. Bunun yerine açtığı programı seçin.",
   "What Steam adds to the game's command, however the game starts (Properties → General in Steam), like -novid or -dx11.": "Steam’de Özellikler → Genel bölümünden eklenen -novid veya -dx11 gibi seçenekler. Oyunun nasıl başlatıldığına bakılmaksızın komuta eklenir.",
   "Windows or browser": "Windows veya tarayıcı",

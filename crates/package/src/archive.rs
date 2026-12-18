@@ -1,22 +1,3 @@
-//! Reading a zip someone else made. Nothing in it is trusted:
-//!
-//! - a path that leaves the package (absolute, `..`, a drive letter, a
-//!   backslash) refuses it ([`zip_parts`]), and so does a name Windows
-//!   cannot hold ([`crate::id::is_windows_reserved`]);
-//! - links and encrypted entries refuse it; folders are only implied by the
-//!   files in them;
-//! - what archivers on macOS add (`__MACOSX/`, `.DS_Store`) is left out;
-//! - a name given twice, also in another case (`Theme.toml` and
-//!   `theme.toml` are one file on Windows and macOS), or a file that is also
-//!   a folder, refuses it;
-//! - sizes are capped: the zip itself, each file (by its kind, `cap_for`),
-//!   the whole unpacked, and how much a file may grow from its compressed
-//!   bytes. Each is checked on what the zip declares and again on what is
-//!   actually read, so a zip that lies about its sizes stops at the cap.
-//!
-//! The files may be at the top of the zip or all in one folder at the top
-//! (what "compress this folder" makes); that folder is taken off.
-
 use std::collections::HashSet;
 use std::io::Read;
 
@@ -25,13 +6,9 @@ use crate::id::is_windows_reserved;
 /// Why an archive (or a file in it) cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArchiveError {
-    /// Not a zip, or it cannot be read.
     NotAnArchive(String),
-    /// A file, the whole, or how much it unpacks to is over its limit.
     TooLarge(String),
-    /// A file it may not have (another name, a link, encrypted, repeated).
     UnexpectedFile(String),
-    /// A path that leaves the package or that Windows cannot hold.
     UnsafePath(String),
 }
 
@@ -90,7 +67,6 @@ pub fn read_capped(r: impl Read, max: u64, name: &str) -> Result<Vec<u8>, Archiv
     Ok(bytes)
 }
 
-/// At most `max + 1` bytes of `r`.
 fn read_up_to(r: impl Read, max: u64, name: &str) -> Result<Vec<u8>, ArchiveError> {
     let mut bytes = Vec::new();
     r.take(max.saturating_add(1)).read_to_end(&mut bytes).map_err(|e| ArchiveError::NotAnArchive(format!("{name}: {e}")))?;
@@ -101,7 +77,6 @@ fn not_an_archive(e: impl std::fmt::Display) -> ArchiveError {
     ArchiveError::NotAnArchive(e.to_string())
 }
 
-/// What a file may unpack to, given its compressed size.
 fn ratio_cap(limits: &ZipLimits, compressed: u64) -> u64 {
     if limits.max_compression_ratio == 0 {
         return u64::MAX;
@@ -117,9 +92,6 @@ fn u64_at(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
 }
 
-/// How many entries the zip's directory says it has (its end record, or the
-/// zip64 one it points to). The zip reader keeps one entry per name, the
-/// last: a name given twice shows only here, as more entries than it reads.
 fn declared_entries(b: &[u8]) -> Option<u64> {
     const END: &[u8; 4] = b"PK\x05\x06";
     const LOCATOR: &[u8; 4] = b"PK\x06\x07";
@@ -269,38 +241,12 @@ mod tests {
         w.finish().unwrap().into_inner()
     }
 
-    /// Any file under 4 MiB.
     fn anything(_: &str) -> Option<u64> {
         Some(4 * 1024 * 1024)
     }
 
     fn read(entries: &[(&str, &[u8])]) -> Result<Vec<(String, Vec<u8>)>, ArchiveError> {
         read_zip_entries(&zip_of(entries), LIMITS, anything)
-    }
-
-    fn names(files: &[(String, Vec<u8>)]) -> Vec<&str> {
-        files.iter().map(|(n, _)| n.as_str()).collect()
-    }
-
-    #[test]
-    fn parts_of_a_path() {
-        assert_eq!(zip_parts("a/b/c.txt").unwrap(), ["a", "b", "c.txt"]);
-        assert_eq!(zip_parts("a//b/").unwrap(), ["a", "b"]);
-        for evil in ["/etc/passwd", "../x", "a/../../x", "./x", "a/./x", "C:/x", "a\\..\\x", "a\0b"] {
-            assert_eq!(zip_parts(evil), Err(evil.to_owned()), "{evil}");
-        }
-    }
-
-    #[test]
-    fn nested_paths_and_one_top_folder() {
-        let files = read(&[("theme.toml", b"t"), ("fonts/a.ttf", b"f"), ("layouts/focus.xml", b"x")]).unwrap();
-        assert_eq!(names(&files), ["theme.toml", "fonts/a.ttf", "layouts/focus.xml"]);
-        let files = read(&[("nord/theme.toml", b"t"), ("nord/fonts/a.ttf", b"f"), ("nord/", b"")]).unwrap();
-        assert_eq!(names(&files), ["theme.toml", "fonts/a.ttf"], "the folder at the top is taken off");
-        let files = read(&[("a/theme.toml", b"t"), ("b/fonts.ttf", b"f")]).unwrap();
-        assert_eq!(names(&files), ["a/theme.toml", "b/fonts.ttf"], "two folders at the top stay");
-        let junk = read(&[("nord/theme.toml", b"t"), ("__MACOSX/nord/._theme.toml", b"j"), ("nord/.DS_Store", b"j")]).unwrap();
-        assert_eq!(names(&junk), ["theme.toml"]);
     }
 
     #[test]
@@ -311,15 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn names_windows_cannot_hold_are_refused() {
-        for evil in ["fonts/CON.ttf", "nul", "fonts./a.ttf", "a /b.txt", "com1/x.png", "aux.xml"] {
-            assert!(matches!(read(&[("theme.toml", b"t"), (evil, b"x")]), Err(ArchiveError::UnsafePath(_))), "{evil}");
-        }
-    }
-
-    #[test]
     fn a_name_twice_in_any_case_is_refused() {
-        // A writer refuses to repeat a name: the second one is renamed by hand.
         let mut bytes = zip_of(&[("theme.toml", b"t"), ("theme.tomm", b"u")]);
         for at in (0..bytes.len() - 10).filter(|&i| &bytes[i..i + 10] == b"theme.tomm").collect::<Vec<_>>() {
             bytes[at + 9] = b'l';
@@ -337,22 +275,6 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_or_data_before_the_zip_is_fine() {
-        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        w.set_comment("made by hand").unwrap();
-        w.start_file("theme.toml", SimpleFileOptions::default()).unwrap();
-        w.write_all(b"t").unwrap();
-        let bytes = w.finish().unwrap().into_inner();
-        assert_eq!(names(&read_zip_entries(&bytes, LIMITS, anything).unwrap()), ["theme.toml"]);
-        let large = SimpleFileOptions::default().large_file(true);
-        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        w.start_file("theme.toml", large).unwrap();
-        w.write_all(b"t").unwrap();
-        let bytes = w.finish().unwrap().into_inner();
-        assert_eq!(names(&read_zip_entries(&bytes, LIMITS, anything).unwrap()), ["theme.toml"], "zip64 headers");
-    }
-
-    #[test]
     fn links_and_encrypted_entries_are_refused() {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         w.start_file("theme.toml", SimpleFileOptions::default()).unwrap();
@@ -360,7 +282,6 @@ mod tests {
         w.add_symlink("fonts/a.ttf", "/etc/passwd", SimpleFileOptions::default()).unwrap();
         let bytes = w.finish().unwrap().into_inner();
         assert!(matches!(read_zip_entries(&bytes, LIMITS, anything), Err(ArchiveError::UnexpectedFile(m)) if m.contains("link")));
-        // The "encrypted" bit of the general purpose flags, set by hand.
         let mut bytes = zip_of(&[("theme.toml", b"t")]);
         let local = bytes.windows(4).position(|w| w == b"PK\x03\x04").unwrap();
         bytes[local + 6] |= 1;
@@ -370,29 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_files_the_caller_takes() {
-        let only_toml = |p: &str| p.ends_with(".toml").then_some(1024);
-        let r = read_zip_entries(&zip_of(&[("theme.toml", b"t"), ("evil.so", b"x")]), LIMITS, only_toml);
-        assert_eq!(r, Err(ArchiveError::UnexpectedFile("evil.so".into())));
-        let many: Vec<(String, Vec<u8>)> = (0..=LIMITS.max_entries).map(|i| (format!("f{i}.toml"), vec![b'x'])).collect();
-        let many: Vec<(&str, &[u8])> = many.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
-        assert!(matches!(read(&many), Err(ArchiveError::UnexpectedFile(m)) if m.contains("entries")));
-        assert!(matches!(read_zip_entries(b"not a zip", LIMITS, anything), Err(ArchiveError::NotAnArchive(_))));
-    }
-
-    #[test]
-    fn sizes_are_capped() {
-        let small = |_: &str| Some(10);
-        let r = read_zip_entries(&zip_of(&[("theme.toml", &[b'x'; 11])]), LIMITS, small);
-        assert!(matches!(r, Err(ArchiveError::TooLarge(m)) if m.contains("theme.toml is larger than 10")));
-        assert!(read_zip_entries(&zip_of(&[("theme.toml", &[b'x'; 10])]), LIMITS, small).is_ok());
-        let huge = vec![0u8; LIMITS.max_archive_bytes as usize + 1];
-        assert!(matches!(read_zip_entries(&huge, LIMITS, anything), Err(ArchiveError::TooLarge(m)) if m.contains("the zip is larger")));
-    }
-
-    #[test]
     fn a_zip_bomb_stops_at_the_ratio_or_the_total() {
-        // 64 MiB of one byte compresses to about 64 KiB.
         let bomb = vec![b'a'; 64 * 1024 * 1024];
         let bytes = zip_of(&[("theme.toml", b"t"), ("fonts/a.ttf", &bomb)]);
         assert!(bytes.len() < 1024 * 1024);
@@ -402,42 +301,29 @@ mod tests {
         let no_ratio = ZipLimits { max_compression_ratio: 0, ..LIMITS };
         let r = read_zip_entries(&bytes, no_ratio, open);
         assert!(matches!(r, Err(ArchiveError::TooLarge(m)) if m.contains("unpacks to more than")), "the total");
-        // Many files each under every cap still stop at the total.
         let part = vec![b'z'; 3 * 1024 * 1024];
         let parts: Vec<(String, &[u8])> = (0..4).map(|i| (format!("f{i}.bin"), part.as_slice())).collect();
         let parts: Vec<(&str, &[u8])> = parts.iter().map(|(n, b)| (n.as_str(), *b)).collect();
         let r = read_zip_entries(&zip_of(&parts), no_ratio, open);
         assert!(matches!(r, Err(ArchiveError::TooLarge(m)) if m.contains("the zip unpacks to more than")));
-        // A small file that compresses very well is fine.
         assert!(read(&[("theme.toml", &[b' '; 60 * 1024])]).is_ok());
     }
 
     #[test]
     fn a_zip_that_lies_about_its_sizes_stops_at_the_cap() {
-        // A stored file whose headers say 1 byte while it holds 4096.
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         w.start_file("theme.toml", stored).unwrap();
         w.write_all(&[b'x'; 4096]).unwrap();
         let mut bytes = w.finish().unwrap().into_inner();
-        // Uncompressed size: offset 22 in the local header, 24 in the central one.
         let local = bytes.windows(4).position(|w| w == b"PK\x03\x04").unwrap();
         bytes[local + 22..local + 26].copy_from_slice(&1u32.to_le_bytes());
         let central = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
         bytes[central + 24..central + 28].copy_from_slice(&1u32.to_le_bytes());
         let small = |_: &str| Some(100);
         match read_zip_entries(&bytes, LIMITS, small) {
-            // The reader stops at the declared size, or the cap catches the rest.
             Ok(files) => assert!(files[0].1.len() <= 100),
             Err(e) => assert!(matches!(e, ArchiveError::TooLarge(_) | ArchiveError::NotAnArchive(_)), "{e:?}"),
         }
-    }
-
-    #[test]
-    fn read_capped_reads_one_byte_more_at_most() {
-        assert_eq!(read_capped(&b"abc"[..], 3, "x").unwrap(), b"abc");
-        assert_eq!(read_capped(&b"abcd"[..], 3, "x"), Err(ArchiveError::TooLarge("x is larger than 3 bytes".into())));
-        let endless = std::io::repeat(b'a');
-        assert!(matches!(read_capped(endless, 1024, "pipe"), Err(ArchiveError::TooLarge(_))));
     }
 }

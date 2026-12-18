@@ -1,5 +1,3 @@
-//! Epic login and logout.
-
 use gpui_kit::*;
 use heronite_epic::cmd::Legendary;
 use heronite_epic::library;
@@ -41,8 +39,7 @@ impl Downloads {
                         this.updates = updates.into_iter().collect();
                         this.stats = stats;
                         this.toast(cx, tr!("Logged in as {name}", name), false);
-                        // Signed in, but the games could not be listed: say
-                        // so, or the library just stays empty.
+                        // Signed in, but the games could not be listed: say so, or the library just stays empty.
                         if let Some(e) = refresh_error {
                             this.toast(
                                 cx,

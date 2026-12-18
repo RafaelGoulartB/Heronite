@@ -1,9 +1,3 @@
-//! GOG, Amazon Games and itch.io: accounts, library refreshes and update
-//! checks, and the one-off operations on their games (verify, uninstall,
-//! move, import; itch.io has only uninstall). Installs and updates run in the
-//! shared download queue (`queue.rs`), which hands their elements to gogdl /
-//! nile / butler.
-
 use gpui_kit::*;
 use heronite_amazon::cmd::Nile;
 use heronite_data::DataPaths;
@@ -22,7 +16,6 @@ struct Local {
     owned: usize,
     installed: usize,
     updates: Vec<String>,
-    /// GOG games kept on an older build.
     pinned: Vec<String>,
 }
 
@@ -151,8 +144,7 @@ impl Downloads {
 
     fn apply_local(&mut self, store: Store, local: Local) {
         let st = self.store_mut(store);
-        // The tool's files still hold the refused sign-in: it stays expired
-        // until the next login.
+        // The tool's files still hold the refused sign-in: it stays expired until the next login.
         let expired = st.account.expired;
         st.account = local.account.unwrap_or_default();
         if expired {
@@ -179,8 +171,7 @@ impl Downloads {
         .detach();
     }
 
-    /// Amazon's sign-in starts with nile (downloaded first when missing):
-    /// `then` gets the page to open, `None` when nile is already logged in.
+    /// Amazon's sign-in starts with nile (downloaded first when missing): `then` gets the page to open, `None` when nile is already logged in.
     pub fn amazon_begin_login(
         &mut self,
         cx: &mut Context<Self>,
@@ -220,9 +211,7 @@ impl Downloads {
         .detach();
     }
 
-    /// Logs in with the code the login window returned or the user pasted
-    /// (Amazon: after [`amazon_begin_login`](Self::amazon_begin_login)), then
-    /// refreshes the library.
+    /// Logs in with the code the login window returned or the user pasted (Amazon: after [`amazon_begin_login`](Self::amazon_begin_login)), then refreshes the library.
     pub fn store_login(&mut self, store: Store, input: String, cx: &mut Context<Self>) {
         if self.store(store).logging_in {
             return;
@@ -331,9 +320,6 @@ impl Downloads {
         .detach();
     }
 
-    /// Library refresh and update check. `quiet`: a background check (no
-    /// toast unless it fails); `auto_update`: queue the updates it finds when
-    /// `autoUpdateGames` allows.
     pub fn store_refresh(&mut self, store: Store, quiet: bool, auto_update: bool, cx: &mut Context<Self>) {
         let st = self.store_mut(store);
         if st.refreshing || !st.account.logged_in {
@@ -420,7 +406,6 @@ impl Downloads {
         .detach();
     }
 
-    /// Verify and repair the game's files.
     pub fn store_verify(&mut self, store: Store, app_name: &str, cx: &mut Context<Self>) {
         if self.files_in_use(app_name, cx) {
             return;
@@ -508,9 +493,7 @@ impl Downloads {
         );
     }
 
-    /// Adds a copy that is already on disk. GOG finds the game in `folder`
-    /// by itself; Amazon needs `app_name`. `key` names the game for the busy
-    /// state (the app name, or the folder for GOG).
+    /// Adds a copy that is already on disk.
     pub fn store_import(
         &mut self,
         store: Store,
@@ -553,17 +536,13 @@ impl Downloads {
     }
 }
 
-/// Cloud saves of a GOG game around a launch: `flag` is `--skip-upload`
-/// (download before the game starts) or `--skip-download` (upload after it
-/// exits). Blocking.
+/// Cloud saves of a GOG game around a launch: `flag` is `--skip-upload` (download before the game starts) or `--skip-download` (upload after it exits).
 pub fn gog_sync_saves_flag(paths: &DataPaths, app_name: &str, flag: &str) -> Result<String, String> {
     let gogdl = Gogdl::locate_or_install(paths).map_err(|e| format!("{e:#}"))?;
     heronite_gog::saves::sync_flag(paths, &gogdl, app_name, flag).map_err(|e| format!("{e:#}"))
 }
 
-/// The GOG account Comet signs in with while a GOG game runs (see
-/// `heronite_launch::galaxy`): the signed-in one, with tokens gogdl
-/// refreshes, unless Comet is off in Settings → Achievements.
+/// The GOG account Comet signs in with while a GOG game runs (see `heronite_launch::galaxy`): the signed-in one, with tokens gogdl refreshes, unless Comet is off in Settings → Achievements.
 pub struct GogGalaxyAccount(pub DataPaths);
 
 impl heronite_launch::galaxy::GalaxyAccount for GogGalaxyAccount {
@@ -589,9 +568,7 @@ impl heronite_launch::galaxy::GalaxyAccount for GogGalaxyAccount {
     }
 }
 
-/// The first launch of a GOG game in a prefix asks gogdl for the game's
-/// installers and redistributables (the launch crate cannot depend on the
-/// GOG crate).
+/// The first launch of a GOG game in a prefix asks gogdl for the game's installers and redistributables (the launch crate cannot depend on the GOG crate).
 pub struct StoreLaunchSetup(pub DataPaths);
 
 impl heronite_launch::first_launch::StoreSetup for StoreLaunchSetup {

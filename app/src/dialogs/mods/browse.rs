@@ -1,6 +1,3 @@
-//! Browse tab state and its searches of Nexus Mods and Thunderstore, which
-//! run off the UI thread and are dropped when a newer one has started.
-
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -14,9 +11,7 @@ use heronite_mods::thunderstore::{self, Listing, Ordering};
 use super::{ModsDialog, View};
 use crate::ui::fields;
 
-/// Mods per request.
 const PAGE: u32 = 24;
-/// Typing pauses this long before a search starts.
 const DEBOUNCE: Duration = Duration::from_millis(350);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,9 +28,7 @@ pub(super) struct Results<T> {
     pub error: Option<String>,
     /// A search has answered (also with nothing).
     pub loaded: bool,
-    /// Thunderstore: the last page fetched.
     page: u32,
-    /// Counts the searches of this source; an answer for an older one is dropped.
     gen: u64,
 }
 
@@ -135,7 +128,6 @@ impl ModsDialog {
         cx.notify();
     }
 
-    /// The search box changed: search once the typing pauses.
     fn search_typed(&mut self, cx: &mut Context<Self>) {
         self.browse.debounce = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DEBOUNCE).await;

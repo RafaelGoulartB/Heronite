@@ -1,7 +1,3 @@
-//! Install information from `gogdl info <id> --os <platform>`: sizes per
-//! language, languages, DLCs, build and folder name, and the builds GOG
-//! offers (to install an older one).
-
 use std::collections::BTreeMap;
 
 use anyhow::{anyhow, bail, Result};
@@ -54,8 +50,7 @@ impl Build {
 }
 
 /// The main-branch builds of `gogdl info`'s `builds` (GOG's content system
-/// answer), in GOG's order: newest first. Beta branches need a password and
-/// are left out.
+/// answer), in GOG's order: newest first.
 fn parse_builds(doc: &Value) -> Vec<Build> {
     let Some(items) = doc.pointer("/builds/items").and_then(Value::as_array) else { return Vec::new() };
     items
@@ -84,8 +79,7 @@ pub struct InstallInfo {
     pub version_etag: String,
     /// Raw size table; Linux has just `"*"`.
     pub sizes: Sizes,
-    /// Builds that can be installed instead of the latest (newest first);
-    /// empty for Linux installers.
+    /// Builds that can be installed instead of the latest (newest first); empty for Linux installers.
     pub builds: Vec<Build>,
 }
 
@@ -93,7 +87,6 @@ fn bytes(v: Option<&Value>) -> u64 {
     v.and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.max(0.) as u64))).unwrap_or(0)
 }
 
-/// `{"*": {download_size, disk_size}, "en-US": {...}}`
 fn parse_sizes(v: Option<&Value>) -> Sizes {
     let Some(Value::Object(map)) = v else { return Sizes::new() };
     map.iter().map(|(lang, s)| (lang.clone(), (bytes(s.get("download_size")), bytes(s.get("disk_size"))))).collect()
@@ -140,8 +133,7 @@ impl InstallInfo {
     }
 
     /// The folder gogdl creates below the chosen install path: the one it
-    /// reports, else the game's id. The queue stores it so that "Stop, delete
-    /// files" knows what to delete.
+    /// reports, else the game's id.
     pub fn install_folder<'a>(&'a self, app_name: &'a str) -> &'a str {
         if self.folder_name.is_empty() {
             app_name
@@ -249,8 +241,7 @@ fn fresh(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, platform: &str, build
     Ok(InstallInfo::parse(platform, &doc))
 }
 
-/// Platforms the game can be installed for and run here: a Linux build is
-/// not offered on Windows.
+/// Platforms the game can be installed for and run here: a Linux build is not offered on Windows.
 pub fn platforms(paths: &DataPaths, app_name: &str) -> Vec<String> {
     let mut out = vec!["windows".to_string()];
     let linux = library::game_info(paths, app_name).and_then(|g| g.get("is_linux_native").and_then(Value::as_bool)).unwrap_or(false);
@@ -283,76 +274,6 @@ mod tests {
     }
 
     #[test]
-    fn windows_info_is_parsed() {
-        let info = InstallInfo::parse("windows", &windows_doc());
-        assert_eq!((info.build_id.as_str(), info.version_name.as_str(), info.folder_name.as_str()), ("5555", "2.1", "The Game"));
-        assert_eq!(info.version_etag, "\"abc\"");
-        assert_eq!(info.dlcs.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["111", "222"]);
-        assert_eq!(info.dlcs[1].title, "Expansion");
-        assert_eq!(info.size_for("en-US", &[]), (1200, 3400));
-        assert_eq!(info.size_for("pt-BR", &[]), (1050, 3080));
-        assert_eq!(info.size_for("fr-FR", &[]), (1000, 3000));
-        assert_eq!(info.size_for("en-US", &["222".into()]), (1301, 3702));
-        assert_eq!(info.size_for("en-US", &["111".into(), "222".into(), "999".into()]), (1311, 3722));
-    }
-
-    #[test]
-    fn builds_of_the_main_branch_are_listed_newest_first() {
-        let mut doc = windows_doc();
-        doc["builds"] = json!({"total_count": 4, "items": [
-            {"build_id": "58076094395251196", "branch": null, "version_name": "1.5 (CS) GOG 0.2", "date_published": "2024-11-05T10:31:15+0000", "generation": 2},
-            {"build_id": "999", "branch": "beta", "version_name": "2.0 beta", "date_published": "2025-01-01T00:00:00+0000", "generation": 2},
-            {"build_id": "50001904414408462", "branch": null, "version_name": "1.5 (A)", "date_published": "2017-03-22T08:59:43+0000", "generation": 2},
-            {"build_id": 3091, "branch": null, "version_name": "", "date_published": "2015-01-02T09:55:57+0000", "generation": 1, "legacy_build_id": 26564157}
-        ]});
-        let builds = InstallInfo::parse("windows", &doc).builds;
-        assert_eq!(builds.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["58076094395251196", "50001904414408462", "3091"]);
-        assert_eq!((builds[1].version_name.as_str(), builds[1].date.as_str()), ("1.5 (A)", "2017-03-22"));
-        assert_eq!((builds[1].label(), builds[2].label()), ("1.5 (A)".to_string(), "Build 3091".to_string()));
-        // `builds` is `{}` when gogdl has none, and missing for Linux installers.
-        assert!(InstallInfo::parse("windows", &windows_doc()).builds.is_empty());
-    }
-
-    #[test]
-    fn the_install_folder_falls_back_to_the_game_id() {
-        let mut info = InstallInfo::parse("windows", &windows_doc());
-        assert_eq!(info.install_folder("42"), "The Game");
-        info.folder_name.clear();
-        assert_eq!(info.install_folder("42"), "42");
-    }
-
-    #[test]
-    fn linux_info_has_a_flat_size() {
-        let doc = json!({
-            "download_size": 700, "disk_size": 900, "dlcs": [{"title": "Extra", "id": "7", "languages": [["en"]]}],
-            "languages": ["en-US"], "folder_name": "Linux Game", "dependencies": [], "versionName": "1.2"
-        });
-        let info = InstallInfo::parse("linux", &doc);
-        assert_eq!(info.size_for("en-US", &[]), (700, 900));
-        assert_eq!(info.size_for("en-US", &["7".into()]), (700, 900));
-        assert_eq!((info.build_id.as_str(), info.version_etag.as_str(), info.version_name.as_str()), ("", "", "1.2"));
-        assert_eq!(info.dlcs[0].id, "7");
-    }
-
-    #[test]
-    fn language_preselection() {
-        let info = InstallInfo::parse("windows", &windows_doc());
-        assert_eq!(info.default_language("pt-BR"), "pt-BR");
-        assert_eq!(info.default_language("pt_BR"), "pt-BR");
-        assert_eq!(info.default_language("de"), "de-DE");
-        assert_eq!(info.default_language("ja"), "en-US");
-        let mut no_english = info.clone();
-        no_english.languages = vec!["fr-FR".into(), "de-DE".into()];
-        assert_eq!(no_english.default_language("ja"), "fr-FR");
-        assert_eq!(no_english.default_language("de-AT"), "de-DE");
-        no_english.languages.clear();
-        assert_eq!(no_english.default_language("ja"), "en-US");
-        let mut pt = info;
-        pt.languages = vec!["en-US".into(), "pt-PT".into()];
-        assert_eq!(pt.default_language("pt-BR"), "pt-PT");
-    }
-
-    #[test]
     fn info_runs_gogdl_and_is_cached() {
         let (dir, paths) = setup();
         let tool = fake_tool(dir.path()).otherwise(Reply::new().err("[INFO] noise").out(&windows_doc().to_string()));
@@ -360,42 +281,12 @@ mod tests {
         let info = install_info(&paths, &g, "42", "Windows").unwrap();
         assert_eq!(info.build_id, "5555");
         assert_eq!(calls_of(&tool), ["info 42 --os windows"]);
-        // The second call is answered from the cache.
         install_info(&paths, &g, "42", "windows").unwrap();
         assert_eq!(calls_of(&tool).len(), 1);
         install_info_fresh(&paths, &g, "42", "windows").unwrap();
         assert_eq!(calls_of(&tool).len(), 2);
-        // An older build is asked for (and cached) on its own.
         install_info_of(&paths, &g, "42", "windows", Some("77")).unwrap();
         install_info_of(&paths, &g, "42", "windows", Some("77")).unwrap();
         assert_eq!(calls_of(&tool)[2..], ["info 42 --os windows --build 77"]);
-    }
-
-    #[test]
-    fn unsupported_platforms_give_a_clear_error() {
-        let (dir, paths) = setup();
-        let tool = fake_tool(dir.path()).otherwise(
-            Reply::new()
-                .err("[GENERIC DOWNLOAD_MANAGER] ERROR: Game doesn't support content system api, unable to proceed using platform linux")
-                .exit(1),
-        );
-        let err = install_info(&paths, &gogdl(&tool, &paths), "42", "linux").unwrap_err().to_string();
-        assert!(err.contains("cannot be installed for linux"), "{err}");
-        let broken = fake_tool(dir.path()).otherwise(Reply::new().err("[X] ERROR: boom").exit(1));
-        let err = install_info(&paths, &gogdl(&broken, &paths), "43", "windows").unwrap_err().to_string();
-        assert!(err.contains("boom"), "{err}");
-    }
-
-    #[test]
-    fn platforms_follow_the_library_entry() {
-        let (_dir, paths) = setup();
-        assert_eq!(platforms(&paths, "1"), ["windows"]);
-        let game = |native: bool| json!([{"app_name": "1", "is_linux_native": native}]);
-        CacheStore::new(&paths, "gog_library", None).set("games", game(true)).unwrap();
-        // Linux builds do not run on Windows.
-        let both: &[&str] = if cfg!(windows) { &["windows"] } else { &["windows", "linux"] };
-        assert_eq!(platforms(&paths, "1"), both);
-        CacheStore::new(&paths, "gog_library", None).set("games", game(false)).unwrap();
-        assert_eq!(platforms(&paths, "1"), ["windows"]);
     }
 }

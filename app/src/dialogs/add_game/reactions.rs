@@ -1,5 +1,3 @@
-//! Reactions to field changes and the Wine list loading.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_config;
@@ -26,7 +24,6 @@ impl AddGameDialog {
         }
     }
 
-    /// The prefix named after the title; none while there is no title.
     fn suggestion(&self, cx: &App) -> String {
         let title = text_of(&self.title, cx);
         if title.trim().is_empty() {

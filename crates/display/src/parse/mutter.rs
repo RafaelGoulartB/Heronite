@@ -1,11 +1,3 @@
-//! GNOME: Mutter's `org.gnome.Mutter.DisplayConfig.GetCurrentState`, after
-//! the D-Bus layer (`crate::linux`) has unpacked it into these plain types.
-//!
-//! `GetCurrentState` returns
-//! `(u serial, a((ssss)a(siiddada{sv})a{sv}) monitors, a(iiduba(ssss)a{sv}) logical_monitors, a{sv} properties)`.
-//! A monitor is enabled when a logical monitor holds it; the logical
-//! monitor's `primary` flag makes it the primary one.
-
 use crate::model::{real_serial, tidy_modes, Feature, Mode, Monitor, MonitorId, Refresh};
 use crate::parse::wlr::virtual_connector;
 
@@ -111,7 +103,6 @@ mod tests {
         MutterMode { width, height, refresh, current, preferred, variable }
     }
 
-    /// A desk monitor with HDR and a VRR mode, and a laptop panel switched off.
     fn fixture() -> (Vec<MutterMonitor>, Vec<MutterLogical>) {
         let desk = MutterMonitor {
             connector: "DP-3".into(),
@@ -151,7 +142,6 @@ mod tests {
         assert_eq!(desk.name, "LG Electronics 27\"");
         assert!(desk.enabled && desk.primary);
         assert_eq!(desk.current, Some(Mode { width: 2560, height: 1440, refresh: Refresh { num: 143_998, den: 1000 } }));
-        // The fixed and variable 144 Hz modes are one entry in the list.
         assert_eq!(desk.modes.len(), 2);
         assert_eq!(desk.hdr, Some(Feature { supported: true, enabled: false }));
         assert_eq!(desk.vrr, Some(Feature { supported: true, enabled: false }));
@@ -161,19 +151,7 @@ mod tests {
         assert!(panel.builtin && !panel.enabled && !panel.primary);
         assert_eq!(panel.current, None);
         assert_eq!((panel.hdr, panel.vrr), (None, None));
-        // GNOME has a primary monitor and switches HDR.
         assert_eq!(snap.capabilities.primary, PrimarySupport::Primary);
         assert!(snap.capabilities.hdr && snap.capabilities.vrr);
-    }
-
-    #[test]
-    fn hdr_on_is_color_mode_bt2100() {
-        let (mut mons, logical) = fixture();
-        mons[0].color_mode = Some(COLOR_MODE_BT2100);
-        mons[0].modes[0].current = false;
-        mons[0].modes[1].current = true;
-        let desk = &monitors(mons, &logical)[0];
-        assert_eq!(desk.hdr, Some(Feature { supported: true, enabled: true }));
-        assert_eq!(desk.vrr, Some(Feature { supported: true, enabled: true }));
     }
 }

@@ -12,16 +12,20 @@ heronite-i18n = { path = "../i18n" }
 heronite-launch = { path = "../launch" }
 heronite-epic = { path = "../epic" }
 serde_json.workspace = true
-anyhow = "1"
-log = "0.4"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+anyhow.workspace = true
+log.workspace = true
+chrono.workspace = true
 # The EA account (`ea_account`): its session and EA's services.
-serde = { version = "1", features = ["derive"] }
-ureq = "3"
-url = "2"
+serde.workspace = true
+ureq.workspace = true
+url.workspace = true
+# Ubisoft Connect's encrypted cache (`ubisoft_vdat`): AES-256-GCM and SHA-1
+# (ring, already built for TLS), and the 3DES of Wine's `CryptProtectData`.
+ring.workspace = true
+des.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [lints]
 workspace = true

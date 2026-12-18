@@ -1,18 +1,4 @@
 //! Emulation and backups backend compatible with Heronite's data files.
-//!
-//! * [`catalog`], [`detect`], [`store`]: emulator catalog, detection (PATH,
-//!   Flatpak, libretro cores) and user emulator / ROM scanner CRUD
-//!   (`emulators.json`, `rom-scanners.json`).
-//! * [`scan`], [`import`]: ROM scanning into a [`types::RomScanPreview`] and
-//!   importing it as sideload games + overlay entries; auto-scan on refresh.
-//! * [`disc_id`]: PS1/PS2/PSP/PS3/GameCube/Wii disc identifiers.
-//! * [`save_states`]: per-engine save state listing, thumbnails and one-shot
-//!   launch arguments.
-//! * [`ludusavi`], [`settings_ext`]: Ludusavi save backups, with their status
-//!   fields in `settings.json`.
-//! * [`jobs`]: the idle jobs schedule.
-//! * [`setup`]: emulators and ROM folders set up by themselves for a new
-//!   setup.
 
 pub mod catalog;
 pub mod detect;

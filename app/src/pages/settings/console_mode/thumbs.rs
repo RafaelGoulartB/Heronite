@@ -12,7 +12,6 @@ const H: f32 = 50.;
 /// `(x, y, w, h, strength)` of each block, on a W x H grid.
 fn blocks(layout: Layout) -> Vec<(f32, f32, f32, f32, f32)> {
     match layout {
-        // The focused game on top, rows of covers below.
         Layout::Shelves => {
             let mut v = vec![(6., 6., 34., 5., 0.9), (6., 14., 24., 3., 0.4)];
             for row in 0..2 {
@@ -22,15 +21,12 @@ fn blocks(layout: Layout) -> Vec<(f32, f32, f32, f32, f32)> {
             }
             v
         }
-        // Icons on top, the game at the bottom left, cards.
         Layout::Spotlight => {
             let mut v: Vec<_> = (0..5).map(|i| (6. + i as f32 * 9., 5., 7., 7., 0.45)).collect();
             v.extend([(6., 28., 30., 6., 0.9), (6., 37., 16., 6., 0.7), (50., 30., 12., 14., 0.3), (65., 30., 12., 14., 0.3)]);
             v
         }
-        // One row of wide covers over the art.
         Layout::Cinema => vec![(6., 8., 30., 3., 0.7), (6., 28., 24., 14., 0.5), (33., 28., 24., 14., 0.35), (60., 28., 24., 14., 0.2)],
-        // Tiles of different sizes.
         Layout::Dashboard => vec![
             (5., 5., 38., 24., 0.55),
             (46., 5., 15., 11., 0.35),
@@ -40,16 +36,13 @@ fn blocks(layout: Layout) -> Vec<(f32, f32, f32, f32, f32)> {
             (32., 32., 24., 13., 0.35),
             (59., 32., 20., 13., 0.3),
         ],
-        // A grid of covers.
         Layout::Grid => (0..12).map(|i| (6. + (i % 4) as f32 * 19., 5. + (i / 4) as f32 * 15., 16., 12., 0.35)).collect(),
-        // Names in a column, the art beside.
         Layout::Wheel => {
             let mut v: Vec<_> =
                 (0..6).map(|i| (6., 6. + i as f32 * 7., if i == 3 { 30. } else { 22. }, 3., if i == 3 { 0.95 } else { 0.35 })).collect();
             v.push((46., 6., 32., 38., 0.3));
             v
         }
-        // A large cover in the middle, the neighbours smaller.
         Layout::Carousel => vec![
             (6., 14., 16., 24., 0.25),
             (24., 9., 14., 32., 0.35),
@@ -57,7 +50,6 @@ fn blocks(layout: Layout) -> Vec<(f32, f32, f32, f32, f32)> {
             (49., 9., 14., 32., 0.35),
             (62., 14., 16., 24., 0.25),
         ],
-        // A row of tiles, the first one wide, groups below.
         Layout::Xbox => vec![
             (5., 6., 28., 14., 0.7),
             (36., 6., 14., 14., 0.4),

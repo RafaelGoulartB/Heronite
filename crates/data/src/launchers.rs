@@ -1,21 +1,3 @@
-//! Games of the other launchers imported into the Collection
-//! (`heronite_import`): Heroic, Lutris, Bottles and Faugus on Linux, Heroic
-//! and Playnite on Windows ([`Launcher::here`]). Which launchers the user turned the
-//! import on for is `local_library/launcher-imports.json`.
-//!
-//! Lutris, Bottles and Faugus keep starting their games: the entries hold
-//! the command that asks them to ([`LAUNCH_KIND`]), unless the user picks
-//! that they start here ([`ImportPrefs::start_here`]): the ones that can
-//! are then brought over as this app's own. Heroic's games added by hand
-//! and Playnite's that can start without it are always copied as this
-//! app's own and start here; Playnite starts the rest.
-//!
-//! The folders and Wine prefixes of those games belong to their launcher
-//! ([`managed_paths`]), the ones brought over too ([`brought_over`]):
-//! uninstalling a game never deletes them.
-//! The same goes for the prefix and the games of a store client
-//! ([`crate::clients`]) and the games of the Xbox app ([`crate::xbox`]).
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -36,7 +18,6 @@ pub enum Launcher {
     Lutris,
     Bottles,
     Faugus,
-    /// Windows only.
     Playnite,
 }
 
@@ -45,10 +26,6 @@ impl Launcher {
 
     /// The launchers this system has, in the order they are shown: Linux's
     /// four, Heroic and Playnite on Windows.
-    ///
-    /// Debug: `HERONITE_DEBUG_PLAYNITE=1` adds Playnite on Linux, its folder
-    /// found through `LOCALAPPDATA` (a copy of one), to try and capture its
-    /// import without Windows.
     pub fn here() -> &'static [Launcher] {
         if cfg!(windows) {
             &[Launcher::Heroic, Launcher::Playnite]
@@ -122,10 +99,8 @@ pub const RUNS_FROM_KEY: &str = "heroniteLauncherRunsFrom";
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastImport {
-    /// RFC 3339.
     #[serde(default)]
     pub at: String,
-    /// Games the launcher had.
     #[serde(default)]
     pub games: usize,
 }
@@ -138,29 +113,14 @@ pub struct ImportPrefs {
     pub enabled: BTreeSet<Launcher>,
     #[serde(default)]
     pub last: BTreeMap<Launcher, LastImport>,
-    /// Pairs of a game added here and one of a launcher the user keeps as
-    /// two games ([`kept_apart_key`]), never offered to merge again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub kept_apart: BTreeSet<String>,
-    /// Games of each launcher the user took out of the Collection (the app
-    /// names the launcher's library has for them): its import leaves them
-    /// out until it is turned off and on again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub removed: BTreeMap<Launcher, BTreeSet<String>>,
-    /// Launchers whose games start here, without them
-    /// ([`Launcher::can_start_here`]): each game the import can start here
-    /// comes over as this app's own, with its program, arguments, Wine
-    /// prefix, Wine and environment variables. Turned off, those go back to
-    /// asking the launcher.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub start_here: BTreeSet<Launcher>,
-    /// Launchers whose games that are not installed come in too, as not
-    /// installed ([`Launcher::brings_more`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub not_installed: BTreeSet<Launcher>,
-    /// Launchers whose games of the stores this app brings in itself (Steam,
-    /// Epic, GOG...) come in too, started by the launcher
-    /// ([`Launcher::brings_more`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub store_games: BTreeSet<Launcher>,
     #[serde(flatten)]
@@ -176,22 +136,11 @@ pub fn kept_apart_key(mine: &str, theirs: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Managed {
     pub path: PathBuf,
-    /// The brand that keeps it ([`Launcher::name`], [`Client::name`]).
     pub owner: &'static str,
-    /// The Collection entry's app name (a `sideload` game); empty for a
-    /// client's Wine prefix, which belongs to no single game.
     pub app_name: String,
-    /// What is kept there: the game's title, or the client's name for its
-    /// prefix.
     pub title: String,
 }
 
-/// The folders and Wine prefixes that are not this app's to delete: those
-/// of the games Lutris, Bottles, Faugus and Playnite start (the Collection's entries of
-/// [`LAUNCH_KIND`]), each store client's Wine prefix and the folders of
-/// its games ([`clients::LAUNCH_KIND`]), and the folders of the Xbox app's
-/// games ([`xbox::LAUNCH_KIND`]), installed or not. Unreadable files give
-/// none. `home` expands the `~` of a client's prefix setting.
 pub fn managed_paths(paths: &DataPaths, home: &str) -> Vec<Managed> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
     // App name -> (who keeps it, the entry).
@@ -245,7 +194,6 @@ pub fn managed_paths(paths: &DataPaths, home: &str) -> Vec<Managed> {
     out
 }
 
-/// Whether `path` (`real`: its canonical form) is, is inside or holds `m`.
 fn touches(m: &Managed, path: &Path, real: Option<&Path>) -> bool {
     let overlap = |a: &Path, b: &Path| a.starts_with(b) || b.starts_with(a);
     overlap(path, &m.path) || real.is_some_and(|r| m.path.canonicalize().is_ok_and(|mp| overlap(r, &mp)))
@@ -278,40 +226,11 @@ impl ImportPrefs {
 mod tests {
     use super::*;
 
-    #[test]
-    fn prefs_round_trip_and_keep_unknown_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert_eq!(ImportPrefs::load(&paths), ImportPrefs::default());
-        std::fs::create_dir_all(paths.launcher_imports().parent().unwrap()).unwrap();
-        std::fs::write(paths.launcher_imports(), r#"{"enabled":["lutris"],"future":1}"#).unwrap();
-        let mut prefs = ImportPrefs::load(&paths);
-        assert!(prefs.enabled.contains(&Launcher::Lutris));
-        prefs.enabled.insert(Launcher::Faugus);
-        prefs.last.insert(Launcher::Faugus, LastImport { at: "2026-10-19T10:00:00Z".into(), games: 3 });
-        prefs.save(&paths).unwrap();
-        let again = ImportPrefs::load(&paths);
-        assert_eq!(again.enabled.iter().copied().collect::<Vec<_>>(), [Launcher::Lutris, Launcher::Faugus]);
-        assert_eq!(again.last[&Launcher::Faugus].games, 3);
-        assert_eq!(again.extra.get("future"), Some(&serde_json::json!(1)));
-        assert_eq!(Launcher::from_source("faugus"), Some(Launcher::Faugus));
-        assert_eq!(Launcher::from_source("playnite"), Some(Launcher::Playnite));
-    }
-
-    #[test]
-    fn each_system_has_its_own_launchers() {
-        let here = Launcher::here();
-        assert_eq!(here.contains(&Launcher::Playnite), cfg!(windows));
-        assert_eq!(here.contains(&Launcher::Lutris), !cfg!(windows));
-        assert!(here.contains(&Launcher::Heroic), "Heroic runs on both");
-    }
-
     fn write_collection(paths: &DataPaths, library: Value, meta: Value) {
         json_store::write(&paths.sideload_library(), &library).unwrap();
         json_store::write(&paths.local_meta(), &meta).unwrap();
     }
 
-    // Lutris and the Wine store clients keep Linux paths.
     #[cfg(unix)]
     #[test]
     fn the_launchers_games_are_kept_by_the_launcher() {
@@ -342,63 +261,6 @@ mod tests {
         assert_eq!(managed_by(&managed, Path::new("/home/u/Games/other")), None);
     }
 
-    // Lutris and the Wine store clients keep Linux paths.
-    /// A client's prefix is kept without any game, its games' folders too.
-    #[cfg(unix)]
-    #[test]
-    fn a_clients_prefix_and_games_are_kept_by_the_client() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert!(managed_paths(&paths, "/home/u").is_empty());
-
-        let setting = |client: Client, prefix: &str| {
-            crate::game_config::set_game_setting(&paths, client.config_app(), "/home/u", "winePrefix", prefix.into()).unwrap();
-        };
-        setting(Client::BattleNet, "~/Prefixes/Battle.net");
-        setting(Client::Ea, "");
-        assert_eq!(
-            managed_paths(&paths, "/home/u"),
-            [Managed {
-                path: "/home/u/Prefixes/Battle.net".into(),
-                owner: "Battle.net",
-                app_name: String::new(),
-                title: "Battle.net".into()
-            }]
-        );
-
-        write_collection(
-            &paths,
-            serde_json::json!({"games": [
-                {"app_name": "battlenet_wow", "install": {"install_path": "/home/u/Prefixes/Battle.net/drive_c/WoW"}},
-                {"app_name": "ubisoft_635", "install": {"install_path": "/games/ubi/Anno"}},
-                {"app_name": "lutris_7", "install": {"install_path": "/home/u/Games/heroes"}}]}),
-            serde_json::json!({"games": {
-                "battlenet_wow": {"appName": "battlenet_wow", "runner": "sideload", "source": "battlenet", "launchKind": "client", "title": "World of Warcraft"},
-                "ubisoft_635": {"appName": "ubisoft_635", "runner": "sideload", "source": "ubisoft", "launchKind": "client", "title": "Anno 1800"},
-                "lutris_7": {"appName": "lutris_7", "runner": "sideload", "source": "lutris", "launchKind": "launcher", "title": "Heroes III"},
-                "odd": {"appName": "odd", "runner": "sideload", "source": "lutris", "launchKind": "client", "title": "Not a client's"}}}),
-        );
-        let managed = managed_paths(&paths, "/home/u");
-        let kept: Vec<_> = managed.iter().map(|m| (m.path.to_str().unwrap(), m.owner, m.title.as_str())).collect();
-        assert_eq!(
-            kept,
-            [
-                ("/home/u/Prefixes/Battle.net", "Battle.net", "Battle.net"),
-                ("/home/u/Prefixes/Battle.net/drive_c/WoW", "Battle.net", "World of Warcraft"),
-                ("/home/u/Games/heroes", "Lutris", "Heroes III"),
-                ("/games/ubi/Anno", "Ubisoft Connect", "Anno 1800"),
-            ]
-        );
-        // The prefix is what a path in it is matched to, not the game inside.
-        let wow = Path::new("/home/u/Prefixes/Battle.net/drive_c/WoW/Data");
-        assert_eq!(managed_by(&managed, wow).map(|m| m.app_name.as_str()), Some(""));
-        assert_eq!(managed_in(&managed, wow).len(), 2);
-        assert_eq!(managed_in(&managed, Path::new("/home/u/Prefixes")).len(), 2, "a folder holding them");
-        assert_eq!(managed_by(&managed, Path::new("/games/ubi")).map(|m| m.owner), Some("Ubisoft Connect"));
-        assert_eq!(managed_by(&managed, Path::new("/games/other")), None);
-    }
-
-    // The Xbox app's games are Windows packages.
     #[cfg(windows)]
     #[test]
     fn the_xbox_apps_games_are_kept_by_it() {

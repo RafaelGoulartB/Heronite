@@ -1,0 +1,16 @@
+﻿{
+  "Items": [
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Launch via itch",
+      "IdConfiguration": 0,
+      "DateSession": "2020-01-15T11:15:00.0000000Z",
+      "ElapsedSeconds": 2700
+    }
+  ],
+  "DateLastRefresh": "2026-12-01T12:00:00.0000000Z",
+  "Id": "3d2d4aaf-d53b-4b67-8555-fa83a9fd81e0",
+  "Name": "Tiny Lighthouse",
+  "IsSaved": true
+}

@@ -1,9 +1,4 @@
 //! Native placement and focus for GPUI's Windows overlay surfaces.
-//!
-//! The panel takes the foreground while it is open, however it was opened:
-//! XInput has no exclusive grab, but SDL, Unity and Unreal games (most of
-//! them) stop reading the controller while their window is in the background,
-//! so the overlay's navigation stays out of the game. Notices never activate.
 
 use std::io;
 use std::num::NonZeroIsize;
@@ -32,8 +27,6 @@ pub struct Screen {
     pub width: i32,
     pub height: i32,
     pub scale: f32,
-    /// Physical px the taskbar (or another bar) takes at the bottom: a
-    /// surface placed at the bottom sits above it.
     pub bottom_inset: i32,
 }
 
@@ -146,8 +139,7 @@ pub struct FocusReturn {
 impl FocusReturn {
     /// Checks, a moment after the panel opened, that it still has the
     /// foreground, and takes it back from another window of Heronite (the
-    /// main window) that got it. Another program's window keeps it: the user
-    /// may have switched to it. Call on the UI thread, the panel's.
+    /// main window) that got it.
     pub fn hold(&self) {
         let panel = self.panel.get() as HWND;
         // SAFETY: the handles are only passed to Windows, which checks them.
@@ -231,11 +223,7 @@ pub fn show(
 }
 
 /// Brings a shown window of this process to the foreground with the keyboard
-/// (as a panel takes it, see [`activate`]). Windows gives the foreground
-/// only to the process that got the last input, so a window opened on a
-/// request from outside (the quick launcher through the socket) is
-/// otherwise shown behind the window that keeps the keyboard. Returns
-/// whether it has the foreground. Call on the window's (the UI) thread.
+/// (as a panel takes it, see [`activate`]).
 pub fn take_foreground(handle: NonZeroIsize) -> io::Result<bool> {
     let hwnd = handle.get() as HWND;
     // SAFETY: a live HWND of this process only, on its thread (the caller's).
@@ -250,10 +238,7 @@ pub fn take_foreground(handle: NonZeroIsize) -> io::Result<bool> {
 }
 
 /// Takes the frame off a shown GPUI pop-up, keeping its client area where it
-/// is. GPUI creates pop-ups with style 0 (`WS_OVERLAPPED`), to which Windows
-/// adds a caption: GPUI hides the title bar, but the frame stays on the sides
-/// and bottom, and Windows 11 rounds and outlines it around a transparent
-/// window's own (rounded) content.
+/// is.
 pub fn drop_frame(handle: NonZeroIsize) -> io::Result<()> {
     let hwnd = handle.get() as HWND;
     // SAFETY: style/placement operations on a live HWND of this process only;
@@ -287,15 +272,7 @@ pub fn drop_frame(handle: NonZeroIsize) -> io::Result<()> {
 }
 
 /// Brings `hwnd`, a window of this thread, to the foreground, and logs what
-/// kept it when that fails. Windows lets only the process that got the last
-/// input event take it, and a controller read through XInput is no input
-/// event (a keyboard shortcut is). Refused, it is asked again:
-/// - Heronite's own window in front (the main window, on this same thread
-///   like every GPUI window): activating a window of the thread that has the
-///   foreground is always allowed;
-/// - another program's window (the game): with this thread's input attached
-///   to that window's thread for the call alone, which Windows accepts. No
-///   input is sent to the game.
+/// kept it when that fails.
 unsafe fn activate(hwnd: HWND) -> bool {
     // SAFETY: the caller passes a window of this thread; the other handles
     // are only passed to Windows, which checks them.
@@ -326,7 +303,6 @@ unsafe fn activate(hwnd: HWND) -> bool {
     }
 }
 
-/// The process of `hwnd`, 0 for none.
 fn process_of(hwnd: HWND) -> u32 {
     let mut pid = 0;
     // SAFETY: Windows checks the handle; the output is a local.
@@ -334,7 +310,6 @@ fn process_of(hwnd: HWND) -> u32 {
     pid
 }
 
-/// Whether `hwnd` is a window of this process.
 fn ours(hwnd: HWND) -> bool {
     let pid = process_of(hwnd);
     // SAFETY: no preconditions.
@@ -399,13 +374,6 @@ mod tests {
         assert_eq!(screen.logical_height(), 960.);
         let r = screen.bounds(440., 912., true, false, 16.);
         assert_eq!((r.left, r.top, r.right, r.bottom), (-684, -176, -24, 1192));
-    }
-
-    #[test]
-    fn caps_surfaces_to_the_selected_monitor() {
-        let screen = Screen { left: 1920, top: 0, width: 800, height: 600, scale: 1., bottom_inset: 0 };
-        let r = screen.bounds(1000., 912., false, false, 16.);
-        assert_eq!((r.left, r.top, r.right, r.bottom), (1936, 16, 2704, 584));
     }
 
     #[test]

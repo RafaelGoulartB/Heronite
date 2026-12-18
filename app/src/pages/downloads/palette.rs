@@ -74,7 +74,6 @@ impl PaletteCommands for DownloadsPage {
         match id {
             "pause" => self.svc.update(cx, |s, _| s.pause()),
             "resume" => self.svc.update(cx, |s, _| s.resume()),
-            // The page's own question: keep the files or delete them.
             "stop" => self.confirm_stop = self.svc.read(cx).snapshot().queue.first().map(|e| e.params.app_name.clone()),
             "check-updates" => self.svc.update(cx, |s, cx| s.refresh_all_stores(cx)),
             "update-all" => self.svc.update(cx, |s, cx| s.update_all(cx)),

@@ -1,13 +1,3 @@
-//! The grid's column count, spacing and drawer mode: what the user picked in
-//! the view options (`ui-state.json`), else what the desktop theme's
-//! `[grid]` suggests, else what an extension with `ui.layout` proposed
-//! ([`GridProposal`]), else the app's own (fit by cover width, normal gaps,
-//! a drawer that shrinks the grid).
-//!
-//! `GridGap::Normal` and `DrawerMode::Reflow` are also what an untouched
-//! `ui-state.json` holds, so only a choice other than those counts as the
-//! user's own; the column count is the user's whenever it is set.
-
 use heronite_data::ui_state::{DrawerMode, GridGap, GridPolicy, UiState};
 use heronite_themes::ThemeGridConfig;
 
@@ -33,10 +23,6 @@ pub(super) fn effective(ui: &UiState, theme: Option<&ThemeGridConfig>, ext: &Gri
     GridPolicy::new(columns, gap, drawer)
 }
 
-/// Card width for `columns` fixed columns in a row `avail` wide (padding
-/// already taken off), `gap` apart, kept within `min..=max`: the column
-/// count stays the same while the window is resized. `None` when even the
-/// narrowest card does not fit `columns` times (the caller fits by width).
 pub(super) fn fixed_card_width(avail: f32, columns: u8, gap: f32, min: f32, max: f32) -> Option<f32> {
     let n = f32::from(columns.max(1));
     let card = ((avail - gap * (n - 1.)) / n).floor();
@@ -67,11 +53,8 @@ mod tests {
 
     #[test]
     fn fixed_columns_keep_their_count_and_clamp_the_card() {
-        // 1000 px, 5 columns, 16 px apart: (1000 - 64) / 5.
         assert_eq!(fixed_card_width(1000., 5, 16., 110., 240.), Some(187.));
-        // Too wide a card is clamped to the largest cover.
         assert_eq!(fixed_card_width(3000., 4, 16., 110., 240.), Some(240.));
-        // Too narrow for 12 covers: fit by width instead.
         assert_eq!(fixed_card_width(800., 12, 16., 110., 240.), None);
         assert_eq!(gap_factor(GridGap::Tight) * 16., 8.);
         assert_eq!(gap_factor(GridGap::Loose) * 16., 24.);

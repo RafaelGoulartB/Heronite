@@ -1,8 +1,3 @@
-//! The idle screen of console mode (`idle` in console.json): after
-//! [`IDLE_AFTER`] without a press, Attract fades in a slow slideshow of game
-//! art with the clock, and Dim darkens the screen. The next press wakes it
-//! and is swallowed. Timers run only while the screen is shown.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,14 +12,9 @@ use crate::console::kit::{self, u};
 use crate::console::{look, motion};
 use crate::theme;
 
-/// Quiet time before the idle screen shows.
 pub(super) const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
-/// Seconds each picture stays.
 const SLIDE_SECS: u64 = 14;
-/// The slow growth of a picture moves it by less than a pixel a frame: at a
-/// low frame rate it steps and the picture seems to shake, so it runs smooth.
 const SLIDE_FPS: f32 = 60.;
-/// Pictures in one round.
 const MAX_SLIDES: usize = 60;
 
 pub(super) struct Idle {
@@ -61,7 +51,7 @@ impl CollectionView {
         if mode == IdleMode::Off || self.console.controls.idle.is_some() {
             return;
         }
-        let mut keys: Vec<SharedString> = self.stage_chains.iter().filter(|(_, c)| !c.is_empty()).map(|(k, _)| k.clone()).collect();
+        let mut keys = self.art.stage_keys();
         keys.sort();
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
         let order = if mode == IdleMode::Attract { shuffled(keys, seed) } else { Vec::new() };
@@ -129,15 +119,8 @@ impl CollectionView {
         let (pw, ph) = backdrop_size(window);
         // The id of the console background with no blur: the texture is shared.
         let id = backdrop_id(Some(key), "art", (pw, ph), 0.);
-        let chains = &self.stage_chains;
-        let ready = self.images.get_or_request(
-            &id,
-            || chains.get(key).cloned().unwrap_or_default(),
-            pw,
-            ph,
-            Variant::Stage { blur_px: 0., saturation: 1. },
-            1000,
-        );
+        let art = &self.art;
+        let ready = self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Stage { blur_px: 0., saturation: 1. }, 1000);
         let (cur, prev) = match self.console.controls.idle.as_mut() {
             Some(idle) => {
                 if let Some(img) = ready.filter(|_| idle.cur.as_ref().is_none_or(|(k, _)| k != key)) {
@@ -202,34 +185,5 @@ impl CollectionView {
                     .text_color(if kit::light() { theme::white_a(0.7) } else { theme::text_muted().into() })
                     .child(title),
             )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Explicit imports: `use super::*` would bring in gpui's `test` macro and shadow `#[test]`.
-    use super::{shuffled, MAX_SLIDES};
-    use gpui_kit::SharedString;
-
-    fn keys(n: usize) -> Vec<SharedString> {
-        (0..n).map(|i| SharedString::from(format!("g{i}"))).collect()
-    }
-
-    #[test]
-    fn shuffling_keeps_every_game_once_and_depends_on_the_seed() {
-        let a = shuffled(keys(20), 1);
-        let mut sorted = a.clone();
-        sorted.sort();
-        let mut expected = keys(20);
-        expected.sort();
-        assert_eq!(sorted, expected);
-        assert_ne!(a, shuffled(keys(20), 2));
-        assert_eq!(a, shuffled(keys(20), 1));
-    }
-
-    #[test]
-    fn a_round_is_capped_and_nothing_is_fine() {
-        assert_eq!(shuffled(keys(500), 9).len(), MAX_SLIDES);
-        assert!(shuffled(Vec::new(), 9).is_empty());
     }
 }

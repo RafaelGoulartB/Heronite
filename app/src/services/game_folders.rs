@@ -1,6 +1,3 @@
-//! Where a game's files are on this computer: the folders the Details panel
-//! opens and the Mods service mounts over.
-
 use std::path::{Path, PathBuf};
 
 use heronite_data::{CollectionGame, DataPaths};
@@ -32,10 +29,7 @@ impl FolderKind {
     }
 }
 
-/// The folders of `game` that exist on this computer. Emulated games: the
-/// emulator's folder and the ROM's. Steam games: the folder Steam installed
-/// them in. Others: the stored install path. Paths imported from Playnite are
-/// often Windows paths (`C:\...`) that do not exist here; those are left out.
+/// The folders of `game` that exist on this computer.
 pub(crate) fn game_folders(paths: &DataPaths, game: &CollectionGame) -> Vec<(FolderKind, PathBuf)> {
     let meta = game.meta.as_deref();
     if game.launch_kind.as_deref() == Some("emulator") {
@@ -55,7 +49,7 @@ pub(crate) fn game_folders(paths: &DataPaths, game: &CollectionGame) -> Vec<(Fol
     let dir = if game.launch_kind.as_deref() == Some("steam-uri") && steam.is_some() {
         steam_locator(paths).install_dir(steam.unwrap_or_default())
     } else {
-        [game.details.install_path.as_deref(), game.game.install.install_path.as_deref(), game.game.folder_name.as_deref()]
+        [game.install_path(), game.game.install.install_path.as_deref(), game.game.folder_name.as_deref()]
             .into_iter()
             .flatten()
             .find_map(local_dir)

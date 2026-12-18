@@ -1,12 +1,3 @@
-//! System tray icon, the counterpart of Heroic's `tray_icon.ts`: recent
-//! games, the favourites (a submenu, as in Playnite's), Show / Hide the
-//! window, Quit. Runs on its own thread; every action
-//! is sent to the UI as a [`TrayCmd`]. Linux has a StatusNotifierItem
-//! (`sni.rs`), whose menu the bar draws; Windows an icon in the notification
-//! area (`windows.rs`) whose menu Heronite draws itself (`menu_window.rs`).
-//! Other systems have no icon, and the app behaves as if the tray were
-//! missing.
-
 #[cfg(any(target_os = "linux", windows))]
 mod common;
 

@@ -1,20 +1,3 @@
-//! `HERONITE_DEBUG_EXTENSIONS=<state>[+<state>…]`: made-up lists of
-//! extensions, read without the network, for captures and manual checks.
-//! Nothing is downloaded; installing an entry fails as a download would.
-//!
-//! - `list` (or nothing else): the app's list, read now, with the two
-//!   official sources (their copies in `crates/metadata-ext/tests/fixtures/sources/`) and made-up sources (one adult, one made
-//!   for a newer Heronite).
-//! - `update`: the installed extensions count as installed from the app's
-//!   list, which offers Wikipedia 1.1.0.
-//! - `old`: the list could not be read now; the copy kept is 3 days old.
-//! - `offline`: no copy and no network. `404`: the list's address answers
-//!   404 (the app's list until it is published). `invalid`: the list does
-//!   not read. `empty`: a list with no entry.
-//! - `other`: a list the user added besides the app's.
-//! - `lists`: the "Lists…" manager open. `pick:<id>`: that entry picked.
-//! - `busy`, `error`: the picked entry installing, or its install failed.
-
 use std::time::{Duration, SystemTime};
 
 use heronite_metadata_ext::index::{self, IndexError};
@@ -116,7 +99,6 @@ pub(super) const MADE_UP: &str = r#"{
   ]
 }"#;
 
-/// The list a user added, in the `other` state.
 const OTHER: &str = "https://lists.example.net/heronite/index.json";
 const OTHER_LIST: &str = r#"{
   "index": 1,
@@ -150,7 +132,6 @@ impl Fake {
         self.states.iter().any(|s| s == state)
     }
 
-    /// `pick:<id>`.
     pub fn pick(&self) -> Option<String> {
         self.states.iter().find_map(|s| s.strip_prefix("pick:").map(str::to_owned))
     }

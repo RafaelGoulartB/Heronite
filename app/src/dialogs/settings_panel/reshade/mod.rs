@@ -1,16 +1,3 @@
-//! "ReShade" in the Performance tab: post-processing effects added to a
-//! Windows game (`heronite_launch::reshade`). Everything is read in the
-//! background when the tab opens; installs and changes run in the
-//! background with their progress shown in the section. No I/O in render.
-//!
-//! `HERONITE_DEBUG_RESHADE=<step>,<step>…` runs steps one after the other
-//! once the section has loaded (each waits for the previous one), for
-//! captures without clicks: `preset:<file>`, `install`, `adopt`, `replace`,
-//! `off`, `on`, `folder:<dir>`, `repo:<url>`, `remove-source:<name>`,
-//! `addon` / `standard` (the build), `renodx` / `remove-renodx`, `renodx-details`, `remove`, `tick` / `accept` (the anti-cheat box), and the views
-//! `confirm-anticheat`, `confirm-remove`,
-//! `confirm-source:<name>`, `add-repo`, `all-packages`, `installing`.
-
 mod actions;
 mod render;
 mod render_installed;
@@ -40,17 +27,9 @@ use super::{SettingsPanel, Target};
 /// A question asked in the section before doing something.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Confirm {
-    /// The anti-cheat warning before installing; `accepted`: its box is ticked.
-    AntiCheat {
-        accepted: bool,
-        replace: bool,
-    },
+    AntiCheat { accepted: bool, replace: bool },
     Remove,
-    /// Removing a package or extra source; `used`: effects of it the preset uses.
-    RemoveSource {
-        name: String,
-        used: Vec<String>,
-    },
+    RemoveSource { name: String, used: Vec<String> },
 }
 
 /// A long operation running in the background.
@@ -97,7 +76,6 @@ pub(super) struct ReshadeUi {
 }
 
 thread_local! {
-    /// The next settings opened go to the ReShade section ([`focus_reshade`]).
     static FOCUS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -112,12 +90,10 @@ pub(super) fn take_focus() -> bool {
     FOCUS.with(|f| f.replace(false))
 }
 
-/// The game, owned, for the background read.
 struct GameRef {
     id: String,
     title: String,
     steam_app_id: Option<String>,
-    /// Steam starts the game: its app id there.
     steam_launch: Option<String>,
     install_path: Option<String>,
     executable: Option<String>,
@@ -167,7 +143,6 @@ impl SettingsPanel {
         self.facts().is_some_and(|f| matches!(f.run_kind, RunKind::Steam | RunKind::SteamDirect))
     }
 
-    /// [`RunKind::reshade`] of the game.
     pub(super) fn reshade_wine(&self) -> Option<bool> {
         match &self.target {
             Target::Game(f) => f.run_kind.reshade(),
@@ -374,7 +349,6 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// The next `HERONITE_DEBUG_RESHADE` step, once the section is idle.
     fn next_reshade_debug(&mut self, cx: &mut Context<Self>) {
         if self.reshade.busy.is_some() {
             return;

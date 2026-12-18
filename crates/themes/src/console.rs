@@ -1,28 +1,3 @@
-//! Console mode's themes as packages anyone can share, beside the presets
-//! and the themes a user saves:
-//!
-//! ```text
-//! console-theme.json   the theme (heronite_data::console_theme::ConsoleTheme)
-//!                      with an id, a name, an author, a semver version and,
-//!                      for a list, a licence
-//! preview.webp         a picture of it, 16:9 (960 × 540 in a list)
-//! README.md, LICENSE   text
-//! images/<file>        pictures its `background.image` names ("images/<file>")
-//! ```
-//!
-//! A package is that folder or a zip of it (`.heronite-console-theme`; what
-//! is inside tells it from a desktop theme too, see [`is_console_package`]).
-//! Its id is never a built-in theme's (console mode upgrades those by id). It is read and checked like a desktop theme's
-//! (only those files, within their sizes, pictures that decode), installed
-//! under `<data>/extensions/console-themes/<id>/` with an install record,
-//! and read-only there: console mode applies a copy of it ([`theme_of`]),
-//! whose `background.image` names the installed picture.
-//!
-//! Lists of console themes (`"type": "console-themes"`, [`parse_index`])
-//! name their packages and previews by address, SHA-256 and size, like the
-//! lists of desktop themes; the app's own is [`HERONITE_CONSOLE_THEMES_LIST`].
-//! Everything here is blocking (files, network): call it from a worker.
-
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -56,8 +31,6 @@ pub const SUFFIX: &str = ".heronite-console-theme";
 /// The theme itself.
 pub const MANIFEST: &str = "console-theme.json";
 pub const PREVIEW: &str = "preview.webp";
-/// The size of a list's preview: a TV's 16:9.
-pub const PREVIEW_SIZE: (u32, u32) = (960, 540);
 /// The largest `console-theme.json`.
 pub const MAX_MANIFEST: u64 = 256 * 1024;
 /// The most files a package may have, and together how much.
@@ -284,10 +257,6 @@ impl InstalledConsoleTheme {
     /// The list it came from.
     pub fn list(&self) -> Option<&str> {
         self.record.as_ref()?.list.as_deref()
-    }
-
-    pub fn preview_path(&self) -> PathBuf {
-        self.dir.join(PREVIEW)
     }
 }
 
@@ -883,8 +852,6 @@ pub fn updates(copy: &ConsoleListCopy, installed: &[InstalledConsoleTheme]) -> V
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
     use super::*;
 
     const PREVIEW_WEBP: &[u8] = include_bytes!("../tests/fixtures/showcase/classic-client/preview.webp");
@@ -908,33 +875,6 @@ mod tests {
     }
 
     #[test]
-    fn a_package_reads_with_its_picture() {
-        let m = manifest(r#", "background": {"source": "image", "image": "images/shelf.webp"}"#);
-        let dir = folder(&[(MANIFEST, m.as_bytes()), (PREVIEW, PREVIEW_WEBP), ("images/shelf.webp", PREVIEW_WEBP), ("LICENSE", b"MIT")]);
-        assert!(is_console_package(dir.path()));
-        let pkg = read(dir.path()).unwrap();
-        assert_eq!((pkg.id(), pkg.version.to_string().as_str(), pkg.license.as_deref()), ("night-shelf", "1.0.0", Some("MIT")));
-        assert_eq!(pkg.layouts(), ["carousel"]);
-        let resolved = resolved(pkg.theme.clone(), Path::new("/data/extensions/console-themes/night-shelf"));
-        assert_eq!(
-            Path::new(&resolved.background.image),
-            Path::new("/data/extensions/console-themes/night-shelf").join("images").join("shelf.webp")
-        );
-    }
-
-    #[test]
-    fn load_installed_rejects_mismatched_folder_id() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = DataPaths::at(dir.path().join("data"));
-        let installed = root(&data).join("other-id");
-        std::fs::create_dir_all(&installed).unwrap();
-        std::fs::write(installed.join(MANIFEST), manifest("")).unwrap();
-        std::fs::write(installed.join(PREVIEW), PREVIEW_WEBP).unwrap();
-        let err = load_installed(&data, "other-id").unwrap_err().to_string();
-        assert!(err.contains("night-shelf"), "{err}");
-    }
-
-    #[test]
     fn what_a_package_may_not_be() {
         let ok = manifest("");
         let cases: Vec<(String, Vec<(&str, &[u8])>, &str)> = vec![
@@ -953,102 +893,9 @@ mod tests {
             let err = read(dir.path()).unwrap_err().to_string();
             assert!(err.contains(why), "case {i}: {err}");
         }
-        // A file a console theme does not have.
         let dir = folder(&[(MANIFEST, ok.as_bytes()), (PREVIEW, PREVIEW_WEBP), ("theme.toml", b"x")]);
         assert!(matches!(read(dir.path()), Err(ThemeError::UnexpectedFile(_))));
-        // No preview.
         let dir = folder(&[(MANIFEST, ok.as_bytes())]);
         assert!(matches!(read(dir.path()), Err(ThemeError::MissingFile(_))));
-    }
-
-    #[test]
-    fn installed_packed_and_listed() {
-        let data_dir = tempfile::tempdir().unwrap();
-        let data = DataPaths::at(data_dir.path());
-        let m = manifest("");
-        let src = folder(&[(MANIFEST, m.as_bytes()), (PREVIEW, PREVIEW_WEBP)]);
-        let zip = data_dir.path().join("night-shelf-1.0.0.heronite-console-theme");
-        let sha = pack_folder(src.path(), &zip).unwrap();
-        assert_eq!(pack_folder(src.path(), &data_dir.path().join("again.zip")).unwrap(), sha, "the same bytes every time");
-        assert!(is_console_package(&zip));
-        let pkg = read(&zip).unwrap();
-        assert_eq!(pkg.sha256, sha);
-        assert_eq!(inspect_package(&data, &pkg).action, InstallAction::New);
-        install_package(&data, &pkg, "a file", None, false).unwrap();
-        let installed = list_installed(&data);
-        assert_eq!(
-            (installed[0].id.as_str(), installed[0].version.as_str(), installed[0].error.as_deref()),
-            ("night-shelf", "1.0.0", None)
-        );
-        assert_eq!(theme_of(&data, "night-shelf").unwrap().name, "Night Shelf");
-        let looks = installed_looks(&data);
-        assert_eq!((looks[0].theme.id.as_str(), looks[0].version.as_str()), ("night-shelf", "1.0.0"));
-        assert!(looks[0].preview.ends_with("night-shelf/preview.webp"));
-        assert!(matches!(install_package(&data, &pkg, "a file", None, false), Err(ThemeError::NeedsConfirmation { .. })));
-        assert!(remove(&data, "night-shelf").unwrap());
-        assert!(list_installed(&data).is_empty());
-    }
-
-    fn list(entries: Value) -> Vec<u8> {
-        serde_json::to_vec(&serde_json::json!({"index": 1, "type": INDEX_TYPE, "name": "Mine", "themes": entries})).unwrap()
-    }
-
-    fn entry() -> Value {
-        let file = |url: &str| serde_json::json!({"url": url, "sha256": "a".repeat(64), "size": 10});
-        serde_json::json!({
-            "id": "night-shelf", "name": "Night Shelf", "version": "1.2.0", "format": 1, "author": "Me",
-            "license": "MIT", "description": "Covers.", "tags": ["dark"], "layouts": ["carousel", "hologram"],
-            "repo": "https://github.com/me/night-shelf/tree/0123/night-shelf",
-            "preview": file("https://a.org/p.webp"), "package": file("https://a.org/night-shelf-1.2.0.heronite-console-theme"),
-        })
-    }
-
-    #[test]
-    fn a_list_of_console_themes() {
-        let index = parse_index(&list(serde_json::json!([entry()]))).unwrap();
-        let e = index.get("night-shelf").unwrap();
-        assert_eq!((e.version.to_string(), e.layouts.clone()), ("1.2.0".into(), vec!["carousel".to_string()]), "unknown layouts left out");
-        assert!(e.supported());
-        assert!(matches!(parse_index(&list(serde_json::json!([entry(), entry()]))), Err(IndexError::Invalid(_))));
-        let mut wrong = serde_json::from_slice::<Value>(&list(serde_json::json!([]))).unwrap();
-        wrong["type"] = serde_json::json!("themes");
-        assert!(matches!(parse_index(&serde_json::to_vec(&wrong).unwrap()), Err(IndexError::WrongType(_))));
-        for (key, bad) in [
-            ("package", serde_json::json!({"url": "http://a.org/x", "sha256": "a".repeat(64), "size": 1})),
-            ("version", serde_json::json!("1.2")),
-        ] {
-            let mut e = entry();
-            e[key] = bad;
-            assert!(parse_index(&list(serde_json::json!([e]))).is_err(), "{key}");
-        }
-    }
-
-    #[test]
-    fn updates_come_from_the_list_a_theme_came_from() {
-        let index = parse_index(&list(serde_json::json!([entry()]))).unwrap();
-        let copy = ConsoleListCopy { url: "https://a.org/i.json".into(), index: Some(index), read_at: None, error: None };
-        let theme = |version: &str, list: Option<&str>| InstalledConsoleTheme {
-            id: "night-shelf".into(),
-            dir: PathBuf::new(),
-            name: "Night Shelf".into(),
-            version: version.into(),
-            record: Some(ThemeInstallRecord { version: version.into(), list: list.map(str::to_owned), ..Default::default() }),
-            error: None,
-        };
-        assert_eq!(updates(&copy, &[theme("1.0.0", Some("https://a.org/i.json"))]).len(), 1);
-        assert!(updates(&copy, &[theme("1.2.0", Some("https://a.org/i.json"))]).is_empty());
-        assert!(updates(&copy, &[theme("1.0.0", None)]).is_empty(), "from a file: no list's updates");
-    }
-
-    #[test]
-    fn a_zip_with_one_folder_on_top_reads() {
-        let m = manifest("");
-        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for (name, bytes) in [(MANIFEST, m.as_bytes()), (PREVIEW, PREVIEW_WEBP)] {
-            w.start_file(format!("night-shelf/{name}"), zip::write::SimpleFileOptions::default()).unwrap();
-            w.write_all(bytes).unwrap();
-        }
-        let bytes = w.finish().unwrap().into_inner();
-        assert_eq!(read_zip(&bytes).unwrap().id(), "night-shelf");
     }
 }

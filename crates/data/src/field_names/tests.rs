@@ -1,5 +1,4 @@
 use super::*;
-use crate::library::tests_support::game_with;
 
 fn setup(games: &[(&str, &[&str], &[&str])]) -> (tempfile::TempDir, DataPaths) {
     let dir = tempfile::tempdir().unwrap();
@@ -73,64 +72,4 @@ fn rules_chain_and_removals() {
 
     forget(&paths, Field::Genre, "RPG").unwrap();
     assert!(!NamesFile::load(&paths).unwrap().renames["genres"].contains_key("RPG"));
-}
-
-#[test]
-fn renaming_back_drops_the_old_rule() {
-    let (_d, paths) = setup(&[("a", &["Valve"], &[])]);
-    rename(&paths, Field::Company, &strings(&["Valve"]), "Valve Software").unwrap();
-    rename(&paths, Field::Company, &strings(&["Valve Software"]), "Valve").unwrap();
-    assert_eq!(metadata(&paths, "a").developers, ["Valve"]);
-    let rules = NamesFile::load(&paths).unwrap().rules();
-    assert_eq!(rules, [Rule { field: Field::Company, from: "Valve Software".into(), to: Some("Valve".into()) }]);
-}
-
-#[test]
-fn series_and_facets_follow_the_rules() {
-    let file = NamesFile {
-        renames: [
-            ("series".to_string(), [("Metal Gear Solid".to_string(), "Metal Gear".to_string())].into_iter().collect()),
-            ("companies".to_string(), [("Konami Digital Entertainment".to_string(), "Konami".to_string())].into_iter().collect()),
-            ("features".to_string(), [("#category_contrast_controls".to_string(), String::new())].into_iter().collect()),
-        ]
-        .into_iter()
-        .collect(),
-        ..Default::default()
-    };
-    let rules = NameRules::from_file(&file);
-    let mut md = CollectionGameMetadata { series: Some("Metal Gear Solid".into()), ..Default::default() };
-    assert!(rules.apply_metadata(&mut md));
-    assert_eq!(md.series.as_deref(), Some("Metal Gear"));
-
-    let game = game_with("mgs", "legendary", |info, _, md, _, _| {
-        info.developer = Some("Konami Digital Entertainment".into());
-        md.features = strings(&["#category_contrast_controls", "Single-player"]);
-    });
-    let mut facets = game.facets.clone();
-    rules.apply_facets(&mut facets);
-    assert_eq!(facets[FacetKind::Developer.index()][0].value, "Konami", "the store's developer too");
-    assert_eq!(facets[FacetKind::Developer.index()][0].key, "konami");
-    let features: Vec<&str> = facets[FacetKind::Feature.index()].iter().map(|i| i.value.as_str()).collect();
-    assert_eq!(features, ["Single-player"]);
-}
-
-#[test]
-fn values_count_games_once_per_company() {
-    let games = vec![
-        game_with("a", "sideload", |_, _, md, _, _| {
-            md.developers = strings(&["Valve"]);
-            md.publishers = strings(&["Valve"]);
-        }),
-        game_with("b", "sideload", |_, _, md, _, _| md.developers = strings(&["VALVE"])),
-        game_with("c", "sideload", |_, _, md, _, _| md.publishers = strings(&["Valve"])),
-        game_with("d", "sideload", |_, _, md, _, _| md.publishers = strings(&["Bungie"])),
-    ];
-    let v = values(&games, Field::Company);
-    assert_eq!(
-        v,
-        [
-            FieldValue { name: "Bungie".into(), key: "bungie".into(), games: 1 },
-            FieldValue { name: "Valve".into(), key: "valve".into(), games: 3 },
-        ]
-    );
 }

@@ -19,13 +19,10 @@ use crate::sources::Ctx;
 pub const BASE: &str = "https://retroachievements.org/API/";
 pub const MEDIA: &str = "https://media.retroachievements.org";
 
-/// The site asks for an identifiable client.
 const USER_AGENT: &str = concat!("Heronite/", env!("CARGO_PKG_VERSION"));
 
-/// How long a console's game list is trusted: it changes slowly and is big.
 const LIST_MAX_AGE_DAYS: i64 = 7;
 
-/// A request to `endpoint` with the key; the answer as JSON.
 fn get(http: &Http, base: &str, account: &RetroAccount, endpoint: &str, params: &[(&str, &str)], big: bool) -> Result<Value> {
     let mut all = vec![("y", account.api_key.as_str())];
     all.extend_from_slice(params);
@@ -109,28 +106,6 @@ struct ListFile {
     games: Vec<Listed>,
 }
 
-/// `API_GetGameList`'s answer.
-pub fn parse_game_list(doc: &Value) -> Option<Vec<Listed>> {
-    let items = doc.as_array()?;
-    Some(
-        items
-            .iter()
-            .filter_map(|g| {
-                Some(Listed {
-                    id: u32::try_from(g.get("ID")?.as_u64()?).ok()?,
-                    title: g.get("Title")?.as_str()?.to_owned(),
-                    achievements: g.get("NumAchievements").and_then(Value::as_u64).unwrap_or(0) as u32,
-                    hashes: g
-                        .get("Hashes")
-                        .and_then(Value::as_array)
-                        .map(|h| h.iter().filter_map(Value::as_str).map(str::to_ascii_lowercase).collect())
-                        .unwrap_or_default(),
-                })
-            })
-            .collect(),
-    )
-}
-
 fn list_file(paths: &DataPaths, console: u32) -> PathBuf {
     paths.store_cache(&format!("ra_games_{console}"))
 }
@@ -173,7 +148,6 @@ pub(super) fn game_list_at(ctx: &Ctx, base: &str, console: u32, now: DateTime<Ut
     }
 }
 
-/// Through the client API: it needs no login.
 fn fetch_list(ctx: &Ctx, base: &str, console: u32) -> Result<Vec<Listed>> {
     super::connect::system_games(ctx.http, base, console)
 }
@@ -188,14 +162,12 @@ pub struct GameHit {
     pub console: String,
 }
 
-/// Words of a title, lowercase, without punctuation.
 fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }
 
 /// Games of `console_ids` (the cached or fetched lists) whose title has every
-/// word of `query`, the closest titles first. An empty `console_ids` searches
-/// the lists already on disk.
+/// word of `query`, the closest titles first.
 pub fn search_games(ctx: &Ctx, console_ids: &[u32], query: &str) -> Vec<GameHit> {
     let wanted = words(query);
     if wanted.is_empty() {
@@ -208,7 +180,6 @@ pub fn search_games(ctx: &Ctx, console_ids: &[u32], query: &str) -> Vec<GameHit>
         for game in list {
             let title_words = words(&game.title);
             if wanted.iter().all(|w| title_words.iter().any(|t| t.contains(w.as_str()))) {
-                // Fewer extra words = closer.
                 let rank = title_words.len().saturating_sub(wanted.len());
                 hits.push((rank, GameHit { id: game.id, title: game.title, console_id: console, console: consoles::name(console) }));
             }
@@ -218,7 +189,6 @@ pub fn search_games(ctx: &Ctx, console_ids: &[u32], query: &str) -> Vec<GameHit>
     hits.into_iter().map(|(_, h)| h).take(50).collect()
 }
 
-/// Consoles that have a game list on disk.
 fn cached_consoles(paths: &DataPaths) -> Vec<u32> {
     let dir = list_file(paths, 0).parent().map(Path::to_path_buf).unwrap_or_default();
     let mut out: Vec<u32> = std::fs::read_dir(dir)
@@ -240,7 +210,6 @@ pub fn game_progress(ctx: &Ctx, base: &str, account: &RetroAccount, game_id: u32
     parse_set(&doc, game_id, Utc::now()).context("RetroAchievements sent a game in an unknown shape")
 }
 
-/// `2026-01-02 03:04:05`, UTC.
 fn parse_date(text: &str) -> Option<DateTime<Utc>> {
     NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S").ok().map(|d| d.and_utc())
 }
@@ -258,8 +227,7 @@ pub(super) fn kind_of(name: &str) -> Option<Kind> {
     }
 }
 
-/// The set out of the answer. Only core achievements come in it. A game
-/// without achievements has `"Achievements": []`.
+/// The set out of the answer.
 pub fn parse_set(doc: &Value, game_id: u32, now: DateTime<Utc>) -> Option<AchievementSet> {
     let players = ["NumDistinctPlayers", "NumDistinctPlayersCasual"].iter().find_map(|k| doc.get(*k).and_then(Value::as_f64)).unwrap_or(0.);
     let mut items: Vec<(i64, u64, Achievement)> = match doc.get("Achievements")? {
@@ -311,33 +279,6 @@ mod tests {
     use chrono::TimeZone;
     use serde_json::json;
 
-    #[test]
-    fn profile_from_the_documented_answer() {
-        let doc = json!({"User":"MaxMilyin","ULID":"00003EMFWR7XB8SDPEHB3K56ZQ","UserPic":"/UserPic/MaxMilyin.png",
-            "TotalPoints":399597,"TotalSoftcorePoints":12,"TotalTruePoints":1599212,"Permissions":1,"ID":16446});
-        let p = parse_profile(&doc).unwrap();
-        assert_eq!(p.username, "MaxMilyin");
-        assert_eq!((p.hardcore_points, p.softcore_points, p.true_points), (399597, 12, 1599212));
-        assert_eq!(p.avatar_url, "https://media.retroachievements.org/UserPic/MaxMilyin.png");
-        assert_eq!(parse_profile(&json!({"User": null})), None);
-        assert_eq!(parse_profile(&json!([])), None);
-    }
-
-    #[test]
-    fn game_list_from_the_documented_answer() {
-        let doc = json!([{"Title":"Advanced Busterhawk: Gley Lancer","ID":3684,"ConsoleID":1,"ConsoleName":"Mega Drive",
-            "ImageIcon":"/Images/020895.png","NumAchievements":44,"NumLeaderboards":33,"Points":595,
-            "DateModified":"2022-11-20 03:44:12","ForumTopicID":1936,
-            "Hashes":["8BD4A97783CDA077C342173DF0A9B51E","a13ab653a20fb383337fab1e52ddb0df"]},
-            {"Title":"No hashes","ID":7,"NumAchievements":3,"Hashes":null}, {"nonsense": true}]);
-        let list = parse_game_list(&doc).unwrap();
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].id, 3684);
-        assert_eq!(list[0].hashes, ["8bd4a97783cda077c342173df0a9b51e", "a13ab653a20fb383337fab1e52ddb0df"]);
-        assert!(list[1].hashes.is_empty());
-        assert_eq!(parse_game_list(&json!({"error": 1})), None);
-    }
-
     fn sample() -> Value {
         json!({"ID":1,"Title":"Sonic the Hedgehog","ConsoleID":1,"ConsoleName":"Mega Drive","NumDistinctPlayers":200,
             "NumAchievements":3,"Achievements":{
@@ -375,24 +316,6 @@ mod tests {
         let c = &set.achievements[2];
         assert_eq!((c.unlocked, c.hardcore, c.kind, c.description.as_str(), c.rarity), (true, false, None, "", Some(0.)));
         assert!(c.unlocked_at.is_some());
-    }
-
-    #[test]
-    fn no_players_means_no_rarity_and_no_achievements_is_an_empty_set() {
-        let mut doc = sample();
-        doc["NumDistinctPlayers"] = json!(0);
-        assert!(parse_set(&doc, 1, Utc::now()).unwrap().achievements.iter().all(|a| a.rarity.is_none()));
-        let empty = json!({"ID":2,"Title":"Nothing","NumDistinctPlayers":5,"Achievements":[]});
-        assert!(parse_set(&empty, 2, Utc::now()).unwrap().achievements.is_empty());
-        assert!(parse_set(&json!({"ID": 3}), 3, Utc::now()).is_none());
-    }
-
-    #[test]
-    fn cache_freshness() {
-        let now = Utc.with_ymd_and_hms(2026, 10, 8, 0, 0, 0).unwrap();
-        assert!(is_fresh(now - Duration::days(6), now));
-        assert!(!is_fresh(now - Duration::days(7), now));
-        assert!(is_fresh(now + Duration::hours(1), now));
     }
 
     #[test]

@@ -1,8 +1,3 @@
-//! Modal sheet for console mode: a title, an optional message and console
-//! rows (confirmations, small editors such as the playtime). Values change
-//! in place; the owner hears [`SheetEvent`]s and reads [`Sheet::value`].
-//! B closes it (the host drops the overlay).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

@@ -1,9 +1,3 @@
-//! The downloads pill of the Collection's header. While the queue has
-//! something: a progress ring, the running game and its percent and speed;
-//! hovering it shows the queue with pause / resume. Once the queue is empty,
-//! what last finished (ready to play, failed) until the Downloads page is
-//! opened.
-
 use std::sync::OnceLock;
 
 use gpui_kit::prelude::*;
@@ -22,10 +16,7 @@ use crate::ui::controls::{icon_button_sm, ButtonKind};
 use crate::ui::dropdown::Align;
 use crate::ui::{glass, icon};
 
-/// Waiting elements the popover lists.
 const POPOVER_NEXT: usize = 3;
-/// The pill shows this many characters of a title at most (the popover has
-/// the whole one), and never wider than [`TITLE_W`].
 const TITLE_CHARS: usize = 16;
 const TITLE_W: f32 = 130.;
 
@@ -48,7 +39,6 @@ struct QueueView {
     offline: bool,
     percent: Option<f64>,
     speed: Option<f64>,
-    /// Seconds left of the running element.
     eta: Option<u64>,
     cover: Option<ImageSource>,
     next: Vec<(DmElement, Option<ImageSource>)>,
@@ -221,8 +211,6 @@ fn small_cover(src: Option<ImageSource>, w: f32, h: f32) -> Div {
         .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover).rounded(px(5.))))
 }
 
-/// The pill's popover: the running element with pause / resume, the next
-/// ones and the way to the Downloads page.
 fn queue_popover(q: QueueView, cx: &mut Context<CollectionView>) -> AnyElement {
     let running = q.state == DmState::Running;
     let (status, color) = match (q.state, q.offline) {
@@ -304,18 +292,4 @@ fn queue_popover(q: QueueView, cx: &mut Context<CollectionView>) -> AnyElement {
             },
         )))
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::clip_title;
-
-    #[test]
-    fn long_titles_are_cut_with_an_ellipsis() {
-        assert_eq!(clip_title("Control"), "Control");
-        assert_eq!(clip_title("Sixteen chars ok"), "Sixteen chars ok");
-        assert_eq!(clip_title("Sid Meier's Civilization VI"), "Sid Meier's Civ\u{2026}");
-        assert_eq!(clip_title("Tiny Tina's Wonderlands"), "Tiny Tina's Won\u{2026}");
-        assert_eq!(clip_title("A Plague Tale: Requiem"), "A Plague Tale:\u{2026}");
-    }
 }

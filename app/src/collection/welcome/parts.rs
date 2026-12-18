@@ -1,6 +1,3 @@
-//! The pieces of the welcome: the source rows, the shelf of empty covers,
-//! and the screen shown when the library cannot be loaded.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -92,8 +89,6 @@ pub(super) fn shelf(h: f32) -> Div {
 }
 
 impl CollectionView {
-    /// The first load failed (a damaged file in the data folder, a disk
-    /// error): what happened and a way to try again, instead of an empty list.
     pub(in crate::collection) fn render_load_error(&self, err: String, cx: &mut Context<Self>) -> AnyElement {
         div()
             .size_full()
@@ -168,8 +163,6 @@ pub(super) fn label(ic: Icon, text: &'static str) -> Div {
         .child(text.to_uppercase())
 }
 
-/// A source found on this PC: its icon, name and status, a line on what
-/// happens next, a note and a button. `main` is Steam's larger row.
 pub(super) fn source_row(
     ic: Icon,
     title: String,
@@ -248,8 +241,6 @@ pub(super) fn source_row(
         .when_some(button, |d, b| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(b)))
 }
 
-/// A store to log in to, or a launcher to bring games from: its name over
-/// what a click does, tinted with its colour.
 pub(super) fn tile(id: impl Into<ElementId>, ic: Icon, name: &'static str, action: String, (r, g, b): (u8, u8, u8)) -> Stateful<Div> {
     div()
         .id(id)
@@ -304,8 +295,6 @@ pub(super) fn tile(id: impl Into<ElementId>, ic: Icon, name: &'static str, actio
         )
 }
 
-/// A store client run by Wine to set up: a small tile, its icon over its
-/// name and what a click does (`ready`: it is set up already).
 pub(super) fn client_tile(
     id: impl Into<ElementId>,
     ic: Icon,

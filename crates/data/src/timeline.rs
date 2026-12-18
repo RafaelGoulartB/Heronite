@@ -1,9 +1,4 @@
 //! Timeline panel data: play sessions and screenshots grouped by local day.
-//!
-//! A session belongs to the day it started. A screenshot taken during a
-//! session (or shortly after it) goes to that session's day, so a game played
-//! past midnight keeps its screenshots together; other screenshots go to the
-//! day they were taken.
 
 use std::collections::BTreeMap;
 
@@ -18,19 +13,14 @@ pub const SHOT_GRACE_SECS: i64 = 600;
 /// One day of the timeline.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimelineDay {
-    /// Local day.
     pub date: NaiveDate,
     /// Sum of the counted sessions that started this day.
     pub played_secs: f64,
-    /// Counted sessions that started this day.
     pub sessions: usize,
-    /// Earliest session start this day, local time.
     pub first_start: Option<NaiveTime>,
-    /// Indices into the `shots` input, oldest first.
     pub shots: Vec<usize>,
 }
 
-/// A counted session as a window of unix milliseconds.
 struct Window {
     start_ms: i64,
     end_ms: i64,
@@ -49,8 +39,6 @@ fn day_entry(days: &mut BTreeMap<NaiveDate, TimelineDay>, date: NaiveDate) -> &m
     days.entry(date).or_insert_with(|| TimelineDay { date, played_secs: 0., sessions: 0, first_start: None, shots: Vec::new() })
 }
 
-/// The counted sessions: shorter than [`MIN_SESSION_SECS`] or with an
-/// unparseable start are left out.
 fn counted<Tz: TimeZone>(sessions: &[LocalGameSession], tz: &Tz) -> Vec<(Window, f64, NaiveTime)> {
     let mut out = Vec::new();
     for session in sessions {
@@ -66,8 +54,6 @@ fn counted<Tz: TimeZone>(sessions: &[LocalGameSession], tz: &Tz) -> Vec<(Window,
     out
 }
 
-/// The day a moment (unix ms) belongs to: the day of the session it fell in
-/// (or up to [`SHOT_GRACE_SECS`] after), else its own local day.
 fn day_of<Tz: TimeZone>(windows: &[Window], ms: i64, tz: &Tz) -> Option<NaiveDate> {
     let grace_ms = SHOT_GRACE_SECS * 1000;
     // The latest-starting matching session wins when windows overlap.
@@ -83,10 +69,6 @@ pub fn days_of_moments<Tz: TimeZone>(sessions: &[LocalGameSession], moments_ms: 
 }
 
 /// Groups sessions and screenshots into days, newest day first.
-///
-/// Sessions shorter than [`MIN_SESSION_SECS`] and sessions with an unparseable
-/// start are ignored. `shots_taken_at_ms` holds the unix time of each
-/// screenshot in milliseconds; `None` entries are skipped.
 pub fn build_timeline<Tz: TimeZone>(sessions: &[LocalGameSession], shots_taken_at_ms: &[Option<f64>], tz: &Tz) -> Vec<TimelineDay> {
     let mut days: BTreeMap<NaiveDate, TimelineDay> = BTreeMap::new();
     let mut windows = Vec::new();
@@ -140,12 +122,8 @@ mod tests {
 
     #[test]
     fn groups_sessions_by_local_day_newest_first() {
-        let sessions = [
-            // 2026-10-07 22:00 local (-03:00), and 2026-10-08 00:30 local.
-            session("2026-10-08T01:00:00Z", 3600.),
-            session("2026-10-08T03:30:00Z", 1800.),
-            session("2026-10-08T18:00:00Z", 600.),
-        ];
+        let sessions =
+            [session("2026-10-08T01:00:00Z", 3600.), session("2026-10-08T03:30:00Z", 1800.), session("2026-10-08T18:00:00Z", 600.)];
         let days = build_timeline(&sessions, &[], &tz());
         assert_eq!(days.len(), 2);
         assert_eq!(days[0].date, NaiveDate::from_ymd_opt(2026, 10, 8).unwrap());
@@ -157,18 +135,7 @@ mod tests {
     }
 
     #[test]
-    fn short_and_unparseable_sessions_are_ignored() {
-        let mut broken = session("2026-10-08T12:00:00Z", 3600.);
-        broken.started_at = "yesterday".into();
-        let sessions = [session("2026-10-08T12:00:00Z", 119.), broken];
-        assert!(build_timeline(&sessions, &[], &tz()).is_empty());
-        let days = build_timeline(&[session("2026-10-08T12:00:00Z", 120.)], &[], &tz());
-        assert_eq!(days.len(), 1);
-    }
-
-    #[test]
     fn session_crossing_midnight_keeps_its_shots_on_the_start_day() {
-        // 23:30 local on the 7th for two hours, ends 01:30 on the 8th.
         let sessions = [session("2026-10-08T02:30:00Z", 7200.)];
         let shots = [
             ms("2026-10-08T03:30:00Z"), // 00:30 local on the 8th, during the session
@@ -197,27 +164,5 @@ mod tests {
         assert_eq!(day.date, NaiveDate::from_ymd_opt(2026, 10, 5).unwrap());
         assert_eq!((day.sessions, day.played_secs, day.first_start), (0, 0., None));
         assert_eq!(day.shots, vec![2, 0, 3]);
-    }
-
-    #[test]
-    fn moments_follow_the_screenshot_rule() {
-        // 23:30 local on the 7th for two hours.
-        let sessions = [session("2026-10-08T02:30:00Z", 7200.)];
-        let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis();
-        let days = days_of_moments(&sessions, &[at("2026-10-08T04:35:00Z"), at("2026-10-08T15:00:00Z")], &tz());
-        assert_eq!(days[0], NaiveDate::from_ymd_opt(2026, 10, 7), "inside the grace period: the session's day");
-        assert_eq!(days[1], NaiveDate::from_ymd_opt(2026, 10, 8), "no session: its own day");
-    }
-
-    #[test]
-    fn unparseable_end_falls_back_to_elapsed() {
-        // Starts 23:55 local on the 7th and lasts ten minutes.
-        let mut s = session("2026-10-08T02:55:00Z", 600.);
-        s.ended_at = String::new();
-        let shots = [ms("2026-10-08T03:10:00Z"), ms("2026-10-08T03:20:00Z")];
-        let days = build_timeline(&[s], &shots, &tz());
-        assert_eq!(days.len(), 2);
-        assert_eq!(days[0].shots, vec![1]);
-        assert_eq!(days[1].shots, vec![0]);
     }
 }

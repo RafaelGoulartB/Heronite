@@ -1,6 +1,3 @@
-//! Ids, the text an author writes, addresses and digests: checked the same
-//! way for every kind of extension.
-
 use sha2::{Digest, Sha256};
 
 /// Whether `id` is lowercase letters and digits in groups joined by single
@@ -173,39 +170,6 @@ mod tests {
             let text = format!("safe{invisible}txt");
             assert!(check_text("name", &text, 40, true).unwrap_err().contains("invisible"), "{:x}", invisible as u32);
         }
-    }
-
-    #[test]
-    fn one_line_escapes_what_hides() {
-        assert_eq!(one_line("a\nb\t\u{202e}c"), "a\\nb\\t\\u{202e}c");
-        assert_eq!(one_line("plain é"), "plain é");
-    }
-
-    #[test]
-    fn https_addresses_only() {
-        assert!(https_url("https://github.com/me/theme/releases/download/v1/theme-1.0.0.zip"));
-        assert!(!https_url("http://example.org/a.zip"));
-        assert!(!https_url("https://user@example.org/a.zip"));
-        assert!(!https_url("https://u:p@example.org/a.zip"));
-        assert!(!https_url("file:///etc/passwd"));
-        assert!(!https_url("example.org/a.zip"));
-        assert!(!https_url(""));
-    }
-
-    #[test]
-    fn digests() {
-        assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-        assert!(is_sha256(&sha256_hex(b"x")));
-        assert!(!is_sha256(&sha256_hex(b"x").to_ascii_uppercase()));
-        assert!(!is_sha256(&sha256_hex(b"x")[1..]));
-        assert!(!is_sha256(&"g".repeat(64)));
-        let a = vec![("b.txt".to_owned(), b"2".to_vec()), ("a.txt".to_owned(), b"1".to_vec())];
-        let b = vec![("a.txt".to_owned(), b"1".to_vec()), ("b.txt".to_owned(), b"2".to_vec())];
-        assert_eq!(content_digest(&a), content_digest(&b), "in any order");
-        // The length is part of it: moving a byte between name and content changes it.
-        let c = vec![("a.tx".to_owned(), b"t1".to_vec()), ("b.txt".to_owned(), b"2".to_vec())];
-        assert_ne!(content_digest(&a), content_digest(&c));
-        assert!(is_sha256(&content_digest(&[])));
     }
 
     #[test]

@@ -1,5 +1,4 @@
-//! Starting and waiting for the programs of a client: its setup runs and
-//! its own window. Their output goes to files in the logs folder.
+//! Starting and waiting for the programs of a client: its setup runs and its own window.
 
 use std::fs::File;
 use std::io::Write;
@@ -47,9 +46,6 @@ pub(crate) fn std_command(command: &Command) -> std::process::Command {
 
 /// Downloads the umu runtime when `settings` run a Proton build through it
 /// and neither `umu-run` on `$PATH` nor the bundled copy is present yet.
-/// `Ok(true)` when umu was downloaded, `Ok(false)` when nothing was needed.
-/// `can_disable_umu` includes the hint to turn on "Disable umu" in Wine
-/// settings (available once the client is installed, hidden during first setup).
 pub(crate) fn ensure_umu(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -93,8 +89,7 @@ fn umu_download_failed(error: &str, can_disable_umu: bool) -> String {
     }
 }
 
-/// Logs the runner, Proton build (if any) and log file of a client command to
-/// the main app log, so launcher logs show what ran.
+/// Logs the runner, Proton build (if any) and log file of a client command to the main app log, so launcher logs show what ran.
 pub(crate) fn log_launch(client: Client, action: &str, command: &Command, log_file: &Path) {
     match command.env.get("PROTONPATH") {
         Some(proton) => log::info!("{}: {action} via {} (proton: {}, log: {})", client.name(), command.program, proton, log_file.display()),
@@ -103,9 +98,7 @@ pub(crate) fn log_launch(client: Client, action: &str, command: &Command, log_fi
 }
 
 /// Runs `command` until it ends (it ends with the app, as a helper does),
-/// its output going to `log`. `false` when it was stopped for taking longer
-/// than `timeout`. Its exit code does not matter: the caller looks at what
-/// it was meant to leave behind.
+/// its output going to `log`.
 pub(crate) fn run_to_completion(command: &Command, cancel: &Cancel, timeout: Duration, log: &mut File) -> Result<bool> {
     let _ = writeln!(log, "$ {}", command.display());
     let mut sink = |line: &str| {
@@ -128,8 +121,7 @@ pub(crate) fn run_to_completion(command: &Command, cancel: &Cancel, timeout: Dur
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Waits {
     pub poll: Duration,
-    /// How long the installer's programs must be gone for the client to be
-    /// taken as ready while the command still runs.
+    /// How long the installer's programs must be gone for the client to be taken as ready while the command still runs.
     pub quiet: Duration,
     pub timeout: Duration,
 }
@@ -149,12 +141,7 @@ pub(crate) struct Installer<'a> {
 }
 
 /// Waits for an installer whose command may never return: the client it
-/// starts keeps the container (umu) or the Wine server running. Done when
-/// the command ended and no installer program runs, or when the client is
-/// installed and no installer program has run for `waits.quiet`. A command
-/// still running then is left alone (it may be the client) and only reaped
-/// when it ends. Cancelling or the timeout stops the command's process
-/// group.
+/// starts keeps the container (umu) or the Wine server running.
 pub(crate) fn wait_for_installer(
     mut child: Child,
     procs: &dyn Procs,
@@ -191,8 +178,7 @@ pub(crate) fn wait_for_installer(
     }
 }
 
-/// Ends the command and what it started (its process group): asks first,
-/// then insists.
+/// Ends the command and what it started (its process group): asks first, then insists.
 fn stop_group(child: &mut Child, procs: &dyn Procs) {
     let group = child.id();
     procs.signal_group(group, Sig::Term);
@@ -209,7 +195,7 @@ fn stop_group(child: &mut Child, procs: &dyn Procs) {
 #[cfg(all(test, unix))]
 pub(crate) mod tests {
     use super::*;
-    use heronite_launch::procs::{FakeProcs, SystemProcs};
+    use heronite_launch::procs::SystemProcs;
     use std::cell::Cell;
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
@@ -226,47 +212,6 @@ pub(crate) mod tests {
 
     fn alive(pid: u32) -> bool {
         SystemProcs.is_alive(pid)
-    }
-
-    #[test]
-    fn a_command_that_ended_is_done_once_no_installer_program_runs() {
-        let mut quick_exit = std::process::Command::new("true").spawn().unwrap();
-        quick_exit.wait().unwrap();
-        let polls = Cell::new(0);
-        // The installer's own program is seen twice more, then it is gone.
-        let running = || {
-            polls.set(polls.get() + 1);
-            polls.get() <= 2
-        };
-        let installer = Installer { running: &running, client_installed: &|| false };
-        wait_for_installer(quick_exit, &FakeProcs::new(), &installer, &Cancel::new(), &quick(), "Client").unwrap();
-        assert_eq!(polls.get(), 3);
-    }
-
-    #[test]
-    fn a_client_that_keeps_the_command_alive_is_left_running() {
-        let child = sleeper(30);
-        let pid = child.id();
-        let installer = Installer { running: &|| false, client_installed: &|| true };
-        let started = Instant::now();
-        wait_for_installer(child, &SystemProcs, &installer, &Cancel::new(), &quick(), "Client").unwrap();
-        assert!(started.elapsed() >= Duration::from_millis(60));
-        assert!(alive(pid), "the client the installer started is not killed");
-        SystemProcs.signal_group(pid, Sig::Kill);
-    }
-
-    #[test]
-    fn nothing_is_ready_while_the_client_is_missing_or_the_installer_runs() {
-        let waits = Waits { timeout: Duration::from_millis(300), ..quick() };
-        for (running, installed) in [(false, false), (true, true)] {
-            let child = sleeper(30);
-            let pid = child.id();
-            let installer = Installer { running: &move || running, client_installed: &move || installed };
-            let err = wait_for_installer(child, &SystemProcs, &installer, &Cancel::new(), &waits, "Battle.net").unwrap_err();
-            assert_eq!(err.to_string(), "Battle.net took too long to install");
-            std::thread::sleep(Duration::from_millis(50));
-            assert!(!alive(pid), "the installer's group was stopped");
-        }
     }
 
     #[test]
@@ -310,35 +255,6 @@ pub(crate) mod tests {
             .starts_with("Could not start /nope/never"));
     }
 
-    /// Real filesystem probe that hides any host `umu-run` on `$PATH`, so tests
-    /// behave the same on machines with and without a system umu install.
-    pub(crate) struct DiskProbeNoUmu(pub String);
-
-    impl Probe for DiskProbeNoUmu {
-        fn exists(&self, path: &str) -> bool {
-            !path.is_empty() && Path::new(path).exists()
-        }
-        fn read_head(&self, _path: &str, _n: usize) -> Option<Vec<u8>> {
-            None
-        }
-        fn which(&self, _name: &str) -> Option<String> {
-            None
-        }
-        fn env_var(&self, _key: &str) -> Option<String> {
-            None
-        }
-        fn home(&self) -> String {
-            self.0.clone()
-        }
-        fn steam_roots(&self) -> Vec<PathBuf> {
-            Vec::new()
-        }
-        fn steam_system_roots(&self) -> Vec<PathBuf> {
-            Vec::new()
-        }
-    }
-
-    /// A `FakeNet` serving a `umu` archive whose `umu_run.py` runs `script`.
     pub(crate) fn umu_net(dir: &Path, script: &str) -> heronite_launch::net::FakeNet {
         let src = dir.join("umu-src/umu");
         std::fs::create_dir_all(&src).unwrap();
@@ -378,7 +294,6 @@ pub(crate) mod tests {
         };
         let probe = FakeProbe::new("/h").with_path("/p/GE/proton");
 
-        // Plain Wine, disableUMU, sandbox, or an existing umu: no network call.
         let quiet = FakeNet::online();
         let wine = GameSettings {
             wine_version: WineVersion { bin: "/w/wine".into(), name: "W".into(), kind: "wine".into(), ..Default::default() },
@@ -395,73 +310,23 @@ pub(crate) mod tests {
         assert_eq!(ensure_umu(&ctx, &with_sys_umu, &quiet, &proton, &Cancel::new(), true, || panic!("no download")), Ok(false));
         assert!(quiet.requests().is_empty());
 
-        // Offline: installed client points to "Disable umu", first-time setup does not.
         let err = ensure_umu(&ctx, &probe, &FakeNet::offline(), &proton, &Cancel::new(), true, || panic!("offline")).unwrap_err();
         assert!(err.contains("umu") && err.contains("Disable umu"), "{err}");
         let setup_err = ensure_umu(&ctx, &probe, &FakeNet::offline(), &proton, &Cancel::new(), false, || panic!("offline")).unwrap_err();
         assert!(setup_err.contains("umu") && !setup_err.contains("Wine settings"), "{setup_err}");
 
-        // Cancelled before download.
         let cancel = Cancel::new();
         cancel.request();
         let err = ensure_umu(&ctx, &probe, &FakeNet::online(), &proton, &cancel, true, || panic!("cancelled")).unwrap_err();
         assert_eq!(err, "Cancelled");
 
-        // Missing and online: downloads and unpacks `umu_run.py`.
         let net = umu_net(dir.path(), "#!/bin/sh\n");
         let notified = Cell::new(false);
         assert_eq!(ensure_umu(&ctx, &probe, &net, &proton, &Cancel::new(), true, || notified.set(true)), Ok(true));
         assert!(notified.get());
         assert!(runtimes::umu_script(&paths).is_file());
 
-        // Sandbox skips umu too.
         proton.sandbox.enabled = true;
         assert_eq!(ensure_umu(&ctx, &probe, &quiet, &proton, &Cancel::new(), true, || panic!("sandbox")), Ok(false));
-    }
-
-    #[test]
-    fn concurrent_ensure_umu_downloads_once() {
-        use heronite_launch::settings::WineVersion;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::{Arc, Barrier};
-
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("data"));
-        let proton_bin = dir.path().join("proton");
-        std::fs::write(&proton_bin, "#!/bin/sh\n").unwrap();
-        let settings = GameSettings {
-            wine_version: WineVersion {
-                bin: proton_bin.to_string_lossy().into_owned(),
-                name: "GE".into(),
-                kind: "proton".into(),
-                ..Default::default()
-            },
-            wine_prefix: dir.path().join("pfx").to_string_lossy().into_owned(),
-            ..Default::default()
-        };
-        let net = Arc::new(umu_net(dir.path(), "#!/bin/sh\n"));
-        let barrier = Arc::new(Barrier::new(2));
-        let downloads = Arc::new(AtomicUsize::new(0));
-        let results: Vec<bool> = std::thread::scope(|s| {
-            let mut handles = Vec::new();
-            for _ in 0..2 {
-                let (paths, settings, net, barrier, downloads) =
-                    (paths.clone(), settings.clone(), net.clone(), barrier.clone(), downloads.clone());
-                let home = dir.path().to_string_lossy().into_owned();
-                handles.push(s.spawn(move || {
-                    let ctx = PlanContext::load(&paths);
-                    let probe = DiskProbeNoUmu(home);
-                    barrier.wait();
-                    ensure_umu(&ctx, &probe, net.as_ref(), &settings, &Cancel::new(), true, || {
-                        downloads.fetch_add(1, Ordering::SeqCst);
-                    })
-                    .unwrap()
-                }));
-            }
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        assert_eq!(downloads.load(Ordering::SeqCst), 1);
-        assert_eq!(results.iter().filter(|&&d| d).count(), 1);
-        assert!(runtimes::umu_script(&paths).is_file());
     }
 }

@@ -1,6 +1,3 @@
-//! Text inputs: single line, multi-line, path (with clear / browse icon) and
-//! the platform file chooser.
-
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -11,8 +8,7 @@ use crate::theme;
 use crate::ui::icon;
 use heronite_i18n::tr;
 
-/// The glass input surface shared by inputs, textareas, selects and the tag
-/// field: height by the caller, radius 12, dark fill, 1px border, 14px text.
+/// The glass input surface shared by inputs, textareas, selects and the tag field: height by the caller, radius 12, dark fill, 1px border, 14px text.
 pub(super) fn input_surface() -> Div {
     div()
         .rounded(px(theme::R_INPUT))
@@ -67,8 +63,7 @@ pub fn new_textarea(window: &mut Window, cx: &mut App, value: &str, rows: usize)
     })
 }
 
-/// Calls `on_commit` with the text when the input loses focus or Enter is
-/// pressed (Heroic's `onBlur` commit of `PathSelectionBox`).
+/// Calls `on_commit` with the text when the input loses focus or Enter is pressed (Heroic's `onBlur` commit of `PathSelectionBox`).
 pub fn on_commit<V: 'static>(
     input: &Entity<InputState>,
     window: &mut Window,
@@ -111,8 +106,7 @@ fn field_row(input: &Entity<InputState>, disabled: bool, leading: Option<AnyElem
         .child(focus_ring(input))
 }
 
-/// A duration as one field: a clock, the hours ("h") and the minutes ("min")
-/// typed in place on a single input surface (the time played of a game).
+/// A duration as one field: a clock, the hours ("h") and the minutes ("min") typed in place on a single input surface (the time played of a game).
 pub fn duration_field(hours: &Entity<InputState>, minutes: &Entity<InputState>) -> Div {
     let unit = |text: SharedString| div().flex_none().text_size(px(13.)).text_color(theme::text_muted()).child(text);
     // Right-aligned, so the number sits against its unit.
@@ -147,8 +141,7 @@ pub fn textarea_box(state: &Entity<TextareaState>, rows: usize) -> Div {
         .child(focus_ring(state))
 }
 
-/// Search bar of the artwork pickers: magnifier + borderless input on the
-/// glass input surface. Grows to fill the row (`flex_1`).
+/// Search bar of the artwork pickers: magnifier + borderless input on the glass input surface.
 pub fn search_box(input: &Entity<InputState>) -> Div {
     search_row(input, None)
 }
@@ -165,14 +158,11 @@ fn search_row(input: &Entity<InputState>, trailing: Option<AnyElement>) -> Div {
         .min_w(px(192.))
 }
 
-/// Labelled text input.
 pub fn text_field(label: &str, input: &Entity<InputState>) -> Div {
     labeled(label.to_string(), input_box(input, false))
 }
 
-/// `PathSelectionBox`: a folder icon, the input and a text action at the
-/// right (accent): "Clear" when there is a value, "Browse" otherwise.
-/// `on_icon` receives the click.
+/// `PathSelectionBox`: a folder icon, the input and a text action at the right (accent): "Clear" when there is a value, "Browse" otherwise.
 pub fn path_field(
     id: impl Into<ElementId>,
     label: Option<&str>,

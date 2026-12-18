@@ -1,6 +1,3 @@
-//! The desktop look of the dialog: the main finding as a card with its
-//! evidence and fixes, the other findings as rows under it.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -14,12 +11,10 @@ use crate::ui::controls::{action_button, button, caption, card, help_text, Butto
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::icon;
 
-/// Problems no setting fixes: drawn in the danger colour.
 fn blocked(f: &Finding) -> bool {
     matches!(f.problem, Problem::AntiCheat { status: AntiCheatStatus::Broken | AntiCheatStatus::Denied, .. })
 }
 
-/// The evidence comes from the log (else from the game's data or the computer).
 fn from_log(f: &Finding) -> bool {
     match f.problem {
         Problem::AntiCheat { .. } | Problem::Dx12WithoutVkd3d => false,
@@ -32,7 +27,6 @@ fn tint(c: Rgba, a: f32) -> Rgba {
     Rgba { a, ..c }
 }
 
-/// Monospace lines in a recessed box.
 fn code_block(lines: impl IntoIterator<Item = String>, wrap: bool) -> Div {
     div()
         .flex()
@@ -193,7 +187,6 @@ impl LaunchProblemDialog {
         c
     }
 
-    /// Progress or failure of a fix of finding `i`.
     fn state_block(&self, i: usize, cx: &mut Context<Self>) -> Option<Div> {
         match &self.state {
             State::Working { at, lines, .. } if at.0 == i => {

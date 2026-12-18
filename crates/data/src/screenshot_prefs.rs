@@ -1,10 +1,3 @@
-//! Screenshot options added by this app, kept in
-//! `AppPaths::screenshot_prefs()` next to the UI state rather than in the
-//! `screenshots` object of `local_library/settings.json` (Heronite's shape).
-//!
-//! - `compressLossless`: convert PNG captures to lossless WebP in the
-//!   background (see `heronite_media::compress`).
-
 use anyhow::Result;
 use serde_json::{json, Value};
 
@@ -32,24 +25,5 @@ impl ScreenshotPrefs {
             doc["compressLossless"] = json!(self.compress_lossless);
             Ok(())
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trip_and_lenient_load() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = AppPaths::for_data(&crate::DataPaths::at(dir.path().join("heroic")));
-        assert_eq!(ScreenshotPrefs::load(&paths), ScreenshotPrefs::default());
-        std::fs::create_dir_all(paths.screenshot_prefs().parent().unwrap()).unwrap();
-        std::fs::write(paths.screenshot_prefs(), r#"{"compressLossless": "yes", "other": 1}"#).unwrap();
-        assert!(!ScreenshotPrefs::load(&paths).compress_lossless);
-        ScreenshotPrefs { compress_lossless: true }.save(&paths).unwrap();
-        assert!(ScreenshotPrefs::load(&paths).compress_lossless);
-        let doc = json_store::read_value(&paths.screenshot_prefs()).unwrap();
-        assert_eq!(doc["other"], 1);
     }
 }

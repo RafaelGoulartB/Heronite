@@ -1,8 +1,3 @@
-//! "Group by" and "Sort" of the View menu: the three fields used most as
-//! segments, then "More", which opens the other fields under the row and,
-//! once one is picked, shows its name. Also the names, icons and directions
-//! of the fields, shared with the command palette.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::{GroupBy, SortMode};
@@ -21,13 +16,10 @@ use crate::ui::icon;
 pub(in crate::collection) enum More {
     Group,
     Sort,
-    /// The kinds after "Filter by"'s pills.
     Filters,
-    /// The footer's "Manage" list.
     Manage,
 }
 
-/// Segments before "More".
 const QUICK_GROUPS: [GroupBy; 3] = [GroupBy::None, GroupBy::Status, GroupBy::Store];
 const QUICK_SORTS: [SortMode; 3] = [SortMode::Title, SortMode::LastPlayed, SortMode::Playtime];
 
@@ -108,8 +100,6 @@ pub(in crate::collection) fn sort_icon(mode: SortMode) -> Icon {
     }
 }
 
-/// What the order is in words ("A → Z", "Newest first"...): each field has
-/// its own first.
 pub(in crate::collection) fn sort_direction(mode: SortMode, descending: bool) -> &'static str {
     let (natural, turned) = match mode {
         SortMode::Title => (tr!("A → Z"), tr!("Z → A")),
@@ -403,8 +393,6 @@ struct MoreOption {
     on: bool,
 }
 
-/// Icon of a quick "Group by" segment: Status gets the flag of the Browse
-/// row (one colour, as the other segments).
 fn quick_group_icon(by: GroupBy) -> Option<Icon> {
     match by {
         GroupBy::Status => Some(Icon::Flag),

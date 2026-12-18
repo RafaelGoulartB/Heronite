@@ -599,5 +599,8 @@
   "Screen {n} (main)": "Ekran {n} (ana)",
   "Applies the next time the window opens. Screens are numbered from left to right. If the screen is not connected, the window opens where it was left.": "Pencere bir sonraki açılışında uygulanır. Ekranlar soldan sağa numaralandırılır. Ekran bağlı değilse pencere son bulunduğu konumda açılır.",
   "Applies the next time the window opens.": "Pencere bir sonraki açılışında uygulanır.",
-  "A screen that is not connected": "Bağlı olmayan bir ekran"
+  "A screen that is not connected": "Bağlı olmayan bir ekran",
+  "Restore default": "Varsayılana dön",
+  "Steam launch command": "Steam başlatma komutu",
+  "What Play runs for Steam games, to start them with another Steam client, such as Aurora. {token} is the game's Steam ID.": "Oyna'nın Steam oyunları için çalıştırdığı komut; onları Aurora gibi başka bir Steam istemcisiyle başlatmak için. {token}, oyunun Steam kimliğidir."
 }

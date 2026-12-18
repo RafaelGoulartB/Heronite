@@ -60,11 +60,7 @@ impl StoreMediaUi {
 const FPS: u32 = 30;
 const FRAME_W: u32 = 854;
 const FRAME_H: u32 = 480;
-/// A trailer stops when the window has not drawn this long after a frame
-/// asked it to (minimized, on another workspace): nobody sees it.
 const UNSEEN: Duration = Duration::from_millis(1500);
-/// Browsing the list with the keys asks the store only for the game the
-/// selection stays on.
 const LIST_DELAY: Duration = Duration::from_millis(250);
 /// A trailer's start is kept only for a game looked at this long.
 const KEEP_AFTER: Duration = Duration::from_secs(3);
@@ -95,14 +91,11 @@ pub(super) enum PlayState {
 
 /// The trailer on the stage.
 struct Player {
-    /// Index into the list's videos.
     video: usize,
     /// Its streams, `None` while paused or before it starts.
     stream: Option<Stream>,
     state: PlayState,
     frame: Option<Arc<RenderImage>>,
-    /// The newest frame the stream decoded, taken when the window draws (a
-    /// frame never drawn is replaced, never queued).
     slot: Arc<Mutex<Option<Decoded>>>,
     /// Seconds into the trailer where the stream started.
     start: f64,
@@ -111,7 +104,6 @@ struct Player {
     /// Length in seconds; 0 until the playlist is read.
     seconds: f64,
     playable: Option<cache::Playable>,
-    /// Played with sound.
     sound: bool,
     /// Tells the stream's events apart from an earlier stream's.
     generation: u64,
@@ -133,13 +125,13 @@ pub(super) struct StoreMediaUi {
     /// The game whose media are shown, and the Steam app id they come from.
     game: Option<SharedString>,
     app_id: Option<String>,
+    /// What the sources were asked about the game (`None` before the list is asked).
+    asked: Option<MediaGame>,
     list: List,
     /// The item on the stage: the videos first, then the screenshots.
     pick: usize,
     strip: ScrollHandle,
     player: Option<Player>,
-    /// The list was read with autoplay on: the first trailer starts once
-    /// the section is drawn.
     autoplay: bool,
     /// The section was drawn since the last frame (else a trailer stops).
     drawn: bool,
@@ -148,8 +140,6 @@ pub(super) struct StoreMediaUi {
     generation: u64,
     /// Trailers whose start was kept (or asked) this session.
     kept: HashSet<String>,
-    /// Whether the section was on at the last frame (`None` before the
-    /// first): turned off, what it kept is deleted.
     was_shown: Option<bool>,
     /// What the list on screen keeps: videos, screenshots or both.
     kinds: StoreMediaKinds,
@@ -159,9 +149,7 @@ pub(super) struct StoreMediaUi {
     warmed: bool,
     /// ffmpeg is being downloaded (`media_get_ffmpeg`).
     getting_ffmpeg: bool,
-    /// Games running at the last frame.
     games_running: usize,
-    /// Where the seek bar is, for its clicks.
     bar: Rc<std::cell::Cell<Bounds<Pixels>>>,
     /// Where the volume bar is, for its clicks and drags.
     volume_bar: Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -178,6 +166,7 @@ impl StoreMediaUi {
         self.stop();
         self.game = None;
         self.app_id = None;
+        self.asked = None;
         self.list = List::None;
         self.pick = 0;
         self.strip = ScrollHandle::new();
@@ -195,8 +184,6 @@ fn root(app: &heronite_data::AppPaths) -> PathBuf {
     app.store_media_dir()
 }
 
-/// Deletes everything the section kept: the lists, the trailers' starts and
-/// the copies of its pictures in the shared image cache. Blocking.
 pub(crate) fn clear_kept(app: &heronite_data::AppPaths, images_cache: &Path) {
     let dir = root(app);
     if !dir.exists() {
@@ -210,7 +197,7 @@ pub(crate) fn clear_kept(app: &heronite_data::AppPaths, images_cache: &Path) {
     }
 }
 
-/// Trims the kept trailers to `limit_mb` (all of them for 0). Blocking.
+/// Trims the kept trailers to `limit_mb` (all of them for 0).
 pub(crate) fn trim_kept(app: &heronite_data::AppPaths, limit_mb: u32) {
     cache::trim(&root(app), u64::from(limit_mb) << 20, None);
 }
@@ -227,8 +214,6 @@ fn shown() -> bool {
 }
 
 impl CollectionView {
-    /// Every frame, before the layout: follows the focused game, stops a
-    /// trailer the panel no longer draws, drops the frames shown before.
     pub(super) fn sync_store_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.media.draw_asked = None;
         // The newest frame becomes the one drawn; the one before goes from the GPU now.
@@ -284,9 +269,6 @@ impl CollectionView {
         }
     }
 
-    /// Whether the focused game's store media are read: on the desktop while
-    /// the section shows; in console mode while a Spotlight page wants them
-    /// (its screenshots only: nothing plays there).
     fn media_wanted(&self) -> bool {
         if crate::console::active() {
             self.console_wants_store_media()
@@ -295,8 +277,6 @@ impl CollectionView {
         }
     }
 
-    /// The store media of `key` once read (`None` while they are asked, and
-    /// for a game without any).
     pub(in crate::collection) fn store_media_of(&self, key: &str) -> Option<Arc<Media>> {
         match &self.media.list {
             List::Ready(m) if self.media.game.as_deref() == Some(key) => Some(m.clone()),
@@ -304,21 +284,16 @@ impl CollectionView {
         }
     }
 
-    /// Whether the store media of `key` are still being asked for (not yet
-    /// known to be there or missing).
     pub(in crate::collection) fn store_media_pending(&self, key: &str) -> bool {
         self.media.game.as_deref() != Some(key) || matches!(self.media.list, List::None | List::Loading)
     }
 
-    /// How the focused game's store page is found: the Steam app id of any
-    /// of its copies, else its title (and year) when it may be looked up by
-    /// name, as the Steam metadata source does: a PC game, not emulated, the
-    /// user never said it is not on Steam. `None`: it has no store page.
     fn media_target(&self, key: &str) -> Option<SteamTarget> {
         let copies = self.with_copies(key);
+        // A record unlinked from Steam may still name an id an older build kept: not its page.
         let id = copies
             .iter()
-            .find_map(|g| g.steam_app_id.clone().or_else(|| g.metadata.as_ref().and_then(|m| m.steam_app_id.clone())))
+            .find_map(|g| g.steam_app_id.clone().or_else(|| g.metadata_steam_id().map(str::to_owned)))
             .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
         if let Some(id) = id {
             return Some(SteamTarget::Id(id));
@@ -334,8 +309,6 @@ impl CollectionView {
         Some(SteamTarget::Name { title: title.to_owned(), year })
     }
 
-    /// What the sources other than Steam know the focused game by: the ids
-    /// its record matched, and its own store's (GOG, Amazon).
     fn media_shots_game(&self, key: &str) -> ShotsGame {
         use heronite_metadata::record::source_match;
         let copies = self.with_copies(key);
@@ -380,17 +353,35 @@ impl CollectionView {
         out
     }
 
+    /// What the sources are asked about the game `key` for `kinds`.
+    fn media_game(&self, key: &str, kinds: StoreMediaKinds) -> MediaGame {
+        MediaGame {
+            steam: self.media_target(key),
+            // The other sources have screenshots only.
+            others: if kinds.screenshots() { self.media_shots_game(key) } else { ShotsGame::default() },
+            videos: kinds.videos(),
+            screenshots: kinds.screenshots(),
+            not_on: self.media_not_on(key),
+        }
+    }
+
+    /// The Collection was read again: the focused game's media are asked again when what its
+    /// sources are asked changed (unlinked from Steam, linked to another game, a copy added or
+    /// taken out), so the trailers of the game it was mistaken for do not stay (#606).
+    pub(super) fn store_media_reloaded(&mut self) {
+        let Some(key) = self.media.game.clone() else { return };
+        let Some(asked) = &self.media.asked else { return };
+        if self.lib.as_ref().is_none_or(|l| l.get(&key).is_none()) || self.media_game(&key, self.media.kinds) != *asked {
+            // The next frame's sync finds no game shown and asks again.
+            self.media.reset();
+        }
+    }
+
     fn load_store_media(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.media.game.clone() else { return };
         let kinds = self.media.kinds;
-        let game = MediaGame {
-            steam: self.media_target(&key),
-            // The other sources have screenshots only.
-            others: if kinds.screenshots() { self.media_shots_game(&key) } else { ShotsGame::default() },
-            videos: kinds.videos(),
-            screenshots: kinds.screenshots(),
-            not_on: self.media_not_on(&key),
-        };
+        let game = self.media_game(&key, kinds);
+        self.media.asked = Some(game.clone());
         if game.steam.is_none() && game.others == ShotsGame::default() {
             self.media.list = List::Missing;
             return;
@@ -409,6 +400,7 @@ impl CollectionView {
             })
             .detach();
         }
+        let asked = game.clone();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LIST_DELAY).await;
             if this.read_with(cx, |this, _| this.media.game.as_ref() != Some(&key)).unwrap_or(true) {
@@ -426,8 +418,8 @@ impl CollectionView {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                // Another game, or the same one asked again for other kinds.
-                if this.media.game.as_ref() != Some(&key) || this.media.kinds != kinds {
+                // Another game, or the same one asked again for other kinds or other sources.
+                if this.media.game.as_ref() != Some(&key) || this.media.kinds != kinds || this.media.asked.as_ref() != Some(&asked) {
                     return;
                 }
                 let found = found.map(|(id, m)| {
@@ -463,9 +455,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Keeps the start of the focused game's first trailer, so it plays at
-    /// once next time (an installed game looked at for [`KEEP_AFTER`], within
-    /// the cache's size), on a thread at idle priority.
     fn keep_first_trailer(&mut self, cx: &mut Context<Self>) {
         let List::Ready(m) = &self.media.list else { return };
         let Some(video) = m.videos.first().cloned() else { return };
@@ -542,8 +531,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The trailer on the stage: plays it from where it stopped (from the
-    /// start once it ended, always without sound), or pauses it.
     pub(super) fn media_toggle_play(&mut self, cx: &mut Context<Self>) {
         let video = self.media.pick;
         match &self.media.player {
@@ -583,8 +570,6 @@ impl CollectionView {
         self.media_play(video, at, sound, cx);
     }
 
-    /// Sound on or off for the trailer on the stage (it starts again where
-    /// it is; a paused one keeps it for when it plays).
     pub(super) fn media_toggle_sound(&mut self, cx: &mut Context<Self>) {
         let Some(p) = self.media.player.as_mut() else { return };
         p.sound = !p.sound;
@@ -605,9 +590,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// Starts the trailer `video` at `at` seconds, with `sound` or muted:
-    /// its playlists first (the kept start read from this PC), then the
-    /// stream. A trailer started from the beginning is always muted.
     fn media_play(&mut self, video: usize, at: f64, sound: bool, cx: &mut Context<Self>) {
         let List::Ready(m) = &self.media.list else { return };
         let Some(v) = m.videos.get(video).cloned() else { return };
@@ -679,11 +661,6 @@ impl CollectionView {
         .detach();
     }
 
-    /// Downloads ffmpeg into the data folder (Windows) for the trailer on
-    /// the stage, then plays the trailer that still waits for it (one
-    /// paused, or left, meanwhile does not start; the download is kept for
-    /// the next play). One download at a time: a play while it runs only
-    /// waits for it. A download that fails is tried again at the next play.
     fn media_get_ffmpeg(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.media.player.as_mut() {
             p.state = PlayState::Downloading;
@@ -730,8 +707,7 @@ impl CollectionView {
         .detach();
     }
 
-    /// Runs ffmpeg on `playable`. Its frames wait in the player's slot for
-    /// the next draw; each one only asks for a draw.
+    /// Runs ffmpeg on `playable`.
     fn media_stream(&mut self, playable: cache::Playable, at: f64, sound: bool, generation: u64, cx: &mut Context<Self>) {
         let volume = self.media.volume();
         let Some(p) = self.media.player.as_mut() else { return };

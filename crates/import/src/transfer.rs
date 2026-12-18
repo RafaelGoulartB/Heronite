@@ -1,29 +1,26 @@
-//! Games brought over from Playnite as this app's own: they start here,
-//! without Playnite, and come with what Playnite knew of them. A game is
-//! copied once (when it first comes in, or when an entry that still asked
-//! Playnite to start it is brought over); from then on it is the user's, and
-//! later imports only raise its play time.
-//!
-//! The entry ([`entry`], [`set_meta`]) is written with the other games of
-//! the import; the rest of what the game carries goes to its own files
-//! afterwards ([`settle`]): its arguments (`GamesConfig`), favourite and
-//! hidden flags, categories, extra actions, the day it was added and its
-//! details (`heronite_metadata`'s Playnite candidate). Its rating comes in
-//! like every Playnite game's (`crate::collection`).
+//! What Playnite's games carry over, and its games brought over as this
+//! app's own.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use heronite_data::game_actions::Action;
-use heronite_data::launchers::{PREFIX_KEY, RUNS_FROM_KEY};
+use heronite_data::launchers::{brought_over, PREFIX_KEY, RUNS_FROM_KEY};
 use heronite_data::models::{CompletionStatus, GameInfo, InstallInfo, LocalGameMeta, LocalGameRom};
 use heronite_data::sideload::WORKING_DIR_KEY;
+use heronite_data::status::{
+    decide_status_merge, inferred_status_id, resolve_playnite_status_id, v2_2_playnite_status_id, StatusMergeDecision,
+};
 use heronite_data::DataPaths;
 use heronite_metadata::providers::PlayniteGame;
 use serde_json::Value;
 
 use crate::Game;
+
+/// `meta` key: the user's data a Playnite game carries ([`settle`]) was
+/// copied.
+pub(crate) const SETTLED_KEY: &str = "heronitePlayniteSettled";
 
 /// How a game brought over starts here.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,11 +49,12 @@ pub struct Rom {
     pub path: String,
 }
 
-/// What a game brought over from Playnite carries.
-#[derive(Debug, Clone, PartialEq)]
+/// What a Playnite game carries over.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Transfer {
-    pub start: Start,
-    /// Its details, for the metadata.
+    /// How it starts here without Playnite: only an installed game whose
+    /// play action this app can run.
+    pub start: Option<Start>,
     pub details: PlayniteGame,
     /// Playnite's library folder (its pictures are under `files`).
     pub library: PathBuf,
@@ -68,43 +66,83 @@ pub struct Transfer {
     /// `YYYY-MM-DD`.
     pub added: Option<String>,
     pub categories: Vec<String>,
-    /// Its other actions.
     pub actions: Vec<Action>,
+    /// Bytes, as Playnite measured them.
+    pub install_size: Option<u64>,
+    /// A game of Playnite's Steam plugin: its Steam app id (Playnite's
+    /// `GameId`).
+    pub steam_app_id: Option<String>,
 }
 
-/// The sideload entry of a game brought over: its program and folder.
+/// The sideload entry of a Playnite game: its pictures and size, and for a
+/// game brought over its program and folder.
 pub(crate) fn entry(info: &mut GameInfo, game: &Game, transfer: &Transfer) {
-    let program = transfer.start.program();
+    info.art_background = game.banner.clone();
+    if let Some(bytes) = transfer.install_size {
+        info.install.install_size = Some(heronite_epic::util::file_size(bytes as f64));
+    }
+    let Some(start) = &transfer.start else { return };
+    let program = start.program();
     let parent = || Path::new(program).parent().map(|p| p.to_string_lossy().into_owned()).filter(|p| !p.is_empty());
     // A program's folder stands in for a game with none, so it stays
     // Playnite's (`launchers::managed_paths`); never a drive's root.
     let own_folder = || parent().filter(|p| Path::new(p).components().count() > 2);
-    let folder = game.folder.clone().or_else(|| matches!(transfer.start, Start::Program { .. }).then(own_folder).flatten());
+    let folder = game.folder.clone().or_else(|| matches!(start, Start::Program { .. }).then(own_folder).flatten());
     info.install = InstallInfo {
         executable: Some(program.to_string()),
         platform: Some("Windows".into()),
         install_path: folder.clone(),
         is_dlc: Some(false),
+        install_size: info.install.install_size.take(),
         ..Default::default()
     };
     info.is_linux_native = Some(false);
     info.folder_name = folder.or_else(parent);
-    if let Start::Program { working_dir: Some(dir), .. } = &transfer.start {
+    if let Start::Program { working_dir: Some(dir), .. } = start {
         info.rest.insert(WORKING_DIR_KEY.into(), Value::String(dir.clone()));
     }
 }
 
-/// Sets on the Collection entry of `game` how it starts here, its notes and
-/// its status. `fresh`: a new entry (else one that asked Playnite to start
-/// it, whose status the user may have set).
-pub(crate) fn set_meta(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfer, statuses: &[CompletionStatus], fresh: bool) {
+/// Whether the user's data of the Playnite game whose entry is `meta` (none:
+/// a new one) is still to copy ([`settle`]).
+pub(crate) fn needs_settle(meta: Option<&LocalGameMeta>) -> bool {
+    meta.is_none_or(|m| !m.extra.contains_key(SETTLED_KEY) && !brought_over(m))
+}
+
+/// The completion statuses an import sets Playnite's by.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Statuses {
+    /// The list as it was before the import linked Playnite's statuses to it
+    /// (`heronite_data::status::ensure_playnite_statuses`).
+    pub before: Vec<CompletionStatus>,
+    pub now: Vec<CompletionStatus>,
+    /// Playnite's statuses `(id, name)` of the games imported.
+    pub incoming: Vec<(String, String)>,
+}
+
+/// Sets on the Collection entry of the Playnite game `game` what it carries:
+/// its Playnite id and status, its Steam app id and its notes (how it starts
+/// here is [`set_start`]'s).
+pub(crate) fn set_meta(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfer, statuses: &Statuses, fresh: bool, settle: bool) {
     meta.playnite_id = game.id.clone();
+    if (fresh || settle) && meta.notes.as_deref().is_none_or(|n| n.trim().is_empty()) {
+        meta.notes = transfer.notes.clone();
+    }
+    if meta.steam_app_id.as_deref().is_none_or(str::is_empty) {
+        if let Some(id) = &transfer.steam_app_id {
+            meta.steam_app_id = Some(id.clone());
+        }
+    }
+    set_status(meta, game, transfer, statuses, fresh);
+}
+
+pub(crate) fn set_start(meta: &mut LocalGameMeta, start: &Start) {
     meta.launcher_args = None;
     meta.extra.remove(PREFIX_KEY);
     meta.extra.remove(RUNS_FROM_KEY);
     meta.emulator_id = None;
     meta.emulator_profile_id = None;
-    match &transfer.start {
+    match start {
         Start::Program { path, .. } => {
             meta.launch_kind = "executable".into();
             meta.remapped_executable = Some(path.clone());
@@ -120,102 +158,128 @@ pub(crate) fn set_meta(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfe
             meta.emulator_name = Some(name.clone());
         }
     }
-    if meta.notes.as_deref().is_none_or(|n| n.trim().is_empty()) {
-        meta.notes = transfer.notes.clone();
-    }
-    let inferred = heronite_data::status::inferred_status_id(game.minutes as f64, statuses);
-    if let Some((id, name)) = &transfer.status {
-        meta.playnite_completion_status_id = Some(id.clone());
-        // An entry that asked Playnite got a status from its play time then
-        // (played or not); one the user picked since stays.
-        let guessed = |s: &str| [0.0, 1.0].iter().any(|m| heronite_data::status::inferred_status_id(*m, statuses) == s);
-        if fresh || meta.completion_status_id.as_deref().is_none_or(guessed) {
-            let incoming = [(id.clone(), name.clone())];
-            meta.completion_status_id = Some(heronite_data::status::resolve_playnite_status_id(Some(id), &incoming, statuses));
+}
+
+/// Sets the game's status from Playnite's, never undoing the user's pick (`heronite_data::status::decide_status_merge`).
+fn set_status(meta: &mut LocalGameMeta, game: &Game, transfer: &Transfer, statuses: &Statuses, fresh: bool) {
+    let Some((pid, _)) = &transfer.status else {
+        if meta.completion_status_id.as_deref().is_none_or(str::is_empty) {
+            meta.completion_status_id = Some(inferred_status_id(game.minutes as f64, &statuses.now));
         }
-    } else if meta.completion_status_id.is_none() {
-        meta.completion_status_id = Some(inferred);
+        return;
+    };
+    let resolve = |id: &str, list: &[CompletionStatus]| resolve_playnite_status_id(Some(id), &statuses.incoming, list);
+    let theirs = resolve(pid, &statuses.now);
+    let local = meta.completion_status_id.clone().filter(|s| !s.is_empty());
+    let guessed = |s: &str| [0.0, 1.0].iter().any(|m| inferred_status_id(*m, &statuses.now) == s);
+    let (take, record) = match meta.playnite_completion_status_id.clone().filter(|_| !fresh) {
+        None => (fresh || local.as_deref().is_none_or(guessed), true),
+        Some(last) => {
+            let given = v2_2_playnite_status_id(Some(&last), &statuses.incoming, &statuses.before);
+            let unmatched = local.as_deref() == Some(given.as_str()) && resolve(&last, &statuses.now) != given;
+            match decide_status_merge(local.as_deref(), Some(&last), Some(pid), &theirs, &statuses.now).1 {
+                _ if unmatched => (true, true),
+                StatusMergeDecision::TakePlaynite => (true, true),
+                StatusMergeDecision::Unchanged => (false, true),
+                StatusMergeDecision::Conflict => (false, false),
+            }
+        }
+    };
+    if take {
+        meta.completion_status_id = Some(theirs);
+    }
+    if record {
+        meta.playnite_completion_status_id = Some(pid.clone());
     }
 }
 
-/// The game's key in the files keyed by `CollectionGame.key`.
 fn key(app_name: &str) -> String {
     heronite_data::journal::collection_key("sideload", app_name)
 }
 
-/// The days the games about to be brought over were added to Playnite, kept
-/// before their entries are written (a Collection load in between would
-/// give them today).
-pub(crate) fn record_added(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) {
-    let dates: Vec<(String, String)> = games.iter().filter_map(|(app, _, t)| Some((key(app), t.added.clone()?))).collect();
-    if let Err(e) = heronite_data::added::set(paths, &dates) {
-        log::warn!("Keeping the days Playnite's games were added: {e:#}");
+struct Failures(Vec<String>);
+
+impl Failures {
+    fn note(&mut self, what: &str, r: Result<()>) {
+        if let Err(e) = r {
+            self.0.push(format!("{what}: {e:#}"));
+        }
     }
 }
 
-/// Writes what the games just brought over carry beyond their entry. What
-/// the user already has for a game (actions, details) stays.
-/// `home` is the user's home folder. A part that fails is logged; the
-/// others are still written.
-pub(crate) fn settle(paths: &DataPaths, home: &Path, games: &[(String, &Game, &Transfer)]) {
-    if games.is_empty() {
-        return;
-    }
-    let mut failed = Vec::new();
-    let mut note = |what: &str, r: Result<()>| {
-        if let Err(e) = r {
-            failed.push(format!("{what}: {e:#}"));
+impl Drop for Failures {
+    fn drop(&mut self) {
+        for f in &self.0 {
+            log::warn!("Bringing Playnite's games over: {f}");
         }
-    };
+    }
+}
 
+/// The arguments (`GamesConfig`) of the games about to be brought over.
+pub(crate) fn settle_starts(paths: &DataPaths, home: &Path, games: &[(String, &Game, &Transfer)]) {
+    let mut failed = Failures(Vec::new());
     let home = home.to_string_lossy();
     for (app, _, t) in games {
-        if let Start::Program { args, .. } = &t.start {
+        if let Some(Start::Program { args, .. }) = &t.start {
             if !args.trim().is_empty() {
                 let change = [("launcherArgs".to_string(), Value::String(args.trim().to_string()))];
-                note("arguments", heronite_data::game_config::set_game_settings(paths, app, &home, &change));
+                failed.note("arguments", heronite_data::game_config::set_game_settings(paths, app, &home, &change));
             }
         }
     }
+}
+
+/// Writes the user's data the games carry, for the ones whose was not
+/// copied yet ([`needs_settle`]): the days they were added to Playnite,
+/// favourite and hidden flags, categories and extra actions.
+pub(crate) fn settle(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) -> bool {
+    if games.is_empty() {
+        return true;
+    }
+    let mut failed = Failures(Vec::new());
+    let dates: Vec<(String, String)> = games.iter().filter_map(|(app, _, t)| Some((key(app), t.added.clone()?))).collect();
+    failed.note("the days they were added", heronite_data::added::set(paths, &dates));
 
     let flag = |on: fn(&Transfer) -> bool| -> Vec<(String, String, bool)> {
         games.iter().filter(|(_, _, t)| on(t)).map(|(app, g, _)| (app.clone(), g.title.clone(), true)).collect()
     };
-    note("favourites", heronite_data::config_games::set_favourites(paths, &flag(|t| t.favourite)));
-    note("hidden games", heronite_data::config_games::set_hidden(paths, &flag(|t| t.hidden)));
+    failed.note("favourites", heronite_data::config_games::set_favourites(paths, &flag(|t| t.favourite)));
+    failed.note("hidden games", heronite_data::config_games::set_hidden(paths, &flag(|t| t.hidden)));
 
-    let mut categories: BTreeMap<&str, Vec<(String, String, bool)>> = BTreeMap::new();
+    let mut categories: BTreeMap<String, Vec<(String, String, bool)>> = BTreeMap::new();
     for (app, _, t) in games {
         for name in &t.categories {
-            categories.entry(name.as_str()).or_default().push(("sideload".into(), app.clone(), true));
+            categories.entry(name.clone()).or_default().push(("sideload".into(), app.clone(), true));
         }
     }
-    for (name, members) in categories {
-        note("categories", heronite_data::categories::set_many_in_category(paths, name, &members));
-    }
+    let categories: Vec<_> = categories.into_iter().collect();
+    failed.note("categories", heronite_data::categories::set_many_in_categories(paths, &categories));
 
-    let actions: HashMap<String, Vec<Action>> = heronite_data::game_actions::load(paths);
-    for (app, _, t) in games.iter().filter(|(app, _, t)| !t.actions.is_empty() && !actions.contains_key(&key(app))) {
-        note("actions", heronite_data::game_actions::save(paths, &key(app), &t.actions));
-        // Playnite asks which play action to start: so does Play here.
-        if t.actions.iter().any(Action::plays) {
-            note("actions", heronite_data::game_actions::set_ask_on_play(paths, &key(app), true));
-        }
-    }
-
-    let service = heronite_metadata::MetadataService::new(paths.clone());
-    let details: Vec<_> = games.iter().map(|(app, _, t)| (app.as_str(), "sideload", &t.details, t.library.as_path())).collect();
-    note("details", service.seed_playnite_games(&details));
-
-    for f in failed {
-        log::warn!("Bringing Playnite's games over: {f}");
-    }
+    // Playnite asks which play action to start: so does Play here.
+    let actions: Vec<(String, Vec<Action>, bool)> = games
+        .iter()
+        .filter(|(_, _, t)| !t.actions.is_empty())
+        .map(|(app, _, t)| (key(app), t.actions.clone(), t.actions.iter().any(Action::plays)))
+        .collect();
+    failed.note("actions", heronite_data::game_actions::add_missing(paths, &actions));
+    failed.0.is_empty()
 }
 
-/// Playnite's 0–100 score as stars (`None` below 10).
+/// Puts Playnite's details of `games` into their metadata records, at every
+/// import: a record the user edited keeps their edits, one with nothing new
+/// is not written (`MetadataService::seed_playnite_games`).
+pub(crate) fn seed(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) {
+    if games.is_empty() {
+        return;
+    }
+    let service = heronite_metadata::MetadataService::new(paths.clone());
+    let details: Vec<_> = games.iter().map(|(app, _, t)| (app.as_str(), "sideload", &t.details, t.library.as_path())).collect();
+    Failures(Vec::new()).note("details", service.seed_playnite_games(&details));
+}
+
+/// Playnite's 0–100 score as `1..=5` stars (`None` when it has none).
 pub fn stars(score: i64) -> Option<u8> {
-    let stars = (score.clamp(0, 100) as f64 / 20.0).round() as u8;
-    (stars > 0).then_some(stars)
+    (score > 0).then(|| ((score.clamp(1, 100) as f64 / 20.0).round() as u8).clamp(1, 5))
 }
 
 /// The ids of `actions`, each new among them.

@@ -94,10 +94,10 @@ fn a_missing_pinned_rating_does_not_fall_back_to_the_native_game() {
 
 #[test]
 fn refreshing_a_store_rating_that_was_removed_clears_it() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
     use heronite_metadata::{MetadataApplyArgs, MetadataService};
     use indexmap::IndexMap;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     let removed = Arc::new(AtomicBool::new(false));
     let state = removed.clone();

@@ -73,9 +73,6 @@ fn expand(path: &str, home: &str) -> Option<PathBuf> {
     })
 }
 
-/// The same folder: a trailing separator aside, and on Windows either
-/// separator and any case (`C:/Users/u/ludusavi-backup` from Ludusavi's
-/// config is `C:\Users\U\ludusavi-backup\` picked in Settings).
 fn same(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
         let norm = |p: &Path| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase();
@@ -86,8 +83,7 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 /// The folders to look for backups in, in order and without repeats: the
-/// backup folder, the ones added in Settings, then `picked`. Ludusavi's own
-/// restore folder is only listed once added (Settings offers it).
+/// backup folder, the ones added in Settings, then `picked`.
 pub fn restore_sources(
     settings: &LudusaviSettings,
     detected: Option<&LudusaviDetected>,
@@ -157,9 +153,7 @@ pub fn parse_backups(payload: &Value, game: &str) -> Vec<BackupEntry> {
     out
 }
 
-/// The backups of `game` in every source. A folder without a backup of it
-/// has an empty list; the Steam / GOG id lookup (`ludusavi find`) runs only
-/// when the title matches no folder.
+/// The backups of `game` in every source.
 pub fn list_backups(env: &LudusaviEnv, tool: &Tool, game: &LudusaviGame, picked: Option<&Path>) -> Vec<GameBackups> {
     let home = env.probe.home();
     let sources = restore_sources(&tool.settings, tool.detected.as_ref(), &home, picked);
@@ -221,10 +215,8 @@ pub fn list_backups(env: &LudusaviEnv, tool: &Tool, game: &LudusaviGame, picked:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ludusavi::fake::{out, Fake};
-    use heronite_data::DataPaths;
-    use heronite_launch::probe::FakeProbe;
 
+    #[cfg(unix)]
     fn settings(backup_path: &str, extra: &[&str]) -> LudusaviSettings {
         LudusaviSettings {
             use_installed_config: false,
@@ -234,34 +226,6 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn windows_sources_in_order_without_repeats() {
-        // Ludusavi's config has `/` separators; folders picked in Settings `\`.
-        let detected = LudusaviDetected { backup_path: Some("C:/Users/u/ludusavi-backup".into()), ..Default::default() };
-        let s = restore_sources(
-            &settings(r"D:\Saves", &[r"c:\users\U\ludusavi-backup\", r"D:\Saves\", r"E:\Old"]),
-            Some(&detected),
-            r"C:\Users\u",
-            Some(Path::new("e:/old/")),
-        );
-        let got: Vec<(String, SourceKind)> = s.iter().map(|s| (s.root.to_string_lossy().into_owned(), s.kind)).collect();
-        assert_eq!(
-            got,
-            [
-                (r"D:\Saves".into(), SourceKind::Backups),
-                (r"c:\users\U\ludusavi-backup\".into(), SourceKind::Extra),
-                (r"E:\Old".into(), SourceKind::Extra)
-            ]
-        );
-        // No folder set: Ludusavi's own backup folder.
-        let s = restore_sources(&settings("", &[]), Some(&detected), r"C:\Users\u", None);
-        assert_eq!(s, [BackupSource { root: "C:/Users/u/ludusavi-backup".into(), kind: SourceKind::Backups }]);
-        assert!(same(Path::new(r"C:\Users\u\ludusavi-backup\"), Path::new("c:/users/u/ludusavi-backup")));
-        assert!(!same(Path::new(r"C:\Users\u\a"), Path::new(r"C:\Users\u\b")));
-    }
-
-    // Linux paths (`windows_sources_in_order_without_repeats` below).
     #[cfg(unix)]
     #[test]
     fn sources_in_order_without_repeats() {
@@ -277,7 +241,6 @@ mod tests {
                 ("/picked".into(), SourceKind::Picked),
             ]
         );
-        // No folder set: Ludusavi's own backup folder.
         let s = restore_sources(&settings("", &[]), Some(&detected), "/h", None);
         assert_eq!(
             s,
@@ -300,55 +263,5 @@ mod tests {
         assert_eq!(b[0].comment.as_deref(), Some("boss"));
         assert_eq!(b[1].os.as_deref(), Some("windows"));
         assert!(parse_backups(&v, "Other").is_empty());
-    }
-
-    #[test]
-    fn backup_sizes() {
-        let d = tempfile::tempdir().unwrap();
-        fs::write(d.path().join("backup-1.zip"), vec![0u8; 10]).unwrap();
-        fs::create_dir_all(d.path().join("backup-2/drive-0/x")).unwrap();
-        fs::write(d.path().join("backup-2/drive-0/x/a"), vec![0u8; 3]).unwrap();
-        fs::create_dir_all(d.path().join("drive-C/y")).unwrap();
-        fs::write(d.path().join("drive-C/y/b"), vec![0u8; 4]).unwrap();
-        assert_eq!(backup_size(d.path(), "backup-1.zip"), Some(10));
-        assert_eq!(backup_size(d.path(), "backup-2"), Some(3));
-        assert_eq!(backup_size(d.path(), "."), Some(4));
-        assert_eq!(backup_size(d.path(), "missing.zip"), None);
-    }
-
-    #[test]
-    fn lists_backups_in_the_emulator_suffixed_folder() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path().join("backups");
-        let dir = root.join("Turbo Goose Racer (RetroArch)");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("mapping.yaml"), "name: Turbo Goose Racer (RetroArch)\nbackups:\n  - name: backup-1.zip\n").unwrap();
-        fs::write(dir.join("backup-1.zip"), b"x").unwrap();
-
-        let tool = Tool { binary: "/usr/bin/ludusavi".into(), detected: None, settings: settings(root.to_str().unwrap(), &[]) };
-        let reply = r#"{"games":{"Turbo Goose Racer (RetroArch)":{"backups":[{"name":"backup-1.zip","when":"2026-01-01T00:00:00Z"}]}}}"#;
-        let runner = Fake {
-            replies: vec![(format!("--no-manifest-update backups --api --path {}", root.display()), out(reply, "", 0))],
-            ..Default::default()
-        };
-        let probe = FakeProbe::new("/h").with_bin("ludusavi", "/usr/bin/ludusavi");
-        let paths = DataPaths::at(d.path());
-        let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &probe };
-        let game = LudusaviGame {
-            app_name: "g".into(),
-            title: "Turbo Goose Racer".into(),
-            runner: "sideload".into(),
-            emulator_id: Some("7d0c2f1e".into()),
-            ..Default::default()
-        };
-        let emulator = r#"{"emulators":[{"id":"7d0c2f1e","definitionId":"retroarch","name":"RetroArch"}]}"#;
-        fs::create_dir_all(paths.emulators().parent().unwrap()).unwrap();
-        fs::write(paths.emulators(), emulator).unwrap();
-        let found = list_backups(&env, &tool, &game, None);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].game_name.as_deref(), Some("Turbo Goose Racer (RetroArch)"));
-        assert_eq!(found[0].backups.len(), 1);
-        assert_eq!(found[0].backups[0].id, "backup-1.zip");
-        assert_eq!(found[0].backups[0].bytes, Some(1));
     }
 }

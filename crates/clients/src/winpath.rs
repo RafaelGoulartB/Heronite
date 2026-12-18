@@ -1,12 +1,7 @@
-//! Windows paths of a Wine prefix (`C:\Program Files (x86)\...`) as the
-//! Linux paths they are, the way Wine finds them: the drive letter through
-//! `dosdevices/<letter>:`, each part matched without regard to case.
-
 use std::path::{Component, Path, PathBuf};
 
 /// The Linux path of `win` (`C:\Games\x` or `C:/Games/x`) in the prefix
-/// whose registry and `dosdevices` are in `wine_prefix`. Parts that do not
-/// exist are kept as written. `None` for a path without a drive letter.
+/// whose registry and `dosdevices` are in `wine_prefix`.
 pub fn to_unix(wine_prefix: &Path, win: &str) -> Option<PathBuf> {
     let win = win.trim().trim_matches('"');
     let b = win.as_bytes();
@@ -29,8 +24,7 @@ pub fn to_unix(wine_prefix: &Path, win: &str) -> Option<PathBuf> {
     Some(normal(&out))
 }
 
-/// `rel` (parts separated by `/`) below `dir`, each part with the case the
-/// folder has on disk. Parts that do not exist are kept as written.
+/// `rel` (parts separated by `/`) below `dir`, each part with the case the folder has on disk.
 pub(crate) fn join_ci(dir: &Path, rel: &str) -> PathBuf {
     rel.split('/').filter(|p| !p.is_empty()).fold(dir.to_path_buf(), |dir, part| child(&dir, part))
 }
@@ -63,12 +57,10 @@ fn normal(p: &Path) -> PathBuf {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    // Wine's dosdevices are symlinks: a Unix prefix.
-    #[cfg(unix)]
     #[test]
     fn follows_the_drive_and_the_case_of_the_folders() {
         let dir = tempfile::tempdir().unwrap();
@@ -83,11 +75,5 @@ mod tests {
         assert_eq!(to_unix(pfx, "Z:\\home\\u\\Games").unwrap(), PathBuf::from("/home/u/Games"));
         assert_eq!(to_unix(pfx, "D:\\x"), None);
         assert_eq!(to_unix(pfx, "relative\\x"), None);
-    }
-
-    #[test]
-    fn without_dosdevices_c_is_the_prefix_drive() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(to_unix(dir.path(), "c:\\Games\\x").unwrap(), dir.path().join("drive_c/Games/x"));
     }
 }

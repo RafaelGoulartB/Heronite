@@ -2,9 +2,6 @@
 
 use std::borrow::Cow;
 
-/// Decodes UTF-16 (BOM, or told by its zero bytes), UTF-8 with or without a
-/// BOM, and anything else as Windows-1252. The XML declaration's `encoding`
-/// is not trusted: authors get it wrong and `roxmltree` ignores it.
 pub(super) fn decode(bytes: &[u8]) -> String {
     let text = match bytes {
         [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
@@ -18,8 +15,6 @@ pub(super) fn decode(bytes: &[u8]) -> String {
     trim_junk(&text)
 }
 
-/// A BOM-less UTF-16 file is ASCII text with a zero byte after (or before)
-/// every character, so the zero bytes of the first characters tell the order.
 fn sniff_utf16(bytes: &[u8]) -> Option<bool> {
     let head = &bytes[..bytes.len().min(64)];
     let pairs = head.len() / 2;
@@ -61,16 +56,12 @@ fn windows_1252(b: u8) -> char {
     }
 }
 
-/// Drops a stray BOM character and whatever precedes the XML declaration (or
-/// the root element when there is none).
 fn trim_junk(text: &str) -> String {
     let text = text.trim_start_matches('\u{FEFF}');
     let start = text.find("<?xml").or_else(|| text.find('<')).unwrap_or(0);
     text[start..].to_string()
 }
 
-/// Escapes every `&` that does not start an entity: hand-written files write
-/// "Fire & Ice" as is.
 pub(super) fn escape_bare_ampersands(xml: &str) -> Cow<'_, str> {
     if !xml.contains('&') {
         return Cow::Borrowed(xml);

@@ -1,8 +1,3 @@
-//! The colours of a theme on the desktop: the focus colour as dots, the
-//! ready-made colour sets, each colour of the theme as a swatch that opens a
-//! colour picker (with its hex and a way back to the built-in one), and a
-//! warning with a fix when a text colour does not read on what it sits on.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{parse_hex, Rgb};
@@ -125,7 +120,6 @@ fn swatch(c: Option<Rgb>, size: f32) -> Div {
 }
 
 /// The focus colours as dots, then the theme's own colour (opens the picker).
-/// `size` is the diameter of a dot with its ring.
 pub(super) fn accent_dots(d: &SettingsPage, r: &Row, size: f32, cx: &mut Context<SettingsPage>) -> Div {
     let inner = size - 8.;
     let Value::Choice { options, index } = &r.value else { return div() };

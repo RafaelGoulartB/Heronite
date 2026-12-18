@@ -1,13 +1,5 @@
-//! The entry points the app calls, on the `MetadataService` it already has:
-//! load what is installed (at startup), inspect a package before the user
-//! confirms, install, remove, list. Everything is blocking (reads files,
-//! compiles a script): call it from a worker thread.
-//!
-//! An installed extension is on: it is installed only after the user
-//! confirmed, having seen what it does ([`PackageInfo`]). What the user set
-//! for it (on or off, options, order) lives in the settings like any
-//! source's, keyed by its id: an update keeps it, and so does a removal
-//! unless asked to forget it.
+//! The entry points the app calls, on the `MetadataService` it already has: load what is installed
+//! (at startup), inspect a package before the user confirms.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -107,11 +99,8 @@ pub struct Approval {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallAction {
     New,
-    /// A newer version of the one installed.
     Update,
-    /// The version installed, again: asks to confirm.
     Reinstall,
-    /// An older version than the one installed: asks to confirm.
     Downgrade,
 }
 
@@ -119,27 +108,15 @@ pub enum InstallAction {
 #[derive(Debug, Clone, PartialEq)]
 pub enum InstallOutcome {
     Installed(InstalledExtension),
-    /// It replaced version `from`, keeping what the user set for it.
-    Updated {
-        from: String,
-        extension: InstalledExtension,
-    },
-    /// The same or an older version than the installed one: nothing was
-    /// done; call again with `confirmed` to go ahead.
-    NeedsConfirmation {
-        installed: String,
-        offered: String,
-        downgrade: bool,
-    },
+    Updated { from: String, extension: InstalledExtension },
+    NeedsConfirmation { installed: String, offered: String, downgrade: bool },
 }
 
 /// The state of an installed extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionState {
     Loaded,
-    /// Stopped after failing too often (until switched on again or updated).
     Failing(String),
-    /// Could not be loaded.
     LoadFailed(String),
 }
 
@@ -174,15 +151,12 @@ fn version_order(installed: &str, offered: &semver::Version) -> InstallAction {
     }
 }
 
-/// The installed manifest of `id`, if it reads.
 fn installed_manifest(service: &MetadataService, id: &str) -> Option<Manifest> {
     let dir = store::root(&service.paths).join(id);
     let text = std::fs::read_to_string(dir.join(package::MANIFEST)).ok()?;
     Manifest::parse(&text).ok()
 }
 
-/// The author and hosts of what was there before `id`: the installed
-/// version, else the one removed with its settings kept.
 fn before(service: &MetadataService, id: &str) -> Option<store::Kept> {
     match installed_manifest(service, id) {
         Some(m) => Some(store::Kept { author: m.author.clone(), hosts: all_hosts(&m), extra: Default::default() }),
@@ -198,7 +172,6 @@ fn same_author(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
-/// Whether values are saved for any setting of `id`.
 fn saved_settings(service: &MetadataService, id: &str) -> bool {
     service.metadata_settings().sources.get(id).is_some_and(|p| !p.options.is_empty())
 }
@@ -208,8 +181,6 @@ fn info(service: &MetadataService, pkg: &Package) -> PackageInfo {
     let installed = installed_manifest(service, &m.id).map(|i| i.version.to_string());
     let action = installed.as_deref().map_or(InstallAction::New, |v| version_order(v, &m.version));
     let before = before(service, &m.id);
-    // A folder is installed but its manifest no longer reads: who made it
-    // is unknown, so the settings saved for it are not handed over unasked.
     let unknown = installed.is_none() && store::root(&service.paths).join(&m.id).is_dir();
     let new_hosts = before.as_ref().map_or_else(Vec::new, |b| all_hosts(m).into_iter().filter(|h| !b.hosts.contains(h)).collect());
     PackageInfo {
@@ -246,32 +217,16 @@ fn info(service: &MetadataService, pkg: &Package) -> PackageInfo {
 
 /// Extension entry points of the metadata service.
 pub trait ExtensionsExt {
-    /// Adds every installed extension to the registry; one that cannot be
-    /// loaded is listed in the error state. Call once at startup.
     fn load_extensions(&self) -> Vec<InstalledExtension>;
 
-    /// Reads and checks a package (a folder or a zip) and its script,
-    /// without installing anything.
     fn inspect_extension(&self, path: &Path) -> Result<PackageInfo, ExtensionError>;
 
-    /// Installs (or updates) the package at `path` and adds it to the
-    /// registry: asked from the next fetch on. The same or an older
-    /// version than the installed one needs `confirmed`. The values saved
-    /// for its settings are forgotten when it comes from another author or
-    /// connects to new hosts ([`PackageInfo::keeps_settings_by_default`]).
     fn install_extension(&self, path: &Path, confirmed: bool) -> Result<InstallOutcome, ExtensionError>;
 
-    /// Installs what the installer showed and the user approved: the same
-    /// package (by its SHA-256), any version, keeping or forgetting the
-    /// saved settings as chosen.
     fn install_approved(&self, path: &Path, approval: &Approval) -> Result<InstallOutcome, ExtensionError>;
 
-    /// Removes extension `id` (files and registry). What the user set for
-    /// it stays in the settings for a later install, unless
-    /// `forget_settings`.
     fn remove_extension(&self, id: &str, forget_settings: bool) -> Result<(), ExtensionError>;
 
-    /// The installed extensions, by id.
     fn installed_extensions(&self) -> Vec<InstalledExtension>;
 }
 
@@ -294,7 +249,6 @@ fn installed_entry(service: &MetadataService, id: &str, dir: &Path) -> Installed
         kind: manifest.as_ref().map(|m| m.kind),
         installed_at: record.installed_at,
         from: record.from,
-        // An earlier address of the app's own list is that list.
         list: record.list.map(|l| crate::lists::current_address(&l).to_owned()),
         hosts: manifest.as_ref().map(|m| m.network.hosts.iter().map(|h| h.text()).collect()).unwrap_or_default(),
         image_hosts: manifest.as_ref().map(|m| m.network.images.iter().map(|h| h.text()).collect()).unwrap_or_default(),
@@ -303,7 +257,6 @@ fn installed_entry(service: &MetadataService, id: &str, dir: &Path) -> Installed
     }
 }
 
-/// Loads the installed folder `dir` of `id` as a source.
 fn load(id: &str, dir: &Path) -> Result<ScriptSource, Box<(Option<SourceDescriptor>, ExtensionError)>> {
     let pkg = package::read_installed(dir).map_err(|e| Box::new((None, e)))?;
     if pkg.manifest.id != id {
@@ -311,8 +264,6 @@ fn load(id: &str, dir: &Path) -> Result<ScriptSource, Box<(Option<SourceDescript
         return Err(Box::new((None, e)));
     }
     let descriptor = pkg.manifest.descriptor();
-    // A module that ran past its time while loading left a thread running:
-    // it is not loaded again (nor started) until an update replaces it.
     let record = store::read_record(dir).unwrap_or_default();
     if let Some(why) = record.failing.as_deref().and_then(|f| f.strip_prefix(STUCK_LOADING)) {
         return Err(Box::new((Some(descriptor), ExtensionError::Script(why.to_owned()))));
@@ -327,8 +278,6 @@ fn load(id: &str, dir: &Path) -> Result<ScriptSource, Box<(Option<SourceDescript
     })
 }
 
-/// How `install.json`'s `failing` starts for a module that ran past its
-/// time while loading.
 const STUCK_LOADING: &str = "loading: ";
 
 impl ExtensionsExt for MetadataService {
@@ -370,7 +319,6 @@ impl ExtensionsExt for MetadataService {
     }
 
     fn remove_extension(&self, id: &str, forget_settings: bool) -> Result<(), ExtensionError> {
-        // Who made it and where it connected, for a later install of the id.
         let kept =
             installed_manifest(self, id).map(|m| store::Kept { author: m.author.clone(), hosts: all_hosts(&m), extra: Default::default() });
         let registered = self.remove_source(id);
@@ -430,11 +378,8 @@ pub(crate) fn install(
             });
         }
     }
-    // Read before the files are replaced: who made what was there.
     let shown = info(service, &pkg);
     let keep = approval.map_or_else(|| shown.keeps_settings_by_default(), |a| a.keep_settings);
-    // What can fail goes before the files are replaced: an error then
-    // leaves the version installed as it was.
     if !keep && shown.saved_settings {
         settings::update_metadata(&service.paths, |m| {
             if let Some(p) = m.sources.get_mut(&id) {

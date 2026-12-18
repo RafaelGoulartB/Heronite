@@ -1,26 +1,3 @@
-//! "Get more sources": the gallery of the extensions the lists offer, and
-//! the installer that every extension goes through before it is installed,
-//! from a list or from a file. One dialog with two faces:
-//!
-//! - The gallery (`gallery.rs`): a search field and filters by kind (and
-//!   "Updates N"), the entries on the left, the picked one's panel on the
-//!   right (what it is allowed to do, what it fills, where it comes from,
-//!   Install / Update). Its footer says which lists were read and when, and
-//!   holds "Refresh", "Install from a file…", "Lists…" (the inline manager,
-//!   `lists_manager.rs`) and Done.
-//! - The installer (`confirm.rs`): what the package is and may do, built
-//!   from `inspect` (or from the entry's files once downloaded and checked),
-//!   where it comes from, and Cancel · Install (Update, the same or an
-//!   older version: worded as such). Opened from the gallery it has a back
-//!   arrow; from Settings → Metadata's "Install from a file…" it stands
-//!   alone, and a package that does not read shows why in plain words.
-//!
-//! Installing announces the extension to the hub, which reads the rows
-//! again; Settings → Metadata opens and scrolls to the new row. The work
-//! runs off the UI thread (`actions.rs`). `HERONITE_DEBUG_EXTENSIONS`
-//! makes the lists up (`fake.rs`); `HERONITE_DEBUG_DIALOG=sources[:<id>]`
-//! opens the gallery and `extension-file:<path>` the installer.
-
 mod actions;
 mod confirm;
 mod fake;
@@ -55,24 +32,17 @@ pub(crate) enum Filter {
     Updates,
 }
 
-/// Where the package being confirmed comes from.
 enum Package {
     File(PathBuf),
     List { prepared: Arc<Prepared>, origin: Origin },
 }
 
-/// The installer's face.
 struct Confirm {
     from: Package,
-    /// Read (`None` while it is read, or when it could not be).
     info: Option<Box<PackageInfo>>,
-    /// Why it cannot be read or installed.
     error: Option<ExtensionError>,
     installing: bool,
-    /// Opened from the gallery: the back arrow returns to it.
     back: bool,
-    /// Keep the values saved for its settings (asked when it comes from
-    /// another author or connects to new hosts).
     keep_settings: bool,
 }
 
@@ -86,15 +56,11 @@ pub struct ExtensionsDialog {
     face: Face,
     query: Entity<InputState>,
     filter: Filter,
-    /// The id of the entry shown on the right.
     picked: Option<String>,
-    /// "Lists…" is open.
     lists_open: bool,
     list_input: Entity<InputState>,
     list_error: Option<String>,
-    /// The entry whose files are being downloaded and checked.
     preparing: Option<String>,
-    /// The last entry that could not be installed, and why.
     entry_error: Option<(String, ExtensionError)>,
     scroll: ScrollHandle,
 }
@@ -250,5 +216,4 @@ impl Render for ExtensionsDialog {
     }
 }
 
-/// The guide to making a metadata source, in the repository's docs.
 const SOURCES_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/main/docs/extension/metadata.md";

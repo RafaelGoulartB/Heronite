@@ -1,8 +1,3 @@
-//! Generic confirmation dialog of the Epic features: a message, optional
-//! checkboxes and an optional folder field (uninstall with "remove prefix",
-//! move install, verify and repair, update prompt) - or just a text to read
-//! (cloud saves output).
-
 mod console;
 
 use std::rc::Rc;
@@ -67,7 +62,6 @@ impl Confirm {
     }
 }
 
-/// Suffixes of the footer buttons' ids.
 const FOOTER_PARTS: [&str; 4] = ["cancel", "secondary", "confirm", "done"];
 
 /// Id of a footer button; never the dialog's X id (see [`crate::ui::dialog::close_id`]).
@@ -224,8 +218,6 @@ mod tests {
     use super::{footer_id, FOOTER_PARTS};
     use crate::ui::dialog::close_id;
 
-    /// The "Cloud saves synced" message's Close did nothing: it shared the
-    /// X's element id, so the two fought over one click state.
     #[test]
     fn footer_ids_differ_from_the_close_x() {
         for id in ["epic-message", "epic-uninstall", "x"] {

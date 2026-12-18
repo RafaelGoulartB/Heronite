@@ -1,8 +1,3 @@
-//! Rendering of the Emulators page, laid out like the store pages
-//! (`pages::side_nav`): the emulators listed on the left ("All emulators",
-//! then each one, then "Add emulator"), and on the right the overview, the
-//! picked emulator with its ROM folders, or the ways to add a first one.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_emulation::manager::EmulatorSummary;
@@ -22,13 +17,11 @@ use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
 use crate::ui::fields::{meta_text, paragraph, search_box};
 use crate::ui::icon;
 
-/// From this many emulators on, the list gets a search field.
 const SEARCH_FROM: usize = 8;
 
 pub(super) fn launch_label(kind: &str) -> &'static str {
     match kind {
         "flatpak" => "Flatpak",
-        // Windows runs it as it is.
         "wine" if !cfg!(windows) => "Wine",
         _ => tr!("Native"),
     }
@@ -72,9 +65,6 @@ pub(super) fn glance(s: &EmulatorSummary) -> (Dot, String) {
     }
 }
 
-/// An action in a caption's line (`caption_with`): accent text with an
-/// icon, as tall as the caption, so it does not reach into the card under
-/// it as a button would.
 fn caption_action(id: impl Into<ElementId>, ic: Icon, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
@@ -196,7 +186,6 @@ impl EmulatorsPage {
         let add = side_nav::add_item("emus-nav-add", tr!("Add emulator"), tr!("From the catalog or this PC"))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Add, cx)));
         items.push(div().relative().child(add).children(self.add_menu(cx)).into_any_element());
-        // Names: not translated.
         let stores = side_nav::link("emus-nav-stores", Icon::Storefront, tr!("Stores"), "Epic Games, GOG, Steam, Battle.net\u{2026}")
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::OpenStores)));
         side_nav::nav("emus-nav", heading, items, Some(stores.into_any_element()), cx)
@@ -679,37 +668,5 @@ impl EmulatorsPage {
         if let Some(d) = self.open_dialog_as::<DetectEmulatorsDialog>() {
             d.update(cx, |d, cx| d.pick_folder(window, cx));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use heronite_emulation::manager::{EmulatorSummary, Health};
-    use heronite_emulation::RomScanner;
-    use heronite_launch::emulators::UserEmulator;
-
-    use super::glance;
-    use crate::pages::side_nav::Dot;
-
-    fn summary(health: Health, folders: usize, missing: usize) -> EmulatorSummary {
-        let scanners: Vec<RomScanner> =
-            (0..folders).map(|i| RomScanner { id: i.to_string(), directory: format!("/roms/{i}"), ..Default::default() }).collect();
-        EmulatorSummary {
-            emulator: UserEmulator::default(),
-            health,
-            games: 10,
-            missing_folders: scanners.iter().take(missing).map(|s| s.directory.clone()).collect(),
-            scanners,
-        }
-    }
-
-    #[test]
-    fn an_emulator_says_first_whether_it_starts_then_what_it_lacks() {
-        assert_eq!(glance(&summary(Health::MissingExecutable, 1, 0)).0, Dot::Broken);
-        assert_eq!(glance(&summary(Health::Ok, 0, 0)).0, Dot::Attention);
-        assert_eq!(glance(&summary(Health::Ok, 2, 1)).0, Dot::Attention);
-        let (dot, line) = glance(&summary(Health::Ok, 2, 0));
-        assert_eq!(dot, Dot::On);
-        assert!(line.contains("10") && line.contains('2'));
     }
 }

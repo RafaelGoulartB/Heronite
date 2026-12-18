@@ -1,10 +1,3 @@
-//! "Wine settings" of a store client (Battle.net, the EA app, Ubisoft
-//! Connect, the Rockstar Games Launcher): the settings panel bound to the
-//! client's own `GamesConfig` file (`Client::config_app`), as a Windows
-//! program run by Wine. It shows what makes sense for a program that is not
-//! a game: Wine and the prefix, the environment and scripts, the graphics
-//! card. The launch preview needs a game, so it is left out.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::clients::Client;
@@ -20,7 +13,6 @@ use crate::theme;
 use crate::ui::controls::{action_button, button, close_button, dialog_title, kicker, tabs, ButtonKind};
 use crate::ui::dialog::{drawer, DrawerProps};
 
-/// The panel's tabs, in order: Wine first.
 const SECTIONS: [Section; 3] = [Section::Compatibility, Section::Launch, Section::Gpu];
 
 const DRAWER_W: f32 = 580.;
@@ -44,6 +36,7 @@ impl ClientSettingsDialog {
             steam_app_id: None,
             protondb_id: None,
             game: None,
+            client: None,
         };
         let panel = cx.new(|cx| {
             let mut p = SettingsPanel::new(data_paths, Target::Game(facts), SECTIONS[0], window, cx);
@@ -70,7 +63,6 @@ impl ClientSettingsDialog {
         cx.notify();
     }
 
-    /// The tab LB / RB lands on from the current one.
     fn neighbour(&self, pad: Pad) -> Section {
         let i = SECTIONS.iter().position(|s| *s == self.section).unwrap_or(0);
         let n = SECTIONS.len();

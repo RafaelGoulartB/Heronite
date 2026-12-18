@@ -1,13 +1,12 @@
 //! Small file-system helpers shared by the install, conflict and overwrite
-//! code. None of them follows a symbolic link.
+//! code.
 
 use std::fs;
 use std::io;
 use std::path::Path;
 
 /// Calls `f(relative path with '/', metadata)` for every entry of `root` that
-/// is not a folder (files, links, devices), depth first. Links are reported,
-/// never entered.
+/// is not a folder (files, links, devices), depth first.
 pub(crate) fn walk_files(root: &Path, f: &mut dyn FnMut(&str, &fs::Metadata)) {
     fn rec(dir: &Path, rel: &str, f: &mut dyn FnMut(&str, &fs::Metadata)) {
         let Ok(rd) = fs::read_dir(dir) else { return };
@@ -37,7 +36,7 @@ pub(crate) fn extension(name: &str) -> String {
 }
 
 /// The entry of `dir` called `name` (exact spelling first, then ignoring
-/// case) and whether it is a real folder. Links are not entries.
+/// case) and whether it is a real folder.
 pub(crate) fn find_ci(dir: &Path, name: &str) -> Option<(String, bool)> {
     let mut found = None;
     for e in fs::read_dir(dir).ok()?.flatten() {
@@ -71,8 +70,7 @@ pub(crate) fn entries(dir: &Path) -> Vec<(String, bool)> {
     out
 }
 
-/// Removes `path` whatever it is; a link is removed, not followed. Missing is
-/// fine.
+/// Removes `path` whatever it is; a link is removed, not followed.
 pub(crate) fn remove_any(path: &Path) -> io::Result<()> {
     match path.symlink_metadata() {
         // A link to a folder on Windows is removed with `remove_dir`.
@@ -94,9 +92,7 @@ pub(crate) fn totals(root: &Path) -> (u64, u64) {
     (files, bytes)
 }
 
-/// Makes a symbolic link to a folder for a test; whether it could. Windows
-/// needs Developer Mode or admin for one, and a test without it checks the
-/// rest only.
+/// Makes a symbolic link to a folder for a test; whether it could.
 #[cfg(test)]
 pub(crate) fn test_symlink(target: &Path, link: &Path) -> bool {
     #[cfg(unix)]

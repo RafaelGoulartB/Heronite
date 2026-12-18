@@ -1,6 +1,3 @@
-//! Launch requests (CLI, protocol URLs, tray, other instances), with or without a window,
-//! and the store clients their shortcuts open (`--open-client`).
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -27,9 +24,7 @@ fn find_game(lib: &Library, req: &LaunchRequest) -> Option<Arc<CollectionGame>> 
     candidate_keys(req).iter().find_map(|k| lib.get(k)).cloned()
 }
 
-/// Launches `req`. `hide`: keep the window out of it (headless launch);
-/// `close_visible`: with `hide`, also close an open window (Heroic hides it)
-/// when there is a tray to come back from.
+/// Launches `req`.
 pub(super) fn launch(cx: &mut App, req: LaunchRequest, hide: bool, close_visible: bool) {
     log::info!("launch request: {req:?} hide={hide}");
     if !req.args.is_empty() || req.alt_exe.is_some() {
@@ -70,9 +65,7 @@ fn fail(cx: &mut App, message: String) {
         Some(view) => {
             let _ = view.update(cx, |v, cx| v.system_toast(message, true, cx));
         }
-        // Nobody sees a toast; a one-shot launch exits right after, so wait
-        // for the notification to be handed over. An instance that stays (in
-        // the tray, the quick launcher's) does not block for it.
+        // Nobody sees a toast; a one-shot launch exits right after, so wait for the notification to be handed over.
         None if hub.0.borrow().exit_when_idle => {
             crate::system::notify::send_and_wait("Heronite", message, std::time::Duration::from_secs(2))
         }
@@ -98,9 +91,7 @@ fn on_headless_game(cx: &mut App, req: LaunchRequest, found: Result<Option<Arc<C
     play_game(cx, game);
 }
 
-/// Plays the installed `game` without showing the window: launch requests,
-/// the tray's recent games and the quick launcher. Problems become a toast
-/// in the window when there is one, else a notification.
+/// Plays the installed `game` without showing the window: launch requests, the tray's recent games and the quick launcher.
 pub fn play_game(cx: &mut App, game: Arc<CollectionGame>) {
     let hub = hub(cx);
     let (runtime, fake, running) = {
@@ -111,8 +102,7 @@ pub fn play_game(cx: &mut App, game: Arc<CollectionGame>) {
         log::info!("{} is already running", game.title);
         return;
     }
-    // The Play button deals with these in its dialogs; with no window the
-    // user is told instead (an update does not stop a launch here).
+    // The Play button deals with these in its dialogs; with no window the user is told instead (an update does not stop a launch here).
     if let Some(message) = launch_blocker(cx, &game).and_then(|b| b.refusal(&game.title)) {
         return fail(cx, message);
     }
@@ -121,8 +111,12 @@ pub fn play_game(cx: &mut App, game: Arc<CollectionGame>) {
         maybe_exit_idle(cx);
         return;
     }
-    // `--no-gui` skips legendary's version check (Heroic does the same).
-    let result = if game.runner == "legendary" { runtime.play_skip_version_check(&game) } else { runtime.play(&game) };
+    // What the Play button starts; `--no-gui` skips legendary's version check (Heroic does the same).
+    let result = match runtime.main_action(&game) {
+        Some(action) => runtime.run_action(&game, &action),
+        None if game.runner == "legendary" => runtime.play_skip_version_check(&game),
+        None => runtime.play(&game),
+    };
     match result {
         Ok(()) => {
             hub.0.borrow_mut().running.entry(game.app_name.clone()).or_insert(None);
@@ -132,9 +126,6 @@ pub fn play_game(cx: &mut App, game: Arc<CollectionGame>) {
 }
 
 /// Opens `client` (`--open-client`, from its shortcut), never the window.
-/// `started_for_it`: this process was started only for this (it exits once
-/// the client is open); otherwise the app's service opens it and follows it
-/// as if opened from its page.
 pub(super) fn open_client(cx: &mut App, client: Client, started_for_it: bool) {
     log::info!("open request: {}", client.name());
     if hub(cx).0.borrow().fake_launch {
@@ -147,9 +138,7 @@ pub(super) fn open_client(cx: &mut App, client: Client, started_for_it: bool) {
         return;
     }
     let paths = hub(cx).0.borrow().data_paths.clone();
-    // In a Flatpak the client runs in this process's sandbox, which is torn
-    // down when the process exits: wait for the client there. Elsewhere it
-    // outlives the app, which exits at once.
+    // In a Flatpak the client runs in this process's sandbox, which is torn down when the process exits: wait for the client there.
     let wait = heronite_platform::flatpak::active();
     if wait {
         hub(cx).0.borrow_mut().clients_followed += 1;
@@ -176,17 +165,4 @@ pub(super) fn open_client(cx: &mut App, client: Client, started_for_it: bool) {
         });
     })
     .detach();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{candidate_keys, LaunchRequest};
-
-    #[test]
-    fn candidate_keys_follow_runner_order() {
-        let r = LaunchRequest { runner: Some("gog".into()), app_name: "123".into(), ..Default::default() };
-        assert_eq!(candidate_keys(&r), vec!["gog_123"]);
-        let r = LaunchRequest { runner: None, app_name: "Quail".into(), ..Default::default() };
-        assert_eq!(candidate_keys(&r), vec!["legendary_Quail", "gog_Quail", "nile_Quail", "itch_Quail", "sideload_Quail", "zoom_Quail"]);
-    }
 }

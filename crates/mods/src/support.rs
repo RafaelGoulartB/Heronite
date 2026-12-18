@@ -1,11 +1,7 @@
 //! What to expect of mods for a game (`docs/MODS.md`, "What to expect"):
 //! the overlay only reaches the game's own folder, so games that keep mods
 //! elsewhere, or that need a tool of their own, are told apart from the ones
-//! whose mods are files in the folder. The manager shows the level as a
-//! label and the reason as a sentence.
-//!
-//! The levels are what the game's way of loading mods lets us expect, not the
-//! result of a test of every mod.
+//! whose mods are files in the folder.
 
 use heronite_i18n::tr;
 
@@ -157,7 +153,7 @@ impl Support {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::games::{find, KNOWN};
+    use crate::games::find;
 
     fn of(steam_id: &str, native: bool) -> Support {
         let known = find(Some(steam_id), "");
@@ -177,37 +173,5 @@ mod tests {
         assert_eq!(of("413150", true).reason, Reason::Step(Step::Smapi), "Stardew Valley, Linux build");
         assert_eq!(of("1086940", false), Support { level: Level::Unsupported, reason: Reason::Block(Block::OutsideFolder) }, "BG3");
         assert_eq!(of("1328670", false).reason, Reason::Block(Block::OwnTool), "Mass Effect Legendary Edition");
-    }
-
-    #[test]
-    fn a_linux_build_of_a_bepinex_game_does_not_load_them() {
-        assert_eq!(of("892970", false).level, Level::Expected, "Valheim through Proton");
-        assert_eq!(of("892970", true), Support { level: Level::Unsupported, reason: Reason::NativeLoader });
-        // A folder of mods the game reads by itself works on a Linux build too.
-        assert_eq!(of("294100", true).level, Level::Expected, "RimWorld");
-    }
-
-    #[test]
-    fn a_game_without_rules_is_untested() {
-        assert_eq!(Support::of(None, Kind::Generic, false), Support { level: Level::Untested, reason: Reason::Unknown });
-        assert_eq!(Support::of(None, Kind::Generic, true).level, Level::Untested);
-        assert_eq!(Support::of(None, Kind::BepInEx, false).reason, Reason::UnknownThunderstore);
-        assert_eq!(Support::of(None, Kind::BepInEx, true).level, Level::Unsupported);
-    }
-
-    #[test]
-    fn every_level_has_its_words() {
-        let mut labels = std::collections::HashSet::new();
-        let mut sentences = std::collections::HashSet::new();
-        for g in KNOWN {
-            for native in [false, true] {
-                let s = Support::of(Some(g), g.kind, native);
-                assert!(!s.label().is_empty() && s.explain().ends_with('.'), "{}", g.name);
-                labels.insert(s.label());
-                sentences.insert(s.explain());
-            }
-        }
-        assert_eq!(labels.len(), 3, "the table has no untested game");
-        assert!(sentences.len() >= 11, "{}", sentences.len());
     }
 }

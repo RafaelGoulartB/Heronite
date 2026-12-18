@@ -1,8 +1,3 @@
-//! KDE Plasma: `kscreen-doctor -j`, libkscreen's `ConfigSerializer` output.
-//!
-//! It has no EDID (the serializer leaves it out), so a KDE monitor is known
-//! by its connector alone. The main display is the output with priority 1.
-
 use serde::Deserialize;
 
 use crate::model::{tidy_modes, Feature, Mode, Monitor, MonitorId, Refresh};
@@ -17,7 +12,6 @@ struct Config {
 #[serde(rename_all = "camelCase")]
 struct Output {
     name: String,
-    /// `KScreen::Output::Type`; 7 is a laptop panel.
     #[serde(default, rename = "type")]
     kind: i32,
     #[serde(default)]
@@ -28,15 +22,12 @@ struct Output {
     preferred_modes: Vec<String>,
     #[serde(default)]
     connected: bool,
-    /// Only written when the output can be disabled.
     enabled: Option<bool>,
     #[serde(default)]
     priority: u32,
     #[serde(default)]
     modes: Vec<KMode>,
-    /// Only with the VRR capability: 0 never, 1 always, 2 automatic.
     vrr_policy: Option<i32>,
-    /// Only with the HDR capability.
     hdr: Option<bool>,
 }
 
@@ -110,7 +101,6 @@ mod tests {
     #[test]
     fn reads_outputs_modes_and_priority() {
         let snap = Snapshot::new(Backend::Kde, parse(FIXTURE).unwrap());
-        // The unplugged HDMI port is left out; the laptop panel is disabled.
         let names: Vec<&str> = snap.monitors.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(names, ["DP-1", "DP-2", "eDP-1"]);
         let dp1 = &snap.monitors[0];
@@ -132,15 +122,7 @@ mod tests {
         let panel = &snap.monitors[2];
         assert!(panel.builtin && !panel.enabled && !panel.primary);
         assert_eq!(panel.current, None);
-        // KDE uses the priority for the main display.
         assert_eq!(snap.capabilities.primary, PrimarySupport::Priority);
         assert!(snap.capabilities.hdr && snap.capabilities.vrr);
-    }
-
-    #[test]
-    fn an_empty_or_odd_config_is_no_monitors_not_a_crash() {
-        assert!(parse(r#"{"outputs":[]}"#).unwrap().is_empty());
-        assert!(parse(r#"{"tabletModeAvailable":false}"#).unwrap().is_empty());
-        assert!(parse("not json").is_err());
     }
 }

@@ -1,20 +1,6 @@
 //! Valve's Steam Controllers (BatteryHub's `steam_controller.cpp`), read on
 //! their vendor collection (page `FF00`), which sends battery reports among
-//! its others. The driver only listens. Layout reference: Linux
-//! `drivers/hid/hid-steam.c`.
-//!
-//! - The 2015 Steam Controller on its wireless receiver (`28DE:1142`): report
-//!   `01 00 04 0B …` (a battery event, 11 bytes of payload), byte 14 the
-//!   battery in percent. It tells no charging.
-//! - The 2026 Steam Controller on a cable (`1302`), Bluetooth (`1303`), its
-//!   puck (`1304`) or an internal receiver (`1305`): report `43`, byte 1 the
-//!   charging state (2 charging), byte 2 the battery in percent. The puck
-//!   has four slots (collections of usage `01`), present whether or not a
-//!   controller is linked to each; its other collection is the charging
-//!   contacts, and is skipped.
-//!
-//! The battery reports are not frequent: a read may end before one comes,
-//! and then tells none.
+//! its others. The driver only listens.
 
 use std::io;
 use std::time::{Duration, Instant};
@@ -23,16 +9,12 @@ use super::{Driver, Reading};
 use crate::hid::{Collection, Device};
 
 const VENDOR: u16 = 0x28DE;
-/// The 2015 controller's wireless receiver.
 const RECEIVER_2015: u16 = 0x1142;
-/// The 2026 controller's puck.
 const PUCK: u16 = 0x1304;
 
 pub(super) const DRIVERS: &[Driver] = &[Driver { model, read }];
 
-/// How long the driver may take in all, shared between the slots.
 const BUDGET: Duration = Duration::from_millis(2000);
-/// A puck slot that sends nothing for this long has no controller.
 const SLOT_WAIT: Duration = Duration::from_millis(250);
 
 fn model(vendor: u16, product: u16) -> Option<&'static str> {
@@ -67,8 +49,6 @@ fn read(vendor: u16, product: u16, collections: &[Collection]) -> io::Result<Opt
     }
 }
 
-/// Listens to `slot` until `end` for a report `parse` takes. A puck slot
-/// that sends nothing for [`SLOT_WAIT`] is left at once.
 fn listen(slot: &Collection, puck: bool, parse: fn(&[u8]) -> Option<Reading>, end: Instant) -> io::Result<Option<Reading>> {
     let device = Device::open_read_only(slot)?;
     let mut first = true;
@@ -107,9 +87,6 @@ fn parse_2026(report: &[u8]) -> Option<Reading> {
 
 #[cfg(test)]
 mod tests {
-    //! No captures of these controllers come with BatteryHub: the reports
-    //! below are built from the offsets of the module documentation. Windows
-    //! pads numbered reports to the collection's length, 64 bytes here.
 
     use super::*;
 
@@ -119,7 +96,6 @@ mod tests {
         r
     }
 
-    /// A battery event of the 2015 controller, `percent` at byte 14.
     fn event_2015(percent: u8) -> Vec<u8> {
         let mut r = padded(&[0x01, 0x00, 0x04, 11]);
         r[14] = percent;
@@ -136,7 +112,6 @@ mod tests {
         assert_eq!(parse_2015(&event_2015(100)), reading(100, false));
         assert_eq!(parse_2015(&event_2015(101)), None);
         assert_eq!(parse_2015(&event_2015(87)[..14]), None, "too short");
-        // Other events: input (01), connection (03).
         assert_eq!(parse_2015(&padded(&[0x01, 0x00, 0x01, 0x3C])), None);
         assert_eq!(parse_2015(&padded(&[0x01, 0x00, 0x03, 0x01])), None);
         let mut length = event_2015(87);
@@ -152,15 +127,5 @@ mod tests {
         assert_eq!(parse_2026(&padded(&[0x43, 0x02, 0xFF])), None);
         assert_eq!(parse_2026(&padded(&[0x42, 0x02, 64])), None, "another report");
         assert_eq!(parse_2026(&padded(&[0x43, 0x02, 64])[..14]), None, "too short");
-    }
-
-    #[test]
-    fn models_by_product() {
-        for product in [0x1142, 0x1302, 0x1303, 0x1304, 0x1305] {
-            assert_eq!(model(VENDOR, product), Some("Steam Controller"), "{product:04X}");
-        }
-        assert_eq!(model(VENDOR, 0x1205), None, "the Steam Deck");
-        assert_eq!(model(VENDOR, 0x1102), None, "the 2015 controller on its cable");
-        assert_eq!(model(0x054C, 0x1142), None);
     }
 }

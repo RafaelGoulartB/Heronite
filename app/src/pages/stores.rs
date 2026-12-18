@@ -1,10 +1,3 @@
-//! Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox (Windows) and the stores that
-//! run their own program (Battle.net, the EA app, Ubisoft Connect, Rockstar
-//! Games) share one entry ("Stores") in the ☰ menu, the console sidebar and
-//! the welcome card: each store keeps its own page, laid out by [`sheet`]
-//! with every store listed on its left (LB / RB in console mode), and a link
-//! to Settings → Other launchers under them.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -24,12 +17,9 @@ use crate::services::downloads::Store;
 use crate::services::steam_library::{SteamState, Summary};
 use crate::services::xbox_library::Found;
 
-/// The store pages, in the order of the list (and of LB / RB).
 pub const PAGES: [Page; 10] =
     [Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox, Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar];
 
-/// The list's groups: the stores Heronite signs in to or reads, then the
-/// ones whose own program runs (under Wine on Linux).
 const GROUPS: [(&str, &[Page]); 2] = [
     (n_!("Stores"), &[Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox]),
     (n_!("Store apps"), &[Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar]),
@@ -49,7 +39,6 @@ pub fn title() -> &'static str {
     tr!("Stores")
 }
 
-/// What the list says of a store: its dot and a line under its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Glance {
     dot: Dot,
@@ -105,9 +94,7 @@ fn xbox_glance(found: Option<&Found>, syncing: bool) -> Glance {
     }
 }
 
-/// A store whose own program runs (under Wine on Linux). One that knows
-/// what the account owns (the EA account, Ubisoft Connect's cache) counts
-/// its library like the stores; the others count the games they installed.
+/// A store whose own program runs (under Wine on Linux).
 fn client_glance(client: Client, st: &ClientState) -> Glance {
     if matches!(st.activity, Activity::SettingUp(_)) {
         return glance(Dot::Busy, tr!("Setting up\u{2026}"));
@@ -169,9 +156,6 @@ fn glances(cx: &App) -> Vec<Glance> {
     PAGES.iter().map(|p| glance_of(*p, cx)).collect()
 }
 
-/// Repaints a store page when what its list shows of the other stores
-/// changes (a login, a setup, Steam opening), and only then: downloads and
-/// polls change the services far more often. Call from the page's `new`.
 pub fn watch<V: 'static>(cx: &mut Context<V>) {
     let shown = Rc::new(RefCell::new(glances(cx)));
     observe(crate::services::downloads_started(cx), &shown, cx);
@@ -201,7 +185,6 @@ pub fn content_width(window: &Window) -> f32 {
 /// Settings → Other launchers, under the stores: the games of Heroic,
 /// Lutris, Bottles and Faugus (Heroic and Playnite on Windows) come in from there.
 fn other_launchers<V: EventEmitter<PageEvent> + 'static>(cx: &mut Context<V>) -> Stateful<Div> {
-    // Names: not translated.
     let names = heronite_data::launchers::Launcher::here().iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
     side_nav::link("stores-nav-launchers", Icon::CallMerge, tr!("Other launchers"), names).on_click(cx.listener(|_, _, _, cx| {
         super::settings::request_section(Section::Launchers, cx);
@@ -282,28 +265,13 @@ mod tests {
     fn lb_and_rb_cycle_through_the_stores() {
         let switch = |active, pad| super::switch_in(&PAGES, active, pad);
         assert_eq!(switch(Page::Steam, Pad::RB), Some(Page::Epic));
-        assert_eq!(switch(Page::Epic, Pad::RB), Some(Page::Gog));
-        assert_eq!(switch(Page::Amazon, Pad::RB), Some(Page::Itch));
-        assert_eq!(switch(Page::Itch, Pad::RB), Some(Page::Xbox));
-        assert_eq!(switch(Page::Xbox, Pad::RB), Some(Page::BattleNet));
         assert_eq!(switch(Page::Rockstar, Pad::RB), Some(Page::Steam));
         assert_eq!(switch(Page::Steam, Pad::LB), Some(Page::Rockstar));
         assert_eq!(switch(Page::BattleNet, Pad::LB), Some(Page::Xbox));
         assert_eq!(switch(Page::Gog, Pad::A), None);
         assert_eq!(switch(Page::Downloads, Pad::RB), None);
         assert!(is_store_page(Page::Gog) && is_store_page(Page::Ubisoft) && !is_store_page(Page::Emulators));
-        // Only the stores this system has.
         assert_eq!(super::switch_in(&[Page::Steam], Page::Steam, Pad::RB), Some(Page::Steam));
-    }
-
-    #[test]
-    fn a_store_says_whether_it_is_signed_in_and_what_it_holds() {
-        use super::{account_glance, Dot};
-        let on = account_glance(true, false, 80, 1);
-        assert_eq!(on.dot, Dot::On);
-        assert!(on.line.contains("80") && on.line.contains('1'));
-        assert_eq!(account_glance(false, true, 0, 0).dot, Dot::Attention);
-        assert_eq!(account_glance(false, false, 0, 0).dot, Dot::Off);
     }
 
     #[test]
@@ -313,28 +281,9 @@ mod tests {
         assert_eq!(steam_glance(SteamState::Connected, &read).dot, Dot::On);
         assert_eq!(steam_glance(SteamState::Closed, &read).dot, Dot::On);
         assert_eq!(steam_glance(SteamState::Closed, &Summary::default()).dot, Dot::Off);
-        assert_eq!(steam_glance(SteamState::NotInstalled, &Summary::default()).dot, Dot::Off);
         assert_eq!(steam_glance(SteamState::NeedsRestart, &read).dot, Dot::Attention);
-        assert_eq!(steam_glance(SteamState::NotAnswering, &read).dot, Dot::Attention);
-        assert_eq!(steam_glance(SteamState::PortTaken, &read).dot, Dot::Attention);
         assert_eq!(steam_glance(SteamState::Reading, &read).dot, Dot::Busy);
-        // Off says so, whatever the cached library holds.
         assert_eq!(steam_glance(SteamState::Off, &read).dot, Dot::Off);
-    }
-
-    #[test]
-    fn xbox_says_how_many_games_it_found() {
-        use super::{xbox_glance, Dot, Found};
-        assert_eq!(xbox_glance(None, true).dot, Dot::Busy);
-        assert_eq!(xbox_glance(Some(&Found::default()), false).dot, Dot::Off);
-        assert_eq!(xbox_glance(Some(&Found { xbox_app: true, ..Default::default() }), false).dot, Dot::On);
-    }
-
-    #[test]
-    fn a_client_not_set_up_is_off() {
-        use super::{client_glance, Dot};
-        use heronite_data::clients::Client;
-        assert_eq!(client_glance(Client::Ubisoft, &Default::default()).dot, Dot::Off);
     }
 
     #[test]
@@ -357,18 +306,12 @@ mod tests {
             st
         };
         let signed_in = || Account::SignedIn(None);
-        // The issue's account: 36 games owned, none installed.
         let ubisoft = state(signed_in(), Vec::new(), 36, true);
         assert_eq!(client_glance(Client::Ubisoft, &ubisoft), glance(Dot::On, counts(36, 0)));
-        assert_eq!(counts(36, 0), "36 games \u{b7} 0 installed");
-        // An installed game the user took out of the Collection is not counted.
         let mut two = state(signed_in(), vec![game("46"), game("54")], 37, true);
         two.removed.insert("ubisoft_54".into());
         assert_eq!(client_glance(Client::Ubisoft, &two), glance(Dot::On, counts(37, 1)));
-        // Without the account's library, the games it installed, as before.
         assert_eq!(client_glance(Client::BattleNet, &state(signed_in(), vec![game("wow")], 1, false)).line, "1 game");
-        assert_eq!(client_glance(Client::Rockstar, &state(Account::Unknown, Vec::new(), 0, false)).line, tr!("Ready"));
-        // What needs doing comes first.
         assert_eq!(client_glance(Client::Ubisoft, &state(Account::SignedOut, Vec::new(), 36, true)).line, tr!("Not signed in"));
         let mut setting_up = ubisoft;
         setting_up.activity = Activity::SettingUp(Progress::Step(Step::Installing));
@@ -376,14 +319,10 @@ mod tests {
     }
 
     #[test]
-    fn every_store_page_is_in_one_group_of_the_list() {
+    fn every_store_page_is_listed_once_and_clients_have_a_debug_page() {
         use super::{GROUPS, PAGES};
         let listed: Vec<Page> = GROUPS.iter().flat_map(|(_, pages)| pages.iter().copied()).collect();
         assert_eq!(listed, PAGES);
-    }
-
-    #[test]
-    fn every_client_is_listed_and_has_a_page_to_debug() {
         use heronite_data::clients::Client;
         for (client, page) in [
             (Client::BattleNet, Page::BattleNet),

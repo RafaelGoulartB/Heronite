@@ -1,5 +1,3 @@
-//! The overview text: HTML blocks as styled text and sized images.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

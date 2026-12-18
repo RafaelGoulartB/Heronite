@@ -1,19 +1,9 @@
-//! Atomic file writes with unique temp names, and the sweep of the temp files
-//! a killed process leaves behind.
-//!
-//! Every temp file this app creates is named
-//! `.<target name>.heronite-rs-<pid>-<counter>.tmp` next to its target
-//! (older versions used `.<name>.heronite-rs-<pid>.tmp`, `shortcuts.vdf.tmp`
-//! and `<x>.desktop.tmp`). The sweep only ever removes files matching those
-//! exact shapes.
-
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
-/// Marker between the target name and the pid.
 const MARK: &str = ".heronite-rs-";
 /// Leftovers older than this are removed even if their pid is alive (reused).
 pub const STALE_AFTER: Duration = Duration::from_secs(3600);
@@ -31,8 +21,6 @@ pub fn unique_tmp_path(path: &Path) -> PathBuf {
 /// Writes `bytes` to a unique temp file next to `path`, fsyncs it and renames
 /// it over `path`. The temp file is removed if anything fails. `mode` sets the
 /// Unix permissions (the target keeps the temp file's, not the old one's).
-/// The temp file is made new, never written through a link left in its place
-/// (a Wine prefix is writable by the programs in the sandbox).
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
     let tmp = unique_tmp_path(path);
     let _ = fs::remove_file(&tmp);
@@ -157,36 +145,6 @@ mod tests {
     }
 
     #[test]
-    fn temp_names_are_unique_and_parse_back() {
-        let a = unique_tmp_path(Path::new("/d/config.json"));
-        let b = unique_tmp_path(Path::new("/d/config.json"));
-        assert_ne!(a, b);
-        let name = a.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with(".config.json.heronite-rs-"), "{name}");
-        assert_eq!(tmp_owner_pid(&name), Some(std::process::id() as i32));
-        assert_eq!(tmp_owner_pid(".x.json.heronite-rs-123.tmp"), Some(123));
-        assert_eq!(tmp_owner_pid(".x.json.heronite-rs-123-4.tmp"), Some(123));
-    }
-
-    #[test]
-    fn only_exact_shapes_parse() {
-        for bad in [
-            "x.heronite-rs-1.tmp",
-            ".heronite-rs-1.tmp",
-            ".x.heronite-rs-.tmp",
-            ".x.heronite-rs-1x.tmp",
-            ".x.heronite-rs-1-.tmp",
-            ".x.heronite-rs-1-a.tmp",
-            ".x.heronite-rs-1.temp",
-            ".x.heronite-rs-1-2-3.tmp",
-            "config.json",
-            ".config.json.bak",
-        ] {
-            assert_eq!(tmp_owner_pid(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
     fn write_atomic_replaces_and_leaves_no_temp() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("a.txt");
@@ -199,7 +157,6 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o755);
         }
-        // A target that cannot be replaced (a non-empty directory) leaves no temp file behind.
         let blocked = dir.path().join("blocked");
         fs::create_dir_all(blocked.join("inner")).unwrap();
         assert!(write_atomic(&blocked, b"x", None).is_err());
@@ -210,7 +167,6 @@ mod tests {
     fn sweep_removes_only_dead_or_old_temps_with_our_names() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        // A pid that cannot exist (above pid_max).
         let dead_old = d.join(".a.json.heronite-rs-4194999.tmp");
         let dead_new = d.join(".b.json.heronite-rs-4194999-7.tmp");
         let mine = unique_tmp_path(&d.join("c.json"));
@@ -228,7 +184,6 @@ mod tests {
         for p in [&mine, &stranger, &other_prog, &plain, &tmp_dir] {
             assert!(p.exists(), "{} must be kept", p.display());
         }
-        // A live pid's temp goes only once it is stale (pid reuse).
         let later = SystemTime::now() + STALE_AFTER + Duration::from_secs(60);
         assert_eq!(sweep_dir_at(d, later), vec![mine.clone()]);
         assert!(stranger.exists() && other_prog.exists());

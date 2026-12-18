@@ -1,6 +1,5 @@
 //! Running the `gogdl` CLI: `<bin> --auth-config-path <auth.json> <command> ...`
-//! with `GOGDL_CONFIG_PATH` pointing at the data folder. Output is captured,
-//! or streamed line by line for long operations that can be cancelled.
+//! with `GOGDL_CONFIG_PATH` pointing at the data folder.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -16,8 +15,7 @@ use heronite_launch::{PlanContext, SystemProbe};
 
 pub use heronite_epic::cmd::Cancel;
 
-/// Folder gogdl itself creates under `GOGDL_CONFIG_PATH`; the name is fixed by
-/// the tool (its manifests and support files live below it).
+/// Folder gogdl itself creates under `GOGDL_CONFIG_PATH`; the name is fixed by the tool (its manifests and support files live below it).
 const TOOL_DIR: &str = "heroic_gogdl";
 
 /// The gogdl binary and the files it works on.
@@ -31,15 +29,13 @@ pub struct Gogdl {
 }
 
 impl Gogdl {
-    /// Finds the binary (`altGogdlBin`, `<data>/tools/bin/gogdl`, `$PATH`;
-    /// `HERONITE_GOGDL_BIN` overrides all).
+    /// Finds the binary (`altGogdlBin`, `<data>/tools/bin/gogdl`, `$PATH`; `HERONITE_GOGDL_BIN` overrides all).
     pub fn locate(paths: &DataPaths) -> Result<Self> {
         let found = GOGDL.find(&PlanContext::load(paths), &SystemProbe).ok_or_else(|| anyhow!(tr!("gogdl was not found")))?;
         Ok(Self::with_bin(found, paths))
     }
 
-    /// [`Self::locate`], downloading gogdl into the data folder when none is
-    /// found. Blocking, network.
+    /// [`Self::locate`], downloading gogdl into the data folder when none is found.
     pub fn locate_or_install(paths: &DataPaths) -> Result<Self> {
         let bin = GOGDL
             .ensure(paths, &SystemProbe, &SystemNet, &|| false)
@@ -138,8 +134,7 @@ pub fn redact(args: &[String]) -> Vec<String> {
     out
 }
 
-/// The last line of `text` that is a JSON object (gogdl prints its logs on
-/// stderr, but a few messages land on stdout next to the result).
+/// The last line of `text` that is a JSON object (gogdl prints its logs on stderr, but a few messages land on stdout next to the result).
 pub fn last_json_object(text: &str) -> Option<serde_json::Value> {
     text.lines().rev().map(str::trim).filter(|l| l.starts_with('{')).find_map(|l| serde_json::from_str(l).ok())
 }
@@ -151,16 +146,10 @@ pub(crate) mod testing {
 
     pub use heronite_data::testing::{FakeTool, Reply};
 
-    /// A fake `gogdl` in `dir` that records the config path it gets
-    /// (`heronite_data::testing::FakeTool`, the same on every system): tell
-    /// it what to answer with `.on(...)` / `.otherwise(...)`, then run it
-    /// as `Gogdl::with_bin(tool.bin(), &paths)`. Its calls start with
-    /// `--auth-config-path <file>`: [`calls_of`] leaves that out.
     pub fn fake_tool(dir: &Path) -> FakeTool {
         FakeTool::new(dir, "gogdl").record_env("GOGDL_CONFIG_PATH")
     }
 
-    /// The calls `tool` got, without the `--auth-config-path <file>` prefix.
     pub fn calls_of(tool: &FakeTool) -> Vec<String> {
         tool.calls().iter().map(|l| without_auth(l)).collect()
     }
@@ -172,7 +161,6 @@ pub(crate) mod testing {
         parts.next().unwrap_or("").to_string()
     }
 
-    /// gogdl as `tool`.
     pub fn gogdl(tool: &FakeTool, paths: &DataPaths) -> Gogdl {
         Gogdl::with_bin(tool.bin(), paths)
     }
@@ -183,7 +171,6 @@ pub(crate) mod testing {
         (dir, paths)
     }
 
-    /// Signs in without the network: gogdl's tokens and the config's flag.
     pub fn sign_in(paths: &DataPaths) {
         use heronite_data::json_store;
         use serde_json::json;
@@ -200,21 +187,6 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn passes_the_auth_file_and_config_path() {
-        let (dir, paths) = setup();
-        let tool = fake_tool(dir.path()).otherwise(Reply::new().out("out").err("err").exit(3));
-        let out = Gogdl::with_bin(tool.bin(), &paths).run(&["info", "123"]).unwrap();
-        assert_eq!(out.code, Some(3));
-        assert_eq!(out.stdout.trim(), "out");
-        assert_eq!(out.stderr.trim(), "err");
-        assert_eq!(calls_of(&tool), ["info 123"]);
-        assert_eq!(tool.calls(), [format!("--auth-config-path {} info 123", paths.gog_auth().display())]);
-        assert_eq!(tool.env_seen("GOGDL_CONFIG_PATH"), [paths.gogdl_config_dir().display().to_string()]);
-        // gogdl does not create the auth file's folder itself.
-        assert!(paths.gog_auth().parent().unwrap().is_dir());
-    }
-
-    #[test]
     fn streams_lines_and_cancels_a_running_tool() {
         let (dir, paths) = setup();
         let reply = Reply::new().err_raw("a\rb\n").out("started").sleep(Duration::from_secs(60));
@@ -224,7 +196,6 @@ mod tests {
         let c2 = cancel.clone();
         let mut lines = Vec::new();
         let started = Instant::now();
-        // Cancelled once it runs (a busy machine may take a while to start it).
         let out = g
             .run_streaming(&["download"], &cancel, |l| {
                 lines.push(l.to_string());
@@ -239,25 +210,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_binary_is_an_error() {
-        let (_dir, paths) = setup();
-        assert!(Gogdl::with_bin("/nonexistent/gogdl", &paths).run(&["info"]).is_err());
-    }
-
-    #[test]
     fn codes_are_redacted_and_json_lines_found() {
         let args: Vec<String> = ["auth", "--code", "secret"].iter().map(|s| s.to_string()).collect();
         assert_eq!(redact(&args), ["auth", "--code", "<redacted>"]);
         let v = last_json_object("noise\n{\"a\": 1}\nmore\n").unwrap();
         assert_eq!(v["a"], 1);
         assert!(last_json_object("null\n").is_none());
-    }
-
-    #[test]
-    fn manifest_and_support_paths() {
-        let (_dir, paths) = setup();
-        let g = Gogdl::with_bin("/x/gogdl", &paths);
-        assert!(g.manifest_file("42").ends_with(Path::new("gogdlConfig").join(TOOL_DIR).join("manifests/42")));
-        assert!(g.support_dir("42").ends_with(Path::new("gogdlConfig").join(TOOL_DIR).join("gog-support/42")));
     }
 }

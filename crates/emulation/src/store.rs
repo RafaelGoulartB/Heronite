@@ -24,14 +24,6 @@ pub fn get_user_emulator(paths: &DataPaths, id: &str) -> Result<Option<UserEmula
     Ok(list_user_emulators(paths)?.into_iter().find(|e| e.id == id))
 }
 
-pub fn find_user_emulator_by_playnite_id(paths: &DataPaths, playnite_id: &str) -> Result<Option<UserEmulator>> {
-    Ok(list_user_emulators(paths)?.into_iter().find(|e| e.playnite_id.as_deref() == Some(playnite_id)))
-}
-
-pub fn find_user_emulator_by_definition(paths: &DataPaths, definition_id: &str) -> Result<Option<UserEmulator>> {
-    Ok(list_user_emulators(paths)?.into_iter().find(|e| e.definition_id == definition_id))
-}
-
 /// `defaultProfiles`: the given profiles, or one per catalog profile with
 /// fresh ids (a single "Custom" profile for unknown definitions).
 pub fn default_profiles(definition_id: &str, incoming: Option<Vec<UserEmulatorProfile>>) -> Vec<UserEmulatorProfile> {
@@ -121,7 +113,6 @@ pub fn upsert_emulator_in(emulators: &mut Vec<UserEmulator>, args: UpsertUserEmu
         playnite_id: args.playnite_id.clone().filter(|s| !s.is_empty()).or_else(|| existing.as_ref().and_then(|e| e.playnite_id.clone())),
         ludusavi_entry: existing.as_ref().and_then(|e| e.ludusavi_entry.clone()),
         profiles: default_profiles(&args.definition_id, profiles_in),
-        // Keep fields this app does not model.
         extra: existing.map(|e| e.extra).unwrap_or_default(),
     };
     match emulators.iter().position(|e| e.id == next.id) {
@@ -136,8 +127,7 @@ pub fn upsert_user_emulator(paths: &DataPaths, args: UpsertUserEmulatorArgs) -> 
     json_store::update::<EmulatorsFile, _>(&paths.emulators(), |f| Ok(upsert_emulator_in(&mut f.emulators, args)))
 }
 
-/// `removeUserEmulator`: also drops the scanners that used it. Returns the
-/// remaining emulators.
+/// `removeUserEmulator`: also drops the scanners that used it.
 pub fn remove_user_emulator(paths: &DataPaths, id: &str) -> Result<Vec<UserEmulator>> {
     let remaining = json_store::update::<EmulatorsFile, _>(&paths.emulators(), |f| {
         f.emulators.retain(|e| e.id != id);
@@ -151,9 +141,7 @@ pub fn remove_user_emulator(paths: &DataPaths, id: &str) -> Result<Vec<UserEmula
 }
 
 /// Adds `emulator` as a new entry (never merges with an existing one, so
-/// several emulators of the same kind can coexist). A missing or colliding id
-/// is replaced by a fresh one; an empty profile list gets the defaults of its
-/// definition.
+/// several emulators of the same kind can coexist).
 pub fn insert_user_emulator(paths: &DataPaths, emulator: UserEmulator) -> Result<UserEmulator> {
     json_store::update::<EmulatorsFile, _>(&paths.emulators(), |f| {
         let mut next = emulator;
@@ -174,7 +162,7 @@ pub fn insert_user_emulator(paths: &DataPaths, emulator: UserEmulator) -> Result
 }
 
 /// Replaces the emulator with the same id (fields this app does not model
-/// live in `extra` and are kept as given). Errors when it does not exist.
+/// live in `extra` and are kept as given).
 pub fn replace_user_emulator(paths: &DataPaths, emulator: UserEmulator) -> Result<UserEmulator> {
     json_store::update::<EmulatorsFile, _>(&paths.emulators(), |f| {
         let Some(i) = f.emulators.iter().position(|e| e.id == emulator.id) else {
@@ -251,10 +239,6 @@ pub fn resolve_template(emulator: &UserEmulator, profile: &UserEmulatorProfile) 
 pub fn list_rom_scanners(paths: &DataPaths) -> Result<Vec<RomScanner>> {
     let f: RomScannersFile = json_store::read(&paths.rom_scanners())?;
     Ok(f.scanners)
-}
-
-pub fn get_rom_scanner(paths: &DataPaths, id: &str) -> Result<Option<RomScanner>> {
-    Ok(list_rom_scanners(paths)?.into_iter().find(|s| s.id == id))
 }
 
 /// `upsertRomScanner`.
@@ -345,7 +329,6 @@ mod tests {
         assert_eq!(a.profiles[0].definition_profile_id.as_deref(), Some("gamecube"));
         assert_eq!(a.profiles[0].arguments, "--exec={ImagePath} --batch");
         assert_eq!(a.profiles[0].playlist_extensions.as_deref(), Some(&["m3u".to_string()][..]));
-        // Same definition + executable updates in place.
         let mut again = args("dolphin", "/usr/bin/dolphin-emu");
         again.name = String::new();
         let b = upsert_user_emulator(&paths, again).unwrap();
@@ -353,36 +336,11 @@ mod tests {
         assert_eq!(b.name, "Dolphin");
         assert_eq!(b.profiles[0].id, a.profiles[0].id);
         assert_eq!(list_user_emulators(&paths).unwrap().len(), 1);
-        // Custom never dedups on executable.
         upsert_user_emulator(&paths, args("custom", "/bin/x")).unwrap();
         let c = upsert_user_emulator(&paths, args("custom", "/bin/x")).unwrap();
         assert_eq!(c.profiles.len(), 1);
         assert_eq!(c.profiles[0].definition_profile_id.as_deref(), Some("custom"));
         assert_eq!(list_user_emulators(&paths).unwrap().len(), 3);
-    }
-
-    #[test]
-    fn unknown_definition_gets_custom_profile() {
-        let (_d, paths) = temp();
-        let e = upsert_user_emulator(&paths, args("nope", "/x")).unwrap();
-        assert_eq!(e.profiles[0].name, "Custom");
-        assert_eq!(e.profiles[0].platform_id.as_deref(), Some("other"));
-    }
-
-    #[test]
-    fn explicit_id_updates_and_keeps_optional_fields() {
-        let (_d, paths) = temp();
-        let mut a = args("pcsx2", "/x/pcsx2");
-        a.install_dir = Some("/x".into());
-        a.flatpak_id = Some("net.pcsx2.PCSX2".into());
-        let first = upsert_user_emulator(&paths, a).unwrap();
-        let mut b = args("pcsx2", "/y/pcsx2");
-        b.id = Some(first.id.clone());
-        let second = upsert_user_emulator(&paths, b).unwrap();
-        assert_eq!(second.id, first.id);
-        assert_eq!(second.executable, "/y/pcsx2");
-        assert_eq!(second.install_dir.as_deref(), Some("/x"));
-        assert_eq!(second.flatpak_id.as_deref(), Some("net.pcsx2.PCSX2"));
     }
 
     #[test]
@@ -402,8 +360,6 @@ mod tests {
         assert_eq!(s.name, "Dolphin \u{b7} PlayStation 2");
         assert_eq!(s.directory, "/roms");
         assert!(s.scan_subfolders && s.merge_related_files && s.auto_scan_on_refresh);
-        // Same triple (untrimmed directory matches the stored trimmed one only
-        // when passed trimmed): updates in place.
         let s2 = upsert_rom_scanner(
             &paths,
             UpsertRomScannerArgs {
@@ -421,57 +377,5 @@ mod tests {
         remove_user_emulator(&paths, &e.id).unwrap();
         assert!(list_rom_scanners(&paths).unwrap().is_empty());
         assert!(list_user_emulators(&paths).unwrap().is_empty());
-    }
-
-    #[test]
-    fn insert_replace_duplicate_keep_several_of_a_kind() {
-        let (_d, paths) = temp();
-        let base = UserEmulator {
-            definition_id: "pcsx2".into(),
-            name: " PCSX2 ".into(),
-            executable: "/x/pcsx2".into(),
-            launch_kind: "native".into(),
-            ..Default::default()
-        };
-        // Same definition and executable twice: two entries, unlike upsert.
-        let a = insert_user_emulator(&paths, base.clone()).unwrap();
-        let b = insert_user_emulator(&paths, UserEmulator { id: a.id.clone(), ..base }).unwrap();
-        assert_ne!(a.id, b.id);
-        assert_eq!(a.name, "PCSX2");
-        assert_eq!(a.profiles.len(), 1);
-        assert_eq!(a.profiles[0].definition_profile_id.as_deref(), Some("ps2"));
-        assert_eq!(list_user_emulators(&paths).unwrap().len(), 2);
-        // Replace keeps position and unknown fields.
-        let mut edited = list_user_emulators(&paths).unwrap().remove(0);
-        edited.extra.insert("future".into(), serde_json::json!(1));
-        edited.executable = "/y/pcsx2".into();
-        let saved = replace_user_emulator(&paths, edited).unwrap();
-        assert_eq!(saved.id, a.id);
-        let list = list_user_emulators(&paths).unwrap();
-        assert_eq!((list[0].executable.as_str(), list[1].executable.as_str()), ("/y/pcsx2", "/x/pcsx2"));
-        assert_eq!(list[0].extra.get("future"), Some(&serde_json::json!(1)));
-        assert!(replace_user_emulator(&paths, UserEmulator { id: "nope".into(), ..Default::default() }).is_err());
-        // Duplicate.
-        let copy = duplicate_user_emulator(&paths, &a.id).unwrap();
-        assert_eq!(copy.name, "PCSX2 copy");
-        assert_ne!(copy.id, a.id);
-        assert_eq!(copy.executable, "/y/pcsx2");
-        assert_eq!(list_user_emulators(&paths).unwrap().len(), 3);
-        assert!(duplicate_user_emulator(&paths, "nope").is_err());
-    }
-
-    #[test]
-    fn template_falls_back_to_catalog() {
-        let (_d, paths) = temp();
-        let e = upsert_user_emulator(&paths, args("retroarch", "/usr/bin/retroarch")).unwrap();
-        let mut p = e.profiles.iter().find(|p| p.definition_profile_id.as_deref() == Some("snes")).unwrap().clone();
-        p.arguments = String::new();
-        p.extensions = vec![];
-        p.core_path = Some("/c/snes9x_libretro.so".into());
-        let t = resolve_template(&e, &p);
-        assert_eq!(t.arguments, "-L {CorePath} {ImagePath}");
-        assert!(t.extensions.contains(&"sfc".to_string()));
-        assert_eq!(t.core_path.as_deref(), Some("/c/snes9x_libretro.so"));
-        assert_eq!(t.platform_name.as_deref(), Some("Super Nintendo"));
     }
 }

@@ -1559,6 +1559,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "des"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffdd80ce8ce993de27e9f063a444a4d53ce8e8db4c1f00cc03af5ad5a9867a1e"
+dependencies = [
+ "cipher",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2223,15 +2232,6 @@ checksum = "9564fc758e15025b46aa6643b1b77d047d1a56a1aea6e01002ac0c7026876213"
 dependencies = [
  "libc",
  "winapi",
-]
-
-[[package]]
-name = "fsevent-sys"
-version = "4.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76ee7a02da4d231650c7cea31349b889be2f45ddb3ef3032d2ec8185f6313fd2"
-dependencies = [
- "libc",
 ]
 
 [[package]]
@@ -3672,7 +3672,6 @@ dependencies = [
  "log",
  "regex",
  "rusqlite",
- "serde",
  "serde_json",
  "tempfile",
 ]
@@ -3699,12 +3698,14 @@ version = "2.2.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "des",
  "heronite-data",
  "heronite-epic",
  "heronite-i18n",
  "heronite-launch",
  "heronite-platform",
  "log",
+ "ring",
  "serde",
  "serde_json",
  "tempfile",
@@ -3742,7 +3743,6 @@ name = "heronite-display"
 version = "2.2.0"
 dependencies = [
  "heronite-platform",
- "log",
  "serde",
  "serde_json",
  "windows-sys 0.61.2",
@@ -3825,7 +3825,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "toml 0.8.23",
  "trash",
@@ -3841,7 +3840,6 @@ dependencies = [
  "heronite-ext",
  "heronite-ext-runtime",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -3925,7 +3923,6 @@ dependencies = [
 name = "heronite-installer"
 version = "2.2.0"
 dependencies = [
- "anyhow",
  "heronite-data",
  "heronite-emulation",
  "heronite-i18n",
@@ -3933,7 +3930,6 @@ dependencies = [
  "heronite-platform",
  "log",
  "md-5",
- "serde",
  "serde-saphyr",
  "serde_json",
  "sha1_smol",
@@ -4044,14 +4040,12 @@ dependencies = [
 name = "heronite-metadata-ext"
 version = "2.2.0"
 dependencies = [
- "anyhow",
  "chrono",
  "heronite-data",
  "heronite-ext-runtime",
  "heronite-images",
  "heronite-metadata",
  "heronite-package",
- "heronite-platform",
  "log",
  "parking_lot",
  "regex",
@@ -4071,7 +4065,6 @@ dependencies = [
 name = "heronite-mods"
 version = "2.2.0"
 dependencies = [
- "anyhow",
  "heronite-data",
  "heronite-i18n",
  "heronite-installer",
@@ -4198,7 +4191,6 @@ dependencies = [
  "heronite-data",
  "heronite-platform",
  "serde_json",
- "tempfile",
  "ureq",
 ]
 
@@ -4226,10 +4218,8 @@ dependencies = [
 name = "heronite-themes"
 version = "2.2.0"
 dependencies = [
- "anyhow",
  "chrono",
  "heronite-data",
- "heronite-images",
  "heronite-metadata",
  "heronite-package",
  "image",
@@ -4238,7 +4228,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "toml 0.8.23",
  "ttf-parser",
@@ -5646,20 +5635,21 @@ dependencies = [
 
 [[package]]
 name = "notify"
-version = "8.2.0"
+version = "8.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d3d07927151ff8575b7087f245456e549fea62edf0ec4e565a5ee50c8402bc3"
+checksum = "c41a04a5f59df9322cc657286dd2d79f90816119b22c5f847607c850110205ab"
 dependencies = [
  "bitflags 2.13.2",
- "fsevent-sys",
  "inotify",
  "kqueue",
  "libc",
  "log",
  "mio",
  "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
  "walkdir",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6052,6 +6042,16 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-core-foundation",
  "objc2-core-video",
+]
+
+[[package]]
+name = "objc2-core-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
 ]
 
 [[package]]
@@ -10427,15 +10427,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
 dependencies = [
  "windows-targets 0.52.6",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.60.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2f500e4d28234f72040990ec9d39e3a6b950f9f22d3dba18416c35882612bcb"
-dependencies = [
- "windows-targets 0.53.5",
 ]
 
 [[package]]

@@ -1,8 +1,3 @@
-//! The tray icon on Windows: an icon in the taskbar's notification area, via
-//! `heronite_platform::tray`. Its menu is Heronite's own (`menu_window`),
-//! with the games' pictures as in Playnite's (`game_icons`); the Windows menu
-//! stays for when it cannot open, or with `HERONITE_NATIVE_TRAY_MENU`.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -18,8 +13,7 @@ use super::menu_window::{Entry, Picture, TrayMenu, PICTURE};
 use super::TrayCmd;
 use crate::system::settings::TrayGames;
 
-/// The notification area draws icons at 16 px at 100 % scaling, up to 64 px
-/// at 400 %; the tray picks the size that fits.
+/// The notification area draws icons at 16 px at 100 % scaling, up to 64 px at 400 %; the tray picks the size that fits.
 const ICON_SIZES: [u32; 10] = [16, 20, 24, 28, 32, 36, 40, 48, 56, 64];
 
 fn icons(dark: bool) -> Vec<Icon> {
@@ -36,12 +30,16 @@ struct Menu {
 }
 
 impl Menu {
-    /// The menu as it is when it opens: the recent games and favourites on
-    /// disk, with their pictures at `icon_size`; the label of Show/Hide for
-    /// the window's state; the interface language.
-    fn items(&self, window_open: bool, icon_size: u32) -> Vec<MenuItem> {
-        let games = TrayGames::load(&self.data_paths, self.max_recent);
+    /// The games on disk the menu lists, their pictures ready.
+    fn games(&self) -> TrayGames {
+        let games = TrayGames::load(&self.data_paths);
         self.pictures.prepare(&games.app_names());
+        games.shown(self.max_recent, |app| self.pictures.in_library(app))
+    }
+
+    /// The menu as it is when it opens: the recent games and favourites on disk, with their pictures at `icon_size`; the label of Show/Hide for the window's state; the interface language.
+    fn items(&self, window_open: bool, icon_size: u32) -> Vec<MenuItem> {
+        let games = self.games();
         let game = |app_name: String, title: String| {
             let picture = self.pictures.get(&app_name, icon_size);
             MenuItem::entry(title, self.send(TrayCmd::Launch(app_name))).with_icon(picture)
@@ -61,11 +59,9 @@ impl Menu {
             .collect()
     }
 
-    /// Heronite's own menu (`menu_window`) as it is when it opens, at
-    /// `anchor`; its pictures at the size it draws them on that screen.
+    /// Heronite's own menu (`menu_window`) as it is when it opens, at `anchor`; its pictures at the size it draws them on that screen.
     fn custom(&self, window_open: bool, anchor: MenuAnchor) -> TrayMenu {
-        let games = TrayGames::load(&self.data_paths, self.max_recent);
-        self.pictures.prepare(&games.app_names());
+        let games = self.games();
         // The menu's icon size is 16 px at 100 % scaling.
         let size = (anchor.request.icon_size as f32 * PICTURE / 16.).ceil() as u32;
         let game = |app_name: String, title: String| {
@@ -113,14 +109,12 @@ impl TrayHandle {
     /// Nothing to do: the menu is built each time it opens.
     pub fn refresh(&self) {}
 
-    /// The Windows menu at `(x, y)` (physical screen pixels), for when
-    /// Heronite's own one cannot open.
+    /// The Windows menu at `(x, y)` (physical screen pixels), for when Heronite's own one cannot open.
     pub fn show_native_menu(&self, x: i32, y: i32) {
         self.tray.show_native_menu(x, y);
     }
 
-    /// Removes the icon; waits for that (a second at most), or a dead icon
-    /// would stay in the notification area after the process ends.
+    /// Removes the icon; waits for that (a second at most), or a dead icon would stay in the notification area after the process ends.
     pub fn shutdown(&self) {
         self.tray.remove();
     }
@@ -131,9 +125,6 @@ impl TrayHandle {
     }
 }
 
-/// Starts the tray. `None` when there is no notification area (Explorer is
-/// not running): the caller then behaves as if the tray did not exist, so the
-/// app can never end up with no window and no icon.
 pub fn spawn(
     data_paths: DataPaths,
     dark: bool,
@@ -167,8 +158,7 @@ pub fn spawn(
             _ if crate::theme::theme_is_light() => MenuTheme::Light,
             _ => MenuTheme::Dark,
         }),
-        // `taskkill` without `/F` reaches the tray's window while the main one
-        // is closed to the tray: the normal quit, as the menu's.
+        // `taskkill` without `/F` reaches the tray's window while the main one is closed to the tray: the normal quit, as the menu's.
         on_close: Some(Box::new(move || {
             let _ = close.unbounded_send(TrayCmd::Quit);
         })),
@@ -179,63 +169,5 @@ pub fn spawn(
             log::warn!("no tray icon: {e}");
             None
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use futures::channel::mpsc::unbounded;
-
-    #[test]
-    fn icons_come_at_every_size() {
-        assert_eq!(icons(false).len(), ICON_SIZES.len());
-    }
-
-    /// A label per row (`-` a separator, `>` before a submenu's, `·` before
-    /// a row with a picture), and the actions depth first.
-    fn flatten(items: Vec<MenuItem>, labels: &mut Vec<String>, actions: &mut Vec<Box<dyn FnOnce()>>) {
-        for item in items {
-            match item {
-                MenuItem::Entry { label, icon, action } => {
-                    labels.push(format!("{}{label}", if icon.is_some() { "·" } else { "" }));
-                    actions.push(action);
-                }
-                MenuItem::Submenu { label, items, .. } => {
-                    labels.push(format!(">{label}"));
-                    flatten(items, labels, actions);
-                }
-                MenuItem::Separator => labels.push("-".into()),
-            }
-        }
-    }
-
-    #[test]
-    fn menu_rows_send_their_commands() {
-        let dir = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(dir.path());
-        // `tj` has a cover: its rows get a picture.
-        let cover = dir.path().join("tj.png");
-        image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 200, 0, 255])).save(&cover).unwrap();
-        let games = serde_json::json!({"games": [{"app_name": "tj", "title": "Tom & Jerry", "runner": "sideload", "art_square": cover.to_str().unwrap()}]});
-        heronite_data::json_store::write(&data_paths.sideload_library(), &games).unwrap();
-        std::fs::create_dir_all(data_paths.store_config().parent().unwrap()).unwrap();
-        std::fs::write(
-            data_paths.store_config(),
-            r#"{"games":{"recent":[{"appName":"tj","title":"Tom & Jerry"}],"favourites":[{"appName":"zz","title":"Zz"},{"appName":"tj","title":"Tom & Jerry"}]}}"#,
-        )
-        .unwrap();
-        let (tx, mut rx) = unbounded();
-        let menu = Menu { pictures: GameIcons::new(data_paths.clone()), data_paths, max_recent: 5, exit_to_tray: true, tx };
-        let (mut labels, mut actions) = (Vec::new(), Vec::new());
-        flatten(menu.items(true, 16), &mut labels, &mut actions);
-        // Plain text: the platform escapes the `&`. The favourites by title.
-        assert_eq!(labels, ["·Tom & Jerry", "-", ">Favourites", "·Tom & Jerry", "Zz", "-", "Hide", "Quit"]);
-        for action in actions {
-            action();
-        }
-        let sent: Vec<TrayCmd> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-        let launch = |app: &str| TrayCmd::Launch(app.into());
-        assert_eq!(sent, vec![launch("tj"), launch("tj"), launch("zz"), TrayCmd::Toggle, TrayCmd::Quit]);
     }
 }

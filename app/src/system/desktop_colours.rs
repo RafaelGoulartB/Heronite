@@ -1,11 +1,3 @@
-//! The desktop's colours, for "From the desktop": its accent and its
-//! windows' background. On Linux, the accent comes from the XDG settings
-//! portal (GNOME 47+, KDE Plasma 6, COSMIC), else KDE's `kdeglobals` or
-//! GNOME's `accent-color` setting; the windows' background from KDE's colour
-//! scheme, or libadwaita's on GNOME. On Windows, the accent comes from the
-//! user's registry settings, and the windows' background is Windows 11's.
-//! Read on a thread of its own (one per process), again when they change.
-
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
@@ -16,12 +8,10 @@ use heronite_data::appearance::Rgb;
 
 use crate::theme::DesktopColours;
 
-/// libadwaita's window background, light and dark.
 #[cfg(target_os = "linux")]
 const ADWAITA_LIGHT: Rgb = (250, 250, 251);
 #[cfg(target_os = "linux")]
 const ADWAITA_DARK: Rgb = (34, 34, 38);
-/// Breeze's accent, KDE's default.
 #[cfg(any(test, target_os = "linux"))]
 const BREEZE_ACCENT: Rgb = (61, 174, 233);
 /// Windows 11's app background, light and dark.
@@ -78,8 +68,7 @@ fn kde_colour(v: &str) -> Option<Rgb> {
     Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
-/// The colours of a `kdeglobals`: the accent (the selection's colour when
-/// it follows the scheme), and the windows' background on its side.
+/// The colours of a `kdeglobals`: the accent (the selection's colour when it follows the scheme), and the windows' background on its side.
 #[cfg(any(test, target_os = "linux"))]
 fn kde(text: &str) -> DesktopColours {
     let colour = |section: &str, key: &str| ini_value(text, section, key).and_then(kde_colour);
@@ -125,9 +114,7 @@ fn read(portal: Option<Rgb>) -> DesktopColours {
     c
 }
 
-/// A Windows accent as the registry stores it: DWM's `ColorizationColor` is
-/// `AARRGGBB`, Explorer's `AccentColorMenu` is `AABBGGRR`. The alpha is not
-/// part of the desktop accent.
+/// A Windows accent as the registry stores it: DWM's `ColorizationColor` is `AARRGGBB`, Explorer's `AccentColorMenu` is `AABBGGRR`.
 #[cfg(any(test, windows))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WindowsAccent {
@@ -183,11 +170,7 @@ fn publish(c: DesktopColours) {
     w.subscribers.retain(|tx| tx.unbounded_send(c).is_ok());
 }
 
-/// Reads the desktop's colours on a thread of its own, then again each time
-/// the portal says the appearance changed, sending each new reading. The
-/// first one is also returned when it comes within `wait`, so a look that
-/// uses them starts in them. One thread for the whole process: the window
-/// (and with it each subscriber) comes and goes from the tray.
+/// Reads the desktop's colours on a thread of its own, then again each time the portal says the appearance changed, sending each new reading.
 pub fn watch(wait: Duration) -> (Option<DesktopColours>, UnboundedReceiver<DesktopColours>) {
     let (tx, rx) = unbounded();
     {
@@ -277,10 +260,8 @@ mod tests {
     fn kdeglobals_give_the_accent_and_the_window() {
         let dark = "[General]\nAccentColor=233,100,40\n\n[Colors:Window]\nBackgroundNormal=32,35,38\n";
         assert_eq!(kde(dark), DesktopColours { accent: Some((233, 100, 40)), window_dark: Some((32, 35, 38)), window_light: None });
-        // The accent follows the scheme: the selection's colour.
         let light = "[Colors:Selection]\nBackgroundNormal=61,174,233,255\n[Colors:Window]\nBackgroundNormal=239,240,241\n";
         assert_eq!(kde(light), DesktopColours { accent: Some((61, 174, 233)), window_dark: None, window_light: Some((239, 240, 241)) });
-        // A key of another section does not count.
         assert_eq!(kde("[Colors:View]\nBackgroundNormal=1,2,3\n").window_dark, None);
         assert_eq!(kde("").accent, Some(BREEZE_ACCENT));
     }
@@ -300,7 +281,6 @@ mod tests {
             windows_colours(Some(WindowsAccent::Argb(0xc400_78d7))),
             DesktopColours { accent: Some(blue), window_dark: Some(WINDOWS_DARK), window_light: Some(WINDOWS_LIGHT) }
         );
-        // Explorer's copy of the same accent is stored the other way round.
         assert_eq!(windows_colours(Some(WindowsAccent::Abgr(0xffd7_7800))).accent, Some(blue));
         assert_eq!(windows_colours(None).accent, None);
     }

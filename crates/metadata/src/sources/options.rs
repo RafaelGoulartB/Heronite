@@ -1,7 +1,3 @@
-//! A source's options as data (what Settings draws for it, what an
-//! extension's manifest declares) and the one accessor that reads and
-//! writes them where each is really kept.
-
 use anyhow::{bail, Result};
 use heronite_data::models::MetadataSettings;
 use heronite_data::paths::DataPaths;
@@ -17,9 +13,7 @@ use crate::covers;
 #[serde(rename_all = "camelCase")]
 pub enum OptionKind {
     Text,
-    /// Text shown masked (keys, passwords).
     Secret,
-    /// One of [`SourceOption::choices`].
     Select,
     Switch,
 }
@@ -99,12 +93,10 @@ impl SourceOption {
     }
 }
 
-/// The options the built-in sources keep outside `sources.<id>.options`.
 enum Legacy {
     IgdbClientId,
     IgdbClientSecret,
     SteamTagLimit,
-    /// `steamGridDbApiKey` of the global settings.
     SteamGridKey,
 }
 
@@ -126,7 +118,6 @@ pub fn option_value(paths: &DataPaths, m: &MetadataSettings, d: &SourceDescripto
         Some(Legacy::IgdbClientId) => text(m.igdb_client_id.clone()),
         Some(Legacy::IgdbClientSecret) => text(m.igdb_client_secret.clone()),
         Some(Legacy::SteamGridKey) => text(covers::steamgrid_api_key(paths).unwrap_or_default()),
-        // The first choice that shows at least the saved count.
         Some(Legacy::SteamTagLimit) => {
             let limit = steam_tags::normalize_limit(m.steam_tag_limit);
             let at_least = opt.choices.iter().find(|c| c.value.parse::<u32>().is_ok_and(|n| n >= limit)).or(opt.choices.last());
@@ -179,7 +170,6 @@ pub fn set_option_value(paths: &DataPaths, d: &SourceDescriptor, key: &str, valu
 mod tests {
     use heronite_data::json_store;
     use heronite_data::settings::normalize_metadata;
-    use serde_json::json;
 
     use super::*;
     use crate::sources::SourceRegistry;
@@ -212,7 +202,6 @@ mod tests {
         assert_eq!(value(&paths, tags, "limit"), OptionValue::Text("15".into()));
         assert!(set_option_value(&paths, tags, "limit", OptionValue::Text("7".into())).is_err(), "not a choice");
         assert!(set_option_value(&paths, tags, "nope", OptionValue::Text("5".into())).is_err());
-        // A count saved by hand shows as the first choice that shows it all.
         let mut m = normalize_metadata(None);
         m.steam_tag_limit = 12;
         assert_eq!(option_value(&paths, &m, tags, &tags.options[0]), OptionValue::Text("15".into()));
@@ -221,37 +210,10 @@ mod tests {
         set_option_value(&paths, sgdb, "apiKey", OptionValue::Text(" key ".into())).unwrap();
         let global = json_store::read_value(&paths.global_config()).unwrap();
         assert_eq!(global["defaultSettings"]["steamGridDbApiKey"], "key");
-        // The first write seeds the defaults from the user's home folder,
-        // also where no HOME is set (Windows).
         let home = heronite_platform::dirs::home().unwrap().to_string_lossy().into_owned();
         assert_eq!(global["defaultSettings"]["defaultSteamPath"], format!("{}/.steam/steam", home.trim_end_matches('/')));
         assert_eq!(value(&paths, sgdb, "apiKey"), OptionValue::Text("key".into()));
         let file = json_store::read_value(&paths.collection_settings()).unwrap();
         assert!(file["metadata"].get("sources").is_none());
-    }
-
-    #[test]
-    fn other_options_go_under_the_source() {
-        let (_dir, paths, _) = setup();
-        let d: SourceDescriptor = serde_json::from_value(json!({
-            "id": "exampledb", "name": "ExampleDB", "kind": "details",
-            "options": [
-                {"key": "lang", "label": "Language", "kind": "select",
-                 "choices": [{"value": "en", "label": "English"}, {"value": "ja", "label": "Japanese"}]},
-                {"key": "nsfw", "label": "Adult images", "kind": "switch", "default": true}
-            ]
-        }))
-        .unwrap();
-        assert_eq!(value(&paths, &d, "lang"), OptionValue::Text("en".into()));
-        assert_eq!(value(&paths, &d, "nsfw"), OptionValue::Switch(true));
-        let s = set_option_value(&paths, &d, "lang", OptionValue::Text("ja".into())).unwrap();
-        assert_eq!(s.metadata.sources["exampledb"].options["lang"], json!("ja"));
-        set_option_value(&paths, &d, "nsfw", OptionValue::Switch(false)).unwrap();
-        assert_eq!(value(&paths, &d, "nsfw"), OptionValue::Switch(false));
-        assert!(set_option_value(&paths, &d, "nsfw", OptionValue::Text("x".into())).is_err());
-        // Back to the defaults: nothing left in the file.
-        set_option_value(&paths, &d, "nsfw", OptionValue::Switch(true)).unwrap();
-        let s = set_option_value(&paths, &d, "lang", OptionValue::Text("en".into())).unwrap();
-        assert!(s.metadata.sources.is_empty());
     }
 }

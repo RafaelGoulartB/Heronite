@@ -1,8 +1,3 @@
-//! Opt-in checks against the real network (GitHub, Lutris), downloading into
-//! a temporary Heroic folder only. Built only with `--features manual-tests`.
-//! Run with
-//! `cargo test -p heronite-launch --features manual-tests --test real_network -- --ignored --nocapture`.
-
 use heronite_data::DataPaths;
 use heronite_launch::net::SystemNet;
 use heronite_launch::runtimes::{self, Runtime};
@@ -54,7 +49,6 @@ fn the_startup_update_installs_every_tool_once() {
     }
     assert!(paths.tools_dir().join("winetricks").exists());
     assert_eq!(said.lock().unwrap().len(), 3, "{:?}", said.lock().unwrap());
-    // A second run finds everything current and says nothing.
     let again = std::sync::Mutex::new(0);
     tools::update_all(&paths, &SystemNet, &|| false, &|_| *again.lock().unwrap() += 1);
     assert_eq!(*again.lock().unwrap(), 0);

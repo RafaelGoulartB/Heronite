@@ -5,17 +5,13 @@
 use rquickjs::{Ctx, Type, Value};
 
 /// `s` as Rust text when it is at most `max` bytes long (UTF-8), else
-/// `None`. The length is read before anything is copied out of the engine:
-/// the engine's own UTF-8 copy, if it needs one, counts against its memory
-/// limit.
+/// `None`. The length is read before anything is copied out of the engine.
 pub fn text_within(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Option<String>> {
     let c = s.clone().to_cstring()?;
     Ok((c.len() <= max).then(|| engine_text(&c)))
 }
 
-/// The text of `c` as Rust text. The engine keeps a lone surrogate
-/// (`"😀".slice(0, 1)`) as its three bytes, which are not UTF-8: each
-/// becomes one U+FFFD (as does any other byte that is not UTF-8).
+/// The text of `c` as Rust text.
 pub fn engine_text(c: &rquickjs::CString<'_>) -> String {
     // SAFETY: `c` holds `c.len()` bytes at `c.as_ptr()` while it lives.
     let mut rest = unsafe { std::slice::from_raw_parts(c.as_ptr().cast::<u8>(), c.len()) };
@@ -40,11 +36,8 @@ pub fn engine_text(c: &rquickjs::CString<'_>) -> String {
     }
 }
 
-/// Depth of nested arrays and objects a script may return.
 const MAX_DEPTH: usize = 32;
-/// Values (each array, object, string, number...) a script may return.
 const MAX_VALUES: usize = 100_000;
-/// Characters of all its strings together.
 const MAX_TEXT: usize = 8 * 1024 * 1024;
 
 /// `value` made in `ctx` by the engine's own `JSON.parse`.
@@ -58,7 +51,6 @@ struct Budget {
 }
 
 impl Budget {
-    /// `s` copied out, counted in the text (keys too) before it is copied.
     fn take(&mut self, s: &rquickjs::String<'_>) -> Result<String, String> {
         let left = MAX_TEXT.saturating_sub(self.text);
         let too_much = || format!("it returned more than {MAX_TEXT} bytes of text");

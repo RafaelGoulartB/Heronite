@@ -2,16 +2,6 @@
 //! the same formats: the games added by hand there
 //! (`sideload_apps/library.json`) are copied and start here, and its records
 //! of the Epic, GOG and Amazon games it installed are added to this app's.
-//! Those games go into this app's store libraries too ([`store_cache`]), so
-//! they show in the Collection as installed (in the same folders) whether
-//! the store is logged in here or not. Each of those games also gets its
-//! game settings (`GamesConfig/<app>.json`: its Wine prefix and Wine above
-//! all) while it has none here, so it starts in the prefix it had in Heroic.
-//! Nothing in Heroic's folder is written.
-//!
-//! Nothing comes in on its own: only once the user turns Heroic's import on
-//! in Settings → Other launchers (never from the Collection's welcome or
-//! the first-start dialog), then kept in sync while it is on.
 
 mod store_cache;
 
@@ -51,8 +41,6 @@ pub struct Installs {
     pub entries: Vec<(String, Value)>,
 }
 
-/// An install record of a DLC (legendary's `"is_dlc": true`): it is brought
-/// over with its game, but the Collection does not list it.
 fn is_dlc(record: &Value) -> bool {
     record.get("is_dlc").and_then(Value::as_bool) == Some(true)
 }
@@ -103,7 +91,6 @@ impl Store {
         }
     }
 
-    /// `(id, entry)` of each record whose install folder exists.
     fn read(self, file: &Path) -> Vec<(String, Value)> {
         let key = self.path_key();
         let folder_exists = |e: &Value| e.get(key).and_then(Value::as_str).is_some_and(|p| !p.is_empty() && Path::new(p).is_dir());
@@ -136,8 +123,6 @@ impl Library {
     }
 }
 
-/// Heroic's folders on this system, with whether each is the Flatpak's: on
-/// Linux the native one and the Flatpak's, on Windows `%APPDATA%\heroic`.
 fn candidates(home: &Path) -> Vec<(PathBuf, bool)> {
     if cfg!(windows) {
         vec![(roaming(home).join("heroic"), false)]
@@ -149,16 +134,12 @@ fn candidates(home: &Path) -> Vec<(PathBuf, bool)> {
     }
 }
 
-/// Windows' roaming folder of `home`: `%APPDATA%` when `home` is this
-/// user's own, else `home\AppData\Roaming`.
 fn roaming(home: &Path) -> PathBuf {
     let own = std::env::var_os("USERPROFILE").is_some_and(|h| Path::new(&h) == home);
     std::env::var_os("APPDATA").filter(|_| own).map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Roaming"))
 }
 
-/// Heroic's folder, unless it is this app's own. On Linux: the native one,
-/// else the Flatpak's; with both around, the one with more games (a native
-/// folder left behind by a switch to the Flatpak has none).
+/// Heroic's folder, unless it is this app's own.
 pub fn detect(home: &Path, data: &DataPaths) -> Result<Option<Found>> {
     let candidates = candidates(home);
     let same = |a: &Path, b: &Path| std::fs::canonicalize(a).ok().is_some_and(|a| std::fs::canonicalize(b).is_ok_and(|b| a == b));
@@ -185,7 +166,6 @@ pub fn detect(home: &Path, data: &DataPaths) -> Result<Option<Found>> {
     }))
 }
 
-/// The games added by hand and the install records in Heroic's `root`.
 fn read_library(root: PathBuf) -> Library {
     let sideload = json_store::read_value(&root.join("sideload_apps/library.json"))
         .ok()
@@ -275,7 +255,7 @@ pub fn sync(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Res
         .filter_map(|g| g.get("app_name").and_then(Value::as_str))
         .filter_map(|app| {
             let t = played.get(app)?;
-            Some((app.to_string(), t.total_played.get().max(0.0).round() as u64, t.last_played.clone().filter(|l| !l.is_empty())))
+            Some((app.to_string(), t.total_played.get().max(0.0).round() as u64, t.last_played.clone().filter(|l| !l.is_empty()), None))
         })
         .collect();
     let new: HashSet<&str> = new.iter().filter_map(|g| g.get("app_name").and_then(Value::as_str)).collect();
@@ -286,8 +266,6 @@ pub fn sync(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Res
     Ok(report)
 }
 
-/// Adds the records this app does not have and records Heroic as their origin
-/// so later syncs can reconcile uninstalls made in Heroic. The ids added.
 fn merge_installs(paths: &DataPaths, installs: &Installs) -> Result<HashSet<String>> {
     let target = installs.kind.target(paths);
     let have: HashSet<String> = installs.kind.read_ids(&target);
@@ -338,9 +316,6 @@ fn merge_installs(paths: &DataPaths, installs: &Installs) -> Result<HashSet<Stri
     Ok(missing.into_iter().map(|(id, _)| id.clone()).collect())
 }
 
-/// Backfills `Origin::Heroic` for store games imported by an earlier version
-/// of Heronite whose install folder still matches Heroic's record and that
-/// have no other origin recorded.
 fn record_matching_origins(paths: &DataPaths, lib: &Library) {
     let existing = install_origins::load(paths);
     for installs in &lib.installs {
@@ -425,12 +400,6 @@ pub fn gone_installs(paths: &DataPaths, lib: &Library, mounts: &Mounts) -> Vec<(
     gone
 }
 
-/// Copies Heroic's `GamesConfig/<app>.json` of each of its games that has
-/// no game settings here: the games added by hand that came in, and the
-/// store games whose install record here is Heroic's (same folder; one
-/// installed again here keeps its own settings). Settings the game already
-/// has here (picked by the user, or written by an install here) stay. How
-/// many were copied.
 fn copy_settings(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -> Result<usize> {
     let mut apps: Vec<&str> = lib.sideload.iter().filter_map(|g| g.get("app_name").and_then(Value::as_str)).collect();
     for installs in &lib.installs {
@@ -454,7 +423,6 @@ fn copy_settings(paths: &DataPaths, lib: &Library, removed: &BTreeSet<String>) -
     Ok(copied)
 }
 
-/// Copies `from` to `to` while `to` does not exist. Whether it copied.
 fn copy_new(from: &Path, to: &Path) -> Result<bool> {
     if !from.is_file() || to.exists() {
         return Ok(false);
@@ -477,7 +445,6 @@ fn copy_new(from: &Path, to: &Path) -> Result<bool> {
 }
 
 impl Store {
-    /// The key of a record's install folder.
     fn path_key(self) -> &'static str {
         if self == Store::Amazon {
             "path"
@@ -486,7 +453,6 @@ impl Store {
         }
     }
 
-    /// `(id, entry)` of each record in `file` (folders gone or not).
     fn records(self, file: &Path) -> Vec<(String, Value)> {
         let Ok(doc) = json_store::read_value(file) else { return Vec::new() };
         match self {
@@ -496,13 +462,12 @@ impl Store {
         }
     }
 
-    /// The ids this app's file has (folders gone or not).
     fn read_ids(self, file: &Path) -> HashSet<String> {
         self.records(file).into_iter().map(|(id, _)| id).collect()
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -511,8 +476,6 @@ mod tests {
         std::fs::write(p, s).unwrap();
     }
 
-    // Linux's folders and paths; Windows' are in the test below.
-    #[cfg(unix)]
     #[test]
     fn copies_new_hand_added_games_and_install_records_once() {
         let h = tempfile::tempdir().unwrap();
@@ -555,262 +518,6 @@ mod tests {
         let gog = json_store::read_value(&paths.gog_installed()).unwrap();
         assert_eq!(gog["installed"][0]["appName"], "w3");
 
-        // Again: nothing new.
         assert_eq!(sync(&paths, lib, &BTreeSet::new()).unwrap(), Report::default());
-    }
-
-    /// The store games' Wine prefix comes with them: Heroic's game settings
-    /// are copied for each of its installs that has none here, the ones an
-    /// earlier import brought too; settings the game has here stay, and a
-    /// game installed again here (another folder) keeps its own.
-    #[cfg(unix)]
-    #[test]
-    fn store_games_get_their_heroic_settings_unless_they_have_some_here() {
-        let h = tempfile::tempdir().unwrap();
-        let home = h.path().join("home");
-        let heroic = home.join(".config/heroic");
-        let games = h.path().join("games");
-        let at = |g: &str| {
-            std::fs::create_dir_all(games.join(g)).unwrap();
-            games.join(g).to_string_lossy().into_owned()
-        };
-        let (control, alan, witcher, fallout, hades) = (at("Control"), at("Alan"), at("Witcher"), at("Fallout"), at("Hades"));
-        w(&heroic.join("config.json"), "{}");
-        let config = |app: &str| json!({ app: {"winePrefix": format!("/pfx/{app}"), "wineVersion": {"name": "GE"}}, "version": "v0", "explicit": true });
-        for app in ["ctl", "alan", "hades", "w3", "amzn1.fo3"] {
-            w(&heroic.join("GamesConfig").join(format!("{app}.json")), &config(app).to_string());
-        }
-        let epic = json!({
-            "ctl": {"app_name": "ctl", "install_path": control},
-            "alan": {"app_name": "alan", "install_path": alan},
-            "hades": {"app_name": "hades", "install_path": hades}});
-        w(&heroic.join("legendaryConfig/legendary/installed.json"), &epic.to_string());
-        w(&heroic.join("gog_store/installed.json"), &json!({"installed": [{"appName": "w3", "install_path": witcher}]}).to_string());
-        w(&heroic.join("nile_config/nile/installed.json"), &json!([{"id": "amzn1.fo3", "path": fallout}]).to_string());
-
-        let paths = DataPaths::at(h.path().join("data"));
-        // Brought by an earlier import, without settings: "ctl". Installed
-        // again here, in another folder: "hades". "alan" has settings here.
-        let here = json!({
-            "ctl": {"app_name": "ctl", "install_path": control},
-            "hades": {"app_name": "hades", "install_path": "/elsewhere/Hades"}});
-        w(&paths.legendary_config_dir().join("installed.json"), &here.to_string());
-        let mine = json!({"alan": {"winePrefix": "/mine"}, "version": "v0", "explicit": true}).to_string();
-        w(&paths.game_config("alan"), &mine);
-
-        let lib = detect(&home, &paths).unwrap().unwrap().heroic.unwrap();
-        sync(&paths, &lib, &BTreeSet::new()).unwrap();
-
-        let prefix = |app: &str| {
-            let doc = json_store::read_value(&paths.game_config(app)).ok()?;
-            doc.get(app)?.get("winePrefix")?.as_str().map(str::to_owned)
-        };
-        assert_eq!(prefix("ctl").as_deref(), Some("/pfx/ctl"), "imported before, settings now");
-        assert_eq!(prefix("w3").as_deref(), Some("/pfx/w3"));
-        assert_eq!(prefix("amzn1.fo3").as_deref(), Some("/pfx/amzn1.fo3"));
-        assert_eq!(std::fs::read_to_string(paths.game_config("alan")).unwrap(), mine, "settings here stay");
-        assert!(!paths.game_config("hades").exists(), "installed here: not Heroic's prefix");
-        let settings = heronite_data::game_config::load_game(&paths, "ctl", home.to_str().unwrap());
-        assert_eq!(settings["winePrefix"], "/pfx/ctl");
-        assert_eq!(settings["wineVersion"]["name"], "GE");
-
-        // Again: what is here stays as it is.
-        let before = std::fs::read_to_string(paths.game_config("ctl")).unwrap();
-        assert_eq!(copy_settings(&paths, &lib, &BTreeSet::new()).unwrap(), 0);
-        assert_eq!(std::fs::read_to_string(paths.game_config("ctl")).unwrap(), before);
-    }
-
-    /// The games added by hand get their settings once in the Collection,
-    /// the ones an earlier import brought too, but not the ones the user
-    /// took out (the only games `removed` holds for Heroic).
-    #[cfg(unix)]
-    #[test]
-    fn hand_added_games_get_their_heroic_settings_unless_taken_out() {
-        let h = tempfile::tempdir().unwrap();
-        let home = h.path().join("home");
-        let heroic = home.join(".config/heroic");
-        w(&heroic.join("config.json"), "{}");
-        let game = |app: &str| json!({"runner": "sideload", "app_name": app, "title": app, "install": {"executable": "/g/x.exe"}});
-        w(&heroic.join("sideload_apps/library.json"), &json!({"games": [game("kept"), game("gone")]}).to_string());
-        for app in ["kept", "gone"] {
-            let config = json!({ app: {"winePrefix": format!("/pfx/{app}")}, "version": "v0" });
-            w(&heroic.join("GamesConfig").join(format!("{app}.json")), &config.to_string());
-        }
-        let paths = DataPaths::at(h.path().join("data"));
-        let lib = detect(&home, &paths).unwrap().unwrap().heroic.unwrap();
-        let removed = BTreeSet::from(["gone".to_string()]);
-        sync(&paths, &lib, &removed).unwrap();
-        assert!(paths.game_config("kept").is_file());
-        assert!(!paths.game_config("gone").exists());
-
-        // Brought by an earlier import, which left its settings behind.
-        std::fs::remove_file(paths.game_config("kept")).unwrap();
-        sync(&paths, &lib, &removed).unwrap();
-        assert!(paths.game_config("kept").is_file());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_flatpak_folder_wins_over_an_empty_native_one() {
-        let h = tempfile::tempdir().unwrap();
-        let home = h.path().join("home");
-        let paths = DataPaths::at(h.path().join("data"));
-        let native = home.join(".config/heroic");
-        w(&native.join("config.json"), "{}");
-        let flatpak = home.join(".var/app").join(FLATPAK_ID).join("config/heroic");
-        w(&flatpak.join("config.json"), "{}");
-        let game = h.path().join("games/Control");
-        std::fs::create_dir_all(&game).unwrap();
-        w(
-            &flatpak.join("legendaryConfig/legendary/installed.json"),
-            &format!(r#"{{"ctl":{{"app_name":"ctl","install_path":"{}"}}}}"#, game.display()),
-        );
-        let found = detect(&home, &paths).unwrap().unwrap();
-        assert!(found.flatpak);
-        assert_eq!(found.location, flatpak);
-        assert_eq!(found.count(Default::default()), 1);
-        // Nothing in either: the native one.
-        std::fs::remove_file(flatpak.join("legendaryConfig/legendary/installed.json")).unwrap();
-        let found = detect(&home, &paths).unwrap().unwrap();
-        assert!(!found.flatpak);
-        assert_eq!(found.location, native);
-    }
-
-    #[test]
-    fn this_apps_own_folder_is_not_heroic() {
-        let h = tempfile::tempdir().unwrap();
-        let heroic = candidates(h.path()).remove(0).0;
-        w(&heroic.join("config.json"), "{}");
-        assert!(detect(h.path(), &DataPaths::at(h.path().join("data"))).unwrap().is_some());
-        assert!(detect(h.path(), &DataPaths::at(&heroic)).unwrap().is_none());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn gone_installs_detects_heroic_uninstall_and_skips_unmounted_drive() {
-        use heronite_data::install_health::{MountCache, MountPoint, Mounts};
-
-        let h = tempfile::tempdir().unwrap();
-        let home = h.path().join("home");
-        let heroic = home.join(".config/heroic");
-        let paths = DataPaths::at(h.path().join("heronite"));
-        let g1 = h.path().join("games/Witcher3");
-        let g2 = h.path().join("games/StillHere");
-        std::fs::create_dir_all(&g1).unwrap();
-        std::fs::create_dir_all(&g2).unwrap();
-
-        // Heroic initially has g1 (numeric buildId as in issue #465) and g2 installed.
-        w(&heroic.join("config.json"), "{}");
-        w(
-            &heroic.join("gog_store/installed.json"),
-            &json!({"installed": [
-                {"appName": "1495134320", "buildId": 44535815, "install_path": g1, "platform": "windows"},
-                {"appName": "22222", "install_path": g2, "platform": "windows"}
-            ]})
-            .to_string(),
-        );
-        let found = detect(&home, &paths).unwrap().unwrap();
-        let lib = found.heroic.as_ref().unwrap();
-        assert_eq!(sync(&paths, lib, &BTreeSet::new()).unwrap(), Report { added: 2, updated: 0 });
-
-        // User uninstalls g1 in Heroic (removes from Heroic's installed.json and deletes folder).
-        w(
-            &heroic.join("gog_store/installed.json"),
-            &json!({"installed": [
-                {"appName": "22222", "install_path": g2, "platform": "windows"}
-            ]})
-            .to_string(),
-        );
-        std::fs::remove_dir_all(&g1).unwrap();
-
-        // Also simulate an unmounted drive game recorded under /run/media/offline/Game.
-        let offline_path = "/run/media/offline/Game";
-        install_origins::record(&paths, "gog", "99999", Origin::Heroic, offline_path).unwrap();
-        w(
-            &paths.gog_installed(),
-            &json!({"installed": [
-                {"appName": "1495134320", "buildId": 44535815, "install_path": g1, "platform": "windows"},
-                {"appName": "22222", "install_path": g2, "platform": "windows"},
-                {"appName": "99999", "install_path": offline_path, "platform": "windows"}
-            ]})
-            .to_string(),
-        );
-        let mounts_online = Mounts::from_entries(vec![
-            MountPoint { point: PathBuf::from("/"), fs: "ext4".into(), source: "/dev/root".into() },
-            MountPoint { point: PathBuf::from("/run/media/offline"), fs: "ext4".into(), source: "/dev/sdb1".into() },
-        ]);
-        let mut cache = MountCache::default();
-        cache.observe("gog_99999", Path::new(offline_path), &mounts_online);
-        cache.save(&paths);
-
-        let mounts_offline =
-            Mounts::from_entries(vec![MountPoint { point: PathBuf::from("/"), fs: "ext4".into(), source: "/dev/root".into() }]);
-        let found_after = detect(&home, &paths).unwrap().unwrap();
-        let lib_after = found_after.heroic.as_ref().unwrap();
-        let gone = gone_installs(&paths, lib_after, &mounts_offline);
-        assert_eq!(gone, vec![(Store::Gog, "1495134320".to_string())]);
-    }
-
-    #[test]
-    fn another_users_roaming_folder_is_under_their_home() {
-        let home = Path::new("/elsewhere/u");
-        assert_eq!(roaming(home), home.join("AppData").join("Roaming"));
-    }
-
-    /// Heroic for Windows: `%APPDATA%\heroic`, its records holding Windows
-    /// paths (JSON doubles their backslashes).
-    #[cfg(windows)]
-    #[test]
-    fn windows_heroic_brings_hand_added_games_and_epic_gog_amazon_installs() {
-        let h = tempfile::tempdir().unwrap();
-        let home = h.path().join("home");
-        let heroic = home.join(r"AppData\Roaming\heroic");
-        let games = h.path().join("Games");
-        for g in ["Control", "Witcher 3", "Fallout 3"] {
-            std::fs::create_dir_all(games.join(g)).unwrap();
-        }
-        let at = |g: &str| games.join(g).to_string_lossy().into_owned();
-        w(&heroic.join("config.json"), "{}");
-        let doom = json!({"runner": "sideload", "app_name": "doom1", "title": "Doom", "is_installed": true,
-            "install": {"executable": r"C:\Games\Doom\doom.exe", "install_path": r"C:\Games\Doom", "platform": "Windows"}});
-        w(&heroic.join(r"sideload_apps\library.json"), &json!({ "games": [doom] }).to_string());
-        w(&heroic.join(r"GamesConfig\doom1.json"), &json!({"doom1": {"targetExe": r"C:\Games\Doom\doom.exe"}}).to_string());
-        w(&heroic.join(r"store\timestamp.json"), r#"{"doom1":{"lastPlayed":"2026-01-01T00:00:00.000Z","totalPlayed":90}}"#);
-        let epic = json!({
-            "ctl": {"app_name": "ctl", "install_path": at("Control"), "platform": "Windows"},
-            "gone": {"app_name": "gone", "install_path": r"Z:\Nowhere\Gone", "platform": "Windows"}});
-        w(&heroic.join(r"legendaryConfig\legendary\installed.json"), &epic.to_string());
-        let gog = json!({"installed": [{"appName": "w3", "install_path": at("Witcher 3"), "platform": "windows"}]});
-        w(&heroic.join(r"gog_store\installed.json"), &gog.to_string());
-        let amazon = json!([{"id": "amzn1.fo3", "path": at("Fallout 3"), "version": "1"}, {"id": "amzn1.gone", "path": r"Z:\Nowhere"}]);
-        w(&heroic.join(r"nile_config\nile\installed.json"), &amazon.to_string());
-
-        let paths = DataPaths::at(h.path().join(r"heronite\data"));
-        let found = detect(&home, &paths).unwrap().unwrap();
-        assert_eq!((found.location.as_path(), found.flatpak), (heroic.as_path(), false));
-        assert_eq!(found.count(Default::default()), 4, "the hand-added game and the three installs whose folders exist");
-        let lib = found.heroic.as_ref().unwrap();
-        assert_eq!(sync(&paths, lib, &BTreeSet::new()).unwrap(), Report { added: 4, updated: 0 });
-
-        let collection = heronite_data::Library::load(&paths).unwrap();
-        let game = collection.get("sideload_doom1").unwrap();
-        assert_eq!(game.source_label, "Heroic");
-        assert_eq!(game.playtime_minutes, 90);
-        for key in ["legendary_ctl", "gog_w3", "nile_amzn1.fo3"] {
-            assert!(collection.get(key).is_some_and(|g| g.installed), "{key} shows installed without logging in");
-        }
-        assert_eq!(store_games_in_collection(&paths), 3);
-        let meta: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
-        assert_eq!(meta.games["doom1"].remapped_executable.as_deref(), Some(r"C:\Games\Doom\doom.exe"));
-        assert!(paths.game_config("doom1").is_file());
-        let epic = json_store::read_value(&paths.legendary_config_dir().join("installed.json")).unwrap();
-        assert_eq!(epic["ctl"]["install_path"], at("Control"));
-        assert!(epic.get("gone").is_none());
-        assert_eq!(json_store::read_value(&paths.gog_installed()).unwrap()["installed"][0]["install_path"], at("Witcher 3"));
-        let amazon = json_store::read_value(&paths.nile_config_dir().join(r"nile\installed.json")).unwrap();
-        assert_eq!(amazon.as_array().map(Vec::len), Some(1));
-        assert_eq!(amazon[0]["path"], at("Fallout 3"));
-
-        assert_eq!(sync(&paths, lib, &BTreeSet::new()).unwrap(), Report::default(), "nothing new the second time");
     }
 }

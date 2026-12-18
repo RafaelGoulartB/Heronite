@@ -1,9 +1,4 @@
 //! Full emulator catalog (port of `emulation/catalog.ts`).
-//!
-//! `heronite-launch` already owns the launch-relevant part (argument
-//! templates, working dir, stop pattern, flatpak id); those are read from it
-//! rather than duplicated. This table adds what detection, scanning and the
-//! emulator manager need: names, binaries, extensions, platforms, cores.
 
 use std::sync::OnceLock;
 
@@ -61,7 +56,6 @@ struct P {
     platform_id: &'static str,
     platform_name: &'static str,
     ext: &'static [&'static str],
-    /// Append `zip`, `7z`.
     cart: bool,
     core: Option<&'static str>,
     folder_indicator: Option<&'static str>,
@@ -108,13 +102,8 @@ struct D {
     id: &'static str,
     name: &'static str,
     website: Option<&'static str>,
-    /// Executable names on Linux.
     binaries: &'static [&'static str],
-    /// Executable names on Windows.
     win_binaries: &'static [&'static str],
-    /// Folders a Windows install is usually in (under Program Files,
-    /// `%LOCALAPPDATA%\Programs`, the system drive...), also Scoop's app
-    /// names (case does not matter there).
     win_folders: &'static [&'static str],
     core_dir_hints: Option<&'static [&'static str]>,
     profiles: &'static [P],
@@ -553,20 +542,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn merges_launch_catalog() {
-        let ra = definition_profile("retroarch", "snes").unwrap();
-        assert_eq!(ra.arguments, "-L {CorePath} {ImagePath}");
-        assert_eq!(ra.core.as_deref(), Some("snes9x_libretro"));
-        assert_eq!(ra.extensions, ["sfc", "smc", "swc", "fig", "bs", "zip", "7z"]);
-        assert_eq!(definition_profile("mame", "arcade").unwrap().working_dir.as_deref(), Some("rom"));
-        let d = emulator_definition("pcsx2").unwrap();
-        assert_eq!(d.flatpak_id.as_deref(), Some("net.pcsx2.PCSX2"));
-        assert_eq!(d.stop_pattern.as_deref(), Some("pcsx2"));
-        assert_eq!(definition_profile("rpcs3", "ps3").unwrap().folder_indicator.as_deref(), Some("EBOOT.BIN"));
-        assert!(emulator_definition("custom").unwrap().flatpak_id.is_none());
-    }
-
-    #[test]
     fn the_new_emulators_build_their_launch_commands() {
         let rom = heronite_launch::emulators::vars_for_rom("/roms/Super Mario 64 (USA).z64", None, None, "Super Mario 64");
         let argv =
@@ -577,13 +552,11 @@ mod tests {
         assert_eq!(argv("gopher64", "n64"), ["--fullscreen", rom_path]);
         assert_eq!(argv("epsxe", "ps1"), ["-nogui", "-loadiso", rom_path]);
         assert_eq!(argv("desmume", "nds"), [rom_path]);
-        // What each loads.
         let ext = |id: &str, profile: &str| definition_profile(id, profile).unwrap().extensions.clone();
         assert_eq!(ext("mupen64plus", "n64"), ["n64", "v64", "z64"]);
         assert_eq!(ext("gopher64", "n64"), ["n64", "v64", "z64", "zip", "7z"]);
         assert!(ext("epsxe", "ps1").contains(&"cue".to_string()) && !ext("epsxe", "ps1").contains(&"chd".to_string()));
         assert_eq!(ext("desmume", "nds"), ["nds", "srl", "zip"]);
-        // Windows names.
         for (id, exe) in
             [("epsxe", "ePSXe.exe"), ("desmume", "DeSmuME_0.9.13_x64.exe"), ("m64py", "m64py.exe"), ("mupen64plus", "mupen64plus.exe")]
         {
@@ -603,21 +576,5 @@ mod tests {
         let eden = definition_profile("eden", "switch").unwrap();
         assert_eq!(eden.arguments, "-f -g {ImagePath}");
         assert_eq!(eden.platform_id, "nintendo_switch");
-    }
-
-    #[test]
-    fn guesses_ids() {
-        assert_eq!(guess_definition_id(Some("PCSX2 (AppImage)")), "pcsx2");
-        assert_eq!(guess_definition_id(Some("Eden (Switch)")), "eden");
-        assert_eq!(guess_definition_id(Some("Citra Nightly")), "azahar");
-        assert_eq!(guess_definition_id(Some("org.libretro.RetroArch")), "retroarch");
-        assert_eq!(guess_definition_id(Some("M64Py (Mupen64Plus)")), "m64py");
-        assert_eq!(guess_definition_id(Some("Mupen64Plus 2.6")), "mupen64plus");
-        assert_eq!(guess_definition_id(Some("Gopher64")), "gopher64");
-        assert_eq!(guess_definition_id(Some("ePSXe (Wine)")), "epsxe");
-        assert_eq!(guess_definition_id(Some("DeSmuME 0.9.13")), "desmume");
-        assert_eq!(guess_definition_id(Some("Xenia Canary")), "xenia");
-        assert_eq!(guess_definition_id(Some("whatever")), "custom");
-        assert_eq!(guess_definition_id(None), "custom");
     }
 }

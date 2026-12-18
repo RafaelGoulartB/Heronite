@@ -1,5 +1,3 @@
-//! User feedback: Omarchy OSD on Hyprland, desktop notifications elsewhere.
-
 use super::hyprland::is_hyprland_session;
 use std::process::{Command, Stdio};
 

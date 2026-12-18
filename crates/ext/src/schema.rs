@@ -1,36 +1,6 @@
 //! Settings Schema v2: the options an extension declares in its manifest,
 //! drawn by the host (Desktop and Console) without running any of its
-//! script. The host always draws the chrome around them (name, version,
-//! the Permissions and Activity tabs); the author only fills the
-//! Settings tab.
-//!
-//! Two ways to write them:
-//!
-//! ```toml
-//! [[settings]]                 # fields only
-//! key = "openMetadata"
-//! type = "switch"
-//! label = "Open the editor after importing"
-//! default = true
-//! ```
-//!
-//! ```toml
-//! [[settings.pages]]           # with pages and sections
-//! id = "general"
-//! label = "General"
-//! [[settings.sections]]
-//! id = "account"
-//! page = "general"
-//! label = "Account"
-//! [[settings.fields]]
-//! key = "signIn"
-//! section = "account"
-//! type = "button"
-//! action = "signIn"
-//! ```
-//!
-//! Every key is checked and unknown ones are refused; a key that does not
-//! belong to the field's type (`options` on a `text`) too.
+//! script.
 
 use heronite_package::net::HostRule;
 use serde::Deserialize;
@@ -77,9 +47,7 @@ pub struct SettingsSection {
 /// One choice of a `select` or `multiselect`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
-    /// What is stored.
     pub value: String,
-    /// What is shown (the value when none).
     pub label: Option<String>,
 }
 
@@ -93,7 +61,6 @@ pub enum OptionsSource {
     Platforms,
     Stores,
     SmartGroups,
-    /// `setting:<key>`: the records of that `list`.
     Setting(String),
 }
 
@@ -141,7 +108,6 @@ pub struct Validation {
     pub pattern: Option<String>,
     /// The folder or file must exist.
     pub must_exist: bool,
-    /// The extensions a file may have (`zip`, lowercase, no dot).
     pub ext: Vec<String>,
 }
 
@@ -165,16 +131,10 @@ pub enum FieldKind {
         options: Vec<Choice>,
         options_from: Option<OptionsSource>,
     },
-    /// An address on this computer or the local network the user types
-    /// (`[permissions.network] local`).
     LocalOrigin,
-    /// A public address the user types; with `grants_host` its host may be
-    /// reached once the user confirms it.
     Url {
         grants_host: bool,
     },
-    /// Picking one grants a handle of `pick` (a `[permissions.files] pick`
-    /// id) with `access`.
     Folder {
         pick: String,
         access: FileAccess,
@@ -187,26 +147,20 @@ pub enum FieldKind {
         access: FileAccess,
         filters: Vec<String>,
     },
-    /// Records of `item` fields (no list in a list).
     List {
         min: u32,
         max: u32,
         item: Vec<SettingField>,
     },
-    /// One row per id of `rows_from`, a value per `column`.
     Table {
         rows_from: OptionsSource,
         column: Vec<SettingField>,
     },
-    /// Runs the extension's `action` with a user-gesture token.
     Button {
         action: String,
         variant: ButtonVariant,
-        /// Asked by the host before the action runs.
         confirm: Option<String>,
     },
-    /// A banner of `bind` (`data:<key>`, a `{ tone, text }` the extension
-    /// publishes).
     Status {
         bind: String,
     },
@@ -214,7 +168,6 @@ pub enum FieldKind {
     Link {
         url: String,
     },
-    /// A HUI surface of the extension, embedded.
     View {
         surface: String,
     },
@@ -302,7 +255,6 @@ pub struct SettingField {
     pub placeholder: Option<String>,
     pub page: Option<String>,
     pub section: Option<String>,
-    /// `WhenExpr` over `setting.<key>` and `ext.<id>.*`.
     pub visible: Option<String>,
     pub enabled: Option<String>,
     pub default: Option<serde_json::Value>,
@@ -356,7 +308,6 @@ impl SettingsSchema {
     }
 }
 
-/// What the schema is checked against.
 pub(crate) struct Context<'a> {
     pub permissions: &'a Permissions,
     pub homepage: Option<&'a str>,
@@ -453,7 +404,6 @@ struct RawField {
 }
 
 impl RawField {
-    /// The type-specific keys it has.
     fn present(&self) -> Vec<&'static str> {
         [
             ("placeholder", self.placeholder.is_some()),
@@ -494,16 +444,13 @@ struct RawSchema {
     fields: Vec<RawField>,
 }
 
-/// Where a field sits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place<'a> {
     Top,
-    /// A record's field of the list with this key.
     ListItem(&'a str),
     TableColumn,
 }
 
-/// A field key: a letter, then letters, digits and `_`, at most 64 bytes.
 fn valid_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 64
@@ -515,8 +462,6 @@ fn to_json(at: &str, value: &toml::Value) -> Result<serde_json::Value, ExtError>
     serde_json::to_value(value).map_err(|e| err(format!("{at}.default: {e}")))
 }
 
-/// Reads `settings` (an array of fields, or a table of pages, sections
-/// and fields).
 pub(crate) fn parse(value: toml::Value, cx: &Context<'_>) -> Result<SettingsSchema, ExtError> {
     let raw = match value {
         toml::Value::Array(items) => {
@@ -624,7 +569,6 @@ pub(crate) fn parse(value: toml::Value, cx: &Context<'_>) -> Result<SettingsSche
     Ok(SettingsSchema { pages, sections, fields })
 }
 
-/// The type-specific keys each type may have.
 fn allowed(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "text" => &["placeholder", "default"],
@@ -735,7 +679,6 @@ pub fn check_pattern(at: &str, pattern: &str) -> Result<String, ExtError> {
     Ok(pattern.to_owned())
 }
 
-/// Whether `default` fits a field of `kind`.
 fn check_default(at: &str, kind: &FieldKind, value: &serde_json::Value, validate: &Validation) -> Result<(), ExtError> {
     use serde_json::Value as J;
     let bad = || err(format!("{at}: default does not fit a {} field", kind.name()));
@@ -780,9 +723,7 @@ pub const MAX_TABLE_ROWS: usize = 1000;
 
 /// Whether `value` is one the user may save in `field`: its type, bounds,
 /// length, pattern, options (when they are static), the size of a list and the
-/// shape of its records or of a table. `null` is always fine (it clears the
-/// value). The host checks this before anything is stored, whatever drew
-/// the control.
+/// shape of its records or of a table.
 pub fn check_value(field: &SettingField, value: &serde_json::Value) -> Result<(), ExtError> {
     if value.is_null() {
         return Ok(());
@@ -909,8 +850,6 @@ fn check_typed(field: &SettingField, value: &serde_json::Value, depth: usize) ->
     }
 }
 
-/// One record of a list or row of a table: an object of `fields` (no other
-/// key), each value fitting its field, the required ones present.
 fn check_record(parent: &SettingField, fields: &[SettingField], record: &serde_json::Value, at: &str) -> Result<(), ExtError> {
     let Some(map) = record.as_object() else { return Err(bad_value(parent, format!("{at} must be an object"))) };
     if let Some(extra) = map.keys().find(|k| !fields.iter().any(|f| &f.key == *k)) {
@@ -1179,8 +1118,6 @@ fn num_u32(at: &str, key: &str, value: Option<f64>) -> Result<Option<u32>, ExtEr
     }
 }
 
-/// Whether a `link` may point at `url`: `https`, on the homepage's host or
-/// one of `hosts`.
 fn link_allowed(url: &str, hosts: &[HostRule], homepage: Option<&str>) -> bool {
     if !heronite_package::id::https_url(url) {
         return false;

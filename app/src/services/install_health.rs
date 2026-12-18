@@ -1,12 +1,3 @@
-//! Background verification of installed games' presence on disk.
-//!
-//! Runs off the UI thread (at startup, on Refresh, after reloads and on window
-//! focus with a cooldown) and caches every non-`Present` game so the UI never
-//! calls `Path::exists()` synchronously during render.
-//!
-//! Debug: `HERONITE_DEBUG_INSTALL_HEALTH=<key>:<missing|incomplete|offline>[,...]`
-//! overrides the state of the named games (no files touched, for screenshots).
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,7 +7,6 @@ use gpui_kit::*;
 use heronite_data::install_health::{check_game_presence, InstallPresence, MissingReason, MountCache, Mounts};
 use heronite_data::{DataPaths, Library};
 
-/// Minimum interval between automatic window-focus scans.
 const FOCUS_COOLDOWN: Duration = Duration::from_secs(60);
 
 pub enum InstallHealthEvent {
@@ -94,8 +84,7 @@ impl InstallHealth {
         self.states.keys().cloned().collect()
     }
 
-    /// Fresh single-game presence check for the Play click / launch path
-    /// (never call from `render`). Updates the cache if the state changed.
+    /// Fresh single-game presence check for the Play click / launch path (never call from `render`).
     pub fn check_one(&mut self, game: &heronite_data::CollectionGame, cx: &mut Context<Self>) -> InstallPresence {
         if let Some(p) = self.debug_overrides.get(&game.key) {
             return p.clone();
@@ -121,9 +110,7 @@ impl InstallHealth {
         presence
     }
 
-    /// Scans `lib` in the background, skipping `active_apps` (downloading,
-    /// moving, verifying or running). Queues a follow-up scan if one is
-    /// already in flight.
+    /// Scans `lib` in the background, skipping `active_apps` (downloading, moving, verifying or running).
     pub fn scan(&mut self, lib: Arc<Library>, active_apps: HashSet<String>, cx: &mut Context<Self>) {
         if self.checking {
             self.pending = Some((lib, active_apps));

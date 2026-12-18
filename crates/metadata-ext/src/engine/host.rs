@@ -1,8 +1,5 @@
-//! What a script's `ctx` argument offers, and the state of the call it is
-//! for (time left, requests and bytes used, why it was stopped).
-//!
-//! Every host function runs on the script's thread and blocks it; a
-//! request is bounded by what is left of the call's time.
+//! What a script's `ctx` argument offers, and the state of the call it is for (time left, requests
+//! and bytes used, why it was stopped).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -21,10 +18,7 @@ use super::request;
 use crate::limits::Limits;
 use crate::net::{scrub, HostRule, RateLimiter};
 
-/// What `ctx.unreachable()` says without a message.
 const DEFAULT_UNREACHABLE: &str = "the service cannot be asked now";
-/// Errors `ctx.unreachable` keeps per call; one made past them is still
-/// returned, but ends the call as a failure.
 const MAX_DECLARED: usize = 16;
 
 /// What a session of one extension may use; cheap to clone.
@@ -47,15 +41,12 @@ pub struct HostEnv {
 pub(super) struct Host {
     pub(super) env: HostEnv,
     deadline: Cell<Instant>,
-    /// The deadline as the session's caller sees it.
     watch: Arc<Watch>,
-    /// Set with `abort`: the interrupt handler ends the call.
     stopped: Cell<bool>,
     abort: RefCell<Option<CallError>>,
     /// The last request that got no answer: why, and the message of the
     /// error it threw to the script.
     unreachable: RefCell<Option<(String, String)>>,
-    /// The messages of the errors `ctx.unreachable` made in this call.
     declared: RefCell<Vec<String>>,
     pub(super) requests: Cell<u32>,
     pub(super) bytes: Cell<u64>,
@@ -84,8 +75,6 @@ impl Host {
         self.deadline.get()
     }
 
-    /// Ends the call with `e` (the first reason wins); the script may catch
-    /// the exception thrown with it, but the call fails anyway.
     pub(super) fn abort(&self, e: CallError) {
         let mut abort = self.abort.borrow_mut();
         if abort.is_none() {
@@ -99,9 +88,6 @@ impl Host {
         self.unreachable.replace(Some((why, message)));
     }
 
-    /// `ctx.unreachable(message)`: the script says the service cannot be
-    /// asked now (busy, down). The error it gets back ends the call as
-    /// unreachable when thrown, like a request that got no answer.
     fn declare_unreachable(&self, message: &str) -> String {
         let line: String =
             message.chars().map(|c| if c.is_control() || crate::manifest::is_format_char(c) { ' ' } else { c }).take(300).collect();
@@ -122,8 +108,6 @@ impl Host {
         if n > self.env.limits.log_lines {
             return;
         }
-        // No control or format characters: a line of the log stays one
-        // line, read in the order it is written.
         let line: String = message.chars().filter(|c| !c.is_control() && !crate::manifest::is_format_char(*c)).take(500).collect();
         let line = crate::net::scrub(&line);
         log::info!("[extension {}] {line}", self.env.id);
@@ -134,7 +118,6 @@ impl Host {
 }
 
 impl SessionHost for Host {
-    /// A new call: its own time and budgets.
     fn begin(&self) {
         self.deadline.set(Instant::now() + self.env.limits.time);
         self.watch.set_deadline(self.deadline.get());
@@ -157,11 +140,6 @@ impl SessionHost for Host {
         self.abort.borrow().clone()
     }
 
-    /// What ended the call, given the engine's error `e`. It is unreachable
-    /// only when the error is the one a request threw for it, even if the
-    /// wait for that request used up the call's time: an error of the
-    /// script's own after it, or code run until the time limit, is the
-    /// script's failure.
     fn error(&self, ctx: &Ctx<'_>, e: rquickjs::Error) -> CallError {
         let text = describe(ctx, e);
         if let Some(a) = self.aborted() {
@@ -182,8 +160,6 @@ impl SessionHost for Host {
         if Instant::now() >= self.deadline.get() || interrupted {
             return CallError::Limit(Limit::Time, format!("ran longer than {:?}", self.env.limits.time));
         }
-        // Out of memory, QuickJS cannot even make the error and throws
-        // `null` (so a script's own `throw null` reads as this too).
         if text.contains("out of memory") || text.contains("Allocation failed") || text == "null" || text == "undefined" {
             return CallError::Limit(Limit::Memory, format!("used more than {} bytes of memory", self.env.limits.memory));
         }
@@ -201,8 +177,6 @@ impl SessionHost for Host {
         self.unreachable.borrow().as_ref().map(|(why, _)| why.clone())
     }
 
-    /// `ctx`, the second argument of `find` and `fetch` and the only one of
-    /// `test`.
     fn api<'js>(host: &Rc<Self>, ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
         let api = Object::new(ctx.clone())?;
 
@@ -242,8 +216,6 @@ impl SessionHost for Host {
         api.set(
             "log",
             Function::new(ctx.clone(), move |message: rquickjs::Coerced<rquickjs::String<'js>>| -> rquickjs::Result<()> {
-                // Only the start of a long message is copied out (a line keeps 500).
-                // Read lossily: a lone surrogate is not valid UTF-8.
                 let text = heronite_ext_runtime::convert::engine_text(&message.0.to_cstring()?);
                 let end = (0..=text.len().min(2048)).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
                 h.log(&text[..end]);
@@ -280,7 +252,6 @@ impl SessionHost for Host {
     }
 }
 
-/// `s` copied out when it is at most `max` bytes, else `None`.
 fn short(s: &rquickjs::String<'_>, max: usize) -> rquickjs::Result<Option<String>> {
     convert::text_within(s, max)
 }

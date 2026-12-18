@@ -1,7 +1,3 @@
-//! Console rows of "Frame generation" (see `settings_panel::frame_gen`): the
-//! switch, then the method and its rows as its sub-settings. A locked row
-//! says why in its description (no pointer to hover with).
-
 use std::rc::Rc;
 
 use gpui_kit::*;
@@ -17,7 +13,6 @@ use crate::console::list::Row;
 use crate::icons::Icon;
 use crate::ui::open_external;
 
-/// The switch's id: the method and its rows hang under it.
 const SWITCH_ROW: &str = "c:frame-gen";
 
 impl SettingsPanel {

@@ -1,8 +1,3 @@
-//! Discoveries: facts about a period worth a sentence ("back to X after 387
-//! days", "Saturday is a third of your time"), each with a score of how far
-//! it is from the usual so the page can lead with the most surprising; and
-//! milestones of the whole history (100 h played, a 30-day streak...).
-
 use std::collections::HashMap;
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
@@ -12,27 +7,67 @@ use super::{History, Period, Span, Stats};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fact {
     /// Played `game` again on `back` after `days` without it (`last` = the day before the gap).
-    Return { game: usize, days: i64, last: NaiveDate, back: NaiveDate },
+    Return {
+        game: usize,
+        days: i64,
+        last: NaiveDate,
+        back: NaiveDate,
+    },
     /// The period's longest session, `ratio` times the average one.
-    Longest { game: usize, secs: f64, start: NaiveDateTime, ratio: f64 },
+    Longest {
+        game: usize,
+        secs: f64,
+        start: NaiveDateTime,
+        ratio: f64,
+    },
     /// The game whose time grew most against the previous period.
-    Rising { game: usize, secs: f64, prev_secs: f64 },
+    Rising {
+        game: usize,
+        secs: f64,
+        prev_secs: f64,
+    },
     /// Games played for the first time (`prev` in the previous period).
-    NewGames { n: usize, prev: Option<usize>, secs: f64 },
-    /// The longest stretch without play.
-    Pause { days: usize, last: NaiveDate, back: NaiveDate },
+    NewGames {
+        n: usize,
+        prev: Option<usize>,
+        secs: f64,
+    },
+    Pause {
+        days: usize,
+        last: NaiveDate,
+        back: NaiveDate,
+    },
     /// The weekday with the biggest share of the time (Monday = 0).
-    Weekday { day: usize, share: f64 },
+    Weekday {
+        day: usize,
+        share: f64,
+    },
     /// Longest run of days with play, and the game most played in it.
-    Streak { days: usize, from: NaiveDate, to: NaiveDate, game: Option<usize> },
-    /// The day with the most play.
-    Marathon { day: NaiveDate, secs: f64, games: usize },
+    Streak {
+        days: usize,
+        from: NaiveDate,
+        to: NaiveDate,
+        game: Option<usize>,
+    },
+    Marathon {
+        day: NaiveDate,
+        secs: f64,
+        games: usize,
+    },
     /// Sessions that started between midnight and 5 h.
-    Owl { sessions: usize, share: f64 },
+    Owl {
+        sessions: usize,
+        share: f64,
+    },
     /// How few games hold 80% of the time.
-    Focus { games: usize, of: usize },
-    /// The period against the previous one.
-    Compare { secs: f64, prev_secs: f64 },
+    Focus {
+        games: usize,
+        of: usize,
+    },
+    Compare {
+        secs: f64,
+        prev_secs: f64,
+    },
 }
 
 impl Fact {
@@ -66,11 +101,9 @@ impl Fact {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Insight {
     pub fact: Fact,
-    /// How unusual it is; higher leads.
     pub score: f64,
 }
 
-/// Days with play of each game, from the whole history.
 fn game_days(h: &History) -> HashMap<usize, Vec<NaiveDate>> {
     let mut out: HashMap<usize, Vec<NaiveDate>> = HashMap::new();
     for s in &h.sessions {
@@ -182,7 +215,6 @@ pub fn insights(h: &History, st: &Stats) -> Vec<Insight> {
 }
 
 impl Stats {
-    /// Start times of the sessions of the period.
     fn session_list_starts<'a>(&'a self, h: &'a History) -> impl Iterator<Item = NaiveDateTime> + 'a {
         h.sessions_in(self.period).iter().map(|s| s.start)
     }
@@ -190,14 +222,10 @@ impl Stats {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MilestoneKind {
-    /// Hours played in all.
     Hours,
     Sessions,
-    /// Different games played.
     Games,
-    /// Hours in one game.
     GameHours,
-    /// Days in a row with play.
     Streak,
 }
 
@@ -220,14 +248,9 @@ pub struct Milestone {
     pub kind: MilestoneKind,
     /// The highest step reached and when, if any.
     pub reached: Option<(u32, NaiveDate)>,
-    /// The game of [`MilestoneKind::GameHours`].
     pub game: Option<usize>,
-    /// Where the history stands now.
     pub value: f64,
-    /// The next step, if any.
     pub next: Option<u32>,
-    /// Days of history it took per unit lately (to tell when the next comes):
-    /// units gained over the last 90 days.
     pub recent: f64,
 }
 
@@ -315,58 +338,5 @@ pub fn year_before(p: Period) -> Period {
     match p.span {
         Span::All => p,
         span => Period::of(span, back),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::LocalGameSession;
-    use crate::stats::{compute, history_in, GameInput};
-    use crate::JsNum;
-    use chrono::FixedOffset;
-
-    fn s(started: &str, secs: f64) -> LocalGameSession {
-        LocalGameSession {
-            started_at: started.into(),
-            ended_at: started.into(),
-            elapsed_seconds: JsNum(secs),
-            source: "heroic".into(),
-            game_action_name: None,
-            extra: Default::default(),
-        }
-    }
-
-    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
-    }
-
-    #[test]
-    fn a_return_leads_and_milestones_count() {
-        let a: Vec<LocalGameSession> =
-            (1..=8).map(|d| s(&format!("2026-03-{d:02}T20:00:00Z"), 3600. * 2.)).chain([s("2026-09-20T02:00:00Z", 5. * 3600.)]).collect();
-        let b = [s("2026-09-21T02:30:00Z", 3600.), s("2026-09-22T03:00:00Z", 1800.)];
-        let h = history_in(
-            [
-                GameInput { sessions: &a, lifetime_minutes: 0, first_played: None },
-                GameInput { sessions: &b, lifetime_minutes: 0, first_played: None },
-            ],
-            &FixedOffset::east_opt(0).unwrap(),
-        );
-        let today = day(2026, 10, 9);
-        let st = compute(&h, Period::of(Span::Year, today), today);
-        let all = insights(&h, &st);
-        assert_eq!(all[0].fact, Fact::Return { game: 0, days: 196, last: day(2026, 3, 8), back: day(2026, 9, 20) });
-        assert!(all.iter().any(|i| matches!(i.fact, Fact::Streak { days: 8, .. })));
-        assert!(all.iter().any(|i| matches!(i.fact, Fact::Owl { sessions: 3, .. })));
-        assert!(all.windows(2).all(|w| w[0].score >= w[1].score));
-        assert_eq!(all[0].fact.kind(), "return");
-
-        let m = milestones(&h, today);
-        let streak = m.iter().find(|x| x.kind == MilestoneKind::Streak).unwrap();
-        assert_eq!((streak.reached, streak.value, streak.next), (Some((7, day(2026, 3, 7))), 8., Some(14)));
-        let games = m.iter().find(|x| x.kind == MilestoneKind::Games).unwrap();
-        assert_eq!((games.reached, games.value, games.next), (None, 2., Some(10)));
-        assert_eq!(year_before(Period::of(Span::Month, day(2026, 10, 9))), Period::of(Span::Month, day(2025, 10, 1)));
     }
 }

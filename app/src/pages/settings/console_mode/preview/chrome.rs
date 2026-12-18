@@ -1,9 +1,3 @@
-//! The bars of a picture: the tabs, the clock and the status icons at the
-//! top (Spotlight's tabs as pills centred over the screen, its clock
-//! larger), the tab bar along the bottom, and the button hints (monochrome
-//! glyphs or the classic colours, the menu and the tabs on the left, the
-//! actions on the right; or the actions down a panel in the corner).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{Clock, Glyphs, HintStyle, Hints, Layout, TabBar};
@@ -133,7 +127,6 @@ impl Pic<'_, '_> {
                     );
                 }
             }
-            // The current tab's name, large, as the page's heading.
             TabBar::Heading => {
                 let name = names.get(self.tab).cloned().unwrap_or_default();
                 left = left.child(self.heading(name, 19.).font_weight(theme::W_REGULAR));
@@ -150,7 +143,6 @@ impl Pic<'_, '_> {
             right = right.child(self.line(18., 4., 0.7));
         }
         let spot = self.spotlight_tab() && i.tab_bar == TabBar::Top;
-        // Spotlight's clock is larger.
         let clock = if spot { 12. } else { 10. };
         match i.clock {
             Clock::H24 => right = right.child(self.label("21:30", clock, self.text)),
@@ -255,7 +247,6 @@ impl Pic<'_, '_> {
         } else {
             vec![hint(self.mono_glyph(a), tr!("Select")), hint(self.mono_glyph(b), tr!("Back"))]
         };
-        // Hints that fade by themselves show faint.
         let faint = c.hints == Hints::Auto;
         if c.hint_style == HintStyle::Panel {
             return Some(self.hint_panel(actions, system, bottom, faint));
@@ -278,9 +269,6 @@ impl Pic<'_, '_> {
         )
     }
 
-    /// The hints as the console's panel (`controls.hintStyle: panel`): a
-    /// small rounded box in the bottom-left corner, the actions one per row
-    /// and the menu and tabs on a compact line under them.
     fn hint_panel(&self, actions: Vec<Div>, system: Vec<Div>, bottom: f32, faint: bool) -> Div {
         div()
             .absolute()

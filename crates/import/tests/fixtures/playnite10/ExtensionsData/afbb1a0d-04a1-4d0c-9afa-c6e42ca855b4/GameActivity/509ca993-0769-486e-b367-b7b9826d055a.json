@@ -1,0 +1,24 @@
+﻿{
+  "Items": [
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Acción predeterminada",
+      "IdConfiguration": 0,
+      "DateSession": "2022-02-25T15:30:00.0000000Z",
+      "ElapsedSeconds": 14400
+    },
+    {
+      "SourceID": "00000000-0000-0000-0000-000000000000",
+      "PlatformIDs": [],
+      "GameActionName": "Default action",
+      "IdConfiguration": 0,
+      "DateSession": "2024-02-01T20:00:00.0000000Z",
+      "ElapsedSeconds": 7200
+    }
+  ],
+  "DateLastRefresh": "2026-12-01T12:00:00.0000000Z",
+  "Id": "509ca993-0769-486e-b367-b7b9826d055a",
+  "Name": "Ashen Ring",
+  "IsSaved": true
+}

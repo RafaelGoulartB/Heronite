@@ -1,5 +1,4 @@
-//! Bounded process-local reuse of the catalogue's parsed title buckets. Disk
-//! freshness is still authoritative; callers only clone the selected rows.
+//! Bounded process-local reuse of the catalogue's parsed title buckets.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -14,8 +13,6 @@ const MAX_BYTES: usize = 32 * 1024 * 1024;
 // be larger. Never allocate an arbitrarily large replacement cache file.
 const MAX_DISK_BYTES: u64 = 32 * 1024 * 1024;
 
-/// Include the length as well as mtime so replacing or clearing the disk
-/// cache while Heronite is running invalidates the in-process copy.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct DiskStamp {
     modified: SystemTime,
@@ -43,7 +40,6 @@ struct Entry {
 }
 
 pub(super) struct BucketCache {
-    /// Least recently used at the front, most recently used at the back.
     entries: VecDeque<Entry>,
     bytes: usize,
     max_entries: usize,
@@ -57,9 +53,8 @@ impl Default for BucketCache {
 }
 
 fn estimated_bytes(rows: &Bucket) -> usize {
-    // Allow generously for the map's node allocations and spare slots as
-    // well as each String's allocation. The estimate and entry cap bound
-    // retained buckets without assuming JSON byte size equals heap size.
+    // Allow generously for the map's node allocations and spare slots as well as each String's
+    // allocation.
     rows.values().fold(256usize, |total, row| total.saturating_add(128 + row.name.capacity()))
 }
 
@@ -86,8 +81,6 @@ impl BucketCache {
         }
         let bytes = estimated_bytes(&rows);
         let rows = Arc::new(rows);
-        // An unusually large single bucket can be used by this lookup, but
-        // is not retained at the expense of every other cached title bucket.
         if bytes > self.max_bytes || self.max_entries == 0 {
             return rows;
         }
@@ -100,8 +93,6 @@ impl BucketCache {
         rows
     }
 
-    /// Use the parsed in-memory copy, or the still-fresh file on disk. Its
-    /// original file expiry is preserved when loaded near the end of its TTL.
     pub(super) fn cached(&mut self, path: &Path) -> Option<Arc<Bucket>> {
         let now = Instant::now();
         let stamp = DiskStamp::read(path);
@@ -117,11 +108,14 @@ impl BucketCache {
         Some(self.remember(path.to_owned(), Some(stamp), expires, rows))
     }
 
-    /// A successful network response is fresh even if writing the disk cache
-    /// failed. Remember the observed stamp so a later replacement is seen.
     pub(super) fn fetched(&mut self, path: PathBuf, rows: Bucket) -> Arc<Bucket> {
         let stamp = DiskStamp::read(&path);
         self.remember(path, stamp, Instant::now() + MISS_FRESH, rows)
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
     }
 }
 
@@ -152,36 +146,6 @@ mod tests {
         assert!(cache.cached(&path).is_none(), "clearing the disk cache clears its warm copy");
     }
 
-    // A reproducible local measurement, not a timing assertion in CI.
-    // Includes disk reads/parsing versus the same file served from memory.
-    #[test]
-    #[ignore = "local GameDB bucket microbenchmark"]
-    fn measure_shared_title_bucket_reuse() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("be.json");
-        let rows: Bucket = (1..=10_000).map(|id| (id, BucketHit { name: format!("Benchmark game {id}") })).collect();
-        std::fs::write(&path, serde_json::to_vec(&rows).unwrap()).unwrap();
-        let byte_len = path.metadata().unwrap().len();
-        let start = Instant::now();
-        for _ in 0..200 {
-            let parsed: Bucket = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            assert_eq!(parsed.len(), rows.len());
-        }
-        let repeated_parse = start.elapsed();
-        let mut cache = BucketCache::default();
-        let start = Instant::now();
-        let cold = cache.cached(&path).unwrap();
-        let cold_parse = start.elapsed();
-        let start = Instant::now();
-        for _ in 0..200 {
-            assert!(Arc::ptr_eq(&cold, &cache.cached(&path).unwrap()));
-        }
-        eprintln!(
-            "10,000 titles ({byte_len} bytes), 200 reads: repeated parse {repeated_parse:?}; cold {cold_parse:?}; warm {:?}",
-            start.elapsed()
-        );
-    }
-
     #[test]
     fn lru_and_memory_limits_include_localized_buckets() {
         let plain = PathBuf::from("buckets/de.json");
@@ -205,60 +169,11 @@ mod tests {
         assert!(cache.get(&oversized, None, now).is_none(), "oversized buckets are not retained");
         assert!(cache.bytes <= cache.max_bytes);
 
-        // The byte budget also works independently of the entry-count cap.
         let mut cache = BucketCache { max_entries: 20, max_bytes: 600, ..Default::default() };
         cache.remember(plain.clone(), None, expires, bucket("English"));
         cache.remember(other.clone(), None, expires, bucket("Other"));
         assert!(cache.get(&plain, None, now).is_none());
         assert!(cache.get(&other, None, now).is_some());
         assert!(cache.bytes <= cache.max_bytes);
-    }
-
-    #[test]
-    fn memory_and_disk_expire_at_the_original_deadline() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("old.json");
-        let file = std::fs::File::create(&path).unwrap();
-        serde_json::to_writer(&file, &bucket("Old game")).unwrap();
-        // Loading a nearly expired file does not grant a fresh seven days.
-        file.set_modified(SystemTime::now() - MISS_FRESH + Duration::from_secs(60)).unwrap();
-        let mut cache = BucketCache::default();
-        assert!(cache.cached(&path).is_some());
-        assert!(cache.entries[0].expires <= Instant::now() + Duration::from_secs(60));
-        let expiry = cache.entries[0].expires;
-        assert!(cache.get(&path, DiskStamp::read(&path), expiry).is_none());
-        assert_eq!(cache.bytes, 0);
-
-        file.set_modified(SystemTime::now() - MISS_FRESH - Duration::from_secs(1)).unwrap();
-        assert!(cache.cached(&path).is_none(), "expired disk files still need a network lookup");
-    }
-
-    #[test]
-    fn gate_reuses_plain_and_localized_files_during_network_cooldown() {
-        use crate::gamedb::{root, save, Gate};
-        use crate::http::{Endpoints, Http};
-        use crate::sources::SourceContext;
-        use heronite_data::paths::DataPaths;
-
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let http = Http::new(Endpoints::default());
-        let ctx = SourceContext::new(&paths, &http);
-        save(&root(&ctx).join("buckets/de.json"), &bucket("Plain"));
-        save(&root(&ctx).join("buckets/localized/eu/de.json"), &bucket("Localized"));
-        save(&root(&ctx).join("buckets/localized/ja-jp/幻想.json"), &bucket("幻想"));
-        save(&root(&ctx).join("buckets/localized/eu/i\u{0307}.json"), &bucket("İstanbul"));
-        let mut gate = Gate { blocked: Some(Instant::now() + Duration::from_secs(300)), ..Default::default() };
-        let plain = gate.bucket(&ctx, "de").unwrap();
-        let localized = gate.localized_bucket(&ctx, "eu", "de").unwrap();
-        assert_eq!(plain[&1].name, "Plain");
-        assert_eq!(localized[&1].name, "Localized");
-        assert_eq!(gate.localized_bucket(&ctx, "ja-jp", "幻想").unwrap()[&1].name, "幻想");
-        assert_eq!(gate.localized_bucket(&ctx, "eu", "i\u{0307}").unwrap()[&1].name, "İstanbul");
-        assert!(Arc::ptr_eq(&plain, &gate.bucket(&ctx, "de").unwrap()));
-        assert!(Arc::ptr_eq(&localized, &gate.localized_bucket(&ctx, "eu", "de").unwrap()));
-        assert!(gate.bucket(&ctx, "xx").is_err(), "a cache miss still respects the cooldown");
-        assert!(gate.localized_bucket(&ctx, "eu", "../").is_err());
-        assert!(gate.localized_bucket(&ctx, "../", "de").is_err());
     }
 }

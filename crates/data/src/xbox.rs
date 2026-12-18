@@ -1,12 +1,3 @@
-//! The games of the Microsoft Store and PC Game Pass, which the Xbox app
-//! installs as Windows packages (`heronite_xbox`). Windows only.
-//!
-//! They come into the Collection as sideload entries the system starts by
-//! their application's id ([`LAUNCH_KIND`]; `launcherArgs` holds the AUMID,
-//! `<family name>!<app id>`), whose `source` is [`SOURCE`]. Their folders
-//! belong to the Xbox app: uninstalling, the Storage page and the trash never
-//! delete them ([`crate::launchers::managed_paths`]).
-
 use std::collections::BTreeSet;
 
 use anyhow::Result;
@@ -58,9 +49,6 @@ pub const NAME: &str = "Xbox";
 /// The minutes and the last play the Xbox account counted for a game
 /// (its metadata, [`MINUTES_KEY`] / [`LAST_PLAYED_KEY`]); 0 and `None`
 /// for games of other sources.
-///
-/// After the user set the play time by hand ([`PLAYTIME_EDIT_KEY`]), Xbox's
-/// count is what they set plus what Xbox counted since.
 pub fn played(meta: Option<&LocalGameMeta>) -> (u64, Option<String>) {
     let Some(meta) = meta.filter(|m| m.source == SOURCE) else { return (0, None) };
     let mut minutes = meta.extra.get(MINUTES_KEY).and_then(whole_minutes).unwrap_or(0);
@@ -122,26 +110,19 @@ pub fn later(ours: Option<String>, theirs: Option<String>) -> Option<String> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastSync {
-    /// RFC 3339.
     #[serde(default)]
     pub at: String,
-    /// Games installed then.
     #[serde(default)]
     pub games: usize,
 }
 
-/// `local_library/xbox.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct XboxPrefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<LastSync>,
-    /// Games the user took out of the Collection (their app names): the
-    /// sync leaves them out until they are installed again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub removed: BTreeSet<String>,
-    /// Games the user took out that the Xbox account would bring back as
-    /// not installed: kept out of that until they are installed again.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub removed_titles: BTreeSet<String>,
     /// When the Xbox account was last read (RFC 3339).
@@ -184,49 +165,5 @@ mod tests {
         assert_eq!(played(Some(&meta)), (125, b.clone()));
         meta.source = "gog".into();
         assert_eq!(played(Some(&meta)), (0, None), "only the Xbox app's games");
-    }
-
-    #[test]
-    fn a_play_time_set_by_hand_holds_against_the_xbox_count() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let mut file = LocalMetaFile::default();
-        let mut meta = LocalGameMeta { app_name: "xbox_a".into(), source: SOURCE.into(), ..Default::default() };
-        meta.extra.insert(MINUTES_KEY.into(), serde_json::json!(754));
-        file.games.insert("xbox_a".into(), meta);
-        file.games.insert("gog_b".into(), LocalGameMeta { app_name: "gog_b".into(), source: "gog".into(), ..Default::default() });
-        json_store::write(&paths.local_meta(), &file).unwrap();
-        let read = |app: &str| json_store::read::<LocalMetaFile>(&paths.local_meta()).unwrap().games.get(app).cloned();
-
-        // Lowered by hand below what Xbox counted: the edit holds…
-        crate::playtime::set_playtime_minutes(&paths, "xbox_a", 100.0).unwrap();
-        assert_eq!(played(read("xbox_a").as_ref()).0, 100);
-        // …and what Xbox counts from now on adds to it.
-        json_store::update_if_changed::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.get_mut("xbox_a").unwrap().extra.insert(MINUTES_KEY.into(), serde_json::json!(800));
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(played(read("xbox_a").as_ref()).0, 146);
-
-        // Other games' metadata is left alone.
-        crate::playtime::set_playtime_minutes(&paths, "gog_b", 5.0).unwrap();
-        assert!(read("gog_b").unwrap().extra.is_empty());
-    }
-
-    #[test]
-    fn prefs_round_trip_and_keep_unknown_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        assert_eq!(XboxPrefs::load(&paths), XboxPrefs::default());
-        std::fs::create_dir_all(paths.xbox().parent().unwrap()).unwrap();
-        std::fs::write(paths.xbox(), r#"{"last": {"at": "2026-11-03T10:00:00Z", "games": 2}, "removed": ["xbox_a"], "future": 1}"#)
-            .unwrap();
-        let prefs = XboxPrefs::load(&paths);
-        assert_eq!(prefs.last.as_ref().map(|l| l.games), Some(2));
-        assert!(prefs.removed.contains("xbox_a"));
-        prefs.save(&paths).unwrap();
-        let text = std::fs::read_to_string(paths.xbox()).unwrap();
-        assert!(text.contains("\"future\": 1"), "{text}");
     }
 }

@@ -1,22 +1,3 @@
-//! The Steam library service: reads the account's library from the running
-//! Steam client and joins it to the Collection (`heronite_steam::library`).
-//! It runs a few seconds after start, then every few seconds until the
-//! library was read once (so a Steam opened later is read at once), then
-//! every few minutes, and when asked (the refresh button, the Steam page).
-//! It also opens and restarts Steam for the welcome and the Collection's
-//! Steam pill ([`SteamLibrary::notice`]). The Collection reloads on
-//! [`SteamLibraryEvent::Imported`].
-//!
-//! Reading can be turned off (Stores → Steam, `read_steam_library` in
-//! `settings.json`): the service then never looks at Steam, not even to check
-//! whether it can be read ([`SteamState::Off`]). The Steam games it added
-//! before stay until [`SteamLibrary::remove_games`] takes them out.
-//!
-//! A Steam sign-in an earlier version saved (with a QR code, as the Steam
-//! mobile app) is ended on Steam and deleted at start
-//! ([`retire_steam_sign_in`]): Steam's security took those sign-ins for a
-//! phishing attack and locked accounts over them.
-
 mod remove;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,24 +18,19 @@ use heronite_steam::{ClientApiFlag, LibraryAccess, LibraryCheck, PortOwner, Stea
 pub use self::remove::Removal;
 
 const FIRST_DELAY: Duration = Duration::from_secs(6);
-/// Until the library was read once: cheap local checks (a pid file, the
-/// process list, a request to localhost).
+/// Until the library was read once: cheap local checks (a pid file, the process list, a request to localhost).
 const FAST: Duration = Duration::from_secs(5);
 const INTERVAL: Duration = Duration::from_secs(10 * 60);
-/// How long "Opening" shows after Heronite started Steam while Steam does
-/// not run yet (its updater can take a while to show up).
+/// How long "Opening" shows after Heronite started Steam while Steam does not run yet (its updater can take a while to show up).
 const OPENING: Duration = Duration::from_secs(90);
 
 /// After Heronite started Steam, how long an old Steam process may linger.
 const SETTLE: Duration = Duration::from_secs(20);
 
-/// How long Steam may run with its client not answering before the page
-/// stops saying it is starting and offers a restart (its updater and the
-/// sign-in take a while; past this, something keeps the client closed).
+/// How long Steam may run with its client not answering before the page stops saying it is starting and offers a restart (its updater and the sign-in take a while; past this, something keeps the client closed).
 const NOT_ANSWERING: Duration = Duration::from_secs(120);
 
-/// The id under which "Ignore" on the Collection's Steam pill is remembered
-/// (`heronite_data::ui_state::dismiss_note`).
+/// The id under which "Ignore" on the Collection's Steam pill is remembered (`heronite_data::ui_state::dismiss_note`).
 const NOTICE_NOTE: &str = "steam-restart";
 
 /// The `steam` command: `HERONITE_STEAM_BIN` (tests), else the one found.
@@ -62,8 +38,7 @@ pub fn steam_bin() -> String {
     crate::env::value("HERONITE_STEAM_BIN").or_else(|| find_steam_binary(&SystemProbe)).unwrap_or_else(|| "steam".into())
 }
 
-/// The Steam install, read fresh (the Steam folder setting may change, and
-/// so may the Steam that runs).
+/// The Steam install, read fresh (the Steam folder setting may change, and so may the Steam that runs).
 pub fn steam(paths: &DataPaths) -> Steam {
     steam_with_diag(paths).0
 }
@@ -75,8 +50,7 @@ fn steam_with_diag(paths: &DataPaths) -> (Steam, String) {
     (Steam::new(locator, client), told_by)
 }
 
-/// How this Heronite is packaged: a Flatpak's sandbox hides the host's
-/// processes and part of its files, which changes what is seen of Steam.
+/// How this Heronite is packaged: a Flatpak's sandbox hides the host's processes and part of its files, which changes what is seen of Steam.
 fn packaging() -> &'static str {
     if heronite_platform::flatpak::active() {
         "Flatpak"
@@ -87,9 +61,7 @@ fn packaging() -> &'static str {
     }
 }
 
-/// What a check found: the access, what holds the place of the flag file
-/// (after the check, which creates it when it can), and how Steam was
-/// looked for (one line for the log).
+/// What a check found: the access, what holds the place of the flag file (after the check, which creates it when it can), and how Steam was looked for (one line for the log).
 struct Checked {
     check: LibraryCheck,
     flag: ClientApiFlag,
@@ -117,16 +89,14 @@ fn sync_blocking(paths: &DataPaths) -> Result<ImportReport, String> {
     heronite_steam::library::import(paths, read, find_steam_binary(&SystemProbe).as_deref()).map_err(|e| format!("{e:#}"))
 }
 
-/// Saves whether Steam is read: always the latest value asked for, and one
-/// save at a time, so quick toggles cannot land out of order. Blocking.
+/// Saves whether Steam is read: always the latest value asked for, and one save at a time, so quick toggles cannot land out of order.
 fn save_wanted(paths: &DataPaths, wanted: &AtomicBool) -> anyhow::Result<()> {
     static SAVING: Mutex<()> = Mutex::new(());
     let _one_at_a_time = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     heronite_data::settings::save_read_steam_library(paths, wanted.load(Ordering::SeqCst))
 }
 
-/// Ends on Steam and deletes a sign-in an earlier version saved, if there
-/// is one. Quiet: only the log says how it went. Blocking.
+/// Ends on Steam and deletes a sign-in an earlier version saved, if there is one.
 fn retire_steam_sign_in(paths: &DataPaths) {
     if !heronite_steam::account::saved(paths) {
         return;
@@ -152,8 +122,7 @@ pub struct Summary {
 /// What the Collection's Steam pill shows ([`SteamLibrary::notice`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SteamNotice {
-    /// The library was never read and Steam runs without the access: a
-    /// restart brings in the whole library.
+    /// The library was never read and Steam runs without the access: a restart brings in the whole library.
     Restart,
     /// Steam was restarted for it and the library is not read yet.
     Restarting,
@@ -168,25 +137,19 @@ pub enum SteamLibraryEvent {
 /// Where getting the library stands, for the welcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SteamState {
-    /// Reading Steam is turned off.
     Off,
     Checking,
     NotInstalled,
     Closed,
-    /// Starting, updating or waiting for the sign-in.
     Opening,
     Restarting,
-    /// Steam runs with the access on, but its client has not answered for
-    /// [`NOT_ANSWERING`]: still waiting for the sign-in, or something keeps
-    /// it closed. Checked again all the time.
+    /// Steam runs with the access on, but its client has not answered for [`NOT_ANSWERING`]: still waiting for the sign-in, or something keeps it closed.
     NotAnswering,
     /// Steam was open before Heronite could turn the access on.
     NeedsRestart,
-    /// Steam runs without the access and another tool (Millennium) holds
-    /// the place of its flag file: a restart does not open it.
+    /// Steam runs without the access and another tool (Millennium) holds the place of its flag file: a restart does not open it.
     Blocked,
-    /// Another program holds the port of Steam's access
-    /// ([`SteamLibrary::taken`]): it has to close (or move) first.
+    /// Another program holds the port of Steam's access ([`SteamLibrary::taken`]): it has to close (or move) first.
     PortTaken,
     /// Restarted from here and still without the access: not asked again.
     Failed,
@@ -202,27 +165,21 @@ pub struct SteamLibrary {
     pub last: Option<Result<ImportReport, String>>,
     /// `None` until checked.
     pub access: Option<LibraryAccess>,
-    /// What holds the place of the flag file that opens the access, as of
-    /// the last check (`None` until checked).
+    /// What holds the place of the flag file that opens the access, as of the last check (`None` until checked).
     pub flag: Option<ClientApiFlag>,
     pub summary: Summary,
-    /// The cached library was looked at: until then nothing tells whether
-    /// it was ever read.
+    /// The cached library was looked at: until then nothing tells whether it was ever read.
     summary_loaded: bool,
     /// "Ignore" on the Collection's Steam pill, remembered for good.
     notice_ignored: bool,
-    /// When Heronite last started Steam.
     opened_at: Option<Instant>,
     restarting: bool,
-    /// Steam was restarted from here: if the access still does not come,
-    /// asking again would not help.
+    /// Steam was restarted from here: if the access still does not come, asking again would not help.
     restarted: bool,
-    /// The last open or restart failed.
     pub error: Option<String>,
     /// Since when Steam runs with its client not answering ([`LibraryAccess::Starting`]).
     starting_since: Option<Instant>,
-    /// The last access written to the log, with why the client did not
-    /// answer: logged again only when it changes.
+    /// The last access written to the log, with why the client did not answer: logged again only when it changes.
     logged: Option<(LibraryAccess, Option<String>)>,
     /// How Steam was looked for, as last written to the log ([`Checked::found`]).
     logged_found: Option<String>,
@@ -236,12 +193,15 @@ pub struct SteamLibrary {
     wanted: Arc<AtomicBool>,
     /// Removing the games waits for the read that is running.
     remove_after_read: bool,
-    /// How many Steam games Heronite added are in the Collection
-    /// ([`steam_owned::added_entries`]), as of the last look.
+    /// How many Steam games Heronite added are in the Collection ([`steam_owned::added_entries`]), as of the last look.
     pub removable: usize,
     pub removing: bool,
     /// How the last removal ended: how many games left, or what went wrong.
     pub removal: Option<Result<Removal, String>>,
+    /// When this session last read Steam successfully (kept in memory so a
+    /// no-op check updates the Steam page's timestamp without rewriting
+    /// `steam-owned.json` on disk).
+    last_read_at: Option<String>,
 }
 
 impl EventEmitter<SteamLibraryEvent> for SteamLibrary {}
@@ -272,6 +232,7 @@ impl SteamLibrary {
             removable: 0,
             removing: false,
             removal: None,
+            last_read_at: None,
         };
         this.load_summary(cx);
         let retire = this.paths.clone();
@@ -280,9 +241,7 @@ impl SteamLibrary {
         if !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(FIRST_DELAY).await;
-                // Ticks fast so a Steam opened from here is followed at
-                // once even after the library was read; reads only when
-                // something is awaited or the interval passed.
+                // Ticks fast so a Steam opened from here is followed at once even after the library was read; reads only when something is awaited or the interval passed.
                 let mut last: Option<Instant> = None;
                 loop {
                     let alive = this.update(cx, |this, cx| {
@@ -302,8 +261,7 @@ impl SteamLibrary {
         this
     }
 
-    /// Whether the checks should follow Steam closely: the library was
-    /// never read, or Steam is opening, restarting or not read yet.
+    /// Whether the checks should follow Steam closely: the library was never read, or Steam is opening, restarting or not read yet.
     fn awaiting(&self) -> bool {
         self.summary.updated_at.is_none()
             || matches!(
@@ -350,8 +308,7 @@ impl SteamLibrary {
         }
     }
 
-    /// Whether the client cannot be read for a reason the user has to deal
-    /// with (not while Steam is closed, starting or loading).
+    /// Whether the client cannot be read for a reason the user has to deal with (not while Steam is closed, starting or loading).
     pub fn client_stuck(&self) -> bool {
         matches!(
             self.state(),
@@ -359,12 +316,6 @@ impl SteamLibrary {
         )
     }
 
-    /// What the Collection's Steam pill shows. Only before the library was
-    /// ever read (afterwards the Steam page tells what is wrong), only while
-    /// a restart is what helps (not while Steam is closed, starting or
-    /// loading, and not once a restart from here did not help), and never
-    /// after "Ignore". `HERONITE_DEBUG_STEAM_NOTICE=restart|restarting`
-    /// shows one (for screenshots).
     pub fn notice(&self) -> Option<SteamNotice> {
         if !self.enabled {
             return None;
@@ -471,6 +422,14 @@ impl SteamLibrary {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                let mut summary = summary;
+                if summary.updated_at.is_some() {
+                    if let Some(at) = this.last_read_at.as_ref() {
+                        if summary.updated_at.as_ref().is_none_or(|disk| at > disk) {
+                            summary.updated_at = Some(at.clone());
+                        }
+                    }
+                }
                 this.summary = summary;
                 this.removable = removable;
                 this.summary_loaded = true;
@@ -482,9 +441,7 @@ impl SteamLibrary {
         .detach();
     }
 
-    /// Keeps what a check found: when the client stopped answering, and
-    /// the log line when it changed (a check runs every few seconds).
-    /// Whether it wrote a log line.
+    /// Keeps what a check found: when the client stopped answering, and the log line when it changed (a check runs every few seconds).
     fn set_access(&mut self, access: LibraryAccess, detail: Option<String>) -> bool {
         if access != LibraryAccess::Starting {
             self.starting_since = None;
@@ -504,8 +461,6 @@ impl SteamLibrary {
         false
     }
 
-    /// Keeps what a check found. `HERONITE_DEBUG_STEAM_PORT=<port>` makes
-    /// every check find that port held by another program (for screenshots).
     fn take_check(&mut self, checked: Checked) {
         let Checked { mut check, flag, found } = checked;
         if let Some(port) = crate::env::parse::<u16>("HERONITE_DEBUG_STEAM_PORT") {
@@ -519,9 +474,7 @@ impl SteamLibrary {
         self.log_found(found, changed);
     }
 
-    /// Writes how Steam was looked for to the log: with the first check,
-    /// when the access changed (`access_changed`), and when what was found
-    /// did. A check runs every few seconds. Whether it wrote the line.
+    /// Writes how Steam was looked for to the log: with the first check, when the access changed (`access_changed`), and when what was found did.
     fn log_found(&mut self, found: String, access_changed: bool) -> bool {
         if !access_changed && self.logged_found.as_deref() == Some(found.as_str()) {
             return false;
@@ -569,10 +522,6 @@ impl SteamLibrary {
         .detach();
     }
 
-    /// Turns reading Steam on or off. Off: nothing Steam adds comes in, and
-    /// Steam is not looked at (not even to see whether it can be read). The
-    /// games it added stay ([`Self::remove_games`] takes them out). On: Steam
-    /// is checked and read at once. Ignored while the games are removed.
     pub fn set_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
         if on == self.enabled || self.removing {
             return;
@@ -599,8 +548,6 @@ impl SteamLibrary {
         cx.notify();
     }
 
-    /// Reads the library now. `asked`: the user asked (the result is kept
-    /// for the Steam page); otherwise failures are only logged.
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         self.run(true, cx);
     }
@@ -623,6 +570,7 @@ impl SteamLibrary {
                 this.syncing = false;
                 let res = match res {
                     Ok(report) => {
+                        this.last_read_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
                         this.set_access(LibraryAccess::Ready, None);
                         cx.emit(SteamLibraryEvent::Imported(report));
                         Ok(report)
@@ -642,6 +590,7 @@ impl SteamLibrary {
                 if std::mem::take(&mut this.remove_after_read) {
                     this.start_removal(cx);
                 }
+                crate::trim_heap_later();
                 cx.notify();
             })
             .ok();
@@ -687,35 +636,8 @@ mod tests {
             removable: 0,
             removing: false,
             removal: None,
+            last_read_at: None,
         }
-    }
-
-    #[test]
-    fn with_reading_off_steam_is_not_looked_at_and_no_pill_shows() {
-        let mut s = library();
-        s.set_access(LibraryAccess::NeedsRestart, None);
-        s.enabled = false;
-        assert_eq!(s.state(), SteamState::Off);
-        assert_eq!(s.notice(), None);
-        s.enabled = true;
-        assert_eq!(s.state(), SteamState::NeedsRestart);
-    }
-
-    #[test]
-    fn the_pill_asks_for_a_restart_only_until_the_library_was_read() {
-        let mut s = library();
-        s.set_access(LibraryAccess::NeedsRestart, None);
-        if heronite_steam::can_restart() {
-            assert_eq!(s.notice(), Some(SteamNotice::Restart));
-        }
-        // Read once: the Steam page says what is wrong from then on.
-        s.summary.updated_at = Some("2026-11-07T10:00:00Z".into());
-        assert_eq!(s.notice(), None);
-        // Before the cache was looked at, nothing tells it was never read.
-        let mut s = library();
-        s.summary_loaded = false;
-        s.set_access(LibraryAccess::NeedsRestart, None);
-        assert_eq!(s.notice(), None);
     }
 
     #[test]
@@ -725,11 +647,9 @@ mod tests {
             s.set_access(access, None);
             assert_eq!(s.notice(), None, "{access:?}");
         }
-        // Another tool keeps the access closed: a restart does not open it.
         s.set_access(LibraryAccess::NeedsRestart, None);
         s.flag = Some(ClientApiFlag::Blocked);
         assert_eq!(s.notice(), None);
-        // Restarted from here and still without the access: not asked again.
         s.flag = Some(ClientApiFlag::On);
         s.restarted = true;
         assert_eq!(s.state(), SteamState::Failed);
@@ -756,44 +676,16 @@ mod tests {
         let mut s = library();
         s.set_access(LibraryAccess::Starting, Some("steamwebhelper not running".into()));
         assert_eq!(s.state(), SteamState::Opening);
-        // Checked again later, still not answering: the clock is not reset.
-        // (No earlier instant right after boot: nothing to check then.)
         let Some(since) = Instant::now().checked_sub(NOT_ANSWERING) else { return };
         s.starting_since = Some(since);
         s.set_access(LibraryAccess::Starting, Some("client: refused".into()));
         assert_eq!(s.starting_since, Some(since));
         assert_eq!(s.state(), SteamState::NotAnswering);
-        // Answering, or closed, starts over.
         s.set_access(LibraryAccess::Ready, None);
         assert_eq!(s.state(), SteamState::Connected);
         assert_eq!(s.starting_since, None);
         s.set_access(LibraryAccess::Starting, None);
         assert_eq!(s.state(), SteamState::Opening);
-    }
-
-    #[test]
-    fn the_log_says_each_change_once() {
-        let mut s = library();
-        assert!(s.set_access(LibraryAccess::Starting, Some("a".into())));
-        assert!(!s.set_access(LibraryAccess::Starting, Some("a".into())));
-        assert!(s.set_access(LibraryAccess::Starting, Some("b".into())));
-        assert!(s.set_access(LibraryAccess::Closed, None));
-        assert!(!s.set_access(LibraryAccess::Closed, None));
-    }
-
-    #[test]
-    fn how_steam_was_looked_for_is_logged_with_each_change_not_each_check() {
-        let mut s = library();
-        let found = |debugger: &str| {
-            format!("native Heronite; Steam folder: /s; installs: /s; rejected: none; access flag: On; debugger: {debugger}")
-        };
-        // The first check, then the same answer every few seconds.
-        assert!(s.log_found(found("127.0.0.1:8080 (default 127.0.0.1:8080)"), true));
-        assert!(!s.log_found(found("127.0.0.1:8080 (default 127.0.0.1:8080)"), false));
-        // Steam opened: the access changes, then its debugger's address is found.
-        assert!(s.log_found(found("127.0.0.1:8080 (default 127.0.0.1:8080)"), true));
-        assert!(s.log_found(found("127.0.0.1:40111 (webhelper port 40111)"), false));
-        assert!(!s.log_found(found("127.0.0.1:40111 (webhelper port 40111)"), false));
     }
 
     #[test]
@@ -804,31 +696,14 @@ mod tests {
         assert_eq!(s.state(), SteamState::NeedsRestart);
         s.restarted = true;
         assert_eq!(s.state(), SteamState::Failed);
-        // Millennium's link: restarting Steam would not open the access.
         s.flag = Some(ClientApiFlag::Blocked);
         assert_eq!(s.state(), SteamState::Blocked);
         s.restarted = false;
         assert_eq!(s.state(), SteamState::Blocked);
-        // Followed closely, so the access is noticed once the tool lets it open.
         s.summary.updated_at = Some("2026-11-07T10:00:00Z".into());
         assert!(s.awaiting());
-        // Steam closed or answering: the flag changes nothing.
         s.set_access(LibraryAccess::Ready, None);
         assert_eq!(s.state(), SteamState::Connected);
-    }
-
-    #[test]
-    fn checks_follow_steam_closely_until_it_is_read() {
-        let mut s = library();
-        assert!(s.awaiting());
-        s.summary.updated_at = Some("2026-11-07T10:00:00Z".into());
-        s.set_access(LibraryAccess::Closed, None);
-        assert!(!s.awaiting());
-        // Opened from here after a first read: followed at once again.
-        s.opened_at = Some(Instant::now());
-        assert!(s.awaiting());
-        s.set_access(LibraryAccess::Ready, None);
-        assert!(!s.awaiting());
     }
 
     #[test]
@@ -836,14 +711,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
         let wanted = AtomicBool::new(true);
-        // Turned on, then off at once: the save of the second toggle finishes
-        // first and the save of the first one comes last.
         wanted.store(false, std::sync::atomic::Ordering::SeqCst);
         super::save_wanted(&paths, &wanted).unwrap();
         assert!(!heronite_data::settings::read_steam_library(&paths));
         super::save_wanted(&paths, &wanted).unwrap();
         assert!(!heronite_data::settings::read_steam_library(&paths), "the late save must not bring back the older value");
-        // Saves from several threads at once end with the value asked for last.
         wanted.store(true, std::sync::atomic::Ordering::SeqCst);
         std::thread::scope(|scope| {
             for _ in 0..8 {

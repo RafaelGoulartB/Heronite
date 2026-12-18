@@ -10,8 +10,8 @@ name = "heronite-epic-login"
 path = "src/main.rs"
 
 [dependencies]
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-url = "2"
+serde_json.workspace = true
+url.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wry = { version = "0.55", default-features = false, features = ["os-webview"] }
@@ -24,7 +24,7 @@ webkit2gtk = "2.0"
 # (os-webview only adds `webview_version` there: the runtime check.)
 wry = { version = "0.55", default-features = false, features = ["os-webview"] }
 heronite-platform = { path = "../platform" }
-windows-sys = { version = "0.61", features = [
+windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
@@ -37,7 +37,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [build-dependencies]
-embed-resource = "3"
+embed-resource.workspace = true
 
 [lints]
 workspace = true

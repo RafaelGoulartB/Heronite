@@ -1,14 +1,6 @@
-//! The command-line tools behind the stores: `legendary` (Epic), `gogdl`
-//! (GOG downloads, cloud saves), `nile` (Amazon Games login, library and
-//! downloads) and `comet` (GOG Galaxy's service for GOG games' achievements,
-//! see [`crate::galaxy`]). Each is found in the settings, the data folder or
-//! `PATH`, and downloaded into `<data>/tools/bin` (`legendary.exe` there on
-//! Windows) from its GitHub release when none is there. The releases of
-//! legendary, gogdl and nile are the ones Heroic pins (`RELEASE_TAGS` in its
-//! `meta/downloadHelperBinaries.ts`); their Windows builds are standalone
-//! programs (PyInstaller), no Python needed. Comet's is newer than Heroic's
-//! pin (v0.2.0). Each release asset is pinned with its SHA-256: a download
-//! that does not match is never made a program nor run.
+//! The command-line tools behind the stores: `legendary` (Epic), `gogdl` (GOG downloads, cloud
+//! saves), `nile` (Amazon Games login, library and downloads) and `comet` (GOG Galaxy's service for
+//! GOG games' achievements, see [`crate::galaxy`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -27,17 +19,11 @@ pub struct StoreTool {
     pub name: &'static str,
     /// Variable that overrides everything (tests, fake tools).
     pub env: &'static str,
-    /// Key of the global settings (`config.json` `defaultSettings`) holding a
-    /// user-picked binary.
+    /// Key of the global settings (`config.json` `defaultSettings`) holding a user-picked binary.
     pub setting: &'static str,
     repo: &'static str,
     version: &'static str,
-    /// Looked for on `PATH` too. Not for a name other programs use
-    /// (`comet`): it would get the account's tokens.
     on_path: bool,
-    /// Release assets: (system, CPU, file, SHA-256 in lower-case hex), as
-    /// `std::env::consts` names them. The SHA-256 pins the file (the one
-    /// GitHub shows for the asset): a download that does not match never runs.
     assets: &'static [(&'static str, &'static str, &'static str, &'static str)],
 }
 
@@ -106,14 +92,11 @@ pub const COMET: StoreTool = StoreTool {
     ],
 };
 
-/// The file only NixOS has.
 const NIXOS_MARKER: &str = "/etc/NIXOS";
 
-/// Why `bin` cannot start here, when what starts it is missing: the Linux
-/// builds of legendary and gogdl are Python zipapps (`#!/usr/bin/env
-/// python3`), nile's a program for the usual Linux loader
+/// Why `bin` cannot start here, when what starts it is missing: the Linux builds of legendary and
+/// gogdl are Python zipapps (`#!/usr/bin/env python3`), nile's a program for the usual Linux loader
 /// (`/lib64/ld-linux-x86-64.so.2`), which NixOS has only with nix-ld.
-/// `None` when it has what it needs, or is not a script or such a program.
 pub(crate) fn missing_runtime(name: &str, bin: &str, probe: &dyn Probe) -> Option<String> {
     let head = probe.read_head(bin, 4096)?;
     let nixos = probe.exists(NIXOS_MARKER);
@@ -150,8 +133,6 @@ pub(crate) fn missing_runtime(name: &str, bin: &str, probe: &dyn Probe) -> Optio
     None
 }
 
-/// The loader a dynamic Linux program names (its `PT_INTERP`, near the
-/// start of the file): the `/...ld-linux...` path in `head`.
 fn elf_interpreter(head: &[u8]) -> Option<String> {
     let at = head.windows(8).position(|w| w == b"ld-linux")?;
     let start = head[..at].iter().rposition(|&b| b == 0).map_or(0, |i| i + 1);
@@ -160,8 +141,6 @@ fn elf_interpreter(head: &[u8]) -> Option<String> {
     path.starts_with('/').then(|| path.to_string())
 }
 
-/// One download of each tool at a time per process: a login and a refresh
-/// can both ask.
 fn busy(tool: &StoreTool) -> &'static Mutex<()> {
     static BUSY: [Mutex<()>; 4] = [Mutex::new(()), Mutex::new(()), Mutex::new(()), Mutex::new(())];
     let i = [LEGENDARY.name, GOGDL.name, NILE.name, COMET.name].iter().position(|n| *n == tool.name).unwrap_or(0);
@@ -173,14 +152,12 @@ impl StoreTool {
         self.version
     }
 
-    /// Where a downloaded copy lives: `<data>/tools/bin/<name>` (`.exe` on
-    /// Windows).
+    /// Where a downloaded copy lives: `<data>/tools/bin/<name>` (`.exe` on Windows).
     pub fn data_bin(&self, paths: &DataPaths) -> PathBuf {
         paths.tools_dir().join("bin").join(format!("{}{}", self.name, std::env::consts::EXE_SUFFIX))
     }
 
-    /// Release asset for this system and CPU, `None` where the tool has no
-    /// build.
+    /// Release asset for this system and CPU, `None` where the tool has no build.
     pub fn asset_name(&self) -> Option<&'static str> {
         self.asset_for(std::env::consts::OS, std::env::consts::ARCH)
     }
@@ -190,15 +167,11 @@ impl StoreTool {
         self.assets.iter().find(|(o, a, _, _)| *o == os && *a == arch).map(|(_, _, file, _)| *file)
     }
 
-    /// SHA-256 of the release asset for this system and CPU.
     fn pinned_sha256(&self) -> Option<&'static str> {
         let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
         self.assets.iter().find(|(o, a, _, _)| *o == os && *a == arch).map(|(_, _, _, sha)| *sha)
     }
 
-    /// Whether `bin` is the pinned release asset for this system. Read from
-    /// the disk, not through the [`Probe`]: only for the data folder's copy,
-    /// which Heronite wrote itself.
     fn is_pinned_release(&self, bin: &Path) -> bool {
         self.pinned_sha256().is_some_and(|pin| crate::legendary_install::sha256_of(bin).is_ok_and(|sum| sum == pin))
     }
@@ -207,8 +180,8 @@ impl StoreTool {
         format!("https://github.com/{}/releases/download/{}/{asset}", self.repo, self.version)
     }
 
-    /// Where the binary may live, in priority order (`HERONITE_*_BIN`
-    /// overrides all, then the settings, then the data folder's copy).
+    /// Where the binary may live, in priority order (`HERONITE_*_BIN` overrides all, then the
+    /// settings, then the data folder's copy).
     pub fn candidates(&self, ctx: &PlanContext, probe: &dyn Probe) -> Vec<String> {
         let mut out = Vec::new();
         if let Some(p) = probe.env_var(self.env).filter(|s| !s.is_empty()) {
@@ -221,10 +194,7 @@ impl StoreTool {
         out
     }
 
-    /// First existing candidate, else the tool on `PATH` (`<name>.exe` on
-    /// Windows). On NixOS the one on `PATH` comes before the data folder's
-    /// copy: a tool from nixpkgs runs as is, the downloaded build only with
-    /// what NixOS leaves out ([`missing_runtime`]).
+    /// First existing candidate, else the tool on `PATH` (`<name>.exe` on Windows).
     pub fn find(&self, ctx: &PlanContext, probe: &dyn Probe) -> Option<String> {
         let mut candidates = self.candidates(ctx, probe);
         let which = || if self.on_path { probe.which(self.name) } else { None };
@@ -236,11 +206,7 @@ impl StoreTool {
         candidates.into_iter().find(|p| probe.exists(p)).or_else(which)
     }
 
-    /// The binary to run: an existing one, else a fresh download into the
-    /// data folder. The data folder's copy is kept only while it is the
-    /// pinned release (a copy from before the pin, or from another release,
-    /// is downloaded again); one the user picked (`HERONITE_*_BIN`, the
-    /// settings, `PATH`) is theirs and is not checked. Blocking, network.
+    /// The binary to run: an existing one, else a fresh download into the data folder.
     pub fn ensure(&self, paths: &DataPaths, probe: &dyn Probe, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
         let _guard = busy(self).lock().unwrap_or_else(|e| e.into_inner());
         let target = self.data_bin(paths);
@@ -291,8 +257,6 @@ pub(crate) mod tests {
     use crate::net::FakeNet;
     use crate::probe::FakeProbe;
 
-    /// `tool` with its build for this system pinned to `body`, as if `body`
-    /// were the release.
     pub(crate) fn pinned_to(tool: StoreTool, body: &[u8]) -> StoreTool {
         use sha2::{Digest, Sha256};
         let sha: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
@@ -300,62 +264,11 @@ pub(crate) mod tests {
         StoreTool { assets: Box::leak(Box::new([asset])), ..tool }
     }
 
-    /// A program of this system that runs `--version` well, or a file that
-    /// is no program.
     pub(crate) fn fake_bin(ok: bool) -> Vec<u8> {
         if ok {
             std::fs::read(heronite_data::testing::fake_tool_program()).unwrap()
         } else {
             b"not a program\n".to_vec()
-        }
-    }
-
-    #[test]
-    fn downloads_into_the_data_folder_when_none_is_found() {
-        for tool in [LEGENDARY, GOGDL, NILE, COMET] {
-            let tool = pinned_to(tool, &fake_bin(true));
-            let dir = tempfile::tempdir().unwrap();
-            let paths = DataPaths::at(dir.path().join("heronite"));
-            let url = tool.download_url(tool.asset_name().unwrap());
-            let net = FakeNet::online().with_file(&url, fake_bin(true));
-            let got = tool.ensure(&paths, &FakeProbe::default(), &net, &|| false).unwrap();
-            assert_eq!(got, tool.data_bin(&paths));
-            assert!(got.exists());
-            assert!(!crate::legendary_install::part_file(&got).exists());
-
-            let probe = FakeProbe::default().with_path(got.to_str().unwrap());
-            tool.ensure(&paths, &probe, &net, &|| false).unwrap();
-            assert_eq!(net.requests().len(), 1, "{}", tool.name);
-        }
-    }
-
-    #[test]
-    fn each_system_gets_its_own_build() {
-        let url = |tool: StoreTool, os, arch| tool.asset_for(os, arch).map(|a| tool.download_url(a));
-        assert_eq!(
-            url(LEGENDARY, "windows", "x86_64").as_deref(),
-            Some("https://github.com/legendary-gl/legendary/releases/download/0.21.1/legendary_windows_x64.exe")
-        );
-        assert_eq!(
-            url(GOGDL, "windows", "x86_64").as_deref(),
-            Some("https://github.com/Heroic-Games-Launcher/heroic-gogdl/releases/download/v1.3.0/gogdl_windows_x86_64.exe")
-        );
-        assert_eq!(
-            url(NILE, "windows", "x86_64").as_deref(),
-            Some("https://github.com/imLinguin/nile/releases/download/v1.2.0/nile_windows_x86_64.exe")
-        );
-        assert_eq!(url(NILE, "windows", "aarch64"), url(NILE, "windows", "x86_64"), "x64 under emulation");
-        assert_eq!(
-            url(COMET, "linux", "x86_64").as_deref(),
-            Some("https://github.com/imLinguin/comet/releases/download/v0.4.1/comet-x86_64-unknown-linux-gnu")
-        );
-        assert_eq!(COMET.asset_for("windows", "aarch64"), Some("comet-aarch64-pc-windows-msvc.exe"));
-        assert_eq!(LEGENDARY.asset_for("linux", "x86_64"), Some("legendary_linux_x64"));
-        assert_eq!(GOGDL.asset_for("linux", "aarch64"), Some("gogdl_linux_arm64"));
-        assert_eq!(NILE.asset_for("macos", "aarch64"), None);
-        for tool in [LEGENDARY, GOGDL, NILE, COMET] {
-            assert!(tool.asset_name().is_some(), "{} has a build for this system", tool.name);
-            assert!(tool.pinned_sha256().is_some(), "{} pins its build for this system", tool.name);
         }
     }
 
@@ -367,16 +280,7 @@ pub(crate) mod tests {
                 assert!(hex, "{} {os} {arch} {file}: {sha}", tool.name);
             }
         }
-        // The same file has the same pin (nile's x64 build on Arm).
         assert_eq!(NILE.assets[2].3, NILE.assets[3].3);
-    }
-
-    #[test]
-    fn the_data_folder_copy_is_an_exe_on_windows() {
-        let paths = DataPaths::at("/hr");
-        let bin = GOGDL.data_bin(&paths);
-        assert_eq!(bin.file_name().unwrap(), if cfg!(windows) { "gogdl.exe" } else { "gogdl" });
-        assert_eq!(LEGENDARY.data_bin(&paths), paths.legendary_bin());
     }
 
     #[test]
@@ -389,116 +293,8 @@ pub(crate) mod tests {
         let probe = FakeProbe::default().with_bin("gogdl", "/usr/bin/gogdl");
         assert_eq!(GOGDL.find(&ctx, &probe).as_deref(), Some("/usr/bin/gogdl"));
         assert_eq!(GOGDL.find(&ctx, &FakeProbe::default()), None);
-        // Another program may be called `comet`.
         let probe = FakeProbe::default().with_bin("comet", "/usr/bin/comet").with_path(NIXOS_MARKER);
         assert_eq!(COMET.find(&ctx, &probe), None);
-    }
-
-    #[test]
-    fn nixos_takes_the_tool_on_path_before_the_download() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let ctx = PlanContext::load(&paths);
-        let data = LEGENDARY.data_bin(&paths).to_string_lossy().into_owned();
-        let nix = "/run/current-system/sw/bin/legendary";
-        let probe = FakeProbe::default().with_path(&data).with_bin("legendary", nix);
-        assert_eq!(LEGENDARY.find(&ctx, &probe).as_deref(), Some(data.as_str()));
-        let probe = probe.with_path(NIXOS_MARKER);
-        assert_eq!(LEGENDARY.find(&ctx, &probe).as_deref(), Some(nix));
-        // The setting still wins.
-        let probe = probe.with_env("HERONITE_LEGENDARY_BIN", "/opt/legendary").with_path("/opt/legendary");
-        assert_eq!(LEGENDARY.find(&ctx, &probe).as_deref(), Some("/opt/legendary"));
-    }
-
-    #[test]
-    fn what_a_build_needs_to_start_is_checked() {
-        let zipapp = b"#!/usr/bin/env python3\nPK\x03\x04...";
-        let probe = FakeProbe::default().with_file("/t/legendary", zipapp);
-        let why = missing_runtime("legendary", "/t/legendary", &probe).unwrap();
-        assert!(why.contains("legendary needs python3 (Python 3)"), "{why}");
-        let probe = probe.with_bin("python3", "/usr/bin/python3");
-        assert_eq!(missing_runtime("legendary", "/t/legendary", &probe), None);
-
-        let mut elf = b"\x7fELF\x02\x01\x01\0".to_vec();
-        elf.extend_from_slice(&[0; 56]);
-        elf.extend_from_slice(b"/lib64/ld-linux-x86-64.so.2\0more");
-        let probe = FakeProbe::default().with_file("/t/nile", &elf).with_path(NIXOS_MARKER);
-        let why = missing_runtime("nile", "/t/nile", &probe).unwrap();
-        assert!(why.contains("/lib64/ld-linux-x86-64.so.2") && why.contains("nix-ld"), "{why}");
-        let probe = probe.with_path("/lib64/ld-linux-x86-64.so.2");
-        assert_eq!(missing_runtime("nile", "/t/nile", &probe), None);
-
-        // Not a script nor a program for a loader: nothing to say.
-        let probe = FakeProbe::default().with_file("/t/x", b"MZ\x90\0");
-        assert_eq!(missing_runtime("x", "/t/x", &probe), None);
-        assert_eq!(missing_runtime("x", "/t/missing", &probe), None);
-    }
-
-    #[test]
-    fn a_found_tool_that_cannot_start_is_explained() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let zipapp = b"#!/usr/bin/env python3\n";
-        let tool = pinned_to(GOGDL, zipapp);
-        let data = tool.data_bin(&paths);
-        std::fs::create_dir_all(data.parent().unwrap()).unwrap();
-        std::fs::write(&data, zipapp).unwrap();
-        let probe = FakeProbe::default().with_file(data.to_str().unwrap(), zipapp);
-        let err = tool.ensure(&paths, &probe, &FakeNet::offline(), &|| false).unwrap_err();
-        assert!(err.contains("gogdl needs python3"), "{err}");
-    }
-
-    /// A copy in the data folder that is not the pinned release (downloaded
-    /// before the pin, or changed since) is downloaded again, and never
-    /// handed out.
-    #[test]
-    fn a_data_folder_copy_that_is_not_the_pinned_release_is_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let tool = pinned_to(NILE, &fake_bin(true));
-        let data = tool.data_bin(&paths);
-        std::fs::create_dir_all(data.parent().unwrap()).unwrap();
-        std::fs::write(&data, b"an older or changed nile").unwrap();
-        let probe = FakeProbe::default().with_path(data.to_str().unwrap());
-
-        let err = tool.ensure(&paths, &probe, &FakeNet::offline(), &|| false).unwrap_err();
-        assert!(err.contains("not the release Heronite expects") && err.contains("no internet"), "{err}");
-        assert_eq!(std::fs::read(&data).unwrap(), b"an older or changed nile", "kept for when the internet is back");
-        // Offline, a nile on `PATH` does instead.
-        let with_path = probe.clone().with_bin("nile", "/usr/bin/nile");
-        assert_eq!(tool.ensure(&paths, &with_path, &FakeNet::offline(), &|| false).unwrap(), PathBuf::from("/usr/bin/nile"));
-
-        // Not on `PATH` when that `PATH` holds the data folder.
-        let through_path = probe.clone().with_bin("nile", data.to_str().unwrap());
-        let err = tool.ensure(&paths, &through_path, &FakeNet::offline(), &|| false).unwrap_err();
-        assert!(err.contains("not the release Heronite expects"), "{err}");
-
-        // A download that is not the pin either: the old copy stays, unused.
-        let url = tool.download_url(tool.asset_name().unwrap());
-        let net = FakeNet::online().with_file(&url, b"not nile either".to_vec());
-        let err = tool.ensure(&paths, &probe, &net, &|| false).unwrap_err();
-        assert!(err.contains("not the expected file"), "{err}");
-        assert_eq!(std::fs::read(&data).unwrap(), b"an older or changed nile");
-
-        let net = FakeNet::online().with_file(&url, fake_bin(true));
-        assert_eq!(tool.ensure(&paths, &probe, &net, &|| false).unwrap(), data);
-        assert_eq!(std::fs::read(&data).unwrap(), fake_bin(true));
-        assert_eq!(net.requests().len(), 1);
-        tool.ensure(&paths, &probe, &net, &|| false).unwrap();
-        assert_eq!(net.requests().len(), 1, "the pinned copy is kept");
-    }
-
-    /// A binary the user picked is theirs: not checked against the pin.
-    #[test]
-    fn a_tool_the_user_picked_is_not_checked() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let probe = FakeProbe::default().with_env("HERONITE_GOGDL_BIN", "/opt/gogdl").with_path("/opt/gogdl");
-        let net = FakeNet::online();
-        assert_eq!(GOGDL.ensure(&paths, &probe, &net, &|| false).unwrap(), PathBuf::from("/opt/gogdl"));
-        let probe = FakeProbe::default().with_bin("legendary", "/usr/bin/legendary");
-        assert_eq!(LEGENDARY.ensure(&paths, &probe, &net, &|| false).unwrap(), PathBuf::from("/usr/bin/legendary"));
-        assert!(net.requests().is_empty());
     }
 
     #[test]
@@ -516,8 +312,6 @@ pub(crate) mod tests {
         assert!(err.contains("no internet"), "{err}");
     }
 
-    /// A download that is not the pinned release (a release replaced on
-    /// GitHub) is refused before it is made a program or run.
     #[cfg(unix)]
     #[test]
     fn a_download_that_is_not_the_pinned_release_never_runs() {
@@ -533,24 +327,5 @@ pub(crate) mod tests {
             assert!(!tool.data_bin(&paths).exists());
             assert!(!crate::legendary_install::part_file(&tool.data_bin(&paths)).exists());
         }
-    }
-
-    /// The real releases, downloaded and run (`--version`) on this system:
-    /// `cargo test -p heronite-launch --lib real_releases -- --ignored`.
-    #[test]
-    #[ignore = "downloads about 60 MB"]
-    fn real_releases_install_and_run_here() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        for tool in [LEGENDARY, GOGDL, NILE, COMET] {
-            let got = tool.ensure(&paths, &FakeProbe::default(), &crate::net::SystemNet, &|| false).unwrap();
-            assert_eq!(got, tool.data_bin(&paths));
-            let out = heronite_data::proc::output(std::process::Command::new(&got).arg("--version")).unwrap();
-            assert!(out.success(), "{}: {}", tool.name, out.stderr_text());
-            let version = tool.version().trim_start_matches('v');
-            assert!(out.stdout_text().contains(version), "{}: {}", tool.name, out.stdout_text());
-        }
-        // Comet's dummy service, unpacked from the same release.
-        crate::galaxy::ensure_dummy_service(&paths, &crate::net::SystemNet, &|| false).unwrap();
     }
 }

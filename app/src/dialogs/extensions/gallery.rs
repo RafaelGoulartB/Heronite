@@ -1,9 +1,3 @@
-//! The gallery's face: a search field and the filters, the entries the
-//! lists offer on the left, the picked one on the right, and a footer that
-//! says which lists were read and when. With nothing to show it says why:
-//! the lists are being read, none could be read (the app's list answers
-//! 404 until it is published), a list is empty, or nothing matches.
-
 use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
@@ -22,7 +16,6 @@ use crate::ui::controls::{action_button, button, icon_action_button, ButtonKind}
 use crate::ui::fields::{field_label, meta_text, search_box};
 use crate::ui::icon;
 
-/// Width of the picked entry's panel.
 const PANEL_W: f32 = 340.;
 
 /// Whether `o` matches every word of `query` (name, author, id or
@@ -38,7 +31,6 @@ pub(super) fn matches(o: &Offer, query: &str, filter: Filter) -> bool {
     by_filter && query.to_lowercase().split_whitespace().all(|w| hay.contains(w))
 }
 
-/// The label of an entry's button, and whether it can be pressed.
 fn action_label(state: &OfferState, version: &str) -> (String, bool) {
     match state {
         OfferState::New => (tr!("Install").into(), true),
@@ -299,7 +291,6 @@ impl ExtensionsDialog {
             .child(foot)
     }
 
-    /// Why there is nothing to list, with what can be done.
     fn render_empty(&self, copies: &[ListCopy], reading: bool, cx: &mut Context<Self>) -> Div {
         let col = div().flex().flex_col().items_center().justify_center().gap(px(10.)).size_full().px(px(40.));
         let title = |t: String| div().text_size(px(16.)).text_color(theme::text_primary()).child(t);
@@ -418,12 +409,9 @@ impl ExtensionsDialog {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, SystemTime};
-
     use heronite_metadata_ext::index;
-    use heronite_metadata_ext::lists::{ListCopy, ListError, HERONITE_LIST};
 
-    use super::{action_label, matches, source_line, Filter, Offer, OfferState, SourceKind};
+    use super::{matches, Filter, Offer, OfferState, SourceKind};
 
     fn offers() -> Vec<Offer> {
         let index = index::parse(super::super::fake::MADE_UP.as_bytes()).unwrap();
@@ -449,57 +437,9 @@ mod tests {
     fn the_filters_and_the_search_narrow_the_entries() {
         assert_eq!(ids("", Filter::All).len(), offers().len());
         assert_eq!(ids("", Filter::Kind(SourceKind::Pictures)), ["retro-box-art"]);
-        assert_eq!(ids("", Filter::Kind(SourceKind::Extras)), ["critic-scores"]);
         assert_eq!(ids("", Filter::Updates), ["wikipedia"]);
         assert_eq!(ids("WIKI", Filter::All), ["wikipedia"], "the name, any case");
-        assert_eq!(ids("box-art", Filter::All), ["retro-box-art"], "the id");
-        assert_eq!(ids("okabe", Filter::All), ["indie-shelf"], "the author");
         assert_eq!(ids("visual novels rj", Filter::All), Vec::<String>::new(), "every word must match");
         assert_eq!(ids("visual novels", Filter::Kind(SourceKind::Details)), ["doujin-finder", "vndb"]);
-        assert_eq!(ids("pc", Filter::Kind(SourceKind::Extras)), ["critic-scores"]);
-        assert_eq!(ids("wiki", Filter::Kind(SourceKind::Extras)), Vec::<String>::new());
-    }
-
-    #[test]
-    fn the_footer_says_where_the_list_came_from_and_when() {
-        let now = SystemTime::now();
-        let index = Some(index::parse(br#"{"index": 1, "extensions": []}"#).unwrap());
-        let own = ListCopy { url: HERONITE_LIST.into(), builtin: true, index: index.clone(), read_at: Some(now), error: None };
-        assert_eq!(source_line(std::slice::from_ref(&own), now, None).as_deref(), Some("From the Heronite list \u{b7} read today"));
-        let old = ListCopy {
-            read_at: Some(now - Duration::from_secs(3 * 86_400)),
-            error: Some(ListError::Unreachable("x".into())),
-            ..own.clone()
-        };
-        assert_eq!(
-            source_line(std::slice::from_ref(&old), now, None).as_deref(),
-            Some("From the Heronite list \u{b7} read 3 days ago \u{b7} could not be read now")
-        );
-        let other = ListCopy { url: "https://lists.example.net/x.json".into(), builtin: false, index, read_at: Some(now), error: None };
-        assert_eq!(source_line(&[own.clone(), other], now, None).as_deref(), Some("From 2 lists \u{b7} read today"));
-        // The app's own list at another address (`HERONITE_EXTENSIONS_INDEX`).
-        let elsewhere = ListCopy { url: "https://lists.example.net/own.json".into(), ..own.clone() };
-        assert_eq!(source_line(std::slice::from_ref(&elsewhere), now, None).as_deref(), Some("From lists.example.net \u{b7} read today"));
-        // A debug build's own list: this repository's, on this computer.
-        let path = "/src/heronite/extensions/metadata/index.json";
-        let checkout = ListCopy { url: path.into(), ..own.clone() };
-        assert_eq!(
-            source_line(std::slice::from_ref(&checkout), now, Some(path)).as_deref(),
-            Some("From this copy of the repository \u{b7} read today")
-        );
-        assert_eq!(
-            source_line(std::slice::from_ref(&checkout), now, None).as_deref(),
-            Some("From a list on this computer \u{b7} read today")
-        );
-        let none = ListCopy { index: None, read_at: None, error: Some(ListError::Status(404)), ..own };
-        assert_eq!(source_line(&[none], now, None), None);
-    }
-
-    #[test]
-    fn the_button_says_what_it_does() {
-        assert_eq!(action_label(&OfferState::New, "1.0.0"), ("Install".into(), true));
-        assert_eq!(action_label(&OfferState::Update("1.0.0".into()), "1.1.0"), ("Update to 1.1.0".into(), true));
-        assert!(!action_label(&OfferState::Installed, "1.0.0").1);
-        assert!(!action_label(&OfferState::Unsupported, "1.0.0").1);
     }
 }

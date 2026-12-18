@@ -1,6 +1,3 @@
-//! The covers of a picture: the shape, size, corners and focus of the theme's
-//! tiles, with what each layout of the console draws on them.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{Badges, FocusStyle, TileShape, TileTitles};
@@ -10,40 +7,26 @@ use super::{round_sides, Pic};
 use crate::icons::Icon;
 use crate::theme;
 
-/// Height of the store strip above the art and of the name bar under it,
-/// canvas units (the console's 22 and 28 design px, half).
 const HEADER_H: f32 = 10.;
 const BAR_H: f32 = 12.;
-/// The favourite heart's colour.
 const HEART: u32 = 0xf5cd5b;
 
-/// What a layout's covers draw besides the art: the shared tile of the
-/// console (Shelves, Cinema, Grid, Xbox) draws all of it, the Carousel and
-/// Spotlight have their own covers with fewer extras.
 #[derive(Clone, Copy)]
 pub(super) struct Dress {
-    /// The name under the cover or in a bar (`tiles.titles`).
     pub titles: bool,
-    /// The store strip above the cover (`tiles.header`).
     pub header: bool,
-    /// "Playing" (`tiles.badges`).
     pub badges: bool,
-    /// The favourite heart, when the badges are all of them.
     pub hearts: bool,
-    /// Uninstalled games in greys (`tiles.grey_uninstalled`).
     pub grey: bool,
 }
 
 impl Dress {
     pub const SHARED: Dress = Dress { titles: true, header: true, badges: true, hearts: true, grey: true };
-    /// Carousel: greys only.
     pub const GREY: Dress = Dress { titles: false, header: false, badges: false, hearts: false, grey: true };
-    /// Spotlight: greys and "Playing".
     pub const SPOT: Dress = Dress { titles: false, header: false, badges: true, hearts: false, grey: true };
     pub const PLAIN: Dress = Dress { titles: false, header: false, badges: false, hearts: false, grey: false };
 }
 
-/// Store names the strips show, by game.
 const STORES: [&str; 4] = ["STEAM", "EPIC GAMES", "GOG", "STEAM"];
 
 impl Pic<'_, '_> {

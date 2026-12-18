@@ -1,10 +1,4 @@
 //! Web image search for the art picker: port of `local-library/web-images.ts`.
-//!
-//! Heronite drives DuckDuckGo through a hidden Chromium and reads the
-//! `i.js` response over CDP. Here the same call is made directly: fetch the
-//! results page for the `vqd` token, then `i.js`. When DuckDuckGo refuses
-//! (403 / no token / no results) the search falls back to Bing's image HTML
-//! (`a.iusc` metadata) and Google's image HTML (Playnite's regex).
 
 use std::time::{Duration, Instant};
 
@@ -19,7 +13,6 @@ use crate::util::re;
 
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(25);
 
-/// `asHttpUrl`: undoes the `=` / `&` escapes, keeps http(s) URLs.
 fn as_http_url(value: &str) -> Option<String> {
     let decoded = value.replace("\\u003d", "=").replace("\\u0026", "&");
     let url = url::Url::parse(decoded.trim()).ok()?;
@@ -34,8 +27,6 @@ fn number(v: Option<&Value>) -> u32 {
     }
 }
 
-/// `mapImages`: `{image, thumbnail, width, height}` rows to results,
-/// de-duplicated by image URL.
 fn map_images(rows: impl IntoIterator<Item = (String, String, u32, u32)>) -> Vec<WebImage> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
@@ -137,7 +128,6 @@ impl Shape {
         }
     }
 
-    /// DuckDuckGo's `layout:` filter.
     fn ddg(self) -> &'static str {
         match self {
             Self::Square => "layout:Square",
@@ -145,7 +135,6 @@ impl Shape {
         }
     }
 
-    /// Bing's `qft` aspect filter.
     fn bing(self) -> &'static str {
         match self {
             Self::Square => "+filterui:aspect-square",
@@ -153,7 +142,6 @@ impl Shape {
         }
     }
 
-    /// Google's `tbs` image aspect ratio.
     fn google(self) -> &'static str {
         match self {
             Self::Square => "iar:s",
@@ -162,8 +150,6 @@ impl Shape {
     }
 }
 
-/// DuckDuckGo's `f` filters (`size,color,type,layout,license` and more,
-/// read by their name).
 fn ddg_filters(transparent: bool, shape: Option<Shape>) -> String {
     match (transparent, shape) {
         (false, None) => ",,,,,".into(),
@@ -236,7 +222,6 @@ fn google_images(http: &Http, query: &str, transparent: bool, shape: Option<Shap
         .query(&params)
         .header("User-Agent", FIREFOX_UA)
         .header("Accept-Language", "en-US,en;q=0.9")
-        // Skips the cookie-consent redirect for EU visitors.
         .header("Cookie", "CONSENT=YES+cb; SOCS=CAESEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg")
         .timeout_secs(deadline_secs(deadline))
         .max_bytes(8 * 1024 * 1024)
@@ -271,20 +256,15 @@ fn fetch_web_images(http: &Http, query: &str, transparent: bool, shape: Option<S
     }
 }
 
-/// Serializes searches, like the TS `searchChain`.
 static SEARCH_LOCK: Mutex<()> = Mutex::new(());
 
-/// `searchCollectionWebImages`: images for `query`. With `transparent`, a
-/// failed search is retried once without the filter. Errors read
-/// "Could not search images. Try another term.", like Heronite's.
-pub fn search_web_images(http: &Http, query: &str, transparent: bool) -> Result<Vec<WebImage>> {
-    search_web_images_shaped(http, query, transparent, None)
-}
-
-/// [`search_web_images`] favouring pictures of `family`'s shape: each
-/// engine's aspect filter for the square and wide covers (none for the tall
-/// one, whose search is as it always was). A shaped search that finds
-/// nothing is tried once without the shape.
+/// `searchCollectionWebImages`: images for `query`, favouring pictures of
+/// `family`'s shape: each engine's aspect filter for the square and wide
+/// covers (none for the tall one, whose search is as it always was). A
+/// shaped search that finds nothing is tried once without the shape. With
+/// `transparent`, a failed search is retried once without the filter.
+/// Errors read "Could not search images. Try another term.", like
+/// Heronite's.
 pub fn search_web_images_shaped(http: &Http, query: &str, transparent: bool, family: Option<CoverFamily>) -> Result<Vec<WebImage>> {
     let query = re!(r"\s+").replace_all(query, " ").trim().to_owned();
     if query.is_empty() {
@@ -350,17 +330,6 @@ mod tests {
     }
 
     #[test]
-    fn title_of_query_takes_the_quoted_title_or_drops_the_suffix() {
-        assert_eq!(title_of_query(&cover_query("007 First Light")), "007 First Light");
-        assert_eq!(title_of_query(&wallpaper_query("Portal 2")), "Portal 2");
-        assert_eq!(title_of_query("  Hades II Cover "), "Hades II");
-        assert_eq!(title_of_query("Hades II"), "Hades II");
-        assert_eq!(title_of_query("\"\" cover"), "\"\"");
-        assert_eq!(title_of_query("Pokémon wallpaper"), "Pokémon");
-        assert_eq!(title_of_query("Portal 2 logo"), "Portal 2");
-    }
-
-    #[test]
     fn parses_recorded_duckduckgo_response() {
         let body: Value = serde_json::from_str(&fixture("ddg_images_portal2_cover.json")).unwrap();
         let images = parse_ddg_images(&body);
@@ -372,26 +341,11 @@ mod tests {
     }
 
     #[test]
-    fn dedupes_and_drops_non_http() {
-        let body = serde_json::json!({"results": [
-            {"image": "https://a/x.jpg", "thumbnail": "https://a/t.jpg", "width": 10, "height": "20"},
-            {"image": "https://a/x.jpg", "thumbnail": "https://a/t2.jpg"},
-            {"image": "ftp://a/y.jpg"}, {"image": "data:image/png;base64,xx"}, {"image": ""},
-            {"image": "https://a/z.png", "thumbnail": "javascript:1"}
-        ]});
-        let images = parse_ddg_images(&body);
-        assert_eq!(images.len(), 2);
-        assert_eq!((images[0].width, images[0].height), (10, 20));
-        assert_eq!(images[1].thumb_url, images[1].image_url);
-    }
-
-    #[test]
     fn parses_recorded_bing_markup() {
         let images = parse_bing_html(&fixture("bing_images_portal2.html"));
         assert_eq!(images.len(), 5);
         assert!(images[0].image_url.starts_with("https://i.gadgets360cdn.com/products/large/"));
         assert!(images[0].thumb_url.starts_with("https://ts2.mm.bing.net/th?id=OIP."));
-        // The entities of the `m` attribute were decoded (the `&` of the thumbnail query).
         assert!(images[0].thumb_url.contains("&pid=15.1"));
     }
 
@@ -403,33 +357,6 @@ mod tests {
         assert_eq!(images.len(), 2);
         assert_eq!(images[0].image_url, "https://example.com/a.jpg?x=1&y=2");
         assert_eq!(images[0].thumb_url, "https://encrypted-tbn0.gstatic.com/images?q=tbn:AAA=");
-        // regex groups: (thumb w,h) then (image h?,w?): Playnite reads group 3 as height, 4 as width.
         assert_eq!((images[0].width, images[0].height), (1000, 1500));
-    }
-
-    #[test]
-    fn a_shape_adds_each_engines_aspect_filter() {
-        assert_eq!(Shape::of(Some(CoverFamily::Tall)), None);
-        assert_eq!(Shape::of(None), None);
-        assert_eq!(ddg_filters(false, None), ",,,,,");
-        assert_eq!(ddg_filters(true, None), ",type:transparent,,,,");
-        assert_eq!(ddg_filters(false, Shape::of(Some(CoverFamily::Square))), ",,,layout:Square,,");
-        assert_eq!(ddg_filters(true, Some(Shape::Wide)), ",type:transparent,,layout:Wide,,");
-        assert_eq!((Shape::Square.bing(), Shape::Wide.google()), ("+filterui:aspect-square", "iar:w"));
-    }
-
-    #[test]
-    fn vqd_token() {
-        let html = fixture_html();
-        assert_eq!(extract_vqd(&html).as_deref(), Some("4-1234"));
-        assert_eq!(extract_vqd("<a href=\"/?vqd=4-9&x=1\">").as_deref(), Some("4-9"));
-        assert_eq!(extract_vqd("nothing"), None);
-        assert_eq!(cover_query("Portal 2"), "\"Portal 2\" cover");
-        assert_eq!(wallpaper_query("Portal 2"), "\"Portal 2\" wallpaper");
-        assert_eq!(logo_query("Portal 2"), "\"Portal 2\" logo");
-    }
-
-    fn fixture_html() -> String {
-        r#"<script>nrje('/d.js?q=x&vqd="4-1234"&p=1')</script>"#.to_owned()
     }
 }

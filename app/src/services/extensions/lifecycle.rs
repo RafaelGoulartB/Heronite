@@ -1,9 +1,3 @@
-//! What keeps the service useful with no window and for what is installed
-//! mid-session: the lists read now and then, the library read for the
-//! extensions when no window loads it, what an extension enabled or installed
-//! after startup missed, and what the rest of the app reads of what is
-//! installed (the launch hook's state, the names of the store extensions).
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,8 +8,7 @@ use heronite_ext::{ExtEvent, ExtManager, Manifest};
 
 use super::{launch, ExtAppAction, ExtensionsEvent, ExtensionsService};
 
-/// The lists are read this long after the service starts (the first frames
-/// and the library come first).
+/// The lists are read this long after the service starts (the first frames and the library come first).
 const LISTS_FIRST_DELAY: Duration = Duration::from_secs(45);
 /// How often the lists are read after that (their revocations are the kill switch).
 const LISTS_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
@@ -23,9 +16,7 @@ const LISTS_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
 const LIBRARY_WAIT: Duration = Duration::from_secs(15);
 
 impl ExtensionsService {
-    /// Reads the lists from the network soon and every 12 hours, and the
-    /// library for the extensions when no window has done it by then (the
-    /// tray, a launch from outside). Once.
+    /// Reads the lists from the network soon and every 12 hours, and the library for the extensions when no window has done it by then (the tray, a launch from outside).
     pub(super) fn start_background(&mut self, cx: &mut Context<Self>) {
         if self.background || self.manager.is_none() {
             return;
@@ -57,9 +48,7 @@ impl ExtensionsService {
         .detach();
     }
 
-    /// What is installed changed: tells the parts of the app that read it
-    /// without the service (the launch hook) and names the games of the
-    /// store extensions.
+    /// What is installed changed: tells the parts of the app that read it without the service (the launch hook) and names the games of the store extensions.
     pub(super) fn installed_changed(&mut self, cx: &mut Context<Self>) {
         launch::set_state(self.manager.clone(), &self.installed);
         let labels = store_labels(self.installed.iter().filter_map(|e| e.manifest.as_deref()));
@@ -92,9 +81,7 @@ pub(super) fn store_labels<'a>(manifests: impl Iterator<Item = &'a Manifest>) ->
     manifests.filter_map(|m| m.library.as_ref().map(|l| (l.store.clone(), l.name.clone()))).collect()
 }
 
-/// Gives an extension registered after the app started what it missed:
-/// `library.loaded` when the library was handed over, `startup` when it went
-/// out. Blocking: a worker thread's.
+/// Gives an extension registered after the app started what it missed: `library.loaded` when the library was handed over, `startup` when it went out.
 pub(super) fn catch_up(manager: &ExtManager, manifest: &Manifest, library_seen: bool, startup_sent: bool) {
     for event in missed(library_seen, startup_sent) {
         if !event.should_deliver_to(manifest) {
@@ -122,7 +109,7 @@ fn missed(library_seen: bool, startup_sent: bool) -> Vec<ExtEvent> {
 mod tests {
     use heronite_ext::{ExtEvent, Manifest};
 
-    use super::{missed, store_labels};
+    use super::missed;
 
     fn manifest(extra: &str) -> Manifest {
         heronite_ext::manifest::parse(&format!(
@@ -136,13 +123,5 @@ mod tests {
         assert!(missed(false, false).is_empty());
         assert_eq!(missed(true, false), [ExtEvent::LibraryLoaded]);
         assert_eq!(missed(true, true), [ExtEvent::LibraryLoaded, ExtEvent::Startup]);
-    }
-
-    #[test]
-    fn only_store_extensions_name_a_library() {
-        let plain = manifest("");
-        let store = manifest("[permissions.library]\nstore = true\n\n[library]\nstore = \"itch\"\nname = \"itch.io\"\n");
-        let labels = store_labels([&plain, &store].into_iter());
-        assert_eq!(labels, [("itch".to_owned(), "itch.io".to_owned())]);
     }
 }

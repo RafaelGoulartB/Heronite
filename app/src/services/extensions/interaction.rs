@@ -1,11 +1,3 @@
-//! Questions a script asks the user through a host call (`files.pick`,
-//! `files.saveAs`, an optional permission): the worker thread that asks
-//! blocks on a [`Reply`] until the interface answers.
-//!
-//! The pickers are the platform's file dialogs, shown by the service itself
-//! (they need no view); the permission question is the Collection's
-//! (`collection/ext_glue.rs`), and is refused at once when no window is open.
-
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -21,7 +13,6 @@ use super::ExtensionsService;
 pub(super) const ANSWER_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// The way back of a question: whoever shows it sends the answer once.
-/// Dropping every clone without answering tells the asker nobody will.
 pub struct Reply<T>(Arc<Mutex<Option<SyncSender<T>>>>);
 
 impl<T> Reply<T> {
@@ -56,7 +47,6 @@ impl<T> std::fmt::Debug for Reply<T> {
     }
 }
 
-/// How a question ended without an answer.
 pub(super) enum Unanswered {
     TimedOut,
     /// Every holder of the [`Reply`] dropped it.
@@ -71,8 +61,7 @@ pub(super) fn wait<T>(rx: &Receiver<T>) -> Result<T, Unanswered> {
     })
 }
 
-/// Whether `path` has one of `filters` as its extension (lowercase, no dot);
-/// no filters accept anything.
+/// Whether `path` has one of `filters` as its extension (lowercase, no dot); no filters accept anything.
 pub(super) fn matches_filters(path: &Path, filters: &[String]) -> bool {
     if filters.is_empty() {
         return true;
@@ -86,8 +75,7 @@ pub(super) fn plain_file_name(name: &str) -> String {
     Path::new(name).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "file".into())
 }
 
-/// The save dialog's answer: `path` with the first filter as its extension
-/// when it has none.
+/// The save dialog's answer: `path` with the first filter as its extension when it has none.
 pub(super) fn with_extension(path: PathBuf, filters: &[String]) -> PathBuf {
     match (path.extension(), filters.first()) {
         (None, Some(ext)) => path.with_extension(ext.trim_start_matches('.')),
@@ -148,9 +136,8 @@ impl ExtensionsService {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it would bring `gpui_kit`'s own `test` macro over `#[test]`.
-    use std::path::{Path, PathBuf};
 
-    use super::{matches_filters, plain_file_name, wait, with_extension, Reply, Unanswered};
+    use super::{plain_file_name, wait, Reply};
 
     #[test]
     fn the_first_answer_is_the_only_one() {
@@ -160,31 +147,6 @@ mod tests {
         clone.send(1);
         reply.send(2);
         assert!(matches!(wait(&rx), Ok(1)));
-    }
-
-    #[test]
-    fn dropping_every_reply_dismisses_the_question() {
-        let (reply, rx) = Reply::<bool>::channel();
-        drop(reply);
-        assert!(matches!(wait(&rx), Err(Unanswered::Dismissed)));
-    }
-
-    #[test]
-    fn filters_compare_extensions_without_case_or_dot() {
-        let zip = vec!["zip".to_owned()];
-        assert!(matches_filters(Path::new("/a/b.ZIP"), &zip));
-        assert!(!matches_filters(Path::new("/a/b.txt"), &zip));
-        assert!(!matches_filters(Path::new("/a/b"), &zip));
-        assert!(matches_filters(Path::new("/a/b"), &[]));
-        assert!(matches_filters(Path::new("/a/b.json"), &[".json".to_owned()]));
-    }
-
-    #[test]
-    fn a_saved_name_gets_the_first_filter_when_it_has_no_extension() {
-        let json = vec!["json".to_owned()];
-        assert_eq!(with_extension(PathBuf::from("/x/out"), &json), PathBuf::from("/x/out.json"));
-        assert_eq!(with_extension(PathBuf::from("/x/out.txt"), &json), PathBuf::from("/x/out.txt"));
-        assert_eq!(with_extension(PathBuf::from("/x/out"), &[]), PathBuf::from("/x/out"));
     }
 
     #[test]

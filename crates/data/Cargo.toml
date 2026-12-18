@@ -9,21 +9,23 @@ serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 log.workspace = true
-dirs = "6"
+dirs.workspace = true
 heronite-i18n = { path = "../i18n" }
 heronite-platform = { path = "../platform" }
-libc = "0.2"
-parking_lot = "0.12"
-chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
-indexmap = { version = "2", features = ["serde"] }
+parking_lot.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+indexmap = { workspace = true, features = ["serde"] }
 rusty-leveldb = "4"
-tempfile = "3"
+tempfile.workspace = true
 icu_collator = "2"
 unicode-normalization = "0.1"
-base64 = "0.22"
-getrandom = "0.3"
+base64.workspace = true
+getrandom.workspace = true
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-sha2 = "0.10"
+sha2.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [features]
 # Helpers for other crates' tests (`testing`): their `[dev-dependencies]` turn it on.

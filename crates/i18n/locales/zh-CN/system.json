@@ -185,7 +185,7 @@
   "Restart": "重启",
   "Shut down": "关机",
   "Quit Heronite": "退出 Heronite",
-  "Power": "电源",
+  "Power & exit": "电源与退出",
   "Restart the computer?": "重启电脑？",
   "Shut down the computer?": "关闭电脑？",
   "session|Log out": "注销",
@@ -251,7 +251,7 @@
   "Start them here, without {launcher}": "在此启动它们，无需 {launcher}",
   "Turned off, {launcher} starts them, as it does now.": "关闭后，{launcher} 会像现在一样启动它们。",
   "Bring in the games that are not installed": "导入未安装的游戏",
-  "They show as not installed, with their covers, play time and rating.": "它们会显示为未安装，并带有封面、游玩时长和评分。",
+  "They show as not installed, with their details, covers, status, play time and rating.": "它们会显示为未安装，并带有详情、封面、状态、游玩时长和评分。",
   "Bring in its Steam, Epic, GOG and other store games": "导入其 Steam、Epic、GOG 及其他商店的游戏",
   "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "由其商店的应用启动；只有别无他法时才由 {launcher} 启动。你在此也通过其商店拥有的游戏会显示两次。"
 }

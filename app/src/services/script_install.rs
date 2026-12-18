@@ -1,11 +1,3 @@
-//! The install of a game from an install script (`heronite_installer`),
-//! owned here so it keeps going when its dialog closes. One at a time: the
-//! worker thread runs the script, the dialog shows its stages, log and
-//! questions, and the Collection hears when it ends ([`ScriptInstallEvent`]).
-//!
-//! The worker talks back through a channel drained by a pump on the UI
-//! thread; a question blocks the worker until [`ScriptInstall::answer`].
-
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -78,7 +70,6 @@ impl EventEmitter<ScriptInstallEvent> for ScriptInstall {}
 struct ScriptInstallGlobal(Entity<ScriptInstall>);
 impl Global for ScriptInstallGlobal {}
 
-/// The service (created on first use).
 pub fn get(cx: &mut App) -> Entity<ScriptInstall> {
     if let Some(g) = cx.try_global::<ScriptInstallGlobal>() {
         return g.0.clone();
@@ -88,13 +79,11 @@ pub fn get(cx: &mut App) -> Entity<ScriptInstall> {
     entity
 }
 
-/// The service if something already created it.
 pub fn started(cx: &App) -> Option<Entity<ScriptInstall>> {
     cx.try_global::<ScriptInstallGlobal>().map(|g| g.0.clone())
 }
 
-/// The title of the game being installed, while one is (the quit question
-/// mentions it).
+/// The title of the game being installed, while one is (the quit question mentions it).
 pub fn running_title(cx: &App) -> Option<String> {
     let s = started(cx)?;
     let run = s.read(cx).run.as_ref().filter(|r| r.running())?;
@@ -266,8 +255,7 @@ impl ScriptInstall {
         }
     }
 
-    /// Runs a failed install again from the step that failed, with the
-    /// answers given before.
+    /// Runs a failed install again from the step that failed, with the answers given before.
     pub fn retry(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(run) = self.run.as_ref() else { return Ok(()) };
         let Status::Failed(f) = &run.status else { return Ok(()) };
@@ -278,7 +266,6 @@ impl ScriptInstall {
         self.start(job, cx)
     }
 
-    /// Forgets a finished run.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         if self.run.as_ref().is_some_and(|r| !r.running()) {
             self.run = None;
@@ -286,8 +273,7 @@ impl ScriptInstall {
         }
     }
 
-    /// After a failure: deletes the folder the install created, then
-    /// forgets the run.
+    /// After a failure: deletes the folder the install created, then forgets the run.
     pub fn remove_files(&mut self, cx: &mut Context<Self>) {
         let Some(run) = self.run.as_mut() else { return };
         if !matches!(&run.status, Status::Failed(f) if f.created_dir) || run.removing {
@@ -316,8 +302,7 @@ impl ScriptInstall {
     }
 }
 
-/// Cover and background for a new game by its title: `(art_cover,
-/// art_square)`, `None` when nothing was found.
+/// Cover and background for a new game by its title: `(art_cover, art_square)`, `None` when nothing was found.
 fn find_art(
     service: &heronite_metadata::service::MetadataService,
     paths: &heronite_data::DataPaths,

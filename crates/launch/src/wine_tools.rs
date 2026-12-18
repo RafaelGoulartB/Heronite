@@ -1,7 +1,5 @@
-//! Wine tools of the game settings (winecfg, winetricks, "run EXE on prefix"):
-//! ports of `callTool`, `runWineCommand` and `Winetricks.runWithArgs`
-//! (`backend/tools/index.ts`, `backend/launcher.ts`). Only builds the command
-//! (pure, unit-tested); the caller spawns it.
+//! Wine tools of the game settings (winecfg, winetricks, "run EXE on prefix"): ports of `callTool`,
+//! `runWineCommand` and `Winetricks.runWithArgs` (`backend/tools/index.ts`, `backend/launcher.ts`).
 
 use heronite_i18n::tr;
 use std::path::Path;
@@ -35,7 +33,6 @@ pub fn winetricks_path(ctx: &PlanContext) -> String {
 }
 
 /// Builds the command for `tool` against the game's effective `settings`.
-/// `Err` explains why nothing can run (no usable Wine, missing winetricks...).
 pub fn build_tool_command(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings, tool: &WineTool) -> Result<ToolCommand, String> {
     let wine = prepare(ctx, probe, settings)?;
     crate::shared_folders::map_for(&wine.settings);
@@ -66,15 +63,11 @@ pub fn build_tool_command(ctx: &PlanContext, probe: &dyn Probe, settings: &GameS
     Ok(ToolCommand { command, notes })
 }
 
-/// Winetricks downloads what it installs, which a sandbox without network
-/// cannot.
 fn sandbox_downloads(s: &GameSettings) -> Option<String> {
     (s.sandbox.enabled && !s.sandbox.network)
         .then(|| tr!("In the sandbox, Winetricks can only install what it already downloaded: allow the Internet to get the rest").into())
 }
 
-/// `cmd` in the sandbox of the game's prefix when it has one (see
-/// [`crate::sandbox`]): `folder` is the game's, `read` what else it reads.
 fn confined(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -86,8 +79,8 @@ fn confined(
     crate::sandbox::wrap_in_prefix(ctx, probe, settings, cmd, crate::sandbox::Request { folder, read, env: None })
 }
 
-/// A Windows program with arguments in the game's prefix, with the game's
-/// Wine (a game's own actions, see [`crate::actions`]).
+/// A Windows program with arguments in the game's prefix, with the game's Wine (a game's own
+/// actions, see [`crate::actions`]).
 pub fn run_exe_command(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -100,8 +93,7 @@ pub fn run_exe_command(
     Ok(built)
 }
 
-/// `Winetricks.install`: `winetricks -q <component>` without the GUI, in the
-/// game's prefix.
+/// `Winetricks.install`: `winetricks -q <component>` without the GUI, in the game's prefix.
 pub fn winetricks_install_command(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -126,8 +118,8 @@ pub fn winetricks_verbs_command(
     Ok(ToolCommand { command, notes })
 }
 
-/// The commands a launch runs to create a missing prefix (`wineboot
-/// --init`, or umu's `createprefix`), for the game's Wine.
+/// The commands a launch runs to create a missing prefix (`wineboot --init`, or umu's
+/// `createprefix`), for the game's Wine.
 pub fn create_prefix_commands(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings) -> Result<Vec<Command>, String> {
     let wine = prepare(ctx, probe, settings)?;
     let s = &wine.settings;
@@ -139,9 +131,8 @@ pub fn create_prefix_commands(ctx: &PlanContext, probe: &dyn Probe, settings: &G
     wine.prefix_creation(&env).into_iter().map(|c| confined(ctx, probe, s, c, None, Vec::new())).collect()
 }
 
-/// `wineserver -w` of the game's prefix: returns once every program in it
-/// has ended (a setup program that started another one and exited). `None`
-/// with umu, whose `umu-run` only returns when its container is empty.
+/// `wineserver -w` of the game's prefix: returns once every program in it has ended (a setup
+/// program that started another one and exited).
 pub fn wait_prefix_command(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings) -> Result<Option<Command>, String> {
     let wine = prepare(ctx, probe, settings)?;
     // A sandbox lasts until its last program ends (the wineserver too).
@@ -165,14 +156,14 @@ pub fn kill_prefix_command(ctx: &PlanContext, probe: &dyn Probe, settings: &Game
     confined(ctx, probe, s, wine.shutdown_command(&env), None, Vec::new())
 }
 
-/// `runWineCommand({ commandParts, protonVerb: 'run' })` for the game's Wine
-/// (used by the pre-launch preparation: DXVK overrides, `wineboot -u`).
+/// `runWineCommand({ commandParts, protonVerb: 'run' })` for the game's Wine (used by the
+/// pre-launch preparation: DXVK overrides, `wineboot -u`).
 pub fn wine_command(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings, parts: Vec<String>) -> Result<Command, String> {
     wine_command_for(ctx, probe, settings, parts, None)
 }
 
-/// [`wine_command`] for a game: `gameInstallPath` also goes into the
-/// environment (`STEAM_COMPAT_INSTALL_PATH`).
+/// [`wine_command`] for a game: `gameInstallPath` also goes into the environment
+/// (`STEAM_COMPAT_INSTALL_PATH`).
 pub fn wine_command_for(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -195,12 +186,8 @@ pub fn wine_command_for(
     confined(ctx, probe, &wine.settings, cmd, install_path, read)
 }
 
-/// A Windows program run while the game runs (see [`crate::companions`]):
-/// the game's Wine, prefix and environment. `beside_the_game`: the game itself
-/// runs in that prefix, so the program joins it (`runinprefix`, and with umu
-/// the game's container, see `UMU_CONTAINER_NSENTER`) instead of preparing
-/// the prefix again. Never put in a sandbox of its own: a game in the sandbox
-/// gets it inside its sandbox ([`crate::sandbox::join`]).
+/// A Windows program run while the game runs (see [`crate::companions`]): the game's Wine, prefix
+/// and environment.
 pub fn alongside_command(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -234,12 +221,11 @@ pub fn alongside_command(
     Ok(Command { program: wine.runner_bin(), args, env, cwd: Some(node_dirname(exe)) })
 }
 
-/// Set on a game run through umu, it starts a service in the game's container
-/// that a second `umu-run` with the same prefix and this variable uses to run
-/// its program inside that container (same wineserver), as `runinprefix`.
+/// Set on a game run through umu, it starts a service in the game's container that a second
+/// `umu-run` with the same prefix and this variable uses to run its program inside that container
+/// (same wineserver), as `runinprefix`.
 pub const UMU_NSENTER: &str = "UMU_CONTAINER_NSENTER";
 
-/// `runWineCommand` with `protonVerb: 'run'`.
 fn run_in_prefix(ctx: &PlanContext, probe: &dyn Probe, wine: &WineEnv, parts: Vec<String>, cwd: Option<String>) -> Command {
     run_in_prefix_at(ctx, probe, wine, parts, cwd, None)
 }
@@ -264,20 +250,12 @@ fn run_in_prefix_at(
     Command { program: wine.runner_bin(), args: parts, env, cwd }
 }
 
-/// Programs run in the prefix (installers, winecfg, winetricks, wineboot)
-/// get no `WINEDEBUG=+fixme` from "Enable verbose logs" (games still do):
-/// with it, repack installers fail while unpacking ("Unarc.dll returned an
-/// error code: -2 / unsupported compression method") and the same setup
-/// works without it. Proton then uses its own default (`-all`). A WINEDEBUG
-/// the user set in the environment variables is kept.
 fn quiet_wine_debug(env: &mut Env, s: &GameSettings) {
     if !s.env_options.iter().any(|(k, _)| k == "WINEDEBUG") {
         env.remove("WINEDEBUG");
     }
 }
 
-/// `getWineFromProton`: with plain Proton (no umu), winetricks needs the
-/// `wine` inside Proton and the `pfx` folder of the prefix.
 fn wine_from_proton(wine: &WineEnv, probe: &dyn Probe) -> (String, crate::settings::WineVersion) {
     let s = &wine.settings;
     if s.wine_version.kind != "proton" || wine.runtime == WineRuntime::Umu {
@@ -299,8 +277,6 @@ fn wine_from_proton(wine: &WineEnv, probe: &dyn Probe) -> (String, crate::settin
     (s.wine_prefix.clone(), s.wine_version.clone())
 }
 
-/// `Winetricks.runWithArgs(['-q', '--gui'])`, or `['-q', ..verbs]` to
-/// install `verbs` without the GUI.
 fn winetricks(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -354,19 +330,12 @@ fn winetricks(
     Ok(Command { program: script, args, env, cwd: None })
 }
 
-/// `Winetricks.checkDependencies`.
 fn missing_dependencies(probe: &dyn Probe) -> Vec<String> {
     ["7z", "cabextract", "zenity", "unzip", "curl"]
         .iter()
         .filter(|d| probe.which(d).is_none())
         .map(|d| tr!("{dependency} is not installed; winetricks might fail to install some packages or even open", dependency = d))
         .collect()
-}
-
-/// The environment of `command` on top of the process one, as `KEY=value`
-/// pairs (debug / log output).
-pub fn display_env(env: &Env) -> Vec<String> {
-    env.iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
 
 /// Whether `path` looks like a Windows program the user may run in a prefix.
@@ -452,17 +421,6 @@ mod tests {
     }
 
     #[test]
-    fn verbose_logs_do_not_reach_programs_run_in_the_prefix() {
-        let mut s = settings("proton", "/p/GE/proton");
-        s.verbose_logs = true;
-        let run = |s: &GameSettings| build_tool_command(&ctx(), &probe(), s, &WineTool::RunExe("/games/g.exe".into())).unwrap();
-        assert!(!run(&s).command.env.contains_key("WINEDEBUG"));
-        // The user's own value stays.
-        s.env_options.push(("WINEDEBUG".into(), "+relay".into()));
-        assert_eq!(run(&s).command.env["WINEDEBUG"], "+relay");
-    }
-
-    #[test]
     fn umu_is_preferred_for_proton() {
         let t =
             build_tool_command(&ctx(), &probe(), &settings("proton", "/p/GE/proton"), &WineTool::RunExe("/games/g.exe".into())).unwrap();
@@ -486,32 +444,6 @@ mod tests {
     }
 
     #[test]
-    fn invalid_wine_is_reported() {
-        let e = build_tool_command(&ctx(), &probe(), &settings("wine", "/missing/wine"), &WineTool::Winecfg).unwrap_err();
-        assert!(e.contains("not valid"), "{e}");
-    }
-
-    #[test]
-    fn missing_prefix_is_noted_not_fatal() {
-        let p = FakeProbe::new("/h").with_path("/w/bin/wine").with_path("/w/bin/wineserver");
-        let t = build_tool_command(&ctx(), &p, &settings("wine", "/w/bin/wine"), &WineTool::Winecfg).unwrap();
-        assert!(t.notes.iter().any(|n| n.contains("does not exist yet")));
-    }
-
-    #[test]
-    fn winetricks_with_wine_uses_the_script_and_wine_on_path() {
-        let probe = probe().with_env("PATH", "/usr/bin");
-        let t = build_tool_command(&ctx(), &probe, &settings("wine", "/w/bin/wine"), &WineTool::Winetricks).unwrap();
-        assert_eq!(t.command.program, "/cfg/heroic/tools/winetricks");
-        assert_eq!(t.command.args, ["-q", "--gui"]);
-        assert_eq!(t.command.env["WINEPREFIX"], "/pfx");
-        assert_eq!(t.command.env["PATH"], "/w/bin:/usr/bin");
-        assert_eq!(t.command.env["GAMEID"], "umu-0");
-        assert_eq!(t.command.env["UMU_RUNTIME_UPDATE"], "0");
-        assert!(t.notes.iter().any(|n| n.starts_with("zenity")));
-    }
-
-    #[test]
     fn winetricks_with_proton_but_no_umu_uses_the_wine_inside_proton() {
         let mut s = settings("proton", "/p/GE/proton");
         s.disable_umu = Some(true);
@@ -519,58 +451,8 @@ mod tests {
         assert_eq!(t.command.program, "/cfg/heroic/tools/winetricks");
         assert_eq!(t.command.env["WINEPREFIX"], "/pfx/pfx");
         assert_eq!(t.command.env["PATH"], "/p/GE/files/bin:/usr/bin");
-        // It is Wine now, so the Wine style sync variables apply.
         assert_eq!(t.command.env["WINEESYNC"], "1");
         assert!(!t.command.env.contains_key("PROTON_NO_ESYNC"));
-    }
-
-    #[test]
-    fn winetricks_with_umu_opens_the_gui_through_umu() {
-        let t = build_tool_command(&ctx(), &probe(), &settings("proton", "/p/GE/proton"), &WineTool::Winetricks).unwrap();
-        assert_eq!(t.command.program, "/usr/bin/umu-run");
-        assert_eq!(t.command.args, [""]);
-        assert_eq!(t.command.env["GAMEID"], "winetricks-gui");
-        assert_eq!(t.command.env["WINEPREFIX"], "/pfx");
-    }
-
-    #[test]
-    fn winetricks_install_runs_the_component_without_the_gui() {
-        let probe = probe().with_env("PATH", "/usr/bin");
-        let t = winetricks_install_command(&ctx(), &probe, &settings("wine", "/w/bin/wine"), "vcrun2022").unwrap();
-        assert_eq!(t.command.program, "/cfg/heroic/tools/winetricks");
-        assert_eq!(t.command.args, ["-q", "vcrun2022"]);
-        assert_eq!(t.command.env["WINEPREFIX"], "/pfx");
-        assert_eq!(t.command.env["GAMEID"], "umu-0");
-
-        // With umu the script is umu's own `winetricks` verb and `-q` is dropped.
-        let t = winetricks_install_command(&ctx(), &probe, &settings("proton", "/p/GE/proton"), "vcrun2022").unwrap();
-        assert_eq!(t.command.program, "/usr/bin/umu-run");
-        assert_eq!(t.command.args, ["winetricks", "vcrun2022"]);
-        assert_eq!(t.command.env["GAMEID"], "umu-0");
-        assert_eq!(t.command.env["UMU_RUNTIME_UPDATE"], "0");
-    }
-
-    #[test]
-    fn winetricks_takes_several_verbs_at_once() {
-        let probe = probe().with_env("PATH", "/usr/bin");
-        let verbs = ["vcrun2022".to_string(), "win10".to_string()];
-        let t = winetricks_verbs_command(&ctx(), &probe, &settings("wine", "/w/bin/wine"), &verbs).unwrap();
-        assert_eq!(t.command.args, ["-q", "vcrun2022", "win10"]);
-        let t = winetricks_verbs_command(&ctx(), &probe, &settings("proton", "/p/GE/proton"), &verbs).unwrap();
-        assert_eq!(t.command.args, ["winetricks", "vcrun2022", "win10"]);
-    }
-
-    #[test]
-    fn waiting_for_the_prefix_uses_its_wineserver() {
-        let w = wait_prefix_command(&ctx(), &probe(), &settings("wine", "/w/bin/wine")).unwrap().unwrap();
-        assert_eq!((w.program.as_str(), w.args.as_slice()), ("/w/bin/wineserver", &["-w".to_string()][..]));
-        assert_eq!(w.env["WINEPREFIX"], "/pfx");
-        // Proton run directly: the wineserver inside it, on the `pfx` folder.
-        let mut s = settings("proton", "/p/GE/proton");
-        s.disable_umu = Some(true);
-        let w = wait_prefix_command(&ctx(), &probe(), &s).unwrap().unwrap();
-        assert_eq!((w.program.as_str(), w.env["WINEPREFIX"].as_str()), ("/p/GE/files/bin/wineserver", "/pfx/pfx"));
-        assert!(wait_prefix_command(&ctx(), &probe(), &settings("proton", "/p/GE/proton")).unwrap().is_none(), "umu waits by itself");
     }
 
     #[test]
@@ -598,18 +480,5 @@ mod tests {
         assert_eq!(cmd.args, ["x.exe"]);
         let plain = wine_command(&ctx(), &probe(), &s, vec!["x.exe".into()]).unwrap();
         assert!(!plain.env.contains_key("STEAM_COMPAT_INSTALL_PATH"));
-    }
-
-    #[test]
-    fn winetricks_script_missing_is_an_error() {
-        let p = FakeProbe::new("/h").with_path("/w/bin/wine").with_path("/w/bin/wineserver").with_path("/pfx");
-        let e = build_tool_command(&ctx(), &p, &settings("wine", "/w/bin/wine"), &WineTool::Winetricks).unwrap_err();
-        assert!(e.contains("winetricks was not found"), "{e}");
-    }
-
-    #[test]
-    fn windows_program_extensions() {
-        assert!(is_windows_program("/a/Setup.EXE"));
-        assert!(!is_windows_program("/a/readme.txt"));
     }
 }

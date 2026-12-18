@@ -1,15 +1,3 @@
-//! The Xbox page of the Stores (Windows), laid out as the two import
-//! methods ([`super::methods`]):
-//!
-//! 1. Local, no login: the Microsoft Store and PC Game Pass games the Xbox
-//!    app installed on this PC (`services::xbox_library`). Heronite reads
-//!    which of the user's packages are games and adds them to the
-//!    Collection; the Xbox app keeps installing, updating and signing in to
-//!    them.
-//! 2. Online, optional: the Xbox account (Windows), which brings the play
-//!    time Xbox counted, the last play, achievements, art and the games not
-//!    installed here.
-
 use std::process::{Command, Stdio};
 
 use gpui_kit::component::input::InputState;
@@ -34,13 +22,9 @@ use crate::ui::icon;
 pub struct XboxPage {
     svc: Entity<XboxLibrary>,
     console_list: crate::console::list::ListNav,
-    /// Opening the Xbox app failed.
     error: Option<String>,
-    /// The address the account's sign-in ended on, pasted.
     code: Entity<InputState>,
-    /// The login window is open.
     window_open: bool,
-    /// A notice about the sign-in window.
     notice: Option<String>,
     _subs: Vec<Subscription>,
 }
@@ -209,7 +193,6 @@ impl XboxPage {
                     Ok(o) if o.status.code() == Some(super::store::LOGIN_NO_WEBVIEW) => {
                         this.notice = Some(super::store::no_webview_notice().to_string());
                     }
-                    // The user closed the window.
                     Ok(o) if o.status.code() == Some(4) => {}
                     Ok(o) => {
                         log::warn!("the Xbox sign-in window stopped ({}): {}", o.status, String::from_utf8_lossy(&o.stderr).trim());
@@ -236,14 +219,12 @@ impl XboxPage {
         let text = self.code.read(cx).value().trim().to_string();
         if !text.is_empty() {
             self.notice = None;
-            // The code inside is used once: it does not stay on screen.
             self.code.update(cx, |s, cx| s.set_value("", window, cx));
             self.svc.update(cx, |s, cx| s.finish_sign_in(text, cx));
         }
     }
 
-    /// Method 2: the Xbox account. Builds without one (other systems) say
-    /// it is for Windows.
+    /// Method 2: the Xbox account.
     fn render_account(&mut self, cx: &mut Context<Self>) -> Div {
         let s = self.svc.read(cx);
         let (available, gamertag, syncing, signing_in, last) =

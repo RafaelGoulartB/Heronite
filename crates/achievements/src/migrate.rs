@@ -11,7 +11,7 @@ use crate::model::Source;
 use crate::sources::gog;
 use crate::store;
 
-/// Moves every cached game that has no copy yet. Returns how many moved.
+/// Moves every cached game that has no copy yet.
 pub fn gog_cache(paths: &DataPaths) -> Result<usize> {
     let file = paths.store_cache("gog_achievements");
     if !file.exists() {

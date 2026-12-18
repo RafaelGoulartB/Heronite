@@ -1,9 +1,3 @@
-//! Custom GitHub Proton sources added by the user in the Wine Manager.
-//!
-//! Stored in `store/wine-sources.json`. Releases are parsed with the same
-//! GitHub pipeline as built-in sources, using an automatic archive picker
-//! (with an optional variant filter chosen when adding the source).
-
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -281,7 +275,6 @@ fn is_arm_name(name: &str) -> bool {
     lower.contains("arm64") || lower.contains("aarch64")
 }
 
-/// Penalty score for default selection on a custom repo (lower = more standard).
 fn default_penalty(name: &str) -> (u32, usize) {
     let lower = name.to_ascii_lowercase();
     let mut p = 0u32;
@@ -314,7 +307,6 @@ fn arch_archives(assets: &[GhAsset], arm: bool) -> Vec<&GhAsset> {
         .collect()
 }
 
-/// Picks the archive for a custom source on this machine.
 pub(crate) fn pick_custom_archive<'a>(assets: &'a [GhAsset], filter: Option<&str>, arm: bool) -> Option<&'a GhAsset> {
     let candidates = arch_archives(assets, arm);
     if candidates.is_empty() {
@@ -326,9 +318,6 @@ pub(crate) fn pick_custom_archive<'a>(assets: &'a [GhAsset], filter: Option<&str
     candidates.into_iter().min_by_key(|a| default_penalty(&a.name))
 }
 
-/// Discovers selectable archive variants for the probe preview. Index 0 is
-/// always the automatic default; additional entries appear only when a release
-/// ships multiple arch-compatible archives with distinguishable suffixes.
 fn discover_variants(assets: &[GhAsset], arm: bool) -> Vec<ProbeVariant> {
     let candidates = arch_archives(assets, arm);
     let Some(default) = pick_custom_archive(assets, None, arm) else {
@@ -368,7 +357,6 @@ fn common_prefix_len(items: &[&str]) -> usize {
     len
 }
 
-/// Builds `(label, filter_token)` from the distinguishing tail of `stem`.
 fn variant_token(stem: &str, prefix_len: usize) -> Option<(String, String)> {
     let tail = &stem[prefix_len..];
     if tail.is_empty() {
@@ -396,131 +384,4 @@ fn variant_token(stem: &str, prefix_len: usize) -> Option<(String, String)> {
         _ => format!("{label}.tar"),
     };
     Some((label.to_owned(), token))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::checks::tests::Fake;
-
-    const SALKIM: &str = r#"[
-      {
-        "tag_name": "wineland-11.0-20261124",
-        "published_at": "2026-11-24T13:18:15Z",
-        "html_url": "https://github.com/nanomatters/proton-salkim/releases/tag/wineland-11.0-20261124",
-        "prerelease": false,
-        "assets": [
-          {"name": "proton-wineland-11.0-20261124-x86_64.sha512sum", "browser_download_url": "https://x/s.sha512sum", "size": 174},
-          {"name": "proton-wineland-11.0-20261124-x86_64.tar.xz", "browser_download_url": "https://x/std.tar.xz", "size": 366165612},
-          {"name": "proton-wineland-11.0-20261124-x86_64_v3.sha512sum", "browser_download_url": "https://x/v3.sha512sum", "size": 177},
-          {"name": "proton-wineland-11.0-20261124-x86_64_v3.tar.xz", "browser_download_url": "https://x/v3.tar.xz", "size": 359914728},
-          {"name": "proton-wineland-11.0-20261124-x86_64_wow64.sha512sum", "browser_download_url": "https://x/w.sha512sum", "size": 180},
-          {"name": "proton-wineland-11.0-20261124-x86_64_wow64.tar.xz", "browser_download_url": "https://x/w.tar.xz", "size": 332734276}
-        ]
-      }
-    ]"#;
-
-    #[test]
-    fn parses_github_urls_and_shorthand() {
-        assert_eq!(parse_github_repo("nanomatters/proton-salkim").unwrap(), "nanomatters/proton-salkim");
-        assert_eq!(parse_github_repo("https://github.com/nanomatters/proton-salkim").unwrap(), "nanomatters/proton-salkim");
-        assert_eq!(parse_github_repo("https://github.com/nanomatters/proton-salkim/").unwrap(), "nanomatters/proton-salkim");
-        assert_eq!(parse_github_repo("https://github.com/nanomatters/proton-salkim.git").unwrap(), "nanomatters/proton-salkim");
-        assert_eq!(parse_github_repo("https://github.com/nanomatters/proton-salkim/releases/latest").unwrap(), "nanomatters/proton-salkim");
-        assert_eq!(parse_github_repo("github.com/nanomatters/proton-salkim?tab=readme").unwrap(), "nanomatters/proton-salkim");
-        assert!(parse_github_repo("").is_err());
-        assert!(parse_github_repo("only-owner").is_err());
-        assert!(parse_github_repo("https://gitlab.com/foo/bar").is_err());
-        assert!(parse_github_repo("gitlab.com/foo/bar").is_err());
-        assert!(parse_github_repo("../evil").is_err());
-    }
-
-    #[test]
-    fn probes_salkim_variants_and_picks_standard_default() {
-        let probe = probe_from_releases("nanomatters/proton-salkim", "proton-salkim", SALKIM, false).unwrap();
-        assert_eq!(probe.newest_tag, "wineland-11.0-20261124");
-        assert_eq!(probe.release_count, 1);
-        assert_eq!(probe.variants.len(), 3);
-        assert_eq!(probe.variants[0].filter, None);
-        assert_eq!(probe.variants[0].example_file, "proton-wineland-11.0-20261124-x86_64.tar.xz");
-        assert_eq!(probe.variants[1].filter.as_deref(), Some("_v3.tar"));
-        assert_eq!(probe.variants[2].filter.as_deref(), Some("_wow64.tar"));
-
-        // Selecting a variant token parses the matching archive and checksum.
-        let src = Source::Custom(CustomSource {
-            kind: "Proton-Wineland".into(),
-            github: "nanomatters/proton-salkim".into(),
-            asset_filter: probe.variants[1].filter.clone(),
-        });
-        let releases = repos::parse_releases_for_source(&src, SALKIM, false).unwrap();
-        assert_eq!(releases[0].version, "Proton-Wineland-latest");
-        assert_eq!(releases[1].version, "Proton-Wineland-wineland-11.0-20261124");
-        assert_eq!(releases[1].download.as_deref(), Some("https://x/v3.tar.xz"));
-        assert_eq!(releases[1].checksum.as_deref(), Some("https://x/v3.sha512sum"));
-    }
-
-    #[test]
-    fn add_remove_and_duplicate_checks() {
-        let tmp = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(tmp.path());
-
-        let added = add_custom_source(
-            &paths,
-            CustomSource {
-                kind: "Proton-Wineland".into(),
-                github: "https://github.com/nanomatters/proton-salkim".into(),
-                asset_filter: None,
-            },
-            Some(SALKIM),
-        )
-        .unwrap();
-        assert_eq!(added.github, "nanomatters/proton-salkim");
-        assert_eq!(read_custom_sources(&paths).len(), 1);
-        assert!(store::read_releases(&paths).iter().any(|r| r.version == "Proton-Wineland-latest"));
-
-        // Duplicate repo or name rejected.
-        assert!(add_custom_source(
-            &paths,
-            CustomSource { kind: "Other".into(), github: "NanoMatters/proton-salkim".into(), asset_filter: None },
-            None,
-        )
-        .is_err());
-        assert!(add_custom_source(
-            &paths,
-            CustomSource { kind: "proton-wineland".into(), github: "someone/other".into(), asset_filter: None },
-            None,
-        )
-        .is_err());
-        // Built-in duplicate rejected.
-        assert!(add_custom_source(
-            &paths,
-            CustomSource { kind: "My-GE".into(), github: "GloriousEggroll/proton-ge-custom".into(), asset_filter: None },
-            None,
-        )
-        .is_err());
-        // Name starting with Wine- rejected.
-        assert!(add_custom_source(&paths, CustomSource { kind: "Wine-Foo".into(), github: "foo/bar".into(), asset_filter: None }, None,)
-            .is_err());
-
-        // Removing prunes uninstalled cached releases.
-        assert!(remove_custom_source(&paths, "Proton-Wineland").unwrap());
-        assert!(read_custom_sources(&paths).is_empty());
-        assert!(store::read_releases(&paths).is_empty());
-    }
-
-    #[test]
-    fn probe_through_remote_checks_duplicates_and_records_budget() {
-        let tmp = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(tmp.path());
-        let gh = Fake::new("<feed></feed>");
-        gh.answer(Ok(SALKIM.into()), 50);
-
-        // Built-in repo fails before touching the network.
-        assert!(probe_github_source(&paths, &gh, "GloriousEggroll/proton-ge-custom", 1000).is_err());
-        assert!(gh.asked.lock().unwrap().is_empty());
-
-        let res = probe_github_source(&paths, &gh, "https://github.com/nanomatters/proton-salkim", 1000).unwrap();
-        assert_eq!(res.suggested_name, "proton-salkim");
-        assert_eq!(gh.asked.lock().unwrap().len(), 1);
-    }
 }

@@ -1,10 +1,3 @@
-//! "From a repository…": the address of a Git repository's page (GitHub,
-//! GitLab, Codeberg, Bitbucket), its theme taken out of the repository off
-//! the UI thread ([`ThemeLists::fetch_repo`]), then the installer, as for a
-//! file. A theme that cannot be taken says why, under the address.
-//!
-//! [`ThemeLists::fetch_repo`]: heronite_themes::lists::ThemeLists::fetch_repo
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;

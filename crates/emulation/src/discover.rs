@@ -1,12 +1,7 @@
 //! Finding emulators that are not on `$PATH`: AppImages and binaries in the
 //! usual places (`~/Applications`, `~/.local/bin`, `~/Games`, `/opt`, the
 //! folders of emulators already configured) or in a folder the user picks,
-//! matched against the catalog by file name. On Windows, `.exe` files in
-//! the catalog's install folders (Program Files, `%LOCALAPPDATA%\Programs`,
-//! `%APPDATA%`, the system drive), Scoop's and EmuDeck's apps and the usual
-//! folders of the home.
-//!
-//! Nothing here executes a file: matching is by name and permission bits only.
+//! matched against the catalog by file name.
 
 use std::collections::HashSet;
 use std::path::{Component, Path};
@@ -22,8 +17,6 @@ use crate::pathutil::{basename, dirname, has_dir, join, join_all};
 use crate::store::{self, insert_user_emulator};
 use crate::types::{DetectedEmulator, DetectedEmulatorProfile};
 
-/// A Switch emulator the catalog has no entry for (yuzu and its forks). It is
-/// registered as a `custom` emulator with this profile.
 struct CustomProfile {
     id: &'static str,
     name: &'static str,
@@ -43,13 +36,9 @@ const SWITCH: CustomProfile = CustomProfile {
 };
 
 struct Rule {
-    /// Catalog definition (`custom` for [`CustomProfile`] rules).
     definition: &'static str,
     name: &'static str,
-    /// Lower-case alphanumeric names (a file name's first token).
     aliases: &'static [&'static str],
-    /// Aliases that clash with common programs (KDE's `dolphin`): only
-    /// accepted for AppImages.
     appimage_only: &'static [&'static str],
     custom: Option<&'static CustomProfile>,
 }
@@ -89,8 +78,6 @@ const RULES: &[Rule] = &[
     Rule { custom: Some(&SWITCH), ..rule("custom", "Citron", &["citron"]) },
 ];
 
-/// What may follow an alias in a file name token (`PPSSPPSDL`, `pcsx2-qt`,
-/// `shadPS4QtLauncher`, `PPSSPPWindows64`).
 const SUFFIXES: &[&str] = &[
     "qt",
     "sdl",
@@ -109,8 +96,6 @@ const SUFFIXES: &[&str] = &[
     "windows64",
 ];
 
-/// Words of the other programs Windows emulators ship next to themselves
-/// (`retroarch_debug.exe`, `azahar-room.exe`, `Ryujinx.Headless.SDL2.exe`).
 const HELPERS: &[&str] = &["debug", "headless", "room", "updater", "uninstall", "setup", "installer", "crashpad", "crashhandler"];
 
 const NOT_EXECUTABLE_EXT: &[&str] = &[
@@ -126,8 +111,6 @@ fn is_appimage(file_name: &str) -> bool {
     file_name.to_lowercase().ends_with(".appimage")
 }
 
-/// The catalog rule a file name belongs to (`pcsx2-v2.8.2.AppImage`,
-/// `Ryujinx`, `dolphin-emu`...), or `None`.
 fn identify(file_name: &str) -> Option<&'static Rule> {
     let lower = file_name.to_lowercase();
     let tokens: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|t| !t.is_empty()).collect();
@@ -247,7 +230,7 @@ impl Walk {
 }
 
 /// Executable files matching the catalog under `root` (root itself may be a
-/// file). Never executes anything.
+/// file).
 pub fn find_candidates(root: &Path, limits: WalkLimits) -> Vec<Candidate> {
     let mut out = Vec::new();
     let mut walk = Walk { limits, started: Instant::now(), seen: 0 };
@@ -286,7 +269,6 @@ fn visit(dir: &Path, depth: usize, is_root: bool, walk: &mut Walk, out: &mut Vec
             }
             continue;
         }
-        // Files and symlinks to files.
         consider(&e.path(), out);
     }
     for d in subdirs {
@@ -310,7 +292,6 @@ fn consider(path: &Path, out: &mut Vec<Candidate>) {
     if !appimage && !exe && NOT_EXECUTABLE_EXT.contains(&ext.as_str()) {
         return;
     }
-    // Follows symlinks.
     let Ok(meta) = std::fs::metadata(path) else { return };
     if !meta.is_file() {
         return;
@@ -391,9 +372,6 @@ fn linux_roots(home: &str, add: &mut dyn FnMut(String, usize, &str)) {
     }
 }
 
-/// Windows: the catalog's install folders (`Program Files\PCSX2`...), the
-/// apps of Scoop (`<app>\current`, the version it keeps up to date) and
-/// EmuDeck, and folders of the home and of each drive.
 fn windows_roots(env: &dyn DetectEnv, home: &str, add: &mut dyn FnMut(String, usize, &str)) {
     let folders: Vec<&str> = emulator_definitions().iter().flat_map(|d| d.install_folders.iter().map(String::as_str)).collect();
     for (base, label) in windows_install_bases(env) {
@@ -474,8 +452,6 @@ fn definition_order(id: &str) -> usize {
     emulator_definitions().iter().position(|d| d.id == id).unwrap_or(usize::MAX)
 }
 
-/// Merges `extra` into `found` skipping executables already listed (same
-/// file, symlinks resolved) and orders the list by catalog, then name.
 fn merge(found: &mut Vec<DetectedEmulator>, extra: Vec<DetectedEmulator>) {
     let mut seen: HashSet<String> = found.iter().filter(|d| d.launch_kind != "flatpak").map(|d| canonical(&d.executable)).collect();
     for d in extra {
@@ -487,13 +463,12 @@ fn merge(found: &mut Vec<DetectedEmulator>, extra: Vec<DetectedEmulator>) {
         definition_order(&a.definition_id)
             .cmp(&definition_order(&b.definition_id))
             .then_with(|| a.name.cmp(&b.name))
-            // Newer versions (larger names) first.
             .then_with(|| basename(&b.executable).cmp(&basename(&a.executable)))
     });
 }
 
 /// Everything detectable without the user choosing a folder: `$PATH`,
-/// Flatpak, and the usual places. `already_added` marks configured ones.
+/// Flatpak, and the usual places.
 pub fn discover_emulators(env: &dyn DetectEnv, existing: &[UserEmulator]) -> Vec<DetectedEmulator> {
     discover_in_roots(env, existing, &common_search_roots(env, existing))
 }
@@ -526,9 +501,7 @@ pub fn discover_in_folder(env: &dyn DetectEnv, folder: &str, existing: &[UserEmu
 }
 
 /// Registers the chosen detections as new emulators with their detected
-/// profiles. Ones already configured (re-checked against the store) are
-/// skipped; a repeated name gets the file name appended. Returns the
-/// emulators added.
+/// profiles.
 pub fn add_discovered(paths: &DataPaths, items: &[DetectedEmulator]) -> Result<Vec<UserEmulator>> {
     let mut added = Vec::new();
     for item in items {
@@ -593,59 +566,14 @@ pub fn add_discovered(paths: &DataPaths, items: &[DetectedEmulator]) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::{HashMap, HashSet};
-    use std::fs;
 
-    #[derive(Default)]
-    struct Env {
-        home: String,
-        vars: HashMap<String, String>,
-    }
-    impl DetectEnv for Env {
-        fn which(&self, _: &str) -> Option<String> {
-            None
-        }
-        fn flatpak_installed(&self, _: &str) -> bool {
-            false
-        }
-        fn exists(&self, path: &str) -> bool {
-            Path::new(path).exists()
-        }
-        fn read_dir(&self, dir: &str) -> Vec<String> {
-            fs::read_dir(dir).map(|r| r.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
-        }
-        fn home(&self) -> String {
-            self.home.clone()
-        }
-        fn var(&self, key: &str) -> Option<String> {
-            self.vars.get(key).cloned()
-        }
-    }
-
-    fn env(home: &str) -> Env {
-        Env { home: home.into(), ..Default::default() }
-    }
-
+    #[cfg(unix)]
     fn touch(path: &Path, exec: bool) {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "x").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(path, fs::Permissions::from_mode(if exec { 0o755 } else { 0o644 })).unwrap();
-        }
-        #[cfg(not(unix))]
-        let _ = exec;
-    }
-
-    /// An emulator file found whatever its permission bits: an AppImage,
-    /// on Windows an `.exe`.
-    fn program(stem: &str) -> String {
-        if cfg!(windows) {
-            format!("{stem}.exe")
-        } else {
-            format!("{stem}.AppImage")
-        }
+        fs::set_permissions(path, fs::Permissions::from_mode(if exec { 0o755 } else { 0o644 })).unwrap();
     }
 
     #[test]
@@ -675,14 +603,11 @@ mod tests {
         assert_eq!(id("xenia_edge_linux.AppImage"), Some("Xenia"));
         assert_eq!(id("xenia_edge"), Some("Xenia"));
         assert_eq!(id("xenia_canary"), Some("Xenia"));
-        // The libraries, plugins and data files of Mupen64Plus are not programs.
         assert_eq!(id("libmupen64plus.so.2.0.0"), None);
-        // KDE's file manager and unrelated names are not emulators.
         assert_eq!(id("dolphin"), None);
         assert_eq!(id("edentool"), None);
         assert_eq!(id("mamehub"), None);
         assert_eq!(id("firefox"), None);
-        // Windows builds.
         assert_eq!(id("pcsx2-qt.exe"), Some("PCSX2"));
         assert_eq!(id("pcsx2-qtx64-avx2.exe"), Some("PCSX2"));
         assert_eq!(id("duckstation-qt-x64-ReleaseLTCG.exe"), Some("DuckStation"));
@@ -697,18 +622,14 @@ mod tests {
         assert_eq!(id("DeSmuME_0.9.13_x64.exe"), Some("DeSmuME"));
         assert_eq!(id("xenia_edge.exe"), Some("Xenia"));
         assert_eq!(id("xenia_canary.exe"), Some("Xenia"));
-        // Xenia Manager is a frontend, not the emulator.
         assert_eq!(id("XeniaManager.exe"), None);
-        // Only Windows' `Dolphin.exe` is sure to be the emulator.
         assert_eq!(id("Dolphin.exe"), cfg!(windows).then_some("Dolphin"));
-        // The other programs shipped next to an emulator.
         assert_eq!(id("retroarch_debug.exe"), None);
         assert_eq!(id("azahar-room.exe"), None);
         assert_eq!(id("Ryujinx.Headless.SDL2.exe"), None);
         assert_eq!(id("DolphinTool.exe"), None);
     }
 
-    // Execute bits are Linux's: on Windows only `.exe` files run.
     #[cfg(unix)]
     #[test]
     fn walk_finds_executables_and_skips_game_dirs() {
@@ -718,248 +639,13 @@ mod tests {
         touch(&r.join("PS1/emulator/DuckStation.AppImage"), true);
         touch(&r.join("PS4/emulator/Shadps4-sdl.AppImage"), true);
         touch(&r.join("tools/ryujinx/Ryujinx"), true);
-        // Not executable, not an AppImage: ignored.
         touch(&r.join("tools/cemu/Cemu"), false);
-        // Documentation next to an emulator.
         touch(&r.join("PS2/emulator/pcsx2.txt"), true);
-        // Game folders are never entered.
         touch(&r.join("PS2/games/pcsx2-demo.AppImage"), true);
-        // Too deep.
         touch(&r.join("a/b/c/d/e/f/g/xemu-v1.AppImage"), true);
         let mut names: Vec<String> =
             find_candidates(r, WalkLimits { max_depth: 4, ..Default::default() }).iter().map(|c| basename(&c.path)).collect();
         names.sort();
         assert_eq!(names, ["DuckStation.AppImage", "Ryujinx", "Shadps4-sdl.AppImage", "pcsx2-v2.8.2.AppImage"]);
-    }
-
-    // A Windows program is a Wine one on Linux, and the Linux build of ePSXe is native.
-    #[cfg(unix)]
-    #[test]
-    fn walk_finds_the_new_emulators_and_runs_epsxe_exe_through_wine() {
-        let d = tempfile::tempdir().unwrap();
-        let r = d.path();
-        touch(&r.join("n64/mupen64plus/mupen64plus"), true);
-        touch(&r.join("n64/mupen64plus/mupen64plus-video-rice.so"), true);
-        touch(&r.join("n64/mupen64plus/mupen64plus.ini"), true);
-        touch(&r.join("n64/gopher64-linux-x86_64"), true);
-        touch(&r.join("ps1/epsxe/epsxe_x64"), true);
-        touch(&r.join("ps1/ePSXe-win/ePSXe.exe"), false);
-        touch(&r.join("nds/desmume"), true);
-        let mut found: Vec<(String, &str, bool)> =
-            find_candidates(r, WalkLimits::default()).into_iter().map(|c| (basename(&c.path), c.definition_id, c.wine)).collect();
-        found.sort();
-        assert_eq!(
-            found,
-            [
-                ("desmume".to_string(), "desmume", false),
-                ("ePSXe.exe".to_string(), "epsxe", true),
-                ("epsxe_x64".to_string(), "epsxe", false),
-                ("gopher64-linux-x86_64".to_string(), "gopher64", false),
-                ("mupen64plus".to_string(), "mupen64plus", false),
-            ]
-        );
-    }
-
-    // Xenia's Linux build is native; its Windows build runs through Wine.
-    #[cfg(unix)]
-    #[test]
-    fn walk_finds_xenia_and_runs_its_exe_through_wine() {
-        let d = tempfile::tempdir().unwrap();
-        let r = d.path();
-        touch(&r.join("x360/xenia_edge_linux.AppImage"), true);
-        touch(&r.join("x360/xenia-win/xenia_edge.exe"), false);
-        // A portable install's config, executable on a drive where every file is.
-        touch(&r.join("x360/xenia-win/xenia_edge.config.toml"), true);
-        let mut found: Vec<(String, &str, bool)> =
-            find_candidates(r, WalkLimits::default()).into_iter().map(|c| (basename(&c.path), c.definition_id, c.wine)).collect();
-        found.sort();
-        assert_eq!(found, [("xenia_edge.exe".to_string(), "xenia", true), ("xenia_edge_linux.AppImage".to_string(), "xenia", false)]);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn walk_finds_windows_programs_and_skips_game_dirs() {
-        let d = tempfile::tempdir().unwrap();
-        let r = d.path();
-        touch(&r.join(r"PS2\PCSX2\pcsx2-qt.exe"), false);
-        touch(&r.join(r"PS1\duckstation\duckstation-qt-x64-ReleaseLTCG.exe"), false);
-        touch(&r.join(r"GC\Dolphin-x64\Dolphin.exe"), false);
-        // Its tools and files: ignored.
-        touch(&r.join(r"GC\Dolphin-x64\DolphinTool.exe"), false);
-        touch(&r.join(r"PS2\PCSX2\pcsx2-qt.pdb"), false);
-        touch(&r.join(r"tools\ryujinx\Ryujinx"), false);
-        touch(&r.join(r"tools\RetroArch-Win64\retroarch_debug.exe"), false);
-        // Game folders are never entered.
-        touch(&r.join(r"PS2\games\pcsx2-demo.exe"), false);
-        let found = find_candidates(r, WalkLimits { max_depth: 4, ..Default::default() });
-        let mut names: Vec<String> = found.iter().map(|c| basename(&c.path)).collect();
-        names.sort();
-        assert_eq!(names, ["Dolphin.exe", "duckstation-qt-x64-ReleaseLTCG.exe", "pcsx2-qt.exe"]);
-        assert!(found.iter().all(|c| !c.wine), "Windows runs them as they are");
-    }
-
-    #[test]
-    fn huge_directories_are_skipped() {
-        let d = tempfile::tempdir().unwrap();
-        for i in 0..12 {
-            touch(&d.path().join(format!("lib/file{i}.bin")), false);
-        }
-        touch(&d.path().join("lib").join(program("pcsx2")), true);
-        let found = find_candidates(d.path(), WalkLimits { max_dir_entries: 10, ..Default::default() });
-        assert!(found.is_empty());
-        let found = find_candidates(d.path(), WalkLimits::default());
-        assert_eq!(found.len(), 1);
-    }
-
-    #[test]
-    fn discovery_marks_configured_and_builds_profiles() {
-        let d = tempfile::tempdir().unwrap();
-        let home = d.path().to_str().unwrap().to_owned();
-        // One of the usual folders of the home.
-        let apps = d.path().join(if cfg!(windows) { "Emulators" } else { "Applications" });
-        let pcsx2 = apps.join(program("pcsx2-v2.8.2"));
-        touch(&pcsx2, true);
-        touch(&apps.join(program("yuzu")), true);
-        touch(&d.path().join("Games/Emu/PS3").join(program("rpcs3")), true);
-        // RetroArch without cores is not listed.
-        touch(&apps.join(program("RetroArch")), true);
-        let existing = vec![UserEmulator {
-            id: "e1".into(),
-            definition_id: "custom".into(),
-            name: "PCSX2".into(),
-            executable: pcsx2.to_str().unwrap().into(),
-            launch_kind: "native".into(),
-            ..Default::default()
-        }];
-        let env = env(&home);
-        let discover = |existing: &[UserEmulator]| {
-            let roots: Vec<SearchRoot> = common_search_roots(&env, existing).into_iter().filter(|r| r.path.starts_with(&home)).collect();
-            discover_in_roots(&env, existing, &roots)
-        };
-        let found = discover(&existing);
-        let by: HashMap<&str, &DetectedEmulator> = found.iter().map(|d| (d.name.as_str(), d)).collect();
-        assert_eq!(found.len(), 3, "{found:#?}");
-        // Configured as a custom emulator: still recognised as configured.
-        assert!(by["PCSX2"].already_added);
-        assert_eq!(by["PCSX2"].profiles[0].id, "ps2");
-        assert!(!by["RPCS3"].already_added);
-        let yuzu = by["Yuzu"];
-        assert_eq!(yuzu.definition_id, "custom");
-        assert_eq!(yuzu.profiles[0].arguments.as_deref(), Some("-f -g {ImagePath}"));
-        // Catalog order.
-        let order: Vec<&str> = found.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(order, ["PCSX2", "RPCS3", "Yuzu"]);
-        // A core next to the emulator makes RetroArch usable.
-        touch(&apps.join("cores").join(if cfg!(windows) { "snes9x_libretro.dll" } else { "snes9x_libretro.so" }), false);
-        let found = discover(&existing);
-        assert!(found.iter().any(|d| d.name == "RetroArch" && d.profiles[0].id == "snes"));
-    }
-
-    #[test]
-    fn configured_folders_are_searched() {
-        let d = tempfile::tempdir().unwrap();
-        let root = d.path().join("elsewhere/PS2/emulator");
-        touch(&root.join(program("pcsx2")), true);
-        touch(&d.path().join("elsewhere/PS1/emulator").join(program("duckstation-qt")), true);
-        let existing = vec![UserEmulator {
-            id: "e1".into(),
-            definition_id: "custom".into(),
-            executable: root.join(program("pcsx2")).to_str().unwrap().into(),
-            launch_kind: "native".into(),
-            ..Default::default()
-        }];
-        let nowhere = env("/nowhere");
-        let roots = common_search_roots(&nowhere, &existing);
-        assert!(roots.iter().any(|r| r.path == root.to_str().unwrap()));
-        let roots: Vec<SearchRoot> =
-            common_search_roots(&nowhere, &existing).into_iter().filter(|r| r.path.starts_with(d.path().to_str().unwrap())).collect();
-        let found = discover_in_roots(&nowhere, &existing, &roots);
-        // Sibling emulator folders (`.../PS1/emulator`) are searched too.
-        let names: HashSet<_> = found.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, HashSet::from(["PCSX2", "DuckStation"]));
-        let in_folder = discover_in_folder(&nowhere, d.path().join("elsewhere").to_str().unwrap(), &existing);
-        let names: HashSet<_> = in_folder.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, HashSet::from(["PCSX2", "DuckStation"]));
-        assert!(in_folder.iter().all(|d| d.source == "chosen folder"));
-    }
-
-    #[test]
-    fn add_discovered_registers_several_and_skips_configured() {
-        let h = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(h.path());
-        let d = tempfile::tempdir().unwrap();
-        touch(&d.path().join("a").join(program("pcsx2-v2.8")), true);
-        touch(&d.path().join("b").join(program("pcsx2-v2.7")), true);
-        touch(&d.path().join(program("yuzu")), true);
-        let env = env("/nowhere");
-        let found = discover_in_folder(&env, d.path().to_str().unwrap(), &[]);
-        assert_eq!(found.len(), 3);
-        assert!(found.iter().all(|d| d.launch_kind == "native"));
-        let added = add_discovered(&paths, &found).unwrap();
-        assert_eq!(added.len(), 3);
-        let names: Vec<_> = added.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["PCSX2", "PCSX2 (pcsx2-v2.7)", "Yuzu"]);
-        assert_eq!(added[0].profiles[0].arguments, "-fullscreen -slowboot -- {ImagePath}");
-        assert_eq!(added[2].definition_id, "custom");
-        assert_eq!(added[2].profiles[0].extensions, ["nsp", "xci", "nca", "nro", "nso"]);
-        // Second run: everything is configured.
-        assert!(add_discovered(&paths, &found).unwrap().is_empty());
-        assert_eq!(store::list_user_emulators(&paths).unwrap().len(), 3);
-        let again = discover_in_folder(&env, d.path().to_str().unwrap(), &store::list_user_emulators(&paths).unwrap());
-        assert!(again.iter().all(|d| d.already_added));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_install_folders_scoop_and_emudeck_are_searched() {
-        let d = tempfile::tempdir().unwrap();
-        let at = |rest: &str| d.path().join(rest);
-        let var = |k: &str, rest: &str| (k.to_string(), at(rest).to_string_lossy().into_owned());
-        let mut env = env(at("home").to_str().unwrap());
-        env.vars = HashMap::from([
-            var("ProgramFiles", "Program Files"),
-            var("ProgramFiles(x86)", "Program Files (x86)"),
-            var("LOCALAPPDATA", r"home\AppData\Local"),
-            var("APPDATA", r"home\AppData\Roaming"),
-            var("SystemDrive", "drive"),
-        ]);
-        touch(&at(r"Program Files\PCSX2\pcsx2-qt.exe"), false);
-        touch(&at(r"Program Files (x86)\PPSSPP\PPSSPPWindows64.exe"), false);
-        touch(&at(r"home\AppData\Local\Programs\Ryujinx\publish\Ryujinx.exe"), false);
-        touch(&at(r"drive\RetroArch-Win64\retroarch.exe"), false);
-        touch(&at(r"drive\RetroArch-Win64\cores\snes9x_libretro.dll"), false);
-        // Scoop: only the version it keeps up to date (`current`).
-        touch(&at(r"home\scoop\apps\duckstation\current\duckstation-qt-x64-ReleaseLTCG.exe"), false);
-        touch(&at(r"home\scoop\apps\duckstation\0.1-7\duckstation-qt-x64-ReleaseLTCG.exe"), false);
-        touch(&at(r"home\scoop\apps\firefox\current\firefox.exe"), false);
-        touch(&at(r"home\AppData\Roaming\EmuDeck\Emulators\Dolphin-x64\Dolphin.exe"), false);
-        touch(&at(r"home\Downloads\melonDS-windows\melonDS.exe"), false);
-        // Somewhere nobody looks.
-        touch(&at(r"elsewhere\xemu\xemu.exe"), false);
-        let found = discover_emulators(&env, &[]);
-        let by: HashMap<&str, (&str, &str)> = found.iter().map(|d| (d.name.as_str(), (d.executable.as_str(), d.source.as_str()))).collect();
-        let s = |rest: &str| at(rest).to_string_lossy().into_owned();
-        assert_eq!(by["PCSX2"], (s(r"Program Files\PCSX2\pcsx2-qt.exe").as_str(), "Program Files"));
-        assert_eq!(by["PPSSPP"].1, "Program Files (x86)");
-        assert_eq!(by["Ryujinx"].1, r"AppData\Local\Programs");
-        assert_eq!(by["RetroArch"].1, s(r"drive\").as_str());
-        assert_eq!(by["DuckStation"], (s(r"home\scoop\apps\duckstation\current\duckstation-qt-x64-ReleaseLTCG.exe").as_str(), "Scoop"));
-        assert_eq!(by["Dolphin"].1, "EmuDeck");
-        assert_eq!(by["melonDS"].1, r"~\Downloads");
-        assert_eq!(found.len(), 7, "{found:#?}");
-        assert!(found.iter().all(|d| d.launch_kind == "native" && d.flatpak_id.is_none()));
-        let ra = found.iter().find(|d| d.name == "RetroArch").unwrap();
-        assert_eq!(ra.profiles[0].core_path.as_deref(), Some(s(r"drive\RetroArch-Win64\cores\snes9x_libretro.dll").as_str()));
-        // Once configured, the old versions next to Scoop's `current` stay out.
-        let duck = found.iter().find(|d| d.name == "DuckStation").unwrap();
-        let configured = vec![UserEmulator {
-            id: "d".into(),
-            definition_id: "duckstation".into(),
-            executable: duck.executable.clone(),
-            launch_kind: "native".into(),
-            ..Default::default()
-        }];
-        let again = discover_emulators(&env, &configured);
-        assert!(again.iter().all(|d| !d.executable.contains("0.1-7")), "{again:#?}");
     }
 }

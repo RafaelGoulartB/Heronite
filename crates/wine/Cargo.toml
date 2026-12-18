@@ -8,18 +8,18 @@ description = "Wine/Proton manager (download, install, remove) and compatibility
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-anyhow = "1"
-log = "0.4"
-dirs = "6"
-parking_lot = "0.12"
-ureq = "3"
-sha2 = "0.10"
-trash = "5"
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+log.workspace = true
+dirs.workspace = true
+parking_lot.workspace = true
+ureq.workspace = true
+sha2.workspace = true
+trash.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [features]
 # Opt-in tests that need the network or a real account; not built in CI.

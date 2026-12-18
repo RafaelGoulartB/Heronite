@@ -1,8 +1,6 @@
 //! Expand / paginate state of the long lists (not persisted).
 
-/// Collapsed lists show this many rows.
 pub(super) const COLLAPSED_ROWS: usize = 5;
-/// Rows per page once a list is expanded.
 const PAGE_ROWS: usize = 10;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,7 +56,6 @@ mod tests {
         assert_eq!((Pager::pages(27), p.range(27)), (3, 0..10));
         p.page = 2;
         assert_eq!(p.range(27), 20..27);
-        // Unhiding games shrinks the list: the page index is clamped.
         p.clamp(20);
         assert_eq!((p.page, p.range(20)), (1, 10..20));
         p.clamp(4);

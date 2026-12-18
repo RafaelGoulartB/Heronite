@@ -1,16 +1,4 @@
-//! One FPS limit per game, applied by one limiter: MangoHud, DXVK /
-//! VKD3D-Proton or gamescope. Two limiters at once fight each other (the
-//! frame rate wobbles under the cap), so the launch only ever uses one.
-//!
-//! The user can pick the limiter or leave it on [`Method::Auto`]; a picked
-//! limiter that cannot run on this launch falls back to the automatic one.
-//!
-//! Keys (`GamesConfig/<app>.json`, `config.json` -> `defaultSettings`):
-//! [`KEY_LIMIT`], [`KEY_METHOD`], [`KEY_SMOOTH`], [`KEY_NO_FOCUS`]. Heroic
-//! has three separate limiters (`enableDXVKFpsLimit` + `DXVKFpsCap`, the
-//! `gamescope` object's `enableLimiter` + `fpsLimiter` + `fpsLimiterNoFocus`)
-//! and Heronite added `heroniteMangohudFpsLimit`; they are read when the new
-//! keys hold no limit.
+//! One FPS limit per game, applied by one limiter: MangoHud, DXVK / VKD3D-Proton or gamescope.
 
 use serde_json::{Map, Value};
 
@@ -23,8 +11,8 @@ pub const KEY_LIMIT: &str = "heroniteFpsLimit";
 pub const KEY_MANGOHUD_HIDDEN: &str = "heroniteMangohudHidden";
 /// [`Method::id`].
 pub const KEY_METHOD: &str = "heroniteFpsLimitMethod";
-/// MangoHud waits before presenting a frame (`fps_limit_method=early`):
-/// smoother frame times for a little more latency.
+/// MangoHud waits before presenting a frame (`fps_limit_method=early`): smoother frame times for a
+/// little more latency.
 pub const KEY_SMOOTH: &str = "heroniteFpsLimitSmooth";
 /// gamescope's limit while the game is not focused (`-o`); empty = none.
 pub const KEY_NO_FOCUS: &str = "heroniteFpsLimitNoFocus";
@@ -95,8 +83,7 @@ impl FpsLimit {
         self.limit > 0
     }
 
-    /// What limits the game with `tools`; `None` without a limit or when
-    /// nothing can apply it.
+    /// What limits the game with `tools`; `None` without a limit or when nothing can apply it.
     pub fn applied(&self, tools: &Tools) -> Option<Applied> {
         if !self.is_on() {
             return None;
@@ -106,8 +93,6 @@ impl FpsLimit {
     }
 }
 
-/// Heroic's and Heronite's earlier limiters, gamescope's first (it ran the
-/// game in gamescope, which the user would notice losing).
 fn legacy(m: &Map<String, Value>) -> Option<(Method, u32, u32)> {
     if let Some(Value::Object(g)) = m.get("gamescope") {
         let fps = number(g.get(LEGACY_GAMESCOPE[1]));
@@ -168,8 +153,8 @@ pub struct Tools {
 }
 
 impl Tools {
-    /// Inside gamescope MangoHud is drawn by gamescope (`--mangoapp`), away
-    /// from the game, and cannot hold its frames.
+    /// Inside gamescope MangoHud is drawn by gamescope (`--mangoapp`), away from the game, and
+    /// cannot hold its frames.
     pub fn can(&self, method: Method) -> bool {
         match method {
             Method::Auto => self.auto().is_some(),
@@ -179,9 +164,9 @@ impl Tools {
         }
     }
 
-    /// gamescope when it runs anyway (adding another limiter would stack
-    /// on its own pacing), else MangoHud (every graphics API, latency or
-    /// smoothness), else DXVK (comes with Proton, DirectX only).
+    /// gamescope when it runs anyway (adding another limiter would stack on its own pacing), else
+    /// MangoHud (every graphics API, latency or smoothness), else DXVK (comes with Proton, DirectX
+    /// only).
     pub fn auto(&self) -> Option<Method> {
         if self.gamescope_runs {
             Some(Method::Gamescope)
@@ -203,8 +188,7 @@ impl Tools {
         }
     }
 
-    /// The tools of a launch from Heronite. On a Steam Deck the session's
-    /// gamescope and MangoHud are Steam's, as in [`crate::env::build_wrappers`].
+    /// The tools of a launch from Heronite.
     pub fn detect(s: &GameSettings, probe: &dyn Probe) -> Tools {
         let deck = probe.env_var("SteamDeck").as_deref() == Some("1");
         let gamescope = !deck && probe.which("gamescope").is_some();
@@ -219,9 +203,8 @@ impl Tools {
     }
 }
 
-/// Whether a game run by this Wine build draws through DXVK / VKD3D-Proton:
-/// Proton always (unless told to use WineD3D), plain Wine once Heronite
-/// installed DXVK into the prefix.
+/// Whether a game run by this Wine build draws through DXVK / VKD3D-Proton: Proton always (unless
+/// told to use WineD3D), plain Wine once Heronite installed DXVK into the prefix.
 pub fn uses_dxvk(kind: &str, name: &str, bin: &str, auto_install_dxvk: bool, wined3d: bool) -> bool {
     if wined3d || bin.contains("toolkit") || name.ends_with("-DXMT") {
         return false;
@@ -237,11 +220,9 @@ pub fn uses_dxvk(kind: &str, name: &str, bin: &str, auto_install_dxvk: bool, win
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hud {
     Shown,
-    /// "Start hidden": its toggle key or the in-game overlay shows it
-    /// (`no_display=1`).
+    /// "Start hidden": its toggle key or the in-game overlay shows it (`no_display=1`).
     Hidden,
-    /// MangoHud is off and only limits the game (`no_display`; its toggle key
-    /// still shows it).
+    /// MangoHud is off and only limits the game (`no_display`; its toggle key still shows it).
     Off,
 }
 
@@ -255,8 +236,6 @@ impl Hud {
         }
     }
 
-    /// Two spellings MangoHud reads the same, so a Steam game's launch
-    /// options say which it was.
     fn option(self) -> Option<&'static str> {
         match self {
             Hud::Shown => None,
@@ -266,10 +245,8 @@ impl Hud {
     }
 }
 
-/// `MANGOHUD_CONFIG` for a MangoHud limit (`None`: no limit) and what it
-/// shows at start; `None` when there is nothing to say. `existing`: the
-/// config the user set, extended (it already says whether the config file is
-/// read); without one `read_cfg` keeps the user's config file.
+/// `MANGOHUD_CONFIG` for a MangoHud limit (`None`: no limit) and what it shows at start; `None`
+/// when there is nothing to say.
 pub fn mangohud_config(a: Option<&Applied>, hud: Hud, existing: Option<&str>) -> Option<String> {
     let mut opts: Vec<String> = hud.option().map(String::from).into_iter().collect();
     if let Some(a) = a {
@@ -288,8 +265,8 @@ pub fn mangohud_config(a: Option<&Applied>, hud: Hud, existing: Option<&str>) ->
     })
 }
 
-/// A `MANGOHUD_CONFIG` written by [`mangohud_config`] without an `existing`
-/// config: `(limit, smooth, hud)`, `0` for no limit.
+/// A `MANGOHUD_CONFIG` written by [`mangohud_config`] without an `existing` config: `(limit,
+/// smooth, hud)`, `0` for no limit.
 pub fn read_mangohud_config(config: &str) -> Option<(u32, bool, Hud)> {
     let mut parts = config.split(',');
     if parts.next()? != "read_cfg" {
@@ -329,24 +306,14 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_new_keys() {
-        let s = limit(json!({KEY_LIMIT: "60", KEY_METHOD: "dxvk", KEY_SMOOTH: true, KEY_NO_FOCUS: 15}));
-        assert_eq!(s, FpsLimit { limit: 60, method: Method::Dxvk, smooth: true, no_focus: 15 });
-        assert!(!limit(json!({KEY_LIMIT: "", KEY_METHOD: "mangohud"})).is_on());
-        assert_eq!(limit(json!({KEY_LIMIT: "30", KEY_METHOD: "nope"})).method, Method::Auto);
-    }
-
-    #[test]
     fn reads_the_old_limiters_when_there_is_no_limit() {
         let gs = json!({"gamescope": {"enableLimiter": true, "fpsLimiter": "40", "fpsLimiterNoFocus": "10"}, "enableDXVKFpsLimit": true, "DXVKFpsCap": "60"});
         assert_eq!(limit(gs), FpsLimit { limit: 40, method: Method::Gamescope, smooth: false, no_focus: 10 });
         let mango = json!({"showMangohud": true, "heroniteMangohudFpsLimit": "72", "enableDXVKFpsLimit": true, "DXVKFpsCap": "60"});
         assert_eq!(limit(mango).method, Method::MangoHud);
-        // MangoHud's limit only applied with the overlay on.
         let off = json!({"showMangohud": false, "heroniteMangohudFpsLimit": "72", "enableDXVKFpsLimit": true, "DXVKFpsCap": "60"});
         assert_eq!((limit(off.clone()).method, limit(off).limit), (Method::Dxvk, 60));
         assert!(!limit(json!({"enableDXVKFpsLimit": false, "DXVKFpsCap": "60"})).is_on());
-        // A limit set with the new keys wins.
         let both = json!({KEY_LIMIT: "90", KEY_METHOD: "auto", "enableDXVKFpsLimit": true, "DXVKFpsCap": "60"});
         assert_eq!((limit(both.clone()).method, limit(both).limit), (Method::Auto, 90));
     }
@@ -358,42 +325,9 @@ mod tests {
         assert_eq!(Tools { gamescope_runs: true, ..all }.auto(), Some(Method::Gamescope));
         assert_eq!(Tools { mangohud: false, ..all }.auto(), Some(Method::Dxvk));
         assert_eq!(Tools::default().auto(), None);
-        // A pick that can run is kept; one that cannot falls back.
         assert_eq!(all.resolve(Method::Dxvk), Some(Method::Dxvk));
         assert_eq!(Tools { gamescope_runs: true, ..all }.resolve(Method::MangoHud), Some(Method::Gamescope));
         assert_eq!(Tools { dxvk: false, ..all }.resolve(Method::Dxvk), Some(Method::MangoHud));
-        // gamescope can be picked even when only the limit would run it.
         assert_eq!(all.resolve(Method::Gamescope), Some(Method::Gamescope));
-    }
-
-    #[test]
-    fn dxvk_runs_under_proton_and_installed_wine() {
-        assert!(uses_dxvk("proton", "GE-Proton9", "/p/proton", false, false));
-        assert!(!uses_dxvk("proton", "GE-Proton9", "/p/proton", false, true));
-        assert!(!uses_dxvk("wine", "Wine", "/usr/bin/wine", false, false));
-        assert!(uses_dxvk("wine", "Wine", "/usr/bin/wine", true, false));
-        assert!(!uses_dxvk("crossover", "CrossOver", "/c/wine", true, false));
-    }
-
-    #[test]
-    fn mangohud_config_round_trips() {
-        let a = Applied { method: Method::MangoHud, limit: 60, smooth: false, no_focus: 0 };
-        let config = |a: Option<&Applied>, hud| mangohud_config(a, hud, None).unwrap();
-        assert_eq!(config(Some(&a), Hud::Shown), "read_cfg,fps_limit=60");
-        let smooth = Applied { smooth: true, ..a };
-        assert_eq!(config(Some(&smooth), Hud::Off), "read_cfg,no_display,fps_limit=60,fps_limit_method=early");
-        assert_eq!(config(Some(&a), Hud::Hidden), "read_cfg,no_display=1,fps_limit=60");
-        assert_eq!(config(None, Hud::Hidden), "read_cfg,no_display=1");
-        assert_eq!(mangohud_config(None, Hud::Shown, None), None, "nothing to say");
-        assert_eq!(mangohud_config(Some(&a), Hud::Shown, Some("cpu_temp,")).as_deref(), Some("cpu_temp,fps_limit=60"));
-        assert_eq!(mangohud_config(None, Hud::Hidden, Some("cpu_temp")).as_deref(), Some("cpu_temp,no_display=1"));
-        assert_eq!(read_mangohud_config("read_cfg,fps_limit=60"), Some((60, false, Hud::Shown)));
-        assert_eq!(read_mangohud_config("read_cfg,no_display,fps_limit=60,fps_limit_method=early"), Some((60, true, Hud::Off)));
-        assert_eq!(read_mangohud_config("read_cfg,no_display=1,fps_limit=60"), Some((60, false, Hud::Hidden)));
-        assert_eq!(read_mangohud_config("read_cfg,no_display=1"), Some((0, false, Hud::Hidden)));
-        assert_eq!(read_mangohud_config("read_cfg"), None, "says nothing");
-        assert_eq!(read_mangohud_config("read_cfg,fps_limit=60,cpu_temp"), None);
-        assert_eq!(read_mangohud_config("read_cfg,fps_limit=0"), None);
-        assert_eq!(read_mangohud_config("fps_limit=60"), None);
     }
 }

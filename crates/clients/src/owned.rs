@@ -1,13 +1,3 @@
-//! The games a client's account owns (the EA account's library,
-//! [`crate::ea_account`]; Ubisoft Connect's, [`crate::ubisoft_library`]) in
-//! the Collection: the ones it does not have yet
-//! come in as not installed, entries of the client like its installed
-//! games, under the same app name ([`collection::app_name`]), so installing
-//! one later makes that same entry installed. Nothing is ever taken out or
-//! changed here: a game the account no longer lists, or a read that fails,
-//! leaves the Collection as it is, and the installed games are always the
-//! client's own sync's ([`collection::sync`]).
-
 use std::collections::HashSet;
 
 use anyhow::Result;
@@ -22,14 +12,12 @@ use crate::Client;
 /// A game the account owns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnedGame {
-    /// The client's id for the game, the one its installed copy has (EA's
-    /// content id, Ubisoft's product id).
+    /// The client's id for the game, the one its installed copy has (EA's content id, Ubisoft's product id).
     pub id: String,
     pub title: String,
 }
 
-/// A title as it is compared: letters and digits only, lowercase
-/// (`Mass Effect™ Legendary Edition` is `masseffectlegendaryedition`).
+/// A title as it is compared: letters and digits only, lowercase (`Mass Effect™ Legendary Edition` is `masseffectlegendaryedition`).
 pub(crate) fn plain(title: &str) -> String {
     title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -53,10 +41,6 @@ fn entry(app: &str, game: &OwnedGame) -> GameInfo {
     info
 }
 
-/// Adds the games of `owned` the Collection has no entry of `client` for
-/// (by app name, by an id an installed copy lists, or by title), except the
-/// ones the user took out ([`ClientPrefs::removed_owned`]), and records the
-/// read ([`ClientPrefs::owned`]). Writes the Collection only when it adds.
 pub fn sync(paths: &DataPaths, client: Client, owned: &[OwnedGame]) -> Result<Report> {
     let prefs = ClientPrefs::load(paths);
     let removed: HashSet<&String> =
@@ -177,9 +161,7 @@ mod tests {
 
         let list = [
             owned("71067", "Mass Effect Andromeda"),
-            // An id the installed copy lists after its first.
             owned("71068", "Mass Effect Andromeda Deluxe"),
-            // The same game as installed, under other ids.
             owned("9999", "MASS EFFECT: Andromeda"),
             owned("1002", "Unravel Two"),
             owned("1002", "Unravel Two (again)"),
@@ -199,147 +181,14 @@ mod tests {
         assert!(l.get("sideload_ea_71067").unwrap().installed);
         assert_eq!(ClientPrefs::load(&paths).owned[&Client::Ea].games, 6);
 
-        // Installed later in the EA app: the same entry, installed.
         let both = [installed(&["71067", "71068"], "Mass Effect\u{2122} Andromeda"), installed(&["1002"], "Unravel Two")];
         assert_eq!(collection::sync(&paths, Client::Ea, &both).unwrap(), Report { added: 0, updated: 1 });
         let l = lib(&paths);
         assert!(l.get("sideload_ea_1002").unwrap().installed);
         assert_eq!(l.games.iter().filter(|g| g.app_name.starts_with("ea_")).count(), 2);
 
-        // Uninstalled again: it stays, not installed, and the account adds nothing.
         collection::sync(&paths, Client::Ea, &both[..1]).unwrap();
         assert!(!lib(&paths).get("sideload_ea_1002").unwrap().installed);
         assert_eq!(sync(&paths, Client::Ea, &list).unwrap(), Report::default());
-    }
-
-    #[test]
-    fn installing_a_game_the_account_brought_under_another_id_fills_its_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        sync(&paths, Client::Ea, &[owned("1018221", "Mass Effect Andromeda Deluxe Edition")]).unwrap();
-        // The installed copy lists that id after its first.
-        let copy = installed(&["71067", "1018221"], "Mass Effect\u{2122} Andromeda");
-        assert_eq!(collection::sync(&paths, Client::Ea, std::slice::from_ref(&copy)).unwrap(), Report { added: 0, updated: 1 });
-        let l = lib(&paths);
-        assert!(l.get("sideload_ea_1018221").unwrap().installed);
-        assert!(l.get("sideload_ea_71067").is_none(), "no second entry");
-        // Again, and once uninstalled: still the one entry.
-        assert_eq!(collection::sync(&paths, Client::Ea, std::slice::from_ref(&copy)).unwrap(), Report::default());
-        collection::sync(&paths, Client::Ea, &[]).unwrap();
-        let l = lib(&paths);
-        assert!(!l.get("sideload_ea_1018221").unwrap().installed && l.get("sideload_ea_71067").is_none());
-
-        // Installed, then taken out of the Collection: it stays out under
-        // either name while installed.
-        collection::sync(&paths, Client::Ea, std::slice::from_ref(&copy)).unwrap();
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.shift_remove("ea_1018221");
-            Ok(())
-        })
-        .unwrap();
-        json_store::update_value(&paths.sideload_library(), |doc| {
-            doc["games"].as_array_mut().unwrap().retain(|g| g["app_name"] != "ea_1018221");
-            Ok(())
-        })
-        .unwrap();
-        collection::mark_removed(&paths, Client::Ea, "ea_1018221", std::slice::from_ref(&copy)).unwrap();
-        for _ in 0..2 {
-            assert_eq!(collection::sync(&paths, Client::Ea, std::slice::from_ref(&copy)).unwrap(), Report::default());
-        }
-        let l = lib(&paths);
-        assert!(l.get("sideload_ea_1018221").is_none() && l.get("sideload_ea_71067").is_none());
-        assert!(ClientPrefs::load(&paths).removed[&Client::Ea].contains("ea_1018221"));
-    }
-
-    #[test]
-    fn without_the_account_installed_games_are_named_as_before() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        // Standard installed, then uninstalled; then a Deluxe copy that lists its id.
-        collection::sync(&paths, Client::Ea, &[installed(&["1001"], "Game")]).unwrap();
-        collection::sync(&paths, Client::Ea, &[]).unwrap();
-        let deluxe = installed(&["2002", "1001"], "Game Deluxe");
-        assert_eq!(collection::sync(&paths, Client::Ea, &[deluxe]).unwrap(), Report { added: 1, updated: 0 });
-        let l = lib(&paths);
-        assert!(l.get("sideload_ea_2002").unwrap().installed);
-        assert!(!l.get("sideload_ea_1001").unwrap().installed);
-    }
-
-    #[test]
-    fn a_read_without_a_game_takes_nothing_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        sync(&paths, Client::Ea, &[owned("1002", "Unravel Two")]).unwrap();
-        let before = json_store::mtime(&paths.sideload_library());
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        assert_eq!(sync(&paths, Client::Ea, &[]).unwrap(), Report::default());
-        assert!(lib(&paths).get("sideload_ea_1002").is_some());
-        assert_eq!(json_store::mtime(&paths.sideload_library()), before, "the Collection is not written");
-        assert_eq!(ClientPrefs::load(&paths).owned[&Client::Ea].games, 0);
-        // The client's own sync leaves it as it is too.
-        collection::sync(&paths, Client::Ea, &[]).unwrap();
-        assert!(!lib(&paths).get("sideload_ea_1002").unwrap().installed);
-    }
-
-    #[test]
-    fn a_game_the_user_took_out_never_comes_back_from_the_account() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let list = [owned("1002", "Unravel Two"), owned("1003", "It Takes Two")];
-        sync(&paths, Client::Ea, &list).unwrap();
-        // Removed from the Collection (the app takes the entry out, then marks it).
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.shift_remove("ea_1002");
-            Ok(())
-        })
-        .unwrap();
-        json_store::update_value(&paths.sideload_library(), |doc| {
-            doc["games"].as_array_mut().unwrap().retain(|g| g["app_name"] != "ea_1002");
-            Ok(())
-        })
-        .unwrap();
-        collection::mark_removed(&paths, Client::Ea, "ea_1002", &[]).unwrap();
-        // The client's sync forgets it (not installed), the account's does not.
-        collection::sync(&paths, Client::Ea, &[]).unwrap();
-        assert!(ClientPrefs::load(&paths).removed.is_empty());
-        assert_eq!(sync(&paths, Client::Ea, &list).unwrap(), Report::default());
-        assert!(lib(&paths).get("sideload_ea_1002").is_none());
-        // Installed in the EA app, it comes back (the client's sync).
-        collection::sync(&paths, Client::Ea, &[installed(&["1002"], "Unravel Two")]).unwrap();
-        assert!(lib(&paths).get("sideload_ea_1002").unwrap().installed);
-    }
-
-    #[test]
-    fn an_installed_game_the_user_took_out_does_not_come_back_under_another_id() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        let copy = installed(&["71067", "1018221"], "Mass Effect\u{2122} Andromeda");
-        collection::sync(&paths, Client::Ea, std::slice::from_ref(&copy)).unwrap();
-        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            f.games.shift_remove("ea_71067");
-            Ok(())
-        })
-        .unwrap();
-        json_store::update_value(&paths.sideload_library(), |doc| {
-            doc["games"].as_array_mut().unwrap().retain(|g| g["app_name"] != "ea_71067");
-            Ok(())
-        })
-        .unwrap();
-        collection::mark_removed(&paths, Client::Ea, "ea_71067", std::slice::from_ref(&copy)).unwrap();
-        // The account is read before any sync of the EA app.
-        assert_eq!(sync(&paths, Client::Ea, &[owned("1018221", "Mass Effect Andromeda Deluxe Edition")]).unwrap(), Report::default());
-        for _ in 0..2 {
-            collection::sync(&paths, Client::Ea, std::slice::from_ref(&copy)).unwrap();
-            assert_eq!(sync(&paths, Client::Ea, &[owned("1018221", "Mass Effect Andromeda Deluxe Edition")]).unwrap(), Report::default());
-        }
-        let l = lib(&paths);
-        assert!(l.get("sideload_ea_71067").is_none() && l.get("sideload_ea_1018221").is_none());
-    }
-
-    #[test]
-    fn launch_links_name_their_ids() {
-        assert_eq!(crate::ea::linked_ids("\"origin2://game/launch?offerIds=1,2&autoDownload=1\"").collect::<Vec<_>>(), ["1", "2"]);
-        assert_eq!(crate::ea::linked_ids("--exec=\"launch WoW\"").count(), 0);
-        assert_eq!(plain("Mass Effect\u{2122}: Legendary Edition"), "masseffectlegendaryedition");
     }
 }

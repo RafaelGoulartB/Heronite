@@ -1,7 +1,3 @@
-//! Settings → About: updates (`updates.rs`); links to report a problem,
-//! suggest an idea, ask and star the project on GitHub; version, data folders
-//! and system information.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -96,7 +92,6 @@ impl State {
     }
 }
 
-/// Where each feedback link goes on GitHub.
 #[derive(Clone, Copy)]
 enum Link {
     Problem,
@@ -174,7 +169,6 @@ impl SettingsPage {
     pub(super) fn about_section(&mut self, cx: &mut Context<Self>) -> Div {
         let a = &self.about;
         let s = &a.system;
-        // Windows has no Wine or Proton to count.
         let wine = heronite_platform::supported(heronite_platform::Feature::Wine).then(|| {
             info_row(
                 tr!("Wine / Proton found"),
@@ -302,7 +296,6 @@ pub(super) fn console_rows(p: &SettingsPage, cx: &App) -> Vec<crate::console::li
         Row::info("i:version", tr!("Version"), format!("Heronite {}", env!("CARGO_PKG_VERSION"))),
         Row::info("i:legendary", "Legendary", a.legendary.clone().unwrap_or_else(|| "\u{2026}".into())),
     ]);
-    // Windows has no Wine or Proton to count.
     if heronite_platform::supported(heronite_platform::Feature::Wine) {
         rows.push(Row::info(
             "i:wine",

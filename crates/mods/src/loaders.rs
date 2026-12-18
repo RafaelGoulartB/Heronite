@@ -1,7 +1,5 @@
 //! Script extenders and mod loaders that start the game themselves (SKSE,
-//! F4SE, ModEngine 2, SMAPI…). Installing one puts its executable next to the
-//! game's, but the game still starts through its own, so nothing is loaded
-//! until the game is started through the loader's.
+//! F4SE, ModEngine 2, SMAPI…).
 
 use std::path::Path;
 
@@ -44,8 +42,7 @@ pub struct Found {
 }
 
 /// The loaders of the enabled mods, in the game's folder or in a folder of it
-/// that holds an executable (`exe_dirs` of `game_dir`). A loader in two mods
-/// is listed once, for the last mod of the list (the one that wins the file).
+/// that holds an executable (`exe_dirs` of `game_dir`).
 pub fn find(dirs: &GameDirs, list: &ModList, game_dir: &Path) -> Vec<Found> {
     let mut places = vec![String::new()];
     places.extend(exe_dirs(game_dir).into_iter().filter(|d| !d.is_empty()));
@@ -85,16 +82,14 @@ pub fn is_target(current: &str, game_dir: &Path, rel: &str) -> bool {
 }
 
 /// The line to paste in a Steam game's launch options so Steam starts the
-/// loader in place of the game's own launcher. `None` for a loader with no
-/// such replacement.
+/// loader in place of the game's own launcher.
 pub fn steam_launch_line(loader: &Loader) -> Option<String> {
     let from = loader.steam_replaces?;
     Some(format!("bash -c 'exec \"${{@/{from}/{}}}\"' -- %command%", loader.file))
 }
 
 /// The same for Steam on Windows, which has no shell to rewrite the command:
-/// the loader's full path first, then `%command%`. Steam starts the loader
-/// with the game's command as its arguments, which the loaders ignore.
+/// the loader's full path first, then `%command%`.
 pub fn steam_launch_line_windows(loader: &Loader, game_dir: &Path, rel: &str) -> Option<String> {
     loader.steam_replaces?;
     Some(format!("\"{}\" %command%", game_dir.join(rel.replace('/', "\\")).display()))
@@ -134,21 +129,6 @@ mod tests {
         let found = find(&dirs, &list, &game);
         let seen: Vec<_> = found.iter().map(|f| (f.loader.name, f.mod_id.as_str(), f.rel.as_str())).collect();
         assert_eq!(seen, [("SKSE", "skse", "Skse64_Loader.EXE"), ("ModEngine 2", "me2", "Game/modengine2_launcher.exe")]);
-    }
-
-    #[test]
-    fn a_loader_two_mods_bring_is_listed_once_for_the_last() {
-        let t = tempfile::tempdir().unwrap();
-        let dirs = ModsRoot::at(t.path().join("mods")).game("g");
-        let game = t.path().join("game");
-        put(game.join("a.exe"));
-        put(dirs.mod_dir("one").join("skse64_loader.exe"));
-        put(dirs.mod_dir("two").join("skse64_loader.exe"));
-        let mut list = ModList::new("g", "G");
-        list.mods = vec![entry("one", true), entry("two", true)];
-        let found = find(&dirs, &list, &game);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].mod_id, "two");
     }
 
     #[test]

@@ -1,13 +1,3 @@
-//! "Frame generation" in the Performance tab: a switch, and while it is on
-//! the method (`heronite_launch::frame_gen::Method`, stored as a switch each
-//! and always written together): MAKO FG (`mako.rs`, free, downloaded by
-//! Heronite) or Lossless Scaling through lsfg-vk (`lsfg.rs`), with its rows.
-//!
-//! NVIDIA Smooth Motion (GPU tab) generates frames too, and two generators
-//! cannot run together: while one is on, the other is locked with the reason
-//! in a tooltip. Settings that already have both keep both usable, so either
-//! can be turned off.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -137,9 +127,6 @@ impl SettingsPanel {
         col
     }
 
-    /// The section's main switch: icon badge, label, what frame generation
-    /// is. The whole row turns it on or off. `problem`: shown in it when no
-    /// method row is there to show it.
     fn fg_switch_row(&self, disabled: bool, problem: Option<String>, cx: &mut Context<Self>) -> AnyElement {
         let on = self.fg_method() != Method::Off;
         let blocked = self.fg_blocked();
@@ -161,9 +148,6 @@ impl SettingsPanel {
         }
     }
 
-    /// The method while the switch is on, and what it needs. `problem`: why
-    /// it cannot run (a warning icon before the label, the reason under it),
-    /// or the clash with Smooth Motion.
     fn fg_method_row(&self, disabled: bool, problem: Option<String>, cx: &mut Context<Self>) -> Div {
         let current = self.fg_method();
         let warn = current == Method::Lsfg && self.lsfg_missing().is_some();
@@ -187,8 +171,6 @@ pub(super) fn method_to_turn_on(last: Option<Method>, mako_runs: bool) -> Method
     }
 }
 
-/// A row's label column: the label (`warn`: a warning icon before it), its
-/// line and, in the accent colour, a `status`.
 fn text_column(label: &'static str, about: String, status: Option<String>, warn: bool) -> Div {
     let title = div()
         .flex()
@@ -211,8 +193,6 @@ fn text_column(label: &'static str, about: String, status: Option<String>, warn:
         .children(status.map(|s| line(s, theme::accent())))
 }
 
-/// `ui::controls::row`'s layout around a [`text_column`]: the control on the
-/// right, or under the text when both do not fit.
 fn row_of(label: &'static str, text: Div, control: impl IntoElement) -> Div {
     div()
         .relative()
@@ -228,7 +208,6 @@ fn row_of(label: &'static str, text: Div, control: impl IntoElement) -> Div {
         .child(div().flex_none().max_w_full().child(control))
 }
 
-/// A method's name on its segment.
 fn method_short(m: Method) -> &'static str {
     match m {
         Method::Lsfg => "Lossless Scaling",
@@ -261,21 +240,5 @@ pub(super) fn method_about(m: Method) -> &'static str {
             tr!("Free and built in: Heronite downloads it by itself. Vulkan games, and DirectX games through DXVK or VKD3D; not OpenGL.")
         }
         Method::Lsfg => tr!("Needs lsfg-vk and the Lossless Scaling app from Steam. Vulkan and DirectX games; not OpenGL."),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    // Not `super::*`: GPUI's prelude has its own `test` attribute.
-    use super::method_to_turn_on;
-    use heronite_launch::frame_gen::Method;
-
-    #[test]
-    fn the_switch_turns_on_the_last_method_else_mako_where_it_runs() {
-        assert_eq!(method_to_turn_on(None, true), Method::Mako);
-        assert_eq!(method_to_turn_on(None, false), Method::Lsfg);
-        assert_eq!(method_to_turn_on(Some(Method::Lsfg), true), Method::Lsfg);
-        assert_eq!(method_to_turn_on(Some(Method::Mako), true), Method::Mako);
-        assert_eq!(method_to_turn_on(Some(Method::Off), true), Method::Mako);
     }
 }

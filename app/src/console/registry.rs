@@ -1,6 +1,3 @@
-//! Finds the controller hook of a dialog kept as `AnyView` (the hosts open
-//! dialogs generically). Every dialog with a console layout is listed here.
-
 use gpui_kit::AnyView;
 
 use super::PadHook;

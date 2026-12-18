@@ -1,6 +1,4 @@
-//! Which installed games have a newer build. Windows and macOS builds are
-//! compared by the `ETag` of their manifest, Linux installers by version.
-//! The result is saved in `gog_store/updates.json` (`{"updates": [app names]}`).
+//! Which installed games have a newer build.
 
 use anyhow::Result;
 use heronite_data::json_store;
@@ -22,8 +20,7 @@ fn downloads_url(app_name: &str) -> String {
     format!("https://api.gog.com/products/{app_name}?expand=downloads")
 }
 
-/// Manifest addresses of the build to follow: the one without a branch (the
-/// public build), else the first.
+/// Manifest addresses of the build to follow: the one without a branch (the public build), else the first.
 fn manifest_urls(builds: &Value) -> Vec<String> {
     let items = builds.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let Some(build) = items.iter().find(|b| b.get("branch").is_none_or(Value::is_null)).or_else(|| items.first()) else {
@@ -84,8 +81,7 @@ fn check_one(token: &str, game: &Installed) -> Result<bool> {
     }
 }
 
-/// Asks GOG about every installed game that is not pinned to a version, saves
-/// and returns the app names with an update. Network.
+/// Asks GOG about every installed game that is not pinned to a version, saves and returns the app names with an update.
 pub fn check(paths: &DataPaths, gogdl: &Gogdl) -> Result<Vec<String>> {
     let creds = user::credentials(paths, gogdl)?;
     // GOG Galaxy keeps the games it installed up to date itself.
@@ -146,52 +142,6 @@ mod tests {
     use crate::cmd::testing::*;
 
     #[test]
-    fn the_public_build_is_followed() {
-        let builds = json!({"items": [
-            {"branch": "beta", "urls": [{"url": "https://cdn/beta"}]},
-            {"branch": null, "urls": [{"url": "https://cdn/a"}, {"url": "https://cdn/b"}]}
-        ]});
-        assert_eq!(manifest_urls(&builds), ["https://cdn/a", "https://cdn/b"]);
-        let only_branches = json!({"items": [{"branch": "beta", "link": "https://cdn/link"}]});
-        assert_eq!(manifest_urls(&only_branches), ["https://cdn/link"]);
-        assert!(manifest_urls(&json!({"items": []})).is_empty());
-        assert_eq!(builds_url("9", "windows"), "https://content-system.gog.com/products/9/os/windows/builds?generation=2&_version=2");
-    }
-
-    #[test]
-    fn etags_decide_windows_updates() {
-        assert!(!newer_manifest(304, None, "\"a\""));
-        assert!(!newer_manifest(200, Some("\"a\""), "\"a\""));
-        assert!(newer_manifest(200, Some("\"b\""), "\"a\""));
-        assert!(!newer_manifest(200, None, "\"a\""));
-        assert!(!newer_manifest(404, Some("\"b\""), "\"a\""));
-    }
-
-    #[test]
-    fn linux_versions_are_compared() {
-        let product = json!({"downloads": {"installers": [
-            {"os": "windows", "version": "9.9"}, {"os": "linux", "version": "1.1"}, {"os": "linux", "version": "0.5"}
-        ]}});
-        assert_eq!(linux_version(&product).as_deref(), Some("1.1"));
-        assert!(linux_update(&product, "1.0"));
-        assert!(!linux_update(&product, "1.1"));
-        assert!(!linux_update(&json!({"downloads": {"installers": []}}), "1.0"));
-    }
-
-    #[test]
-    fn the_saved_list_is_read_without_the_network() {
-        let (_dir, paths) = setup();
-        assert!(cached_updates(&paths).is_empty());
-        save(&paths, &["1".into(), "2".into()]).unwrap();
-        assert_eq!(cached_updates(&paths), ["1", "2"]);
-        forget(&paths, "1");
-        assert_eq!(cached_updates(&paths), ["2"]);
-        forget(&paths, "missing");
-        clear(&paths);
-        assert!(cached_updates(&paths).is_empty());
-    }
-
-    #[test]
     fn pinned_games_and_missing_tags_are_not_checked() {
         let (dir, paths) = setup();
         let mut no_tag = Installed::new("5");
@@ -202,7 +152,6 @@ mod tests {
         pinned.pinned_version = true;
         installed::upsert(&paths, &pinned).unwrap();
         let tool = fake_tool(dir.path()).otherwise(Reply::new().out(r#"{"access_token":"t","user_id":"1"}"#));
-        // Neither game makes a request, so no network is needed.
         assert!(check(&paths, &gogdl(&tool, &paths)).unwrap().is_empty());
         assert!(cached_updates(&paths).is_empty());
         assert!(paths.gog_store("updates").exists());

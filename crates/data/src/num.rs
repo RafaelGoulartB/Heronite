@@ -1,6 +1,3 @@
-//! JavaScript-compatible number: integral values serialize without `.0`,
-//! like `JSON.stringify`, so files Heronite wrote round-trip byte-for-byte.
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// `Math.round`: halves go toward +infinity.

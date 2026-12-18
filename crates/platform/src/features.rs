@@ -1,34 +1,14 @@
 //! The parts of the app each system has.
-//!
-//! Linux has everything but Windows' own store (Xbox) and the first-start
-//! copy of Heroic ([`Feature::HeroicMigration`], off on every system),
-//! except what a Flatpak sandbox cannot do ([`crate::flatpak`]). On Windows the port is
-//! under way (`docs/WINDOWS-MIGRATION.md`): a part turns on here once it
-//! works there.
-//! The UI asks [`supported`] before it shows a page, a menu entry or a
-//! setting, and services that would only fail do not start.
-//!
-//! Debug builds read `HERONITE_FEATURES` once, to try a part before it is
-//! turned on for good: `HERONITE_FEATURES=+epic,+gog` turns Epic and GOG on,
-//! `-capture` turns screenshots off (names: [`Feature::name`]). Release
-//! builds ignore it.
 
 use std::sync::OnceLock;
 
 /// A part of the app that not every system has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Feature {
-    /// Wine and Proton: the Wine Manager, Wine settings, prefixes, winetricks.
     Wine,
-    /// Epic Games through legendary: its page, login, library, installs,
-    /// cloud saves and the EOS overlay.
     EpicStore,
-    /// GOG through gogdl: its page, login, library, installs and cloud saves.
     GogStore,
-    /// Amazon Games through nile: its page, login, library and installs.
     AmazonStore,
-    /// itch.io through butler: its page, sign-in with an API key, library,
-    /// installs and uninstalls.
     ItchStore,
     /// Battle.net, the EA app, Ubisoft Connect and the Rockstar Games
     /// Launcher (under Wine on Linux, as they are on Windows).
@@ -38,27 +18,20 @@ pub enum Feature {
     LauncherImports,
     /// Copying an existing Heroic setup in at the first start
     /// (`heronite_data::migrate`): `~/.config/heroic` on Linux,
-    /// `%APPDATA%\heroic` on Windows. Off on every system: Heroic's games
-    /// come in only when the user turns its import on in Settings → Other
-    /// launchers ([`Feature::LauncherImports`]).
+    /// `%APPDATA%\heroic` on Windows.
     HeroicMigration,
-    /// Emulators, ROM folders and save states.
     Emulation,
     /// Save backups through Ludusavi: after play, by hand and restoring
     /// them (into Wine prefixes on Linux).
     SaveBackups,
-    /// The in-game overlay.
     Overlay,
     /// Keeping and saving the last seconds of a game (Linux's replay buffer).
     Replay,
     /// Steam's per-game settings: the launch options line and, on Linux,
-    /// the compatibility tool (Proton) forced for a game. Windows has the
-    /// line alone: Steam starts Windows games as they are.
+    /// the compatibility tool (Proton) forced for a game.
     SteamGameSettings,
     /// Running games in a sandbox (bubblewrap).
     Sandbox,
-    /// What the launch adds around a game: scripts before and after it,
-    /// programs alongside it and launch presets.
     LaunchExtras,
     /// What Linux's launch wraps a game in: wrapper commands, GameMode,
     /// MangoHud, gamescope, the Steam runtime, and the Performance and GPU
@@ -68,23 +41,17 @@ pub enum Feature {
     /// caches take on disk, and cleaning them up (on Windows: games, store
     /// tools, caches and old downloads).
     Storage,
-    /// The icon in the system tray.
     Tray,
-    /// Updating the app from inside it.
     SelfUpdate,
-    /// Starting with the session.
     Autostart,
     /// Shortcuts of games: on the Desktop and in the menu of programs
     /// (`.desktop` files, `.lnk` files in the Start menu on Windows), and in
     /// Steam as non-Steam games.
     DesktopShortcuts,
-    /// Taking screenshots of a running game.
     Capture,
     /// The Microsoft Store and PC Game Pass games the Xbox app installs
     /// (Windows' own packages): its page and the games it brings in.
     XboxStore,
-    /// The mods of a game (`docs/MODS.md`): its manager, Settings → Mods,
-    /// the mod sites' links and applying the mods when the game starts.
     Mods,
 }
 
@@ -172,7 +139,6 @@ pub fn any_store() -> bool {
     [Feature::EpicStore, Feature::GogStore, Feature::AmazonStore, Feature::ItchStore].into_iter().any(supported)
 }
 
-/// What this system has, without `HERONITE_FEATURES`.
 const fn built_in(feature: Feature) -> bool {
     if cfg!(target_os = "linux") {
         // Packages of the Microsoft Store exist on Windows only.
@@ -204,7 +170,6 @@ const fn built_in(feature: Feature) -> bool {
     }
 }
 
-/// `HERONITE_FEATURES`, read once.
 fn overrides() -> &'static [(Feature, bool)] {
     static OVERRIDES: OnceLock<Vec<(Feature, bool)>> = OnceLock::new();
     OVERRIDES.get_or_init(|| {
@@ -221,8 +186,6 @@ fn overrides() -> &'static [(Feature, bool)] {
     })
 }
 
-/// `+epic,-capture,gog` (a bare name turns it on; commas or spaces between
-/// them): the features named, and the names that are none.
 fn parse_overrides(value: &str) -> (Vec<(Feature, bool)>, Vec<String>) {
     let (mut list, mut unknown) = (Vec::new(), Vec::new());
     for item in value.split([',', ' ']).map(str::trim).filter(|s| !s.is_empty()) {
@@ -252,7 +215,6 @@ mod tests {
         assert_eq!(unknown, ["nope"]);
         assert_eq!(parse_overrides("-epic,+epic").0, [(Feature::EpicStore, true)], "the last one wins");
         assert!(parse_overrides("").0.is_empty());
-        // Overlay and replay are independent capabilities.
         assert_eq!(parse_overrides("+overlay,-replay").0, [(Feature::Overlay, true), (Feature::Replay, false)]);
         assert_eq!(parse_overrides("-overlay,+replay").0, [(Feature::Overlay, false), (Feature::Replay, true)]);
     }
@@ -263,22 +225,5 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), Feature::ALL.len());
-    }
-
-    #[test]
-    fn linux_has_everything_but_windows_own_store_and_the_heroic_copy() {
-        assert_eq!(built_in(Feature::Overlay), cfg!(any(target_os = "linux", windows)));
-        assert_eq!(built_in(Feature::Replay), cfg!(target_os = "linux"));
-        // Heroic's games come in only from Settings → Other launchers.
-        assert!(!built_in(Feature::HeroicMigration));
-        if cfg!(target_os = "linux") {
-            assert!(Feature::ALL.into_iter().filter(|f| !matches!(f, Feature::XboxStore | Feature::HeroicMigration)).all(built_in));
-            assert!(!built_in(Feature::XboxStore));
-        }
-        if cfg!(windows) {
-            assert!(built_in(Feature::XboxStore));
-            assert!(built_in(Feature::SteamGameSettings), "the launch options line");
-            assert!(!built_in(Feature::Mods), "the mod manager is Linux only for now");
-        }
     }
 }

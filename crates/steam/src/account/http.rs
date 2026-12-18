@@ -1,5 +1,4 @@
-//! The requests to Steam's Web API, behind [`Http`] so the tests answer them
-//! from a list ([`Fake`]) and nothing touches the network then.
+//! The requests to Steam's Web API, behind [`Http`] so the tests answer them from a list ([`Fake`]) and nothing touches the network then.
 
 use std::time::Duration;
 
@@ -27,8 +26,7 @@ impl Request {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
-    /// Steam's `x-eresult` header (`1`: OK); the authentication calls
-    /// answer 200 with an empty body and say what went wrong only here.
+    /// Steam's `x-eresult` header (`1`: OK); the authentication calls answer 200 with an empty body and say what went wrong only here.
     pub eresult: Option<i32>,
     pub body: String,
 }

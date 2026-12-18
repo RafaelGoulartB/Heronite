@@ -90,8 +90,7 @@ pub enum TypeDescriptor {
 pub struct FileItem {
     /// Relative to the content root, `/` separated, as written.
     pub source: String,
-    /// Relative to the mod root, `/` separated; `""` = the mod root. A folder's
-    /// contents go there.
+    /// Relative to the mod root, `/` separated; `""` = the mod root.
     pub destination: String,
     pub is_folder: bool,
     pub priority: i64,

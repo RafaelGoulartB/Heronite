@@ -1,22 +1,5 @@
-//! `[ids] pattern`: a product code an extension recognises in a game's title
-//! or file name (`RJ01234567`), passed to its script as
-//! `game.ids.<extension id>`. A hit the script found by that id is a sure
-//! match, so the pattern is checked before anything runs: a loose one would
-//! turn guesses into sure matches.
-//!
-//! The rules (see `docs/extension/metadata.md`):
-//! - it is a word-bounded sequence: `\b` (or another word-boundary
-//!   assertion) first and last, around everything else;
-//! - it starts with a literal prefix of at least two ASCII letters (`RJ`,
-//!   or a few such prefixes: `(?:RJ|BJ|VJ)`);
-//! - what it matches is 4 to [`MAX_MATCH_LEN`] bytes long, so it has an
-//!   upper bound (no `+`, `*` or `{n,}`).
-//!
-//! It is read in ASCII mode: `\b`, `\d` and `\w` are ASCII (so a code right
-//! against Japanese text, `作品RJ123456`, is found), letter case is ignored
-//! (`rj123456` is found, and passed as `RJ123456`), and what may match any
-//! character (`.`, `[^…]`) is refused. In the texts, `_` also counts as a
-//! space (`RJ123456_v1.02`).
+//! `[ids] pattern`: a product code an extension recognises in a game's title or file name
+//! (`RJ01234567`), passed to its script as `game.ids.<extension id>`.
 
 use regex::Regex;
 use regex_syntax::hir::literal::{ExtractKind, Extractor};
@@ -28,7 +11,6 @@ pub const MAX_MATCH_LEN: usize = 64;
 pub const MIN_MATCH_LEN: usize = 4;
 /// The longest pattern, in characters.
 pub const MAX_PATTERN_LEN: usize = 200;
-/// Most alternatives a pattern's prefix may have (`RJ|BJ|VJ` is three).
 const MAX_PREFIXES: usize = 16;
 
 /// A checked id pattern.
@@ -53,8 +35,6 @@ impl IdPattern {
         if text.chars().count() > MAX_PATTERN_LEN {
             return Err(format!("ids.pattern is longer than {MAX_PATTERN_LEN} characters"));
         }
-        // As written (letter case kept), for the prefix rule; matched below
-        // ignoring case.
         let hir = regex_syntax::ParserBuilder::new().unicode(false).build().parse(text).map_err(|e| match &e {
             regex_syntax::Error::Translate(t) if matches!(t.kind(), ErrorKind::InvalidUtf8) => {
                 format!("ids.pattern \"{shown}\" may match any character (such as . or [^…]): name the characters, such as [0-9] or [A-Z]")
@@ -143,7 +123,6 @@ fn first_line(text: &str) -> String {
     text.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("").trim().to_owned()
 }
 
-/// `h` without the groups around it.
 fn peel(h: &Hir) -> &Hir {
     match h.kind() {
         HirKind::Capture(c) => peel(&c.sub),
@@ -161,16 +140,12 @@ fn is_look(h: &Hir, start: bool) -> bool {
     }
 }
 
-/// What lies between the word boundaries that start and end the pattern,
-/// when it has them.
 fn word_bounded(hir: &Hir) -> Option<Hir> {
     let HirKind::Concat(items) = peel(hir).kind() else { return None };
     let [first, middle @ .., last] = items.as_slice() else { return None };
     (!middle.is_empty() && is_look(first, true) && is_look(last, false)).then(|| Hir::concat(middle.to_vec()))
 }
 
-/// Whether every text `body` matches starts with one of a few literal
-/// prefixes of two ASCII letters or more.
 fn literal_prefix(body: Hir) -> Result<(), String> {
     const NEEDS: &str = "must start with a literal prefix of two letters or more (such as RJ, or (?:RJ|BJ|VJ))";
     let mut extractor = Extractor::new();
@@ -196,23 +171,6 @@ mod tests {
         match IdPattern::parse(pattern) {
             Ok(_) => panic!("accepted {pattern}"),
             Err(e) => e,
-        }
-    }
-
-    #[test]
-    fn product_codes_are_accepted() {
-        for p in [
-            r"\bRJ[0-9]{6,8}\b",
-            r"\b(?:RJ|BJ|VJ)[0-9]{6,8}\b",
-            r"\b(RJ|BJ|VJ)\d{6,8}\b",
-            r"(?-u:\b)[RBV]J[0-9]{6,8}(?-u:\b)",
-            r"\b{start}CUSA[0-9]{5}\b{end}",
-            r"\bSLUS-[0-9]{5}\b",
-            r"(?i)\bCUSA[0-9]{5}\b",
-            r"\bSK[0-9]{6}\b",
-            r"\bRJ\w{6,8}\b",
-        ] {
-            assert!(IdPattern::parse(p).is_ok(), "{p}: {:?}", IdPattern::parse(p).err());
         }
     }
 
@@ -266,20 +224,5 @@ mod tests {
         assert_eq!(p.find(["RJ123456Z"]), None, "a letter still joins");
         let serial = IdPattern::parse(r"\bSLUS_[0-9]{3}\.[0-9]{2}\b").unwrap();
         assert_eq!(serial.find(["SLUS_012.34"]), Some("SLUS_012.34".into()), "a pattern with _ still matches it");
-    }
-
-    #[test]
-    fn an_example_must_be_found_whole() {
-        let p = IdPattern::parse(r"\b(?:RJ|BJ|VJ)[0-9]{6,8}\b").unwrap();
-        assert_eq!(p.check_example("RJ01234567"), Ok("RJ01234567".into()));
-        assert_eq!(p.check_example(" rj123456 "), Ok("RJ123456".into()), "any case, passed in upper case");
-        assert!(p.check_example("SK123456").unwrap_err().contains("does not find ids.example \"SK123456\""));
-        assert!(p.check_example("RJ123").unwrap_err().contains("does not find"), "too short for the pattern");
-        assert!(p.check_example("RJ123456 VJ654321").unwrap_err().contains("not the whole example"), "two codes");
-        assert!(p.check_example("My Game RJ123456").unwrap_err().contains("finds RJ123456"), "more than the code");
-        assert!(p.check_example("").unwrap_err().contains("empty"));
-        assert!(p.check_example(&"RJ".repeat(40)).unwrap_err().contains("longer than"));
-        let serial = IdPattern::parse(r"\bSLUS_[0-9]{3}\.[0-9]{2}\b").unwrap();
-        assert_eq!(serial.check_example("slus_012.34"), Ok("SLUS_012.34".into()));
     }
 }

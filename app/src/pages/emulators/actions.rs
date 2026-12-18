@@ -1,7 +1,3 @@
-//! Background actions of the Emulators page: open or duplicate an emulator
-//! and scan ROM folders. They run off the UI thread and finish with a notice
-//! or a toast.
-
 use gpui_kit::prelude::*;
 use heronite_emulation::{duplicate_user_emulator, run_rom_scanners, AutoScanReport};
 use heronite_i18n::{tr, trn};
@@ -14,8 +10,7 @@ use crate::pages::PageEvent;
 
 impl EmulatorsPage {
     /// Starts the emulator on its own, without a game (to change its
-    /// settings, install firmware...). Windows emulators run in the default
-    /// Wine prefix with the default Wine.
+    /// settings, install firmware...).
     pub(super) fn open_emulator(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(e) = self.summaries.iter().find(|s| s.emulator.id == id).map(|s| s.emulator.clone()) else { return };
         let paths = self.ctx.data_paths.clone();

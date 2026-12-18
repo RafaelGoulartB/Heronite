@@ -1,10 +1,9 @@
 //! What `mods.json` holds for one game: the mods in load order, their
 //! switches, where each came from and the game's links to Nexus Mods and
-//! Thunderstore. Shared by every module of the crate and by the app.
+//! Thunderstore.
 
 use serde::{Deserialize, Serialize};
 
-/// Version of the `mods.json` format.
 pub const FORMAT: u32 = 1;
 
 /// The mods of one game (`<mods root>/<game key>/mods.json`).
@@ -44,14 +43,12 @@ impl ModList {
         self.mods.iter().filter(|m| m.enabled)
     }
 
-    /// Whether a launch mounts anything.
     pub fn applies(&self) -> bool {
         self.active && self.mods.iter().any(|m| m.enabled)
     }
 }
 
-/// Where the game is on the mod sites. `None` = not linked yet (found
-/// automatically on first use, or picked by the user).
+/// Where the game is on the mod sites.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GameLinks {
@@ -60,12 +57,10 @@ pub struct GameLinks {
     /// Thunderstore community identifier (`lethal-company`).
     pub thunderstore: Option<String>,
     /// Folder (relative to the game folder) loose mod files go to, overriding
-    /// the known-games table (`Data`, `BepInEx/plugins`, `Mods`). `Some("")` =
-    /// the game folder itself.
+    /// the known-games table (`Data`, `BepInEx/plugins`, `Mods`).
     pub mod_root: Option<String>,
 }
 
-/// One installed mod.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ModEntry {
@@ -76,11 +71,9 @@ pub struct ModEntry {
     pub version: Option<String>,
     pub author: Option<String>,
     pub summary: Option<String>,
-    /// Picture or icon URL (Nexus picture, Thunderstore icon).
     pub picture: Option<String>,
     pub enabled: bool,
     pub source: ModSource,
-    /// RFC 3339.
     pub installed_at: String,
     /// Files and bytes in the mod folder.
     pub files: u64,
@@ -119,7 +112,6 @@ pub enum ModSource {
 }
 
 impl ModSource {
-    /// The mod's page on its site.
     pub fn page_url(&self) -> Option<String> {
         match self {
             ModSource::File => None,
@@ -138,7 +130,6 @@ pub struct UpdateInfo {
     /// Nexus file to download for the update (None: Thunderstore, or Nexus
     /// with no single newer main file).
     pub file_id: Option<u64>,
-    /// RFC 3339 of the check.
     pub checked_at: String,
 }
 
@@ -165,8 +156,7 @@ pub struct FomodGroupChoice {
 
 /// One copy of an installer's result: `source` (relative to the extracted
 /// archive) to `destination` (relative to the mod root of the game, see
-/// [`GameLinks::mod_root`]). Later rules (higher `priority`, then later in
-/// the list) win a file.
+/// [`GameLinks::mod_root`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyRule {
     pub source: String,

@@ -1,5 +1,3 @@
-//! Plain data the store service exposes to pages, dialogs and the Collection.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -7,7 +5,6 @@ use gpui_kit::*;
 use heronite_epic::cmd::Cancel;
 use serde_json::Value;
 
-/// A one-off operation running for a game.
 #[derive(Clone)]
 pub struct Busy {
     pub label: SharedString,
@@ -20,8 +17,7 @@ pub struct Busy {
 pub struct Account {
     pub logged_in: bool,
     pub name: String,
-    /// The saved sign-in stopped working: shown as logged out, with "Log in
-    /// again", until the next login (or logout).
+    /// The saved sign-in stopped working: shown as logged out, with "Log in again", until the next login (or logout).
     pub expired: bool,
 }
 
@@ -42,9 +38,7 @@ pub struct GameFlags {
     pub third_party: bool,
 }
 
-/// The stores besides Epic: their games install through gogdl / nile /
-/// butler but share the download queue, the Collection glue and the pages
-/// with Epic.
+/// The stores besides Epic: their games install through gogdl / nile / butler but share the download queue, the Collection glue and the pages with Epic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Store {
     Gog,
@@ -64,7 +58,6 @@ impl Store {
         }
     }
 
-    /// Whether this system has the store.
     pub fn available(self) -> bool {
         heronite_platform::supported(self.feature())
     }
@@ -137,13 +130,11 @@ pub struct InstallRequest {
     pub sdl_tags: Vec<String>,
     pub dlcs: Vec<String>,
     pub language: String,
-    /// Download size as text.
     pub size: Option<String>,
     /// Wine settings to store for the game (Linux): prefix and wine version.
     pub wine_prefix: Option<String>,
     pub wine_version: Option<Value>,
-    /// "Force install" with too little free space: legendary skips its own
-    /// check (gogdl and nile cannot).
+    /// "Force install" with too little free space: legendary skips its own check (gogdl and nile cannot).
     pub ignore_free_space: bool,
     /// GOG: an older build to install instead of the latest.
     pub build: Option<String>,
@@ -159,8 +150,7 @@ pub enum DownloadsEvent {
         title: String,
         text: String,
     },
-    /// "Enable EOS Overlay" was asked for a game but the overlay is not
-    /// installed: the Collection offers to install it now.
+    /// "Enable EOS Overlay" was asked for a game but the overlay is not installed: the Collection offers to install it now.
     EosNotInstalled {
         app_name: String,
     },
@@ -174,8 +164,7 @@ pub struct EosStatus {
     pub latest: String,
     /// "Check for updates" is running.
     pub checking: bool,
-    /// Windows: whether the overlay is on, for every game at once (`None`
-    /// until read, and on Linux, where it is per prefix).
+    /// Windows: whether the overlay is on, for every game at once (`None` until read, and on Linux, where it is per prefix).
     pub enabled: Option<bool>,
 }
 

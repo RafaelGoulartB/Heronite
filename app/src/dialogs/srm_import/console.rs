@@ -1,5 +1,3 @@
-//! Console-mode layout of the Steam ROM Manager importer dialog.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};

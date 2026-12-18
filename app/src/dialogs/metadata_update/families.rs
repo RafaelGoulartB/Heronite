@@ -1,13 +1,3 @@
-//! A view that starts drawing a cover family (the desktop's Cover aspect or
-//! the console theme changed) fetches that family's covers for the games
-//! lacking them: one job, queued off the UI thread
-//! (`MetadataService::cover_family_job`; nothing when the option
-//! `fillCoverFamilies` is off or no source can give the family).
-//!
-//! The places that change a view's family call [`started_using`] from
-//! anywhere (the console theme is changed without a window context); the
-//! hub, which owns the job queue, picks the families up.
-
 use std::sync::Mutex;
 
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};

@@ -1,10 +1,3 @@
-//! The pictures of "Getting started", drawn so they never need games: until
-//! the library has art, the Collection preview is the bare layout (neutral
-//! cover slots, bars for the text, a glow of the accent for the art), and
-//! empty covers or a landscape stand in elsewhere. The Collection preview
-//! reads the current appearance, so it changes with every choice; the
-//! overlay preview is the panel the Guide button opens.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{BackgroundSource, InterfaceMode};
@@ -35,7 +28,6 @@ impl Art {
     }
 }
 
-/// Lengths on a board `k` times its design size.
 #[derive(Clone, Copy)]
 struct Board {
     k: f32,
@@ -59,8 +51,6 @@ impl Board {
     }
 }
 
-/// A game in the overlay preview while there is no art: a sky with a sun
-/// over three ridges.
 fn landscape() -> Div {
     let (top, mid, low, sun) = (rgb(0x0f2030), rgb(0x1d4a5b), rgb(0x7cc6c0), rgb(0xe7fbff));
     let ridges: [(Rgba, &[(f32, f32)]); 3] = [
@@ -231,7 +221,6 @@ pub fn collection_preview(art: &Art, w: f32, grid: bool) -> Div {
     }
 }
 
-/// The selected game's art, else a glow of the accent.
 fn stage(art: &Art) -> Div {
     match art.stage.clone() {
         Some(src) => div().absolute().inset_0().child(img(src).size_full().object_fit(ObjectFit::Cover)),
@@ -244,7 +233,6 @@ fn stage(art: &Art) -> Div {
     }
 }
 
-/// The game's title, or bars where it goes while there are no games.
 fn title_text(art: &Art, b: Board, size: f32, w: f32) -> Div {
     match art.titles.first() {
         Some(t) => b.text(size, theme::text_primary(), t.clone()).font_family(theme::font_heading()).font_weight(theme::W_BOLD),
@@ -269,7 +257,6 @@ fn search_pill(b: Board, x: f32, y: f32, w: f32) -> Div {
         .child(b.text(10., theme::text_dim(), tr!("Search games")))
 }
 
-/// A cover of the list at `(x, y)`; the first one is the selected game.
 fn list_cover(art: &Art, b: Board, i: usize, x: f32, y: f32) -> Div {
     let (cw, ch) = (52., 78.);
     let radius = theme::appearance().cover_corners.radius();
@@ -284,7 +271,6 @@ fn list_cover(art: &Art, b: Board, i: usize, x: f32, y: f32) -> Div {
     }
 }
 
-/// Play, the status and the facts of the selected game, `w` wide.
 fn game_side(b: Board, panel: Hsla, w: f32) -> Div {
     let fact = |label: &'static str, value: SharedString| {
         div()
@@ -360,7 +346,6 @@ fn focus_layout(board: Div, art: &Art, b: Board, panel: Hsla) -> Div {
         .child(b.at(354., 76.).child(game_side(b, panel, 200.)))
 }
 
-/// The Grid view: covers across the window, the game in a drawer on the right.
 fn grid_layout(board: Div, art: &Art, b: Board, panel: Hsla) -> Div {
     let radius = theme::appearance().cover_corners.radius();
     let drawer = b

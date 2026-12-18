@@ -1,5 +1,5 @@
-//! Everything plan building needs to know about the machine, behind a trait
-//! so plans stay pure functions and tests never touch the real system.
+//! Everything plan building needs to know about the machine, behind a trait so plans stay pure
+//! functions and tests never touch the real system.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -14,14 +14,11 @@ pub trait Probe: Send + Sync {
     fn env_var(&self, key: &str) -> Option<String>;
     fn home(&self) -> String;
     /// Ordered Steam installation candidates, without checking existence.
-    /// No default: on Windows the Steam client is only found through these,
-    /// so a probe that wraps another must pass them on.
     fn steam_roots(&self) -> Vec<PathBuf>;
     /// Steam library roots checked before the client's library list.
     fn steam_system_roots(&self) -> Vec<PathBuf>;
-    /// The folder of the Steam client that runs now; `None` when none runs,
-    /// more than one does, or its processes cannot be seen. A probe that
-    /// wraps another must pass this on so detection stays consistent.
+    /// The folder of the Steam client that runs now; `None` when none runs, more than one does, or
+    /// its processes cannot be seen.
     fn running_steam_root(&self) -> Option<PathBuf> {
         None
     }
@@ -34,7 +31,6 @@ pub trait Probe: Send + Sync {
         Vec::new()
     }
     /// Whether the gamescope at `bin` predates 3.12 (`--help` lacks `--filter`).
-    /// Only consulted when the game enables gamescope.
     fn gamescope_is_old(&self, _bin: &str) -> bool {
         false
     }
@@ -44,7 +40,7 @@ pub trait Probe: Send + Sync {
     }
 }
 
-/// The real machine. Read-only.
+/// The real machine.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SystemProbe;
 
@@ -144,9 +140,8 @@ impl Probe for SystemProbe {
     }
 }
 
-/// The folders the Vulkan loader reads implicit layer manifests from
-/// (`$XDG_CONFIG_HOME`, `/etc`, `$XDG_DATA_HOME`, `$XDG_DATA_DIRS`), each
-/// ending in `vulkan/implicit_layer.d`.
+/// The folders the Vulkan loader reads implicit layer manifests from (`$XDG_CONFIG_HOME`, `/etc`,
+/// `$XDG_DATA_HOME`, `$XDG_DATA_DIRS`), each ending in `vulkan/implicit_layer.d`.
 pub fn implicit_layer_dirs(probe: &dyn Probe) -> Vec<String> {
     let home = probe.home();
     let var = |k: &str| probe.env_var(k).filter(|v| !v.is_empty());
@@ -217,10 +212,6 @@ impl FakeProbe {
     }
     pub fn with_steam_roots(mut self, roots: Vec<PathBuf>) -> Self {
         self.steam_roots = roots;
-        self
-    }
-    pub fn with_running_steam_root(mut self, root: PathBuf) -> Self {
-        self.running_steam_root = Some(root);
         self
     }
     /// A working bubblewrap at `/usr/bin/bwrap` of `version`.

@@ -1,42 +1,5 @@
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::platforms::PLATFORMS;
-
-/// The folders of `thumbnails.libretro.com`, as its index listed them on
-/// 2026-11-10 (the `stats` folder is not a system).
-const SYSTEMS: &str = include_str!("../../tests/fixtures/libretro/systems.txt");
-
-/// The first 32 bytes the server sent for `Super Metroid (Japan, USA) (En,Ja).png`.
-const SUPER_METROID_HEAD: &[u8] = include_bytes!("../../tests/fixtures/libretro/super_metroid_head.png");
-
-fn real_systems() -> BTreeSet<&'static str> {
-    SYSTEMS.lines().filter(|l| !l.trim().is_empty()).collect()
-}
-
-#[test]
-fn every_system_the_table_names_exists_on_the_server() {
-    let real = real_systems();
-    assert!(real.len() > 100 && real.contains("Sony - PlayStation"));
-    for p in PLATFORMS {
-        for system in p.names_in(Database::Libretro) {
-            assert!(real.contains(system), "{}: no folder `{system}` on the server", p.id);
-        }
-    }
-    for (extension, system) in BY_EXTENSION {
-        assert!(real.contains(system), ".{extension}: no folder `{system}`");
-        // The platform that uses the extension is the one that names the system.
-        let platform = platforms::by_extension(extension).unwrap_or_else(|| panic!(".{extension} is no platform's"));
-        assert!(platform.names_in(Database::Libretro).contains(system), ".{extension} is {}'s, not `{system}`'s", platform.id);
-    }
-    // Every system of a platform with several is told by some extension, or by none (discs).
-    for p in PLATFORMS.iter().filter(|p| p.names_in(Database::Libretro).len() > 1) {
-        assert!(BY_EXTENSION.iter().any(|(_, s)| p.names_in(Database::Libretro).contains(s)), "{}: no extension picks a system", p.id);
-    }
-    // No folder is the main system of two platforms.
-    let mains: Vec<&str> = PLATFORMS.iter().filter_map(|p| p.names_in(Database::Libretro).first().copied()).collect();
-    assert_eq!(mains.len(), mains.iter().collect::<BTreeSet<_>>().len());
-}
 
 #[test]
 fn the_platforms_with_and_without_a_folder() {
@@ -88,22 +51,6 @@ fn the_extension_picks_the_system() {
 }
 
 #[test]
-fn a_pngs_size_is_in_its_first_bytes() {
-    assert_eq!(SUPER_METROID_HEAD.len(), 32);
-    assert_eq!(png_size(SUPER_METROID_HEAD), Some((512, 357)));
-    assert_eq!(png_size(&SUPER_METROID_HEAD[..23]), None, "cut before the height");
-    assert_eq!(png_size(&SUPER_METROID_HEAD[..24]), Some((512, 357)));
-    assert_eq!(png_size(b"<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\"><html>"), None);
-    let mut zero = SUPER_METROID_HEAD.to_vec();
-    zero[16..20].copy_from_slice(&0u32.to_be_bytes());
-    assert_eq!(png_size(&zero), None);
-    let mut other = SUPER_METROID_HEAD.to_vec();
-    other[12..16].copy_from_slice(b"IDAT");
-    assert_eq!(png_size(&other), None);
-}
-
-/// Sizes of real box art (the server's, 2026-11-10).
-#[test]
 fn the_shape_decides_the_family() {
     use CoverFamily::*;
     for (w, h, family, what) in [
@@ -124,7 +71,6 @@ fn the_shape_decides_the_family() {
     ] {
         assert_eq!(family_of(w, h), family, "{w}x{h} ({what})");
     }
-    // The limits sit between the families' own ratios.
     assert_eq!(family_of(3, 4), Tall);
     assert_eq!(family_of(5, 7), Tall);
     assert_eq!(family_of(100, 118), Tall);

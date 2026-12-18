@@ -1,9 +1,3 @@
-//! The layout of the pages that list where games come from (the stores,
-//! the emulators): a glass sheet with a list on its left, as in Settings,
-//! and the page of what is picked in it on the right. Each item of the list
-//! has an icon, a name, a line on where it stands and a dot; both sides
-//! scroll with a scrollbar.
-
 use std::collections::HashMap;
 
 use gpui_kit::prelude::*;
@@ -15,7 +9,6 @@ use crate::theme;
 use crate::ui::controls::{close_button, help_text, page_heading};
 use crate::ui::{glass, icon};
 
-/// Width of the list.
 pub const NAV_W: f32 = 250.;
 
 /// Horizontal room for the page beside the list: [`super::content_width`]
@@ -24,18 +17,12 @@ pub fn content_width(window: &Window) -> f32 {
     super::content_width(window) - NAV_W - 8.
 }
 
-/// The dot beside an item of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dot {
-    /// Signed in, found, set up, ready.
     On,
-    /// Something to do: log in again, sign in, add a folder.
     Attention,
-    /// Working on it: setting up, opening, reading.
     Busy,
-    /// Not used yet.
     Off,
-    /// It cannot work as it is (an emulator that does not start).
     Broken,
 }
 
@@ -74,7 +61,7 @@ fn item_base(id: impl Into<ElementId>) -> Stateful<Div> {
 }
 
 /// An item of the list: its icon, `title`, `line` (when not empty) and
-/// its dot. The caller adds `.on_click(..)`.
+/// its dot.
 pub fn item(
     id: impl Into<ElementId>,
     ic: Icon,
@@ -171,8 +158,7 @@ pub fn group(label: impl Into<SharedString>, count: Option<usize>) -> Div {
 }
 
 /// A dashed link under the list to another page: an icon, its name, a line
-/// on what is there, and the "opens elsewhere" arrow. The caller adds
-/// `.on_click(..)`.
+/// on what is there, and the "opens elsewhere" arrow.
 pub fn link(id: impl Into<ElementId>, ic: Icon, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
@@ -200,9 +186,6 @@ pub fn link(id: impl Into<ElementId>, ic: Icon, title: impl Into<SharedString>, 
         .child(icon(Icon::OpenInNew, px(14.), theme::text_dim()))
 }
 
-/// Where each list and page is scrolled, by key. The pages are separate
-/// views drawn one at a time: a list shared by several pages keeps its
-/// place from one to the next.
 #[derive(Default)]
 struct Scrolls(HashMap<SharedString, ScrollHandle>);
 
@@ -216,9 +199,6 @@ fn scroll_of(key: SharedString, cx: &mut App) -> ScrollHandle {
 /// scrollbar `right` px from its edge, when the content is taller than it.
 fn with_scrollbar<V: 'static>(area: Div, id: &'static str, scroll: &ScrollHandle, right: f32, cx: &mut Context<V>) -> Div {
     let (offset, max, height) = (scroll.offset().y, scroll.max_offset().y, scroll.bounds().size.height);
-    // The sizes are known only once laid out, after this draw: when they
-    // differ from the ones drawn (the first time, the window resized, the
-    // page grew), draw once more so the bar follows.
     let (laid_out, view) = (scroll.clone(), cx.entity_id());
     let watch = canvas(
         move |_, _, cx| {
@@ -280,9 +260,6 @@ pub fn nav<V: 'static>(
         .children(footer.map(|f| div().pt(px(12.)).child(f)))
 }
 
-/// The top of the page on the right: `title` with `tags` beside it,
-/// `lead` under it, and `actions` on the right (kept clear of the close
-/// button).
 pub fn header(
     title: impl Into<SharedString>,
     tags: impl IntoIterator<Item = AnyElement>,
@@ -310,8 +287,7 @@ pub fn header(
 }
 
 /// The page: `nav` on the left; `header` and `body` (at most 1320px wide)
-/// on the right, scrolling (kept under `key`). The round close button goes
-/// back to the Collection.
+/// on the right, scrolling (kept under `key`).
 pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     key: impl Into<SharedString>,
     nav: Div,
@@ -349,9 +325,6 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     )
 }
 
-/// A menu that opens from a button: placed in the button's (relative)
-/// container, `top` px below its top, lined up with its right edge when
-/// `right`, else its left one. A click anywhere else calls `close`.
 pub fn popover(
     id: &'static str,
     menu: impl IntoElement,

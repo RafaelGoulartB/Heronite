@@ -1,7 +1,4 @@
-//! Settings → Metadata's entry points: the rows of the sources and the
-//! changes to them. Every change is one read-modify-write of
-//! `local_library/settings.json` (the SteamGridDB key: of the global
-//! settings) and returns the settings as saved, like the other setters.
+//! Settings → Metadata's entry points: the rows of the sources and the changes to them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,7 +17,6 @@ use crate::sources::{
     SourceStatus, SourceTest,
 };
 
-/// The downloads running, by source id.
 pub(super) type Downloads = Mutex<HashMap<String, Arc<DownloadProgress>>>;
 
 impl MetadataService {
@@ -184,12 +180,8 @@ impl MetadataService {
         self.sources().remove_download(&SourceContext::new(&self.paths, &self.http), id)
     }
 
-    /// The idle maintenance's part: refreshes the database of every source
-    /// that is on, has one, and whose copy is older than its refresh days,
-    /// or whose last refresh failed or copy no longer opens once its retry
-    /// time came ([`DownloadState::refresh_due`]). A source never downloaded
-    /// is left alone (only the user starts the first download). Returns how
-    /// many were refreshed. Blocking.
+    /// The idle maintenance's part: refreshes the database of every source that is on, has one, and
+    /// whose copy is older than its refresh days.
     pub fn refresh_due_source_downloads(&self) -> usize {
         let settings = self.metadata_settings();
         let now = SystemTime::now();

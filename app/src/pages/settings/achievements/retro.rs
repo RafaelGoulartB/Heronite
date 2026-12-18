@@ -1,9 +1,3 @@
-//! The RetroAchievements card of Settings → Achievements: sign in with the
-//! username and password (the password goes to the site once and is never
-//! kept: the login's token is), the account's points, signing the emulators
-//! in too (a tile per emulator, and opening one that has no settings yet),
-//! hardcore mode, and the optional Web API key.
-
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -31,14 +25,9 @@ pub struct State {
     api_key: Entity<InputState>,
     busy: bool,
     error: Option<SharedString>,
-    /// The signed-in account as the site last answered (its points).
     session: Option<connect::Session>,
-    /// The kept token was refused: the password is needed again.
     expired: bool,
-    /// What happened to the last emulator opened from its tile (`true`: an error).
     opened: Option<(SharedString, bool)>,
-    /// "Show advanced" is open (the Web API key); open from the start when a
-    /// key is saved.
     advanced: bool,
 }
 
@@ -196,7 +185,6 @@ fn open_emulator(d: &mut SettingsPage, emulator: Emulator, cx: &mut Context<Sett
 
 /// The emulators as a grid of tiles, one per emulator (its settings files in
 /// the tooltip), under how many are signed in and a button that looks again.
-/// A tile without settings yet can open its emulator.
 fn emulator_grid(d: &SettingsPage, statuses: &[Status], cols: u16, cx: &mut Context<SettingsPage>) -> Div {
     let mut emulators: Vec<(Emulator, Vec<&Status>)> = Vec::new();
     for s in statuses {
@@ -227,7 +215,6 @@ fn emulator_grid(d: &SettingsPage, statuses: &[Status], cols: u16, cx: &mut Cont
             let svc = service::get(cx);
             move |_, _, cx| svc.update(cx, |s, cx| s.check_emulators(cx))
         }));
-    // Signed in first, then the rest in the usual order.
     let mut order: Vec<usize> = (0..emulators.len()).collect();
     order.sort_by_key(|&i| !matches!(states[i], EmuState::SignedIn));
     let mut grid = div().grid().grid_cols(cols).gap(px(8.));
@@ -353,7 +340,6 @@ fn account_band(account: &RetroAccount, session: Option<&connect::Session>, cx: 
         None => account.username.clone(),
     };
     let profile = format!("https://retroachievements.org/user/{}", account.username);
-    // The buttons go under the name when the window is narrow.
     let buttons = div()
         .flex()
         .flex_none()
@@ -542,7 +528,6 @@ fn benefit(ic: Icon, lead: &str, rest: &str) -> Div {
 /// Signed out: the brand and what signing in brings on the left, the
 /// sign-in form on the right.
 fn signed_out_split(d: &mut SettingsPage, account: Option<&RetroAccount>, narrow: bool, cx: &mut Context<SettingsPage>) -> Div {
-    // Narrow: the brand over the form.
     let brand = div()
         .when(!narrow, |d| d.w(relative(0.45)).border_r_1())
         .when(narrow, |d| d.w_full().border_b_1())
@@ -583,7 +568,6 @@ fn signed_out_split(d: &mut SettingsPage, account: Option<&RetroAccount>, narrow
 
 fn login_form(d: &mut SettingsPage, account: Option<&RetroAccount>, cx: &mut Context<SettingsPage>) -> Div {
     let state = &d.achievements.retro;
-    // Only an account kept from before needs a word on why.
     let lead = if state.expired {
         Some(tr!("RetroAchievements no longer accepts the saved sign-in (the password changed?). Sign in again."))
     } else if account.is_some_and(|a| a.token.is_empty()) {

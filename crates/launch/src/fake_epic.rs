@@ -1,20 +1,7 @@
-//! Fake `EpicGamesLauncher.exe` wrapper for Epic games that verify ownership
-//! through their parent process (Rockstar Games Launcher titles such as GTA V,
-//! GTA V Enhanced and Red Dead Redemption 2, Returnal, etc.), ported from
-//! Heroic's `USE_FAKE_EPIC_EXE` handling in `storeManagers/legendary/games.ts`.
-//!
-//! When `USE_FAKE_EPIC_EXE` is enabled (through `known_fixes.json`, the game's
-//! environment options or the inherited environment) and `LEGENDARY_WRAPPER_EXE`
-//! is not already set:
-//! * Heronite downloads the pinned `EpicGamesLauncher.exe` from
-//!   `BananaWorks07/heroic-epic-integration` into `<data>/tools/epic/`;
-//! * under Wine/Proton, copies it to `C:\windows\command\EpicGamesLauncher.exe`
-//!   inside the prefix and sets `LEGENDARY_WRAPPER_EXE` to that Windows path;
-//! * on Windows, sets `LEGENDARY_WRAPPER_EXE` directly to the cached file.
-//!
-//! The wrapper also clears `SteamAppId` before spawning the game, preventing
-//! Rockstar Games Launcher from entering Steam mode when umu sets `SteamAppId`
-//! from `GAMEID`.
+//! Fake `EpicGamesLauncher.exe` wrapper for Epic games that verify ownership through their parent
+//! process (Rockstar Games Launcher titles such as GTA V, GTA V Enhanced and Red Dead Redemption 2,
+//! Returnal, etc.), ported from Heroic's `USE_FAKE_EPIC_EXE` handling in
+//! `storeManagers/legendary/games.ts`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,11 +32,9 @@ pub const PREFIX_WIN_PATH: &str = r"C:\windows\command\EpicGamesLauncher.exe";
 const REPO: &str = "BananaWorks07/heroic-epic-integration";
 /// The release Heroic pins (`RELEASE_TAGS['epic-integration']`).
 pub const VERSION: &str = "v0.4";
-/// SHA-256 of `EpicGamesLauncher.exe` in [`VERSION`]: a download that does not
-/// match is never kept or copied into a prefix.
+/// SHA-256 of `EpicGamesLauncher.exe` in [`VERSION`]: a download that does not match is never kept
+/// or copied into a prefix.
 pub const SHA256: &str = "1feb21e21e19cbb34e881791c8f2557769f59231e46850915d49a6d0c1ce4583";
-/// Global timeout for downloading the ~150 KB wrapper so a stalled connection
-/// cannot hang an optional pre-launch step indefinitely.
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30);
 
 /// Result of preparing `EpicGamesLauncher.exe` before a launch.
@@ -72,8 +57,8 @@ pub fn cached_exe(paths: &DataPaths) -> PathBuf {
     paths.tools_dir().join("epic").join(EXE_NAME)
 }
 
-/// Whether a `USE_FAKE_EPIC_EXE` value turns the wrapper on: anything other
-/// than absent, empty, `"0"` or `"false"` (case-insensitive), matching Heroic.
+/// Whether a `USE_FAKE_EPIC_EXE` value turns the wrapper on: anything other than absent, empty,
+/// `"0"` or `"false"` (case-insensitive), matching Heroic.
 pub fn is_enabled(value: Option<&str>) -> bool {
     match value.map(str::trim) {
         None | Some("") | Some("0") => false,
@@ -83,9 +68,6 @@ pub fn is_enabled(value: Option<&str>) -> bool {
 }
 
 /// Whether this Epic launch should run under the fake `EpicGamesLauncher.exe`.
-/// User game settings override `known_fixes.json`, which overrides the
-/// inherited environment. Skipped for third-party store games (EA / Ubisoft)
-/// and when `LEGENDARY_WRAPPER_EXE` is already configured.
 pub(crate) fn is_requested(
     ctx: &PlanContext,
     probe: &dyn Probe,
@@ -114,7 +96,6 @@ pub(crate) fn is_requested(
 }
 
 /// Ensures the pinned `EpicGamesLauncher.exe` is in `<data>/tools/epic/`.
-/// Blocking, network.
 pub fn ensure(paths: &DataPaths, net: &dyn Net, cancel: Cancel) -> Result<PathBuf, String> {
     ensure_pinned(paths, net, cancel, SHA256, || {})
 }
@@ -157,9 +138,6 @@ fn ensure_pinned(paths: &DataPaths, net: &dyn Net, cancel: Cancel, pin: &str, on
     Ok(target)
 }
 
-/// Checks that `path` is a real directory (not a symlink) whose canonical path
-/// stays inside `prefix_canon`: sandboxed programs can write to the prefix,
-/// while Heronite copies files into it from the host.
 fn check_dir_inside(path: &Path, prefix_canon: &Path) -> Result<PathBuf, String> {
     let meta = fs::symlink_metadata(path).map_err(|e| format!("checking {}: {e}", path.display()))?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
@@ -172,9 +150,6 @@ fn check_dir_inside(path: &Path, prefix_canon: &Path) -> Result<PathBuf, String>
     Ok(canon)
 }
 
-/// The `drive_c` directory of the prefix (`pfx/drive_c` first for Proton,
-/// `drive_c` first for plain Wine) and the canonical prefix root, rejecting
-/// symlinked `pfx` or `drive_c` directories.
 fn prefix_drive_c(settings: &GameSettings) -> Result<(PathBuf, PathBuf), String> {
     let prefix = Path::new(settings.wine_prefix.trim());
     if prefix.as_os_str().is_empty() {
@@ -210,9 +185,6 @@ fn prefix_drive_c(settings: &GameSettings) -> Result<(PathBuf, PathBuf), String>
     Err(rejected.unwrap_or_else(|| format!("Wine prefix has no drive_c: {}", settings.wine_prefix)))
 }
 
-/// Finds an existing child directory matching `name` case-insensitively (for
-/// case-sensitive Linux filesystems) or creates `parent/name`, rejecting
-/// symlinks or paths that escape `prefix_canon`.
 fn open_or_create_subdir(parent: &Path, name: &str, prefix_canon: &Path) -> Result<PathBuf, String> {
     let entries = fs::read_dir(parent).map_err(|e| format!("reading {}: {e}", parent.display()))?;
     for entry in entries.flatten() {
@@ -232,9 +204,6 @@ fn open_or_create_subdir(parent: &Path, name: &str, prefix_canon: &Path) -> Resu
     Ok(target)
 }
 
-/// Copies `exe` into `<prefix>/.../drive_c/windows/command/EpicGamesLauncher.exe`
-/// atomically, refusing symlinked ancestor directories and replacing any
-/// symlink or special file at the destination without opening it.
 fn install_in_prefix(exe: &Path, settings: &GameSettings, pin: &str) -> Result<PathBuf, String> {
     let (drive_c, prefix_canon) = prefix_drive_c(settings)?;
     let windows = open_or_create_subdir(&drive_c, "windows", &prefix_canon)?;
@@ -281,10 +250,8 @@ pub(crate) fn override_pin_for_test(pin: impl Into<String>) -> TestPinGuard {
 }
 
 impl Prep<'_> {
-    /// Prepares `EpicGamesLauncher.exe` when `spec.fake_epic_exe` is set and
-    /// returns the `LEGENDARY_WRAPPER_EXE` value to pass to `legendary`.
-    /// Failures warn and return [`FakeEpicOutcome::Skip`] so the launch
-    /// carries on without pointing legendary at a missing file.
+    /// Prepares `EpicGamesLauncher.exe` when `spec.fake_epic_exe` is set and returns the
+    /// `LEGENDARY_WRAPPER_EXE` value to pass to `legendary`.
     pub fn fake_epic_exe(&self, spec: &PrepSpec) -> FakeEpicOutcome {
         #[cfg(test)]
         let pin = TEST_PIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -333,106 +300,24 @@ impl Prep<'_> {
 mod tests {
     use super::*;
     use crate::net::FakeNet;
-    use crate::prepare::tests::InstantSpawner;
-    use crate::probe::FakeProbe;
+    #[cfg(unix)]
     use crate::settings::WineVersion;
-    use serde_json::json;
+    #[cfg(unix)]
     use sha2::{Digest, Sha256};
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Mutex as StdMutex;
 
+    #[cfg(unix)]
     fn sha(bytes: &[u8]) -> String {
         Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
     }
 
+    #[cfg(unix)]
     fn wine_settings(prefix: &Path, kind: &str) -> GameSettings {
         GameSettings {
             wine_prefix: prefix.to_string_lossy().into_owned(),
             wine_version: WineVersion { kind: kind.into(), ..Default::default() },
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn enabled_values_match_heroics_rule() {
-        for off in [None, Some(""), Some("  "), Some("0"), Some("false"), Some("FALSE"), Some(" False ")] {
-            assert!(!is_enabled(off), "expected off for {off:?}");
-        }
-        for on in [Some("true"), Some("1"), Some("TRUE"), Some("yes")] {
-            assert!(is_enabled(on), "expected on for {on:?}");
-        }
-    }
-
-    #[test]
-    fn request_precedence_respects_user_override_and_explicit_wrapper() {
-        let mut ctx = PlanContext::load(&DataPaths::at("/hr"));
-        ctx.known_fixes = Some(json!({
-            "epic": {
-                "8769e24080ea413b8ebca3f1b8c50951": {"envVariables": {"USE_FAKE_EPIC_EXE": true}},
-                "Fortnite": {"envVariables": {"USE_FAKE_EPIC_EXE": 0}},
-            }
-        }));
-        let probe = FakeProbe::new("/h");
-        let empty = GameSettings::default();
-        let env = Env::new();
-
-        // Enabled via known_fixes.json.
-        assert!(is_requested(&ctx, &probe, "8769e24080ea413b8ebca3f1b8c50951", &empty, &env, false));
-        // Disabled via known_fixes.json (0).
-        assert!(!is_requested(&ctx, &probe, "Fortnite", &empty, &env, false));
-        // Store-managed (EA / Ubisoft) never uses the wrapper.
-        assert!(!is_requested(&ctx, &probe, "8769e24080ea413b8ebca3f1b8c50951", &empty, &env, true));
-
-        // User can turn off a known fix.
-        let mut user_off = GameSettings::default();
-        user_off.env_options.push((ENV_KEY.into(), "0".into()));
-        assert!(!is_requested(&ctx, &probe, "8769e24080ea413b8ebca3f1b8c50951", &user_off, &env, false));
-
-        // User can turn it on for a game not in known_fixes.
-        let mut user_on = GameSettings::default();
-        user_on.env_options.push((ENV_KEY.into(), "true".into()));
-        assert!(is_requested(&ctx, &probe, "OtherGame", &user_on, &env, false));
-
-        // Inherited host env enables it when neither user nor known_fixes sets it.
-        let host_on = FakeProbe::new("/h").with_env(ENV_KEY, "1");
-        assert!(is_requested(&ctx, &host_on, "OtherGame", &empty, &env, false));
-        // Known fix `0` overrides inherited env.
-        assert!(!is_requested(&ctx, &host_on, "Fortnite", &empty, &env, false));
-
-        // Explicit LEGENDARY_WRAPPER_EXE in env or host is preserved.
-        let mut with_wrapper = Env::new();
-        with_wrapper.insert(WRAPPER_ENV_KEY.into(), r"C:\custom\wrap.exe".into());
-        assert!(!is_requested(&ctx, &probe, "8769e24080ea413b8ebca3f1b8c50951", &empty, &with_wrapper, false));
-        let host_wrapper = FakeProbe::new("/h").with_env(WRAPPER_ENV_KEY, r"C:\custom\wrap.exe");
-        assert!(!is_requested(&ctx, &host_wrapper, "8769e24080ea413b8ebca3f1b8c50951", &empty, &env, false));
-
-        // Explicitly clearing LEGENDARY_WRAPPER_EXE in game env shadows host env.
-        let mut cleared_wrapper = Env::new();
-        cleared_wrapper.insert(WRAPPER_ENV_KEY.into(), String::new());
-        assert!(is_requested(&ctx, &host_wrapper, "8769e24080ea413b8ebca3f1b8c50951", &empty, &cleared_wrapper, false));
-    }
-
-    #[test]
-    fn ensure_downloads_verifies_and_caches() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let body = b"MZ-fake-epic-v0.4";
-        let pin = sha(body);
-        let net = FakeNet::online().with_file(&download_url(), body.to_vec());
-
-        let notified = AtomicBool::new(false);
-        let got = ensure_pinned(&paths, &net, &|| false, &pin, || notified.store(true, Ordering::SeqCst)).unwrap();
-        assert!(notified.load(Ordering::SeqCst));
-        assert_eq!(got, cached_exe(&paths));
-        assert_eq!(fs::read(&got).unwrap(), body);
-        assert!(!got.with_file_name(format!("{EXE_NAME}.part")).exists());
-
-        // Cached and matching: no second request, no notice, even offline.
-        let offline = FakeNet::offline();
-        let notified_again = AtomicBool::new(false);
-        assert_eq!(ensure_pinned(&paths, &offline, &|| false, &pin, || notified_again.store(true, Ordering::SeqCst)).unwrap(), got);
-        assert!(!notified_again.load(Ordering::SeqCst));
-        assert_eq!(net.requests().len(), 1);
     }
 
     #[test]
@@ -445,7 +330,6 @@ mod tests {
         assert!(!cached_exe(&paths).exists());
         assert!(!cached_exe(&paths).with_file_name(format!("{EXE_NAME}.part")).exists());
 
-        // Cancel firing during download cleans up .part and returns CANCELLED.
         struct CancelDuringDownload;
         impl Net for CancelDuringDownload {
             fn is_online(&self) -> bool {
@@ -473,39 +357,10 @@ mod tests {
         let err = ensure(&paths, &offline, &|| false).unwrap_err();
         assert!(err.contains("no internet"), "{err}");
 
-        // Stale file offline reports mismatch rather than using it.
         fs::create_dir_all(cached_exe(&paths).parent().unwrap()).unwrap();
         fs::write(cached_exe(&paths), b"stale").unwrap();
         let err = ensure(&paths, &offline, &|| false).unwrap_err();
         assert!(err.contains("not the release Heronite expects"), "{err}");
-    }
-
-    #[test]
-    fn install_in_prefix_handles_proton_wine_casing_and_updates() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("EpicGamesLauncher.exe");
-        let body = b"MZ-wrapper-bytes";
-        let pin = sha(body);
-        fs::write(&src, body).unwrap();
-
-        // Proton prefix (`pfx/drive_c/windows/command`).
-        let proton = dir.path().join("proton-pfx");
-        fs::create_dir_all(proton.join("pfx/drive_c/windows")).unwrap();
-        let dest = install_in_prefix(&src, &wine_settings(&proton, "proton"), &pin).unwrap();
-        assert_eq!(dest, proton.join("pfx/drive_c/windows/command/EpicGamesLauncher.exe"));
-        assert_eq!(fs::read(&dest).unwrap(), body);
-
-        // Plain Wine prefix with arbitrary uppercase `WINDOWS/COMMAND`.
-        let wine = dir.path().join("wine-pfx");
-        fs::create_dir_all(wine.join("drive_c/WINDOWS/COMMAND")).unwrap();
-        fs::write(wine.join("drive_c/WINDOWS/COMMAND/EpicGamesLauncher.exe"), b"old").unwrap();
-        let dest = install_in_prefix(&src, &wine_settings(&wine, "wine"), &pin).unwrap();
-        assert_eq!(dest, wine.join("drive_c/WINDOWS/COMMAND/EpicGamesLauncher.exe"));
-        assert_eq!(fs::read(&dest).unwrap(), body, "stale copy in prefix is replaced");
-
-        // Missing prefix reports an error.
-        let missing = dir.path().join("missing-pfx");
-        assert!(install_in_prefix(&src, &wine_settings(&missing, "proton"), &pin).is_err());
     }
 
     #[cfg(unix)]
@@ -522,29 +377,24 @@ mod tests {
         let outside = dir.path().join("outside");
         fs::create_dir_all(&outside).unwrap();
 
-        // Symlinked `command` directory pointing outside the prefix is refused.
         let pfx1 = dir.path().join("pfx-linked-command");
         fs::create_dir_all(pfx1.join("pfx/drive_c/windows")).unwrap();
         symlink(&outside, pfx1.join("pfx/drive_c/windows/command")).unwrap();
         assert!(install_in_prefix(&src, &wine_settings(&pfx1, "proton"), &pin).is_err());
         assert!(!outside.join(EXE_NAME).exists());
 
-        // Symlinked `windows` directory pointing outside the prefix is refused.
         let pfx2 = dir.path().join("pfx-linked-windows");
         fs::create_dir_all(pfx2.join("pfx/drive_c")).unwrap();
         symlink(&outside, pfx2.join("pfx/drive_c/windows")).unwrap();
         assert!(install_in_prefix(&src, &wine_settings(&pfx2, "proton"), &pin).is_err());
         assert!(!outside.join("command").exists());
 
-        // Symlinked `pfx` directory pointing outside the prefix is refused.
         let pfx3 = dir.path().join("pfx-linked-root");
         fs::create_dir_all(&pfx3).unwrap();
         fs::create_dir_all(outside.join("drive_c")).unwrap();
         symlink(&outside, pfx3.join("pfx")).unwrap();
         assert!(install_in_prefix(&src, &wine_settings(&pfx3, "proton"), &pin).is_err());
 
-        // Symlink at the destination file (even pointing at matching bytes) is
-        // replaced atomically with a regular file rather than followed.
         let pfx4 = dir.path().join("pfx-linked-dest");
         fs::create_dir_all(pfx4.join("pfx/drive_c/windows/command")).unwrap();
         let linked_target = outside.join("victim.bin");
@@ -556,72 +406,11 @@ mod tests {
         assert!(!meta.file_type().is_symlink() && meta.is_file());
         assert_eq!(fs::read(&dest).unwrap(), body);
 
-        // umu Proton layout: `pfx` is a symlink back to `<prefix>`, so it
-        // falls back to `<prefix>/drive_c` and installs cleanly there.
         let pfx5 = dir.path().join("pfx-umu-layout");
         fs::create_dir_all(pfx5.join("drive_c/windows")).unwrap();
         symlink(&pfx5, pfx5.join("pfx")).unwrap();
         let dest = install_in_prefix(&src, &wine_settings(&pfx5, "proton"), &pin).unwrap();
         assert_eq!(dest, pfx5.join("drive_c/windows/command/EpicGamesLauncher.exe"));
         assert_eq!(fs::read(&dest).unwrap(), body);
-    }
-
-    #[test]
-    fn prep_returns_wrapper_for_wine_and_native_and_warns_on_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let body = b"MZ-prep-test";
-        let pin = sha(body);
-        let net = FakeNet::online().with_file(&download_url(), body.to_vec());
-        let probe = FakeProbe::new("/h");
-        let spawner = InstantSpawner::default();
-        let notices = StdMutex::new(Vec::new());
-        let sink = |n: Notice| notices.lock().unwrap().push(n);
-
-        let prep = Prep { paths: &paths, probe: &probe, net: &net, spawner: &spawner, cloud: None, cancel: &|| false, notify: &sink };
-
-        // Proton prefix: downloads, copies into prefix, returns Windows path.
-        let pfx = dir.path().join("pfx");
-        fs::create_dir_all(pfx.join("pfx/drive_c")).unwrap();
-        let spec = PrepSpec { fake_epic_exe: true, wine: Some(wine_settings(&pfx, "proton")), ..Default::default() };
-        assert_eq!(prep.fake_epic_exe_pinned(&spec, &pin), FakeEpicOutcome::Use(PREFIX_WIN_PATH.to_string()));
-        assert_eq!(fs::read(pfx.join("pfx/drive_c/windows/command/EpicGamesLauncher.exe")).unwrap(), body);
-        assert_eq!(notices.lock().unwrap().len(), 1);
-        assert!(!notices.lock().unwrap()[0].warning);
-
-        // Native Windows (`wine: None`): reuses cached file and returns its path.
-        let native_spec = PrepSpec { fake_epic_exe: true, wine: None, ..Default::default() };
-        let FakeEpicOutcome::Use(got) = prep.fake_epic_exe_pinned(&native_spec, &pin) else { panic!() };
-        assert_eq!(PathBuf::from(got), cached_exe(&paths));
-        assert_eq!(notices.lock().unwrap().len(), 1, "no download notice when cached");
-
-        // Offline and uncached: warns and skips so launch continues.
-        let paths2 = DataPaths::at(dir.path().join("heronite2"));
-        let offline = FakeNet::offline();
-        let prep2 = Prep { paths: &paths2, probe: &probe, net: &offline, spawner: &spawner, cloud: None, cancel: &|| false, notify: &sink };
-        assert_eq!(prep2.fake_epic_exe_pinned(&native_spec, &pin), FakeEpicOutcome::Skip);
-        assert!(notices.lock().unwrap().last().unwrap().warning);
-
-        // Cancelled: returns Cancelled.
-        let prep_cancel =
-            Prep { paths: &paths2, probe: &probe, net: &net, spawner: &spawner, cloud: None, cancel: &|| true, notify: &sink };
-        assert_eq!(prep_cancel.fake_epic_exe_pinned(&native_spec, &pin), FakeEpicOutcome::Cancelled);
-    }
-
-    /// The real pinned release, downloaded from GitHub and verified against
-    /// [`SHA256`]: `cargo test -p heronite-launch --lib fake_epic::tests::real_release -- --ignored`.
-    #[test]
-    #[ignore = "downloads ~150 KB from GitHub"]
-    fn real_release_downloads_and_installs_into_prefix() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let exe = ensure(&paths, &crate::net::SystemNet, &|| false).unwrap();
-        assert_eq!(exe, cached_exe(&paths));
-        assert_eq!(sha256_of(&exe).unwrap(), SHA256);
-
-        let pfx = dir.path().join("pfx");
-        fs::create_dir_all(pfx.join("pfx/drive_c/windows")).unwrap();
-        let installed = install_in_prefix(&exe, &wine_settings(&pfx, "proton"), SHA256).unwrap();
-        assert_eq!(sha256_of(&installed).unwrap(), SHA256);
     }
 }

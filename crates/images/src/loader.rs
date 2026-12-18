@@ -1,6 +1,3 @@
-//! Bounded-concurrency, prioritised, de-duplicating background loader built on
-//! plain `std::thread` (no async runtime).
-
 use crate::{ImageError, ImageRef, Opts, Variant};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -102,11 +99,6 @@ impl Loader {
     }
 
     /// Queue `req`. `done` is called on a worker thread with the result.
-    ///
-    /// If an identical request (same [`RequestKey`]) is queued or running, no
-    /// new work is created: `done` joins its waiters and, if still queued, the
-    /// priority is raised to the max of both. Returns the request key (usable
-    /// with [`set_priority`](Self::set_priority) / [`cancel`](Self::cancel)).
     pub fn submit(&self, req: Request, done: impl FnOnce(LoadResult) + Send + 'static) -> RequestKey {
         let key = req.key();
         let mut st = self.lock();

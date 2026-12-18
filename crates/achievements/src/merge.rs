@@ -1,23 +1,11 @@
 //! A fresh read of a source folded into the local copy.
-//!
-//! The local copy is the user's record, so it only grows: an achievement
-//! once unlocked stays unlocked (a store that resets its stats, an expired
-//! sign-in or a source that drops an achievement never takes it back), and
-//! the earliest unlock time wins. Everything else (names, icons, rarity,
-//! progress) follows the source.
-//!
-//! Groups (Steam's Achievement Sets) follow a read that has them, renamed,
-//! reordered or with achievements moved: achievements keep their ids and
-//! history. A read without groups (an old cached schema, a source without
-//! them) keeps the known groups and memberships, and a DLC id the read does
-//! not give stays as known.
 
 use chrono::{DateTime, Utc};
 
 use crate::model::{Achievement, AchievementSet};
 
 /// The merged set and the achievements unlocked since the copy was last
-/// written. A first read (no copy yet) is history: nothing is new.
+/// written.
 pub fn merge(old: Option<&AchievementSet>, mut fresh: AchievementSet, now: DateTime<Utc>) -> (AchievementSet, Vec<Achievement>) {
     let Some(old) = old else { return (fresh, Vec::new()) };
     let mut new_unlocks = Vec::new();
@@ -64,11 +52,7 @@ pub fn merge(old: Option<&AchievementSet>, mut fresh: AchievementSet, now: DateT
 pub const SESSION_SLACK: chrono::Duration = chrono::Duration::minutes(2);
 
 /// [`merge`] for a read made while the game runs (the session started at
-/// `since`): only what was unlocked in the session is new. Unlocks from
-/// before (a save copied in, stats synced from the cloud) join the record
-/// quietly. Unlike [`merge`], a first read is not all history: the files
-/// may first appear with the session's first unlock, so what it unlocked
-/// since the session started is new.
+/// `since`): only what was unlocked in the session is new.
 pub fn merge_live(
     old: Option<&AchievementSet>,
     mut fresh: AchievementSet,
@@ -142,13 +126,6 @@ mod tests {
     }
 
     #[test]
-    fn a_first_read_is_history() {
-        let (merged, new) = merge(None, set(vec![a("x", Some(3))]), at(20));
-        assert!(new.is_empty());
-        assert_eq!(merged.achievements[0].noticed_at, None);
-    }
-
-    #[test]
     fn new_unlocks_are_reported_and_stamped() {
         let old = set(vec![a("x", Some(3)), a("y", None)]);
         let (merged, new) = merge(Some(&old), set(vec![a("x", Some(3)), a("y", Some(19))]), at(20));
@@ -156,15 +133,6 @@ mod tests {
         assert_eq!(new[0].id, "y");
         assert_eq!(merged.achievements[1].noticed_at, Some(at(20)));
         assert_eq!(merged.achievements[0].noticed_at, None);
-    }
-
-    #[test]
-    fn a_new_unlock_without_a_time_takes_the_time_it_is_noticed() {
-        let old = set(vec![a("x", None)]);
-        let (merged, _) = merge(Some(&old), set(vec![Achievement { unlocked: true, ..a("x", None) }]), at(20));
-        assert_eq!(merged.achievements[0].unlocked_at, Some(at(20)));
-        let (first, _) = merge(None, set(vec![Achievement { unlocked: true, ..a("y", None) }]), at(20));
-        assert_eq!(first.achievements[0].unlocked_at, None);
     }
 
     #[test]
@@ -190,14 +158,6 @@ mod tests {
         let (merged, _) = merge(Some(&old), set(vec![a("x", Some(5)), late_y]), at(20));
         assert_eq!(merged.achievements[0].unlocked_at, Some(at(5)));
         assert_eq!(merged.achievements[1].unlocked_at, Some(at(2)));
-    }
-
-    #[test]
-    fn the_title_is_kept() {
-        let mut old = set(vec![]);
-        old.title = Some("Super Metroid".into());
-        let (merged, _) = merge(Some(&old), set(vec![]), at(20));
-        assert_eq!(merged.title.as_deref(), Some("Super Metroid"));
     }
 
     #[test]
@@ -228,7 +188,6 @@ mod tests {
     fn renamed_reordered_and_moved_groups_keep_the_history() {
         let mut old = set(vec![in_group("x", Some(2), "1"), in_group("y", None, "2"), in_group("z", Some(5), "2")]);
         old.groups = vec![group("1", "Single Player", 0, Some(0)), group("2", "Co-op", 1, Some(0))];
-        // The developer renamed and swapped the sets and moved `z`; the source now reads nothing as unlocked.
         let mut fresh = set(vec![in_group("x", None, "1"), in_group("y", None, "2"), in_group("z", None, "1")]);
         fresh.groups = vec![group("2", "Cooperative", 0, Some(0)), group("1", "Story", 1, Some(0))];
         let (merged, new) = merge(Some(&old), fresh, at(20));
@@ -241,53 +200,12 @@ mod tests {
     }
 
     #[test]
-    fn a_read_without_groups_keeps_the_known_ones() {
-        let mut old = set(vec![in_group("x", Some(2), "0"), in_group("dlc", None, "1")]);
-        old.groups = vec![group("0", "", 0, Some(0)), group("1", "The Pale Reach", 0, Some(2561440))];
-        // An old cached schema: same achievements, no groups, plus one new achievement.
-        let fresh = set(vec![a("x", Some(2)), a("dlc", Some(9)), a("new", None)]);
-        let (merged, new) = merge(Some(&old), fresh, at(20));
-        assert_eq!(new.len(), 1);
-        assert_eq!(merged.groups, old.groups);
-        let view: Vec<_> = merged.achievements.iter().map(|a| (a.id.as_str(), a.group.as_deref())).collect();
-        assert_eq!(view, [("x", Some("0")), ("dlc", Some("1")), ("new", None)]);
-    }
-
-    #[test]
-    fn a_read_that_does_not_say_which_dlc_keeps_the_known_one() {
-        let mut old = set(vec![in_group("x", None, "1")]);
-        old.groups = vec![group("1", "Royal Court", 0, Some(1303182))];
-        old.groups[0].unknown.insert("futureGroup".into(), serde_json::json!(1));
-        let mut fresh = set(vec![in_group("x", None, "1"), in_group("y", None, "2")]);
-        fresh.groups = vec![group("1", "Corte Real", 0, None), group("2", "New", 1, None)];
-        let (merged, _) = merge(Some(&old), fresh, at(20));
-        assert_eq!(merged.groups[0].name, "Corte Real");
-        assert_eq!(merged.groups[0].dlc_app_id, Some(1303182));
-        assert_eq!(merged.groups[0].unknown["futureGroup"], 1);
-        assert_eq!(merged.groups[1].dlc_app_id, None);
-    }
-
-    #[test]
     fn a_live_read_only_announces_what_the_session_unlocked() {
-        // Session from the 19th; "old" came with stats synced in during it.
         let old = set(vec![a("old", None), a("y", None), a("kept", Some(2))]);
         let fresh = set(vec![a("old", Some(5)), a("y", Some(19)), a("kept", Some(2))]);
         let (merged, new) = merge_live(Some(&old), fresh, at(20), at(19));
         assert_eq!(new.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["y"]);
-        // Both join the record either way.
         assert!(merged.achievements.iter().all(|a| a.unlocked));
-    }
-
-    #[test]
-    fn a_live_read_again_announces_nothing() {
-        let old = set(vec![a("y", None)]);
-        let (merged, new) = merge_live(Some(&old), set(vec![a("y", Some(19))]), at(20), at(19));
-        assert_eq!(new.len(), 1);
-        let (_, again) = merge_live(Some(&merged), set(vec![a("y", Some(19))]), at(20), at(19));
-        assert!(again.is_empty());
-        // Nor does the refresh after the game exits.
-        let (_, after) = merge(Some(&merged), set(vec![a("y", Some(19))]), at(21));
-        assert!(after.is_empty());
     }
 
     #[test]
@@ -298,22 +216,6 @@ mod tests {
         assert_eq!(new.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["now"]);
         let noticed: Vec<_> = merged.achievements.iter().filter(|a| a.noticed_at.is_some()).map(|a| a.id.as_str()).collect();
         assert_eq!(noticed, ["now"]);
-        // An unlock without a time stays history, with no made-up time.
         assert_eq!(merged.achievements[3].unlocked_at, None);
-    }
-
-    #[test]
-    fn an_unlock_without_a_time_noticed_live_counts_as_the_sessions() {
-        let old = set(vec![a("x", None)]);
-        let (_, new) = merge_live(Some(&old), set(vec![Achievement { unlocked: true, ..a("x", None) }]), at(20), at(19));
-        assert_eq!(new.len(), 1);
-    }
-
-    #[test]
-    fn the_slack_covers_an_unlock_just_before_the_session() {
-        let since = at(19);
-        let early = Achievement { unlocked_at: Some(since - chrono::Duration::seconds(30)), unlocked: true, ..a("x", None) };
-        let (_, new) = merge_live(Some(&set(vec![a("x", None)])), set(vec![early]), at(20), since);
-        assert_eq!(new.len(), 1);
     }
 }

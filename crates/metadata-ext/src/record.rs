@@ -1,7 +1,5 @@
-//! What a script returns, checked and clamped the way the built-in sources
-//! map their answers: plain text, capped lists and lengths, dates as
-//! `YYYY[-MM[-DD]]`, pictures only as http(s) addresses on the manifest's
-//! hosts, and only the fields the manifest provides.
+//! What a script returns, checked and clamped the way the built-in sources map their answers: plain
+//! text, capped lists and lengths, dates as `YYYY[-MM[-DD]]`.
 
 use chrono::{Datelike, NaiveDate};
 use heronite_data::age_rating::{AgeRating, RatingSystem};
@@ -14,9 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::net::{self, HostRule};
 
-/// Hits of one `find` kept at most.
 const MAX_HITS: usize = 25;
-/// Below this `confidence` a hit is a guess even when the titles agree.
 const SURE_CONFIDENCE: f64 = 0.75;
 
 fn text(v: Option<&Value>, max: usize) -> Option<String> {
@@ -52,8 +48,6 @@ pub fn parse_date(text: &str) -> Option<String> {
             _ => None,
         };
     }
-    // A four-digit year last: chrono would read "April 2011" as the 20th of
-    // April of the year 11.
     if !t.ends_with(|c: char| c.is_ascii_digit()) || !t.rsplit(' ').next().is_some_and(|y| y.len() == 4) {
         return None;
     }
@@ -67,10 +61,6 @@ pub fn parse_date(text: &str) -> Option<String> {
     month.map(|d| d.format("%Y-%m").to_string())
 }
 
-/// An http(s) picture address the manifest allows, else `None`. It is
-/// marked as an extension's (`heronite_images::public::marked`): whatever
-/// downloads it later, now or after a restart, reaches public addresses
-/// only.
 fn picture(v: Option<&Value>, rules: &[HostRule]) -> Option<String> {
     let s = v?.as_str()?.trim();
     (s.len() <= 2000).then_some(())?;
@@ -114,10 +104,6 @@ pub struct GameKeys<'a> {
     pub own: &'a str,
 }
 
-/// How the hit was found. By an id or a hash only when the hit names one
-/// the game has (by the code its `[ids] pattern` found, only when the hit
-/// is that code); by title, sure only when the game's title is the hit's
-/// title or other name once normalized and the script is not unsure.
 fn judge(hit: &Map<String, Value>, hit_id: &str, names: [Option<&str>; 2], game: &GameKeys<'_>) -> MatchedBy {
     let has = |m: &Map<String, Value>, k: &str| m.get(k).is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()));
     if let Some(Value::Object(by)) = hit.get("matchedBy") {
@@ -142,12 +128,8 @@ fn judge(hit: &Map<String, Value>, hit_id: &str, names: [Option<&str>; 2], game:
     }
 }
 
-/// The hits of `find`, best first: those found by an id or a hash, then
-/// the same title, then the guesses, each group in the script's order.
-/// Several hits of the game's title are different games of one name
-/// ("Doom" of 1993 and of 2016): only the one of the game's year, if the
-/// game has one and a single hit has it, stays sure; the others are
-/// guesses.
+/// The hits of `find`, best first: those found by an id or a hash, then the same title, then the
+/// guesses, each group in the script's order.
 pub fn hits(value: &Value, game: &GameKeys<'_>, pictures: &[HostRule]) -> Vec<Hit> {
     let Value::Array(items) = value else { return Vec::new() };
     let mut out: Vec<Hit> = items

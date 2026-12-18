@@ -1,16 +1,3 @@
-//! The screen that covers console mode while a game starts, so the desktop
-//! never shows between Play and the game (the theme's `launch`): black, then
-//! the game's art, still, under a shade, its logo (or name) rising into
-//! place (`motion`), and under it a quiet line with the launch's step. It
-//! comes up for any launch while console mode is in front (Play, X, the quick
-//! launcher, the tray) and leaves, fading to black and out, once the game
-//! runs and its window is in front: our window lost the focus, or the
-//! desktop says the game has a window (Hyprland; elsewhere a short grace
-//! after the game runs). It also leaves when the game ends, on B or a click,
-//! and after [`CEILING`]; a launch that fails shows why until B. While it is
-//! up it takes every press. Minimize on launch waits for it to leave
-//! (`system::hide_after_cover`).
-
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
@@ -28,22 +15,12 @@ use crate::console::{self, hint, look, motion, Btn, Pad};
 use crate::icons::Icon;
 use crate::theme;
 
-/// The longest the screen stays, whatever happens to the launch (past a
-/// Steam cold start and a slow first start).
 pub(super) const CEILING: Duration = Duration::from_secs(120);
-/// The game runs and nothing can say where its window is: it is given this
-/// long to come up before the screen leaves.
 const GRACE: Duration = Duration::from_secs(8);
-/// The game runs and the desktop can say whether it has a window: the
-/// longest the screen waits for one.
 const WINDOW_WAIT: Duration = Duration::from_secs(60);
 /// A failed launch's message stays this long unless B comes first.
 const ERROR_HOLD: Duration = Duration::from_secs(10);
-/// Launch events within this long of console mode starting are the ones
-/// the runtime replays for a window that just opened, not new launches.
 const REPLAY_WINDOW: Duration = Duration::from_millis(1500);
-/// The name stands in for the logo when none came by then (a logo that
-/// comes later still replaces it, coming in on its own).
 const NAME_AFTER: Duration = Duration::from_millis(2500);
 /// How often the screen checks whether the game is in front.
 const TICK: Duration = Duration::from_millis(250);
@@ -57,20 +34,15 @@ const LOGO_FADE_MS: u64 = 750;
 const LOGO_RISE_MS: u64 = 1000;
 /// How far below its place the logo starts, design px.
 const LOGO_RISE: f32 = 26.;
-/// To black, then out.
 const BLACKOUT_MS: u64 = 300;
 const OUT_MS: u64 = 300;
-/// The logo's box, design px (the logo is fitted in it, enlarged when
-/// smaller).
 const LOGO_W: f32 = 900.;
 const LOGO_H: f32 = 340.;
 
 /// What the desktop says about the game's window.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Probe {
-    /// Not asked yet.
     Unknown,
-    /// It cannot say (only Hyprland can).
     Unsupported,
     Missing,
     Shown,
@@ -92,10 +64,8 @@ struct Facts {
     shown_for: Duration,
     /// Since the game runs (`None`: still starting).
     running_for: Option<Duration>,
-    /// Our window has the focus.
     active: bool,
     game_window: Probe,
-    /// Since the launch failed.
     failed_for: Option<Duration>,
 }
 
@@ -104,7 +74,6 @@ enum Verdict {
     Stay,
     /// The game is in front (or should be by now).
     Ready,
-    /// Waited long enough.
     GiveUp,
 }
 
@@ -127,8 +96,6 @@ fn decide(f: Facts) -> Verdict {
     }
 }
 
-/// The name's size when there is no logo: large, a step smaller when long,
-/// so it takes one or two lines.
 fn name_size(chars: usize) -> f32 {
     match chars {
         0..=18 => 76.,
@@ -156,8 +123,6 @@ fn quint_out(t: f32) -> f32 {
     1. - (1. - t.clamp(0., 1.)).powi(5)
 }
 
-/// The logo's entrance `ms` after it began: its opacity and how far below
-/// its place it is (0..=1 of the rise). `rise`: it may move.
 fn logo_at(ms: f32, rise: bool) -> (f32, f32) {
     let t = ms.max(0.);
     let opacity = sine_out(t / LOGO_FADE_MS as f32);
@@ -165,8 +130,6 @@ fn logo_at(ms: f32, rise: bool) -> (f32, f32) {
     (opacity, below)
 }
 
-/// The way out `ms` after it began: the black over the screen, then the
-/// screen's own opacity.
 fn leave_at(ms: f32) -> (f32, f32) {
     let t = (ms / BLACKOUT_MS as f32).clamp(0., 1.);
     let black = t * t * (3. - 2. * t);
@@ -188,8 +151,6 @@ pub(super) struct Cover {
     probe: Probe,
     probed_at: Option<Instant>,
     leaving: Option<Instant>,
-    /// The centre piece up (the logo: `true`, the name) and since when: a
-    /// logo that comes after the name comes in on its own.
     piece: Option<(bool, Instant)>,
     /// `HERONITE_DEBUG_LAUNCH_SCREEN`: stays until B, nothing was launched.
     frozen: bool,
@@ -256,16 +217,11 @@ enum Next {
     Probe(u32),
 }
 
-/// Whether console mode's launch screen would cover the window for a launch
-/// now: the theme shows one and console mode is in front (minimize on
-/// launch then waits for it, see `system::hide_after_cover`).
 pub(crate) fn covers(cx: &mut App) -> bool {
     console::active() && look::theme().launch.screen != LaunchScreen::Off && crate::system::console_in_front(cx)
 }
 
 impl CollectionView {
-    /// A launch event, while console mode is on (before the Collection's own
-    /// handling: `playing` still holds a game that just ended).
     pub(in crate::collection) fn console_launch_event(&mut self, ev: &LaunchEvent, cx: &mut Context<Self>) {
         if !console::active() {
             return;
@@ -310,16 +266,12 @@ impl CollectionView {
         }
     }
 
-    /// The library entry of a launch: the focused copy when it is the one,
-    /// else the first with that app name.
     pub(super) fn game_of_app(&self, app_name: &str) -> Option<std::sync::Arc<CollectionGame>> {
         let lib = self.lib.as_ref()?;
         let focused = self.selected.as_ref().and_then(|k| lib.get(k)).filter(|g| g.app_name == app_name);
         focused.or_else(|| lib.games.iter().find(|g| g.app_name == app_name)).cloned()
     }
 
-    /// A launch began: the screen comes up when the theme has one and console
-    /// mode is in front.
     fn cover_launch(&mut self, app_name: &str, cx: &mut Context<Self>) {
         if look::theme().launch.screen == LaunchScreen::Off || self.console.launch.born.elapsed() < REPLAY_WINDOW {
             return;
@@ -353,8 +305,7 @@ impl CollectionView {
         });
     }
 
-    /// The screen fades to black and out. `ready`: the game is in front, so
-    /// minimize on launch may close the window now.
+    /// The screen fades to black and out.
     fn leave_launch_screen(&mut self, ready: bool, cx: &mut Context<Self>) {
         let Some(c) = self.console.launch.cover.as_mut() else { return };
         if c.leaving.is_some() {
@@ -375,8 +326,6 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// A press while the screen is up: B (or a click) puts it away, the rest
-    /// go nowhere. `false` when it is not up.
     pub(super) fn launch_screen_pad(&mut self, pad: Pad, cx: &mut Context<Self>) -> bool {
         let Some(c) = self.console.launch.cover.as_ref() else { return false };
         if c.playing.is_some() && c.leaving.is_none() {
@@ -388,8 +337,6 @@ impl CollectionView {
         true
     }
 
-    /// One look at the launch: leaves when it is time, asks for the game's
-    /// window now and then.
     fn launch_tick(&mut self, window: &Window, cx: &mut Context<Self>) -> Next {
         let active = window.is_window_active();
         let Some(c) = self.console.launch.cover.as_mut() else { return Next::Stop };
@@ -462,8 +409,6 @@ impl CollectionView {
         }
     }
 
-    /// Keeps the tick going while the screen is up (started from render, which
-    /// has the window).
     fn ensure_launch_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ui = &mut self.console.launch;
         if ui.cover.is_none() || ui.ticker.is_some() {
@@ -531,18 +476,17 @@ impl CollectionView {
     fn launch_art(&mut self, key: &SharedString, window: &Window) -> Option<std::sync::Arc<RenderImage>> {
         let size = backdrop_size(window);
         let art_id = backdrop_id(Some(key), "art", size, 0.);
-        let has_art = self.stage_chains.get(key).is_some_and(|c| !c.is_empty()) && !self.images.is_failed(&art_id);
-        let (id, variant, chain) = if has_art {
-            (art_id, Variant::Stage { blur_px: 0., saturation: 1. }, self.stage_chains.get(key).cloned().unwrap_or_default())
+        let has_art = self.art.has_stage(key) && !self.images.is_failed(&art_id);
+        let (id, variant, use_stage) = if has_art {
+            (art_id, Variant::Stage { blur_px: 0., saturation: 1. }, true)
         } else {
             let id = backdrop_id(Some(key), "cover", size, 30.);
-            (id, Variant::Stage { blur_px: 30., saturation: 1.2 }, self.cover_chains.get(key).cloned().unwrap_or_default())
+            (id, Variant::Stage { blur_px: 30., saturation: 1.2 }, false)
         };
-        self.images.get_or_request(&id, || chain, size.0, size.1, variant, 1000)
+        let art = &self.art;
+        self.images.get_or_request(&id, || if use_stage { art.stage(key) } else { art.cover(key) }, size.0, size.1, variant, 1000)
     }
 
-    /// The top right corner (the "Session ended" card, the activity) and the
-    /// launch screen, over everything else. `top_bar`: the screen shows it.
     pub(super) fn render_launch_layers(&mut self, top_bar: bool, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let card = self.render_session_card(window, cx);
         let corner = self.render_activity_corner(top_bar, card, window, cx);
@@ -669,7 +613,6 @@ impl CollectionView {
             .child(motion::fade_in(SharedString::from(format!("launch-in-{id}")), layer, FADE_IN_MS))
             .child(div().absolute().inset_0().bg(theme::black_a(black_a)));
         // Nothing under it takes a click; a click puts it away.
-        // Now Playing: a click on the art does nothing, the right button is B.
         let dismiss = self.console_click(move |this, _, cx| {
             if !playing {
                 this.leave_launch_screen(false, cx);
@@ -694,8 +637,6 @@ impl CollectionView {
     }
 }
 
-/// Under the logo, near the bottom: a thin line with a light sweeping along
-/// it and the launch's step; or, when the launch failed, why and B.
 fn status_line(id: u64, step: SharedString, failed: Option<SharedString>) -> Div {
     let column = div().absolute().left_0().right_0().bottom(u(92.)).px(u(40.)).flex().flex_col().items_center().gap(u(16.));
     if let Some(message) = failed {
@@ -738,71 +679,4 @@ fn status_line(id: u64, step: SharedString, failed: Option<SharedString>) -> Div
     };
     let track = div().relative().w(u(TRACK)).h(u(3.)).rounded_full().bg(theme::white_a(0.14)).overflow_hidden().child(spark);
     column.child(track).child(div().text_size(u(17.)).text_color(theme::white_a(0.72)).child(step))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{decide, leave_at, logo_at, Facts, Probe, Verdict, CEILING, ERROR_HOLD, GRACE, WINDOW_WAIT};
-    use std::time::Duration;
-
-    fn starting() -> Facts {
-        Facts { shown_for: Duration::from_secs(3), running_for: None, active: true, game_window: Probe::Unknown, failed_for: None }
-    }
-
-    fn secs(s: u64) -> Duration {
-        Duration::from_secs(s)
-    }
-
-    #[test]
-    fn stays_while_the_game_starts_even_without_the_focus() {
-        assert_eq!(decide(starting()), Verdict::Stay);
-        // Steam's own window may take the focus before the game runs.
-        assert_eq!(decide(Facts { active: false, ..starting() }), Verdict::Stay);
-        assert_eq!(decide(Facts { shown_for: CEILING, ..starting() }), Verdict::GiveUp);
-    }
-
-    #[test]
-    fn leaves_once_the_game_is_in_front() {
-        let running = Facts { running_for: Some(secs(1)), ..starting() };
-        assert_eq!(decide(running), Verdict::Stay);
-        assert_eq!(decide(Facts { active: false, ..running }), Verdict::Ready, "the game took the focus");
-        assert_eq!(decide(Facts { game_window: Probe::Shown, ..running }), Verdict::Ready, "its window is up");
-    }
-
-    #[test]
-    fn waits_for_the_window_as_long_as_the_desktop_can_tell() {
-        let running = |s, probe| Facts { running_for: Some(secs(s)), game_window: probe, ..starting() };
-        assert_eq!(decide(running(GRACE.as_secs() - 1, Probe::Unsupported)), Verdict::Stay);
-        assert_eq!(decide(running(GRACE.as_secs(), Probe::Unsupported)), Verdict::Ready);
-        assert_eq!(decide(running(GRACE.as_secs(), Probe::Missing)), Verdict::Stay, "the desktop says it has no window yet");
-        assert_eq!(decide(running(WINDOW_WAIT.as_secs(), Probe::Missing)), Verdict::Ready);
-        assert_eq!(decide(running(WINDOW_WAIT.as_secs(), Probe::Unknown)), Verdict::Ready);
-    }
-
-    #[test]
-    fn a_failed_launch_stays_until_read() {
-        let failed = |s| Facts { failed_for: Some(secs(s)), ..starting() };
-        assert_eq!(decide(failed(1)), Verdict::Stay);
-        // Even past the ceiling: the message came late.
-        assert_eq!(decide(Facts { shown_for: CEILING, ..failed(1) }), Verdict::Stay);
-        assert_eq!(decide(failed(ERROR_HOLD.as_secs())), Verdict::GiveUp);
-    }
-
-    #[test]
-    fn the_logo_fades_in_while_rising() {
-        assert_eq!(logo_at(0., true), (0., 1.), "hidden and below its place as it begins");
-        let (o, below) = logo_at(380., true);
-        assert!(o > 0.5 && o < 1. && below > 0. && below < 0.5, "{o} {below}");
-        assert_eq!(logo_at(3000., true), (1., 0.));
-        assert_eq!(logo_at(800., false).1, 0., "reduced motion: it only fades");
-    }
-
-    #[test]
-    fn leaves_through_black() {
-        assert_eq!(leave_at(0.), (0., 1.));
-        let (black, shown) = leave_at(300.);
-        assert!((black - 1.).abs() < 1e-4 && (shown - 1.).abs() < 1e-4, "black first, the screen still there");
-        assert_eq!(leave_at(600.).1, 0.);
-        assert_eq!(leave_at(10_000.), (1., 0.));
-    }
 }

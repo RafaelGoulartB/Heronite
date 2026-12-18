@@ -1,16 +1,3 @@
-//! The ways an installed Epic game can start besides its default, read from
-//! what legendary keeps on disk (no network, no legendary run):
-//!
-//! * the game's own options: `extraLaunchOption_<n>_Name` / `_Args` /
-//!   `_PlatformRestriction` in the custom attributes of its metadata
-//!   (`metadata/<app>.json`); options restricted to other platforms are left
-//!   out;
-//! * its installed DLCs (`installed.json`, matched to the game through
-//!   `mainGameItem`): one with an executable of its own starts instead of the
-//!   game; one with an `AdditionalCommandLine` passes those arguments to it.
-//!
-//! The pick is stored with [`heronite_launch::launch_option`].
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -47,8 +34,7 @@ fn own_options(meta: &Value, platform: &str) -> Vec<LaunchOption> {
         .collect()
 }
 
-/// Every option of the installed game `app_name` (`platform` as installed,
-/// usually `Windows`). Empty when it has none or is not installed.
+/// Every option of the installed game `app_name` (`platform` as installed, usually `Windows`).
 pub fn list(data_paths: &DataPaths, app_name: &str) -> Vec<LaunchOption> {
     let dir = data_paths.legendary_config_dir();
     let installed = json_store::read_value(&dir.join("installed.json")).unwrap_or(Value::Null);

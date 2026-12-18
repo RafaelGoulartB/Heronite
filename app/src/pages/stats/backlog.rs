@@ -1,8 +1,4 @@
-//! The Backlog tab: what gets finished. The year's beaten games against a
-//! goal, beaten and abandoned games on the year's line, the hours they took
-//! next to How Long To Beat, the whole Collection by status, the queue
-//! (Plan to play) with when each would be beaten at your pace, the games on
-//! hold, and the pile: games added, started and beaten over time.
+//! The Backlog tab: what gets finished.
 
 use std::collections::HashMap;
 
@@ -21,22 +17,15 @@ use super::{full_date, short_date, today, StatsPage};
 use crate::pages::PageEvent;
 use crate::theme;
 
-/// Days without a session after which a game in play is "on the shelf".
 const STALE_DAYS: i64 = 30;
 const COVER_W: f32 = 46.;
 const COVER_H: f32 = 62.;
-/// Covers of beaten (and of abandoned) games on the line, the latest.
 const YEAR_COVERS_MAX: usize = 60;
 
-/// Library facts the tab needs besides the sessions, read once per library
-/// off the UI thread.
 #[derive(Default)]
 pub(super) struct BacklogData {
-    /// Status changes by game index ([`heronite_data::status_history`]).
     pub changes: HashMap<usize, Vec<Change>>,
-    /// Cached How Long To Beat times by game index.
     pub hltb: HashMap<usize, HltbEntry>,
-    /// Day each game entered the library.
     pub added: HashMap<usize, NaiveDate>,
 }
 
@@ -61,7 +50,6 @@ impl BacklogData {
     }
 }
 
-/// How the queue is ordered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum QueueSort {
     #[default]
@@ -330,7 +318,6 @@ impl StatsPage {
         let end = if p.span == Span::All { today() + Duration::days(1) } else { p.end };
         let w = col_w - 48.;
         let x_of = |d: NaiveDate| ((d - start).num_days() as f32 / (end - start).num_days().max(1) as f32).clamp(0., 1.) * (w - COVER_W);
-        // Greedy rows so covers do not overlap.
         let place = |items: &[(usize, NaiveDate)], cw: f32| {
             let mut rows: Vec<f32> = Vec::new();
             items
@@ -353,7 +340,6 @@ impl StatsPage {
         let axis_y = up_rows as f32 * (COVER_H + 8.) + 14.;
         let height = axis_y + 30. + down_rows as f32 * (COVER_H * 0.75 + 8.);
         let mut area = div().relative().w(px(w)).h(px(height));
-        // Months.
         for m in month_ends(start, end - Duration::days(1)) {
             let first = NaiveDate::from_ymd_opt(m.year(), m.month(), 1).unwrap_or(m).max(start);
             let x = x_of(first) + COVER_W / 2.;
@@ -697,7 +683,6 @@ impl StatsPage {
                     .child(label),
             );
         }
-        // Games planned for this year's goal ([`super::plans`]).
         let planned = self.plans_of(today().year());
         let mut list = div().flex().flex_col();
         let mut weeks_so_far = 0.;
@@ -870,7 +855,6 @@ impl StatsPage {
     /// Games added, started and beaten over time (the backlog grows when the
     /// first line runs away from the others).
     fn backlog_pile(&self) -> AnyElement {
-        // Counted once per library ([`super::facts::Pile`]).
         let facts = self.facts.clone();
         let Some(pile) = facts.pile.as_ref() else { return div().into_any_element() };
         let from = pile.from;

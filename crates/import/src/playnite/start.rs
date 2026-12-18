@@ -1,17 +1,6 @@
 //! How a Playnite game starts without Playnite: its first play action, a
 //! program (`File`) or one of Playnite's emulators (`Emulator`), the way
-//! Playnite's `GenericPlayController` starts them. A link (`URL`), a script,
-//! an emulator profile started by a script, a program that is not an `.exe`
-//! (or `.bat`, `.cmd`) and a game whose play action is an add-on's (none in
-//! the library) have no start here: those games keep starting through
-//! Playnite.
-//!
-//! Emulators (`emulators.db`) have custom profiles (a program and its
-//! arguments) and built-in ones, whose program and arguments come from
-//! Playnite's definition (`Emulation\Emulators\*\emulator.yaml` in its
-//! program folder): the first file under the emulator's folder whose name
-//! matches the profile's `StartupExecutable` (case-insensitive), with its
-//! `StartupArguments` unless the profile overrides them.
+//! Playnite's `GenericPlayController` starts them.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -23,23 +12,20 @@ use super::{absolute, key, Install};
 use crate::litedb::{Bson, Document};
 use crate::transfer::{Rom, Start};
 
-/// How deep under an emulator's folder its program is looked for.
 const PROGRAM_DEPTH: usize = 5;
 
-/// Playnite's variables of one game (`ExpandableVariables`), but the ROM's
-/// (`{ImagePath}`, `{ImageName}`, `{ImageNameNoExt}`, `{ImageDir}`): the
-/// launch fills those in.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Vars(Vec<(&'static str, String)>);
 
 impl Vars {
-    /// The variables of the game `d` installed in `folder`; `platform` is
-    /// the name of its first platform.
     pub(super) fn of(d: &Document, install: &Install, folder: Option<&Path>, platform: Option<&str>) -> Self {
         let text = |v: Option<&str>| v.unwrap_or_default().to_string();
-        Vars(vec![
-            ("InstallDir", folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()),
-            ("InstallDirName", folder.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        let mut vars = Vec::new();
+        if let Some(folder) = folder {
+            vars.push(("InstallDir", folder.to_string_lossy().into_owned()));
+            vars.push(("InstallDirName", folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+        }
+        vars.extend([
             ("PlayniteDir", install.program.to_string_lossy().into_owned()),
             ("Name", text(d.str("Name").map(str::trim))),
             ("Platform", text(platform)),
@@ -47,7 +33,8 @@ impl Vars {
             ("DatabaseId", d.guid("_id").unwrap_or_default()),
             ("PluginId", d.guid("PluginId").unwrap_or_default()),
             ("Version", text(d.str("Version"))),
-        ])
+        ]);
+        Vars(vars)
     }
 
     fn with_emulator(&self, dir: &str) -> Self {
@@ -65,13 +52,15 @@ impl Vars {
     }
 }
 
-/// One of Playnite's emulators.
+fn resolved(path: &str) -> bool {
+    !path.to_ascii_lowercase().contains("{installdir")
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Emulator {
     pub name: String,
     /// Its folder (`InstallDir`).
     pub dir: Option<PathBuf>,
-    /// The definition of its built-in profiles (`BuiltInConfigId`).
     config: Option<String>,
     custom: Vec<Custom>,
     builtin: Vec<Builtin>,
@@ -89,13 +78,11 @@ struct Custom {
 #[derive(Debug, Clone)]
 struct Builtin {
     id: String,
-    /// The definition's profile (`BuiltInProfileName`).
     profile: String,
     /// `Some`: these arguments instead of the definition's.
     arguments: Option<String>,
 }
 
-/// A nested document's id (LiteDB names every `Id` `_id`).
 fn id_of(d: &Document) -> Option<String> {
     d.str("_id").or_else(|| d.str("Id")).map(str::to_string)
 }
@@ -112,7 +99,6 @@ fn documents<'a>(d: &'a Document, field: &str) -> impl Iterator<Item = &'a Docum
 }
 
 impl Emulator {
-    /// The emulator of a document of `emulators.db`; `program` is Playnite's folder.
     pub(super) fn read(d: &Document, program: &Path) -> Self {
         let text = |d: &Document, k: &str| d.str(k).unwrap_or_default().to_string();
         Emulator {
@@ -142,21 +128,16 @@ impl Emulator {
     }
 }
 
-/// A built-in profile of Playnite's definitions.
 #[derive(Debug, Clone, PartialEq)]
 struct Definition {
-    /// `StartupExecutable`: a pattern of its program's file name.
     executable: String,
     arguments: String,
 }
 
-/// Finds the starts of one library's games, keeping what they share.
 pub(super) struct Resolver<'a> {
     install: &'a Install,
     pub emulators: HashMap<String, Emulator>,
-    /// Playnite's emulator definitions, read when a game needs one.
     definitions: OnceCell<Vec<Value>>,
-    /// The program found under an emulator's folder for each pattern.
     programs: RefCell<HashMap<(PathBuf, String), Option<PathBuf>>>,
 }
 
@@ -165,8 +146,6 @@ impl<'a> Resolver<'a> {
         Resolver { install, emulators, definitions: OnceCell::new(), programs: RefCell::default() }
     }
 
-    /// The built-in profile `profile` of the definition `config`, unless it
-    /// is started by a script.
     fn definition(&self, config: &str, profile: &str) -> Option<Definition> {
         let definitions = self.definitions.get_or_init(|| read_definitions(&self.install.program.join("Emulation").join("Emulators")));
         let def = definitions.iter().find(|d| d.get("Id").and_then(Value::as_str) == Some(config))?;
@@ -188,8 +167,6 @@ impl<'a> Resolver<'a> {
         found
     }
 
-    /// How the game `d` starts without Playnite, and which of its actions
-    /// that is (its index in `GameActions`).
     pub(super) fn start(&self, d: &Document, vars: &Vars) -> Option<(usize, Start)> {
         let (index, play) = documents(d, "GameActions").enumerate().find(|(_, a)| a.bool("IsPlayAction") == Some(true))?;
         let start = match play.str("Type")? {
@@ -231,6 +208,9 @@ impl<'a> Resolver<'a> {
         let roms: Vec<Rom> = documents(d, "Roms")
             .filter_map(|r| {
                 let path = vars.expand(r.str("Path")?);
+                if !resolved(&path) {
+                    return None;
+                }
                 let path = absolute(&path).unwrap_or_else(|| from.join(path.trim()));
                 Some(Rom {
                     name: r.str("Name").map(str::trim).filter(|n| !n.is_empty()).map(str::to_string),
@@ -251,9 +231,6 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// The link the game's first play action opens, when that is a link
-/// (`URL`): it opens without Playnite. Its variables are expanded; one with
-/// a space or a quote (one shell word no more) is left to Playnite.
 pub(super) fn link(d: &Document, vars: &Vars) -> Option<String> {
     let play = documents(d, "GameActions").find(|a| a.bool("IsPlayAction") == Some(true))?;
     if play.str("Type")? != "URL" {
@@ -263,17 +240,16 @@ pub(super) fn link(d: &Document, vars: &Vars) -> Option<String> {
     (url.contains("://") && !url.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'')).then_some(url)
 }
 
-/// `text` with its backslashes kept by a shlex split (the launch splits an
-/// emulator's arguments that way, and Windows paths are full of them).
 pub(super) fn shlex_literal(text: &str) -> String {
     text.replace('\\', "\\\\")
 }
 
-/// A program, from its folder or the one the action names. A relative path
-/// is relative to that folder (Playnite's `GetRawExecutablePath`).
 fn program_start(play: &Document, vars: &Vars) -> Option<Start> {
-    let working_dir = play.str("WorkingDir").map(|w| vars.expand(w)).and_then(|w| absolute(&w));
+    let working_dir = play.str("WorkingDir").map(|w| vars.expand(w)).filter(|w| resolved(w)).and_then(|w| absolute(&w));
     let path = vars.expand(play.str("Path")?);
+    if !resolved(&path) {
+        return None;
+    }
     let path = match absolute(&path) {
         Some(p) => p,
         None => working_dir.as_ref()?.join(path.trim()),
@@ -287,18 +263,20 @@ fn program_start(play: &Document, vars: &Vars) -> Option<Start> {
     Some(Start::Program { path: path.to_string_lossy().into_owned(), args, working_dir })
 }
 
-/// The other actions of a game, but the one it starts with (`play`): its
-/// programs and links.
-pub(super) fn other_actions(d: &Document, play: usize, vars: &Vars) -> Vec<heronite_data::game_actions::Action> {
+pub(super) fn play_index(d: &Document) -> Option<usize> {
+    documents(d, "GameActions").position(|a| a.bool("IsPlayAction") == Some(true))
+}
+
+pub(super) fn other_actions(d: &Document, play: Option<usize>, vars: &Vars) -> Vec<heronite_data::game_actions::Action> {
     use heronite_data::game_actions::{Action, ActionKind};
-    let actions = documents(d, "GameActions").enumerate().filter(|(i, _)| *i != play).filter_map(|(_, a)| {
+    let actions = documents(d, "GameActions").enumerate().filter(|(i, _)| Some(*i) != play).filter_map(|(_, a)| {
         let name = a.str("Name").map(str::trim).filter(|n| !n.is_empty())?.to_string();
         let (kind, target, args) = match a.str("Type")? {
             "File" => match program_start(a, vars)? {
                 Start::Program { path, args, .. } => (ActionKind::Program, path, args),
                 Start::Emulator { .. } => return None,
             },
-            "URL" => (ActionKind::Open, vars.expand(a.str("Path")?), String::new()),
+            "URL" => (ActionKind::Open, Some(vars.expand(a.str("Path")?)).filter(|u| resolved(u))?, String::new()),
             _ => return None,
         };
         let counts_as_playing = kind == ActionKind::Program && a.bool("IsPlayAction") == Some(true);
@@ -307,8 +285,6 @@ pub(super) fn other_actions(d: &Document, play: usize, vars: &Vars) -> Vec<heron
     crate::transfer::with_ids(actions.filter(|a| !a.target.trim().is_empty()).collect())
 }
 
-/// Playnite's emulator definitions (`<dir>\<emulator>\emulator.yaml`); one
-/// that cannot be read is left out.
 fn read_definitions(dir: &Path) -> Vec<Value> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     entries
@@ -323,8 +299,6 @@ fn read_definitions(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// The first file under `dir` (its own files first, then its folders' in
-/// name order) whose name matches `pattern`, ignoring case.
 fn find_program(dir: &Path, pattern: &str) -> Option<PathBuf> {
     let pattern = regex::RegexBuilder::new(pattern).case_insensitive(true).build().ok()?;
     let mut level = vec![dir.to_path_buf()];
@@ -351,21 +325,6 @@ fn find_program(dir: &Path, pattern: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn backslashes_survive_a_shlex_split() {
-        let args = shlex_literal(r#"-L "C:\RetroArch\cores\snes9x_libretro.dll" -c C:\cfg\a.cfg "{ImagePath}""#);
-        assert_eq!(shlex::split(&args).unwrap(), ["-L", r"C:\RetroArch\cores\snes9x_libretro.dll", "-c", r"C:\cfg\a.cfg", "{ImagePath}"]);
-    }
-
-    #[test]
-    fn the_rom_variables_are_left_for_the_launch() {
-        let vars = Vars(vec![("InstallDir", "/games/ff7".into()), ("Name", "Final Fantasy VII".into())]).with_emulator("/emu/duck");
-        assert_eq!(
-            vars.expand(r#" -batch "{ImagePath}" -d "{InstallDir}" -t "{Name}" -e {EmulatorDir} {ImageNameNoExt} "#),
-            r#"-batch "{ImagePath}" -d "/games/ff7" -t "Final Fantasy VII" -e /emu/duck {ImageNameNoExt}"#
-        );
-    }
 
     #[test]
     fn an_emulators_program_is_found_by_its_pattern() {

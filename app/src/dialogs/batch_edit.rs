@@ -1,11 +1,3 @@
-//! F3 with several games selected: their series and tag fields at once
-//! (Playnite's multi-game edit). A field where the games differ stays as it
-//! is unless edited. A tag only some of the games have is dashed with "3/7":
-//! a click gives it to all of them; × takes a tag out of all of them; typing
-//! a name and Enter adds it to all (a name still in its box when Apply is
-//! pressed counts too). Closing with changes asks first. Nothing is written
-//! here: the Collection applies [`BatchEditApply`] with an Undo.
-
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -41,9 +33,7 @@ fn label_of(field: ListField) -> SharedString {
 
 struct TagList {
     field: ListField,
-    /// Each name the games have and on how many of them, most common first.
     counts: Vec<(String, usize)>,
-    /// Given to all: typed names and partial tags clicked.
     add: Vec<String>,
     remove: Vec<String>,
     input: Entity<InputState>,
@@ -63,11 +53,9 @@ impl TagList {
 pub struct BatchEditDialog {
     total: usize,
     series: Entity<InputState>,
-    /// The series every game shares ("" when they differ or have none).
     series_initial: String,
     series_edited: bool,
     lists: Vec<TagList>,
-    /// "Discard changes?" is asked (Esc, ×, a click outside or Cancel with changes).
     confirm_discard: bool,
 }
 
@@ -137,7 +125,6 @@ impl BatchEditDialog {
         }
     }
 
-    /// What Apply writes: the chips plus a name still in its box.
     fn edit(&self, cx: &App) -> BatchDetails {
         let series = self.series_edited.then(|| self.series.read(cx).value().trim().to_string());
         let lists = self
@@ -320,7 +307,6 @@ impl BatchEditDialog {
         )
     }
 
-    /// A field: its label (with ↺ while it has changes) above `control`.
     fn field(label: SharedString, changed: bool, on_reset: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Div {
         let reset = div()
             .id(SharedString::from(format!("be-reset-{label}")))

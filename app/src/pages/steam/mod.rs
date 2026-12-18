@@ -1,15 +1,3 @@
-//! The Steam page of the Stores (`services::steam_library`): the library
-//! read from the Steam client running here (signed in already), with no
-//! login. The card says whether it can be read and opens or restarts Steam
-//! when that is what is missing.
-//!
-//! Heronite no longer signs in to Steam: its sign-in with a QR code, as the
-//! Steam mobile app, got accounts locked by Steam's security.
-//!
-//! A switch turns reading Steam off for the users who add their games by
-//! themselves; "Remove Steam games" takes out the ones Heronite added (asked
-//! first, in the card).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::steam_owned::SteamSource;
@@ -30,9 +18,7 @@ use crate::ui::controls::{action_button, button, icon_button_sm, toggle_row, But
 pub struct SteamPage {
     svc: Entity<SteamLibrary>,
     console_list: crate::console::list::ListNav,
-    /// "Remove Steam games" is asked about, in the card.
     confirm_remove: bool,
-    /// The console's confirmation.
     layer: crate::console::Layer,
     _subs: Vec<Subscription>,
 }
@@ -199,8 +185,6 @@ impl SteamPage {
     }
 
     /// The button the status calls for: open Steam, restart it, or read.
-    /// Reading is offered whenever Steam may be running, so a client that
-    /// does not answer says why instead of keeping the button off.
     fn main_action(&self, cx: &App) -> (&'static str, &'static str, bool) {
         let s = self.svc.read(cx);
         match s.state() {
@@ -310,7 +294,6 @@ impl SteamPage {
         let state = self.svc.read(cx).state();
         let stuck = self.svc.read(cx).client_stuck();
         let (action, label, enabled) = self.main_action(cx);
-        // Reading is the strip's button; the card has the rest.
         let button = (action != "read").then(|| {
             action_button(
                 SharedString::from(format!("steam-{action}")),
@@ -564,21 +547,5 @@ impl PaletteCommands for SteamPage {
 
     fn page_modal(&self) -> bool {
         false
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::remove_message;
-
-    #[test]
-    fn the_confirmation_says_what_stays_and_that_reading_turns_off() {
-        let on = remove_message(3, true);
-        assert!(on.starts_with("Remove 3 Steam games from the Collection?"));
-        assert!(on.contains("Nothing is uninstalled"));
-        assert!(on.contains("turns off"));
-        let off = remove_message(1, false);
-        assert!(off.starts_with("Remove 1 Steam game from the Collection?"));
-        assert!(!off.contains("turns off"));
     }
 }

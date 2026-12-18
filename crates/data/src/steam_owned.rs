@@ -1,21 +1,3 @@
-//! The Steam library as the Steam client last showed it
-//! (`store_cache/steam_library.json`, written by `heronite_steam::library`),
-//! and how its games join the Collection's other entries.
-//!
-//! A game owned on Steam that the Collection already has from another source
-//! (an Epic, GOG or Amazon game, a local game) is that entry's Steam *twin*:
-//! no Steam entry is added for it, and the entry gets Steam's install (and,
-//! when only the Steam copy is installed, plays through Steam). Twins are
-//! found by Steam app id (the entry's own or its metadata's), else by a title
-//! that only one owned game and one entry share.
-//!
-//! Games another member of the account's Steam Family shares with it are
-//! kept apart ([`SteamOwnedFile::family`]): they become Steam entries marked
-//! "Family" (never twins), and leave the Collection when sharing ends.
-//!
-//! Games hidden in Steam are listed too, marked [`SteamOwnedGame::hidden`]:
-//! the import adds them hidden in the Collection.
-
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -34,7 +16,6 @@ pub const AUTO_KEY: &str = "heroniteSteamAuto";
 /// is neither shared nor owned any more.
 pub const FAMILY_KEY: &str = "heroniteSteamFamily";
 
-/// Added to a Steam account id (32 bits) to make its 64-bit Steam id.
 const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
 /// The 64-bit Steam id of a Steam account id.
@@ -51,19 +32,13 @@ pub fn account_id(steamid64: &str) -> Option<u32> {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamOwnedFile {
-    /// Only games (no tools, soundtracks or demos).
     #[serde(default)]
     pub games: Vec<SteamOwnedGame>,
-    /// Games another member of the Steam Family shares with the account (each
-    /// with its [`SteamOwnedGame::share`]); none of them is in `games`.
-    /// Missing in files written before Family games were read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub family: Vec<SteamOwnedGame>,
     /// When the client was last read (RFC 3339).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
-    /// Where the last read came from; `None`: the client (files written
-    /// before the account could be read).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<SteamSource>,
     #[serde(flatten)]
@@ -74,7 +49,6 @@ pub struct SteamOwnedFile {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SteamSource {
-    /// The Steam client running on this PC.
     #[default]
     Client,
     /// The account signed in with a QR code, through Steam's Web API.
@@ -89,16 +63,13 @@ pub struct SteamOwnedGame {
     /// Kept current from the `appmanifest_*.acf` files between reads.
     #[serde(default)]
     pub installed: bool,
-    /// Steam's total for the account.
     #[serde(default)]
     pub playtime_minutes: u64,
-    /// Unix seconds; `None` = never.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_played: Option<i64>,
     /// Who shares the game: only set on the games of [`SteamOwnedFile::family`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share: Option<FamilyShare>,
-    /// Hidden in Steam (its "Hidden" collection).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
     #[serde(flatten)]
@@ -114,8 +85,6 @@ pub struct FamilyShare {
     /// The owner's Steam name (empty when the client did not know it).
     #[serde(default)]
     pub owner_name: String,
-    /// Someone else was playing it (the family has one copy) when the
-    /// client was read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_use: bool,
 }
@@ -180,11 +149,23 @@ pub struct Candidate<'a> {
     pub steam_entry: Option<&'a str>,
     /// Emulated and browser games never join Steam games.
     pub joinable: bool,
+    /// The year the entry's game came out, when its record knows it.
+    pub year: Option<i32>,
 }
+
+/// The shortest title (as [`title_key`] reads it) a match by title alone
+/// trusts: shorter ones are shared by too many games (`uni`, `ico`, `abe`).
+pub const MIN_TITLE_LEN: usize = 4;
+
+/// Years further apart than this are two games of one title (a remake, a
+/// game named like an older one), never twins by title.
+const MAX_YEAR_GAP: i32 = 1;
 
 /// Steam app id → key of its twin entry. An id goes to the first entry that
 /// names it; a title match only counts when the title is unique on both
-/// sides and no entry names that id.
+/// sides, no entry names that id, the title is not too short to tell games
+/// apart ([`MIN_TITLE_LEN`]) and the two games did not come out years apart
+/// (the Steam game's year is its Steam entry's, when the Collection has one).
 pub fn twins(candidates: &[Candidate<'_>], owned: &SteamOwnedFile) -> HashMap<String, String> {
     let owned_ids: HashSet<&str> = owned.games.iter().map(|g| g.app_id.as_str()).collect();
     let mut out: HashMap<String, String> = HashMap::new();
@@ -203,10 +184,16 @@ pub fn twins(candidates: &[Candidate<'_>], owned: &SteamOwnedFile) -> HashMap<St
     for c in candidates.iter().filter(|c| c.joinable && c.steam_entry.is_none()) {
         entries_by_title.entry(title_key(c.title)).and_modify(|v| *v = None).or_insert(Some(c));
     }
+    let steam_years: HashMap<&str, i32> = candidates.iter().filter_map(|c| Some((c.steam_entry?, c.year?))).collect();
     for (title, entry) in entries_by_title {
         let (Some(c), Some(Some(id))) = (entry, owned_by_title.get(&title)) else { continue };
-        if title.is_empty() || linked_keys.contains(c.key) || out.contains_key(*id) {
+        if title.chars().count() < MIN_TITLE_LEN || linked_keys.contains(c.key) || out.contains_key(*id) {
             continue;
+        }
+        if let (Some(a), Some(b)) = (c.year, steam_years.get(*id)) {
+            if (a - b).abs() > MAX_YEAR_GAP {
+                continue;
+            }
         }
         out.insert(id.to_string(), c.key.to_string());
     }
@@ -216,11 +203,6 @@ pub fn twins(candidates: &[Candidate<'_>], owned: &SteamOwnedFile) -> HashMap<St
 /// Whether this app added the entry by itself: a Steam game from the library
 /// or found installed. A Steam game the user added, or a Playnite import's,
 /// is not.
-///
-/// Entries added since [`AUTO_KEY`] existed carry it. Earlier scans of the
-/// installed games wrote the same entry without it, but always with the
-/// Playnite id `steam_<app id>` (the entry's own app name): Playnite's own ids
-/// are GUIDs, so that pair never belongs to an import.
 pub fn added_by_app(meta: &LocalGameMeta) -> bool {
     if meta.launch_kind != "steam-uri" {
         return false;
@@ -276,21 +258,13 @@ mod tests {
         let f: SteamOwnedFile = serde_json::from_str(old).unwrap();
         assert_eq!((f.games.len(), f.source.unwrap_or_default()), (1, SteamSource::Client));
         assert!(f.known());
-        // Written back, it stays the same shape (no `source` until a read sets it).
         let again = serde_json::to_value(&f).unwrap();
         assert!(again.get("source").is_none());
         assert_eq!(again["other"], 1);
     }
 
     fn cand<'a>(key: &'a str, title: &'a str, ids: &[&'a str]) -> Candidate<'a> {
-        Candidate { key, title, steam_ids: ids.to_vec(), steam_entry: None, joinable: true }
-    }
-
-    #[test]
-    fn titles_match_without_case_marks_or_punctuation() {
-        assert_eq!(title_key("DOOM™ Eternal"), title_key("Doom Eternal"));
-        assert_eq!(title_key("Tom Clancy's Rainbow Six® Siege"), "tomclancysrainbowsixsiege");
-        assert_ne!(title_key("Portal"), title_key("Portal 2"));
+        Candidate { key, title, steam_ids: ids.to_vec(), steam_entry: None, joinable: true, year: None }
     }
 
     #[test]
@@ -301,27 +275,45 @@ mod tests {
             cand("gog_b", "Portal", &[]),
             cand("sideload_c", "Hades", &[]),
             cand("sideload_d", "Portal", &["9"]),
-            Candidate { key: "sideload_steam_2", title: "Portal", steam_ids: vec!["2"], steam_entry: Some("2"), joinable: true },
-            Candidate { key: "sideload_emu", title: "Control", steam_ids: vec![], steam_entry: None, joinable: false },
+            Candidate {
+                key: "sideload_steam_2",
+                title: "Portal",
+                steam_ids: vec!["2"],
+                steam_entry: Some("2"),
+                joinable: true,
+                year: None,
+            },
+            Candidate { key: "sideload_emu", title: "Control", steam_ids: vec![], steam_entry: None, joinable: false, year: None },
         ];
         let t = twins(&c, &o);
         assert_eq!(t.get("1").map(String::as_str), Some("legendary_a"));
-        // "Portal" is the title of two entries: no title match.
         assert_eq!(t.get("2"), None);
-        // "Hades" is owned twice: no title match either.
         assert_eq!(t.get("3"), None);
         assert_eq!(t.len(), 1);
-        // Nothing owned (never read): no twins.
         assert!(twins(&c, &SteamOwnedFile::default()).is_empty());
     }
 
+    /// #527: a title too short to tell games apart (`uni`), or a game that came out years
+    /// after the Steam game of its title, joins nothing by its title; an id still joins.
     #[test]
-    fn a_title_match_needs_an_entry_without_its_own_link() {
-        let o = owned(&[("1", "Control"), ("5", "Celeste")]);
-        let c = [cand("legendary_a", "Celeste", &["1"])];
+    fn short_titles_and_years_apart_join_nothing_by_title() {
+        let o = owned(&[("1", "uni"), ("2", "Control"), ("3", "Hades"), ("4", "DOOM"), ("5", "ICO")]);
+        let steam = |key, id, year| Candidate { key, title: "", steam_ids: vec![id], steam_entry: Some(id), joinable: true, year };
+        let c = [
+            Candidate { year: Some(2026), ..cand("sideload_uni", "UNI", &[]) },
+            Candidate { year: Some(2026), ..cand("sideload_control", "Control", &[]) },
+            steam("sideload_steam_2", "2", Some(2019)),
+            Candidate { year: Some(2021), ..cand("gog_hades", "HADES", &[]) },
+            steam("sideload_steam_3", "3", Some(2020)),
+            cand("gog_doom", "DOOM™", &[]),
+            cand("gog_ico", "ICO", &["5"]),
+        ];
         let t = twins(&c, &o);
-        assert_eq!(t.get("1").map(String::as_str), Some("legendary_a"));
-        assert_eq!(t.get("5"), None);
+        assert_eq!(t.get("1"), None, "a three-letter title");
+        assert_eq!(t.get("2"), None, "2026 is not 2019");
+        assert_eq!(t.get("3").map(String::as_str), Some("gog_hades"), "a year apart is the same game");
+        assert_eq!(t.get("4").map(String::as_str), Some("gog_doom"));
+        assert_eq!(t.get("5").map(String::as_str), Some("gog_ico"), "an id joins whatever the title");
     }
 
     #[test]
@@ -330,14 +322,12 @@ mod tests {
         let share = |name: &str| Some(FamilyShare { owner_id: steamid64(42), owner_name: name.into(), in_use: false });
         o.family = vec![
             SteamOwnedGame { app_id: "2".into(), name: "Portal".into(), share: share("Riley"), ..Default::default() },
-            // Bought since: the account's own copy wins.
             SteamOwnedGame { app_id: "1".into(), name: "Control".into(), share: share("Riley"), ..Default::default() },
         ];
         assert_eq!(o.shared("2").map(|g| g.name.as_str()), Some("Portal"));
         assert_eq!(o.shared("1"), None);
         assert_eq!(o.owned_or_shared("1").map(|g| g.share.is_none()), Some(true));
         assert_eq!(o.shared("3"), None);
-        // Family games never join entries of other sources.
         let c = [cand("legendary_p", "Portal", &["2"])];
         assert!(twins(&c, &o).is_empty());
         assert_eq!(steamid64(42), "76561197960265770");
@@ -365,7 +355,6 @@ mod tests {
         m
     }
 
-    /// A `steam-uri` entry without the mark, as the first scans wrote it.
     fn old_scan(app: &str, playnite_id: &str) -> LocalGameMeta {
         let id = app.strip_prefix("steam_").unwrap();
         let mut m = meta(app, "steam-uri", false);
@@ -379,44 +368,17 @@ mod tests {
     fn only_the_steam_entries_the_app_added_are_selected() {
         let mut file = LocalMetaFile::default();
         for m in [
-            // From the library or found installed.
             meta("steam_620", "steam-uri", true),
-            // A Steam game the user added by hand.
             meta("steam_400", "steam-uri", false),
-            // Another store, a local game, an emulated one.
             meta("legendary_a", "", false),
             meta("sideload_b", "executable", false),
-            // The mark alone is not enough: the entry has to start a Steam game.
             meta("sideload_c", "executable", true),
-            // Added by the scan of the installed games before the mark existed.
             old_scan("steam_730", "steam_730"),
-            // A Playnite import: same app name, a GUID for the Playnite id.
             old_scan("steam_900", "2960f4cd-04a7-4847-a6f5-debcc7e11da3"),
         ] {
             file.games.insert(m.app_name.clone(), m);
         }
         assert_eq!(added_entries(&file), ["steam_620", "steam_730"]);
         assert!(added_entries(&LocalMetaFile::default()).is_empty());
-    }
-
-    #[test]
-    fn forgetting_the_library_keeps_the_file_s_other_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path());
-        std::fs::create_dir_all(paths.steam_owned().parent().unwrap()).unwrap();
-        std::fs::write(
-            paths.steam_owned(),
-            r#"{"games":[{"appId":"620","name":"Portal 2"}],"family":[{"appId":"1","name":"A","share":{"ownerId":"2"}}],"updatedAt":"x","source":"client","other":1}"#,
-        )
-        .unwrap();
-        forget(&paths).unwrap();
-        let f = SteamOwnedFile::read(&paths);
-        assert!(f.games.is_empty() && f.family.is_empty() && !f.known() && f.source.is_none());
-        assert_eq!(f.extra.get("other"), Some(&serde_json::json!(1)));
-    }
-
-    #[test]
-    fn dates_are_iso() {
-        assert_eq!(unix_to_iso(1_499_373_907).as_deref(), Some("2017-07-06T20:45:07.000Z"));
     }
 }

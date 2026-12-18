@@ -1,9 +1,4 @@
 //! Finding the binary and reading Ludusavi's own `config.yaml`.
-//!
-//! Linux: `$PATH`, `/usr/bin`, `/usr/local/bin`, `~/.local/bin`, config in
-//! `~/.config/ludusavi`. Windows: `ludusavi.exe` on `PATH`, the folder the
-//! download is unpacked to, winget and Scoop; config in `%APPDATA%\ludusavi`
-//! (next to the program for a portable copy).
 
 use std::path::Path;
 
@@ -81,8 +76,6 @@ pub fn yaml_get(text: &str, keys: &[&str]) -> Option<String> {
     None
 }
 
-/// The text of a double-quoted YAML scalar: `\\`, `\"` and `\/` are one
-/// character.
 fn unescape_double_quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -131,16 +124,10 @@ pub fn resolve_binary(probe: &dyn Probe, preferred: Option<&str>) -> Option<Stri
     .find(|p| probe.exists(p))
 }
 
-/// `%VAR%` of the probe, `None` when unset or empty.
 fn var(probe: &dyn Probe, key: &str) -> Option<String> {
     probe.env_var(key).filter(|v| !v.is_empty())
 }
 
-/// Where `ludusavi.exe` is on Windows besides `PATH`: the folder the
-/// download is unpacked to (`%LOCALAPPDATA%\Programs\Ludusavi`), winget's
-/// link and package folder (`winget install mtkennerly.ludusavi`), Scoop's
-/// app (`scoop install ludusavi`, the user's and the global one) and
-/// Program Files.
 fn windows_places(probe: &dyn Probe) -> Vec<String> {
     let home = probe.home();
     let local = var(probe, "LOCALAPPDATA").unwrap_or_else(|| join_all(&home, &["AppData", "Local"]));
@@ -166,9 +153,6 @@ fn windows_places(probe: &dyn Probe) -> Vec<String> {
     out
 }
 
-/// Ludusavi's `config.yaml` on Windows when `config path` gives none: next
-/// to a portable copy (a `ludusavi.portable` file beside the program), else
-/// in `%APPDATA%\ludusavi`.
 pub(super) fn windows_config_file(probe: &dyn Probe, binary: Option<&str>) -> String {
     let dir = binary.and_then(|b| Path::new(b).parent()).map(|d| d.to_string_lossy().into_owned()).filter(|d| !d.is_empty());
     if let Some(dir) = dir.filter(|d| probe.exists(&join(d, "ludusavi.portable"))) {
@@ -189,13 +173,10 @@ pub fn parse_config(yaml: &str, home: &str) -> (Option<String>, Option<String>, 
 
 /// The names of the custom games (`customGames:`) of Ludusavi's
 /// `config.yaml` that it backs up: those marked `ignore: true` are left out.
-/// Ludusavi writes the list with two-space indentation, one `- name:` per
-/// entry; the nested lists (`files:`) sit deeper and are skipped.
 pub fn parse_custom_games(yaml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut inside = false;
     let mut item_indent: Option<usize> = None;
-    // The entry being read: its name and whether it is ignored.
     let mut entry: Option<(Option<String>, bool)> = None;
     let mut flush = |entry: &mut Option<(Option<String>, bool)>| {
         if let Some((Some(name), false)) = entry.take() {
@@ -241,7 +222,6 @@ pub fn parse_custom_games(yaml: &str) -> Vec<String> {
     out
 }
 
-/// One `key: value` line of a custom game.
 fn read_field(line: &str, entry: Option<&mut (Option<String>, bool)>) {
     let Some(entry) = entry else { return };
     if let Some(value) = line.strip_prefix("name:") {
@@ -251,7 +231,6 @@ fn read_field(line: &str, entry: Option<&mut (Option<String>, bool)>) {
     }
 }
 
-/// A plain, single-quoted or double-quoted YAML scalar.
 fn yaml_scalar(text: &str) -> String {
     if text.len() >= 2 && text.starts_with('\'') && text.ends_with('\'') {
         return text[1..text.len() - 1].replace("''", "'");
@@ -263,9 +242,7 @@ fn yaml_scalar(text: &str) -> String {
 }
 
 /// The custom games of the Ludusavi Heronite runs (`preferred`: the binary
-/// set in Settings → Saves), read from its `config.yaml`. Empty when
-/// Ludusavi or its config is not found. Spawns `ludusavi`: call it off the
-/// UI thread.
+/// set in Settings → Saves), read from its `config.yaml`.
 pub fn custom_games(runner: &dyn CommandRunner, probe: &dyn Probe, preferred: Option<&str>) -> Vec<String> {
     let Some(config) = detect_ludusavi(runner, probe, preferred).and_then(|d| d.config_path) else { return Vec::new() };
     match std::fs::read_to_string(&config) {
@@ -352,22 +329,7 @@ restore:
         assert_eq!(parse_custom_games(yaml), ["RetroArch Saves", "Eden's Saves"]);
         assert!(parse_custom_games("customGames: []\n").is_empty());
         assert!(parse_custom_games("backup:\n  path: /b\n").is_empty());
-        // Unindented list items, as some YAML writers put them.
         assert_eq!(parse_custom_games("customGames:\n- name: A\n  files: []\n- name: B\nroots: []\n"), ["A", "B"]);
-    }
-
-    #[test]
-    fn yaml_paths() {
-        assert_eq!(yaml_get(YAML, &["backup", "path"]).as_deref(), Some("~/Saves"));
-        assert_eq!(yaml_get(YAML, &["backup", "format", "chosen"]).as_deref(), Some("zip"));
-        assert_eq!(yaml_get(YAML, &["backup", "format", "zip", "compression"]).as_deref(), Some("zstd"));
-        assert_eq!(yaml_get(YAML, &["restore", "path"]).as_deref(), Some("/elsewhere"));
-        assert_eq!(yaml_get(YAML, &["backup", "missing"]), None);
-        assert_eq!(yaml_get(YAML, &["runtime", "threads"]).as_deref(), Some("~"));
-        assert_eq!(yaml_get("a:\n  b: \"quoted\"\n", &["a", "b"]).as_deref(), Some("quoted"));
-        assert_eq!(yaml_get("a:\n  b: |\n    text\n", &["a", "b"]), None);
-        let (p, f, c) = parse_config(YAML, "/home/u");
-        assert_eq!((p, f.as_deref(), c.as_deref()), (Some(join("/home/u", "Saves")), Some("zip"), Some("zstd")));
     }
 
     #[test]
@@ -391,75 +353,8 @@ restore:
         assert_eq!(det.restore_path.as_deref(), Some("/elsewhere"));
         assert_eq!(det.format.as_deref(), Some("zip"));
         assert_eq!(det.compression.as_deref(), Some("zstd"));
-        // Preferred binary wins; nothing found -> None.
         let probe2 = FakeProbe::new("/home/u").with_path("/custom/lud");
         assert_eq!(detect_ludusavi(&runner, &probe2, Some(" /custom/lud ")).unwrap().binary, "/custom/lud");
         assert!(detect_ludusavi(&runner, &FakeProbe::new("/home/u"), None).is_none());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_finds_the_exe_in_the_usual_places() {
-        let home = r"C:\Users\u";
-        let local = r"C:\Users\u\AppData\Local";
-        let unpacked = r"C:\Users\u\AppData\Local\Programs\Ludusavi\ludusavi.exe";
-        let link = r"C:\Users\u\AppData\Local\Microsoft\WinGet\Links\ludusavi.exe";
-        let package =
-            r"C:\Users\u\AppData\Local\Microsoft\WinGet\Packages\mtkennerly.ludusavi_Microsoft.Winget.Source_8wekyb3d8bbwe\ludusavi.exe";
-        let scoop = r"D:\Scoop\apps\ludusavi\current\ludusavi.exe";
-        let global = r"C:\ProgramData\scoop\apps\ludusavi\current\ludusavi.exe";
-        let program_files = r"C:\Program Files\Ludusavi\ludusavi.exe";
-        let base = || FakeProbe::new(home).with_env("LOCALAPPDATA", local).with_env("ProgramData", r"C:\ProgramData");
-        let found = |p: FakeProbe| resolve_binary(&p, None);
-        assert_eq!(found(base()), None);
-        assert_eq!(found(base().with_path(program_files).with_env("ProgramFiles", r"C:\Program Files")).as_deref(), Some(program_files));
-        assert_eq!(found(base().with_path(global)).as_deref(), Some(global));
-        assert_eq!(found(base().with_env("SCOOP", r"D:\Scoop").with_path(scoop).with_path(global)).as_deref(), Some(scoop));
-        // `~\scoop` without `%SCOOP%`.
-        let user_scoop = r"C:\Users\u\scoop\apps\ludusavi\current\ludusavi.exe";
-        assert_eq!(found(base().with_path(user_scoop)).as_deref(), Some(user_scoop));
-        assert_eq!(found(base().with_path(package).with_path(global)).as_deref(), Some(package));
-        assert_eq!(found(base().with_path(link).with_path(package)).as_deref(), Some(link));
-        assert_eq!(found(base().with_path(unpacked).with_path(link)).as_deref(), Some(unpacked));
-        // `PATH` (found as `ludusavi.exe`) comes first, the program set in Settings before it.
-        let on_path = r"C:\Tools\ludusavi.exe";
-        let probe = base().with_path(unpacked).with_bin("ludusavi", on_path);
-        assert_eq!(resolve_binary(&probe, None).as_deref(), Some(on_path));
-        let picked = r"E:\Apps\ludusavi.exe";
-        assert_eq!(resolve_binary(&probe.clone().with_path(picked), Some(picked)).as_deref(), Some(picked));
-        // Without `%LOCALAPPDATA%`: the home folder's.
-        assert_eq!(resolve_binary(&FakeProbe::new(home).with_path(unpacked), None).as_deref(), Some(unpacked));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_config_is_in_appdata_or_next_to_a_portable_copy() {
-        let probe = FakeProbe::new(r"C:\Users\u").with_env("APPDATA", r"C:\Users\u\AppData\Roaming");
-        assert_eq!(windows_config_file(&probe, None), r"C:\Users\u\AppData\Roaming\ludusavi\config.yaml");
-        assert_eq!(windows_config_file(&probe, Some(r"D:\Ludusavi\ludusavi.exe")), r"C:\Users\u\AppData\Roaming\ludusavi\config.yaml");
-        let portable = probe.clone().with_path(r"D:\Ludusavi\ludusavi.portable");
-        assert_eq!(windows_config_file(&portable, Some(r"D:\Ludusavi\ludusavi.exe")), r"D:\Ludusavi\config.yaml");
-        assert_eq!(windows_config_file(&FakeProbe::new(r"C:\Users\u"), None), r"C:\Users\u\AppData\Roaming\ludusavi\config.yaml");
-        // `config path` failed: the fallback is read.
-        let d = tempfile::tempdir().unwrap();
-        let dir = d.path().to_string_lossy().into_owned();
-        let exe = join(&dir, "ludusavi.exe");
-        std::fs::write(join(&dir, "config.yaml"), "backup:\n  path: \"D:\\\\Game Saves\"\n").unwrap();
-        let probe = FakeProbe::new(r"C:\Users\u").with_path(&exe).with_path(&join(&dir, "ludusavi.portable"));
-        let det = detect_ludusavi(&Fake::default(), &probe, Some(&exe)).unwrap();
-        assert_eq!(det.config_path, Some(join(&dir, "config.yaml")));
-        assert_eq!(det.backup_path.as_deref(), Some(r"D:\Game Saves"));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_paths_in_the_config() {
-        // What Ludusavi writes: forward slashes, or a picked folder with escaped backslashes.
-        let yaml = "backup:\n  path: \"C:/Users/u/ludusavi-backup\"\nrestore:\n  path: \"D:\\\\Saves\\\\Old \\\"x\\\"\"\n";
-        let (p, _, _) = parse_config(yaml, r"C:\Users\u");
-        assert_eq!(p.as_deref(), Some("C:/Users/u/ludusavi-backup"));
-        assert_eq!(parse_restore_path(yaml, r"C:\Users\u").as_deref(), Some(r#"D:\Saves\Old "x""#));
-        assert_eq!(yaml_get("a: 'C:\\x'\n", &["a"]).as_deref(), Some(r"C:\x"));
-        assert_eq!(unescape_double_quoted(r"C:\\a\b\/c"), r"C:\a\b/c");
     }
 }

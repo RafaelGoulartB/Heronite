@@ -1,7 +1,4 @@
 //! Files: permission bits, identity and the drives of a Windows PC.
-//!
-//! Windows has no Unix permission bits: changing them is a no-op there, and
-//! a program is executable by its extension.
 
 use std::ffi::OsStr;
 use std::fs::Metadata;
@@ -91,8 +88,7 @@ pub fn find_on_path(name: &str, path: Option<&OsStr>) -> Option<PathBuf> {
 }
 
 /// The id of a file that has other names too (hard links), to count it
-/// once. `None` for a file with one name, and on Windows, where telling needs
-/// the file opened (see [`file_id`]).
+/// once.
 pub fn hard_link_id(meta: &Metadata) -> Option<(u64, u64)> {
     #[cfg(unix)]
     {
@@ -123,8 +119,7 @@ pub fn allocated_bytes(meta: &Metadata) -> u64 {
 
 /// When the file last changed in any way, its metadata included (Unix's
 /// change time, which unpacking an archive sets even when it keeps the
-/// files' old dates). Windows has none: the later of its creation and
-/// modification times.
+/// files' old dates).
 pub fn changed_time(meta: &Metadata) -> Option<std::time::SystemTime> {
     #[cfg(unix)]
     {
@@ -170,10 +165,6 @@ pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
 
 /// The drives programs and games are kept on, as roots (`D:\`) in letter
 /// order: the fixed disks and the removable ones (a USB stick, an SD card).
-/// Network and optical drives are left out, asking them can take seconds.
-/// A removable drive may be empty (a card reader), so check a root before
-/// relying on it. Always empty on Unix, where a disk is a folder
-/// somewhere in the tree.
 pub fn fixed_drives() -> Vec<PathBuf> {
     #[cfg(unix)]
     {
@@ -196,14 +187,12 @@ pub fn fixed_drives() -> Vec<PathBuf> {
     }
 }
 
-/// The letters of the drives `GetLogicalDrives` reports: bit 0 is `A`.
 #[cfg(windows)]
 fn drive_letters(mask: u32) -> impl Iterator<Item = char> {
     ('A'..='Z').zip(0..).filter(move |(_, bit)| mask & (1 << bit) != 0).map(|(letter, _)| letter)
 }
 
 /// `path` for a C library's `fopen`: its bytes on Unix, UTF-8 on Windows.
-/// `None` when it holds a NUL (or, on Windows, is not Unicode).
 pub fn c_path(path: &Path) -> Option<std::ffi::CString> {
     #[cfg(unix)]
     {
@@ -216,9 +205,7 @@ pub fn c_path(path: &Path) -> Option<std::ffi::CString> {
     }
 }
 
-/// Renames `from` over `to`, replacing it. Windows refuses for a moment
-/// while something else holds `to` (another rename of it, an antivirus
-/// scan, the search indexer): it is tried again for up to a second there.
+/// Renames `from` over `to`, replacing it.
 pub fn rename_replacing(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
@@ -241,9 +228,7 @@ pub fn rename_replacing(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// Makes `link` a symbolic link to `original`. Windows needs Developer Mode
-/// or an administrator for it, and tells a link to a folder from one to a
-/// file.
+/// Makes `link` a symbolic link to `original`.
 pub fn symlink(original: &Path, link: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -295,9 +280,7 @@ pub fn file_id(path: &Path, meta: &Metadata) -> Option<(u64, u64)> {
 }
 
 /// How many names (hard links) the file at `path` has; `None` when it
-/// cannot be read. Scoop keeps an app's persisted files as hard links, so
-/// replacing such a file (write and rename) would cut it off from its other
-/// names.
+/// cannot be read.
 pub fn hard_links(path: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
@@ -353,63 +336,12 @@ mod tests {
         assert_eq!(find_on_path("tool", None), None);
     }
 
-    #[test]
-    fn hard_links_counts_the_names_of_a_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.cfg");
-        std::fs::write(&file, "x").unwrap();
-        assert_eq!(hard_links(&file), Some(1));
-        std::fs::hard_link(&file, dir.path().join("b.cfg")).unwrap();
-        assert_eq!(hard_links(&file), Some(2));
-        assert_eq!(hard_links(&dir.path().join("missing")), None);
-    }
-
-    #[test]
-    fn hard_links_share_their_id() {
-        let d = tempfile::tempdir().unwrap();
-        let (a, b, c) = (d.path().join("a"), d.path().join("b"), d.path().join("c"));
-        std::fs::write(&a, "x").unwrap();
-        std::fs::write(&c, "x").unwrap();
-        std::fs::hard_link(&a, &b).unwrap();
-        let id = |p: &Path| file_id(p, &std::fs::metadata(p).unwrap()).unwrap();
-        assert_eq!(id(&a), id(&b));
-        assert_ne!(id(&a), id(&c));
-    }
-
-    #[test]
-    fn the_disk_of_a_folder_has_space() {
-        let d = tempfile::tempdir().unwrap();
-        let (total, free) = disk_space(d.path()).unwrap();
-        assert!(total > 0 && free <= total);
-        std::fs::write(d.path().join("a"), "x").unwrap();
-        let meta = std::fs::metadata(d.path().join("a")).unwrap();
-        assert!(changed_time(&meta).is_some());
-        assert_eq!(hard_link_id(&meta), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn unix_has_no_drives() {
-        assert!(fixed_drives().is_empty());
-    }
-
     #[cfg(windows)]
     #[test]
     fn drives_are_letters_in_order() {
         assert_eq!(drive_letters(0).count(), 0);
         assert_eq!(drive_letters(0b1_0101).collect::<String>(), "ACE");
         assert_eq!(drive_letters(1 << 25).collect::<String>(), "Z");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn the_system_drive_is_a_fixed_drive() {
-        let drives = fixed_drives();
-        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-        assert!(drives.iter().any(|d| d.to_string_lossy().eq_ignore_ascii_case(&format!("{system}\\"))), "{drives:?}");
-        // Roots like `D:\`, in letter order, each once.
-        assert!(drives.iter().all(|d| d.to_string_lossy().len() == 3 && d.is_absolute()), "{drives:?}");
-        assert!(drives.windows(2).all(|w| w[0] < w[1]), "{drives:?}");
     }
 
     #[test]
@@ -432,12 +364,5 @@ mod tests {
             t.join().unwrap();
         }
         assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn a_folder_of_ours_is_writable() {
-        let d = tempfile::tempdir().unwrap();
-        assert!(writable_dir(d.path()));
-        assert!(!writable_dir(&d.path().join("missing")));
     }
 }

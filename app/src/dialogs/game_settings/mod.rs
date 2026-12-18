@@ -1,12 +1,11 @@
-//! `GameSettingsDialog` ("Game settings"): Images, Details and Launch tabs for
-//! one game, plus Heroic's own settings tabs.
-
+mod action_editor;
 mod actions;
 mod console;
 mod console_actions;
 mod details;
 mod images;
 mod launch;
+mod own_play;
 mod sessions;
 
 use std::sync::Arc;
@@ -39,25 +38,18 @@ use sessions::SessionsState;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
-    /// Images and details.
     Game,
-    /// Play (and, for local games, what it starts) and the user's actions.
     Actions,
-    /// The panel's launch settings.
     Launch,
     Compatibility,
     Performance,
     Gpu,
-    /// The Ludusavi backups.
     Saves,
-    /// The store's cloud saves.
     CloudSaves,
-    /// What the game can reach.
     Sandbox,
 }
 
 impl Tab {
-    /// The panel section this tab shows.
     fn section(self) -> Option<Section> {
         match self {
             Tab::Launch => Some(Section::Launch),
@@ -122,45 +114,30 @@ pub struct GameSettingsDialog {
     service: Arc<MetadataService>,
     images: Entity<DialogImages>,
     game: Game,
-    /// The game's fetched metadata: `game`'s, until "Fetch metadata" applies new.
     metadata: Option<Arc<CollectionGameMetadata>>,
     title: String,
     tab: Tab,
     art: CollectionGameArt,
-    /// Whether the background picked moves (it then says it shows still
-    /// while Animated backgrounds is off).
     hero_moves: crate::dialogs::animated_art::Moves,
     default_cover: Vec<ImageRef>,
     default_hero: Vec<ImageRef>,
-    /// The sources' picture of the family the desktop draws, when not tall.
     fetched_family: Vec<ImageRef>,
-    /// Which cover families are kept, once read.
     families: Option<CoverFamilies>,
     busy: Option<Busy>,
     error: String,
     nested: Option<Nested>,
     details: Details,
     initial: Form,
-    /// Saved time played, in minutes.
     initial_playtime: u64,
-    /// The Details tab as the drawer opened ("Undo" goes back to it).
     opened: (Form, u64),
-    /// The wait before the Details tab saves by itself.
     save_timer: Option<Task<()>>,
-    /// The Details tab saved something since the drawer opened.
     saved: bool,
-    /// Close once the save being written is done.
     close_after_save: bool,
-    /// The play sessions (Game tab).
     sessions: SessionsState,
     launch: Option<LaunchState>,
-    /// The game's own actions (Launch tab).
     actions: ActionsState,
-    /// Heroic settings: the view and the tabs this game has.
     panel: Option<(Entity<SettingsPanel>, Vec<Section>)>,
-    /// The Saves tab, for games that run here or through Steam.
     backups: Option<Entity<SaveBackupsView>>,
-    /// Console mode: focused row and the open keyboard / picker.
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
 }
@@ -168,7 +145,6 @@ pub struct GameSettingsDialog {
 impl EventEmitter<DialogEvent> for GameSettingsDialog {}
 
 impl GameSettingsDialog {
-    /// Drops the question about "Reset this tab"; true when there was one.
     fn cancel_reset_question(&mut self, cx: &mut Context<Self>) -> bool {
         self.panel.as_ref().is_some_and(|(p, _)| p.update(cx, |p, cx| p.cancel_reset(cx)))
     }
@@ -201,7 +177,7 @@ impl GameSettingsDialog {
         let initial = form_from(&game.title, game.metadata.as_deref(), game.meta.as_deref());
         let details = Self::build_details(&ctx, &initial, game.playtime_minutes, window, cx);
         let launch = Self::build_launch(&game, window, cx);
-        let actions = Self::build_actions(&game, &ctx.data_paths);
+        let actions = Self::build_actions(&game, &ctx.data_paths, window, cx);
         let facts = GameFacts::of(&game);
         let mut sections = facts.sections();
         // The Sandbox tab only for a game put in the sandbox (when it was
@@ -296,7 +272,6 @@ impl GameSettingsDialog {
         this
     }
 
-    /// The tabs: Game and Actions always, then what the game has.
     fn tab_list(&self) -> Vec<Tab> {
         let has = |s: Section| self.panel.as_ref().is_some_and(|(_, secs)| secs.contains(&s));
         let mut t = vec![Tab::Game, Tab::Actions];
@@ -314,7 +289,6 @@ impl GameSettingsDialog {
         t
     }
 
-    /// Reads the backups the first time the Saves tab shows.
     fn show_backups(&self, cx: &mut Context<Self>) {
         if let Some(view) = &self.backups {
             view.update(cx, |v, cx| v.shown(cx));
@@ -329,7 +303,6 @@ impl GameSettingsDialog {
         }
     }
 
-    /// Cover, kicker, title and the "store, installed, size" line.
     fn drawer_header(&mut self, on_close: impl Fn(&mut Window, &mut App) + 'static, cx: &mut Context<Self>) -> Div {
         let (chain, _) = self.art_chain(ArtKind::Cover);
         let key = chain.first().map(|r| format!("{r:?}")).unwrap_or_default();
@@ -364,8 +337,6 @@ impl GameSettingsDialog {
 }
 
 impl GameSettingsDialog {
-    /// The Details tab's saving, next to Done: "Saving…", then "Saved" with
-    /// "Undo" while it differs from what the drawer opened with.
     fn save_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let note = |text: &'static str| div().text_size(px(12.)).text_color(theme::text_muted()).child(text);
         if self.busy == Some(Busy::Details) {
@@ -388,7 +359,6 @@ impl GameSettingsDialog {
     }
 }
 
-/// A card row holding a form control (padding 12).
 fn block(el: impl IntoElement) -> AnyElement {
     div().py(px(12.)).child(el).into_any_element()
 }
@@ -519,10 +489,8 @@ impl Render for GameSettingsDialog {
     }
 }
 
-/// Drawer width (px).
 const DRAWER_W: f32 = 580.;
 
-/// The game's settings have the sandbox on (a tiny read of its config).
 fn sandboxed(ctx: &DialogCtx, app_name: &str) -> bool {
     let home = crate::env::home().unwrap_or_else(|| "/".into());
     let settings = heronite_data::game_config::load_game(&ctx.data_paths, app_name, &home);

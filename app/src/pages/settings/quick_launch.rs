@@ -1,10 +1,3 @@
-//! Settings → Quick launcher: what it is, its keyboard shortcut (none unless
-//! set; `quick-launch.json`, `heronite_data::quick_launch_prefs`), whether
-//! the desktop took it, whether it is let go while a game runs, the command
-//! to bind where a desktop gives apps no shortcut, and opening it now to try
-//! it. The service
-//! (`crate::quick_launch::hotkey`) registers the shortcut while the app runs.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -19,12 +12,8 @@ use crate::ui::fields::{hotkey_box, hotkey_press, labeled, meta_text, needs_modi
 use crate::ui::icon;
 
 pub struct State {
-    /// The shortcut field.
     hotkey: FocusHandle,
-    /// Why the combination last pressed in it was refused (another
-    /// shortcut's, or a key that needs a modifier).
     taken: Option<String>,
-    /// What a key bound in the desktop's settings runs (Linux).
     command: Option<String>,
 }
 

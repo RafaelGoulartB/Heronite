@@ -1,9 +1,7 @@
 //! Another program's window brought to the front: a running game's, for the
 //! quick launcher's Enter and "Back to game". Also which program has the
 //! foreground and which have windows, for play time counted only while the
-//! game has the focus. Only the window manager is asked (which window, then
-//! the foreground); nothing is sent to the game and nothing runs in its
-//! process.
+//! game has the focus.
 
 use std::io;
 use std::num::NonZeroIsize;
@@ -17,9 +15,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 /// Brings the top window of one of `pids` (the highest in the z-order, so
 /// the one used last) to the foreground, restoring it when it is minimised.
-/// Windows lets the process that has the foreground give it away, so call
-/// it while a window of Heronite has it (the quick launcher, the main
-/// window, the overlay's panel).
 pub fn focus_window_of(pids: &[u32]) -> io::Result<()> {
     let Some(hwnd) = pick(&top_level_windows(), pids) else { return Err(io::Error::other("the game has no window")) };
     let hwnd = hwnd as HWND;
@@ -45,7 +40,6 @@ pub fn foreground_of(pids: &[u32]) -> Option<NonZeroIsize> {
 
 /// The window of `pids` being played: the foreground one when it is
 /// theirs, else the one [`focus_window_of`] would bring forward. `None`
-/// when it is minimised (it then shows on no monitor).
 pub fn window_of(pids: &[u32]) -> Option<NonZeroIsize> {
     let front = foreground();
     let hwnd = match pick_front(front, &[], pids) {
@@ -67,7 +61,6 @@ pub fn window_pids() -> Vec<u32> {
     top_level_windows().into_iter().map(|(_, pid)| pid).filter(|pid| *pid != 0).collect()
 }
 
-/// The foreground window and its process (0, 0 for none).
 fn foreground() -> (isize, u32) {
     // SAFETY: the handle is only passed to Windows; the output is a local.
     unsafe {
@@ -78,7 +71,6 @@ fn foreground() -> (isize, u32) {
     }
 }
 
-/// `hwnd` unless it is null or minimised.
 fn usable(hwnd: isize) -> Option<NonZeroIsize> {
     // SAFETY: a handle Windows gave, only passed back to it, which checks it.
     if unsafe { IsIconic(hwnd as HWND) } != 0 {
@@ -87,8 +79,6 @@ fn usable(hwnd: isize) -> Option<NonZeroIsize> {
     NonZeroIsize::new(hwnd)
 }
 
-/// `front` (the foreground window and its process) when one of `pids` owns
-/// it, else the first of theirs in `windows` ([`pick`]).
 fn pick_front(front: (isize, u32), windows: &[(isize, u32)], pids: &[u32]) -> Option<isize> {
     let (hwnd, pid) = front;
     if hwnd != 0 && pid != 0 && pids.contains(&pid) {
@@ -97,13 +87,10 @@ fn pick_front(front: (isize, u32), windows: &[(isize, u32)], pids: &[u32]) -> Op
     pick(windows, pids)
 }
 
-/// The first window of `windows` (z-order, top first) owned by one of `pids`.
 fn pick(windows: &[(isize, u32)], pids: &[u32]) -> Option<isize> {
     windows.iter().find(|(_, pid)| *pid != 0 && pids.contains(pid)).map(|(hwnd, _)| *hwnd)
 }
 
-/// The visible top-level windows a user switches to (no tool windows, none
-/// owned by another), top first, each with its process.
 fn top_level_windows() -> Vec<(isize, u32)> {
     unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> i32 {
         // SAFETY: `data` is the Vec below, alive for the whole EnumWindows;
@@ -125,9 +112,7 @@ fn top_level_windows() -> Vec<(isize, u32)> {
     found
 }
 
-/// Gives `hwnd` the foreground. When Windows refuses at first, this
-/// thread's input is attached to the thread that has the foreground for the
-/// call alone (as `overlay_window` does for the panel), which it accepts.
+/// Gives `hwnd` the foreground.
 unsafe fn bring_forward(hwnd: HWND) -> bool {
     // SAFETY: the handles are only passed to Windows, which checks them.
     unsafe {

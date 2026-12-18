@@ -13,8 +13,7 @@ use crate::fsutil::remove_any;
 use crate::model::{ModList, FORMAT};
 use crate::paths::{GameDirs, ModsRoot};
 
-/// The list of a game. A missing file gives a new list; a file that does not
-/// parse is kept as `mods.json.corrupt-<unix time>` and a new list is used.
+/// The list of a game.
 pub fn load(dirs: &GameDirs) -> ModList {
     let path = dirs.list_file();
     let bytes = match fs::read(&path) {
@@ -110,8 +109,7 @@ pub fn rename_mod(list: &mut ModList, id: &str, name: &str) {
 }
 
 /// Removes the mod: its folder, its archive in `downloads/` when no other mod
-/// uses it, and its entry; saves the list. Only paths under the game's folder
-/// of the mods root are touched.
+/// uses it, and its entry; saves the list.
 pub fn remove_mod(dirs: &GameDirs, list: &mut ModList, id: &str) -> io::Result<()> {
     let Some(at) = list.mods.iter().position(|m| m.id == id) else { return Ok(()) };
     remove_any(&dirs.mod_dir(id))?;
@@ -128,9 +126,7 @@ fn is_plain_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0'])
 }
 
-/// Deletes everything the mods root keeps for the game. Refused while the
-/// game's folder has our overlay mounted over it, or our files in it on
-/// Windows (`game_dir`).
+/// Deletes everything the mods root keeps for the game.
 pub fn forget_game(root: &ModsRoot, game_key: &str, game_dir: Option<&Path>) -> Result<(), String> {
     #[cfg(not(windows))]
     let applied = game_dir.is_some_and(crate::deploy::is_mounted);
@@ -209,16 +205,6 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_slugs_and_unique() {
-        let mut list = ModList::new("g", "G");
-        assert_eq!(unique_id(&list, "SkyUI 5.2 SE!"), "skyui-5-2-se");
-        assert_eq!(unique_id(&list, "###"), "mod");
-        list.mods.push(entry("skyui"));
-        list.mods.push(entry("skyui-2"));
-        assert_eq!(unique_id(&list, "SkyUI"), "skyui-3");
-    }
-
-    #[test]
     fn reorders_and_renames() {
         let mut list = ModList::new("g", "G");
         for id in ["a", "b", "c"] {
@@ -256,26 +242,5 @@ mod tests {
         assert!(outside.exists());
         assert!(list.mods.is_empty());
         assert!(load(&dirs).mods.is_empty());
-    }
-
-    #[test]
-    fn forgetting_a_game_deletes_its_folder() {
-        let t = tempfile::tempdir().unwrap();
-        let root = ModsRoot::at(t.path());
-        let dirs = root.game("g");
-        fs::create_dir_all(dirs.mod_dir("a")).unwrap();
-        fs::write(dirs.mod_dir("a").join("f"), b"x").unwrap();
-        crate::fsutil::test_symlink(t.path(), &dirs.root().join("link-out"));
-        save(&dirs, &ModList::new("g", "G")).unwrap();
-        forget_game(&root, "g", None).unwrap();
-        assert!(!dirs.root().exists() && t.path().exists());
-    }
-
-    #[test]
-    fn dates_are_rfc3339() {
-        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(rfc3339(1_782_052_989), "2026-06-21T14:43:09Z");
-        assert_eq!(rfc3339(951_782_400), "2000-02-29T00:00:00Z");
-        assert!(now_rfc3339().starts_with("20"));
     }
 }

@@ -1,9 +1,3 @@
-//! Importing a theme file on the desktop: the file (chosen, or dropped on
-//! the themes) is read and shown first, with its picture, who made it and
-//! how it stands with the saved themes; nothing is saved or put in use
-//! until the user says so, so a theme on screen with unsaved changes is
-//! never replaced by surprise.
-
 use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
@@ -20,9 +14,7 @@ use crate::ui::controls::{button_sm, card_box, ButtonKind};
 use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
-/// A theme file read and waiting for the user.
 pub(in crate::pages::settings) struct Import {
-    /// As read, its picture written to the cache so it can be shown.
     pub theme: ConsoleTheme,
     pub matched: store::Match,
 }

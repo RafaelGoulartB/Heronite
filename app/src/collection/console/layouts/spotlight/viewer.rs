@@ -1,8 +1,3 @@
-//! What Spotlight opens over the whole window: a store screenshot full
-//! screen (← → browse, A / B close; the user's own captures use the game
-//! page's viewer) and About this game's whole text in a sheet that scrolls
-//! (↑ ↓ or the right stick, B closes).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
@@ -16,7 +11,6 @@ use crate::console::{hint, Btn, Hint, Pad};
 use crate::icons::Icon;
 use crate::theme;
 
-/// The sheet's width, design px.
 const SHEET_W: f32 = 820.;
 /// How far one press scrolls the sheet, design px.
 const SCROLL_STEP: f32 = 110.;

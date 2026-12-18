@@ -1,9 +1,3 @@
-//! The Journal view of the focus panel: a search box, "where I left off",
-//! then each day as text (a paragraph per note, its time in the margin) over
-//! a mosaic of the day's screenshots. A note about a replay is a card: the
-//! replay's poster beside its words, with Watch and Open folder. Days without
-//! notes take one line.
-
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::{Sizable, Size};
@@ -24,21 +18,15 @@ use crate::theme;
 use crate::ui::controls::{button_sm, mini_checkbox, ButtonKind};
 use crate::ui::icon;
 
-/// Width of the time margin.
 const TIME_W: f32 = 54.;
 const MARGIN_GAP: f32 = 12.;
-/// Screenshots in a day's mosaic.
 const MOSAIC: usize = 5;
 const MOSAIC_GAP: f32 = 6.;
-/// Thumbnails of a day without notes.
 const STRIP: usize = 5;
 /// Width of the notes' column under which a quiet day's button says only "Note".
 const QUIET_NARROW_W: f32 = 520.;
-/// A replay's poster in its card.
 const CLIP_W: f32 = 192.;
 const CLIP_H: f32 = 108.;
-/// Width of the notes' column under which a replay's card puts its poster
-/// above its words, as wide as the card.
 const CLIP_CARD_MIN_W: f32 = 430.;
 const CLIP_CARD_PAD: f32 = 8.;
 const TEXT: f32 = 14.4;
@@ -77,8 +65,6 @@ fn time_of(e: &Entry) -> String {
         .unwrap_or_default()
 }
 
-/// The moment a new note of `day` is about: after everything already on it,
-/// so it lands on the same day and reads last.
 fn new_note_at(day: &JournalDay, t: Option<&TimelineDay>, entries: &[Entry], shots_ms: &[Option<f64>]) -> i64 {
     let today = Local::now().date_naive();
     if day.date == today {
@@ -393,8 +379,6 @@ impl CollectionView {
         margin_row(time, body).group(group)
     }
 
-    /// A note about a replay: the poster beside its words (above them when
-    /// the column is narrow), with Watch and Open folder under the words.
     fn journal_clip(&mut self, e: &Entry, clip: String, time: Div, content_w: f32, cx: &mut Context<Self>) -> Div {
         let id = e.id.clone();
         let group: SharedString = format!("jp-{id}").into();
@@ -522,8 +506,6 @@ fn card_button(id: SharedString, ic: Icon, label: &'static str, primary: bool) -
 }
 
 impl CollectionView {
-    /// The day's screenshots: the first large, the next ones beside it; a
-    /// note about one shows over it.
     fn journal_mosaic(&mut self, n: usize, t: &TimelineDay, entries: &[Entry], content_w: f32, cx: &mut Context<Self>) -> Option<Div> {
         if t.shots.is_empty() {
             return None;

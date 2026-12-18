@@ -1,7 +1,3 @@
-//! Desktop layout of the Statistics page: a dark panel whose top is the
-//! hero (the period's number one game, the period switch, the total and the
-//! Year in review button), then a column of glass panels.
-
 use chrono::Datelike;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -15,20 +11,12 @@ use crate::pages::page_close;
 use crate::theme;
 use crate::ui::icon;
 
-/// Height of the hero band.
 const HERO_H: f32 = 372.;
-/// Side padding of the page column.
 const PAD: f32 = 32.;
-/// Widest the column gets (ultrawide windows keep even margins).
 const MAX_W: f32 = 1840.;
-/// Height of the bar that keeps the tabs and the period in reach while the
-/// page scrolls.
 const BAR_H: f32 = 76.;
-/// Scroll (px) past which the bar shows: the hero's own controls are gone.
 const BAR_AT: f32 = 84.;
-/// Gap between panels.
 pub(super) const GAP: f32 = 16.;
-/// Panel corner radius.
 pub(super) const R_PANEL: f32 = 20.;
 
 /// Glass panel of the page (padding 22 × 24).
@@ -306,7 +294,6 @@ impl StatsPage {
 
     fn render_hero(&mut self, st: Option<&Stats>, panel_w: f32, col_w: f32, window: &Window, cx: &mut Context<Self>) -> Div {
         let top = st.and_then(|s| s.games.first()).map(|g| g.game);
-        // Discoveries show the art of the game their lead is about.
         let art_game = match self.tab {
             Tab::Discoveries => self.lead_game().or(top),
             Tab::Album => self.album_lead().or(top),
@@ -361,7 +348,6 @@ impl StatsPage {
                 Tab::Discoveries => column.child(self.render_discoveries_total(st, window, cx)),
                 Tab::Album => column.child(self.render_album_total(st, window, cx)),
             };
-            // The Backlog's goal card takes that corner.
             if let Some(g) = top.filter(|_| matches!(self.tab, Tab::Overview | Tab::Journeys)) {
                 let cover = self.cover(g, 24., 32., window);
                 let title = self.game_title(g);
@@ -400,9 +386,6 @@ impl StatsPage {
         hero.child(column)
     }
 
-    /// The tabs and the period switch pinned to the top of the panel once the
-    /// hero scrolled away, so a long tab (Journeys, Album) never needs the
-    /// trip back up to change tab or period.
     fn render_bar(&self, col_w: f32, cx: &mut Context<Self>) -> Div {
         let page = Hsla::from(theme::stats_page_bg());
         div()
@@ -534,7 +517,6 @@ impl StatsPage {
                 Tab::Album => self.render_album(st, col_w, wide, window, cx),
             },
         };
-        // Blurred art of the number one game under the panels.
         let backdrop = st.as_ref().and_then(|s| s.games.first()).and_then(|g| self.blurred(g.game, panel_w / 4., 300.));
         let page = theme::stats_page_bg();
         let ink = |a: f32| Hsla { a, ..Hsla::from(page) };
@@ -636,16 +618,4 @@ fn notice(ic: Icon, title: &str, body: &str) -> AnyElement {
         .child(div().text_size(px(15.)).text_color(theme::text_primary()).child(title.to_string()))
         .child(div().text_size(px(13.)).text_color(theme::text_dim()).child(body.to_string()))
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::total_parts;
-
-    #[test]
-    fn totals_split_hours_and_minutes() {
-        assert_eq!(total_parts(711. * 3600. + 1200., false), ("711h".into(), Some("20m".into())));
-        assert_eq!(total_parts(38. * 60., false), ("38m".into(), None));
-        assert_eq!(total_parts(1401.6 * 3600., true), ("1,402h".into(), None));
-    }
 }

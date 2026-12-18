@@ -1,18 +1,3 @@
-//! Settings → Cloud: one place for everything that leaves this PC
-//! (`heronite_sync`, run by `services::sync`).
-//!
-//! Before an account is connected the page walks through it: the steps
-//! (`overview.rs`), 1, where things go (`account.rs`: a shared folder, a
-//! cloud account or a server through rclone; the folder in the account and a
-//! Google app of one's own behind "Advanced options"), and 2, what goes
-//! there, waiting for the connection. Once connected: how things stand, with
-//! the account folded under "Account"; what goes to the cloud (`features.rs`:
-//! the library sync, backups, game saves, screenshots, each off, manual or
-//! automatic, under the space they take, `space.rs`, measured on this PC);
-//! then, folded, restoring from the cloud (`restore.rs`) and the PCs (this
-//! one's name, the others found, how the last sync went). Backups, Saves and
-//! Screenshots link here (`features::link_row`).
-
 mod account;
 mod features;
 mod overview;
@@ -38,9 +23,7 @@ use crate::ui::find::flash;
 use crate::ui::icon;
 
 pub struct State {
-    /// `sync.json` as last read or written here (`None` until read).
     prefs: Option<SyncPrefs>,
-    /// Whether the fields took the saved values (the first time shown).
     filled: bool,
     folder: Entity<InputState>,
     remote_folder: Entity<InputState>,
@@ -50,33 +33,21 @@ pub struct State {
     port: Entity<InputState>,
     user: Entity<InputState>,
     password: Entity<InputState>,
-    /// Google Drive: the user's own Google app.
     google_id: Entity<InputState>,
     google_secret: Entity<InputState>,
-    /// WebDAV server kind (`WEBDAV_VENDORS`).
     vendor: usize,
     provider_open: bool,
     vendor_open: bool,
-    /// What this PC sends, measured here when shown.
     usage: Option<heronite_sync::usage::Usage>,
     measuring: bool,
-    /// The treemap of what takes the space is open.
     map_open: bool,
-    /// "Advanced options" of the account are shown.
     advanced_open: bool,
-    /// Once connected, the account (service, sign-in, advanced options) is
-    /// unfolded in the top card; before, it is always shown.
     account_open: bool,
-    /// "Restore from the cloud" and "Your PCs" are unfolded.
     restore_open: bool,
     pcs_open: bool,
-    /// The PC to bring things back from (`None`: the newest backup's), and
-    /// whether its menu is open.
     restore_pc: Option<String>,
     restore_pc_open: bool,
-    /// A server's form was not filled in, or a write failed.
     error: Option<SharedString>,
-    /// The service's change count last seen (`LibrarySync::changes`).
     seen_changes: u64,
 }
 
@@ -129,7 +100,6 @@ impl State {
                 if changes != d.cloud.seen_changes {
                     d.cloud.seen_changes = changes;
                     reload(d, cx);
-                    // What went up changed the dots.
                     if d.section == super::Section::Cloud {
                         space::measure(d, cx);
                     }
@@ -341,7 +311,7 @@ fn tile(ic: Icon, fill: impl Into<Hsla>, color: impl Into<Hsla>) -> Div {
 }
 
 /// One step before an account is connected: its number and heading, a line
-/// on what it is for, and its body. Only the step to do now is lit.
+/// on what it is for, and its body.
 fn step(n: &str, heading: &str, about: &str, now: bool, body: impl IntoElement) -> Div {
     let badge = div()
         .flex_none()

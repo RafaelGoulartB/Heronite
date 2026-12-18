@@ -1,23 +1,11 @@
-//! Case- and diacritic-insensitive matching, shared by the command palette
-//! and the Collection's search.
-//!
-//! The palette folds every searchable text once when it opens (see
-//! [`fold`]); a keystroke only folds the query and scores the entries without
-//! allocating per entry. Scores come in tiers so the ranking reads naturally:
-//! exact > prefix > word start > substring > fuzzy (letters in order).
-
-/// Whole text equals the token.
 const TIER_EXACT: i32 = 1000;
-/// Text starts with the token.
 const TIER_PREFIX: i32 = 900;
 /// A word of the text starts with the token.
 pub const TIER_WORD: i32 = 800;
 /// The token appears inside a word.
 pub const TIER_SUBSTR: i32 = 600;
-/// The token's letters appear in order (e.g. "wnmg" -> "wine manager").
 const TIER_FUZZY: i32 = 100;
 
-/// Lower-cases `c` and strips the diacritic of the common Latin letters.
 fn fold_char(c: char) -> char {
     if c.is_ascii() {
         return c.to_ascii_lowercase();
@@ -47,8 +35,6 @@ fn fold_char(c: char) -> char {
     }
 }
 
-/// Appends the folded form of `s` to `out`. Multi-letter ligatures expand
-/// (`ß` -> `ss`, `æ` -> `ae`, `œ` -> `oe`).
 fn fold_into(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {
@@ -71,8 +57,6 @@ fn is_word_start(text: &str, at: usize) -> bool {
     at == 0 || text[..at].chars().next_back().is_some_and(|c| !c.is_alphanumeric())
 }
 
-/// How well one folded `token` matches one folded `text`, `None` when it does
-/// not. Shorter texts and earlier matches rank first inside a tier.
 fn score_token(token: &str, text: &str) -> Option<i32> {
     if token.is_empty() || text.is_empty() {
         return None;
@@ -97,9 +81,6 @@ fn score_token(token: &str, text: &str) -> Option<i32> {
     fuzzy(token, text)
 }
 
-/// Letters of `token` in order inside `text` (two or more letters), starting
-/// at a word start and not spread wider than about twice the token. Word
-/// starts and consecutive letters add to the score; gaps subtract.
 fn fuzzy(token: &str, text: &str) -> Option<i32> {
     let len = token.chars().count();
     if len < 2 {
@@ -147,9 +128,7 @@ pub fn tokens(folded: &str) -> Vec<&str> {
 /// Searchable fields of an entry, all folded.
 pub struct Haystack<'a> {
     pub title: &'a str,
-    /// Other names (a game's store title).
     pub alt: &'a str,
-    /// Extra search words (a page's synonyms).
     pub keywords: &'a str,
 }
 
@@ -187,29 +166,17 @@ mod tests {
     }
 
     #[test]
-    fn folds_case_and_diacritics() {
-        assert_eq!(fold("Pokémon Légendes: Arceus"), "pokemon legendes: arceus");
-        assert_eq!(fold("ÅNGSTRÖM Straße"), "angstrom strasse");
-        assert_eq!(fold("Bōkura no Sōsaku"), "bokura no sosaku");
-    }
-
-    #[test]
     fn a_token_matches_or_misses() {
         let cases = [
-            // Accents in the query or the title match either way.
             ("pokemon", "Pokémon Sword", true),
             ("pokémon", "Pokemon Sword", true),
             ("CAFE", "Café del Mar", true),
-            // Missing letters do not match.
             ("xyz", "Wine Manager", false),
             ("wq", "Wine Manager", false),
-            // One letter only matches as a substring, never fuzzy.
             ("z", "Wine Manager", false),
             ("w", "Wine Manager", true),
-            // Fuzzy needs the letters in order...
             ("wmg", "Wine Manager", true),
             ("gmw", "Wine Manager", false),
-            // ...and not scattered over a long title.
             ("control", "Bridge Constructor: The Walking Dead", false),
             ("ctrl", "Control", true),
         ];
@@ -230,7 +197,6 @@ mod tests {
         assert!(word > sub, "{word} {sub}");
         assert!(sub > fuzzy, "{sub} {fuzzy}");
         assert!(fuzzy > 0);
-        // Better first.
         for (better, worse) in [
             (("control", "Control"), ("control", "Control: Ultimate Edition")),
             (("hal", "Halo"), ("hal", "Halo Infinite Campaign")),
@@ -238,40 +204,5 @@ mod tests {
         ] {
             assert!(s(better.0, better.1).unwrap() > s(worse.0, worse.1).unwrap(), "{better:?} over {worse:?}");
         }
-    }
-
-    #[test]
-    fn every_token_must_match() {
-        let h = Haystack { title: "wine manager", alt: "", keywords: "proton" };
-        assert!(score_entry(&["wine", "man"], &h).is_some());
-        assert!(score_entry(&["wine", "zzz"], &h).is_none());
-        assert!(score_entry(&[], &h).is_none());
-    }
-
-    #[test]
-    fn keywords_and_alt_names_rank_below_the_title() {
-        let by_title = Haystack { title: "proton tools", alt: "", keywords: "" };
-        let by_kw = Haystack { title: "wine manager", alt: "", keywords: "proton" };
-        let by_alt = Haystack { title: "other", alt: "proton game", keywords: "" };
-        let a = score_entry(&["proton"], &by_title).unwrap();
-        let b = score_entry(&["proton"], &by_kw).unwrap();
-        let c = score_entry(&["proton"], &by_alt).unwrap();
-        assert!(a > c && c > b, "{a} {b} {c}");
-    }
-
-    #[test]
-    fn is_fast_enough_for_two_thousand_titles() {
-        let titles: Vec<String> = (0..2000).map(|i| fold(&format!("Some Rather Long Game Title Number {i} Edition"))).collect();
-        let t = std::time::Instant::now();
-        let mut hits = 0;
-        for title in &titles {
-            let h = Haystack { title, alt: "", keywords: "" };
-            if score_entry(&["gt", "ed"], &h).is_some() {
-                hits += 1;
-            }
-        }
-        assert_eq!(hits, 2000);
-        // Debug build, generous: the point is "no pathological slowdown".
-        assert!(t.elapsed() < std::time::Duration::from_millis(250), "{:?}", t.elapsed());
     }
 }

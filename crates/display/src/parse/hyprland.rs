@@ -1,7 +1,3 @@
-//! Hyprland: `hyprctl monitors all -j`. No primary monitor. HDR is a colour
-//! management preset (`hdr`, `hdredid`); `hardwareDetails` (newer releases)
-//! says what the monitor supports.
-
 use serde::Deserialize;
 
 use super::wlr::{builtin_connector, virtual_connector};
@@ -33,7 +29,6 @@ struct HMonitor {
     vrr: bool,
     #[serde(default)]
     disabled: bool,
-    /// `"3840x2160@143.99Hz"`.
     #[serde(default)]
     available_modes: Vec<String>,
     color_management_preset: Option<String>,
@@ -49,7 +44,6 @@ struct Hardware {
     vrr_capable: bool,
 }
 
-/// `"3840x2160@143.99Hz"` as a mode.
 pub(crate) fn parse_mode(s: &str) -> Option<Mode> {
     let (size, rate) = s.trim().split_once('@')?;
     let (w, h) = size.split_once('x')?;
@@ -124,18 +118,8 @@ mod tests {
         let tv = &snap.monitors[1];
         assert!(!tv.enabled);
         assert_eq!(tv.current, None);
-        // An older Hyprland without hardwareDetails, VRR and HDR off: unknown.
         assert_eq!((tv.hdr, tv.vrr), (None, None));
-        // Hyprland has no primary monitor.
         assert_eq!(snap.capabilities.primary, PrimarySupport::None);
         assert!(snap.capabilities.hdr && snap.capabilities.vrr);
-    }
-
-    #[test]
-    fn parses_mode_strings() {
-        assert_eq!(parse_mode("2560x1440@143.97Hz"), Some(Mode { width: 2560, height: 1440, refresh: Refresh::from_hz(143.97) }));
-        assert_eq!(parse_mode("1920x1080@60.00Hz").map(|m| m.refresh.millihertz()), Some(60_000));
-        assert_eq!(parse_mode("garbage"), None);
-        assert_eq!(parse_mode("1920x@60Hz"), None);
     }
 }

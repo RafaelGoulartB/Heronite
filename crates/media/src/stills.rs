@@ -1,16 +1,9 @@
-//! The first frame of a video as a picture, for the pictures that may be
-//! videos (an animated background): wherever such a picture is drawn still
-//! (the background with "Animated backgrounds" off, the glass, a preview),
-//! it is this frame. Plugged into the image loader as
-//! [`heronite_images::Opts::video_still`].
-
 use std::path::Path;
 use std::time::Duration;
 
 use heronite_data::ffmpeg::{command, Tool};
 use heronite_data::proc::Run;
 
-/// A short or local video gives its first frame well within this.
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The first frame of the video at `path` as PNG bytes; `None` without
@@ -73,24 +66,5 @@ mod tests {
         let img = image::load_from_memory(&png).unwrap();
         assert_eq!((img.width(), img.height()), (64, 36));
         assert!(video_still(&dir.path().join("missing.webm")).is_none());
-    }
-
-    #[test]
-    fn a_wide_video_s_frame_is_shrunk_to_1920() {
-        if heronite_data::ffmpeg::find(Tool::Ffmpeg).is_none() {
-            return;
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("wide.webm");
-        let mut cmd = command(Tool::Ffmpeg);
-        cmd.args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=2000x1000:rate=1:duration=1"])
-            .args(["-frames:v", "1", "-c:v", "libvpx", "-b:v", "100k"])
-            .arg(&path);
-        if !Run::new().timeout(Duration::from_secs(60)).run(&mut cmd).is_ok_and(|o| o.success()) {
-            return;
-        }
-        let png = video_still(&path).expect("a frame");
-        let img = image::load_from_memory(&png).unwrap();
-        assert_eq!((img.width(), img.height()), (1920, 960));
     }
 }

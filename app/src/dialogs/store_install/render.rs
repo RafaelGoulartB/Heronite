@@ -1,5 +1,3 @@
-//! Desktop layout of the install / import dialog.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_epic::util::file_size_local;
@@ -77,7 +75,6 @@ impl StoreInstallDialog {
         Some(line)
     }
 
-    /// Platform and language selects (GOG).
     fn choice_row(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         if self.store != Store::Gog {
             return None;
@@ -137,8 +134,6 @@ impl StoreInstallDialog {
         Some(div().flex().gap(px(12.)).child(platform.flex_1().min_w_0()).child(language.flex_1().min_w_0()))
     }
 
-    /// The GOG build to install: the latest, or an older one GOG still
-    /// serves. Hidden when GOG lists none (Linux installers).
     fn version_row(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         if self.store != Store::Gog || self.builds.is_empty() {
             return None;

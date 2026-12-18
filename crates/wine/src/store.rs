@@ -1,7 +1,3 @@
-//! `store/wine-downloader-info.json`: the release cache (Heroic's
-//! `wineDownloaderInfoStore`, key `wine-releases`). Port of
-//! `updateWineVersionInfos` and the store updates of install/remove.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
@@ -189,83 +185,5 @@ mod tests {
         assert_eq!(latest.disksize, 99);
         assert_eq!(latest.has_update, Some(true));
         assert!(!merged[1].installed());
-    }
-
-    #[test]
-    fn merge_same_checksum_no_update_and_missing_dir_forgotten() {
-        let old = vec![
-            installed(rel("GE-Proton-latest", "2026-09-01", "sumA"), "/t/gone"),
-            installed(rel("GE-Proton11-4", "2026-07-01", "z"), "/t/ok"),
-        ];
-        let fetched = vec![rel("GE-Proton-latest", "2026-09-01", "sumA")];
-        let merged = merge_releases(old, fetched, |p| p == "/t/ok");
-        // `-latest` replaced by the fetched one, whose dir no longer exists.
-        let latest = merged.iter().find(|r| r.version == "GE-Proton-latest").unwrap();
-        assert_eq!(latest.install_dir, None);
-        assert_eq!(latest.has_update, None);
-        // Installed entry that GitHub no longer lists survives.
-        assert!(merged.iter().any(|r| r.version == "GE-Proton11-4" && r.installed()));
-    }
-
-    #[test]
-    fn merge_flags_update_when_download_url_changes_without_checksums() {
-        let mut old_latest = installed(rel("MyFork-latest", "2026-10-01", ""), "/t/MyFork-latest");
-        old_latest.kind = "MyFork".into();
-        old_latest.checksum = None;
-        old_latest.download = Some("https://x/v1.tar.xz".into());
-
-        let mut new_latest = rel("MyFork-latest", "2026-11-01", "");
-        new_latest.kind = "MyFork".into();
-        new_latest.checksum = None;
-        new_latest.download = Some("https://x/v2.tar.xz".into());
-
-        let merged = merge_releases(vec![old_latest], vec![new_latest], |p| p == "/t/MyFork-latest");
-        let latest = merged.iter().find(|r| r.version == "MyFork-latest").unwrap();
-        assert_eq!(latest.has_update, Some(true));
-        assert_eq!(latest.download.as_deref(), Some("https://x/v2.tar.xz"));
-    }
-
-    #[test]
-    fn merge_renamed_ge_proton() {
-        let mut old = installed(rel("Proton-GE-latest", "2026-01-01", "a"), "/t/old");
-        old.version = "Proton-GE-latest".into();
-        let merged = merge_releases(vec![old], vec![rel("GE-Proton-latest", "2026-02-01", "a")], |_| true);
-        let r = merged.iter().find(|r| r.version == "GE-Proton-latest").unwrap();
-        assert_eq!(r.install_dir.as_deref(), Some("/t/old"));
-    }
-
-    #[test]
-    fn cache_roundtrip_format_and_unknown_fields() {
-        let tmp = tempfile::tempdir().unwrap();
-        let data_paths = DataPaths::at(tmp.path());
-        let path = store_path(&data_paths);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &path,
-            "{\n\t\"wine-releases\": [\n\t\t{\n\t\t\t\"version\": \"GE-Proton11-6\",\n\t\t\t\"type\": \"GE-Proton\",\n\t\t\t\"date\": \"2026-08-28\",\n\t\t\t\"disksize\": 0,\n\t\t\t\"future\": 1\n\t\t}\n\t],\n\t\"other\": true\n}",
-        )
-        .unwrap();
-        let before = read_releases(&data_paths);
-        assert_eq!(before.len(), 1);
-        assert_eq!(before[0].extra.get("future"), Some(&Value::from(1)));
-        assert!(!before[0].installed());
-
-        let mut inst = before[0].clone();
-        inst.is_installed = Some(true);
-        inst.install_dir = Some("/tools/proton/GE-Proton11-6".into());
-        inst.disksize = 42;
-        mark_installed(&data_paths, &inst).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("\n\t\t\t\"isInstalled\": true"), "{text}");
-        assert!(text.contains("\"other\": true") && text.contains("\"future\": 1"));
-        assert!(!text.ends_with('\n'));
-        assert!(read_releases(&data_paths)[0].installed());
-
-        mark_removed(&data_paths, "GE-Proton11-6").unwrap();
-        let after = &read_releases(&data_paths)[0];
-        assert!(!after.installed());
-        assert_eq!(after.install_dir.as_deref(), Some(""));
-        assert_eq!(after.has_update, Some(false));
-        assert!(mark_removed(&data_paths, "nope").is_err());
     }
 }

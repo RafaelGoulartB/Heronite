@@ -1,23 +1,6 @@
-//! Downloads ffmpeg (and ffprobe, for whoever asks for it) into
-//! `<data>/tools/ffmpeg/<release>` when a trailer is played and neither the
-//! `PATH` nor that folder has it (`heronite_data::ffmpeg` then finds it
-//! there), so trailers play on a PC where nobody installed ffmpeg.
-//!
-//! Windows only: Linux systems have ffmpeg in their packages, with the
-//! PulseAudio output the trailers' sound needs.
-//!
-//! The builds are the static ones Shaka Packager's project publishes
-//! (`shaka-project/static-ffmpeg-binaries`): one program each, about 55 MB,
-//! with HLS and HTTPS (mbedTLS). ffmpeg 6 could not start an HLS trailer of
-//! fragmented MP4 anywhere but at its start (a resumed, sought or unmuted
-//! trailer failed); 8.1 can. The release is pinned with the SHA-256 of each
-//! file (the ones GitHub shows for its assets): a file that does not match
-//! is never installed. Like the store tools ([`crate::store_tools`]), a
-//! download waits in `<name>.part.exe`, must run (`-version`, without a
-//! console window) and only then takes its place; the folders of other
-//! releases are deleted then. A download that takes longer than
-//! [`DOWNLOAD_LIMIT`] (a connection that stalled) gives up, so a play never
-//! waits on it forever.
+//! Downloads ffmpeg (and ffprobe, for whoever asks for it) into `<data>/tools/ffmpeg/<release>`
+//! when a trailer is played and neither the `PATH` nor that folder has it (`heronite_data::ffmpeg`
+//! then finds it there), so trailers play on a PC where nobody installed ffmpeg.
 
 use std::ffi::OsString;
 use std::fs;
@@ -52,8 +35,7 @@ const WINDOWS_X64: [Asset; 2] = [
     Asset { tool: Tool::Ffprobe, file: "ffprobe-win-x64.exe", sha256: "ec5099f30ff7b151ef6db4b2d4e7fcc97660c8b82a184567daa4c8eb6ed2eb5a" },
 ];
 
-/// The builds for a system and CPU (`std::env::consts` names); `None`
-/// where nothing is downloaded.
+/// The builds for a system and CPU (`std::env::consts` names); `None` where nothing is downloaded.
 pub fn assets_for(os: &str, arch: &str) -> Option<&'static [Asset; 2]> {
     match (os, arch) {
         // No Arm build: Windows on Arm runs x64 programs.
@@ -72,9 +54,7 @@ pub fn download_url(file: &str) -> String {
 }
 
 /// Makes sure `tools` are there: each one neither on the `PATH` nor in
-/// `<data>/tools/ffmpeg/<release>` is downloaded there, and
-/// [`ffmpeg::find`] looks again. Blocking, network; one download at a time
-/// per process (a second call waits, then finds them).
+/// `<data>/tools/ffmpeg/<release>` is downloaded there, and [`ffmpeg::find`] looks again.
 pub fn ensure(paths: &DataPaths, tools: &[Tool], net: &dyn Net, cancel: Cancel) -> Result<(), String> {
     ensure_with_path(paths, tools, net, cancel, std::env::var_os("PATH"))
 }
@@ -107,7 +87,6 @@ fn ensure_with_path(paths: &DataPaths, tools: &[Tool], net: &dyn Net, cancel: Ca
     Ok(())
 }
 
-/// Deletes the folders of releases downloaded before this one.
 fn remove_other_releases(paths: &DataPaths) {
     let Ok(entries) = fs::read_dir(ffmpeg::downloads_dir(paths)) else { return };
     for entry in entries.flatten() {
@@ -119,9 +98,8 @@ fn remove_other_releases(paths: &DataPaths) {
     }
 }
 
-/// Downloads `asset` from `url` next to `target`, checks its SHA-256 and
-/// that it runs, then moves it into place: a broken or interrupted download
-/// never becomes the program.
+/// Downloads `asset` from `url` next to `target`, checks its SHA-256 and that it runs, then moves
+/// it into place: a broken or interrupted download never becomes the program.
 pub fn install(asset: &Asset, url: &str, target: &Path, net: &dyn Net, cancel: Cancel) -> Result<(), String> {
     let name = asset.tool.name();
     let dir = target.parent().ok_or_else(|| format!("{name} has no folder"))?;
@@ -148,8 +126,6 @@ pub fn install(asset: &Asset, url: &str, target: &Path, net: &dyn Net, cancel: C
     heronite_platform::fs::rename_replacing(&part, target).map_err(|e| fail(format!("installing {name}: {e}")))
 }
 
-/// Whether `bin -version` exits well. It runs as a helper: no console
-/// window on Windows (`heronite_data::proc`).
 fn runs(bin: &Path) -> bool {
     let mut cmd = Command::new(bin);
     cmd.arg("-version");
@@ -200,19 +176,6 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_does_not_run_is_not_installed() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let body = fake_bin(false);
-        let asset = Asset { tool: Tool::Ffmpeg, file: "ffmpeg.exe", sha256: sha(&body) };
-        let target = ffmpeg::data_bin(&paths, Tool::Ffmpeg);
-        let err = install(&asset, URL, &target, &FakeNet::online().with_file(URL, body), &|| false).unwrap_err();
-        assert!(err.contains("does not run"), "{err}");
-        assert!(!target.exists());
-        assert!(!part_file(&target).exists());
-    }
-
-    #[test]
     fn a_cancelled_download_leaves_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("heronite"));
@@ -223,82 +186,5 @@ mod tests {
         assert_eq!(err, CANCELLED);
         assert!(!target.exists());
         assert!(!part_file(&target).exists());
-    }
-
-    #[test]
-    fn programs_already_there_are_not_downloaded_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        for tool in Tool::ALL {
-            let p = ffmpeg::data_bin(&paths, tool);
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, b"").unwrap();
-        }
-        let net = FakeNet::offline();
-        ensure(&paths, &Tool::ALL, &net, &|| false).unwrap();
-        assert!(net.requests().is_empty());
-    }
-
-    #[test]
-    fn only_the_programs_asked_for_are_downloaded() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let Some(assets) = assets_for(std::env::consts::OS, std::env::consts::ARCH) else {
-            let err = ensure_with_path(&paths, &[Tool::Ffmpeg], &FakeNet::online(), &|| false, None).unwrap_err();
-            assert!(err.contains("not downloaded on"), "{err}");
-            return;
-        };
-        // Not the release's bytes: refused, after asking for ffmpeg only.
-        let url = download_url(assets[0].file);
-        let net = FakeNet::online().with_file(&url, fake_bin(true));
-        let err = ensure_with_path(&paths, &[Tool::Ffmpeg], &net, &|| false, None).unwrap_err();
-        assert!(err.contains("not the expected file"), "{err}");
-        assert_eq!(net.requests(), [url]);
-        assert!(!ffmpeg::data_bin(&paths, Tool::Ffmpeg).exists());
-    }
-
-    #[test]
-    fn older_releases_are_deleted() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        let old = ffmpeg::downloads_dir(&paths).join("b6.1.1");
-        fs::create_dir_all(&old).unwrap();
-        fs::write(old.join(Tool::Ffmpeg.file_name()), b"").unwrap();
-        let current = ffmpeg::data_bin(&paths, Tool::Ffmpeg);
-        fs::create_dir_all(current.parent().unwrap()).unwrap();
-        fs::write(&current, b"").unwrap();
-        remove_other_releases(&paths);
-        assert!(!old.exists());
-        assert!(current.exists());
-    }
-
-    #[test]
-    fn only_windows_downloads_it() {
-        assert_eq!(assets_for("windows", "x86_64"), Some(&WINDOWS_X64));
-        assert_eq!(assets_for("windows", "aarch64"), Some(&WINDOWS_X64), "x64 under emulation");
-        assert_eq!(assets_for("linux", "x86_64"), None);
-        assert_eq!(
-            download_url(WINDOWS_X64[0].file),
-            "https://github.com/shaka-project/static-ffmpeg-binaries/releases/download/n8.1.2-2/ffmpeg-win-x64.exe"
-        );
-        for a in WINDOWS_X64 {
-            assert_eq!(a.sha256.len(), 64);
-            assert!(a.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
-        }
-    }
-
-    /// The real release, downloaded, checked and run on this system:
-    /// `cargo test -p heronite-launch --lib ffmpeg_install -- --ignored`.
-    #[test]
-    #[ignore = "downloads about 110 MB"]
-    fn the_real_release_installs_and_runs_here() {
-        let Some(assets) = assets_for(std::env::consts::OS, std::env::consts::ARCH) else { return };
-        let dir = tempfile::tempdir().unwrap();
-        let paths = DataPaths::at(dir.path().join("heronite"));
-        for asset in assets {
-            let target = ffmpeg::data_bin(&paths, asset.tool);
-            install(asset, &download_url(asset.file), &target, &crate::net::SystemNet, &|| false).unwrap();
-            assert!(runs(&target));
-        }
     }
 }

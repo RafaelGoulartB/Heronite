@@ -1,11 +1,3 @@
-//! The Mods manager (`docs/MODS.md`): a drawer for one game with its mods in
-//! load order (Installed), a search of Nexus Mods and Thunderstore (Browse),
-//! the game's links (Game) and, for Bethesda games, the plugin list.
-//!
-//! The mods service owns the data; this view reads a snapshot of it in
-//! `render` and calls its methods. Searches of the sites run here, off the
-//! UI thread.
-
 mod actions;
 mod browse;
 mod debug;
@@ -43,7 +35,6 @@ use crate::ui::controls::{close_button, dialog_title, kicker, tabs, toggle};
 use crate::ui::dialog::{drawer, DrawerProps};
 use crate::ui::icon;
 
-/// Drawer width (px): wide enough for a mod's row with its pills.
 const DRAWER_W: f32 = 720.;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -51,7 +42,6 @@ pub enum Tab {
     Installed,
     Browse,
     Game,
-    /// Bethesda games: the plugins of the enabled mods.
     Plugins,
 }
 
@@ -79,9 +69,7 @@ impl Tab {
 /// What the manager asks the Collection to do besides closing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModsDialogEvent {
-    /// Settings → Mods (the FUSE problem, the Nexus account, the links).
     OpenSettings,
-    /// The FOMOD installer the service holds is waiting: show its wizard again.
     OpenInstaller,
 }
 
@@ -127,17 +115,13 @@ pub struct ModsDialog {
     service: Entity<ModsService>,
     images: Entity<DialogImages>,
     tab: Tab,
-    /// The game is running: changes wait for the next launch.
     running: bool,
     menu: Option<RowMenu>,
     rename: Option<Rename>,
     confirm: Option<Confirm>,
-    /// Mods whose conflict list is open.
     expanded: HashSet<String>,
-    /// Mods whose "Check files" explanation is open.
     checking: HashSet<String>,
     debug_tip: Option<render_support::Tip>,
-    /// "Turn into a mod": the name being typed.
     naming_overwrite: Option<Entity<InputState>>,
     browse: browse::Browse,
     links: game_tab::LinksForm,
@@ -265,8 +249,6 @@ impl ModsDialog {
         cx.notify();
     }
 
-    /// The "Mods" line (icon, kicker, "Experimental"), the game's title, its
-    /// support label and the status line; the master switch and close.
     fn render_header(&mut self, v: Option<&View>, cx: &mut Context<Self>) -> Div {
         let (status, active) = match v {
             None => (tr!("Loading…").to_string(), false),

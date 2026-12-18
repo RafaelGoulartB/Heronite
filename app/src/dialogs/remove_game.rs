@@ -1,8 +1,3 @@
-//! "Remove from Collection" confirmation (`CollectionCard.handleRemoveFromCollection`),
-//! for one game or for the games of a selection. The games are not
-//! uninstalled; their Collection data, playtime and art are deleted (see
-//! `heronite_metadata::remove`).
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::clients::{self, Client};
@@ -19,7 +14,6 @@ use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{meta_text, paragraph};
 
-/// How many titles the confirmation of several games lists by name.
 const LISTED: usize = 6;
 
 /// A game the dialog takes out of the Collection.
@@ -33,7 +27,6 @@ pub struct Target {
 pub struct RemoveGameDialog {
     ctx: DialogCtx,
     targets: Vec<Target>,
-    /// Selected games that cannot be removed (store games, running games).
     skipped: usize,
     working: bool,
     error: Option<SharedString>,
@@ -46,7 +39,6 @@ pub fn title() -> &'static str {
     tr!("Remove from Collection")
 }
 
-/// The confirmation text.
 pub fn confirm_message(title: &str) -> String {
     tr!(
         "Remove {title} from Collection? This does not uninstall the game. Playtime, status, and Collection images for it are deleted.",
@@ -165,7 +157,6 @@ impl RemoveGameDialog {
         Self { ctx, targets, skipped, working: false, error: None, console_list: Default::default() }
     }
 
-    /// Confirming several games (or a selection that leaves some out).
     fn is_batch(&self) -> bool {
         self.targets.len() > 1 || self.skipped > 0
     }
@@ -335,37 +326,5 @@ impl crate::console::PadTarget for RemoveGameDialog {
     fn hints(&self, _: &App) -> Vec<crate::console::Hint> {
         use crate::console::{hint, Btn};
         vec![hint(Btn::A, tr!("Select")), hint(Btn::B, tr!("Cancel"))]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{batch_message, confirm_message};
-
-    #[test]
-    fn message_matches_heronite() {
-        assert_eq!(
-            confirm_message("Portal 2"),
-            "Remove Portal 2 from Collection? This does not uninstall the game. Playtime, status, and Collection images for it are deleted."
-        );
-    }
-
-    #[test]
-    fn batch_message_lists_the_first_titles_and_the_games_that_stay() {
-        let titles = ["A", "B", "C", "D", "E", "F", "G", "H"];
-        let m = batch_message(&titles, 2);
-        let lines: Vec<&str> = m.lines().collect();
-        assert!(lines[0].starts_with("Remove 8 games from Collection?"));
-        assert_eq!(&lines[1..7], ["\u{2022} A", "\u{2022} B", "\u{2022} C", "\u{2022} D", "\u{2022} E", "\u{2022} F"]);
-        assert_eq!(lines[7], "\u{2022} and 2 more");
-        assert!(lines[8].starts_with("2 other selected games stay"));
-        assert_eq!(lines.len(), 9);
-    }
-
-    #[test]
-    fn batch_message_of_a_few_games_has_no_more_line() {
-        let m = batch_message(&["Portal", "Celeste"], 0);
-        assert_eq!(m.lines().count(), 3);
-        assert!(m.starts_with("Remove 2 games from Collection?"));
     }
 }

@@ -1,14 +1,3 @@
-//! The EA account (optional, `heronite_clients::ea_account`): signed in on
-//! EA's page in the login window, it brings the games the account owns that
-//! are not installed into the Collection, as not installed. It is read after
-//! a sync of the EA app's games, at most every six hours by itself, right
-//! after signing in and when the user asks. The EA app must be set up: its
-//! games install through it. A read that fails leaves the Collection as it
-//! is; the installed games keep coming from the EA app's files as before.
-//!
-//! `HERONITE_DEBUG_EA_ACCOUNT=signed|out|error` shows the EA page's account
-//! card in that state, without EA (for screenshots).
-
 use futures::future::{FutureExt, Shared};
 use gpui_kit::*;
 use heronite_clients::collection::Report;
@@ -20,8 +9,7 @@ use heronite_i18n::{tr, trn};
 
 use super::{ea_vault, Clients, ClientsEvent};
 
-/// The account is read at most this often by itself, whether the last read
-/// worked or not.
+/// The account is read at most this often by itself, whether the last read worked or not.
 const EVERY: chrono::TimeDelta = chrono::TimeDelta::hours(6);
 
 /// The EA account, as the EA page shows it.
@@ -33,10 +21,8 @@ pub struct EaAccount {
     pub reading: bool,
     /// The last read or sign-in, when the user is to see it.
     pub last: Option<Result<String, String>>,
-    /// The last read that worked.
     pub owned: Option<LastSync>,
-    /// When the last read of this run started (one that failed counts too:
-    /// EA, or a locked keyring, is not asked again for six hours).
+    /// When the last read of this run started (one that failed counts too: EA, or a locked keyring, is not asked again for six hours).
     tried: Option<std::time::Instant>,
     /// A renewed session being kept: a sign-out waits for it, then clears.
     saving: Option<Shared<Task<()>>>,
@@ -98,8 +84,7 @@ fn not_read(e: &Error) -> String {
     }
 }
 
-/// Records in `clients.json` that the account is signed in (`Some`, its
-/// name) or not.
+/// Records in `clients.json` that the account is signed in (`Some`, its name) or not.
 fn save_signed_in(paths: &heronite_data::DataPaths, name: Option<String>) -> anyhow::Result<()> {
     json_store::update_if_changed::<ClientPrefs, _>(&paths.clients(), |p| {
         match name {
@@ -111,15 +96,13 @@ fn save_signed_in(paths: &heronite_data::DataPaths, name: Option<String>) -> any
 }
 
 impl Clients {
-    /// The EA app is not set up, or is being removed: its account is not
-    /// read or connected then (its games would come back).
+    /// The EA app is not set up, or is being removed: its account is not read or connected then (its games would come back).
     pub fn ea_app_leaving(&self) -> bool {
         let st = self.state(Client::Ea);
         !st.installed() || st.activity == super::Activity::Forgetting
     }
 
-    /// The EA app's note asking to wait (a removal refused meanwhile) is
-    /// over once the account read or sign-in ends.
+    /// The EA app's note asking to wait (a removal refused meanwhile) is over once the account read or sign-in ends.
     fn ea_done_waiting(&mut self) {
         let st = self.state_mut(Client::Ea);
         if st.notice.as_ref().is_some_and(|n| n.text == wait_note()) {
@@ -127,14 +110,12 @@ impl Clients {
         }
     }
 
-    /// The login window printed `output` (the EA session's cookies): checks
-    /// it with EA, keeps it, and reads the account.
+    /// The login window printed `output` (the EA session's cookies): checks it with EA, keeps it, and reads the account.
     pub fn ea_signed_in(&mut self, output: String, cx: &mut Context<Self>) {
         if self.ea.signing_in || self.ea.debug {
             return;
         }
         // The EA app went (or is going) away while the login window was open.
-        // (Its card is gone with it: nothing to show; the session is dropped.)
         if self.ea_app_leaving() {
             log::info!("EA account: the EA app went away during the sign-in; not connected");
             return;
@@ -200,8 +181,7 @@ impl Clients {
         cx.notify();
     }
 
-    /// Reads the account's games into the Collection (`asked`: now, else
-    /// when the last read is six hours old). Only with the EA app set up.
+    /// Reads the account's games into the Collection (`asked`: now, else when the last read is six hours old).
     pub fn read_ea(&mut self, asked: bool, cx: &mut Context<Self>) {
         let ea = &self.ea;
         if ea.debug || ea.name.is_none() || ea.busy() || self.ea_app_leaving() || !(asked || ea.due()) {
@@ -307,8 +287,6 @@ impl Clients {
         cx.notify();
     }
 
-    /// Signs out of the EA account. The games it brought stay in the
-    /// Collection.
     pub fn ea_sign_out(&mut self, cx: &mut Context<Self>) {
         // A read under way may renew the session and keep it again.
         if self.ea.reading || self.ea.signing_in || self.ea.debug {

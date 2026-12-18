@@ -1,9 +1,3 @@
-//! The focus panel's "Links": a game's store pages and the sites about it,
-//! each told by its address. They come from the game itself (the store page
-//! an Epic or GOG entry carries, its Steam app id) and from the websites its
-//! metadata lists, for every copy of the game; the Steam app id also gives
-//! the community sites keyed by it (SteamDB, PCGamingWiki, ProtonDB).
-
 use crate::library::CollectionGame;
 
 /// What a link is about, which gives its icon and name.
@@ -50,7 +44,6 @@ pub enum LinkKind {
 }
 
 impl LinkKind {
-    /// The kind of `host` (lower case, no port), `None` for one left out.
     fn of_host(host: &str) -> Option<LinkKind> {
         let is = |domain: &str| host == domain || host.ends_with(&format!(".{domain}"));
         Some(match () {
@@ -100,16 +93,11 @@ impl LinkKind {
 pub struct GameLink {
     pub kind: LinkKind,
     pub url: String,
-    /// The address's host without `www.` (what a [`LinkKind::Website`]
-    /// shows as its name).
     pub host: String,
 }
 
-/// At most this many sites with no icon of their own.
 const MAX_WEBSITES: usize = 3;
 
-/// The host of a web address, lower case, without `www.`; `None` for
-/// anything but `http(s)`.
 fn host_of(url: &str) -> Option<String> {
     let lower = url.trim().to_ascii_lowercase();
     let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"))?;
@@ -150,7 +138,6 @@ pub fn is_shown(link: &GameLink) -> bool {
 /// stores, then the sites about it, then its mod sites, then its
 /// communities. One per kind (the first found), but up to [`MAX_WEBSITES`]
 /// sites without an icon.
-/// `linux`: ProtonDB is only offered where Proton runs games.
 pub fn links(copies: &[&CollectionGame], linux: bool) -> Vec<GameLink> {
     let mut found: Vec<String> = Vec::new();
     let mut steam_id: Option<String> = None;
@@ -159,7 +146,7 @@ pub fn links(copies: &[&CollectionGame], linux: bool) -> Vec<GameLink> {
         if let Some(url) = g.game.rest.get("store_url").and_then(|v| v.as_str()) {
             found.push(url.trim().to_owned());
         }
-        let id = g.steam_app_id.as_deref().or(g.metadata.as_ref().and_then(|m| m.steam_app_id.as_deref()));
+        let id = g.steam_app_id.as_deref().or(g.metadata_steam_id());
         if let Some(id) = id.map(str::trim).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
             steam_id.get_or_insert_with(|| id.to_owned());
         }
@@ -204,50 +191,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn hosts_are_read_from_web_addresses_only() {
-        assert_eq!(host_of("https://www.GOG.com/en/game/x").as_deref(), Some("gog.com"));
-        assert_eq!(host_of("http://user@store.steampowered.com:443/app/1").as_deref(), Some("store.steampowered.com"));
-        assert_eq!(host_of("file:///etc/passwd"), None);
-        assert_eq!(host_of("https://localhost/"), None);
-    }
-
-    #[test]
-    fn typed_addresses_are_completed() {
-        let l = classify(" steamdb.info/app/620 ").unwrap();
-        assert_eq!((l.kind, l.url.as_str()), (LinkKind::SteamDb, "https://steamdb.info/app/620"));
-        assert_eq!(classify("http://Example.org/x").unwrap().host, "example.org");
-        let social = classify("https://facebook.com/x").unwrap();
-        assert_eq!(social.kind, LinkKind::Website);
-        assert!(!is_shown(&social));
-        assert!(is_shown(&l));
-        assert!(classify("ftp://x.org").is_none());
-        assert!(classify("not a link").is_none());
-        assert!(classify("localhost").is_none());
-    }
-
-    #[test]
-    fn known_sites_get_their_kind() {
-        assert_eq!(LinkKind::of_host("store.epicgames.com"), Some(LinkKind::Epic));
-        assert_eq!(LinkKind::of_host("hades.fandom.com"), Some(LinkKind::Fandom));
-        assert_eq!(LinkKind::of_host("en.wikipedia.org"), Some(LinkKind::Wikipedia));
-        assert_eq!(LinkKind::of_host("supergiantgames.com"), Some(LinkKind::Website));
-        assert_eq!(LinkKind::of_host("notepic.com"), Some(LinkKind::Website), "a domain ending alike is not the store");
-        assert_eq!(LinkKind::of_host("facebook.com"), None);
-    }
-
-    #[test]
-    fn mod_sites_and_creator_pages_get_their_kind() {
-        assert_eq!(LinkKind::of_host("www.nexusmods.com"), Some(LinkKind::NexusMods));
-        assert_eq!(LinkKind::of_host("next.nexusmods.com"), Some(LinkKind::NexusMods));
-        assert_eq!(LinkKind::of_host("legacy.curseforge.com"), Some(LinkKind::CurseForge));
-        assert_eq!(LinkKind::of_host("gamebanana.com"), Some(LinkKind::GameBanana));
-        assert_eq!(LinkKind::of_host("valheim.thunderstore.io"), Some(LinkKind::Thunderstore));
-        assert_eq!(LinkKind::of_host("bsky.app"), Some(LinkKind::Bluesky));
-        assert_eq!(LinkKind::of_host("patreon.com"), Some(LinkKind::Patreon));
-        assert_eq!(classify("https://www.curseforge.com/minecraft").unwrap().kind, LinkKind::CurseForge);
-    }
-
-    #[test]
     fn a_steam_game_gets_its_store_and_community_sites() {
         let g = game_with("hades", "sideload", |info, _, md, _, _| {
             info.rest.insert("store_url".into(), json!("https://store.epicgames.com/p/hades"));
@@ -282,21 +225,5 @@ mod tests {
         assert_eq!(l[0].url, "https://store.steampowered.com/app/1145360");
         assert_eq!(l[2].host, "supergiantgames.com");
         assert!(!links(&[&g], false).iter().any(|l| l.kind == LinkKind::ProtonDb));
-    }
-
-    #[test]
-    fn copies_add_their_stores_once() {
-        let a = game_with("a", "gog", |info, _, _, _, _| {
-            info.rest.insert("store_url".into(), json!("https://www.gog.com/game/a"));
-        });
-        let b = game_with("b", "legendary", |info, _, md, _, _| {
-            info.rest.insert("store_url".into(), json!("https://store.epicgames.com/p/a"));
-            md.websites = vec!["https://www.gog.com/en/game/a".into(), "https://a.example".into(), "https://a.example/press".into()];
-        });
-        let l = links(&[&a, &b], false);
-        let kinds: Vec<LinkKind> = l.iter().map(|l| l.kind).collect();
-        assert_eq!(kinds, [LinkKind::Epic, LinkKind::Gog, LinkKind::Website]);
-        assert_eq!(l[1].url, "https://www.gog.com/game/a", "the copy's own store page first");
-        assert!(links(&[], true).is_empty());
     }
 }

@@ -1,11 +1,3 @@
-//! The Notes tab: mark this moment, write a note, "where I left off", and
-//! the notes of this session and of the last day with notes. Text comes
-//! from the on-screen keyboard, a sheet over the panel. Y on a capture of
-//! the Screenshots tab (or its viewer) writes that capture's note.
-//!
-//! Writes go to the game's journal at once (`heronite_data::journal`); the
-//! Collection reads it again when told (`journal_changed`).
-
 use std::path::PathBuf;
 
 use chrono::{DateTime, Local, TimeZone, Utc};
@@ -26,7 +18,6 @@ const FULL_TEXT_AFTER: usize = 36;
 /// Characters of "where I left off" shown in its row.
 const LEFT_OFF_CHARS: usize = 22;
 
-/// What the open keyboard writes.
 #[derive(Clone, Debug)]
 pub(super) enum Writing {
     New,
@@ -58,7 +49,6 @@ impl OverlayPanel {
         self.data.journal.as_ref().map(|(_, j)| j)
     }
 
-    /// When the running session started.
     fn session_start_ms(&self) -> Option<i64> {
         let game = self.game.as_ref()?;
         let elapsed = chrono::Duration::from_std(game.game.started.elapsed()).ok()?;
@@ -244,8 +234,7 @@ impl OverlayPanel {
         e.shot.as_deref().and_then(|s| self.thumb(&self.shot_source(s)))
     }
 
-    /// A note of the lists: a marked moment asks for its words; the preview
-    /// of a capture stands where the time would be.
+    /// A note of the lists: a marked moment asks for its words; the preview of a capture stands where the time would be.
     fn note_row(&self, e: &Entry) -> Row {
         let at = entry_local(e).map(time_label).unwrap_or_default();
         let id = SharedString::from(format!("note:{}", e.id));

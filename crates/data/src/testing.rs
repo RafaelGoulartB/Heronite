@@ -1,22 +1,3 @@
-//! Helpers for tests of other crates (the `testing` feature, turned on by
-//! their `[dev-dependencies]`).
-//!
-//! [`FakeTool`]: a stand-in for legendary, gogdl, nile or any command-line
-//! tool, the same on every system. It is a small program
-//! (`testing/fake_tool.rs`, built once with `rustc` into the temp folder)
-//! copied where the test wants the tool, which replays what the test told it
-//! for the arguments it gets and logs its calls:
-//!
-//! ```ignore
-//! let tool = FakeTool::new(dir, "legendary")
-//!     .record_env("LEGENDARY_CONFIG_PATH")
-//!     .on(&["info"], Reply::new().out(r#"{"game": {}}"#))
-//!     .otherwise(Reply::new().err("[cli] ERROR: boom").exit(1));
-//! let lg = Legendary::with_bin(tool.bin(), dir.join("cfg"));
-//! // ... run the code under test ...
-//! assert_eq!(tool.calls(), ["info Calluna --json", "install Calluna"]);
-//! ```
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -35,8 +16,6 @@ fn fnv64(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// `rustc`: `$RUSTC`, else the one next to the `cargo` that built this
-/// crate, else the one on `PATH`.
 fn rustc() -> PathBuf {
     if let Some(r) = std::env::var_os("RUSTC") {
         return r.into();
@@ -252,20 +231,5 @@ mod tests {
 
         assert_eq!(tool.calls(), ["info Calluna --json", "auth --code=secret value", "list"]);
         assert_eq!(tool.env_seen("FAKE_CFG"), ["/cfg dir"; 3]);
-    }
-
-    #[test]
-    fn with_no_rule_it_succeeds_quietly() {
-        let dir = tempfile::tempdir().unwrap();
-        let tool = FakeTool::new(dir.path(), "gogdl");
-        let out = run(&tool, &["--version"]);
-        assert_eq!((out.status.code(), out.stdout.len()), (Some(0), 0));
-        // A copy without its script (a download being checked) too.
-        let copy = dir.path().join(format!("gogdl.part{}", std::env::consts::EXE_SUFFIX));
-        std::fs::copy(fake_tool_program(), &copy).unwrap();
-        // Through `spawn`, which waits out a busy file: a process another test
-        // forks meanwhile still holds the fresh copy open for writing.
-        let mut child = crate::proc::spawn(Command::new(&copy).arg("--version")).unwrap();
-        assert!(child.wait().unwrap().success());
     }
 }

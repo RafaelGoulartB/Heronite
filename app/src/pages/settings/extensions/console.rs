@@ -1,7 +1,3 @@
-//! Console mode's Settings → Extensions: one row that opens the console
-//! Extensions screen (`console::ext_settings`), where each installed
-//! extension's commands, settings, permissions and activity are.
-
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 

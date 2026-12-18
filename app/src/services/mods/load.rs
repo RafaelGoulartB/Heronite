@@ -1,7 +1,3 @@
-//! Reading a game for the manager: its list, folder and prefix, links,
-//! conflicts, what the game wrote, and whether Steam needs the DLL overrides.
-//! Each part lands on its own (`ModsEvent::Changed`).
-
 use std::sync::Arc;
 
 use gpui_kit::*;
@@ -67,9 +63,7 @@ impl ModsService {
         .detach();
     }
 
-    /// Looks for the Nexus game and the Thunderstore community the list has no
-    /// link for (the table first, then the sites). `keep`: remembers what it
-    /// finds in the list, so the answer stays the same.
+    /// Looks for the Nexus game and the Thunderstore community the list has no link for (the table first, then the sites).
     pub(super) fn find_links(&mut self, game_key: &str, keep: bool, cx: &mut Context<Self>) {
         let (Some(game), Some(shared)) = (self.games.get(game_key), self.shared.get(game_key).cloned()) else { return };
         if game.list.links.nexus_domain.is_some() && game.list.links.thunderstore.is_some() {
@@ -118,8 +112,7 @@ impl ModsService {
         .detach();
     }
 
-    /// Computes the conflicts and the overwrite size, then reads Steam's
-    /// launch options. Only the latest run of a game lands.
+    /// Computes the conflicts and the overwrite size, then reads Steam's launch options.
     pub(super) fn recheck(&mut self, game_key: &str, cx: &mut Context<Self>) {
         let Some(shared) = self.shared.get(game_key).cloned() else { return };
         let run = self.checks.entry(game_key.to_string()).or_insert(0);
@@ -221,9 +214,7 @@ impl ModsService {
     }
 }
 
-/// The mods whose files do not line up with the game's folders ("Check
-/// files"): looked at on every check, so the flag outlives the app and
-/// follows a change of the game's mods folder.
+/// The mods whose files do not line up with the game's folders ("Check files"): looked at on every check, so the flag outlives the app and follows a change of the game's mods folder.
 fn misplaced_mods(
     list: &heronite_mods::ModList,
     dirs: &heronite_mods::GameDirs,
@@ -237,9 +228,7 @@ fn misplaced_mods(
         .collect()
 }
 
-/// Looks again for the mods' proxy DLLs where the game has executables, so
-/// mods installed before a DLL was known as a proxy (or before the game
-/// folder was found) get their `WINEDLLOVERRIDES`. True when a mod changed.
+/// Looks again for the mods' proxy DLLs where the game has executables, so mods installed before a DLL was known as a proxy (or before the game folder was found) get their `WINEDLLOVERRIDES`.
 fn refresh_proxy_dlls(shared: &super::edit::GameShared, dirs: &heronite_mods::GameDirs, game_dir: &std::path::Path) -> bool {
     let exe_dirs = heronite_mods::install::exe_dirs(game_dir);
     let found: Vec<(String, Vec<String>)> =
@@ -284,7 +273,6 @@ mod tests {
         let flagged = misplaced_mods(&list, &dirs, &game, &profile);
         assert_eq!(flagged.into_iter().collect::<Vec<_>>(), ["lost"], "a mod without files says nothing");
 
-        // The user names the folder the game reads mods from: the flag goes.
         let profile = Profile::of(&GameLinks { mod_root: Some("Some Pack".into()), ..Default::default() }, None);
         assert!(misplaced_mods(&list, &dirs, &game, &profile).is_empty());
     }

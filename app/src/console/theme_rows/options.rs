@@ -1,6 +1,3 @@
-//! The table of plain options: a switch, a choice, a number or a text each,
-//! found by row id.
-
 use super::*;
 use heronite_data::console_theme::{CarouselStyle, HintStyle};
 
@@ -27,7 +24,6 @@ pub(super) enum Kind {
         get: fn(&ConsolePrefs) -> String,
         set: fn(&mut ConsolePrefs, &str) -> bool,
     },
-    /// A picture file.
     File {
         get: fn(&ConsolePrefs) -> String,
         set: fn(&mut ConsolePrefs, &str) -> bool,

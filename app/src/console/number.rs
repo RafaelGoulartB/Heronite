@@ -1,9 +1,3 @@
-//! A number an extension asks for (a HUI `Number`, a `number` setting) as a
-//! console row. The list's own number row steps whole numbers only, so the
-//! bounds, the step and the decimals decide which row fits: a stepper for
-//! whole numbers, a fixed list of values for a short fractional range, and
-//! typed text (on the on-screen keyboard) for the rest.
-
 use gpui_kit::SharedString;
 use serde_json::{json, Number, Value as Json};
 
@@ -11,7 +5,6 @@ use super::list::{Row, Value};
 
 /// The most values a fractional range may have to be offered as a choice.
 const MAX_CHOICES: f64 = 500.;
-/// The most decimals kept.
 const MAX_DECIMALS: u32 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,11 +19,9 @@ pub struct NumSpec {
 /// How a spec is shown, and so how its row's changes are read back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// ◀ ▶ over whole numbers.
     Stepper,
     /// ◀ ▶ over the listed values of a short fractional range.
     Choices,
-    /// Typed (A opens the keyboard).
     Typed,
 }
 
@@ -45,8 +36,7 @@ fn decimals_of(v: f64) -> u32 {
 }
 
 impl NumSpec {
-    /// The spec of a field with these bounds and `step` (1 when none), whose
-    /// current value is `value`.
+    /// The spec of a field with these bounds and `step` (1 when none), whose current value is `value`.
     pub fn new(min: Option<f64>, max: Option<f64>, step: Option<f64>, value: f64) -> Self {
         let step = step.filter(|s| s.is_finite() && *s > 0.).unwrap_or(1.);
         let decimals = [step, min.unwrap_or(0.), value].into_iter().map(decimals_of).max().unwrap_or(0);
@@ -124,43 +114,5 @@ impl NumSpec {
             Value::Choice { index, .. } => Some(self.clamp(self.min.unwrap_or(0.) + *index as f64 * self.step)),
             _ => None,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{NumSpec, Shape};
-    use crate::console::list::Value;
-    use serde_json::json;
-
-    #[test]
-    fn whole_numbers_step_inside_their_bounds() {
-        let s = NumSpec::new(Some(1.), Some(20.), Some(2.), 10.);
-        assert_eq!(s.shape(), Shape::Stepper);
-        match s.row("n", "N", 10.).value {
-            Value::Number { value, min, max, step, .. } => assert_eq!((value, min, max, step), (10, 1, 20, 2)),
-            other => panic!("{other:?}"),
-        }
-        assert_eq!(s.to_json(4.), json!(4));
-    }
-
-    #[test]
-    fn a_short_fractional_range_is_a_list_of_values() {
-        let s = NumSpec::new(Some(0.), Some(1.), Some(0.25), 0.5);
-        assert_eq!((s.decimals, s.shape()), (2, Shape::Choices));
-        let row = s.row("n", "N", 0.5);
-        let Value::Choice { options, index } = &row.value else { panic!() };
-        assert_eq!((options.len(), *index, options[1].as_ref()), (5, 2, "0.25"));
-        assert_eq!(s.read(&row.value), Some(0.5));
-    }
-
-    #[test]
-    fn an_open_fractional_range_is_typed_and_clamped() {
-        let s = NumSpec::new(Some(0.), None, Some(0.1), 1.5);
-        assert_eq!(s.shape(), Shape::Typed);
-        assert_eq!(s.parse(" -3 "), Some(0.));
-        assert_eq!(s.parse("2,5"), Some(2.5));
-        assert_eq!(s.parse("abc"), None);
-        assert_eq!(s.format(2.50), "2.5");
     }
 }

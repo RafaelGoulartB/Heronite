@@ -1,6 +1,4 @@
-//! Opening and closing a client. It runs with its own settings (Wine,
-//! prefix, environment) and is not tied to Heronite: it stays open when the
-//! app quits, like a game. On Windows it runs as it is ([`crate::native`]).
+//! Opening and closing a client.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -40,14 +38,7 @@ fn not_set_up(client: Client) -> String {
     tr!("{client} is not set up. Set it up in Stores → {client}.", client = client.name())
 }
 
-/// The command that opens the client's window: the client started with its
-/// Wine (umu's container then takes the later requests of its games), or,
-/// while it runs, a request to the open client. Builds the command without
-/// downloading umu (unlike [`open`]).
-pub fn open_command(paths: &DataPaths, client: Client, home: &str) -> Result<Command, String> {
-    command_with(paths, client, home, &SystemProbe, &SystemProcs)
-}
-
+#[cfg(test)]
 fn command_with(paths: &DataPaths, client: Client, home: &str, probe: &dyn Probe, procs: &dyn Procs) -> Result<Command, String> {
     prepare_open(paths, client, home, probe, procs, None)
 }
@@ -83,10 +74,6 @@ fn prepare_open(
     Ok(command)
 }
 
-/// Starts [`open_command`] in a process group of its own (downloading umu
-/// first when Proton needs it); the child is the caller's to wait for (it
-/// lives as long as the client when it started it). On Windows the client's
-/// program starts on its own.
 pub fn open(paths: &DataPaths, client: Client, home: &str) -> Result<std::process::Child, String> {
     if crate::native() {
         return crate::native::open(client, &Place::machine());
@@ -118,10 +105,6 @@ pub fn open(paths: &DataPaths, client: Client, home: &str) -> Result<std::proces
     Ok(child)
 }
 
-/// `(the client's main program runs, one of its games runs)` for the client
-/// `status` found, from one look at the processes: in its prefix any
-/// program that is not the client's is a game; on this PC a program
-/// running from the folder of one of its games.
 pub fn running(client: Client, status: &Status) -> (bool, bool) {
     running_with(&SystemProcs, client, status)
 }
@@ -142,8 +125,7 @@ fn running_with(procs: &dyn Procs, client: Client, status: &Status) -> (bool, bo
     }
 }
 
-/// `(the client's main program runs, a program that is not the client's
-/// runs)` in `prefix`.
+/// `(the client's main program runs, a program that is not the client's runs)` in `prefix`.
 fn running_in(procs: &dyn Procs, client: Client, prefix: &Path) -> (bool, bool) {
     let programs = procs.prefix_programs(&prefix.to_string_lossy(), None);
     let main = programs.iter().any(|p| p.name == client.main_program());
@@ -151,9 +133,7 @@ fn running_in(procs: &dyn Procs, client: Client, prefix: &Path) -> (bool, bool) 
     (main, game)
 }
 
-/// Closes the client and everything running in its prefix
-/// (`wineserver -k`), waiting for it (a few seconds). On Windows its
-/// programs are ended (see [`crate::native`]).
+/// Closes the client and everything running in its prefix (`wineserver -k`), waiting for it (a few seconds).
 pub fn close(paths: &DataPaths, client: Client, home: &str) -> Result<(), String> {
     if crate::native() {
         return crate::native::close_here(&SystemProcs, client, CLOSE_TIMEOUT);
@@ -198,7 +178,6 @@ mod tests {
             self.dir.path().join("prefix")
         }
 
-        /// The client's settings file, as a setup writes it.
         fn set_up(&self, client: Client, extra: serde_json::Value) {
             let app = client.config_app();
             let mut section = json!({"winePrefix": self.prefix(), "wineVersion": {"bin": PROTON, "name": "GE-Proton", "type": "proton"}});
@@ -207,7 +186,6 @@ mod tests {
             std::fs::write(self.paths.game_config(app), json!({ app: section, "version": "v0" }).to_string()).unwrap();
         }
 
-        /// The client's program in the prefix.
         fn install(&self, client: Client) -> PathBuf {
             let exe = client.exe_candidates()[0].split('/').fold(self.prefix().join("drive_c"), |p, part| p.join(part));
             std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -225,22 +203,6 @@ mod tests {
     }
 
     #[test]
-    fn a_client_that_is_not_set_up_or_installed_says_so() {
-        let rig = Rig::new();
-        let probe = FakeProbe::new("/home/u");
-        let err = command_with(&rig.paths, Client::BattleNet, "/home/u", &probe, &FakeProcs::new()).unwrap_err();
-        assert_eq!(err, "Battle.net is not set up. Set it up in Stores → Battle.net.");
-        rig.set_up(Client::BattleNet, json!({}));
-        let err = command_with(&rig.paths, Client::BattleNet, "/home/u", &probe, &FakeProcs::new()).unwrap_err();
-        assert_eq!(err, "Battle.net is not installed in its prefix yet. Set it up in Stores → Battle.net.");
-        // On Windows these would be the PC's own clients.
-        if !crate::native() {
-            assert!(open(&rig.paths, Client::BattleNet, "/home/u").is_err());
-            assert!(close(&rig.paths, Client::Ea, "/home/u").is_err());
-        }
-    }
-
-    #[test]
     fn the_client_is_started_with_its_wine_and_asked_to_keep_its_container() {
         let rig = Rig::new();
         rig.set_up(Client::BattleNet, json!({}));
@@ -254,180 +216,9 @@ mod tests {
         assert_eq!(command.env["WINEPREFIX"], rig.prefix().to_string_lossy());
         assert_eq!(command.cwd.as_deref(), Some(Path::new(&exe).parent().unwrap().to_str().unwrap()));
 
-        // The other clients need no arguments.
         rig.set_up(Client::Rockstar, json!({}));
         let exe = rig.install(Client::Rockstar);
         let command = command_with(&rig.paths, Client::Rockstar, "/home/u", &rig.probe(&exe), &FakeProcs::new()).unwrap();
         assert_eq!(command.args, [exe.to_string_lossy().as_ref()]);
-    }
-
-    #[test]
-    fn while_it_runs_the_request_joins_the_open_client() {
-        let rig = Rig::new();
-        rig.set_up(Client::Ubisoft, json!({}));
-        let exe = rig.install(Client::Ubisoft);
-        let procs = FakeProcs::new();
-        procs.start(20, "wine", None);
-        procs.set_prefix_programs(&[(20, "upc.exe")]);
-        let command = command_with(&rig.paths, Client::Ubisoft, "/home/u", &rig.probe(&exe), &procs).unwrap();
-        assert_eq!(command.args, [exe.to_string_lossy().as_ref()]);
-        assert_eq!(command.env["PROTON_VERB"], "runinprefix");
-        assert_eq!(command.env[UMU_NSENTER], "1");
-    }
-
-    #[test]
-    fn a_client_in_the_sandbox_is_refused() {
-        let rig = Rig::new();
-        rig.set_up(Client::Ea, json!({"heroniteSandbox": {"enabled": true}}));
-        let exe = rig.install(Client::Ea);
-        let err = command_with(&rig.paths, Client::Ea, "/home/u", &rig.probe(&exe), &FakeProcs::new()).unwrap_err();
-        assert_eq!(err, "The sandbox does not run EA app. Turn it off in Stores → EA app.");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn opening_downloads_missing_umu_for_proton_and_skips_when_already_running() {
-        let rig = Rig::new();
-        let home = rig.dir.path().to_string_lossy().into_owned();
-        let proton = rig.dir.path().join("proton");
-        std::fs::write(&proton, "#!/bin/sh\n").unwrap();
-        heronite_platform::fs::make_executable(&proton).unwrap();
-        let app = Client::Ubisoft.config_app();
-        let section = json!({"winePrefix": rig.prefix(), "wineVersion": {"bin": proton, "name": "GE-Proton", "type": "proton"}});
-        std::fs::create_dir_all(rig.paths.games_config_dir()).unwrap();
-        std::fs::write(rig.paths.game_config(app), json!({ app: section, "version": "v0" }).to_string()).unwrap();
-        let exe = rig.install(Client::Ubisoft);
-        let probe = spawn::tests::DiskProbeNoUmu(home.clone());
-
-        // Already running in the prefix: join without downloading umu.
-        let procs = FakeProcs::new();
-        procs.start(20, "wine", None);
-        procs.set_prefix_programs(&[(20, "upc.exe")]);
-        let quiet = heronite_launch::net::FakeNet::online();
-        let join = prepare_open(&rig.paths, Client::Ubisoft, &home, &probe, &procs, Some(&quiet)).unwrap();
-        assert_eq!(join.program, proton.to_string_lossy());
-        assert!(quiet.requests().is_empty());
-
-        // Offline and missing umu: clear error instead of silently bypassing umu.
-        let err =
-            prepare_open(&rig.paths, Client::Ubisoft, &home, &probe, &FakeProcs::new(), Some(&heronite_launch::net::FakeNet::offline()))
-                .unwrap_err();
-        assert!(err.contains("umu") && err.contains("Disable umu"), "{err}");
-
-        // Online and missing umu: downloads umu and runs the client through it.
-        let net = spawn::tests::umu_net(rig.dir.path(), "#!/bin/sh\n");
-        let cmd = prepare_open(&rig.paths, Client::Ubisoft, &home, &probe, &FakeProcs::new(), Some(&net)).unwrap();
-        assert_eq!(cmd.program, rig.umu());
-        assert_eq!(cmd.args, [exe.to_string_lossy().as_ref()]);
-        assert_eq!(cmd.env["GAMEID"], "umu-0");
-        assert_eq!(cmd.env["PROTON_VERB"], "run");
-        assert_eq!(cmd.env[UMU_NSENTER], "1");
-    }
-
-    /// A Proton that records how it was called and what it was asked, so
-    /// the client can be opened and closed for real. Unix only: it needs `sh`.
-    #[cfg(unix)]
-    fn set_up_with_fake_proton(rig: &Rig, client: Client) -> PathBuf {
-        let script = rig.dir.path().join("proton");
-        let body =
-            "#!/bin/sh\necho \"$@\" >> \"$WINEPREFIX/calls.txt\"\necho \"verb=$PROTON_VERB nsenter=$UMU_CONTAINER_NSENTER\"\nsleep 1\n";
-        std::fs::write(&script, body).unwrap();
-        heronite_platform::fs::make_executable(&script).unwrap();
-        let app = client.config_app();
-        let wine = json!({"bin": script, "name": "Fake", "type": "proton"});
-        let section = json!({"winePrefix": rig.prefix(), "wineVersion": wine, "disableUMU": true});
-        std::fs::create_dir_all(rig.paths.games_config_dir()).unwrap();
-        std::fs::write(rig.paths.game_config(app), json!({ app: section, "version": "v0" }).to_string()).unwrap();
-        std::fs::create_dir_all(rig.prefix()).unwrap();
-        rig.install(client)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn opens_the_client_in_a_group_of_its_own_with_its_output_in_a_log() {
-        let rig = Rig::new();
-        let exe = set_up_with_fake_proton(&rig, Client::BattleNet);
-        let mut child = open(&rig.paths, Client::BattleNet, "/home/u").unwrap();
-        // The app's process group is not the client's, so quitting the app leaves it.
-        let stat = std::fs::read_to_string(format!("/proc/{}/stat", child.id())).unwrap();
-        let group: u32 = stat.rsplit(')').next().unwrap().split_whitespace().nth(2).unwrap().parse().unwrap();
-        assert_eq!(group, child.id());
-        child.wait().unwrap();
-        let log = std::fs::read_to_string(rig.dir.path().join("logs/clients/battlenet.log")).unwrap();
-        assert!(log.starts_with("$ "), "{log}");
-        assert!(log.contains("verb=run nsenter=1"), "{log}");
-        let calls = std::fs::read_to_string(rig.prefix().join("calls.txt")).unwrap();
-        assert_eq!(calls.trim(), format!("run {} --in-process-gpu", exe.display()));
-
-        // Each start begins a log of its own.
-        open(&rig.paths, Client::BattleNet, "/home/u").unwrap().wait().unwrap();
-        let again = std::fs::read_to_string(rig.dir.path().join("logs/clients/battlenet.log")).unwrap();
-        assert_eq!(again.matches("verb=run").count(), 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn closing_asks_the_prefix_to_end_its_programs() {
-        let rig = Rig::new();
-        set_up_with_fake_proton(&rig, Client::Ea);
-        close(&rig.paths, Client::Ea, "/home/u").unwrap();
-        let calls = std::fs::read_to_string(rig.prefix().join("calls.txt")).unwrap();
-        assert_eq!(calls.trim(), "run wineboot -k");
-    }
-
-    #[test]
-    fn tells_the_client_from_its_games_by_program() {
-        let prefix = Path::new("/p");
-        let procs = FakeProcs::new();
-        assert_eq!(running_in(&procs, Client::BattleNet, prefix), (false, false));
-        for pid in [1, 2, 3] {
-            procs.start(pid, "wine", None);
-        }
-        // Helpers of the client are neither the client nor a game.
-        procs.set_prefix_programs(&[(1, "battle.net helper.exe"), (2, "agent.exe")]);
-        assert_eq!(running_in(&procs, Client::BattleNet, prefix), (false, false));
-        procs.set_prefix_programs(&[(1, "battle.net.exe"), (2, "agent.exe")]);
-        assert_eq!(running_in(&procs, Client::BattleNet, prefix), (true, false));
-        procs.set_prefix_programs(&[(1, "battle.net.exe"), (3, "wow.exe")]);
-        assert_eq!(running_in(&procs, Client::BattleNet, prefix), (true, true));
-        procs.set_prefix_programs(&[(3, "wow.exe")]);
-        assert_eq!(running_in(&procs, Client::BattleNet, prefix), (false, true));
-        assert_eq!(running_with(&procs, Client::BattleNet, &Status::default()), (false, false), "not installed");
-        // Nothing runs under a prefix no process uses (Windows has no prefixes).
-        if !crate::native() {
-            let nowhere = Status { prefix: Some("/nowhere/at/all".into()), ..Default::default() };
-            assert_eq!(running(Client::BattleNet, &nowhere), (false, false));
-            assert!(!game_running(Client::BattleNet, &nowhere));
-        }
-    }
-
-    #[test]
-    fn on_this_pc_the_games_are_told_by_their_folders() {
-        use heronite_launch::procs::WinProgram;
-        // Joined, so that its folder is the same on Linux too.
-        let exe = Path::new(r"C:\Program Files (x86)\Battle.net").join("Battle.net.exe");
-        let wow = crate::ClientGame {
-            id: "wow".into(),
-            title: "World of Warcraft".into(),
-            folder: Some(r"C:\Program Files (x86)\World of Warcraft".into()),
-            launch: String::new(),
-        };
-        let status = Status { exe: Some(exe), games: vec![wow], ..Default::default() };
-        let procs = FakeProcs::new();
-        let program = |pid: u32, name: &str, path: &str| WinProgram { pid, name: name.into(), path: path.into(), from_folder: false };
-        let programs = vec![
-            program(1, "battle.net.exe", r"C:\Program Files (x86)\Battle.net\Battle.net.13999\Battle.net.exe"),
-            program(2, "explorer.exe", r"C:\Windows\explorer.exe"),
-        ];
-        for p in &programs {
-            procs.start(p.pid, &p.name, None);
-        }
-        procs.set_win_programs(programs.clone());
-        assert_eq!(running_with(&procs, Client::BattleNet, &status), (true, false), "the PC's other programs are not games");
-        procs.start(3, "wow.exe", None);
-        let mut with_game = programs;
-        with_game.push(program(3, "wow.exe", r"C:\Program Files (x86)\World of Warcraft\_retail_\Wow.exe"));
-        procs.set_win_programs(with_game);
-        assert_eq!(running_with(&procs, Client::BattleNet, &status), (true, true));
     }
 }

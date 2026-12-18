@@ -1,12 +1,3 @@
-//! Extensions in console mode: what the installed extensions offer to run
-//! (their commands and pages) and a page for each of them with its
-//! settings, permissions and activity, all with the controller. Opened from
-//! the console menu (☰ → Extensions).
-//!
-//! LB / RB turn between "Commands" and "Installed"; A on an installed
-//! extension opens its page (LB / RB: its settings pages, Permissions,
-//! Activity), X turns it on or off.
-
 mod catalog;
 mod detail;
 mod fields;
@@ -36,7 +27,6 @@ enum Top {
     Installed,
 }
 
-/// What a row of the lists does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Pick {
     Command(String, String),
@@ -44,7 +34,6 @@ enum Pick {
     Extension(String),
 }
 
-/// The Extensions screen of console mode.
 pub struct ExtensionsConsole {
     svc: Entity<ExtensionsService>,
     nav: ListNav,
@@ -53,7 +42,6 @@ pub struct ExtensionsConsole {
     detail: Option<Detail>,
     /// What the last action said: `(is an error, text)`.
     notice: Option<(bool, String)>,
-    /// The command running (its row id).
     running: Option<String>,
 }
 
@@ -96,8 +84,7 @@ impl ExtensionsConsole {
     fn list(&self, cx: &App) -> (Vec<Row>, HashMap<String, Pick>) {
         let (mut rows, mut picks) = (Vec::new(), HashMap::new());
         if self.svc.read(cx).disabled() {
-            // Off for this run (the reason is above the list): what is
-            // installed, each turned on or off for the next start.
+            // Off for this run (the reason is above the list): what is installed, each turned on or off for the next start.
             for ext in self.svc.read(cx).off_list() {
                 let id = format!("e:{}", ext.id);
                 let state = if ext.enabled { tr!("Enabled") } else { tr!("Disabled") };

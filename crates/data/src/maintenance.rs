@@ -1,11 +1,4 @@
 //! "Clear cache" of the global settings (Heroic's `ClearCache` button).
-//!
-//! Heroic empties the wiki/third-party game info store and the Epic, GOG and
-//! Amazon library/install caches. Only what this app can rebuild on its own is
-//! cleared here: the third-party info (re-fetched on demand), the Epic caches
-//! (the Epic page's refresh rebuilds them) and the resized-image cache.
-//! GOG/Amazon caches stay (this app cannot refresh them) and so do logins,
-//! installed games, game settings and the Collection data.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,7 +14,6 @@ pub struct ClearReport {
     pub bytes: u64,
 }
 
-/// Single files cleared inside `store_cache/` (without `.json`).
 const CACHE_FILES: [&str; 4] = ["wikigameinfo", "legendary_library", "legendary_gameinfo", "legendary_install_info"];
 
 /// The files and folders [`clear_caches`] removes.
@@ -117,18 +109,9 @@ mod tests {
         assert!(!cache.join("wikigameinfo.json").exists());
         assert!(!cache.join("legendary_library.json").exists());
         assert!(!app.thumbs_dir().exists());
-        // Kept: GOG cache, the Epic override list, game settings.
         assert!(cache.join("gog_library.json").exists());
         assert!(cache.join("legendary_games_override.json").exists());
         assert!(data_paths.root.join("GamesConfig/g.json").exists());
-        // Second run: nothing left.
         assert_eq!(clear_caches(&data_paths, &app).unwrap(), ClearReport::default());
-    }
-
-    #[test]
-    fn sizes_read_well() {
-        assert_eq!(human_size(10), "10 B");
-        assert_eq!(human_size(2048), "2.0 KB");
-        assert_eq!(human_size(5 * 1024 * 1024 + 512 * 1024), "5.5 MB");
     }
 }

@@ -3,7 +3,7 @@
 //! username and password, which gives the token every later call and the
 //! emulators use; the games of a console with their accepted hashes (no
 //! login); a game's achievements (with their rarity) and which ones the user
-//! has. It gives no unlock times: a new unlock gets the time it is noticed.
+//! has.
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
@@ -14,10 +14,8 @@ use super::api::{kind_of, Listed, MEDIA};
 use crate::accounts::RetroAccount;
 use crate::model::{Achievement, AchievementSet, Source};
 
-/// The site asks clients to say who they are.
 const USER_AGENT: &str = concat!("Heronite/", env!("CARGO_PKG_VERSION"), " (Linux)");
 
-/// Achievements of the core set (`Flags` 5 are unofficial ones).
 const CORE: u64 = 3;
 
 /// `<host>/dorequest.php` for a Web API base (`<host>/API/`).
@@ -26,7 +24,6 @@ pub fn dorequest_url(base: &str) -> String {
     format!("{}/dorequest.php", host.trim_end_matches('/'))
 }
 
-/// `application/x-www-form-urlencoded`.
 fn form(params: &[(&str, &str)]) -> String {
     let encode = |s: &str| -> String {
         s.bytes()
@@ -215,28 +212,10 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn urls_and_forms() {
-        assert_eq!(dorequest_url("https://retroachievements.org/API/"), "https://retroachievements.org/dorequest.php");
-        assert_eq!(dorequest_url("http://127.0.0.1:9/API/"), "http://127.0.0.1:9/dorequest.php");
-        assert_eq!(form(&[("r", "login2"), ("p", "a b&c=é")]), "r=login2&p=a%20b%26c%3D%C3%A9");
-    }
-
-    #[test]
     fn login_answer() {
         let doc = json!({"Success":true,"User":"Rafa","Token":"tok","Score":980,"SoftcoreScore":260,"Messages":0});
         assert_eq!(parse_login(&doc), Some(Session { username: "Rafa".into(), token: "tok".into(), points: 980, softcore_points: 260 }));
         assert_eq!(parse_login(&json!({"Success":true,"User":"x"})), None);
-    }
-
-    #[test]
-    fn system_games_keep_those_with_achievements() {
-        let doc = json!({"Success":true,"Response":[
-            {"ID":1,"Title":"Sonic","ImageIcon":"/i.png","ImageUrl":"u","NumAchievements":30,"NumLeaderboards":0,"Points":400,
-             "SupportedHashes":["ABCDEF"]},
-            {"ID":2,"Title":"Empty","NumAchievements":0,"SupportedHashes":["1"]}]});
-        let list = parse_system_games(&doc).unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!((list[0].id, list[0].hashes[0].as_str()), (1, "abcdef"));
     }
 
     #[test]

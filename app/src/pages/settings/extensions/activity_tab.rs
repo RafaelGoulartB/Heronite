@@ -1,11 +1,3 @@
-//! Host-owned `UI & Activity` tab of [`ExtensionSettingsPanel`]:
-//! - Every UI contribution declared by the extension with a toggle to show/hide
-//!   persisted in `UiState.ext_slots`;
-//! - Circuit-breaker / load error banner with Re-enable button;
-//! - Live `ActivityStats` (status, last run, per-host HTTP request counts,
-//!   recent error log lines);
-//! - Persisted `Undo History` with working "Undo last batch" button.
-
 use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
@@ -24,9 +16,6 @@ use crate::ui::fields::meta_text;
 use crate::ui::hui::{contribution_slot, widget_slots, Contribution};
 use crate::ui::icon;
 
-/// One toggleable UI contribution entry. Its places are named by
-/// `ui::hui::contribution_slot`, the same function the places that draw it
-/// read (a widget has one for each place it can be drawn in).
 struct UiContribItem {
     slots: Vec<(&'static str, String)>,
     kind_label: &'static str,
@@ -148,7 +137,6 @@ impl ExtensionSettingsPanel {
     pub(super) fn render_activity_tab(&self, ext: &InstalledExtSummary, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap(px(14.));
 
-        // 1. Circuit-breaker or load error banner.
         if let Some(reason) = ext.stopped() {
             let banner = div()
                 .flex()
@@ -215,7 +203,6 @@ impl ExtensionSettingsPanel {
             );
         }
 
-        // 2. UI contributions & slot visibility toggles.
         let contribs = ext.manifest.as_ref().map(|m| collect_contributions(&ext.id, &m.contributes)).unwrap_or_default();
         let ui_card = if contribs.is_empty() {
             card([meta_text(tr!("This extension adds no visible items to the interface.")).py(px(12.)).into_any_element()])
@@ -274,7 +261,6 @@ impl ExtensionSettingsPanel {
         }
         col = col.child(div().flex().flex_col().child(caption(tr!("Activity"))).child(card(stats_rows)));
 
-        // Per-host HTTP request counts.
         if let Some(stats) = &ext.stats {
             if !stats.requests_by_host.is_empty() {
                 let host_rows: Vec<AnyElement> = stats
@@ -287,7 +273,6 @@ impl ExtensionSettingsPanel {
                 col = col.child(div().flex().flex_col().child(caption(tr!("Network requests by host"))).child(card(host_rows)));
             }
 
-            // Recent error log lines.
             if !stats.errors.is_empty() {
                 let mut log_box = div().id("ext-error-log").flex().flex_col().gap(px(4.)).max_h(px(200.)).overflow_y_scroll().py(px(10.));
                 for entry in stats.errors.iter().rev() {
@@ -307,7 +292,6 @@ impl ExtensionSettingsPanel {
             }
         }
 
-        // 4. Undo History + Undo last batch button.
         let undo_entries = self.service.read(cx).undo_entries(&ext.id);
         let mut undo_rows: Vec<AnyElement> = Vec::new();
         if undo_entries.is_empty() {

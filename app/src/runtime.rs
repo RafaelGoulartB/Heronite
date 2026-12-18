@@ -1,6 +1,3 @@
-//! Bridge between `heronite-launch` and the UI: builds plans, starts/stops
-//! games and forwards launcher events to the UI thread.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -16,9 +13,7 @@ use heronite_launch::{
     SystemProbe, SystemSpawner,
 };
 
-/// Cloud saves around a launch go through legendary or gogdl (the store
-/// crates depend on the launch crate, so the launcher gets this through a
-/// trait).
+/// Cloud saves around a launch go through legendary or gogdl (the store crates depend on the launch crate, so the launcher gets this through a trait).
 struct StoreCloudSaves(DataPaths);
 
 impl CloudSync for StoreCloudSaves {
@@ -30,9 +25,7 @@ impl CloudSync for StoreCloudSaves {
     }
 }
 
-/// What the post-game work needs to know about a running session. Filled in
-/// when the game is launched and read when it ends, so that work does not
-/// depend on any window (see `services::session`).
+/// What the post-game work needs to know about a running session.
 #[derive(Clone, Debug)]
 pub struct SessionInfo {
     pub app_name: String,
@@ -42,7 +35,6 @@ pub struct SessionInfo {
     /// Names the screenshot matcher also tries (store title, install folder).
     pub aliases: Vec<String>,
     pub is_emulator: bool,
-    /// ROM the emulator runs (emulated games).
     pub rom: Option<String>,
     /// The game's selected ROM in the overlay meta (fallback for `rom`).
     pub selected_rom: Option<String>,
@@ -50,14 +42,12 @@ pub struct SessionInfo {
     pub client: Option<heronite_data::clients::Client>,
 }
 
-/// Which window has the focus, asked of the desktop: play time can count
-/// only while the game has it (Settings → General).
+/// Which window has the focus, asked of the desktop: play time can count only while the game has it (Settings → General).
 struct DesktopFocus;
 
 impl FocusProbe for DesktopFocus {
     fn active(&self) -> Option<Active> {
-        // The in-game overlay's panel is part of the game, whatever window
-        // the desktop says has the focus meanwhile.
+        // The in-game overlay's panel is part of the game, whatever window the desktop says has the focus meanwhile.
         if crate::overlay::panel_open() {
             return Some(Active::Game);
         }
@@ -100,9 +90,7 @@ impl GameRuntime {
         });
         launcher.set_epic_setup(Arc::new(crate::services::downloads::EpicLaunchSetup(paths.clone())));
         launcher.set_store_setup(Arc::new(crate::services::downloads::StoreLaunchSetup(paths.clone())));
-        // The one hook before a game starts: the extensions' launch hook
-        // always, the mods where they can be applied (`ModsLaunch` skips
-        // them elsewhere).
+        // The one hook before a game starts: the extensions' launch hook always, the mods where they can be applied (`ModsLaunch` skips them elsewhere).
         launcher.set_game_mods(Arc::new(crate::services::mods::ModsLaunch::new(paths.clone())));
         if heronite_overlay::game_window::tells_focus() {
             launcher.set_focus_probe(Arc::new(DesktopFocus));
@@ -119,8 +107,7 @@ impl GameRuntime {
         self.launcher.pid_of(app_name)
     }
 
-    /// Time played so far in a running game's session, and the time in the
-    /// background left out of it when play time counts only in focus.
+    /// Time played so far in a running game's session, and the time in the background left out of it when play time counts only in focus.
     pub fn played(&self, app_name: &str) -> Option<(std::time::Duration, std::time::Duration)> {
         self.launcher.played(app_name)
     }
@@ -140,17 +127,14 @@ impl GameRuntime {
         self.launcher.live_fps(app_name)
     }
 
-    /// `HERONITE_DEBUG_FAKE_SESSION`: registers a session as if the game had
-    /// been launched (nothing is started).
+    /// `HERONITE_DEBUG_FAKE_SESSION`: registers a session as if the game had been launched (nothing is started).
     pub fn debug_register_session(&self, game: &CollectionGame) {
         if let Ok(mut s) = self.sessions.lock() {
             s.insert(game.app_name.clone(), session_info(game, None));
         }
     }
 
-    /// Picks up the games a previous run of the app left running (see
-    /// [`Launcher::adopt`]): they show as playing again and their sessions go
-    /// on. Reads the library when there is one: call it off the UI thread.
+    /// Picks up the games a previous run of the app left running (see [`Launcher::adopt`]): they show as playing again and their sessions go on.
     pub fn adopt_leftovers(&self) -> usize {
         let mut lib: Option<Option<heronite_data::Library>> = None;
         self.launcher.adopt(&mut |g| {
@@ -173,7 +157,6 @@ impl GameRuntime {
         })
     }
 
-    /// Takes the session out when it ended.
     pub fn take_session(&self, app_name: &str) -> Option<SessionInfo> {
         self.sessions.lock().ok()?.remove(app_name)
     }
@@ -183,32 +166,24 @@ impl GameRuntime {
         self.play_emulated(game, None).map(|_| ())
     }
 
-    /// Like [`play`](Self::play); for emulated games `rom` names the ROM to run
-    /// and a save state chosen in the launch dialog (pending, one-shot) adds its
-    /// arguments. Returns the ROM the plan runs.
+    /// Like [`play`](Self::play); for emulated games `rom` names the ROM to run and a save state chosen in the launch dialog (pending, one-shot) adds its arguments.
     pub fn play_emulated(&self, game: &CollectionGame, rom: Option<String>) -> Result<Option<String>, String> {
         self.launch_with(game, rom, LaunchOptions::default())
     }
 
-    /// "Play anyway" for an Epic game with a pending update: legendary is told
-    /// not to check the game version (`--skip-version-check`).
+    /// "Play anyway" for an Epic game with a pending update: legendary is told not to check the game version (`--skip-version-check`).
     pub fn play_skip_version_check(&self, game: &CollectionGame) -> Result<(), String> {
         let opts = LaunchOptions { skip_version_check: true, ..Default::default() };
         self.launch_with(game, None, opts).map(|_| ())
     }
 
-    /// "Play offline" for an Epic game while signed out: legendary starts it
-    /// without signing in (`--offline`), this time only.
+    /// "Play offline" for an Epic game while signed out: legendary starts it without signing in (`--offline`), this time only.
     pub fn play_offline(&self, game: &CollectionGame) -> Result<(), String> {
         let opts = LaunchOptions { offline: true, ..Default::default() };
         self.launch_with(game, None, opts).map(|_| ())
     }
 
-    /// An installed Epic game that legendary would sign in to Epic for, with
-    /// no Epic sign-in saved: legendary stops with "No saved credentials".
-    /// It also deletes a refused sign-in (expired, revoked), so after such a
-    /// failed start this is true too. Reads the game's settings only when
-    /// signed out.
+    /// An installed Epic game that legendary would sign in to Epic for, with no Epic sign-in saved: legendary stops with "No saved credentials".
     pub fn needs_epic_sign_in(&self, game: &CollectionGame) -> bool {
         if game.runner != "legendary" || !game.store_installed() || heronite_epic::user::is_logged_in(&self.paths) {
             return false;
@@ -218,15 +193,12 @@ impl GameRuntime {
     }
 
     fn launch_with(&self, game: &CollectionGame, rom: Option<String>, mut opts: LaunchOptions) -> Result<Option<String>, String> {
-        // Every launch comes through here: the windowless ones (tray, quick
-        // launcher, shortcuts) are told why instead of showing legendary's
-        // traceback. The Play button asks first (`Request::SignedOut`).
+        // Every launch comes through here: the windowless ones (tray, quick launcher, shortcuts) are told why instead of showing legendary's traceback.
         if !opts.offline && self.needs_epic_sign_in(game) {
             return Err(epic_signed_out_message(&game.title));
         }
         let ctx = PlanContext::load(&self.paths);
-        // A store client that starts one of its games installs the next ones
-        // in its games folder.
+        // A store client that starts one of its games installs the next ones in its games folder.
         if let Some(client) = client_of(game).filter(|_| !heronite_clients::native()) {
             heronite_clients::games_folder::apply(&self.paths, client, &heronite_launch::probe::Probe::home(&SystemProbe));
         }
@@ -243,7 +215,6 @@ impl GameRuntime {
             Some(app_id) => steam_plan(&ctx, game, app_id),
             None => {
                 // Mods are mounted after the plan is built: their files count as the game's.
-                // Where mods are off (Windows, the Flatpak) the plan sees the system as it is.
                 let mods_probe = crate::services::mods::available().then(|| crate::services::mods::ModsProbe::for_game(&self.paths, game));
                 let probe: &dyn heronite_launch::probe::Probe = match &mods_probe {
                     Some(p) => p,
@@ -266,16 +237,19 @@ impl GameRuntime {
         self.start(game, plan)
     }
 
-    /// Starts one of the game's own actions (`heronite_data::game_actions`):
-    /// opens it, spawns it, or launches it as the game's session.
+    /// The action the Play button starts instead of the game's own way (`heronite_data::game_actions::PlaySetup`).
+    pub fn main_action(&self, game: &CollectionGame) -> Option<heronite_data::game_actions::Action> {
+        heronite_data::game_actions::main_of(&self.paths, &game.key)
+    }
+
+    /// Starts one of the game's own actions (`heronite_data::game_actions`): opens it, spawns it, or launches it as the game's session.
     pub fn run_action(&self, game: &CollectionGame, action: &heronite_data::game_actions::Action) -> Result<(), String> {
         use heronite_launch::actions::{build, ActionRun};
         let ctx = PlanContext::load(&self.paths);
         let probe = SystemProbe;
         let mut info = (*game.game).clone();
         let mut settings = heronite_launch::settings::load_game_settings(&self.paths, &game.app_name, &ctx.global, &probe);
-        // A Steam game: its folder and, for Windows programs, Steam's prefix
-        // with the Proton build that last ran it.
+        // A Steam game: its folder and, for Windows programs, Steam's prefix with the Proton build that last ran it.
         if let Some(app_id) = game.steam_launch_id.as_deref() {
             let locator = SteamLocator::detect(&ctx.global, &probe);
             if info.install.install_path.as_deref().is_none_or(|p| p.trim().is_empty()) {
@@ -300,8 +274,6 @@ impl GameRuntime {
                 Ok(())
             }
             // A Windows program joins the game's sandbox while it plays.
-            // Looking for that sandbox reads every process: not on this
-            // thread. What fails there fails inside (the command is `sh`).
             ActionRun::Spawn(c) if heronite_launch::sandbox::is_wrapped(&c) => {
                 let prefix = settings.wine_prefix.clone();
                 std::thread::spawn(move || {
@@ -338,8 +310,7 @@ impl GameRuntime {
             _ => None,
         };
         log::info!("launching {} ({}): {plan:?}", game.title, game.app_name);
-        // Registered before the launch so the events find it; an "already
-        // running" refusal must not disturb the session that is there.
+        // Registered before the launch so the events find it; an "already running" refusal must not disturb the session that is there.
         let previous = self.sessions.lock().ok().and_then(|mut s| s.insert(game.app_name.clone(), session_info(game, played_rom.clone())));
         let launched = self.launcher.launch(LaunchRequest {
             app_name: game.app_name.clone(),
@@ -359,9 +330,6 @@ impl GameRuntime {
         Ok(played_rom)
     }
 
-    /// Closes the game. A Steam game's processes (the ones Steam's logs name
-    /// for it, never the client) are closed too; by default Stop would only
-    /// end the tracking and leave the game running.
     pub fn stop(&self, app_name: &str) -> bool {
         self.launcher.stop_with(app_name, StopOptions { kill_steam_processes: true })
     }
@@ -371,7 +339,6 @@ impl GameRuntime {
     }
 
     /// Saves the playtime of every running game now (the app is quitting).
-    /// Blocking file I/O: off the UI thread. Returns how many were running.
     pub fn checkpoint_all(&self) -> usize {
         self.launcher.checkpoint_all()
     }
@@ -388,8 +355,7 @@ impl GameRuntime {
     }
 }
 
-/// What a game that died right after starting (see
-/// [`heronite_launch::failed_launch`]) tells the user.
+/// What a game that died right after starting (see [`heronite_launch::failed_launch`]) tells the user.
 pub fn failed_launch_message(title: &str, exit: ExitInfo) -> String {
     match (exit.code, exit.signal) {
         (Some(code), _) => tr!("{title} closed right after starting (exit code {code})", title, code),
@@ -406,10 +372,13 @@ pub fn epic_signed_out_message(title: &str) -> String {
     )
 }
 
-/// Opens `app_id` through the Steam client, with the game's scripts and
-/// programs alongside where Heronite runs them (`heronite_launch::steam_extras`).
+/// Opens `app_id` through the Steam client, with the game's scripts and programs alongside where Heronite runs them (`heronite_launch::steam_extras`).
 fn steam_plan(ctx: &PlanContext, game: &CollectionGame, app_id: &str) -> LaunchPlan {
     let probe = SystemProbe;
+    if let Some(command) = heronite_launch::steam_command::of(&ctx.global) {
+        let folder = heronite_launch::steam_command::folder(&ctx.global, &probe, &game.game, app_id);
+        return heronite_launch::steam_command::plan(&probe, &command, app_id, folder);
+    }
     let settings = heronite_launch::settings::load_game_settings(&ctx.paths, &game.app_name, &ctx.global, &probe);
     let mut info = (*game.game).clone();
     // The scripts run in the game's folder.
@@ -433,8 +402,7 @@ fn session_info(game: &CollectionGame, rom: Option<String>) -> SessionInfo {
     }
 }
 
-/// The store client that starts `game` (its meta's `source`), when it is
-/// one of the client games (`launchKind` `client`).
+/// The store client that starts `game` (its meta's `source`), when it is one of the client games (`launchKind` `client`).
 fn client_of(game: &CollectionGame) -> Option<heronite_data::clients::Client> {
     if game.launch_kind.as_deref() != Some(heronite_data::clients::LAUNCH_KIND) {
         return None;
@@ -442,11 +410,7 @@ fn client_of(game: &CollectionGame) -> Option<heronite_data::clients::Client> {
     game.meta.as_ref().and_then(|m| heronite_data::clients::Client::from_id(&m.source))
 }
 
-/// Game settings switch "Auto Install/Update DXVK / DXVK-NVAPI / VKD3D on
-/// Prefix": installs or removes `tool` in the prefix of `settings` right away
-/// (Heroic's `toggleDXVK`, `toggleDXVKNVAPI`, `toggleVKD3D`). Blocking and
-/// slow (downloads, wine commands): call it from a thread. `progress` gets the
-/// steps ("Downloading DXVK..."). Not run by tests.
+/// Game settings switch "Auto Install/Update DXVK / DXVK-NVAPI / VKD3D on Prefix": installs or removes `tool` in the prefix of `settings` right away (Heroic's `toggleDXVK`, `toggleDXVKNVAPI`, `toggleVKD3D`).
 pub fn toggle_tool_blocking(
     paths: &DataPaths,
     settings: &heronite_launch::settings::GameSettings,
@@ -469,12 +433,7 @@ pub fn toggle_tool_blocking(
     prep.toggle_tool(&ctx, settings, tool, action)
 }
 
-/// Runs `winetricks -q <verb>` in the game's prefix (`steam`: the settings
-/// of a Steam game's prefix, else the game's own); every output line goes to
-/// `line`. `pid` holds winetricks' process group while it runs (0 before and
-/// after: a group that ended may be another program's by then), which a
-/// cancel signals; `cancelled` asked before it starts keeps it from running.
-/// Blocks until winetricks exits.
+/// Runs `winetricks -q <verb>` in the game's prefix (`steam`: the settings of a Steam game's prefix, else the game's own); every output line goes to `line`.
 pub fn winetricks_install_blocking(
     paths: &DataPaths,
     home: &str,
@@ -543,8 +502,7 @@ pub fn winetricks_install_blocking(
     }
 }
 
-/// Sends each line of `pipe`; a line redrawn with `\r` (download progress)
-/// keeps only its last state.
+/// Sends each line of `pipe`; a line redrawn with `\r` (download progress) keeps only its last state.
 fn forward_lines(pipe: impl std::io::Read, line: &dyn Fn(String)) {
     use std::io::BufRead;
     let mut reader = std::io::BufReader::new(pipe);
@@ -559,11 +517,7 @@ fn forward_lines(pipe: impl std::io::Read, line: &dyn Fn(String)) {
     }
 }
 
-/// Heroic refreshes DXVK, VKD3D, DXVK-NVAPI and winetricks a few seconds after
-/// start (`DXVK.getLatest()`, `Winetricks.download()` in `main.ts`), so the
-/// first launch that needs them finds them. Off with
-/// `HERONITE_DISABLE_IDLE_JOBS` (tests against real data) or
-/// `HERONITE_DISABLE_TOOLS_UPDATE` (only this).
+/// Heroic refreshes DXVK, VKD3D, DXVK-NVAPI and winetricks a few seconds after start (`DXVK.getLatest()`, `Winetricks.download()` in `main.ts`), so the first launch that needs them finds them.
 fn spawn_tools_update(paths: DataPaths) {
     use heronite_platform::{supported, Feature};
     if crate::env::flag("HERONITE_DISABLE_IDLE_JOBS") || crate::env::flag("HERONITE_DISABLE_TOOLS_UPDATE") {
@@ -577,8 +531,7 @@ fn spawn_tools_update(paths: DataPaths) {
     let spawned = std::thread::Builder::new().name("tools-update".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(2500));
         if wine {
-            // A new setup with a Proton already on this PC (Steam's
-            // compatibilitytools.d, Lutris) gets it as the default Wine.
+            // A new setup with a Proton already on this PC (Steam's compatibilitytools.d, Lutris) gets it as the default Wine.
             heronite_wine::default::ensure_default(&paths);
             // Wine Manager builds where Steam's games can pick them too.
             heronite_wine::steam_link::sync(&paths);
@@ -616,17 +569,10 @@ pub(crate) fn spawn_detached(c: &heronite_launch::Command) -> Result<(), String>
     start_detached(c).map_err(|e| tr!("Could not start {program}: {error}", program = c.program, error = e))
 }
 
-/// Windows' "The requested operation requires elevation": the program's
-/// manifest asks for administrator rights, which starting it as a process
-/// does not ask the user for (a double click does).
+/// Windows' "The requested operation requires elevation": the program's manifest asks for administrator rights, which starting it as a process does not ask the user for (a double click does).
 const ELEVATION_REQUIRED: i32 = 740;
 
-/// Starts one of a game's actions ([`spawn_detached`]). A program that asks
-/// for administrator rights (a settings tool) gets Windows' prompt, as a
-/// double click gives it; the prompt waits for the user, so on a thread of
-/// its own. Started that way it gets the arguments and folder, not the
-/// game's variables (the shell passes none). Never on Linux, where no
-/// program asks that way.
+/// Starts one of a game's actions ([`spawn_detached`]).
 fn start_action(c: &heronite_launch::Command) -> Result<(), String> {
     match start_detached(c) {
         Err(e) if e.raw_os_error() == Some(ELEVATION_REQUIRED) => {

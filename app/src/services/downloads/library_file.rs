@@ -1,5 +1,3 @@
-//! Reads of the Epic library file (`GameInfo` entries and the counts).
-
 use std::collections::HashMap;
 use std::sync::Arc;
 

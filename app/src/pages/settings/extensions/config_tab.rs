@@ -1,7 +1,3 @@
-//! Author-defined `Configuration` tab of [`ExtensionSettingsPanel`] (Settings
-//! Schema v2). Supports sub-tabs (`pages`), titled `sections`, all 17
-//! `FieldKind` variants, host-side validation, Save and Reset to defaults.
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_ext::manifest::FileAccess;
@@ -59,7 +55,6 @@ impl ExtensionSettingsPanel {
         let snapshot = self.service.read(cx).snapshot();
         let mut col = div().flex().flex_col().gap(px(12.));
 
-        // Sub-tabs when `settings.pages` is non-empty.
         if !schema.pages.is_empty() {
             let active_idx = self.config_page.as_deref().and_then(|id| schema.pages.iter().position(|p| p.id == id)).unwrap_or(0);
             let items: Vec<(usize, String)> = schema.pages.iter().enumerate().map(|(i, p)| (i, p.label.clone())).collect();
@@ -80,7 +75,6 @@ impl ExtensionSettingsPanel {
         let active_page = self.config_page.as_deref().or_else(|| schema.pages.first().map(|p| p.id.as_str()));
         col = self.render_page_fields(col, schema, active_page, &snapshot, cx);
 
-        // Pending button confirmation prompt (if any).
         if let Some((action, prompt)) = &self.pending_confirm_action {
             let action = action.clone();
             col = col.child(
@@ -123,7 +117,6 @@ impl ExtensionSettingsPanel {
             );
         }
 
-        // Save / Reset footer bar.
         let has_value_fields = schema.fields.iter().any(|f| f.kind.has_value());
         if has_value_fields {
             col = col.child(self.render_save_footer(cx));
@@ -145,7 +138,6 @@ impl ExtensionSettingsPanel {
             None => true,
         };
 
-        // Unsectioned fields first.
         let unsectioned: Vec<&SettingField> = schema
             .fields
             .iter()
@@ -634,7 +626,6 @@ impl ExtensionSettingsPanel {
         cx: &mut Context<Self>,
     ) -> Div {
         let current = self.values.get(&field.key).and_then(Value::as_str).unwrap_or("").to_owned();
-        // Granted only when the user clicks it, as a pick would be.
         let suggestion =
             suggested.filter(|_| current.is_empty() && !disabled).and_then(|f| Some((f, self.suggested_dirs.get(&f)?.clone())));
         let shown = self.display_handle_value(&current, cx);
