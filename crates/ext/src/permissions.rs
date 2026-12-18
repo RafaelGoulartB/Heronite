@@ -248,6 +248,17 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
                 ));
                 continue;
             }
+            // Low: only the achievements it imported itself, and the notice is
+            // Heronite's own, by the user's preferences and at a capped pace.
+            LibraryWriteScope::Unlocks => {
+                out.push(item(
+                    key,
+                    Low,
+                    "Unlocks achievements while you play, with Heronite's notice",
+                    "only achievements it imported; an unlock is never taken back",
+                ));
+                continue;
+            }
             // It changes the user's statistics, as a batch changes their
             // statuses: never Heronite's own sessions, and undone in one go.
             LibraryWriteScope::Playtime => {
@@ -388,9 +399,19 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
         ));
     }
     if let Some(b) = &p.background {
-        out.push(item("background", Low, format!("Runs in the background every {}", duration_text(b.every)), "paused while you play"));
+        if let Some(every) = b.every {
+            out.push(item("background", Low, format!("Runs in the background every {}", duration_text(every)), "paused while you play"));
+        }
         if b.while_playing {
             out.push(item("background.while_playing", Medium, "Also runs while you play", "may use the computer during games"));
+        }
+        if let Some(playing) = b.playing {
+            out.push(item(
+                "background.playing",
+                Medium,
+                format!("Runs every {} while you play", short_duration_text(playing)),
+                "may use the computer during games",
+            ));
         }
     }
     if p.ui.layout {
@@ -553,6 +574,15 @@ fn duration_text(d: std::time::Duration) -> String {
     }
 }
 
+/// A duration of seconds when it is not whole minutes (`30 seconds`, `90
+/// seconds`), else as [`duration_text`] says it.
+fn short_duration_text(d: std::time::Duration) -> String {
+    match d.as_secs() {
+        s if s % 60 != 0 => plural(s as usize, "second", "seconds"),
+        _ => duration_text(d),
+    }
+}
+
 /// How much `m` as a whole deserves attention: its most sensitive
 /// permission, raised to `High` when it reads the user's personal library
 /// data (activity, notes, install paths, hidden games) and can reach the
@@ -684,10 +714,18 @@ fn escalations(old: &Manifest, new: &Manifest) -> Vec<PermissionItem> {
     let (o, n) = (&old.permissions, &new.permissions);
     let mut out = Vec::new();
     if let (Some(a), Some(b)) = (&o.background, &n.background) {
-        if b.every < a.every {
-            let title =
-                format!("Runs in the background more often: every {} (was every {})", duration_text(b.every), duration_text(a.every));
-            out.push(item(format!("background.every:{}", b.every.as_secs()), Medium, title, "paused while you play"));
+        if let (Some(was), Some(now)) = (a.every, b.every) {
+            if now < was {
+                let title = format!("Runs in the background more often: every {} (was every {})", duration_text(now), duration_text(was));
+                out.push(item(format!("background.every:{}", now.as_secs()), Medium, title, "paused while you play"));
+            }
+        }
+        if let (Some(was), Some(now)) = (a.playing, b.playing) {
+            if now < was {
+                let title =
+                    format!("Runs more often while you play: every {} (was every {})", short_duration_text(now), short_duration_text(was));
+                out.push(item(format!("background.playing:{}", now.as_secs()), Medium, title, "may use the computer during games"));
+            }
         }
     }
     if !n.network.hosts.is_empty() && n.network.rate.interval() < o.network.rate.interval() {

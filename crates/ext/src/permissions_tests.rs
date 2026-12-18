@@ -480,3 +480,51 @@ fn other_extensions_are_one_low_line_each_and_one_more_waits_for_the_user() {
     .unwrap();
     assert!(line_of(&later, "extensions.read.stats").optional && !line_of(&later, "extensions.run.helper").optional);
 }
+
+const TRACKER: &str = "api = 1\nid = \"tracker\"\nname = \"Tracker\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
+                       [permissions.launch]\nobserve = true\n[permissions.background]\nplaying = \"30s\"\n\
+                       [permissions.library]\nread = [\"games\"]\nwrite = [\"achievements\"]\n";
+
+#[test]
+fn a_run_while_playing_is_a_line_as_sensitive_as_while_playing_and_waits_for_the_user() {
+    let m = parse(TRACKER).unwrap();
+    let line = line_of(&m, "background.playing");
+    assert_eq!((line.title.as_str(), line.level), ("Runs every 30 seconds while you play", RiskLevel::Medium));
+    assert_eq!(line.detail, "may use the computer during games");
+    assert_eq!(
+        line.level,
+        line_of(&parse(&ANIKI_HELPER.replace("while_playing = false", "while_playing = true")).unwrap(), "background.while_playing").level
+    );
+    assert!(summary(&m).iter().all(|i| i.key != "background"), "no scheduled run without every");
+    assert_eq!(
+        line_of(&edit(TRACKER, "playing = \"30s\"", "playing = \"2m\""), "background.playing").title,
+        "Runs every 2 minutes while you play"
+    );
+    assert_eq!(
+        line_of(&edit(TRACKER, "playing = \"30s\"", "playing = \"90s\""), "background.playing").title,
+        "Runs every 90 seconds while you play"
+    );
+
+    let later = edit(TRACKER, "playing = \"30s\"\n", "playing = \"30s\"\n[permissions.optional]\nlist = [\"background.playing\"]\n");
+    assert!(line_of(&later, "background.playing").optional);
+
+    let (keys, needs) = added(TRACKER, "playing = \"30s\"\n", "every = \"1h\"\n");
+    assert_eq!((keys.as_slice(), needs), (["background".to_owned()].as_slice(), true));
+    let (keys, needs) =
+        added(&TRACKER.replace("playing = \"30s\"\n", "every = \"1h\"\n"), "every = \"1h\"\n", "every = \"1h\"\nplaying = \"30s\"\n");
+    assert_eq!((keys.as_slice(), needs), (["background.playing".to_owned()].as_slice(), true), "an update that adds it waits");
+    let (keys, needs) = added(TRACKER, "playing = \"30s\"", "playing = \"10s\"");
+    assert_eq!((keys.as_slice(), needs), (["background.playing:10".to_owned()].as_slice(), true), "more often waits too");
+    assert_eq!(added(TRACKER, "playing = \"30s\"", "playing = \"1m\""), (Vec::new(), false));
+}
+
+#[test]
+fn unlocking_while_playing_is_a_low_line_that_waits_for_the_user() {
+    let unlocks = edit(TRACKER, "write = [\"achievements\"]", "write = [\"achievements\", \"unlocks\"]");
+    let line = line_of(&unlocks, "library.write.unlocks");
+    assert_eq!((line.title.as_str(), line.level), ("Unlocks achievements while you play, with Heronite's notice", RiskLevel::Low));
+    assert!(line.detail.contains("only achievements it imported"), "{}", line.detail);
+    let (keys, needs) = added(TRACKER, "write = [\"achievements\"]", "write = [\"achievements\", \"unlocks\"]");
+    assert_eq!((keys.as_slice(), needs), (["library.write.unlocks".to_owned()].as_slice(), true));
+    assert!(unlocks.permissions.keys().contains(&"library.write.unlocks".to_owned()), "it may be asked at run time");
+}

@@ -68,6 +68,59 @@ fn the_download_queue_is_watched_before_it_is_controlled() {
     assert!(!none.permissions.downloads.observe && !none.permissions.downloads.control, "both default to false");
 }
 
+const OBSERVE: &str = "[permissions.launch]\nobserve = true";
+
+#[test]
+fn a_run_while_playing_is_from_10_seconds_to_10_minutes_and_needs_launch_observe() {
+    let m = parse(&with(MINIMAL, &format!("{OBSERVE}\n[permissions.background]\nplaying = \"30s\""))).unwrap();
+    let bg = m.permissions.background.unwrap();
+    assert_eq!((bg.every, bg.while_playing, bg.playing), (None, false, Some(Duration::from_secs(30))), "every is not needed");
+    let keys = m.permissions.keys();
+    assert!(keys.contains(&"background.playing".to_owned()));
+    assert!(!keys.contains(&"background".to_owned()), "no scheduled run to approve");
+    for edge in ["10s", "10m"] {
+        assert!(parse(&with(MINIMAL, &format!("{OBSERVE}\n[permissions.background]\nplaying = \"{edge}\""))).is_ok(), "{edge}");
+    }
+    let both = parse(&with(MINIMAL, &format!("{OBSERVE}\n[permissions.background]\nevery = \"1h\"\nplaying = \"1m\"")))
+        .unwrap()
+        .permissions
+        .background
+        .unwrap();
+    assert_eq!((both.every, both.playing), (Some(Duration::from_secs(3600)), Some(Duration::from_secs(60))));
+
+    for (playing, why) in
+        [("9s", "from 10 seconds to 10 minutes"), ("10m1s", "from 10 seconds to 10 minutes"), ("often", "is not a duration")]
+    {
+        assert_refused(&with(MINIMAL, &format!("{OBSERVE}\n[permissions.background]\nplaying = \"{playing}\"")), why);
+    }
+    assert_refused(&with(MINIMAL, "[permissions.background]\nplaying = \"30s\""), "playing needs [permissions.launch] observe = true");
+    assert_refused(&with(MINIMAL, "[permissions.background]\nwhile_playing = true"), "permissions.background needs every");
+    assert_refused(
+        &with(MINIMAL, &format!("{OBSERVE}\n[permissions.background]\nplaying = \"30s\"\nwhile_playing = true")),
+        "it needs every too",
+    );
+    assert_refused(
+        &with(MINIMAL, &format!("{OBSERVE}\n[permissions.background]\nplaying = \"30s\"\n[permissions.optional]\nlist = [\"background\"]")),
+        "names no permission",
+    );
+    let optional = parse(&with(
+        MINIMAL,
+        &format!("{OBSERVE}\n[permissions.background]\nplaying = \"30s\"\n[permissions.optional]\nlist = [\"background.playing\"]"),
+    ))
+    .unwrap();
+    assert!(optional.permissions.covers_optional("background.playing"));
+}
+
+#[test]
+fn unlocks_are_only_for_achievements_the_extension_imports() {
+    let m = parse(&with(MINIMAL, "[permissions.library]\nwrite = [\"unlocks\", \"achievements\"]")).unwrap();
+    assert_eq!(m.permissions.library.write, [LibraryWriteScope::Achievements, LibraryWriteScope::Unlocks]);
+    assert!(m.permissions.keys().contains(&"library.write.unlocks".to_owned()));
+    assert_refused(&with(MINIMAL, "[permissions.library]\nwrite = [\"unlocks\"]"), "write = [\"unlocks\"] needs \"achievements\" too");
+    let import = parse(&with(MINIMAL, "[permissions.library]\nwrite = [\"achievements\"]")).unwrap();
+    assert!(!import.permissions.library.write.contains(&LibraryWriteScope::Unlocks), "an import alone gains nothing");
+}
+
 #[test]
 fn other_extensions_are_named_by_id_once_and_never_its_own() {
     let m = parse(&with(MINIMAL, "[permissions.extensions]\nread = [\"hltb-provider\", \" stats \"]\nrun = [\"hltb-provider\"]")).unwrap();

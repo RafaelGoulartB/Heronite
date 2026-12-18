@@ -103,6 +103,11 @@ const SYSTEM_NOTIFY_PER_SEC: f64 = 1.0 / 30.0;
 /// restart a download from its beginning, so the queue must not flap.
 const DOWNLOADS_CONTROL_MAX: usize = 6;
 const DOWNLOADS_CONTROL_WINDOW: Duration = Duration::from_secs(60);
+/// `games.updateAchievements` announces at most this many unlocks in
+/// [`UNLOCK_NOTICES_WINDOW`] for each extension; the others are recorded
+/// without a notice.
+pub const UNLOCK_NOTICES_MAX: usize = 10;
+const UNLOCK_NOTICES_WINDOW: Duration = Duration::from_secs(60);
 /// `ext.run` at most this many times in [`EXT_RUN_WINDOW`] for each calling
 /// extension.
 const EXT_RUN_MAX: usize = 30;
@@ -164,6 +169,8 @@ pub struct RuntimeBroker {
     /// When each extension last paused or resumed the downloads, within
     /// [`DOWNLOADS_CONTROL_WINDOW`].
     download_controls: Mutex<HashMap<String, VecDeque<Instant>>>,
+    /// When each extension's last announced unlocks were ([`Self::allow_unlock_notice`]).
+    unlock_notices: Mutex<HashMap<String, VecDeque<Instant>>>,
     asking: Mutex<()>,
     denied: Mutex<HashMap<(String, String), Instant>>,
     /// The extensions with a question (`ui.confirm`, ...) open now: one each.
@@ -200,6 +207,7 @@ impl RuntimeBroker {
             budgets: Mutex::new(HashMap::new()),
             buckets: Mutex::new(HashMap::new()),
             download_controls: Mutex::new(HashMap::new()),
+            unlock_notices: Mutex::new(HashMap::new()),
             asking: Mutex::new(()),
             denied: Mutex::new(HashMap::new()),
             questions: Mutex::new(BTreeSet::new()),
@@ -425,6 +433,14 @@ impl RuntimeBroker {
     fn allow_download_control(&self, ext_id: &str) -> bool {
         let mut map = self.download_controls.lock();
         take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), DOWNLOADS_CONTROL_MAX, DOWNLOADS_CONTROL_WINDOW)
+    }
+
+    /// One more announced unlock of `ext_id` now (`games.updateAchievements`),
+    /// unless it had [`UNLOCK_NOTICES_MAX`] of them in the last minute: past
+    /// that, its unlocks are recorded without a notice.
+    fn allow_unlock_notice(&self, ext_id: &str) -> bool {
+        let mut map = self.unlock_notices.lock();
+        take_from_window(map.entry(ext_id.to_owned()).or_default(), Instant::now(), UNLOCK_NOTICES_MAX, UNLOCK_NOTICES_WINDOW)
     }
 
     /// `data.read`: a value another extension publishes with `expose = true`,
@@ -987,6 +1003,14 @@ impl RuntimeBroker {
                     ctx.undo.push(undo).map_err(|e| e.to_string())?;
                 }
                 Ok(crate::achievement_import::answer(&counts, request.bulk))
+            }
+            "games.updateAchievements" | "library.updateAchievements" => {
+                self.need_write(ctx, call, LibraryWriteScope::Unlocks)?;
+                let request = crate::achievement_import::update_request_of(&args)?;
+                self.need_visible(ctx, &request.key)?;
+                let mut may_announce = || self.allow_unlock_notice(ext_id);
+                let counts = self.library.update_achievements(ext_id, &request.key, request.achievements, &mut may_announce)?;
+                Ok(json!({ "unlocked": counts.unlocked, "announced": counts.announced }))
             }
             "games.addSessions" | "library.addSessions" => {
                 let declared = ctx.manifest.permissions.library.write.contains(&LibraryWriteScope::Playtime);

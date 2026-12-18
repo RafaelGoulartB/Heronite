@@ -80,11 +80,11 @@ access" badge. Ask only for what you use.
 | --- | --- |
 | `[permissions.network]` | `hosts = ["api.example.org", "*.example.org"]`, `rate = "2/s"`, `cookies`, `local = { origins_from = ["serverUrl"], tls = "pin-first-use" }` |
 | `[permissions.files]` | `pick = [{ id, kind = "file"\|"folder", access = "read"\|"read-write"\|"read+trash", purpose, grant = "self"\|"parent" }]`, `export` |
-| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements","playtime","art","hidden","structure"]` (`"hidden"` only with `read = ["hidden"]`, and Sensitive access; `"structure"`: the categories, smart categories and statuses themselves), `create = ["sideload"]`, `store`, `remove` (`app.removeGame`) |
+| `[permissions.library]` | `read = ["games","playtime","activity","art","notes","paths","hidden","emulators"]`, `write = ["status","categories","metadata","favourite","rating","notes","achievements","unlocks","playtime","art","hidden","structure"]` (`"hidden"` only with `read = ["hidden"]`, and Sensitive access; `"unlocks"` only with `"achievements"`, see [A live source of achievements](#a-live-source-of-achievements); `"structure"`: the categories, smart categories and statuses themselves), `create = ["sideload"]`, `store`, `remove` (`app.removeGame`) |
 | `[permissions.launch]` | `observe`, `hook`, `veto`, `control` |
 | `[permissions.auth]` | `web_login = [{ id, start, done, session_for }]`, `secrets`, `oauth` |
 | `[permissions.images]` | `render`, `palette` |
-| `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing` |
+| `[permissions.background]` | `every = "1h"` (at least 15 minutes), `while_playing`; `playing = "30s"` (10 seconds to 10 minutes): runs only while a game runs, needs `[permissions.launch] observe`. At least one of `every` and `playing`; `while_playing` only with `every` |
 | `[permissions.ui]` | `layout`, `notifications`: `ui.notify` with `system: true` also shows a notification of the system's (see [Telling the user](#telling-the-user)) |
 | `[permissions.system]` | `hardware`: what the computer is (`system.hardware`) |
 | `[permissions.downloads]` | `observe`: the download queue (`downloads.list`, the `downloads.changed` event); `control`: `downloads.pause` and `downloads.resume`, only with `observe` (see [The download queue](#the-download-queue)) |
@@ -774,7 +774,7 @@ export async function onEvent({ name, payload }, ctx) {
 | `onEvent({ name, payload })` | every event in `[activation] on` (`event:game.started`, ...) |
 | `onBeforeLaunch({ game, key })` | `launch.hook` / `launch.veto`: answer `{ env }` or `{ cancel, reason }` |
 | `onSearch({ search, query })` | a search of its own in the command palette (`[[contributes.search]]`): answer `{ items }` |
-| `backgroundTick()` | `[permissions.background]`, on its schedule |
+| `backgroundTick(payload)` | `[permissions.background]`: on its `every` schedule with no payload (`null`), and with `playing`, while a game runs, `{ reason: "playing", playing: ["<game key>", ...] }` |
 
 Events: `startup`, `shutdown`, `library.loaded`, `games.changed`,
 `game.status_changed`, `game.installed`, `game.uninstalled`, `game.started`,
@@ -825,7 +825,7 @@ them either. Hiding or showing a game is a `games.changed` with `"hidden"` in
 (see [The library's structure](#the-librarys-structure)).
 
 Host calls (the permission each needs is in the table above):
-`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/addSessions/setArt/addLocal/findByPath/selected`,
+`games.get/query/statuses/categories/smartGroups/sessions/achievements/applyBatch/setAchievements/updateAchievements/addSessions/setArt/addLocal/findByPath/selected`,
 `games.createCategory/renameCategory/deleteCategory/createSmartGroup/deleteSmartGroup/createStatus`,
 `stats.period`, `http.get/post/request/local`, `files.pick/saveAs/list/stat/readText/readBytes/readJson/writeText/mkdir/findPrograms/space/moveDir/trash`,
 `storage.get/set/delete/list` and `storage.game.*`, `settings.get/all/getSecret`,
@@ -843,6 +843,7 @@ A few of them in more detail:
 | `games.addLocal` | `{ title, exePath, workDir?, args?, platform?, coverPath?, handleId }` | `{ key }`. `exePath` and `workDir` are relative to the handle and must exist inside it; `workDir` must be a folder |
 | `games.findByPath` | `{ handle, rel? }` (needs `read = ["games"]`) | the keys of the games whose executable or install folder is that path or inside it; hidden games only with `read = ["hidden"]` |
 | `games.setAchievements` (or `library.setAchievements`) | `{ key, achievements, label? }`, or `{ games: [{ key, achievements }], label? }` for up to 200 games (needs `write = ["achievements"]`, no user action) | `{ total, unlocked }`, or `{ games: [{ key, total, unlocked }] }`. See [Achievements a game has no source for](#achievements-a-game-has-no-source-for) |
+| `games.updateAchievements` (or `library.updateAchievements`) | `{ key, achievements: [{ id, unlocked?, unlockedAt?, progress? }] }`, up to 200 (needs `write = ["unlocks"]`, no user action) | `{ unlocked, announced }`. See [A live source of achievements](#a-live-source-of-achievements) |
 | `games.addSessions` (or `library.addSessions`) | `{ games: [{ key, sessions?, playtimeMins?, lastPlayed?, added? }], label? }` for up to 200 games (needs `write = ["playtime"]`, no user action) | `{ games: [{ key, added, skipped, playtimeMins }] }`. See [A game's play history](#a-games-play-history) |
 | `games.setArt` (or `library.setArt`) | `{ games: [{ key, cover?, coverSquare?, coverWide?, hero?, logo? }], label? }` for up to 100 games, each picture `{ handle, rel }` or `null` (needs `write = ["art"]`, no user action) | `{ games: [{ key, set, removed, skipped: [{ kind, why }] }] }`. See [A game's pictures](#a-games-pictures) |
 | `games.applyBatch` (or `library.applyBatch`) | `{ changes: [{ gameKey, status?, addCategories?, removeCategories?, favourite?, rating?, notes?, metadata?, hidden? }], label? }` (each part needs its `write` scope, no user action; `hidden` needs `read = ["hidden"]` too and is refused while the hidden games are locked) | the undo entry it made. What `metadata` may hold: [Details an extension may write](#details-an-extension-may-write) |
@@ -904,6 +905,12 @@ Heronite release after 2.2. An older release refuses the unknown scope in
 the manifest, so the extension does not install there: an extension that
 should also run on it ships a version without the scope (and without the
 import) until that release is out.
+
+`[permissions.background] playing`, `write = ["unlocks"]` and
+`games.updateAchievements` are new in the Heronite release after 2.2. An
+older release refuses the unknown key and the unknown scope in the
+manifest, so the extension does not install there: ship a version without
+them (the import only) until that release is out.
 
 `write = ["playtime"]` and `games.addSessions` are new in the Heronite
 release after 2.2, and so are the `metadata` fields `criticScore`,
@@ -1306,7 +1313,9 @@ extension replaces only its own.
 **No notifications.** An import is history: it raises no
 `achievement.unlocked`, no notification, no notice over a game and no
 event of its own, however many unlocks it holds. The unlocks show on the
-game's page and its Timeline days at their dates.
+game's page and its Timeline days at their dates. To unlock achievements as
+they happen, with a notice, see [A live source of
+achievements](#a-live-source-of-achievements).
 
 **What the user sees and how it goes away.** The game's Achievements
 section shows them with an "Imported · <extension>" chip and a "Remove…"
@@ -1337,6 +1346,129 @@ for (let i = 0; i < games.length; i += 200) {
   await new Promise((r) => setTimeout(r, 0));
 }
 ```
+
+### A live source of achievements
+
+An import is history. An extension can also follow a game while it is
+played, and unlock its achievements as they happen, with Heronite's own
+notice: for a tracker site that knows the game, or a tool that writes
+what the game unlocked.
+
+```toml
+[activation]
+on = ["event:game.started"]
+
+[permissions.network]
+hosts = ["tracker.example.org"]
+
+[permissions.launch]
+observe = true
+
+[permissions.background]
+playing = "30s"
+
+[permissions.library]
+read = ["games"]
+write = ["achievements", "unlocks"]
+```
+
+```js
+const TRACKER = "https://tracker.example.org/api";
+
+// The tracker's game for a Heronite game, or null.
+async function trackerGame(key, ctx) {
+  const game = await ctx.call("games.get", { key });
+  return game?.steamAppId ?? null;
+}
+
+// The whole set, imported once: it is what the unlocks change later.
+async function importSet(key, ctx) {
+  const id = await trackerGame(key, ctx);
+  if (!id) return;
+  const res = await ctx.call("http.get", { url: `${TRACKER}/games/${id}/achievements` });
+  const list = JSON.parse(res.body);
+  await ctx.call("games.setAchievements", {
+    key,
+    achievements: list.map((a) => ({ id: a.id, name: a.name, description: a.text, unlocked: a.done, unlockedAt: a.doneAt ?? undefined })),
+  });
+}
+
+export async function onEvent({ name, payload }, ctx) {
+  if (name === "game.started") await importSet(payload.key, ctx);
+}
+
+export async function backgroundTick(payload, ctx) {
+  if (payload?.reason !== "playing") return;
+  for (const key of payload.playing) {
+    const id = await trackerGame(key, ctx);
+    if (!id) continue;
+    const res = await ctx.call("http.get", { url: `${TRACKER}/games/${id}/unlocked?since=10m` });
+    const achievements = JSON.parse(res.body).map((a) => ({ id: a.id, unlocked: true, unlockedAt: a.doneAt }));
+    if (achievements.length === 0) continue;
+    try {
+      await ctx.call("games.updateAchievements", { key, achievements });   // { unlocked: 1, announced: 1 }
+    } catch (e) {
+      await ctx.call("log.warn", { message: String(e) });   // an id it did not import: import again next start
+    }
+  }
+}
+```
+
+**The tick while a game runs.** With `playing` in `[permissions.background]`,
+Heronite calls `backgroundTick({ reason: "playing", playing: [...] })` every
+`playing` (10 seconds to 10 minutes) while at least one game runs: the
+first one an interval after the first game started, none while no game
+runs. `playing` names the games running now that the extension may see
+(hidden games only with `read = ["hidden"]`, as `launch.running` gives
+them); while only games it may not see run, it is not called. A tick is
+skipped while the extension's last one still runs. The scheduled tick
+(`every`) goes on as before, with no payload, so tell the two apart by
+`reason`. `playing` needs `[permissions.launch] observe`, and `every` is
+not needed with it. The installer says "Runs every 30 seconds while you
+play", ranked as `while_playing` is; like that one it may be optional
+(`background.playing` in `[permissions.optional]`), and an update that
+adds it or makes it more often waits for the user.
+
+**Unlocking.** `games.updateAchievements` (needs `write = ["unlocks"]`,
+which needs `"achievements"`; no user action) changes the achievements of
+the set this extension imported for the game. Each entry names an `id` of
+that set, at most 200 of them:
+
+| Key | |
+| --- | --- |
+| `id` | required, an achievement this extension imported for the game |
+| `unlocked` | `true` unlocks it; `false` says it is still locked, and is refused for one that is unlocked ("… is unlocked already: an unlock is not taken back") |
+| `unlockedAt` | when it was unlocked (RFC 3339), only with `unlocked: true`; the default is now, and more than a day in the future is refused |
+| `progress` | `{ current, max }`, as in the import, in place of what it had |
+
+An entry needs `unlocked` or `progress`. Unlocking an achievement that is
+unlocked changes nothing. Anything malformed, an id the set does not have,
+a game whose imported set is another extension's or that has none, and a
+game the extension may not see fail the whole call and change nothing.
+The answer is `{ unlocked, announced }`: how many went from locked to
+unlocked, and how many of those were announced.
+
+**What the user sees.** An achievement this call unlocks is announced as
+Heronite announces an unlock it found itself, when the game runs now and
+the imported set is what the game shows (its own sources have none, so
+`games.achievements` answers the imported ones): the desktop notification
+and the notice over the game, each as the user chose in Settings →
+Achievements, and `achievement.unlocked` for the other extensions (never
+for this one). Otherwise it is recorded without any notice, as an import
+is. At most 10 unlocks a minute are announced for an extension; past that
+they are still recorded, without a notice. The game's Achievements section
+shows the change at once.
+
+**No undo entry.** A live unlock is not an entry of the extension's undo
+history: an entry each would push the imports out of its last five. The
+user removes the imported achievements with "Remove…" in the game's
+Achievements section, as always, and `games.setAchievements` replaces the
+set.
+
+**The cost.** While a game runs, the extension's process runs too: with
+ticks less than a minute apart it is never idle long enough to be stopped.
+Keep the tick light: one request a game, the work in small turns, and a
+`playing` no shorter than the tracker needs.
 
 ### A game's play history
 
@@ -2242,7 +2374,7 @@ network are not counted in it, only the work in between.
 | `onSearch` (a search in the command palette) | 500 ms | 5 s |
 | `onEvent` | 500 ms | 3 s |
 | `onBeforeLaunch` | 500 ms | 3 s (6 s for all extensions together) |
-| `backgroundTick` | 500 ms | 300 s |
+| `backgroundTick` (also the one while a game runs) | 500 ms | 300 s |
 | The handler of a `startJob` effect | 500 ms | 300 s |
 
 A `moveDir` effect is not a handler: it runs in Heronite, with no limit.

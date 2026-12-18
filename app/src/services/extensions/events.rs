@@ -130,9 +130,9 @@ pub fn selection_changed(key: &str) {
 }
 
 /// New achievements unlocked in the game `key` (`achievement.unlocked`): `(id, name)` each.
-pub fn achievements_unlocked(cx: &mut App, key: &str, unlocks: &[(String, String)]) {
+pub fn achievements_unlocked(cx: &mut App, key: &str, unlocks: &[(String, String)], by: Option<&str>) {
     let Some(service) = extensions_started(cx) else { return };
-    service.update(cx, |s, cx| s.achievements_unlocked(key, unlocks, cx));
+    service.update(cx, |s, cx| s.achievements_unlocked(key, unlocks, by, cx));
 }
 
 fn short(text: &str) -> String {
@@ -189,9 +189,10 @@ impl ExtensionsService {
     }
 
     /// New unlocks of the game `key`.
-    fn achievements_unlocked(&mut self, key: &str, unlocks: &[(String, String)], cx: &mut Context<Self>) {
+    fn achievements_unlocked(&mut self, key: &str, unlocks: &[(String, String)], by: Option<&str>, cx: &mut Context<Self>) {
         for (id, name) in unlocks.iter().take(MAX_UNLOCKS) {
-            let event = ExtEvent::AchievementUnlocked { key: key.to_owned(), achievement_id: short(id), name: short(name) };
+            let by = by.map(str::to_owned);
+            let event = ExtEvent::AchievementUnlocked { key: key.to_owned(), achievement_id: short(id), name: short(name), by };
             self.dispatch_event(event, cx);
         }
     }

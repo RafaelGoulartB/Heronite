@@ -469,6 +469,26 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   waits on one that waits on it. Each extension has one `ext.run` waiting
   at a time (one of its call workers at most), 30 a minute, and the wait
   is not counted against the caller's request.
+- **A live source of achievements** (`[permissions.background] playing`,
+  `games.updateAchievements`): the `Scheduler` keeps the running games' keys
+  (from `game.started` / `game.stopped`) and each `playing` extension's next
+  run, due one interval after the first game started and none once the last
+  one stopped. `ExtensionsService::tick_playing` asks
+  `ExtManager::tick_playing` once a second only while `playing_wanted()`
+  (a game runs and an extension has `playing`), else it waits for the
+  scheduler's wake, so it costs nothing without such an extension. Each due
+  extension gets `backgroundTick({ reason: "playing", playing })` on a
+  thread of its own, with the games it may see (none: no call), and one
+  whose last tick still runs skips the next. `games.updateAchievements`
+  (`achievements_write.rs`, `heronite_achievements::imported::update`)
+  changes the caller's imported set all or none, with no undo entry; an
+  unlock is news (`noticedAt`). When the game runs (`events::running_now`)
+  and the imported set is the one it shows (`GameAchievements::primary`),
+  each new unlock the broker's budget allows (10 a minute per extension)
+  goes in `ExtAppAction::AchievementsUnlocked` to
+  `AchievementsService::announce_extension_unlocks`, which takes the live
+  check's path (`announce`, `over_game`, `tell_extensions`), with the
+  extension as the `achievement.unlocked` event's `by`, so it is not told.
 - **heronite-epic:** `cmd` runs legendary. `manager` + `queue` are the
   download queue (`store/download-manager.json`), shared by every store: an
   element's `params.runner` picks the job (legendary, gogdl or nile, or
@@ -1373,7 +1393,9 @@ the menus and "Ask how to play" follow that order and names. A game listed in th
   as one more set, `Source::Extension`, in the same copy (its `externalId` the
   extension's id): last in every game's order (`target::order_of`), so a game's
   own source with achievements is shown in its place; never read by a refresh
-  or a live check, nothing sends it anywhere, and none of its unlocks is new.
+  or a live check, nothing sends it anywhere, and none of what an import brings
+  is new; only the extension's own unlocks while the game is played
+  (`imported::update`, `games.updateAchievements`) are.
   Every read-modify-write of a copy goes through `store::update`, one at a time,
   so a refresh, an import and the user's removal never undo each other.
 - **heronite-wine:** the Wine Manager (`manager`: download, install, remove

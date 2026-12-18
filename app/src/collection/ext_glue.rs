@@ -135,6 +135,7 @@ impl CollectionView {
             | ExtAppAction::PickPath { .. }
             | ExtAppAction::SaveAs { .. }
             | ExtAppAction::AchievementsChanged(_)
+            | ExtAppAction::AchievementsUnlocked { .. }
             | ExtAppAction::PauseDownloads { .. }
             | ExtAppAction::ResumeDownloads { .. } => {}
         }

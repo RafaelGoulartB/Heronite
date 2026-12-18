@@ -22,6 +22,10 @@ pub const MAX_MEMORY: u64 = 128 * MB;
 pub const MIN_MEMORY: u64 = 8 * MB;
 /// The least time between two background runs.
 pub const MIN_BACKGROUND_EVERY: Duration = Duration::from_secs(15 * 60);
+/// The least time between two runs while a game runs (`playing`).
+pub const MIN_BACKGROUND_PLAYING: Duration = Duration::from_secs(10);
+/// The most time between two runs while a game runs (`playing`).
+pub const MAX_BACKGROUND_PLAYING: Duration = Duration::from_secs(10 * 60);
 /// The fastest rate a manifest may ask for (requests a second).
 pub const MAX_RATE_PER_SECOND: f64 = 10.0;
 
@@ -364,6 +368,10 @@ pub enum LibraryWriteScope {
     /// Achievements for games (`games.setAchievements`), kept apart from the
     /// ones Heronite's own sources read and shown only where they have none.
     Achievements,
+    /// Unlocks and progress of the achievements the extension imported, while
+    /// a game is played (`games.updateAchievements`), announced as Heronite
+    /// announces its own; only with [`Self::Achievements`].
+    Unlocks,
     /// Games' play history (`games.addSessions`): past play sessions, the
     /// time played and when, kept apart from the sessions Heronite records.
     Playtime,
@@ -462,11 +470,17 @@ pub struct ImagesPermission {
     pub palette: bool,
 }
 
-/// `[permissions.background]`.
+/// `[permissions.background]`: `every`, `playing` or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackgroundPermission {
-    pub every: Duration,
+    /// The scheduled run, at least [`MIN_BACKGROUND_EVERY`] apart.
+    pub every: Option<Duration>,
+    /// The scheduled run goes on while a game runs.
     pub while_playing: bool,
+    /// A run while a game runs, this far apart (from
+    /// [`MIN_BACKGROUND_PLAYING`] to [`MAX_BACKGROUND_PLAYING`]); only with
+    /// `[permissions.launch] observe`, as it names the games that run.
+    pub playing: Option<Duration>,
 }
 
 /// `[permissions.ui]`.
@@ -584,8 +598,9 @@ impl Permissions {
             (self.auth.oauth, "auth.oauth"),
             (self.images.render, "images.render"),
             (self.images.palette, "images.palette"),
-            (self.background.is_some(), "background"),
+            (self.background.is_some_and(|b| b.every.is_some()), "background"),
             (self.background.is_some_and(|b| b.while_playing), "background.while_playing"),
+            (self.background.is_some_and(|b| b.playing.is_some()), "background.playing"),
             (self.ui.layout, "ui.layout"),
             (self.ui.notifications, "ui.notifications"),
             (self.system.hardware, "system.hardware"),
@@ -1243,9 +1258,12 @@ struct RawAuth {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawBackground {
-    every: String,
+    #[serde(default)]
+    every: Option<String>,
     #[serde(default)]
     while_playing: bool,
+    #[serde(default)]
+    playing: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1539,13 +1557,44 @@ fn permissions(ext_id: &str, raw: RawPermissions) -> Result<Permissions, ExtErro
 
     let background = match raw.background {
         Some(b) => {
-            let every = parse_duration(&b.every).ok_or_else(|| {
-                err(format!("permissions.background.every \"{}\" is not a duration such as \"30m\" or \"1h\"", shown(&b.every)))
-            })?;
-            if every < MIN_BACKGROUND_EVERY {
-                return Err(err(format!("permissions.background.every must be at least {} minutes", MIN_BACKGROUND_EVERY.as_secs() / 60)));
+            if b.every.is_none() && b.playing.is_none() {
+                return Err(err("permissions.background needs every (such as \"1h\"), playing (such as \"30s\") or both"));
             }
-            Some(BackgroundPermission { every, while_playing: b.while_playing })
+            let every = match &b.every {
+                Some(text) => {
+                    let every = parse_duration(text).ok_or_else(|| {
+                        err(format!("permissions.background.every \"{}\" is not a duration such as \"30m\" or \"1h\"", shown(text)))
+                    })?;
+                    if every < MIN_BACKGROUND_EVERY {
+                        return Err(err(format!(
+                            "permissions.background.every must be at least {} minutes",
+                            MIN_BACKGROUND_EVERY.as_secs() / 60
+                        )));
+                    }
+                    Some(every)
+                }
+                None if b.while_playing => {
+                    return Err(err("permissions.background.while_playing is for every: it needs every too (playing runs while you play)"))
+                }
+                None => None,
+            };
+            let playing = match &b.playing {
+                Some(text) => {
+                    let playing = parse_duration(text).ok_or_else(|| {
+                        err(format!("permissions.background.playing \"{}\" is not a duration such as \"30s\" or \"1m\"", shown(text)))
+                    })?;
+                    if !(MIN_BACKGROUND_PLAYING..=MAX_BACKGROUND_PLAYING).contains(&playing) {
+                        return Err(err(format!(
+                            "permissions.background.playing must be from {} seconds to {} minutes",
+                            MIN_BACKGROUND_PLAYING.as_secs(),
+                            MAX_BACKGROUND_PLAYING.as_secs() / 60
+                        )));
+                    }
+                    Some(playing)
+                }
+                None => None,
+            };
+            Some(BackgroundPermission { every, while_playing: b.while_playing, playing })
         }
         None => None,
     };
@@ -1569,6 +1618,16 @@ fn permissions(ext_id: &str, raw: RawPermissions) -> Result<Permissions, ExtErro
     }
     if permissions.downloads.control && !permissions.downloads.observe {
         return Err(err("permissions.downloads.control needs observe = true"));
+    }
+    // The run names the games that run, which only `launch.observe` tells.
+    if permissions.background.is_some_and(|b| b.playing.is_some()) && !permissions.launch.observe {
+        return Err(err("permissions.background.playing needs [permissions.launch] observe = true: it names the games that run"));
+    }
+    let writes = &permissions.library.write;
+    if writes.contains(&LibraryWriteScope::Unlocks) && !writes.contains(&LibraryWriteScope::Achievements) {
+        return Err(err(
+            "permissions.library write = [\"unlocks\"] needs \"achievements\" too: it unlocks only achievements the extension imported",
+        ));
     }
     let keys = permissions.keys();
     let mut optional = Vec::new();

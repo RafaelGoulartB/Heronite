@@ -12,10 +12,10 @@ use heronite_data::smart_groups::{Facts, SmartGroups};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_ext::hui::Tone;
 use heronite_ext::library_host::{
-    AchievementImport, AchievementRecord, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, CopyRequest, EmulatorInfo, GameQuery,
-    GameRecord, GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NewSmartGroup,
+    AchievementImport, AchievementRecord, AchievementUpdate, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, CopyRequest, EmulatorInfo,
+    GameQuery, GameRecord, GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, LibraryChange, LibraryHost, NamedItem, NewSmartGroup,
     NotificationRequest, PeriodStats, PermissionRequest, PickRequest, PlayHistory, Question, QuestionAnswer, SaveAsRequest, SessionRecord,
-    SideloadSpec, WebLoginRequest,
+    SideloadSpec, UnlockCount, WebLoginRequest,
 };
 use heronite_ext::store_sync::{StoreGameEntry, StoreSyncReport};
 use heronite_ext::{EventCause, UndoEntry};
@@ -525,6 +525,30 @@ impl LibraryHost for AppLibraryHost {
             log::debug!("extension {ext_id}: the achievements it imported show at the next start");
         }
         Ok((entry, counts))
+    }
+
+    fn update_achievements(
+        &self,
+        ext_id: &str,
+        key: &str,
+        updates: Vec<AchievementUpdate>,
+        may_announce: &mut dyn FnMut() -> bool,
+    ) -> Result<UnlockCount, String> {
+        let running = super::events::running_now().iter().any(|k| k == key);
+        let written = self.write_unlocks(ext_id, key, updates, running, may_announce)?;
+        // Written already: the call succeeded even if the app is closing.
+        if let Some(changed) = written.changed {
+            if self.send(ExtAppAction::AchievementsChanged(vec![changed])).is_err() {
+                log::debug!("extension {ext_id}: the achievements it unlocked show at the next start");
+            }
+        }
+        if let Some((title, unlocks)) = written.announce {
+            let action = ExtAppAction::AchievementsUnlocked { ext_id: ext_id.to_owned(), key: key.to_owned(), title, unlocks };
+            if self.send(action).is_err() {
+                log::debug!("extension {ext_id}: the app is closing, its unlocks are not announced");
+            }
+        }
+        Ok(written.count)
     }
 
     fn add_sessions(&self, ext_id: &str, label: &str, games: Vec<PlayHistory>) -> Result<(UndoEntry, Vec<HistoryCount>), String> {

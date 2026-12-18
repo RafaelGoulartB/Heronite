@@ -5,9 +5,9 @@ use serde_json::json;
 use super::*;
 use crate::fs_broker::DEFAULT_GESTURE_TTL;
 use crate::library_host::{
-    AchievementImport, AchievementRecord, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, EmulatorInfo, EmulatorProfileInfo, GameQuery,
-    GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, NamedItem, NoopLibraryHost, PeriodStats, PlayHistory, SessionRecord,
-    WebLoginRequest,
+    AchievementImport, AchievementRecord, AchievementUpdate, AppInfo, AppMode, ArtGift, ArtOutcome, ColorScheme, EmulatorInfo,
+    EmulatorProfileInfo, GameQuery, GridPolicyPatch, HardwareInfo, HistoryCount, ImportCount, NamedItem, NoopLibraryHost, PeriodStats,
+    PlayHistory, SessionRecord, UnlockCount, WebLoginRequest,
 };
 use crate::manifest::parse;
 use crate::net_broker::MemorySecretBackend;
@@ -45,6 +45,8 @@ struct Fake {
     /// What `games.setAchievements` handed the host, and the refusal it answers with when set.
     imports: Mutex<Vec<AchievementImport>>,
     import_refusal: Mutex<Option<String>>,
+    /// What `games.updateAchievements` handed the host (each update's game key and ids).
+    updates: Mutex<Vec<(String, Vec<String>)>>,
     /// What `games.addSessions` handed the host.
     histories: Mutex<Vec<PlayHistory>>,
     /// What `games.setArt` handed the host.
@@ -164,6 +166,22 @@ impl LibraryHost for Fake {
     }
     fn remove_owned_games(&self, e: &str, k: Vec<String>) -> Result<usize, String> {
         self.noop.remove_owned_games(e, k)
+    }
+    /// Every unlock is new and may be announced, as for a running game whose imported set it shows.
+    fn update_achievements(
+        &self,
+        _: &str,
+        key: &str,
+        updates: Vec<AchievementUpdate>,
+        may_announce: &mut dyn FnMut() -> bool,
+    ) -> Result<UnlockCount, String> {
+        if let Some(refusal) = self.import_refusal.lock().clone() {
+            return Err(refusal);
+        }
+        self.updates.lock().push((key.to_owned(), updates.iter().map(|u| u.id.clone()).collect()));
+        let unlocked = updates.iter().filter(|u| u.unlocked == Some(true)).count();
+        let announced = (0..unlocked).filter(|_| may_announce()).count();
+        Ok(UnlockCount { unlocked, announced })
     }
     fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
         if let Some(refusal) = self.import_refusal.lock().clone() {
@@ -1214,6 +1232,65 @@ fn set_achievements_passes_on_the_refusal_of_a_game_another_extension_imported()
     let e = r.call("games.setAchievements", json!({ "key": "alpha", "achievements": achievements(1) }), 0).unwrap_err();
     assert_eq!(e, "Alpha already has achievements imported by Other Importer");
     assert!(r.broker.context("gate-demo").unwrap().undo.list().is_empty(), "no undo entry for a refused call");
+}
+
+fn unlocker() -> Rig {
+    let r = rig("[permissions.library]\nread = [\"games\"]\nwrite = [\"achievements\", \"unlocks\"]\n");
+    r.host.games.lock().extend([
+        GameRecord { key: "alpha".into(), ..Default::default() },
+        GameRecord { key: "secret".into(), hidden: true, ..Default::default() },
+    ]);
+    r
+}
+
+fn unlocks(n: usize) -> Value {
+    json!({ "key": "alpha", "achievements": (0..n).map(|i| json!({ "id": format!("a{i}"), "unlocked": true })).collect::<Vec<_>>() })
+}
+
+#[test]
+fn update_achievements_needs_the_unlocks_scope_not_only_the_import() {
+    let r = importer();
+    let e = r.call("games.updateAchievements", unlocks(1), 1).unwrap_err();
+    assert_eq!(e, "library.write.unlocks permission is not granted");
+    assert!(r.host.updates.lock().is_empty());
+}
+
+#[test]
+fn update_achievements_needs_no_gesture_and_answers_what_was_unlocked_and_announced() {
+    let r = unlocker();
+    let call =
+        json!({ "key": "alpha", "achievements": [{ "id": "a", "unlocked": true }, { "id": "b", "progress": { "current": 1, "max": 2 } }] });
+    assert_eq!(r.call("games.updateAchievements", call, 0).unwrap(), json!({ "unlocked": 1, "announced": 1 }));
+    assert_eq!(r.call("library.updateAchievements", unlocks(2), 0).unwrap(), json!({ "unlocked": 2, "announced": 2 }));
+    assert_eq!(
+        *r.host.updates.lock(),
+        [("alpha".to_owned(), vec!["a".to_owned(), "b".to_owned()]), ("alpha".to_owned(), vec!["a0".to_owned(), "a1".to_owned()])]
+    );
+    assert!(r.broker.context("gate-demo").unwrap().undo.list().is_empty(), "no entry of the undo history");
+}
+
+#[test]
+fn update_achievements_announces_at_most_10_unlocks_a_minute_and_records_the_others() {
+    let r = unlocker();
+    assert_eq!(r.call("games.updateAchievements", unlocks(7), 0).unwrap(), json!({ "unlocked": 7, "announced": 7 }));
+    assert_eq!(r.call("games.updateAchievements", unlocks(7), 0).unwrap(), json!({ "unlocked": 7, "announced": 3 }));
+    assert_eq!(r.call("games.updateAchievements", unlocks(1), 0).unwrap(), json!({ "unlocked": 1, "announced": 0 }));
+    assert_eq!(r.host.updates.lock().len(), 3, "each call is still written");
+}
+
+#[test]
+fn update_achievements_refuses_a_hidden_game_and_a_malformed_call_and_passes_on_the_host_s_refusal() {
+    let r = unlocker();
+    let e =
+        r.call("games.updateAchievements", json!({ "key": "secret", "achievements": [{ "id": "a", "unlocked": true }] }), 0).unwrap_err();
+    assert_eq!(e, "no game secret in the library");
+    let e =
+        r.call("games.updateAchievements", json!({ "key": "alpha", "achievements": [{ "id": "a", "unlocked": "yes" }] }), 0).unwrap_err();
+    assert_eq!(e, "achievement \"a\": unlocked is true or false");
+    assert!(r.host.updates.lock().is_empty(), "nothing of a refused call is written");
+    *r.host.import_refusal.lock() = Some("achievement \"zz\" is not one this extension imported for \"Alpha\"".into());
+    let e = r.call("games.updateAchievements", unlocks(1), 0).unwrap_err();
+    assert!(e.contains("is not one this extension imported"), "{e}");
 }
 
 const HISTORIAN: &str = "[permissions.library]\nread = [\"games\"]\nwrite = [\"playtime\"]\n";

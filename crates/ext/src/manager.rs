@@ -81,14 +81,26 @@ pub struct SyncedValues {
     pub per_game: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
+/// What of `[permissions.background]` runs: each part declared and, when
+/// optional, approved (`background` for `every`, `background.playing` for
+/// `playing`, which also needs `launch.observe` as it names the games).
 fn background_allowed(m: &Manifest, grants: &GrantStore) -> Option<crate::manifest::BackgroundPermission> {
     let mut bg = m.permissions.background?;
     let approved = |key: &str| !m.permissions.covers_optional(key) || grants.is_optional_approved(key);
     if !approved("background") {
-        return None;
+        bg.every = None;
     }
-    bg.while_playing = bg.while_playing && approved("background.while_playing");
-    Some(bg)
+    bg.while_playing = bg.while_playing && bg.every.is_some() && approved("background.while_playing");
+    if !approved("background.playing") || !approved("launch.observe") {
+        bg.playing = None;
+    }
+    (bg.every.is_some() || bg.playing.is_some()).then_some(bg)
+}
+
+/// What `backgroundTick` is given while a game runs: `playing` the games
+/// running now that the extension may see.
+pub fn playing_tick_payload(playing: &[String]) -> Value {
+    serde_json::json!({ "reason": "playing", "playing": playing })
 }
 
 /// What the extensions with `launch.hook` / `launch.veto` answered before a
@@ -437,7 +449,8 @@ impl ExtManager {
         let manifest = self.manifests.read().get(ext_id).cloned().ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         let grants = self.grants(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         grants.approve_optional(&manifest, key)?;
-        if key.starts_with("background") {
+        // `playing` also needs `launch.observe`.
+        if key.starts_with("background") || key == "launch.observe" {
             self.schedule(ext_id);
         }
         Ok(())
@@ -447,7 +460,7 @@ impl ExtManager {
     pub fn revoke_grant(&self, ext_id: &str, grant_id: &str) -> Result<bool, ExtError> {
         let grants = self.grants(ext_id).ok_or_else(|| ExtError::NotInstalled(ext_id.to_owned()))?;
         let revoked = grants.revoke(grant_id)?;
-        if revoked && grant_id.starts_with("optional:background") {
+        if revoked && (grant_id.starts_with("optional:background") || grant_id == "optional:launch.observe") {
             self.schedule(ext_id);
         }
         Ok(revoked)
@@ -456,8 +469,8 @@ impl ExtManager {
     /// Queues an event on the coalescing [`EventBus`].
     pub fn emit_event(&self, event: ExtEvent) {
         match &event {
-            ExtEvent::GameStarted { .. } => self.scheduler.game_started(),
-            ExtEvent::GameStopped { .. } => self.scheduler.game_stopped(),
+            ExtEvent::GameStarted { key } => self.scheduler.game_started(key, Instant::now()),
+            ExtEvent::GameStopped { key, .. } => self.scheduler.game_stopped(key),
             _ => {}
         }
         self.event_bus.push(event);
@@ -520,8 +533,12 @@ impl ExtManager {
         let mut outcomes = Vec::new();
         for ext_id in due {
             // The user may have taken the permission back since it was scheduled.
-            let allowed =
-                self.manifests.read().get(&ext_id).zip(self.grants(&ext_id)).is_some_and(|(m, g)| background_allowed(m, &g).is_some());
+            let allowed = self
+                .manifests
+                .read()
+                .get(&ext_id)
+                .zip(self.grants(&ext_id))
+                .is_some_and(|(m, g)| background_allowed(m, &g).is_some_and(|b| b.every.is_some()));
             if !allowed {
                 self.schedule(&ext_id);
                 continue;
@@ -530,6 +547,59 @@ impl ExtManager {
             outcomes.push((ext_id, res));
         }
         outcomes
+    }
+
+    /// The extensions whose `backgroundTick` is due at `now` while a game
+    /// runs ([`Scheduler::due_playing_at`]), each with the games it is told
+    /// of: those running that it may see (hidden ones only with
+    /// `library.read.hidden`, as `launch.running` gives them). One that may
+    /// see none of them is not called this time.
+    pub fn due_playing(&self, now: Instant) -> Vec<(String, Vec<String>)> {
+        let due = self.scheduler.due_playing_at(now);
+        if due.is_empty() {
+            return Vec::new();
+        }
+        let running = self.scheduler.running_keys();
+        let mut out = Vec::new();
+        for ext_id in due {
+            let seen = self.manifests.read().get(&ext_id).cloned().zip(self.grants(&ext_id)).and_then(|(m, g)| {
+                // The user may have taken the permission back since it was scheduled.
+                background_allowed(&m, &g)?.playing?;
+                let reads_hidden = self.broker.reads_hidden(&m, &g);
+                let seen: Vec<String> = running.iter().filter(|k| reads_hidden || !self.broker.is_hidden(k)).cloned().collect();
+                (!seen.is_empty()).then_some(seen)
+            });
+            match seen {
+                Some(seen) => out.push((ext_id, seen)),
+                None => self.scheduler.playing_done(&ext_id),
+            }
+        }
+        out
+    }
+
+    /// Calls the `backgroundTick` of each extension due while a game runs
+    /// ([`Self::due_playing`]), each on a thread of its own so a slow one
+    /// holds no other back; gives the ones called. A tick has the limits of
+    /// a scheduled one, and the next is skipped while it runs.
+    pub fn tick_playing(&self, now: Instant) -> Vec<String> {
+        let mut started = Vec::new();
+        for (ext_id, playing) in self.due_playing(now) {
+            let (supervisor, scheduler, id) = (self.supervisor.clone(), self.scheduler.clone(), ext_id.clone());
+            let spawned = std::thread::Builder::new().name(format!("ext-{ext_id}-playing")).spawn(move || {
+                if let Err(e) = supervisor.invoke(&id, "backgroundTick", playing_tick_payload(&playing), InvokeOptions::job()) {
+                    log::info!("extension {id}: background run while playing: {e}");
+                }
+                scheduler.playing_done(&id);
+            });
+            match spawned {
+                Ok(_) => started.push(ext_id),
+                Err(e) => {
+                    log::warn!("extension {ext_id}: the run while playing could not start: {e}");
+                    self.scheduler.playing_done(&ext_id);
+                }
+            }
+        }
+        started
     }
 
     /// Asks every registered extension with `launch.hook` or `launch.veto`
@@ -932,5 +1002,49 @@ mod tests {
         assert!(told(&later, "shown").is_none(), "an optional observe not approved yet");
         manager.approve_optional("later", "downloads.observe").unwrap();
         assert!(told(&later, "shown").is_some());
+    }
+
+    #[test]
+    fn a_run_while_playing_names_only_the_running_games_the_extension_may_see() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ExtManager::with_secrets(
+            dir.path().join("root"),
+            SupervisorConfig::new(dir.path().join("no-host")),
+            Arc::new(OneHidden(NoopLibraryHost)),
+            Arc::new(crate::MemorySecretBackend::new()),
+        );
+        let tick = "[permissions.launch]\nobserve = true\n[permissions.background]\nplaying = \"30s\"\n";
+        listening(&manager, dir.path(), "plain", tick);
+        listening(&manager, dir.path(), "reader", &format!("{tick}[permissions.library]\nread = [\"games\", \"hidden\"]\n"));
+        listening(&manager, dir.path(), "later", &format!("{tick}[permissions.optional]\nlist = [\"background.playing\"]\n"));
+        let soon = || Instant::now() + Duration::from_secs(31);
+        assert!(manager.due_playing(soon()).is_empty(), "no game runs");
+
+        manager.emit_event(ExtEvent::GameStarted { key: "secret".into() });
+        assert_eq!(
+            manager.due_playing(soon()),
+            [("reader".to_owned(), vec!["secret".to_owned()])],
+            "a hidden game alone: only for who sees it"
+        );
+        manager.scheduler().playing_done("reader");
+
+        manager.emit_event(ExtEvent::GameStarted { key: "shown".into() });
+        let later = Instant::now() + Duration::from_secs(62);
+        let due = manager.due_playing(later);
+        assert_eq!(
+            due,
+            [("plain".to_owned(), vec!["shown".to_owned()]), ("reader".to_owned(), vec!["secret".to_owned(), "shown".to_owned()])]
+        );
+        assert_eq!(playing_tick_payload(&due[0].1), json!({ "reason": "playing", "playing": ["shown"] }));
+        for (id, _) in &due {
+            manager.scheduler().playing_done(id);
+        }
+        manager.approve_optional("later", "background.playing").unwrap();
+        let ids: Vec<String> = manager.due_playing(later + Duration::from_secs(31)).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["later", "plain", "reader"], "an optional run once the user allows it");
+
+        manager.emit_event(ExtEvent::GameStopped { key: "secret".into(), duration_secs: 1 });
+        manager.emit_event(ExtEvent::GameStopped { key: "shown".into(), duration_secs: 1 });
+        assert!(manager.due_playing(later + Duration::from_secs(3600)).is_empty(), "none after the last game stopped");
     }
 }

@@ -154,6 +154,32 @@ pub struct ImportCount {
     pub unlocked: usize,
 }
 
+/// A change to one achievement an extension imported for a game, while it is
+/// played (`games.updateAchievements`), checked by the broker.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AchievementUpdate {
+    pub id: String,
+    /// `Some(true)`: unlocked (at `unlocked_at`, else now); `Some(false)`:
+    /// still locked, refused for one that is unlocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocked: Option<bool>,
+    /// When it was unlocked, in UTC (RFC 3339); only with `unlocked: true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocked_at: Option<String>,
+    /// Its progress now, `(current, max)`, in place of what it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<(u32, u32)>,
+}
+
+/// What a `games.updateAchievements` call did: how many achievements went
+/// from locked to unlocked, and how many of those were announced.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnlockCount {
+    pub unlocked: usize,
+    pub announced: usize,
+}
+
 /// A past play session an extension brings for a game (`games.addSessions`),
 /// checked by the broker: it started in the past and lasted a sane time.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -646,6 +672,22 @@ pub trait LibraryHost: Send + Sync {
     fn set_achievements(&self, ext_id: &str, label: &str, games: Vec<AchievementImport>) -> Result<(UndoEntry, Vec<ImportCount>), String> {
         let _ = (ext_id, label, games);
         Err("set_achievements unavailable".into())
+    }
+    /// Changes achievements of the set `ext_id` imported for game `key`
+    /// (`updates` name only ids of it), refused whole when the set is another
+    /// extension's or there is none. An achievement it unlocks is announced
+    /// as Heronite's own while the game runs and the set is the one the game
+    /// shows, each only when `may_announce` allows one more; else it is
+    /// recorded without a notice.
+    fn update_achievements(
+        &self,
+        ext_id: &str,
+        key: &str,
+        updates: Vec<AchievementUpdate>,
+        may_announce: &mut dyn FnMut() -> bool,
+    ) -> Result<UnlockCount, String> {
+        let _ = (ext_id, key, updates, may_announce);
+        Err("update_achievements unavailable".into())
     }
     /// Adds to each game of `games` the play history `ext_id` brings for it,
     /// as one change the user can undo (`label` names it): its sessions go to

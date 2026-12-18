@@ -342,7 +342,7 @@ impl Achievements {
             None => Vec::new(),
         };
         self.announce(&title, &out.new_unlocks, &over_game, cx);
-        tell_extensions(key, &out.new_unlocks, cx);
+        tell_extensions(key, &out.new_unlocks, None, cx);
         cx.notify();
         self.run_waiting_refresh(key, cx);
         self.next_in_queue(cx);
@@ -533,7 +533,7 @@ impl Achievements {
             over_game = self::over_game(&game, in_session(&out.new_unlocks, l.since, &l.sources));
         }
         self.announce(&title, &out.new_unlocks, &over_game, cx);
-        tell_extensions(key, &out.new_unlocks, cx);
+        tell_extensions(key, &out.new_unlocks, None, cx);
         cx.notify();
         // Before the live check asked again: that one then waits for it.
         self.run_waiting_refresh(key, cx);
@@ -560,6 +560,18 @@ impl Achievements {
                 over_game.len()
             );
         }
+    }
+
+    /// Achievements extension `ext_id` unlocked in the set it imported for the running game `key` (`games.updateAchievements`), announced as the game's own live unlocks are: the desktop notification and the notice over the game, each as the user chose, and `achievement.unlocked` for the other extensions (never back to `ext_id`).
+    pub fn announce_extension_unlocks(&mut self, ext_id: &str, key: &str, title: &str, unlocks: Vec<Achievement>, cx: &mut Context<Self>) {
+        if !enabled() || unlocks.is_empty() {
+            return;
+        }
+        let unlocks: Vec<(Source, Achievement)> = unlocks.into_iter().map(|a| (Source::Extension, a)).collect();
+        let game = self.games.get(key).map(|e| e.game.clone()).unwrap_or_default();
+        let over_game = self::over_game(&game, unlocks.clone());
+        self.announce(title, &unlocks, &over_game, cx);
+        tell_extensions(key, &unlocks, Some(ext_id), cx);
     }
 
     /// Every launch event, from the hub: a game that runs is checked live, and one that ended is read again a little later.
@@ -875,13 +887,13 @@ pub fn notify_test(n: usize) {
     notify_unlocks(tr!("Heronite (test)"), &unlocks);
 }
 
-/// `achievement.unlocked` for the extensions: each new unlock of the game `key`.
-fn tell_extensions(key: &str, unlocks: &[(Source, Achievement)], cx: &mut App) {
+/// `achievement.unlocked` for the extensions: each new unlock of the game `key`; `by`, the extension that unlocked them, is not told.
+fn tell_extensions(key: &str, unlocks: &[(Source, Achievement)], by: Option<&str>, cx: &mut App) {
     if unlocks.is_empty() {
         return;
     }
     let told: Vec<(String, String)> = unlocks.iter().map(|(_, a)| (a.id.clone(), a.name.clone())).collect();
-    crate::services::extensions::achievements_unlocked(cx, key, &told);
+    crate::services::extensions::achievements_unlocked(cx, key, &told, by);
 }
 
 fn notify_unlocks(title: &str, unlocks: &[(Source, Achievement)]) {

@@ -6,14 +6,15 @@
 //!
 //! Such a set never changes, hides or merges into a set of the game's own
 //! sources: it is last in every game's order ([`crate::target::order_of`]),
-//! no refresh reads it, nothing sends it anywhere, and its unlocks are
-//! history (none is ever "new", so none is announced).
+//! no refresh reads it, nothing sends it anywhere, and what an import brings
+//! is history (none of it is "new", so none is announced). Only the
+//! extension's own unlocks while the game is played ([`update`]) are news.
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use heronite_data::paths::DataPaths;
 
-use crate::model::{Achievement, AchievementSet, GameAchievements, Source};
+use crate::model::{Achievement, AchievementSet, GameAchievements, Progress, Source};
 use crate::store;
 
 /// The extension that imported the game's achievements, when one did.
@@ -67,6 +68,83 @@ pub fn replace(
         Replaced::Done { before }
     })?;
     Ok(replaced)
+}
+
+/// One change to an achievement of an imported set, while the game is played
+/// (`games.updateAchievements`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Update {
+    pub id: String,
+    /// `Some(true)` unlocks it; `Some(false)` says it is still locked, which
+    /// is refused for one that is unlocked.
+    pub unlocked: Option<bool>,
+    /// When it was unlocked (else the time of the update).
+    pub unlocked_at: Option<DateTime<Utc>>,
+    /// Its progress now, in place of what it had.
+    pub progress: Option<Progress>,
+}
+
+/// What [`update`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Updated {
+    /// The changes are written: `unlocked` the achievements that went from
+    /// locked to unlocked, as they are now; `shown` whether the imported set
+    /// is the one the game shows (its own sources have none).
+    Done { unlocked: Vec<Achievement>, shown: bool },
+    /// Nothing changed: the game has no imported set.
+    NoSet,
+    /// Nothing changed: another extension imported the game's achievements.
+    Owned { by: String },
+    /// Nothing changed: the imported set has no achievement `id`.
+    Unknown { id: String },
+    /// Nothing changed: `id` is unlocked, and an unlock is not taken back.
+    Relock { id: String },
+}
+
+/// Applies `updates` to the set `ext_id` imported for the game, all or none:
+/// an id the set does not have, a set of another extension's (or none), or
+/// an unlocked achievement said to be locked changes nothing. An unlock
+/// without a time is dated `now`, and each new unlock is noticed `now` (news,
+/// not history); unlocking one that is unlocked changes nothing.
+pub fn update(
+    paths: &DataPaths,
+    runner: &str,
+    app_name: &str,
+    order: &[Source],
+    ext_id: &str,
+    updates: &[Update],
+    now: DateTime<Utc>,
+) -> Result<Updated> {
+    let (_, updated) = store::update(paths, runner, app_name, order, |game| {
+        let shown = game.primary(order).is_some_and(|s| s.source == Source::Extension);
+        let Some(set) = game.sets.iter_mut().find(|s| s.source == Source::Extension) else { return Updated::NoSet };
+        if set.external_id != ext_id {
+            return Updated::Owned { by: set.external_id.clone() };
+        }
+        let mut at = Vec::with_capacity(updates.len());
+        for u in updates {
+            let Some(i) = set.achievements.iter().position(|a| a.id == u.id) else { return Updated::Unknown { id: u.id.clone() } };
+            if u.unlocked == Some(false) && set.achievements[i].unlocked {
+                return Updated::Relock { id: u.id.clone() };
+            }
+            at.push(i);
+        }
+        let mut unlocked = Vec::new();
+        for (u, i) in updates.iter().zip(at) {
+            let a = &mut set.achievements[i];
+            if let Some(progress) = u.progress {
+                a.progress = Some(progress);
+            }
+            if u.unlocked == Some(true) && !a.unlocked {
+                a.unlocked = true;
+                a.unlocked_at = Some(u.unlocked_at.unwrap_or(now));
+                a.noticed_at = Some(now);
+                unlocked.push(a.clone());
+            }
+        }
+        Updated::Done { unlocked, shown }
+    })?;
+    Ok(updated)
 }
 
 /// Undoes an import of `ext_id`: the game gets `before` back (none: no
@@ -170,6 +248,53 @@ mod tests {
         assert_eq!(owner(&copy), Some("migrate"));
         assert_eq!(copy.set(Source::Extension).unwrap().total(), 2);
         assert_eq!(copy.set(Source::Extension).unwrap().achievements[0].noticed_at, None, "history, not news");
+    }
+
+    fn unlock(id: &str) -> Update {
+        Update { id: id.into(), unlocked: Some(true), ..Default::default() }
+    }
+
+    #[test]
+    fn an_update_unlocks_and_moves_progress_of_the_extension_s_own_set_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let order = order_of(&[]);
+        let now = Utc::now();
+        let up = |ext: &str, updates: &[Update]| update(&paths, "sideload", "g", &order, ext, updates, now).unwrap();
+        assert_eq!(up("tracker", &[unlock("a")]), Updated::NoSet);
+        replace(&paths, "sideload", "g", &order, "tracker", vec![a("a", false), a("b", true), a("c", false)]).unwrap();
+
+        assert_eq!(up("other", &[unlock("a")]), Updated::Owned { by: "tracker".into() });
+        assert_eq!(up("tracker", &[unlock("a"), unlock("nope")]), Updated::Unknown { id: "nope".into() });
+        let relock = Update { id: "b".into(), unlocked: Some(false), ..Default::default() };
+        assert_eq!(up("tracker", &[unlock("a"), relock]), Updated::Relock { id: "b".into() });
+        let set = store::read(&paths, "sideload", "g").set(Source::Extension).cloned().unwrap();
+        assert!(!set.achievements[0].unlocked, "a refused call changes nothing");
+
+        let at = Utc::now() - chrono::Duration::minutes(5);
+        let progress = Update { id: "c".into(), progress: Some(Progress { current: 80, max: 100 }), ..Default::default() };
+        let dated = Update { id: "a".into(), unlocked: Some(true), unlocked_at: Some(at), progress: None };
+        let Updated::Done { unlocked, shown } = up("tracker", &[dated, unlock("b"), progress]) else { panic!() };
+        assert!(shown, "no source of its own: the imported set is what the game shows");
+        assert_eq!(unlocked.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["a"], "b was unlocked already");
+        assert_eq!((unlocked[0].unlocked_at, unlocked[0].noticed_at), (Some(at), Some(now)), "news, dated as given");
+        let set = store::read(&paths, "sideload", "g").set(Source::Extension).cloned().unwrap();
+        assert_eq!(set.unlocked(), 2);
+        assert_eq!(set.achievements[2].progress, Some(Progress { current: 80, max: 100 }));
+        assert_eq!(up("tracker", &[unlock("a")]), Updated::Done { unlocked: Vec::new(), shown: true }, "unlocking twice changes nothing");
+        let Updated::Done { unlocked, .. } = up("tracker", &[unlock("c")]) else { panic!() };
+        assert_eq!(unlocked[0].unlocked_at, Some(now), "without a time: now");
+    }
+
+    #[test]
+    fn an_imported_set_behind_the_game_s_own_is_not_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let order = order_of(&[SourceTarget::Gog { product_id: "1".into() }]);
+        store::write(&paths, "gog", "1", &GameAchievements { sets: vec![gog(vec![a("g", false)])], ..Default::default() }, &order).unwrap();
+        replace(&paths, "gog", "1", &order, "tracker", vec![a("x", false)]).unwrap();
+        let done = update(&paths, "gog", "1", &order, "tracker", &[unlock("x")], Utc::now()).unwrap();
+        assert!(matches!(done, Updated::Done { ref unlocked, shown: false } if unlocked.len() == 1), "{done:?}");
     }
 
     #[test]

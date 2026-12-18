@@ -4,19 +4,24 @@
 //! as a HUI text is; anything malformed refuses the whole call, naming the
 //! achievement (`achievement "<id>": <why>`). Keys an entry has that are not
 //! described here are ignored, as `store.sync` ignores them.
+//!
+//! `games.updateAchievements`: unlocks and progress of the achievements it
+//! imported, while a game is played, checked by the same rules.
 
 use std::collections::HashSet;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
 
-use crate::library_host::{AchievementImport, ImportCount, ImportedAchievement};
+use crate::library_host::{AchievementImport, AchievementUpdate, ImportCount, ImportedAchievement};
 use crate::manifest::shown;
 
 /// The most achievements one game may be given.
 pub const MAX_ACHIEVEMENTS: usize = 2_000;
 /// The most games one call may name (`{ games: [...] }`).
 pub const MAX_GAMES: usize = 200;
+/// The most achievements one `games.updateAchievements` call may change.
+pub const MAX_UPDATES: usize = 200;
 const MAX_ID: usize = 128;
 const MAX_NAME: usize = 120;
 const MAX_DESCRIPTION: usize = 500;
@@ -143,6 +148,68 @@ fn achievement_of(i: usize, entry: &Value) -> Result<ImportedAchievement, String
     let grade = one_of(entry, "grade", &["platinum", "gold", "silver", "bronze"]).map_err(fail)?;
     let kind = one_of(entry, "kind", &["progression", "winCondition", "missable"]).map_err(fail)?;
     Ok(ImportedAchievement { id: id.clone(), name, description, unlocked, unlocked_at, hidden, progress, rarity, grade, kind })
+}
+
+/// What a `games.updateAchievements` call asks: the changes to the
+/// achievements imported for game `key`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpdateRequest {
+    pub key: String,
+    pub achievements: Vec<AchievementUpdate>,
+}
+
+/// Reads `{ key, achievements: [{ id, unlocked?, unlockedAt?, progress? }] }`.
+pub fn update_request_of(args: &Value) -> Result<UpdateRequest, String> {
+    let shape = "games.updateAchievements takes { key, achievements: [{ id, unlocked?, unlockedAt?, progress? }] }";
+    let args = args.as_object().ok_or(shape)?;
+    let key = match args.get("key") {
+        Some(Value::String(k)) if !k.trim().is_empty() => k.clone(),
+        _ => return Err(shape.into()),
+    };
+    let list = args.get("achievements").and_then(Value::as_array).ok_or(shape)?;
+    if list.len() > MAX_UPDATES {
+        return Err(format!("games.updateAchievements takes at most {MAX_UPDATES} achievements in one call"));
+    }
+    let mut ids = HashSet::new();
+    let mut achievements = Vec::with_capacity(list.len());
+    for (i, entry) in list.iter().enumerate() {
+        let a = update_of(i, entry)?;
+        if !ids.insert(a.id.clone()) {
+            return Err(format!("achievement \"{}\": the list has it twice", shown(&a.id)));
+        }
+        achievements.push(a);
+    }
+    Ok(UpdateRequest { key, achievements })
+}
+
+fn update_of(i: usize, entry: &Value) -> Result<AchievementUpdate, String> {
+    let entry = entry.as_object().ok_or_else(|| format!("achievement #{} is not an object", i + 1))?;
+    let id = match entry.get("id") {
+        Some(Value::String(id)) => id,
+        None | Some(Value::Null) => return Err(format!("achievement #{}: id is missing", i + 1)),
+        Some(_) => return Err(format!("achievement #{}: id is not a string", i + 1)),
+    };
+    let fail = |why: String| format!("achievement \"{}\": {why}", shown(id));
+    heronite_package::id::check_text("id", id, MAX_ID, false).map_err(fail)?;
+    let unlocked = match entry.get("unlocked") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(fail("unlocked is true or false".into())),
+    };
+    let unlocked_at = match entry.get("unlockedAt") {
+        None | Some(Value::Null) => None,
+        Some(_) if unlocked != Some(true) => return Err(fail("unlockedAt is given but it is not unlocked".into())),
+        Some(Value::String(at)) => Some(unlock_time(at).map_err(fail)?),
+        Some(_) => return Err(fail("unlockedAt is not a date and time such as 2024-03-02T20:15:00Z".into())),
+    };
+    let progress = match entry.get("progress") {
+        None | Some(Value::Null) => None,
+        Some(p) => Some(progress_of(p).map_err(fail)?),
+    };
+    if unlocked.is_none() && progress.is_none() {
+        return Err(fail("gives neither unlocked nor progress".into()));
+    }
+    Ok(AchievementUpdate { id: id.clone(), unlocked, unlocked_at, progress })
 }
 
 /// An unlock's time in UTC, as the library writes times; refused in the future.
@@ -351,6 +418,44 @@ mod tests {
         assert_eq!(r.label, DEFAULT_LABEL);
         assert!(request_of(&json!({ "key": "g", "games": [] })).is_err(), "one form or the other");
         assert!(request_of(&json!({ "key": "g", "achievements": [], "label": "a\u{202e}b" })).is_err());
+    }
+
+    fn update(entry: Value) -> Result<AchievementUpdate, String> {
+        Ok(update_request_of(&json!({ "key": "g", "achievements": [entry] }))?.achievements.remove(0))
+    }
+
+    #[test]
+    fn an_update_is_read_by_the_rules_of_the_import() {
+        let a = update(json!({ "id": "a", "unlocked": true, "unlockedAt": "2024-03-02T21:15:00+01:00", "name": "ignored" })).unwrap();
+        assert_eq!(
+            a,
+            AchievementUpdate { id: "a".into(), unlocked: Some(true), unlocked_at: Some("2024-03-02T20:15:00Z".into()), progress: None }
+        );
+        let p = update(json!({ "id": "b", "progress": { "current": 80, "max": 100 } })).unwrap();
+        assert_eq!((p.unlocked, p.progress), (None, Some((80, 100))));
+        assert_eq!(update(json!({ "id": "c", "unlocked": false })).unwrap().unlocked, Some(false));
+
+        assert_eq!(update(json!({ "unlocked": true })).unwrap_err(), "achievement #1: id is missing");
+        assert_eq!(update(json!({ "id": "a" })).unwrap_err(), "achievement \"a\": gives neither unlocked nor progress");
+        let e = update(json!({ "id": "a", "unlocked": false, "unlockedAt": "2024-03-02T20:15:00Z" })).unwrap_err();
+        assert_eq!(e, "achievement \"a\": unlockedAt is given but it is not unlocked");
+        assert!(update(json!({ "id": "a", "unlocked": true, "unlockedAt": "2999-01-01T00:00:00Z" }))
+            .unwrap_err()
+            .ends_with("in the future"));
+        assert!(update(json!({ "id": "a", "progress": { "current": 5, "max": 4 } })).unwrap_err().ends_with("more than progress.max"));
+        assert!(update(json!({ "id": "a\u{200b}", "unlocked": true })).unwrap_err().contains("invisible"));
+    }
+
+    #[test]
+    fn an_update_names_one_game_and_at_most_200_achievements_each_once() {
+        assert!(update_request_of(&json!({ "achievements": [] })).unwrap_err().contains("takes { key, achievements"));
+        assert!(update_request_of(&json!({ "key": "g" })).is_err());
+        let many: Vec<Value> = (0..=MAX_UPDATES).map(|i| json!({ "id": i.to_string(), "unlocked": true })).collect();
+        assert!(update_request_of(&json!({ "key": "g", "achievements": many })).unwrap_err().contains("at most 200 achievements"));
+        let twice =
+            json!({ "key": "g", "achievements": [{ "id": "a", "unlocked": true }, { "id": "a", "progress": { "current": 1, "max": 2 } }] });
+        assert_eq!(update_request_of(&twice).unwrap_err(), "achievement \"a\": the list has it twice");
+        assert!(update_request_of(&json!({ "key": "g", "achievements": [] })).unwrap().achievements.is_empty());
     }
 
     #[test]

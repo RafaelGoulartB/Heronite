@@ -75,6 +75,8 @@ pub const HERONITE_GENERAL_EXTENSIONS_LIST: &str = heronite_ext::lists::HERONITE
 const STARTUP_DELAY: Duration = Duration::from_secs(20);
 /// How often the background scheduler is asked what is due (its own floor is 15 minutes).
 const SCHEDULER_TICK: Duration = Duration::from_secs(60);
+/// How often the runs while a game runs are asked for, while one may be due (their own floor is 10 seconds).
+const PLAYING_TICK: Duration = Duration::from_secs(1);
 /// How often the published data's epoch is compared, to redraw what reads it.
 const EPOCH_POLL: Duration = Duration::from_millis(400);
 /// Activity reports are gathered this long before one redraw.
@@ -190,6 +192,13 @@ pub enum ExtAppAction {
     ReloadLibrary,
     /// An extension imported achievements for these games (`runner_appName`), or an undo took them back: the achievements service reads their copies again.
     AchievementsChanged(Vec<String>),
+    /// `ext_id` unlocked achievements it imported for the running game `key` (`games.updateAchievements`): announced as Heronite's own live unlocks are.
+    AchievementsUnlocked {
+        ext_id: String,
+        key: String,
+        title: String,
+        unlocks: Vec<heronite_achievements::Achievement>,
+    },
     /// The boot moment asked for ([`ExtensionsService::request_boot_moment`]) will show nothing: its extension did not load, or its surface answered no frame.
     BootMomentEnded,
     /// `ext_id` opens its HUI surface `surface` (`ui.openSurface`).
@@ -606,6 +615,7 @@ impl ExtensionsService {
         Self::pump_stats(stats_rx, cx);
         Self::poll_epoch(cx);
         Self::pump_selection(cx);
+        Self::tick_playing(&manager, cx);
         self.tick_scheduler(manager, cx);
     }
 
@@ -636,6 +646,10 @@ impl ExtensionsService {
             ExtAppAction::AchievementsChanged(keys) => {
                 crate::services::achievements::get(cx).update(cx, |s, cx| s.reload(&keys, cx));
             }
+            // Once this service is no longer being updated: the announcement tells the other extensions through it.
+            ExtAppAction::AchievementsUnlocked { ext_id, key, title, unlocks } => cx.defer(move |cx| {
+                crate::services::achievements::get(cx).update(cx, |s, cx| s.announce_extension_unlocks(&ext_id, &key, &title, unlocks, cx));
+            }),
             ExtAppAction::PickPath { req, reply, .. } => self.pick_path(req, reply, cx),
             ExtAppAction::PauseDownloads { ext_id } => self.pause_downloads(&ext_id, cx),
             ExtAppAction::ResumeDownloads { ext_id } => self.resume_downloads(&ext_id, cx),
@@ -746,6 +760,33 @@ impl ExtensionsService {
                 }
             })
             .await;
+        })
+        .detach();
+    }
+
+    /// The runs while a game runs (`[permissions.background] playing`): asked for each [`PLAYING_TICK`] only while a game runs and an extension has one; otherwise it waits for the scheduler's wake (a game started, or such an extension came).
+    fn tick_playing(manager: &Arc<ExtManager>, cx: &mut Context<Self>) {
+        let (wake, mut woken) = unbounded::<()>();
+        manager.scheduler().set_playing_wake(move || {
+            let _ = wake.unbounded_send(());
+        });
+        let weak = Arc::downgrade(manager);
+        cx.spawn(async move |this, cx| loop {
+            let wanted = weak.upgrade().is_some_and(|m| m.scheduler().playing_wanted());
+            if !wanted {
+                // None can be due: wait for the wake (gone with the manager).
+                if woken.next().await.is_none() {
+                    break;
+                }
+                continue;
+            }
+            while woken.try_recv().is_ok() {}
+            cx.background_executor().timer(PLAYING_TICK).await;
+            if this.update(cx, |_, _| ()).is_err() {
+                break;
+            }
+            let Some(manager) = weak.upgrade() else { break };
+            cx.background_spawn(async move { manager.tick_playing(std::time::Instant::now()) }).await;
         })
         .detach();
     }
