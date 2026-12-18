@@ -1,10 +1,10 @@
 # Fedora COPR
 
 `heronite.spec` builds Heronite for the COPR
-[`rafaelgoulartb/heronite`](https://copr.fedorainfracloud.org/coprs/rafaelgoulartb/heronite/):
+[`rafaelgoulart/heronite`](https://copr.fedorainfracloud.org/coprs/rafaelgoulart/heronite/):
 
 ```bash
-sudo dnf copr enable rafaelgoulartb/heronite
+sudo dnf copr enable rafaelgoulart/heronite
 sudo dnf install heronite
 ```
 
@@ -26,7 +26,8 @@ nor installs by itself.
   build flags are off: its `RUSTFLAGS` would replace `.cargo/config.toml`'s
   (clang and lld) and add full debug info to the fat-LTO build. Fedora's own
   `rust` is enough (the newest dependency needs 1.92).
-- **Packages:** `heronite`, and `heronite-epic-login` for the Epic Games login
+- **Packages:** `heronite` (containing `heronite-rs` and the sandboxed extension
+  host `heronite-ext-host`), and `heronite-epic-login` for the store login
   window, so WebKitGTK stays optional (`heronite` recommends it; without it
   the app offers the browser login).
 

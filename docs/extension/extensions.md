@@ -389,5 +389,5 @@ heronite-rs ext list /tmp/my-list my-extension other-extension
 store. A package can also be installed directly with "Install from file…".
 To reach every user, its package goes in Heronite's own list,
 [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons), by a
-pull request (once that list carries extensions): the list pins each
-package by its SHA-256, so what was reviewed is what installs.
+pull request: the list pins each package by its SHA-256, so what was reviewed
+is what installs.

@@ -5,7 +5,7 @@ contact_links:
     about: Ask how to do something or get help with a setup.
   - name: Ideas and discussion
     url: https://github.com/RafaelGoulartB/Heronite/discussions/categories/ideas
-    about: Talk about ideas before opening a feature request.
+    about: Discuss ideas (or whether something fits best as an add-on) before opening a feature request.
   - name: Report a security vulnerability
     url: https://github.com/RafaelGoulartB/Heronite/security/advisories/new
     about: Report it privately; please do not open a public issue.

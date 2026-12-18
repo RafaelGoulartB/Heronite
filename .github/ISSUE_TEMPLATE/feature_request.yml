@@ -2,6 +2,10 @@ name: Feature request
 description: Suggest an idea or an improvement.
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Could this be an add-on?** Heronite stays fast and lean by keeping optional integrations, metadata sources, themes, and extra features as community add-ons. See [Build an add-on first](https://github.com/RafaelGoulartB/Heronite/blob/main/CONTRIBUTING.md#build-an-add-on-first) before requesting a core feature.
   - type: textarea
     id: problem
     attributes:

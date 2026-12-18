@@ -1,72 +1,52 @@
 # Code style (Rust)
 
-How the code is organised and commented. `docs/UI-CONVENTIONS.md` covers the
-look of the UI; `docs/ARCHITECTURE.md` the map of crates and modules.
+Rules for structuring, commenting, and linting Rust code in Heronite. See [ARCHITECTURE.md](ARCHITECTURE.md) for the crate map and [UI-CONVENTIONS.md](UI-CONVENTIONS.md) for UI guidelines.
 
 ## Modules and file size
-- Aim for files of up to ~500 lines of non-test code. Above ~600, split along
-  a natural seam. A cohesive file (one parser, one table) may stay larger;
-  never split only to hit a number.
-- Split by responsibility: state and data, rendering, actions and event
-  handling, background work, debug hooks.
-- A big GPUI view `Foo` becomes a directory: `foo/mod.rs` holds the struct,
-  `new` and `impl Render`. Siblings add more `impl Foo` blocks, for example
-  `foo/actions.rs` or `foo/render_list.rs`. The siblings are child modules,
-  so they already see the private fields of `foo/mod.rs`; the fields need no
-  extra visibility.
-- A `render` longer than ~120 lines becomes `render_*` helpers, one per part
-  of the screen.
-- Use the narrowest visibility that works: `pub(super)`, then `pub(crate)`.
-  Inside the `app` crate, `pub` means "used by another top-level module".
-- When code moves, keep the old paths that other modules use working with a
-  `pub use` in the parent. Do not touch the callers.
-- Tests stay next to the code they test. When a function moves, its tests move
-  with it.
+
+- Aim for up to ~500 lines of non-test code per file. Past ~600 lines, split along a natural seam. Keep a cohesive file (one parser, one lookup table) intact: never split just to hit a line count.
+- Split by responsibility: state/data, rendering, actions/events, background work, debug hooks.
+- Turn a large GPUI view `Foo` into a directory: `foo/mod.rs` holds the struct, `new`, and `impl Render`; sibling modules (`actions.rs`, `render_list.rs`, etc.) add `impl Foo` blocks. Siblings are child modules, so they already see private fields without widening visibility.
+- Split `render` methods longer than ~120 lines into `render_*` helpers, one per visual area.
+- Use the narrowest visibility that works: private, `pub(super)`, then `pub(crate)`. Inside `app`, `pub` means "used by another top-level module".
+- When moving code, keep callers unchanged by re-exporting from the parent (`pub use`).
+- Keep unit tests next to the code they test; move them when a function moves.
 
 ## Comments
-Comments explain what the code cannot say by itself. Keep:
-- **Why:** reasons, constraints, trade-offs, and what breaks if this changes.
-- **Origin in Heroic/Heronite:** file formats, key names, and behaviour we
-  copy on purpose. Name the Heroic function when it helps
-  (`Heroic's getDefaultWinePrefix`). The data is this app's own: never write
-  comments (or code) that assume Heroic shares or reads it.
-- **Invariants and safety:** `// SAFETY:`, lock and borrow rules, threads, and
-  "no I/O in render".
-- **Units, ranges and special values** of fields and parameters when the type
-  does not show them (`0..=100`, `None` = unknown).
-- **`///` docs** on items used outside their module, when the name and the
-  signature do not say everything.
 
-Remove:
-- Comments that repeat the code: `// Save the file` above `save()`, or
-  `/// The id.` on `id`.
-- Section labels that the next line already makes clear (`// History.`,
-  `// Buttons`).
-- Change history: "was X", "moved from Y", "the old dialog is gone",
-  "legacy name". Git keeps the history.
-- References to design mockups, briefs or other files that are not in the
-  repository (`o1-1.jpg`, "OPTION 1"). `docs/UI-CONVENTIONS.md` describes the
-  design.
+Comments explain what the code cannot express on its own.
+
+**Keep:**
+- **Why:** constraints, trade-offs, and what breaks if something changes.
+- **Format compatibility:** file layouts, key names, or behaviour inherited from Heroic/Electron formats (note that Heronite keeps its own data folder and never writes to Heroic's files).
+- **Invariants and safety:** `// SAFETY:`, locking/borrowing rules, thread boundaries, and "no I/O in render".
+- **Units, ranges, and sentinels** when the type does not make them obvious (`0..=100`, `None` = unknown).
+- **`///` doc comments** on items used outside their module when the name and signature are not self-explanatory.
+
+**Avoid:**
+- Comments that restate the code (`// Save the file` above `save()`, `/// The id.` on `id`).
+- Redundant section headers (`// Buttons`, `// History`): use `// ------` rulers only in long files that cannot be split.
+- Change history ("was X", "moved from Y", "legacy name"). Git holds history.
+- References to external mockups or briefs not in the repository.
 - Commented-out code.
 
-Long `// ------` section rulers are for long files that cannot be split. In
-any other file, the module is the section.
+Write comments in concise, present-tense English. One line is usually enough.
 
-Write in English, in the present tense, and keep it short. One line is
-usually enough.
+## Cross-platform (Linux and Windows)
+
+- Keep OS-specific code behind `heronite-platform` (`Feature::*`, platform modules) or explicit `cfg` gates.
+- Code shared by both platforms is checked by both Linux and Windows CI jobs; both must build and pass tests cleanly.
 
 ## Environment switches
-Read `HERONITE_*` variables in the app only through `crate::env::{flag, value,
-parse}`. Describe each one once, where it is read. A switch is "on" when it is
-set to anything other than `""` or `"0"`.
+
+Read `HERONITE_*` variables inside `app` only through `crate::env::{flag, value, parse}`. Document each variable once, where it is read. A flag is considered on when set to anything other than `""` or `"0"`.
 
 ## Behaviour-preserving refactors
-A refactor commit changes no behaviour. User-visible strings, files written,
-JSON keys and formats, and the order of side effects all stay the same. Keep
-it separate from feature commits.
+
+A refactor commit must not change behaviour: user-visible strings, written files, JSON keys/formats, and side-effect ordering stay identical. Keep refactors separate from feature or bug-fix commits.
 
 ## Lints
-Run `cargo clippy --workspace --all-targets`. It must report zero warnings.
-The workspace allows `type_complexity` and `too_many_arguments` (GPUI
-callbacks and builder-style render helpers); do not add `#[allow]` for other
-lints without a comment saying why.
+
+Run `cargo clippy --workspace --all-targets -- -D warnings`. It must report zero warnings.
+
+The workspace allows `type_complexity` and `too_many_arguments` (for GPUI callbacks and render helpers). Do not add `#[allow(...)]` for other lints without a comment explaining why.
