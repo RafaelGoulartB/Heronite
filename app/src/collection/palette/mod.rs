@@ -130,8 +130,7 @@ impl CollectionView {
         entries.extend(searches.iter().map(ext_search::entry));
         let entries = Rc::new(entries);
         let recent = Rc::new(self.ui.palette_recent.clone());
-        let setup =
-            Setup { entries, recent, art: self.art.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp, searches };
+        let setup = Setup { entries, recent, art: self.art.clone(), data_paths: self.data_paths.clone(), mode: Mode::InApp, searches };
         let view = cx.new(|cx| PaletteView::new(setup, query, window, cx));
         self.palette.sub = Some(cx.subscribe_in(&view, window, Self::on_palette_event));
         self.palette.view = Some(view.clone());
