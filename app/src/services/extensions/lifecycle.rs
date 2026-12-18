@@ -6,7 +6,7 @@ use heronite_data::library::Library;
 use heronite_ext::supervisor::InvokeOptions;
 use heronite_ext::{ExtEvent, ExtManager, Manifest};
 
-use super::{launch, ExtAppAction, ExtensionsEvent, ExtensionsService};
+use super::{data, launch, ExtAppAction, ExtensionsEvent, ExtensionsService};
 
 /// The lists are read this long after the service starts (the first frames and the library come first).
 const LISTS_FIRST_DELAY: Duration = Duration::from_secs(45);
@@ -52,7 +52,9 @@ impl ExtensionsService {
     pub(super) fn installed_changed(&mut self, cx: &mut Context<Self>) {
         launch::set_state(self.manager.clone(), &self.installed);
         super::store_download::set_manager(self.manager.clone());
-        if self.manager.is_some() {
+        // Its thread reads the whole overlay file: only once a store extension runs.
+        let stores = self.manager.as_ref().is_some_and(|m| any_store(data::registered_ids(m).iter().filter_map(|id| m.manifest(id))));
+        if stores {
             super::store_covers::started(&self.host);
         }
         let labels = store_labels(self.installed.iter().filter_map(|e| e.manifest.as_deref()));
@@ -79,6 +81,11 @@ pub(super) fn deliver_queued(manager: &ExtManager, deliver: &std::sync::Mutex<()
             log::info!("extension {id}: event: {e}");
         }
     }
+}
+
+/// Whether one of `manifests` is a store extension's (`[library]`).
+fn any_store(mut manifests: impl Iterator<Item = Manifest>) -> bool {
+    manifests.any(|m| m.library.is_some())
 }
 
 /// `(store, name)` of the store extensions among `manifests` (`[library]`).
@@ -114,13 +121,22 @@ fn missed(library_seen: bool, startup_sent: bool) -> Vec<ExtEvent> {
 mod tests {
     use heronite_ext::{ExtEvent, Manifest};
 
-    use super::missed;
+    use super::{any_store, missed};
 
     fn manifest(extra: &str) -> Manifest {
         heronite_ext::manifest::parse(&format!(
             "api = 1\nid = \"shop\"\nname = \"Shop\"\nversion = \"1.0.0\"\nauthor = \"Tests\"\nmain = \"main.js\"\n{extra}"
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn the_store_covers_wait_for_a_store_extension() {
+        let tool = manifest("");
+        let store = manifest("\n[permissions.library]\nstore = true\n\n[library]\nstore = \"shop\"\nname = \"Shop\"\n");
+        assert!(!any_store(std::iter::empty()));
+        assert!(!any_store([tool.clone()].into_iter()));
+        assert!(any_store([tool, store].into_iter()));
     }
 
     #[test]

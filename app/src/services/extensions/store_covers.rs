@@ -2,7 +2,7 @@
 //! only notes them in the games' overlay entries ([`EXT_COVER_KEY`]); one thread fetches the
 //! missing ones afterwards, one at a time, through the extension's brokers
 //! ([`heronite_ext::store_download::fetch_cover`]), into `<its data folder>/covers/`. It runs after
-//! each sync and once the extensions are ready at start. A cover that fails is logged once and
+//! each sync and once a store extension runs (at start, or when one is turned on). A cover that fails is logged once and
 //! noted as `failed` in its record, which the next sync clears: it is tried again then, never in a
 //! loop (and meanwhile the automatic cover search may give the game one).
 
@@ -31,7 +31,7 @@ const SETTLE: Duration = Duration::from_secs(2);
 const RATE_WAITS: u32 = 30;
 
 enum Kick {
-    /// The extensions are ready: every store's missing covers.
+    /// A store extension runs: every store's missing covers.
     Start,
     /// The store extension synced: its missing covers (the sync cleared their failures).
     Synced(String),
@@ -39,7 +39,7 @@ enum Kick {
 
 static WORKER: OnceLock<Mutex<Sender<Kick>>> = OnceLock::new();
 
-/// The extensions are ready (the first time only: a later call does nothing).
+/// A store extension runs (the first time only: a later call does nothing).
 pub(super) fn started(host: &AppLibraryHost) {
     static ONCE: OnceLock<()> = OnceLock::new();
     if ONCE.set(()).is_ok() {
