@@ -103,7 +103,6 @@
   "{n} sessions since {since}": "{n} sessions depuis {since}",
   "Show {n} more": "Afficher {n} de plus",
   "Timeline": "Chronologie",
-  "time format|%-I:%M %p": "%H:%M",
   "{n} screenshot": "{n} capture d’écran",
   "{n} screenshots": "{n} captures d’écran",
   "Longest day": "Journée la plus longue",

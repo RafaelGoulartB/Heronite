@@ -103,7 +103,6 @@
   "{n} sessions since {since}": "自 {since} 起 {n} 次会话",
   "Show {n} more": "再显示 {n} 个",
   "Timeline": "时间线",
-  "time format|%-I:%M %p": "%H:%M",
   "{n} screenshot": "{n} 张截图",
   "{n} screenshots": "{n} 张截图",
   "Longest day": "最长的一天",

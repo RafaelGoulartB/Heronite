@@ -1149,7 +1149,7 @@ impl StatsPage {
         };
         let mut cards: Vec<Div> = Vec::new();
         if let Some(l) = st.longest {
-            let at = l.start.format("%H:%M").to_string();
+            let at = l.start.format(heronite_i18n::time_pattern()).to_string();
             cards.push(self.record_card(
                 Some(l.game),
                 false,

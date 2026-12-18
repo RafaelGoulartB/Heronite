@@ -186,7 +186,7 @@ impl Section {
     /// Extra words the command palette matches.
     pub fn keywords(self) -> &'static str {
         match self {
-            Section::General => "general folders tray shortcuts wine proton language theme geral pastas bandeja atalhos idioma tema",
+            Section::General => "general folders tray shortcuts wine proton language theme time clock geral pastas bandeja atalhos idioma tema hora relogio",
             Section::Appearance => "appearance background blur dim darkening saturation cover aspect grey uninstalled artwork glass opacity transparent transparency solid interface panels menus dialogs colour tint collection accent contrast zoom scale scaling size bigger smaller larger dpi hidpi 4k tv accessibility font density corners badges categories category tags ribbon strip bookmarks hover screenshot slideshow picture animations motion layout sections profile theme light dark mode system import export aparencia plano de fundo desfoque escurecer saturacao capa cinza nao instalados arte vidro opacidade transparente transparencia solido paineis cor colecao destaque contraste zoom escala tamanho maior menor ampliar aumentar diminuir acessibilidade fonte densidade cantos selos categorias categoria etiquetas fita faixa marcadores estrela animacoes movimento secoes perfil tema claro escuro modo sistema importar exportar imagem",
             Section::QuickLauncher => "quick launcher launch run play search spotlight palette command global shortcut hotkey key anywhere tray lancador rapido iniciar jogar buscar paleta comando atalho global tecla",
             Section::Extensions => "extensions addons add-ons plugins scripts settings permissions grants revoke activity undo extensoes complementos",

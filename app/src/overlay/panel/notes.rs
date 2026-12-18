@@ -29,7 +29,7 @@ pub(super) enum Writing {
 
 /// "21:04".
 fn time_label(at: DateTime<Local>) -> String {
-    at.format("%H:%M").to_string()
+    at.format(heronite_i18n::time_pattern()).to_string()
 }
 
 fn entry_local(e: &Entry) -> Option<DateTime<Local>> {

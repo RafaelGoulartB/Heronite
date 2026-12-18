@@ -16,7 +16,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::icon;
-use heronite_i18n::{tr, trc, trn};
+use heronite_i18n::{tr, trn};
 
 const DATE_W: f32 = 86.;
 const RAIL_W: f32 = 14.;
@@ -391,7 +391,7 @@ fn day_row(r: DayRow) -> Div {
     let DayRow { day, this_year, has_next, is_best, replays, notes, achievements, clips, tiles, unlocks } = r;
     let has_replays = replays.is_some();
     let sub = match (day.sessions, day.first_start) {
-        (1, Some(t)) => t.format(trc!("time format", "%-I:%M %p")).to_string(),
+        (1, Some(t)) => t.format(heronite_i18n::time_pattern()).to_string(),
         (0, _) => String::new(),
         (n, _) => tr!("{n} sessions", n),
     };
@@ -495,7 +495,7 @@ fn pause_row(days: i64) -> Div {
 /// The local time of an entry: "1:57 AM".
 fn time_label(e: &Entry) -> Option<String> {
     let at = chrono::TimeZone::timestamp_millis_opt(&chrono::Local, e.at_ms()?).single()?;
-    Some(at.format(trc!("time format", "%-I:%M %p")).to_string())
+    Some(at.format(heronite_i18n::time_pattern()).to_string())
 }
 
 /// "Oct 7", or "Oct 7, 2025" outside the current year.

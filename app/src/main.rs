@@ -17,6 +17,7 @@ mod runtime;
 mod services;
 mod system;
 mod theme;
+mod time_format;
 mod ui;
 
 use std::time::Instant;
@@ -57,6 +58,7 @@ fn main() {
     };
     // First, so even the migration's error is in the user's language (only reads a file).
     language::init(&heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect()));
+    time_format::init(&heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect()));
     // Before anything (the logger included) creates the data folder.
     let migration = migrate_from_heroic();
     env_logger_init();

@@ -154,6 +154,80 @@ impl Preference {
     }
 }
 
+/// How times of day are written: as the system writes them, or fixed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TimeFormat {
+    #[default]
+    Auto,
+    H24,
+    H12,
+}
+
+impl TimeFormat {
+    pub const ALL: [TimeFormat; 3] = [TimeFormat::Auto, TimeFormat::H24, TimeFormat::H12];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TimeFormat::Auto => "auto",
+            TimeFormat::H24 => "24h",
+            TimeFormat::H12 => "12h",
+        }
+    }
+
+    /// Lenient: anything unknown is [`TimeFormat::Auto`].
+    pub fn parse(s: &str) -> TimeFormat {
+        match s {
+            "24h" => TimeFormat::H24,
+            "12h" => TimeFormat::H12,
+            _ => TimeFormat::Auto,
+        }
+    }
+
+    /// Whether it is a 24-hour clock; `system` is what the system uses
+    /// (`None`: unknown, the interface language decides).
+    pub fn is_24h(self, system: Option<bool>) -> bool {
+        match self {
+            TimeFormat::H24 => true,
+            TimeFormat::H12 => false,
+            TimeFormat::Auto => system.unwrap_or_else(|| current().clock_24h()),
+        }
+    }
+}
+
+/// 0: the interface language decides; 1: 24-hour; 2: 12-hour.
+static CLOCK: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the clock of every time written from now on (the caller redraws);
+/// `None` leaves it to the interface language.
+pub fn set_clock_24h(h24: Option<bool>) {
+    CLOCK.store(
+        match h24 {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        },
+        Ordering::Relaxed,
+    );
+}
+
+/// Times of day use a 24-hour clock.
+pub fn clock_24h() -> bool {
+    match CLOCK.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => current().clock_24h(),
+    }
+}
+
+/// The `strftime` pattern of a time of day: "21:04" or "9:04 PM".
+pub fn time_pattern() -> &'static str {
+    if clock_24h() {
+        "%H:%M"
+    } else {
+        "%-I:%M %p"
+    }
+}
+
 /// The language of the session (English when it is not one we have).
 pub fn system_lang() -> Lang {
     lang_from_env(|k| std::env::var(k).ok())
@@ -583,5 +657,22 @@ mod tests {
         assert_eq!(grouped(12345), "12.345");
         assert!(Lang::Tr.clock_24h());
         set(Lang::En);
+    }
+
+    #[test]
+    fn time_format_round_trip_and_choice() {
+        for f in TimeFormat::ALL {
+            assert_eq!(TimeFormat::parse(f.as_str()), f);
+        }
+        assert_eq!(TimeFormat::parse("off"), TimeFormat::Auto);
+        assert!(TimeFormat::H24.is_24h(Some(false)));
+        assert!(!TimeFormat::H12.is_24h(Some(true)));
+        assert!(TimeFormat::Auto.is_24h(Some(true)));
+        assert!(!TimeFormat::Auto.is_24h(Some(false)));
+        set_clock_24h(Some(false));
+        assert_eq!(time_pattern(), "%-I:%M %p");
+        set_clock_24h(Some(true));
+        assert_eq!(time_pattern(), "%H:%M");
+        set_clock_24h(None);
     }
 }

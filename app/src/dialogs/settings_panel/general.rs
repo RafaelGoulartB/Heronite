@@ -15,7 +15,7 @@ use crate::ui::controls::{button_sm, row, with_sub_rows, ButtonKind};
 use crate::ui::fields::choose_path;
 use crate::ui::icon;
 use heronite_data::{AppPaths, DataPaths};
-use heronite_i18n::{tr, Lang, Preference};
+use heronite_i18n::{tr, Lang, Preference, TimeFormat};
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
 use heronite_launch::KEY_FOCUS_ONLY;
 
@@ -189,8 +189,8 @@ impl SettingsPanel {
                 cx,
             ));
         column()
-            .child(heading(tr!("Language")))
-            .child(rows().field(self.language_field(cx)).card())
+            .child(heading(tr!("Language and region")))
+            .child(rows().field(self.language_field(cx)).field(self.time_format_field(cx)).card())
             .when(stores || wine, |c| c.child(heading(tr!("Folders"))).child(folders.card()))
             .when(supported(Feature::Autostart), |c| c.child(heading(tr!("Startup"))).child(self.startup_rows(cx).card()))
             .when(supported(Feature::Tray), |c| c.child(heading(tr!("System tray"))).child(self.tray_rows(cx).card()))
@@ -373,6 +373,18 @@ impl SettingsPanel {
         }))
     }
 
+    fn time_format_field(&self, cx: &mut Context<Self>) -> Div {
+        let app_paths = AppPaths::for_data(&self.paths);
+        let (choices, names, selected) = time_format_options(&app_paths);
+        let items = names.iter().enumerate().map(|(i, n)| (n.clone(), i == selected)).collect();
+        let shown = names[selected].to_string();
+        div().child(self.select_row("time-format", Some(tr!("Time format")), shown, items, false, cx, move |_, i, _, cx| {
+            if let Some(&f) = choices.get(i) {
+                crate::time_format::choose(&app_paths, f, cx);
+            }
+        }))
+    }
+
     fn screen_field(&self, cx: &mut Context<Self>) -> Option<Div> {
         let menu = screens::Menu::new(cx, &self.text(screens::KEY_OPEN_ON_SCREEN))?;
         let items = menu.names.iter().enumerate().map(|(i, n)| (n.clone(), i == menu.selected)).collect();
@@ -467,6 +479,22 @@ pub(super) fn language_options(app_paths: &AppPaths) -> (Vec<Preference>, Vec<Sh
         .collect();
     let selected = choices.iter().position(|&p| p == pref).unwrap_or(0);
     (choices, names, selected)
+}
+
+pub(super) fn time_format_options(app_paths: &AppPaths) -> (Vec<TimeFormat>, Vec<SharedString>, usize) {
+    let current = heronite_data::time_format::load(app_paths);
+    let system = heronite_platform::locale::clock_24h();
+    let example = |h24: bool| if h24 { "21:30" } else { "9:30 PM" };
+    let names = TimeFormat::ALL
+        .iter()
+        .map(|&f| match f {
+            TimeFormat::Auto => tr!("System default ({example})", example = example(f.is_24h(system))).into(),
+            TimeFormat::H24 => tr!("24-hour ({example})", example = example(true)).into(),
+            TimeFormat::H12 => tr!("12-hour ({example})", example = example(false)).into(),
+        })
+        .collect();
+    let selected = TimeFormat::ALL.iter().position(|&f| f == current).unwrap_or(0);
+    (TimeFormat::ALL.to_vec(), names, selected)
 }
 
 static TRAY_AT_START: OnceLock<(bool, bool)> = OnceLock::new();

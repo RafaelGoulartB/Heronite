@@ -103,7 +103,6 @@
   "{n} sessions since {since}": "{since} tarihinden beri {n} oturum",
   "Show {n} more": "{n} tane daha göster",
   "Timeline": "Zaman çizelgesi",
-  "time format|%-I:%M %p": "%H:%M",
   "{n} screenshot": "{n} ekran görüntüsü",
   "{n} screenshots": "{n} ekran görüntüsü",
   "Longest day": "En uzun gün",

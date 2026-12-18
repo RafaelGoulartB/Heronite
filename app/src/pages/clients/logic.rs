@@ -134,7 +134,7 @@ pub(super) fn synced_text(at: &str, now: chrono::DateTime<chrono::Local>) -> Opt
     } else if minutes < 60 {
         tr!("{n} min ago", n = minutes)
     } else {
-        t.format("%Y-%m-%d %H:%M").to_string()
+        t.format(&format!("%Y-%m-%d {}", heronite_i18n::time_pattern())).to_string()
     };
     Some(tr!("Last synced {when}", when = when))
 }

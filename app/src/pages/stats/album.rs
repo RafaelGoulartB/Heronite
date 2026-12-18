@@ -431,8 +431,8 @@ impl StatsPage {
                             .child(sentence(tr!(
                                 "**{game}** \u{b7} {from} to {to} \u{b7} {n} captures",
                                 game = self.game_title(game),
-                                from = m.start.format("%H:%M").to_string(),
-                                to = m.end.format("%H:%M").to_string(),
+                                from = m.start.format(heronite_i18n::time_pattern()).to_string(),
+                                to = m.end.format(heronite_i18n::time_pattern()).to_string(),
                                 n = m.shots.len()
                             )))
                             .child(div().flex_1())
