@@ -114,8 +114,9 @@ pub struct Update {
 pub enum Updated {
     /// The changes are written: `unlocked` the achievements that went from
     /// locked to unlocked, as they are now; `shown` whether the imported set
-    /// is the one the game shows (its own sources have none).
-    Done { unlocked: Vec<Achievement>, shown: bool },
+    /// is the one the game shows (its own sources have none); `changed`
+    /// whether anything changed at all (else nothing was written).
+    Done { unlocked: Vec<Achievement>, shown: bool, changed: bool },
     /// Nothing changed: the game has no imported set.
     NoSet,
     /// Nothing changed: another extension imported the game's achievements.
@@ -154,20 +155,22 @@ pub fn update(
             }
             at.push(i);
         }
-        let mut unlocked = Vec::new();
+        let (mut unlocked, mut changed) = (Vec::new(), false);
         for (u, i) in updates.iter().zip(at) {
             let a = &mut set.achievements[i];
-            if let Some(progress) = u.progress {
+            if let Some(progress) = u.progress.filter(|p| a.progress != Some(*p)) {
                 a.progress = Some(progress);
+                changed = true;
             }
             if u.unlocked == Some(true) && !a.unlocked {
                 a.unlocked = true;
                 a.unlocked_at = Some(u.unlocked_at.unwrap_or(now));
                 a.noticed_at = Some(now);
                 unlocked.push(a.clone());
+                changed = true;
             }
         }
-        Updated::Done { unlocked, shown }
+        Updated::Done { unlocked, shown, changed }
     })?;
     Ok(updated)
 }
@@ -315,14 +318,15 @@ mod tests {
         let at = Utc::now() - chrono::Duration::minutes(5);
         let progress = Update { id: "c".into(), progress: Some(Progress { current: 80, max: 100 }), ..Default::default() };
         let dated = Update { id: "a".into(), unlocked: Some(true), unlocked_at: Some(at), progress: None };
-        let Updated::Done { unlocked, shown } = up("tracker", &[dated, unlock("b"), progress]) else { panic!() };
+        let Updated::Done { unlocked, shown, changed: true } = up("tracker", &[dated, unlock("b"), progress.clone()]) else { panic!() };
         assert!(shown, "no source of its own: the imported set is what the game shows");
         assert_eq!(unlocked.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["a"], "b was unlocked already");
         assert_eq!((unlocked[0].unlocked_at, unlocked[0].noticed_at), (Some(at), Some(now)), "news, dated as given");
         let set = store::read(&paths, "sideload", "g").set(Source::Extension).cloned().unwrap();
         assert_eq!(set.unlocked(), 2);
         assert_eq!(set.achievements[2].progress, Some(Progress { current: 80, max: 100 }));
-        assert_eq!(up("tracker", &[unlock("a")]), Updated::Done { unlocked: Vec::new(), shown: true }, "unlocking twice changes nothing");
+        let nothing = Updated::Done { unlocked: Vec::new(), shown: true, changed: false };
+        assert_eq!(up("tracker", &[unlock("a"), progress]), nothing, "unlocking twice, or the same progress, changes nothing");
         let Updated::Done { unlocked, .. } = up("tracker", &[unlock("c")]) else { panic!() };
         assert_eq!(unlocked[0].unlocked_at, Some(now), "without a time: now");
     }
@@ -335,7 +339,7 @@ mod tests {
         store::write(&paths, "gog", "1", &GameAchievements { sets: vec![gog(vec![a("g", false)])], ..Default::default() }, &order).unwrap();
         replace(&paths, "gog", "1", &order, "tracker", vec![a("x", false)]).unwrap();
         let done = update(&paths, "gog", "1", &order, "tracker", &[unlock("x")], Utc::now()).unwrap();
-        assert!(matches!(done, Updated::Done { ref unlocked, shown: false } if unlocked.len() == 1), "{done:?}");
+        assert!(matches!(done, Updated::Done { ref unlocked, shown: false, .. } if unlocked.len() == 1), "{done:?}");
     }
 
     #[test]

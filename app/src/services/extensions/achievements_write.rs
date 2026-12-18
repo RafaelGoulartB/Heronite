@@ -84,7 +84,7 @@ fn order_with(g: &CollectionGame, prefs: &heronite_achievements::prefs::Prefs) -
 #[derive(Debug, Default)]
 pub(super) struct Unlocks {
     pub count: UnlockCount,
-    /// The achievements service's key of the game, when anything was given.
+    /// The achievements service's key of the game, when anything changed (and was written).
     pub changed: Option<String>,
     /// The game's title and the unlocks to announce (none: nothing is).
     pub announce: Option<(String, Vec<Achievement>)>,
@@ -107,33 +107,34 @@ impl AppLibraryHost {
         }
         let order = self.achievement_order(&g);
         let now = chrono::Utc::now();
-        let (unlocked, shown) = match imported::update(&self.paths, &g.runner, &g.app_name, &order, ext_id, &updates, now).map_err(err)? {
-            Updated::Done { unlocked, shown } => (unlocked, shown),
-            Updated::NoSet => {
-                return Err(format!(
-                    "\"{}\" has no achievements this extension imported: import them with games.setAchievements first",
-                    g.title
-                ))
-            }
-            Updated::Owned { by } => {
-                return Err(format!(
-                    "\"{}\" has achievements imported by {}, not by this extension",
-                    g.title,
-                    crate::ui::hui::ext_display_name(&by)
-                ))
-            }
-            Updated::Unknown { id } => {
-                return Err(format!("achievement \"{id}\" is not one this extension imported for \"{}\"", g.title));
-            }
-            Updated::Relock { id } => return Err(format!("achievement \"{id}\" is unlocked already: an unlock is not taken back")),
-        };
+        let (unlocked, shown, changed) =
+            match imported::update(&self.paths, &g.runner, &g.app_name, &order, ext_id, &updates, now).map_err(err)? {
+                Updated::Done { unlocked, shown, changed } => (unlocked, shown, changed),
+                Updated::NoSet => {
+                    return Err(format!(
+                        "\"{}\" has no achievements this extension imported: import them with games.setAchievements first",
+                        g.title
+                    ))
+                }
+                Updated::Owned { by } => {
+                    return Err(format!(
+                        "\"{}\" has achievements imported by {}, not by this extension",
+                        g.title,
+                        crate::ui::hui::ext_display_name(&by)
+                    ))
+                }
+                Updated::Unknown { id } => {
+                    return Err(format!("achievement \"{id}\" is not one this extension imported for \"{}\"", g.title));
+                }
+                Updated::Relock { id } => return Err(format!("achievement \"{id}\" is unlocked already: an unlock is not taken back")),
+            };
         let announced: Vec<Achievement> = match running && shown {
             true => unlocked.iter().filter(|_| may_announce()).cloned().collect(),
             false => Vec::new(),
         };
         Ok(Unlocks {
             count: UnlockCount { unlocked: unlocked.len(), announced: announced.len() },
-            changed: Some(crate::services::achievements::key_of(&g.runner, &g.app_name)),
+            changed: changed.then(|| crate::services::achievements::key_of(&g.runner, &g.app_name)),
             announce: (!announced.is_empty()).then(|| (g.title.clone(), announced)),
         })
     }
@@ -384,6 +385,21 @@ mod tests {
         assert_eq!(quiet.count, UnlockCount { unlocked: 1, announced: 0 }, "the game does not run: recorded as an import is");
         assert!(quiet.announce.is_none());
         assert_eq!(imported_set(&host).unlocked(), 3);
+    }
+
+    #[test]
+    fn an_update_that_changes_nothing_reads_nothing_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, mut rx) = host_with_game(dir.path());
+        host.set_achievements("tracker", "Import", import(2, 1)).unwrap();
+        assert!(matches!(futures::executor::block_on(rx.next()), Some(ExtAppAction::AchievementsChanged(_))));
+        let progress = AchievementUpdate { id: "a1".into(), progress: Some((4, 10)), ..Default::default() };
+        let moved = host.update_achievements("tracker", KEY, vec![progress.clone()], &mut always()).unwrap();
+        assert_eq!(moved, UnlockCount { unlocked: 0, announced: 0 });
+        assert!(matches!(futures::executor::block_on(rx.next()), Some(ExtAppAction::AchievementsChanged(keys)) if keys == [KEY]));
+        let same = host.update_achievements("tracker", KEY, vec![unlock("a0"), progress], &mut always()).unwrap();
+        assert_eq!(same, UnlockCount { unlocked: 0, announced: 0 });
+        assert!(rx.try_recv().is_err(), "the same progress and an unlock already there: nothing to read again");
     }
 
     #[test]
