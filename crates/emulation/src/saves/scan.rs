@@ -37,7 +37,7 @@ fn is_noise(name: &str) -> bool {
 }
 
 fn normalize_token(s: &str) -> String {
-    s.chars().filter(|c| c.is_ascii_alphanumeric()).flat_map(|c| c.to_ascii_lowercase()).collect()
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 fn game_tokens(game: &SavesGame) -> Vec<String> {
