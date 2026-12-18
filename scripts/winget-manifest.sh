@@ -14,7 +14,7 @@ version=${1:?usage: scripts/winget-manifest.sh <version, like 1.2.0>}
 version=${version#v}
 repo=RafaelGoulartB/Heronite
 id=Heronite.Heronite
-schema=1.10.0
+schema=1.28.0
 setup=Heronite-Setup-x86_64.exe
 base="https://github.com/$repo/releases/download/v$version"
 
@@ -79,6 +79,7 @@ PackageName: Heronite
 PackageUrl: https://heronite.app
 License: GPL-3.0-only
 LicenseUrl: https://github.com/$repo/blob/main/LICENSE
+PrivacyUrl: https://github.com/$repo/blob/main/PRIVACY.md
 ShortDescription: Every game you own, in one fast native launcher.
 Description: |-
   Heronite brings your games from Steam, Epic Games, GOG, Amazon Games, Xbox and PC Game Pass,
