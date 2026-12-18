@@ -8,7 +8,7 @@ Thanks for helping! Bug reports, ideas, add-ons, and pull requests are all welco
 
 ## Build an add-on first
 
-Heronite is designed to stay fast, focused, and lean. Before proposing a new feature for the core app, consider building a **community add-on** instead. Add-ons let you ship optional features right away—without waiting for a core release or bloating Heronite for everyone else. Extensions and metadata sources run sandboxed, themes are plain data checked before install, and users can install them directly from inside the app.
+Heronite is designed to stay fast, focused, and lean. Before proposing a new feature for the core app, consider building a **community add-on** instead. Add-ons let you ship optional features right away, without waiting for a core release or bloating Heronite for everyone else. Extensions and metadata sources run sandboxed, themes are plain data checked before install, and users can install them directly from inside the app.
 
 | Add-on type | What it can do | Guide |
 |---|---|---|
@@ -28,7 +28,7 @@ heronite-rs --ext-dev my-extension
 - **Working examples:** [heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official)
 - **Publishing your add-on:** host it in your own repository and open a pull request on [heronite-addons](https://github.com/RafaelGoulartB/heronite-addons) adding one small entry that pins your files by commit and SHA-256 (see its [`CONTRIBUTING.md`](https://github.com/RafaelGoulartB/heronite-addons/blob/main/CONTRIBUTING.md); each update is a new PR).
 
-**What belongs in core?** Bug fixes, performance work, platform integration, core launcher functionality, and new extension APIs when an add-on needs a capability that does not exist yet. If you are unsure whether something belongs in core or as an add-on, ask in [Discussions](https://github.com/RafaelGoulartB/Heronite/discussions) before writing code.
+**What belongs in core?** Features that are widely useful to most players (not situational workflows or personal-use tweaks, which belong in community add-ons), along with bug fixes, performance work, platform integration, core launcher functionality, and new extension APIs when an add-on needs a capability that does not exist yet. If you are unsure whether something belongs in core or as an add-on, ask in [Discussions](https://github.com/RafaelGoulartB/Heronite/discussions) before writing code.
 
 ## Build and test
 
