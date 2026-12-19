@@ -62,7 +62,7 @@ impl GameSettingsDialog {
             Some(s) => (session_start_local(s).unwrap_or_else(chrono::Local::now), s.elapsed_seconds.get().max(0.0) as u64),
             None => (chrono::Local::now(), 3600),
         };
-        let (date, time) = (date_text(&start, locale), time_text(chrono::Timelike::hour(&start), chrono::Timelike::minute(&start), locale));
+        let (date, time) = (date_text(&start, locale), time_text(chrono::Timelike::hour(&start), chrono::Timelike::minute(&start)));
         let minutes = seconds / 60;
         let (h, m) = split_minutes(minutes);
         let editor = SessionEditor {
@@ -130,7 +130,7 @@ impl GameSettingsDialog {
             return Some(Draft::Invalid(tr!("Type the date like {example}.", example)));
         };
         let Some(clock) = parse_time(&time) else {
-            return Some(Draft::Invalid(tr!("Type the time as hours:minutes, like {example}.", example = time_text(21, 30, locale))));
+            return Some(Draft::Invalid(tr!("Type the time as hours:minutes, like {example}.", example = time_text(21, 30))));
         };
         if minutes == 0 {
             return Some(Draft::Invalid(tr!("A session lasts at least one minute.").into()));
