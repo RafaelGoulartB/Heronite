@@ -1,0 +1,8 @@
+{
+  "Default order": "Domyślna kolejność",
+  "Not unlocked": "Nieodblokowane",
+  "Unlocked": "Odblokowane",
+  "{percent} of players": "{percent} graczy",
+  "{unlocked} of {total} unlocked": "Odblokowano {unlocked} z {total}",
+  "{unlocked} of {total} unlocked · last on {date}": "Odblokowano {unlocked} z {total} · ostatnio: {date}"
+}

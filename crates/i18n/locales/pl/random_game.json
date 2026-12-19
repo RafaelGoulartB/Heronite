@@ -1,0 +1,23 @@
+{
+  "From the whole Collection: {n} game": "Z całej kolekcji: {n}",
+  "From the whole Collection: {n} games": "Z całej kolekcji: {n}",
+  "From the {n} game on screen": "Z gier na ekranie ({n})",
+  "From the {n} game you have not played": "Z gier, w które jeszcze nie grano ({n})",
+  "From the {n} games on screen": "Z gier na ekranie ({n})",
+  "From the {n} games you have not played": "Z gier, w które jeszcze nie grano ({n})",
+  "From your {n} favourite": "Z ulubionych gier ({n})",
+  "From your {n} favourites": "Z ulubionych gier ({n})",
+  "From your {n} installed game": "Z zainstalowanych gier ({n})",
+  "From your {n} installed games": "Z zainstalowanych gier ({n})",
+  "From {name}: {n} game": "Z „{name}” (liczba gier: {n})",
+  "From {name}: {n} games": "Z „{name}” (liczba gier: {n})",
+  "It is the only game to pick from": "To jedyna gra do wylosowania",
+  "No game to pick from": "Nie ma gier do wylosowania",
+  "Pick a random favourite": "Wylosuj grę z ulubionych",
+  "Pick a random game": "Wylosuj grę",
+  "Pick a random game from the whole Collection": "Wylosuj grę z całej kolekcji",
+  "Pick a random game you have not played": "Wylosuj grę, w którą jeszcze nie grano",
+  "Pick a random game: {category}": "Wylosuj grę: {category}",
+  "Pick a random installed game": "Wylosuj zainstalowaną grę",
+  "Pick another": "Losuj ponownie"
+}

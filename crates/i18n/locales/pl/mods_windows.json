@@ -1,0 +1,13 @@
+{
+  "An optional Windows feature. Not used yet.": "Opcjonalna funkcja systemu Windows. Nie jest jeszcze używana.",
+  "Could not put {file} into the game folder: {error}": "Nie udało się umieścić {file} w folderze gry: {error}",
+  "Could not set Heronite for the {scheme} links: {error}": "Nie udało się ustawić Heronite jako programu do obsługi linków {scheme}: {error}",
+  "Hard links and copies": "Dowiązania twarde i kopie",
+  "Mods apply only when the game is started from Heronite. Their files are put into the game's folder while it runs and taken out when it ends; what the game writes there goes to the mods' overwrite folder.": "Mody działają tylko po uruchomieniu gry z Heronite. Ich pliki trafiają do folderu gry na czas rozgrywki i są z niego usuwane po jej zakończeniu. Pliki zapisywane tam przez grę trafiają do folderu nadpisań modów.",
+  "Need Developer Mode or an administrator. Not used.": "Wymagają trybu dewelopera lub uprawnień administratora. Nie są używane.",
+  "Projected File System": "Projected File System",
+  "Symbolic links": "Dowiązania symboliczne",
+  "The game folder {path} is not there (an unplugged drive?)": "Nie ma folderu gry {path} (może dysk jest odłączony?)",
+  "The mods of an earlier run could not be taken out of the game folder: {error}": "Nie udało się usunąć z folderu gry modów z poprzedniego uruchomienia: {error}",
+  "While the game runs, the mods' files are in its folder: linked when they are on the same drive as the mods, copied otherwise. The game's own files a mod replaces are set aside and put back when it ends, or at the next start after a crash.": "Podczas rozgrywki pliki modów są dostępne w folderze gry. Jeśli gra i mody są na tym samym dysku, używane są dowiązania; w przeciwnym razie pliki są kopiowane. Oryginalne pliki gry zastępowane przez moda są przenoszone w inne miejsce i przywracane po zakończeniu gry, a w razie awarii przy następnym uruchomieniu."
+}

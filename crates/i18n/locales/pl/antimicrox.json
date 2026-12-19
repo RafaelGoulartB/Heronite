@@ -1,0 +1,11 @@
+{
+  "A profile (.amgp) for each controller, loaded while the game runs: player 1's on the first controller, player 2's on the second. Needs AntiMicroX installed.": "Profil (.amgp) dla każdego kontrolera, wczytywany podczas działania gry: profil gracza 1 na pierwszym kontrolerze, gracza 2 na drugim. Wymaga zainstalowanego AntiMicroX.",
+  "Add a player…": "Dodaj gracza…",
+  "Add player": "Dodaj gracza",
+  "AntiMicroX profile of {player}": "Profil AntiMicroX gracza {player}",
+  "AntiMicroX profiles": "Profile AntiMicroX",
+  "Choose the AntiMicroX profile of {player}": "Wybierz profil AntiMicroX dla gracza {player}",
+  "Player {number}": "Gracz {number}",
+  "Remove a player": "Usuń gracza",
+  "Remove a player…": "Usuń gracza…"
+}

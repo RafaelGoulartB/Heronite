@@ -1,0 +1,9 @@
+{
+  "1. Download the Windows version (the file ending in -win64.zip).": "1. Pobierz wersję dla Windows (plik z końcówką -win64.zip).",
+  "2. Extract ludusavi.exe into %LOCALAPPDATA%\\Programs\\Ludusavi, or install it with winget install mtkennerly.ludusavi or scoop install ludusavi.": "2. Wypakuj ludusavi.exe do %LOCALAPPDATA%\\Programs\\Ludusavi lub zainstaluj program poleceniem winget install mtkennerly.ludusavi albo scoop install ludusavi.",
+  "Installed somewhere else? Set the program in Backup location & format.": "Program zainstalowany w innym miejscu? Wskaż go w sekcji „Lokalizacja i format kopii zapasowej”.",
+  "Linux paths, Wine registry files or a drive this PC does not have. They cannot be restored here.": "Ścieżki z Linuksa, pliki rejestru Wine lub dysk, którego nie ma na tym komputerze. Nie można ich tutaj przywrócić.",
+  "No place on this PC": "Brak lokalizacji docelowej na tym komputerze",
+  "Nothing in this backup has a place on this PC.": "Na tym komputerze nie ma lokalizacji docelowej dla żadnego elementu tej kopii zapasowej.",
+  "The Saves tab of each game lists the backups in these folders: the one new backups go to, and only the folders you add. It puts a backup back where the game keeps its saves on this PC, even one made by another Windows user, in another Steam library or on Linux.": "Na karcie Zapisy każdej gry znajdziesz kopie z folderu na nowe kopie zapasowe oraz z folderów dodanych przez Ciebie. Inne foldery nie są przeszukiwane. Kopia trafia przy przywracaniu tam, gdzie gra zapisuje stan na tym komputerze, nawet jeśli utworzono ją na innym koncie Windows, w innej bibliotece Steam lub w systemie Linux."
+}

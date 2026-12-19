@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
-use heronite_metadata::{BulkArgs, BulkItem, BulkProgress, JobKind, UpdateMode};
+use heronite_metadata::{BulkArgs, BulkItem, BulkProgress, JobKind, JobTally, UpdateMode};
 
 use super::{CollectionView, ToastAction};
 use crate::dialogs::covers::CoversDialog;
@@ -12,6 +12,11 @@ use crate::dialogs::game_settings::{GameSettingsDialog, Tab as GameTab};
 use crate::dialogs::metadata::MetadataDialog;
 use crate::dialogs::metadata_update::hub::{hub, HubEvent, HubGlobal, MetadataHub};
 use crate::dialogs::metadata_update::{words, MetadataUpdate, UpdateGames};
+
+fn metadata_review_message(tally: &JobTally) -> Option<String> {
+    let problems = words::problems(tally);
+    (problems > 0).then(|| trn!(problems, "Check the metadata result for {n} game", "Check the metadata results for {n} games"))
+}
 
 impl CollectionView {
     pub(super) fn init_metadata(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -68,14 +73,13 @@ impl CollectionView {
             return;
         }
         let t = p.tally();
-        let problems = words::problems(&t);
         if t.updated > 0 {
             self.show_toast(trn!(t.updated, "Updated {n} game", "Updated {n} games"), false, cx);
             if p.can_undo {
                 self.toast_action = Some(ToastAction::UndoMetadata);
             }
-        } else if problems > 0 {
-            self.show_toast(trn!(problems, "{n} game was not found", "{n} games were not found"), false, cx);
+        } else if let Some(message) = metadata_review_message(&t) {
+            self.show_toast(message, false, cx);
         } else {
             self.show_toast(tr!("Nothing new for these games"), false, cx);
         }
@@ -310,5 +314,21 @@ pub(super) fn bulk_item(g: &heronite_data::CollectionGame) -> BulkItem {
         runner: if g.runner == "zoom" { "sideload".into() } else { g.runner.clone() },
         title: g.title.clone(),
         steam_app_id: g.steam_app_id.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::metadata_review_message;
+    use heronite_metadata::JobTally;
+
+    #[test]
+    fn metadata_review_message_counts_all_outcomes_that_need_attention() {
+        let tally = JobTally { no_change: 3, skipped: 2, stopped: 1, ..JobTally::default() };
+        assert_eq!(metadata_review_message(&tally), None);
+        let offline = JobTally { offline: 1, ..tally };
+        assert_eq!(metadata_review_message(&offline).as_deref(), Some("Check the metadata result for 1 game"));
+        let mixed = JobTally { not_found: 1, to_review: 2, failed: 3, offline: 4, ..tally };
+        assert_eq!(metadata_review_message(&mixed).as_deref(), Some("Check the metadata results for 10 games"));
     }
 }

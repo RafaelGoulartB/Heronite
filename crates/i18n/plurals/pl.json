@@ -1,0 +1,2274 @@
+{
+  " · {count} file could not be compressed (see the logs)": {
+    " · {count} files could not be compressed (see the logs)": [
+      " · Nie udało się skompresować {count} pliku (sprawdź dzienniki)",
+      " · Nie udało się skompresować {count} plików (sprawdź dzienniki)",
+      " · Nie udało się skompresować {count} plików (sprawdź dzienniki)",
+      " · Nie udało się skompresować {count} pliku (sprawdź dzienniki)"
+    ]
+  },
+  "**{n} game planned** for the rest of the year": {
+    "**{n} games planned** for the rest of the year": [
+      "**{n} gra w planach** do końca roku",
+      "**{n} gry w planach** do końca roku",
+      "**{n} gier w planach** do końca roku",
+      "**{n} gry w planach** do końca roku"
+    ]
+  },
+  "**{n} game** captured": {
+    "**{n} games** captured": [
+      "Przechwycono materiały z **{n} gry**",
+      "Przechwycono materiały z **{n} gier**",
+      "Przechwycono materiały z **{n} gier**",
+      "Przechwycono materiały z **{n} gry**"
+    ]
+  },
+  "**{n} game** played for the first time": {
+    "**{n} games** played for the first time": [
+      "Po raz pierwszy zagrano w **{n} grę**",
+      "Po raz pierwszy zagrano w **{n} gry**",
+      "Po raz pierwszy zagrano w **{n} gier**",
+      "Po raz pierwszy zagrano w **{n} gry**"
+    ]
+  },
+  "**{n} journey** of 1h or more": {
+    "**{n} journeys** of 1h or more": [
+      "**{n} historia gry** z łącznym czasem rozgrywki co najmniej 1 godz. na grę",
+      "**{n} historie gier** z łącznym czasem rozgrywki co najmniej 1 godz. na grę",
+      "**{n} historii gier** z łącznym czasem rozgrywki co najmniej 1 godz. na grę",
+      "**{n} historii gry** z łącznym czasem rozgrywki co najmniej 1 godz. na grę"
+    ]
+  },
+  "+{n} dependency": {
+    "+{n} dependencies": [
+      "+{n} zależność",
+      "+{n} zależności",
+      "+{n} zależności",
+      "+{n} zależności"
+    ]
+  },
+  "A again clears {n} game from the recent list.": {
+    "A again clears {n} games from the recent list.": [
+      "Naciśnij ponownie A, aby usunąć {n} grę z listy ostatnio uruchamianych.",
+      "Naciśnij ponownie A, aby usunąć {n} gry z listy ostatnio uruchamianych.",
+      "Naciśnij ponownie A, aby usunąć {n} gier z listy ostatnio uruchamianych.",
+      "Naciśnij ponownie A, aby usunąć {n} gry z listy ostatnio uruchamianych."
+    ]
+  },
+  "A again removes {n} game from your favourites.": {
+    "A again removes {n} games from your favourites.": [
+      "Naciśnij ponownie A, aby usunąć {n} grę z ulubionych.",
+      "Naciśnij ponownie A, aby usunąć {n} gry z ulubionych.",
+      "Naciśnij ponownie A, aby usunąć {n} gier z ulubionych.",
+      "Naciśnij ponownie A, aby usunąć {n} gry z ulubionych."
+    ]
+  },
+  "A again shows {n} hidden game in the Collection again.": {
+    "A again shows {n} hidden games in the Collection again.": [
+      "Naciśnij ponownie A, aby znów pokazać {n} ukrytą grę w kolekcji.",
+      "Naciśnij ponownie A, aby znów pokazać {n} ukryte gry w kolekcji.",
+      "Naciśnij ponownie A, aby znów pokazać {n} ukrytych gier w kolekcji.",
+      "Naciśnij ponownie A, aby znów pokazać {n} ukrytej gry w kolekcji."
+    ]
+  },
+  "Add {n} catalog profile": {
+    "Add {n} catalog profiles": [
+      "Dodaj {n} profil z katalogu",
+      "Dodaj {n} profile z katalogu",
+      "Dodaj {n} profili z katalogu",
+      "Dodaj {n} profilu z katalogu"
+    ]
+  },
+  "Add {n} emulator": {
+    "Add {n} emulators": [
+      "Dodaj {n} emulator",
+      "Dodaj {n} emulatory",
+      "Dodaj {n} emulatorów",
+      "Dodaj {n} emulatora"
+    ]
+  },
+  "Added {n} emulator.": {
+    "Added {n} emulators.": [
+      "Dodano {n} emulator.",
+      "Dodano {n} emulatory.",
+      "Dodano {n} emulatorów.",
+      "Dodano {n} emulatora."
+    ]
+  },
+  "Added {n} game from GOG Galaxy": {
+    "Added {n} games from GOG Galaxy": [
+      "Dodano {n} grę z GOG Galaxy",
+      "Dodano {n} gry z GOG Galaxy",
+      "Dodano {n} gier z GOG Galaxy",
+      "Dodano {n} gry z GOG Galaxy"
+    ]
+  },
+  "Added {n} game from the Amazon Games app": {
+    "Added {n} games from the Amazon Games app": [
+      "Dodano {n} grę z aplikacji Amazon Games",
+      "Dodano {n} gry z aplikacji Amazon Games",
+      "Dodano {n} gier z aplikacji Amazon Games",
+      "Dodano {n} gry z aplikacji Amazon Games"
+    ]
+  },
+  "Added {n} game from your ROM folders": {
+    "Added {n} games from your ROM folders": [
+      "Dodano {n} grę z Twoich folderów z plikami ROM",
+      "Dodano {n} gry z Twoich folderów z plikami ROM",
+      "Dodano {n} gier z Twoich folderów z plikami ROM",
+      "Dodano {n} gry z Twoich folderów z plikami ROM"
+    ]
+  },
+  "Added {n} game from your Steam library": {
+    "Added {n} games from your Steam library": [
+      "Dodano {n} grę z Twojej biblioteki Steam",
+      "Dodano {n} gry z Twojej biblioteki Steam",
+      "Dodano {n} gier z Twojej biblioteki Steam",
+      "Dodano {n} gry z Twojej biblioteki Steam"
+    ]
+  },
+  "Added {n} game from {launcher}": {
+    "Added {n} games from {launcher}": [
+      "Dodano {n} grę z aplikacji {launcher}",
+      "Dodano {n} gry z aplikacji {launcher}",
+      "Dodano {n} gier z aplikacji {launcher}",
+      "Dodano {n} gry z aplikacji {launcher}"
+    ]
+  },
+  "Added {n} game to the Collection.": {
+    "Added {n} games to the Collection.": [
+      "Dodano {n} grę do kolekcji.",
+      "Dodano {n} gry do kolekcji.",
+      "Dodano {n} gier do kolekcji.",
+      "Dodano {n} gry do kolekcji."
+    ]
+  },
+  "Added {n} game you hid in Steam, hidden here too": {
+    "Added {n} games you hid in Steam, hidden here too": [
+      "Dodano {n} grę z Twojej listy ukrytych w Steam. Tutaj też pozostaje ukryta",
+      "Dodano {n} gry z Twojej listy ukrytych w Steam. Tutaj też pozostają ukryte",
+      "Dodano {n} gier z Twojej listy ukrytych w Steam. Tutaj też pozostają ukryte",
+      "Dodano jako ukryte. Liczba gier z listy ukrytych w Steam: {n}"
+    ]
+  },
+  "Added {n} game your Steam Family shares": {
+    "Added {n} games your Steam Family shares": [
+      "Dodano {n} grę udostępnianą przez Twoją rodzinę Steam",
+      "Dodano {n} gry udostępniane przez Twoją rodzinę Steam",
+      "Dodano {n} gier udostępnianych przez Twoją rodzinę Steam",
+      "Dodano {n} gry udostępnianej przez Twoją rodzinę Steam"
+    ]
+  },
+  "Added {n} new game": {
+    "Added {n} new games": [
+      "Dodano {n} nową grę",
+      "Dodano {n} nowe gry",
+      "Dodano {n} nowych gier",
+      "Dodano {n} nowej gry"
+    ]
+  },
+  "Added {n} new game from saved ROM folders.": {
+    "Added {n} new games from saved ROM folders.": [
+      "Dodano {n} nową grę z zapisanych folderów z plikami ROM.",
+      "Dodano {n} nowe gry z zapisanych folderów z plikami ROM.",
+      "Dodano {n} nowych gier z zapisanych folderów z plikami ROM.",
+      "Dodano {n} nowej gry z zapisanych folderów z plikami ROM."
+    ]
+  },
+  "Also used by {n} other game, so it is kept.": {
+    "Also used by {n} other games, so it is kept.": [
+      "Prefiks pozostanie, ponieważ korzysta z niego także {n} inna gra.",
+      "Prefiks pozostanie, ponieważ korzystają z niego także {n} inne gry.",
+      "Prefiks pozostanie, ponieważ korzysta z niego także {n} innych gier.",
+      "Prefiks pozostanie. Korzystają z niego także inne gry (liczba: {n})."
+    ]
+  },
+  "And {n} more: Overlay lists them.": {
+    "And {n} more: Overlay lists them.": [
+      "I jeszcze {n}: pełną listę znajdziesz w nakładce.",
+      "I jeszcze {n}: pełną listę znajdziesz w nakładce.",
+      "I jeszcze {n}: pełną listę znajdziesz w nakładce.",
+      "I jeszcze {n}: pełną listę znajdziesz w nakładce."
+    ]
+  },
+  "And {n} variable every launch gets": {
+    "And {n} variables every launch gets": [
+      "Oraz {n} zmienna środowiskowa przekazywana przy każdym uruchomieniu",
+      "Oraz {n} zmienne środowiskowe przekazywane przy każdym uruchomieniu",
+      "Oraz {n} zmiennych środowiskowych przekazywanych przy każdym uruchomieniu",
+      "Oraz {n} zmiennej środowiskowej przekazywanej przy każdym uruchomieniu"
+    ]
+  },
+  "Another game uses the ReShade in this folder; removing it here keeps its files.": {
+    "{n} other games use the ReShade in this folder; removing it here keeps their files.": [
+      "Inna gra korzysta z ReShade w tym folderze; usunięcie go dla tej gry nie usunie wspólnych plików.",
+      "Z ReShade w tym folderze korzystają {n} inne gry; usunięcie go dla tej gry nie usunie wspólnych plików.",
+      "Z ReShade w tym folderze korzysta {n} innych gier; usunięcie go dla tej gry nie usunie wspólnych plików.",
+      "Z ReShade w tym folderze korzysta {n} innej gry; usunięcie go dla tej gry nie usunie wspólnych plików."
+    ]
+  },
+  "Another game uses this prefix. What this game installs in it reaches that game, which runs outside the sandbox unless it is on there too. A prefix of its own keeps it apart.": {
+    "{n} other games use this prefix. What this game installs in it reaches them, and they run outside the sandbox unless it is on for them too. A prefix of its own keeps it apart.": [
+      "Inna gra korzysta z tego prefiksu. Będzie miała dostęp do tego, co bieżąca gra w nim zainstaluje. Działa poza piaskownicą, chyba że piaskownica jest włączona również dla niej. Osobny prefiks pozwala odseparować bieżącą grę.",
+      "Z tego prefiksu korzystają {n} inne gry. Będą miały dostęp do tego, co bieżąca gra w nim zainstaluje. Działają poza piaskownicą, chyba że piaskownica jest włączona również dla nich. Osobny prefiks pozwala odseparować bieżącą grę.",
+      "Z tego prefiksu korzysta {n} innych gier. Będą miały dostęp do tego, co bieżąca gra w nim zainstaluje. Działają poza piaskownicą, chyba że piaskownica jest włączona również dla nich. Osobny prefiks pozwala odseparować bieżącą grę.",
+      "Z tego prefiksu korzysta {n} innej gry. To, co bieżąca gra w nim zainstaluje, będzie widoczne także w pozostałych grach. Pozostałe gry działają poza piaskownicą, chyba że piaskownica jest włączona również dla nich. Osobny prefiks pozwala odseparować bieżącą grę."
+    ]
+  },
+  "Apply to {n} game": {
+    "Apply to {n} games": [
+      "Zastosuj do {n} gry",
+      "Zastosuj do {n} gier",
+      "Zastosuj do {n} gier",
+      "Zastosuj do {n} gry"
+    ]
+  },
+  "Cache cleared: {n} file, {size}.": {
+    "Cache cleared: {n} files, {size}.": [
+      "Wyczyszczono pamięć podręczną: {n} plik, {size}.",
+      "Wyczyszczono pamięć podręczną: {n} pliki, {size}.",
+      "Wyczyszczono pamięć podręczną: {n} plików, {size}.",
+      "Wyczyszczono pamięć podręczną: {n} pliku, {size}."
+    ]
+  },
+  "Check the metadata result for {n} game": {
+    "Check the metadata results for {n} games": [
+      "Sprawdź wynik uzupełniania metadanych dla {n} gry",
+      "Sprawdź wyniki uzupełniania metadanych dla {n} gier",
+      "Sprawdź wyniki uzupełniania metadanych dla {n} gier",
+      "Sprawdź wyniki uzupełniania metadanych. Liczba gier: {n}"
+    ]
+  },
+  "Clear {n} game from the recent list? It stays in the Collection.": {
+    "Clear {n} games from the recent list? They stay in the Collection.": [
+      "Usunąć {n} grę z listy ostatnio uruchamianych? Pozostanie w kolekcji.",
+      "Usunąć {n} gry z listy ostatnio uruchamianych? Pozostaną w kolekcji.",
+      "Usunąć {n} gier z listy ostatnio uruchamianych? Pozostaną w kolekcji.",
+      "Usunąć gry z listy ostatnio uruchamianych (liczba: {n})? Pozostaną w kolekcji."
+    ]
+  },
+  "Could not remove {n} game: {err}": {
+    "Could not remove {n} games: {err}": [
+      "Nie udało się usunąć {n} gry: {err}",
+      "Nie udało się usunąć {n} gier: {err}",
+      "Nie udało się usunąć {n} gier: {err}",
+      "Nie udało się usunąć {n} gry: {err}"
+    ]
+  },
+  "Discard {n} change?": {
+    "Discard {n} changes?": [
+      "Odrzucić {n} zmianę?",
+      "Odrzucić {n} zmiany?",
+      "Odrzucić {n} zmian?",
+      "Odrzucić {n} zmiany?"
+    ]
+  },
+  "Done: {count} capture compressed": {
+    "Done: {count} captures compressed": [
+      "Gotowe: skompresowano {count} zrzut ekranu",
+      "Gotowe: skompresowano {count} zrzuty ekranu",
+      "Gotowe: skompresowano {count} zrzutów ekranu",
+      "Gotowe: skompresowano {count} zrzutu ekranu"
+    ]
+  },
+  "Downloading square covers for {n} game": {
+    "Downloading square covers for {n} games": [
+      "Pobieranie kwadratowych okładek dla {n} gry",
+      "Pobieranie kwadratowych okładek dla {n} gier",
+      "Pobieranie kwadratowych okładek dla {n} gier",
+      "Pobieranie kwadratowych okładek dla {n} gry"
+    ]
+  },
+  "Downloading wide covers for {n} game": {
+    "Downloading wide covers for {n} games": [
+      "Pobieranie szerokich okładek dla {n} gry",
+      "Pobieranie szerokich okładek dla {n} gier",
+      "Pobieranie szerokich okładek dla {n} gier",
+      "Pobieranie szerokich okładek dla {n} gry"
+    ]
+  },
+  "Edit {n} game": {
+    "Edit {n} games": [
+      "Edytuj {n} grę",
+      "Edytuj {n} gry",
+      "Edytuj {n} gier",
+      "Edytuj {n} gry"
+    ]
+  },
+  "Epic library refreshed: {n} update available": {
+    "Epic library refreshed: {n} updates available": [
+      "Odświeżono bibliotekę Epic: dostępna jest {n} aktualizacja",
+      "Odświeżono bibliotekę Epic: dostępne są {n} aktualizacje",
+      "Odświeżono bibliotekę Epic: dostępnych jest {n} aktualizacji",
+      "Odświeżono bibliotekę Epic: liczba dostępnych aktualizacji to {n}"
+    ]
+  },
+  "From the whole Collection: {n} game": {
+    "From the whole Collection: {n} games": [
+      "Z całej kolekcji: {n} gra",
+      "Z całej kolekcji: {n} gry",
+      "Z całej kolekcji: {n} gier",
+      "Z całej kolekcji: {n} gry"
+    ]
+  },
+  "From the {n} game on screen": {
+    "From the {n} games on screen": [
+      "Spośród {n} gry widocznej na ekranie",
+      "Spośród {n} gier widocznych na ekranie",
+      "Spośród {n} gier widocznych na ekranie",
+      "Spośród {n} gry widocznej na ekranie"
+    ]
+  },
+  "From the {n} game you have not played": {
+    "From the {n} games you have not played": [
+      "Spośród {n} gry, w którą jeszcze nie grano",
+      "Spośród {n} gier, w które jeszcze nie grano",
+      "Spośród {n} gier, w które jeszcze nie grano",
+      "Spośród {n} gry, w którą jeszcze nie grano"
+    ]
+  },
+  "From your {n} favourite": {
+    "From your {n} favourites": [
+      "Spośród {n} ulubionej gry",
+      "Spośród {n} ulubionych gier",
+      "Spośród {n} ulubionych gier",
+      "Spośród {n} ulubionej gry"
+    ]
+  },
+  "From your {n} installed game": {
+    "From your {n} installed games": [
+      "Spośród {n} zainstalowanej gry",
+      "Spośród {n} zainstalowanych gier",
+      "Spośród {n} zainstalowanych gier",
+      "Spośród {n} zainstalowanej gry"
+    ]
+  },
+  "From {name}: {n} game": {
+    "From {name}: {n} games": [
+      "Z „{name}”: {n} gra",
+      "Z „{name}”: {n} gry",
+      "Z „{name}”: {n} gier",
+      "Z „{name}”: {n} gry"
+    ]
+  },
+  "Games · {n} installed · {size}": {
+    "Games · {n} installed · {size}": [
+      "Gry · zainstalowane: {n} · {size}",
+      "Gry · zainstalowane: {n} · {size}",
+      "Gry · zainstalowane: {n} · {size}",
+      "Gry · zainstalowane: {n} · {size}"
+    ]
+  },
+  "Hidden until you unlock it.": {
+    "Hidden until you unlock them.": [
+      "Ukryte, dopóki go nie odblokujesz.",
+      "Ukryte, dopóki ich nie odblokujesz.",
+      "Ukryte, dopóki ich nie odblokujesz.",
+      "Ukryte do czasu odblokowania."
+    ]
+  },
+  "Import {n} parser": {
+    "Import {n} parsers": [
+      "Importuj {n} parser",
+      "Importuj {n} parsery",
+      "Importuj {n} parserów",
+      "Importuj {n} parsera"
+    ]
+  },
+  "It starts after {n} more game.": {
+    "It starts after {n} more games.": [
+      "Aktualizacja rozpocznie się po przetworzeniu jeszcze {n} gry.",
+      "Aktualizacja rozpocznie się po przetworzeniu jeszcze {n} gier.",
+      "Aktualizacja rozpocznie się po przetworzeniu jeszcze {n} gier.",
+      "Aktualizacja rozpocznie się po przetworzeniu jeszcze {n} gry."
+    ]
+  },
+  "Its {n} ROM folder will be removed too.": {
+    "Its {n} ROM folders will be removed too.": [
+      "Z konfiguracji zniknie także {n} folder tego emulatora z plikami ROM.",
+      "Z konfiguracji znikną także {n} foldery tego emulatora z plikami ROM.",
+      "Z konfiguracji zniknie także {n} folderów tego emulatora z plikami ROM.",
+      "Z konfiguracji zniknie także {n} folderu tego emulatora z plikami ROM."
+    ]
+  },
+  "Its {n} game leaves your Collection.": {
+    "Its {n} games leave your Collection.": [
+      "Z Twojej kolekcji zniknie {n} gra z tego klienta.",
+      "Z Twojej kolekcji znikną {n} gry z tego klienta.",
+      "Z Twojej kolekcji zniknie {n} gier z tego klienta.",
+      "Z Twojej kolekcji zniknie {n} gry z tego klienta."
+    ]
+  },
+  "Linked as {n} copy of one game": {
+    "Linked as {n} copies of one game": [
+      "Połączono jako {n} kopię tej samej gry",
+      "Połączono jako {n} kopie tej samej gry",
+      "Połączono jako {n} kopii tej samej gry",
+      "Połączono jako {n} kopii tej samej gry"
+    ]
+  },
+  "Loses files to {n} mod": {
+    "Loses files to {n} mods": [
+      "Konflikty plików: pierwszeństwo ma {n} inny mod",
+      "Konflikty plików: pierwszeństwo mają {n} inne mody",
+      "Konflikty plików: pierwszeństwo ma {n} innych modów",
+      "Konflikty plików: pierwszeństwo innych modów (liczba: {n})"
+    ]
+  },
+  "Put back what this update changed in {n} game? Changes made since stay.": {
+    "Put back what this update changed in {n} games? Changes made since stay.": [
+      "Cofnąć zmiany wprowadzone przez tę aktualizację w {n} grze? Późniejsze zmiany zostaną zachowane.",
+      "Cofnąć zmiany wprowadzone przez tę aktualizację w {n} grach? Późniejsze zmiany zostaną zachowane.",
+      "Cofnąć zmiany wprowadzone przez tę aktualizację w {n} grach? Późniejsze zmiany zostaną zachowane.",
+      "Cofnąć zmiany wprowadzone przez tę aktualizację (liczba gier: {n})? Późniejsze zmiany zostaną zachowane."
+    ]
+  },
+  "Put it in the queue.": {
+    "Put them all in the queue, one after the other.": [
+      "Dodaj ją do kolejki.",
+      "Dodaj je wszystkie do kolejki, jedną po drugiej.",
+      "Dodaj je wszystkie do kolejki, jedną po drugiej.",
+      "Dodaj je wszystkie do kolejki, jedną po drugiej."
+    ]
+  },
+  "Read {n} game from your EA account.": {
+    "Read {n} games from your EA account.": [
+      "Odczytano {n} grę z Twojego konta EA.",
+      "Odczytano {n} gry z Twojego konta EA.",
+      "Odczytano {n} gier z Twojego konta EA.",
+      "Odczytano {n} gry z Twojego konta EA."
+    ]
+  },
+  "Read {n} title from the account.": {
+    "Read {n} titles from the account.": [
+      "Odczytano {n} tytuł z konta.",
+      "Odczytano {n} tytuły z konta.",
+      "Odczytano {n} tytułów z konta.",
+      "Odczytano {n} tytułu z konta."
+    ]
+  },
+  "Refreshed {n} day ago": {
+    "Refreshed {n} days ago": [
+      "Odświeżono {n} dzień temu",
+      "Odświeżono {n} dni temu",
+      "Odświeżono {n} dni temu",
+      "Odświeżono {n} dnia temu"
+    ]
+  },
+  "Remove the category “{name}”? Its {n} game stays in your library.": {
+    "Remove the category “{name}”? Its {n} games stay in your library.": [
+      "Usunąć kategorię „{name}”? W Twojej bibliotece pozostanie {n} gra z tej kategorii.",
+      "Usunąć kategorię „{name}”? W Twojej bibliotece pozostaną {n} gry z tej kategorii.",
+      "Usunąć kategorię „{name}”? W Twojej bibliotece pozostanie {n} gier z tej kategorii.",
+      "Usunąć kategorię „{name}”? Gry z tej kategorii pozostaną w Twojej bibliotece (liczba: {n})."
+    ]
+  },
+  "Remove {n} Steam game from the Collection?": {
+    "Remove {n} Steam games from the Collection?": [
+      "Usunąć {n} grę Steam z kolekcji?",
+      "Usunąć {n} gry Steam z kolekcji?",
+      "Usunąć {n} gier Steam z kolekcji?",
+      "Usunąć {n} gry Steam z kolekcji?"
+    ]
+  },
+  "Remove {n} game": {
+    "Remove {n} games": [
+      "Usuń {n} grę",
+      "Usuń {n} gry",
+      "Usuń {n} gier",
+      "Usuń {n} gry"
+    ]
+  },
+  "Remove {n} game from Collection? This does not uninstall it. Playtime, status, and Collection images for it are deleted.": {
+    "Remove {n} games from Collection? This does not uninstall them. Playtime, status, and Collection images for them are deleted.": [
+      "Usunąć {n} grę z kolekcji? Gra nie zostanie odinstalowana. Jej czas gry, status i obrazy w kolekcji zostaną usunięte.",
+      "Usunąć {n} gry z kolekcji? Gry nie zostaną odinstalowane. Ich czas gry, statusy i obrazy w kolekcji zostaną usunięte.",
+      "Usunąć {n} gier z kolekcji? Gry nie zostaną odinstalowane. Ich czas gry, statusy i obrazy w kolekcji zostaną usunięte.",
+      "Usunąć gry z kolekcji (liczba gier: {n})? Gry nie zostaną odinstalowane. Ich czas gry, statusy i obrazy w kolekcji zostaną usunięte."
+    ]
+  },
+  "Remove {n} game from your favourites? It stays in the Collection.": {
+    "Remove all {n} games from your favourites? They stay in the Collection.": [
+      "Usunąć {n} grę z ulubionych? Pozostanie w kolekcji.",
+      "Usunąć z ulubionych wszystkie gry ({n})? Pozostaną w kolekcji.",
+      "Usunąć z ulubionych wszystkie gry ({n})? Pozostaną w kolekcji.",
+      "Usunąć z ulubionych wszystkie gry ({n})? Pozostaną w kolekcji."
+    ]
+  },
+  "Remove “{name}” from {n} game?": {
+    "Remove “{name}” from {n} games?": [
+      "Usunąć „{name}” z {n} gry?",
+      "Usunąć „{name}” z {n} gier?",
+      "Usunąć „{name}” z {n} gier?",
+      "Usunąć „{name}” z {n} gry?"
+    ]
+  },
+  "Remove “{name}”? Its {n} game moves to “{to}”.": {
+    "Remove “{name}”? Its {n} games move to “{to}”.": [
+      "Usunąć „{name}”? {n} gra z tym statusem otrzyma status „{to}”.",
+      "Usunąć „{name}”? {n} gry z tym statusem otrzymają status „{to}”.",
+      "Usunąć „{name}”? {n} gier z tym statusem otrzyma status „{to}”.",
+      "Usunąć „{name}”? Gry z tym statusem otrzymają status „{to}” (liczba: {n})."
+    ]
+  },
+  "Removed from {n} game": {
+    "Removed from {n} games": [
+      "Usunięto z {n} gry",
+      "Usunięto z {n} gier",
+      "Usunięto z {n} gier",
+      "Usunięto z {n} gry"
+    ]
+  },
+  "Removed {n} Steam game from the Collection.": {
+    "Removed {n} Steam games from the Collection.": [
+      "Usunięto z kolekcji {n} grę Steam.",
+      "Usunięto z kolekcji {n} gry Steam.",
+      "Usunięto z kolekcji {n} gier Steam.",
+      "Usunięto z kolekcji {n} gry Steam."
+    ]
+  },
+  "Removed {n} game your Steam Family no longer shares": {
+    "Removed {n} games your Steam Family no longer shares": [
+      "Usunięto {n} grę, której Twoja rodzina Steam już nie udostępnia",
+      "Usunięto {n} gry, których Twoja rodzina Steam już nie udostępnia",
+      "Usunięto {n} gier, których Twoja rodzina Steam już nie udostępnia",
+      "Usunięto {n} gry, której Twoja rodzina Steam już nie udostępnia"
+    ]
+  },
+  "Replace in {n} game": {
+    "Replace in {n} games": [
+      "Zastąp w {n} grze",
+      "Zastąp w {n} grach",
+      "Zastąp w {n} grach",
+      "Zastąp (liczba gier: {n})"
+    ]
+  },
+  "Restore {n} file": {
+    "Restore {n} files": [
+      "Przywróć {n} plik",
+      "Przywróć {n} pliki",
+      "Przywróć {n} plików",
+      "Przywróć {n} pliku"
+    ]
+  },
+  "Restored {n} file.": {
+    "Restored {n} files.": [
+      "Przywrócono {n} plik.",
+      "Przywrócono {n} pliki.",
+      "Przywrócono {n} plików.",
+      "Przywrócono {n} pliku."
+    ]
+  },
+  "Review {n}…": {
+    "Review {n}…": [
+      "Sprawdź pozycje ({n})…",
+      "Sprawdź pozycje ({n})…",
+      "Sprawdź pozycje ({n})…",
+      "Sprawdź pozycje ({n})…"
+    ]
+  },
+  "Show {n} hidden": {
+    "Show {n} hidden": [
+      "Pokaż ukryte ({n})",
+      "Pokaż ukryte ({n})",
+      "Pokaż ukryte ({n})",
+      "Pokaż ukryte ({n})"
+    ]
+  },
+  "Signed in · {n} config": {
+    "Signed in · {n} configs": [
+      "Zalogowano · {n} konfiguracja",
+      "Zalogowano · {n} konfiguracje",
+      "Zalogowano · {n} konfiguracji",
+      "Zalogowano · {n} konfiguracji"
+    ]
+  },
+  "Status set to {status} on {n} game": {
+    "Status set to {status} on {n} games": [
+      "Ustawiono status „{status}” dla {n} gry",
+      "Ustawiono status „{status}” dla {n} gier",
+      "Ustawiono status „{status}” dla {n} gier",
+      "Ustawiono status „{status}” dla {n} gry"
+    ]
+  },
+  "The last backup": {
+    "The last {n} backups": [
+      "Ostatnia kopia zapasowa",
+      "{n} ostatnie kopie zapasowe",
+      "{n} ostatnich kopii zapasowych",
+      "Ostatnie {n} kopii zapasowej"
+    ]
+  },
+  "The oldest backup was removed.": {
+    "The {n} oldest backups were removed.": [
+      "Usunięto najstarszą kopię zapasową.",
+      "Usunięto {n} najstarsze kopie zapasowe.",
+      "Usunięto {n} najstarszych kopii zapasowych.",
+      "Usunięto {n} najstarszej kopii zapasowej."
+    ]
+  },
+  "This replaces what you edited by hand in this game.": {
+    "This replaces what you edited by hand in these {n} games.": [
+      "Zastąpi to zmiany wprowadzone ręcznie w tej grze.",
+      "Zastąpi to zmiany wprowadzone ręcznie w tych {n} grach.",
+      "Zastąpi to zmiany wprowadzone ręcznie w tych {n} grach.",
+      "Zastąpi to zmiany wprowadzone ręcznie (liczba gier: {n})."
+    ]
+  },
+  "Undone: {n} file is back as it was.": {
+    "Undone: {n} files are back as they were.": [
+      "Cofnięto zmiany: przywrócono {n} plik do poprzedniego stanu.",
+      "Cofnięto zmiany: przywrócono {n} pliki do poprzedniego stanu.",
+      "Cofnięto zmiany: przywrócono {n} plików do poprzedniego stanu.",
+      "Cofnięto zmiany: przywrócono {n} pliku do poprzedniego stanu."
+    ]
+  },
+  "Undone: {n} game put back": {
+    "Undone: {n} games put back": [
+      "Cofnięto zmiany metadanych w {n} grze",
+      "Cofnięto zmiany metadanych w {n} grach",
+      "Cofnięto zmiany metadanych w {n} grach",
+      "Cofnięto zmiany metadanych (liczba gier: {n})"
+    ]
+  },
+  "Undone: {what} ({n} game changed since kept its change)": {
+    "Undone: {what} ({n} games changed since kept their changes)": [
+      "Cofnięto: {what} (zachowano późniejsze zmiany w {n} grze)",
+      "Cofnięto: {what} (zachowano późniejsze zmiany w {n} grach)",
+      "Cofnięto: {what} (zachowano późniejsze zmiany w {n} grach)",
+      "Cofnięto: {what} (zachowano późniejsze zmiany; liczba gier: {n})"
+    ]
+  },
+  "Unhide {n} game? It shows normally in the Collection again.": {
+    "Unhide all {n} games? They show normally in the Collection again.": [
+      "Pokazać {n} ukrytą grę? Znów będzie widoczna w kolekcji.",
+      "Pokazać wszystkie ukryte gry ({n})? Znów będą widoczne w kolekcji.",
+      "Pokazać wszystkie ukryte gry ({n})? Znów będą widoczne w kolekcji.",
+      "Pokazać wszystkie ukryte gry ({n})? Znów będą widoczne w kolekcji."
+    ]
+  },
+  "Up to date: {n} entry of Heronite's in {host}.": {
+    "Up to date: {n} entries of Heronite's in {host}.": [
+      "Aktualne dane w {host}: {n} wpis Heronite.",
+      "Aktualne dane w {host}: {n} wpisy Heronite.",
+      "Aktualne dane w {host}: {n} wpisów Heronite.",
+      "Aktualne dane w {host}: {n} wpisu Heronite."
+    ]
+  },
+  "Update undone: {n} game put back": {
+    "Update undone: {n} games put back": [
+      "Cofnięto aktualizację metadanych w {n} grze",
+      "Cofnięto aktualizację metadanych w {n} grach",
+      "Cofnięto aktualizację metadanych w {n} grach",
+      "Cofnięto aktualizację metadanych (liczba gier: {n})"
+    ]
+  },
+  "Update {n} game": {
+    "Update {n} games": [
+      "Zaktualizuj metadane {n} gry",
+      "Zaktualizuj metadane {n} gier",
+      "Zaktualizuj metadane {n} gier",
+      "Zaktualizuj metadane {n} gry"
+    ]
+  },
+  "Updated {n} game": {
+    "Updated {n} games": [
+      "Zaktualizowano metadane {n} gry",
+      "Zaktualizowano metadane {n} gier",
+      "Zaktualizowano metadane {n} gier",
+      "Zaktualizowano metadane {n} gry"
+    ]
+  },
+  "Updated {updated} of {n} game": {
+    "Updated {updated} of {n} games": [
+      "Gry z zaktualizowanymi metadanymi: {updated} z {n}",
+      "Gry z zaktualizowanymi metadanymi: {updated} z {n}",
+      "Gry z zaktualizowanymi metadanymi: {updated} z {n}",
+      "Gry z zaktualizowanymi metadanymi: {updated} z {n}"
+    ]
+  },
+  "Updating {n} game": {
+    "Updating {n} games": [
+      "Aktualizowanie metadanych {n} gry",
+      "Aktualizowanie metadanych {n} gier",
+      "Aktualizowanie metadanych {n} gier",
+      "Aktualizowanie metadanych {n} gry"
+    ]
+  },
+  "What the script does ({n} step)": {
+    "What the script does ({n} steps)": [
+      "Działanie skryptu ({n} krok)",
+      "Działanie skryptu ({n} kroki)",
+      "Działanie skryptu ({n} kroków)",
+      "Działanie skryptu ({n} kroku)"
+    ]
+  },
+  "Wins files from {n} mod": {
+    "Wins files from {n} mods": [
+      "Konflikty plików: ten mod ma pierwszeństwo przed {n} innym modem",
+      "Konflikty plików: ten mod ma pierwszeństwo przed {n} innymi modami",
+      "Konflikty plików: ten mod ma pierwszeństwo przed {n} innymi modami",
+      "Konflikty plików: ten mod ma pierwszeństwo (liczba innych modów: {n})"
+    ]
+  },
+  "and {n} more folder": {
+    "and {n} more folders": [
+      "i jeszcze {n} folder",
+      "i jeszcze {n} foldery",
+      "i jeszcze {n} folderów",
+      "i jeszcze {n} folderu"
+    ]
+  },
+  "and {n} more game": {
+    "and {n} more games": [
+      "i jeszcze {n} gra",
+      "i jeszcze {n} gry",
+      "i jeszcze {n} gier",
+      "i jeszcze {n} gry"
+    ]
+  },
+  "at your pace, in ~{n} day": {
+    "at your pace, in ~{n} days": [
+      "w Twoim tempie, za ~{n} dzień",
+      "w Twoim tempie, za ~{n} dni",
+      "w Twoim tempie, za ~{n} dni",
+      "w Twoim tempie, za ~{n} dnia"
+    ]
+  },
+  "every day": {
+    "every {n} days": [
+      "codziennie",
+      "co {n} dni",
+      "co {n} dni",
+      "co {n} dnia"
+    ]
+  },
+  "game in your Collection": {
+    "games in your Collection": [
+      "gra w Twojej kolekcji",
+      "gry w Twojej kolekcji",
+      "gier w Twojej kolekcji",
+      "gry w Twojej kolekcji"
+    ]
+  },
+  "read {n} day ago": {
+    "read {n} days ago": [
+      "odczytano {n} dzień temu",
+      "odczytano {n} dni temu",
+      "odczytano {n} dni temu",
+      "odczytano {n} dnia temu"
+    ]
+  },
+  "{a}, {b} and {n} more": {
+    "{a}, {b} and {n} more": [
+      "{a}, {b} i jeszcze {n}",
+      "{a}, {b} i jeszcze {n}",
+      "{a}, {b} i jeszcze {n}",
+      "{a}, {b} i jeszcze {n}"
+    ]
+  },
+  "{count} PNG capture ({size}) · about {saved} could be freed": {
+    "{count} PNG captures ({size}) · about {saved} could be freed": [
+      "{count} zrzut PNG ({size}) · można zwolnić około {saved}",
+      "{count} zrzuty PNG ({size}) · można zwolnić około {saved}",
+      "{count} zrzutów PNG ({size}) · można zwolnić około {saved}",
+      "{count} zrzutu PNG ({size}) · można zwolnić około {saved}"
+    ]
+  },
+  "{count} capture left; it resumes a minute after the game closes.": {
+    "{count} captures left; it resumes a minute after the game closes.": [
+      "Pozostał {count} zrzut; kompresja zostanie wznowiona minutę po zamknięciu gry.",
+      "Pozostały {count} zrzuty; kompresja zostanie wznowiona minutę po zamknięciu gry.",
+      "Pozostało {count} zrzutów; kompresja zostanie wznowiona minutę po zamknięciu gry.",
+      "Pozostałe zrzuty: {count}; kompresja zostanie wznowiona minutę po zamknięciu gry."
+    ]
+  },
+  "{count} file": {
+    "{count} files": [
+      "{count} plik",
+      "{count} pliki",
+      "{count} plików",
+      "{count} pliku"
+    ]
+  },
+  "{day} · {n} new game started": {
+    "{day} · {n} new games started": [
+      "{day} · rozpoczęto {n} nową grę",
+      "{day} · rozpoczęto {n} nowe gry",
+      "{day} · rozpoczęto {n} nowych gier",
+      "{day} · liczba nowych rozpoczętych gier: {n}"
+    ]
+  },
+  "{done} of {n} game": {
+    "{done} of {n} games": [
+      "{done} z {n} gry",
+      "{done} z {n} gier",
+      "{done} z {n} gier",
+      "{done} z {n} gry"
+    ]
+  },
+  "{fields} in {n} game": {
+    "{fields} in {n} games": [
+      "{fields} w {n} grze",
+      "{fields} w {n} grach",
+      "{fields} w {n} grach",
+      "{fields} (liczba gier: {n})"
+    ]
+  },
+  "{games} and {n} other game": {
+    "{games} and {n} other games": [
+      "{games} i {n} inna gra",
+      "{games} i {n} inne gry",
+      "{games} i {n} innych gier",
+      "{games} i inne gry ({n})"
+    ]
+  },
+  "{names} is missing": {
+    "{names} are missing": [
+      "Brakuje: {names}",
+      "Brakuje: {names}",
+      "Brakuje: {names}",
+      "Brakuje: {names}"
+    ]
+  },
+  "{name} added to {n} game": {
+    "{name} added to {n} games": [
+      "Przypisano kategorię „{name}” do {n} gry",
+      "Przypisano kategorię „{name}” do {n} gier",
+      "Przypisano kategorię „{name}” do {n} gier",
+      "Przypisano kategorię „{name}”. Liczba gier: {n}"
+    ]
+  },
+  "{name} and {n} dependency installed for {game}": {
+    "{name} and {n} dependencies installed for {game}": [
+      "Dla gry {game} zainstalowano {name} i {n} zależność",
+      "Dla gry {game} zainstalowano {name} i {n} zależności",
+      "Dla gry {game} zainstalowano {name} i {n} zależności",
+      "Dla gry {game} zainstalowano {name}. Liczba zainstalowanych zależności: {n}"
+    ]
+  },
+  "{name} removed from {n} game": {
+    "{name} removed from {n} games": [
+      "Odpięto kategorię „{name}” od {n} gry",
+      "Odpięto kategorię „{name}” od {n} gier",
+      "Odpięto kategorię „{name}” od {n} gier",
+      "Odpięto kategorię „{name}”. Liczba gier: {n}"
+    ]
+  },
+  "{n} Family game": {
+    "{n} Family games": [
+      "{n} gra z biblioteki rodzinnej",
+      "{n} gry z biblioteki rodzinnej",
+      "{n} gier z biblioteki rodzinnej",
+      "{n} gry z biblioteki rodzinnej"
+    ]
+  },
+  "{n} Glob parser found": {
+    "{n} Glob parsers found": [
+      "Znaleziono {n} parser Glob",
+      "Znaleziono {n} parsery Glob",
+      "Znaleziono {n} parserów Glob",
+      "Znaleziono {n} parsera Glob"
+    ]
+  },
+  "{n} ROM folder": {
+    "{n} ROM folders": [
+      "{n} folder z plikami ROM",
+      "{n} foldery z plikami ROM",
+      "{n} folderów z plikami ROM",
+      "Foldery z plikami ROM: {n}"
+    ]
+  },
+  "{n} Steam game added before is still in your Collection.": {
+    "{n} Steam games added before are still in your Collection.": [
+      "{n} dodana wcześniej gra Steam nadal jest w Twojej kolekcji.",
+      "{n} dodane wcześniej gry Steam nadal są w Twojej kolekcji.",
+      "{n} dodanych wcześniej gier Steam nadal jest w Twojej kolekcji.",
+      "{n} dodanej wcześniej gry Steam nadal jest w Twojej kolekcji."
+    ]
+  },
+  "{n} Steam game is running and stays. Remove it once it closes.": {
+    "{n} Steam games are running and stay. Remove them once they close.": [
+      "{n} gra Steam jest uruchomiona i pozostaje w kolekcji. Usuń ją po zamknięciu.",
+      "{n} gry Steam są uruchomione i pozostają w kolekcji. Usuń je po zamknięciu.",
+      "{n} gier Steam jest uruchomionych i pozostaje w kolekcji. Usuń je po zamknięciu.",
+      "Uruchomione gry Steam, które pozostają w kolekcji: {n}. Usuń je po zamknięciu."
+    ]
+  },
+  "{n} achievement": {
+    "{n} achievements": [
+      "{n} osiągnięcie",
+      "{n} osiągnięcia",
+      "{n} osiągnięć",
+      "{n} osiągnięcia"
+    ]
+  },
+  "{n} active": {
+    "{n} active": [
+      "Aktywne: {n}",
+      "Aktywne: {n}",
+      "Aktywne: {n}",
+      "Aktywne: {n}"
+    ]
+  },
+  "{n} already in Collection": {
+    "{n} already in Collection": [
+      "Już w kolekcji: {n}",
+      "Już w kolekcji: {n}",
+      "Już w kolekcji: {n}",
+      "Już w kolekcji: {n}"
+    ]
+  },
+  "{n} backup": {
+    "{n} backups": [
+      "{n} kopia zapasowa",
+      "{n} kopie zapasowe",
+      "{n} kopii zapasowych",
+      "{n} kopii zapasowej"
+    ]
+  },
+  "{n} backup, {size} on disk.": {
+    "{n} backups, {size} on disk.": [
+      "{n} kopia zapasowa, zajęte miejsce: {size}.",
+      "{n} kopie zapasowe, zajęte miejsce: {size}.",
+      "{n} kopii zapasowych, zajęte miejsce: {size}.",
+      "{n} kopii zapasowej, zajęte miejsce: {size}."
+    ]
+  },
+  "{n} change": {
+    "{n} changes": [
+      "{n} zmiana",
+      "{n} zmiany",
+      "{n} zmian",
+      "{n} zmiany"
+    ]
+  },
+  "{n} controller found": {
+    "{n} controllers found": [
+      "Wykryto {n} kontroler",
+      "Wykryto {n} kontrolery",
+      "Wykryto {n} kontrolerów",
+      "Wykryto {n} kontrolera"
+    ]
+  },
+  "{n} copy is a game of its own again": {
+    "{n} copies are games of their own again": [
+      "{n} kopia jest znów osobną grą",
+      "{n} kopie są znów osobnymi grami",
+      "{n} kopii znów figuruje jako osobne gry",
+      "Liczba kopii, które znów figurują jako osobne gry: {n}"
+    ]
+  },
+  "{n} day": {
+    "{n} days": [
+      "{n} dzień",
+      "{n} dni",
+      "{n} dni",
+      "{n} dnia"
+    ]
+  },
+  "{n} day ago": {
+    "{n} days ago": [
+      "{n} dzień temu",
+      "{n} dni temu",
+      "{n} dni temu",
+      "{n} dnia temu"
+    ]
+  },
+  "{n} day played": {
+    "{n} days played": [
+      "{n} dzień z grą",
+      "{n} dni z grą",
+      "{n} dni z grą",
+      "{n} dnia z grą"
+    ]
+  },
+  "{n} day without playing": {
+    "{n} days without playing": [
+      "{n} dzień bez grania",
+      "{n} dni bez grania",
+      "{n} dni bez grania",
+      "{n} dnia bez grania"
+    ]
+  },
+  "{n} disabled parser skipped": {
+    "{n} disabled parsers skipped": [
+      "Pominięto {n} wyłączony parser",
+      "Pominięto {n} wyłączone parsery",
+      "Pominięto {n} wyłączonych parserów",
+      "Pominięto {n} wyłączonego parsera"
+    ]
+  },
+  "{n} disc": {
+    "{n} discs": [
+      "{n} płyta",
+      "{n} płyty",
+      "{n} płyt",
+      "{n} płyty"
+    ]
+  },
+  "{n} done": {
+    "{n} done": [
+      "Ukończono: {n}",
+      "Ukończono: {n}",
+      "Ukończono: {n}",
+      "Ukończono: {n}"
+    ]
+  },
+  "{n} effect": {
+    "{n} effects": [
+      "{n} efekt",
+      "{n} efekty",
+      "{n} efektów",
+      "{n} efektu"
+    ]
+  },
+  "{n} emulated platform": {
+    "{n} emulated platforms": [
+      "{n} emulowana platforma",
+      "{n} emulowane platformy",
+      "{n} emulowanych platform",
+      "{n} emulowanej platformy"
+    ]
+  },
+  "{n} emulator": {
+    "{n} emulators": [
+      "{n} emulator",
+      "{n} emulatory",
+      "{n} emulatorów",
+      "{n} emulatora"
+    ]
+  },
+  "{n} emulator found on this PC.": {
+    "{n} emulators found on this PC.": [
+      "Znaleziono {n} emulator na tym komputerze.",
+      "Znaleziono {n} emulatory na tym komputerze.",
+      "Znaleziono {n} emulatorów na tym komputerze.",
+      "Znaleziono {n} emulatora na tym komputerze."
+    ]
+  },
+  "{n} enabled mod is missing its files: {names}. Reinstall or remove it in Mods.": {
+    "{n} enabled mods are missing their files: {names}. Reinstall or remove them in Mods.": [
+      "Brakuje plików {n} włączonego moda: {names}. Zainstaluj go ponownie lub usuń w sekcji „Mody”.",
+      "Brakuje plików {n} włączonych modów: {names}. Zainstaluj je ponownie lub usuń w sekcji „Mody”.",
+      "Brakuje plików {n} włączonych modów: {names}. Zainstaluj je ponownie lub usuń w sekcji „Mody”.",
+      "Włączone mody, których plików brakuje ({n}): {names}. Zainstaluj je ponownie lub usuń w sekcji „Mody”."
+    ]
+  },
+  "{n} extension": {
+    "{n} extensions": [
+      "{n} rozszerzenie",
+      "{n} rozszerzenia",
+      "{n} rozszerzeń",
+      "{n} rozszerzenia"
+    ]
+  },
+  "{n} extension installed": {
+    "{n} extensions installed": [
+      "Zainstalowano {n} rozszerzenie",
+      "Zainstalowano {n} rozszerzenia",
+      "Zainstalowano {n} rozszerzeń",
+      "Zainstalowano {n} rozszerzenia"
+    ]
+  },
+  "{n} failed": {
+    "{n} failed": [
+      "Niepowodzenia: {n}",
+      "Niepowodzenia: {n}",
+      "Niepowodzenia: {n}",
+      "Niepowodzenia: {n}"
+    ]
+  },
+  "{n} favourite removed.": {
+    "{n} favourites removed.": [
+      "Usunięto z ulubionych: {n}.",
+      "Usunięto z ulubionych: {n}.",
+      "Usunięto z ulubionych: {n}.",
+      "Usunięto z ulubionych: {n}."
+    ]
+  },
+  "{n} field": {
+    "{n} fields": [
+      "{n} pole",
+      "{n} pola",
+      "{n} pól",
+      "{n} pola"
+    ]
+  },
+  "{n} field filled": {
+    "{n} fields filled": [
+      "Uzupełniono {n} pole",
+      "Uzupełniono {n} pola",
+      "Uzupełniono {n} pól",
+      "Uzupełniono {n} pola"
+    ]
+  },
+  "{n} field set by you": {
+    "{n} fields set by you": [
+      "{n} pole ustawione przez Ciebie",
+      "{n} pola ustawione przez Ciebie",
+      "{n} pól ustawionych przez Ciebie",
+      "{n} pola ustawionego przez Ciebie"
+    ]
+  },
+  "{n} field updated": {
+    "{n} fields updated": [
+      "Zaktualizowano {n} pole",
+      "Zaktualizowano {n} pola",
+      "Zaktualizowano {n} pól",
+      "Zaktualizowano {n} pola"
+    ]
+  },
+  "{n} file": {
+    "{n} files": [
+      "{n} plik",
+      "{n} pliki",
+      "{n} plików",
+      "{n} pliku"
+    ]
+  },
+  "{n} file could not be written:": {
+    "{n} files could not be written:": [
+      "Nie udało się zapisać {n} pliku:",
+      "Nie udało się zapisać {n} plików:",
+      "Nie udało się zapisać {n} plików:",
+      "Nie udało się zapisać {n} pliku:"
+    ]
+  },
+  "{n} file deleted by the game": {
+    "{n} files deleted by the game": [
+      "{n} plik usunięty przez grę",
+      "{n} pliki usunięte przez grę",
+      "{n} plików usuniętych przez grę",
+      "{n} pliku usuniętego przez grę"
+    ]
+  },
+  "{n} file not sent yet ({size})": {
+    "{n} files not sent yet ({size})": [
+      "Nie wysłano jeszcze {n} pliku ({size})",
+      "Nie wysłano jeszcze {n} plików ({size})",
+      "Nie wysłano jeszcze {n} plików ({size})",
+      "Niewysłane pliki: {n} ({size})"
+    ]
+  },
+  "{n} file on this PC will be replaced. A copy is kept so you can undo.": {
+    "{n} files on this PC will be replaced. A copy is kept so you can undo.": [
+      "{n} plik na tym komputerze zostanie zastąpiony. Kopia zostanie zachowana, aby można było cofnąć operację.",
+      "{n} pliki na tym komputerze zostaną zastąpione. Kopia zostanie zachowana, aby można było cofnąć operację.",
+      "{n} plików na tym komputerze zostanie zastąpionych. Kopia zostanie zachowana, aby można było cofnąć operację.",
+      "Liczba plików, które zostaną zastąpione na tym komputerze: {n}. Kopia zostanie zachowana, aby można było cofnąć operację."
+    ]
+  },
+  "{n} file, {size}": {
+    "{n} files, {size}": [
+      "{n} plik, {size}",
+      "{n} pliki, {size}",
+      "{n} plików, {size}",
+      "{n} pliku, {size}"
+    ]
+  },
+  "{n} file, {size} would be removed.": {
+    "{n} files, {size} would be removed.": [
+      "Usunięto by {n} plik, rozmiar: {size}.",
+      "Usunięto by {n} pliki, rozmiar: {size}.",
+      "Usunięto by {n} plików, rozmiar: {size}.",
+      "Usunięto by {n} pliku, rozmiar: {size}."
+    ]
+  },
+  "{n} folder": {
+    "{n} folders": [
+      "{n} folder",
+      "{n} foldery",
+      "{n} folderów",
+      "{n} folderu"
+    ]
+  },
+  "{n} found": {
+    "{n} found": [
+      "Znaleziono: {n}",
+      "Znaleziono: {n}",
+      "Znaleziono: {n}",
+      "Znaleziono: {n}"
+    ]
+  },
+  "{n} game": {
+    "{n} games": [
+      "{n} gra",
+      "{n} gry",
+      "{n} gier",
+      "{n} gry"
+    ]
+  },
+  "{n} game added": {
+    "{n} games added": [
+      "Dodano {n} grę",
+      "Dodano {n} gry",
+      "Dodano {n} gier",
+      "Dodano {n} gry"
+    ]
+  },
+  "{n} game added to favourites": {
+    "{n} games added to favourites": [
+      "Dodano {n} grę do ulubionych",
+      "Dodano {n} gry do ulubionych",
+      "Dodano {n} gier do ulubionych",
+      "Dodano {n} gry do ulubionych"
+    ]
+  },
+  "{n} game edited": {
+    "{n} games edited": [
+      "Zmieniono {n} grę",
+      "Zmieniono {n} gry",
+      "Zmieniono {n} gier",
+      "Zmieniono {n} gry"
+    ]
+  },
+  "{n} game found": {
+    "{n} games found": [
+      "Znaleziono {n} grę",
+      "Znaleziono {n} gry",
+      "Znaleziono {n} gier",
+      "Znaleziono {n} gry"
+    ]
+  },
+  "{n} game from {launcher} is still in your Collection, no longer kept in sync.": {
+    "{n} games from {launcher} are still in your Collection, no longer kept in sync.": [
+      "{n} gra z aplikacji {launcher} nadal jest w Twojej kolekcji, ale nie jest już synchronizowana.",
+      "{n} gry z aplikacji {launcher} nadal są w Twojej kolekcji, ale nie są już synchronizowane.",
+      "{n} gier z aplikacji {launcher} nadal jest w Twojej kolekcji, ale nie jest już synchronizowanych.",
+      "Gry z aplikacji {launcher} nadal w Twojej kolekcji, lecz już bez synchronizacji: {n}."
+    ]
+  },
+  "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.": {
+    "{n} games from {launcher} leave your Collection, with their status and notes. Their play time and journal come back if you bring them in again. Nothing changes in {launcher}.": [
+      "{n} gra z aplikacji {launcher} zniknie z Twojej kolekcji wraz ze statusem i notatkami. Po ponownym imporcie zostaną przywrócone czas gry i dziennik. W aplikacji {launcher} nic się nie zmieni.",
+      "{n} gry z aplikacji {launcher} znikną z Twojej kolekcji wraz ze statusami i notatkami. Po ponownym imporcie zostaną przywrócone czas gry i dzienniki. W aplikacji {launcher} nic się nie zmieni.",
+      "{n} gier z aplikacji {launcher} zniknie z Twojej kolekcji wraz ze statusami i notatkami. Po ponownym imporcie zostaną przywrócone czas gry i dzienniki. W aplikacji {launcher} nic się nie zmieni.",
+      "Gry z aplikacji {launcher}, które znikną z Twojej kolekcji wraz ze statusami i notatkami: {n}. Po ponownym imporcie zostaną przywrócone czas gry i dzienniki. W aplikacji {launcher} nic się nie zmieni."
+    ]
+  },
+  "{n} game has it on or off on its own (Game settings → Performance).": {
+    "{n} games have it on or off on its own (Game settings → Performance).": [
+      "Powtórki włączono lub wyłączono osobno dla {n} gry (Ustawienia gry → Wydajność).",
+      "Powtórki włączono lub wyłączono osobno dla {n} gier (Ustawienia gry → Wydajność).",
+      "Powtórki włączono lub wyłączono osobno dla {n} gier (Ustawienia gry → Wydajność).",
+      "Powtórki włączono lub wyłączono osobno dla {n} gry (Ustawienia gry → Wydajność)."
+    ]
+  },
+  "{n} game has no square cover. It shows its tall cover cropped until one is downloaded.": {
+    "{n} games have no square cover. They show their tall cover cropped until one is downloaded.": [
+      "{n} gra nie ma kwadratowej okładki. Do czasu jej pobrania wyświetla przyciętą pionową okładkę.",
+      "{n} gry nie mają kwadratowych okładek. Do czasu ich pobrania wyświetlają przycięte pionowe okładki.",
+      "{n} gier nie ma kwadratowych okładek. Do czasu ich pobrania wyświetlają się przycięte pionowe okładki.",
+      "Gry bez kwadratowej okładki: {n}. Do czasu jej pobrania wyświetlają się przycięte pionowe okładki."
+    ]
+  },
+  "{n} game has no square cover. It shows its tall cover, whole, until one is downloaded.": {
+    "{n} games have no square cover. They show their tall cover, whole, until one is downloaded.": [
+      "{n} gra nie ma kwadratowej okładki. Do czasu jej pobrania wyświetla całą pionową okładkę.",
+      "{n} gry nie mają kwadratowych okładek. Do czasu ich pobrania wyświetlają całe pionowe okładki.",
+      "{n} gier nie ma kwadratowych okładek. Do czasu ich pobrania wyświetlają się całe pionowe okładki.",
+      "Gry bez kwadratowej okładki: {n}. Do czasu jej pobrania wyświetlają się całe pionowe okładki."
+    ]
+  },
+  "{n} game has no wide cover. It shows its background or tall cover cropped until one is downloaded.": {
+    "{n} games have no wide cover. They show their background or tall cover cropped until one is downloaded.": [
+      "{n} gra nie ma szerokiej okładki. Do czasu jej pobrania wyświetla przycięte tło lub przyciętą pionową okładkę.",
+      "{n} gry nie mają szerokich okładek. Do czasu ich pobrania wyświetlają przycięte tła lub przycięte pionowe okładki.",
+      "{n} gier nie ma szerokich okładek. Do czasu ich pobrania wyświetlają się przycięte tła lub przycięte pionowe okładki.",
+      "Gry bez szerokiej okładki: {n}. Do czasu jej pobrania wyświetlają się przycięte tła lub przycięte pionowe okładki."
+    ]
+  },
+  "{n} game has no wide cover. It shows its background or tall cover, whole, until one is downloaded.": {
+    "{n} games have no wide cover. They show their background or tall cover, whole, until one is downloaded.": [
+      "{n} gra nie ma szerokiej okładki. Do czasu jej pobrania wyświetla całe tło lub całą pionową okładkę.",
+      "{n} gry nie mają szerokich okładek. Do czasu ich pobrania wyświetlają całe tła lub całe pionowe okładki.",
+      "{n} gier nie ma szerokich okładek. Do czasu ich pobrania wyświetlają się całe tła lub całe pionowe okładki.",
+      "Gry bez szerokiej okładki: {n}. Do czasu jej pobrania wyświetlają się całe tła lub całe pionowe okładki."
+    ]
+  },
+  "{n} game hidden": {
+    "{n} games hidden": [
+      "Ukryto {n} grę",
+      "Ukryto {n} gry",
+      "Ukryto {n} gier",
+      "Ukryto {n} gry"
+    ]
+  },
+  "{n} game in the recent list": {
+    "{n} games in the recent list": [
+      "{n} gra na liście ostatnich gier",
+      "{n} gry na liście ostatnich gier",
+      "{n} gier na liście ostatnich gier",
+      "{n} gry na liście ostatnich gier"
+    ]
+  },
+  "{n} game in your Collection": {
+    "{n} games in your Collection": [
+      "{n} gra w Twojej kolekcji",
+      "{n} gry w Twojej kolekcji",
+      "{n} gier w Twojej kolekcji",
+      "{n} gry w Twojej kolekcji"
+    ]
+  },
+  "{n} game in your library": {
+    "{n} games in your library": [
+      "{n} gra w Twojej bibliotece",
+      "{n} gry w Twojej bibliotece",
+      "{n} gier w Twojej bibliotece",
+      "{n} gry w Twojej bibliotece"
+    ]
+  },
+  "{n} game installed": {
+    "{n} games installed": [
+      "{n} zainstalowana gra",
+      "{n} zainstalowane gry",
+      "{n} zainstalowanych gier",
+      "{n} zainstalowanej gry"
+    ]
+  },
+  "{n} game is in your Collection twice": {
+    "{n} games are in your Collection twice": [
+      "{n} gra występuje w Twojej kolekcji dwukrotnie",
+      "{n} gry występują w Twojej kolekcji dwukrotnie",
+      "{n} gier występuje w Twojej kolekcji dwukrotnie",
+      "Liczba gier występujących dwukrotnie w Twojej kolekcji: {n}"
+    ]
+  },
+  "{n} game is in your Collection twice.": {
+    "{n} games are in your Collection twice.": [
+      "{n} gra występuje w Twojej kolekcji dwukrotnie.",
+      "{n} gry występują w Twojej kolekcji dwukrotnie.",
+      "{n} gier występuje w Twojej kolekcji dwukrotnie.",
+      "Liczba gier występujących dwukrotnie w Twojej kolekcji: {n}."
+    ]
+  },
+  "{n} game is running": {
+    "{n} games are running": [
+      "{n} gra jest uruchomiona",
+      "{n} gry są uruchomione",
+      "{n} gier jest uruchomionych",
+      "Uruchomione gry: {n}"
+    ]
+  },
+  "{n} game is running or busy and was not updated": {
+    "{n} games are running or busy and were not updated": [
+      "Nie zaktualizowano {n} gry, bo jest uruchomiona lub trwa inna operacja.",
+      "Nie zaktualizowano {n} gier, bo są uruchomione lub trwają inne operacje.",
+      "Nie zaktualizowano {n} gier, bo są uruchomione lub trwają inne operacje.",
+      "Gry pominięte w aktualizacji z powodu uruchomienia lub trwającej operacji: {n}."
+    ]
+  },
+  "{n} game of a store or launcher to bring back": {
+    "{n} games of a store or launcher to bring back": [
+      "Do przywrócenia: {n} gra ze sklepu lub programu uruchamiającego",
+      "Do przywrócenia: {n} gry ze sklepów lub programów uruchamiających",
+      "Do przywrócenia: {n} gier ze sklepów lub programów uruchamiających",
+      "Gry ze sklepów lub programów uruchamiających do przywrócenia: {n}"
+    ]
+  },
+  "{n} game of the Amazon Games app could not be added ({title}: {error})": {
+    "{n} games of the Amazon Games app could not be added ({title}: {error})": [
+      "Nie udało się dodać {n} gry z aplikacji Amazon Games ({title}: {error})",
+      "Nie udało się dodać {n} gier z aplikacji Amazon Games ({title}: {error})",
+      "Nie udało się dodać {n} gier z aplikacji Amazon Games ({title}: {error})",
+      "Nie udało się dodać {n} gry z aplikacji Amazon Games ({title}: {error})"
+    ]
+  },
+  "{n} game of your other PCs is not in this Collection; its data comes in once it is.": {
+    "{n} games of your other PCs are not in this Collection; their data comes in once they are.": [
+      "{n} gry z Twoich innych komputerów nie ma w tej kolekcji. Jej dane zostaną pobrane, gdy gra trafi do kolekcji.",
+      "{n} gier z Twoich innych komputerów nie ma w tej kolekcji. Ich dane zostaną pobrane, gdy trafią do kolekcji.",
+      "{n} gier z Twoich innych komputerów nie ma w tej kolekcji. Ich dane zostaną pobrane, gdy trafią do kolekcji.",
+      "Gry z Twoich innych komputerów, których nie ma w tej kolekcji: {n}. Ich dane zostaną pobrane, gdy gry do niej trafią."
+    ]
+  },
+  "{n} game on the account": {
+    "{n} games on the account": [
+      "{n} gra na koncie",
+      "{n} gry na koncie",
+      "{n} gier na koncie",
+      "{n} gry na koncie"
+    ]
+  },
+  "{n} game removed from Collection": {
+    "{n} games removed from Collection": [
+      "Usunięto {n} grę z kolekcji",
+      "Usunięto {n} gry z kolekcji",
+      "Usunięto {n} gier z kolekcji",
+      "Usunięto {n} gry z kolekcji"
+    ]
+  },
+  "{n} game removed from favourites": {
+    "{n} games removed from favourites": [
+      "Usunięto {n} grę z ulubionych",
+      "Usunięto {n} gry z ulubionych",
+      "Usunięto {n} gier z ulubionych",
+      "Usunięto {n} gry z ulubionych"
+    ]
+  },
+  "{n} game selected": {
+    "{n} games selected": [
+      "Zaznaczono {n} grę",
+      "Zaznaczono {n} gry",
+      "Zaznaczono {n} gier",
+      "Zaznaczono {n} gry"
+    ]
+  },
+  "{n} game shown again": {
+    "{n} games shown again": [
+      "Ponownie pokazano {n} grę",
+      "Ponownie pokazano {n} gry",
+      "Ponownie pokazano {n} gier",
+      "Ponownie pokazano {n} gry"
+    ]
+  },
+  "{n} game shows a cropped square cover": {
+    "{n} games show a cropped square cover": [
+      "{n} gra wyświetla przyciętą kwadratową okładkę",
+      "{n} gry wyświetlają przycięte kwadratowe okładki",
+      "{n} gier wyświetla przycięte kwadratowe okładki",
+      "{n} gry z przyciętą kwadratową okładką"
+    ]
+  },
+  "{n} game shows a cropped wide cover": {
+    "{n} games show a cropped wide cover": [
+      "{n} gra wyświetla przyciętą szeroką okładkę",
+      "{n} gry wyświetlają przycięte szerokie okładki",
+      "{n} gier wyświetla przycięte szerokie okładki",
+      "{n} gry z przyciętą szeroką okładką"
+    ]
+  },
+  "{n} game shows its background or tall cover instead of a wide one": {
+    "{n} games show their background or tall cover instead of a wide one": [
+      "{n} gra wyświetla tło lub pionową okładkę zamiast szerokiej",
+      "{n} gry wyświetlają tła lub pionowe okładki zamiast szerokich",
+      "{n} gier wyświetla tła lub pionowe okładki zamiast szerokich",
+      "{n} gry wyświetla tło lub pionową okładkę zamiast szerokiej"
+    ]
+  },
+  "{n} game shows its tall cover instead of a square one": {
+    "{n} games show their tall cover instead of a square one": [
+      "{n} gra wyświetla pionową okładkę zamiast kwadratowej",
+      "{n} gry wyświetlają pionowe okładki zamiast kwadratowych",
+      "{n} gier wyświetla pionowe okładki zamiast kwadratowych",
+      "{n} gry wyświetla pionową okładkę zamiast kwadratowej"
+    ]
+  },
+  "{n} game taken in from the Epic Games Launcher": {
+    "{n} games taken in from the Epic Games Launcher": [
+      "Zaimportowano {n} grę z aplikacji Epic Games Launcher",
+      "Zaimportowano {n} gry z aplikacji Epic Games Launcher",
+      "Zaimportowano {n} gier z aplikacji Epic Games Launcher",
+      "Zaimportowano {n} gry z aplikacji Epic Games Launcher"
+    ]
+  },
+  "{n} game to review": {
+    "{n} games to review": [
+      "{n} gra do sprawdzenia",
+      "{n} gry do sprawdzenia",
+      "{n} gier do sprawdzenia",
+      "{n} gry do sprawdzenia"
+    ]
+  },
+  "{n} game unhidden.": {
+    "{n} games unhidden.": [
+      "Ponownie pokazano {n} grę.",
+      "Ponownie pokazano {n} gry.",
+      "Ponownie pokazano {n} gier.",
+      "Ponownie pokazano {n} gry."
+    ]
+  },
+  "{n} game uses it. It stays in your Collection and keeps the executable it was added with.": {
+    "{n} games use it. They stay in your Collection and keep the executable they were added with.": [
+      "{n} gra korzysta z tego emulatora. Pozostanie w Twojej kolekcji z plikiem wykonywalnym wskazanym przy dodawaniu.",
+      "{n} gry korzystają z tego emulatora. Pozostaną w Twojej kolekcji z plikami wykonywalnymi wskazanymi przy dodawaniu.",
+      "{n} gier korzysta z tego emulatora. Gry pozostaną w Twojej kolekcji z plikami wykonywalnymi wskazanymi przy dodawaniu.",
+      "Liczba gier korzystających z tego emulatora: {n}. Gry pozostaną w Twojej kolekcji z plikami wykonywalnymi wskazanymi przy dodawaniu."
+    ]
+  },
+  "{n} game using it": {
+    "{n} games using it": [
+      "{n} gra korzysta z tego emulatora",
+      "{n} gry korzystają z tego emulatora",
+      "{n} gier korzysta z tego emulatora",
+      "Gry korzystające z tego emulatora: {n}"
+    ]
+  },
+  "{n} game · Bring in": {
+    "{n} games · Bring in": [
+      "{n} gra · Importuj",
+      "{n} gry · Importuj",
+      "{n} gier · Importuj",
+      "{n} gry · Importuj"
+    ]
+  },
+  "{n} game · {size}": {
+    "{n} games · {size}": [
+      "{n} gra · {size}",
+      "{n} gry · {size}",
+      "{n} gier · {size}",
+      "{n} gry · {size}"
+    ]
+  },
+  "{n} hour": {
+    "{n} hours": [
+      "{n} godz.",
+      "{n} godz.",
+      "{n} godz.",
+      "{n} godz."
+    ]
+  },
+  "{n} hour ago": {
+    "{n} hours ago": [
+      "{n} godz. temu",
+      "{n} godz. temu",
+      "{n} godz. temu",
+      "{n} godz. temu"
+    ]
+  },
+  "{n} icon of its own": {
+    "{n} icons of its own": [
+      "{n} własna ikona",
+      "{n} własne ikony",
+      "{n} własnych ikon",
+      "{n} własnej ikony"
+    ]
+  },
+  "{n} in no source": {
+    "{n} in no source": [
+      "Nie znaleziono w żadnym ze źródeł: {n}",
+      "Nie znaleziono w żadnym ze źródeł: {n}",
+      "Nie znaleziono w żadnym ze źródeł: {n}",
+      "Nie znaleziono w żadnym ze źródeł: {n}"
+    ]
+  },
+  "{n} in this period": {
+    "{n} in this period": [
+      "W tym okresie: {n}",
+      "W tym okresie: {n}",
+      "W tym okresie: {n}",
+      "W tym okresie: {n}"
+    ]
+  },
+  "{n} item": {
+    "{n} items": [
+      "{n} pozycja",
+      "{n} pozycje",
+      "{n} pozycji",
+      "{n} pozycji"
+    ]
+  },
+  "{n} item could not be removed: {first}": {
+    "{n} items could not be removed: {first}": [
+      "Nie udało się usunąć {n} pozycji: {first}",
+      "Nie udało się usunąć {n} pozycji: {first}",
+      "Nie udało się usunąć {n} pozycji: {first}",
+      "Nie udało się usunąć {n} pozycji: {first}"
+    ]
+  },
+  "{n} matched": {
+    "{n} matched": [
+      "Dopasowano: {n}",
+      "Dopasowano: {n}",
+      "Dopasowano: {n}",
+      "Dopasowano: {n}"
+    ]
+  },
+  "{n} minute ago": {
+    "{n} minutes ago": [
+      "{n} min temu",
+      "{n} min temu",
+      "{n} min temu",
+      "{n} min temu"
+    ]
+  },
+  "{n} mod": {
+    "{n} mods": [
+      "{n} mod",
+      "{n} mody",
+      "{n} modów",
+      "{n} moda"
+    ]
+  },
+  "{n} mod has a newer version": {
+    "{n} mods have a newer version": [
+      "{n} mod ma nowszą wersję",
+      "{n} mody mają nowsze wersje",
+      "{n} modów ma nowsze wersje",
+      "Mody z dostępną nowszą wersją: {n}"
+    ]
+  },
+  "{n} moment: 5 or more captures in a row": {
+    "{n} moments: 5 or more captures in a row": [
+      "{n} chwila: co najmniej 5 zrzutów z rzędu",
+      "{n} chwile: co najmniej 5 zrzutów z rzędu",
+      "{n} chwil: co najmniej 5 zrzutów z rzędu",
+      "{n} chwili: co najmniej 5 zrzutów z rzędu"
+    ]
+  },
+  "{n} month": {
+    "{n} months": [
+      "{n} mies.",
+      "{n} mies.",
+      "{n} mies.",
+      "{n} mies."
+    ]
+  },
+  "{n} month ago": {
+    "{n} months ago": [
+      "{n} mies. temu",
+      "{n} mies. temu",
+      "{n} mies. temu",
+      "{n} mies. temu"
+    ]
+  },
+  "{n} month without playing": {
+    "{n} months without playing": [
+      "{n} miesiąc bez grania",
+      "{n} miesiące bez grania",
+      "{n} miesięcy bez grania",
+      "{n} miesiąca bez grania"
+    ]
+  },
+  "{n} more achievement": {
+    "{n} more achievements": [
+      "Odblokowano jeszcze {n} osiągnięcie",
+      "Odblokowano jeszcze {n} osiągnięcia",
+      "Odblokowano jeszcze {n} osiągnięć",
+      "Odblokowano jeszcze {n} osiągnięcia"
+    ]
+  },
+  "{n} more from a list on this computer": {
+    "{n} more from a list on this computer": [
+      "Jeszcze {n} pozycja z listy na tym komputerze",
+      "Jeszcze {n} pozycje z listy na tym komputerze",
+      "Jeszcze {n} pozycji z listy na tym komputerze",
+      "Jeszcze {n} pozycji z listy na tym komputerze"
+    ]
+  },
+  "{n} more from the Heronite list": {
+    "{n} more from the Heronite list": [
+      "Jeszcze {n} pozycja z listy Heronite",
+      "Jeszcze {n} pozycje z listy Heronite",
+      "Jeszcze {n} pozycji z listy Heronite",
+      "Jeszcze {n} pozycji z listy Heronite"
+    ]
+  },
+  "{n} more from this copy of the repository": {
+    "{n} more from this copy of the repository": [
+      "Jeszcze {n} pozycja z tej kopii repozytorium",
+      "Jeszcze {n} pozycje z tej kopii repozytorium",
+      "Jeszcze {n} pozycji z tej kopii repozytorium",
+      "Jeszcze {n} pozycji z tej kopii repozytorium"
+    ]
+  },
+  "{n} more from your lists": {
+    "{n} more from your lists": [
+      "Jeszcze {n} pozycja z Twoich list",
+      "Jeszcze {n} pozycje z Twoich list",
+      "Jeszcze {n} pozycji z Twoich list",
+      "Jeszcze {n} pozycji z Twoich list"
+    ]
+  },
+  "{n} more from {host}": {
+    "{n} more from {host}": [
+      "Jeszcze {n} pozycja z hosta {host}",
+      "Jeszcze {n} pozycje z hosta {host}",
+      "Jeszcze {n} pozycji z hosta {host}",
+      "Jeszcze {n} pozycji z hosta {host}"
+    ]
+  },
+  "{n} more game": {
+    "{n} more games": [
+      "Jeszcze {n} gra",
+      "Jeszcze {n} gry",
+      "Jeszcze {n} gier",
+      "Jeszcze {n} gry"
+    ]
+  },
+  "{n} more in the queue": {
+    "{n} more in the queue": [
+      "W kolejce jeszcze: {n}",
+      "W kolejce jeszcze: {n}",
+      "W kolejce jeszcze: {n}",
+      "W kolejce jeszcze: {n}"
+    ]
+  },
+  "{n} more setting": {
+    "{n} more settings": [
+      "{n} dodatkowe ustawienie",
+      "{n} dodatkowe ustawienia",
+      "{n} dodatkowych ustawień",
+      "{n} dodatkowego ustawienia"
+    ]
+  },
+  "{n} more update waiting": {
+    "{n} more updates waiting": [
+      "Czeka jeszcze {n} aktualizacja",
+      "Czekają jeszcze {n} aktualizacje",
+      "Czeka jeszcze {n} aktualizacji",
+      "Czeka jeszcze {n} aktualizacji"
+    ]
+  },
+  "{n} more: narrow the search": {
+    "{n} more: narrow the search": [
+      "Pozostało jeszcze {n}: zawęź wyszukiwanie",
+      "Pozostało jeszcze {n}: zawęź wyszukiwanie",
+      "Pozostało jeszcze {n}: zawęź wyszukiwanie",
+      "Pozostało jeszcze {n}: zawęź wyszukiwanie"
+    ]
+  },
+  "{n} name": {
+    "{n} names": [
+      "{n} nazwa",
+      "{n} nazwy",
+      "{n} nazw",
+      "{n} nazwy"
+    ]
+  },
+  "{n} name selected": {
+    "{n} names selected": [
+      "Zaznaczono {n} nazwę",
+      "Zaznaczono {n} nazwy",
+      "Zaznaczono {n} nazw",
+      "Zaznaczono {n} nazwy"
+    ]
+  },
+  "{n} needs a look": {
+    "{n} need a look": [
+      "Do sprawdzenia: {n}",
+      "Do sprawdzenia: {n}",
+      "Do sprawdzenia: {n}",
+      "Do sprawdzenia: {n}"
+    ]
+  },
+  "{n} needs attention: {reasons}": {
+    "{n} need attention: {reasons}": [
+      "Do sprawdzenia ({n}): {reasons}",
+      "Do sprawdzenia ({n}): {reasons}",
+      "Do sprawdzenia ({n}): {reasons}",
+      "Do sprawdzenia ({n}): {reasons}"
+    ]
+  },
+  "{n} new achievement in {title}": {
+    "{n} new achievements in {title}": [
+      "{n} nowe osiągnięcie w grze {title}",
+      "{n} nowe osiągnięcia w grze {title}",
+      "{n} nowych osiągnięć w grze {title}",
+      "{n} nowego osiągnięcia w grze {title}"
+    ]
+  },
+  "{n} new game": {
+    "{n} new games": [
+      "{n} nową grę",
+      "{n} nowe gry",
+      "{n} nowych gier",
+      "{n} nowej gry"
+    ]
+  },
+  "{n} non-Glob parser skipped": {
+    "{n} non-Glob parsers skipped": [
+      "Pominięto {n} parser inny niż Glob",
+      "Pominięto {n} parsery inne niż Glob",
+      "Pominięto {n} parserów innych niż Glob",
+      "Pominięto {n} parsera innego niż Glob"
+    ]
+  },
+  "{n} not found": {
+    "{n} not found": [
+      "Nie znaleziono: {n}",
+      "Nie znaleziono: {n}",
+      "Nie znaleziono: {n}",
+      "Nie znaleziono: {n}"
+    ]
+  },
+  "{n} note": {
+    "{n} notes": [
+      "{n} notatka",
+      "{n} notatki",
+      "{n} notatek",
+      "{n} notatki"
+    ]
+  },
+  "{n} of these waits for review": {
+    "{n} of these wait for review": [
+      "Spośród nich do sprawdzenia: {n}",
+      "Spośród nich do sprawdzenia: {n}",
+      "Spośród nich do sprawdzenia: {n}",
+      "Spośród nich do sprawdzenia: {n}"
+    ]
+  },
+  "{n} option": {
+    "{n} options": [
+      "{n} opcja",
+      "{n} opcje",
+      "{n} opcji",
+      "{n} opcji"
+    ]
+  },
+  "{n} option is hidden: no tab uses a layout it applies to.": {
+    "{n} options are hidden: no tab uses a layout they apply to.": [
+      "{n} opcja jest ukryta: żadna karta nie używa układu, którego dotyczy.",
+      "{n} opcje są ukryte: żadna karta nie używa układu, którego dotyczą.",
+      "{n} opcji pozostaje ukrytych: żadna karta nie używa układu, którego dotyczą.",
+      "Ukryte opcje: {n}. Żadna karta nie używa układu objętego tymi ustawieniami."
+    ]
+  },
+  "{n} other PC": {
+    "{n} other PCs": [
+      "{n} inny komputer",
+      "{n} inne komputery",
+      "{n} innych komputerów",
+      "{n} innego komputera"
+    ]
+  },
+  "{n} other change": {
+    "{n} other changes": [
+      "{n} inna zmiana",
+      "{n} inne zmiany",
+      "{n} innych zmian",
+      "{n} innej zmiany"
+    ]
+  },
+  "{n} other selected game stays: games from a store account, and running games, cannot be removed.": {
+    "{n} other selected games stay: games from a store account, and running games, cannot be removed.": [
+      "{n} inna zaznaczona gra pozostanie w kolekcji: nie można usunąć gier z konta sklepu ani tych, które są uruchomione.",
+      "{n} inne zaznaczone gry pozostaną w kolekcji: nie można usunąć gier z konta sklepu ani tych, które są uruchomione.",
+      "{n} innych zaznaczonych gier pozostanie w kolekcji: nie można usunąć gier z konta sklepu ani tych, które są uruchomione.",
+      "W kolekcji pozostaną inne zaznaczone gry ({n}): nie można usunąć gier z konta sklepu ani tych, które są uruchomione."
+    ]
+  },
+  "{n} picture": {
+    "{n} pictures": [
+      "{n} grafika",
+      "{n} grafiki",
+      "{n} grafik",
+      "{n} grafiki"
+    ]
+  },
+  "{n} play session": {
+    "{n} play sessions": [
+      "{n} sesja gry",
+      "{n} sesje gry",
+      "{n} sesji gry",
+      "{n} sesji gry"
+    ]
+  },
+  "{n} play time": {
+    "{n} play times": [
+      "{n} wpis czasu gry",
+      "{n} wpisy czasu gry",
+      "{n} wpisów czasu gry",
+      "{n} wpisu czasu gry"
+    ]
+  },
+  "{n} point": {
+    "{n} points": [
+      "{n} punkt",
+      "{n} punkty",
+      "{n} punktów",
+      "{n} punktu"
+    ]
+  },
+  "{n} possible duplicate": {
+    "{n} possible duplicates": [
+      "{n} możliwy duplikat",
+      "{n} możliwe duplikaty",
+      "{n} możliwych duplikatów",
+      "{n} możliwego duplikatu"
+    ]
+  },
+  "{n} reached in your history": {
+    "{n} reached in your history": [
+      "Kamienie milowe osiągnięte do tej pory: {n}",
+      "Kamienie milowe osiągnięte do tej pory: {n}",
+      "Kamienie milowe osiągnięte do tej pory: {n}",
+      "Kamienie milowe osiągnięte do tej pory: {n}"
+    ]
+  },
+  "{n} recent game cleared.": {
+    "{n} recent games cleared.": [
+      "Usunięto {n} grę z listy ostatnich gier.",
+      "Usunięto {n} gry z listy ostatnich gier.",
+      "Usunięto {n} gier z listy ostatnich gier.",
+      "Usunięto {n} gry z listy ostatnich gier."
+    ]
+  },
+  "{n} replaces a file on this PC": {
+    "{n} replace files on this PC": [
+      "Na tym komputerze zostanie zastąpiony {n} plik",
+      "Na tym komputerze zostaną zastąpione {n} pliki",
+      "Na tym komputerze zostanie zastąpionych {n} plików",
+      "Pliki do zastąpienia na tym komputerze: {n}"
+    ]
+  },
+  "{n} replay": {
+    "{n} replays": [
+      "{n} powtórka",
+      "{n} powtórki",
+      "{n} powtórek",
+      "{n} powtórki"
+    ]
+  },
+  "{n} request": {
+    "{n} requests": [
+      "{n} żądanie",
+      "{n} żądania",
+      "{n} żądań",
+      "{n} żądania"
+    ]
+  },
+  "{n} screenshot": {
+    "{n} screenshots": [
+      "{n} zrzut ekranu",
+      "{n} zrzuty ekranu",
+      "{n} zrzutów ekranu",
+      "{n} zrzutu ekranu"
+    ]
+  },
+  "{n} screenshot in this period": {
+    "{n} screenshots in this period": [
+      "{n} zrzut ekranu w tym okresie",
+      "{n} zrzuty ekranu w tym okresie",
+      "{n} zrzutów ekranu w tym okresie",
+      "{n} zrzutu ekranu w tym okresie"
+    ]
+  },
+  "{n} secret achievement": {
+    "{n} secret achievements": [
+      "{n} ukryte osiągnięcie",
+      "{n} ukryte osiągnięcia",
+      "{n} ukrytych osiągnięć",
+      "{n} ukrytego osiągnięcia"
+    ]
+  },
+  "{n} session": {
+    "{n} sessions": [
+      "{n} sesja",
+      "{n} sesje",
+      "{n} sesji",
+      "{n} sesji"
+    ]
+  },
+  "{n} session adds up to {time}.": {
+    "{n} sessions add up to {time}.": [
+      "Łączny czas {n} sesji: {time}.",
+      "Łączny czas {n} sesji: {time}.",
+      "Łączny czas {n} sesji: {time}.",
+      "Łączny czas {n} sesji: {time}."
+    ]
+  },
+  "{n} session · {time} each, on average": {
+    "{n} sessions · {time} each, on average": [
+      "{n} sesja · średni czas: {time}",
+      "{n} sesje · średni czas: {time}",
+      "{n} sesji · średni czas: {time}",
+      "{n} sesji · średni czas: {time}"
+    ]
+  },
+  "{n} session, the same as the time played.": {
+    "{n} sessions, the same as the time played.": [
+      "{n} sesja. Jej czas jest równy czasowi gry.",
+      "{n} sesje. Ich łączny czas jest równy czasowi gry.",
+      "{n} sesji. Ich łączny czas jest równy czasowi gry.",
+      "Sesje: {n}. Łączny czas sesji jest równy czasowi gry."
+    ]
+  },
+  "{n} shows a crop in Console mode": {
+    "{n} show a crop in Console mode": [
+      "{n} gra z przyciętą okładką w trybie konsoli",
+      "{n} gry z przyciętą okładką w trybie konsoli",
+      "{n} gier z przyciętą okładką w trybie konsoli",
+      "{n} gry z przyciętą okładką w trybie konsoli"
+    ]
+  },
+  "{n} shows a crop on the desktop": {
+    "{n} show a crop on the desktop": [
+      "{n} gra z przyciętą okładką w trybie komputerowym",
+      "{n} gry z przyciętą okładką w trybie komputerowym",
+      "{n} gier z przyciętą okładką w trybie komputerowym",
+      "{n} gry z przyciętą okładką w trybie komputerowym"
+    ]
+  },
+  "{n} shows a crop on the desktop and in Console mode": {
+    "{n} show a crop on the desktop and in Console mode": [
+      "{n} gra z przyciętą okładką w trybie komputerowym i w trybie konsoli",
+      "{n} gry z przyciętą okładką w trybie komputerowym i w trybie konsoli",
+      "{n} gier z przyciętą okładką w trybie komputerowym i w trybie konsoli",
+      "{n} gry z przyciętą okładką w trybie komputerowym i w trybie konsoli"
+    ]
+  },
+  "{n} shows another picture on the desktop": {
+    "{n} show another picture on the desktop": [
+      "{n} gra z inną okładką w trybie komputerowym",
+      "{n} gry z inną okładką w trybie komputerowym",
+      "{n} gier z inną okładką w trybie komputerowym",
+      "{n} gry z inną okładką w trybie komputerowym"
+    ]
+  },
+  "{n} skipped": {
+    "{n} skipped": [
+      "Pominięto: {n}",
+      "Pominięto: {n}",
+      "Pominięto: {n}",
+      "Pominięto: {n}"
+    ]
+  },
+  "{n} smart category": {
+    "{n} smart categories": [
+      "{n} kategoria inteligentna",
+      "{n} kategorie inteligentne",
+      "{n} kategorii inteligentnych",
+      "{n} kategorii inteligentnej"
+    ]
+  },
+  "{n} source found it": {
+    "{n} sources agree": [
+      "{n} źródło znalazło dopasowanie",
+      "{n} źródła są zgodne",
+      "{n} źródeł jest zgodnych",
+      "Zgodne źródła: {n}"
+    ]
+  },
+  "{n} tab": {
+    "{n} tabs": [
+      "{n} karta",
+      "{n} karty",
+      "{n} kart",
+      "{n} karty"
+    ]
+  },
+  "{n} task": {
+    "{n} tasks": [
+      "{n} zadanie",
+      "{n} zadania",
+      "{n} zadań",
+      "{n} zadania"
+    ]
+  },
+  "{n} theme": {
+    "{n} themes": [
+      "{n} motyw",
+      "{n} motywy",
+      "{n} motywów",
+      "{n} motywu"
+    ]
+  },
+  "{n} to review": {
+    "{n} to review": [
+      "Do sprawdzenia: {n}",
+      "Do sprawdzenia: {n}",
+      "Do sprawdzenia: {n}",
+      "Do sprawdzenia: {n}"
+    ]
+  },
+  "{n} update": {
+    "{n} updates": [
+      "{n} aktualizacja",
+      "{n} aktualizacje",
+      "{n} aktualizacji",
+      "{n} aktualizacji"
+    ]
+  },
+  "{n} update available": {
+    "{n} updates available": [
+      "{n} dostępna aktualizacja",
+      "{n} dostępne aktualizacje",
+      "{n} dostępnych aktualizacji",
+      "{n} dostępnej aktualizacji"
+    ]
+  },
+  "{n} updated": {
+    "{n} updated": [
+      "Zaktualizowano: {n}",
+      "Zaktualizowano: {n}",
+      "Zaktualizowano: {n}",
+      "Zaktualizowano: {n}"
+    ]
+  },
+  "{n} variable": {
+    "{n} variables": [
+      "{n} zmienna",
+      "{n} zmienne",
+      "{n} zmiennych",
+      "{n} zmiennej"
+    ]
+  },
+  "{n} variant": {
+    "{n} variants": [
+      "{n} wariant",
+      "{n} warianty",
+      "{n} wariantów",
+      "{n} wariantu"
+    ]
+  },
+  "{n} video": {
+    "{n} videos": [
+      "{n} film",
+      "{n} filmy",
+      "{n} filmów",
+      "{n} filmu"
+    ]
+  },
+  "{n} was already the same.": {
+    "{n} were already the same.": [
+      "{n} plik był już zgodny z kopią.",
+      "{n} pliki były już zgodne z kopią.",
+      "{n} plików było już zgodnych z kopią.",
+      "Pliki zgodne z kopią już przed przywróceniem: {n}."
+    ]
+  },
+  "{n} week ago": {
+    "{n} weeks ago": [
+      "{n} tyg. temu",
+      "{n} tyg. temu",
+      "{n} tyg. temu",
+      "{n} tyg. temu"
+    ]
+  },
+  "{n} week without playing": {
+    "{n} weeks without playing": [
+      "{n} tydzień bez grania",
+      "{n} tygodnie bez grania",
+      "{n} tygodni bez grania",
+      "{n} tygodnia bez grania"
+    ]
+  },
+  "{n} without a cover": {
+    "{n} without a cover": [
+      "Bez okładki: {n}",
+      "Bez okładki: {n}",
+      "Bez okładki: {n}",
+      "Bez okładki: {n}"
+    ]
+  },
+  "{n} without a description": {
+    "{n} without a description": [
+      "Bez opisu: {n}",
+      "Bez opisu: {n}",
+      "Bez opisu: {n}",
+      "Bez opisu: {n}"
+    ]
+  },
+  "{n} without a match": {
+    "{n} without a match": [
+      "Bez dopasowania: {n}",
+      "Bez dopasowania: {n}",
+      "Bez dopasowania: {n}",
+      "Bez dopasowania: {n}"
+    ]
+  },
+  "{n} wrapper": {
+    "{n} wrappers": [
+      "{n} program pośredniczący",
+      "{n} programy pośredniczące",
+      "{n} programów pośredniczących",
+      "{n} programu pośredniczącego"
+    ]
+  },
+  "{n} year ago": {
+    "{n} years ago": [
+      "{n} rok temu",
+      "{n} lata temu",
+      "{n} lat temu",
+      "{n} roku temu"
+    ]
+  },
+  "{size} used by {n} preview": {
+    "{size} used by {n} previews": [
+      "{n} podgląd zajmuje {size}",
+      "{n} podglądy zajmują {size}",
+      "{n} podglądów zajmuje {size}",
+      "Miejsce zajęte przez podglądy ({n}): {size}"
+    ]
+  },
+  "{size} used by {n} preview, {limit} limit.": {
+    "{size} used by {n} previews, {limit} limit.": [
+      "{n} podgląd zajmuje {size}, limit: {limit}.",
+      "{n} podglądy zajmują {size}, limit: {limit}.",
+      "{n} podglądów zajmuje {size}, limit: {limit}.",
+      "Miejsce zajęte przez podglądy ({n}): {size}, limit: {limit}."
+    ]
+  },
+  "{store} library refreshed: {n} update available": {
+    "{store} library refreshed: {n} updates available": [
+      "Odświeżono bibliotekę {store}: {n} dostępna aktualizacja",
+      "Odświeżono bibliotekę {store}: {n} dostępne aktualizacje",
+      "Odświeżono bibliotekę {store}: {n} dostępnych aktualizacji",
+      "Odświeżono bibliotekę {store}: {n} dostępnej aktualizacji"
+    ]
+  },
+  "{title} closed {n} second after starting (exit code {code}).": {
+    "{title} closed {n} seconds after starting (exit code {code}).": [
+      "Gra {title} zamknęła się {n} s po uruchomieniu (kod zakończenia: {code}).",
+      "Gra {title} zamknęła się {n} s po uruchomieniu (kod zakończenia: {code}).",
+      "Gra {title} zamknęła się {n} s po uruchomieniu (kod zakończenia: {code}).",
+      "Gra {title} zamknęła się {n} s po uruchomieniu (kod zakończenia: {code})."
+    ]
+  },
+  "{title} closed {n} second after starting.": {
+    "{title} closed {n} seconds after starting.": [
+      "Gra {title} zamknęła się {n} s po uruchomieniu.",
+      "Gra {title} zamknęła się {n} s po uruchomieniu.",
+      "Gra {title} zamknęła się {n} s po uruchomieniu.",
+      "Gra {title} zamknęła się {n} s po uruchomieniu."
+    ]
+  },
+  "{title} crashed {n} second after starting (signal {signal}).": {
+    "{title} crashed {n} seconds after starting (signal {signal}).": [
+      "Gra {title} uległa awarii {n} s po uruchomieniu (sygnał {signal}).",
+      "Gra {title} uległa awarii {n} s po uruchomieniu (sygnał {signal}).",
+      "Gra {title} uległa awarii {n} s po uruchomieniu (sygnał {signal}).",
+      "Gra {title} uległa awarii {n} s po uruchomieniu (sygnał {signal})."
+    ]
+  },
+  "~{n} week": {
+    "~{n} weeks": [
+      "~{n} tydzień",
+      "~{n} tygodnie",
+      "~{n} tygodni",
+      "~{n} tygodnia"
+    ]
+  },
+  "“{into}” already exists. Merge “{from}” into it? Its {n} game joins “{into}”.": {
+    "“{into}” already exists. Merge “{from}” into it? Its {n} games join “{into}”.": [
+      "Kategoria „{into}” już istnieje. Scalić z nią „{from}”? {n} gra z przenoszonej kategorii trafi do „{into}”.",
+      "Kategoria „{into}” już istnieje. Scalić z nią „{from}”? {n} gry z przenoszonej kategorii trafią do „{into}”.",
+      "Kategoria „{into}” już istnieje. Scalić z nią „{from}”? {n} gier z przenoszonej kategorii trafi do „{into}”.",
+      "Kategoria „{into}” już istnieje. Scalić z nią „{from}”? {n} gry z przenoszonej kategorii trafi do „{into}”."
+    ]
+  },
+  "“{to}” is in {n} game now": {
+    "“{to}” is in {n} games now": [
+      "Nazwa „{to}” jest teraz przypisana do {n} gry",
+      "Nazwa „{to}” jest teraz przypisana do {n} gier",
+      "Nazwa „{to}” jest teraz przypisana do {n} gier",
+      "Nazwa „{to}” jest teraz przypisana do {n} gry"
+    ]
+  },
+  "• and {n} more": {
+    "• and {n} more": [
+      "• i jeszcze {n}",
+      "• i jeszcze {n}",
+      "• i jeszcze {n}",
+      "• i jeszcze {n}"
+    ]
+  },
+  "{n} source": {
+    "{n} sources": [
+      "{n} źródło",
+      "{n} źródła",
+      "{n} źródeł",
+      "{n} źródła"
+    ]
+  },
+  "Stops in {n} second": {
+    "Stops in {n} seconds": [
+      "Koniec za {n} sekundę",
+      "Koniec za {n} sekundy",
+      "Koniec za {n} sekund",
+      "Koniec za {n} sekundy"
+    ]
+  }
+}

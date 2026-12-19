@@ -1,0 +1,22 @@
+{
+  "Drive unavailable": "Dysk niedostępny",
+  "Game files missing": "Brak plików gry",
+  "INCOMPLETE": "NIEKOMPLETNE",
+  "Locate folder…": "Wskaż folder…",
+  "Locate the moved folder or remove it from installed games.": "Wskaż przeniesiony folder lub usuń grę z listy zainstalowanych.",
+  "Locate…": "Wskaż lokalizację…",
+  "MISSING": "BRAK PLIKÓW",
+  "OFFLINE": "NIEDOSTĘPNE",
+  "ROM file not found": "Nie znaleziono pliku ROM",
+  "Reconnect the drive where this game is installed.": "Podłącz ponownie dysk, na którym zainstalowano tę grę.",
+  "Reconnect {path} to play this game.": "Podłącz ponownie nośnik ({path}), aby zagrać w tę grę.",
+  "The ROM file for this game could not be found.": "Nie udało się znaleźć pliku ROM tej gry.",
+  "The drive holding {title} is not connected": "Dysk z grą {title} nie jest podłączony",
+  "The folder exists, but the game's files were not found.": "Folder istnieje, ale nie znaleziono plików gry.",
+  "The game files could not be found on disk.": "Nie udało się znaleźć plików gry na dysku.",
+  "The game files of {title} are missing": "Brakuje plików gry {title}",
+  "The game's files were not found": "Nie znaleziono plików gry",
+  "The install folder for {title} still exists at {path}, but the game's files were not found.\nIt may have been uninstalled outside Heronite with leftover files, or moved elsewhere.": "Folder instalacji gry {title} nadal istnieje w {path}, ale nie znaleziono plików gry.\nByć może grę odinstalowano poza Heronite, a część plików została, lub grę przeniesiono.",
+  "{title} is installed on a drive that is not currently connected ({path}).\nReconnect the drive and check again to play.": "Gra {title} jest zainstalowana na odłączonym dysku ({path}).\nAby zagrać, podłącz dysk ponownie i sprawdź jeszcze raz.",
+  "{title} is installed on a drive that is not currently connected.\nReconnect the drive and check again to play.": "Gra {title} jest zainstalowana na dysku, który nie jest teraz podłączony.\nPodłącz dysk ponownie i sprawdź jeszcze raz, aby zagrać."
+}

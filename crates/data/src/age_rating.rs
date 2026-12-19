@@ -402,7 +402,7 @@ pub fn board_order(preference: &str, lang: Lang) -> Vec<RatingSystem> {
     let first = RatingSystem::parse(preference).unwrap_or(match lang {
         Lang::En => RatingSystem::Esrb,
         Lang::PtBr => RatingSystem::ClassInd,
-        Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Tr => RatingSystem::Pegi,
+        Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Tr | Lang::Pl => RatingSystem::Pegi,
         Lang::De => RatingSystem::Usk,
     });
     let mut order = vec![first];

@@ -103,7 +103,7 @@ fn failure_reason(error: &str) -> String {
 fn date_text(ms: u64) -> String {
     let date = match heronite_i18n::current() {
         heronite_i18n::Lang::PtBr | heronite_i18n::Lang::Es | heronite_i18n::Lang::Fr => "%d/%m/%Y",
-        heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr => "%d.%m.%Y",
+        heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr | heronite_i18n::Lang::Pl => "%d.%m.%Y",
         heronite_i18n::Lang::En | heronite_i18n::Lang::ZhCn => "%Y-%m-%d",
     };
     let format = format!("{date} {}", heronite_i18n::time_pattern());

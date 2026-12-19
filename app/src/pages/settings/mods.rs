@@ -169,7 +169,10 @@ fn account_card(d: &SettingsPage, f: &Facts, cx: &mut Context<SettingsPage>) -> 
     let (pill, detail) = if premium {
         (status_pill(tr!("Premium"), theme::success()), tr!("Mods install straight from Heronite."))
     } else {
-        (tag_pill(tr!("Free")), tr!("Free accounts download from the \"Mod manager download\" button on a mod's page on the site."))
+        (
+            tag_pill(heronite_i18n::trc!("account plan", "Free")),
+            tr!("Free accounts download from the \"Mod manager download\" button on a mod's page on the site."),
+        )
     };
     card([row(
         name,
@@ -378,7 +381,11 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
     match &f.account {
         Some((name, premium)) => {
             rows.push(Row::info("account", tr!("Connected as"), name.clone()));
-            rows.push(Row::info("plan", tr!("Account"), if *premium { tr!("Premium") } else { tr!("Free") }));
+            rows.push(Row::info(
+                "plan",
+                tr!("Account"),
+                if *premium { tr!("Premium") } else { heronite_i18n::trc!("account plan", "Free") },
+            ));
             rows.push(Row::action("disconnect", tr!("Disconnect")));
             if let Some(support) = f.support.as_ref().filter(|s| !s.unpack_missing.is_empty()) {
                 let how = support.seven_zip_command.unwrap_or(unpack_no_command());

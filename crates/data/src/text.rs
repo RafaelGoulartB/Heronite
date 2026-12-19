@@ -190,6 +190,7 @@ pub enum DateLocale {
     Es,
     Fr,
     De,
+    Pl,
 }
 
 impl DateLocale {
@@ -201,6 +202,7 @@ impl DateLocale {
             "fr" => Self::Fr,
             "es" | "it" => Self::Es,
             "de" | "cs" | "fi" | "hu" => Self::De,
+            "pl" => Self::Pl,
             _ => Self::En,
         }
     }
@@ -211,6 +213,7 @@ impl DateLocale {
             Self::Pt | Self::Fr => format!("{d:02}/{m:02}/{y}"),
             Self::Es => format!("{d}/{m}/{y}"),
             Self::De => format!("{d}.{m}.{y}"),
+            Self::Pl => format!("{d:02}.{m:02}.{y:04}"),
         }
     }
 }
@@ -326,5 +329,33 @@ mod tests {
         assert_eq!(sanitize_filename("The Witcher 3: Wild Hunt"), "The Witcher 3 Wild Hunt");
         assert_eq!(sanitize_filename("tab\there"), "tabhere");
         assert_eq!(sanitize_filename(&"a".repeat(300)).len(), 255);
+    }
+}
+
+#[cfg(test)]
+mod polish_date_tests {
+    use super::*;
+
+    #[test]
+    fn polish_locale_mapping() {
+        for code in ["pl", "pl-PL", "pl_PL", "PL"] {
+            assert!(matches!(DateLocale::from_language(code), DateLocale::Pl));
+        }
+    }
+
+    #[test]
+    fn polish_numeric_dates() {
+        assert_eq!(DateLocale::Pl.format(2025, 12, 1), "01.12.2025");
+        assert_eq!(DateLocale::Pl.format(2026, 1, 5), "05.01.2026");
+        assert_eq!(format_timestamp("2026-02-09", DateLocale::Pl), "09.02.2026");
+    }
+
+    #[test]
+    fn existing_date_formats_unchanged() {
+        assert_eq!(DateLocale::En.format(2026, 1, 5), "1/5/2026");
+        assert_eq!(DateLocale::De.format(2026, 1, 5), "5.1.2026");
+        assert_eq!(DateLocale::Pt.format(2026, 1, 5), "05/01/2026");
+        assert_eq!(DateLocale::Fr.format(2026, 1, 5), "05/01/2026");
+        assert_eq!(DateLocale::Es.format(2026, 1, 5), "5/1/2026");
     }
 }

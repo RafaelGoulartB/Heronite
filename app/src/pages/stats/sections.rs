@@ -73,7 +73,7 @@ impl StatsPage {
         let mut cards: Vec<(Tab, Icon, String, String, Option<usize>)> = Vec::new();
         if let Some(j) = self.journeys.clone() {
             let text = match j.peak().filter(|p| p.1 > 1) {
-                Some((_, n)) => tr!("Up to **{n} games** at the same time", n),
+                Some((_, n)) => super::journeys::portal_peak_text(st.period.span, n),
                 None => trn!(j.lanes.len(), "**{n} journey** of 1h or more", "**{n} journeys** of 1h or more"),
             };
             let game = j.lanes.iter().max_by(|a, b| a.secs.total_cmp(&b.secs)).map(|l| l.game);

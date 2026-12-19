@@ -180,9 +180,9 @@ pub(in crate::collection) fn format_hours(v: Option<f32>) -> SharedString {
     let total = (v * 60.).round() as i64;
     let (h, m) = (total / 60, total % 60);
     match (h, m) {
-        (0, m) => format!("{m}m").into(),
-        (h, 0) => format!("{h}h").into(),
-        (h, m) => format!("{h}h {m}m").into(),
+        (0, m) => heronite_i18n::tr!("{m}m", m).into(),
+        (h, 0) => heronite_i18n::tr!("{h}h", h).into(),
+        (h, m) => heronite_i18n::tr!("{h}h {m}m", h, m).into(),
     }
 }
 

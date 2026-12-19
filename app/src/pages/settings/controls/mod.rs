@@ -218,7 +218,9 @@ fn button_name(style: Glyphs, name: &str) -> String {
         "Guide" => pick("Guide", "PS", "Home", "Steam"),
         "Back" => pick("Back", "Create", "−", "View"),
         "Start" => pick("Start", "Options", "+", "Menu"),
-        n if n == "View" || n == tr!("View") => pick(tr!("View"), "Create", "−", tr!("View")),
+        n if n == "View" || n == heronite_i18n::trc!("controller", "View") => {
+            pick(heronite_i18n::trc!("controller", "View"), "Create", "−", heronite_i18n::trc!("controller", "View"))
+        }
         n if n == "Menu" || n == tr!("Menu") => pick(tr!("Menu"), "Options", "+", tr!("Menu")),
         n => n.to_string(),
     }

@@ -1,0 +1,8 @@
+{
+  "High performance": "Wysoka wydajność",
+  "Power saving": "Oszczędzanie energii",
+  "Set for the game's program in Windows while it runs, then put back. Games Steam or another launcher starts keep Windows' choice.": "Preferencja karty graficznej tego programu obowiązuje w systemie Windows podczas gry. Po jej zakończeniu wraca poprzednie ustawienie. W grach uruchamianych przez Steam lub inny launcher kartę wybiera Windows.",
+  "Windows sees one graphics card here: every choice draws on it.": "Windows widzi tutaj jedną kartę graficzną. Każda opcja korzysta z tej samej karty.",
+  "Windows' choice": "Wybór Windows",
+  "as in Windows' graphics settings": "zgodnie z ustawieniami grafiki Windows"
+}
