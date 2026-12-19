@@ -226,13 +226,24 @@ pub fn pad_open_label(pad: PadOpen) -> String {
     }
 }
 
+/// Under Guide, and under Guide pressed twice.
+const GAME_BAR: &str = n_!(
+    "Game Bar and Steam may use Guide too: turn off \"Open Xbox Game Bar using this button on a controller\" in Windows Settings → Gaming, and \"Guide Button Focuses Steam\" in Steam."
+);
+
 /// Under the choice of the overlay's controller button.
 pub fn pad_open_desc() -> &'static str {
     match crate::overlay::pad_open() {
         PadOpen::BackStart => tr!("Emulators such as RetroArch and PC ports often use Back + Start too: both then react."),
-        PadOpen::Guide | PadOpen::GuideTwice => tr!(
-            "Game Bar and Steam may use Guide too: turn off \"Open Xbox Game Bar using this button on a controller\" in Windows Settings → Gaming, and \"Guide Button Focuses Steam\" in Steam."
-        ),
+        PadOpen::Guide => tr(GAME_BAR),
+        // A PlayStation controller does not report a second press of PS that
+        // comes right after the first (measured on a DualShock 4 over
+        // Bluetooth; its other buttons do): it never reaches the overlay.
+        PadOpen::GuideTwice => kept(format!(
+            "{} {}",
+            tr!("Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first."),
+            tr(GAME_BAR)
+        )),
         PadOpen::Sticks => tr!("Press both sticks in together: games and emulators rarely use them at once."),
     }
 }

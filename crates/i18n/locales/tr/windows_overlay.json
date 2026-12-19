@@ -28,5 +28,6 @@
   "Guide (the centre button)": "Guide (ortadaki tuş)",
   "Guide, pressed twice": "Guide, iki kez basılır",
   "L3 + R3 (press both sticks in)": "L3 + R3 (iki çubuğa birlikte basın)",
-  "Press both sticks in together: games and emulators rarely use them at once.": "İki çubuğa birlikte basın: oyunlar ve emülatörler bunları nadiren aynı anda kullanır."
+  "Press both sticks in together: games and emulators rarely use them at once.": "İki çubuğa birlikte basın: oyunlar ve emülatörler bunları nadiren aynı anda kullanır.",
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Yarım saniye içinde iki dokunuş. PlayStation kontrolcüsünde aralarında kısa bir duraklama bırakın: ilkinin hemen ardından gelen ikinci PS basışını bildirmez."
 }

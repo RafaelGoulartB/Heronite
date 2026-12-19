@@ -28,5 +28,6 @@
   "Guide (the centre button)": "Guide (o botão central)",
   "Guide, pressed twice": "Guide, pressionado duas vezes",
   "L3 + R3 (press both sticks in)": "L3 + R3 (pressione os dois analógicos)",
-  "Press both sticks in together: games and emulators rarely use them at once.": "Pressione os dois analógicos juntos: jogos e emuladores raramente usam os dois ao mesmo tempo."
+  "Press both sticks in together: games and emulators rarely use them at once.": "Pressione os dois analógicos juntos: jogos e emuladores raramente usam os dois ao mesmo tempo.",
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Dois toques em até meio segundo. Num controle PlayStation, faça uma pequena pausa entre eles: ele não informa um segundo toque no PS logo depois do primeiro."
 }

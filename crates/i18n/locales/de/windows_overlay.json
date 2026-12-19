@@ -28,5 +28,6 @@
   "Guide (the centre button)": "Guide (die mittlere Taste)",
   "Guide, pressed twice": "Guide, zweimal gedrückt",
   "L3 + R3 (press both sticks in)": "L3 + R3 (beide Sticks eindrücken)",
-  "Press both sticks in together: games and emulators rarely use them at once.": "Beide Sticks gleichzeitig eindrücken: Spiele und Emulatoren nutzen das selten."
+  "Press both sticks in together: games and emulators rarely use them at once.": "Beide Sticks gleichzeitig eindrücken: Spiele und Emulatoren nutzen das selten.",
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Zwei Tipper innerhalb einer halben Sekunde. Lass bei einem PlayStation-Controller eine kurze Pause dazwischen: Er meldet keinen zweiten PS-Druck direkt nach dem ersten."
 }

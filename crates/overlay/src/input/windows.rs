@@ -307,6 +307,9 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                         }
                     }
                     SdlEvent::Button { pad, .. } | SdlEvent::Axis { pad, .. } => {
+                        if let SdlEvent::Button { button, down, .. } = ev {
+                            log::debug!("overlay input: SDL controller {pad}: {button:?} {}", if down { "down" } else { "up" });
+                        }
                         if let Some(p) = sdl.get_mut(&pad) {
                             for change in p.update(&ev, now) {
                                 for event in feed(&mut core, SdlPad::dev(pad), change, now) {
@@ -476,6 +479,27 @@ mod tests {
             assert!(sdl_feed(&mut pad, &mut core, &up, now).is_empty(), "{open:?}");
             assert!(core.is_open());
         }
+    }
+
+    #[test]
+    fn the_ps_button_pressed_twice_quickly_opens_the_overlay() {
+        let opts = Options {
+            open: PadOpen::GuideTwice,
+            screenshot: true,
+            screenshot_button: Button::RB,
+            volume: true,
+            moment: true,
+            replay: false,
+            console_hold: false,
+        };
+        let mut core = Core::new(opts);
+        let mut pad = SdlPad::new(ps4(), trigger(PadOpen::GuideTwice));
+        let t0 = Instant::now();
+        let mut events = Vec::new();
+        for (ms, down) in [(0, true), (70, false), (140, true), (210, false)] {
+            events.extend(sdl_feed(&mut pad, &mut core, &[press(SdlButton::Guide, down)], t0 + Duration::from_millis(ms)));
+        }
+        assert_eq!(events, vec![Event::Open]);
     }
 
     #[test]
