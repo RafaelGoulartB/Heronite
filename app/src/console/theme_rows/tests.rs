@@ -99,8 +99,12 @@ fn layout_options_wait_for_a_tab_that_uses_them() {
     assert!(change(&mut p, "layouts.grid_panel_art", choice(1)));
     assert_eq!(p.theme.layouts.grid_panel_art, GridPanelArt::Wide);
     assert!(!row(&p, "layouts.dashboard.week").enabled);
+    assert!(!row(&p, "layouts.dashboard.art").enabled);
     change(&mut p, "tab.0.layout", choice(3));
     assert!(row(&p, "layouts.dashboard.week").enabled);
+    assert!(row(&p, "layouts.dashboard.art").enabled);
+    assert!(change(&mut p, "layouts.dashboard.art", choice(1)));
+    assert_eq!(p.theme.layouts.dashboard.art, heronite_data::console_theme::DashboardArt::Square);
     assert!(applies("layouts.dashboard.week", &p.theme));
     assert!(!applies("layouts.carousel_reflect", &p.theme));
     assert!(applies("nav.wrap", &p.theme));
