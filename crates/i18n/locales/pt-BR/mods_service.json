@@ -48,6 +48,7 @@
   "Paste your Nexus Mods API key first": "Cole primeiro sua chave de API do Nexus Mods",
   "Personal API key": "Chave de API pessoal",
   "Premium": "Premium",
+  "account plan|Free": "Gratuita",
   "Something went wrong inside Heronite; the log has the details": "Algo deu errado dentro do Heronite; o registro tem os detalhes",
   "The \"Mod manager download\" button of Nexus Mods and \"Install with mod manager\" of Thunderstore start the download in Heronite.": "O botão \"Mod manager download\" do Nexus Mods e \"Install with mod manager\" da Thunderstore iniciam o download no Heronite.",
   "The folder of {game} was not found on this computer, so its mods cannot be applied": "A pasta de {game} não foi encontrada neste computador, então seus mods não podem ser aplicados",

@@ -47,6 +47,7 @@
   "Paste your Nexus Mods API key first": "Önce Nexus Mods API anahtarınızı yapıştırın",
   "Personal API key": "Kişisel API anahtarı",
   "Premium": "Premium",
+  "account plan|Free": "Ücretsiz",
   "Something went wrong inside Heronite; the log has the details": "Heronite’ta bir sorun oluştu; ayrıntılar logda",
   "The \"Mod manager download\" button of Nexus Mods and \"Install with mod manager\" of Thunderstore start the download in Heronite.": "Nexus Mods’taki “Mod manager download” ve Thunderstore’daki “Install with mod manager” düğmeleri indirmeyi Heronite’ta başlatır.",
   "The folder of {game} was not found on this computer, so its mods cannot be applied": "{game} klasörü bu bilgisayarda bulunamadığından modları uygulanamıyor",

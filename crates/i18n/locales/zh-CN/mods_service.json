@@ -47,6 +47,7 @@
   "Paste your Nexus Mods API key first": "请先粘贴你的 Nexus Mods API 密钥",
   "Personal API key": "个人 API 密钥",
   "Premium": "Premium",
+  "account plan|Free": "免费",
   "Something went wrong inside Heronite; the log has the details": "Heronite 内部出现问题；详情见日志",
   "The \"Mod manager download\" button of Nexus Mods and \"Install with mod manager\" of Thunderstore start the download in Heronite.": "Nexus Mods 的“Mod manager download”按钮和 Thunderstore 的“Install with mod manager”会在 Heronite 中启动下载。",
   "The folder of {game} was not found on this computer, so its mods cannot be applied": "本机未找到 {game} 的文件夹，因此无法应用其模组",
