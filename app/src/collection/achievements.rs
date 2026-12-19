@@ -54,9 +54,9 @@ impl Row {
 }
 
 /// What the panel shows.
-pub(super) enum Body {
+pub(super) enum Body<'a> {
     Set {
-        set: Rc<AchievementSet>,
+        set: &'a AchievementSet,
         recent: Vec<Row>,
         next: Vec<Row>,
         refreshing: bool,
@@ -82,13 +82,13 @@ pub(super) struct Actions {
 }
 
 /// The panel's body for an entry of the service (`None`: nothing to show).
-pub(super) fn body_of(
-    entry: &crate::services::achievements::GameEntry,
+pub(super) fn body_of<'a>(
+    entry: &'a crate::services::achievements::GameEntry,
     rows: impl FnOnce(&AchievementSet) -> (Vec<Row>, Vec<Row>),
-) -> Option<Body> {
+) -> Option<Body<'a>> {
     if let Some(set) = entry.primary() {
         let (recent, next) = rows(set);
-        return Some(Body::Set { set: Rc::new(set.clone()), recent, next, refreshing: entry.refreshing });
+        return Some(Body::Set { set, recent, next, refreshing: entry.refreshing });
     }
     match entry.problem() {
         Some((Source::RetroAchievements, Problem::NeedsAccount)) => Some(Body::Connect),
@@ -108,9 +108,9 @@ pub(super) fn picks(set: &AchievementSet) -> (Vec<&Achievement>, Vec<&Achievemen
     (set.recent().into_iter().take(RECENT).collect(), set.up_next().into_iter().take(NEXT).collect())
 }
 
-pub(super) fn view(body: Body, actions: Actions) -> AnyElement {
+pub(super) fn view(body: Body<'_>, actions: Actions) -> AnyElement {
     match body {
-        Body::Set { set, recent, next, refreshing } => set_view(&set, recent, next, refreshing, actions),
+        Body::Set { set, recent, next, refreshing } => set_view(set, recent, next, refreshing, actions),
         Body::Loading => section(
             None,
             panel(false).child(div().text_size(px(12.5)).text_color(theme::ink_a(0.52)).child(tr!("Reading the achievements…"))),

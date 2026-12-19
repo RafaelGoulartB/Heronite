@@ -661,17 +661,53 @@ pub(super) fn caption_line(vm: &CardVm) -> Div {
             c.tint.map(theme::readable).unwrap_or(theme::ink_a(theme::contrast_a(0.72 * 0.78))),
         ))
         .when(c.muted, |d| d.text_color(theme::ink_a(theme::contrast_a(0.4))))
-        .when(vm.playing, |d| {
-            d.child(div().size(px(6.)).rounded_full().bg(theme::success()).with_animation(
-                ElementId::Name(format!("live-{}", vm.key).into()),
-                Animation::new(Duration::from_millis(1600)).repeat().with_max_fps(20.).with_easing(ease_in_out),
-                |el, t| el.opacity(0.4 + 0.6 * (1. - (2. * t - 1.).abs())),
-            ))
-        })
+        .when(vm.playing, |d| d.child(live_dot(vm)))
         .map(|d| match c.stars {
             Some(n) => d.child(div().flex().items_center().children((1..=5u8).map(|i| {
                 icon(Icon::Star, px(13.), if i <= n { theme::readable(theme::rgb_a(244, 211, 94, 1.)) } else { theme::ink_a(0.2) })
             }))),
             None => d.child(div().min_w_0().truncate().child(c.text.clone())),
         })
+}
+
+/// How many times the "playing" dot pulses when it shows, and how long each pulse takes.
+const LIVE_PULSES: u32 = 3;
+const LIVE_PULSE: Duration = Duration::from_millis(1600);
+
+/// The green dot of a game that runs: a few pulses when it shows, then lit.
+/// Each frame of a pulse redraws the window, so a pulse for the whole session
+/// kept it drawing ~27 times a second while the game ran (a quarter of a core,
+/// also behind the game on Windows and X11).
+fn live_dot(vm: &CardVm) -> AnyElement {
+    let dot = div().size(px(6.)).rounded_full().bg(theme::success());
+    if !theme::animations() {
+        return dot.into_any_element();
+    }
+    dot.with_animation(
+        ElementId::Name(format!("live-{}", vm.key).into()),
+        Animation::new(LIVE_PULSE * LIVE_PULSES).with_max_fps(20.),
+        |el, t| el.opacity(live_opacity(t)),
+    )
+    .into_any_element()
+}
+
+/// The dot's opacity at `t` (0..=1) of its pulses: lit at the start and end of each, dimmest halfway.
+fn live_opacity(t: f32) -> f32 {
+    let p = ease_in_out((t * LIVE_PULSES as f32).fract());
+    0.4 + 0.6 * (2. * p - 1.).abs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{live_opacity, LIVE_PULSES};
+
+    #[test]
+    fn the_playing_dot_pulses_and_ends_lit() {
+        let near = |t: f32, o: f32| (live_opacity(t) - o).abs() < 1e-4;
+        assert!(near(0., 1.));
+        // Where the finished animation leaves it.
+        assert!(near(1., 1.));
+        let mid = 0.5 / LIVE_PULSES as f32;
+        assert!(near(mid, 0.4) && near(1. - mid, 0.4));
+    }
 }
