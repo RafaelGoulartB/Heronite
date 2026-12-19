@@ -36,5 +36,9 @@
   "{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.": "{key} bunun parçası olamaz: eylem tuşları ve ↑ / ↓ oyuna ve kısayollara aittir.",
   "Press two or three buttons together.": "İki ya da üç tuşa birlikte basın.",
   "Nothing was pressed: choose Custom again to record.": "Hiçbir şeye basılmadı: kaydetmek için Özel’i yeniden seçin.",
-  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Bu tuş overlay’i açıyor, bu yüzden siz başka birini seçene kadar ekran görüntüsü {other} kullanır."
+  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Bu tuş overlay’i açıyor, bu yüzden siz başka birini seçene kadar ekran görüntüsü {other} kullanır.",
+  "Recording": "Kaydediliyor",
+  "Stops in {n} second": "{n} saniye içinde durur",
+  "Stops in {n} seconds": "{n} saniye içinde durur",
+  "Hold two or three of LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← and →, then let go to save.": "LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← ve → arasından iki ya da üçünü basılı tutun, kaydetmek için bırakın."
 }

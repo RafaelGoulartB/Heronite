@@ -280,7 +280,7 @@ pub(super) fn face(style: Glyphs, f: Face, size: f32, lit: bool) -> Div {
     }
 }
 
-fn glyph(name: &str) -> Div {
+pub(super) fn glyph(name: &str) -> Div {
     let style = look::pad_glyphs();
     if let Some(f) = face_of(name) {
         return face(style, f, 22., true);

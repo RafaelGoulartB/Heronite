@@ -36,5 +36,9 @@
   "{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.": "{key} kann nicht dazugehören: Die Aktionstasten und ↑ / ↓ gehören dem Spiel und den Kurzbefehlen.",
   "Press two or three buttons together.": "Drücke zwei oder drei Tasten zusammen.",
   "Nothing was pressed: choose Custom again to record.": "Nichts wurde gedrückt: Wähle Eigene erneut, um aufzunehmen.",
-  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Diese Taste öffnet das Overlay, daher nutzt der Screenshot {other}, bis du eine andere wählst."
+  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Diese Taste öffnet das Overlay, daher nutzt der Screenshot {other}, bis du eine andere wählst.",
+  "Recording": "Aufnahme",
+  "Stops in {n} second": "Endet in {n} Sekunde",
+  "Stops in {n} seconds": "Endet in {n} Sekunden",
+  "Hold two or three of LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← and →, then let go to save.": "Halte zwei oder drei von LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← und → und lass los, um zu speichern."
 }

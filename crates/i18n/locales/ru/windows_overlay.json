@@ -36,5 +36,9 @@
   "{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.": "{key} не может входить в сочетание: кнопки действий и ↑ / ↓ принадлежат игре и горячим клавишам.",
   "Press two or three buttons together.": "Нажмите две или три кнопки вместе.",
   "Nothing was pressed: choose Custom again to record.": "Ничего не нажато: выберите «Своя» снова, чтобы записать.",
-  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Эта кнопка открывает оверлей, поэтому скриншот использует {other}, пока вы не выберете другую."
+  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Эта кнопка открывает оверлей, поэтому скриншот использует {other}, пока вы не выберете другую.",
+  "Recording": "Запись",
+  "Stops in {n} second": "Остановится через {n} с",
+  "Stops in {n} seconds": "Остановится через {n} с",
+  "Hold two or three of LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← and →, then let go to save.": "Удерживайте две или три из LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← и →, затем отпустите, чтобы сохранить."
 }

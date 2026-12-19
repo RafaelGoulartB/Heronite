@@ -42,6 +42,8 @@ pub(super) struct Listening {
     #[cfg(windows)]
     _thread: crate::console::input::PadThread,
     _task: Task<()>,
+    /// For the countdown until it gives up.
+    started: std::time::Instant,
     held: PadCombo,
     /// The most buttons held together so far.
     most: PadCombo,
@@ -266,12 +268,73 @@ fn pad_open_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         },
     );
     let desc = pad_open_status(d);
-    let cancel = matches!(d.overlay.record, Record::Listening(_)).then(|| {
-        crate::ui::controls::button_sm("overlay-pad-record-cancel", crate::ui::controls::ButtonKind::Glass, tr!("Cancel"))
-            .on_click(cx.listener(|d, _, _, cx| stop_recording(d, Record::Idle, cx)))
-    });
-    let controls = div().flex().items_center().gap(px(8.)).children(cancel).child(div().w(px(260.)).child(select));
-    card([row(tr!("Controller button"), Some(desc.as_str()), controls).into_any_element()])
+    let Record::Listening(listening) = &d.overlay.record else {
+        return card([row(tr!("Controller button"), Some(desc.as_str()), div().w(px(260.)).child(select)).into_any_element()]);
+    };
+    // Recording: the choice gives way to what is being recorded.
+    let cancel = crate::ui::controls::button_sm("overlay-pad-record-cancel", crate::ui::controls::ButtonKind::Glass, tr!("Cancel"))
+        .on_click(cx.listener(|d, _, _, cx| stop_recording(d, Record::Idle, cx)));
+    card([row(tr!("Controller button"), Some(desc.as_str()), cancel).into_any_element(), recording_panel(listening).into_any_element()])
+}
+
+/// What is being recorded: the buttons held now as the controller names
+/// them, empty places before the first one, and what it takes.
+fn recording_panel(l: &Listening) -> Div {
+    let shown = if l.held.is_empty() { l.most } else { l.held };
+    let dot = div().size(px(10.)).rounded_full().bg(theme::danger());
+    let dot = if theme::animations() {
+        dot.with_animation(
+            "overlay-pad-record-dot",
+            Animation::new(std::time::Duration::from_millis(1100)).repeat().with_max_fps(30.),
+            |el, t| el.opacity(0.3 + 0.7 * (1. - (2. * t - 1.).abs())),
+        )
+        .into_any_element()
+    } else {
+        dot.into_any_element()
+    };
+    let left = RECORD_WAIT.saturating_sub(l.started.elapsed()).as_secs() + 1;
+    let countdown = (shown.is_empty() && l.refused.is_none()).then(|| trn!(left, "Stops in {n} second", "Stops in {n} seconds"));
+    let place = || div().h(px(22.)).w(px(34.)).rounded_full().border_1().border_dashed().border_color(theme::ink_a(0.3));
+    let plus = || div().text_size(px(13.)).text_color(theme::text_muted()).child("+");
+    let mut keys = div().flex().items_center().gap(px(8.)).min_h(px(30.));
+    if shown.is_empty() {
+        keys = keys.child(place()).child(plus()).child(place());
+    } else {
+        for (i, key) in shown.keys().enumerate() {
+            if i > 0 {
+                keys = keys.child(plus());
+            }
+            keys = keys.child(super::controls::glyph(key.as_str()));
+        }
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .mb(px(12.))
+        .p(px(14.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(theme::accent())
+        .bg(theme::accent_tint())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(dot)
+                .child(div().text_size(px(13.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(tr!("Recording")))
+                .child(div().flex_1())
+                .children(countdown.map(|c| div().text_size(px(12.)).text_color(theme::text_muted()).child(c))),
+        )
+        .child(keys)
+        .child(
+            div()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(theme::text_muted())
+                .child(tr!("Hold two or three of LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← and →, then let go to save.")),
+        )
 }
 
 /// Under the choice: the recording's state, else what the button is.
@@ -307,30 +370,36 @@ fn start_recording(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         d.overlay.record = Record::Failed(tr!("No controller found").into());
         return cx.notify();
     };
-    let task = cx.spawn(async move |this, cx| {
-        let wait = cx.background_executor().timer(RECORD_WAIT);
-        let mut wait = std::pin::pin!(futures::FutureExt::fuse(wait));
-        loop {
-            futures::select_biased! {
-                ev = rx.next() => {
-                    let Some(ev) = ev else { break };
-                    if this.update(cx, |d, cx| recorded(d, ev, cx)).is_err() {
-                        break;
+    let task = cx.spawn(async move |this, cx| loop {
+        // Ticks redraw the countdown; a press ends the wait.
+        let tick = cx.background_executor().timer(std::time::Duration::from_millis(250));
+        let alive = match futures::future::select(rx.next(), tick).await {
+            futures::future::Either::Left((None, _)) => break,
+            futures::future::Either::Left((Some(ev), _)) => this.update(cx, |d, cx| recorded(d, ev, cx)).is_ok(),
+            futures::future::Either::Right(_) => this
+                .update(cx, |d, cx| {
+                    let Record::Listening(l) = &d.overlay.record else { return };
+                    if l.most.is_empty() && l.refused.is_none() && l.started.elapsed() >= RECORD_WAIT {
+                        stop_recording(d, Record::Failed(tr!("Nothing was pressed: choose Custom again to record.").into()), cx);
+                    } else {
+                        cx.notify();
                     }
-                }
-                _ = wait => {
-                    this.update(cx, |d, cx| {
-                        if matches!(&d.overlay.record, Record::Listening(l) if l.most.is_empty() && l.refused.is_none()) {
-                            stop_recording(d, Record::Failed(tr!("Nothing was pressed: choose Custom again to record.").into()), cx);
-                        }
-                    })
-                    .ok();
-                }
-            }
+                })
+                .is_ok(),
+        };
+        if !alive {
+            break;
         }
     });
-    let listening =
-        Listening { _thread: thread, _task: task, held: PadCombo::EMPTY, most: PadCombo::EMPTY, others: Vec::new(), refused: None };
+    let listening = Listening {
+        _thread: thread,
+        _task: task,
+        started: std::time::Instant::now(),
+        held: PadCombo::EMPTY,
+        most: PadCombo::EMPTY,
+        others: Vec::new(),
+        refused: None,
+    };
     stop_recording(d, Record::Listening(listening), cx);
 }
 

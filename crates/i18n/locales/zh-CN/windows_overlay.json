@@ -36,5 +36,9 @@
   "{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.": "{key} 不能包含在内：动作键和 ↑ / ↓ 属于游戏和快捷操作。",
   "Press two or three buttons together.": "请同时按下两到三个按键。",
   "Nothing was pressed: choose Custom again to record.": "没有按下任何按键：再次选择自定义以录制。",
-  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "此按键用于打开覆盖层，因此截图改用 {other}，直到你选择其他按键。"
+  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "此按键用于打开覆盖层，因此截图改用 {other}，直到你选择其他按键。",
+  "Recording": "正在录制",
+  "Stops in {n} second": "{n} 秒后停止",
+  "Stops in {n} seconds": "{n} 秒后停止",
+  "Hold two or three of LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← and →, then let go to save.": "按住 LB、RB、LT、RT、Back、Start、L3、R3、Guide、← 和 → 中的两到三个，松开即可保存。"
 }
