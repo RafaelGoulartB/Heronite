@@ -120,7 +120,7 @@
   "gpu-screen-recorder was stopped by a signal": "gpu-screen-recorder bir sinyalle durduruldu",
   "gpu-screen-recorder {found} is too old: {needed} or newer is needed": "gpu-screen-recorder {found} sürümü çok eski: {needed} veya daha yenisi gerekiyor",
   "installed on the system": "sistemde kurulu",
-  "recording quality|Light": "Açık",
+  "recording quality|Light": "Düşük",
   "{folder}/<game>/replays": "{folder}/<game>/replays",
   "{key} already opens the overlay.": "{key} zaten overlay’i açıyor.",
   "{key} already takes a screenshot.": "{key} zaten ekran görüntüsü alıyor.",

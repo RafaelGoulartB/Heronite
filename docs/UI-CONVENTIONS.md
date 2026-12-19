@@ -65,7 +65,7 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 - **Internationalization (`heronite_i18n`):**
   - Write source text in English via `tr!`, `trn!`, `trc!`, or `n_!` (for constant tables). Never concatenate sentence fragments (word order varies across languages) and never translate values that are saved or parsed.
   - Add translations to every `crates/i18n/locales/<lang>/<area>.json` (`pt-BR`, `es` neutral `tú`, `de` `du`, `fr` `vous`, `zh-CN`, `ru` `вы`, `tr`, `pl`). Run `cargo test -p heronite-i18n` to verify missing keys, unused keys, and placeholder parity.
-  - When adding a new `trn!` pair, also add its four Polish forms (`one`, `few`, `many`, `other`, in that order) to `crates/i18n/plurals/pl.json`.
+  - When adding or changing a `trn!` pair, also add its four Polish forms (`one`, `few`, `many`, `other`, in that order) to `crates/i18n/plurals/pl.json`; the same coverage test reports missing, unused and malformed entries there.
   - Keep community/gaming terms in English across all locales (Wine, Proton, DXVK, shaders, frame generation, overlay, runner, launcher, preset, backlog, replay, sandbox, logs, store/tool names).
   - Budget for text expansion (~25% in Portuguese/Spanish, up to ~35% in German with long compound words): give buttons/pills breathing room and apply `min_w_0()` + `truncate()` on flexible labels.
 - **Platform parity:** Linux uses Wayland layer-shell for overlay/quick-launch surfaces and Guide for controller chords; Windows uses topmost tool windows (suppressed over exclusive fullscreen) and `Back+Start` on XInput controllers. Gate OS-specific UI via `heronite_platform::Feature`.

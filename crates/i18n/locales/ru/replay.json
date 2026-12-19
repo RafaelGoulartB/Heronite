@@ -120,7 +120,7 @@
   "gpu-screen-recorder was stopped by a signal": "Работа gpu-screen-recorder прервана сигналом",
   "gpu-screen-recorder {found} is too old: {needed} or newer is needed": "Версия gpu-screen-recorder {found} устарела: требуется {needed} или новее",
   "installed on the system": "установлено в системе",
-  "recording quality|Light": "Светлая",
+  "recording quality|Light": "Низкое",
   "{folder}/<game>/replays": "{folder} /<game>/replays",
   "{key} already opens the overlay.": "Сочетание {key} уже открывает оверлей.",
   "{key} already takes a screenshot.": "Сочетание {key} уже делает скриншот.",
