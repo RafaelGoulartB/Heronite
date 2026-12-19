@@ -116,4 +116,5 @@ label_fn!(console_button_name, ConsoleButton {
     Bumpers => n_!("Hold LB + RB"),
 });
 label_fn!(auto_console_name, AutoConsole { Off => n_!("Nothing"), Ask => n_!("Ask"), On => n_!("Enter console mode") });
-label_fn!(idle_name, Idle { Off => n_!("Nothing"), Attract => n_!("Show the games by themselves"), Dim => n_!("Dim the screen") });
+label_fn!(idle_name, Idle { Off => n_!("Off"), Attract => n_!("Slideshow of the games"), Dim => n_!("Dim the screen") });
+label_fn!(idle_games_name, IdleGames { All => n_!("All games"), Installed => n_!("Installed games"), Favourites => n_!("Favourites") });

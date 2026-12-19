@@ -9,18 +9,23 @@ use crate::console::{look, sound, startup, themes, Pad};
 
 /// How often the idle screen checks for quiet.
 const CHECK_EVERY: Duration = Duration::from_secs(20);
+/// How far the mouse moves before it counts, window px: the move event the
+/// window gets when a surface over it goes away leaves it where it was.
+const POINTER_SLACK: f32 = 3.;
 
 pub(super) struct ControlsState {
     last_press: Instant,
-    /// Quiet time before the idle screen ([`idle::IDLE_AFTER`]).
-    idle_after: Duration,
+    /// `HERONITE_DEBUG_IDLE_SECS`: the quiet time before the idle screen, in place of the one chosen.
+    debug_after: Option<Duration>,
+    /// Where the mouse was last seen.
+    pointer: Option<Point<Pixels>>,
     idle: Option<idle::Idle>,
     idle_task: Option<Task<()>>,
 }
 
 impl Default for ControlsState {
     fn default() -> Self {
-        Self { last_press: Instant::now(), idle_after: idle::IDLE_AFTER, idle: None, idle_task: None }
+        Self { last_press: Instant::now(), debug_after: None, pointer: None, idle: None, idle_task: None }
     }
 }
 
@@ -44,18 +49,36 @@ impl CollectionView {
     /// Console mode just started, its theme installed.
     pub(super) fn console_controls_started(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.console.controls.last_press = Instant::now();
-        // `HERONITE_DEBUG_IDLE_SECS=<n>`: the idle screen after `n` seconds of quiet (checked every second).
-        let debug_secs = crate::env::parse::<u64>("HERONITE_DEBUG_IDLE_SECS");
-        if let Some(n) = debug_secs {
-            self.console.controls.idle_after = Duration::from_secs(n);
-        }
-        let check = if debug_secs.is_some() { Duration::from_secs(1) } else { CHECK_EVERY };
+        // `HERONITE_DEBUG_IDLE_SECS=<n>`: the idle screen after `n` seconds of
+        // quiet, checked every second, the window in front or not (screenshots).
+        let debug_after = crate::env::parse::<u64>("HERONITE_DEBUG_IDLE_SECS").map(Duration::from_secs);
+        self.console.controls.debug_after = debug_after;
+        let check = if debug_after.is_some() { Duration::from_secs(1) } else { CHECK_EVERY };
         self.console.controls.idle_task = Some(cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor().timer(check).await;
             if this.update_in(cx, |this, window, cx| this.idle_tick(window, cx)).is_err() {
                 break;
             }
         }));
+    }
+
+    /// The mouse moved to `at`: past [`POINTER_SLACK`], like a press.
+    pub(super) fn console_pointer_moved(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let before = self.console.controls.pointer.replace(at);
+        let far = |p: Point<Pixels>| f32::from(p.x - at.x).abs().max(f32::from(p.y - at.y).abs()) > POINTER_SLACK;
+        if before.is_some_and(far) {
+            self.console_pointer_used(cx);
+        }
+    }
+
+    /// The mouse was used: like a press, it puts the idle screen away and
+    /// starts the quiet time again.
+    pub(super) fn console_pointer_used(&mut self, cx: &mut Context<Self>) {
+        let st = &mut self.console.controls;
+        st.last_press = Instant::now();
+        if st.idle.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// Every press, before it is routed.
@@ -80,16 +103,16 @@ impl CollectionView {
         if st.idle.is_some() {
             return;
         }
-        if !window.is_window_active() {
+        if !window.is_window_active() && st.debug_after.is_none() {
             st.last_press = Instant::now();
             return;
         }
-        if st.last_press.elapsed() < st.idle_after {
+        let (mode, after) = themes::read(&self.app_paths, |p| (p.idle, p.idle_after()));
+        if st.last_press.elapsed() < st.debug_after.unwrap_or(after) {
             return;
         }
         // Not set: look again after another quiet spell.
         st.last_press = Instant::now();
-        let mode = themes::read(&self.app_paths, |p| p.idle);
         self.start_idle(mode, cx);
     }
 }

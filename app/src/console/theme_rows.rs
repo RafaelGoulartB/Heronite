@@ -240,6 +240,13 @@ fn opt_row(o: &Opt, cx: &Ctx) -> Row {
     if o.id == "layouts.grid_panel_art" {
         row = row.enabled(p.theme.layouts.grid_panel == GridPanel::Right);
     }
+    if o.id == "startup.idle_after" {
+        row = row.enabled(p.idle != Idle::Off);
+    }
+    // Dimming shows no pictures.
+    if matches!(o.id, "startup.idle_games" | "startup.idle_slide") {
+        row = row.enabled(p.idle == Idle::Attract);
+    }
     if !applies(o.id, &p.theme) {
         row = row.enabled(false).desc(tr!("No tab uses a layout this applies to."));
     }

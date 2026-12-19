@@ -97,6 +97,9 @@ const INDEX: &[(Section, &[&str])] = &[
             "Open console mode in fullscreen",
             "When a controller connects",
             "Button to enter console mode",
+            "Screen saver",
+            "Games in the slideshow",
+            "Time per picture",
         ],
     ),
     (
