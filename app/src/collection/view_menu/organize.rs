@@ -11,7 +11,7 @@ use super::super::CollectionView;
 use super::render::{control, control_hover, hint_text, section_head, seg_item, seg_track, Density};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::dropdown::{menu_item, menu_panel};
+use crate::ui::dropdown::menu_item;
 use crate::ui::icon;
 
 /// Which row's "More" list is open.
@@ -176,6 +176,7 @@ impl CollectionView {
         self.view_menu.more = if self.view_menu.more == Some(which) { None } else { Some(which) };
         self.view_menu.select_open = false;
         self.view_menu.more_hovered = false;
+        self.view_menu.more_fits.set(None);
         cx.notify();
     }
 
@@ -201,7 +202,7 @@ impl CollectionView {
             on: current == by,
         });
         let list = (self.view_menu.more == Some(More::Group)).then(|| {
-            self.more_list("vm-group-list", options.collect(), cx, |this, id, cx| {
+            self.more_list("vm-group-list", options.collect(), d, cx, |this, id, cx| {
                 if let Some(by) = GroupBy::ALL.into_iter().find(|b| *b as usize == id) {
                     this.set_group_by(by, cx);
                 }
@@ -272,7 +273,7 @@ impl CollectionView {
             });
         }
         let list = (self.view_menu.more == Some(More::Sort)).then(|| {
-            self.more_list("vm-sort-list", options, cx, |this, id, cx| {
+            self.more_list("vm-sort-list", options, d, cx, |this, id, cx| {
                 if id == EXT_LISTED_OPTION {
                     this.set_ext_sort(EXT_SORT_LISTED, cx);
                 } else if let Some(sort) = id.checked_sub(EXT_SORT_OPTIONS).and_then(|i| this.ext_views.sorts.get(i)) {
@@ -333,15 +334,17 @@ impl CollectionView {
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_more(which, cx)))
     }
 
-    /// The fields after the segments, by section, under the row's right end.
+    /// The fields after the segments, by section, under the row's right end
+    /// (above it when the window has no room below).
     fn more_list(
         &self,
         id: &'static str,
         options: Vec<MoreOption>,
+        d: Density,
         cx: &mut Context<Self>,
         on_pick: impl Fn(&mut Self, usize, &mut Context<Self>) + Copy + 'static,
-    ) -> Deferred {
-        let mut list = menu_panel(240.).w(px(240.));
+    ) -> Div {
+        let mut list = div().flex().flex_col().gap(px(2.));
         let mut section: Option<SharedString> = None;
         for o in options {
             if section.as_ref() != Some(&o.section) {
@@ -366,18 +369,7 @@ impl CollectionView {
                     .on_click(cx.listener(move |this, _, _, cx| on_pick(this, pick, cx))),
             );
         }
-        deferred(
-            div()
-                .id(id)
-                .absolute()
-                .top(relative(1.))
-                .right_0()
-                .pt(px(4.))
-                .occlude()
-                .on_hover(cx.listener(|this, hovered: &bool, _, _| this.view_menu.more_hovered = *hovered))
-                .child(list),
-        )
-        .with_priority(40)
+        self.hung_list(id, list, d.row_h, true, cx)
     }
 }
 

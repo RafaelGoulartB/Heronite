@@ -252,10 +252,10 @@ impl CollectionView {
             .children(ages)
     }
 
-    fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Deferred {
+    fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Div {
         let kinds =
             Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !FILTER_BY.contains(k));
-        let mut list = menu_panel(240.).w(px(240.));
+        let mut list = div().flex().flex_col().gap(px(2.));
         for (i, kind) in kinds.enumerate() {
             list = list.child(
                 menu_item(("vm-filter-kind", i), false)
@@ -280,7 +280,43 @@ impl CollectionView {
                     cx.notify();
                 })),
         );
-        popover("vm-filter-more-list", list, |el| el.top(relative(1.)).left_0().pt(px(4.)), cx)
+        self.hung_list("vm-filter-more-list", list, self.vm_density().pill_h, false, cx)
+    }
+
+    /// A "More" list of `items` (a column of menu rows) under the element it
+    /// opens from (`below` px tall), lined up with its right or left edge.
+    /// When the window has no room under that element the list opens above
+    /// it; when it fits on neither side it takes the roomier one and scrolls.
+    pub(super) fn hung_list(&self, id: &'static str, items: Div, below: f32, right: bool, cx: &mut Context<Self>) -> Div {
+        let fits = self.view_menu.more_fits.clone();
+        let cap = fits.get().unwrap_or(self.view_menu.room).min(self.view_menu.room).max(MORE_MIN_H);
+        let panel = div()
+            .id(id)
+            // The gap to the element, on whichever side the list opens.
+            .py(px(MORE_GAP))
+            .occlude()
+            .on_hover(cx.listener(|this, hovered: &bool, _, _| this.view_menu.more_hovered = *hovered))
+            // The rows scroll inside the panel, whose glass layers stay put.
+            .child(menu_panel(MORE_W).w(px(MORE_W)).child(items.id((id, 0usize)).max_h(px(cap - MORE_PANEL_EDGES)).overflow_y_scroll()));
+        let (corner, spot) = if right { (Anchor::TopRight, div().right_0()) } else { (Anchor::TopLeft, div().left_0()) };
+        // `anchored` flips the list to end at the spot (the element's top)
+        // when it does not fit below the element.
+        let list = anchored().anchor(corner).offset(point(px(0.), px(below))).child(panel);
+        // The height the list may take on the roomier side of the element.
+        let view = cx.entity_id();
+        let measure = canvas(
+            move |bounds, window, cx| {
+                let top = f32::from(bounds.origin.y);
+                let window_h = f32::from(window.viewport_size().height);
+                let room = |space: f32| (space - 2. * MORE_GAP - MORE_MARGIN).floor();
+                let h = room(window_h - top - below).max(room(top));
+                if fits.replace(Some(h)) != Some(h) {
+                    cx.notify(view);
+                }
+            },
+            |_, _, _, _| {},
+        );
+        spot.absolute().top_0().child(measure).child(deferred(list).with_priority(40))
     }
 
     pub(super) fn vm_manage_button(&self, cx: &mut Context<Self>) -> Div {
@@ -351,6 +387,17 @@ impl CollectionView {
         div().relative().child(button).children(list)
     }
 }
+
+/// Width of a "More" list.
+const MORE_W: f32 = 240.;
+/// Height of a "More" list's panel around its rows: its padding and border.
+const MORE_PANEL_EDGES: f32 = 14.;
+/// Space between a "More" list and the element it opens from.
+const MORE_GAP: f32 = 4.;
+/// Space a "More" list keeps from the window's edge.
+const MORE_MARGIN: f32 = 8.;
+/// A "More" list is never cut shorter than this, however small the window.
+const MORE_MIN_H: f32 = 120.;
 
 /// A list floating over the menu: a click in it is not outside the menu.
 fn popover(id: &'static str, list: Div, place: impl FnOnce(Stateful<Div>) -> Stateful<Div>, cx: &mut Context<CollectionView>) -> Deferred {

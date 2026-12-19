@@ -44,6 +44,9 @@ pub(super) struct ViewMenu {
     ages_open: bool,
     /// The pointer is on that list (a click there is not outside the menu).
     more_hovered: bool,
+    /// Height that list may take on the roomier side of the element it opens
+    /// from, measured while it is open (`CollectionView::hung_list`).
+    more_fits: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     /// Name box of the view being renamed (its index).
     renaming: Option<(usize, Entity<InputState>, Subscription)>,
     /// Height the menu may take below the header, in logical px.
@@ -93,6 +96,7 @@ impl ViewMenu {
             more: None,
             ages_open: false,
             more_hovered: false,
+            more_fits: Default::default(),
             renaming: None,
             room: 600.,
             compact: false,
