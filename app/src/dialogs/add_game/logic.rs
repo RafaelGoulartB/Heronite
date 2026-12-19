@@ -67,6 +67,13 @@ pub fn art_pair(square: &str, hero: &str) -> (String, String) {
     (cover, sq)
 }
 
+/// Whether an art field holding `current` may take a search's art: it is
+/// empty, or holds what the last search (`found`) put there, art found for
+/// an earlier title. An image the user chose stays.
+pub fn art_replaceable(current: &str, found: &str) -> bool {
+    current.trim().is_empty() || current == found
+}
+
 /// `handleGameUrl`: the browser URL always starts with `https://` (`http://`
 /// addresses are kept as typed).
 pub fn normalize_url(url: &str) -> String {
@@ -140,13 +147,19 @@ pub enum Missing {
 #[derive(Clone, Copy, Debug)]
 pub enum Start<'a> {
     Executable(&'a str),
-    Command { folder: &'a str, command: &'a str },
+    Command {
+        folder: &'a str,
+        command: &'a str,
+    },
+    /// Nothing starts it yet: only the name is added.
+    NameOnly,
 }
 
 /// What is missing first, in the form's order: how the game starts (it
 /// gives the title), then the title.
 pub fn missing(title: &str, platform: SideloadPlatform, start: Start, url: &str) -> Option<Missing> {
     let start_missing = match (platform, start) {
+        (_, Start::NameOnly) => None,
         (SideloadPlatform::Browser, _) if url.trim().is_empty() => Some(Missing::Url),
         (SideloadPlatform::Browser, _) => None,
         (_, Start::Executable(exe)) if exe.trim().is_empty() => Some(Missing::Executable),
@@ -272,6 +285,10 @@ mod tests {
         assert_eq!(back, "/a b/c%d.png");
         assert_eq!(art_pair("S", "H"), ("H".to_string(), "S".to_string()));
         assert_eq!(art_pair("", "H"), ("H".to_string(), "H".to_string()));
+        assert!(art_replaceable(" ", ""));
+        assert!(art_replaceable("https://found/a.jpg", "https://found/a.jpg"));
+        assert!(!art_replaceable("file:///mine.png", "https://found/a.jpg"));
+        assert!(!art_replaceable("file:///mine.png", ""));
         assert_eq!(normalize_url("example.com/play"), "https://example.com/play");
         assert_eq!(suggested_prefix("/h/Games/Heroic/Prefixes/", "Half-Life: 2", "abc"), "/h/Games/Heroic/Prefixes/Half-Life 2");
         assert_eq!(suggested_prefix("/p", "", "abc"), "/p/abc");
@@ -312,6 +329,8 @@ mod tests {
         assert_eq!(missing_field("G", Linux, cmd("", "./run"), ""), Some(tr!("Select the game folder")));
         assert_eq!(missing_field("G", Linux, cmd("/g", " "), ""), Some(tr!("Type the command that starts the game")));
         assert_eq!(missing_field("G", Linux, cmd("/g", "./run"), ""), None);
+        assert_eq!(missing_field("G", Browser, Start::NameOnly, ""), None);
+        assert_eq!(missing_field(" ", Windows, Start::NameOnly, ""), Some(tr!("Add a title")));
     }
 
     #[test]

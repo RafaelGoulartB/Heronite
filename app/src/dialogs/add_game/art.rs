@@ -45,11 +45,18 @@ impl AddGameDialog {
         });
     }
 
-    /// Title field lost focus: like Heroic, look for a cover when there is none.
+    /// Whether the art field of `slot` is empty or holds what a search put
+    /// there (found for an earlier title, say): a search may fill it.
+    fn replaceable(&self, slot: Slot, cx: &App) -> bool {
+        art_replaceable(&text_of(self.art_input(slot), cx), &self.found_art[usize::from(slot == Slot::Cover)])
+    }
+
+    /// Title field lost focus: like Heroic, look for a cover when there is
+    /// none, or when the one there was found for another title.
     pub(super) fn auto_find_art(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = text_of(&self.title, cx).trim().to_string();
-        let empty = text_of(&self.square, cx).trim().is_empty() && text_of(&self.hero, cx).trim().is_empty();
-        if self.is_edit() || title.is_empty() || !empty || self.finding || self.auto_art_tried.as_deref() == Some(title.as_str()) {
+        let replaceable = self.replaceable(Slot::Square, cx) && self.replaceable(Slot::Cover, cx);
+        if self.is_edit() || title.is_empty() || !replaceable || self.finding || self.auto_art_tried.as_deref() == Some(title.as_str()) {
             return;
         }
         if crate::env::flag("HERONITE_DEBUG_DIALOG") {
@@ -59,7 +66,7 @@ impl AddGameDialog {
     }
 
     /// Looks the title up (Steam CDN, SteamGridDB with a key, Bottles' mirror)
-    /// and fills the art fields that are empty.
+    /// and fills the art fields that are empty or hold an earlier search's art.
     pub(super) fn find_art(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = text_of(&self.title, cx).trim().to_string();
         if title.is_empty() || self.finding {
@@ -87,19 +94,27 @@ impl AddGameDialog {
                 .await;
             this.update_in(cx, |this, window, cx| {
                 this.finding = false;
-                let fill = |input: &Entity<InputState>, value: Option<String>, window: &mut Window, cx: &mut Context<Self>| -> bool {
+                let fill = |this: &mut Self, slot: Slot, value: Option<String>, window: &mut Window, cx: &mut Context<Self>| -> bool {
                     match value.filter(|v| !v.is_empty()) {
-                        Some(v) if text_of(input, cx).trim().is_empty() => {
-                            input.update(cx, |s, cx| s.set_value(v, window, cx));
+                        Some(v) if this.replaceable(slot, cx) => {
+                            this.found_art[usize::from(slot == Slot::Cover)] = v.clone();
+                            this.art_input(slot).clone().update(cx, |s, cx| s.set_value(v, window, cx));
                             true
                         }
                         _ => false,
                     }
                 };
-                let a = fill(&this.square, found.art_square.clone(), window, cx);
-                let b = fill(&this.hero, found.art_cover.clone(), window, cx);
-                this.notice =
-                    if a || b { tr!("Art found. Click an image to change it.").into() } else { tr!("No art found for this title.").into() };
+                let a = fill(this, Slot::Square, found.art_square.clone(), window, cx);
+                let b = fill(this, Slot::Cover, found.art_cover.clone(), window, cx);
+                let any =
+                    found.art_square.as_deref().is_some_and(|v| !v.is_empty()) || found.art_cover.as_deref().is_some_and(|v| !v.is_empty());
+                this.notice = if a || b {
+                    tr!("Art found. Click an image to change it.").into()
+                } else if any {
+                    tr!("Art found, but the images you chose were kept.").into()
+                } else {
+                    tr!("No art found for this title.").into()
+                };
                 cx.notify();
             })
             .ok();

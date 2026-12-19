@@ -138,6 +138,7 @@
   "No ROM folders yet. Add one and its games are added to the Collection.": "还没有 ROM 文件夹。添加一个，其中的游戏就会加入合集。",
   "No Wine version found": "未找到 Wine 版本",
   "No art found for this title.": "未找到此标题的美术图。",
+  "Art found, but the images you chose were kept.": "已找到图片，但保留了你选择的图片。",
   "No background": "无背景",
   "No cover": "无封面",
   "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "尚未配置模拟器。请检测本机已安装的模拟器，或从目录添加，或作为自定义程序添加。",

@@ -5,6 +5,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_config::{self, Settings};
 use heronite_data::sideload::{self, PrefixOutcome, SideloadPlatform, SideloadSpec};
+use heronite_data::{config_games, status};
 use heronite_i18n::tr;
 use heronite_launch::sandbox::{self, Sandbox};
 use heronite_launch::settings::GameSettings;
@@ -24,6 +25,7 @@ impl AddGameDialog {
     /// changes it in its settings' Sandbox tab, which only such games have).
     pub(super) fn offers_sandbox(&self) -> bool {
         !self.is_edit()
+            && !self.name_only
             && matches!(self.platform, SideloadPlatform::Windows | SideloadPlatform::Linux)
             && heronite_platform::supported(heronite_platform::Feature::Sandbox)
     }
@@ -35,7 +37,9 @@ impl AddGameDialog {
         let title = text_of(&self.title, cx).trim().to_string();
         let exe = text_of(&self.exe, cx).trim().to_string();
         let url = normalize_url(&text_of(&self.url, cx));
-        let platform = self.platform;
+        let name_only = self.name_only;
+        // A game with nothing to start keeps a PC platform (a browser game is its URL).
+        let platform = if name_only && self.platform == SideloadPlatform::Browser { SideloadPlatform::Windows } else { self.platform };
         let folder = text_of(&self.folder, cx).trim().to_string();
         let command = text_of(&self.command, cx).trim().to_string();
         let start = self.start(&exe, &folder, &command);
@@ -64,7 +68,7 @@ impl AddGameDialog {
         let spec = SideloadSpec {
             app_name: self.app_name.clone(),
             title,
-            executable: if browser || by_command { String::new() } else { exe.clone() },
+            executable: if browser || by_command || name_only { String::new() } else { exe.clone() },
             platform,
             art_cover,
             art_square,
@@ -73,25 +77,39 @@ impl AddGameDialog {
             launch_full_screen: browser && self.fullscreen,
             run_as: None,
             install: matches!(self.mode, Mode::Install(_)),
-            install_folder: if platform == SideloadPlatform::Linux { folder } else { String::new() },
+            install_folder: if platform == SideloadPlatform::Linux && !name_only { folder } else { String::new() },
             command: if by_command { command } else { String::new() },
         };
-        let new_wine = (!self.is_edit() && platform == SideloadPlatform::Windows && uses_wine())
+        // Wine, the sandbox and shortcuts come with the game's files (Install manually).
+        let new_wine = (!self.is_edit() && !name_only && platform == SideloadPlatform::Windows && uses_wine())
             .then(|| (self.prefix_path(cx), self.wine.as_ref().map(wine_to_value), self.bottle.clone()));
         let sandbox = (self.offers_sandbox() && self.sandbox).then(|| Sandbox { enabled: true, ..Default::default() }.to_value());
         let (paths, home, existing_run_as, is_edit) =
             (self.ctx.data_paths.clone(), self.home.clone(), self.existing_run_as.clone(), self.is_edit());
+        // A new game added by its name: the status and favourite chosen for it.
+        let starts_with = (name_only && !is_edit).then(|| (self.status_id.clone(), self.favourite));
         self.saving = true;
         self.error.clear();
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
                     let mut spec = spec;
-                    if !browser && !by_command {
+                    if !browser && !by_command && !name_only {
                         let detected = detect_platform(&spec.executable, &SystemProbe);
                         spec.run_as = run_as_for(spec.platform, detected, existing_run_as.as_deref());
                     }
                     let out = sideload::save_game(&paths, &spec)?;
+                    if name_only {
+                        heronite_data::sideload_uninstall::mark_uninstalled(&paths, &spec.app_name)?;
+                    }
+                    if let Some((status_id, favourite)) = starts_with {
+                        let extras =
+                            status::SetStatusExtras { runner: Some("sideload".into()), title: Some(spec.title.clone()), playnite_id: None };
+                        status::set_game_status(&paths, &spec.app_name, &status_id, &extras)?;
+                        if favourite {
+                            config_games::set_favourites(&paths, &[(spec.app_name.clone(), spec.title.clone(), true)])?;
+                        }
+                    }
                     // The shown title is the Collection's: without this it would hide the new one.
                     if let Some(title) = title_patch {
                         edit::update_collection_game_details(
@@ -110,7 +128,7 @@ impl AddGameDialog {
                     if let Some(value) = sandbox {
                         game_config::set_game_settings(&paths, &spec.app_name, &home, &[(sandbox::KEY.to_string(), value)])?;
                     }
-                    if out.added && !is_edit {
+                    if out.added && !is_edit && !name_only {
                         after_added(&paths, &spec);
                     }
                     anyhow::Ok(())

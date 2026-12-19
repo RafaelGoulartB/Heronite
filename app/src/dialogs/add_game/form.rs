@@ -1,6 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::sideload::SideloadPlatform;
+use heronite_data::status::status_label;
 use heronite_i18n::tr;
 
 use super::logic::*;
@@ -14,13 +15,22 @@ use crate::ui::fields::{choose_path, field_label, input_box, input_box_with, lab
 use crate::ui::{icon, tooltip};
 
 impl AddGameDialog {
+    /// The platforms, and "No files yet" (only the name) where it is offered.
     fn platform_tabs(&self, cx: &mut Context<Self>) -> Div {
-        let items: Vec<(SideloadPlatform, &'static str)> = platforms().iter().map(|p| (*p, platform_label(*p))).collect();
+        let mut items: Vec<(Option<SideloadPlatform>, &'static str)> = platforms().iter().map(|p| (Some(*p), platform_label(*p))).collect();
+        if self.offers_name_only() {
+            items.push((None, tr!("No files yet")));
+        }
+        let active = if self.name_only { None } else { Some(self.platform) };
         let weak = cx.entity().downgrade();
         labeled(
             tr!("Platform"),
-            tabs("ag-platform", &items, self.platform, move |platform, _, cx| {
-                weak.update(cx, |this, cx| this.set_platform(platform, cx)).ok();
+            tabs("ag-platform", &items, active, move |choice, _, cx| {
+                weak.update(cx, |this, cx| match choice {
+                    Some(platform) => this.set_platform(platform, cx),
+                    None => this.set_name_only(cx),
+                })
+                .ok();
             }),
         )
     }
@@ -228,6 +238,57 @@ impl AddGameDialog {
         Some(row)
     }
 
+    /// The form of a game added by its name alone: its title, and for a new
+    /// one the status and favourite it starts with.
+    fn name_only_fields(&self, title_field: Div, cx: &mut Context<Self>) -> Div {
+        let mut col = div().flex().flex_col().gap(px(16.)).child(title_field);
+        if !self.is_edit() {
+            let shown =
+                self.statuses.iter().find(|s| s.id == self.status_id).map(|s| status_label(&s.name).to_string()).unwrap_or_default();
+            let items: Vec<(SharedString, bool)> =
+                self.statuses.iter().map(|s| (SharedString::from(status_label(&s.name).to_string()), s.id == self.status_id)).collect();
+            col = col
+                .child(select_field(
+                    "ag-status",
+                    Some(tr!("Status")),
+                    shown,
+                    false,
+                    self.open_select == Some(Select::Status),
+                    items,
+                    cx,
+                    |this, _, cx| {
+                        this.open_select = if this.open_select == Some(Select::Status) { None } else { Some(Select::Status) };
+                        cx.notify();
+                    },
+                    |this, i, _, cx| {
+                        if let Some(s) = this.statuses.get(i) {
+                            this.status_id = s.id.clone();
+                        }
+                        this.open_select = None;
+                        cx.notify();
+                    },
+                ))
+                .child(card([checkbox("ag-favourite", self.favourite, tr!("Favourite"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.favourite = !this.favourite;
+                        cx.notify();
+                    }))
+                    .into_any_element()]));
+        }
+        col.child(
+            panel()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .py(px(10.))
+                .pr(px(14.))
+                .child(icon(Icon::BookmarkBorder, px(18.), theme::accent()))
+                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_primary()).child(tr!(
+                    "The game goes to your library as not installed: a way to keep the games you want to play. When you have it, Install on its page asks for its files."
+                ))),
+        )
+    }
+
     fn sandbox_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("ag-sandbox")
@@ -274,8 +335,9 @@ impl AddGameDialog {
         // platform and its art (`reactions.rs`); the title follows.
         let title_field = labeled(tr!("Title"), input_box_with(&self.title, find.into_any_element()));
         right = right.child(self.platform_tabs(cx));
-
-        if self.platform == SideloadPlatform::Browser {
+        if self.name_only {
+            right = right.child(self.name_only_fields(title_field, cx));
+        } else if self.platform == SideloadPlatform::Browser {
             right = right
                 .child(labeled(tr!("BrowserURL"), input_box(&self.url, false)))
                 .child(title_field)
