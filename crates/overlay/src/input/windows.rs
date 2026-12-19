@@ -1,4 +1,6 @@
 //! XInput polling never consumes input: games may also receive the controls.
+//! The controllers XInput does not list (PlayStation, Switch, D-input) come
+//! from SDL, through the app ([`SdlFeed`]), and are read the same way.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -6,10 +8,11 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use heronite_platform::controllers::{Axis as SdlAxis, Button as SdlButton, Event as SdlEvent, PadInfo};
 use heronite_platform::{gamepad, pad_battery};
 
 use super::core::Core;
-use super::xinput::{self, poll_wait, trigger, Adapter, Change, Failures};
+use super::xinput::{self, poll_wait, trigger, Adapter, Change, Failures, Snapshot};
 use super::{Button, Controller, ControllerId, Event, Options, PadOpen};
 
 const RESCAN: Duration = Duration::from_secs(1);
@@ -19,6 +22,20 @@ enum Cmd {
     Open,
     Close,
     Options(Options),
+    Sdl(SdlEvent),
+}
+
+/// Hands SDL's controller events to the overlay ([`Watcher::sdl_feed`]).
+#[derive(Clone)]
+pub struct SdlFeed {
+    tx: Sender<Cmd>,
+}
+
+impl SdlFeed {
+    /// `false` once the overlay stopped reading.
+    pub fn send(&self, ev: SdlEvent) -> bool {
+        self.tx.send(Cmd::Sdl(ev)).is_ok()
+    }
 }
 
 /// Dropping the handle stops polling. XInput offers no exclusive controller grab.
@@ -46,6 +63,12 @@ impl Watcher {
         self.send(Cmd::Options(options(opts)));
     }
 
+    /// Where the app sends SDL's events: the overlay reads the controllers
+    /// XInput does not list from them (Xbox ones it skips: XInput has them).
+    pub fn sdl_feed(&self) -> SdlFeed {
+        SdlFeed { tx: self.tx.clone() }
+    }
+
     fn send(&self, cmd: Cmd) {
         if self.tx.send(cmd).is_err() {
             log::warn!("overlay input: XInput worker has stopped");
@@ -61,9 +84,96 @@ fn options(mut opts: Options) -> Options {
     opts
 }
 
+/// A controller XInput does not list, read through SDL: its state is kept
+/// as XInput reports one, so the same [`Adapter`] reads it.
+struct SdlPad {
+    info: PadInfo,
+    state: Snapshot,
+    adapter: Adapter,
+}
+
+impl SdlPad {
+    fn new(info: PadInfo, combo_mask: u32) -> Self {
+        Self { info, state: Snapshot::default(), adapter: Adapter::new(Snapshot::default(), combo_mask) }
+    }
+
+    /// The core's number for it: after the XInput slots.
+    fn dev(pad: u32) -> usize {
+        SLOTS + pad as usize
+    }
+
+    fn update(&mut self, ev: &SdlEvent, now: Instant) -> Vec<Change> {
+        if !sdl_state(&mut self.state, ev) {
+            return Vec::new();
+        }
+        self.adapter.update(self.state, now)
+    }
+}
+
+/// XInput's bit for an SDL button (by position: south is A).
+fn sdl_bit(b: SdlButton) -> u16 {
+    match b {
+        SdlButton::DPadUp => 0x0001,
+        SdlButton::DPadDown => 0x0002,
+        SdlButton::DPadLeft => 0x0004,
+        SdlButton::DPadRight => 0x0008,
+        SdlButton::Start => 0x0010,
+        SdlButton::Back => 0x0020,
+        SdlButton::LeftStick => 0x0040,
+        SdlButton::RightStick => 0x0080,
+        SdlButton::LeftShoulder => 0x0100,
+        SdlButton::RightShoulder => 0x0200,
+        SdlButton::Guide => gamepad::GUIDE,
+        SdlButton::South => 0x1000,
+        SdlButton::East => 0x2000,
+        SdlButton::West => 0x4000,
+        SdlButton::North => 0x8000,
+    }
+}
+
+/// Applies a button or axis event to `state`; `false` when it changes nothing
+/// the overlay reads.
+fn sdl_state(state: &mut Snapshot, ev: &SdlEvent) -> bool {
+    let stick = |v: f32| (v.clamp(-1., 1.) * 32767.).round() as i16;
+    let trigger = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    match *ev {
+        SdlEvent::Button { button, down, .. } => {
+            let bit = sdl_bit(button);
+            if down {
+                state.buttons |= bit;
+            } else {
+                state.buttons &= !bit;
+            }
+        }
+        SdlEvent::Axis { axis, value, .. } => match axis {
+            SdlAxis::LeftX => state.left_x = stick(value),
+            SdlAxis::LeftY => state.left_y = stick(value),
+            SdlAxis::RightX => state.right_x = stick(value),
+            SdlAxis::LeftTrigger => state.left_trigger = trigger(value),
+            SdlAxis::RightTrigger => state.right_trigger = trigger(value),
+            SdlAxis::RightY => return false,
+        },
+        SdlEvent::Added(_) | SdlEvent::Removed { .. } => return false,
+    }
+    true
+}
+
+/// A change of controller `dev`, as the core hears it.
+fn feed(core: &mut Core, dev: usize, change: Change, now: Instant) -> Vec<Event> {
+    // Grab requests belong to evdev only; XInput cannot apply them.
+    match change {
+        Change::Button(button, down) => core.button(dev, button, down, now),
+        Change::Stick(x, y) => core.stick(dev, x, y, now),
+        Change::RightStick(x) => core.right_stick(dev, x),
+    }
+    .events
+}
+
 fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
     let mut core = Core::new(opts);
     let mut pads: [Option<Adapter>; SLOTS] = std::array::from_fn(|_| None);
+    // By SDL's id.
+    let mut sdl: BTreeMap<u32, SdlPad> = BTreeMap::new();
     let mut next_scan = [Instant::now(); SLOTS];
     let mut failures: [Failures; SLOTS] = std::array::from_fn(|_| Failures::default());
     // The controllers XInput does not list (`other_controllers`), looked for
@@ -115,13 +225,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                 Some(state) => {
                     if let Some(pad) = &mut pads[index] {
                         for change in pad.update(state.into(), now) {
-                            let out = match change {
-                                Change::Button(button, down) => core.button(index, button, down, now),
-                                Change::Stick(x, y) => core.stick(index, x, y, now),
-                                Change::RightStick(x) => core.right_stick(index, x),
-                            };
-                            // Grab requests belong to evdev only; XInput cannot apply them.
-                            for event in out.events {
+                            for event in feed(&mut core, index, change, now) {
                                 on_event(event);
                             }
                         }
@@ -138,7 +242,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                         } else {
                             log::info!("overlay input: XInput controller {} disconnected", index + 1);
                         }
-                        for event in core.removed(index, pads.iter().flatten().count()).events {
+                        for event in core.removed(index, pads.iter().flatten().count() + sdl.len()).events {
                             on_event(event);
                         }
                         changed = true;
@@ -147,7 +251,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
             }
         }
         if changed {
-            on_event(Event::Controllers(listed(&pads, &others)));
+            on_event(Event::Controllers(listed(&pads, &sdl, &others)));
             look();
         }
         // The latest look's result, when it changes the list.
@@ -155,7 +259,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
             seen = n;
             if now != others {
                 others = now;
-                on_event(Event::Controllers(listed(&pads, &others)));
+                on_event(Event::Controllers(listed(&pads, &sdl, &others)));
             }
         }
         if let Some(event) = core.tick(Instant::now()) {
@@ -165,19 +269,54 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
         let wait = poll_wait(pads.iter().any(Option::is_some), core.wait(now), &next_scan, now);
         match rx.recv_timeout(wait) {
             Ok(Cmd::Open) => {
-                xinput::ui_toggled(&mut core, true, pads.iter_mut().flatten());
+                let adapters = pads.iter_mut().flatten().chain(sdl.values_mut().map(|p| &mut p.adapter));
+                xinput::ui_toggled(&mut core, true, adapters);
                 // Nothing tells when they connect: looked for as the panel opens.
                 look();
             }
-            Ok(Cmd::Close) => xinput::ui_toggled(&mut core, false, pads.iter_mut().flatten()),
+            Ok(Cmd::Close) => {
+                let adapters = pads.iter_mut().flatten().chain(sdl.values_mut().map(|p| &mut p.adapter));
+                xinput::ui_toggled(&mut core, false, adapters);
+            }
             Ok(Cmd::Options(opts)) => {
                 if opts.open != core.opts.open {
                     log::info!("overlay input: the overlay opens with {:?} now", opts.open);
-                    for pad in pads.iter_mut().flatten() {
+                    for pad in pads.iter_mut().flatten().chain(sdl.values_mut().map(|p| &mut p.adapter)) {
                         pad.set_trigger(trigger(opts.open));
                     }
                 }
                 core.opts = opts;
+            }
+            Ok(Cmd::Sdl(ev)) => {
+                let now = Instant::now();
+                match ev {
+                    // XInput reads the Xbox ones.
+                    SdlEvent::Added(info) if !info.xbox && !sdl.contains_key(&info.pad) => {
+                        log::info!("overlay input: {} read through SDL", info.name);
+                        sdl.insert(info.pad, SdlPad::new(info, trigger(core.opts.open)));
+                        on_event(Event::Controllers(listed(&pads, &sdl, &others)));
+                    }
+                    SdlEvent::Removed { pad, .. } => {
+                        if let Some(gone) = sdl.remove(&pad) {
+                            log::info!("overlay input: {} (SDL) disconnected", gone.info.name);
+                            let remaining = pads.iter().flatten().count() + sdl.len();
+                            for event in core.removed(SdlPad::dev(pad), remaining).events {
+                                on_event(event);
+                            }
+                            on_event(Event::Controllers(listed(&pads, &sdl, &others)));
+                        }
+                    }
+                    SdlEvent::Button { pad, .. } | SdlEvent::Axis { pad, .. } => {
+                        if let Some(p) = sdl.get_mut(&pad) {
+                            for change in p.update(&ev, now) {
+                                for event in feed(&mut core, SdlPad::dev(pad), change, now) {
+                                    on_event(event);
+                                }
+                            }
+                        }
+                    }
+                    SdlEvent::Added(_) => {}
+                }
             }
             Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
@@ -239,9 +378,20 @@ fn remember(linked: &mut BTreeMap<(u16, u16), bool>, ids: (u16, u16), read: bool
     }
 }
 
-fn listed(pads: &[Option<Adapter>], others: &[Controller]) -> Vec<Controller> {
+/// The XInput controllers, the ones SDL reads, then the others a battery
+/// driver knows (once each: by USB ids).
+fn listed(pads: &[Option<Adapter>], sdl: &BTreeMap<u32, SdlPad>, others: &[Controller]) -> Vec<Controller> {
     let xinput = pads.iter().enumerate().filter(|(_, pad)| pad.is_some()).map(|(index, _)| controller(index as u32));
-    xinput.chain(others.iter().cloned()).collect()
+    let through_sdl: Vec<Controller> = sdl
+        .values()
+        .map(|p| Controller {
+            name: p.info.name.clone(),
+            id: ControllerId::Hid { vendor: p.info.vendor, product: p.info.product },
+            bluetooth: None,
+        })
+        .collect();
+    let rest = others.iter().filter(|o| !through_sdl.iter().any(|s| s.id == o.id)).cloned();
+    xinput.chain(through_sdl.clone()).chain(rest).collect()
 }
 
 /// Blocking snapshot of the four documented XInput slots and of the other
@@ -276,6 +426,91 @@ mod tests {
         assert!(linked.contains_key(&ids), "a reading in between starts over");
         remember(&mut linked, ids, false);
         assert!(!linked.contains_key(&ids), "two misses in a row drop it");
+    }
+
+    fn ps4() -> PadInfo {
+        PadInfo { pad: 7, name: "PS4 Controller".into(), vendor: 0x054c, product: 0x09cc, xbox: false }
+    }
+
+    fn sdl_feed(pad: &mut SdlPad, core: &mut Core, evs: &[SdlEvent], now: Instant) -> Vec<Event> {
+        let mut out = Vec::new();
+        for ev in evs {
+            for change in pad.update(ev, now) {
+                out.extend(feed(core, SdlPad::dev(7), change, now));
+            }
+        }
+        out
+    }
+
+    fn press(button: SdlButton, down: bool) -> SdlEvent {
+        SdlEvent::Button { pad: 7, button, down }
+    }
+
+    #[test]
+    fn a_playstation_controller_opens_the_overlay_like_an_xbox_one() {
+        let now = Instant::now();
+        for (open, keys) in [
+            (PadOpen::Sticks, vec![SdlButton::LeftStick, SdlButton::RightStick]),
+            (PadOpen::BackStart, vec![SdlButton::Back, SdlButton::Start]),
+            (PadOpen::Guide, vec![SdlButton::Guide]),
+        ] {
+            let opts = Options {
+                open,
+                screenshot: true,
+                screenshot_button: Button::RB,
+                volume: true,
+                moment: true,
+                replay: false,
+                console_hold: false,
+            };
+            let mut core = Core::new(opts);
+            let mut pad = SdlPad::new(ps4(), trigger(open));
+            let down: Vec<_> = keys.iter().map(|k| press(*k, true)).collect();
+            let up: Vec<_> = keys.iter().map(|k| press(*k, false)).collect();
+            assert!(sdl_feed(&mut pad, &mut core, &down, now).is_empty());
+            assert_eq!(sdl_feed(&mut pad, &mut core, &up, now), vec![Event::Open], "{open:?}");
+            // Held with R1: the screenshot, and no toggle.
+            sdl_feed(&mut pad, &mut core, &down, now);
+            assert_eq!(sdl_feed(&mut pad, &mut core, &[press(SdlButton::RightShoulder, true)], now), vec![Event::Screenshot]);
+            sdl_feed(&mut pad, &mut core, &[press(SdlButton::RightShoulder, false)], now);
+            assert!(sdl_feed(&mut pad, &mut core, &up, now).is_empty(), "{open:?}");
+            assert!(core.is_open());
+        }
+    }
+
+    #[test]
+    fn a_playstation_controller_moves_in_the_open_panel() {
+        let now = Instant::now();
+        let opts = Options {
+            open: PadOpen::Sticks,
+            screenshot: true,
+            screenshot_button: Button::RB,
+            volume: true,
+            moment: true,
+            replay: false,
+            console_hold: false,
+        };
+        let mut core = Core::new(opts);
+        let mut pad = SdlPad::new(ps4(), trigger(PadOpen::Sticks));
+        core.open();
+        assert_eq!(sdl_feed(&mut pad, &mut core, &[press(SdlButton::DPadDown, true)], now), vec![Event::Press(Button::Down)]);
+        sdl_feed(&mut pad, &mut core, &[press(SdlButton::DPadDown, false)], now);
+        assert_eq!(sdl_feed(&mut pad, &mut core, &[press(SdlButton::South, true)], now), vec![Event::Press(Button::A)], "cross is A");
+        let up = SdlEvent::Axis { pad: 7, axis: SdlAxis::LeftY, value: 1.0 };
+        assert_eq!(sdl_feed(&mut pad, &mut core, &[up], now), vec![Event::Press(Button::Up)], "positive Y is up");
+        let r2 = SdlEvent::Axis { pad: 7, axis: SdlAxis::RightTrigger, value: 1.0 };
+        assert_eq!(sdl_feed(&mut pad, &mut core, &[r2], now), vec![Event::Press(Button::RT)]);
+    }
+
+    #[test]
+    fn controllers_sdl_reads_are_listed_once() {
+        let mut sdl = BTreeMap::new();
+        sdl.insert(7, SdlPad::new(ps4(), trigger(PadOpen::Sticks)));
+        let battery = Controller { name: "DualShock 4".into(), id: ControllerId::Hid { vendor: 0x054c, product: 0x09cc }, bluetooth: None };
+        let other = Controller { name: "Switch Pro".into(), id: ControllerId::Hid { vendor: 0x057e, product: 0x2009 }, bluetooth: None };
+        let pads: [Option<Adapter>; SLOTS] = std::array::from_fn(|_| None);
+        let names: Vec<_> = listed(&pads, &sdl, &[battery, other]).into_iter().map(|c| c.name).collect();
+        assert_eq!(names, ["PS4 Controller", "Switch Pro"]);
     }
 
     #[test]

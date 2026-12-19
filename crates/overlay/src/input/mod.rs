@@ -18,7 +18,7 @@ pub use self::linux::{list_controllers, Watcher};
 #[cfg(not(any(target_os = "linux", windows)))]
 pub use self::unsupported::{list_controllers, Watcher};
 #[cfg(windows)]
-pub use self::windows::{list_controllers, Watcher};
+pub use self::windows::{list_controllers, SdlFeed, Watcher};
 
 use std::path::PathBuf;
 
@@ -30,14 +30,6 @@ pub struct Controller {
     pub bluetooth: Option<String>,
 }
 
-impl Controller {
-    /// It drives the overlay: not one listed for its battery only
-    /// ([`ControllerId::Hid`]).
-    pub fn drives_overlay(&self) -> bool {
-        !matches!(self.id, ControllerId::Hid { .. })
-    }
-}
-
 /// How the system names a controller.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ControllerId {
@@ -47,7 +39,7 @@ pub enum ControllerId {
     /// on Windows.
     XInput(u32),
     /// On Windows, a controller XInput does not list (PlayStation, Switch,
-    /// 8BitDo in D-input mode…) that a battery driver knows, by its USB ids
-    /// (`heronite_platform::pad_battery`). It does not drive the overlay.
+    /// 8BitDo in D-input mode…), by its USB ids: SDL reads it for the
+    /// overlay, and `heronite_platform::pad_battery` its battery.
     Hid { vendor: u16, product: u16 },
 }

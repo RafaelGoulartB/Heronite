@@ -103,6 +103,10 @@ pub struct OverlayService {
     /// Oldest first; the panel is about the last one.
     games: Vec<RunningGame>,
     watcher: Option<Watcher>,
+    /// SDL's events for the watcher (controllers XInput does not list): ends
+    /// with it.
+    #[cfg(windows)]
+    sdl_feed: Option<crate::console::input::PadThread>,
     controllers: Vec<Controller>,
     panel: Option<WindowHandle<OverlayPanel>>,
     #[cfg(windows)]
@@ -169,6 +173,8 @@ pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
         prefs,
         games: Vec::new(),
         watcher: None,
+        #[cfg(windows)]
+        sdl_feed: None,
         controllers: Vec::new(),
         panel: None,
         #[cfg(windows)]
@@ -373,6 +379,10 @@ impl OverlayService {
         if !wanted {
             // Dropping it stops the thread and releases every grab.
             self.watcher = None;
+            #[cfg(windows)]
+            {
+                self.sdl_feed = None;
+            }
             self.controllers.clear();
             return;
         }
@@ -380,7 +390,13 @@ impl OverlayService {
         match Watcher::start(options(&self.prefs, self.games.is_empty()), move |ev| {
             let _ = tx.unbounded_send(ev);
         }) {
-            Ok(w) => self.watcher = Some(w),
+            Ok(w) => {
+                #[cfg(windows)]
+                {
+                    self.sdl_feed = start_sdl_feed(&w, cx);
+                }
+                self.watcher = Some(w);
+            }
             Err(e) => {
                 log::warn!("overlay: cannot read controllers: {e}");
                 return;
@@ -767,6 +783,23 @@ impl OverlayService {
             session.update(cx, |_, cx| cx.emit(crate::services::session::SessionEvent::LibraryChanged));
         }
     }
+}
+
+/// Hands SDL's controller events to `watcher` (PlayStation, Switch and other
+/// controllers XInput does not list) until the returned thread is dropped.
+#[cfg(windows)]
+fn start_sdl_feed(watcher: &Watcher, cx: &mut Context<OverlayService>) -> Option<crate::console::input::PadThread> {
+    let (thread, mut rx) = crate::console::input::start_raw()?;
+    let feed = watcher.sdl_feed();
+    cx.background_spawn(async move {
+        while let Some(ev) = rx.next().await {
+            if !feed.send(ev) {
+                break;
+            }
+        }
+    })
+    .detach();
+    Some(thread)
 }
 
 /// `idle`: no game runs (Guide held may enter console mode then).
