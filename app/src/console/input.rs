@@ -398,6 +398,17 @@ pub fn start_desktop() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     Some((PadThread { _source: source }, rx))
 }
 
+/// SDL's controller events as they are, for the overlay's own reading on
+/// Windows (it reads the controllers XInput does not list this way).
+#[cfg(windows)]
+pub fn start_raw() -> Option<(PadThread, UnboundedReceiver<heronite_platform::controllers::Event>)> {
+    if crate::env::flag("HERONITE_NO_GAMEPAD") {
+        return None;
+    }
+    let (source, rx) = backend::start_raw()?;
+    Some((PadThread { _source: source }, rx))
+}
+
 /// [`start`] for the buttons as they go down and up ([`PadMsg::Button`]), without repeats, sticks or triggers.
 pub fn start_buttons() -> Option<(PadThread, UnboundedReceiver<PadMsg>)> {
     if crate::env::flag("HERONITE_NO_GAMEPAD") {

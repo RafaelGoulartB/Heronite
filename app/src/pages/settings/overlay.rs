@@ -94,10 +94,9 @@ pub(super) fn set_controllers(d: &mut SettingsPage, list: Vec<Controller>) {
     d.overlay.controllers = Some(list);
 }
 
-/// The controllers found that drive the overlay (not the ones Windows lists
-/// for their battery only); `None` while they are looked for.
+/// The controllers found; `None` while they are looked for.
 fn overlay_controllers(d: &SettingsPage) -> Option<Vec<&Controller>> {
-    d.overlay.controllers.as_ref().map(|l| l.iter().filter(|c| c.drives_overlay()).collect())
+    d.overlay.controllers.as_ref().map(|l| l.iter().collect())
 }
 
 fn controllers_text(list: Option<&[&Controller]>) -> String {
@@ -180,7 +179,7 @@ fn controller_limits() -> String {
 }
 
 fn controller_support() -> &'static str {
-    tr!("Only XInput controllers are supported: Xbox controllers, and others through Steam Input or a driver that presents them as one.")
+    tr!("Xbox controllers are read through XInput, others (PlayStation, Switch, D-input) through SDL. If a tool such as DS4Windows also presents a controller as an Xbox one, hide the original with HidHide, or each press counts twice.")
 }
 
 /// The choice of the overlay's controller button (Windows).

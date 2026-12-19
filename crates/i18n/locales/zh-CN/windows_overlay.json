@@ -21,7 +21,7 @@
   "Windows cannot block the controller: the game also receives {held}. The open panel takes the focus, which keeps its buttons out of most games; games that read the controller in the background still receive them.": "Windows 无法屏蔽控制器：游戏同样会收到 {held}。打开的面板会取得焦点，使大多数游戏收不到它的按键；在后台读取控制器的游戏仍会收到。",
   "During a game opened by Heronite, {open} opens it; do it again or press B to close it. The game also receives controller input.": "在 Heronite 启动的游戏中，{open} 可打开它；再按一次或按 B 关闭。游戏同样会收到控制器输入。",
   "{open} opens the overlay; {held} + Y marks a moment. The game also receives controller input.": "{open} 打开覆盖层；{held} + Y 标记时刻。游戏同样会收到控制器输入。",
-  "Only XInput controllers are supported: Xbox controllers, and others through Steam Input or a driver that presents them as one.": "仅支持 XInput 手柄：Xbox 手柄，以及通过 Steam Input 或将其模拟为 XInput 的驱动使用的其他手柄。",
+  "Xbox controllers are read through XInput, others (PlayStation, Switch, D-input) through SDL. If a tool such as DS4Windows also presents a controller as an Xbox one, hide the original with HidHide, or each press counts twice.": "Xbox 手柄通过 XInput 读取，其他手柄（PlayStation、Switch、D-input）通过 SDL 读取。如果 DS4Windows 等工具同时把手柄模拟为 Xbox 手柄，请用 HidHide 隐藏原手柄，否则每次按键都会计两次。",
   "Controller button": "手柄按键",
   "Emulators such as RetroArch and PC ports often use Back + Start too: both then react.": "RetroArch 等模拟器和 PC 移植版也常用 Back + Start：两边会同时响应。",
   "Game Bar and Steam may use Guide too: turn off \"Open Xbox Game Bar using this button on a controller\" in Windows Settings → Gaming, and \"Guide Button Focuses Steam\" in Steam.": "Game Bar 和 Steam 也可能使用 Guide 键：请在 Windows 设置 → 游戏中关闭“Open Xbox Game Bar using this button on a controller”，并在 Steam 中关闭“Guide Button Focuses Steam”。",
