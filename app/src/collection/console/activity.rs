@@ -40,6 +40,9 @@ const ERROR_FOR: Duration = Duration::from_secs(8);
 /// Toasts on screen at most (the oldest goes).
 const TOASTS: usize = 3;
 const TOAST_W: f32 = 440.;
+/// How many times the pill's icon pulses when a task comes first, and how long each pulse takes.
+const PULSES: u32 = 3;
+const PULSE: Duration = Duration::from_millis(1600);
 
 /// What a task is.
 #[derive(Clone, Debug, PartialEq)]
@@ -379,7 +382,7 @@ impl CollectionView {
             ui.toasts.retain(|t| t.at.elapsed() < t.life() + Duration::from_millis(400));
         }
         changed |= kept != ui.toasts.len() || ui.toasts.iter().any(|t| t.at.elapsed() >= t.life());
-        if changed || !ui.tasks.is_empty() {
+        if changed {
             cx.notify();
         }
     }
@@ -489,13 +492,17 @@ impl CollectionView {
         let progress = first.progress;
         let moving = motion::on() && first.waiting.is_none();
         let glyph = crate::ui::icon(first.icon(), u(16.), theme::console_focus());
+        // A few pulses when a task comes first, then still: each frame redraws
+        // the screen, and a download can run for hours (the bar shows it moves).
         let glyph: AnyElement = if moving {
             div()
                 .flex_none()
                 .child(glyph)
-                .with_animation("console-activity-pulse", Animation::new(Duration::from_millis(1600)).repeat().with_max_fps(20.), |d, t| {
-                    d.opacity(0.55 + 0.45 * (1. - (2. * t - 1.).abs()))
-                })
+                .with_animation(
+                    SharedString::from(format!("console-activity-pulse-{}", first.id())),
+                    Animation::new(PULSE * PULSES).with_max_fps(20.),
+                    |d, t| d.opacity(0.55 + 0.45 * (2. * (t * PULSES as f32).fract() - 1.).abs()),
+                )
                 .into_any_element()
         } else {
             div().flex_none().child(glyph).into_any_element()
