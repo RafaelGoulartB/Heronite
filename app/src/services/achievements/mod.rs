@@ -27,6 +27,8 @@ const STALE_NONE: chrono::Duration = chrono::Duration::days(3);
 const AFTER_EXIT: Duration = Duration::from_secs(20);
 /// A game is not refreshed again sooner than this, whatever asks.
 const MIN_GAP: Duration = Duration::from_secs(60);
+/// How long a session that ended is kept for the refreshes after it (the one `AFTER_EXIT` later, or one asked sooner).
+const ENDED_FOR: Duration = Duration::from_secs(60);
 
 /// What the service knows about one game (`runner_appName`).
 #[derive(Clone, Default)]
@@ -37,13 +39,46 @@ pub struct GameEntry {
     /// Why a source gave nothing at the last refresh.
     pub problems: Vec<(Source, Problem)>,
     pub loaded: bool,
+    /// A refresh runs (shown: "Updating…").
     pub refreshing: bool,
+    /// A live check reads it (not shown: it comes every few seconds while the game runs).
+    live_reading: bool,
     refreshed_at: Option<Instant>,
     /// The refresh after the game ended came while it was being read: it runs once that read is done.
     refresh_after: bool,
+    /// The session that ended, for that refresh.
+    after_session: Option<AfterSession>,
+}
+
+/// A game's session that just ended, for the refresh after it.
+#[derive(Clone)]
+struct AfterSession {
+    since: DateTime<Utc>,
+    /// The sources its live check read: what they unlocked in the session is told even when the check missed it (an unlock in its last seconds).
+    sources: Vec<Source>,
+}
+
+impl AfterSession {
+    /// Two sessions that ended before their refresh ran: from the first start, with the sources of both.
+    fn with(mut self, other: Option<AfterSession>) -> AfterSession {
+        if let Some(other) = other {
+            self.since = self.since.min(other.since);
+            for source in other.sources {
+                if !self.sources.contains(&source) {
+                    self.sources.push(source);
+                }
+            }
+        }
+        self
+    }
 }
 
 impl GameEntry {
+    /// One read at a time: a refresh or a live check.
+    fn busy(&self) -> bool {
+        self.refreshing || self.live_reading
+    }
+
     pub fn primary(&self) -> Option<&heronite_achievements::AchievementSet> {
         self.game.primary(&self.order)
     }
@@ -70,10 +105,14 @@ struct Live {
     key: String,
     /// When the session started: what was unlocked before is history.
     since: DateTime<Utc>,
-    /// The sources it reads (local ones the options allow).
+    /// The sources it reads (the ones the options allow).
     sources: Vec<Source>,
-    /// A check was asked while the game was being read: run it after.
-    pending: bool,
+    /// The sources a check asked for while the game was being read: they are read after.
+    pending: Vec<Source>,
+    /// The sources read on a timer ([`live::polled`]) that are still asked this session, how often, and when next.
+    polled: Vec<Source>,
+    poll_every: Duration,
+    poll_at: Instant,
     failures: live::Failures,
     _task: Task<()>,
 }
@@ -97,6 +136,8 @@ pub struct Achievements {
     pub bulk: Bulk,
     /// What each emulator's RetroAchievements login looks like, at the last write or check.
     emulators: Vec<heronite_achievements::emulators::Status>,
+    /// One client for the reads, so they reuse its connections (a running Epic game is asked every 30 s).
+    http: Http,
     /// The user signed out while an emulator was open: their login is cleared from it once it closes (`retry_running_emulators`).
     emulator_sign_out: Option<String>,
     /// The user's home (where the emulators keep their settings).
@@ -106,6 +147,8 @@ pub struct Achievements {
     lives: HashMap<String, Live>,
     /// When each running game started (its live check counts from there, even one that starts later, when the options change mid-session).
     started_at: HashMap<String, DateTime<Utc>>,
+    /// The sessions that ended (by app name, and when), until the refresh `AFTER_EXIT` later takes them: a refresh asked meanwhile tells what they unlocked too.
+    ended: HashMap<String, (AfterSession, Instant)>,
 }
 
 struct AchievementsGlobal(Entity<Achievements>);
@@ -147,7 +190,7 @@ pub fn on_language_changed(cx: &mut App) {
             .filter(|(_, e)| e.order.iter().any(|s| s.is_localized()))
             .filter_map(|(k, e)| {
                 e.refreshed_at = None;
-                if e.refreshing {
+                if e.busy() {
                     e.refresh_after = true;
                     None
                 } else {
@@ -194,11 +237,13 @@ impl Achievements {
             queue: VecDeque::new(),
             bulk: Bulk::default(),
             emulators: Vec::new(),
+            http: Http::new(Endpoints::default()),
             emulator_sign_out: None,
             home: dirs::home_dir().unwrap_or_default(),
             sessions: live::Sessions::default(),
             lives: HashMap::new(),
             started_at: HashMap::new(),
+            ended: HashMap::new(),
         }
     }
 
@@ -293,66 +338,93 @@ impl Achievements {
 
     /// Reads every source of a game again (no-op while it is being read, or when it was read less than a minute ago).
     pub fn refresh(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.refresh_with(key, None, cx);
+    }
+
+    /// [`Self::refresh`]; with `after`, the game's session just ended.
+    fn refresh_with(&mut self, key: &str, after: Option<AfterSession>, cx: &mut Context<Self>) {
         if !enabled() {
             return;
         }
         let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
+        // A refresh asked right after the game ended (the Refresh button) tells what the session's live check missed, as the one `AFTER_EXIT` later would.
+        let after = after.or_else(|| self.ended.get(&known.app_name).filter(|(_, at)| at.elapsed() <= ENDED_FOR).map(|(a, _)| a.clone()));
         let entry =
             self.games.entry(key.to_string()).or_insert_with(|| GameEntry { order: order_of(&known.targets), ..Default::default() });
-        if entry.refreshing || entry.refreshed_at.is_some_and(|t| t.elapsed() < MIN_GAP) {
+        if entry.busy() || entry.refreshed_at.is_some_and(|t| t.elapsed() < MIN_GAP) {
             return;
         }
         entry.refreshing = true;
         cx.notify();
-        // The game runs: its live sources are read as its live check reads them.
-        let session = self.lives.values().find(|l| l.key == key).map(|l| (l.sources.clone(), l.since));
-        let (paths, accounts, key) = (self.data_paths.clone(), self.accounts.clone(), key.to_string());
+        // The game runs: its live sources are read as its live check reads them (from the start of the session that just ended, when it started again within `AFTER_EXIT`).
+        let session = self.lives.values().find(|l| l.key == key).map(|l| match &after {
+            Some(a) => {
+                let mut sources = l.sources.clone();
+                sources.extend(a.sources.iter().filter(|s| !l.sources.contains(s)));
+                (sources, l.since.min(a.since))
+            }
+            None => (l.sources.clone(), l.since),
+        });
+        let (paths, accounts, http, key) = (self.data_paths.clone(), self.accounts.clone(), self.http.clone(), key.to_string());
         let lang = heronite_i18n::current().code();
+        let after_since = after.as_ref().map(|a| a.since);
+        let read_session = session.clone();
         cx.spawn(async move |this, cx| {
             let out = cx
                 .background_spawn(async move {
-                    let http = Http::new(Endpoints::default());
                     let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang };
-                    let out = match &session {
-                        Some((sources, since)) => {
+                    let out = match (&session, after_since) {
+                        (Some((sources, since)), _) => {
                             let session = sync::Session { sources, since: *since };
                             sync::refresh_in_session(&ctx, &known.runner, &known.app_name, &known.targets, session)
                         }
-                        None => sync::refresh(&ctx, &known.runner, &known.app_name, &known.targets),
+                        (None, Some(since)) => sync::refresh_after_session(&ctx, &known.runner, &known.app_name, &known.targets, since),
+                        (None, None) => sync::refresh(&ctx, &known.runner, &known.app_name, &known.targets),
                     };
                     (out, known.title)
                 })
                 .await;
-            this.update(cx, |this, cx| this.refreshed(&key, out, cx)).ok();
+            this.update(cx, |this, cx| this.refreshed(&key, out, read_session, after, cx)).ok();
         })
         .detach();
     }
 
-    fn refreshed(&mut self, key: &str, (out, title): (sync::Outcome, String), cx: &mut Context<Self>) {
+    /// A refresh ended; `session` is the session it read for (its sources and start), `after` the one that had just ended.
+    fn refreshed(
+        &mut self,
+        key: &str,
+        (out, title): (sync::Outcome, String),
+        session: Option<(Vec<Source>, DateTime<Utc>)>,
+        after: Option<AfterSession>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(entry) = self.games.get_mut(key) else { return };
         entry.game = Arc::new(out.game);
         entry.problems = out.problems;
         entry.loaded = true;
         entry.refreshing = false;
         entry.refreshed_at = Some(Instant::now());
-        // A refresh while the game runs (the overlay's panel asked) may find the session's unlocks before its live check does.
-        let session = self.lives.values().find(|l| l.key == key).map(|l| (l.since, l.sources.clone()));
-        let over_game = match session {
-            Some((since, sources)) => over_game(&entry.game, in_session(&out.new_unlocks, since, &sources)),
-            None => Vec::new(),
+        // A refresh while the game runs (the overlay's panel asked) may find the session's unlocks before its live check does; one after it ended, what its live check missed (to the desktop, the game is gone).
+        let in_it = match (&session, &after) {
+            (Some((sources, since)), _) => in_session(&out.new_unlocks, *since, sources),
+            (None, Some(a)) => in_session(&out.new_unlocks, a.since, &a.sources),
+            (None, None) => Vec::new(),
         };
-        self.announce(&title, &out.new_unlocks, &over_game, cx);
+        let over_game = over_game(&entry.game, &title, in_it);
+        let running = self.lives.values().any(|l| l.key == key);
+        self.announce(&title, &out.new_unlocks, &over_game, running, cx);
         tell_extensions(key, &out.new_unlocks, None, cx);
         cx.notify();
         self.run_waiting_refresh(key, cx);
         self.next_in_queue(cx);
         // A live check that waited for this refresh.
-        let waiting = self.lives.iter_mut().find(|(_, l)| l.key == key && l.pending).map(|(app, l)| {
-            l.pending = false;
-            app.clone()
-        });
-        if let Some(app) = waiting {
-            self.live_check(&app, cx);
+        let waiting = self
+            .lives
+            .iter_mut()
+            .find(|(_, l)| l.key == key && !l.pending.is_empty())
+            .map(|(app, l)| (app.clone(), std::mem::take(&mut l.pending)));
+        if let Some((app, sources)) = waiting {
+            self.live_check(&app, &sources, cx);
         }
     }
 
@@ -363,7 +435,8 @@ impl Achievements {
             return;
         }
         entry.refreshed_at = None;
-        self.refresh(key, cx);
+        let after = entry.after_session.take();
+        self.refresh_with(key, after, cx);
     }
 
     fn apply(&mut self, changes: Vec<live::Change>, cx: &mut Context<Self>) {
@@ -428,47 +501,71 @@ impl Achievements {
         self.known.insert(app_name.clone(), known.clone());
         let targets: Vec<SourceTarget> = known.targets.iter().filter(|t| sources.contains(&t.source())).cloned().collect();
         let task = self.poll_files(app_name.clone(), known, targets, cx);
-        self.lives.insert(app_name, Live { key, since, sources, pending: false, failures: live::Failures::default(), _task: task });
+        let polled = live::polled(&sources);
+        self.lives.insert(
+            app_name,
+            Live {
+                key,
+                since,
+                sources,
+                pending: Vec::new(),
+                polled,
+                poll_every: live::NETWORK_POLL,
+                // Not at once: the game's launch may still be signing in to its store.
+                poll_at: Instant::now() + live::NETWORK_POLL,
+                failures: live::Failures::default(),
+                _task: task,
+            },
+        );
     }
 
-    /// Looks at the game's files every few seconds; a change that settles asks for a check.
+    /// Looks at the game's files every few seconds, and a change that settles asks for a check of the sources with files; the sources kept on a server are checked every [`live::NETWORK_POLL`].
     fn poll_files(&self, app_name: String, known: Known, targets: Vec<SourceTarget>, cx: &mut Context<Self>) -> Task<()> {
-        let (paths, accounts) = (self.data_paths.clone(), self.accounts.clone());
+        let (paths, accounts, http) = (self.data_paths.clone(), self.accounts.clone(), self.http.clone());
+        let on_change = live::with_files(&targets.iter().map(SourceTarget::source).collect::<Vec<_>>());
         cx.spawn(async move |this, cx| {
             let mut poll = live::Poll::default();
             let mut files: Arc<Vec<std::path::PathBuf>> = Arc::default();
             let mut n = 0u32;
             loop {
-                if n.is_multiple_of(live::RELOCATE_EVERY) {
-                    let (paths, accounts, targets) = (paths.clone(), accounts.clone(), targets.clone());
-                    let (runner, app) = (known.runner.clone(), known.app_name.clone());
-                    files = Arc::new(
-                        cx.background_spawn(async move {
-                            let http = Http::new(Endpoints::default());
-                            let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
-                            let pin = store::read(&paths, &runner, &app).local;
-                            targets.iter().flat_map(|t| live::watched_files(&ctx, t, pin.as_ref())).collect::<Vec<_>>()
-                        })
-                        .await,
-                    );
-                }
-                n = n.wrapping_add(1);
-                let look = |files: &Arc<Vec<std::path::PathBuf>>| {
-                    let files = files.clone();
-                    cx.background_spawn(async move { live::stamp(&files) })
-                };
-                if poll.see(look(&files).await) == live::Seen::Changed {
-                    for _ in 0..live::SETTLE_TRIES {
-                        cx.background_executor().timer(live::SETTLE).await;
-                        if poll.see(look(&files).await) == live::Seen::Same {
-                            break;
+                if !on_change.is_empty() {
+                    if n.is_multiple_of(live::RELOCATE_EVERY) {
+                        let (paths, accounts, http, targets) = (paths.clone(), accounts.clone(), http.clone(), targets.clone());
+                        let (runner, app) = (known.runner.clone(), known.app_name.clone());
+                        files = Arc::new(
+                            cx.background_spawn(async move {
+                                let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
+                                let pin = store::read(&paths, &runner, &app).local;
+                                targets.iter().flat_map(|t| live::watched_files(&ctx, t, pin.as_ref())).collect::<Vec<_>>()
+                            })
+                            .await,
+                        );
+                    }
+                    n = n.wrapping_add(1);
+                    let look = |files: &Arc<Vec<std::path::PathBuf>>| {
+                        let files = files.clone();
+                        cx.background_spawn(async move { live::stamp(&files) })
+                    };
+                    if poll.see(look(&files).await) == live::Seen::Changed {
+                        for _ in 0..live::SETTLE_TRIES {
+                            cx.background_executor().timer(live::SETTLE).await;
+                            if poll.see(look(&files).await) == live::Seen::Same {
+                                break;
+                            }
+                        }
+                        if this.update(cx, |this, cx| this.live_check(&app_name, &on_change, cx)).is_err() {
+                            return;
                         }
                     }
-                    if this.update(cx, |this, cx| this.live_check(&app_name, cx)).is_err() {
-                        return;
-                    }
                 }
-                cx.background_executor().timer(live::POLL).await;
+                let Ok(next_poll) = this.update(cx, |this, cx| this.poll_servers(&app_name, cx)) else { return };
+                // Without files to watch (an Epic game) it sleeps until the next server read, and stops when none is left.
+                let wait = match (on_change.is_empty(), next_poll) {
+                    (false, _) => live::POLL,
+                    (true, Some(at)) => at.saturating_duration_since(Instant::now()).max(live::POLL),
+                    (true, None) => return,
+                };
+                cx.background_executor().timer(wait).await;
                 let go_on = this
                     .update(cx, |this, cx| {
                         if !enabled() {
@@ -484,81 +581,125 @@ impl Achievements {
         })
     }
 
-    fn live_check(&mut self, app_name: &str, cx: &mut Context<Self>) {
+    /// Reads the polled sources of a running game when their time has come; when the next read is due (`None`: none left to read).
+    fn poll_servers(&mut self, app_name: &str, cx: &mut Context<Self>) -> Option<Instant> {
+        let live = self.lives.get_mut(app_name)?;
+        if live.polled.is_empty() {
+            return None;
+        }
+        if Instant::now() < live.poll_at {
+            return Some(live.poll_at);
+        }
+        live.poll_at = Instant::now() + live.poll_every;
+        let (due, next) = (live.polled.clone(), live.poll_at);
+        self.live_check(app_name, &due, cx);
+        Some(next)
+    }
+
+    /// Reads `wanted` of the live sources of a running game, or after the read of it that runs now.
+    fn live_check(&mut self, app_name: &str, wanted: &[Source], cx: &mut Context<Self>) {
         let (Some(live), Some(known)) = (self.lives.get_mut(app_name), self.known.get(app_name).cloned()) else { return };
         let key = live.key.clone();
         let entry = self.games.entry(key.clone()).or_insert_with(|| GameEntry { order: order_of(&known.targets), ..Default::default() });
-        if entry.refreshing {
-            live.pending = true;
+        if entry.busy() {
+            for source in wanted {
+                if !live.pending.contains(source) {
+                    live.pending.push(*source);
+                }
+            }
             return;
         }
-        entry.refreshing = true;
-        cx.notify();
-        let (sources, since) = (live.sources.clone(), live.since);
+        let sources: Vec<Source> = live.sources.iter().copied().filter(|s| wanted.contains(s)).collect();
+        if sources.is_empty() {
+            return;
+        }
+        // Not drawn (no `cx.notify`): only a read that changes something is.
+        entry.live_reading = true;
+        let since = live.since;
         // What this read covers, kept for when it ends: the check may have stopped by then (the game ended, the options changed).
         let read = sources.clone();
-        let (paths, accounts, app_name) = (self.data_paths.clone(), self.accounts.clone(), app_name.to_string());
+        let (paths, accounts, http, app_name) = (self.data_paths.clone(), self.accounts.clone(), self.http.clone(), app_name.to_string());
         let lang = heronite_i18n::current().code();
         cx.spawn(async move |this, cx| {
             let out = cx
                 .background_spawn(async move {
-                    let http = Http::new(Endpoints::default());
                     let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang };
                     let out = sync::refresh_live(&ctx, &known.runner, &known.app_name, &known.targets, &sources, since);
                     (out, known.title)
                 })
                 .await;
-            this.update(cx, |this, cx| this.live_checked(&app_name, &key, &read, out, cx)).ok();
+            this.update(cx, |this, cx| this.live_checked(&app_name, &key, &read, since, out, cx)).ok();
         })
         .detach();
     }
 
-    fn live_checked(&mut self, app_name: &str, key: &str, read: &[Source], (out, title): (sync::Outcome, String), cx: &mut Context<Self>) {
+    /// A live read of `read` ended; `since` is the start of the session it read for (the game may have ended since: then its unlocks go to the desktop).
+    fn live_checked(
+        &mut self,
+        app_name: &str,
+        key: &str,
+        read: &[Source],
+        since: DateTime<Utc>,
+        (out, title): (sync::Outcome, String),
+        cx: &mut Context<Self>,
+    ) {
+        let game = Arc::new(out.game);
+        // A read that found nothing new changes nothing on screen: the views are not drawn again.
+        let mut changed = false;
         if let Some(entry) = self.games.get_mut(key) {
-            entry.game = Arc::new(out.game);
+            entry.live_reading = false;
             // The other sources' problems stay: they were not read.
-            entry.problems.retain(|(s, _)| !read.contains(s));
-            entry.problems.extend(out.problems.iter().cloned());
-            entry.loaded = true;
-            entry.refreshing = false;
+            let mut problems: Vec<(Source, Problem)> = entry.problems.iter().filter(|(s, _)| !read.contains(s)).cloned().collect();
+            problems.extend(out.problems.iter().cloned());
+            changed = out.changed || !entry.loaded || problems != entry.problems;
+            if changed {
+                entry.game = game.clone();
+                entry.problems = problems;
+                entry.loaded = true;
+            }
         }
-        let mut again = false;
-        let mut over_game = Vec::new();
+        let mut again = Vec::new();
+        let over_game = self::over_game(&game, &title, in_session(&out.new_unlocks, since, read));
+        let running = self.lives.contains_key(app_name);
         if let Some(l) = self.lives.get_mut(app_name) {
             for (source, e) in l.failures.after_read(read, &out.problems) {
                 log::warn!("achievements of {key} from {} while it runs: {e}", source.label());
             }
             again = std::mem::take(&mut l.pending);
-            let game = self.games.get(key).map(|e| e.game.clone()).unwrap_or_default();
-            over_game = self::over_game(&game, in_session(&out.new_unlocks, l.since, &l.sources));
+            if let Some((polled, every)) = after_poll(&l.polled, l.poll_every, read, &out.problems, &game) {
+                (l.polled, l.poll_every, l.poll_at) = (polled, every, Instant::now() + every);
+            }
         }
-        self.announce(&title, &out.new_unlocks, &over_game, cx);
+        self.announce(&title, &out.new_unlocks, &over_game, running, cx);
         tell_extensions(key, &out.new_unlocks, None, cx);
-        cx.notify();
+        if changed {
+            cx.notify();
+        }
         // Before the live check asked again: that one then waits for it.
         self.run_waiting_refresh(key, cx);
-        if again {
-            self.live_check(app_name, cx);
+        if !again.is_empty() {
+            self.live_check(app_name, &again, cx);
         }
         self.next_in_queue(cx);
     }
 
-    /// New unlocks: a desktop notification of all of them (when asked), and the ones of a running game's session over it (when asked).
-    fn announce(&self, title: &str, unlocks: &[(Source, Achievement)], over_game: &[Unlock], cx: &mut Context<Self>) {
-        if !unlocks.is_empty() && self.prefs.notify {
-            notify_unlocks(title, unlocks);
+    /// New unlocks: the ones of a game's session over it while it `running` (when asked), and a desktop notification of the others (when asked) and of the session's ones the overlay cannot draw (instead of them).
+    fn announce(&self, title: &str, unlocks: &[(Source, Achievement)], over_game: &[Unlock], running: bool, cx: &mut Context<Self>) {
+        let wanted = if self.prefs.overlay_notices { over_game } else { &[] };
+        let overlay = crate::overlay::get(cx).filter(|_| running && !wanted.is_empty());
+        let shown: Vec<bool> = match overlay {
+            Some(overlay) => {
+                overlay.update(cx, |o, cx| wanted.iter().map(|u| o.show_achievement(u.clone(), self.prefs.notice, cx)).collect())
+            }
+            None => vec![false; wanted.len()],
+        };
+        let missed = shown.iter().filter(|s| !**s).count();
+        if missed > 0 {
+            log::info!("{missed} new achievements in {title} cannot show over the game (no layer-shell, exclusive fullscreen, the option is off, or the game ended): they go to the desktop");
         }
-        if over_game.is_empty() || !self.prefs.overlay_notices {
-            return;
-        }
-        let Some(overlay) = crate::overlay::get(cx) else { return };
-        let shown = overlay
-            .update(cx, |o, cx| over_game.iter().fold(true, |shown, u| shown & o.show_achievement(u.clone(), self.prefs.notice, cx)));
-        if !shown {
-            log::info!(
-                "{} new achievements in {title}: the overlay cannot show them (off, or the game is in exclusive fullscreen)",
-                over_game.len()
-            );
+        let desktop = for_the_desktop(self.prefs.notify, unlocks, wanted, &shown);
+        if !desktop.is_empty() {
+            notify_names(title, &desktop);
         }
     }
 
@@ -569,8 +710,9 @@ impl Achievements {
         }
         let unlocks: Vec<(Source, Achievement)> = unlocks.into_iter().map(|a| (Source::Extension, a)).collect();
         let game = self.games.get(key).map(|e| e.game.clone()).unwrap_or_default();
-        let over_game = self::over_game(&game, unlocks.clone());
-        self.announce(title, &unlocks, &over_game, cx);
+        let over_game = self::over_game(&game, title, unlocks.clone());
+        let running = self.lives.values().any(|l| l.key == key);
+        self.announce(title, &unlocks, &over_game, running, cx);
         tell_extensions(key, &unlocks, Some(ext_id), cx);
     }
 
@@ -579,30 +721,32 @@ impl Achievements {
         match ev {
             LaunchEvent::Running { app_name, .. } => {
                 self.started_at.entry(app_name.clone()).or_insert_with(Utc::now);
+                self.ended.retain(|_, (_, at)| at.elapsed() <= ENDED_FOR);
                 let wanted = enabled() && live::wanted(&self.prefs);
                 let change = self.sessions.started(app_name, wanted);
                 self.apply(change.into_iter().collect(), cx);
                 return;
             }
+            // An error may come before the `Exited` (a playtime record that could not be written) or alone.
             LaunchEvent::Error { app_name, .. } => {
-                self.started_at.remove(app_name);
+                self.session_end(app_name);
                 let change = self.sessions.ended(app_name);
                 self.apply(change.into_iter().collect(), cx);
                 return;
             }
-            LaunchEvent::Exited { app_name, .. } => {
-                self.started_at.remove(app_name);
-                let change = self.sessions.ended(app_name);
-                self.apply(change.into_iter().collect(), cx);
-            }
+            LaunchEvent::Exited { .. } => {}
             _ => return,
         }
         let LaunchEvent::Exited { app_name, .. } = ev else { return };
+        self.session_end(app_name);
+        let change = self.sessions.ended(app_name);
+        self.apply(change.into_iter().collect(), cx);
         self.retry_running_emulators(cx);
         if !enabled() {
             return;
         }
         let app_name = app_name.clone();
+        let exited = Instant::now();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(AFTER_EXIT).await;
             let known = this.update(cx, |this, _| this.known.get(&app_name).cloned()).ok().flatten();
@@ -619,20 +763,36 @@ impl Achievements {
             let Some(known) = known else { return };
             this.update(cx, |this, cx| {
                 let key = key_of(&known.runner, &known.app_name);
+                // A later session that ended meanwhile (the game started and closed again) keeps the entry for its own refresh.
+                let later = this.ended.get(&known.app_name).is_some_and(|(_, at)| *at > exited);
+                let after = if later {
+                    this.ended.get(&known.app_name).map(|(a, _)| a.clone())
+                } else {
+                    this.ended.remove(&known.app_name).filter(|(_, at)| at.elapsed() <= ENDED_FOR).map(|(a, _)| a)
+                };
                 this.known.insert(known.app_name.clone(), known);
                 if let Some(e) = this.games.get_mut(&key) {
                     e.refreshed_at = None;
                     // A read still runs (a last live check): this one follows it instead of being dropped.
-                    if e.refreshing {
+                    if e.busy() {
                         e.refresh_after = true;
+                        e.after_session = after.map(|a| a.with(e.after_session.take())).or(e.after_session.take());
                         return;
                     }
                 }
-                this.refresh(&key, cx);
+                this.refresh_with(&key, after, cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    /// The session of `app_name` ends now: its start and live sources are kept in `ended` for the refreshes after it.
+    fn session_end(&mut self, app_name: &str) {
+        let Some(since) = self.started_at.remove(app_name) else { return };
+        let sources = self.lives.get(app_name).map(|l| l.sources.clone()).unwrap_or_default();
+        let earlier = self.ended.remove(app_name).filter(|(_, at)| at.elapsed() <= ENDED_FOR).map(|(a, _)| a);
+        self.ended.insert(app_name.to_string(), (AfterSession { since, sources }.with(earlier), Instant::now()));
     }
 
     /// Settings → "Update now": every game of the Collection with a source.
@@ -666,7 +826,7 @@ impl Achievements {
 
     /// One game of "Update now" at a time, so the stores see a polite pace.
     fn next_in_queue(&mut self, cx: &mut Context<Self>) {
-        if !self.bulk.running || self.games.values().any(|e| e.refreshing) {
+        if !self.bulk.running || self.games.values().any(GameEntry::busy) {
             return;
         }
         while let Some(key) = self.queue.pop_front() {
@@ -731,16 +891,23 @@ impl Achievements {
     pub fn set_prefs(&mut self, prefs: Prefs, cx: &mut Context<Self>) {
         let emulators_changed = (prefs.emulators, prefs.hardcore) != (self.prefs.emulators, self.prefs.hardcore);
         let sources_changed = (prefs.game_files, prefs.emulator_trophies) != (self.prefs.game_files, self.prefs.emulator_trophies);
-        let live_changed =
-            (prefs.overlay_notices, prefs.notify, prefs.live_steam, prefs.game_files, prefs.gog_comet, prefs.emulator_trophies)
-                != (
-                    self.prefs.overlay_notices,
-                    self.prefs.notify,
-                    self.prefs.live_steam,
-                    self.prefs.game_files,
-                    self.prefs.gog_comet,
-                    self.prefs.emulator_trophies,
-                );
+        let live_changed = (
+            prefs.overlay_notices,
+            prefs.notify,
+            prefs.live_steam,
+            prefs.live_epic,
+            prefs.game_files,
+            prefs.gog_comet,
+            prefs.emulator_trophies,
+        ) != (
+            self.prefs.overlay_notices,
+            self.prefs.notify,
+            self.prefs.live_steam,
+            self.prefs.live_epic,
+            self.prefs.game_files,
+            self.prefs.gog_comet,
+            self.prefs.emulator_trophies,
+        );
         let user = self.signed_in_user();
         self.prefs = prefs;
         if emulators_changed {
@@ -878,13 +1045,8 @@ impl Achievements {
 /// Settings → Achievements' test buttons: the notification of `n` made-up unlocks, as a real refresh would send it.
 pub fn notify_test(n: usize) {
     let names = [tr!("First Steps"), tr!("Treasure Hunter"), tr!("Untouchable"), tr!("Speed Demon")];
-    let unlocks: Vec<(Source, Achievement)> = names
-        .iter()
-        .cycle()
-        .take(n)
-        .map(|name| (Source::Steam, Achievement { name: name.to_string(), unlocked: true, ..Default::default() }))
-        .collect();
-    notify_unlocks(tr!("Heronite (test)"), &unlocks);
+    let names: Vec<String> = names.iter().cycle().take(n).map(|name| name.to_string()).collect();
+    notify_names(tr!("Heronite (test)"), &names);
 }
 
 /// `achievement.unlocked` for the extensions: each new unlock of the game `key`; `by`, the extension that unlocked them, is not told.
@@ -896,15 +1058,51 @@ fn tell_extensions(key: &str, unlocks: &[(Source, Achievement)], by: Option<&str
     crate::services::extensions::achievements_unlocked(cx, key, &told, by);
 }
 
-fn notify_unlocks(title: &str, unlocks: &[(Source, Achievement)]) {
-    let names: Vec<&str> = unlocks.iter().map(|(_, a)| a.name.as_str()).take(3).collect();
-    let more = unlocks.len().saturating_sub(names.len());
-    let mut body = names.join(", ");
+/// The desktop notification of a game's new achievements (by name): the first few are named.
+pub fn notify_names(title: &str, names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    let shown: Vec<&str> = names.iter().map(String::as_str).take(3).collect();
+    let more = names.len().saturating_sub(shown.len());
+    let mut body = shown.join(", ");
     if more > 0 {
         body.push_str(&tr!(" and {n} more", n = more));
     }
-    let n = unlocks.len();
+    let n = names.len();
     crate::system::notify::send(trn!(n, "{n} new achievement in {title}", "{n} new achievements in {title}", title), body);
+}
+
+/// The names of the new unlocks a desktop notification tells: with `notify`, every one the overlay did not take (`shown` says which of `over_game` it did); without, only the ones of `over_game` it could not show.
+fn for_the_desktop(notify: bool, unlocks: &[(Source, Achievement)], over_game: &[Unlock], shown: &[bool]) -> Vec<String> {
+    let taken = |source: Source, id: &str| over_game.iter().zip(shown).any(|(u, s)| *s && u.source == source && u.achievement.id == id);
+    if notify {
+        return unlocks.iter().filter(|(s, a)| !taken(*s, &a.id)).map(|(_, a)| a.name.clone()).collect();
+    }
+    over_game.iter().zip(shown).filter(|(_, s)| !**s).map(|(u, _)| u.achievement.name.clone()).collect()
+}
+
+/// After a live read of `read`, when it read polled sources: the ones still asked this session (one with nothing to read, no achievements there or no account, is not) and the wait before the next read (doubling while one fails: offline, a server error).
+fn after_poll(
+    polled: &[Source],
+    every: Duration,
+    read: &[Source],
+    problems: &[(Source, Problem)],
+    game: &GameAchievements,
+) -> Option<(Vec<Source>, Duration)> {
+    let was_read = |s: &Source| read.contains(s);
+    if !polled.iter().any(was_read) {
+        return None;
+    }
+    let failed = |s: Source| problems.iter().any(|(p, why)| *p == s && matches!(why, Problem::Failed(_)));
+    let nothing = |s: Source| {
+        problems.iter().any(|(p, why)| *p == s && matches!(why, Problem::NeedsAccount))
+            || game.empty_at.contains_key(&s)
+            || game.set(s).is_none_or(|set| set.achievements.is_empty())
+    };
+    let kept = polled.iter().copied().filter(|s| !was_read(s) || failed(*s) || !nothing(*s)).collect();
+    let every = if polled.iter().any(|s| was_read(s) && failed(*s)) { (every * 2).min(live::NETWORK_POLL_MAX) } else { live::NETWORK_POLL };
+    Some((kept, every))
 }
 
 /// The unlocks of a running game's session, from its live sources, oldest first: the ones to show over the game.
@@ -917,7 +1115,7 @@ fn in_session(unlocks: &[(Source, Achievement)], since: DateTime<Utc>, sources: 
 }
 
 /// The notices of a game's new unlocks, each with the name of its Steam Achievement Set when the game has more than one ("Base game" for the unnamed one).
-fn over_game(game: &GameAchievements, unlocks: Vec<(Source, Achievement)>) -> Vec<Unlock> {
+fn over_game(game: &GameAchievements, title: &str, unlocks: Vec<(Source, Achievement)>) -> Vec<Unlock> {
     unlocks
         .into_iter()
         .map(|(source, achievement)| {
@@ -925,7 +1123,7 @@ fn over_game(game: &GameAchievements, unlocks: Vec<(Source, Achievement)>) -> Ve
             let group = set
                 .and_then(|s| s.group_of(s.achievements.iter().find(|a| a.id == achievement.id).unwrap_or(&achievement)))
                 .map(|g| crate::ui::achievements::section_label(Some(g)));
-            Unlock { achievement, source, group }
+            Unlock { achievement, source, group, game: title.to_string() }
         })
         .collect()
 }
@@ -960,8 +1158,10 @@ fn every_game(paths: &DataPaths, prefs: &Prefs) -> Vec<Known> {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` macro would shadow `#[test]`.
-    use super::{in_session, is_stale, over_game};
+    use super::{after_poll, for_the_desktop, in_session, is_stale, over_game, AfterSession, Unlock};
     use chrono::{TimeZone, Utc};
+    use heronite_achievements::live::{NETWORK_POLL, NETWORK_POLL_MAX};
+    use heronite_achievements::Problem;
     use heronite_achievements::{Achievement, AchievementGroup, AchievementSet, GameAchievements, Source};
 
     fn unlock(id: &str, minute: u32) -> Achievement {
@@ -1009,19 +1209,68 @@ mod tests {
             set(Source::Local, vec![in_group("a", "0"), in_group("b", "7")], vec![group("0", "", 0), group("7", "The Pale Reach", 7)]);
         let game = GameAchievements { sets: vec![two], ..Default::default() };
         let unlocks = vec![(Source::Local, in_group("b", "7")), (Source::Local, in_group("a", "0"))];
-        let groups: Vec<Option<String>> = over_game(&game, unlocks).into_iter().map(|u| u.group).collect();
+        let groups: Vec<Option<String>> = over_game(&game, "G", unlocks).into_iter().map(|u| u.group).collect();
         assert_eq!(groups, [Some("The Pale Reach".to_string()), Some("Base game".to_string())]);
-        let u = over_game(&game, vec![(Source::Local, unlock("b", 40))]);
+        let u = over_game(&game, "G", vec![(Source::Local, unlock("b", 40))]);
         assert_eq!(u[0].group.as_deref(), Some("The Pale Reach"));
 
         let one = set(Source::Local, vec![in_group("a", "0"), in_group("b", "0")], vec![group("0", "", 0)]);
         let game = GameAchievements { sets: vec![one], ..Default::default() };
-        let u = over_game(&game, vec![(Source::Local, in_group("a", "0"))]);
+        let u = over_game(&game, "G", vec![(Source::Local, in_group("a", "0"))]);
         assert_eq!(u[0].group, None);
         assert_eq!(u[0].source, Source::Local);
 
-        let u = over_game(&GameAchievements::default(), vec![(Source::Steam, in_group("b", "7"))]);
-        assert_eq!(u[0].group, None);
+        let u = over_game(&GameAchievements::default(), "G", vec![(Source::Steam, in_group("b", "7"))]);
+        assert_eq!((u[0].group.as_deref(), u[0].game.as_str()), (None, "G"));
+    }
+
+    #[test]
+    fn a_polled_source_with_nothing_to_read_stops_and_one_that_fails_waits_longer() {
+        let with_epic = GameAchievements { sets: vec![set(Source::Epic, vec![unlock("a", 1)], Vec::new())], ..Default::default() };
+        let polled = [Source::Epic];
+        // Not read this time (a file-change check): nothing changes.
+        assert!(after_poll(&polled, NETWORK_POLL, &[Source::Local], &[], &with_epic).is_none());
+        // Read fine: asked again at the usual pace.
+        assert_eq!(after_poll(&polled, NETWORK_POLL * 4, &polled, &[], &with_epic), Some((vec![Source::Epic], NETWORK_POLL)));
+        // Failing: the wait doubles, up to the longest.
+        let offline = [(Source::Epic, Problem::Failed("offline".into()))];
+        assert_eq!(after_poll(&polled, NETWORK_POLL, &polled, &offline, &with_epic), Some((vec![Source::Epic], NETWORK_POLL * 2)));
+        assert_eq!(after_poll(&polled, NETWORK_POLL_MAX, &polled, &offline, &GameAchievements::default()).unwrap().1, NETWORK_POLL_MAX);
+        assert_eq!(after_poll(&polled, NETWORK_POLL, &polled, &offline, &GameAchievements::default()).unwrap().0, polled, "kept to retry");
+        // No achievements there, or no account: not asked again this session.
+        assert_eq!(after_poll(&polled, NETWORK_POLL, &polled, &[], &GameAchievements::default()), Some((Vec::new(), NETWORK_POLL)));
+        let signed_out = [(Source::Epic, Problem::NeedsAccount)];
+        assert!(after_poll(&polled, NETWORK_POLL, &polled, &signed_out, &with_epic).unwrap().0.is_empty());
+        let mut said_none = with_epic.clone();
+        said_none.empty_at.insert(Source::Epic, chrono::Utc::now());
+        assert!(after_poll(&polled, NETWORK_POLL, &polled, &[], &said_none).unwrap().0.is_empty(), "the copy kept, but none now");
+    }
+
+    #[test]
+    fn two_sessions_that_ended_count_from_the_first() {
+        let at = |m| Utc.with_ymd_and_hms(2026, 9, 19, 12, m, 0).unwrap();
+        let first = AfterSession { since: at(10), sources: vec![Source::Epic] };
+        let second = AfterSession { since: at(40), sources: vec![Source::Local, Source::Epic] };
+        let both = second.clone().with(Some(first));
+        assert_eq!((both.since, both.sources), (at(10), vec![Source::Local, Source::Epic]));
+        assert_eq!(second.clone().with(None).since, at(40));
+    }
+
+    #[test]
+    fn the_desktop_tells_what_the_overlay_does_not_show() {
+        let unlocks = vec![(Source::Epic, unlock("a", 40)), (Source::Epic, unlock("b", 41)), (Source::Steam, unlock("old", 1))];
+        let over: Vec<Unlock> = unlocks[..2]
+            .iter()
+            .map(|(source, a)| Unlock { achievement: a.clone(), source: *source, group: None, game: "G".into() })
+            .collect();
+        // The overlay showed "a" but not "b" (its window could not open).
+        let shown = [true, false];
+        assert_eq!(for_the_desktop(false, &unlocks, &over, &shown), ["b"]);
+        assert_eq!(for_the_desktop(true, &unlocks, &over, &shown), ["b", "old"]);
+        // Over the game off: nothing is taken.
+        assert_eq!(for_the_desktop(true, &unlocks, &[], &[]), ["a", "b", "old"]);
+        assert!(for_the_desktop(false, &unlocks, &[], &[]).is_empty());
+        assert!(for_the_desktop(false, &unlocks, &over, &[true, true]).is_empty());
     }
 
     #[test]

@@ -250,7 +250,9 @@ fn open_native_notice<V: Render>(
     cx.spawn(async move |cx| {
         if let Err(error) = shown.await {
             log::warn!("overlay: cannot show the native notice: {error:#}");
+            let id = handle.window_id();
             let _ = handle.update(cx, |_, window, _| window.remove_window());
+            cx.update(|cx| super::notice_window_failed(id, cx));
         }
     })
     .detach();

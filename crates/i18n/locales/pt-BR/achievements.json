@@ -96,7 +96,6 @@
   "Treasure Hunter": "Caçador de Tesouros",
   "Try the notification": "Testar a notificação",
   "Turn on achievements": "Ativar conquistas",
-  "Turn on the overlay in Settings → Overlay.": "Ative o overlay em Configurações → Overlay.",
   "Type your username and your password.": "Digite seu usuário e sua senha.",
   "Ultra rare": "Ultrarrara",
   "Uncommon": "Incomum",
@@ -138,11 +137,11 @@
   "{n} secret achievement": "{n} conquista secreta",
   "{n} secret achievements": "{n} conquistas secretas",
   "{signed} of {total} signed in": "{signed} de {total} conectados",
-  "A desktop notification when a game unlocks something, while it runs and after it ends.": "Uma notificação na área de trabalho quando um jogo desbloqueia algo, enquanto roda e depois que termina.",
+  "A desktop notification for new achievements that don't show over the game: the ones found after a game ends, and every one when the option above is off.": "Uma notificação na área de trabalho para as novas conquistas que não aparecem sobre o jogo: as encontradas depois que um jogo termina e todas quando a opção acima está desligada.",
   "Check Steam games while they run": "Verificar jogos da Steam enquanto rodam",
   "Their new achievements show while you play, from Steam's stats files, when Steam writes them. Off by default: Steam's own overlay already shows them.": "As novas conquistas aparecem enquanto você joga, a partir dos arquivos de estatísticas da Steam, quando a Steam os grava. Desligado por padrão: o próprio overlay da Steam já as mostra.",
   "Show new achievements over the game": "Mostrar novas conquistas sobre o jogo",
-  "While a game runs, its game files are checked every few seconds and what it unlocks shows over it. Needs the overlay (Settings → Overlay).": "Enquanto um jogo roda, os arquivos do jogo são verificados a cada poucos segundos e o que ele desbloqueia aparece sobre ele. Precisa do overlay (Configurações → Overlay).",
+  "What a game unlocks while it runs shows in a card over it, with the overlay on or off. Where nothing can be drawn over the game (a desktop without layer-shell, or a game in exclusive fullscreen), a desktop notification shows instead.": "O que um jogo desbloqueia enquanto roda aparece num cartão sobre ele, com o overlay ligado ou não. Onde nada pode ser desenhado sobre o jogo (a área de trabalho não tem layer-shell ou o jogo está em tela cheia exclusiva), aparece uma notificação na área de trabalho no lugar.",
   "{n} point": "{n} ponto",
   "{n} XP": "{n} XP",
   "Beat the first boss without taking a hit.": "Derrote o primeiro chefe sem levar nenhum golpe.",
@@ -184,5 +183,7 @@
   "Remove the imported achievements?": "Remover as conquistas importadas?",
   "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "As conquistas que {name} importou para {game} são removidas do Heronite. As conquistas do próprio jogo continuam, e a extensão pode importá-las de novo.",
   "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "Importadas por {name} em {date}. O Heronite as mostra enquanto nenhuma das fontes do próprio jogo tiver conquistas.",
-  "Remove these achievements…": "Remover estas conquistas…"
+  "Remove these achievements…": "Remover estas conquistas…",
+  "Check Epic games while they run": "Verificar jogos da Epic enquanto rodam",
+  "Heronite asks Epic for your new achievements every 30 seconds while an Epic game runs, so they show over the game. Turn it off if Epic's own overlay already shows them.": "O Heronite pede à Epic suas novas conquistas a cada 30 segundos enquanto um jogo da Epic roda, para que apareçam sobre o jogo. Desligue se o próprio overlay da Epic já as mostra."
 }

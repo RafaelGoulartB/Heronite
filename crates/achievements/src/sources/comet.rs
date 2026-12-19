@@ -154,7 +154,14 @@ pub fn fetch(ctx: &Ctx, product_id: &str, old: Option<&AchievementSet>) -> Fetch
         None => Vec::new(),
     };
     if rows.is_empty() {
-        return gog::fetch(ctx, product_id);
+        // In the interface language, as `super::fetch` stamps it.
+        return match gog::fetch(ctx, product_id) {
+            Fetch::Set(mut set) => {
+                set.lang = Some(ctx.lang.to_string());
+                Fetch::Set(set)
+            }
+            other => other,
+        };
     }
     Fetch::Set(with_unlocks(product_id, old, &rows))
 }

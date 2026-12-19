@@ -96,7 +96,6 @@
   "Treasure Hunter": "Hazine Avcısı",
   "Try the notification": "Bildirimi deneyin",
   "Turn on achievements": "Başarımları etkinleştir",
-  "Turn on the overlay in Settings → Overlay.": "Ayarlar → Overlay bölümünden overlay’i etkinleştirin.",
   "Type your username and your password.": "Kullanıcı adınızı ve parolanızı yazın.",
   "Ultra rare": "Çok nadir",
   "Uncommon": "Nadir olmayan",
@@ -138,11 +137,11 @@
   "{n} secret achievement": "{n} gizli başarım",
   "{n} secret achievements": "{n} gizli başarım",
   "{signed} of {total} signed in": "{signed} / {total} oturum açık",
-  "A desktop notification when a game unlocks something, while it runs and after it ends.": "Oyun çalışırken veya kapandıktan sonra bir başarım açıldığında masaüstü bildirimi gösterir.",
+  "A desktop notification for new achievements that don't show over the game: the ones found after a game ends, and every one when the option above is off.": "Oyunun üzerinde gösterilmeyen yeni başarımlar için masaüstü bildirimi: oyun kapandıktan sonra bulunanlar ve yukarıdaki seçenek kapalıyken tümü.",
   "Check Steam games while they run": "Steam oyunlarını çalışırken denetle",
   "Their new achievements show while you play, from Steam's stats files, when Steam writes them. Off by default: Steam's own overlay already shows them.": "Steam istatistik dosyalarını güncelledikçe yeni başarımlar oyun sırasında gösterilir. Varsayılan olarak kapalıdır; Steam’in kendi overlay’i başarımları zaten gösterir.",
   "Show new achievements over the game": "Yeni başarımları oyunun üzerinde göster",
-  "While a game runs, its game files are checked every few seconds and what it unlocks shows over it. Needs the overlay (Settings → Overlay).": "Oyun çalışırken dosyaları birkaç saniyede bir kontrol edilir ve elde edilen başarımlar oyun üzerinde gösterilir. Overlay gereklidir (Ayarlar → Overlay).",
+  "What a game unlocks while it runs shows in a card over it, with the overlay on or off. Where nothing can be drawn over the game (a desktop without layer-shell, or a game in exclusive fullscreen), a desktop notification shows instead.": "Oyun çalışırken açılan başarımlar, overlay açık olsun ya da olmasın, oyunun üzerinde bir kartta gösterilir. Oyunun üzerine hiçbir şey çizilemediğinde (masaüstü layer-shell desteklemiyorsa veya oyun özel tam ekran modundaysa) bunun yerine masaüstü bildirimi gösterilir.",
   "{n} point": "{n} puan",
   "{n} XP": "{n} XP",
   "Beat the first boss without taking a hit.": "Hiç hasar almadan ilk boss’u yenin.",
@@ -184,5 +183,7 @@
   "Remove the imported achievements?": "İçe aktarılan başarımlar kaldırılsın mı?",
   "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "{name} uzantısının {game} için içe aktardığı başarımlar Heronite'tan kaldırılır. Oyunun kendi başarımları kalır ve uzantı bunları yeniden içe aktarabilir.",
   "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "{date} tarihinde {name} tarafından içe aktarıldı. Heronite, oyunun kendi kaynaklarından hiçbirinde başarım olmadığı sürece bunları gösterir.",
-  "Remove these achievements…": "Bu başarımları kaldır…"
+  "Remove these achievements…": "Bu başarımları kaldır…",
+  "Check Epic games while they run": "Epic oyunlarını çalışırken denetle",
+  "Heronite asks Epic for your new achievements every 30 seconds while an Epic game runs, so they show over the game. Turn it off if Epic's own overlay already shows them.": "Heronite, bir Epic oyunu çalışırken yeni başarımlarınızı her 30 saniyede bir Epic’ten ister; böylece başarımlar oyunun üzerinde görünür. Epic’in kendi overlay’i bunları zaten gösteriyorsa kapatın."
 }

@@ -96,7 +96,6 @@
   "Treasure Hunter": "Chasseur de trésors",
   "Try the notification": "Tester la notification",
   "Turn on achievements": "Activer les succès",
-  "Turn on the overlay in Settings → Overlay.": "Activez l’overlay dans Paramètres → Overlay.",
   "Type your username and your password.": "Saisissez votre nom d’utilisateur et votre mot de passe.",
   "Ultra rare": "Ultra rare",
   "Uncommon": "Peu commun",
@@ -138,11 +137,11 @@
   "{n} secret achievement": "{n} succès secret",
   "{n} secret achievements": "{n} succès secrets",
   "{signed} of {total} signed in": "{signed} sur {total} connectés",
-  "A desktop notification when a game unlocks something, while it runs and after it ends.": "Une notification du bureau lorsqu’un jeu débloque un succès, pendant son exécution et après sa fermeture.",
+  "A desktop notification for new achievements that don't show over the game: the ones found after a game ends, and every one when the option above is off.": "Une notification du bureau pour les nouveaux succès qui ne s’affichent pas sur le jeu : ceux trouvés après la fermeture d’un jeu, et tous lorsque l’option ci-dessus est désactivée.",
   "Check Steam games while they run": "Vérifier les jeux Steam pendant leur exécution",
   "Their new achievements show while you play, from Steam's stats files, when Steam writes them. Off by default: Steam's own overlay already shows them.": "Leurs nouveaux succès s’affichent pendant vos parties à partir des fichiers de statistiques de Steam, lorsque Steam les écrit. Désactivé par défaut : l’overlay de Steam les affiche déjà.",
   "Show new achievements over the game": "Afficher les nouveaux succès sur le jeu",
-  "While a game runs, its game files are checked every few seconds and what it unlocks shows over it. Needs the overlay (Settings → Overlay).": "Pendant qu’un jeu est en cours, ses fichiers sont vérifiés toutes les quelques secondes et les succès débloqués s’affichent sur le jeu. Nécessite l’overlay (Paramètres → Overlay).",
+  "What a game unlocks while it runs shows in a card over it, with the overlay on or off. Where nothing can be drawn over the game (a desktop without layer-shell, or a game in exclusive fullscreen), a desktop notification shows instead.": "Ce qu’un jeu débloque pendant son exécution s’affiche dans une carte par-dessus le jeu, que l’overlay soit activé ou non. Là où rien ne peut s’afficher par-dessus le jeu (le bureau ne dispose pas de layer-shell ou le jeu est en plein écran exclusif), une notification du bureau s’affiche à la place.",
   "{n} point": "{n} point",
   "{n} XP": "{n} XP",
   "Beat the first boss without taking a hit.": "Battez le premier boss sans subir de coup.",
@@ -184,5 +183,7 @@
   "Remove the imported achievements?": "Retirer les succès importés ?",
   "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "Les succès que {name} a importés pour {game} sont retirés de Heronite. Les succès propres au jeu restent, et l'extension peut les importer à nouveau.",
   "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "Importés par {name} le {date}. Heronite les affiche tant qu'aucune des sources propres au jeu n'a de succès.",
-  "Remove these achievements…": "Retirer ces succès…"
+  "Remove these achievements…": "Retirer ces succès…",
+  "Check Epic games while they run": "Vérifier les jeux Epic pendant leur exécution",
+  "Heronite asks Epic for your new achievements every 30 seconds while an Epic game runs, so they show over the game. Turn it off if Epic's own overlay already shows them.": "Heronite demande à Epic vos nouveaux succès toutes les 30 secondes pendant qu’un jeu Epic est en cours, pour qu’ils s’affichent sur le jeu. Désactivez cette option si l’overlay d’Epic les affiche déjà."
 }

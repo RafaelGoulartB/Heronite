@@ -59,7 +59,7 @@ pub fn shown(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     service::get(cx).update(cx, |s, cx| s.check_emulators(cx));
 }
 
-fn overlay_test(d: &SettingsPage, cx: &mut App) {
+fn overlay_test(cx: &mut App) {
     let fields = service::get(cx).read(cx).prefs().notice;
     let shown = crate::overlay::get(cx)
         .map(|o| {
@@ -69,12 +69,7 @@ fn overlay_test(d: &SettingsPage, cx: &mut App) {
         })
         .unwrap_or(false);
     if !shown {
-        let why = if d.overlay_enabled() {
-            crate::overlay::desktop_status().0
-        } else {
-            tr!("Turn on the overlay in Settings → Overlay.").into()
-        };
-        crate::system::notify::send(tr!("The overlay can't show it"), why);
+        crate::system::notify::send(tr!("The overlay can't show it"), crate::overlay::desktop_status().0);
     }
 }
 
@@ -248,6 +243,17 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         ]))
         .child(caption("GOG"))
         .child(card(gog_rows(d, &prefs, cx)))
+        .child(caption("Epic Games"))
+        .child(card([toggle_row(
+            "ach-live-epic",
+            tr!("Check Epic games while they run"),
+            Some(tr!(
+                "Heronite asks Epic for your new achievements every 30 seconds while an Epic game runs, so they show over the game. Turn it off if Epic's own overlay already shows them."
+            )),
+            prefs.live_epic,
+        )
+        .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.live_epic = !p.live_epic)))
+        .into_any_element()]))
         .child(caption(tr!("Game files")))
         .child(card([toggle_row(
             "ach-game-files",
@@ -277,7 +283,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
                     "ach-overlay-notices",
                     tr!("Show new achievements over the game"),
                     Some(tr!(
-                        "While a game runs, its game files are checked every few seconds and what it unlocks shows over it. Needs the overlay (Settings → Overlay)."
+                        "What a game unlocks while it runs shows in a card over it, with the overlay on or off. Where nothing can be drawn over the game (a desktop without layer-shell, or a game in exclusive fullscreen), a desktop notification shows instead."
                     )),
                     prefs.overlay_notices,
                 )
@@ -289,7 +295,9 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
                 toggle_row(
                     "ach-notify",
                     tr!("Notify new achievements"),
-                    Some(tr!("A desktop notification when a game unlocks something, while it runs and after it ends.")),
+                    Some(tr!(
+                        "A desktop notification for new achievements that don't show over the game: the ones found after a game ends, and every one when the option above is off."
+                    )),
                     prefs.notify,
                 )
                 .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.notify = !p.notify)))
@@ -311,7 +319,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
                         .when(supported(Feature::Overlay), |d| {
                             d.child(
                                 button_sm("ach-notify-test-overlay", ButtonKind::Glass, tr!("Over the game"))
-                                    .on_click(cx.listener(|d, _, _, cx| overlay_test(d, cx))),
+                                    .on_click(|_, _, cx| overlay_test(cx)),
                             )
                         }),
                 )

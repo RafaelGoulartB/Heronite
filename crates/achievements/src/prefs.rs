@@ -7,15 +7,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Prefs {
-    /// A desktop notification when a refresh finds new unlocks (and, while
-    /// a game runs, when its live check does).
+    /// A desktop notification for the new unlocks that do not show over the
+    /// game: the ones a refresh finds, and a running game's when
+    /// `overlay_notices` is off.
     pub notify: bool,
-    /// While a game runs, its game files are checked every few seconds and
-    /// new unlocks show over the game (the overlay must be on).
+    /// While a game runs, its sources are checked and new unlocks show over
+    /// the game; where the overlay cannot draw (off, no layer-shell,
+    /// exclusive fullscreen) they become desktop notifications instead.
     pub overlay_notices: bool,
     /// The live check also reads the Steam client's stats files (off by
     /// default: Steam's own overlay already announces them).
     pub live_steam: bool,
+    /// The live check also asks Epic Games for the account's unlocks every
+    /// [`crate::live::NETWORK_POLL`] (Epic keeps them only on its servers).
+    pub live_epic: bool,
     /// The achievements of each day on the Timeline.
     pub timeline: bool,
     /// Secret achievements keep their name and description hidden until
@@ -73,6 +78,7 @@ impl Default for Prefs {
             notify: false,
             overlay_notices: true,
             live_steam: false,
+            live_epic: true,
             timeline: true,
             hide_secrets: true,
             emulators: true,
@@ -104,6 +110,7 @@ mod tests {
         let p: Prefs = serde_json::from_str(r#"{"gameFiles":true}"#).unwrap();
         assert!(p.gog_comet);
         assert!(p.emulator_trophies, "on for files from before the option");
+        assert!(p.live_epic, "on for files from before the option");
         let n = NoticeFields::default();
         assert!(n.description && n.rarity && n.points && n.group && n.kind && n.hardcore);
         let p: Prefs = serde_json::from_str(r#"{"overlayNotices":true}"#).unwrap();

@@ -112,6 +112,10 @@ pub struct OverlayService {
     notice: Option<toast::NoticeWindow>,
     /// Achievement notices waiting for the screen.
     achievement_queue: toast::Queue,
+    /// Achievement notices the overlay could not show, told on the desktop together (`toast::fall_back`).
+    lost: Vec<toast::Notice>,
+    /// The number of the last notice window shown (its timer ends only that one).
+    notice_generation: u64,
     /// `false` once the compositor refused a layer-shell surface.
     layer_shell: bool,
     /// Debug: draw the panel in a normal window (`HERONITE_DEBUG_OVERLAY=window`).
@@ -155,6 +159,8 @@ pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
         panel_opened: None,
         notice: None,
         achievement_queue: toast::Queue::default(),
+        lost: Vec::new(),
+        notice_generation: 0,
         layer_shell: window::supported(),
         debug_window: false,
         debug_live_fps: None,
@@ -203,6 +209,15 @@ pub fn get(cx: &App) -> Option<Entity<OverlayService>> {
     cx.try_global::<OverlayGlobal>().map(|g| g.0.clone())
 }
 
+/// The notice window `id` could not show (`OverlayService::notice_window_failed`).
+// Only Windows' native notices fail after they open.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn notice_window_failed(id: WindowId, cx: &mut App) {
+    if let Some(service) = get(cx) {
+        service.update(cx, |s, cx| s.notice_window_failed(id, cx));
+    }
+}
+
 /// The app is quitting: the keyboard shortcut, for the caller to drop off the UI thread (that removes it from the desktop; a Hyprland bind would otherwise outlive the app).
 pub fn take_hotkey(cx: &mut App) -> Option<GlobalHotkey> {
     let service = get(cx)?;
@@ -220,9 +235,9 @@ impl OverlayService {
         }
         let enabled = prefs.enabled;
         self.prefs = prefs;
+        // Achievement notices go on: they do not need the overlay on.
         if !enabled {
             self.close_panel(cx);
-            self.achievement_queue.clear();
         }
         self.sync_watcher(cx);
         cx.notify();
@@ -671,10 +686,9 @@ impl OverlayService {
         self.show_notice(notice, !self.debug_window, cx);
     }
 
-    /// Shows a new achievement over the game, after the ones already waiting, with the lines of `fields` its source gives.
+    /// Shows a new achievement over the game, after the ones already waiting, with the lines of `fields` its source gives. It needs only a surface over the game, not the overlay turned on (its panel, shortcuts and controller grab).
     pub fn show_achievement(&mut self, unlock: Unlock, fields: NoticeFields, cx: &mut Context<Self>) -> bool {
-        // The debug window shows it whatever the saved options say.
-        if !(self.prefs.enabled || self.debug_window) || !self.can_notify() {
+        if !self.can_notify() {
             return false;
         }
         let layer = !self.debug_window;
