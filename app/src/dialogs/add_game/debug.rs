@@ -39,6 +39,15 @@ impl AddGameDialog {
                     self.platform = SideloadPlatform::Browser;
                     self.platform_manual = true;
                 }
+                "name-only" => {
+                    set(&self.title, "Hollow Knight Silksong", window, cx);
+                    self.name_only = true;
+                }
+                "status-open" => self.open_select = Some(Select::Status),
+                "favourite" => self.favourite = true,
+                // title=<text>: a title typed by hand.
+                t if t.starts_with("title=") => set(&self.title, &t[6..], window, cx),
+                "find" => self.find_art(window, cx),
                 "shared" => self.set_shared_prefix(true, window, cx),
                 "wine" => self.show_wine = true,
                 "wine-open" => {

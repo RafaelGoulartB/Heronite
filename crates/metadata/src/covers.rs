@@ -100,14 +100,20 @@ pub fn score_steam_name(query: &str, name: &str) -> i32 {
     if wanted == got {
         return 100;
     }
-    if got.starts_with(&wanted) || wanted.starts_with(&got) {
+    // Whole words only: "Grand Theft Auto VI" is not "Grand Theft Auto: Vice City".
+    if starts_with_words(&got, &wanted) || starts_with_words(&wanted, &got) {
         let diff = (got.chars().count() as i32 - wanted.chars().count() as i32).abs();
         return 60.max(90 - diff);
     }
-    if got.contains(&wanted) {
+    if format!(" {got} ").contains(&format!(" {wanted} ")) {
         return 45;
     }
     0
+}
+
+/// Whether `text` begins with the words of `prefix` (both normalized titles).
+fn starts_with_words(text: &str, prefix: &str) -> bool {
+    text.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
 }
 
 /// Words a store adds after a game's name for another edition of the same game.
@@ -944,6 +950,9 @@ mod tests {
         assert_eq!(score_steam_name("Portal Soundtrack", "Portal Soundtrack"), 100);
         assert_eq!(score_steam_name("Portal", "Portal 2"), 88);
         assert_eq!(score_steam_name("Portal", "The Portal Thing"), 45);
+        assert_eq!(score_steam_name("Grand Theft Auto VI", "Grand Theft Auto: Vice City - The Definitive Edition"), 0);
+        assert_eq!(score_steam_name("Port", "Portal 2"), 0);
+        assert_eq!(score_steam_name("Portal", "The Portals"), 0);
         assert_eq!(title_queries("A_B - C"), ["A B - C", "A B: C"]);
     }
 }

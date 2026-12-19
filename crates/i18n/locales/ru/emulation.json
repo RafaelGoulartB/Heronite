@@ -138,6 +138,7 @@
   "No ROM folders yet. Add one and its games are added to the Collection.": "Папок ROM пока нет. Добавьте папку, чтобы игры из неё попали в коллекцию.",
   "No Wine version found": "Версии Wine не найдены",
   "No art found for this title.": "Изображения для этой игры не найдены.",
+  "Art found, but the images you chose were kept.": "Изображения найдены, но выбранные вами оставлены.",
   "No background": "Без фона",
   "No cover": "Без обложки",
   "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "Эмуляторы ещё не настроены. Найдите установленные на этом ПК, выберите из каталога или добавьте вручную.",

@@ -138,6 +138,7 @@
   "No ROM folders yet. Add one and its games are added to the Collection.": "Aucun dossier de ROM pour le moment. Ajoutez-en un pour ajouter ses jeux à la Collection.",
   "No Wine version found": "Aucune version de Wine trouvée",
   "No art found for this title.": "Aucune illustration trouvée pour ce titre.",
+  "Art found, but the images you chose were kept.": "Images trouvées, mais celles que vous avez choisies ont été conservées.",
   "No background": "Aucun arrière-plan",
   "No cover": "Aucune jaquette",
   "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "Aucun émulateur configuré pour le moment. Détectez ceux installés sur ce PC, ou ajoutez-en un depuis le catalogue ou comme programme personnalisé.",

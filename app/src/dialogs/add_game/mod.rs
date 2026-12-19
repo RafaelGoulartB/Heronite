@@ -15,7 +15,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;
 use heronite_data::game_config::{self, Settings};
-use heronite_data::models::GameInfo;
+use heronite_data::models::{CompletionStatus, GameInfo};
 use heronite_data::sideload::{self, SideloadPlatform};
 use heronite_data::{sideload_uninstall, ui_state};
 use heronite_i18n::tr;
@@ -60,12 +60,16 @@ pub struct Prefill {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Select {
     Wine,
+    Status,
 }
 
 #[derive(Clone, Default, PartialEq)]
 struct FormState {
     texts: [String; 9],
     by_command: bool,
+    name_only: bool,
+    status_id: String,
+    favourite: bool,
     fullscreen: bool,
     shared_prefix: bool,
     sandbox: bool,
@@ -88,6 +92,13 @@ pub struct AddGameDialog {
     folder: Entity<InputState>,
     command: Entity<InputState>,
     by_command: bool,
+    /// Only the name: a game the user does not have yet, kept in the library
+    /// as not installed (installed later with "Install manually").
+    name_only: bool,
+    /// A new game added by its name: the status and favourite it starts with.
+    statuses: Vec<CompletionStatus>,
+    status_id: String,
+    favourite: bool,
     url: Entity<InputState>,
     user_agent: Entity<InputState>,
     prefix: Entity<InputState>,
@@ -114,6 +125,9 @@ pub struct AddGameDialog {
     script: Option<(Entity<ScriptInstallDialog>, [Subscription; 2])>,
     existing_run_as: Option<String>,
     finding: bool,
+    /// What the last art search put in the cover and background fields: a
+    /// new search may replace it, not an image the user chose.
+    found_art: [String; 2],
     auto_art_tried: Option<String>,
     saving: bool,
     installer_running: bool,
@@ -217,6 +231,8 @@ impl AddGameDialog {
         let hero_in = new_input(window, cx, &hero, "https://");
         let exe_in = new_input(window, cx, &exe, tr!("Select Executable"));
         let by_command = !command.is_empty();
+        // A game added by its name alone opens the same way to be edited.
+        let name_only = edited.as_ref().is_some_and(|g| !g.installed && exe.is_empty() && url.is_empty() && command.is_empty());
         let folder_in = new_input(window, cx, &folder, tr!("The folder the game is in"));
         let command_in = new_input(window, cx, &command, "./start.sh");
         let url_in = new_input(window, cx, &url, tr!("Paste the Game URL here"));
@@ -271,6 +287,8 @@ impl AddGameDialog {
         let images = cx.new(|cx| DialogImages::new(&ctx, cx));
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
 
+        let statuses = heronite_data::status::load_statuses(&ctx.data_paths).unwrap_or_else(|_| heronite_data::status::default_statuses());
+        let status_id = heronite_data::status::fallback_status_id("plan-to-play", &statuses);
         let store_note = matches!(mode, Mode::Add) && !ui_state::note_dismissed(&ctx.app, STORE_NOTE);
         let wine_global = {
             let w = wine_of(&global);
@@ -289,6 +307,10 @@ impl AddGameDialog {
             folder: folder_in,
             command: command_in,
             by_command,
+            name_only,
+            statuses,
+            status_id,
+            favourite: false,
             url: url_in,
             user_agent: ua_in,
             prefix: prefix_in,
@@ -313,6 +335,7 @@ impl AddGameDialog {
             script: None,
             existing_run_as,
             finding: false,
+            found_art: Default::default(),
             auto_art_tried: None,
             saving: false,
             installer_running: false,
@@ -342,6 +365,9 @@ impl AddGameDialog {
         FormState {
             texts,
             by_command: self.by_command,
+            name_only: self.name_only,
+            status_id: self.status_id.clone(),
+            favourite: self.favourite,
             fullscreen: self.fullscreen,
             shared_prefix: self.shared_prefix,
             sandbox: self.sandbox,
@@ -440,8 +466,19 @@ impl AddGameDialog {
         }
     }
 
+    /// Only the name can be added: a new game, or one added that way being edited.
+    fn offers_name_only(&self) -> bool {
+        match self.mode {
+            Mode::Add => true,
+            Mode::Edit(_) => self.initial.name_only,
+            Mode::Install(_) => false,
+        }
+    }
+
     fn start<'a>(&self, exe: &'a str, folder: &'a str, command: &'a str) -> Start<'a> {
-        if self.platform == SideloadPlatform::Linux && self.by_command {
+        if self.name_only {
+            Start::NameOnly
+        } else if self.platform == SideloadPlatform::Linux && self.by_command {
             Start::Command { folder, command }
         } else {
             Start::Executable(exe)

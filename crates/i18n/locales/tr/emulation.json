@@ -138,6 +138,7 @@
   "No ROM folders yet. Add one and its games are added to the Collection.": "Henüz ROM klasörü yok. Bir klasör eklediğinizde oyunları Koleksiyona alınır.",
   "No Wine version found": "Wine sürümü bulunamadı",
   "No art found for this title.": "Bu oyun için görsel bulunamadı.",
+  "Art found, but the images you chose were kept.": "Görseller bulundu, ancak seçtiğiniz görseller korundu.",
   "No background": "Arka plan yok",
   "No cover": "Kapak yok",
   "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "Henüz emülatör yapılandırılmadı. Bu bilgisayarda kurulu olanları algılayın ya da katalogdan veya özel bir program olarak emülatör ekleyin.",
