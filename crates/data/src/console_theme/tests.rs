@@ -83,6 +83,24 @@ fn prefs_and_store_on_disk() {
 }
 
 #[test]
+fn the_screen_saver_keeps_its_times_in_range() {
+    let p = ConsolePrefs::default();
+    assert_eq!((p.idle, p.idle_games), (Idle::Off, IdleGames::All));
+    assert_eq!((p.idle_after(), p.idle_slide()), (Duration::from_secs(5 * 60), Duration::from_secs(15)));
+    // Read from a file written before these options, and from one with times out of range.
+    let old: ConsolePrefs = lenient(json!({"idle": "attract"})).unwrap();
+    assert_eq!((old.idle, old.idle_after(), old.idle_games), (Idle::Attract, Duration::from_secs(5 * 60), IdleGames::All));
+    let wild: ConsolePrefs = lenient(json!({"idleMinutes": 0, "idleSlideSecs": 9000, "idleGames": "favourites"})).unwrap();
+    assert_eq!((wild.idle_after(), wild.idle_slide()), (Duration::from_secs(60), Duration::from_secs(120)));
+    assert_eq!(wild.idle_games, IdleGames::Favourites);
+    let out = serde_json::to_value(ConsolePrefs { idle_minutes: 10, idle_games: IdleGames::Installed, ..p }).unwrap();
+    assert_eq!(
+        (out["idleMinutes"].as_u64(), out["idleGames"].as_str(), out["idleSlideSecs"].as_u64()),
+        (Some(10), Some("installed"), Some(15))
+    );
+}
+
+#[test]
 fn an_id_cannot_leave_the_themes_folder() {
     let t = ConsoleTheme { id: "../../evil".into(), ..ConsoleTheme::default() }.normalized();
     assert_eq!(t.id, "evil");

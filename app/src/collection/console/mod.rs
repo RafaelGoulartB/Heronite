@@ -949,6 +949,8 @@ impl CollectionView {
             .relative()
             .size_full()
             .overflow_hidden()
+            // The mouse in use keeps the idle screen away.
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.console_pointer_moved(e.position, cx)))
             .bg(theme::console_bg())
             .font_family(body_font)
             .text_color(theme::text_primary())
