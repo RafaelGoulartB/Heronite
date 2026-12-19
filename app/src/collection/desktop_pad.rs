@@ -128,7 +128,9 @@ impl CollectionView {
     }
 
     fn desktop_pad_live(&self, window: &Window) -> bool {
-        self.desktop_pad.reader.is_some()
+        // Settings records the overlay's combination from the buttons.
+        !crate::overlay::recording()
+            && self.desktop_pad.reader.is_some()
             && look::controls().desktop
             && !crate::console::active()
             && window.is_window_active()
@@ -280,6 +282,9 @@ fn press(this: &WeakEntity<CollectionView>, shared: &Rc<Shared>, pad: Pad, cx: &
     match pad {
         // Held together they enter console mode: theirs then.
         Pad::LB | Pad::RB if cx.update(|_, cx| crate::console::summon::holds_bumpers(cx)).unwrap_or(false) => true,
+        // Part of the overlay's own combination: the overlay's.
+        Pad::LB if crate::overlay::pad_uses(heronite_data::overlay_prefs::PadKey::LB) => true,
+        Pad::RB if crate::overlay::pad_uses(heronite_data::overlay_prefs::PadKey::RB) => true,
         Pad::X | Pad::LB | Pad::RB => {
             shared.pointer.set(None);
             pointer::hide_cursor();

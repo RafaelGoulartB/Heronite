@@ -1,6 +1,8 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::overlay_prefs::{ChordButton, OverlayPrefs, Side, DEFAULT_KEYBOARD_ACCELERATOR, VOLUME_STEPS};
+use heronite_data::overlay_prefs::{
+    ChordButton, OverlayPrefs, PadCombo, PadKey, PadOpen, Side, DEFAULT_KEYBOARD_ACCELERATOR, VOLUME_STEPS,
+};
 use heronite_i18n::{tr, trn};
 use heronite_overlay::input::Controller;
 use heronite_platform::{supported, Feature};
@@ -19,7 +21,47 @@ pub struct State {
     hotkey: FocusHandle,
     hotkey_refused: Option<String>,
     button_open: bool,
+    pad_open_menu: bool,
+    record: Record,
 }
+
+/// Recording a custom combination from the controller (Windows only).
+#[derive(Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) enum Record {
+    #[default]
+    Idle,
+    Listening(Listening),
+    /// Why the last one was refused.
+    Failed(String),
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) struct Listening {
+    /// Reading the controllers: dropping it stops.
+    #[cfg(windows)]
+    _thread: crate::console::input::PadThread,
+    _task: Task<()>,
+    /// For the countdown until it gives up.
+    started: std::time::Instant,
+    held: PadCombo,
+    /// The most buttons held together so far.
+    most: PadCombo,
+    /// Buttons down that cannot be part of it (names).
+    others: Vec<&'static str>,
+    /// The first of them pressed.
+    refused: Option<&'static str>,
+}
+
+impl Drop for Listening {
+    /// Settings closed while recording: the desktop controller acts again.
+    fn drop(&mut self) {
+        crate::overlay::set_recording(false);
+    }
+}
+
+/// How long recording waits for a press.
+const RECORD_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl State {
     pub fn new(ctx: &PageCtx, cx: &mut Context<SettingsPage>) -> Self {
@@ -27,7 +69,15 @@ impl State {
         if let Some(service) = crate::overlay::get(cx) {
             cx.observe(&service, |_, _, cx| cx.notify()).detach();
         }
-        Self { prefs: OverlayPrefs::load(&ctx.app), controllers: None, hotkey: cx.focus_handle(), hotkey_refused: None, button_open: false }
+        Self {
+            prefs: OverlayPrefs::load(&ctx.app),
+            controllers: None,
+            hotkey: cx.focus_handle(),
+            hotkey_refused: None,
+            button_open: false,
+            pad_open_menu: false,
+            record: Record::Idle,
+        }
     }
 }
 
@@ -86,10 +136,9 @@ pub(super) fn set_controllers(d: &mut SettingsPage, list: Vec<Controller>) {
     d.overlay.controllers = Some(list);
 }
 
-/// The controllers found that drive the overlay (not the ones Windows lists
-/// for their battery only); `None` while they are looked for.
+/// The controllers found; `None` while they are looked for.
 fn overlay_controllers(d: &SettingsPage) -> Option<Vec<&Controller>> {
-    d.overlay.controllers.as_ref().map(|l| l.iter().filter(|c| c.drives_overlay()).collect())
+    d.overlay.controllers.as_ref().map(|l| l.iter().collect())
 }
 
 fn controllers_text(list: Option<&[&Controller]>) -> String {
@@ -134,9 +183,34 @@ pub(super) fn shot_title(p: &OverlayPrefs) -> String {
     labels::screenshot(&button_short(screenshot_button(p)))
 }
 
-/// On Windows Back + Start stand for Guide, so neither can go with it.
+/// The button is one of those that open the overlay (Windows), so it cannot
+/// be held with them for the screenshot.
 fn stands_for_guide(b: ChordButton) -> bool {
-    cfg!(windows) && matches!(b, ChordButton::Start | ChordButton::Select)
+    let key = match b {
+        ChordButton::RB => PadKey::RB,
+        ChordButton::LB => PadKey::LB,
+        ChordButton::Left => PadKey::Left,
+        ChordButton::Right => PadKey::Right,
+        ChordButton::Start => PadKey::Start,
+        ChordButton::Select => PadKey::Back,
+        _ => return false,
+    };
+    cfg!(windows)
+        && match crate::overlay::pad_open() {
+            PadOpen::BackStart => matches!(key, PadKey::Start | PadKey::Back),
+            PadOpen::Custom => crate::overlay::pad_combo().contains(key),
+            PadOpen::Guide | PadOpen::GuideTwice | PadOpen::Sticks => false,
+        }
+}
+
+/// The overlay's controller buttons this system offers: a choice on Windows.
+pub(super) fn pad_choices() -> &'static [PadOpen] {
+    PadOpen::offered()
+}
+
+/// Whether Settings offers a choice of the overlay's controller button.
+pub(super) fn pad_choosable() -> bool {
+    pad_choices().len() > 1
 }
 
 /// The buttons the screenshot can use here.
@@ -144,25 +218,264 @@ pub(super) fn screenshot_buttons() -> Vec<ChordButton> {
     ChordButton::ALL.into_iter().filter(|b| !stands_for_guide(*b)).collect()
 }
 
+/// The saved one, or the first free one while it opens the overlay (what the
+/// input thread uses too).
 pub(super) fn screenshot_button(p: &OverlayPrefs) -> ChordButton {
-    if screenshot_buttons().contains(&p.screenshot_button) {
+    let free = screenshot_buttons();
+    if free.contains(&p.screenshot_button) {
         p.screenshot_button
     } else {
-        ChordButton::RB
+        free.first().copied().unwrap_or(ChordButton::RB)
     }
 }
 
-/// A saved Back or Start (from Linux) is replaced on Windows.
-fn reserved_note() -> &'static str {
-    tr!("Back and Start are reserved. This saved choice uses RB on Windows; choose another button to change it.")
+/// While the saved screenshot button opens the overlay.
+fn reserved_note(p: &OverlayPrefs) -> String {
+    tr!(
+        "This button opens the overlay, so the screenshot uses {other} until you choose another.",
+        other = button_label(screenshot_button(p))
+    )
 }
 
-fn controller_limits() -> &'static str {
-    tr!("Windows cannot block the controller: the game also receives Back + Start. The open panel takes the focus, which keeps its buttons out of most games; games that read the controller in the background still receive them.")
+fn controller_limits() -> String {
+    tr!("Windows cannot block the controller: the game also receives {held}. The open panel takes the focus, which keeps its buttons out of most games; games that read the controller in the background still receive them.", held = labels::held_text())
 }
 
 fn controller_support() -> &'static str {
-    tr!("Only XInput controllers are supported. Back + Start replaces Guide; the real Guide button is not available through XInput and Game Bar or Steam may use it.")
+    tr!("Xbox controllers are read through XInput, others (PlayStation, Switch, D-input) through SDL. If a tool such as DS4Windows also presents a controller as an Xbox one, hide the original with HidHide, or each press counts twice.")
+}
+
+/// The choice of the overlay's controller button (Windows).
+fn pad_open_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
+    let current = d.overlay.prefs.pad();
+    let options: Vec<(SharedString, bool)> = pad_choices().iter().map(|b| (labels::pad_open_label(*b).into(), *b == current)).collect();
+    let select = select_field(
+        "overlay-pad-open",
+        None,
+        labels::pad_open_label(current),
+        false,
+        d.overlay.pad_open_menu,
+        options,
+        cx,
+        |d: &mut SettingsPage, _, cx| {
+            d.overlay.pad_open_menu = !d.overlay.pad_open_menu;
+            cx.notify();
+        },
+        |d: &mut SettingsPage, i, _, cx| {
+            d.overlay.pad_open_menu = false;
+            set_pad_open(d, pad_choices()[i], cx);
+        },
+    );
+    let desc = pad_open_status(d);
+    let Record::Listening(listening) = &d.overlay.record else {
+        return card([row(tr!("Controller button"), Some(desc.as_str()), div().w(px(260.)).child(select)).into_any_element()]);
+    };
+    // Recording: the choice gives way to what is being recorded.
+    let cancel = crate::ui::controls::button_sm("overlay-pad-record-cancel", crate::ui::controls::ButtonKind::Glass, tr!("Cancel"))
+        .on_click(cx.listener(|d, _, _, cx| stop_recording(d, Record::Idle, cx)));
+    card([row(tr!("Controller button"), Some(desc.as_str()), cancel).into_any_element(), recording_panel(listening).into_any_element()])
+}
+
+/// What is being recorded: the buttons held now as the controller names
+/// them, empty places before the first one, and what it takes.
+fn recording_panel(l: &Listening) -> Div {
+    let shown = if l.held.is_empty() { l.most } else { l.held };
+    let dot = div().size(px(10.)).rounded_full().bg(theme::danger());
+    let dot = if theme::animations() {
+        dot.with_animation(
+            "overlay-pad-record-dot",
+            Animation::new(std::time::Duration::from_millis(1100)).repeat().with_max_fps(30.),
+            |el, t| el.opacity(0.3 + 0.7 * (1. - (2. * t - 1.).abs())),
+        )
+        .into_any_element()
+    } else {
+        dot.into_any_element()
+    };
+    let left = RECORD_WAIT.saturating_sub(l.started.elapsed()).as_secs() + 1;
+    let countdown = (shown.is_empty() && l.refused.is_none()).then(|| trn!(left, "Stops in {n} second", "Stops in {n} seconds"));
+    let place = || div().h(px(22.)).w(px(34.)).rounded_full().border_1().border_dashed().border_color(theme::ink_a(0.3));
+    let plus = || div().text_size(px(13.)).text_color(theme::text_muted()).child("+");
+    let mut keys = div().flex().items_center().gap(px(8.)).min_h(px(30.));
+    if shown.is_empty() {
+        keys = keys.child(place()).child(plus()).child(place());
+    } else {
+        for (i, key) in shown.keys().enumerate() {
+            if i > 0 {
+                keys = keys.child(plus());
+            }
+            keys = keys.child(super::controls::glyph(key.as_str()));
+        }
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .mb(px(12.))
+        .p(px(14.))
+        .rounded(px(12.))
+        .border_1()
+        .border_color(theme::accent())
+        .bg(theme::accent_tint())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(dot)
+                .child(div().text_size(px(13.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(tr!("Recording")))
+                .child(div().flex_1())
+                .children(countdown.map(|c| div().text_size(px(12.)).text_color(theme::text_muted()).child(c))),
+        )
+        .child(keys)
+        .child(
+            div()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(theme::text_muted())
+                .child(tr!("Hold two or three of LB, RB, LT, RT, Back, Start, L3, R3, Guide, ← and →, then let go to save.")),
+        )
+}
+
+/// Under the choice: the recording's state, else what the button is.
+pub(super) fn pad_open_status(d: &SettingsPage) -> String {
+    match &d.overlay.record {
+        Record::Listening(_) => tr!("Press the buttons together on the controller, then let go.").into(),
+        Record::Failed(why) => why.clone(),
+        Record::Idle => labels::pad_open_desc().into(),
+    }
+}
+
+/// The recording's state while it is not idle, for Settings → Controller.
+pub(super) fn recording_note(d: &SettingsPage) -> Option<String> {
+    (!matches!(d.overlay.record, Record::Idle)).then(|| pad_open_status(d))
+}
+
+/// Changes the overlay's controller button. Custom without a combination, or
+/// chosen again, records one from the controller.
+pub(super) fn set_pad_open(d: &mut SettingsPage, pad: PadOpen, cx: &mut Context<SettingsPage>) {
+    if pad == PadOpen::Custom && (!d.overlay.prefs.pad_combo.is_valid() || d.overlay.prefs.pad() == PadOpen::Custom) {
+        return start_recording(d, cx);
+    }
+    if !matches!(d.overlay.record, Record::Idle) {
+        stop_recording(d, Record::Idle, cx);
+    }
+    update(d, cx, |p| p.pad_open = pad);
+}
+
+#[cfg(windows)]
+fn start_recording(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
+    use futures::StreamExt;
+    let Some((thread, mut rx)) = crate::console::input::start_raw() else {
+        d.overlay.record = Record::Failed(tr!("No controller found").into());
+        return cx.notify();
+    };
+    let task = cx.spawn(async move |this, cx| loop {
+        // Ticks redraw the countdown; a press ends the wait.
+        let tick = cx.background_executor().timer(std::time::Duration::from_millis(250));
+        let alive = match futures::future::select(rx.next(), tick).await {
+            futures::future::Either::Left((None, _)) => break,
+            futures::future::Either::Left((Some(ev), _)) => this.update(cx, |d, cx| recorded(d, ev, cx)).is_ok(),
+            futures::future::Either::Right(_) => this
+                .update(cx, |d, cx| {
+                    let Record::Listening(l) = &d.overlay.record else { return };
+                    if l.most.is_empty() && l.refused.is_none() && l.started.elapsed() >= RECORD_WAIT {
+                        stop_recording(d, Record::Failed(tr!("Nothing was pressed: choose Custom again to record.").into()), cx);
+                    } else {
+                        cx.notify();
+                    }
+                })
+                .is_ok(),
+        };
+        if !alive {
+            break;
+        }
+    });
+    let listening = Listening {
+        _thread: thread,
+        _task: task,
+        started: std::time::Instant::now(),
+        held: PadCombo::EMPTY,
+        most: PadCombo::EMPTY,
+        others: Vec::new(),
+        refused: None,
+    };
+    stop_recording(d, Record::Listening(listening), cx);
+}
+
+/// Only Windows offers a choice.
+#[cfg(not(windows))]
+fn start_recording(_d: &mut SettingsPage, _cx: &mut Context<SettingsPage>) {}
+
+fn stop_recording(d: &mut SettingsPage, next: Record, cx: &mut Context<SettingsPage>) {
+    // The one replaced lets go of the flag as it drops: set after.
+    d.overlay.record = next;
+    crate::overlay::set_recording(matches!(d.overlay.record, Record::Listening(_)));
+    cx.notify();
+}
+
+/// A controller event while recording.
+#[cfg(windows)]
+fn recorded(d: &mut SettingsPage, ev: heronite_platform::controllers::Event, cx: &mut Context<SettingsPage>) {
+    use heronite_platform::controllers::{Axis, Event};
+    let Record::Listening(l) = &mut d.overlay.record else { return };
+    let (key, down) = match ev {
+        Event::Button { button, down, .. } => (record_key(button), down),
+        Event::Axis { axis: Axis::LeftTrigger, value, .. } if !(0.3..=0.6).contains(&value) => (Ok(PadKey::LT), value > 0.6),
+        Event::Axis { axis: Axis::RightTrigger, value, .. } if !(0.3..=0.6).contains(&value) => (Ok(PadKey::RT), value > 0.6),
+        _ => return,
+    };
+    match (key, down) {
+        (Ok(k), true) => l.held = l.held.with(k),
+        (Ok(k), false) => l.held = l.held.without(k),
+        (Err(name), true) => {
+            l.refused.get_or_insert(name);
+            l.others.push(name);
+        }
+        (Err(name), false) => l.others.retain(|n| *n != name),
+    }
+    if l.held.len() > l.most.len() {
+        l.most = l.held;
+    }
+    // Done once everything is let go.
+    if !l.held.is_empty() || !l.others.is_empty() || (l.most.is_empty() && l.refused.is_none()) {
+        return cx.notify();
+    }
+    let (most, refused) = (l.most, l.refused);
+    if let Some(name) = refused {
+        let why = tr!("{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.", key = name);
+        return stop_recording(d, Record::Failed(why), cx);
+    }
+    if !most.is_valid() {
+        return stop_recording(d, Record::Failed(tr!("Press two or three buttons together.").into()), cx);
+    }
+    stop_recording(d, Record::Idle, cx);
+    update(d, cx, |p| {
+        p.pad_open = PadOpen::Custom;
+        p.pad_combo = most;
+    });
+}
+
+/// The button of a combination, or the name of one that cannot be part of it.
+#[cfg(windows)]
+fn record_key(button: heronite_platform::controllers::Button) -> Result<PadKey, &'static str> {
+    use heronite_platform::controllers::Button as B;
+    Ok(match button {
+        B::LeftShoulder => PadKey::LB,
+        B::RightShoulder => PadKey::RB,
+        B::Back => PadKey::Back,
+        B::Start => PadKey::Start,
+        B::LeftStick => PadKey::L3,
+        B::RightStick => PadKey::R3,
+        B::Guide => PadKey::Guide,
+        B::DPadLeft => PadKey::Left,
+        B::DPadRight => PadKey::Right,
+        B::South => return Err("A"),
+        B::East => return Err("B"),
+        B::West => return Err("X"),
+        B::North => return Err("Y"),
+        B::DPadUp => return Err("↑"),
+        B::DPadDown => return Err("↓"),
+    })
 }
 
 /// The Guide screenshot toggle and its button, here and in Settings →
@@ -199,35 +512,36 @@ pub(super) fn pad_shot_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) ->
         .into_any_element(),
         vec![row(
             labels::button_held(),
-            Some(if screenshot_button(p) != p.screenshot_button { reserved_note() } else { labels::screenshot_button_desc() }),
+            Some(if screenshot_button(p) != p.screenshot_button { reserved_note(p) } else { labels::screenshot_button_desc() }.as_str()),
             div().w(px(220.)).child(select),
         )
         .into_any_element()],
     )])
 }
 
-fn moment_desc(p: &OverlayPrefs) -> &'static str {
+fn moment_desc(p: &OverlayPrefs) -> String {
     if p.screenshot_shortcut && p.screenshot_button == ChordButton::Y {
         labels::moment_taken_by_screenshot()
     } else {
         tr!("Adds the time and a screenshot to the game's journal, to write about later in the overlay's Notes tab or the game's Journal.")
+            .into()
     }
 }
 
-fn replay_desc(p: &OverlayPrefs) -> &'static str {
+fn replay_desc(p: &OverlayPrefs) -> String {
     if p.screenshot_shortcut && p.screenshot_button == ChordButton::X {
-        tr!("Off while Guide + X takes the screenshot: pick another button for it.")
+        tr!("Off while Guide + X takes the screenshot: pick another button for it.").into()
     } else if !p.enabled {
-        tr!("Needs the overlay: turn it on in Settings → Overlay.")
+        tr!("Needs the overlay: turn it on in Settings → Overlay.").into()
     } else {
-        tr!("Saves the replay (Settings → Replay) and marks it as a moment in the game's journal.")
+        tr!("Saves the replay (Settings → Replay) and marks it as a moment in the game's journal.").into()
     }
 }
 
 /// The Guide + X toggle, here and in Settings → Replay.
 pub(super) fn replay_shortcut_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let p = &d.overlay.prefs;
-    toggle_row("overlay-replay", tr!("Guide + X: save the replay"), Some(replay_desc(p)), p.replay_shortcut)
+    toggle_row("overlay-replay", labels::replay(), Some(replay_desc(p).as_str()), p.replay_shortcut)
         .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.replay_shortcut = !p.replay_shortcut)))
         .into_any_element()
 }
@@ -243,7 +557,7 @@ pub(super) fn console_replay_rows(d: &SettingsPage) -> Vec<crate::console::list:
         return Vec::new();
     }
     let p = &d.overlay.prefs;
-    vec![crate::console::list::Row::toggle("pad-replay", tr!("Guide + X: save the replay"), p.replay_shortcut).desc(replay_desc(p))]
+    vec![crate::console::list::Row::toggle("pad-replay", labels::replay(), p.replay_shortcut).desc(replay_desc(p))]
 }
 
 /// Applies a change of [`console_replay_rows`]; `false` when it is not one.
@@ -302,14 +616,21 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let found = controllers.as_ref().is_none_or(|l| !l.is_empty());
 
     let main = card([with_sub_rows(
-        toggle_row("overlay-enabled", tr!("Turn on the overlay"), Some(labels::turn_on_desc()), p.enabled)
+        toggle_row("overlay-enabled", tr!("Turn on the overlay"), Some(labels::turn_on_desc().as_str()), p.enabled)
             .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.enabled = !p.enabled)))
             .into_any_element(),
-        vec![toggle_row("overlay-without-game", tr!("Open it without a game too"), Some(labels::without_game_desc()), p.without_game)
-            .when(!p.enabled, |r| r.opacity(0.5))
-            .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.without_game = !p.without_game)))
-            .into_any_element()],
+        vec![toggle_row(
+            "overlay-without-game",
+            tr!("Open it without a game too"),
+            Some(labels::without_game_desc().as_str()),
+            p.without_game,
+        )
+        .when(!p.enabled, |r| r.opacity(0.5))
+        .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.without_game = !p.without_game)))
+        .into_any_element()],
     )]);
+
+    let pad_open = pad_choosable().then(|| pad_open_card(d, cx));
 
     let focused = d.overlay.hotkey.is_focused(window);
     let hotkey = hotkey_box(
@@ -380,7 +701,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         row(tr!("Volume step"), Some(tr!("Also used by the volume rows of the overlay.")), step_tabs).into_any_element(),
     ]);
 
-    let moment = card([toggle_row("overlay-moment", labels::moment(), Some(moment_desc(&p)), p.moment_shortcut)
+    let moment = card([toggle_row("overlay-moment", labels::moment(), Some(moment_desc(&p).as_str()), p.moment_shortcut)
         .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.moment_shortcut = !p.moment_shortcut)))
         .into_any_element()]);
 
@@ -413,6 +734,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .flex_col()
         .child(caption(tr!("Overlay")))
         .child(main)
+        .when_some(pad_open, |col, card| col.child(caption(tr!("Controller"))).child(dim(p.enabled, card)))
         .child(caption(tr!("Keyboard")))
         .child(dim(p.enabled, keyboard))
         .child(caption(tr!("Shortcuts without opening it")))
@@ -456,14 +778,14 @@ pub(super) fn console_pad_shot_rows(d: &SettingsPage) -> Vec<crate::console::lis
     let p = &d.overlay.prefs;
     let index = screenshot_buttons().iter().position(|b| *b == screenshot_button(p)).unwrap_or(0);
     vec![
-        Row::toggle("pad-shot", shot_title(p), p.screenshot_shortcut).desc(if cfg!(windows) { controller_limits() } else { "" }),
+        Row::toggle("pad-shot", shot_title(p), p.screenshot_shortcut).desc(if cfg!(windows) { controller_limits() } else { String::new() }),
         Row::choice(
             "pad-shot-button",
             labels::button_held(),
             screenshot_buttons().iter().map(|b| button_label(*b).into()).collect(),
             index,
         )
-        .desc(if screenshot_button(p) != p.screenshot_button { reserved_note() } else { "" }),
+        .desc(if screenshot_button(p) != p.screenshot_button { reserved_note(p) } else { String::new() }),
     ]
 }
 
@@ -506,6 +828,21 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
         Row::toggle("without-game", tr!("Open it without a game too"), p.without_game)
             .desc(labels::without_game_short())
             .child_of("enabled"),
+    ];
+    if pad_choosable() {
+        let current = p.pad();
+        rows.extend([
+            Row::header(tr!("Controller")),
+            Row::choice(
+                "pad-open",
+                tr!("Controller button"),
+                pad_choices().iter().map(|b| labels::pad_open_label(*b).into()).collect(),
+                pad_choices().iter().position(|b| *b == current).unwrap_or(0),
+            )
+            .desc(pad_open_status(d)),
+        ]);
+    }
+    rows.extend([
         Row::header(tr!("Keyboard")),
         Row::toggle("keyboard", tr!("Open it with a keyboard shortcut"), p.keyboard_shortcut)
             .desc(tr!("The keyboard drives it while open: arrows, Enter, Esc, Q / E")),
@@ -513,7 +850,7 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
             .desc(hotkey_status(d, cx).map(|(text, _)| text).unwrap_or_default())
             .child_of("keyboard"),
         Row::header(tr!("Shortcuts without opening it")),
-    ];
+    ]);
     rows.extend(console_pad_shot_rows(d));
     rows.extend([
         Row::toggle("volume", labels::volume(), p.volume_shortcut),
@@ -561,6 +898,11 @@ pub(super) fn console_apply(d: &mut SettingsPage, outcome: crate::console::list:
                 }
             }
             "step" => update(d, cx, |p| p.volume_step = VOLUME_STEPS.get(index).copied().unwrap_or(5)),
+            "pad-open" => {
+                if let Some(pad) = pad_choices().get(index) {
+                    set_pad_open(d, *pad, cx);
+                }
+            }
             "side" => update(d, cx, |p| p.side = if index == 1 { Side::Right } else { Side::Left }),
             _ => {}
         },

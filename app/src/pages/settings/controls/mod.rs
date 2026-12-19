@@ -6,6 +6,7 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{ConfirmButton, ConsoleButton, ControllerPrefs, Glyphs};
+use heronite_data::overlay_prefs::{PadKey, PadOpen};
 use heronite_i18n::{tr, tr as translate, trn};
 use heronite_platform::{supported, Feature};
 
@@ -66,6 +67,7 @@ fn debug_start() -> (Option<Show>, Option<table::Edit>) {
         "volume" => Some(Edit::Fixed(Fixed::Volume)),
         "anywhere" => Some(Edit::Fixed(Fixed::Anywhere)),
         "console-button" => Some(Edit::ConsoleButton),
+        "pad-open" => Some(Edit::PadOpen),
         "key-overlay" => Some(Edit::Key(Key::Overlay)),
         "key-shot" => Some(Edit::Key(Key::Shot)),
         "key-replay" => Some(Edit::Key(Key::Replay)),
@@ -86,7 +88,36 @@ enum Show {
     Console,
 }
 
-const GUIDE: &[&str] = if cfg!(windows) { &["Back", "Start"] } else { &["Guide"] };
+/// Where the overlay's controller button is on the pictured pad, and its
+/// other half.
+fn open_parts() -> (pad::Part, Option<pad::Part>) {
+    match crate::overlay::pad_open() {
+        PadOpen::Sticks => (pad::Part::LStick, Some(pad::Part::RStick)),
+        PadOpen::BackStart => (pad::Part::View, Some(pad::Part::Menu)),
+        PadOpen::Guide | PadOpen::GuideTwice => (pad::Part::Guide, None),
+        PadOpen::Custom => {
+            let mut parts = crate::overlay::pad_combo().keys().map(key_part);
+            let first = parts.next().unwrap_or(pad::Part::Guide);
+            (first, parts.find(|p| *p != first))
+        }
+    }
+}
+
+/// Where a button of a custom combination is on the pictured pad.
+fn key_part(key: PadKey) -> pad::Part {
+    match key {
+        PadKey::LB => pad::Part::LB,
+        PadKey::RB => pad::Part::RB,
+        PadKey::LT => pad::Part::LT,
+        PadKey::RT => pad::Part::RT,
+        PadKey::Back => pad::Part::View,
+        PadKey::Start => pad::Part::Menu,
+        PadKey::L3 => pad::Part::LStick,
+        PadKey::R3 => pad::Part::RStick,
+        PadKey::Guide => pad::Part::Guide,
+        PadKey::Left | PadKey::Right => pad::Part::DPad,
+    }
+}
 
 /// The page is hidden (Settings left for another page): it stops looking
 /// for controllers (`shown` starts again when it comes back).
@@ -147,11 +178,10 @@ fn change_console_theme(
     cx.notify();
 }
 
-/// The overlay's button (Guide, Back + Start on Windows) is also the one
-/// held to enter console mode.
+/// The overlay's controller button is also the one held to enter console
+/// mode.
 fn shares_guide(d: &SettingsPage) -> bool {
-    let overlay_button = if cfg!(windows) { ConsoleButton::BackStart } else { ConsoleButton::Guide };
-    supported(Feature::Overlay) && console_button(d) == overlay_button
+    supported(Feature::Overlay) && crate::overlay::pad_as_console_button() == Some(console_button(d))
 }
 
 pub(super) fn tap_and_hold(d: &SettingsPage) -> bool {
@@ -250,7 +280,7 @@ pub(super) fn face(style: Glyphs, f: Face, size: f32, lit: bool) -> Div {
     }
 }
 
-fn glyph(name: &str) -> Div {
+pub(super) fn glyph(name: &str) -> Div {
     let style = look::pad_glyphs();
     if let Some(f) = face_of(name) {
         return face(style, f, 22., true);
@@ -364,7 +394,7 @@ fn device_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
             let hint = if !rest.is_empty() {
                 Some(trn!(rest.len(), "And {n} more: Overlay lists them.", "And {n} more: Overlay lists them."))
             } else if cfg!(windows) && matches!(one.id, heronite_overlay::input::ControllerId::XInput(_)) {
-                Some(tr!("XInput controller. Back + Start replaces Guide.").to_string())
+                Some(tr!("XInput controller. {open} opens the overlay.", open = crate::overlay::labels::open_text()))
             } else {
                 Some(tr!("{family} layout", family = family_name(look::glyphs_for_controller(&one.name))))
             };
@@ -544,7 +574,7 @@ fn show_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     });
     let hint = match d.controls.show {
         Show::InGame if cfg!(windows) => {
-            tr!("Hold Back + Start and press a button for a shortcut. Click a shortcut to change it.").to_string()
+            tr!("Hold {held} and press a button for a shortcut. Click a shortcut to change it.", held = crate::overlay::labels::held_text())
         }
         Show::InGame => tr!(
             "Hold {guide} and press a button for a shortcut. Click a shortcut to change it.",

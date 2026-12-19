@@ -591,8 +591,16 @@ mod tests {
         assert!(!is_mac("usb-0000:00:14.0-1/input0"));
     }
 
-    const TEST_OPTS: Options =
-        Options { screenshot: true, screenshot_button: Button::RB, volume: true, moment: true, replay: true, console_hold: true };
+    const TEST_OPTS: Options = Options {
+        open: super::super::PadOpen::Guide,
+        combo: super::super::PadCombo::EMPTY,
+        screenshot: true,
+        screenshot_button: Button::RB,
+        volume: true,
+        moment: true,
+        replay: true,
+        console_hold: true,
+    };
 
     /// A virtual controller with a Guide, A and RB, once this user may read it.
     fn virtual_pad() -> (evdev::uinput::VirtualDevice, PathBuf) {

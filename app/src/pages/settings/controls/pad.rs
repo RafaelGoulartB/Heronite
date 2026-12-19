@@ -1,7 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{AButton, ConsoleButton};
-use heronite_data::overlay_prefs::ChordButton;
+use heronite_data::overlay_prefs::{ChordButton, PadOpen};
 use heronite_i18n::tr;
 use heronite_platform::{supported, Feature};
 
@@ -10,6 +10,7 @@ mod model;
 use model::Model;
 
 use super::{console_button, glyph, shares_guide, toggle_selected, Show};
+use crate::overlay::labels;
 use crate::pages::settings::{overlay, SettingsPage};
 use crate::theme;
 
@@ -97,6 +98,21 @@ impl Callout {
     }
 }
 
+/// The overlay's controller button, written `cap`, doing `title`.
+fn overlay_button(cap: String, title: &'static str) -> Callout {
+    let (part, also) = super::open_parts();
+    let mut c = callout(part, cap, title);
+    c.also = also;
+    c
+}
+
+/// The overlay's controller button, tapped to open it.
+fn opens_overlay() -> Callout {
+    let title =
+        if crate::overlay::pad_open() == PadOpen::GuideTwice { tr!("Tap twice: open the overlay") } else { tr!("Tap: open the overlay") };
+    overlay_button(labels::open_text(), title)
+}
+
 /// During a game: Guide opens the overlay; held with a button, a shortcut.
 fn in_game(d: &SettingsPage) -> Vec<Callout> {
     let mut v = Vec::new();
@@ -105,13 +121,7 @@ fn in_game(d: &SettingsPage) -> Vec<Callout> {
     }
     let p = &d.overlay.prefs;
     let off = !p.enabled;
-    if cfg!(windows) {
-        let mut c = callout(Part::View, "Back + Start", tr!("Tap: open the overlay")).off(off);
-        c.also = Some(Part::Menu);
-        v.push(c);
-    } else {
-        v.push(callout(Part::Guide, "Guide", tr!("Tap: open the overlay")).off(off));
-    }
+    v.push(opens_overlay().off(off));
     let shot = overlay::screenshot_button(p);
     v.push(callout(Part::of_chord(shot), overlay::button_short(shot), tr!("Take a screenshot")).off(off || !p.screenshot_shortcut));
     let taken = |b: ChordButton| p.screenshot_shortcut && shot == b;
@@ -149,14 +159,7 @@ fn outside(d: &SettingsPage) -> Vec<Callout> {
     if supported(Feature::Overlay) && !shares_guide(d) {
         let p = &d.overlay.prefs;
         let on = p.enabled && p.without_game;
-        let mut c = if cfg!(windows) {
-            let mut c = callout(Part::View, "Back + Start", tr!("Tap: open the overlay"));
-            c.also = Some(Part::Menu);
-            c
-        } else {
-            callout(Part::Guide, "Guide", tr!("Tap: open the overlay"))
-        };
-        c = c.off(!on);
+        let c = opens_overlay().off(!on);
         if !v.iter().any(|o| o.part == c.part) {
             v.push(c);
         }
@@ -169,13 +172,7 @@ fn overlay_open() -> Vec<Callout> {
     if !supported(Feature::Overlay) {
         return Vec::new();
     }
-    let close = if cfg!(windows) {
-        let mut c = callout(Part::View, "Back + Start", tr!("Close the overlay"));
-        c.also = Some(Part::Menu);
-        c
-    } else {
-        callout(Part::Guide, "Guide", tr!("Close the overlay"))
-    };
+    let close = overlay_button(labels::held_text(), tr!("Close the overlay"));
     let (confirm, back) = super::table::confirm_parts();
     vec![
         close,

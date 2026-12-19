@@ -156,9 +156,13 @@ fn label(combo: &[PadButton]) -> String {
         .join(" + ")
 }
 
-/// The overlay reads these while it listens (Guide; Back + Start stands for it on Windows).
+/// The overlay reads these while it listens: Guide, or on Windows its
+/// controller button when console mode's hold has the same buttons.
 fn overlay_owns(combo: &[PadButton]) -> bool {
-    combo.contains(&PadButton::Guide) || (cfg!(windows) && combo == hold::combo(ConsoleButton::BackStart))
+    if !cfg!(windows) {
+        return combo.contains(&PadButton::Guide);
+    }
+    crate::overlay::pad_as_console_button().is_some_and(|b| combo == hold::combo(b))
 }
 
 impl ConsoleSummon {

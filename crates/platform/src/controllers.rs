@@ -12,12 +12,13 @@ use sdl3_sys::events::{
     SDL_EVENT_GAMEPAD_BUTTON_UP, SDL_EVENT_GAMEPAD_REMOVED,
 };
 use sdl3_sys::gamepad::{
-    SDL_CloseGamepad, SDL_Gamepad, SDL_GamepadAxis, SDL_GamepadButton, SDL_GetGamepadName, SDL_GetGamepadProduct, SDL_GetGamepadVendor,
-    SDL_GetGamepads, SDL_OpenGamepad, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+    SDL_CloseGamepad, SDL_Gamepad, SDL_GamepadAxis, SDL_GamepadButton, SDL_GetGamepadName, SDL_GetGamepadProduct, SDL_GetGamepadType,
+    SDL_GetGamepadVendor, SDL_GetGamepads, SDL_OpenGamepad, SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
     SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_GAMEPAD_BUTTON_BACK,
     SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_UP,
-    SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_NORTH,
-    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_WEST,
+    SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_STICK,
+    SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_SOUTH,
+    SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_TYPE_XBOX360, SDL_GAMEPAD_TYPE_XBOXONE,
 };
 use sdl3_sys::hints::{
     SDL_SetHint, SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, SDL_HINT_JOYSTICK_ENHANCED_REPORTS, SDL_HINT_JOYSTICK_HIDAPI_STEAM,
@@ -44,6 +45,10 @@ pub enum Button {
     DPadDown,
     DPadLeft,
     DPadRight,
+    /// The left stick pressed in (L3).
+    LeftStick,
+    /// The right stick pressed in (R3).
+    RightStick,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,19 +61,31 @@ pub enum Axis {
     RightTrigger,
 }
 
-/// What [`Controllers::poll`] reports.
+/// An open controller, as [`Event::Added`] and [`Controllers::pads`] tell it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PadInfo {
+    /// SDL's id: unique while the process runs, the `pad` of the other events.
+    pub pad: u32,
+    pub name: String,
+    pub vendor: u16,
+    pub product: u16,
+    /// An Xbox controller, which XInput reads too.
+    pub xbox: bool,
+}
+
+/// What [`Controllers::poll`] reports; `pad` is [`PadInfo::pad`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    Added { name: String },
-    Removed { remaining: Option<String> },
-    Button(Button, bool),
-    Axis(Axis, f32),
+    Added(PadInfo),
+    Removed { pad: u32, remaining: Option<String> },
+    Button { pad: u32, button: Button, down: bool },
+    Axis { pad: u32, axis: Axis, value: f32 },
 }
 
 struct Pad {
     id: SDL_JoystickID,
     handle: NonNull<SDL_Gamepad>,
-    name: String,
+    info: PadInfo,
 }
 
 static OPEN: AtomicBool = AtomicBool::new(false);
@@ -124,8 +141,13 @@ impl Controllers {
     }
 
     /// The names of the open controllers, in the order they were opened.
+    /// The open controllers.
+    pub fn pads(&self) -> impl Iterator<Item = &PadInfo> {
+        self.pads.iter().map(|p| &p.info)
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.pads.iter().map(|p| p.name.as_str())
+        self.pads.iter().map(|p| p.info.name.as_str())
     }
 
     /// Whether a controller is open (their state has to be read often).
@@ -147,25 +169,25 @@ impl Controllers {
             if kind == SDL_EVENT_GAMEPAD_ADDED {
                 // SAFETY: the type says which member is valid.
                 let id = unsafe { ev.gdevice.which };
-                if let Some(name) = self.add(id) {
-                    return Some(Event::Added { name });
+                if let Some(info) = self.add(id) {
+                    return Some(Event::Added(info));
                 }
             } else if kind == SDL_EVENT_GAMEPAD_REMOVED {
                 // SAFETY: as above.
                 let id = unsafe { ev.gdevice.which };
                 if let Some(ix) = self.pads.iter().position(|p| p.id == id) {
                     let pad = self.pads.remove(ix);
-                    log::info!("controller disconnected: {}", pad.name);
+                    log::info!("controller disconnected: {}", pad.info.name);
                     // SAFETY: the handle came from SDL_OpenGamepad and is closed once.
                     unsafe { SDL_CloseGamepad(pad.handle.as_ptr()) };
-                    return Some(Event::Removed { remaining: self.pads.first().map(|p| p.name.clone()) });
+                    return Some(Event::Removed { pad: id.0, remaining: self.pads.first().map(|p| p.info.name.clone()) });
                 }
             } else if kind == SDL_EVENT_GAMEPAD_BUTTON_DOWN || kind == SDL_EVENT_GAMEPAD_BUTTON_UP {
                 // SAFETY: as above.
                 let b = unsafe { ev.gbutton };
                 if self.is_open(b.which) {
                     if let Some(button) = button(SDL_GamepadButton(b.button.into())) {
-                        return Some(Event::Button(button, b.down));
+                        return Some(Event::Button { pad: b.which.0, button, down: b.down });
                     }
                 }
             } else if kind == SDL_EVENT_GAMEPAD_AXIS_MOTION {
@@ -173,7 +195,7 @@ impl Controllers {
                 let a = unsafe { ev.gaxis };
                 if self.is_open(a.which) {
                     if let Some(axis) = axis(SDL_GamepadAxis(a.axis.into())) {
-                        return Some(Event::Axis(axis, axis_value(axis, a.value)));
+                        return Some(Event::Axis { pad: a.which.0, axis, value: axis_value(axis, a.value) });
                     }
                 }
             }
@@ -184,7 +206,7 @@ impl Controllers {
         self.pads.iter().any(|p| p.id == id)
     }
 
-    fn add(&mut self, id: SDL_JoystickID) -> Option<String> {
+    fn add(&mut self, id: SDL_JoystickID) -> Option<PadInfo> {
         if self.is_open(id) {
             return None;
         }
@@ -197,9 +219,13 @@ impl Controllers {
         let name = unsafe { c_string(SDL_GetGamepadName(handle.as_ptr())) }.unwrap_or_else(|| "Controller".to_string());
         // SAFETY: the handle is open.
         let (vendor, product) = unsafe { (SDL_GetGamepadVendor(handle.as_ptr()), SDL_GetGamepadProduct(handle.as_ptr())) };
-        log::info!("controller connected: {name} ({vendor:04x}:{product:04x})");
-        self.pads.push(Pad { id, handle, name: name.clone() });
-        Some(name)
+        // SAFETY: the handle is open.
+        let kind = unsafe { SDL_GetGamepadType(handle.as_ptr()) };
+        let xbox = kind == SDL_GAMEPAD_TYPE_XBOX360 || kind == SDL_GAMEPAD_TYPE_XBOXONE;
+        log::info!("controller connected: {name} ({vendor:04x}:{product:04x}{})", if xbox { ", Xbox" } else { "" });
+        let info = PadInfo { pad: id.0, name, vendor, product, xbox };
+        self.pads.push(Pad { id, handle, info: info.clone() });
+        Some(info)
     }
 }
 
@@ -230,6 +256,8 @@ fn button(b: SDL_GamepadButton) -> Option<Button> {
         SDL_GAMEPAD_BUTTON_DPAD_DOWN => Button::DPadDown,
         SDL_GAMEPAD_BUTTON_DPAD_LEFT => Button::DPadLeft,
         SDL_GAMEPAD_BUTTON_DPAD_RIGHT => Button::DPadRight,
+        SDL_GAMEPAD_BUTTON_LEFT_STICK => Button::LeftStick,
+        SDL_GAMEPAD_BUTTON_RIGHT_STICK => Button::RightStick,
         _ => return None,
     })
 }
@@ -282,6 +310,8 @@ mod tests {
         assert_eq!(button(SDL_GAMEPAD_BUTTON_EAST), Some(Button::East));
         assert_eq!(button(SDL_GAMEPAD_BUTTON_GUIDE), Some(Button::Guide));
         assert_eq!(button(SDL_GAMEPAD_BUTTON_DPAD_LEFT), Some(Button::DPadLeft));
+        assert_eq!(button(SDL_GAMEPAD_BUTTON_LEFT_STICK), Some(Button::LeftStick));
+        assert_eq!(button(SDL_GAMEPAD_BUTTON_RIGHT_STICK), Some(Button::RightStick));
         assert_eq!(button(SDL_GamepadButton(-1)), None);
         assert_eq!(axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), Some(Axis::RightTrigger));
         assert_eq!(axis(SDL_GamepadAxis(-1)), None);

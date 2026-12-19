@@ -82,12 +82,183 @@ impl ChordButton {
     }
 }
 
+/// What on the controller opens the overlay (and is held for its shortcuts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadOpen {
+    /// Guide (the Xbox / PS / Home button).
+    Guide,
+    /// Guide pressed twice in a row; held, it still makes the shortcuts.
+    GuideTwice,
+    /// Back + Start pressed together.
+    BackStart,
+    /// Both sticks pressed in together (L3 + R3).
+    Sticks,
+    /// The buttons of [`OverlayPrefs::pad_combo`] pressed together.
+    Custom,
+}
+
+impl PadOpen {
+    pub const ALL: [PadOpen; 5] = [PadOpen::Sticks, PadOpen::BackStart, PadOpen::Guide, PadOpen::GuideTwice, PadOpen::Custom];
+
+    /// The ones this system reads, in the order Settings lists them. Linux
+    /// reads Guide itself and keeps the game from seeing it; on Windows,
+    /// Game Bar and Steam may want Guide, and Back + Start clashes with
+    /// emulator hotkeys, hence the choice (and L3 + R3 first).
+    pub fn offered() -> &'static [PadOpen] {
+        if cfg!(windows) {
+            &Self::ALL
+        } else {
+            &[PadOpen::Guide]
+        }
+    }
+
+    /// The one used when none is saved.
+    pub fn default_here() -> Self {
+        Self::offered()[0]
+    }
+
+    /// This one if the system reads it, else [`Self::default_here`] (a
+    /// choice copied from another system).
+    pub fn resolved(self) -> Self {
+        if Self::offered().contains(&self) {
+            self
+        } else {
+            Self::default_here()
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PadOpen::Guide => "guide",
+            PadOpen::GuideTwice => "guideTwice",
+            PadOpen::BackStart => "backStart",
+            PadOpen::Sticks => "sticks",
+            PadOpen::Custom => "custom",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.as_str() == value)
+    }
+}
+
+/// A button that can be part of a custom combination ([`PadCombo`]), by its
+/// Xbox name. Not the face buttons nor ↑ / ↓: they belong to the game and to
+/// the shortcuts held with the overlay's button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PadKey {
+    LB,
+    RB,
+    LT,
+    RT,
+    Back,
+    Start,
+    L3,
+    R3,
+    Guide,
+    Left,
+    Right,
+}
+
+impl PadKey {
+    pub const ALL: [PadKey; 11] = [
+        PadKey::LB,
+        PadKey::RB,
+        PadKey::LT,
+        PadKey::RT,
+        PadKey::Back,
+        PadKey::Start,
+        PadKey::L3,
+        PadKey::R3,
+        PadKey::Guide,
+        PadKey::Left,
+        PadKey::Right,
+    ];
+
+    /// Its name, saved and shown (not translated).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PadKey::LB => "LB",
+            PadKey::RB => "RB",
+            PadKey::LT => "LT",
+            PadKey::RT => "RT",
+            PadKey::Back => "Back",
+            PadKey::Start => "Start",
+            PadKey::L3 => "L3",
+            PadKey::R3 => "R3",
+            PadKey::Guide => "Guide",
+            PadKey::Left => "←",
+            PadKey::Right => "→",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == value)
+    }
+
+    fn bit(self) -> u16 {
+        1 << Self::ALL.iter().position(|k| *k == self).unwrap_or_default()
+    }
+}
+
+/// The buttons of a custom combination ([`PadOpen::Custom`]), in
+/// [`PadKey::ALL`]'s order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct PadCombo(u16);
+
+impl PadCombo {
+    /// How many buttons a combination has: one alone would open the overlay
+    /// in the middle of a game.
+    pub const KEYS: std::ops::RangeInclusive<usize> = 2..=3;
+    pub const EMPTY: PadCombo = PadCombo(0);
+
+    pub fn with(mut self, key: PadKey) -> Self {
+        self.0 |= key.bit();
+        self
+    }
+
+    pub fn without(mut self, key: PadKey) -> Self {
+        self.0 &= !key.bit();
+        self
+    }
+
+    pub fn contains(self, key: PadKey) -> bool {
+        self.0 & key.bit() != 0
+    }
+
+    pub fn keys(self) -> impl Iterator<Item = PadKey> {
+        PadKey::ALL.into_iter().filter(move |k| self.contains(*k))
+    }
+
+    pub fn len(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// It can open the overlay ([`Self::KEYS`] buttons).
+    pub fn is_valid(self) -> bool {
+        Self::KEYS.contains(&self.len())
+    }
+
+    /// "LB + Back".
+    pub fn text(self) -> String {
+        self.keys().map(PadKey::as_str).collect::<Vec<_>>().join(" + ")
+    }
+}
+
 /// The keyboard shortcut that opens the overlay unless changed.
 pub const DEFAULT_KEYBOARD_ACCELERATOR: &str = if cfg!(windows) { "CommandOrControl+Shift+G" } else { "Super+G" };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverlayPrefs {
     pub enabled: bool,
+    /// As saved: use [`OverlayPrefs::pad`].
+    pub pad_open: PadOpen,
+    /// The buttons of [`PadOpen::Custom`] (kept when another is chosen).
+    pub pad_combo: PadCombo,
     pub screenshot_shortcut: bool,
     pub screenshot_button: ChordButton,
     pub volume_shortcut: bool,
@@ -104,6 +275,8 @@ impl Default for OverlayPrefs {
     fn default() -> Self {
         Self {
             enabled: false,
+            pad_open: PadOpen::default_here(),
+            pad_combo: PadCombo::default(),
             screenshot_shortcut: true,
             screenshot_button: ChordButton::RB,
             volume_shortcut: true,
@@ -119,6 +292,15 @@ impl Default for OverlayPrefs {
 }
 
 impl OverlayPrefs {
+    /// What opens the overlay here: the choice if this system reads it, and
+    /// a custom one only with a combination recorded.
+    pub fn pad(&self) -> PadOpen {
+        match self.pad_open.resolved() {
+            PadOpen::Custom if !self.pad_combo.is_valid() => PadOpen::default_here(),
+            pad => pad,
+        }
+    }
+
     /// Loads the options; a missing or invalid file (or key) gives the defaults.
     pub fn load(paths: &AppPaths) -> Self {
         let value = json_store::read_value(&paths.overlay_prefs()).unwrap_or(Value::Null);
@@ -131,6 +313,12 @@ impl OverlayPrefs {
             .unwrap_or(d.volume_step);
         Self {
             enabled: flag("enabled", d.enabled),
+            pad_open: value.get("padOpen").and_then(Value::as_str).and_then(PadOpen::parse).unwrap_or(d.pad_open),
+            pad_combo: value
+                .get("padCombo")
+                .and_then(Value::as_array)
+                .map(|keys| keys.iter().filter_map(Value::as_str).filter_map(PadKey::parse).fold(PadCombo::default(), PadCombo::with))
+                .unwrap_or_default(),
             screenshot_shortcut: flag("screenshotShortcut", d.screenshot_shortcut),
             screenshot_button: value
                 .get("screenshotButton")
@@ -160,6 +348,8 @@ impl OverlayPrefs {
                 *doc = json!({});
             }
             doc["enabled"] = json!(self.enabled);
+            doc["padOpen"] = json!(self.pad_open.as_str());
+            doc["padCombo"] = json!(self.pad_combo.keys().map(PadKey::as_str).collect::<Vec<_>>());
             doc["screenshotShortcut"] = json!(self.screenshot_shortcut);
             doc["screenshotButton"] = json!(self.screenshot_button.as_str());
             doc["volumeShortcut"] = json!(self.volume_shortcut);
@@ -187,6 +377,36 @@ mod tests {
             let prefs = OverlayPrefs { keyboard_accelerator: accelerator.into(), ..OverlayPrefs::default() };
             prefs.save(&paths).unwrap();
             assert_eq!(OverlayPrefs::load(&paths).keyboard_accelerator, accelerator);
+        }
+    }
+
+    #[test]
+    fn the_controller_button_is_saved_and_a_foreign_one_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_data(&crate::DataPaths::at(dir.path().join("heroic")));
+        assert_eq!(OverlayPrefs::load(&paths).pad_open, PadOpen::default_here(), "nothing saved");
+        for pad in PadOpen::ALL {
+            OverlayPrefs { pad_open: pad, ..OverlayPrefs::default() }.save(&paths).unwrap();
+            let loaded = OverlayPrefs::load(&paths).pad_open;
+            assert_eq!(loaded, pad, "kept as saved, even when this system does not read it");
+            assert!(PadOpen::offered().contains(&loaded.resolved()));
+        }
+        assert_eq!(PadOpen::Guide.resolved(), PadOpen::Guide, "every system reads Guide");
+
+        let combo = PadCombo::default().with(PadKey::LB).with(PadKey::Back);
+        OverlayPrefs { pad_open: PadOpen::Custom, pad_combo: combo, ..OverlayPrefs::default() }.save(&paths).unwrap();
+        let loaded = OverlayPrefs::load(&paths);
+        assert_eq!(loaded.pad_combo, combo);
+        assert_eq!(combo.text(), "LB + Back");
+        if cfg!(windows) {
+            assert_eq!(loaded.pad(), PadOpen::Custom);
+        }
+        let lone = OverlayPrefs { pad_open: PadOpen::Custom, pad_combo: PadCombo::default().with(PadKey::LB), ..loaded };
+        assert_eq!(lone.pad(), PadOpen::default_here(), "one button is no combination");
+        if cfg!(windows) {
+            assert_eq!(PadOpen::default_here(), PadOpen::Sticks, "not Back + Start: emulators use it");
+        } else {
+            assert_eq!(PadOpen::Sticks.resolved(), PadOpen::Guide);
         }
     }
 }

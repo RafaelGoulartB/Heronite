@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+pub use heronite_data::overlay_prefs::{PadCombo, PadKey, PadOpen};
+
 /// A controller button, after mapping the kernel codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Button {
@@ -52,6 +54,10 @@ impl Button {
 /// How long Guide is held for console mode ([`Options::console_hold`]).
 pub const CONSOLE_HOLD: Duration = Duration::from_millis(1000);
 
+/// With [`PadOpen::GuideTwice`], the second tap of Guide ends this soon
+/// after the first one.
+pub const DOUBLE_TAP: Duration = Duration::from_millis(500);
+
 /// What the overlay hears.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -79,6 +85,11 @@ pub enum Grab {
 /// Which shortcuts work without opening the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
+    /// What stands for Guide (the platform reader makes it [`Button::Guide`])
+    /// and whether it is tapped twice.
+    pub open: PadOpen,
+    /// [`PadOpen::Custom`]'s buttons.
+    pub combo: PadCombo,
     pub screenshot: bool,
     pub screenshot_button: Button,
     pub volume: bool,
@@ -106,11 +117,13 @@ pub(super) struct Core {
     stick: Option<(usize, Button)>,
     right_stick: Option<(usize, Button)>,
     console: Option<Instant>,
+    /// When the first tap of a double tap ended ([`PadOpen::GuideTwice`]).
+    tapped: Option<Instant>,
 }
 
 impl Core {
     pub fn new(opts: Options) -> Self {
-        Self { opts, open: false, guide: None, held: None, stick: None, right_stick: None, console: None }
+        Self { opts, open: false, guide: None, held: None, stick: None, right_stick: None, console: None, tapped: None }
     }
 
     fn cancel_console(&mut self, out: &mut Output) {
@@ -196,14 +209,21 @@ impl Core {
         }
         self.guide = None;
         self.cancel_console(out);
+        let tapped = self.tapped.take();
         if used {
             if !self.open {
                 out.grabs.push(Grab::ReleaseAll);
             }
             return;
         }
+        let second = tapped.is_some_and(|at| now.saturating_duration_since(at) <= DOUBLE_TAP);
         if self.open {
+            // One tap closes it, even when two open it.
             self.set_closed(out);
+        } else if self.opts.open == PadOpen::GuideTwice && !second {
+            // The first tap: the game gets the controller back until the second.
+            self.tapped = Some(now);
+            out.grabs.push(Grab::ReleaseAll);
         } else {
             self.open = true;
             self.held = None;
@@ -422,8 +442,16 @@ impl Core {
 mod tests {
     use super::*;
 
-    const ALL: Options =
-        Options { screenshot: true, screenshot_button: Button::RB, volume: true, moment: true, replay: true, console_hold: false };
+    const ALL: Options = Options {
+        open: PadOpen::Guide,
+        combo: PadCombo::EMPTY,
+        screenshot: true,
+        screenshot_button: Button::RB,
+        volume: true,
+        moment: true,
+        replay: true,
+        console_hold: false,
+    };
 
     fn press(core: &mut Core, dev: usize, b: Button) -> Output {
         let now = Instant::now();
@@ -561,6 +589,60 @@ mod tests {
         c.button(3, Button::Guide, true, t0);
         assert_eq!(c.removed(3, 0).events, vec![Event::ConsoleCancelled]);
         assert_eq!(c.tick(t0 + CONSOLE_HOLD * 2), None);
+    }
+
+    const TWICE: Options = Options { open: PadOpen::GuideTwice, ..ALL };
+
+    fn tap(core: &mut Core, at: Instant) -> Output {
+        let mut out = core.button(0, Button::Guide, true, at);
+        let up = core.button(0, Button::Guide, false, at + Duration::from_millis(60));
+        out.events.extend(up.events);
+        out.grabs.extend(up.grabs);
+        out
+    }
+
+    #[test]
+    fn guide_twice_opens_on_the_second_tap_and_one_tap_closes() {
+        let mut c = Core::new(TWICE);
+        let t0 = Instant::now();
+        let first = tap(&mut c, t0);
+        assert!(first.events.is_empty(), "one tap opens nothing");
+        assert_eq!(first.grabs, vec![Grab::Hold(0), Grab::ReleaseAll], "the game gets the controller back between the taps");
+        assert!(!c.is_open() && !c.holds(0));
+        let second = tap(&mut c, t0 + Duration::from_millis(250));
+        assert_eq!(second.events, vec![Event::Open]);
+        assert_eq!(second.grabs, vec![Grab::Hold(0), Grab::HoldAll]);
+        let close = tap(&mut c, t0 + Duration::from_secs(5));
+        assert_eq!(close.events, vec![Event::Close], "a single tap closes it");
+        let after = tap(&mut c, t0 + Duration::from_secs(5) + Duration::from_millis(250));
+        assert!(after.events.is_empty(), "the closing tap does not start a double tap");
+    }
+
+    #[test]
+    fn guide_twice_needs_both_taps_soon_and_unused() {
+        let mut c = Core::new(TWICE);
+        let t0 = Instant::now();
+        tap(&mut c, t0);
+        assert!(tap(&mut c, t0 + DOUBLE_TAP * 2).events.is_empty(), "too late: a new first tap");
+        assert_eq!(tap(&mut c, t0 + DOUBLE_TAP * 2 + Duration::from_millis(200)).events, vec![Event::Open]);
+        c.close();
+
+        let t1 = t0 + Duration::from_secs(10);
+        tap(&mut c, t1);
+        c.button(0, Button::Guide, true, t1 + Duration::from_millis(150));
+        assert_eq!(c.button(0, Button::RB, true, t1 + Duration::from_millis(160)).events, vec![Event::Screenshot]);
+        assert!(c.button(0, Button::Guide, false, t1 + Duration::from_millis(200)).events.is_empty(), "a chord is no second tap");
+        assert!(tap(&mut c, t1 + Duration::from_millis(300)).events.is_empty(), "nor does it count as a first tap");
+        assert!(!c.is_open());
+    }
+
+    #[test]
+    fn guide_twice_keeps_console_mode_on_a_hold() {
+        let mut c = Core::new(Options { console_hold: true, ..TWICE });
+        let t0 = Instant::now();
+        c.button(0, Button::Guide, true, t0);
+        assert_eq!(c.tick(t0 + CONSOLE_HOLD), Some(Event::ConsoleMode));
+        assert!(c.button(0, Button::Guide, false, t0 + CONSOLE_HOLD).events.is_empty());
     }
 
     #[test]
