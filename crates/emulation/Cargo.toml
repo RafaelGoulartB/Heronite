@@ -3,7 +3,7 @@ name = "heronite-emulation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ROM scanning, emulator manager, disc ids, save states, Ludusavi backups, compatible with Heronite's data files"
+description = "ROM scanning, emulator manager, disc ids, save states and save backups, compatible with Heronite's data files"
 
 [dependencies]
 heronite-data = { path = "../data" }
@@ -25,26 +25,8 @@ sha2.workspace = true
 zip.workspace = true
 serde-saphyr.workspace = true
 
-[features]
-# Opt-in tests against real data, real tools or the network, and benchmarks:
-# `cargo test -p heronite-emulation --features manual-tests --test <name>`. Off by
-# default so CI does not build and link binaries that would skip anyway.
-manual-tests = []
-
 [dev-dependencies]
 tempfile.workspace = true
-
-[[test]]
-name = "real_data"
-required-features = ["manual-tests"]
-
-[[test]]
-name = "real_restore"
-required-features = ["manual-tests"]
-
-[[test]]
-name = "real_windows"
-required-features = ["manual-tests"]
 
 [lints]
 workspace = true
