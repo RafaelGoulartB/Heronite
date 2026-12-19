@@ -76,6 +76,11 @@ impl AppLibraryHost {
         self.library.write().unwrap_or_else(|e| e.into_inner()).replace(lib)
     }
 
+    /// The library as loaded last, if any (never read here).
+    pub(super) fn loaded(&self) -> Option<Arc<Library>> {
+        self.library.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// The library as loaded last, else read now.
     pub(super) fn library(&self) -> Result<Arc<Library>, String> {
         if let Some(lib) = self.library.read().unwrap_or_else(|e| e.into_inner()).clone() {

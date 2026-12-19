@@ -201,10 +201,12 @@ impl ExtensionsService {
     ///
     /// The extensions get every game, hidden ones too (the broker leaves them
     /// out for those without `library.read.hidden`): when the Collection left
-    /// them out ("Show hidden games" off), the library is read again with them.
+    /// them out ("Show hidden games" off) and an extension asks for them, the
+    /// library is read again with them. Without one, a second copy of a big
+    /// library would only cost memory.
     pub fn library_loaded(&mut self, lib: Arc<Library>, cx: &mut Context<Self>) {
         self.library_generation += 1;
-        if self.manager.is_none() || !lib.hidden_left_out() {
+        if !lib.hidden_left_out() || !self.manager.as_ref().is_some_and(|m| m.any_reads_hidden()) {
             self.host_library(lib, cx);
             return;
         }

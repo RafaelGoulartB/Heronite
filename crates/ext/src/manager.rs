@@ -369,6 +369,12 @@ impl ExtManager {
         (grant.kind == crate::manifest::PickKind::File && grant.path.is_file()).then_some(grant.path)
     }
 
+    /// Whether a registered extension asks to read the hidden games
+    /// (`library.read.hidden`): only then does it need them in the library.
+    pub fn any_reads_hidden(&self) -> bool {
+        self.manifests.read().values().any(|m| m.permissions.library.read.contains(&LibraryReadScope::Hidden))
+    }
+
     /// The manifest of registered extension `id`.
     pub fn manifest(&self, id: &str) -> Option<Manifest> {
         self.manifests.read().get(id).cloned()
