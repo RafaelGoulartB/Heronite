@@ -51,6 +51,13 @@ impl ExtensionsService {
     /// What is installed changed: tells the parts of the app that read it without the service (the launch hook) and names the games of the store extensions.
     pub(super) fn installed_changed(&mut self, cx: &mut Context<Self>) {
         launch::set_state(self.manager.clone(), &self.installed);
+        // An extension that reads the hidden games came: the library it has
+        // left them out (see `library_loaded`).
+        if let Some(lib) = self.host.loaded().filter(|l| l.hidden_left_out()) {
+            if self.manager.as_ref().is_some_and(|m| m.any_reads_hidden()) {
+                self.library_loaded(lib, cx);
+            }
+        }
         super::store_download::set_manager(self.manager.clone());
         // Its thread reads the whole overlay file: only once a store extension runs.
         let stores = self.manager.as_ref().is_some_and(|m| any_store(data::registered_ids(m).iter().filter_map(|id| m.manifest(id))));

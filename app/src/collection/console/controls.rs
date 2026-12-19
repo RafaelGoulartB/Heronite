@@ -100,10 +100,18 @@ impl CollectionView {
 
     fn idle_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let st = &mut self.console.controls;
+        let behind = !window.is_window_active() && st.debug_after.is_none();
         if st.idle.is_some() {
+            // Another window came in front (a game, Alt+Tab): the slideshow
+            // would go on drawing behind it on Windows and X11.
+            if behind {
+                st.idle = None;
+                st.last_press = Instant::now();
+                cx.notify();
+            }
             return;
         }
-        if !window.is_window_active() && st.debug_after.is_none() {
+        if behind {
             st.last_press = Instant::now();
             return;
         }

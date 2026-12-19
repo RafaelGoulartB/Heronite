@@ -12,7 +12,10 @@ use crate::console::kit::{self, u};
 use crate::console::{look, motion, themes};
 use crate::theme;
 
-const SLIDE_FPS: f32 = 60.;
+/// The zoom moves a few pixels a second (under half a pixel a frame at 15):
+/// as smooth as at 60, for a quarter of the work over the hours a screen
+/// saver can stay up.
+const SLIDE_FPS: f32 = 15.;
 const MAX_SLIDES: usize = 60;
 
 pub(super) struct Idle {

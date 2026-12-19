@@ -54,20 +54,18 @@ pub fn date_text(dt: &DateTime<Local>, locale: DateLocale) -> String {
     locale.format(dt.year(), dt.month(), dt.day())
 }
 
-/// The time as the session editor and the history show it: `9:30 PM` in
-/// English, `21:30` otherwise.
-pub fn time_text(hour: u32, minute: u32, locale: DateLocale) -> String {
-    match locale {
-        DateLocale::En => {
-            let h12 = match hour % 12 {
-                0 => 12,
-                h => h,
-            };
-            let suffix = if hour < 12 { "AM" } else { "PM" };
-            format!("{h12}:{minute:02} {suffix}")
-        }
-        _ => format!("{hour:02}:{minute:02}"),
+/// The time as the session editor and the history show it, with the clock
+/// chosen in Settings → General: `9:30 PM` or `21:30`.
+pub fn time_text(hour: u32, minute: u32) -> String {
+    if heronite_i18n::clock_24h() {
+        return format!("{hour:02}:{minute:02}");
     }
+    let h12 = match hour % 12 {
+        0 => 12,
+        h => h,
+    };
+    let suffix = if hour < 12 { "AM" } else { "PM" };
+    format!("{h12}:{minute:02} {suffix}")
 }
 
 /// A date typed in the session editor: the locale's order (`10/17/2026` in
@@ -191,7 +189,7 @@ pub fn edit_session(
 }
 
 /// `Intl.DateTimeFormat(undefined, { year, month, day, hour, minute: 'numeric' })`
-/// in local time (12-hour clock with AM/PM for English, 24-hour otherwise).
+/// in local time, with the clock chosen in Settings → General.
 pub fn format_session_date(value: &str, locale: DateLocale) -> String {
     match DateTime::parse_from_rfc3339(value) {
         Ok(instant) => format_local(instant.with_timezone(&Local), locale),
@@ -201,7 +199,7 @@ pub fn format_session_date(value: &str, locale: DateLocale) -> String {
 
 fn format_local<Tz: chrono::TimeZone>(dt: DateTime<Tz>, locale: DateLocale) -> String {
     let date = locale.format(dt.year(), dt.month(), dt.day());
-    let time = time_text(dt.hour(), dt.minute(), locale);
+    let time = time_text(dt.hour(), dt.minute());
     match locale {
         DateLocale::En => format!("{date}, {time}"),
         _ => format!("{date} {time}"),
@@ -271,5 +269,14 @@ mod tests {
         let doc: SessionsFile = json_store::read(&paths.sessions()).unwrap();
         assert!(!doc.sessions.contains_key("g"));
         assert_eq!(doc.sessions["other"].len(), 1);
+    }
+
+    #[test]
+    fn times_follow_the_clock_chosen_in_settings() {
+        heronite_i18n::set_clock_24h(Some(true));
+        assert_eq!(time_text(21, 30), "21:30");
+        heronite_i18n::set_clock_24h(Some(false));
+        assert_eq!((time_text(21, 30).as_str(), time_text(0, 5).as_str()), ("9:30 PM", "12:05 AM"));
+        heronite_i18n::set_clock_24h(None);
     }
 }

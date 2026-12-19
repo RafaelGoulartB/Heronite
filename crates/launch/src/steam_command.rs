@@ -4,7 +4,7 @@
 use heronite_data::models::GameInfo;
 use heronite_i18n::tr;
 
-use crate::args::split_args;
+use crate::args::split_args_for;
 use crate::plan::{Command, Handoff, LaunchPlan, ProcessPlan};
 use crate::probe::Probe;
 use crate::settings::GlobalSettings;
@@ -39,7 +39,8 @@ pub fn plan(probe: &dyn Probe, command: &str, app_id: &str, folder: Option<Strin
     let (program, args) = if uri {
         (opener().to_string(), vec![line])
     } else {
-        let mut parts = split_args(&line);
+        // A Windows path keeps its backslashes (`C:\Tools\aurora.exe launch {id}`).
+        let mut parts = split_args_for(cfg!(windows), &line);
         if parts.is_empty() {
             return LaunchPlan::Unavailable(tr!("This game has no launch method").into());
         }
@@ -112,6 +113,15 @@ mod tests {
         let LaunchPlan::Native(p) = plan(&probe, "aurora launch", "400", Some("/gone".into())) else { panic!() };
         assert_eq!(p.command.args, ["launch", "400"]);
         assert!(p.handoff.is_none() && p.command.cwd.is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_path_keeps_its_backslashes() {
+        let probe = FakeProbe::new("C:/Users/u").with_path(r"C:\Tools\Aurora\aurora.exe");
+        let LaunchPlan::Native(p) = plan(&probe, r"C:\Tools\Aurora\aurora.exe launch {id}", "400", None) else { panic!() };
+        assert_eq!(p.command.program, r"C:\Tools\Aurora\aurora.exe");
+        assert_eq!(p.command.args, ["launch", "400"]);
     }
 
     #[test]
