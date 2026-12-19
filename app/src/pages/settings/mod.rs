@@ -578,7 +578,7 @@ impl SettingsPage {
                         .text_color(theme::nav_text())
                         .cursor_pointer()
                         .hover(|s| s.bg(theme::ink_a(0.05)).text_color(theme::text_bright()))
-                        .child(div().flex_1().min_w_0().child(tr(setting.label)))
+                        .child(div().flex_1().min_w_0().child(search::shown(setting.label)))
                         .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(ix, pick, window, cx)));
                     sub = sub.child(hint(row, enter(ix, pick), false));
                 }
@@ -757,7 +757,7 @@ impl SettingsPage {
         if section == Section::Metadata {
             metadata::reveal(self, setting.label);
         }
-        crate::ui::find::set_target(tr(setting.label).to_string());
+        crate::ui::find::set_target(search::shown(setting.label));
         self.find_frames = FIND_FRAMES;
         self.find_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(crate::ui::find::FLASH).await;

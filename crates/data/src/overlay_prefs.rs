@@ -82,12 +82,71 @@ impl ChordButton {
     }
 }
 
+/// What on the controller opens the overlay (and is held for its shortcuts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadOpen {
+    /// Guide (the Xbox / PS / Home button).
+    Guide,
+    /// Guide pressed twice in a row; held, it still makes the shortcuts.
+    GuideTwice,
+    /// Back + Start pressed together.
+    BackStart,
+    /// Both sticks pressed in together (L3 + R3).
+    Sticks,
+}
+
+impl PadOpen {
+    pub const ALL: [PadOpen; 4] = [PadOpen::Sticks, PadOpen::BackStart, PadOpen::Guide, PadOpen::GuideTwice];
+
+    /// The ones this system reads, in the order Settings lists them. Linux
+    /// reads Guide itself and keeps the game from seeing it; on Windows,
+    /// Game Bar and Steam may want Guide, and Back + Start clashes with
+    /// emulator hotkeys, hence the choice (and L3 + R3 first).
+    pub fn offered() -> &'static [PadOpen] {
+        if cfg!(windows) {
+            &Self::ALL
+        } else {
+            &[PadOpen::Guide]
+        }
+    }
+
+    /// The one used when none is saved.
+    pub fn default_here() -> Self {
+        Self::offered()[0]
+    }
+
+    /// This one if the system reads it, else [`Self::default_here`] (a
+    /// choice copied from another system).
+    pub fn resolved(self) -> Self {
+        if Self::offered().contains(&self) {
+            self
+        } else {
+            Self::default_here()
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PadOpen::Guide => "guide",
+            PadOpen::GuideTwice => "guideTwice",
+            PadOpen::BackStart => "backStart",
+            PadOpen::Sticks => "sticks",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.as_str() == value)
+    }
+}
+
 /// The keyboard shortcut that opens the overlay unless changed.
 pub const DEFAULT_KEYBOARD_ACCELERATOR: &str = if cfg!(windows) { "CommandOrControl+Shift+G" } else { "Super+G" };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverlayPrefs {
     pub enabled: bool,
+    /// As saved: use [`PadOpen::resolved`].
+    pub pad_open: PadOpen,
     pub screenshot_shortcut: bool,
     pub screenshot_button: ChordButton,
     pub volume_shortcut: bool,
@@ -104,6 +163,7 @@ impl Default for OverlayPrefs {
     fn default() -> Self {
         Self {
             enabled: false,
+            pad_open: PadOpen::default_here(),
             screenshot_shortcut: true,
             screenshot_button: ChordButton::RB,
             volume_shortcut: true,
@@ -131,6 +191,7 @@ impl OverlayPrefs {
             .unwrap_or(d.volume_step);
         Self {
             enabled: flag("enabled", d.enabled),
+            pad_open: value.get("padOpen").and_then(Value::as_str).and_then(PadOpen::parse).unwrap_or(d.pad_open),
             screenshot_shortcut: flag("screenshotShortcut", d.screenshot_shortcut),
             screenshot_button: value
                 .get("screenshotButton")
@@ -160,6 +221,7 @@ impl OverlayPrefs {
                 *doc = json!({});
             }
             doc["enabled"] = json!(self.enabled);
+            doc["padOpen"] = json!(self.pad_open.as_str());
             doc["screenshotShortcut"] = json!(self.screenshot_shortcut);
             doc["screenshotButton"] = json!(self.screenshot_button.as_str());
             doc["volumeShortcut"] = json!(self.volume_shortcut);
@@ -187,6 +249,25 @@ mod tests {
             let prefs = OverlayPrefs { keyboard_accelerator: accelerator.into(), ..OverlayPrefs::default() };
             prefs.save(&paths).unwrap();
             assert_eq!(OverlayPrefs::load(&paths).keyboard_accelerator, accelerator);
+        }
+    }
+
+    #[test]
+    fn the_controller_button_is_saved_and_a_foreign_one_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::for_data(&crate::DataPaths::at(dir.path().join("heroic")));
+        assert_eq!(OverlayPrefs::load(&paths).pad_open, PadOpen::default_here(), "nothing saved");
+        for pad in PadOpen::ALL {
+            OverlayPrefs { pad_open: pad, ..OverlayPrefs::default() }.save(&paths).unwrap();
+            let loaded = OverlayPrefs::load(&paths).pad_open;
+            assert_eq!(loaded, pad, "kept as saved, even when this system does not read it");
+            assert!(PadOpen::offered().contains(&loaded.resolved()));
+        }
+        assert_eq!(PadOpen::Guide.resolved(), PadOpen::Guide, "every system reads Guide");
+        if cfg!(windows) {
+            assert_eq!(PadOpen::default_here(), PadOpen::Sticks, "not Back + Start: emulators use it");
+        } else {
+            assert_eq!(PadOpen::Sticks.resolved(), PadOpen::Guide);
         }
     }
 }

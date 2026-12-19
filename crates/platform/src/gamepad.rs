@@ -1,5 +1,5 @@
-//! XInput 1.4 queries: the documented ones, and [`product`] (an undocumented
-//! export).
+//! XInput 1.4 queries: the documented ones, and two undocumented exports:
+//! [`product`] and the Guide button in [`state`].
 
 use std::io;
 use std::sync::OnceLock;
@@ -14,8 +14,12 @@ use windows_sys::Win32::UI::Input::XboxController::{
 
 pub const CONTROLLER_COUNT: u32 = XUSER_MAX_COUNT;
 
-/// A snapshot of the documented controls; stick axes are signed and positive Y
-/// points up. Trigger values span 0..=255.
+/// `State::buttons` bit of the Guide button: only set where `XInputGetStateEx`
+/// exists (every XInput 1.4).
+pub const GUIDE: u16 = 0x0400;
+
+/// A snapshot of the controls (with [`GUIDE`]); stick axes are signed and
+/// positive Y points up. Trigger values span 0..=255.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub buttons: u16,
@@ -29,11 +33,16 @@ pub struct State {
 /// `None` means the slot is disconnected, not that a native call failed.
 pub fn state(index: u32) -> io::Result<Option<State>> {
     validate_index(index)?;
-    let mut state = XINPUT_STATE::default();
-    // SAFETY: the slot is valid and `state` is writable for the duration of the call.
-    let status = unsafe { XInputGetState(index, &mut state) };
+    let mut state = StateEx::default();
+    let status = match state_ex() {
+        // SAFETY: the slot is valid and `state` is the larger structure the
+        // export fills (XINPUT_STATE, then a reserved DWORD).
+        Some(get) => unsafe { get(index, &mut state) },
+        // SAFETY: the slot is valid and `state.state` is writable for the duration of the call.
+        None => unsafe { XInputGetState(index, &mut state.state) },
+    };
     match status {
-        ERROR_SUCCESS => Ok(Some(from_native(&state))),
+        ERROR_SUCCESS => Ok(Some(from_native(&state.state))),
         ERROR_DEVICE_NOT_CONNECTED => Ok(None),
         code => Err(io::Error::from_raw_os_error(code as i32)),
     }
@@ -81,9 +90,20 @@ struct CapabilitiesEx {
 
 type CapsExFn = unsafe extern "system" fn(u32, u32, u32, *mut CapabilitiesEx) -> u32;
 
-fn caps_ex() -> Option<CapsExFn> {
-    static FOUND: OnceLock<Option<usize>> = OnceLock::new();
-    let address = *FOUND.get_or_init(|| {
+/// `XInputGetStateEx`'s structure: `XINPUT_STATE` with [`GUIDE`] in its
+/// buttons, then a reserved DWORD.
+#[repr(C)]
+#[derive(Default)]
+struct StateEx {
+    state: XINPUT_STATE,
+    reserved: u32,
+}
+
+type StateExFn = unsafe extern "system" fn(u32, *mut StateEx) -> u32;
+
+/// Export `ordinal` of xinput1_4, looked up once.
+fn export(found: &'static OnceLock<Option<usize>>, ordinal: usize) -> Option<usize> {
+    *found.get_or_init(|| {
         let name: Vec<u16> = "xinput1_4.dll".encode_utf16().chain([0]).collect();
         // SAFETY: the name is NUL-terminated; the DLL stays loaded for the
         // process (XInputGetState links it already).
@@ -92,12 +112,24 @@ fn caps_ex() -> Option<CapsExFn> {
             return None;
         }
         // SAFETY: an ordinal lookup (the "name" is the ordinal, as MAKEINTRESOURCEA does).
-        let proc = unsafe { GetProcAddress(module, 108 as *const u8) };
+        let proc = unsafe { GetProcAddress(module, ordinal as *const u8) };
         proc.map(|p| p as usize)
-    });
+    })
+}
+
+fn caps_ex() -> Option<CapsExFn> {
+    static FOUND: OnceLock<Option<usize>> = OnceLock::new();
     // SAFETY: the address is export 108 of xinput1_4, whose signature
     // `CapsExFn` is (DWORD, DWORD, DWORD, struct*) -> DWORD.
-    address.map(|a| unsafe { std::mem::transmute::<usize, CapsExFn>(a) })
+    export(&FOUND, 108).map(|a| unsafe { std::mem::transmute::<usize, CapsExFn>(a) })
+}
+
+/// `XInputGetStateEx`: `XInputGetState` with the Guide button.
+fn state_ex() -> Option<StateExFn> {
+    static FOUND: OnceLock<Option<usize>> = OnceLock::new();
+    // SAFETY: the address is export 100 of xinput1_4, whose signature
+    // `StateExFn` is (DWORD, struct*) -> DWORD.
+    export(&FOUND, 100).map(|a| unsafe { std::mem::transmute::<usize, StateExFn>(a) })
 }
 
 fn validate_index(index: u32) -> io::Result<()> {
@@ -152,6 +184,15 @@ mod tests {
         }
         assert_eq!(battery_percent(42, 0).unwrap_err().kind(), io::ErrorKind::InvalidData);
         assert_eq!(battery_percent(BATTERY_TYPE_NIMH, 42).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn the_guide_export_is_found_and_reads_slots() {
+        assert!(state_ex().is_some(), "XInput 1.4 has XInputGetStateEx");
+        assert_eq!(std::mem::size_of::<StateEx>(), 20);
+        for index in 0..CONTROLLER_COUNT {
+            state(index).unwrap();
+        }
     }
 
     #[test]

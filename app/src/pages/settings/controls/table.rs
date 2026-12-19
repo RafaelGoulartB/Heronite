@@ -7,9 +7,10 @@ use heronite_i18n::{tr, tr as translate};
 use heronite_platform::{supported, Feature};
 
 use super::pad::Part;
-use super::{console_button, glyph, toggle_selected, Show, GUIDE};
+use super::{console_button, glyph, open_parts, toggle_selected, Show};
 use crate::console::theme_rows::console_button_name;
 use crate::icons::Icon;
+use crate::overlay::labels::{held_keys, held_text};
 use crate::pages::settings::shortcuts::{self, Shortcut};
 use crate::pages::settings::{overlay, replay, screenshots, Section, SettingsPage};
 use crate::theme;
@@ -28,6 +29,8 @@ pub(super) enum Edit {
     Fixed(Fixed),
     Key(Key),
     ConsoleButton,
+    /// The overlay's controller button (Windows).
+    PadOpen,
     ConsoleA,
     ConsoleX,
     Glyphs,
@@ -93,8 +96,22 @@ fn glyphs(keys: &[&str]) -> Div {
 
 /// The Guide chord with `button`.
 fn guide_with(button: &str) -> Div {
-    let keys: Vec<&str> = GUIDE.iter().copied().chain([button]).collect();
+    let keys: Vec<&str> = held_keys().iter().copied().chain([button]).collect();
     chord(&keys)
+}
+
+/// How the overlay opens: a tap (two with Guide twice) of its button.
+fn open_gesture() -> Div {
+    let twice = crate::overlay::pad_open() == heronite_data::overlay_prefs::PadOpen::GuideTwice;
+    gesture(if twice { tr!("Tap twice") } else { tr!("Tap") }, chord(held_keys()))
+}
+
+/// The line of the overlay's controller button, `action` for what it does.
+fn open_line(action: &'static str) -> Line {
+    let (part, also) = open_parts();
+    let mut line = Line::new(action, Some(part));
+    line.also = also;
+    line
 }
 
 /// "Tap" or "Hold" before the buttons.
@@ -495,6 +512,7 @@ fn reset_button(id: &'static str, key: Key, default: &'static str, cx: &mut Cont
 /// The popover of a shortcut whose button cannot change: only its switch.
 fn fixed_popover(d: &SettingsPage, fixed: Fixed, cx: &mut Context<SettingsPage>) -> Div {
     let p = &d.overlay.prefs;
+    let anywhere = crate::overlay::labels::without_game_short();
     let (title, lead, on, set): (&str, &str, bool, fn(&mut SettingsPage, bool, &mut Context<SettingsPage>)) = match fixed {
         Fixed::Replay => {
             (tr!("Save the replay"), tr!("Its button is fixed. You can turn the shortcut off."), p.replay_shortcut, |d, on, cx| {
@@ -512,19 +530,13 @@ fn fixed_popover(d: &SettingsPage, fixed: Fixed, cx: &mut Context<SettingsPage>)
             })
         }
         Fixed::Anywhere => {
-            (tr!("Open the overlay outside games"), crate::overlay::labels::without_game_short(), p.without_game, |d, on, cx| {
-                overlay::update(d, cx, |p| p.without_game = on)
-            })
+            (tr!("Open the overlay outside games"), &anywhere, p.without_game, |d, on, cx| overlay::update(d, cx, |p| p.without_game = on))
         }
     };
     // Its button taken by the screenshot: it is off whatever its switch says.
     let shot = p.screenshot_shortcut.then(|| overlay::screenshot_button(p));
     let taken = match fixed {
-        Fixed::Replay if shot == Some(ChordButton::X) => Some(if cfg!(windows) {
-            tr!("Off while Back + Start + X takes the screenshot: pick another button for it above.")
-        } else {
-            tr!("Off while Guide + X takes the screenshot: pick another button for it above.")
-        }),
+        Fixed::Replay if shot == Some(ChordButton::X) => Some(crate::overlay::labels::replay_taken_by_screenshot()),
         Fixed::Moment if shot == Some(ChordButton::Y) => Some(crate::overlay::labels::moment_taken_by_screenshot()),
         _ => None,
     };
@@ -561,23 +573,26 @@ fn shot_popover(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     }
     let why = match (replay_x, moment_y) {
         (true, true) => Some(if cfg!(windows) {
-            tr!("Back + Start + X saves the replay and Back + Start + Y marks a moment: turn one of them off to use its button here.")
+            tr!(
+                "{held} + X saves the replay and {held} + Y marks a moment: turn one of them off to use its button here.",
+                held = held_text()
+            )
         } else {
-            tr!("Guide + X saves the replay and Guide + Y marks a moment: turn one of them off to use its button here.")
+            tr!("Guide + X saves the replay and Guide + Y marks a moment: turn one of them off to use its button here.").into()
         }),
         (true, false) => Some(if cfg!(windows) {
-            tr!("Back + Start + X saves the replay: turn it off to use X here.")
+            tr!("{held} + X saves the replay: turn it off to use X here.", held = held_text())
         } else {
-            tr!("Guide + X saves the replay: turn it off to use X here.")
+            tr!("Guide + X saves the replay: turn it off to use X here.").into()
         }),
         (false, true) => Some(if cfg!(windows) {
-            tr!("Back + Start + Y marks a moment: turn it off to use Y here.")
+            tr!("{held} + Y marks a moment: turn it off to use Y here.", held = held_text())
         } else {
-            tr!("Guide + Y marks a moment: turn it off to use Y here.")
+            tr!("Guide + Y marks a moment: turn it off to use Y here.").into()
         }),
         (false, false) => None,
     };
-    let lead = if cfg!(windows) { tr!("Hold Back + Start and press:") } else { tr!("Hold Guide and press:") };
+    let lead = if cfg!(windows) { tr!("Hold {held} and press:", held = held_text()) } else { tr!("Hold Guide and press:").into() };
     let reset = (current != ChordButton::RB).then(|| {
         button_sm("controls-shot-reset", ButtonKind::Glass, tr!("Reset to RB"))
             .on_click(cx.listener(|d, _, _, cx| overlay::update(d, cx, |p| p.screenshot_button = ChordButton::RB)))
@@ -594,6 +609,26 @@ fn shot_popover(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
 }
 
 /// The menu of the button held to enter console mode.
+/// The choices of the overlay's controller button.
+fn pad_open_menu(cx: &mut Context<SettingsPage>) -> Div {
+    let current = crate::overlay::pad_open();
+    let mut menu = crate::ui::dropdown::menu_panel(260.);
+    for (i, b) in overlay::pad_choices().iter().enumerate() {
+        let b = *b;
+        let on = b == current;
+        menu = menu.child(
+            crate::ui::dropdown::menu_item(SharedString::from(format!("controls-pad-open-{i}")), on)
+                .child(div().flex_1().child(crate::overlay::labels::pad_open_label(b)))
+                .when(on, |c| c.child(icon(Icon::Check, px(14.), theme::text_primary())))
+                .on_click(cx.listener(move |d, _, _, cx| {
+                    overlay::set_pad_open(d, b, cx);
+                    close_edit(d, cx);
+                })),
+        );
+    }
+    menu
+}
+
 fn console_menu(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let current = console_button(d);
     let mut menu = crate::ui::dropdown::menu_panel(230.);
@@ -711,8 +746,15 @@ fn in_game(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
     let open = d.controls.edit;
     let mut v = Vec::new();
 
-    let mut overlay_line = Line::new(tr!("Open the overlay"), Some(if cfg!(windows) { Part::View } else { Part::Guide }));
-    overlay_line.pad = gesture(tr!("Tap"), chord(GUIDE)).when(waits, |c| c.opacity(0.55)).into_any_element();
+    let mut overlay_line = open_line(tr!("Open the overlay"));
+    overlay_line.pad = if overlay::pad_choosable() {
+        let st = ChipState { open: open == Some(Edit::PadOpen), off: false, waits };
+        let c = chip("controls-pad-open", open_gesture(), st, Edit::PadOpen, cx);
+        let pop = st.open.then(|| pad_open_menu(cx));
+        with_popover(d, c, pop, cx)
+    } else {
+        open_gesture().when(waits, |c| c.opacity(0.55)).into_any_element()
+    };
     overlay_line.key = key_chip(d, "controls-key-overlay", Key::Overlay, waits, cx);
     v.push(overlay_line);
 
@@ -739,14 +781,7 @@ fn in_game(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
         let taken = p.screenshot_shortcut && shot == ChordButton::X;
         save.pad = fixed_chip("controls-replay", guide_with("X"), p.replay_shortcut && !taken, Fixed::Replay, cx);
         if taken && p.replay_shortcut {
-            save.note = Some(
-                if cfg!(windows) {
-                    tr!("Off while Back + Start + X takes the screenshot: pick another button for it above.")
-                } else {
-                    tr!("Off while Guide + X takes the screenshot: pick another button for it above.")
-                }
-                .to_string(),
-            );
+            save.note = Some(crate::overlay::labels::replay_taken_by_screenshot());
         }
         save.key = key_chip(d, "controls-key-replay", Key::Replay, false, cx);
         v.push(save);
@@ -826,10 +861,10 @@ fn outside(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
 
     if supported(Feature::Overlay) {
         let p = &d.overlay.prefs;
-        let mut anywhere = Line::new(tr!("Open the overlay"), Some(if cfg!(windows) { Part::View } else { Part::Guide }));
+        let mut anywhere = open_line(tr!("Open the overlay"));
         let edit = Edit::Fixed(Fixed::Anywhere);
         let st = ChipState { open: open == Some(edit), off: !p.without_game, waits: !p.enabled };
-        let c = chip("controls-anywhere", gesture(tr!("Tap"), chord(GUIDE)), st, edit, cx);
+        let c = chip("controls-anywhere", open_gesture(), st, edit, cx);
         let pop = st.open.then(|| fixed_popover(d, Fixed::Anywhere, cx));
         anywhere.pad = with_popover(d, c, pop, cx);
         if !p.enabled {
@@ -882,13 +917,16 @@ fn overlay_open(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
     let mut close = Line::new(tr!("Back · close"), Some(back));
     close.pad = back_chip(d, "controls-overlay-back", cx);
     close.key = key_cap("Esc").into_any_element();
+    let mut close_overlay = open_line(tr!("Close the overlay"));
+    close_overlay.pad = chord(held_keys()).into_any_element();
+    close_overlay.key = close_key.map(|k| k.into_any_element()).unwrap_or_else(dash);
     vec![
         read(tr!("Move"), Part::LStick, glyphs(&[tr!("L stick"), tr!("D-pad")]), Some(key_cap(tr!("Arrows")))),
         select,
         close,
         read(tr!("Previous / next tab"), Part::RB, glyphs(&["LB", "RB"]), Some(keys_or(&["Q", "E"]))),
         read(tr!("Mark a moment in Notes"), Part::Y, glyph("Y"), None),
-        read(tr!("Close the overlay"), if cfg!(windows) { Part::View } else { Part::Guide }, chord(GUIDE), close_key),
+        close_overlay,
     ]
 }
 
@@ -1054,7 +1092,7 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
     }
     if show == Show::InGame && supported(Feature::Overlay) {
         let note = if cfg!(windows) {
-            tr!("Game Bar may take the Guide button, so Back + Start stands in for it. The game also gets those buttons.")
+            crate::overlay::labels::pad_open_desc()
         } else {
             tr!("With Steam's \"Guide Button Focuses Steam\" on, Guide opens Steam instead of the overlay. Turn it off in Steam → Settings → Controller.")
         };

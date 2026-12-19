@@ -12,7 +12,7 @@ mod windows;
 #[cfg(any(windows, test))]
 mod xinput;
 
-pub use self::core::{Button, Event, Options, CONSOLE_HOLD};
+pub use self::core::{Button, Event, Options, PadOpen, CONSOLE_HOLD, DOUBLE_TAP};
 #[cfg(target_os = "linux")]
 pub use self::linux::{list_controllers, Watcher};
 #[cfg(not(any(target_os = "linux", windows)))]

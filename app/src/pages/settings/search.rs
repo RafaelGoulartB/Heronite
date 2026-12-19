@@ -216,6 +216,7 @@ const INDEX: &[(Section, &[&str])] = &[
         &[
             "Turn on the overlay",
             "Open it without a game too",
+            "Controller button",
             "Keyboard",
             "Open it with a keyboard shortcut",
             "Keyboard shortcut",
@@ -224,7 +225,7 @@ const INDEX: &[(Section, &[&str])] = &[
             labels::VOLUME,
             "Volume step",
             labels::MOMENT,
-            "Guide + X: save the replay",
+            labels::REPLAY,
             "Position",
             "Side of the screen",
             "Status",
@@ -493,7 +494,8 @@ fn settings_of(section: Section) -> Vec<Setting> {
         .iter()
         .filter(|(s, _)| *s == section)
         .flat_map(|(_, labels)| labels.iter().copied())
-        .filter(|label| *label != "Guide + X: save the replay" && *label != "Save the replay" || Section::Replay.available())
+        .filter(|label| *label != labels::REPLAY && *label != "Save the replay" || Section::Replay.available())
+        .filter(|label| *label != "Controller button" || super::overlay::pad_choosable())
         .map(|label| Setting { label, tab: None })
         .collect();
     if section == Section::Metadata {
@@ -518,9 +520,15 @@ fn section_score(tokens: &[&str], s: Section) -> Option<i32> {
     fuzzy::score_entry(tokens, &fuzzy::Haystack { title: &title, alt: &group, keywords: &keywords })
 }
 
+/// A setting's label as its row shows it: translated, with the overlay's
+/// controller button filled in.
+pub fn shown(label: &str) -> String {
+    labels::fill(tr(label))
+}
+
 /// How well a setting's label matches (the English one counts a bit less).
 fn setting_score(tokens: &[&str], label: &str) -> Option<i32> {
-    let title = fuzzy::fold(tr(label));
+    let title = fuzzy::fold(&shown(label));
     let english = fuzzy::fold(label);
     let alt = if english == title { "" } else { english.as_str() };
     fuzzy::score_entry(tokens, &fuzzy::Haystack { title: &title, alt, keywords: "" })

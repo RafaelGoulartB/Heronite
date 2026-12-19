@@ -1,6 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::overlay_prefs::{ChordButton, OverlayPrefs, Side, DEFAULT_KEYBOARD_ACCELERATOR, VOLUME_STEPS};
+use heronite_data::overlay_prefs::{ChordButton, OverlayPrefs, PadOpen, Side, DEFAULT_KEYBOARD_ACCELERATOR, VOLUME_STEPS};
 use heronite_i18n::{tr, trn};
 use heronite_overlay::input::Controller;
 use heronite_platform::{supported, Feature};
@@ -19,6 +19,7 @@ pub struct State {
     hotkey: FocusHandle,
     hotkey_refused: Option<String>,
     button_open: bool,
+    pad_open_menu: bool,
 }
 
 impl State {
@@ -27,7 +28,14 @@ impl State {
         if let Some(service) = crate::overlay::get(cx) {
             cx.observe(&service, |_, _, cx| cx.notify()).detach();
         }
-        Self { prefs: OverlayPrefs::load(&ctx.app), controllers: None, hotkey: cx.focus_handle(), hotkey_refused: None, button_open: false }
+        Self {
+            prefs: OverlayPrefs::load(&ctx.app),
+            controllers: None,
+            hotkey: cx.focus_handle(),
+            hotkey_refused: None,
+            button_open: false,
+            pad_open_menu: false,
+        }
     }
 }
 
@@ -134,9 +142,19 @@ pub(super) fn shot_title(p: &OverlayPrefs) -> String {
     labels::screenshot(&button_short(screenshot_button(p)))
 }
 
-/// On Windows Back + Start stand for Guide, so neither can go with it.
+/// When Back + Start open the overlay (Windows), neither can go with them.
 fn stands_for_guide(b: ChordButton) -> bool {
-    cfg!(windows) && matches!(b, ChordButton::Start | ChordButton::Select)
+    cfg!(windows) && crate::overlay::pad_open() == PadOpen::BackStart && matches!(b, ChordButton::Start | ChordButton::Select)
+}
+
+/// The overlay's controller buttons this system offers: a choice on Windows.
+pub(super) fn pad_choices() -> &'static [PadOpen] {
+    PadOpen::offered()
+}
+
+/// Whether Settings offers a choice of the overlay's controller button.
+pub(super) fn pad_choosable() -> bool {
+    pad_choices().len() > 1
 }
 
 /// The buttons the screenshot can use here.
@@ -157,12 +175,47 @@ fn reserved_note() -> &'static str {
     tr!("Back and Start are reserved. This saved choice uses RB on Windows; choose another button to change it.")
 }
 
-fn controller_limits() -> &'static str {
-    tr!("Windows cannot block the controller: the game also receives Back + Start. The open panel takes the focus, which keeps its buttons out of most games; games that read the controller in the background still receive them.")
+fn controller_limits() -> String {
+    tr!("Windows cannot block the controller: the game also receives {held}. The open panel takes the focus, which keeps its buttons out of most games; games that read the controller in the background still receive them.", held = labels::held_text())
 }
 
 fn controller_support() -> &'static str {
-    tr!("Only XInput controllers are supported. Back + Start replaces Guide; the real Guide button is not available through XInput and Game Bar or Steam may use it.")
+    tr!("Only XInput controllers are supported: Xbox controllers, and others through Steam Input or a driver that presents them as one.")
+}
+
+/// The choice of the overlay's controller button (Windows).
+fn pad_open_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
+    let current = d.overlay.prefs.pad_open.resolved();
+    let options: Vec<(SharedString, bool)> = pad_choices().iter().map(|b| (labels::pad_open_label(*b).into(), *b == current)).collect();
+    let select = select_field(
+        "overlay-pad-open",
+        None,
+        labels::pad_open_label(current),
+        false,
+        d.overlay.pad_open_menu,
+        options,
+        cx,
+        |d: &mut SettingsPage, _, cx| {
+            d.overlay.pad_open_menu = !d.overlay.pad_open_menu;
+            cx.notify();
+        },
+        |d: &mut SettingsPage, i, _, cx| {
+            d.overlay.pad_open_menu = false;
+            set_pad_open(d, pad_choices()[i], cx);
+        },
+    );
+    card([row(tr!("Controller button"), Some(labels::pad_open_desc()), div().w(px(260.)).child(select)).into_any_element()])
+}
+
+/// Changes the overlay's controller button.
+pub(super) fn set_pad_open(d: &mut SettingsPage, pad: PadOpen, cx: &mut Context<SettingsPage>) {
+    update(d, cx, |p| {
+        p.pad_open = pad;
+        // Back + Start cannot take the screenshot once they open the overlay.
+        if pad == PadOpen::BackStart && matches!(p.screenshot_button, ChordButton::Start | ChordButton::Select) {
+            p.screenshot_button = ChordButton::RB;
+        }
+    });
 }
 
 /// The Guide screenshot toggle and its button, here and in Settings →
@@ -199,35 +252,39 @@ pub(super) fn pad_shot_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) ->
         .into_any_element(),
         vec![row(
             labels::button_held(),
-            Some(if screenshot_button(p) != p.screenshot_button { reserved_note() } else { labels::screenshot_button_desc() }),
+            Some(
+                if screenshot_button(p) != p.screenshot_button { reserved_note().into() } else { labels::screenshot_button_desc() }
+                    .as_str(),
+            ),
             div().w(px(220.)).child(select),
         )
         .into_any_element()],
     )])
 }
 
-fn moment_desc(p: &OverlayPrefs) -> &'static str {
+fn moment_desc(p: &OverlayPrefs) -> String {
     if p.screenshot_shortcut && p.screenshot_button == ChordButton::Y {
         labels::moment_taken_by_screenshot()
     } else {
         tr!("Adds the time and a screenshot to the game's journal, to write about later in the overlay's Notes tab or the game's Journal.")
+            .into()
     }
 }
 
-fn replay_desc(p: &OverlayPrefs) -> &'static str {
+fn replay_desc(p: &OverlayPrefs) -> String {
     if p.screenshot_shortcut && p.screenshot_button == ChordButton::X {
-        tr!("Off while Guide + X takes the screenshot: pick another button for it.")
+        tr!("Off while Guide + X takes the screenshot: pick another button for it.").into()
     } else if !p.enabled {
-        tr!("Needs the overlay: turn it on in Settings → Overlay.")
+        tr!("Needs the overlay: turn it on in Settings → Overlay.").into()
     } else {
-        tr!("Saves the replay (Settings → Replay) and marks it as a moment in the game's journal.")
+        tr!("Saves the replay (Settings → Replay) and marks it as a moment in the game's journal.").into()
     }
 }
 
 /// The Guide + X toggle, here and in Settings → Replay.
 pub(super) fn replay_shortcut_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let p = &d.overlay.prefs;
-    toggle_row("overlay-replay", tr!("Guide + X: save the replay"), Some(replay_desc(p)), p.replay_shortcut)
+    toggle_row("overlay-replay", labels::replay(), Some(replay_desc(p).as_str()), p.replay_shortcut)
         .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.replay_shortcut = !p.replay_shortcut)))
         .into_any_element()
 }
@@ -243,7 +300,7 @@ pub(super) fn console_replay_rows(d: &SettingsPage) -> Vec<crate::console::list:
         return Vec::new();
     }
     let p = &d.overlay.prefs;
-    vec![crate::console::list::Row::toggle("pad-replay", tr!("Guide + X: save the replay"), p.replay_shortcut).desc(replay_desc(p))]
+    vec![crate::console::list::Row::toggle("pad-replay", labels::replay(), p.replay_shortcut).desc(replay_desc(p))]
 }
 
 /// Applies a change of [`console_replay_rows`]; `false` when it is not one.
@@ -302,14 +359,21 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let found = controllers.as_ref().is_none_or(|l| !l.is_empty());
 
     let main = card([with_sub_rows(
-        toggle_row("overlay-enabled", tr!("Turn on the overlay"), Some(labels::turn_on_desc()), p.enabled)
+        toggle_row("overlay-enabled", tr!("Turn on the overlay"), Some(labels::turn_on_desc().as_str()), p.enabled)
             .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.enabled = !p.enabled)))
             .into_any_element(),
-        vec![toggle_row("overlay-without-game", tr!("Open it without a game too"), Some(labels::without_game_desc()), p.without_game)
-            .when(!p.enabled, |r| r.opacity(0.5))
-            .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.without_game = !p.without_game)))
-            .into_any_element()],
+        vec![toggle_row(
+            "overlay-without-game",
+            tr!("Open it without a game too"),
+            Some(labels::without_game_desc().as_str()),
+            p.without_game,
+        )
+        .when(!p.enabled, |r| r.opacity(0.5))
+        .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.without_game = !p.without_game)))
+        .into_any_element()],
     )]);
+
+    let pad_open = pad_choosable().then(|| pad_open_card(d, cx));
 
     let focused = d.overlay.hotkey.is_focused(window);
     let hotkey = hotkey_box(
@@ -380,7 +444,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         row(tr!("Volume step"), Some(tr!("Also used by the volume rows of the overlay.")), step_tabs).into_any_element(),
     ]);
 
-    let moment = card([toggle_row("overlay-moment", labels::moment(), Some(moment_desc(&p)), p.moment_shortcut)
+    let moment = card([toggle_row("overlay-moment", labels::moment(), Some(moment_desc(&p).as_str()), p.moment_shortcut)
         .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.moment_shortcut = !p.moment_shortcut)))
         .into_any_element()]);
 
@@ -413,6 +477,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .flex_col()
         .child(caption(tr!("Overlay")))
         .child(main)
+        .when_some(pad_open, |col, card| col.child(caption(tr!("Controller"))).child(dim(p.enabled, card)))
         .child(caption(tr!("Keyboard")))
         .child(dim(p.enabled, keyboard))
         .child(caption(tr!("Shortcuts without opening it")))
@@ -456,7 +521,7 @@ pub(super) fn console_pad_shot_rows(d: &SettingsPage) -> Vec<crate::console::lis
     let p = &d.overlay.prefs;
     let index = screenshot_buttons().iter().position(|b| *b == screenshot_button(p)).unwrap_or(0);
     vec![
-        Row::toggle("pad-shot", shot_title(p), p.screenshot_shortcut).desc(if cfg!(windows) { controller_limits() } else { "" }),
+        Row::toggle("pad-shot", shot_title(p), p.screenshot_shortcut).desc(if cfg!(windows) { controller_limits() } else { String::new() }),
         Row::choice(
             "pad-shot-button",
             labels::button_held(),
@@ -506,6 +571,21 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
         Row::toggle("without-game", tr!("Open it without a game too"), p.without_game)
             .desc(labels::without_game_short())
             .child_of("enabled"),
+    ];
+    if pad_choosable() {
+        let current = p.pad_open.resolved();
+        rows.extend([
+            Row::header(tr!("Controller")),
+            Row::choice(
+                "pad-open",
+                tr!("Controller button"),
+                pad_choices().iter().map(|b| labels::pad_open_label(*b).into()).collect(),
+                pad_choices().iter().position(|b| *b == current).unwrap_or(0),
+            )
+            .desc(labels::pad_open_desc()),
+        ]);
+    }
+    rows.extend([
         Row::header(tr!("Keyboard")),
         Row::toggle("keyboard", tr!("Open it with a keyboard shortcut"), p.keyboard_shortcut)
             .desc(tr!("The keyboard drives it while open: arrows, Enter, Esc, Q / E")),
@@ -513,7 +593,7 @@ pub(super) fn console_rows(d: &SettingsPage, cx: &App) -> Vec<crate::console::li
             .desc(hotkey_status(d, cx).map(|(text, _)| text).unwrap_or_default())
             .child_of("keyboard"),
         Row::header(tr!("Shortcuts without opening it")),
-    ];
+    ]);
     rows.extend(console_pad_shot_rows(d));
     rows.extend([
         Row::toggle("volume", labels::volume(), p.volume_shortcut),
@@ -561,6 +641,11 @@ pub(super) fn console_apply(d: &mut SettingsPage, outcome: crate::console::list:
                 }
             }
             "step" => update(d, cx, |p| p.volume_step = VOLUME_STEPS.get(index).copied().unwrap_or(5)),
+            "pad-open" => {
+                if let Some(pad) = pad_choices().get(index) {
+                    set_pad_open(d, *pad, cx);
+                }
+            }
             "side" => update(d, cx, |p| p.side = if index == 1 { Side::Right } else { Side::Left }),
             _ => {}
         },
