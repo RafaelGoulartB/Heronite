@@ -21,7 +21,7 @@ pub enum Feature {
     /// `%APPDATA%\heroic` on Windows.
     HeroicMigration,
     Emulation,
-    /// Save backups through Ludusavi: after play, by hand and restoring
+    /// Save backups: after play, by hand and restoring
     /// them (into Wine prefixes on Linux).
     SaveBackups,
     Overlay,

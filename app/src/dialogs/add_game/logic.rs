@@ -16,9 +16,8 @@ pub const TITLE_MAX: usize = 40;
 /// prefix, see [`suggested_prefix`]) strips it itself. Spaces are left alone,
 /// as this runs on every keystroke of the title field; saving trims them.
 ///
-/// A ROM's tags stay (`Game (NA)`) and long names are cut, so the Ludusavi
-/// save lookup also tries the ROM file name — see
-/// `crates/emulation/src/ludusavi/titles.rs`.
+/// A ROM's tags stay (`Game (NA)`) and long names are cut, so the save
+/// lookup also tries the ROM file name.
 pub fn clean_title(raw: &str) -> String {
     raw.chars().filter(|c| !c.is_control()).take(TITLE_MAX).collect()
 }

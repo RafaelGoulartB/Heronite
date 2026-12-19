@@ -184,13 +184,12 @@ impl CollectionView {
         }
         self.refresh_groups();
         self.prune_selection(cx);
+        self.spawn_saves(first || self.ui.saves_only, cx);
         // A menu on a game that is gone draws nothing but would keep the keys.
         let lib = self.lib.clone();
-        if self
-            .context_menu
-            .as_ref()
-            .is_some_and(|m| lib.as_ref().is_none_or(|l| l.get(&m.key).is_none()) || (m.batch && !self.sel.active()))
-        {
+        if self.context_menu.as_ref().is_some_and(|m| {
+            lib.as_ref().is_none_or(|l| l.get(&m.key).is_none() && self.saves.orphan(&m.key).is_none()) || (m.batch && !self.sel.active())
+        }) {
             self.context_menu = None;
         }
         let debug_select = first.then(|| crate::env::value("HERONITE_DEBUG_SELECT")).flatten();
@@ -206,7 +205,7 @@ impl CollectionView {
         };
         // The remembered game, else (first start, a removed game) the first
         // card, so the panel on the right is never empty when there are games.
-        let exists = |k: &String| self.lib.as_ref().is_some_and(|lib| lib.get(k).is_some());
+        let exists = |k: &String| self.lib.as_ref().is_some_and(|lib| lib.get(k).is_some()) || self.saves.orphan(k).is_some();
         let focused = focused.filter(exists).or_else(|| {
             ((first && with_game) || (!first && was_empty))
                 .then(|| self.groups.iter().flat_map(|g| g.cards.iter()).next().map(|c| c.key.to_string()))

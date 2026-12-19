@@ -11,6 +11,7 @@ pub mod launcher_imports;
 pub mod mods;
 pub mod proton_setup;
 pub mod replay;
+pub mod saves;
 pub mod script_install;
 pub mod session;
 pub mod steam_library;

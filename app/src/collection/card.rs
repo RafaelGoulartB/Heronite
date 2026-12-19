@@ -102,7 +102,7 @@ pub fn card(
         BoxShadow { color: theme::shadow_a(0.38), offset: point(px(0.), px(8.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }
     };
 
-    let grey = (s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered;
+    let grey = vm.saved_only || ((s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered);
     let title = s.title && !hidden(UiPart::CardTitle);
     let caption = look.caption && !hidden(UiPart::CardCaption);
     let star = look.badges && vm.favourite && !hidden(UiPart::CardFavouriteStar);
@@ -199,7 +199,7 @@ pub fn card(
                             .size_full()
                             .rounded(px(r))
                             .overflow_hidden()
-                            .when(vm.hidden && !s.hovered, |d| d.opacity(0.62))
+                            .when(vm.saved_only || vm.hidden && !s.hovered, |d| d.opacity(0.62))
                             .when(left_out, |d| d.opacity(0.55))
                             .child(cover_img),
                     )
@@ -353,7 +353,7 @@ pub(super) fn theme_card(
     } else {
         None
     };
-    let grey = (s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered;
+    let grey = vm.saved_only || ((s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered);
     let left_out = s.pick == Some(false) && !s.hovered;
     let plan = t.plan;
     let r = plan.radius;
@@ -394,7 +394,7 @@ pub(super) fn theme_card(
                                 .flex_none()
                                 .when(whole, |d| d.w(px(bw)).h(px(bh)))
                                 .when(!whole, |d| d.size_full())
-                                .when(vm.hidden && !s.hovered, |d| d.opacity(0.62))
+                                .when(vm.saved_only || vm.hidden && !s.hovered, |d| d.opacity(0.62))
                                 .child(picture),
                         )
                         .when(glow, |d| d.child(div().absolute().inset_0().bg(theme::white_a(0.07))))
@@ -577,7 +577,7 @@ fn badge_tag() -> Div {
 /// Whether the bar with Play, Install or Stop is up: never for a Play or
 /// Install that is hidden (`action.play`, `action.install`); Stop stays.
 fn show_bar_now(s: &CardState<'_>) -> bool {
-    s.pick.is_none() && (s.hovered || s.leaving) && (s.vm.playing || !hidden_parts::primary_hidden(s.vm.installed))
+    s.pick.is_none() && !s.vm.saved_only && (s.hovered || s.leaving) && (s.vm.playing || !hidden_parts::primary_hidden(s.vm.installed))
 }
 
 const PLAY_SIZE: f32 = 24.;

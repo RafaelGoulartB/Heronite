@@ -255,7 +255,7 @@ impl Section {
             "metadata" => Some(Section::Metadata),
             "achievements" | "retroachievements" => Some(Section::Achievements),
             "screenshots" => Some(Section::Screenshots),
-            "saves" | "ludusavi" => Some(Section::Saves),
+            "saves" => Some(Section::Saves),
             "backups" | "backup" => Some(Section::Backups),
             "cloud" | "sync" => Some(Section::Cloud),
             "logs" => Some(Section::Logs),

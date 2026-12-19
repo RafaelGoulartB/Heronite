@@ -141,6 +141,13 @@ impl CollectionView {
                 only(Only::Updates, None),
                 only(Only::Offline, Some(count(&|g| runs_offline(g)))),
                 Choice { pick: Pick::Hidden, label: tr!("Show hidden games").into(), count: None, on: ui.show_hidden, color: None },
+                Choice {
+                    pick: Pick::SavedOnly,
+                    label: tr!("Saved only").into(),
+                    count: Some(self.saves.games.len() + self.saves.orphans.len()),
+                    on: ui.saves_only,
+                    color: None,
+                },
             ],
         }];
         let mut by_status: HashMap<String, usize> = HashMap::new();
@@ -283,6 +290,9 @@ impl CollectionView {
         if ui.show_hidden {
             out.push((None, token(Pick::Hidden, tr!("Hidden shown").into(), None)));
         }
+        if ui.saves_only {
+            out.push((Some(tr!("Only")), token(Pick::SavedOnly, tr!("Saved only").into(), None)));
+        }
         let statuses = self.lib.as_deref().map(|l| l.statuses.as_slice()).unwrap_or(&[]);
         for id in &ui.statuses {
             let st = statuses.iter().find(|s| &s.id == id);
@@ -335,6 +345,13 @@ impl CollectionView {
             }
             Pick::Only(o) => self.set_only(*o, !self.only_on(*o), cx),
             Pick::Hidden => self.set_show_hidden(!self.ui.show_hidden, cx),
+            Pick::SavedOnly => {
+                self.ui.saves_only = !self.ui.saves_only;
+                self.save_ui();
+                self.refresh_groups();
+                let deep = self.ui.saves_only;
+                self.spawn_saves(deep, cx);
+            }
             Pick::Status(id) => {
                 self.ui.toggle_status(id);
                 self.save_ui();
@@ -436,7 +453,7 @@ impl CollectionView {
             self.view_menu.ages_open = false;
             self.view_menu.more_hovered = false;
         }
-        let with_tokens = self.filters_on() > 0 || self.ui.show_hidden;
+        let with_tokens = self.filters_on() > 0 || self.ui.show_hidden || self.ui.saves_only;
         if with_tokens != self.view_menu.with_tokens {
             self.view_menu.with_tokens = with_tokens;
             let text = if with_tokens { tr!("Add a filter…") } else { tr!("Filter by genre, studio, store, status…") };

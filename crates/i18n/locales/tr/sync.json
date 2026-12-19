@@ -46,8 +46,6 @@
   "Everything was already up to date.": "Her şey zaten günceldi.",
   "Folder in the account": "Hesaptaki klasör",
   "For a PC you do not keep organised: what you change here (statuses, favourites, notes) stays here and gives way to your other PCs, while its play still reaches them.": "Düzenlemediğiniz bir bilgisayar için: Burada yaptığınız değişiklikler (durumlar, favoriler, notlar) bu bilgisayarda kalır ve eşitlemede diğer bilgisayarların ayarları öncelik alır. Oynama verileriniz ise onlara ulaşır.",
-  "Game saves (Ludusavi)": "Oyun kayıtları (Ludusavi)",
-  "Go to Ludusavi's backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Yalnızca Ludusavi’nin yedek klasörüne gider. Oyunların kendi kayıt klasörlerine dokunulmaz. Bir oyunu geri yüklemek istediğinizde Kayıtlar sekmesini kullanın.",
   "Google Drive signs in with Heronite's Google app, shared by everyone using Heronite. Google limits how many requests an app makes a minute: if uploads often have to wait, a Google app of your own has the limit to itself.": "Google Drive oturumu, tüm Heronite kullanıcılarının paylaştığı Heronite Google uygulamasıyla açılır. Google, bir uygulamanın dakikada yapabileceği istek sayısını sınırlar. Yüklemeler sık sık bekliyorsa kendi Google uygulamanızı kullanarak bu sınırı başkalarıyla paylaşmamış olursunuz.",
   "Google Drive signs in with rclone's Google app, shared by everyone using rclone, so uploads may have to wait. A Google app of your own has the limit to itself.": "Google Drive oturumu, tüm rclone kullanıcılarının paylaştığı rclone Google uygulamasıyla açılır; bu nedenle yüklemeler bekleyebilir. Kendi Google uygulamanızı kullanırsanız erişim sınırını başkalarıyla paylaşmazsınız.",
   "Google Drive signs in with your own Google app.": "Google Drive’da kendi Google uygulamanızla oturum açılır.",
@@ -62,8 +60,6 @@
   "Keep the same library on every PC you play on, and a copy of your Heronite backups, game saves and screenshots. Each PC writes only its own files, so nothing is overwritten.": "Oyun oynadığınız tüm bilgisayarlarda aynı kütüphaneyi kullanın. Heronite yedeklerinin, oyun kayıtlarının ve ekran görüntülerinin birer kopyasını saklayın. Her bilgisayar yalnızca kendi dosyalarını yazar; hiçbir dosyanın üzerine yazılmaz.",
   "Last sync: {last}": "Son eşitleme: {last}",
   "Library between PCs": "Bilgisayarlar arasında kütüphane",
-  "Ludusavi's backups go up after each game.": "Ludusavi yedekleri her oyundan sonra yüklenir.",
-  "Ludusavi's backups of your games, only what changed.": "Ludusavi oyun yedekleri: yalnızca değişen dosyalar.",
   "Make one in Google Cloud Console: turn on the Google Drive API, then APIs & Services → Credentials → OAuth client ID, of type Desktop app. After saving it here, disconnect and connect again, and use the same one on all your PCs: each Google app sees only the files it made.": "Google Cloud Console’da oluşturun: Google Drive API’yi etkinleştirin, ardından APIs & Services → Credentials → OAuth client ID yolunu izleyip tür olarak Desktop app seçin. Burada kaydettikten sonra bağlantıyı kesip yeniden bağlanın. Tüm bilgisayarlarınızda aynı kimliği kullanın; her Google uygulaması yalnızca oluşturduğu dosyaları görebilir.",
   "Manual · {place}": "Elle · {place}",
   "Measure again": "Yeniden ölç",
@@ -150,5 +146,8 @@
   "{n} play session": "{n} oyun oturumu",
   "{n} play sessions": "{n} oyun oturumu",
   "{n} play time": "{n} oynama süresi",
-  "{n} play times": "{n} oynama süresi"
+  "{n} play times": "{n} oynama süresi",
+  "Backups of your games' saves, only what changed.": "Oyunlarınızın kayıtlarının yedekleri, yalnızca değişen kısım.",
+  "Go to the save backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Yalnızca kayıt yedeği klasörüne gider: oyunların kendi kayıt klasörlerine dokunulmaz. Geri yüklemek istediğinizde oyunu Kayıtlar sekmesinden geri yükleyin.",
+  "Save backups go up after each game.": "Kayıt yedekleri her oyundan sonra yüklenir."
 }

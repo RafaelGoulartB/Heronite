@@ -67,7 +67,6 @@
   "Logs, folders and cache.": "Logs, Ordner und Cache.",
   "Lost track of {title}: the launcher hit an internal error": "{title} nicht mehr auffindbar: interner Fehler im Launcher",
   "Save backup failed: {error}": "Sicherung der Speicherstände fehlgeschlagen: {error}",
-  "Ludusavi save backups and restoring them": "Ludusavi-Backups von Speicherständen und deren Wiederherstellung",
   "Scheduled copy of the data folder": "Geplante Kopie des Datenordners",
   "Metadata": "Metadaten",
   "Moving": "Verschiebe",
@@ -253,5 +252,6 @@
   "Bring in the games that are not installed": "Nicht installierte Spiele übernehmen",
   "They show as not installed, with their details, covers, status, play time and rating.": "Sie erscheinen als nicht installiert, mit Details, Covern, Status, Spielzeit und Bewertung.",
   "Bring in its Steam, Epic, GOG and other store games": "Seine Spiele von Steam, Epic, GOG und anderen Stores übernehmen",
-  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "Die App ihres Stores startet sie, oder {launcher}, wenn es nicht anders geht. Ein Spiel, das du hier auch über seinen Store hast, erscheint doppelt."
+  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "Die App ihres Stores startet sie, oder {launcher}, wenn es nicht anders geht. Ein Spiel, das du hier auch über seinen Store hast, erscheint doppelt.",
+  "Save backups, restores and a game's save folders": "Speicherstand-Backups, Wiederherstellen und Speicherordner eines Spiels"
 }

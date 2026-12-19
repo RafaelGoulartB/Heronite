@@ -69,7 +69,10 @@ impl CollectionView {
         match ev {
             SessionEvent::Toast { text, error } => self.show_toast(text.clone(), *error, cx),
             SessionEvent::Capture(c) => self.shots_on_msg(super::screenshots::Msg::Capture(c.clone()), cx),
-            SessionEvent::LibraryChanged => self.reload(cx),
+            SessionEvent::LibraryChanged => {
+                self.reload(cx);
+                self.spawn_saves(false, cx);
+            }
             SessionEvent::JournalChanged(key) => self.journal_changed(key, cx),
         }
         cx.notify();

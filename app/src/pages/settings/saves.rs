@@ -26,7 +26,7 @@ const INTERVALS: [(Option<u32>, &str); 5] = [
 fn interval_label(minutes: Option<u32>) -> String {
     match INTERVALS.iter().find(|(m, _)| *m == minutes) {
         Some((_, l)) => tr(l).to_string(),
-        // At least 5 (`LUDUSAVI_INTERVAL_RANGE`): never singular.
+        // At least 5 (`SAVES_INTERVAL_RANGE`): never singular.
         None => tr!("Every {n} minutes", n = minutes.unwrap_or_default()),
     }
 }

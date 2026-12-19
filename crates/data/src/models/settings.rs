@@ -65,6 +65,8 @@ pub struct BackupSettings {
     pub extra: Extra,
 }
 
+/// The old `ludusavi` section of `settings.json` (read once to carry its
+/// settings over into `saves`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LudusaviSettings {
@@ -303,37 +305,6 @@ pub struct ScreenshotsSettings {
     pub capture_accelerator: String,
     #[serde(flatten)]
     pub extra: Extra,
-}
-
-impl LudusaviSettings {
-    /// This game's own automatic-backup override: `Some(true)` = always on,
-    /// `Some(false)` = always off, `None` = follow `enabled`.
-    pub fn auto_backup_override(&self, runner: &str, app_name: &str) -> Option<bool> {
-        let key = super::game_key(runner, app_name);
-        if self.auto_backup_off.contains(&key) {
-            Some(false)
-        } else if self.auto_backup_on.contains(&key) {
-            Some(true)
-        } else {
-            None
-        }
-    }
-
-    /// Whether a session of this game ends with a backup.
-    pub fn auto_backup_for(&self, runner: &str, app_name: &str) -> bool {
-        self.auto_backup_override(runner, app_name).unwrap_or(self.enabled)
-    }
-
-    /// Whether automatic backups can run for at least one game.
-    pub fn any_auto_backup(&self) -> bool {
-        self.enabled || !self.auto_backup_on.is_empty()
-    }
-
-    /// Time between backups while this game runs, when it gets any.
-    pub fn periodic_interval_for(&self, runner: &str, app_name: &str) -> Option<std::time::Duration> {
-        let minutes = self.interval_minutes.filter(|m| *m > 0)?;
-        self.auto_backup_for(runner, app_name).then(|| std::time::Duration::from_secs(u64::from(minutes) * 60))
-    }
 }
 
 fn default_true() -> bool {

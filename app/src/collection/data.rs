@@ -46,6 +46,7 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
         favourite: g.favourite,
         copies: copies.len(),
         family: g.family.as_ref().map(|f| f.owner_name.trim().to_string().into()),
+        saved_only: false,
     })
 }
 

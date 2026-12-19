@@ -82,7 +82,7 @@ impl CollectionView {
 
         // A game removed from the Collection leaves the focus panel.
         if let (Some(lib), Some(key)) = (self.lib.clone(), self.selected.clone()) {
-            if lib.get(&key).is_none() {
+            if lib.get(&key).is_none() && self.saves.orphan(&key).is_none() {
                 self.selected = None;
                 self.focus = None;
                 crate::services::extensions::selection_cleared();
@@ -130,7 +130,7 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// `HERONITE_DEBUG_DIALOG=playtime|remove|ludusavi|steam-missing` for the
+    /// `HERONITE_DEBUG_DIALOG=playtime|remove|saves|steam-missing` for the
     /// selected game (`HERONITE_DEBUG_SELECT`).
     pub(super) fn open_extras_debug(&mut self, which: &str, window: &mut Window, cx: &mut Context<Self>) {
         if which == "steam-missing" {
@@ -195,14 +195,14 @@ impl CollectionView {
             );
         }
         if heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
-            v.push(item(A::Ludusavi, "ludusavi", tr!("Backup save"), Icon::Save, "saves backup ludusavi salvamentos jogos salvos"));
+            v.push(item(A::BackupSave, "save-backup", tr!("Backup save"), Icon::Save, "saves backup salvamentos jogos salvos"));
             let auto = self.auto_backup(game);
             v.push(item(
                 A::AutoBackup { on: !auto },
                 "auto-backup",
                 if auto { tr!("Turn off automatic save backup") } else { tr!("Turn on automatic save backup") },
                 Icon::CloudSync,
-                "saves backup ludusavi after play automatic salvamentos jogos salvos automatico depois de jogar",
+                "saves backup after play automatic salvamentos jogos salvos automatico depois de jogar",
             ));
         }
         if game.steam_launch_id.is_some() && game.installed && !tracking {
@@ -289,6 +289,55 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
+    /// The backups of a save no library game owns.
+    pub(super) fn open_orphan_save(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(orphan) = self.saves.orphan(key).cloned() else { return };
+        let Some(ctx) = self.dialog_ctx() else { return };
+        let view = cx.new(|cx| crate::dialogs::save_backups::OrphanSaveDialog::new(ctx.data_paths.clone(), &orphan, cx));
+        self.open_dialog(view, cx);
+    }
+
+    /// Reads the backups of the library's games and the orphan backups off
+    /// the UI thread (`deep`: also scan save files and the account's saves).
+    pub(super) fn spawn_saves(&mut self, deep: bool, cx: &mut Context<Self>) {
+        let deep = deep || self.ui.saves_only;
+        let paths = self.data_paths.clone();
+        let games: Vec<crate::services::saves::GameRef> = self
+            .lib
+            .as_ref()
+            .map(|lib| {
+                lib.games
+                    .iter()
+                    .map(|g| crate::services::saves::GameRef {
+                        key: g.key.clone(),
+                        app_name: g.app_name.clone(),
+                        title: g.title.clone(),
+                        runner: g.runner.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.saves.generation += 1;
+        let generation = self.saves.generation;
+        self.saves.loading = true;
+        let task = cx.spawn(async move |this, cx| {
+            let mut index = cx.background_spawn(async move { crate::services::saves::build(&paths, &games, deep) }).await;
+            this.update(cx, |this, cx| {
+                if this.saves.generation != generation {
+                    return;
+                }
+                index.generation = generation;
+                this.saves = index;
+                this.saves.loading = false;
+                this.refresh_groups();
+                this.prune_selection(cx);
+                cx.notify();
+            })
+            .ok();
+        });
+        self.saves_task = Some(task);
+    }
+
     /// Whether a session of `game` ends with a save backup.
     pub(super) fn auto_backup(&self, game: &CollectionGame) -> bool {
         self.lib.as_ref().is_some_and(|l| l.settings.saves.auto_backup_for(&game.runner, &game.app_name))
@@ -306,6 +355,7 @@ impl CollectionView {
                 }
                 this.facts.forget();
                 this.reload(cx);
+                this.spawn_saves(true, cx);
             })
             .ok();
         })

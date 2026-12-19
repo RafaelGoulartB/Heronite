@@ -154,7 +154,6 @@ pub struct EffectiveSettings {
     pub metadata: MetadataSettings,
     pub cover_aspect: CoverAspect,
     pub backup: BackupSettings,
-    pub ludusavi: LudusaviSettings,
     pub saves: SavesSettings,
     /// MB, 0 = no cap ([`DEFAULT_IMAGE_CACHE_LIMIT_MB`] when unset).
     pub image_cache_limit_mb: u32,
@@ -180,7 +179,6 @@ impl EffectiveSettings {
             "daily" | "weekly" | "monthly" | "never" => backup.interval.clone(),
             _ => "weekly".to_owned(),
         };
-        let ludusavi = file.ludusavi.clone().unwrap_or_else(fallback_ludusavi);
         let saves = normalize_saves(file.saves.as_ref(), file.ludusavi.as_ref());
         let screenshots = file.screenshots.clone().unwrap_or_default();
         let metadata = normalize_metadata(file.metadata.as_ref());
@@ -207,29 +205,6 @@ impl EffectiveSettings {
                 extra: Default::default(),
             },
             saves,
-            ludusavi: LudusaviSettings {
-                enabled: ludusavi.enabled,
-                use_installed_config: ludusavi.use_installed_config,
-                binary_path: ludusavi.binary_path,
-                backup_path: ludusavi.backup_path,
-                format: if ludusavi.format == "simple" { "simple".into() } else { "zip".into() },
-                compression: match ludusavi.compression.as_str() {
-                    c @ ("none" | "bzip2" | "zstd") => c.to_owned(),
-                    _ => "deflate".to_owned(),
-                },
-                restore_paths: ludusavi.restore_paths.into_iter().map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect(),
-                full_limit: ludusavi.full_limit.filter(|n| *n >= 1),
-                differential_limit: ludusavi.differential_limit,
-                auto_backup_off: ludusavi.auto_backup_off,
-                auto_backup_on: ludusavi.auto_backup_on,
-                notify_only_on_failure: ludusavi.notify_only_on_failure,
-                interval_minutes: as_ludusavi_interval(ludusavi.interval_minutes),
-                last_backup_at: ludusavi.last_backup_at,
-                last_backup_game: ludusavi.last_backup_game,
-                last_backup_path: ludusavi.last_backup_path,
-                last_error: ludusavi.last_error,
-                extra: Default::default(),
-            },
             image_cache_limit_mb: file.image_cache_limit_mb.unwrap_or(DEFAULT_IMAGE_CACHE_LIMIT_MB),
             video_cache_limit_mb: file.video_cache_limit_mb.map_or(DEFAULT_VIDEO_CACHE_LIMIT_MB, |mb| mb.min(MAX_VIDEO_CACHE_LIMIT_MB)),
             video_autoplay: file.video_autoplay == Some(true),
@@ -282,11 +257,11 @@ pub const MAX_VIDEO_CACHE_LIMIT_MB: u32 = 1024;
 
 /// Shortest and longest time between save backups while a game runs, in
 /// minutes: a hand-edited value is clamped into this range.
-pub const LUDUSAVI_INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 5..=24 * 60;
+pub const SAVES_INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 5..=24 * 60;
 
-/// `ludusavi.intervalMinutes`: 0 or unset = off.
-pub fn as_ludusavi_interval(minutes: Option<u32>) -> Option<u32> {
-    minutes.filter(|m| *m > 0).map(|m| m.clamp(*LUDUSAVI_INTERVAL_RANGE.start(), *LUDUSAVI_INTERVAL_RANGE.end()))
+/// `saves.intervalMinutes`: 0 or unset = off.
+pub fn as_saves_interval(minutes: Option<u32>) -> Option<u32> {
+    minutes.filter(|m| *m > 0).map(|m| m.clamp(*SAVES_INTERVAL_RANGE.start(), *SAVES_INTERVAL_RANGE.end()))
 }
 
 fn fallback_backup() -> BackupSettings {
@@ -314,7 +289,7 @@ pub fn normalize_saves(raw: Option<&SavesSettings>, legacy: Option<&LudusaviSett
                 auto_backup_off: clean_ids(&l.auto_backup_off),
                 auto_backup_on: clean_ids(&l.auto_backup_on),
                 notify_only_on_failure: l.notify_only_on_failure,
-                interval_minutes: as_ludusavi_interval(l.interval_minutes),
+                interval_minutes: as_saves_interval(l.interval_minutes),
                 restore_paths: clean_paths(&l.restore_paths),
                 game_paths: IndexMap::new(),
                 last_backup_at: l.last_backup_at.clone(),
@@ -356,7 +331,7 @@ pub fn normalize_saves(raw: Option<&SavesSettings>, legacy: Option<&LudusaviSett
         auto_backup_off: clean_ids(&raw.auto_backup_off),
         auto_backup_on: clean_ids(&raw.auto_backup_on),
         notify_only_on_failure: raw.notify_only_on_failure,
-        interval_minutes: as_ludusavi_interval(raw.interval_minutes),
+        interval_minutes: as_saves_interval(raw.interval_minutes),
         restore_paths: clean_paths(&raw.restore_paths),
         game_paths,
         last_backup_at: raw.last_backup_at.clone(),
@@ -364,18 +339,6 @@ pub fn normalize_saves(raw: Option<&SavesSettings>, legacy: Option<&LudusaviSett
         last_backup_path: raw.last_backup_path.clone(),
         last_error: raw.last_error.clone(),
         extra: raw.extra.clone(),
-    }
-}
-
-fn fallback_ludusavi() -> LudusaviSettings {
-    LudusaviSettings {
-        enabled: false,
-        use_installed_config: true,
-        binary_path: String::new(),
-        backup_path: String::new(),
-        format: "zip".into(),
-        compression: "deflate".into(),
-        ..Default::default()
     }
 }
 

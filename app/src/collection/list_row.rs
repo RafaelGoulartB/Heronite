@@ -36,7 +36,7 @@ pub(super) fn row(
     on_play: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let vm = s.vm;
-    let grey = (s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered;
+    let grey = vm.saved_only || ((s.grey_uninstalled && !vm.installed || vm.hidden) && !s.hovered);
     let left_out = s.pick == Some(false) && !s.hovered;
     let r = s.look.radius.min(4.);
     let thumb = div()
@@ -46,7 +46,7 @@ pub(super) fn row(
         .rounded(px(r))
         .overflow_hidden()
         .bg(theme::ink_a(0.06))
-        .when(vm.hidden && !s.hovered, |d| d.opacity(0.62))
+        .when(vm.saved_only || vm.hidden && !s.hovered, |d| d.opacity(0.62))
         .children(s.cover.map(|src| img(src).size_full().rounded(px(r)).object_fit(ObjectFit::Cover).grayscale(grey)));
     let title = div()
         .flex_1()
@@ -105,7 +105,7 @@ pub(super) fn row(
     } else {
         Icon::InstallCircle
     };
-    let play = (s.hovered && s.pick.is_none()).then(|| {
+    let play = (s.hovered && s.pick.is_none() && !vm.saved_only).then(|| {
         div()
             .id(SharedString::from(format!("row-play-{}", vm.key)))
             .flex_none()

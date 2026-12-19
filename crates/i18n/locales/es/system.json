@@ -67,7 +67,6 @@
   "Logs, folders and cache.": "Logs, carpetas y caché.",
   "Lost track of {title}: the launcher hit an internal error": "Se perdió el rastro de {title}: error interno del launcher",
   "Save backup failed: {error}": "Error en la copia de guardados: {error}",
-  "Ludusavi save backups and restoring them": "Copias de partidas guardadas con Ludusavi y su restauración",
   "Scheduled copy of the data folder": "Copia programada de la carpeta de datos",
   "Metadata": "Metadatos",
   "Moving": "Moviendo",
@@ -253,5 +252,6 @@
   "Bring in the games that are not installed": "Traer los juegos que no están instalados",
   "They show as not installed, with their details, covers, status, play time and rating.": "Aparecen como no instalados, con sus detalles, portadas, estado, tiempo de juego y valoración.",
   "Bring in its Steam, Epic, GOG and other store games": "Traer sus juegos de Steam, Epic, GOG y otras tiendas",
-  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "La app de su tienda los inicia, o {launcher} cuando es la única forma. Un juego que también tienes desde su tienda aquí aparece dos veces."
+  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "La app de su tienda los inicia, o {launcher} cuando es la única forma. Un juego que también tienes desde su tienda aquí aparece dos veces.",
+  "Save backups, restores and a game's save folders": "Copias de guardados, restauraciones y carpetas de guardado de un juego"
 }

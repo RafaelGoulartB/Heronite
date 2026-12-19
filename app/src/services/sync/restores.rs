@@ -207,7 +207,7 @@ fn run(
             Ok(None)
         }
         Bring::Everything(pc) => {
-            if in_cloud.saves.contains(pc) {
+            if in_cloud.has_saves(pc) {
                 step(Step::Saves);
                 cloud::download_saves(data, app, pc, &saves_folder(data), cancel, &mut on_percent).map_err(localized)?;
             }

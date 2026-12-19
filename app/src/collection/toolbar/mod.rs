@@ -499,6 +499,11 @@ impl CollectionView {
                         this.close_quick_menu(cx);
                     })));
                 }
+                let row = option(("quick-saved-only", 0usize), Some(Lead::Icon(Icon::Save)), tr!("Saved only"), self.ui.saves_only);
+                rows = rows.child(row.on_click(cx.listener(|this, _, _, cx| {
+                    this.apply_pick(&super::view_menu::Pick::SavedOnly, cx);
+                    this.close_quick_menu(cx);
+                })));
             }
             QuickMenu::Group => {
                 for by in GroupBy::ALL {

@@ -489,7 +489,7 @@ mod tests {
         for (q, section) in [
             ("blur", "Settings \u{203a} Appearance"),
             ("igdb", "Settings \u{203a} Metadata"),
-            ("ludusavi", "Settings \u{203a} Saves"),
+            ("saves", "Settings \u{203a} Saves"),
             ("schedule", "Settings \u{203a} Backups"),
             ("screenshots", "Settings \u{203a} Screenshots"),
         ] {

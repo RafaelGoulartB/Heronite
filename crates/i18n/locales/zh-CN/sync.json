@@ -46,8 +46,6 @@
   "Everything was already up to date.": "所有内容都已是最新。",
   "Folder in the account": "账户中的文件夹",
   "For a PC you do not keep organised: what you change here (statuses, favourites, notes) stays here and gives way to your other PCs, while its play still reaches them.": "适用于你不常整理的 PC：你在此更改的内容（状态、收藏、备注）会保留在此并让位于你的其他 PC，而其游玩记录仍会同步给它们。",
-  "Game saves (Ludusavi)": "游戏存档（Ludusavi）",
-  "Go to Ludusavi's backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "仅存入 Ludusavi 的备份文件夹：游戏自身的存档文件夹不会被改动。想取回时，可从游戏的“存档”标签页还原。",
   "Google Drive signs in with Heronite's Google app, shared by everyone using Heronite. Google limits how many requests an app makes a minute: if uploads often have to wait, a Google app of your own has the limit to itself.": "Google Drive 使用 Heronite 的 Google 应用登录，所有 Heronite 用户共用该应用。Google 限制每个应用每分钟的请求数：如果上传经常需要等待，你自己的 Google 应用可独享该限额。",
   "Google Drive signs in with rclone's Google app, shared by everyone using rclone, so uploads may have to wait. A Google app of your own has the limit to itself.": "Google Drive 使用 rclone 的 Google 应用登录，所有 rclone 用户共用该应用，因此上传可能需要等待。你自己的 Google 应用可独享该限额。",
   "Google Drive signs in with your own Google app.": "Google Drive 使用你自己的 Google 应用登录。",
@@ -62,8 +60,6 @@
   "Keep the same library on every PC you play on, and a copy of your Heronite backups, game saves and screenshots. Each PC writes only its own files, so nothing is overwritten.": "在你游玩的每台 PC 上保持相同的仓库，并保存一份你的 Heronite 备份、游戏存档和截图的副本。每台 PC 只写入自己的文件，因此不会有内容被覆盖。",
   "Last sync: {last}": "上次同步：{last}",
   "Library between PCs": "PC 之间的仓库",
-  "Ludusavi's backups go up after each game.": "Ludusavi 的备份会在每次游戏后上传。",
-  "Ludusavi's backups of your games, only what changed.": "Ludusavi 对你游戏的备份，仅包含变化部分。",
   "Make one in Google Cloud Console: turn on the Google Drive API, then APIs & Services → Credentials → OAuth client ID, of type Desktop app. After saving it here, disconnect and connect again, and use the same one on all your PCs: each Google app sees only the files it made.": "在 Google Cloud 控制台中创建一个：启用 Google Drive API，然后依次进入 API 和服务 → 凭据 → OAuth 客户端 ID，类型选择“桌面应用”。在此保存后，断开并重新连接，并在你所有 PC 上使用同一个：每个 Google 应用只能看到它自己创建的文件。",
   "Manual · {place}": "手动 · {place}",
   "Measure again": "重新测量",
@@ -150,5 +146,8 @@
   "{n} play session": "{n} 条游玩记录",
   "{n} play sessions": "{n} 条游玩记录",
   "{n} play time": "{n} 段游玩时长",
-  "{n} play times": "{n} 段游玩时长"
+  "{n} play times": "{n} 段游玩时长",
+  "Backups of your games' saves, only what changed.": "游戏存档的备份，仅包含变化部分。",
+  "Go to the save backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "仅存入存档备份文件夹：游戏自身的存档文件夹不会被改动。想取回时，可从游戏的“存档”标签页还原。",
+  "Save backups go up after each game.": "存档备份会在每次游戏后上传。"
 }

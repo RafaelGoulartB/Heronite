@@ -206,15 +206,25 @@ impl CollectionView {
     /// The "Only" switches, one pill each (accent while on).
     pub(super) fn vm_only(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
-        let pills =
-            [(Only::Favourites, Icon::Star), (Only::Updates, Icon::Update), (Only::Offline, Icon::WifiOff)].into_iter().map(|(o, ic)| {
+        let mut pills: Vec<_> = [(Only::Favourites, Icon::Star), (Only::Updates, Icon::Update), (Only::Offline, Icon::WifiOff)]
+            .into_iter()
+            .map(|(o, ic)| {
                 let on = self.only_on(o);
                 pill(("vm-only", o as usize), d)
                     .when(on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright()))
                     .child(icon(ic, px(14.), if on { theme::accent() } else { theme::text_muted() }))
                     .child(o.label())
                     .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&Pick::Only(o), cx)))
-            });
+            })
+            .collect();
+        let saved_on = self.ui.saves_only;
+        pills.push(
+            pill("vm-only-saved", d)
+                .when(saved_on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright()))
+                .child(icon(Icon::Save, px(14.), if saved_on { theme::accent() } else { theme::text_muted() }))
+                .child(tr!("Saved only"))
+                .on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::SavedOnly, cx))),
+        );
         div()
             .flex()
             .flex_col()

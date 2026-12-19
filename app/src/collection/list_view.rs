@@ -158,6 +158,9 @@ impl CollectionView {
     }
 
     fn card_cover_art(&mut self, c: &CardVm, scale: f32) -> (Option<ImageSource>, bool) {
+        if c.saved_only {
+            return (None, true);
+        }
         let (rw, rh) = self.cover_request();
         let whole = whole_cover::on();
         if self.card_shape.family() != CoverFamily::Tall {
@@ -207,9 +210,9 @@ impl CollectionView {
             leaving: self.leaving.as_ref() == Some(&key),
             grey_uninstalled: self.grey_uninstalled,
             pick: self.sel.active().then(|| self.sel.contains(&key)),
-            epic: self.epic_card(&key, cx),
-            categories: if look.categories.is_some() { self.card_categories(&key) } else { Vec::new() },
-            stores: if look.stores { self.card_stores(&key) } else { Vec::new() },
+            epic: if c.saved_only { None } else { self.epic_card(&key, cx) },
+            categories: if !c.saved_only && look.categories.is_some() { self.card_categories(&key) } else { Vec::new() },
+            stores: if !c.saved_only && look.stores { self.card_stores(&key) } else { Vec::new() },
             look,
             scale,
         };
@@ -265,7 +268,7 @@ impl CollectionView {
     fn render_row(&mut self, c: Arc<CardVm>, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let key = c.key.clone();
         let (rw, rh) = self.cover_request();
-        let cover = self.cover(&c.cover_key, rw, rh, scale, 100);
+        let cover = if c.saved_only { None } else { self.cover(&c.cover_key, rw, rh, scale, 100) };
         let (on_select, on_hover, on_play) = self.card_listeners(&key, cx);
         let el = list_row::row(
             list_row::RowState {
@@ -277,7 +280,7 @@ impl CollectionView {
                 hovered: self.hovered.as_ref() == Some(&key),
                 grey_uninstalled: self.grey_uninstalled,
                 pick: self.sel.active().then(|| self.sel.contains(&key)),
-                epic: self.epic_card(&key, cx),
+                epic: if c.saved_only { None } else { self.epic_card(&key, cx) },
                 look: card_look(),
             },
             on_select,

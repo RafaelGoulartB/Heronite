@@ -66,7 +66,7 @@ impl Line {
         match self {
             Line::Library => tr!("Library between PCs"),
             Line::Up(Upload::Backups) => tr!("Heronite backups"),
-            Line::Up(Upload::Saves) => tr!("Game saves (Ludusavi)"),
+            Line::Up(Upload::Saves) => tr!("Game saves"),
             Line::Up(Upload::Captures) => tr!("Screenshots"),
         }
     }
@@ -81,8 +81,8 @@ impl Line {
                 tr!("Each backup as one zip, your artwork next to it once. Store sign-ins stay on this PC.")
             }
             (Line::Up(Upload::Backups), Mode::Auto) => tr!("Each backup goes up as it is made."),
-            (Line::Up(Upload::Saves), Mode::Off) => tr!("Ludusavi's backups of your games, only what changed."),
-            (Line::Up(Upload::Saves), Mode::Auto) => tr!("Ludusavi's backups go up after each game."),
+            (Line::Up(Upload::Saves), Mode::Off) => tr!("Backups of your games' saves, only what changed."),
+            (Line::Up(Upload::Saves), Mode::Auto) => tr!("Save backups go up after each game."),
             (Line::Up(Upload::Captures), Mode::Off) => {
                 tr!("Once compressed, one file each, only the new ones. Deleting one here keeps it in the cloud.")
             }

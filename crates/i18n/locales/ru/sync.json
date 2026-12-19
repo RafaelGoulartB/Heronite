@@ -46,8 +46,6 @@
   "Everything was already up to date.": "Всё уже было синхронизировано.",
   "Folder in the account": "Папка в облаке",
   "For a PC you do not keep organised: what you change here (statuses, favourites, notes) stays here and gives way to your other PCs, while its play still reaches them.": "Для дополнительного ПК: изменения статусов, избранного и заметок остаются локальными и не перезаписывают данные основных ПК, но игровое время передаётся.",
-  "Game saves (Ludusavi)": "Сохранения игр (Ludusavi)",
-  "Go to Ludusavi's backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Загружаются только в папку копий Ludusavi без перезаписи текущих сейвов (восстановить нужную игру можно на её вкладке «Сохранения»).",
   "Google Drive signs in with Heronite's Google app, shared by everyone using Heronite. Google limits how many requests an app makes a minute: if uploads often have to wait, a Google app of your own has the limit to itself.": "Вход в Google Диск использует общее приложение Heronite с общим лимитом запросов. Если загрузка часто ждёт очереди, укажите собственный Client ID Google.",
   "Google Drive signs in with rclone's Google app, shared by everyone using rclone, so uploads may have to wait. A Google app of your own has the limit to itself.": "Google Диск использует общий ключ rclone, из-за чего возможны задержки при лимитах API. Собственный ключ Google снимает это ограничение.",
   "Google Drive signs in with your own Google app.": "Google Диск подключён через ваше собственное приложение Google.",
@@ -62,8 +60,6 @@
   "Keep the same library on every PC you play on, and a copy of your Heronite backups, game saves and screenshots. Each PC writes only its own files, so nothing is overwritten.": "Единая библиотека на всех ваших ПК, а также облачное хранение резервных копий, сохранений и скриншотов. Каждый ПК записывает только свои файлы без конфликтов.",
   "Last sync: {last}": "Последняя синхронизация: {last}",
   "Library between PCs": "Библиотека между ПК",
-  "Ludusavi's backups go up after each game.": "Резервные копии Ludusavi выгружаются после закрытия каждой игры.",
-  "Ludusavi's backups of your games, only what changed.": "Резервные копии сохранений из Ludusavi (передаются только изменения).",
   "Make one in Google Cloud Console: turn on the Google Drive API, then APIs & Services → Credentials → OAuth client ID, of type Desktop app. After saving it here, disconnect and connect again, and use the same one on all your PCs: each Google app sees only the files it made.": "Создайте в Google Cloud Console: включите Google Drive API, затем «APIs & Services → Credentials → OAuth client ID» (тип Desktop app). После сохранения переподключите аккаунт и используйте этот же ID на всех ваших ПК.",
   "Manual · {place}": "Вручную · {place}",
   "Measure again": "Пересчитать",
@@ -150,5 +146,8 @@
   "{n} play session": "{n} игровой сеанс",
   "{n} play sessions": "{n} игровых сеансов",
   "{n} play time": "{n} запись времени",
-  "{n} play times": "{n} записей времени"
+  "{n} play times": "{n} записей времени",
+  "Backups of your games' saves, only what changed.": "Резервные копии сохранений ваших игр, только изменённое.",
+  "Go to the save backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Загружаются только в папку копий сохранений: собственные папки сохранений игр не затрагиваются. Восстановите нужную игру на её вкладке «Сохранения», когда захотите.",
+  "Save backups go up after each game.": "Копии сохранений загружаются после каждой игры."
 }

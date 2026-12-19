@@ -15,7 +15,6 @@
   "Each backup is a dated folder you can open and browse. Files that did not change are shared with the previous backup, so a new one only takes the space of what changed. Scheduled backups run while Heronite is open, never during a game.": "每个备份都是带日期的文件夹，可以打开浏览。未更改的文件与上一个备份共用，因此新备份只占用变化部分的空间。计划备份在 Heronite 打开时运行，从不在游戏进行中运行。",
   "Epic, GOG and Amazon Games sign-ins. Only your user can open the backups.": "Epic、GOG 和 Amazon Games 的登录信息。只有你的用户能打开这些备份。",
   "From {path}": "来自 {path}",
-  "Game saves are backed up by Ludusavi (Settings → Saves). Installed games are not backed up.": "游戏存档由 Ludusavi 备份（设置 → 存档）。已安装的游戏不会被备份。",
   "Games, statuses, play sessions, journal, ratings, game settings and the GOG, Amazon and Steam libraries.": "游戏、状态、游玩记录、日记、评分、游戏设置，以及 GOG、Amazon 和 Steam 的仓库。",
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite 会先备份当前状态，然后重启并将 {parts} 还原为 {when} 时的样子。此后新增的这些内容将会丢失。",
   "Heronite has to restart to restore, and cannot now: {why}.": "Heronite 需要重启才能还原，但当前无法重启：{why}。",
@@ -53,5 +52,6 @@
   "{n} backup, {size} on disk.": "{n} 个备份，磁盘占用 {size}。",
   "{n} backups, {size} on disk.": "{n} 个备份，磁盘占用 {size}。",
   "{size} ({new} new)": "{size}（新增 {new}）",
-  "mods and their downloads": "模组及其下载内容"
+  "mods and their downloads": "模组及其下载内容",
+  "Game saves have their own backups (Settings → Saves). Installed games are not backed up.": "游戏存档有自己的备份（设置 → 存档）。已安装的游戏不会被备份。"
 }

@@ -6,6 +6,7 @@
 pub mod backup;
 pub mod legacy;
 pub mod list;
+pub mod manage;
 pub mod manifest;
 pub mod periodic;
 pub mod restore;
@@ -35,7 +36,9 @@ pub use backup::{
     SKIP_SESSION_SECONDS,
 };
 pub use list::{list_backups, BackupEntry, BackupFormat};
+pub use manage::{delete_backup, set_locked, set_name};
 pub use periodic::{periodic_backup, PeriodicBackups, PeriodicTick};
 pub use restore::{
-    apply_restore, plan_restore, steam_game_running, wine_user, PlannedFile, RestoreOutcome, RestorePlan, RestoreStatus, RestoreTarget,
+    apply_restore, plan_restore, steam_game_running, target_for_game, wine_user, PlannedFile, RestoreOutcome, RestorePlan, RestoreStatus,
+    RestoreTarget,
 };

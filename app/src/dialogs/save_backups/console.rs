@@ -1,9 +1,8 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_emulation::ludusavi::restore::FileKind;
 use heronite_i18n::{tr, trn};
 
-use super::render::{backup_line, group_facts, group_help, group_title, overwrite_line, short_path, source_name, target_line};
+use super::render::{backup_line, group_facts, overwrite_line, short_path, target_line};
 use super::{auto_backup_label, BackupKey, Load, SaveBackupsView, Stage, AUTO_BACKUP_CHOICES};
 use crate::console::list::{Outcome, Row, Value};
 use crate::console::osk::{Osk, OskEvent};
@@ -23,10 +22,6 @@ impl SaveBackupsView {
                 rows.push(Row::info("sb-loading", tr!("Looking for backups…"), ""));
                 return rows;
             }
-            Load::Missing => {
-                rows.extend(crate::ui::ludusavi::missing_rows("sb"));
-                return rows;
-            }
             Load::Failed(e) => {
                 rows.push(Row::info("sb-error", e.clone(), "").danger());
                 rows.push(Row::action("sb-retry", tr!("Try again")).icon(Icon::Refresh));
@@ -41,74 +36,45 @@ impl SaveBackupsView {
 
         match &self.stage {
             Stage::List | Stage::Planning => {
-                rows.push(
-                    Row::choice(
-                        "sb-auto-backup",
-                        tr!("Automatic backup"),
-                        AUTO_BACKUP_CHOICES.iter().map(|c| SharedString::from(auto_backup_label(*c))).collect(),
-                        AUTO_BACKUP_CHOICES.iter().position(|c| *c == self.auto_backup).unwrap_or(0),
-                    )
-                    .desc(self.auto_backup_summary()),
-                );
-                if !l.sources.is_empty() {
-                    let options = l
-                        .sources
-                        .iter()
-                        .map(|s| {
-                            SharedString::from(format!(
-                                "{} \u{b7} {}",
-                                s.source.root.display(),
-                                trn!(s.backups.len(), "{n} backup", "{n} backups")
-                            ))
-                        })
-                        .collect();
-                    let desc = l.sources.get(self.source).map(|s| source_name(s.source.kind)).unwrap_or_default();
-                    rows.push(Row::choice("sb-folder", tr!("Backup folder"), options, self.source).desc(desc).enabled(!busy));
+                if !self.orphan {
+                    rows.push(
+                        Row::choice(
+                            "sb-auto-backup",
+                            tr!("Automatic backup"),
+                            AUTO_BACKUP_CHOICES.iter().map(|c| SharedString::from(auto_backup_label(*c))).collect(),
+                            AUTO_BACKUP_CHOICES.iter().position(|c| *c == self.auto_backup).unwrap_or(0),
+                        )
+                        .desc(self.auto_backup_summary()),
+                    );
                 }
                 rows.push(Row::header(tr!("Backups")));
-                match l.sources.get(self.source) {
-                    None => rows.push(Row::info("sb-none", tr!("No backup folder yet. Set one in Settings → Saves."), "")),
-                    Some(s) if s.backups.is_empty() => {
-                        let text = s.error.clone().unwrap_or_else(|| tr!("No backup of this game in this folder.").into());
-                        rows.push(Row::info("sb-none", text, ""));
+                if let Some(b) = self.console_backup.as_ref().and_then(|k| l.find(k)) {
+                    // One backup's actions.
+                    let (title, facts) = backup_line(b);
+                    rows.push(Row::info("sb-m-title", title, "").desc(facts));
+                    rows.push(Row::action("sb-m-restore", tr!("Restore…")).icon(Icon::Replay).enabled(!busy && !l.target.missing_prefix()));
+                    if !b.read_only() {
+                        rows.push(Row::text("sb-m-name", tr!("Name"), b.comment.clone()).icon(Icon::Edit).enabled(!busy));
+                        rows.push(
+                            Row::toggle("sb-m-lock", tr!("Lock"), b.locked).enabled(!busy).desc(tr!("Locked backups are never removed")),
+                        );
+                        rows.push(if self.confirm_delete == self.console_backup {
+                            Row::action("sb-m-delete-yes", tr!("Press A again to delete it. This cannot be undone."))
+                                .icon(Icon::DeleteForever)
+                                .danger()
+                        } else {
+                            Row::action("sb-m-delete", tr!("Delete")).icon(Icon::DeleteOutline).enabled(!busy)
+                        });
                     }
-                    Some(s) => {
-                        if let Some(b) = self
-                            .console_backup
-                            .as_ref()
-                            .filter(|k| k.root == s.source.root)
-                            .and_then(|k| s.backups.iter().find(|b| k.is(b)))
-                        {
-                            // One backup's actions.
-                            let (title, facts) = backup_line(b);
-                            rows.push(Row::info("sb-m-title", title, "").desc(facts));
-                            rows.push(
-                                Row::action("sb-m-restore", tr!("Restore…"))
-                                    .icon(Icon::Replay)
-                                    .enabled(!busy && !l.target.missing_prefix()),
-                            );
-                            rows.push(
-                                Row::text("sb-m-name", tr!("Name"), b.comment.clone().unwrap_or_default()).icon(Icon::Edit).enabled(!busy),
-                            );
-                            rows.push(
-                                Row::toggle("sb-m-lock", tr!("Lock"), b.locked)
-                                    .enabled(!busy)
-                                    .desc(tr!("Locked backups are never removed")),
-                            );
-                            rows.push(if self.confirm_delete == self.console_backup {
-                                Row::action("sb-m-delete-yes", tr!("Press A again to delete it. This cannot be undone."))
-                                    .icon(Icon::DeleteForever)
-                                    .danger()
-                            } else {
-                                Row::action("sb-m-delete", tr!("Delete")).icon(Icon::DeleteOutline).enabled(!busy)
-                            });
-                            rows.push(Row::action("sb-m-back", tr!("Back")).icon(Icon::ChevronLeft));
-                            return rows;
-                        }
-                        for (i, b) in s.backups.iter().enumerate() {
-                            let (title, facts) = backup_line(b);
-                            rows.push(Row::action(SharedString::from(format!("sb-b-{i}")), title).icon(Icon::History).desc(facts));
-                        }
+                    rows.push(Row::action("sb-m-back", tr!("Back")).icon(Icon::ChevronLeft));
+                    return rows;
+                }
+                if l.backups.is_empty() {
+                    rows.push(Row::info("sb-none", tr!("No backups of this game yet."), ""));
+                } else {
+                    for (i, b) in l.backups.iter().enumerate() {
+                        let (title, facts) = backup_line(b);
+                        rows.push(Row::action(SharedString::from(format!("sb-b-{i}")), title).icon(Icon::History).desc(facts));
                     }
                 }
                 rows.push(Row::header(""));
@@ -133,18 +99,16 @@ impl SaveBackupsView {
             Stage::Plan(preview) => {
                 let plan = &preview.plan;
                 rows.push(Row::header(tr!("Files to restore")));
-                for g in &preview.groups {
+                if let Some(g) = &preview.group {
                     let mut desc = group_facts(g);
                     if let Some((dir, _)) = g.folders.first() {
                         desc = format!("{desc} \u{b7} {dir}");
                     }
-                    if let Some(help) = group_help(g.kind) {
-                        desc = format!("{desc} \u{2014} {help}");
-                    }
+                    rows.push(Row::toggle("sb-group", tr!("Game saves"), g.selected).desc(desc));
+                }
+                for (i, (display, reason)) in plan.unresolved.iter().enumerate() {
                     rows.push(
-                        Row::toggle(SharedString::from(format!("sb-g-{}", g.kind as u8)), group_title(g.kind), g.selected)
-                            .enabled(g.kind != FileKind::Unmapped)
-                            .desc(desc),
+                        Row::info(SharedString::from(format!("sb-unresolved-{i}")), format!("{display} \u{2014} {reason}"), "").danger(),
                     );
                 }
                 rows.push(Row::header(""));
@@ -233,25 +197,17 @@ impl SaveBackupsView {
             Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "sb-auto-backup" => {
                 self.set_auto_backup_choice(AUTO_BACKUP_CHOICES.get(index).copied().flatten(), cx);
             }
-            Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "sb-folder" => self.pick_source(index, cx),
             Outcome::Changed(id, Value::Toggle(_)) => match id.as_ref() {
                 "sb-m-lock" => {
                     if let Some(key) = self.console_backup.clone() {
                         self.toggle_lock(key, cx);
                     }
                 }
-                id => {
-                    let kind = id.strip_prefix("sb-g-").and_then(|n| n.parse::<u8>().ok()).and_then(|n| {
-                        [FileKind::Save, FileKind::Registry, FileKind::Outside, FileKind::Unmapped].into_iter().find(|k| *k as u8 == n)
-                    });
-                    if let Some(kind) = kind {
-                        self.toggle_kind(kind, cx);
-                    }
-                }
+                "sb-group" => self.toggle_all(cx),
+                _ => {}
             },
             Outcome::Activate(id) => match id.as_ref() {
-                "sb-retry" | "sb-refresh" | "sb-look-again" => self.reload(cx),
-                "sb-download" => crate::ui::ludusavi::open_download(),
+                "sb-retry" | "sb-refresh" => self.reload(cx),
                 "sb-backup-now" => self.backup_now(cx),
                 "sb-undo" => self.undo_last(cx),
                 "sb-confirm" => self.confirm_restore(cx),
@@ -273,10 +229,10 @@ impl SaveBackupsView {
                 id => {
                     // The row number is read against the rows just built, then
                     // the backup is kept by key.
-                    let key = id.strip_prefix("sb-b-").and_then(|n| n.parse::<usize>().ok()).and_then(|i| {
-                        let src = self.current_source()?;
-                        Some(BackupKey::of(src, src.backups.get(i)?))
-                    });
+                    let key = id
+                        .strip_prefix("sb-b-")
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .and_then(|i| self.loaded()?.backups.get(i).map(BackupKey::of));
                     if let Some(key) = key {
                         self.pick_backup(key.clone(), cx);
                         self.console_open_backup(Some(key));

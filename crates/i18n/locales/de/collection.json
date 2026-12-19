@@ -613,5 +613,8 @@
   "Normal": "Normal",
   "Loose": "Weit",
   "Details drawer": "Detailleiste",
-  "Push": "Verschieben"
+  "Push": "Verschieben",
+  "On this PC": "Auf diesem PC",
+  "Saved only": "Nur mit Speicherstand",
+  "Unlinked saves": "Nicht verknüpfte Speicherstände"
 }

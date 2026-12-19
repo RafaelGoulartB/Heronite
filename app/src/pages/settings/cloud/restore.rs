@@ -87,7 +87,7 @@ fn listed_body(d: &mut SettingsPage, listed: &InCloud, busy: bool, cx: &mut Cont
         },
     );
     let newest = listed.backups.iter().find(|b| b.pc == pc).cloned();
-    let has_saves = listed.saves.contains(&pc);
+    let has_saves = listed.has_saves(&pc);
     let bring = |id: &'static str, label: &'static str, enabled: bool, what: Bring, cx: &mut Context<SettingsPage>| {
         button_sm(id, ButtonKind::Glass, label).when(enabled && !busy, |b| {
             b.on_click(cx.listener(move |_, _, _, cx| {
@@ -107,7 +107,7 @@ fn listed_body(d: &mut SettingsPage, listed: &InCloud, busy: bool, cx: &mut Cont
     let saves_row = row(
         tr!("Game saves"),
         Some(if has_saves {
-            tr!("Go to Ludusavi's backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.")
+            tr!("Go to the save backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.")
         } else {
             tr!("None from this PC")
         }),

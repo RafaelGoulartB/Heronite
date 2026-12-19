@@ -15,7 +15,6 @@
   "Each backup is a dated folder you can open and browse. Files that did not change are shared with the previous backup, so a new one only takes the space of what changed. Scheduled backups run while Heronite is open, never during a game.": "Cada backup é uma pasta com data que você pode abrir e explorar. Arquivos que não mudaram são compartilhados com o backup anterior, então um novo só ocupa o espaço do que mudou. Backups agendados rodam com o Heronite aberto, nunca durante um jogo.",
   "Epic, GOG and Amazon Games sign-ins. Only your user can open the backups.": "Logins da Epic, GOG e Amazon Games. Só o seu usuário consegue abrir os backups.",
   "From {path}": "De {path}",
-  "Game saves are backed up by Ludusavi (Settings → Saves). Installed games are not backed up.": "Os saves dos jogos ficam com o Ludusavi (Configurações → Saves). Jogos instalados não entram no backup.",
   "Games, statuses, play sessions, journal, ratings, game settings and the GOG, Amazon and Steam libraries.": "Jogos, status, sessões de jogo, diário, notas, configurações dos jogos e as bibliotecas da GOG, Amazon e Steam.",
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "O Heronite faz backup do que você tem agora, depois reinicia e restaura {parts} como estavam em {when}. O que foi adicionado neles depois disso será removido.",
   "Heronite has to restart to restore, and cannot now: {why}.": "O Heronite precisa reiniciar para restaurar e não pode agora: {why}.",
@@ -53,5 +52,6 @@
   "temporary files": "arquivos temporários",
   "{n} backup, {size} on disk.": "{n} backup, {size} em disco.",
   "{n} backups, {size} on disk.": "{n} backups, {size} em disco.",
-  "{size} ({new} new)": "{size} ({new} novos)"
+  "{size} ({new} new)": "{size} ({new} novos)",
+  "Game saves have their own backups (Settings → Saves). Installed games are not backed up.": "Os saves dos jogos têm seus próprios backups (Configurações → Saves). Jogos instalados não recebem backup."
 }

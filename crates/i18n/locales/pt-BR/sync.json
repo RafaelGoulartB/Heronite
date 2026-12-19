@@ -46,8 +46,6 @@
   "Everything was already up to date.": "Tudo já estava atualizado.",
   "Folder in the account": "Pasta na conta",
   "For a PC you do not keep organised: what you change here (statuses, favourites, notes) stays here and gives way to your other PCs, while its play still reaches them.": "Para um PC que você não mantém organizado: o que você muda aqui (status, favoritos, notas) fica aqui e cede para os seus outros PCs, enquanto o que você joga aqui chega neles.",
-  "Game saves (Ludusavi)": "Saves dos jogos (Ludusavi)",
-  "Go to Ludusavi's backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Vão só para a pasta de backups da Ludusavi: as pastas de save dos jogos não são tocadas. Restaure um jogo pela aba Saves dele quando quiser.",
   "Google Drive signs in with Heronite's Google app, shared by everyone using Heronite. Google limits how many requests an app makes a minute: if uploads often have to wait, a Google app of your own has the limit to itself.": "O Google Drive entra com o app Google do Heronite, compartilhado por todos que usam o Heronite. O Google limita quantas requisições um app faz por minuto: se os envios precisarem esperar com frequência, um app Google seu tem o limite só para ele.",
   "Google Drive signs in with rclone's Google app, shared by everyone using rclone, so uploads may have to wait. A Google app of your own has the limit to itself.": "O Google Drive entra com o app Google do rclone, compartilhado por todos que usam o rclone, então os envios podem ter que esperar. Um app Google seu tem o limite só para ele.",
   "Google Drive signs in with your own Google app.": "O Google Drive entra com o seu próprio app Google.",
@@ -62,8 +60,6 @@
   "Keep the same library on every PC you play on, and a copy of your Heronite backups, game saves and screenshots. Each PC writes only its own files, so nothing is overwritten.": "Mantenha a mesma biblioteca em todos os PCs em que você joga, e uma cópia dos backups do Heronite, dos saves e das capturas de tela. Cada PC grava só os próprios arquivos, então nada é sobrescrito.",
   "Last sync: {last}": "Última sincronização: {last}",
   "Library between PCs": "Biblioteca entre PCs",
-  "Ludusavi's backups go up after each game.": "Os backups do Ludusavi sobem depois de cada jogo.",
-  "Ludusavi's backups of your games, only what changed.": "Os backups do Ludusavi dos seus jogos, só o que mudou.",
   "Make one in Google Cloud Console: turn on the Google Drive API, then APIs & Services → Credentials → OAuth client ID, of type Desktop app. After saving it here, disconnect and connect again, and use the same one on all your PCs: each Google app sees only the files it made.": "Crie um no Google Cloud Console: ative a Google Drive API e depois APIs e serviços → Credenciais → ID do cliente OAuth, do tipo App para computador. Depois de salvar aqui, desconecte e conecte de novo, e use o mesmo em todos os seus PCs: cada app Google só vê os arquivos que ele criou.",
   "Manual · {place}": "Manual · {place}",
   "Measure again": "Medir de novo",
@@ -150,5 +146,8 @@
   "{n} play session": "{n} sessão de jogo",
   "{n} play sessions": "{n} sessões de jogo",
   "{n} play time": "{n} tempo de jogo",
-  "{n} play times": "{n} tempos de jogo"
+  "{n} play times": "{n} tempos de jogo",
+  "Backups of your games' saves, only what changed.": "Backups dos saves dos seus jogos, só o que mudou.",
+  "Go to the save backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Vão só para a pasta dos backups de saves: as pastas de save dos jogos não são tocadas. Restaure um jogo pela aba Saves dele quando quiser.",
+  "Save backups go up after each game.": "Os backups de saves são enviados depois de cada jogo."
 }

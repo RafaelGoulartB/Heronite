@@ -215,11 +215,31 @@ impl CollectionView {
 
     /// The cards on screen, in order (folded groups left out).
     pub(super) fn shown_keys(&self) -> Vec<SharedString> {
-        self.groups.iter().filter(|g| !(g.collapsed && g.show_header)).flat_map(|g| g.cards.iter().map(|c| c.key.clone())).collect()
+        self.groups
+            .iter()
+            .filter(|g| !(g.collapsed && g.show_header))
+            .flat_map(|g| g.cards.iter().map(|c| c.key.clone()))
+            .filter(|k| !k.starts_with("save:"))
+            .collect()
     }
 
     /// A card was clicked.
     pub(super) fn card_clicked(&mut self, key: SharedString, ev: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if key.starts_with("save:") {
+            if self.saves.orphan(&key).is_none() {
+                return;
+            }
+            if self.sel.active() {
+                self.set_selection(Vec::new());
+                self.sel.anchor = None;
+            }
+            self.select(key.clone(), true);
+            if ev.click_count() == 2 {
+                self.enter_primary(&key, window, cx);
+            }
+            cx.notify();
+            return;
+        }
         let m = ev.modifiers();
         let ctrl = m.control || m.platform;
         if m.shift {
@@ -277,6 +297,9 @@ impl CollectionView {
 
     /// The group header's tick: the whole group in, or out when all of it is in.
     pub(super) fn toggle_group_selection(&mut self, group_id: &str) {
+        if group_id == "saves-orphans" {
+            return;
+        }
         let Some(g) = self.groups.iter().find(|g| g.id.as_ref() == group_id) else { return };
         let group: Vec<SharedString> = g.cards.iter().map(|c| c.key.clone()).collect();
         let all = group.iter().all(|k| self.sel.contains(k));
@@ -291,6 +314,9 @@ impl CollectionView {
 
     /// How many of the group's games are selected, of how many.
     pub(super) fn group_selection(&self, group_id: &str) -> Option<(usize, usize)> {
+        if group_id == "saves-orphans" {
+            return None;
+        }
         let g = self.groups.iter().find(|g| g.id.as_ref() == group_id)?;
         Some((g.cards.iter().filter(|c| self.sel.contains(&c.key)).count(), g.cards.len()))
     }

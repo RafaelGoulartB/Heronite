@@ -1,4 +1,4 @@
-//! Console mode rows of Settings → Backups (under Ludusavi's).
+//! Console mode rows of Settings → Backups.
 
 use gpui_kit::*;
 use heronite_backup::Part;

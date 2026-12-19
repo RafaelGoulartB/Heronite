@@ -1,31 +1,28 @@
 mod console;
+mod orphan;
 mod render;
 
+pub use orphan::OrphanSaveDialog;
+
 use std::path::PathBuf;
-use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;
-use heronite_data::DataPaths;
-use heronite_emulation::ludusavi::restore::{
-    apply_restore, delete_backup, list_backups, plan_restore, set_locked, set_name, steam_game_running, undo, wine_user, BackupEntry,
-    FileKind, GameBackups, RestoreOutcome, RestorePlan, RestoreRequest, RestoreTarget, Tool, ToolError,
+use heronite_data::models::SavesMode;
+use heronite_data::{settings, DataPaths};
+use heronite_emulation::saves::restore::undo;
+use heronite_emulation::saves::{
+    apply_restore, backup_for_game, delete_backup, list_backups, plan_restore, set_locked, set_name, steam_game_running, target_for_game,
+    BackupEntry, BackupReason, RestoreOutcome, RestoreTarget, SavesBackupResult, SavesEnv, SavesGame,
 };
-use heronite_emulation::ludusavi::{
-    backup_for_game, game_wine_prefix, BackupReason, LudusaviBackupResult, LudusaviEnv, LudusaviGame, SystemRunner,
-};
-use heronite_emulation::settings_ext::set_auto_backup_override;
+use heronite_emulation::settings_ext::set_saves_auto_backup_override;
 use heronite_i18n::tr;
-use heronite_launch::settings::GlobalSettings;
-use heronite_launch::steam::SteamLocator;
 use heronite_launch::SystemProbe;
 
 use super::settings_panel::logic::{GameFacts, RunKind};
-use render::{groups, Group};
-
-const RESTORE_TIMEOUT: Duration = Duration::from_secs(600);
+use render::Preview;
 
 /// What the manual backup says when it finished.
 enum BackupOutcome {
@@ -34,82 +31,70 @@ enum BackupOutcome {
     Done { message: String },
 }
 
-fn describe(result: &LudusaviBackupResult, title: &str) -> BackupOutcome {
+fn describe(result: &SavesBackupResult, title: &str) -> BackupOutcome {
     if result.skipped_reason.as_deref() == Some("already-running") {
         return BackupOutcome::Message(tr!("A save backup is already running. Wait a moment and try again.").into());
     }
     if let (Some(error), false) = (&result.error, result.ran) {
-        return if result.skipped_reason.as_deref() == Some("no-match") {
-            BackupOutcome::Message(error.clone())
-        } else {
-            BackupOutcome::Error(error.clone())
-        };
+        return BackupOutcome::Error(error.clone());
     }
-    let name = result.game_name.as_deref().filter(|n| !n.is_empty()).unwrap_or(title);
+    if !result.ran {
+        if let Some(reason) = result.skipped_reason.as_deref() {
+            return BackupOutcome::Message(match reason {
+                "no-saves" => tr!("No save files were found for this game.").into(),
+                "disabled" => tr!("Backups are turned off in Settings → Saves.").into(),
+                "off-for-game" => tr!("Automatic backup is off for this game.").into(),
+                _ => tr!("No backup was made.").into(),
+            });
+        }
+    }
     match result.backup_path.as_deref().filter(|p| !p.is_empty()) {
-        Some(path) => BackupOutcome::Done { message: tr!("Saved a backup for {name} in {path}.", name, path) },
-        None => BackupOutcome::Done { message: tr!("Saved a backup for {name}.", name) },
+        Some(path) => BackupOutcome::Done { message: tr!("Saved a backup for {name} in {path}.", title, path) },
+        None => BackupOutcome::Done { message: tr!("Saved a backup for {name}.", title) },
     }
 }
 
 /// What the tab knows once loaded.
 pub(crate) struct Loaded {
-    tool: Tool,
     target: RestoreTarget,
-    sources: Vec<GameBackups>,
+    backups: Vec<BackupEntry>,
     undo: Option<undo::UndoRecord>,
 }
 
 impl Loaded {
-    fn find(&self, key: &BackupKey) -> Option<(&GameBackups, &BackupEntry)> {
-        let src = self.sources.iter().find(|s| s.source.root == key.root)?;
-        Some((src, src.backups.iter().find(|b| key.is(b))?))
+    fn find(&self, key: &BackupKey) -> Option<&BackupEntry> {
+        self.backups.iter().find(|b| key.is(b))
     }
 
     fn find_mut(&mut self, key: &BackupKey) -> Option<&mut BackupEntry> {
-        let src = self.sources.iter_mut().find(|s| s.source.root == key.root)?;
-        src.backups.iter_mut().find(|b| key.is(b))
+        self.backups.iter_mut().find(|b| key.is(b))
     }
 }
 
 /// One backup, wherever it is in the list. The list is read again after a
 /// backup, a delete or a refresh and its order shifts (the newest comes
 /// first), so the selection, the name being typed and the delete being
-/// confirmed keep the folder, Ludusavi's id and the date instead of a row.
+/// confirmed keep the path, the id and the date instead of a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BackupKey {
-    root: PathBuf,
+    path: PathBuf,
     id: String,
     when: String,
 }
 
 impl BackupKey {
-    fn of(src: &GameBackups, b: &BackupEntry) -> Self {
-        Self { root: src.source.root.clone(), id: b.id.clone(), when: b.when.clone() }
+    fn of(b: &BackupEntry) -> Self {
+        Self { path: b.path.clone(), id: b.id.clone(), when: b.when.clone() }
     }
 
     fn is(&self, b: &BackupEntry) -> bool {
-        b.id == self.id && b.when == self.when
-    }
-}
-
-/// A previewed restore and its groups, summed up once (not on every frame).
-pub(crate) struct Preview {
-    plan: RestorePlan,
-    groups: Vec<Group>,
-}
-
-impl Preview {
-    fn new(plan: RestorePlan) -> Self {
-        let groups = groups(&plan, &plan.request.target);
-        Self { plan, groups }
+        b.path == self.path && b.id == self.id && b.when == self.when
     }
 }
 
 enum Load {
     Idle,
     Loading,
-    Missing,
     Failed(String),
     Ready(Box<Loaded>),
 }
@@ -124,15 +109,11 @@ enum Stage {
 
 pub struct SaveBackupsView {
     paths: DataPaths,
-    game: LudusaviGame,
+    game: SavesGame,
     run_kind: RunKind,
     installed: bool,
     steam_app_id: Option<String>,
-    install_dir: Option<PathBuf>,
     load: Load,
-    picked: Option<PathBuf>,
-    source: usize,
-    source_open: bool,
     backup: Option<BackupKey>,
     stage: Stage,
     working: bool,
@@ -144,6 +125,8 @@ pub struct SaveBackupsView {
     layer: crate::console::Layer,
     auto_backup_global: bool,
     auto_backup: Option<bool>,
+    /// Backups no library game owns: no automatic-backup choice.
+    orphan: bool,
 }
 
 /// The per-game automatic backup choices: as in Settings, on, off.
@@ -205,30 +188,21 @@ pub fn has_tab(game: &Game) -> bool {
 impl SaveBackupsView {
     pub fn new(paths: DataPaths, game: &Game) -> Self {
         let run_kind = save_kind(game).unwrap_or(RunKind::None);
-        let steam_app_id = if run_kind == RunKind::Steam { game.steam_launch_id.clone().filter(|s| !s.is_empty()) } else { None };
-        let install_dir = game.game.install.install_path.as_deref().filter(|p| !p.is_empty()).map(PathBuf::from);
-        let (auto_backup_global, auto_backup) = heronite_data::settings::load(&paths)
-            .map(|s| (s.ludusavi.enabled, s.ludusavi.auto_backup_override(&game.runner, &game.app_name)))
-            .unwrap_or((false, None));
+        let saves = settings::load(&paths).map(|s| s.saves).unwrap_or_default();
+        let auto_backup_global = saves.mode() == SavesMode::Auto;
+        let auto_backup = saves.auto_backup_override(&game.runner, &game.app_name);
         Self {
             paths,
-            game: LudusaviGame {
+            game: SavesGame {
                 app_name: game.app_name.clone(),
                 title: game.title.clone(),
                 runner: game.runner.clone(),
-                steam_app_id: game.steam_launch_id.clone(),
-                store_game_id: game.meta.as_ref().and_then(|m| m.store_game_id.clone()),
-                emulator_id: LudusaviGame::emulator_of(game.meta.as_deref()),
-                rom_path: LudusaviGame::rom_path_of(game.meta.as_deref()),
+                steam_app_id: game.steam_launch_id.clone().filter(|s| !s.is_empty()),
             },
             run_kind,
             installed: game.installed,
-            steam_app_id,
-            install_dir,
+            steam_app_id: game.steam_launch_id.clone().filter(|s| !s.is_empty()),
             load: Load::Idle,
-            picked: None,
-            source: 0,
-            source_open: false,
             backup: None,
             stage: Stage::List,
             working: false,
@@ -240,6 +214,32 @@ impl SaveBackupsView {
             layer: Default::default(),
             auto_backup_global,
             auto_backup,
+            orphan: false,
+        }
+    }
+
+    /// The backups of a save no library game owns.
+    pub fn new_orphan(paths: DataPaths, orphan: &crate::services::saves::OrphanSave) -> Self {
+        let saves = settings::load(&paths).map(|s| s.saves).unwrap_or_default();
+        Self {
+            paths,
+            game: SavesGame { app_name: orphan.app.clone(), title: orphan.title.clone(), runner: String::new(), steam_app_id: None },
+            run_kind: RunKind::None,
+            installed: false,
+            steam_app_id: None,
+            load: Load::Idle,
+            backup: None,
+            stage: Stage::List,
+            working: false,
+            notice: None,
+            renaming: None,
+            confirm_delete: None,
+            console_backup: None,
+            console_list: Default::default(),
+            layer: Default::default(),
+            auto_backup_global: saves.mode() == SavesMode::Auto,
+            auto_backup: None,
+            orphan: true,
         }
     }
 
@@ -261,7 +261,7 @@ impl SaveBackupsView {
         cx.notify();
         let (paths, runner, app_name) = (self.paths.clone(), self.game.runner.clone(), self.game.app_name.clone());
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { set_auto_backup_override(&paths, &runner, &app_name, choice) }).await;
+            let res = cx.background_spawn(async move { set_saves_auto_backup_override(&paths, &runner, &app_name, choice) }).await;
             this.update(cx, |v, cx| {
                 if let Err(err) = res {
                     v.auto_backup = prev;
@@ -290,15 +290,18 @@ impl SaveBackupsView {
         }
     }
 
-    fn current_source(&self) -> Option<&GameBackups> {
-        self.loaded()?.sources.get(self.source)
+    fn loaded_mut(&mut self) -> Option<&mut Loaded> {
+        match &mut self.load {
+            Load::Ready(l) => Some(l),
+            _ => None,
+        }
     }
 
-    /// The backup picked in the folder shown, else its newest.
+    /// The backup picked in the list, else its newest.
     pub(crate) fn selected_key(&self) -> Option<BackupKey> {
-        let src = self.current_source()?;
-        let picked = self.backup.as_ref().filter(|k| k.root == src.source.root && src.backups.iter().any(|b| k.is(b)));
-        picked.cloned().or_else(|| src.backups.first().map(|b| BackupKey::of(src, b)))
+        let l = self.loaded()?;
+        let picked = self.backup.as_ref().filter(|k| l.find(k).is_some());
+        picked.cloned().or_else(|| l.backups.first().map(BackupKey::of))
     }
 
     fn busy(&self) -> bool {
@@ -308,16 +311,15 @@ impl SaveBackupsView {
     fn background<R: Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
-        timeout: Duration,
-        job: impl FnOnce(&LudusaviEnv) -> R + Send + 'static,
+        job: impl FnOnce(&SavesEnv) -> R + Send + 'static,
         done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
     ) {
         let paths = self.paths.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let runner = SystemRunner { timeout };
-                    let env = LudusaviEnv { paths: &paths, runner: &runner, probe: &SystemProbe };
+                    let probe = SystemProbe;
+                    let env = SavesEnv::new(&paths, &probe);
                     job(&env)
                 })
                 .await;
@@ -330,34 +332,22 @@ impl SaveBackupsView {
         .detach();
     }
 
-    /// Reads Ludusavi, the prefix and the backups again.
+    /// Reads the game's folders and its backups again.
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
-        let shown = self.current_source().map(|s| s.source.root.clone());
         self.load = Load::Loading;
-        let (game, kind, steam, install, picked, installed) =
-            (self.game.clone(), self.run_kind, self.steam_app_id.clone(), self.install_dir.clone(), self.picked.clone(), self.installed);
+        let game = self.game.clone();
         cx.notify();
         self.background(
             cx,
-            heronite_emulation::ludusavi::LUDUSAVI_TIMEOUT,
-            move |env| -> Result<Loaded, ToolError> {
-                let tool = Tool::resolve(env)?;
-                let target = resolve_target(env, kind, steam.as_deref(), &game.app_name, install, installed);
-                let sources = list_backups(env, &tool, &game, picked.as_deref());
+            move |env| -> Result<Loaded, String> {
+                let target = target_for_game(env, &game);
+                let backups = list_backups(env, &game);
                 let undo = undo::latest(&env.paths.save_restore_undo(), &game.app_name);
-                Ok(Loaded { tool, target, sources, undo })
+                Ok(Loaded { target, backups, undo })
             },
-            move |v, result, cx| {
+            |v, result, _| {
                 v.load = match result {
                     Ok(l) => {
-                        // Keep the folder chosen; else the first one with backups.
-                        v.source = shown
-                            .and_then(|root| l.sources.iter().position(|s| s.source.root == root && !s.backups.is_empty()))
-                            .or_else(|| l.sources.iter().position(|s| !s.backups.is_empty()))
-                            .unwrap_or(0);
-                        if let Some(p) = &v.picked {
-                            v.source = l.sources.iter().position(|s| &s.source.root == p).unwrap_or(v.source);
-                        }
                         // Drop what points at a backup that is gone.
                         let gone = |k: &Option<BackupKey>| k.as_ref().is_some_and(|k| l.find(k).is_none());
                         if gone(&v.backup) {
@@ -374,8 +364,7 @@ impl SaveBackupsView {
                         }
                         Load::Ready(Box::new(l))
                     }
-                    Err(ToolError::NotFound) => Load::Missing,
-                    Err(e) => Load::Failed(e.into()),
+                    Err(e) => Load::Failed(e),
                 };
                 v.apply_debug_env(cx);
             },
@@ -384,31 +373,10 @@ impl SaveBackupsView {
 
     fn apply_debug_env(&mut self, cx: &mut Context<Self>) {
         let Some(value) = crate::env::value("HERONITE_DEBUG_BACKUPS") else { return };
-        let (which, folder) = value.split_once('@').unwrap_or((value.as_str(), ""));
-        if let Ok(i) = folder.parse::<usize>() {
-            self.source = i;
-            self.backup = None;
+        let which = value.split_once('@').map_or(value.as_str(), |(which, _)| which);
+        if which == "plan" && matches!(self.stage, Stage::List) {
+            self.start_restore(cx);
         }
-        match which {
-            "folder" => self.source_open = true,
-            "plan" if matches!(self.stage, Stage::List) => self.start_restore(cx),
-            _ => {}
-        }
-    }
-
-    pub(crate) fn pick_source(&mut self, index: usize, cx: &mut Context<Self>) {
-        self.source = index;
-        self.backup = None;
-        self.source_open = false;
-        self.stage = Stage::List;
-        cx.notify();
-    }
-
-    /// A folder for this game only, then the list again.
-    pub(crate) fn use_folder(&mut self, path: String, cx: &mut Context<Self>) {
-        self.picked = Some(PathBuf::from(path));
-        self.source_open = false;
-        self.reload(cx);
     }
 
     pub(crate) fn pick_backup(&mut self, key: BackupKey, cx: &mut Context<Self>) {
@@ -431,23 +399,14 @@ impl SaveBackupsView {
             return;
         }
         let Some(key) = self.selected_key() else { return };
-        let Some(l) = self.loaded() else { return };
-        let Some((src, backup)) = l.find(&key) else { return };
-        let Some(name) = src.game_name.clone() else { return };
-        let request = RestoreRequest {
-            source_root: src.source.root.clone(),
-            game_name: name,
-            backup_id: backup.id.clone(),
-            target: l.target.clone(),
-        };
-        let tool = l.tool.clone();
+        let Some(entry) = self.loaded().and_then(|l| l.find(&key)).cloned() else { return };
+        let game = self.game.clone();
         self.stage = Stage::Planning;
         self.notice = None;
         cx.notify();
         self.background(
             cx,
-            RESTORE_TIMEOUT,
-            move |env| plan_restore(env, &tool, request),
+            move |env| plan_restore(env, &game, &entry),
             |v, result, _| match result {
                 Ok(plan) => v.stage = Stage::Plan(Box::new(Preview::new(plan))),
                 Err(e) => {
@@ -459,18 +418,12 @@ impl SaveBackupsView {
         self.console_list.reset();
     }
 
-    /// Picks or leaves out every file of one kind (the preview's groups).
-    pub(crate) fn toggle_kind(&mut self, kind: FileKind, cx: &mut Context<Self>) {
-        if kind == FileKind::Unmapped {
-            return;
-        }
+    /// Picks or leaves out every file of the backup.
+    pub(crate) fn toggle_all(&mut self, cx: &mut Context<Self>) {
         if let Stage::Plan(preview) = &mut self.stage {
-            let on = !preview.plan.files.iter().any(|f| f.kind == kind && f.selected);
-            for f in preview.plan.files.iter_mut().filter(|f| f.kind == kind) {
+            let on = !preview.plan.files.iter().all(|f| f.selected);
+            for f in preview.plan.files.iter_mut() {
                 f.selected = on;
-            }
-            for g in preview.groups.iter_mut().filter(|g| g.kind == kind) {
-                g.selected = on;
             }
         }
         cx.notify();
@@ -494,7 +447,6 @@ impl SaveBackupsView {
             cx.notify();
             return;
         }
-        let Some(tool) = self.loaded().map(|l| l.tool.clone()) else { return };
         let Stage::Plan(preview) = std::mem::replace(&mut self.stage, Stage::Restoring) else { return };
         let plan = preview.plan.clone();
         let app_name = self.game.app_name.clone();
@@ -503,12 +455,11 @@ impl SaveBackupsView {
         cx.notify();
         self.background(
             cx,
-            RESTORE_TIMEOUT,
             move |env| {
                 if steam.as_deref().is_some_and(steam_game_running) {
                     return Err(tr!("Close the game before restoring a save.").to_string());
                 }
-                apply_restore(env, &tool, &plan, &env.paths.save_restore_undo(), &app_name)
+                apply_restore(&plan, &env.paths.save_restore_undo(), &app_name)
             },
             move |v, result, _| match result {
                 Ok(outcome) => {
@@ -518,7 +469,7 @@ impl SaveBackupsView {
                     v.stage = Stage::Done(outcome);
                 }
                 Err(e) => {
-                    log::error!("Ludusavi restore failed: {e}");
+                    log::error!("Save restore failed: {e}");
                     v.notice = Some((e, true));
                     // A restore stopped part-way keeps its undo copy: back to
                     // the list, where Undo is.
@@ -551,7 +502,6 @@ impl SaveBackupsView {
         cx.notify();
         self.background(
             cx,
-            RESTORE_TIMEOUT,
             move |_| {
                 if steam.as_deref().is_some_and(steam_game_running) {
                     return Err(tr!("Close the game before restoring a save.").to_string());
@@ -581,15 +531,17 @@ impl SaveBackupsView {
         if self.busy() {
             return;
         }
-        let Some((tool, root, _, name, id)) = self.backup_ref(&key) else { return };
-        let Some(lock) = self.loaded().and_then(|l| l.find(&key)).map(|(_, b)| !b.locked) else { return };
+        let Some(entry) = self.loaded().and_then(|l| l.find(&key)).cloned() else { return };
+        if entry.read_only() {
+            return;
+        }
+        let lock = !entry.locked;
         self.working = true;
         cx.notify();
         self.background(
             cx,
-            heronite_emulation::ludusavi::LUDUSAVI_TIMEOUT,
-            move |env| set_locked(env, &tool, &root, &name, &id, lock),
-            move |v, result, cx| {
+            move |_| set_locked(&entry, lock),
+            move |v, result, _| {
                 v.working = false;
                 match result {
                     Ok(()) => {
@@ -599,26 +551,12 @@ impl SaveBackupsView {
                     }
                     Err(e) => v.notice = Some((e, true)),
                 }
-                cx.notify();
             },
         );
     }
 
-    fn loaded_mut(&mut self) -> Option<&mut Loaded> {
-        match &mut self.load {
-            Load::Ready(l) => Some(l),
-            _ => None,
-        }
-    }
-
-    fn backup_ref(&self, key: &BackupKey) -> Option<(Tool, PathBuf, Option<PathBuf>, String, String)> {
-        let l = self.loaded()?;
-        let (src, b) = l.find(key)?;
-        Some((l.tool.clone(), src.source.root.clone(), src.dir.clone(), src.game_name.clone()?, b.id.clone()))
-    }
-
     fn backup_name(&self, key: &BackupKey) -> String {
-        self.loaded().and_then(|l| l.find(key)).and_then(|(_, b)| b.comment.clone()).unwrap_or_default()
+        self.loaded().and_then(|l| l.find(key)).map(|b| b.comment.clone()).unwrap_or_default()
     }
 
     /// Desktop: shows a text field for the backup's name.
@@ -647,29 +585,31 @@ impl SaveBackupsView {
         self.set_backup_name(key, name, cx);
     }
 
-    /// Saves a backup's name (Ludusavi's comment); empty clears it.
+    /// Saves a backup's name; empty clears it.
     pub(crate) fn set_backup_name(&mut self, key: BackupKey, name: String, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
-        let Some((tool, root, _, game, id)) = self.backup_ref(&key) else {
+        let Some(entry) = self.loaded().and_then(|l| l.find(&key)).cloned() else {
             self.notice = Some((tr!("This backup is not in the folder any more.").into(), true));
             cx.notify();
             return;
         };
+        if entry.read_only() {
+            return;
+        }
         self.working = true;
         cx.notify();
-        let saved = name.clone();
+        let saved = name.trim().to_string();
         self.background(
             cx,
-            heronite_emulation::ludusavi::LUDUSAVI_TIMEOUT,
-            move |env| set_name(env, &tool, &root, &game, &id, &name),
+            move |_| set_name(&entry, &name),
             move |v, result, _| {
                 v.working = false;
                 match result {
                     Ok(()) => {
                         if let Some(b) = v.loaded_mut().and_then(|l| l.find_mut(&key)) {
-                            b.comment = Some(saved).filter(|s| !s.is_empty());
+                            b.comment = saved;
                         }
                     }
                     Err(e) => v.notice = Some((e, true)),
@@ -695,7 +635,7 @@ impl SaveBackupsView {
             return;
         }
         let Some(key) = self.confirm_delete.take() else { return };
-        let Some((_, _, Some(dir), _, id)) = self.backup_ref(&key) else {
+        let Some(entry) = self.loaded().and_then(|l| l.find(&key)).cloned() else {
             self.notice = Some((tr!("This backup is not in the folder any more.").into(), true));
             cx.notify();
             return;
@@ -705,14 +645,14 @@ impl SaveBackupsView {
         cx.notify();
         self.background(
             cx,
-            heronite_emulation::ludusavi::LUDUSAVI_TIMEOUT,
-            move |_| delete_backup(&dir, &id),
+            move |_| delete_backup(&entry),
             |v, result, cx| {
                 v.working = false;
                 match result {
                     Ok(()) => {
                         v.notice = Some((tr!("Backup deleted.").into(), false));
                         v.reload(cx);
+                        cx.emit(());
                     }
                     Err(e) => v.notice = Some((e, true)),
                 }
@@ -732,7 +672,6 @@ impl SaveBackupsView {
         cx.notify();
         self.background(
             cx,
-            heronite_emulation::ludusavi::LUDUSAVI_TIMEOUT,
             move |env| backup_for_game(env, &game, BackupReason::Manual),
             move |v, result, cx| {
                 v.working = false;
@@ -743,61 +682,11 @@ impl SaveBackupsView {
                 if result.ran {
                     v.backup = None;
                     v.reload(cx);
+                    cx.emit(());
                 }
             },
         );
     }
-}
-
-fn resolve_target(
-    env: &LudusaviEnv,
-    kind: RunKind,
-    steam: Option<&str>,
-    app_name: &str,
-    install: Option<PathBuf>,
-    installed: bool,
-) -> RestoreTarget {
-    if cfg!(windows) {
-        return windows_target(env, steam, install);
-    }
-    let login = std::env::var("USER").ok();
-    match (kind, steam) {
-        (RunKind::Steam, Some(id)) => {
-            let locator = SteamLocator::detect(&GlobalSettings::load(env.paths), &SystemProbe);
-            let prefix =
-                heronite_steam::files::prefix(&locator, id).map(|p| p.compatdata.join("pfx")).filter(|p| p.join("drive_c").is_dir());
-            let user = prefix.as_deref().and_then(|p| wine_user(p, login.as_deref())).or_else(|| Some("steamuser".into()));
-            let userdata = locator.userdata_dir(id);
-            RestoreTarget {
-                // An installed Steam game without a compatdata prefix is
-                // native (or has never run): its Linux paths stay where they
-                // are. Uninstalled, it may be either, so it needs the prefix.
-                needs_prefix: prefix.is_some() || !installed,
-                user: prefix.as_ref().and(user),
-                prefix,
-                install_dir: locator.install_dir(id).or(install),
-                steam_userdata: userdata,
-                user_home: None,
-            }
-        }
-        (RunKind::Wine, _) => {
-            let prefix = game_wine_prefix(env, app_name).map(PathBuf::from);
-            let user = prefix.as_deref().and_then(|p| wine_user(p, login.as_deref()));
-            RestoreTarget { prefix, user, install_dir: install, steam_userdata: None, user_home: None, needs_prefix: true }
-        }
-        _ => RestoreTarget { install_dir: install, ..Default::default() },
-    }
-}
-
-fn windows_target(env: &LudusaviEnv, steam: Option<&str>, install: Option<PathBuf>) -> RestoreTarget {
-    let (install_dir, steam_userdata) = match steam {
-        Some(id) => {
-            let locator = SteamLocator::detect(&GlobalSettings::load(env.paths), &SystemProbe);
-            (locator.install_dir(id).or(install), locator.userdata_dir(id))
-        }
-        None => (install, None),
-    };
-    RestoreTarget { install_dir, steam_userdata, user_home: heronite_platform::dirs::home(), ..Default::default() }
 }
 
 impl Render for SaveBackupsView {

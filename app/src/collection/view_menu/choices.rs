@@ -14,6 +14,8 @@ pub(in crate::collection) enum Pick {
     Show(InstallFilter),
     Only(Only),
     Hidden,
+    /// "Saved only": games with a save backup, cloud save or save files.
+    SavedOnly,
     Status(String),
     /// A category name (`categories::UNCATEGORIZED` included).
     Category(String),

@@ -67,7 +67,6 @@
   "Logs, folders and cache.": "Logs, klasörler ve önbellek.",
   "Lost track of {title}: the launcher hit an internal error": "{title} artık izlenemiyor: launcher’da iç hata oluştu",
   "Save backup failed: {error}": "Kayıt yedeği başarısız oldu: {error}",
-  "Ludusavi save backups and restoring them": "Ludusavi ile kayıt yedekleme ve geri yükleme",
   "Scheduled copy of the data folder": "Veri klasörünün zamanlanmış kopyası",
   "Metadata": "Üst veriler",
   "Moving": "Taşınıyor",
@@ -253,5 +252,6 @@
   "Bring in the games that are not installed": "Kurulu olmayan oyunları da getir",
   "They show as not installed, with their details, covers, status, play time and rating.": "Ayrıntıları, kapakları, durumları, oynama süreleri ve puanlarıyla kurulu değil olarak görünürler.",
   "Bring in its Steam, Epic, GOG and other store games": "Steam, Epic, GOG ve diğer mağazaların oyunlarını getir",
-  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "Bunları mağazanın uygulaması başlatır; başka yol yoksa {launcher} başlatır. Buradaki mağazasından da sahip olduğunuz bir oyun iki kez görünür."
+  "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "Bunları mağazanın uygulaması başlatır; başka yol yoksa {launcher} başlatır. Buradaki mağazasından da sahip olduğunuz bir oyun iki kez görünür.",
+  "Save backups, restores and a game's save folders": "Kayıt yedekleri, geri yüklemeler ve oyunun kayıt klasörleri"
 }

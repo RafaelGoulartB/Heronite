@@ -15,7 +15,6 @@
   "Each backup is a dated folder you can open and browse. Files that did not change are shared with the previous backup, so a new one only takes the space of what changed. Scheduled backups run while Heronite is open, never during a game.": "Her yedek, açıp inceleyebileceğiniz tarihli bir klasördür. Değişmeyen dosyalar önceki yedekle paylaşılır, dolayısıyla yeni yedek yalnızca değişen dosyalar kadar yer kaplar. Zamanlanmış yedeklemeler Heronite açıkken ve oyun çalışmıyorken yapılır.",
   "Epic, GOG and Amazon Games sign-ins. Only your user can open the backups.": "Epic, GOG ve Amazon Games oturumları. Yedekleri yalnızca kendi kullanıcı hesabınız açabilir.",
   "From {path}": "Kaynak: {path}",
-  "Game saves are backed up by Ludusavi (Settings → Saves). Installed games are not backed up.": "Oyun kayıtları Ludusavi ile yedeklenir (Ayarlar → Kayıtlar). Yüklü oyunların kendisi yedeklenmez.",
   "Games, statuses, play sessions, journal, ratings, game settings and the GOG, Amazon and Steam libraries.": "Oyunlar, durumlar, oyun oturumları, günlük, puanlar, oyun ayarları ve GOG, Amazon ile Steam kütüphaneleri.",
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite mevcut verilerinizi yedekler, ardından yeniden başlar ve {parts} öğelerini {when} tarihindeki haline döndürür. Bu tarihten sonra eklenen ilgili öğeler kaldırılır.",
   "Heronite has to restart to restore, and cannot now: {why}.": "Geri yükleme için Heronite’ın yeniden başlatılması gerekiyor ancak şu anda başlatılamıyor: {why}.",
@@ -53,5 +52,6 @@
   "{n} backup, {size} on disk.": "{n} yedek, diskte {size}.",
   "{n} backups, {size} on disk.": "{n} yedek, diskte {size}.",
   "{size} ({new} new)": "{size} ({new} yeni)",
-  "mods and their downloads": "modlar ve indirmeleri"
+  "mods and their downloads": "modlar ve indirmeleri",
+  "Game saves have their own backups (Settings → Saves). Installed games are not backed up.": "Oyun kayıtlarının kendi yedekleri vardır (Ayarlar → Kayıtlar). Yüklü oyunlar yedeklenmez."
 }

@@ -15,7 +15,6 @@
   "Each backup is a dated folder you can open and browse. Files that did not change are shared with the previous backup, so a new one only takes the space of what changed. Scheduled backups run while Heronite is open, never during a game.": "Каждая копия — это папка с датой. Неизменённые файлы связываются с предыдущей копией, поэтому новая занимает место только под изменения. Автокопирование выполняется, пока открыт Heronite, но никогда во время игры.",
   "Epic, GOG and Amazon Games sign-ins. Only your user can open the backups.": "Данные входа в Epic, GOG и Amazon Games. Доступ к копиям есть только у вашего пользователя.",
   "From {path}": "Из {path}",
-  "Game saves are backed up by Ludusavi (Settings → Saves). Installed games are not backed up.": "Сохранения игр копируются через Ludusavi («Настройки → Сохранения»). Сами установленные игры не копируются.",
   "Games, statuses, play sessions, journal, ratings, game settings and the GOG, Amazon and Steam libraries.": "Игры, статусы, игровые сеансы, дневник, оценки, настройки игр и библиотеки GOG, Amazon и Steam.",
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite сохранит текущее состояние, перезапустится и восстановит {parts} на момент {when}. Всё добавленное после этой даты будет удалено.",
   "Heronite has to restart to restore, and cannot now: {why}.": "Для восстановления требуется перезапуск Heronite, но сейчас он невозможен: {why}.",
@@ -53,5 +52,6 @@
   "{n} backup, {size} on disk.": "{n} копия ({size} на диске).",
   "{n} backups, {size} on disk.": "{n} копий ({size} на диске).",
   "{size} ({new} new)": "{size} ({new} новых)",
-  "mods and their downloads": "моды и их загрузки"
+  "mods and their downloads": "моды и их загрузки",
+  "Game saves have their own backups (Settings → Saves). Installed games are not backed up.": "У сохранений игр есть собственные резервные копии («Настройки → Сохранения»). Установленные игры не копируются."
 }

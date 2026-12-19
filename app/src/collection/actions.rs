@@ -7,7 +7,9 @@ use heronite_launch::LaunchEvent;
 
 use super::vm::{self, GroupVm, ListItem};
 use super::{data, CollectionView, ToastAction};
+use crate::icons::Icon;
 use crate::services::launch_blocker::{launch_blocker, Blocker};
+use crate::theme;
 
 impl CollectionView {
     pub(super) fn dialog_ctx(&self) -> Option<crate::dialogs::DialogCtx> {
@@ -31,12 +33,14 @@ impl CollectionView {
                 DialogEvent::Changed => {
                     this.facts.forget();
                     this.reload(cx);
+                    this.spawn_saves(false, cx);
                 }
                 DialogEvent::ChangedAndClose => {
                     this.dialog = None;
                     this.dialog_sub = None;
                     this.facts.forget();
                     this.reload(cx);
+                    this.spawn_saves(false, cx);
                 }
             }
             cx.notify();
@@ -99,6 +103,40 @@ impl CollectionView {
                 }
             }
         }
+        if self.ui.saves_only && !self.saves.orphans.is_empty() {
+            let cards: Vec<std::sync::Arc<vm::CardVm>> = self
+                .saves
+                .orphans
+                .iter()
+                .map(|o| {
+                    let key: SharedString = o.key.clone().into();
+                    let caption =
+                        if o.when.is_empty() { tr!("On this PC").to_string() } else { format!("{} \u{b7} {}", tr!("Saves"), o.when) };
+                    std::sync::Arc::new(vm::CardVm {
+                        key: key.clone(),
+                        title: o.title.clone().into(),
+                        caption: vm::Caption { icon: Icon::Save, text: caption.into(), muted: true, stars: None, tint: None },
+                        installed: false,
+                        playing: false,
+                        hidden: false,
+                        favourite: false,
+                        cover_key: key,
+                        copies: 0,
+                        family: None,
+                        saved_only: true,
+                    })
+                })
+                .collect();
+            groups.push(GroupVm {
+                id: "saves-orphans".into(),
+                name: tr!("Unlinked saves").into(),
+                color: theme::status_color("custom"),
+                icon: Some(Icon::Save),
+                cards,
+                collapsed: false,
+                show_header: self.ui.group_by != GroupBy::None,
+            });
+        }
         self.group_today.set(None);
         self.set_groups(groups);
         self.refresh_focus();
@@ -108,6 +146,7 @@ impl CollectionView {
     pub(super) fn keeps_game(&self, g: &heronite_data::CollectionGame, statuses: &[heronite_data::models::CompletionStatus]) -> bool {
         let ui = &self.ui;
         self.in_picked_categories(g)
+            && (!ui.saves_only || self.saves.games.contains(&g.key))
             && self.ext_filters_keep(g)
             && (!ui.only.updates || self.update_apps.contains(&g.app_name))
             && (ui.statuses.is_empty()
@@ -125,6 +164,8 @@ impl CollectionView {
         let (Some(lib), Some(key)) = (self.lib.clone(), self.selected.clone()) else { return };
         if let Some(game) = lib.get(&key) {
             self.focus = Some(self.focus_vm_of(&lib, game));
+        } else if self.saves.orphan(&key).is_some() {
+            self.focus = None;
         }
     }
 
@@ -180,6 +221,7 @@ impl CollectionView {
     pub(super) fn on_launch_event(&mut self, ev: LaunchEvent, cx: &mut Context<Self>) {
         // Console mode's launch screen and "Session ended" card.
         self.console_launch_event(&ev, cx);
+        let exited = matches!(&ev, LaunchEvent::Exited { .. });
         match ev {
             LaunchEvent::Launching { app_name } => {
                 self.preparing.insert(app_name.clone(), super::launch_progress::LaunchStep::starting());
@@ -218,6 +260,9 @@ impl CollectionView {
         }
         self.refresh_groups();
         self.sync_mods_running(cx);
+        if exited {
+            self.spawn_saves(true, cx);
+        }
         cx.notify();
     }
 
@@ -263,6 +308,10 @@ impl CollectionView {
     /// Card play button / focus primary button.
     pub(super) fn primary_action(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.primary_hidden(key) || self.ask_which_version(key, cx) {
+            return;
+        }
+        if key.starts_with("save:") {
+            self.open_orphan_save(key, cx);
             return;
         }
         self.play_copy_now(key, cx);
@@ -443,6 +492,21 @@ impl CollectionView {
 
     pub(super) fn select(&mut self, key: SharedString, persist: bool) {
         let Some(lib) = self.lib.clone() else { return };
+        if self.saves.orphan(&key).is_some() {
+            if self.selected.as_ref() != Some(&key) {
+                self.focus_scroll.set_offset(point(px(0.), px(0.)));
+            }
+            self.focus = None;
+            self.selected = Some(key.clone());
+            if self.ui.grid_open_on_select {
+                self.grid.drawer_closed = false;
+            }
+            if persist {
+                self.ui.focused_game = Some(key.to_string());
+                self.ui_focus_dirty = true;
+            }
+            return;
+        }
         let Some(game) = lib.get(&key) else { return };
         self.focus = Some(self.focus_vm_of(&lib, game));
         if self.selected.as_ref() != Some(&key) {

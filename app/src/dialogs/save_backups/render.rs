@@ -3,7 +3,7 @@ use std::path::Path;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::maintenance::human_size;
-use heronite_emulation::ludusavi::restore::{BackupEntry, Change, FileKind, PlannedFile, RestorePlan, RestoreTarget, SourceKind};
+use heronite_emulation::saves::{BackupEntry, RestorePlan, RestoreStatus, RestoreTarget};
 use heronite_i18n::{tr, trn};
 
 use super::{auto_backup_label, BackupKey, Load, Loaded, SaveBackupsView, Stage, AUTO_BACKUP_CHOICES};
@@ -11,45 +11,28 @@ use crate::icons::Icon;
 use crate::pages::settings::format_time;
 use crate::theme;
 use crate::ui::controls::{action_button, button_sm, caption, card_box, help_text, mini_checkbox, row, tabs, ButtonKind};
-use crate::ui::fields::{choose_path, input_box, meta_text, select_field};
+use crate::ui::fields::{input_box, meta_text};
 use crate::ui::{icon, tool_button};
 
-/// `Windows` / `Linux` for the OS Ludusavi recorded.
-pub(super) fn os_label(os: Option<&str>) -> Option<&'static str> {
-    match os? {
-        "windows" => Some("Windows"),
-        "linux" => Some("Linux"),
-        "mac" => Some("macOS"),
-        _ => None,
-    }
-}
-
 /// A backup's title (its name, else its date) and the line under it
-/// (the date when named, the OS, the size, locked).
+/// (the date when named, the old format, the size, locked).
 pub(super) fn backup_line(b: &BackupEntry) -> (String, String) {
     let when = format_time(&b.when);
     let mut facts: Vec<String> = Vec::new();
-    let title = match &b.comment {
-        Some(name) => {
-            facts.push(when);
-            name.clone()
-        }
-        None => when,
+    let title = if b.comment.is_empty() {
+        when
+    } else {
+        facts.push(when);
+        b.comment.clone()
     };
-    facts.extend(os_label(b.os.as_deref()).map(|os| tr!("made on {os}", os)));
-    facts.extend(b.bytes.map(human_size));
+    if b.read_only() {
+        facts.push(tr!("Old format \u{b7} read-only").into());
+    }
+    facts.push(human_size(b.bytes));
     if b.locked {
         facts.push(tr!("locked").into());
     }
     (title, facts.join(" \u{b7} "))
-}
-
-pub(super) fn source_name(kind: SourceKind) -> &'static str {
-    match kind {
-        SourceKind::Backups => tr!("Backup folder"),
-        SourceKind::Extra => tr!("Added folder"),
-        SourceKind::Picked => tr!("Picked folder"),
-    }
 }
 
 /// A file path as the game sees it: `C:/users/steamuser/...` inside the
@@ -64,7 +47,7 @@ pub(super) fn short_path(path: &str, target: &RestoreTarget) -> String {
             return tr!("Prefix: {file}", file = rest.display().to_string());
         }
     }
-    // Ludusavi's `/`, also on Windows, so the folders below split one way.
+    // Forward slashes, also on Windows, so the folders below split one way.
     let shown = |rest: &Path| {
         let text = rest.display().to_string();
         if cfg!(windows) {
@@ -84,12 +67,11 @@ pub(super) fn short_path(path: &str, target: &RestoreTarget) -> String {
 
 const MAX_FOLDERS: usize = 3;
 
-/// The files of one [`FileKind`] in a preview, summed up.
+/// The files of a preview, summed up.
 pub(super) struct Group {
-    pub kind: FileKind,
     pub count: usize,
     pub bytes: u64,
-    /// Every file of the group is picked.
+    /// Every file is picked.
     pub selected: bool,
     /// Files that replace a different one on disk.
     pub replaces: usize,
@@ -152,35 +134,19 @@ fn folders(paths: &[String]) -> Vec<(String, usize)> {
     out
 }
 
-/// The groups of a preview: saves first, empty kinds left out.
-pub(super) fn groups(plan: &RestorePlan, target: &RestoreTarget) -> Vec<Group> {
-    [FileKind::Save, FileKind::Registry, FileKind::Outside, FileKind::Unmapped]
-        .into_iter()
-        .filter_map(|kind| {
-            let files: Vec<&PlannedFile> = plan.files.iter().filter(|f| f.kind == kind).collect();
-            (!files.is_empty()).then(|| {
-                let paths: Vec<String> = files.iter().map(|f| short_path(&f.target, target)).collect();
-                Group {
-                    kind,
-                    count: files.len(),
-                    bytes: files.iter().map(|f| f.bytes).sum(),
-                    selected: files.iter().all(|f| f.selected),
-                    replaces: files.iter().filter(|f| f.change == Change::Different).count(),
-                    folders: folders(&paths),
-                }
-            })
-        })
-        .collect()
-}
-
-pub(super) fn group_title(kind: FileKind) -> &'static str {
-    match kind {
-        FileKind::Save => tr!("Game saves"),
-        FileKind::Registry => tr!("Wine registry"),
-        FileKind::Outside => tr!("Outside the game's prefix"),
-        FileKind::Unmapped if cfg!(windows) => tr!("No place on this PC"),
-        FileKind::Unmapped => tr!("No place on Linux"),
+/// The files of a preview summed up, when it has any.
+pub(super) fn group_of(plan: &RestorePlan) -> Option<Group> {
+    if plan.files.is_empty() {
+        return None;
     }
+    let paths: Vec<String> = plan.files.iter().map(|f| short_path(&f.target.to_string_lossy(), &plan.target)).collect();
+    Some(Group {
+        count: plan.files.len(),
+        bytes: plan.files.iter().map(|f| f.size).sum(),
+        selected: plan.files.iter().all(|f| f.selected),
+        replaces: plan.files.iter().filter(|f| f.status == RestoreStatus::Replaced).count(),
+        folders: folders(&paths),
+    })
 }
 
 /// `35 files · 2.4 MB · 3 replace files on this PC`.
@@ -192,23 +158,7 @@ pub(super) fn group_facts(g: &Group) -> String {
     facts.join(" \u{b7} ")
 }
 
-pub(super) fn group_help(kind: FileKind) -> Option<&'static str> {
-    match kind {
-        FileKind::Save => None,
-        FileKind::Registry => Some(tr!(
-            "The whole registry of the prefix: restoring it also rolls back the settings of everything else installed there. Only pick it if the game keeps its save in the registry."
-        )),
-        FileKind::Outside => {
-            Some(tr!("Copies from another prefix or Steam library; they restore to where they came from."))
-        }
-        FileKind::Unmapped if cfg!(windows) => {
-            Some(tr!("Linux paths, Wine registry files or a drive this PC does not have. They cannot be restored here."))
-        }
-        FileKind::Unmapped => Some(tr!("Windows paths on another drive. They cannot be restored here.")),
-    }
-}
-
-/// What the restore overwrites, for the line under the groups.
+/// What the restore overwrites, for the line under the group.
 pub(super) fn overwrite_line(plan: &RestorePlan) -> String {
     let overwrites = plan.overwrites();
     if overwrites > 0 {
@@ -241,6 +191,19 @@ pub(super) fn target_line(t: &RestoreTarget, installed: bool) -> (String, bool) 
     }
 }
 
+/// A previewed restore and its group, summed up once (not on every frame).
+pub(super) struct Preview {
+    pub plan: RestorePlan,
+    pub group: Option<Group>,
+}
+
+impl Preview {
+    pub(super) fn new(plan: RestorePlan) -> Self {
+        let group = group_of(&plan);
+        Self { plan, group }
+    }
+}
+
 fn notice(text: String, error: bool) -> Div {
     div().mt(px(10.)).mx(px(6.)).text_size(px(13.)).text_color(if error { theme::danger_text() } else { theme::success() }).child(text)
 }
@@ -249,7 +212,6 @@ impl SaveBackupsView {
     pub(super) fn render_desktop(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let body: AnyElement = match &self.load {
             Load::Idle | Load::Loading => card_box().py(px(12.)).child(help_text(tr!("Looking for backups…"))).into_any_element(),
-            Load::Missing => crate::ui::ludusavi::missing_card("sb-missing", cx.listener(|v, _, _, cx| v.reload(cx))).into_any_element(),
             Load::Failed(e) => div()
                 .flex()
                 .flex_col()
@@ -299,58 +261,18 @@ impl SaveBackupsView {
         let busy = self.busy();
         let target = self.render_target(l);
 
-        let options: Vec<(SharedString, bool)> = l
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let count = trn!(s.backups.len(), "{n} backup", "{n} backups");
-                (format!("{} \u{b7} {count}", s.source.root.display()).into(), i == self.source)
-            })
-            .chain(std::iter::once((tr!("Other folder…").into(), false)))
-            .collect();
-        let n_sources = l.sources.len();
-        let current = l.sources.get(self.source);
-        let value = current.map(|s| s.source.root.display().to_string()).unwrap_or_else(|| tr!("No folder").into());
-        let folder = select_field(
-            "sb-folder",
-            Some(tr!("Backup folder")),
-            value,
-            busy,
-            self.source_open,
-            options,
-            cx,
-            |v: &mut Self, _, cx| {
-                v.source_open = !v.source_open;
-                cx.notify();
-            },
-            move |v: &mut Self, i, window, cx| {
-                if i < n_sources {
-                    v.pick_source(i, cx);
-                } else {
-                    v.source_open = false;
-                    choose_path(window, cx, true, tr!("Folder with Ludusavi backups"), |v: &mut Self, p, _, cx| v.use_folder(p, cx));
-                }
-            },
-        );
-
+        let picked = self.selected_key();
         let mut list = card_box().py(px(6.));
-        match current {
-            None => list = list.child(div().py(px(10.)).child(meta_text(tr!("No backup folder yet. Set one in Settings → Saves.")))),
-            Some(s) if s.backups.is_empty() => {
-                let text = s.error.clone().unwrap_or_else(|| tr!("No backup of this game in this folder.").into());
-                list = list.child(div().py(px(10.)).child(meta_text(text)));
-            }
-            Some(s) => {
-                let picked = self.selected_key();
-                for (i, b) in s.backups.iter().enumerate() {
-                    let key = BackupKey::of(s, b);
-                    let selected = picked.as_ref() == Some(&key);
-                    list = list.child(self.backup_row(i, key, b, selected, busy, cx));
-                }
+        if l.backups.is_empty() {
+            list = list.child(div().py(px(10.)).child(meta_text(tr!("No backups of this game yet."))));
+        } else {
+            for (i, b) in l.backups.iter().enumerate() {
+                let key = BackupKey::of(b);
+                let selected = picked.as_ref() == Some(&key);
+                list = list.child(self.backup_row(i, key, b, selected, busy, cx));
             }
         }
-        let has_backup = current.is_some_and(|s| !s.backups.is_empty());
+        let has_backup = !l.backups.is_empty();
         let can_restore = has_backup && !busy && !l.target.missing_prefix();
         let actions = div()
             .flex()
@@ -403,8 +325,7 @@ impl SaveBackupsView {
             .flex()
             .flex_col()
             .child(target)
-            .child(div().mt(px(12.)).child(auto_card))
-            .child(div().mt(px(12.)).child(folder))
+            .when(!self.orphan, |d| d.child(div().mt(px(12.)).child(auto_card)))
             .child(caption(tr!("Backups")))
             .child(list)
             .child(actions)
@@ -455,6 +376,7 @@ impl SaveBackupsView {
                 .child(small("delete-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|v, _, _, cx| v.cancel_delete(cx))))
                 .into_any_element();
         }
+        let read_only = b.read_only();
         let k = key.clone();
         let lock = small("lock", ButtonKind::Ghost, if b.locked { tr!("Unlock") } else { tr!("Lock") })
             .when(!busy, |b| b.on_click(cx.listener(move |v, _, _, cx| v.toggle_lock(k.clone(), cx))));
@@ -477,17 +399,12 @@ impl SaveBackupsView {
                     .children((!facts.is_empty()).then(|| div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(facts))),
             )
             .children(b.locked.then(|| icon(Icon::Flag, px(14.), theme::text_muted())))
-            .child(rename)
-            .child(lock)
-            .child(delete)
+            .when(!read_only, |d| d.child(rename).child(lock).child(delete))
             .into_any_element()
     }
 
     fn group_card(&self, g: &Group, cx: &mut Context<Self>) -> AnyElement {
-        let enabled = g.kind != FileKind::Unmapped;
-        let kind = g.kind;
-        let id = SharedString::from(format!("sb-group-{}", g.kind as u8));
-        let check = mini_checkbox(SharedString::from(format!("{id}-check")), g.selected, !enabled);
+        let check = mini_checkbox(SharedString::from("sb-files-check"), g.selected, false);
         let mut folders = div().flex().flex_col().gap(px(3.)).mt(px(8.));
         for (dir, n) in g.folders.iter().take(MAX_FOLDERS) {
             folders = folders.child(
@@ -508,11 +425,12 @@ impl SaveBackupsView {
             .py(px(12.))
             .child(
                 div()
-                    .id(id)
+                    .id("sb-files")
                     .flex()
                     .items_start()
                     .gap(px(10.))
-                    .when(enabled, |d| d.cursor_pointer().on_click(cx.listener(move |v, _, _, cx| v.toggle_kind(kind, cx))))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |v, _, _, cx| v.toggle_all(cx)))
                     .child(check)
                     .child(
                         div()
@@ -520,9 +438,8 @@ impl SaveBackupsView {
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(group_title(g.kind)))
-                            .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(group_facts(g)))
-                            .children(group_help(g.kind).map(|h| div().mt(px(4.)).child(meta_text(h)))),
+                            .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(tr!("Game saves")))
+                            .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(group_facts(g))),
                     ),
             )
             .child(div().pl(px(40.)).child(folders))
@@ -531,26 +448,28 @@ impl SaveBackupsView {
 
     fn render_plan(&self, cx: &mut Context<Self>) -> AnyElement {
         let (Stage::Plan(preview), Some(l)) = (&self.stage, self.loaded()) else { return div().into_any_element() };
-        let (plan, groups) = (&preview.plan, &preview.groups);
-        let when = l
-            .sources
-            .get(self.source)
-            .and_then(|s| s.backups.iter().find(|b| b.id == plan.request.backup_id))
-            .map(|b| format_time(&b.when))
-            .unwrap_or_else(|| plan.request.backup_id.clone());
+        let plan = &preview.plan;
+        let when = format_time(&plan.backup.when);
         let selected = plan.selected().count();
 
         let mut col = div().flex().flex_col().gap(px(10.));
-        if !groups.iter().any(|g| g.kind == FileKind::Save) {
-            let text = if cfg!(windows) {
-                tr!("Nothing in this backup has a place on this PC.")
-            } else {
-                tr!("Nothing in this backup belongs in the game's prefix or folders.")
-            };
-            col = col.child(card_box().py(px(12.)).child(meta_text(text)));
+        match &preview.group {
+            Some(g) => col = col.child(self.group_card(g, cx)),
+            None => {
+                let text = if cfg!(windows) {
+                    tr!("Nothing in this backup has a place on this PC.")
+                } else {
+                    tr!("Nothing in this backup belongs in the game's prefix or folders.")
+                };
+                col = col.child(card_box().py(px(12.)).child(meta_text(text)));
+            }
         }
-        for g in groups {
-            col = col.child(self.group_card(g, cx));
+        if !plan.unresolved.is_empty() {
+            let mut card = card_box().py(px(10.)).child(meta_text(tr!("These files cannot be restored here:")));
+            for (display, reason) in &plan.unresolved {
+                card = card.child(meta_text(format!("{display} \u{2014} {reason}")));
+            }
+            col = col.child(card);
         }
         let actions = div()
             .flex()

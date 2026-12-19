@@ -11,7 +11,7 @@ pub struct Sent {
     pub destination: String,
     /// Screenshots: path in the captures folder → bytes.
     pub captures: BTreeMap<String, u64>,
-    /// Ludusavi's backups: path in its folder → bytes.
+    /// Save backups: path in their folder → bytes.
     pub saves: BTreeMap<String, u64>,
     /// Backups sent, by folder name (`heronite-<date>`).
     pub backups: BTreeSet<String>,

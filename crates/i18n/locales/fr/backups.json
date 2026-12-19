@@ -15,7 +15,6 @@
   "Each backup is a dated folder you can open and browse. Files that did not change are shared with the previous backup, so a new one only takes the space of what changed. Scheduled backups run while Heronite is open, never during a game.": "Chaque copie de sauvegarde est un dossier daté que vous pouvez ouvrir et parcourir. Les fichiers inchangés sont partagés avec la copie de sauvegarde précédente : une nouvelle copie n’occupe que l’espace des modifications. Les copies de sauvegarde planifiées s’exécutent quand Heronite est ouvert, jamais pendant un jeu.",
   "Epic, GOG and Amazon Games sign-ins. Only your user can open the backups.": "Connexions Epic, GOG et Amazon Games. Seul votre compte utilisateur peut ouvrir les copies de sauvegarde.",
   "From {path}": "Depuis {path}",
-  "Game saves are backed up by Ludusavi (Settings → Saves). Installed games are not backed up.": "Les sauvegardes des jeux sont copiées par Ludusavi (Paramètres → Sauvegardes). Les jeux installés ne sont pas inclus dans les copies de sauvegarde.",
   "Games, statuses, play sessions, journal, ratings, game settings and the GOG, Amazon and Steam libraries.": "Jeux, statuts, sessions de jeu, journal, évaluations, paramètres des jeux et bibliothèques GOG, Amazon et Steam.",
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite sauvegarde les données actuelles, puis redémarre et restaure {parts} dans leur état du {when}. Tous les éléments correspondants ajoutés depuis sont supprimés.",
   "Heronite has to restart to restore, and cannot now: {why}.": "Heronite doit redémarrer pour restaurer, mais ne le peut pas actuellement : {why}.",
@@ -53,5 +52,6 @@
   "{n} backup, {size} on disk.": "{n} copie de sauvegarde, {size} sur le disque.",
   "{n} backups, {size} on disk.": "{n} copies de sauvegarde, {size} sur le disque.",
   "{size} ({new} new)": "{size} (dont {new} supplémentaires)",
-  "mods and their downloads": "mods et leurs téléchargements"
+  "mods and their downloads": "mods et leurs téléchargements",
+  "Game saves have their own backups (Settings → Saves). Installed games are not backed up.": "Les sauvegardes de jeux ont leurs propres copies de sauvegarde (Paramètres → Sauvegardes). Les jeux installés ne sont pas sauvegardés."
 }

@@ -107,7 +107,7 @@ pub struct SyncPrefs {
     pub play_only: bool,
     /// Each backup of the data folder goes up as a zip (without sign-ins).
     pub backups: Mode,
-    /// The Ludusavi backups go up (automatic: after each game).
+    /// The save backups go up (automatic: after each game).
     pub saves: Mode,
     /// The screenshots go up once compressed.
     pub captures: Mode,

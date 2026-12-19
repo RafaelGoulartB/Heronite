@@ -46,8 +46,6 @@
   "Everything was already up to date.": "Tout était déjà à jour.",
   "Folder in the account": "Dossier dans le compte",
   "For a PC you do not keep organised: what you change here (statuses, favourites, notes) stays here and gives way to your other PCs, while its play still reaches them.": "Pour un PC dont vous ne tenez pas la bibliothèque à jour : les changements faits ici (statuts, favoris, notes) restent ici et s’effacent devant ceux de vos autres PC, mais son activité de jeu leur est transmise.",
-  "Game saves (Ludusavi)": "Sauvegardes de jeux (Ludusavi)",
-  "Go to Ludusavi's backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Vont uniquement dans le dossier des copies de sauvegarde de Ludusavi : les dossiers de sauvegarde propres à vos jeux ne sont pas modifiés. Restaurez un jeu depuis son onglet Sauvegardes quand vous le souhaitez.",
   "Google Drive signs in with Heronite's Google app, shared by everyone using Heronite. Google limits how many requests an app makes a minute: if uploads often have to wait, a Google app of your own has the limit to itself.": "Google Drive se connecte avec l’application Google de Heronite, partagée par tous ses utilisateurs. Google limite le nombre de requêtes par minute d’une application : si les envois doivent souvent attendre, votre propre application Google dispose de sa propre limite.",
   "Google Drive signs in with rclone's Google app, shared by everyone using rclone, so uploads may have to wait. A Google app of your own has the limit to itself.": "Google Drive se connecte avec l’application Google de rclone, partagée par tous ses utilisateurs ; les envois peuvent donc devoir attendre. Votre propre application Google dispose de sa propre limite.",
   "Google Drive signs in with your own Google app.": "Google Drive se connecte avec votre propre application Google.",
@@ -62,8 +60,6 @@
   "Keep the same library on every PC you play on, and a copy of your Heronite backups, game saves and screenshots. Each PC writes only its own files, so nothing is overwritten.": "Gardez la même bibliothèque sur tous vos PC de jeu, ainsi qu’une copie de vos copies de sauvegarde de Heronite, sauvegardes de jeux et captures d’écran. Chaque PC écrit uniquement ses propres fichiers, sans rien écraser.",
   "Last sync: {last}": "Dernière synchronisation : {last}",
   "Library between PCs": "Bibliothèque entre PC",
-  "Ludusavi's backups go up after each game.": "Les copies de sauvegarde de Ludusavi sont envoyées après chaque partie.",
-  "Ludusavi's backups of your games, only what changed.": "Les copies de sauvegarde de vos jeux par Ludusavi, uniquement les modifications.",
   "Make one in Google Cloud Console: turn on the Google Drive API, then APIs & Services → Credentials → OAuth client ID, of type Desktop app. After saving it here, disconnect and connect again, and use the same one on all your PCs: each Google app sees only the files it made.": "Créez-en une dans Google Cloud Console : activez l’API Google Drive, puis API et services → Identifiants → ID client OAuth, de type Application de bureau. Après l’avoir enregistrée ici, déconnectez-vous puis reconnectez-vous, et utilisez la même sur tous vos PC : chaque application Google voit uniquement les fichiers qu’elle a créés.",
   "Manual · {place}": "Manuel · {place}",
   "Measure again": "Mesurer à nouveau",
@@ -150,5 +146,8 @@
   "{n} play session": "{n} session de jeu",
   "{n} play sessions": "{n} sessions de jeu",
   "{n} play time": "{n} temps de jeu",
-  "{n} play times": "{n} temps de jeu"
+  "{n} play times": "{n} temps de jeu",
+  "Backups of your games' saves, only what changed.": "Copies de sauvegarde des sauvegardes de vos jeux, uniquement ce qui a changé.",
+  "Go to the save backup folder only: your games' own save folders are not touched. Restore a game from its Saves tab when you want it back.": "Vont uniquement dans le dossier des copies des sauvegardes : les dossiers de sauvegarde propres à vos jeux ne sont pas modifiés. Restaurez un jeu depuis son onglet Sauvegardes quand vous le souhaitez.",
+  "Save backups go up after each game.": "Les copies des sauvegardes sont envoyées après chaque jeu."
 }

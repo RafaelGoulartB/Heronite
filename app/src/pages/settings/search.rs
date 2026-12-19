@@ -378,7 +378,7 @@ const INDEX: &[(Section, &[&str])] = &[
             "Heronite backups",
             "Restore from the cloud",
             "What is in the cloud",
-            "Game saves (Ludusavi)",
+            "Game saves",
             "Screenshots",
             "Include replays (videos)",
             "Your PCs",
