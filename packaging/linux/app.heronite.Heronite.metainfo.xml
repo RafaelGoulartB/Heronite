@@ -80,6 +80,9 @@
   </supports>
   <!-- scripts/bump-version.py adds each new version on top. -->
   <releases>
+    <release version="2.3.0" date="2026-12-19">
+      <url type="details">https://github.com/RafaelGoulartB/Heronite/releases/tag/v2.3.0</url>
+    </release>
     <release version="2.2.0" date="2026-12-12">
       <url type="details">https://github.com/RafaelGoulartB/Heronite/releases/tag/v2.2.0</url>
     </release>
