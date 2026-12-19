@@ -226,6 +226,7 @@ fn section_part(s: Section) -> UiPart {
         Section::Screenshots => UiPart::Screenshots,
         Section::Overview => UiPart::Overview,
         Section::Details => UiPart::Details,
+        Section::Hltb => UiPart::Hltb,
         Section::Achievements => UiPart::Achievements,
         Section::Timeline => UiPart::Timeline,
         Section::Related => UiPart::Related,

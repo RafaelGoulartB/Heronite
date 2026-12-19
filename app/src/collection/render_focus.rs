@@ -74,7 +74,7 @@ impl CollectionView {
         if look.shown(Section::Details) {
             avail.insert("game.details".into());
         }
-        if vm.hltb.is_some() || vm.hltb_checked {
+        if look.shown(Section::Hltb) && (vm.hltb.is_some() || vm.hltb_checked) {
             avail.insert("game.hltb".into());
         }
         if look.shown(Section::Related) && !vm.related.is_empty() {

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::appearance::Section;
 use heronite_data::hltb::WikiCache;
 use heronite_i18n::tr;
 use heronite_metadata::hltb::HltbQuery;
@@ -29,6 +30,12 @@ impl CollectionView {
             return;
         }
         if !self.lib.as_ref().is_some_and(|lib| lib.settings.metadata.how_long_to_beat) {
+            return;
+        }
+        // Switched off in Appearance → Game sections (or hidden by the
+        // theme): nothing shows the times, so HowLongToBeat isn't asked.
+        // Not marked as tried: switched on again, the game is looked up.
+        if !crate::ui::hidden_parts::sections(crate::theme::appearance().sections).shown(Section::Hltb) {
             return;
         }
         let Some(query) = self.hltb_query().filter(|q| !q.title.is_empty()) else { return };

@@ -165,9 +165,6 @@ type OnHltb = Rc<dyn Fn(HltbAction, &mut Window, &mut App)>;
 
 /// "How Long To Beat": the times, or a note when HowLongToBeat has none.
 fn hltb_section(vm: &FocusVm, titles: TitleState, on: &OnHltb, on_title: &OnTitle) -> Option<Div> {
-    if crate::ui::hidden_parts::hidden(heronite_package::ui_parts::UiPart::Hltb) {
-        return None;
-    }
     let panel = match &vm.hltb {
         Some(h) => hltb_panel(h),
         None if vm.hltb_checked => hltb_missing_panel(),
@@ -531,7 +528,7 @@ pub(super) fn theme_parts(
             details_section(panel, p.details_ui.titles, &actions.on_title).into_any_element()
         })
     });
-    let hltb = wanted("game.hltb")
+    let hltb = (wanted("game.hltb") && look.shown(Section::Hltb))
         .then(|| with_bare_panels(bare("game.hltb"), || hltb_section(vm, p.details_ui.titles, &actions.on_hltb, &actions.on_title)))
         .flatten()
         .map(IntoElement::into_any_element);
@@ -551,6 +548,7 @@ pub(super) fn theme_section_shown(id: &str) -> bool {
         "game.timeline" => Section::Timeline,
         "game.achievements" => Section::Achievements,
         "game.links" => Section::Links,
+        "game.hltb" => Section::Hltb,
         _ => return true,
     };
     look.shown(section)
@@ -614,18 +612,18 @@ fn body(lay: &Layout, s: Sections) -> Div {
         (Section::Related, related.map(IntoElement::into_any_element)),
     ];
     let mut take = |section: Section| main_parts.iter_mut().find(|(s, _)| *s == section).and_then(|(_, el)| el.take());
-    let mut details = Some(
-        div().flex().flex_col().gap(px(14.4)).children(look.shown(Section::Details).then_some(details)).children(hltb).into_any_element(),
-    );
+    let mut details = look.shown(Section::Details).then(|| details.into_any_element());
+    let mut hltb = hltb.filter(|_| look.shown(Section::Hltb)).map(IntoElement::into_any_element);
     let mut achievements = achievements.filter(|_| look.shown(Section::Achievements));
     let mut links = links.filter(|_| look.shown(Section::Links));
     let mut side_part = |section: Section| match section {
         Section::Details => details.take(),
+        Section::Hltb => hltb.take(),
         Section::Achievements => achievements.take(),
         Section::Links => links.take(),
         _ => None,
     };
-    let is_side = |s: &Section| matches!(s, Section::Details | Section::Achievements | Section::Links);
+    let is_side = |s: &Section| matches!(s, Section::Details | Section::Hltb | Section::Achievements | Section::Links);
     // The extensions' sections among the page's own, in Settings' order;
     // each keeps to the column of the section it follows.
     let places = theme::ext_sections();
