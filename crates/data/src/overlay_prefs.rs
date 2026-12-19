@@ -313,7 +313,11 @@ impl OverlayPrefs {
             .unwrap_or(d.volume_step);
         Self {
             enabled: flag("enabled", d.enabled),
-            pad_open: value.get("padOpen").and_then(Value::as_str).and_then(PadOpen::parse).unwrap_or(d.pad_open),
+            pad_open: value.get("padOpen").and_then(Value::as_str).and_then(PadOpen::parse).unwrap_or(
+                // Saved before there was a choice (2.2.0 and older): Windows
+                // opened the overlay with Back + Start, and keeps doing so.
+                if value.is_object() { PadOpen::BackStart } else { d.pad_open },
+            ),
             pad_combo: value
                 .get("padCombo")
                 .and_then(Value::as_array)
@@ -392,6 +396,11 @@ mod tests {
             assert!(PadOpen::offered().contains(&loaded.resolved()));
         }
         assert_eq!(PadOpen::Guide.resolved(), PadOpen::Guide, "every system reads Guide");
+
+        // A file from before the choice keeps Back + Start (Guide where only Guide is read).
+        std::fs::write(paths.overlay_prefs(), r#"{"enabled": true}"#).unwrap();
+        let old = OverlayPrefs::load(&paths);
+        assert_eq!((old.pad_open, old.pad()), (PadOpen::BackStart, if cfg!(windows) { PadOpen::BackStart } else { PadOpen::Guide }));
 
         let combo = PadCombo::default().with(PadKey::LB).with(PadKey::Back);
         OverlayPrefs { pad_open: PadOpen::Custom, pad_combo: combo, ..OverlayPrefs::default() }.save(&paths).unwrap();
