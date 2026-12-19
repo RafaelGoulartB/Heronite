@@ -3,6 +3,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
+#[cfg(test)]
+use heronite_platform::controllers::PadInfo;
 use heronite_platform::controllers::{Axis, Button, Controllers, Event};
 
 use super::{PadButton, PadMsg, RawEvent, StickAxis, Translator};
@@ -18,10 +20,30 @@ const SETTLE: Duration = Duration::from_secs(1);
 
 struct Listener {
     id: u64,
-    tx: UnboundedSender<PadMsg>,
-    tr: Translator,
+    out: Out,
     /// Told about the controllers that were already open.
     greeted: bool,
+}
+
+/// Where a listener's events go.
+enum Out {
+    /// Through a [`Translator`], as console mode and the desktop read them.
+    Msgs(UnboundedSender<PadMsg>, Translator),
+    /// SDL's events as they are, with each controller's id (the overlay).
+    Raw(UnboundedSender<Event>),
+}
+
+impl Out {
+    fn buttons_only(&self) -> bool {
+        matches!(self, Out::Msgs(_, tr) if tr.buttons_only())
+    }
+
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        match self {
+            Out::Msgs(_, tr) => tr.wait(now),
+            Out::Raw(_) => None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -66,12 +88,23 @@ fn hub() -> Option<Arc<Hub>> {
 }
 
 pub(super) fn start(tr: Translator) -> Option<(Source, UnboundedReceiver<PadMsg>)> {
-    let hub = hub()?;
     let (tx, rx) = unbounded();
+    Some((listen(Out::Msgs(tx, tr))?, rx))
+}
+
+/// SDL's events as they are, the controllers already open first
+/// ([`Event::Added`]).
+pub(super) fn start_raw() -> Option<(Source, UnboundedReceiver<Event>)> {
+    let (tx, rx) = unbounded();
+    Some((listen(Out::Raw(tx))?, rx))
+}
+
+fn listen(out: Out) -> Option<Source> {
+    let hub = hub()?;
     let id = hub.next_id.fetch_add(1, Ordering::Relaxed);
-    hub.lock().push(Listener { id, tx, tr, greeted: false });
+    hub.lock().push(Listener { id, out, greeted: false });
     hub.changed.notify_all();
-    Some((Source { hub, id }, rx))
+    Some(Source { hub, id })
 }
 
 fn run(hub: &Hub) {
@@ -112,15 +145,25 @@ fn run(hub: &Hub) {
             let mut listeners = hub.lock();
             for l in listeners.iter_mut().filter(|l| !l.greeted) {
                 l.greeted = true;
-                for name in pads.names() {
-                    l.tx.unbounded_send(PadMsg::Connected(name.to_string(), false)).ok();
+                match &l.out {
+                    Out::Msgs(tx, _) => {
+                        for name in pads.names() {
+                            tx.unbounded_send(PadMsg::Connected(name.to_string(), false)).ok();
+                        }
+                    }
+                    Out::Raw(tx) => {
+                        for info in pads.pads() {
+                            tx.unbounded_send(Event::Added(info.clone())).ok();
+                        }
+                    }
                 }
             }
         }
         let mut events = Vec::new();
         while let Some(ev) = pads.poll() {
-            events.push(raw_event(ev, settling));
+            events.push(ev);
         }
+        let raw: Vec<Option<RawEvent>> = events.iter().map(|ev| raw_event(ev.clone(), settling)).collect();
         let mut listeners = hub.lock();
         let now = Instant::now();
         let swap = super::swap_ab();
@@ -129,22 +172,31 @@ fn run(hub: &Hub) {
                 return true;
             }
             let mut alive = true;
-            for raw in events.iter().filter_map(|e| e.clone()) {
-                if let Some(m) = l.tr.event(raw, now, swap) {
-                    alive &= l.tx.unbounded_send(m).is_ok();
+            match &mut l.out {
+                Out::Msgs(tx, tr) => {
+                    for raw in raw.iter().filter_map(|e| e.clone()) {
+                        if let Some(m) = tr.event(raw, now, swap) {
+                            alive &= tx.unbounded_send(m).is_ok();
+                        }
+                    }
+                    if let Some(m) = tr.tick(now) {
+                        alive &= tx.unbounded_send(m).is_ok();
+                    }
                 }
-            }
-            if let Some(m) = l.tr.tick(now) {
-                alive &= l.tx.unbounded_send(m).is_ok();
+                Out::Raw(tx) => {
+                    for ev in &events {
+                        alive &= tx.unbounded_send(ev.clone()).is_ok();
+                    }
+                }
             }
             alive
         });
         let every = match pads.any_open() {
             false => IDLE_POLL,
-            true if listeners.iter().all(|l| l.tr.buttons_only()) => BUTTONS_POLL,
+            true if listeners.iter().all(|l| l.out.buttons_only()) => BUTTONS_POLL,
             true => POLL,
         };
-        let wait = listeners.iter().filter_map(|l| l.tr.wait(now)).fold(every, Duration::min);
+        let wait = listeners.iter().filter_map(|l| l.out.wait(now)).fold(every, Duration::min);
         // Woken early when a listener comes or goes.
         drop(hub.changed.wait_timeout(listeners, wait));
     }
@@ -153,17 +205,18 @@ fn run(hub: &Hub) {
 /// `settling`: SDL started a moment ago, so an added controller was already connected (no "connected" notice for it).
 fn raw_event(ev: Event, settling: bool) -> Option<RawEvent> {
     Some(match ev {
-        Event::Added { name } => RawEvent::Connected { name, plugged: !settling },
-        Event::Removed { remaining } => RawEvent::Disconnected { remaining },
-        Event::Button(b, down) => RawEvent::Button(button(b), down),
-        Event::Axis(Axis::LeftTrigger, v) => RawEvent::Trigger { right: false, value: v },
-        Event::Axis(Axis::RightTrigger, v) => RawEvent::Trigger { right: true, value: v },
-        Event::Axis(a, v) => RawEvent::Axis(stick(a)?, v),
+        Event::Added(info) => RawEvent::Connected { name: info.name, plugged: !settling },
+        Event::Removed { remaining, .. } => RawEvent::Disconnected { remaining },
+        Event::Button { button: b, down, .. } => RawEvent::Button(button(b)?, down),
+        Event::Axis { axis: Axis::LeftTrigger, value, .. } => RawEvent::Trigger { right: false, value },
+        Event::Axis { axis: Axis::RightTrigger, value, .. } => RawEvent::Trigger { right: true, value },
+        Event::Axis { axis, value, .. } => RawEvent::Axis(stick(axis)?, value),
     })
 }
 
-fn button(b: Button) -> PadButton {
-    match b {
+/// Console mode has no use for the sticks pressed in.
+fn button(b: Button) -> Option<PadButton> {
+    Some(match b {
         Button::South => PadButton::South,
         Button::East => PadButton::East,
         Button::West => PadButton::West,
@@ -177,7 +230,8 @@ fn button(b: Button) -> PadButton {
         Button::DPadDown => PadButton::Down,
         Button::DPadLeft => PadButton::Left,
         Button::DPadRight => PadButton::Right,
-    }
+        Button::LeftStick | Button::RightStick => return None,
+    })
 }
 
 fn stick(a: Axis) -> Option<StickAxis> {
@@ -209,19 +263,27 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_listener_shares_the_thread_and_leaves_cleanly() {
+        let (a, rx_a) = start_raw().expect("the controller thread starts");
+        let (b, _rx_b) = start(Translator::buttons()).expect("a translated listener shares it");
+        drop(a);
+        let got = futures::executor::block_on(rx_a.collect::<Vec<_>>());
+        assert!(got.iter().all(|e| matches!(e, Event::Added(..))), "{got:?}");
+        drop(b);
+    }
+
+    #[test]
     fn sdl_events_become_raw_events() {
-        assert_eq!(raw_event(Event::Button(Button::Back, true), false), Some(RawEvent::Button(PadButton::Select, true)));
-        assert_eq!(raw_event(Event::Button(Button::Guide, false), false), Some(RawEvent::Button(PadButton::Guide, false)));
-        assert_eq!(raw_event(Event::Axis(Axis::RightTrigger, 0.9), false), Some(RawEvent::Trigger { right: true, value: 0.9 }));
-        assert_eq!(raw_event(Event::Axis(Axis::LeftY, 1.0), false), Some(RawEvent::Axis(StickAxis::LeftY, 1.0)));
-        assert_eq!(
-            raw_event(Event::Added { name: "PS5 Controller".into() }, false),
-            Some(RawEvent::Connected { name: "PS5 Controller".into(), plugged: true })
-        );
-        assert_eq!(
-            raw_event(Event::Added { name: "PS5 Controller".into() }, true),
-            Some(RawEvent::Connected { name: "PS5 Controller".into(), plugged: false })
-        );
-        assert_eq!(raw_event(Event::Removed { remaining: None }, true), Some(RawEvent::Disconnected { remaining: None }));
+        let press = |button, down| Event::Button { pad: 3, button, down };
+        let axis = |axis, value| Event::Axis { pad: 3, axis, value };
+        assert_eq!(raw_event(press(Button::Back, true), false), Some(RawEvent::Button(PadButton::Select, true)));
+        assert_eq!(raw_event(press(Button::Guide, false), false), Some(RawEvent::Button(PadButton::Guide, false)));
+        assert_eq!(raw_event(press(Button::LeftStick, true), false), None, "console mode does not use L3");
+        assert_eq!(raw_event(axis(Axis::RightTrigger, 0.9), false), Some(RawEvent::Trigger { right: true, value: 0.9 }));
+        assert_eq!(raw_event(axis(Axis::LeftY, 1.0), false), Some(RawEvent::Axis(StickAxis::LeftY, 1.0)));
+        let ps5 = PadInfo { pad: 3, name: "PS5 Controller".into(), vendor: 0x054c, product: 0x0ce6, xbox: false };
+        assert_eq!(raw_event(Event::Added(ps5.clone()), false), Some(RawEvent::Connected { name: "PS5 Controller".into(), plugged: true }));
+        assert_eq!(raw_event(Event::Added(ps5), true), Some(RawEvent::Connected { name: "PS5 Controller".into(), plugged: false }));
+        assert_eq!(raw_event(Event::Removed { pad: 3, remaining: None }, true), Some(RawEvent::Disconnected { remaining: None }));
     }
 }

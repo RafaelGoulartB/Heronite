@@ -6,6 +6,7 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{ConfirmButton, ConsoleButton, ControllerPrefs, Glyphs};
+use heronite_data::overlay_prefs::PadOpen;
 use heronite_i18n::{tr, tr as translate, trn};
 use heronite_platform::{supported, Feature};
 
@@ -66,6 +67,7 @@ fn debug_start() -> (Option<Show>, Option<table::Edit>) {
         "volume" => Some(Edit::Fixed(Fixed::Volume)),
         "anywhere" => Some(Edit::Fixed(Fixed::Anywhere)),
         "console-button" => Some(Edit::ConsoleButton),
+        "pad-open" => Some(Edit::PadOpen),
         "key-overlay" => Some(Edit::Key(Key::Overlay)),
         "key-shot" => Some(Edit::Key(Key::Shot)),
         "key-replay" => Some(Edit::Key(Key::Replay)),
@@ -86,7 +88,15 @@ enum Show {
     Console,
 }
 
-const GUIDE: &[&str] = if cfg!(windows) { &["Back", "Start"] } else { &["Guide"] };
+/// Where the overlay's controller button is on the pictured pad, and its
+/// other half.
+fn open_parts() -> (pad::Part, Option<pad::Part>) {
+    match crate::overlay::pad_open() {
+        PadOpen::Sticks => (pad::Part::LStick, Some(pad::Part::RStick)),
+        PadOpen::BackStart => (pad::Part::View, Some(pad::Part::Menu)),
+        PadOpen::Guide | PadOpen::GuideTwice => (pad::Part::Guide, None),
+    }
+}
 
 /// The page is hidden (Settings left for another page): it stops looking
 /// for controllers (`shown` starts again when it comes back).
@@ -147,10 +157,14 @@ fn change_console_theme(
     cx.notify();
 }
 
-/// The overlay's button (Guide, Back + Start on Windows) is also the one
-/// held to enter console mode.
+/// The overlay's controller button is also the one held to enter console
+/// mode.
 fn shares_guide(d: &SettingsPage) -> bool {
-    let overlay_button = if cfg!(windows) { ConsoleButton::BackStart } else { ConsoleButton::Guide };
+    let overlay_button = match crate::overlay::pad_open() {
+        PadOpen::Guide | PadOpen::GuideTwice => ConsoleButton::Guide,
+        PadOpen::BackStart => ConsoleButton::BackStart,
+        PadOpen::Sticks => return false,
+    };
     supported(Feature::Overlay) && console_button(d) == overlay_button
 }
 
@@ -364,7 +378,7 @@ fn device_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
             let hint = if !rest.is_empty() {
                 Some(trn!(rest.len(), "And {n} more: Overlay lists them.", "And {n} more: Overlay lists them."))
             } else if cfg!(windows) && matches!(one.id, heronite_overlay::input::ControllerId::XInput(_)) {
-                Some(tr!("XInput controller. Back + Start replaces Guide.").to_string())
+                Some(tr!("XInput controller. {open} opens the overlay.", open = crate::overlay::labels::open_text()))
             } else {
                 Some(tr!("{family} layout", family = family_name(look::glyphs_for_controller(&one.name))))
             };
@@ -544,7 +558,7 @@ fn show_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     });
     let hint = match d.controls.show {
         Show::InGame if cfg!(windows) => {
-            tr!("Hold Back + Start and press a button for a shortcut. Click a shortcut to change it.").to_string()
+            tr!("Hold {held} and press a button for a shortcut. Click a shortcut to change it.", held = crate::overlay::labels::held_text())
         }
         Show::InGame => tr!(
             "Hold {guide} and press a button for a shortcut. Click a shortcut to change it.",
