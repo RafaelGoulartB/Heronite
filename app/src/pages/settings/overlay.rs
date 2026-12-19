@@ -61,7 +61,6 @@ impl Drop for Listening {
 }
 
 /// How long recording waits for a press.
-#[cfg(windows)]
 const RECORD_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl State {
