@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use heronite_platform::{gamepad, pad_battery};
 
 use super::core::Core;
-use super::xinput::{self, poll_wait, Adapter, Change, Failures};
-use super::{Button, Controller, ControllerId, Event, Options};
+use super::xinput::{self, poll_wait, trigger, Adapter, Change, Failures};
+use super::{Button, Controller, ControllerId, Event, Options, PadOpen};
 
 const RESCAN: Duration = Duration::from_secs(1);
 const SLOTS: usize = gamepad::CONTROLLER_COUNT as usize;
@@ -54,8 +54,8 @@ impl Watcher {
 }
 
 fn options(mut opts: Options) -> Options {
-    if matches!(opts.screenshot_button, Button::Start | Button::Select) {
-        log::info!("overlay input: Back and Start are reserved for Guide on Windows; using RB for screenshots");
+    if opts.open == PadOpen::BackStart && matches!(opts.screenshot_button, Button::Start | Button::Select) {
+        log::info!("overlay input: Back and Start open the overlay; using RB for screenshots");
         opts.screenshot_button = Button::RB;
     }
     opts
@@ -82,7 +82,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
             log::warn!("overlay input: cannot look for HID controllers: {error}");
         }
     };
-    log::info!("overlay input: started XInput polling (Back+Start, non-exclusive)");
+    log::info!("overlay input: started XInput polling ({:?}, non-exclusive)", core.opts.open);
     loop {
         let now = Instant::now();
         let mut changed = false;
@@ -127,7 +127,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                         }
                     } else {
                         log::info!("overlay input: XInput controller {} connected", index + 1);
-                        pads[index] = Some(Adapter::new(state.into()));
+                        pads[index] = Some(Adapter::new(state.into(), trigger(core.opts.open)));
                         changed = true;
                     }
                 }
@@ -170,7 +170,15 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                 look();
             }
             Ok(Cmd::Close) => xinput::ui_toggled(&mut core, false, pads.iter_mut().flatten()),
-            Ok(Cmd::Options(opts)) => core.opts = opts,
+            Ok(Cmd::Options(opts)) => {
+                if opts.open != core.opts.open {
+                    log::info!("overlay input: the overlay opens with {:?} now", opts.open);
+                    for pad in pads.iter_mut().flatten() {
+                        pad.set_trigger(trigger(opts.open));
+                    }
+                }
+                core.opts = opts;
+            }
             Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -271,11 +279,20 @@ mod tests {
     }
 
     #[test]
-    fn imported_reserved_screenshot_buttons_use_rb() {
-        let opts =
-            Options { screenshot: true, screenshot_button: Button::Start, volume: true, moment: true, replay: false, console_hold: false };
+    fn reserved_screenshot_buttons_use_rb() {
+        let opts = Options {
+            open: PadOpen::BackStart,
+            screenshot: true,
+            screenshot_button: Button::Start,
+            volume: true,
+            moment: true,
+            replay: false,
+            console_hold: false,
+        };
         for button in [Button::Start, Button::Select] {
             assert_eq!(options(Options { screenshot_button: button, ..opts }).screenshot_button, Button::RB);
+            let sticks = Options { open: PadOpen::Sticks, screenshot_button: button, ..opts };
+            assert_eq!(options(sticks).screenshot_button, button, "free when L3 + R3 open the overlay");
         }
         assert_eq!(options(Options { screenshot_button: Button::A, ..opts }).screenshot_button, Button::A);
     }

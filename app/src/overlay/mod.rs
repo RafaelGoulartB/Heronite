@@ -7,7 +7,7 @@ mod toast;
 pub(crate) mod window;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ use futures::channel::mpsc::unbounded;
 use futures::StreamExt;
 use gpui_kit::*;
 use heronite_achievements::prefs::NoticeFields;
-use heronite_data::overlay_prefs::OverlayPrefs;
+use heronite_data::overlay_prefs::{OverlayPrefs, PadOpen};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::tr;
 use heronite_launch::live_fps::LiveFps;
@@ -136,6 +136,22 @@ pub struct OverlayService {
 struct OverlayGlobal(Entity<OverlayService>);
 impl Global for OverlayGlobal {}
 
+/// [`pad_open`], as an index of [`PadOpen::ALL`] (`u8::MAX`: not loaded yet).
+static PAD_OPEN: AtomicU8 = AtomicU8::new(u8::MAX);
+
+/// What opens the overlay from a controller (the setting, resolved for this
+/// system), for the labels and `console::summon`.
+pub fn pad_open() -> PadOpen {
+    PadOpen::ALL.get(usize::from(PAD_OPEN.load(Ordering::Relaxed))).copied().unwrap_or_else(PadOpen::default_here)
+}
+
+/// Keeps [`pad_open`]; `true` when it changed.
+fn remember_pad_open(prefs: &OverlayPrefs) -> bool {
+    let pad = prefs.pad_open.resolved();
+    let index = PadOpen::ALL.iter().position(|p| *p == pad).unwrap_or_default() as u8;
+    PAD_OPEN.swap(index, Ordering::Relaxed) != index
+}
+
 /// Creates the service (once). Called by the hub with the shared runtime.
 pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
     if cx.has_global::<OverlayGlobal>() {
@@ -143,6 +159,7 @@ pub fn init(cx: &mut App, data_paths: DataPaths, runtime: Arc<GameRuntime>) {
     }
     // A tiny file in the app's config folder.
     let prefs = OverlayPrefs::load(&AppPaths::for_data(&data_paths));
+    remember_pad_open(&prefs);
     // A HUD hidden before the app crashed shows again in every game.
     let record = mangohud_record(&data_paths);
     cx.background_spawn(async move { heronite_overlay::mangohud::restore_recorded(&record) }).detach();
@@ -234,6 +251,10 @@ impl OverlayService {
             w.set_options(options(&prefs, self.games.is_empty()));
         }
         let enabled = prefs.enabled;
+        if remember_pad_open(&prefs) {
+            // Whether the overlay reads console mode's button follows it.
+            cx.defer(crate::console::summon::options_changed);
+        }
         self.prefs = prefs;
         // Achievement notices go on: they do not need the overlay on.
         if !enabled {
@@ -751,6 +772,7 @@ impl OverlayService {
 /// `idle`: no game runs (Guide held may enter console mode then).
 fn options(prefs: &OverlayPrefs, idle: bool) -> Options {
     Options {
+        open: prefs.pad_open.resolved(),
         screenshot: prefs.screenshot_shortcut,
         screenshot_button: prefs.screenshot_button.into(),
         volume: prefs.volume_shortcut,
