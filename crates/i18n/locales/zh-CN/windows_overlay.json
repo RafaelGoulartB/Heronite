@@ -28,5 +28,6 @@
   "Guide (the centre button)": "Guide（中间的按键）",
   "Guide, pressed twice": "Guide，按两次",
   "L3 + R3 (press both sticks in)": "L3 + R3（同时按下两个摇杆）",
-  "Press both sticks in together: games and emulators rarely use them at once.": "同时按下两个摇杆：游戏和模拟器很少同时使用它们。"
+  "Press both sticks in together: games and emulators rarely use them at once.": "同时按下两个摇杆：游戏和模拟器很少同时使用它们。",
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "半秒内按两次。在 PlayStation 手柄上，两次之间请稍作停顿：紧接着第一次的第二次 PS 键按下不会被报告。"
 }

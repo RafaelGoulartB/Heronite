@@ -28,5 +28,6 @@
   "Guide (the centre button)": "Guide (центральная кнопка)",
   "Guide, pressed twice": "Guide, двойное нажатие",
   "L3 + R3 (press both sticks in)": "L3 + R3 (нажать оба стика)",
-  "Press both sticks in together: games and emulators rarely use them at once.": "Нажмите оба стика одновременно: игры и эмуляторы редко используют их вместе."
+  "Press both sticks in together: games and emulators rarely use them at once.": "Нажмите оба стика одновременно: игры и эмуляторы редко используют их вместе.",
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Два нажатия за полсекунды. На геймпаде PlayStation делайте между ними короткую паузу: он не сообщает о втором нажатии PS сразу после первого."
 }
