@@ -129,6 +129,11 @@ fn ext_refs_round_trip_and_old_themes_stay_compatible() {
     assert!(old.ext_widgets.is_empty());
     assert!(old.ext_tokens.is_empty());
     assert!(old.layouts.dashboard.week && !old.layouts.dashboard.downloads);
+    assert_eq!(old.layouts.dashboard.art, DashboardArt::Art, "a theme from before the choice keeps the game's art");
+    let square = ConsoleTheme::from_json(&json!({"format": 1, "layouts": {"dashboard": {"art": "square"}}}).to_string()).unwrap();
+    assert_eq!(square.layouts.dashboard.art, DashboardArt::Square);
+    let square_out: Value = serde_json::from_str(&square.to_json().unwrap()).unwrap();
+    assert_eq!(square_out["layouts"]["dashboard"]["art"], "square");
     assert!(!old.layouts.spotlight_sections.media && old.layouts.spotlight_sections.about);
     let old_out: Value = serde_json::from_str(&old.to_json().unwrap()).unwrap();
     assert!(old_out.get("extWidgets").is_none());

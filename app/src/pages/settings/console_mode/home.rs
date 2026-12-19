@@ -984,6 +984,10 @@ fn quick_changes(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
     if spotlight {
         col = quick_section(d, col, &all, tr!("Game page sections"), &QUICK_SPOTLIGHT, window, cx);
     }
+    // Its tiles' pictures: the Shape above leaves them alone.
+    if d.console_mode.as_ref().is_some_and(|s| s.theme.prefs.theme.uses(Layout::Dashboard)) {
+        col = quick_section(d, col, &all, tr!("Dashboard"), &["layouts.dashboard.art"], window, cx);
+    }
     col
 }
 

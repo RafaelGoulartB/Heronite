@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{DashboardWidgets, Layout, TabSpec};
+use heronite_data::console_theme::{DashboardWidgets, Layout, TabSpec, TileShape};
 use heronite_data::journal::{self, GameJournal};
 use heronite_data::models::LocalGameSession;
 use heronite_data::{stats, CollectionGame, Library};
@@ -213,18 +213,34 @@ fn daily_pick<'a>(keys: impl Iterator<Item = &'a str>, day: u64) -> Option<usize
 struct Cells {
     w: f32,
     h: f32,
+    /// The mosaic's top-left corner.
+    x: f32,
+    y: f32,
 }
 
 impl Cells {
-    fn new(window: &Window, hints: bool) -> Self {
-        let body = super::body_height(window, hints);
-        let width = super::body_width(window) - 2. * SIDE;
-        Self { w: ((width - GAP * (COLS - 1.)) / COLS).max(60.), h: ((body - TOP - BOTTOM - GAP * (ROWS - 1.)) / ROWS).max(60.) }
+    /// `ratio`: the cells' height / width (`None`: they fill the body).
+    fn new(window: &Window, hints: bool, ratio: Option<f32>) -> Self {
+        let body = super::body_height(window, hints) - TOP - BOTTOM;
+        Self::fit(super::body_width(window) - 2. * SIDE, body, ratio)
+    }
+
+    /// The cells in a `width` x `height` room, of `ratio` as large as they
+    /// fit, the mosaic centred in what they leave.
+    fn fit(width: f32, height: f32, ratio: Option<f32>) -> Self {
+        let (cw, ch) = (((width - GAP * (COLS - 1.)) / COLS).max(60.), ((height - GAP * (ROWS - 1.)) / ROWS).max(60.));
+        let (w, h) = match ratio {
+            None => (cw, ch),
+            Some(r) if ch > cw * r => (cw, cw * r),
+            Some(r) => (ch / r, ch),
+        };
+        let spare = |room: f32, cell: f32, n: f32| (room - cell * n - GAP * (n - 1.)).max(0.) / 2.;
+        Self { w, h, x: SIDE + spare(width, w, COLS), y: TOP + spare(height, h, ROWS) }
     }
 
     /// (left, top, width, height) of a tile.
     fn place(&self, r: Rect) -> (f32, f32, f32, f32) {
-        (SIDE + r.x * (self.w + GAP), TOP + r.y * (self.h + GAP), r.w * self.w + (r.w - 1.) * GAP, r.h * self.h + (r.h - 1.) * GAP)
+        (self.x + r.x * (self.w + GAP), self.y + r.y * (self.h + GAP), r.w * self.w + (r.w - 1.) * GAP, r.h * self.h + (r.h - 1.) * GAP)
     }
 }
 
@@ -329,7 +345,8 @@ impl CollectionView {
         self.console_focus_game(tiles[at].key.clone().or_else(|| tiles[0].key.clone()), cx);
 
         let download = Self::dashboard_download(cx);
-        let cells = Cells::new(window, self.hints_visible());
+        let shape = look::theme().layouts.dashboard.art.shape();
+        let cells = Cells::new(window, self.hints_visible(), shape.map(|s| self.dash_ratio(s)));
         // The focused tile is drawn last, over its neighbours.
         let order = (0..tiles.len()).filter(|i| *i != at).chain([at]);
         let mut root = div().relative().size_full();
@@ -338,8 +355,8 @@ impl CollectionView {
             let (l, top, w, h) = cells.place(t.rect);
             let on = i == at;
             let body = match (t.id, t.key.as_ref()) {
-                (Id::Continue, Some(k)) => self.dash_continue(k, w, h, on, window),
-                (Id::Game(_), Some(k)) => self.dash_game(k, w, h, on, window),
+                (Id::Continue, Some(k)) => self.dash_continue(k, shape, w, h, on, window),
+                (Id::Game(_), Some(k)) => self.dash_game(k, shape, w, h, on, window),
                 (Id::Random, Some(k)) => self.dash_random(k, w, h, on, window),
                 (Id::Journal, Some(k)) => self.dash_journal(note.as_ref().filter(|n| &n.key == k), h),
                 (Id::Week, _) => dash_week(week, h),
@@ -373,9 +390,20 @@ impl CollectionView {
         root.into_any_element()
     }
 
-    /// A tile's picture (wide art, else the cover) with its rounded clip.
-    fn dash_art(&mut self, key: &SharedString, w: f32, h: f32, on: bool, window: &Window) -> Div {
-        let src = self.console_wide_art(key, w, h, if on { 200 } else { 50 }, window);
+    /// Height / width of the covers of `shape` (as the theme's tiles draw them).
+    fn dash_ratio(&self, shape: TileShape) -> f32 {
+        let (w, h) = look::tile_size(shape, look::theme().tiles.size, self.cover_aspect);
+        h / w
+    }
+
+    /// A tile's picture with its rounded clip: the cover of `shape`, or the
+    /// game's art (else its cover).
+    fn dash_art(&mut self, key: &SharedString, shape: Option<TileShape>, w: f32, h: f32, on: bool, window: &Window) -> Div {
+        let priority = if on { 200 } else { 50 };
+        let src = match shape {
+            Some(shape) => self.console_shaped_art(key, shape, w, h, priority, window).0,
+            None => self.console_wide_art(key, w, h, priority, window),
+        };
         div()
             .absolute()
             .inset_0()
@@ -385,10 +413,10 @@ impl CollectionView {
             .children(src.map(|s| img(s).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)))
     }
 
-    fn dash_game(&mut self, key: &SharedString, w: f32, h: f32, on: bool, window: &Window) -> Div {
+    fn dash_game(&mut self, key: &SharedString, shape: Option<TileShape>, w: f32, h: f32, on: bool, window: &Window) -> Div {
         let game = self.lib.as_ref().and_then(|l| l.get(key)).cloned();
         let last = game.as_deref().and_then(|g| self.console_last_played(g));
-        let art = self.dash_art(key, w, h, on, window);
+        let art = self.dash_art(key, shape, w, h, on, window);
         let r = u(look::tile_radius());
         let categories = self.console_categories(key);
         let lift = super::super::tile::category_lift(categories.as_ref().map(|(s, _)| *s));
@@ -426,9 +454,9 @@ impl CollectionView {
             }))
     }
 
-    fn dash_continue(&mut self, key: &SharedString, w: f32, h: f32, on: bool, window: &Window) -> Div {
+    fn dash_continue(&mut self, key: &SharedString, shape: Option<TileShape>, w: f32, h: f32, on: bool, window: &Window) -> Div {
         let Some(game) = self.lib.as_ref().and_then(|l| l.get(key)).cloned() else { return div() };
-        let art = self.dash_art(key, w, h, on, window);
+        let art = self.dash_art(key, shape, w, h, on, window);
         let name = self.console_name(&game, HeroSize { title: 30., logo: (w * 0.7, 66.), ..HeroSize::default() }, window);
         let running = self.playing.contains_key(&game.app_name) || self.preparing.contains_key(&game.app_name);
         let label = if game.installed && !running { tr!("Continue") } else { self.primary_label(&game) };
@@ -692,10 +720,34 @@ mod tests {
     use heronite_data::journal::{Entry, LeftOff};
     use heronite_data::sessions::session_from;
 
-    use super::{newest_note, plan, week_secs, DashboardWidgets, Dir, GameJournal, Id, LocalGameSession, NaiveDate, Rect, COLS, ROWS};
+    use heronite_data::console_theme::DashboardArt;
+
+    use super::{
+        newest_note, plan, week_secs, Cells, DashboardWidgets, Dir, GameJournal, Id, LocalGameSession, NaiveDate, Rect, COLS, ROWS,
+    };
+    use super::{GAP, SIDE, TOP};
     use crate::console::spatial;
 
-    const ALL: DashboardWidgets = DashboardWidgets { week: true, downloads: true, random: true, journal: true, shortcuts: true };
+    const ALL: DashboardWidgets =
+        DashboardWidgets { week: true, downloads: true, random: true, journal: true, shortcuts: true, art: DashboardArt::Art };
+
+    #[test]
+    fn covers_give_the_cells_their_shape_and_the_mosaic_is_centred() {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        let across = |c: &Cells| c.w * COLS + GAP * (COLS - 1.);
+        let down = |c: &Cells| c.h * ROWS + GAP * (ROWS - 1.);
+        // The game's art fills the body, as before.
+        let fill = Cells::fit(1700., 800., None);
+        assert!(near(fill.x, SIDE) && near(fill.y, TOP) && near(across(&fill), 1700.) && near(down(&fill), 800.));
+        // Square cells as tall as the body lets them be, the room left shared by both sides.
+        let square = Cells::fit(1700., 800., Some(1.));
+        assert!(near(square.w, square.h) && near(square.y, TOP) && near(down(&square), 800.));
+        assert!(square.x > SIDE && near(2. * (square.x - SIDE) + across(&square), 1700.));
+        // A narrow body: portrait cells as wide as it lets them be, centred down it.
+        let tall = Cells::fit(900., 1000., Some(1.5));
+        assert!(near(tall.h, tall.w * 1.5) && near(tall.x, SIDE) && near(across(&tall), 900.));
+        assert!(tall.y > TOP && near(2. * (tall.y - TOP) + down(&tall), 1000.));
+    }
 
     fn games(n: usize) -> impl Iterator<Item = usize> {
         0..n

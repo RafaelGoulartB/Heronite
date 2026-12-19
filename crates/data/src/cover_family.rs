@@ -90,7 +90,8 @@ impl TileShape {
 
 /// The families a console theme draws: its tiles' shape, plus the tiles a
 /// layout draws in shapes of its own (Xbox: a wide tile and square ones;
-/// Grid: a wide cover in its right-hand panel when chosen).
+/// Grid: a wide cover in its right-hand panel when chosen; Dashboard: the
+/// covers chosen for its tiles).
 pub fn console_families(theme: &ConsoleTheme) -> Vec<CoverFamily> {
     let mut out = vec![theme.tiles.shape.family()];
     if theme.uses(Layout::Xbox) {
@@ -98,6 +99,9 @@ pub fn console_families(theme: &ConsoleTheme) -> Vec<CoverFamily> {
     }
     if theme.uses(Layout::Grid) && theme.layouts.grid_panel == GridPanel::Right && theme.layouts.grid_panel_art == GridPanelArt::Wide {
         out.push(CoverFamily::Wide);
+    }
+    if let Some(shape) = theme.layouts.dashboard.art.shape().filter(|_| theme.uses(Layout::Dashboard)) {
+        out.push(shape.family());
     }
     out.sort();
     out.dedup();
@@ -207,6 +211,19 @@ pub fn kept_by_choice(m: &MetadataSettings) -> Vec<CoverFamily> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dashboard_draws_the_covers_chosen_for_it() {
+        use crate::console_theme::{presets, DashboardArt};
+        use CoverFamily::{Square, Tall};
+        let mut hub = presets::by_id("hub").unwrap();
+        assert_eq!(console_families(&hub), [Tall], "the game's art is no cover family");
+        hub.tiles.shape = TileShape::Portrait;
+        hub.layouts.dashboard.art = DashboardArt::Square;
+        assert_eq!(console_families(&hub), [Tall, Square]);
+        hub.tabs.retain(|t| t.layout != Layout::Dashboard);
+        assert_eq!(console_families(&hub), [Tall], "no Dashboard tab, no square covers");
+    }
 
     #[test]
     fn records_and_art_json_keep_their_meaning() {
