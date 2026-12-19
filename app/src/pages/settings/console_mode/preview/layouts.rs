@@ -565,15 +565,19 @@ fn dashboard(p: &mut Pic, layer: Div) -> Div {
     let top = p.top() + 6.;
     let l = &p.t.layouts.dashboard;
     let (week, downloads, random, journal, shortcuts) = (l.week, l.downloads, l.random, l.journal, l.shortcuts);
+    // Covers give the tiles their shape; the game's art keeps them wide.
+    let aspect = l.art.shape().map(|s| p.aspect(s));
+    let (big_w, cover_w) = aspect.map_or((330., 120.), |a| (168. * a, 79. * a));
+    let wide = aspect.is_none();
     let big = p
-        .picture_box(0, true, 330., 168., 10.)
-        .child(div().absolute().left(p.u(12.)).bottom(p.u(10.)).child(p.game_name(0, 15., 260.)))
+        .picture_box(0, wide, big_w, 168., 10.)
+        .child(div().absolute().left(p.u(12.)).bottom(p.u(10.)).child(p.game_name(0, 15., (big_w - 24.).min(260.))))
         .child(
             div()
                 .absolute()
                 .top(p.u(-3.))
                 .left(p.u(-3.))
-                .w(p.u(336.))
+                .w(p.u(big_w + 6.))
                 .h(p.u(174.))
                 .rounded(p.u(13.))
                 .border(p.u(1.6).max(px(1.)))
@@ -585,7 +589,7 @@ fn dashboard(p: &mut Pic, layer: Div) -> Div {
     let mut side = div().flex().flex_col().gap(p.u(10.));
     let mut covers = div().flex().gap(p.u(10.));
     for i in 1..3 {
-        covers = covers.child(p.picture_box(i, true, 120., 79., 8.));
+        covers = covers.child(p.picture_box(i, wide, cover_w, 79., 8.));
     }
     side = side.child(covers);
     if week {
@@ -601,7 +605,11 @@ fn dashboard(p: &mut Pic, layer: Div) -> Div {
             bottom = bottom.child(widget(p, w, 74.).child(p.line(w * 0.6, 4., 0.45)).child(p.line(w * 0.5, 4., 0.45)));
         }
     }
-    layer.child(p.cover_all().bg(p.shade(0.4))).child(p.at(26., top, big)).child(p.at(370., top, side)).child(p.at(26., top + 184., bottom))
+    layer.child(p.cover_all().bg(p.shade(0.4))).child(p.at(26., top, big)).child(p.at(40. + big_w, top, side)).child(p.at(
+        26.,
+        top + 184.,
+        bottom,
+    ))
 }
 
 fn xbox(p: &mut Pic, layer: Div) -> Div {

@@ -237,6 +237,24 @@ str_enum! {
     pub enum GridPanelArt { Background = "background", Wide = "wide" } default Background
 }
 str_enum! {
+    /// The pictures of the Dashboard's game tiles: the game's art (the tiles
+    /// fill the screen, as before), or its square or portrait cover (the
+    /// tiles take that shape).
+    pub enum DashboardArt { Art = "art", Square = "square", Portrait = "portrait" } default Art
+}
+
+impl DashboardArt {
+    /// The shape of the covers it shows (`None`: the game's art).
+    pub fn shape(self) -> Option<TileShape> {
+        match self {
+            DashboardArt::Art => None,
+            DashboardArt::Square => Some(TileShape::Square),
+            DashboardArt::Portrait => Some(TileShape::Portrait),
+        }
+    }
+}
+
+str_enum! {
     /// Spotlight's buttons: Play, status, favourite and more, or only a wide
     /// Play and more.
     pub enum SpotActions { Full = "full", Play = "play" } default Full
@@ -567,11 +585,12 @@ pub struct DashboardWidgets {
     pub random: bool,
     pub journal: bool,
     pub shortcuts: bool,
+    pub art: DashboardArt,
 }
 
 impl Default for DashboardWidgets {
     fn default() -> Self {
-        Self { week: true, downloads: true, random: true, journal: true, shortcuts: true }
+        Self { week: true, downloads: true, random: true, journal: true, shortcuts: true, art: DashboardArt::Art }
     }
 }
 

@@ -466,6 +466,16 @@ pub(super) static OPTS: &[Opt] = &[
         theme.layouts.carousel_style
     ),
     tgl!("layouts.xbox_groups", Layouts, n_!("Series X: groups under the tiles"), "", &[Layout::Xbox], theme.layouts.xbox_groups),
+    sel!(
+        "layouts.dashboard.art",
+        Layouts,
+        n_!("Dashboard: pictures"),
+        n_!("Covers give the tiles their shape."),
+        &[Layout::Dashboard],
+        DashboardArt,
+        dashboard_art_name,
+        theme.layouts.dashboard.art
+    ),
     tgl!("layouts.dashboard.week", Layouts, n_!("Dashboard: this week"), "", &[Layout::Dashboard], theme.layouts.dashboard.week),
     tgl!("layouts.dashboard.downloads", Layouts, n_!("Dashboard: downloads"), "", &[Layout::Dashboard], theme.layouts.dashboard.downloads),
     tgl!(
