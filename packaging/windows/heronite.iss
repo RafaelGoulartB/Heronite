@@ -142,10 +142,12 @@ Name: "{autoprograms}\Heronite"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}
 Name: "{autodesktop}\Heronite"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Comment: "{cm:ShortcutComment}"; Tasks: desktopicon
 
 [Registry]
-; Written by the app itself (system/autostart.rs, system/protocol.rs), not by
-; Setup: dontcreatekey only makes the uninstaller delete them.
+; Written by the app itself (system/autostart.rs, system/protocol.rs,
+; system/notify.rs), not by Setup: dontcreatekey only makes the uninstaller
+; delete them.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Heronite"; Flags: dontcreatekey uninsdeletevalue
 Root: HKCU; Subkey: "Software\Classes\heronite"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\app.heronite.Heronite"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Heronite}"; Flags: nowait postinstall; Check: ShouldLaunch

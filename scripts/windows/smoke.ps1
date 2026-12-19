@@ -45,6 +45,7 @@ $Setup = Join-Path $Dist 'Heronite-Setup-x86_64.exe'
 $UninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{104041C7-B50B-4E70-8560-A6CFF660777E}_is1'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $ClassesKey = 'HKCU:\Software\Classes\heronite'
+$NotifyKey = 'HKCU:\Software\Classes\AppUserModelId\app.heronite.Heronite'
 $Shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Heronite.lnk'
 
 $failures = 0
@@ -146,6 +147,12 @@ if ($hadClasses) {
     & reg.exe export 'HKCU\Software\Classes\heronite' $classesBackup /y | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Error 'smoke.ps1: could not back up HKCU\Software\Classes\heronite' -ErrorAction Continue; exit 1 }
 }
+$notifyBackup = Join-Path $work 'notify.reg'
+$hadNotify = Test-Path $NotifyKey
+if ($hadNotify) {
+    & reg.exe export 'HKCU\Software\Classes\AppUserModelId\app.heronite.Heronite' $notifyBackup /y | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Error 'smoke.ps1: could not back up the notifications id' -ErrorAction Continue; exit 1 }
+}
 
 try {
     # Install.
@@ -192,6 +199,8 @@ try {
     # remove them.
     New-ItemProperty -Path $RunKey -Name Heronite -Value "`"$dir\heronite-rs.exe`" --autostart" -PropertyType String -Force | Out-Null
     New-Item -Path "$ClassesKey\shell\open\command" -Force | Out-Null
+    New-Item -Path $NotifyKey -Force | Out-Null
+    New-ItemProperty -Path $NotifyKey -Name DisplayName -Value 'Heronite' -PropertyType String -Force | Out-Null
 
     # Uninstall. The uninstaller hands over to a copy of itself in %TEMP%,
     # so wait for its results rather than for the process.
@@ -203,6 +212,7 @@ try {
     Check (-not (Test-Path $Shortcut)) 'Start menu shortcut removed'
     Check ($null -eq (Get-ItemProperty -Path $RunKey -Name Heronite -ErrorAction SilentlyContinue)) 'Run value Heronite removed'
     Check (-not (Test-Path $ClassesKey)) 'HKCU\Software\Classes\heronite removed'
+    Check (-not (Test-Path $NotifyKey)) 'the notifications id (AppUserModelId\app.heronite.Heronite) removed'
 } finally {
     # Put back what the app had registered before the test.
     if ($runBefore) {
@@ -216,6 +226,11 @@ try {
         & reg.exe import $classesBackup
     } elseif (Test-Path $ClassesKey) {
         Remove-Item -Path $ClassesKey -Recurse -Force
+    }
+    if ($hadNotify) {
+        & reg.exe import $notifyBackup
+    } elseif (Test-Path $NotifyKey) {
+        Remove-Item -Path $NotifyKey -Recurse -Force
     }
     Write-Host "logs in $work"
 }
