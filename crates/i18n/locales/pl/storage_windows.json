@@ -1,0 +1,19 @@
+{
+  "An update of Heronite is using {path}": "Aktualizacja Heronite korzysta z tej ścieżki: {path}",
+  "Could not move {path} to the Recycle Bin: {error}": "Nie udało się przenieść {path} do Kosza: {error}",
+  "Deleted. Heronite downloads them again when needed.": "Te pliki zostaną usunięte. W razie potrzeby Heronite pobierze je ponownie.",
+  "Disk space of games, store tools, caches": "Miejsce zajmowane przez gry, narzędzia sklepów i pamięci podręczne",
+  "GOG redistributables": "Pakiety redystrybucyjne GOG",
+  "Heronite updates": "Aktualizacje Heronite",
+  "Leftover folders go to the Recycle Bin, where they can be restored; the rest is deleted.": "Foldery pozostałe po grach trafią do Kosza, skąd można je przywrócić. Reszta zostanie trwale usunięta.",
+  "Move to the Recycle Bin": "Przenieś do Kosza",
+  "No game points to these folders any more. They go to the Recycle Bin, where they can be restored.": "Żadna gra nie korzysta już z tych folderów. Trafiają one do Kosza, skąd można je przywrócić.",
+  "Old downloads": "Stare pobrane pliki",
+  "Press A again to move it to the Recycle Bin": "Naciśnij ponownie A, aby przenieść do Kosza",
+  "Store tools": "Narzędzia sklepów",
+  "To the Recycle Bin": "Do Kosza",
+  "Unfinished download of {name}": "Niedokończone pobieranie: {name}",
+  "{freed} freed, {trashed} moved to the Recycle Bin": "Zwolniono: {freed}, przeniesiono do Kosza: {trashed}",
+  "{path} is on a removable drive, which has no Recycle Bin": "{path} znajduje się na dysku wymiennym, na którym nie ma Kosza",
+  "{size} moved to the Recycle Bin": "Przeniesiono do kosza: {size}"
+}

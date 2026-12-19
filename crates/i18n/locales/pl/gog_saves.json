@@ -1,0 +1,9 @@
+{
+  "Could not load the save folders: {error}": "Nie udało się wczytać folderów z zapisami gry: {error}",
+  "Default folder": "Folder domyślny",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves).": "GOG wskazuje te foldery. Są zapisane w ustawieniach gry (gogSaves).",
+  "GOG lists these folders. They are kept in the game's settings (gogSaves); refresh them after changing the Wine prefix.": "GOG wskazuje te foldery. Są zapisane w ustawieniach gry (gogSaves). Odśwież je po zmianie prefiksu Wine.",
+  "Loading the save folders…": "Wczytywanie folderów zapisów…",
+  "Refresh locations": "Odśwież lokalizacje",
+  "Save folders": "Foldery zapisów gry"
+}

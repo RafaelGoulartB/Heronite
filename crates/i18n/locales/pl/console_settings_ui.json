@@ -1,0 +1,13 @@
+{
+  "Every field follows the list order": "Wszystkie pola są uporządkowane zgodnie z kolejnością listy",
+  "Groups": "Grupy",
+  "No settings match.": "Brak pasujących ustawień.",
+  "Sections and settings, by their names and descriptions.": "Sekcje i ustawienia według ich nazw i opisów.",
+  "Turn on “{parent}” first": "Najpierw włącz „{parent}”",
+  "{n} field set by you": "Pola ustawione przez Ciebie: {n}",
+  "{n} fields set by you": "Pola ustawione przez Ciebie: {n}",
+  "{n} item": "Pozycje: {n}",
+  "{n} items": "Pozycje: {n}",
+  "{n} more setting": "Dodatkowe ustawienia: {n}",
+  "{n} more settings": "Dodatkowe ustawienia: {n}"
+}

@@ -100,7 +100,7 @@ pub fn format_time(iso: &str) -> String {
                 heronite_i18n::Lang::PtBr | heronite_i18n::Lang::Es | heronite_i18n::Lang::Fr => {
                     format!("{} {} {}, {time}", local.day(), heronite_i18n::month_short(local.month()).to_lowercase(), local.year())
                 }
-                heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr => {
+                heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr | heronite_i18n::Lang::Pl => {
                     format!("{}, {time}", local.format("%d.%m.%Y"))
                 }
                 heronite_i18n::Lang::ZhCn => format!("{}年{}月{}日, {time}", local.year(), local.month(), local.day()),

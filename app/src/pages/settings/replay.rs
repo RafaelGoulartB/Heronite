@@ -88,7 +88,7 @@ fn seconds_label(s: u32) -> &'static str {
 
 fn quality_label(q: Quality) -> &'static str {
     match q {
-        Quality::Low => tr!("Light"),
+        Quality::Low => heronite_i18n::trc!("recording quality", "Light"),
         Quality::Balanced => tr!("Balanced"),
         Quality::High => tr!("High"),
     }

@@ -1,0 +1,22 @@
+{
+  "Cannot use {path}: it is not a folder": "Nie można użyć {path}: to nie jest folder",
+  "Could not download fuse-overlayfs: {error}": "Nie udało się pobrać fuse-overlayfs: {error}",
+  "Heronite needs FUSE (fusermount3) to apply mods. Install the fuse3 package.": "Heronite potrzebuje FUSE (fusermount3), aby zastosować mody. Zainstaluj pakiet fuse3.",
+  "Heronite needs FUSE to apply mods, but /dev/fuse is missing. Load the fuse kernel module.": "Heronite potrzebuje FUSE do zastosowania modów, ale brakuje /dev/fuse. Załaduj moduł jądra fuse.",
+  "Mods cannot be applied over {path}": "Nie można zastosować modów w {path}",
+  "Mods could not be applied: {error}": "Nie udało się zastosować modów: {error}",
+  "Not a valid game key: {key}": "Nieprawidłowy klucz gry: {key}",
+  "The archive has no files to install": "Archiwum nie zawiera plików do zainstalowania",
+  "The fuse-overlayfs download is corrupt (its checksum does not match)": "Pobrany plik fuse-overlayfs jest uszkodzony (suma kontrolna się nie zgadza)",
+  "The game is running with mods; close it first": "Gra działa z modami. Najpierw ją zamknij",
+  "The mods folder and the game folder cannot be inside each other": "Folder modów i folder gry nie mogą znajdować się jeden w drugim",
+  "The overwrite folder is empty": "Folder nadpisań jest pusty",
+  "The path {path} is not allowed": "Niedozwolona ścieżka: {path}",
+  "fuse-overlayfs did not mount {path}: {error}": "fuse-overlayfs nie zamontował {path}: {error}",
+  "fuse-overlayfs failed: {error}": "Błąd fuse-overlayfs: {error}",
+  "fuse-overlayfs is needed to apply mods and could not be found. Install the fuse-overlayfs package.": "Do zastosowania modów potrzebny jest fuse-overlayfs, którego nie znaleziono. Zainstaluj pakiet fuse-overlayfs.",
+  "fuse-overlayfs is not available for {arch}; install it with your package manager": "fuse-overlayfs nie jest dostępny dla {arch}. Zainstaluj go za pomocą menedżera pakietów",
+  "{n} enabled mod is missing its files: {names}. Reinstall or remove it in Mods.": "Brakuje plików włączonych modów ({n}): {names}. Zainstaluj je ponownie lub usuń w sekcji „Mody”.",
+  "{n} enabled mods are missing their files: {names}. Reinstall or remove them in Mods.": "Brakuje plików włączonych modów ({n}): {names}. Zainstaluj je ponownie lub usuń w sekcji „Mody”.",
+  "{path} is still mounted from an earlier run and could not be unmounted": "{path} nadal jest punktem montowania po poprzednim uruchomieniu i nie udało się go odmontować"
+}

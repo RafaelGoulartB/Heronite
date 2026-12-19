@@ -20,6 +20,19 @@ const PARALLEL_H: f32 = 96.;
 const LANES_PAGE: usize = 40;
 const TRIED_MAX: usize = 60;
 
+pub(super) fn portal_peak_text(span: Span, n: usize) -> String {
+    if Journeys::step(span) == 1 {
+        tr!("Most games played in a day: **{n}**", n)
+    } else {
+        tr!("Most games played in a week: **{n}**", n)
+    }
+}
+
+fn history_peak_text(span: Span, date: NaiveDate, n: usize) -> String {
+    let when = if Journeys::step(span) == 1 { super::day_label(date) } else { tr!("the week of {day}", day = short_date(date)) };
+    tr!("Most games played: **{n}** · {when}", n, when)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Sort {
     #[default]
@@ -213,8 +226,7 @@ impl StatsPage {
             cards.push(card(Icon::Flag, tr!("You beat a game in **~{days} days** (median of {n})", days = m, n = finished.len())));
         }
         if let Some((d, n)) = j.peak().filter(|x| x.1 > 1) {
-            let when = if Journeys::step(p.span) == 1 { super::day_label(d) } else { tr!("the week of {day}", day = short_date(d)) };
-            cards.push(card(Icon::GridView, tr!("Up to **{n} games** at the same time, {when}", n, when)));
+            cards.push(card(Icon::GridView, history_peak_text(p.span, d, n)));
         }
         if let Some(l) = j
             .lanes
@@ -309,7 +321,11 @@ impl StatsPage {
             .flex_col()
             .gap(px(6.))
             .child(
-                div().font_family(theme::font_heading()).font_weight(theme::W_BOLD).text_size(px(17.)).child(tr!("Games at the same time")),
+                div()
+                    .font_family(theme::font_heading())
+                    .font_weight(theme::W_BOLD)
+                    .text_size(px(17.))
+                    .child(tr!("Games played by day or week")),
             )
             .child(div().text_size(px(12.5)).text_color(theme::text_muted()).child(if step == 1 {
                 tr!("Each day, games with 15 min or more")
@@ -789,5 +805,29 @@ impl StatsPage {
             .rounded(px(R_PANEL - 6.))
             .bg(theme::white_a(0.03))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{history_peak_text, portal_peak_text, short_date, NaiveDate, Span};
+
+    #[test]
+    fn portal_peak_uses_day_or_week_for_the_selected_span() {
+        for span in [Span::Week, Span::Month] {
+            assert_eq!(portal_peak_text(span, 7), "Most games played in a day: **7**");
+        }
+        for span in [Span::Year, Span::All] {
+            assert_eq!(portal_peak_text(span, 7), "Most games played in a week: **7**");
+        }
+    }
+
+    #[test]
+    fn history_peak_keeps_the_count_and_the_day_or_week_label() {
+        let date = NaiveDate::from_ymd_opt(2026, 7, 6).unwrap();
+        let day = super::super::day_label(date);
+        let short = short_date(date);
+        assert_eq!(history_peak_text(Span::Month, date, 7), format!("Most games played: **7** · {day}"));
+        assert_eq!(history_peak_text(Span::All, date, 7), format!("Most games played: **7** · the week of {short}"));
     }
 }

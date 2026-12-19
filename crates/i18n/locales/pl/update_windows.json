@@ -1,0 +1,20 @@
+{
+  "An update is ready: restart to install it": "Aktualizacja jest gotowa: uruchom aplikację ponownie, aby ją zainstalować",
+  "Download new versions in the background. They are checked against Heronite's signing key and install when you quit Heronite.": "Pobieraj nowe wersje w tle. Są weryfikowane kluczem podpisywania wydań Heronite i instalowane po zamknięciu Heronite.",
+  "Heronite {version} is ready to install": "Heronite {version} jest gotowy do instalacji",
+  "It installs when you quit Heronite.": "Aktualizacja zostanie zainstalowana po zamknięciu Heronite.",
+  "Only a copy installed with Heronite's setup or unpacked from its portable zip updates itself.": "Automatyczne aktualizacje działają tylko w przypadku kopii zainstalowanej instalatorem Heronite lub rozpakowanej z przenośnego archiwum zip.",
+  "Restart to install it now, or it installs when you quit Heronite.": "Uruchom aplikację ponownie, aby zainstalować aktualizację teraz. W przeciwnym razie zostanie zainstalowana po zamknięciu Heronite.",
+  "Restart to install it now, or it installs when you quit.": "Uruchom aplikację ponownie, aby zainstalować aktualizację teraz. W przeciwnym razie zostanie zainstalowana po zamknięciu aplikacji.",
+  "The update could not be unpacked: {error}": "Nie udało się rozpakować aktualizacji: {error}",
+  "The update has a file outside its folder: {name}": "Aktualizacja zawiera plik poza swoim folderem: {name}",
+  "The update has a link or an encrypted file: {name}": "Aktualizacja zawiera dowiązanie lub zaszyfrowany plik: {name}",
+  "The update has no {program}": "Aktualizacja nie zawiera {program}",
+  "The update installs as Heronite restarts": "Aktualizacja zostanie zainstalowana przy ponownym uruchomieniu Heronite",
+  "They install when you quit Heronite": "Aktualizacje zostaną zainstalowane po zamknięciu Heronite",
+  "This copy's folder ({dir}) is not writable: download new versions by hand.": "Nie można zapisywać w folderze tej kopii ({dir}). Pobieraj nowe wersje ręcznie.",
+  "This release has no Windows setup": "To wydanie nie zawiera instalatora dla Windows",
+  "This release has no portable zip": "To wydanie nie zawiera przenośnego archiwum zip",
+  "{why}: restart later, or it installs when you quit Heronite.": "{why}: możesz uruchomić aplikację ponownie później. Aktualizacja zainstaluje się przy zamknięciu Heronite.",
+  "{why}: restart later, or it installs when you quit.": "{why}: możesz uruchomić aplikację ponownie później. Aktualizacja zainstaluje się przy zamknięciu aplikacji."
+}

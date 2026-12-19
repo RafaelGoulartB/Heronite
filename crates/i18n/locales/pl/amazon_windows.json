@@ -1,0 +1,16 @@
+{
+  "Add games": "Dodaj gry",
+  "Add the games of the Amazon Games app": "Dodaj gry aplikacji Amazon Games",
+  "Add the games the Amazon Games app installed on this PC, without downloading them again.": "Dodaj gry zainstalowane przez aplikację Amazon Games na tym komputerze, bez ponownego pobierania.",
+  "Added {n} game from the Amazon Games app": "Dodano gry z aplikacji Amazon Games: {n}",
+  "Added {n} games from the Amazon Games app": "Dodano gry z aplikacji Amazon Games: {n}",
+  "Adding...": "Dodawanie…",
+  "Could not add the games of the Amazon Games app: {error}": "Nie udało się dodać gier z aplikacji Amazon Games: {error}",
+  "Games of the Amazon Games app": "Gry aplikacji Amazon Games",
+  "The Amazon Games app has no other games to add": "Aplikacja Amazon Games nie ma innych gier do dodania",
+  "The Amazon Games app was not found on this PC": "Nie znaleziono aplikacji Amazon Games na tym komputerze",
+  "The game's files belong to the Amazon Games app and were left in {folder}. Uninstall it there to delete them.": "Pliki gry należą do aplikacji Amazon Games i pozostały w {folder}. Aby je usunąć, odinstaluj grę w tej aplikacji.",
+  "The game's files belong to the Amazon Games app: move the game there": "Plikami tej gry zarządza aplikacja Amazon Games. Przenieś grę w tej aplikacji.",
+  "{n} game of the Amazon Games app could not be added ({title}: {error})": "Nie udało się dodać gier z aplikacji Amazon Games ({n}). Szczegóły: {title}: {error}",
+  "{n} games of the Amazon Games app could not be added ({title}: {error})": "Nie udało się dodać gier z aplikacji Amazon Games ({n}). Szczegóły: {title}: {error}"
+}

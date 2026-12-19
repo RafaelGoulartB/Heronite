@@ -1,13 +1,13 @@
 //! Interface language. The English text is the key: `tr!("Play")` is "Play"
 //! in English and its entry in `locales/<lang>/*.json` in the other languages
-//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`; English again when there is none, so nothing ever shows up
-//! empty).
+//! (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `pl`; English again when there is none, so nothing
+//! ever shows up empty).
 //!
 //! - `tr!("Play")` gives a `&'static str`;
 //! - `tr!("{n} of {total} games", n = done, total)` fills named placeholders
 //!   (`name` alone stands for `name = name`) and gives a `String`;
-//! - `trn!(count, "{n} game", "{n} games")` picks the singular or the plural
-//!   form, `{n}` being `count`;
+//! - `trn!(count, "{n} game", "{n} games")` picks the language-appropriate
+//!   plural form, `{n}` being `count` (Polish has four plural categories);
 //! - `trc!("verb", "Play")` is a key with a context, for the rare English text
 //!   that needs two translations (`"verb|Play"` in the JSON);
 //! - `n_!("Slate")` marks a literal translated later with [`tr()`] (constant
@@ -33,12 +33,13 @@ pub enum Lang {
     ZhCn,
     Ru,
     Tr,
+    Pl,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 8] = [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr];
+    pub const ALL: [Lang; 9] = [Lang::En, Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Pl];
     /// The languages with a `locales/` folder.
-    pub const TRANSLATED: [Lang; 7] = [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr];
+    pub const TRANSLATED: [Lang; 8] = [Lang::PtBr, Lang::Es, Lang::De, Lang::Fr, Lang::ZhCn, Lang::Ru, Lang::Tr, Lang::Pl];
 
     /// BCP 47 tag, also what the settings file stores.
     pub fn code(self) -> &'static str {
@@ -51,6 +52,7 @@ impl Lang {
             Lang::ZhCn => "zh-CN",
             Lang::Ru => "ru",
             Lang::Tr => "tr",
+            Lang::Pl => "pl",
         }
     }
 
@@ -65,13 +67,14 @@ impl Lang {
             Lang::ZhCn => "简体中文",
             Lang::Ru => "Русский",
             Lang::Tr => "Türkçe",
+            Lang::Pl => "Polski",
         }
     }
 
     /// A language or locale code (`pt-BR`, `pt_BR.UTF-8`, `en_US`, `es_MX`,
     /// `de_AT`...); any Portuguese is Brazilian Portuguese, any Spanish the
-    /// neutral `es`, any German `de`, any French `fr`, any Chinese `zh-CN` and
-    /// any Russian `ru` and any Turkish `tr`.
+    /// neutral `es`, any German `de`, any French `fr`, any Chinese `zh-CN`,
+    /// any Russian `ru`, any Turkish `tr` and any Polish `pl`.
     pub fn parse(code: &str) -> Option<Lang> {
         let base = code.trim().split(['.', '@']).next().unwrap_or("");
         let lang = base.split(['_', '-']).next().unwrap_or("").to_ascii_lowercase();
@@ -84,6 +87,7 @@ impl Lang {
             "zh" => Some(Lang::ZhCn),
             "ru" => Some(Lang::Ru),
             "tr" => Some(Lang::Tr),
+            "pl" => Some(Lang::Pl),
             _ => None,
         }
     }
@@ -97,6 +101,7 @@ impl Lang {
             5 => Lang::ZhCn,
             6 => Lang::Ru,
             7 => Lang::Tr,
+            8 => Lang::Pl,
             _ => Lang::En,
         }
     }
@@ -105,14 +110,14 @@ impl Lang {
     /// (German capitalizes them, like English).
     pub fn lowercase_names(self) -> bool {
         // Chinese has no letter case: either answer is a no-op there.
-        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru)
+        matches!(self, Lang::PtBr | Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Pl)
     }
 
     /// Decimal separator (`1.5` / `1,5`).
     pub fn decimal_separator(self) -> char {
         match self {
             Lang::En | Lang::ZhCn => '.',
-            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr | Lang::Ru | Lang::Tr => ',',
+            Lang::PtBr | Lang::Es | Lang::De | Lang::Fr | Lang::Ru | Lang::Tr | Lang::Pl => ',',
         }
     }
 
@@ -269,6 +274,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<String, String>> {
     static ZH_CN_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     static RU_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     static TR_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static PL_MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
     let cell = match lang {
         Lang::En => return None,
         Lang::PtBr => &PT_BR_MAP,
@@ -278,6 +284,7 @@ fn translations(lang: Lang) -> Option<&'static HashMap<String, String>> {
         Lang::ZhCn => &ZH_CN_MAP,
         Lang::Ru => &RU_MAP,
         Lang::Tr => &TR_MAP,
+        Lang::Pl => &PL_MAP,
     };
     Some(cell.get_or_init(|| {
         let mut map = HashMap::new();
@@ -302,6 +309,7 @@ pub fn embedded_files(lang: Lang) -> &'static [(&'static str, &'static str)] {
         Lang::ZhCn => ZH_CN,
         Lang::Ru => RU,
         Lang::Tr => TR,
+        Lang::Pl => PL,
     }
 }
 
@@ -413,6 +421,106 @@ pub fn plural<'a>(n: &dyn Count, one: &'a str, other: &'a str) -> &'a str {
     }
 }
 
+// Polish cardinal plural categories: one, few, many, other.
+// Classify the displayed number, including its decimal precision.
+fn polish_plural_index(displayed: &str) -> usize {
+    let digits = displayed.strip_prefix('-').or_else(|| displayed.strip_prefix('+')).unwrap_or(displayed);
+
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return 3;
+    }
+
+    let digits = digits.trim_start_matches('0');
+
+    if digits == "1" {
+        return 0;
+    }
+
+    let mut reversed = digits.bytes().rev();
+    let last = reversed.next().unwrap_or(b'0') - b'0';
+    let tens = reversed.next().unwrap_or(b'0') - b'0';
+
+    if (2..=4).contains(&last) && tens != 1 {
+        1
+    } else {
+        2
+    }
+}
+
+type PolishPluralCatalog = std::collections::HashMap<String, std::collections::HashMap<String, [String; 4]>>;
+
+static POLISH_PLURALS: std::sync::OnceLock<PolishPluralCatalog> = std::sync::OnceLock::new();
+
+fn polish_plural_catalog() -> &'static PolishPluralCatalog {
+    POLISH_PLURALS.get_or_init(|| serde_json::from_str(include_str!("../plurals/pl.json")).expect("valid embedded Polish plural catalog"))
+}
+
+#[doc(hidden)]
+pub fn plural_key<T: Count + std::fmt::Display>(n: &T, one: &'static str, other: &'static str) -> &'static str {
+    if current() == Lang::Pl {
+        if let Some(forms) = polish_plural_catalog().get(one).and_then(|pairs| pairs.get(other)) {
+            return &forms[polish_plural_index(&n.to_string())];
+        }
+    }
+
+    plural(n, tr(one), tr(other))
+}
+
+#[cfg(test)]
+mod polish_plural_tests {
+    use super::*;
+
+    #[test]
+    fn polish_integer_categories() {
+        for (number, expected) in [
+            ("0", 2),
+            ("1", 0),
+            ("2", 1),
+            ("3", 1),
+            ("4", 1),
+            ("5", 2),
+            ("11", 2),
+            ("12", 2),
+            ("13", 2),
+            ("14", 2),
+            ("21", 2),
+            ("22", 1),
+            ("23", 1),
+            ("24", 1),
+            ("25", 2),
+            ("101", 2),
+            ("102", 1),
+            ("112", 2),
+            ("122", 1),
+            ("-1", 0),
+            ("-22", 1),
+            ("-12", 2),
+            ("340282366920938463463374607431768211455", 2),
+        ] {
+            assert_eq!(polish_plural_index(number), expected, "{number}");
+        }
+    }
+
+    #[test]
+    fn polish_decimal_categories() {
+        for number in ["0.5", "1.0", "1.5", "2.0", "2.5", "1,0", "2,5", "NaN", "inf"] {
+            assert_eq!(polish_plural_index(number), 3, "{number}");
+        }
+    }
+
+    #[test]
+    fn polish_catalog_integrity() {
+        let catalog = polish_plural_catalog();
+        assert_eq!(catalog.values().map(|pairs| pairs.len()).sum::<usize>(), 284);
+
+        for pairs in catalog.values() {
+            for forms in pairs.values() {
+                assert!(forms.iter().all(|form| !form.trim().is_empty()));
+            }
+        }
+    }
+}
+
 /// `v` with `digits` decimals and the language's decimal separator
 /// (`1.5` / `1,5`).
 pub fn decimal(v: f64, digits: usize) -> String {
@@ -428,7 +536,7 @@ pub fn grouped(v: i64) -> String {
     let sep = match current() {
         Lang::En | Lang::ZhCn => ',',
         Lang::PtBr | Lang::Es | Lang::De | Lang::Tr => '.',
-        Lang::Fr | Lang::Ru => '\u{202f}',
+        Lang::Fr | Lang::Ru | Lang::Pl => '\u{202f}',
     };
     let digits = v.unsigned_abs().to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
@@ -459,6 +567,29 @@ pub fn month_name(month: u32) -> &'static str {
         10 => tr!("October"),
         11 => tr!("November"),
         _ => tr!("December"),
+    }
+}
+
+/// Month name used within a calendar date.
+pub fn date_month_name(month: u32) -> &'static str {
+    if current() == Lang::Pl {
+        const MONTHS: [&str; 12] = [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ];
+        MONTHS[(month.clamp(1, 12) - 1) as usize]
+    } else {
+        month_name(month)
     }
 }
 
@@ -532,7 +663,7 @@ macro_rules! trn {
     ($n:expr, $one:literal, $other:literal $(, $k:ident $(= $v:expr)?)* $(,)?) => {{
         let n = $n;
         $crate::fill(
-            $crate::plural(&n, $crate::tr($one), $crate::tr($other)),
+            $crate::plural_key(&n, $one, $other),
             &[("n", &n as &dyn ::std::fmt::Display) $(, (stringify!($k), &$crate::__arg!($k $(, $v)?) as &dyn ::std::fmt::Display))*],
         )
     }};

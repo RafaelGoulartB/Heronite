@@ -1,0 +1,12 @@
+{
+  "Allowed": "Dozwolone",
+  "Allowing…": "Przyznawanie uprawnienia…",
+  "Game not in the library": "Gry nie ma w bibliotece",
+  "Must be a multiple of {step}.": "Wartość musi być wielokrotnością {step}.",
+  "Not allowed": "Niedozwolone",
+  "Pick a file, not a folder.": "Wybierz plik, nie folder.",
+  "Pick a folder, not a file.": "Wybierz folder, nie plik.",
+  "This option is no longer available.": "Ta opcja nie jest już dostępna.",
+  "This page is not available.": "Ta strona jest niedostępna.",
+  "{extension} asks to download \"{title}\". It goes in the download queue.": "Rozszerzenie {extension} prosi o pobranie gry „{title}”. Gra zostanie dodana do kolejki pobierania."
+}

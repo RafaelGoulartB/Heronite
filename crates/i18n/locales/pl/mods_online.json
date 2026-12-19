@@ -1,0 +1,21 @@
+{
+  "Could not reach {host}: {error}": "Nie udało się połączyć z {host}: {error}",
+  "Free Nexus Mods accounts download with the \"Mod manager download\" button on the mod's page": "Na bezpłatnym koncie Nexus Mods pobieraj przyciskiem „Mod manager download” na stronie moda",
+  "Nexus Mods asks to wait: the hourly limit of requests was reached": "Osiągnięto godzinowy limit żądań Nexus Mods. Spróbuj później",
+  "Nexus Mods collections are not supported yet: install their mods one by one": "Kolekcje Nexus Mods nie są jeszcze obsługiwane. Instaluj ich mody pojedynczo",
+  "Nexus Mods could not search: {error}": "Wyszukiwanie w Nexus Mods nie powiodło się: {error}",
+  "Nexus Mods gave no download link": "Nexus Mods nie podał linku do pobrania",
+  "Nexus Mods refused the API key. Paste it again in Settings → Mods.": "Nexus Mods odrzucił klucz API. Wklej go ponownie w sekcji Ustawienia → Mody.",
+  "Not found on {host}": "Nie znaleziono w {host}",
+  "The download link from Nexus Mods expired or is not valid: use the \"Mod manager download\" button on the mod's page again": "Link do pobrania z Nexus Mods wygasł lub jest nieprawidłowy. Użyj ponownie przycisku „Mod manager download” na stronie moda",
+  "The download stopped before the end": "Pobieranie przerwano przed zakończeniem",
+  "The download stopped: {error}": "Pobieranie przerwano: {error}",
+  "The download was cancelled": "Anulowano pobieranie",
+  "This is not a Nexus Mods download link": "To nie jest link do pobrania z Nexus Mods",
+  "This is not a Thunderstore install link": "To nie jest link do instalacji z Thunderstore",
+  "Thunderstore has no version of {name}": "W Thunderstore nie ma żadnej wersji {name}",
+  "{host} answered with HTTP {status}": "{host} zwrócił kod HTTP {status}",
+  "{host} asks to wait: too many requests": "Limit żądań w {host}. Spróbuj ponownie później",
+  "{host} refused the request (HTTP {status})": "{host} odrzucił żądanie (HTTP {status})",
+  "{host} sent an answer Heronite does not understand: {error}": "{host} przesłał odpowiedź niezrozumiałą dla Heronite: {error}"
+}

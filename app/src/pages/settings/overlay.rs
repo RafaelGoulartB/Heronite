@@ -163,7 +163,7 @@ pub(super) fn button_short(b: ChordButton) -> String {
         ChordButton::Left => "←".into(),
         ChordButton::Right => "→".into(),
         ChordButton::Start => tr!("Menu").into(),
-        ChordButton::Select => tr!("View").into(),
+        ChordButton::Select => heronite_i18n::trc!("controller", "View").into(),
         b => b.as_str().into(),
     }
 }

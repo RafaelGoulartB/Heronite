@@ -1,0 +1,20 @@
+{
+  "Add the games of GOG Galaxy": "Dodaj gry z GOG Galaxy",
+  "Added {n} game from GOG Galaxy": "Dodano gry z GOG Galaxy: {n}",
+  "Added {n} games from GOG Galaxy": "Dodano gry z GOG Galaxy: {n}",
+  "Could not add the games of GOG Galaxy: {error}": "Nie udało się dodać gier z GOG Galaxy: {error}",
+  "Could not move the game: {error}": "Nie udało się przenieść gry: {error}",
+  "Could not run {program}: {error}": "Nie udało się uruchomić {program}: {error}",
+  "GOG Galaxy has no other games of your library": "W GOG Galaxy nie ma innych gier z Twojej biblioteki",
+  "GOG Galaxy installed this game: move it in GOG Galaxy": "Tę grę zainstalował GOG Galaxy. Przenieś ją w GOG Galaxy",
+  "GOG Galaxy installed this game: repair it in GOG Galaxy": "Tę grę zainstalował GOG Galaxy. Napraw ją w GOG Galaxy",
+  "GOG Galaxy installed this game: update it in GOG Galaxy": "Tę grę zainstalował GOG Galaxy. Zaktualizuj ją w GOG Galaxy",
+  "Games of GOG Galaxy": "Gry z GOG Galaxy",
+  "Installing the game's requirements...": "Instalowanie składników wymaganych przez grę...",
+  "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "Pliki pozostają tam, gdzie umieścił je GOG Galaxy. Aby je usunąć, odinstaluj grę w GOG Galaxy.",
+  "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "Pokaż gry zainstalowane na tym komputerze przez GOG Galaxy na liście zainstalowanych, bez ponownego pobierania. GOG Galaxy nadal je aktualizuje.",
+  "Start with GOG Galaxy": "Uruchamiaj przez GOG Galaxy",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "Gry zainstalowane przez GOG Galaxy uruchamiają się przez GOG Galaxy, tak jak po wybraniu w nim „Graj”. Niektóre gry działają tylko w ten sposób. Po wyłączeniu opcji uruchamia je sam Heronite.",
+  "{program} needs administrator rights: answer the Windows prompt": "{program} wymaga uprawnień administratora: odpowiedz na monit systemu Windows",
+  "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "Nie zainstalowano {program}: odmówiono nadania uprawnień administratora. Monit pojawi się ponownie przy następnym uruchomieniu."
+}

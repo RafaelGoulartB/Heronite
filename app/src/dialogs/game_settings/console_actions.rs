@@ -1,6 +1,6 @@
 use gpui_kit::*;
 use heronite_data::game_actions::{ActionKind, PlaySetup};
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trc};
 
 use super::actions::{play_summary, Editor, KINDS};
 use super::GameSettingsDialog;
@@ -58,7 +58,12 @@ impl GameSettingsDialog {
             ActionKind::Open => tr!("Address, file or folder"),
         };
         rows.push(Row::text("ue:name", tr!("Name"), Editor::text(&e.name, cx)).icon(Icon::Edit));
-        rows.push(Row::choice("ue:kind", tr!("Type"), KINDS.iter().map(|k| SharedString::from(kind_label(*k))).collect(), kind));
+        rows.push(Row::choice(
+            "ue:kind",
+            trc!("console action", "Type"),
+            KINDS.iter().map(|k| SharedString::from(kind_label(*k))).collect(),
+            kind,
+        ));
         rows.push(Row::text("ue:target", target_label, Editor::text(&e.target, cx)).icon(if e.kind == ActionKind::Program {
             Icon::FolderOpen
         } else {

@@ -1,0 +1,7 @@
+{
+  "Asks Steam for the tags of your games now and then.": "Co jakiś czas wysyła zapytanie do Steam o tagi Twoich gier.",
+  "Steam tag": "Tag Steam",
+  "Steam tags": "Tagi Steam",
+  "Steam tags per game": "Tagi Steam dla poszczególnych gier",
+  "The tags Steam players voted for, for games on Steam (other stores' games too, once their metadata found them on Steam). Filter by them in the View menu; rename or remove one in Library fields. From the Steam Web API; Heronite is not affiliated with Valve.": "Tagi wybierane w głosowaniach graczy Steam. Obejmują gry na Steam, w tym gry z innych sklepów dopasowane do gier na Steam na podstawie metadanych. W menu Widok możesz według nich filtrować gry, a w sekcji „Pola biblioteki” zmieniać nazwy tagów i je usuwać. Dane pochodzą ze Steam Web API. Heronite nie jest powiązany z Valve."
+}

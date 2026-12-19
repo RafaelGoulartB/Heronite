@@ -1,0 +1,17 @@
+{
+  "Asks HowLongToBeat about the game you select, then again after a month.": "Sprawdza wybraną grę w HowLongToBeat, a po miesiącu sprawdza ponownie.",
+  "Change match…": "Zmień dopasowanie…",
+  "Couldn't reach HowLongToBeat. Try again later.": "Nie udało się połączyć z HowLongToBeat. Spróbuj ponownie później.",
+  "How long a game takes to beat, from howlongtobeat.com. Heronite is not affiliated with HowLongToBeat.": "Czas potrzebny na ukończenie gry, podany przez howlongtobeat.com. Heronite nie jest powiązany z HowLongToBeat.",
+  "HowLongToBeat has no times for this game.": "HowLongToBeat nie podaje czasu dla tej gry.",
+  "HowLongToBeat match": "Dopasowanie w HowLongToBeat",
+  "HowLongToBeat times updated.": "Zaktualizowano czasy ukończenia gier z HowLongToBeat.",
+  "Match automatically": "Dopasuj automatycznie",
+  "Match picked by you": "Dopasowanie wybrane przez Ciebie",
+  "Matched by a similar name": "Dopasowano według podobnej nazwy",
+  "Matched by a similar name: {name}": "Dopasowano na podstawie podobnej nazwy: {name}",
+  "No games found. Try another name.": "Nie znaleziono gier. Spróbuj innej nazwy.",
+  "Not on HowLongToBeat": "Brak w HowLongToBeat",
+  "Pick the game the times are of. Your pick is kept when the times are refreshed.": "Wybierz grę, której dotyczą dane o czasie ukończenia. Wybór zostanie zachowany przy odświeżaniu danych.",
+  "Search HowLongToBeat": "Szukaj w HowLongToBeat"
+}

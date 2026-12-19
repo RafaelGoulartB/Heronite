@@ -1,0 +1,10 @@
+{
+  "A program, or a .bat, .cmd or .ps1 script": "Program lub skrypt .bat, .cmd albo .ps1",
+  "Adds its variables and arguments to this game": "Dodaje do tej gry zmienne i argumenty zestawu",
+  "Adds its variables and arguments to this game, without duplicates.": "Dodaje do tej gry zmienne i argumenty zestawu, pomijając duplikaty.",
+  "Nothing to save: add environment variables or game arguments first.": "Nie ma czego zapisać. Najpierw dodaj zmienne środowiskowe lub argumenty gry.",
+  "Saves this game's variables and arguments under a name, to reuse in other games.": "Zapisuje zmienne i argumenty gry pod wybraną nazwą, aby można było ich użyć w innych grach.",
+  "Steam starts the game itself, as from its library. Heronite runs these when you play from Heronite.": "Steam uruchamia grę sam, tak jak ze swojej biblioteki. Heronite wykonuje te działania przy uruchamianiu gry z Heronite.",
+  "This game's variables and arguments, for other games": "Zmienne i argumenty tej gry do wykorzystania w innych grach",
+  "Trainers and tools started with the game and closed with it.": "Trainery i narzędzia uruchamiane razem z grą i zamykane po jej zakończeniu."
+}

@@ -35,7 +35,7 @@ const LINE: f32 = 22.;
 /// "Sunday, July 5" ("…, 2025" outside the current year).
 fn long_date(date: NaiveDate, this_year: i32) -> String {
     let weekday = heronite_i18n::weekday_name(date.weekday().num_days_from_monday());
-    let month = heronite_i18n::month_name(date.month());
+    let month = heronite_i18n::date_month_name(date.month());
     if date.year() == this_year {
         tr!("{weekday}, {month} {d}", weekday, month, d = date.day())
     } else {

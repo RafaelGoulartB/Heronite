@@ -1,0 +1,16 @@
+{
+  "Blizzard games": "Gry Blizzard",
+  "Closes it and its helper programs": "Zamyka go i jego programy pomocnicze",
+  "Download its installer and install it": "Pobierz jego instalator i zainstaluj",
+  "Downloads the official installer and runs it.": "Pobiera oficjalny instalator i uruchamia go.",
+  "EA games": "Gry EA",
+  "Heronite downloads the official installer of {client} and runs it. Windows may ask you to allow it.": "Heronite pobierze i uruchomi oficjalny instalator {client}. Windows może poprosić o zgodę.",
+  "Installed in": "Zainstalowano w",
+  "Rockstar games": "Gry Rockstar",
+  "The folder of this game was not found. Refresh the games of {client} in Stores → {client}.": "Nie znaleziono folderu gry. Odśwież listę gier klienta {client} w Sklepy → {client}.",
+  "The installer of {client} closed before {client} was installed.": "Instalator {client} zamknął się, zanim zainstalowano {client}.",
+  "Ubisoft games": "Gry Ubisoft",
+  "You sign in, install and update games in {client}; Heronite starts them through it and counts the play time for the game, not for {client}.": "W {client} logujesz się, instalujesz i aktualizujesz gry. Heronite uruchamia je za jego pośrednictwem i liczy czas gry, a nie czas działania {client}.",
+  "{client} is not installed on this PC. Set it up in Stores → {client}.": "Na tym komputerze nie ma {client}. Skonfiguruj klienta w Sklepy → {client}.",
+  "{client} was not installed: the administrator prompt was declined.": "Nie zainstalowano {client}: odmówiono nadania uprawnień administratora."
+}
