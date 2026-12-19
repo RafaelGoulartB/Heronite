@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-pub use heronite_data::overlay_prefs::PadOpen;
+pub use heronite_data::overlay_prefs::{PadCombo, PadKey, PadOpen};
 
 /// A controller button, after mapping the kernel codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,6 +88,8 @@ pub struct Options {
     /// What stands for Guide (the platform reader makes it [`Button::Guide`])
     /// and whether it is tapped twice.
     pub open: PadOpen,
+    /// [`PadOpen::Custom`]'s buttons.
+    pub combo: PadCombo,
     pub screenshot: bool,
     pub screenshot_button: Button,
     pub volume: bool,
@@ -442,6 +444,7 @@ mod tests {
 
     const ALL: Options = Options {
         open: PadOpen::Guide,
+        combo: PadCombo::EMPTY,
         screenshot: true,
         screenshot_button: Button::RB,
         volume: true,

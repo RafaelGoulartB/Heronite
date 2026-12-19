@@ -7,7 +7,7 @@ mod toast;
 pub(crate) mod window;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ use futures::channel::mpsc::unbounded;
 use futures::StreamExt;
 use gpui_kit::*;
 use heronite_achievements::prefs::NoticeFields;
-use heronite_data::overlay_prefs::{OverlayPrefs, PadOpen};
+use heronite_data::overlay_prefs::{OverlayPrefs, PadCombo, PadKey, PadOpen};
 use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::tr;
 use heronite_launch::live_fps::LiveFps;
@@ -149,11 +149,63 @@ pub fn pad_open() -> PadOpen {
     PadOpen::ALL.get(usize::from(PAD_OPEN.load(Ordering::Relaxed))).copied().unwrap_or_else(PadOpen::default_here)
 }
 
-/// Keeps [`pad_open`]; `true` when it changed.
+/// [`pad_combo`], as [`PadKey::ALL`] bits.
+static PAD_COMBO: AtomicU16 = AtomicU16::new(0);
+
+/// The buttons of [`PadOpen::Custom`] (saved even while another is chosen).
+pub fn pad_combo() -> PadCombo {
+    let bits = PAD_COMBO.load(Ordering::Relaxed);
+    PadKey::ALL.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0).fold(PadCombo::EMPTY, |c, (_, k)| c.with(*k))
+}
+
+/// A custom combination is being recorded (Settings): the desktop
+/// controller lets the buttons alone meanwhile.
+static RECORDING: AtomicBool = AtomicBool::new(false);
+
+pub fn recording() -> bool {
+    RECORDING.load(Ordering::Relaxed)
+}
+
+pub fn set_recording(on: bool) {
+    RECORDING.store(on, Ordering::Relaxed);
+}
+
+/// The overlay opens with a custom combination that has `key`: the desktop
+/// controller leaves that button to it.
+pub fn pad_uses(key: PadKey) -> bool {
+    pad_open() == PadOpen::Custom && pad_combo().contains(key)
+}
+
+/// Console mode's hold setting with the same buttons as the overlay's
+/// controller button, if one has them.
+pub fn pad_as_console_button() -> Option<heronite_data::console_theme::ConsoleButton> {
+    use heronite_data::console_theme::ConsoleButton;
+    match pad_open() {
+        PadOpen::Guide | PadOpen::GuideTwice => Some(ConsoleButton::Guide),
+        PadOpen::BackStart => Some(ConsoleButton::BackStart),
+        PadOpen::Sticks => None,
+        PadOpen::Custom => {
+            let combo = pad_combo();
+            let is = |a: PadKey, b: PadKey| combo == PadCombo::EMPTY.with(a).with(b);
+            if is(PadKey::Back, PadKey::Start) {
+                Some(ConsoleButton::BackStart)
+            } else if is(PadKey::LB, PadKey::RB) {
+                Some(ConsoleButton::Bumpers)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Keeps [`pad_open`] and [`pad_combo`]; `true` when either changed.
 fn remember_pad_open(prefs: &OverlayPrefs) -> bool {
-    let pad = prefs.pad_open.resolved();
+    let pad = prefs.pad();
     let index = PadOpen::ALL.iter().position(|p| *p == pad).unwrap_or_default() as u8;
-    PAD_OPEN.swap(index, Ordering::Relaxed) != index
+    let bits = PadKey::ALL.iter().enumerate().filter(|(_, k)| prefs.pad_combo.contains(**k)).fold(0u16, |b, (i, _)| b | 1 << i);
+    let open_changed = PAD_OPEN.swap(index, Ordering::Relaxed) != index;
+    let combo_changed = PAD_COMBO.swap(bits, Ordering::Relaxed) != bits;
+    open_changed || combo_changed
 }
 
 /// Creates the service (once). Called by the hub with the shared runtime.
@@ -805,7 +857,8 @@ fn start_sdl_feed(watcher: &Watcher, cx: &mut Context<OverlayService>) -> Option
 /// `idle`: no game runs (Guide held may enter console mode then).
 fn options(prefs: &OverlayPrefs, idle: bool) -> Options {
     Options {
-        open: prefs.pad_open.resolved(),
+        open: prefs.pad(),
+        combo: prefs.pad_combo,
         screenshot: prefs.screenshot_shortcut,
         screenshot_button: prefs.screenshot_button.into(),
         volume: prefs.volume_shortcut,

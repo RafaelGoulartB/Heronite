@@ -6,7 +6,7 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::console_theme::{ConfirmButton, ConsoleButton, ControllerPrefs, Glyphs};
-use heronite_data::overlay_prefs::PadOpen;
+use heronite_data::overlay_prefs::{PadKey, PadOpen};
 use heronite_i18n::{tr, tr as translate, trn};
 use heronite_platform::{supported, Feature};
 
@@ -95,6 +95,27 @@ fn open_parts() -> (pad::Part, Option<pad::Part>) {
         PadOpen::Sticks => (pad::Part::LStick, Some(pad::Part::RStick)),
         PadOpen::BackStart => (pad::Part::View, Some(pad::Part::Menu)),
         PadOpen::Guide | PadOpen::GuideTwice => (pad::Part::Guide, None),
+        PadOpen::Custom => {
+            let mut parts = crate::overlay::pad_combo().keys().map(key_part);
+            let first = parts.next().unwrap_or(pad::Part::Guide);
+            (first, parts.find(|p| *p != first))
+        }
+    }
+}
+
+/// Where a button of a custom combination is on the pictured pad.
+fn key_part(key: PadKey) -> pad::Part {
+    match key {
+        PadKey::LB => pad::Part::LB,
+        PadKey::RB => pad::Part::RB,
+        PadKey::LT => pad::Part::LT,
+        PadKey::RT => pad::Part::RT,
+        PadKey::Back => pad::Part::View,
+        PadKey::Start => pad::Part::Menu,
+        PadKey::L3 => pad::Part::LStick,
+        PadKey::R3 => pad::Part::RStick,
+        PadKey::Guide => pad::Part::Guide,
+        PadKey::Left | PadKey::Right => pad::Part::DPad,
     }
 }
 
@@ -160,12 +181,7 @@ fn change_console_theme(
 /// The overlay's controller button is also the one held to enter console
 /// mode.
 fn shares_guide(d: &SettingsPage) -> bool {
-    let overlay_button = match crate::overlay::pad_open() {
-        PadOpen::Guide | PadOpen::GuideTwice => ConsoleButton::Guide,
-        PadOpen::BackStart => ConsoleButton::BackStart,
-        PadOpen::Sticks => return false,
-    };
-    supported(Feature::Overlay) && console_button(d) == overlay_button
+    supported(Feature::Overlay) && crate::overlay::pad_as_console_button() == Some(console_button(d))
 }
 
 pub(super) fn tap_and_hold(d: &SettingsPage) -> bool {

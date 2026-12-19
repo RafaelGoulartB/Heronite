@@ -593,6 +593,7 @@ mod tests {
 
     const TEST_OPTS: Options = Options {
         open: super::super::PadOpen::Guide,
+        combo: super::super::PadCombo::EMPTY,
         screenshot: true,
         screenshot_button: Button::RB,
         volume: true,

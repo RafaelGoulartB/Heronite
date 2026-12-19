@@ -9,7 +9,6 @@
   "{open} opens it": "{open} öffnet es",
   "{open} opens it during a game opened by Heronite": "{open} öffnet es während eines von Heronite gestarteten Spiels",
   "{open} panel over games": "Panel mit {open} über Spielen",
-  "Back and Start are reserved. This saved choice uses RB on Windows; choose another button to change it.": "Back und Start sind reserviert. Diese gespeicherte Auswahl verwendet unter Windows RB; wähle eine andere Taste, um sie zu ändern.",
   "Button held with {held}": "Mit {held} gehaltene Taste",
   "Controller input": "Controller-Eingaben",
   "Hold {held} and press this button. The game also receives the presses. ↑ / ↓ belong to the volume.": "Halte {held} gedrückt und drücke diese Taste. Das Spiel erhält die Tastendrücke ebenfalls. ↑ / ↓ steuern die Lautstärke.",
@@ -29,5 +28,13 @@
   "Guide, pressed twice": "Guide, zweimal gedrückt",
   "L3 + R3 (press both sticks in)": "L3 + R3 (beide Sticks eindrücken)",
   "Press both sticks in together: games and emulators rarely use them at once.": "Beide Sticks gleichzeitig eindrücken: Spiele und Emulatoren nutzen das selten.",
-  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Zwei Tipper innerhalb einer halben Sekunde. Lass bei einem PlayStation-Controller eine kurze Pause dazwischen: Er meldet keinen zweiten PS-Druck direkt nach dem ersten."
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Zwei Tipper innerhalb einer halben Sekunde. Lass bei einem PlayStation-Controller eine kurze Pause dazwischen: Er meldet keinen zweiten PS-Druck direkt nach dem ersten.",
+  "Custom: {keys}": "Eigene: {keys}",
+  "Custom: record a combination": "Eigene: Kombination aufnehmen",
+  "Two or three buttons pressed together, recorded from the controller: choose Custom again to record another. The face buttons and ↑ / ↓ cannot be part of it: they belong to the game and to the shortcuts.": "Zwei oder drei Tasten zusammen gedrückt, vom Controller aufgenommen: wähle Eigene erneut, um eine andere aufzunehmen. Die Aktionstasten und ↑ / ↓ können nicht dazugehören: Sie gehören dem Spiel und den Kurzbefehlen.",
+  "Press the buttons together on the controller, then let go.": "Drücke die Tasten zusammen auf dem Controller und lass sie dann los.",
+  "{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.": "{key} kann nicht dazugehören: Die Aktionstasten und ↑ / ↓ gehören dem Spiel und den Kurzbefehlen.",
+  "Press two or three buttons together.": "Drücke zwei oder drei Tasten zusammen.",
+  "Nothing was pressed: choose Custom again to record.": "Nichts wurde gedrückt: Wähle Eigene erneut, um aufzunehmen.",
+  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Diese Taste öffnet das Overlay, daher nutzt der Screenshot {other}, bis du eine andere wählst."
 }

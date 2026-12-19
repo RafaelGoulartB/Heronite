@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use super::core::Core;
-use super::{Button, PadOpen};
+use super::{Button, PadCombo, PadKey, PadOpen};
 
 /// How often a connected controller is read.
 pub(super) const POLL: Duration = Duration::from_millis(8);
@@ -41,15 +41,43 @@ const BUTTONS: [(u32, Button); 12] = [
     (RT, Button::RT),
 ];
 
-/// Pressed alone when they are not the trigger.
 const MENU_BUTTONS: [(u32, Button); 2] = [(START, Button::Start), (BACK, Button::Select)];
 
-/// The buttons that stand for Guide: all of them down together.
-pub(super) fn trigger(open: PadOpen) -> u32 {
+/// Every button the core hears, with its bit.
+fn mapped() -> impl Iterator<Item = (u32, Button)> {
+    BUTTONS.into_iter().chain(MENU_BUTTONS)
+}
+
+/// The bit of `button` (`0`: none).
+#[cfg(windows)]
+pub(super) fn bit_of(button: Button) -> u32 {
+    mapped().find(|(_, b)| *b == button).map_or(0, |(bit, _)| bit)
+}
+
+/// The buttons that stand for Guide: all of them down together. `combo` is
+/// [`PadOpen::Custom`]'s.
+pub(super) fn trigger(open: PadOpen, combo: PadCombo) -> u32 {
     match open {
         PadOpen::Guide | PadOpen::GuideTwice => GUIDE,
         PadOpen::BackStart => START | BACK,
         PadOpen::Sticks => L3 | R3,
+        PadOpen::Custom => combo.keys().fold(0, |mask, key| mask | key_bit(key)),
+    }
+}
+
+fn key_bit(key: PadKey) -> u32 {
+    match key {
+        PadKey::LB => 0x0100,
+        PadKey::RB => 0x0200,
+        PadKey::LT => LT,
+        PadKey::RT => RT,
+        PadKey::Back => BACK,
+        PadKey::Start => START,
+        PadKey::L3 => L3,
+        PadKey::R3 => R3,
+        PadKey::Guide => GUIDE,
+        PadKey::Left => 0x0004,
+        PadKey::Right => 0x0008,
     }
 }
 
@@ -159,8 +187,8 @@ impl Adapter {
                     Combo::Pending(held, _) | Combo::Plain(held) => held,
                     _ => 0,
                 };
-                // A half let go before the other came: a plain press after all.
-                for (bit, button) in MENU_BUTTONS {
+                // A part let go before the rest came: a plain press after all.
+                for (bit, button) in mapped() {
                     if held & !combo & bit != 0 {
                         out.push(Change::Button(button, true));
                         out.push(Change::Button(button, false));
@@ -185,8 +213,8 @@ impl Adapter {
         if matches!(self.combo, Combo::Releasing) && physical & mask == 0 {
             self.combo = Combo::Idle;
         }
-        let plain = MENU_BUTTONS.into_iter().filter(|(bit, _)| bit & mask == 0);
-        for (bit, button) in BUTTONS.into_iter().chain(plain) {
+        // The trigger's own buttons reach the core only as the taps above.
+        for (bit, button) in mapped().filter(|(bit, _)| bit & mask == 0) {
             if (self.down ^ down) & bit != 0 {
                 out.push(Change::Button(button, down & bit != 0));
             }
@@ -283,6 +311,7 @@ mod tests {
 
     const ALL: Options = Options {
         open: PadOpen::BackStart,
+        combo: PadCombo::EMPTY,
         screenshot: true,
         screenshot_button: Button::RB,
         volume: true,
@@ -397,7 +426,7 @@ mod tests {
     #[test]
     fn sticks_stand_for_guide_and_back_start_are_plain_buttons() {
         let now = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default(), trigger(PadOpen::Sticks));
+        let mut adapter = Adapter::new(Snapshot::default(), trigger(PadOpen::Sticks, PadCombo::default()));
         let mut core = Core::new(Options { open: PadOpen::Sticks, ..ALL });
         assert!(feed(&mut adapter, &mut core, snapshot(BACK_START), now).is_empty(), "Back + Start open nothing");
         feed(&mut adapter, &mut core, snapshot(0), now);
@@ -419,7 +448,7 @@ mod tests {
     #[test]
     fn a_stick_held_for_long_is_no_trigger() {
         let t0 = Instant::now();
-        let mut adapter = Adapter::new(Snapshot::default(), trigger(PadOpen::Sticks));
+        let mut adapter = Adapter::new(Snapshot::default(), trigger(PadOpen::Sticks, PadCombo::default()));
         let mut core = Core::new(Options { open: PadOpen::Sticks, ..ALL });
         feed(&mut adapter, &mut core, snapshot(L3), t0);
         let late = t0 + CHORD_WINDOW * 2;
@@ -433,7 +462,7 @@ mod tests {
     fn the_guide_button_stands_for_itself_and_twice_needs_two_taps() {
         let now = Instant::now();
         for (open, taps) in [(PadOpen::Guide, 1), (PadOpen::GuideTwice, 2)] {
-            let mut adapter = Adapter::new(Snapshot::default(), trigger(open));
+            let mut adapter = Adapter::new(Snapshot::default(), trigger(open, PadCombo::default()));
             let mut core = Core::new(Options { open, ..ALL });
             let mut events = Vec::new();
             for _ in 0..taps {
@@ -457,11 +486,32 @@ mod tests {
         let mut adapter = Adapter::new(Snapshot::default(), BACK_START);
         let mut core = Core::new(Options { open: PadOpen::Sticks, ..ALL });
         feed(&mut adapter, &mut core, snapshot(L3 | R3), now);
-        adapter.set_trigger(trigger(PadOpen::Sticks));
+        adapter.set_trigger(trigger(PadOpen::Sticks, PadCombo::default()));
         assert!(feed(&mut adapter, &mut core, snapshot(L3 | R3), now).is_empty(), "held before the change");
         assert!(feed(&mut adapter, &mut core, snapshot(0), now).is_empty());
         feed(&mut adapter, &mut core, snapshot(L3 | R3), now);
         assert_eq!(feed(&mut adapter, &mut core, snapshot(0), now), vec![Event::Open]);
+    }
+
+    #[test]
+    fn a_custom_combination_opens_and_its_buttons_are_taps_when_it_does_not() {
+        const LB: u32 = 0x0100;
+        let now = Instant::now();
+        let combo = PadCombo::EMPTY.with(PadKey::LB).with(PadKey::Back).with(PadKey::RT);
+        let mask = trigger(PadOpen::Custom, combo);
+        assert_eq!(mask, LB | BACK | RT);
+        let mut adapter = Adapter::new(Snapshot::default(), mask);
+        let mut core = Core::new(Options { open: PadOpen::Custom, combo, ..ALL });
+        let rt = |buttons: u32| Snapshot { buttons: buttons as u16, right_trigger: 255, ..Snapshot::default() };
+        assert!(feed(&mut adapter, &mut core, snapshot(LB), now).is_empty());
+        assert!(feed(&mut adapter, &mut core, snapshot(LB | BACK), now).is_empty(), "two of three: not yet");
+        assert!(feed(&mut adapter, &mut core, rt(LB | BACK), now).is_empty());
+        assert_eq!(feed(&mut adapter, &mut core, snapshot(0), now), vec![Event::Open]);
+        // Open: LB alone switches the tab once let go, as the start of the
+        // combination it might have been.
+        assert!(feed(&mut adapter, &mut core, snapshot(LB), now).is_empty());
+        assert_eq!(feed(&mut adapter, &mut core, snapshot(0), now), vec![Event::Press(Button::LB)]);
+        assert_eq!(feed(&mut adapter, &mut core, snapshot(0x0200), now), vec![Event::Press(Button::RB)], "RB is not part of it");
     }
 
     const SLOTS: usize = 4;

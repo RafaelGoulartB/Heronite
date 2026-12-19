@@ -9,7 +9,6 @@
   "{open} opens it": "{open} открывает панель",
   "{open} opens it during a game opened by Heronite": "{open} открывает панель во время игры, запущенной из Heronite",
   "{open} panel over games": "Панель {open} поверх игр",
-  "Back and Start are reserved. This saved choice uses RB on Windows; choose another button to change it.": "Кнопки Back и Start зарезервированы (в Windows по умолчанию используется RB — выберите другую кнопку для изменения).",
   "Button held with {held}": "Кнопка в сочетании с {held}",
   "Controller input": "Ввод с контроллера",
   "Hold {held} and press this button. The game also receives the presses. ↑ / ↓ belong to the volume.": "Удерживайте {held} и нажмите эту кнопку (нажатия также передаются в игру; ↑ / ↓ регулируют громкость).",
@@ -29,5 +28,13 @@
   "Guide, pressed twice": "Guide, двойное нажатие",
   "L3 + R3 (press both sticks in)": "L3 + R3 (нажать оба стика)",
   "Press both sticks in together: games and emulators rarely use them at once.": "Нажмите оба стика одновременно: игры и эмуляторы редко используют их вместе.",
-  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Два нажатия за полсекунды. На геймпаде PlayStation делайте между ними короткую паузу: он не сообщает о втором нажатии PS сразу после первого."
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Два нажатия за полсекунды. На геймпаде PlayStation делайте между ними короткую паузу: он не сообщает о втором нажатии PS сразу после первого.",
+  "Custom: {keys}": "Своя: {keys}",
+  "Custom: record a combination": "Своя: записать сочетание",
+  "Two or three buttons pressed together, recorded from the controller: choose Custom again to record another. The face buttons and ↑ / ↓ cannot be part of it: they belong to the game and to the shortcuts.": "Две или три кнопки, нажатые вместе и записанные с геймпада: выберите «Своя» снова, чтобы записать другое. Кнопки действий и ↑ / ↓ не могут входить в сочетание: они принадлежат игре и горячим клавишам.",
+  "Press the buttons together on the controller, then let go.": "Нажмите кнопки на геймпаде вместе, затем отпустите.",
+  "{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.": "{key} не может входить в сочетание: кнопки действий и ↑ / ↓ принадлежат игре и горячим клавишам.",
+  "Press two or three buttons together.": "Нажмите две или три кнопки вместе.",
+  "Nothing was pressed: choose Custom again to record.": "Ничего не нажато: выберите «Своя» снова, чтобы записать.",
+  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Эта кнопка открывает оверлей, поэтому скриншот использует {other}, пока вы не выберете другую."
 }

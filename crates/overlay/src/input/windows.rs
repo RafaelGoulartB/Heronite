@@ -13,7 +13,9 @@ use heronite_platform::{gamepad, pad_battery};
 
 use super::core::Core;
 use super::xinput::{self, poll_wait, trigger, Adapter, Change, Failures, Snapshot};
-use super::{Button, Controller, ControllerId, Event, Options, PadOpen};
+use super::{Button, Controller, ControllerId, Event, Options};
+#[cfg(test)]
+use super::{PadCombo, PadOpen};
 
 const RESCAN: Duration = Duration::from_secs(1);
 const SLOTS: usize = gamepad::CONTROLLER_COUNT as usize;
@@ -76,10 +78,28 @@ impl Watcher {
     }
 }
 
+/// The screenshot button cannot be one of the buttons that open the overlay:
+/// the first free one of Settings' list instead.
 fn options(mut opts: Options) -> Options {
-    if opts.open == PadOpen::BackStart && matches!(opts.screenshot_button, Button::Start | Button::Select) {
-        log::info!("overlay input: Back and Start open the overlay; using RB for screenshots");
-        opts.screenshot_button = Button::RB;
+    let mask = trigger(opts.open, opts.combo);
+    if xinput::bit_of(opts.screenshot_button) & mask != 0 {
+        let free = [
+            Button::RB,
+            Button::LB,
+            Button::A,
+            Button::B,
+            Button::X,
+            Button::Y,
+            Button::Left,
+            Button::Right,
+            Button::Start,
+            Button::Select,
+        ]
+        .into_iter()
+        .find(|b| xinput::bit_of(*b) & mask == 0)
+        .unwrap_or(Button::RB);
+        log::info!("overlay input: {:?} opens the overlay; using {free:?} for screenshots", opts.screenshot_button);
+        opts.screenshot_button = free;
     }
     opts
 }
@@ -170,6 +190,7 @@ fn feed(core: &mut Core, dev: usize, change: Change, now: Instant) -> Vec<Event>
 }
 
 fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
+    let started = Instant::now();
     let mut core = Core::new(opts);
     let mut pads: [Option<Adapter>; SLOTS] = std::array::from_fn(|_| None);
     // By SDL's id.
@@ -231,7 +252,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                         }
                     } else {
                         log::info!("overlay input: XInput controller {} connected", index + 1);
-                        pads[index] = Some(Adapter::new(state.into(), trigger(core.opts.open)));
+                        pads[index] = Some(Adapter::new(state.into(), trigger(core.opts.open, core.opts.combo)));
                         changed = true;
                     }
                 }
@@ -279,10 +300,10 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                 xinput::ui_toggled(&mut core, false, adapters);
             }
             Ok(Cmd::Options(opts)) => {
-                if opts.open != core.opts.open {
+                if (opts.open, opts.combo) != (core.opts.open, core.opts.combo) {
                     log::info!("overlay input: the overlay opens with {:?} now", opts.open);
                     for pad in pads.iter_mut().flatten().chain(sdl.values_mut().map(|p| &mut p.adapter)) {
-                        pad.set_trigger(trigger(opts.open));
+                        pad.set_trigger(trigger(opts.open, opts.combo));
                     }
                 }
                 core.opts = opts;
@@ -293,7 +314,7 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                     // XInput reads the Xbox ones.
                     SdlEvent::Added(info) if !info.xbox && !sdl.contains_key(&info.pad) => {
                         log::info!("overlay input: {} read through SDL", info.name);
-                        sdl.insert(info.pad, SdlPad::new(info, trigger(core.opts.open)));
+                        sdl.insert(info.pad, SdlPad::new(info, trigger(core.opts.open, core.opts.combo)));
                         on_event(Event::Controllers(listed(&pads, &sdl, &others)));
                     }
                     SdlEvent::Removed { pad, .. } => {
@@ -308,7 +329,8 @@ fn run(opts: Options, rx: Receiver<Cmd>, mut on_event: impl FnMut(Event)) {
                     }
                     SdlEvent::Button { pad, .. } | SdlEvent::Axis { pad, .. } => {
                         if let SdlEvent::Button { button, down, .. } = ev {
-                            log::debug!("overlay input: SDL controller {pad}: {button:?} {}", if down { "down" } else { "up" });
+                            let ms = now.saturating_duration_since(started).as_millis();
+                            log::debug!("overlay input: SDL controller {pad}: {button:?} {} at {ms} ms", if down { "down" } else { "up" });
                         }
                         if let Some(p) = sdl.get_mut(&pad) {
                             for change in p.update(&ev, now) {
@@ -459,6 +481,7 @@ mod tests {
         ] {
             let opts = Options {
                 open,
+                combo: PadCombo::EMPTY,
                 screenshot: true,
                 screenshot_button: Button::RB,
                 volume: true,
@@ -467,7 +490,7 @@ mod tests {
                 console_hold: false,
             };
             let mut core = Core::new(opts);
-            let mut pad = SdlPad::new(ps4(), trigger(open));
+            let mut pad = SdlPad::new(ps4(), trigger(open, PadCombo::EMPTY));
             let down: Vec<_> = keys.iter().map(|k| press(*k, true)).collect();
             let up: Vec<_> = keys.iter().map(|k| press(*k, false)).collect();
             assert!(sdl_feed(&mut pad, &mut core, &down, now).is_empty());
@@ -485,6 +508,7 @@ mod tests {
     fn the_ps_button_pressed_twice_quickly_opens_the_overlay() {
         let opts = Options {
             open: PadOpen::GuideTwice,
+            combo: PadCombo::EMPTY,
             screenshot: true,
             screenshot_button: Button::RB,
             volume: true,
@@ -493,7 +517,7 @@ mod tests {
             console_hold: false,
         };
         let mut core = Core::new(opts);
-        let mut pad = SdlPad::new(ps4(), trigger(PadOpen::GuideTwice));
+        let mut pad = SdlPad::new(ps4(), trigger(PadOpen::GuideTwice, PadCombo::EMPTY));
         let t0 = Instant::now();
         let mut events = Vec::new();
         for (ms, down) in [(0, true), (70, false), (140, true), (210, false)] {
@@ -507,6 +531,7 @@ mod tests {
         let now = Instant::now();
         let opts = Options {
             open: PadOpen::Sticks,
+            combo: PadCombo::EMPTY,
             screenshot: true,
             screenshot_button: Button::RB,
             volume: true,
@@ -515,7 +540,7 @@ mod tests {
             console_hold: false,
         };
         let mut core = Core::new(opts);
-        let mut pad = SdlPad::new(ps4(), trigger(PadOpen::Sticks));
+        let mut pad = SdlPad::new(ps4(), trigger(PadOpen::Sticks, PadCombo::EMPTY));
         core.open();
         assert_eq!(sdl_feed(&mut pad, &mut core, &[press(SdlButton::DPadDown, true)], now), vec![Event::Press(Button::Down)]);
         sdl_feed(&mut pad, &mut core, &[press(SdlButton::DPadDown, false)], now);
@@ -529,7 +554,7 @@ mod tests {
     #[test]
     fn controllers_sdl_reads_are_listed_once() {
         let mut sdl = BTreeMap::new();
-        sdl.insert(7, SdlPad::new(ps4(), trigger(PadOpen::Sticks)));
+        sdl.insert(7, SdlPad::new(ps4(), trigger(PadOpen::Sticks, PadCombo::EMPTY)));
         let battery = Controller { name: "DualShock 4".into(), id: ControllerId::Hid { vendor: 0x054c, product: 0x09cc }, bluetooth: None };
         let other = Controller { name: "Switch Pro".into(), id: ControllerId::Hid { vendor: 0x057e, product: 0x2009 }, bluetooth: None };
         let pads: [Option<Adapter>; SLOTS] = std::array::from_fn(|_| None);
@@ -541,6 +566,7 @@ mod tests {
     fn reserved_screenshot_buttons_use_rb() {
         let opts = Options {
             open: PadOpen::BackStart,
+            combo: PadCombo::EMPTY,
             screenshot: true,
             screenshot_button: Button::Start,
             volume: true,
@@ -554,5 +580,12 @@ mod tests {
             assert_eq!(options(sticks).screenshot_button, button, "free when L3 + R3 open the overlay");
         }
         assert_eq!(options(Options { screenshot_button: Button::A, ..opts }).screenshot_button, Button::A);
+        let custom = Options {
+            open: PadOpen::Custom,
+            combo: PadCombo::EMPTY.with(super::super::PadKey::LB).with(super::super::PadKey::RB),
+            screenshot_button: Button::RB,
+            ..opts
+        };
+        assert_eq!(options(custom).screenshot_button, Button::A, "LB and RB open it: the first free one");
     }
 }

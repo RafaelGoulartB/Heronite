@@ -103,7 +103,7 @@ fn guide_with(button: &str) -> Div {
 /// How the overlay opens: a tap (two with Guide twice) of its button.
 fn open_gesture() -> Div {
     let twice = crate::overlay::pad_open() == heronite_data::overlay_prefs::PadOpen::GuideTwice;
-    gesture(if twice { tr!("Tap twice") } else { tr!("Tap") }, chord(held_keys()))
+    gesture(if twice { tr!("Tap twice") } else { tr!("Tap") }, chord(&held_keys()))
 }
 
 /// The line of the overlay's controller button, `action` for what it does.
@@ -747,6 +747,7 @@ fn in_game(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
     let mut v = Vec::new();
 
     let mut overlay_line = open_line(tr!("Open the overlay"));
+    overlay_line.note = overlay::recording_note(d);
     overlay_line.pad = if overlay::pad_choosable() {
         let st = ChipState { open: open == Some(Edit::PadOpen), off: false, waits };
         let c = chip("controls-pad-open", open_gesture(), st, Edit::PadOpen, cx);
@@ -918,7 +919,7 @@ fn overlay_open(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Vec<Line> {
     close.pad = back_chip(d, "controls-overlay-back", cx);
     close.key = key_cap("Esc").into_any_element();
     let mut close_overlay = open_line(tr!("Close the overlay"));
-    close_overlay.pad = chord(held_keys()).into_any_element();
+    close_overlay.pad = chord(&held_keys()).into_any_element();
     close_overlay.key = close_key.map(|k| k.into_any_element()).unwrap_or_else(dash);
     vec![
         read(tr!("Move"), Part::LStick, glyphs(&[tr!("L stick"), tr!("D-pad")]), Some(key_cap(tr!("Arrows")))),

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
-use heronite_data::overlay_prefs::PadOpen;
+use heronite_data::overlay_prefs::{PadKey, PadOpen};
 use heronite_i18n::{n_, tr};
 
 /// `text` for callers that keep `&'static str`: each distinct text is kept
@@ -22,11 +22,12 @@ fn kept(text: String) -> &'static str {
 
 /// The buttons held for the shortcuts (the overlay's controller button), as
 /// key caps (names: not translated).
-pub fn held_keys() -> &'static [&'static str] {
+pub fn held_keys() -> Vec<&'static str> {
     match crate::overlay::pad_open() {
-        PadOpen::Sticks => &["L3", "R3"],
-        PadOpen::BackStart => &["Back", "Start"],
-        PadOpen::Guide | PadOpen::GuideTwice => &["Guide"],
+        PadOpen::Sticks => vec!["L3", "R3"],
+        PadOpen::BackStart => vec!["Back", "Start"],
+        PadOpen::Guide | PadOpen::GuideTwice => vec!["Guide"],
+        PadOpen::Custom => crate::overlay::pad_combo().keys().map(PadKey::as_str).collect(),
     }
 }
 
@@ -51,7 +52,7 @@ pub fn fill(text: &str) -> String {
 
 /// The held buttons and then `button`, as key caps.
 pub fn chord_keys(button: &'static str) -> Vec<&'static str> {
-    held_keys().iter().copied().chain([button]).collect()
+    held_keys().into_iter().chain([button]).collect()
 }
 
 /// "Guide + `button`" ("L3 + R3 + `button`"...): names, not translated.
@@ -223,6 +224,10 @@ pub fn pad_open_label(pad: PadOpen) -> String {
         PadOpen::BackStart => "Back + Start".into(),
         PadOpen::Guide => tr!("Guide (the centre button)").into(),
         PadOpen::GuideTwice => tr!("Guide, pressed twice").into(),
+        PadOpen::Custom => match crate::overlay::pad_combo() {
+            combo if combo.is_valid() => tr!("Custom: {keys}", keys = combo.text()),
+            _ => tr!("Custom: record a combination").into(),
+        },
     }
 }
 
@@ -245,5 +250,8 @@ pub fn pad_open_desc() -> &'static str {
             tr(GAME_BAR)
         )),
         PadOpen::Sticks => tr!("Press both sticks in together: games and emulators rarely use them at once."),
+        PadOpen::Custom => tr!(
+            "Two or three buttons pressed together, recorded from the controller: choose Custom again to record another. The face buttons and ↑ / ↓ cannot be part of it: they belong to the game and to the shortcuts."
+        ),
     }
 }

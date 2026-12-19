@@ -9,7 +9,6 @@
   "{open} opens it": "{open} ile açılır",
   "{open} opens it during a game opened by Heronite": "Heronite üzerinden açılmış bir oyun sırasında {open} ile açılır",
   "{open} panel over games": "Oyun üstünde açılan {open} paneli",
-  "Back and Start are reserved. This saved choice uses RB on Windows; choose another button to change it.": "Back ve Start ayrılmış tuşlardır. Kaydedilen seçim Windows’ta RB kullanır; değiştirmek için başka bir düğme seçin.",
   "Button held with {held}": "{held} ile birlikte basılı tutulan düğme",
   "Controller input": "Kontrolcü girdisi",
   "Hold {held} and press this button. The game also receives the presses. ↑ / ↓ belong to the volume.": "{held} tuşlarını basılı tutup bu düğmeye basın. Oyun da bu tuşlara basıldığını algılar. ↑ / ↓ ses düzeyini ayarlar.",
@@ -29,5 +28,13 @@
   "Guide, pressed twice": "Guide, iki kez basılır",
   "L3 + R3 (press both sticks in)": "L3 + R3 (iki çubuğa birlikte basın)",
   "Press both sticks in together: games and emulators rarely use them at once.": "İki çubuğa birlikte basın: oyunlar ve emülatörler bunları nadiren aynı anda kullanır.",
-  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Yarım saniye içinde iki dokunuş. PlayStation kontrolcüsünde aralarında kısa bir duraklama bırakın: ilkinin hemen ardından gelen ikinci PS basışını bildirmez."
+  "Two taps within half a second. On a PlayStation controller leave a short pause between them: it does not report a second press of PS that comes right after the first.": "Yarım saniye içinde iki dokunuş. PlayStation kontrolcüsünde aralarında kısa bir duraklama bırakın: ilkinin hemen ardından gelen ikinci PS basışını bildirmez.",
+  "Custom: {keys}": "Özel: {keys}",
+  "Custom: record a combination": "Özel: bir kombinasyon kaydet",
+  "Two or three buttons pressed together, recorded from the controller: choose Custom again to record another. The face buttons and ↑ / ↓ cannot be part of it: they belong to the game and to the shortcuts.": "Birlikte basılan iki ya da üç tuş, kontrolcüden kaydedilir: başka birini kaydetmek için Özel’i yeniden seçin. Eylem tuşları ve ↑ / ↓ bunun parçası olamaz: oyuna ve kısayollara aittir.",
+  "Press the buttons together on the controller, then let go.": "Kontrolcüdeki tuşlara birlikte basın, sonra bırakın.",
+  "{key} cannot be part of it: the face buttons and ↑ / ↓ belong to the game and to the shortcuts.": "{key} bunun parçası olamaz: eylem tuşları ve ↑ / ↓ oyuna ve kısayollara aittir.",
+  "Press two or three buttons together.": "İki ya da üç tuşa birlikte basın.",
+  "Nothing was pressed: choose Custom again to record.": "Hiçbir şeye basılmadı: kaydetmek için Özel’i yeniden seçin.",
+  "This button opens the overlay, so the screenshot uses {other} until you choose another.": "Bu tuş overlay’i açıyor, bu yüzden siz başka birini seçene kadar ekran görüntüsü {other} kullanır."
 }

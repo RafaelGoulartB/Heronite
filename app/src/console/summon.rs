@@ -157,17 +157,12 @@ fn label(combo: &[PadButton]) -> String {
 }
 
 /// The overlay reads these while it listens: Guide, or on Windows its
-/// controller button (L3 + R3 is no choice here).
+/// controller button when console mode's hold has the same buttons.
 fn overlay_owns(combo: &[PadButton]) -> bool {
-    use heronite_data::overlay_prefs::PadOpen;
     if !cfg!(windows) {
         return combo.contains(&PadButton::Guide);
     }
-    match crate::overlay::pad_open() {
-        PadOpen::Guide | PadOpen::GuideTwice => combo == hold::combo(ConsoleButton::Guide),
-        PadOpen::BackStart => combo == hold::combo(ConsoleButton::BackStart),
-        PadOpen::Sticks => false,
-    }
+    crate::overlay::pad_as_console_button().is_some_and(|b| combo == hold::combo(b))
 }
 
 impl ConsoleSummon {
