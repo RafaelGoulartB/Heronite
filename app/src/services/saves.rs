@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use heronite_data::models::{LocalMetaFile, SavesMode};
 use heronite_data::{json_store, settings, AppPaths, DataPaths};
 use heronite_emulation::saves::{legacy, list_backups, manifest, roots, scan_game, SavesEnv, SavesGame};
-use heronite_launch::SystemProbe;
+use heronite_launch::{Probe, SystemProbe};
 
 /// A library game, as the saves scan sees it.
 #[derive(Clone)]

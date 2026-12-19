@@ -42,3 +42,4 @@ pub use restore::{
     apply_restore, plan_restore, steam_game_running, target_for_game, wine_user, PlannedFile, RestoreOutcome, RestorePlan, RestoreStatus,
     RestoreTarget,
 };
+pub use scan::scan_game;

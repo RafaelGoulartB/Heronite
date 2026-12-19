@@ -81,7 +81,7 @@ fn folders(d: &SettingsPage) -> Vec<Folder> {
     let key = FoldersKey { backup_root: root.clone(), restore_paths: restore_paths.clone() };
     {
         let cache = d.saves_restore.folders.borrow();
-        if let Some((k, list)) = cache.as_ref().filter(|(k, _)| *k == key) {
+        if let Some((_, list)) = cache.as_ref().filter(|(k, _)| *k == key) {
             return list.clone();
         }
     }

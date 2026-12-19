@@ -345,7 +345,7 @@ impl SaveBackupsView {
                 let undo = undo::latest(&env.paths.save_restore_undo(), &game.app_name);
                 Ok(Loaded { target, backups, undo })
             },
-            |v, result, _| {
+            |v, result, cx| {
                 v.load = match result {
                     Ok(l) => {
                         // Drop what points at a backup that is gone.
