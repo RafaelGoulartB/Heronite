@@ -96,7 +96,6 @@
   "Treasure Hunter": "寻宝者",
   "Try the notification": "测试通知",
   "Turn on achievements": "开启成就",
-  "Turn on the overlay in Settings → Overlay.": "请在“设置 → 覆盖层”中开启覆盖层。",
   "Type your username and your password.": "输入你的用户名和密码。",
   "Ultra rare": "极稀有",
   "Uncommon": "不常见",
@@ -138,11 +137,11 @@
   "{n} secret achievement": "{n} 个秘密成就",
   "{n} secret achievements": "{n} 个秘密成就",
   "{signed} of {total} signed in": "已登录 {signed}/{total}",
-  "A desktop notification when a game unlocks something, while it runs and after it ends.": "游戏解锁内容时发送桌面通知，在运行期间和结束后。",
+  "A desktop notification for new achievements that don't show over the game: the ones found after a game ends, and every one when the option above is off.": "为不在游戏上方显示的新成就发送桌面通知：游戏结束后发现的成就，以及上方选项关闭时的全部成就。",
   "Check Steam games while they run": "在 Steam 游戏运行时检查",
   "Their new achievements show while you play, from Steam's stats files, when Steam writes them. Off by default: Steam's own overlay already shows them.": "它们的新成就会在游玩时显示，来自 Steam 的统计文件，当 Steam 写入时。默认关闭：Steam 自带的覆盖层已会显示。",
   "Show new achievements over the game": "在游戏上方显示新成就",
-  "While a game runs, its game files are checked every few seconds and what it unlocks shows over it. Needs the overlay (Settings → Overlay).": "游戏运行期间，每隔几秒检查其游戏文件，解锁的内容会显示在游戏上方。需要覆盖层（设置 → 覆盖层）。",
+  "What a game unlocks while it runs shows in a card over it, with the overlay on or off. Where nothing can be drawn over the game (a desktop without layer-shell, or a game in exclusive fullscreen), a desktop notification shows instead.": "游戏运行时解锁的内容会以卡片显示在游戏上方，无论覆盖层是否开启。当无法在游戏上方绘制任何内容时（桌面缺少 layer-shell，或游戏处于独占全屏），会改为显示桌面通知。",
   "{n} point": "{n} 点数",
   "{n} XP": "{n} 经验值",
   "Beat the first boss without taking a hit.": "无伤击败第一个 Boss。",
@@ -184,5 +183,7 @@
   "Remove the imported achievements?": "移除导入的成就？",
   "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "{name} 为 {game} 导入的成就将从 Heronite 中移除。游戏自身的成就保持不变，扩展可以再次导入它们。",
   "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "由 {name} 于 {date} 导入。只要游戏自身的来源都没有成就，Heronite 就会显示它们。",
-  "Remove these achievements…": "移除这些成就…"
+  "Remove these achievements…": "移除这些成就…",
+  "Check Epic games while they run": "在 Epic 游戏运行时检查",
+  "Heronite asks Epic for your new achievements every 30 seconds while an Epic game runs, so they show over the game. Turn it off if Epic's own overlay already shows them.": "Epic 游戏运行时，Heronite 每 30 秒向 Epic 查询你的新成就，使其显示在游戏上方。如果 Epic 自带的覆盖层已会显示，请关闭此项。"
 }

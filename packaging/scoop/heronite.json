@@ -23,6 +23,7 @@
             "if ($cmd -eq 'uninstall') {",
             "    Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'Heronite' -ErrorAction SilentlyContinue",
             "    Remove-Item -Path 'HKCU:\\Software\\Classes\\heronite' -Recurse -Force -ErrorAction SilentlyContinue",
+            "    Remove-Item -Path 'HKCU:\\Software\\Classes\\AppUserModelId\\app.heronite.Heronite' -Recurse -Force -ErrorAction SilentlyContinue",
             "}"
         ]
     },

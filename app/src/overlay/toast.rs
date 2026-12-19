@@ -8,7 +8,7 @@ use heronite_achievements::prefs::NoticeFields;
 use heronite_achievements::{Achievement, Source};
 use heronite_i18n::{tr, trn};
 
-use super::{window, OverlayService};
+use super::{window, OverlayService, ICON_WAIT};
 use crate::console::kit::{self, u};
 use crate::icons::Icon;
 use crate::theme;
@@ -42,6 +42,9 @@ pub struct Notice {
     pub description: Option<String>,
     /// An achievement's badges (points, type, hardcore, set), on the last line.
     pub chips: Vec<Chip>,
+    /// The unlocks it stands for, as (game, achievement): a desktop
+    /// notification tells them when the notice cannot show.
+    pub unlocks: Vec<(String, String)>,
 }
 
 /// A new unlock to show over the game.
@@ -51,6 +54,8 @@ pub struct Unlock {
     pub source: Source,
     /// The name of its Steam Achievement Set, when the game has more than one.
     pub group: Option<String>,
+    /// The game's title, for the desktop notification that replaces the notice when it cannot show.
+    pub game: String,
 }
 
 /// A badge on an achievement's notice.
@@ -133,6 +138,7 @@ impl Notice {
             achievement: false,
             description: None,
             chips: Vec::new(),
+            unlocks: Vec::new(),
         }
     }
 
@@ -166,16 +172,19 @@ impl Notice {
             achievement: true,
             description: d.description,
             chips: d.chips,
+            unlocks: vec![(unlock.game.clone(), unlock.achievement.name.clone())],
             ..Self::text(Icon::Trophy, unlock.achievement.name.clone(), false)
         }
         .sub(tr!("Achievement unlocked"))
     }
 
-    /// The last of a long run of unlocks.
-    fn more_achievements(n: usize) -> Self {
+    /// The last of a long run of unlocks: one notice for all of `notices`.
+    fn more_achievements(notices: Vec<Notice>) -> Self {
+        let n = notices.len();
         Self {
             duration: ACHIEVEMENT_FOR,
             achievement: true,
+            unlocks: notices.into_iter().flat_map(|n| n.unlocks).collect(),
             ..Self::text(Icon::Trophy, trn!(n, "{n} more achievement", "{n} more achievements"), false)
         }
     }
@@ -197,6 +206,7 @@ pub fn made_up_unlocks(icon: &str) -> Vec<Unlock> {
         },
         source,
         group: group.map(str::to_string),
+        game: tr!("Heronite (test)").to_string(),
     };
     let mut retro =
         one(Source::RetroAchievements, tr!("Untouchable"), tr!("Beat the first boss without taking a hit."), Some(1.2), Some(25), None);
@@ -226,10 +236,8 @@ pub struct NoticeWindow {
 #[derive(Default)]
 pub struct Queue {
     waiting: VecDeque<Notice>,
-    /// Unlocks past [`QUEUE_MAX`], shown as one notice at the end.
-    more: usize,
-    /// The last of them: when it is the only one, it shows as itself.
-    last: Option<Notice>,
+    /// Unlocks past [`QUEUE_MAX`], shown as one notice at the end (as itself when it is the only one).
+    overflow: Vec<Notice>,
     /// Tickets handed out as unlocks come in, so the ones whose icon loads sooner still wait for those before them.
     next_ticket: u64,
     due: u64,
@@ -243,25 +251,24 @@ impl Queue {
         self.next_ticket - 1
     }
 
-    /// The notice of `ticket` is ready: it goes in after the earlier ones.
-    fn arrive(&mut self, ticket: u64, notice: Notice) {
+    /// The notice of `ticket` is ready: it goes in after the earlier ones. One that comes after the queue was emptied is given back.
+    fn arrive(&mut self, ticket: u64, notice: Notice) -> Option<Notice> {
         if ticket < self.due {
-            // Cleared since.
-            return;
+            return Some(notice);
         }
         self.ready.insert(ticket, notice);
         while let Some(n) = self.ready.remove(&self.due) {
             self.push(n);
             self.due += 1;
         }
+        None
     }
 
     fn push(&mut self, notice: Notice) {
         if self.waiting.len() < QUEUE_MAX {
             self.waiting.push_back(notice);
         } else {
-            self.more += 1;
-            self.last = Some(notice);
+            self.overflow.push(notice);
         }
     }
 
@@ -269,28 +276,42 @@ impl Queue {
         if let Some(n) = self.waiting.pop_front() {
             return Some(n);
         }
-        let last = self.last.take();
-        match std::mem::take(&mut self.more) {
+        match self.overflow.len() {
             0 => None,
-            1 => last,
-            more => Some(Notice::more_achievements(more)),
+            1 => self.overflow.pop(),
+            _ => Some(Notice::more_achievements(std::mem::take(&mut self.overflow))),
         }
     }
 
-    pub fn clear(&mut self) {
-        self.waiting.clear();
-        self.more = 0;
-        self.last = None;
-        // Notices still being made are dropped when they arrive.
-        self.ready.clear();
+    /// Empties the queue: the notices waiting, and the ones that arrived before an earlier one. Notices still being made are given back when they arrive ([`Self::arrive`]).
+    pub fn drain(&mut self) -> Vec<Notice> {
+        let mut out: Vec<Notice> = self.waiting.drain(..).collect();
+        out.append(&mut self.overflow);
+        out.extend(std::mem::take(&mut self.ready).into_values());
         self.due = self.next_ticket;
+        out
     }
+}
+
+/// The unlocks of `notices` by game, in the order they came: one desktop notification each.
+fn by_game(notices: impl IntoIterator<Item = Notice>) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for (game, name) in notices.into_iter().flat_map(|n| n.unlocks) {
+        match out.iter_mut().find(|(g, _)| *g == game) {
+            Some((_, names)) => names.push(name),
+            None => out.push((game, vec![name])),
+        }
+    }
+    out
 }
 
 impl OverlayService {
     /// Queues an achievement's notice (in the order of `ticket`): it shows when the screen is free.
     pub(super) fn queue_achievement(&mut self, ticket: u64, notice: Notice, layer: bool, cx: &mut Context<Self>) {
-        self.achievement_queue.arrive(ticket, notice);
+        if let Some(late) = self.achievement_queue.arrive(ticket, notice) {
+            self.fall_back([late], cx);
+            return;
+        }
         if self.notice.is_none() {
             if let Some(next) = self.achievement_queue.next() {
                 self.show_notice(next, layer, cx);
@@ -298,11 +319,44 @@ impl OverlayService {
         }
     }
 
+    /// Tells the unlocks of `notices` in desktop notifications: the overlay could not show them. The ones lost within [`ICON_WAIT`] (the notices still being made when the queue emptied) go together, one notification per game.
+    pub(super) fn fall_back(&mut self, notices: impl IntoIterator<Item = Notice>, cx: &mut Context<Self>) {
+        let first = self.lost.is_empty();
+        self.lost.extend(notices.into_iter().filter(|n| !n.unlocks.is_empty()));
+        if !first || self.lost.is_empty() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ICON_WAIT + Duration::from_millis(100)).await;
+            this.update(cx, |this, _| {
+                for (game, names) in by_game(std::mem::take(&mut this.lost)) {
+                    log::info!("overlay: {} achievement notices could not show over {game}: sent to the desktop", names.len());
+                    crate::services::achievements::notify_names(&game, &names);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A Windows notice window that opened could not be placed and is gone: what it showed, and what waited for it, go to the desktop.
+    // Only Windows' native notices fail after they open.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn notice_window_failed(&mut self, id: WindowId, cx: &mut Context<Self>) {
+        let Some(failed) = self.notice.take_if(|n| n.handle.window_id() == id) else { return };
+        let lost = self.achievement_queue.drain();
+        self.fall_back(std::iter::once(failed.shown).chain(lost), cx);
+    }
+
     pub(super) fn show_notice(&mut self, notice: Notice, layer: bool, cx: &mut Context<Self>) {
         // Windows: a topmost window would minimise a game in exclusive fullscreen.
         if layer && window::exclusive_fullscreen() {
-            self.achievement_queue.clear();
-            if let Some(old) = self.notice.take() {
+            // The achievement on screen, cut short (it would show again after `notice`), goes with the rest.
+            let old = self.notice.take();
+            let cut = old.as_ref().map(|n| n.shown.clone()).filter(|shown| shown.achievement && !notice.achievement);
+            let lost = self.achievement_queue.drain();
+            self.fall_back(cut.into_iter().chain(std::iter::once(notice)).chain(lost), cx);
+            if let Some(old) = old {
                 let _ = old.handle.update(cx, |_, window, _| window.remove_window());
             }
             return;
@@ -313,7 +367,9 @@ impl OverlayService {
                 self.achievement_queue.waiting.push_front(shown);
             }
         }
-        let generation = self.notice.as_ref().map_or(0, |n| n.generation + 1);
+        // Never reused: the timer of a notice dropped early must not end a later one.
+        self.notice_generation += 1;
+        let generation = self.notice_generation;
         let display = window::Display::current(cx, self.game_pid());
         // A Windows notice stays where it was placed: one for another monitor (the game's or the foreground window's moved) replaces it.
         #[cfg(windows)]
@@ -362,8 +418,14 @@ impl OverlayService {
                 }
                 Err(e) => {
                     log::warn!("overlay: cannot show a notice: {e:#}");
+                    // GNOME and gamescope have no layer-shell: their notices go to the desktop from now on.
+                    if window::is_layer_shell_missing(&e) {
+                        self.layer_shell = false;
+                    }
                     // Its window is gone: the next notice opens a new one (else the achievements would wait for it forever).
                     self.notice = None;
+                    let lost = self.achievement_queue.drain();
+                    self.fall_back(std::iter::once(notice).chain(lost), cx);
                     return;
                 }
             }
@@ -498,16 +560,77 @@ fn chips(chips: &[Chip]) -> Div {
 #[cfg(test)]
 mod tests {
     // Explicit imports: `use super::*` would bring in gpui's `test` macro and shadow `#[test]`.
-    use super::{Notice, Queue, Unlock, QUEUE_MAX};
+    use super::{by_game, Notice, Queue, Unlock, QUEUE_MAX};
     use heronite_achievements::prefs::NoticeFields;
     use heronite_achievements::{Achievement, Source};
 
     fn unlock(source: Source, name: &str, rarity: Option<f32>) -> Unlock {
-        Unlock { achievement: Achievement { name: name.into(), rarity, unlocked: true, ..Default::default() }, source, group: None }
+        Unlock {
+            achievement: Achievement { name: name.into(), rarity, unlocked: true, ..Default::default() },
+            source,
+            group: None,
+            game: "Game".into(),
+        }
     }
 
     fn ach(name: impl AsRef<str>) -> Notice {
         Notice::achievement(&unlock(Source::Local, name.as_ref(), None), NoticeFields::default(), None)
+    }
+
+    fn names(notices: &[Notice]) -> Vec<&str> {
+        notices.iter().flat_map(|n| &n.unlocks).map(|(_, a)| a.as_str()).collect()
+    }
+
+    #[test]
+    fn an_emptied_queue_gives_back_every_unlock_it_held() {
+        let mut q = Queue::default();
+        let tickets: Vec<u64> = (0..8).map(|_| q.ticket()).collect();
+        // The second icon is still loading: the ones after it wait in `ready`.
+        assert!(q.arrive(tickets[0], ach("a0")).is_none());
+        for (i, t) in tickets.iter().enumerate().skip(2) {
+            assert!(q.arrive(*t, ach(format!("a{i}"))).is_none());
+        }
+        let shown = q.next().unwrap();
+        assert_eq!(names(&[shown]), ["a0"]);
+        let drained = q.drain();
+        assert_eq!(names(&drained), ["a2", "a3", "a4", "a5", "a6", "a7"]);
+        assert!(q.next().is_none());
+        let late = q.arrive(tickets[1], ach("a1")).expect("made before the queue was emptied: given back");
+        assert_eq!(names(&[late]), ["a1"]);
+        let t = q.ticket();
+        assert!(q.arrive(t, ach("new")).is_none(), "a new one queues as before");
+        assert_eq!(q.next().map(|n| n.title), Some("new".to_string()));
+    }
+
+    #[test]
+    fn an_emptied_queue_gives_back_what_waited_and_what_was_summed_up() {
+        let mut q = Queue::default();
+        for i in 0..7 {
+            let t = q.ticket();
+            assert!(q.arrive(t, ach(format!("a{i}"))).is_none());
+        }
+        assert_eq!(names(&[q.next().unwrap()]), ["a0"]);
+        assert_eq!(names(&q.drain()), ["a1", "a2", "a3", "a4", "a5", "a6"]);
+        assert!(q.next().is_none());
+    }
+
+    #[test]
+    fn the_summed_up_notice_keeps_its_unlocks() {
+        let mut q = Queue::default();
+        for i in 0..7 {
+            q.push(ach(format!("a{i}")));
+        }
+        let notices: Vec<Notice> = std::iter::from_fn(|| q.next()).collect();
+        assert_eq!(names(&notices[QUEUE_MAX..]), ["a4", "a5", "a6"]);
+        let mut other = unlock(Source::Epic, "e", None);
+        other.game = "Other".into();
+        let mut all = notices;
+        all.insert(1, Notice::achievement(&other, NoticeFields::default(), None));
+        all.push(Notice::text(crate::icons::Icon::VolumeUp, "Volume", false));
+        let grouped = by_game(all);
+        assert_eq!(grouped[0], ("Game".to_string(), ["a0", "a1", "a2", "a3", "a4", "a5", "a6"].map(String::from).to_vec()));
+        assert_eq!(grouped[1], ("Other".to_string(), vec!["e".to_string()]));
+        assert_eq!(grouped.len(), 2, "other notices stand for no unlock");
     }
 
     #[test]

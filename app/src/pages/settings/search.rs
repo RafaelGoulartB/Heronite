@@ -172,6 +172,8 @@ const INDEX: &[(Section, &[&str])] = &[
             "Check Steam games while they run",
             "GOG",
             "Unlock GOG achievements while you play",
+            "Epic Games",
+            "Check Epic games while they run",
             "How they show",
             "Show new achievements over the game",
             "Show the description",

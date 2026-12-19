@@ -44,6 +44,7 @@ pub fn init(
     std::thread::spawn(move || {
         crate::system::autostart::sync(&autostart_paths, autostart_on);
         crate::system::protocol::sync(&autostart_paths);
+        crate::system::notify::register(&autostart_paths);
         #[cfg(target_os = "linux")]
         crate::system::desktop_entry::sync(&autostart_paths);
     });

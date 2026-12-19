@@ -1,7 +1,9 @@
 //! The live check of a running game: its local achievement files are looked
 //! at every few seconds (their modified time and size only: nothing is held
 //! open), and when they change the game's local sources are read again
-//! (`sync::refresh_live`), so a new unlock shows while the game runs.
+//! (`sync::refresh_live`), so a new unlock shows while the game runs. Epic
+//! Games, which keeps a game's unlocks only on its servers, is asked on a
+//! timer instead ([`polled`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -29,6 +31,12 @@ pub const RELOCATE_EVERY: u32 = 15;
 /// A source is reported as failing after this many live reads in a row
 /// failed (a file read while the game writes it fails once, then reads).
 pub const WARN_AFTER: u32 = 3;
+/// How often the [`polled`] sources are read while a game runs: one small
+/// request each time, soon enough for a notice while the moment lasts.
+pub const NETWORK_POLL: Duration = Duration::from_secs(30);
+/// The longest wait between two reads of a polled source that keeps
+/// failing (offline, a server error): the wait doubles up to it.
+pub const NETWORK_POLL_MAX: Duration = Duration::from_secs(300);
 
 /// The sources the options let a live check read.
 pub fn sources(prefs: &Prefs) -> Vec<Source> {
@@ -38,6 +46,9 @@ pub fn sources(prefs: &Prefs) -> Vec<Source> {
     }
     if prefs.live_steam {
         out.push(Source::Steam);
+    }
+    if prefs.live_epic {
+        out.push(Source::Epic);
     }
     if prefs.gog_comet {
         out.push(Source::Gog);
@@ -57,6 +68,19 @@ pub fn wanted(prefs: &Prefs) -> bool {
 pub fn sources_of(prefs: &Prefs, targets: &[SourceTarget]) -> Vec<Source> {
     let allowed = sources(prefs);
     targets.iter().map(SourceTarget::source).filter(|s| allowed.contains(s)).collect()
+}
+
+/// The live `sources` read on a timer ([`NETWORK_POLL`]): Epic Games, which
+/// has no files to watch. (GOG's are Comet's database, watched as files; a
+/// game Comet does not serve is read once its session ends.)
+pub fn polled(sources: &[Source]) -> Vec<Source> {
+    sources.iter().copied().filter(|s| *s == Source::Epic).collect()
+}
+
+/// The live `sources` read when their files change: every one but Epic
+/// Games, which keeps nothing on this PC.
+pub fn with_files(sources: &[Source]) -> Vec<Source> {
+    sources.iter().copied().filter(|s| *s != Source::Epic).collect()
 }
 
 /// The files whose change may mean new unlocks for `target`, including the
@@ -235,13 +259,14 @@ mod tests {
 
     #[test]
     fn the_options_pick_the_sources() {
-        let p = Prefs { game_files: true, gog_comet: false, emulator_trophies: false, ..Prefs::default() };
+        let p = Prefs { game_files: true, gog_comet: false, emulator_trophies: false, live_epic: false, ..Prefs::default() };
         assert_eq!(sources(&p), [Source::Local]);
         assert!(wanted(&p));
         assert_eq!(sources(&Prefs { live_steam: true, ..p }), [Source::Local, Source::Steam]);
-        assert_eq!(sources(&Prefs::default()), [Source::Gog, Source::Rpcs3, Source::ShadPs4, Source::Xenia]);
+        assert_eq!(sources(&Prefs::default()), [Source::Epic, Source::Gog, Source::Rpcs3, Source::ShadPs4, Source::Xenia]);
         assert!(wanted(&Prefs::default()));
-        assert!(!wanted(&Prefs { gog_comet: false, emulator_trophies: false, ..Prefs::default() }));
+        assert!(!wanted(&Prefs { gog_comet: false, emulator_trophies: false, live_epic: false, ..Prefs::default() }));
+        assert!(wanted(&Prefs { gog_comet: false, emulator_trophies: false, ..Prefs::default() }));
         assert!(!wanted(&Prefs { overlay_notices: false, notify: false, ..p }));
         assert!(wanted(&Prefs { overlay_notices: false, notify: true, ..p }));
         let targets = [
@@ -259,6 +284,16 @@ mod tests {
         })];
         assert_eq!(sources_of(&Prefs::default(), &ps3), [Source::Rpcs3]);
         assert!(sources_of(&Prefs { emulator_trophies: false, ..Prefs::default() }, &ps3).is_empty());
+        let epic = [SourceTarget::Epic { app_name: "Fall".into() }];
+        assert_eq!(sources_of(&Prefs::default(), &epic), [Source::Epic]);
+        assert!(sources_of(&Prefs { live_epic: false, ..Prefs::default() }, &epic).is_empty());
+    }
+
+    #[test]
+    fn the_server_sources_are_polled() {
+        assert_eq!(polled(&[Source::Local, Source::Epic, Source::Gog, Source::Rpcs3]), [Source::Epic]);
+        assert!(polled(&[Source::Local, Source::Steam, Source::Xenia]).is_empty());
+        assert_eq!(with_files(&[Source::Local, Source::Epic, Source::Gog]), [Source::Local, Source::Gog]);
     }
 
     #[test]

@@ -23,6 +23,8 @@ pub struct Outcome {
     /// Unlocked since the last refresh, by source.
     pub new_unlocks: Vec<(Source, Achievement)>,
     pub problems: Vec<(Source, Problem)>,
+    /// The copy changed (and was written).
+    pub changed: bool,
 }
 
 /// A running game's session, for a read made during it.
@@ -41,19 +43,26 @@ impl Session<'_> {
 
 /// Reads every target of a game and updates its copy.
 pub fn refresh(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget]) -> Outcome {
-    read_sources(ctx, runner, app_name, targets, None, false)
+    read_sources(ctx, runner, app_name, targets, Read::All)
 }
 
 /// [`refresh`] of a game that runs (the overlay's panel asks): its live
 /// sources are read as its live check reads them, so what the session
 /// unlocked is new even on their first read.
 pub fn refresh_in_session(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], session: Session) -> Outcome {
-    read_sources(ctx, runner, app_name, targets, Some(session), false)
+    read_sources(ctx, runner, app_name, targets, Read::InSession(session))
+}
+
+/// [`refresh`] of a game whose session (started at `since`) just ended: a
+/// source read for the first time reports what the session unlocked, by
+/// unlock time, instead of taking all of it as history.
+pub fn refresh_after_session(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], since: DateTime<Utc>) -> Outcome {
+    read_sources(ctx, runner, app_name, targets, Read::AfterSession(since))
 }
 
 /// The live check of a game that runs since `since`: reads only the
-/// `sources` of its targets (the cheap, local ones), and reports as new
-/// only what was unlocked in the session (`merge_live`).
+/// `sources` of its targets, and reports as new only what was unlocked in
+/// the session (`merge_live`).
 pub fn refresh_live(
     ctx: &Ctx,
     runner: &str,
@@ -62,15 +71,33 @@ pub fn refresh_live(
     sources: &[Source],
     since: DateTime<Utc>,
 ) -> Outcome {
-    read_sources(ctx, runner, app_name, targets, Some(Session { sources, since }), true)
+    read_sources(ctx, runner, app_name, targets, Read::LiveOnly(Session { sources, since }))
 }
 
-fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], session: Option<Session>, only_live: bool) -> Outcome {
+#[derive(Clone, Copy)]
+enum Read<'a> {
+    All,
+    InSession(Session<'a>),
+    LiveOnly(Session<'a>),
+    AfterSession(DateTime<Utc>),
+}
+
+impl<'a> Read<'a> {
+    fn session(self) -> Option<Session<'a>> {
+        match self {
+            Read::InSession(s) | Read::LiveOnly(s) => Some(s),
+            Read::All | Read::AfterSession(_) => None,
+        }
+    }
+}
+
+fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget], read: Read) -> Outcome {
     let mut game = store::read(ctx.paths, runner, app_name);
     let mut out = Outcome::default();
     let mut changed = false;
+    let only_live = matches!(read, Read::LiveOnly(_));
     for target in targets {
-        let live = session.filter(|s| s.covers(target.source()));
+        let live = read.session().filter(|s| s.covers(target.source()));
         if only_live && live.is_none() {
             continue;
         }
@@ -85,17 +112,27 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
         let fetched = match (&target, live) {
             // GOG's servers get a session's unlocks late: Comet has them now.
             (SourceTarget::Gog { product_id }, Some(_)) => sources::comet::fetch(ctx, product_id, game.set(Source::Gog)),
+            // Read on a timer while the game runs: only the account's unlocks.
+            (SourceTarget::Epic { app_name }, Some(_)) => sources::epic::fetch_live(ctx, app_name, game.set(Source::Epic)),
             _ => sources::fetch(ctx, &target),
         };
         match fetched {
             Fetch::Set(fresh) => {
                 let old = game.sets.iter().position(|s| s.source == source);
                 let old_set = old.map(|i| &game.sets[i]);
-                let (merged, new) = match live {
-                    Some(s) => merge_live(old_set, fresh, Utc::now(), s.since),
-                    None => merge(old_set, fresh, Utc::now()),
+                let (merged, new) = match (live, read) {
+                    (Some(s), _) => merge_live(old_set, fresh, Utc::now(), s.since),
+                    (None, Read::AfterSession(since)) if old_set.is_none() => merge_live(None, fresh, Utc::now(), since),
+                    _ => merge(old_set, fresh, Utc::now()),
                 };
+                // A live read every few seconds writes the copy only when something changed.
+                let same = only_live
+                    && !game.empty_at.contains_key(&source)
+                    && old_set.is_some_and(|o| o.achievements == merged.achievements && o.groups == merged.groups);
                 out.new_unlocks.extend(new.into_iter().map(|a| (source, a)));
+                if same {
+                    continue;
+                }
                 match old {
                     Some(i) => game.sets[i] = merged,
                     None => game.sets.push(merged),
@@ -103,6 +140,8 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
                 game.empty_at.remove(&source);
                 changed = true;
             }
+            // Said again by every live read: written the first time.
+            Fetch::None if only_live && game.empty_at.contains_key(&source) => {}
             Fetch::None => {
                 game.empty_at.insert(source, Utc::now());
                 changed = true;
@@ -130,6 +169,7 @@ fn read_sources(ctx: &Ctx, runner: &str, app_name: &str, targets: &[SourceTarget
         }
     }
     out.game = game;
+    out.changed = changed;
     out
 }
 
@@ -210,6 +250,51 @@ mod tests {
         assert_eq!(out.new_unlocks.iter().map(|(_, a)| a.id.as_str()).collect::<Vec<_>>(), ["A"]);
         assert!(run(dir.path(), &targets, Some(session)).new_unlocks.is_empty());
         assert!(run(dir.path(), &targets, None).new_unlocks.is_empty());
+    }
+
+    #[test]
+    fn a_live_read_writes_the_copy_only_when_it_changed() {
+        let now = Utc::now();
+        let since = now - chrono::Duration::minutes(10);
+        let dir = tempfile::tempdir().unwrap();
+        let targets = game_with_unlock(dir.path(), now);
+        let paths = DataPaths::at(dir.path().join("data"));
+        let (http, accounts) = (Http::default(), Accounts::default());
+        let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
+        let live = |ctx: &Ctx| refresh_live(ctx, "sideload", "g", &targets, &[Source::Local], since);
+        assert_eq!(live(&ctx).new_unlocks.len(), 1);
+        let file = store::game_file(&paths, "sideload", "g");
+        let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(long_ago).unwrap();
+        let modified = || std::fs::metadata(&file).unwrap().modified().unwrap();
+        assert!(live(&ctx).new_unlocks.is_empty());
+        assert_eq!(modified(), long_ago, "nothing changed: not written");
+        let state = format!(r#"{{"A":{{"earned":true,"earned_time":{0}}},"B":{{"earned":true,"earned_time":{0}}}}}"#, now.timestamp());
+        std::fs::write(dir.path().join("Game/saves/3999991/achievements.json"), state).unwrap();
+        assert_eq!(live(&ctx).new_unlocks.iter().map(|(_, a)| a.id.as_str()).collect::<Vec<_>>(), ["B"]);
+        assert_ne!(modified(), long_ago, "a new unlock is written");
+    }
+
+    #[test]
+    fn the_first_read_after_a_session_announces_what_it_unlocked() {
+        let now = Utc::now();
+        let since = now - chrono::Duration::minutes(10);
+        let paths_of = |dir: &std::path::Path| DataPaths::at(dir.join("data"));
+        let (http, accounts) = (Http::default(), Accounts::default());
+
+        let dir = tempfile::tempdir().unwrap();
+        let targets = game_with_unlock(dir.path(), now);
+        let paths = paths_of(dir.path());
+        let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
+        let out = refresh_after_session(&ctx, "sideload", "g", &targets, since);
+        assert_eq!(out.new_unlocks.iter().map(|(_, a)| a.id.as_str()).collect::<Vec<_>>(), ["A"]);
+        assert!(refresh_after_session(&ctx, "sideload", "g", &targets, since).new_unlocks.is_empty(), "known since");
+
+        let dir = tempfile::tempdir().unwrap();
+        let targets = game_with_unlock(dir.path(), since - chrono::Duration::hours(1));
+        let paths = paths_of(dir.path());
+        let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
+        assert!(refresh_after_session(&ctx, "sideload", "g", &targets, since).new_unlocks.is_empty(), "before the session: history");
     }
 
     #[test]

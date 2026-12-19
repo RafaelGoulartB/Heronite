@@ -2,6 +2,8 @@
 //! the one the Epic launcher and legendary (`get_game_achievements*`) use.
 
 use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use heronite_data::json_store;
@@ -182,10 +184,13 @@ fn credentials_with(paths: &DataPaths, renew: impl FnOnce() -> Result<(), String
 }
 
 fn credentials(paths: &DataPaths) -> Result<Option<(String, String)>, String> {
-    credentials_with(paths, || {
-        let legendary = Legendary::locate(paths).map_err(|e| e.to_string())?;
-        legendary.run(&["status"], &[]).map(drop).map_err(|e| format!("{e:#}"))
-    })
+    credentials_with(paths, || renew(paths))
+}
+
+/// `legendary status`, which renews the sign-in.
+fn renew(paths: &DataPaths) -> Result<(), String> {
+    let legendary = Legendary::locate(paths).map_err(|e| e.to_string())?;
+    legendary.run(&["status"], &[]).map(drop).map_err(|e| format!("{e:#}"))
 }
 
 fn post(ctx: &Ctx, base: &str, token: &str, query: &str, variables: Value) -> Result<Value, String> {
@@ -207,6 +212,93 @@ fn post(ctx: &Ctx, base: &str, token: &str, query: &str, variables: Value) -> Re
 
 pub fn fetch(ctx: &Ctx, app_name: &str) -> Fetch {
     fetch_from(ctx, STORE_BASE, app_name, credentials)
+}
+
+/// The live reads renew an expired sign-in at most this often: renewing
+/// runs legendary, and a live read comes every 30 s.
+const RENEW_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// When a live read last renewed the sign-in.
+static LAST_RENEW: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// [`fetch`] while the game runs: with the game's achievements already in
+/// `old`, only the account's unlocks are asked (one request), and they are
+/// marked on a copy of it.
+pub fn fetch_live(ctx: &Ctx, app_name: &str, old: Option<&AchievementSet>) -> Fetch {
+    live_from(ctx, STORE_BASE, app_name, old, |paths| live_credentials(paths, &LAST_RENEW, || renew(paths)))
+}
+
+/// [`credentials`] that renews an expired sign-in at most once per [`RENEW_EVERY`] (`last`).
+fn live_credentials(
+    paths: &DataPaths,
+    last: &Mutex<Option<Instant>>,
+    renew: impl FnOnce() -> Result<(), String>,
+) -> Result<Option<(String, String)>, String> {
+    match read_session(paths) {
+        Some(s) if s.fresh => return Ok(Some((s.account_id, s.token))),
+        None => return Ok(None),
+        Some(_) => {}
+    }
+    {
+        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|at| at.elapsed() < RENEW_EVERY) {
+            return Err("the Epic sign-in expired; it is renewed again later".into());
+        }
+        *last = Some(Instant::now());
+    }
+    credentials_with(paths, renew)
+}
+
+fn live_from(
+    ctx: &Ctx,
+    base: &str,
+    app_name: &str,
+    old: Option<&AchievementSet>,
+    creds: impl FnOnce(&DataPaths) -> Result<Option<(String, String)>, String>,
+) -> Fetch {
+    if !heronite_epic::user::is_logged_in(ctx.paths) {
+        return Fetch::NeedsAccount;
+    }
+    let Some(namespace) = namespace(ctx.paths, app_name) else { return Fetch::None };
+    let Some(old) = old.filter(|o| o.external_id == namespace && !o.achievements.is_empty()) else {
+        return whole(ctx, base, app_name, creds);
+    };
+    let (account_id, token) = match creds(ctx.paths) {
+        Ok(Some(c)) => c,
+        Ok(None) => return Fetch::NeedsAccount,
+        Err(e) => return Fetch::Failed(e),
+    };
+    let earned = match post(ctx, base, &token, PLAYER_QUERY, json!({ "sandboxId": namespace, "epicAccountId": account_id }))
+        .and_then(|doc| parse_progress(&doc))
+    {
+        Ok(earned) => earned,
+        Err(e) => return Fetch::Failed(e),
+    };
+    // An achievement the copy does not list (a game update added it) waits for the refresh after the game.
+    Fetch::Set(with_unlocks(old, &earned))
+}
+
+/// The whole game, in the interface language (as [`super::fetch`] stamps it).
+fn whole(ctx: &Ctx, base: &str, app_name: &str, creds: impl FnOnce(&DataPaths) -> Result<Option<(String, String)>, String>) -> Fetch {
+    match fetch_from(ctx, base, app_name, creds) {
+        Fetch::Set(mut set) => {
+            set.lang = Some(ctx.lang.to_string());
+            Fetch::Set(set)
+        }
+        other => other,
+    }
+}
+
+/// `old` with the unlocks of `earned` it does not have yet (its `fetched_at` stays: the list, rarity and XP were not read again).
+fn with_unlocks(old: &AchievementSet, earned: &HashMap<String, Earned>) -> AchievementSet {
+    let mut set = old.clone();
+    for a in set.achievements.iter_mut().filter(|a| !a.unlocked) {
+        if let Some(e) = earned.get(&a.id).filter(|e| e.unlocked) {
+            a.unlocked = true;
+            a.unlocked_at = e.unlock_date.as_deref().and_then(parse_date);
+        }
+    }
+    set
 }
 
 fn fetch_from(ctx: &Ctx, base: &str, app_name: &str, creds: impl FnOnce(&DataPaths) -> Result<Option<(String, String)>, String>) -> Fetch {
@@ -339,6 +431,79 @@ mod tests {
         let (http, accounts) = (Http::default(), Accounts::default());
         let ctx = Ctx { paths, http: &http, accounts: &accounts, lang };
         fetch_from(&ctx, base, "Fall", |p| Ok(read_session(p).map(|s| (s.account_id, s.token))))
+    }
+
+    fn progress_with(entries: Value) -> Value {
+        json!({"data": {"PlayerAchievement": {"playerAchievementGameRecordsBySandbox": {"records": [{"playerAchievements": entries}]}}}})
+    }
+
+    fn run_live(base: &str, paths: &DataPaths, old: Option<&AchievementSet>) -> Fetch {
+        let (http, accounts) = (Http::default(), Accounts::default());
+        let ctx = Ctx { paths, http: &http, accounts: &accounts, lang: "en" };
+        live_from(&ctx, base, "Fall", old, |p| Ok(read_session(p).map(|s| (s.account_id, s.token))))
+    }
+
+    #[test]
+    fn a_live_read_asks_only_for_the_unlocks_of_a_known_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        write_user(&paths, &future());
+        let old = build_set("sb", parse_definitions(&definitions()).unwrap().unwrap(), parse_progress(&progress()).unwrap());
+        let unlocks = progress_with(json!([
+            {"playerAchievement": {"achievementName": "ACH_A", "unlocked": true, "unlockDate": "2022-07-16T21:57:28.807Z"}},
+            {"playerAchievement": {"achievementName": "ACH_C", "unlocked": true, "unlockDate": "2026-12-18T10:00:00.000Z"}}]));
+        let (base, requests) = serve(vec![unlocks.to_string()]);
+        let Fetch::Set(set) = run_live(&base, &paths, Some(&old)) else { panic!("a set") };
+        let only = requests.recv().unwrap();
+        assert!(only.contains("playerAchievementGameRecordsBySandbox") && !only.contains("productAchievementsRecordBySandbox"), "{only}");
+        assert_eq!((set.total(), set.unlocked()), (3, 2));
+        let c = set.achievements.iter().find(|a| a.id == "ACH_C").unwrap();
+        assert_eq!(c.unlocked_at, Some(Utc.with_ymd_and_hms(2026, 12, 18, 10, 0, 0).unwrap()));
+        let a = set.achievements.iter().find(|a| a.id == "ACH_A").unwrap();
+        assert_eq!(a.unlocked_at, old.achievements[0].unlocked_at, "an unlock already known keeps its time");
+    }
+
+    #[test]
+    fn a_live_read_reads_a_new_game_whole_and_leaves_unknown_names_for_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        write_user(&paths, &future());
+        let (base, requests) = serve(vec![definitions().to_string(), progress().to_string()]);
+        let Fetch::Set(set) = run_live(&base, &paths, None) else { panic!("a set") };
+        assert_eq!((set.total(), set.lang.as_deref()), (3, Some("en")));
+        assert!(requests.recv().unwrap().contains("productAchievementsRecordBySandbox"));
+
+        let old = build_set("sb", parse_definitions(&definitions()).unwrap().unwrap(), HashMap::new());
+        let added = progress_with(json!([
+            {"playerAchievement": {"achievementName": "ACH_NEW", "unlocked": true, "unlockDate": "2026-12-18T10:00:00.000Z"}}]));
+        let (base, requests) = serve(vec![added.to_string()]);
+        let Fetch::Set(set) = run_live(&base, &paths, Some(&old)) else { panic!("a set") };
+        assert_eq!((set.total(), set.unlocked(), set.fetched_at), (3, 0, old.fetched_at));
+        assert!(requests.recv().unwrap().contains("playerAchievementGameRecordsBySandbox"));
+        assert!(requests.try_recv().is_err(), "one request only");
+    }
+
+    #[test]
+    fn a_live_read_renews_the_sign_in_at_most_every_half_hour() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let last = Mutex::new(None);
+        let renewed = std::cell::Cell::new(0);
+        let renew = || {
+            renewed.set(renewed.get() + 1);
+            Ok(())
+        };
+        write_user(&paths, &future());
+        assert_eq!(live_credentials(&paths, &last, renew).unwrap(), Some(("acc1".into(), "tok".into())));
+        assert_eq!(renewed.get(), 0, "a fresh sign-in is used as it is");
+        write_user(&paths, &(Utc::now() - chrono::Duration::minutes(5)).to_rfc3339());
+        assert_eq!(live_credentials(&paths, &last, renew).unwrap(), None, "renewed, still expired: no account");
+        assert_eq!(renewed.get(), 1);
+        assert!(live_credentials(&paths, &last, renew).is_err(), "not renewed again so soon");
+        assert_eq!(renewed.get(), 1);
+        *last.lock().unwrap() = Instant::now().checked_sub(RENEW_EVERY);
+        let _ = live_credentials(&paths, &last, renew);
+        assert_eq!(renewed.get(), 2, "renewed again after the wait");
     }
 
     #[test]

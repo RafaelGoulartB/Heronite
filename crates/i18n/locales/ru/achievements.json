@@ -96,7 +96,6 @@
   "Treasure Hunter": "Охотник за сокровищами",
   "Try the notification": "Проверить уведомление",
   "Turn on achievements": "Включить достижения",
-  "Turn on the overlay in Settings → Overlay.": "Включите оверлей в разделе «Настройки → Оверлей».",
   "Type your username and your password.": "Введите имя пользователя и пароль.",
   "Ultra rare": "Ультраредкое",
   "Uncommon": "Необычное",
@@ -138,11 +137,11 @@
   "{n} secret achievement": "{n} секретное достижение",
   "{n} secret achievements": "{n} секретных достижений",
   "{signed} of {total} signed in": "Выполнен вход: {signed} из {total}",
-  "A desktop notification when a game unlocks something, while it runs and after it ends.": "Системное уведомление при получении достижения во время игры и после её закрытия.",
-  "Check Steam games while they run": "Проверять игры Steam во время запуска",
+  "A desktop notification for new achievements that don't show over the game: the ones found after a game ends, and every one when the option above is off.": "Системное уведомление о новых достижениях, которые не показываются поверх игры: о найденных после закрытия игры и обо всех, если параметр выше выключен.",
+  "Check Steam games while they run": "Проверять игры Steam, пока они запущены",
   "Their new achievements show while you play, from Steam's stats files, when Steam writes them. Off by default: Steam's own overlay already shows them.": "Показывать новые достижения во время игры на основе файлов статистики Steam. По умолчанию отключено, так как их показывает оверлей Steam.",
   "Show new achievements over the game": "Показывать новые достижения поверх игры",
-  "While a game runs, its game files are checked every few seconds and what it unlocks shows over it. Needs the overlay (Settings → Overlay).": "Во время игры файлы проверяются каждые несколько секунд, а открытые достижения выводятся поверх экрана. Требуется оверлей («Настройки → Оверлей»).",
+  "What a game unlocks while it runs shows in a card over it, with the overlay on or off. Where nothing can be drawn over the game (a desktop without layer-shell, or a game in exclusive fullscreen), a desktop notification shows instead.": "Достижения, открытые во время игры, показываются карточкой поверх неё, включён оверлей или нет. Если поверх игры ничего нельзя вывести (в среде рабочего стола нет layer-shell или игра запущена в эксклюзивном полноэкранном режиме), вместо этого показывается системное уведомление.",
   "{n} point": "{n} очко",
   "{n} XP": "{n} XP",
   "Beat the first boss without taking a hit.": "Победите первого босса, не получив урона.",
@@ -184,5 +183,7 @@
   "Remove the imported achievements?": "Удалить импортированные достижения?",
   "The achievements {name} imported for {game} are removed from Heronite. The game's own achievements stay, and the extension can import them again.": "Достижения, которые {name} импортировало для {game}, будут удалены из Heronite. Собственные достижения игры останутся, а расширение сможет импортировать их снова.",
   "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.": "Импортировано {name} {date}. Heronite показывает их, пока ни один из собственных источников игры не содержит достижений.",
-  "Remove these achievements…": "Удалить эти достижения…"
+  "Remove these achievements…": "Удалить эти достижения…",
+  "Check Epic games while they run": "Проверять игры Epic, пока они запущены",
+  "Heronite asks Epic for your new achievements every 30 seconds while an Epic game runs, so they show over the game. Turn it off if Epic's own overlay already shows them.": "Пока запущена игра Epic, Heronite каждые 30 секунд запрашивает у Epic ваши новые достижения, чтобы они показывались поверх игры. Отключите, если их уже показывает собственный оверлей Epic."
 }
