@@ -195,6 +195,26 @@ fn an_installed_theme_is_listed_and_picked_by_its_package_key() {
 }
 
 #[test]
+fn the_screen_saver_options_wait_for_the_screen_saver() {
+    use heronite_data::console_theme::IdleGames;
+    let mut p = ConsolePrefs::default();
+    let row = |p: &ConsolePrefs, id: &str| rows_of(p, Card::Startup).into_iter().find(|r| r.id.as_ref() == id).unwrap();
+    assert!(!row(&p, "startup.idle_after").enabled && !row(&p, "startup.idle_slide").enabled, "off");
+    assert!(change(&mut p, "startup.idle", choice(2)));
+    assert!(row(&p, "startup.idle_after").enabled, "dim waits too");
+    assert!(!row(&p, "startup.idle_games").enabled && !row(&p, "startup.idle_slide").enabled, "dimming shows no pictures");
+    assert!(change(&mut p, "startup.idle", choice(1)));
+    assert!(row(&p, "startup.idle_games").enabled && row(&p, "startup.idle_slide").enabled);
+    assert!(change(&mut p, "startup.idle_after", choice(0)));
+    assert!(change(&mut p, "startup.idle_games", choice(1)));
+    assert!(change(&mut p, "startup.idle_slide", choice(7)));
+    assert_eq!((p.idle_minutes, p.idle_games, p.idle_slide_secs), (1, IdleGames::Installed, 120));
+    // A time written by hand shows as the next one offered.
+    p.idle_minutes = 7;
+    assert!(matches!(row(&p, "startup.idle_after").value, Value::Choice { index: 4, .. }));
+}
+
+#[test]
 fn an_option_knows_it_changed_and_goes_back() {
     let mut p = classic();
     let base = presets::classic();

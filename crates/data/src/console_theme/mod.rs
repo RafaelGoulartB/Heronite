@@ -2,6 +2,7 @@ pub mod presets;
 pub mod store;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use anyhow::Result;
 use serde::de::DeserializeOwned;
@@ -284,8 +285,18 @@ str_enum! {
     pub enum OpenIn { Last = "last", Console = "console", Desktop = "desktop" } default Last
 }
 str_enum! {
+    /// The screen saver: off, a slideshow of the games' art, or the screen dimmed.
     pub enum Idle { Off = "off", Attract = "attract", Dim = "dim" } default Off
 }
+str_enum! {
+    /// The games whose art the slideshow shows (as the console's sources name them).
+    pub enum IdleGames { All = "all", Installed = "installed", Favourites = "favourites" } default All
+}
+
+/// Minutes without a press before the screen saver starts.
+pub const IDLE_MINUTES: (u16, u16) = (1, 60);
+/// Seconds the slideshow shows each picture.
+pub const IDLE_SLIDE_SECS: (u16, u16) = (5, 120);
 
 /// One LB / RB tab: a layout showing a set of games.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -813,6 +824,11 @@ pub struct ConsolePrefs {
     pub open_in: OpenIn,
     pub fullscreen: bool,
     pub idle: Idle,
+    /// See [`IDLE_MINUTES`] and [`ConsolePrefs::idle_after`].
+    pub idle_minutes: u16,
+    pub idle_games: IdleGames,
+    /// See [`IDLE_SLIDE_SECS`] and [`ConsolePrefs::idle_slide`].
+    pub idle_slide_secs: u16,
     pub last_tab: usize,
     /// The filter choices console mode starts with next time.
     pub kept_filters: KeptFilters,
@@ -831,6 +847,9 @@ impl Default for ConsolePrefs {
             open_in: OpenIn::Last,
             fullscreen: true,
             idle: Idle::Off,
+            idle_minutes: 5,
+            idle_games: IdleGames::All,
+            idle_slide_secs: 15,
             last_tab: 0,
             kept_filters: KeptFilters::default(),
             controller: ControllerPrefs::default(),
@@ -865,6 +884,16 @@ impl Default for KeptFilters {
 }
 
 impl ConsolePrefs {
+    /// How long without a press before the screen saver starts.
+    pub fn idle_after(&self) -> Duration {
+        Duration::from_secs(u64::from(self.idle_minutes.clamp(IDLE_MINUTES.0, IDLE_MINUTES.1)) * 60)
+    }
+
+    /// How long the slideshow shows each picture.
+    pub fn idle_slide(&self) -> Duration {
+        Duration::from_secs(u64::from(self.idle_slide_secs.clamp(IDLE_SLIDE_SECS.0, IDLE_SLIDE_SECS.1)))
+    }
+
     /// A missing or unreadable file gives the defaults (the Minimal theme).
     pub fn load(paths: &AppPaths) -> Self {
         let value = json_store::read_value(&paths.console_prefs()).unwrap_or(Value::Null);

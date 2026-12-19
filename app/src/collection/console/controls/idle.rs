@@ -3,17 +3,15 @@ use std::time::Duration;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::Idle as IdleMode;
+use heronite_data::console_theme::{Idle as IdleMode, IdleGames};
 use heronite_images::Variant;
 
 use super::super::super::CollectionView;
 use super::super::backdrop::{backdrop_id, backdrop_size};
 use crate::console::kit::{self, u};
-use crate::console::{look, motion};
+use crate::console::{look, motion, themes};
 use crate::theme;
 
-pub(super) const IDLE_AFTER: Duration = Duration::from_secs(5 * 60);
-const SLIDE_SECS: u64 = 14;
 const SLIDE_FPS: f32 = 60.;
 const MAX_SLIDES: usize = 60;
 
@@ -22,11 +20,27 @@ pub(super) struct Idle {
     /// Games whose art is shown, in a shuffled order.
     order: Vec<SharedString>,
     at: usize,
+    /// Pictures asked for so far, and the turn of the one on screen (the
+    /// clock moves with each one, even when the same game shows again).
+    turns: usize,
+    shown: usize,
+    /// How long each picture stays.
+    slide: Duration,
     /// The art on screen (and the one before it, under the fade).
     cur: Option<(SharedString, Arc<RenderImage>)>,
     prev: Option<Arc<RenderImage>>,
-    title: SharedString,
     _slides: Task<()>,
+}
+
+/// The corner of the clock on turn `turns`, `(top, right)`: it goes round
+/// the screen, so nothing stays lit in one place on an OLED screen.
+fn clock_corner(turns: usize) -> (bool, bool) {
+    match turns % 4 {
+        0 => (false, false),
+        1 => (true, true),
+        2 => (false, true),
+        _ => (true, false),
+    }
 }
 
 /// `keys` in a random order for `seed` (xorshift Fisher-Yates), at most `MAX_SLIDES`.
@@ -51,10 +65,8 @@ impl CollectionView {
         if mode == IdleMode::Off || self.console.controls.idle.is_some() {
             return;
         }
-        let mut keys = self.art.stage_keys();
-        keys.sort();
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
-        let order = if mode == IdleMode::Attract { shuffled(keys, seed) } else { Vec::new() };
+        let (games, slide) = themes::read(&self.app_paths, |p| (p.idle_games, p.idle_slide()));
+        let order = if mode == IdleMode::Attract { self.idle_order(games) } else { Vec::new() };
         let mode = if order.is_empty() { IdleMode::Dim } else { mode };
         let slides = cx.spawn(async move |this, cx| {
             // Dim has nothing to advance.
@@ -62,15 +74,27 @@ impl CollectionView {
                 return;
             }
             loop {
-                cx.background_executor().timer(Duration::from_secs(SLIDE_SECS)).await;
+                cx.background_executor().timer(slide).await;
                 if this.update(cx, |this, cx| this.next_slide(cx)).is_err() {
                     break;
                 }
             }
         });
-        let title = order.first().map_or(SharedString::default(), |k| self.game_title(k));
-        self.console.controls.idle = Some(Idle { mode, order, at: 0, cur: None, prev: None, title, _slides: slides });
+        self.console.controls.idle = Some(Idle { mode, order, at: 0, turns: 0, shown: 0, slide, cur: None, prev: None, _slides: slides });
         cx.notify();
+    }
+
+    /// The games of `games` that have art, shuffled.
+    fn idle_order(&self, games: IdleGames) -> Vec<SharedString> {
+        let mut keys: Vec<SharedString> = self
+            .console_games(games.as_str())
+            .iter()
+            .map(|g| SharedString::from(g.key.clone()))
+            .filter(|k| self.art.has_stage(k))
+            .collect();
+        keys.sort();
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
+        shuffled(keys, seed)
     }
 
     fn game_title(&self, key: &SharedString) -> SharedString {
@@ -80,11 +104,7 @@ impl CollectionView {
     fn next_slide(&mut self, cx: &mut Context<Self>) {
         let Some(idle) = self.console.controls.idle.as_mut().filter(|i| !i.order.is_empty()) else { return };
         idle.at = (idle.at + 1) % idle.order.len();
-        let key = idle.order[idle.at].clone();
-        let title = self.game_title(&key);
-        if let Some(idle) = self.console.controls.idle.as_mut() {
-            idle.title = title;
-        }
+        idle.turns += 1;
         cx.notify();
     }
 
@@ -98,21 +118,20 @@ impl CollectionView {
             .inset_0()
             .occlude()
             .bg(theme::black_a(if mode == IdleMode::Dim { 0.92 } else { 1. }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.console.controls.idle = None;
-                    cx.notify();
-                }),
-            );
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.console_pointer_used(cx)))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.console_pointer_moved(e.position, cx)));
         let layer = match (mode, key) {
-            (IdleMode::Attract, Some(key)) => layer.child(self.slide(&key, window)).child(self.idle_clock()),
+            (IdleMode::Attract, Some(key)) => {
+                let picture = self.slide(&key, window);
+                layer.child(picture).child(self.idle_clock())
+            }
             _ => layer,
         };
         Some(motion::fade_in("console-idle", layer, 1400))
     }
 
-    /// The picture of `key` (slowly growing), fading in over the last one.
+    /// The picture of `key` (slowly growing) once it is ready, fading in over
+    /// the last one, darker on the side of the clock.
     fn slide(&mut self, key: &SharedString, window: &Window) -> Div {
         let size = crate::ui::content_size(window);
         let (w, h) = (f32::from(size.width), f32::from(size.height));
@@ -121,15 +140,18 @@ impl CollectionView {
         let id = backdrop_id(Some(key), "art", (pw, ph), 0.);
         let art = &self.art;
         let ready = self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Stage { blur_px: 0., saturation: 1. }, 1000);
-        let (cur, prev) = match self.console.controls.idle.as_mut() {
+        let (cur, prev, slide, top) = match self.console.controls.idle.as_mut() {
             Some(idle) => {
-                if let Some(img) = ready.filter(|_| idle.cur.as_ref().is_none_or(|(k, _)| k != key)) {
-                    idle.prev = idle.cur.take().map(|(_, i)| i);
-                    idle.cur = Some((key.clone(), img));
+                if let Some(img) = ready {
+                    if idle.cur.as_ref().is_none_or(|(k, _)| k != key) {
+                        idle.prev = idle.cur.take().map(|(_, i)| i);
+                        idle.cur = Some((key.clone(), img));
+                    }
+                    idle.shown = idle.turns;
                 }
-                (idle.cur.clone(), idle.prev.clone())
+                (idle.cur.clone(), idle.prev.clone(), idle.slide, clock_corner(idle.shown).0)
             }
-            None => (None, None),
+            None => (None, None, Duration::ZERO, false),
         };
         let still = move |i: Arc<RenderImage>| {
             img(ImageSource::Render(i)).absolute().left(px(0.)).top(px(0.)).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover)
@@ -140,7 +162,7 @@ impl CollectionView {
             }
             // Grows 6% over the slide, from the centre.
             let pic = img(ImageSource::Render(i)).absolute().object_fit(ObjectFit::Cover);
-            pic.with_animation(tag, Animation::new(Duration::from_secs(SLIDE_SECS + 2)).with_max_fps(SLIDE_FPS), move |el, t| {
+            pic.with_animation(tag, Animation::new(slide + Duration::from_secs(2)).with_max_fps(SLIDE_FPS), move |el, t| {
                 el.left(px(-w * 0.03 * t)).top(px(-h * 0.03 * t)).w(px(w * (1. + 0.06 * t))).h(px(h * (1. + 0.06 * t)))
             })
             .into_any_element()
@@ -155,22 +177,22 @@ impl CollectionView {
                 motion::fade_in(SharedString::from(format!("idle-fade-{k}")), div().absolute().inset_0().child(drift(i, tag)), 1600)
             }))
             .child(div().absolute().inset_0().bg(linear_gradient(
-                0.,
+                if top { 180. } else { 0. },
                 linear_color_stop(theme::black_a(0.8), 0.),
                 linear_color_stop(theme::black_a(0.), 0.5),
             )))
     }
 
-    /// The clock (as the theme sets it) and the game shown, bottom left.
+    /// The clock (as the theme sets it) and the game on screen, in the
+    /// corner of its turn ([`clock_corner`]).
     fn idle_clock(&self) -> Div {
-        let title = self.console.controls.idle.as_ref().map(|i| i.title.clone()).unwrap_or_default();
-        div()
-            .absolute()
-            .left(u(64.))
-            .bottom(u(56.))
-            .flex()
-            .flex_col()
-            .gap(u(4.))
+        let idle = self.console.controls.idle.as_ref();
+        let title = idle.and_then(|i| i.cur.as_ref()).map_or(SharedString::default(), |(k, _)| self.game_title(k));
+        let (top, right) = clock_corner(idle.map_or(0, |i| i.shown));
+        let block = div().absolute().flex().flex_col().gap(u(4.)).when(right, |d| d.items_end());
+        let block = if top { block.top(u(56.)) } else { block.bottom(u(56.)) };
+        let block = if right { block.right(u(64.)) } else { block.left(u(64.)) };
+        block
             .child(
                 div()
                     .font_family(kit::heading_font())
