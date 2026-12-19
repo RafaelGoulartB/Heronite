@@ -5,6 +5,7 @@ use heronite_i18n::{tr, trn};
 
 use super::preview::{self, Art};
 use super::{card_rows, column_width, form, SettingsPage, Shown, View};
+use crate::console::list::Row;
 use crate::console::theme_rows::{self, Arg, Card, Command, StoreOp, PACKAGE};
 use crate::icons::Icon;
 use crate::theme;
@@ -981,37 +982,52 @@ fn quick_changes(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
         t.game_page == GamePage::Showcase || t.tabs.iter().any(|t| t.layout == Layout::Spotlight)
     });
     if spotlight {
+        col = quick_section(d, col, &all, tr!("Game page sections"), &QUICK_SPOTLIGHT, window, cx);
+    }
+    col
+}
+
+/// `heading`, then the rows of `ids`, their labels without the layout's
+/// prefix (the heading names it).
+fn quick_section(
+    d: &mut SettingsPage,
+    mut col: Div,
+    all: &[Row],
+    heading: &str,
+    ids: &[&str],
+    window: &mut Window,
+    cx: &mut Context<SettingsPage>,
+) -> Div {
+    col = col.child(
+        div()
+            .pt(px(10.))
+            .pb(px(2.))
+            .text_size(px(13.))
+            .text_color(theme::text_primary())
+            .font_weight(theme::W_500)
+            .child(heading.to_string()),
+    );
+    for id in ids {
+        let Some(r) = all.iter().find(|r| r.id.as_ref() == *id) else { continue };
+        let Some(control) = form::control_in(d, r, 22, window, cx) else { continue };
+        let reset = form::reset_button(d, id, cx);
         col = col.child(
             div()
-                .pt(px(10.))
-                .pb(px(2.))
-                .text_size(px(13.))
-                .text_color(theme::text_primary())
-                .font_weight(theme::W_500)
-                .child(tr!("Game page sections")),
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .min_h(px(34.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(13.))
+                        .text_color(theme::text_muted())
+                        .truncate()
+                        .child(without_layout_prefix(&r.label)),
+                )
+                .child(div().flex_none().flex().items_center().gap(px(6.)).child(control).children(reset)),
         );
-        for id in QUICK_SPOTLIGHT {
-            let Some(r) = all.iter().find(|r| r.id.as_ref() == id) else { continue };
-            let Some(control) = form::control_in(d, r, 22, window, cx) else { continue };
-            let reset = form::reset_button(d, id, cx);
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .min_h(px(34.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(13.))
-                            .text_color(theme::text_muted())
-                            .truncate()
-                            .child(without_layout_prefix(&r.label)),
-                    )
-                    .child(div().flex_none().flex().items_center().gap(px(6.)).child(control).children(reset)),
-            );
-        }
     }
     col
 }
