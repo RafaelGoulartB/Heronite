@@ -60,9 +60,12 @@ pub fn resolve_location(raw: &str, roots: &GameRoots) -> Option<(String, String)
     if raw.is_empty() {
         return None;
     }
-    let windows = raw.contains('%')
-        || raw.starts_with("\\\\")
-        || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':');
+    // A drive-letter path is a host path on Windows and a path inside the
+    // Wine prefix on Linux/macOS; `is_absolute` tells the two apart.
+    let windows = !Path::new(raw).is_absolute()
+        && (raw.contains('%')
+            || raw.starts_with("\\\\")
+            || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':'));
     let host = if windows {
         let prefix = roots.prefix.as_deref().map(Path::new)?;
         let user = roots::wine_user(prefix, None);
