@@ -17,6 +17,37 @@ use super::roots::{self, GameRoots};
 use super::yaml;
 use super::SavesEnv;
 
+/// What proved a save file/location belongs to the game; earlier variants
+/// win when the same root+rel is found twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SaveSource {
+    /// The game's configured `gamePaths` (user instruction).
+    UserConfig,
+    /// A store/game-settings exact location (Epic, GOG, Steam remotecache).
+    StoreExact,
+    /// An engine fingerprint (Unity `app.info`, Godot project, ...).
+    EngineFeature,
+    /// A location learned from session snapshot diffs.
+    Learned,
+    /// A Wine `Shell Folders` redirected folder.
+    WineShell,
+    /// Conservative title/heuristic scan.
+    Heuristic,
+}
+
+impl SaveSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UserConfig => "user-config",
+            Self::StoreExact => "store-exact",
+            Self::EngineFeature => "engine-feature",
+            Self::Learned => "learned",
+            Self::WineShell => "wine-shell",
+            Self::Heuristic => "heuristic",
+        }
+    }
+}
+
 /// One save file found for a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScannedFile {
@@ -25,9 +56,11 @@ pub struct ScannedFile {
     /// Path inside the root (forward slashes); the full path for `absolute`.
     pub rel: String,
     pub path: PathBuf,
+    /// What proved this file is a save.
+    pub source: SaveSource,
 }
 
-const PREFIX_USER_DIRS: &[&str] = &["AppData/Roaming", "AppData/LocalLow", "AppData/Local", "Documents", "Saved Games"];
+pub(crate) const PREFIX_USER_DIRS: &[&str] = &["AppData/Roaming", "AppData/LocalLow", "AppData/Local", "Documents", "Saved Games"];
 const NOISE_DIRS: &[&str] = &[
     "temp",
     "tmp",
@@ -48,15 +81,36 @@ const NOISE_DIRS: &[&str] = &[
     "shared_proto_db",
     // Chromium's spellcheck dictionary (hundreds of KB per language).
     "dictionaries",
+    // Electron/Chromium caches and crash databases that hold no saves.
+    "webcache",
+    "service worker",
+    "blob_storage",
+    "crash reports",
+    "crashreports",
+    "node_modules",
+    "component_crx_cache",
+    "extensions_crx_cache",
 ];
-const SAVE_DIR_NAMES: &[&str] =
+pub(crate) const SAVE_DIR_NAMES: &[&str] =
     &["save", "saves", "savedata", "save_data", "saved", "savegames", "save_games", "userdata", "win64_save", "profile", "profiles"];
 
-type Found = BTreeMap<(String, String), PathBuf>;
+/// Found files keyed by `(root, rel)`, each with the evidence that found it.
+pub(crate) type Found = BTreeMap<(String, String), (PathBuf, SaveSource)>;
+
+/// Inserts a found file; a stronger evidence source replaces a weaker one
+/// for the same root+rel.
+pub(crate) fn insert_found(out: &mut Found, root: &str, rel: &str, path: PathBuf, source: SaveSource) {
+    match out.get(&(root.to_string(), rel.to_string())) {
+        Some((_, existing)) if *existing <= source => {}
+        _ => {
+            out.insert((root.to_string(), rel.to_string()), (path, source));
+        }
+    }
+}
 
 /// Folders that never hold saves: caches, Chromium internals, and a
 /// player's own backup copy (`<save>.bak-<stamp>`) next to the saves.
-fn is_noise(name: &str) -> bool {
+pub(crate) fn is_noise(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     NOISE_DIRS.contains(&lower.as_str()) || is_backup_copy(&lower)
 }
@@ -69,7 +123,7 @@ fn is_backup_copy(name: &str) -> bool {
 /// The lowercased alphanumeric words of `s`, with a Roman numeral word turned
 /// into its decimal value: `Final Fantasy VII` and `Final Fantasy 7` give the
 /// same token.
-fn normalize_token(s: &str) -> String {
+pub(crate) fn normalize_token(s: &str) -> String {
     s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).fold(String::new(), |mut out, word| {
         out.push_str(&roman_to_decimal(word).map_or_else(|| word.to_lowercase(), |n| n.to_string()));
         out
@@ -132,7 +186,7 @@ fn to_roman(mut value: u32) -> String {
     out
 }
 
-fn game_tokens(game: &SavesGame) -> Vec<String> {
+pub(crate) fn game_tokens(game: &SavesGame) -> Vec<String> {
     let mut out = Vec::new();
     for raw in [game.title.as_str(), game.app_name.as_str()] {
         let t = normalize_token(raw);
@@ -149,28 +203,6 @@ fn name_matches(name: &str, tokens: &[String]) -> bool {
         return false;
     }
     tokens.iter().any(|t| n == *t || n.contains(t.as_str()) || (n.len() >= 4 && t.contains(n.as_str())))
-}
-
-/// The `productName` / `name` of an Electron install's
-/// `resources/app/package.json`: the folder names Electron uses under
-/// `AppData/Roaming` for its userData.
-fn electron_app_names(install: &Path) -> Vec<String> {
-    let package = install.join("resources").join("app").join("package.json");
-    let Ok(text) = fs::read_to_string(package) else { return Vec::new() };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new() };
-    let mut names = Vec::new();
-    for key in ["productName", "name"] {
-        let Some(name) = json.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|n| !n.is_empty()) else {
-            continue;
-        };
-        if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
-            continue;
-        }
-        if !names.iter().any(|n| n == name) {
-            names.push(name.to_owned());
-        }
-    }
-    names
 }
 
 /// Names stored in Electron's `Local Storage` LevelDB. A game that also
@@ -237,7 +269,7 @@ fn push_ascii_name(bytes: &[u8], out: &mut Vec<String>) {
 /// an Electron game that mirrors a file save into `localStorage` uses one
 /// name for both (`villagedb_383510262.qt` and the `villagedb_383510262`
 /// key), so the key proves the file is a save rather than game data.
-fn scan_install_keys(root: &str, base: &Path, rel: &str, depth: usize, keys: &BTreeSet<String>, out: &mut Found) {
+fn scan_install_keys(root: &str, base: &Path, rel: &str, depth: usize, keys: &BTreeSet<String>, out: &mut Found, source: SaveSource) {
     if depth > 4 {
         return;
     }
@@ -253,7 +285,7 @@ fn scan_install_keys(root: &str, base: &Path, rel: &str, depth: usize, keys: &BT
         let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         if ft.is_dir() {
             if !is_noise(&name) {
-                scan_install_keys(root, &e.path(), &child_rel, depth + 1, keys, out);
+                scan_install_keys(root, &e.path(), &child_rel, depth + 1, keys, out, source);
             }
         } else if ft.is_file() {
             let Some(stem) = Path::new(&name).file_stem().and_then(|s| s.to_str()) else { continue };
@@ -265,13 +297,13 @@ fn scan_install_keys(root: &str, base: &Path, rel: &str, depth: usize, keys: &BT
             let named = keys.contains(&stem)
                 || keys.iter().any(|key| key.strip_prefix(&stem).is_some_and(|rest| rest.starts_with('_') || rest.starts_with('-')));
             if named {
-                out.insert((root.to_string(), child_rel), e.path());
+                insert_found(out, root, &child_rel, e.path(), source);
             }
         }
     }
 }
 
-fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found) {
+pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, source: SaveSource) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
@@ -289,18 +321,26 @@ fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found) {
             if is_noise(&name) {
                 continue;
             }
-            walk_dir(root, &e.path(), &child_rel, out);
+            walk_dir(root, &e.path(), &child_rel, out, source);
         } else if ft.is_file() {
             let lower = name.to_ascii_lowercase();
             if matches!(lower.as_str(), "desktop.ini" | "thumbs.db" | ".ds_store") {
                 continue;
             }
-            out.insert((root.to_string(), child_rel), e.path());
+            insert_found(out, root, &child_rel, e.path(), source);
         }
     }
 }
 
-fn walk_matching(root: &str, dir: &Path, rel_prefix: &str, tokens: &[String], depth: usize, out: &mut Found) {
+pub(crate) fn walk_matching(
+    root: &str,
+    dir: &Path,
+    rel_prefix: &str,
+    tokens: &[String],
+    depth: usize,
+    out: &mut Found,
+    source: SaveSource,
+) {
     if depth > 5 {
         return;
     }
@@ -322,17 +362,17 @@ fn walk_matching(root: &str, dir: &Path, rel_prefix: &str, tokens: &[String], de
                 continue;
             }
             if name_matches(&name, tokens) {
-                walk_dir(root, &e.path(), &child_rel, out);
+                walk_dir(root, &e.path(), &child_rel, out, source);
             } else {
-                walk_matching(root, &e.path(), &child_rel, tokens, depth + 1, out);
+                walk_matching(root, &e.path(), &child_rel, tokens, depth + 1, out, source);
             }
         } else if ft.is_file() && name_matches(&name, tokens) {
-            out.insert((root.to_string(), child_rel), e.path());
+            insert_found(out, root, &child_rel, e.path(), source);
         }
     }
 }
 
-fn scan_install(root: &str, base: &Path, rel: &str, depth: usize, out: &mut Found) {
+fn scan_install(root: &str, base: &Path, rel: &str, depth: usize, out: &mut Found, source: SaveSource) {
     if depth > 4 {
         return;
     }
@@ -351,14 +391,14 @@ fn scan_install(root: &str, base: &Path, rel: &str, depth: usize, out: &mut Foun
         let lower = name.to_ascii_lowercase();
         let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         if SAVE_DIR_NAMES.contains(&lower.as_str()) {
-            walk_dir(root, &e.path(), &child_rel, out);
+            walk_dir(root, &e.path(), &child_rel, out, source);
         } else if !is_noise(&name) {
-            scan_install(root, &e.path(), &child_rel, depth + 1, out);
+            scan_install(root, &e.path(), &child_rel, depth + 1, out, source);
         }
     }
 }
 
-fn normalize_rel(raw: &str) -> Option<String> {
+pub(crate) fn normalize_rel(raw: &str) -> Option<String> {
     let s = raw.replace('\\', "/");
     let mut parts = Vec::new();
     for part in s.split('/') {
@@ -373,7 +413,7 @@ fn normalize_rel(raw: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn scan_configured(entry: &SavesPath, roots: &GameRoots, out: &mut Found) {
+fn scan_configured(entry: &SavesPath, roots: &GameRoots, out: &mut Found, source: SaveSource) {
     let root = entry.root.trim().to_ascii_lowercase();
     if root == "absolute" {
         let raw = entry.path.trim();
@@ -384,13 +424,13 @@ fn scan_configured(entry: &SavesPath, roots: &GameRoots, out: &mut Found) {
         let full = PathBuf::from(expanded);
         let abs_rel = |p: &Path| p.to_string_lossy().replace('\\', "/");
         if full.is_file() {
-            out.insert(("absolute".into(), abs_rel(&full)), full);
+            insert_found(out, "absolute", &abs_rel(&full), full, source);
         } else if full.is_dir() {
-            let mut inner = BTreeMap::new();
-            walk_dir("absolute", &full, "", &mut inner);
+            let mut inner = Found::new();
+            walk_dir("absolute", &full, "", &mut inner, source);
             let base = abs_rel(&full).trim_end_matches('/').to_string();
-            for ((_, rel), path) in inner {
-                out.insert(("absolute".into(), format!("{base}/{rel}")), path);
+            for ((_, rel), (path, src)) in inner {
+                insert_found(out, "absolute", &format!("{base}/{rel}"), path, src);
             }
         }
         return;
@@ -399,33 +439,59 @@ fn scan_configured(entry: &SavesPath, roots: &GameRoots, out: &mut Found) {
     let Some(sub) = normalize_rel(&entry.path) else { return };
     let base_path = Path::new(base);
     if sub.is_empty() {
-        walk_dir(&root, base_path, "", out);
+        walk_dir(&root, base_path, "", out, source);
         return;
     }
     let full = base_path.join(&sub);
     if full.is_file() {
-        out.insert((root, sub), full);
+        insert_found(out, &root, &sub, full, source);
     } else if full.is_dir() {
-        walk_dir(&root, &full, &sub, out);
+        walk_dir(&root, &full, &sub, out, source);
     }
 }
 
 fn finish(map: Found) -> Vec<ScannedFile> {
-    map.into_iter().map(|((root, rel), path)| ScannedFile { root, rel, path }).collect()
+    map.into_iter().map(|((root, rel), (path, source))| ScannedFile { root, rel, path, source }).collect()
 }
 
 /// The save files of `game`: its configured locations when it has any,
-/// otherwise the default rules.
-pub fn scan_game(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &SavesSettings) -> Vec<ScannedFile> {
-    let mut out = BTreeMap::new();
+/// otherwise exact store/engine sources, learned locations, then the
+/// conservative default rules.
+pub fn scan_game(env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &SavesSettings) -> Vec<ScannedFile> {
+    let mut out = Found::new();
     if let Some(configured) = cfg.game_paths_for(&game.runner, &game.app_name) {
         for entry in &configured.paths {
-            scan_configured(entry, roots, &mut out);
+            scan_configured(entry, roots, &mut out, SaveSource::UserConfig);
         }
         return finish(out);
     }
-    let tokens = game_tokens(game);
-    let electron_names = roots.install.as_deref().map(|install| electron_app_names(Path::new(install))).unwrap_or_default();
+
+    let features = super::features::detect(game, roots);
+    super::precise::scan_precise(env, game, roots, &mut out);
+    super::features::scan_feature_dirs(&features, roots, &mut out);
+
+    // Learned locations are adopted once two sessions changed files there or
+    // an engine fingerprint verified them.
+    for learned in cfg.learned_for(&game.runner, &game.app_name) {
+        if !SavesSettings::learned_active(learned) {
+            continue;
+        }
+        let verified = learned.verified || features.verifies_location(&learned.root, &learned.path);
+        let mut tmp = Found::new();
+        super::precise::scan_location(&mut tmp, roots, &learned.root, &learned.path, SaveSource::Learned);
+        let source = if verified { SaveSource::EngineFeature } else { SaveSource::Learned };
+        for ((root, rel), (path, _)) in tmp {
+            insert_found(&mut out, &root, &rel, path, source);
+        }
+    }
+
+    let mut tokens = game_tokens(game);
+    for token in super::features::extra_tokens(&features) {
+        if !tokens.contains(&token) {
+            tokens.push(token);
+        }
+    }
+    let electron_names = features.electron_names.clone();
     if let Some(prefix) = roots.prefix.as_deref() {
         let pbase = Path::new(prefix);
         if let Some(user) = roots::wine_user(pbase, None) {
@@ -438,9 +504,9 @@ pub fn scan_game(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Sav
                     continue;
                 }
                 if roots.dedicated_prefix {
-                    walk_dir("prefix", &dir, &rel, &mut out);
+                    walk_dir("prefix", &dir, &rel, &mut out, SaveSource::Heuristic);
                 } else if !tokens.is_empty() {
-                    walk_matching("prefix", &dir, &rel, &tokens, 0, &mut out);
+                    walk_matching("prefix", &dir, &rel, &tokens, 0, &mut out, SaveSource::Heuristic);
                 }
             }
             // Electron names its userData folder after package.json, not after
@@ -455,19 +521,19 @@ pub fn scan_game(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Sav
                         continue;
                     }
                     let rel = format!("{user_rel}/AppData/Roaming/{name}");
-                    walk_dir("prefix", &dir, &rel, &mut out);
+                    walk_dir("prefix", &dir, &rel, &mut out, SaveSource::EngineFeature);
                     keys.extend(electron_save_keys(&dir));
                 }
                 if !keys.is_empty() {
                     if let Some(install) = roots.install.as_deref() {
-                        scan_install_keys("install", Path::new(install), "", 0, &keys, &mut out);
+                        scan_install_keys("install", Path::new(install), "", 0, &keys, &mut out, SaveSource::EngineFeature);
                     }
                 }
             }
         }
     }
     if let Some(install) = roots.install.as_deref() {
-        scan_install("install", Path::new(install), "", 0, &mut out);
+        scan_install("install", Path::new(install), "", 0, &mut out, SaveSource::Heuristic);
     }
     if let (Some(userdata), Some(id)) = (roots.userdata.as_deref(), game.steam_app_id.as_deref()) {
         if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
@@ -481,7 +547,14 @@ pub fn scan_game(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Sav
                     let game_dir = account.path().join(id);
                     if game_dir.is_dir() {
                         let rel = format!("{}/{}", account.file_name().to_string_lossy(), id);
-                        walk_dir("userdata", &game_dir, &rel, &mut out);
+                        let mut tmp = Found::new();
+                        walk_dir("userdata", &game_dir, &rel, &mut tmp, SaveSource::Heuristic);
+                        for ((root, full_rel), (path, src)) in tmp {
+                            let inner = full_rel.splitn(3, '/').nth(2).unwrap_or("");
+                            if !super::precise::steam_userdata_noise(inner) {
+                                insert_found(&mut out, &root, &full_rel, path, src);
+                            }
+                        }
                     }
                 }
             }
@@ -531,7 +604,7 @@ mod tests {
         fs::write(dir.path().join("storage.js"), b"code").unwrap();
         let keys: BTreeSet<String> = ["villagedb_383510262".to_string(), "storage".to_string()].into_iter().collect();
         let mut out = BTreeMap::new();
-        scan_install_keys("install", dir.path(), "", 0, &keys, &mut out);
+        scan_install_keys("install", dir.path(), "", 0, &keys, &mut out, SaveSource::Heuristic);
         let rels: Vec<&str> = out.keys().map(|(_, rel)| rel.as_str()).collect();
         assert_eq!(rels, vec!["data/villagedb_383510262.qt"]);
     }

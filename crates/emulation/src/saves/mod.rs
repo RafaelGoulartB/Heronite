@@ -4,14 +4,20 @@
 //! backups of the old Ludusavi and helper-script formats read-only.
 
 pub mod backup;
+pub mod features;
 pub mod legacy;
 pub mod list;
+pub mod ludusavi;
 pub mod manage;
 pub mod manifest;
 pub mod periodic;
+pub mod precise;
 pub mod restore;
 pub mod roots;
 pub mod scan;
+pub mod snapshot;
+pub mod watch;
+pub mod wine;
 pub mod yaml;
 
 use heronite_data::DataPaths;
@@ -42,4 +48,6 @@ pub use restore::{
     apply_restore, plan_restore, steam_game_running, target_for_game, wine_user, PlannedFile, RestoreOutcome, RestorePlan, RestoreStatus,
     RestoreTarget,
 };
-pub use scan::scan_game;
+pub use scan::{scan_game, SaveSource, ScannedFile};
+pub use snapshot::{capture as capture_snapshot, finish_session, Snapshot};
+pub use watch::SessionWatcher;

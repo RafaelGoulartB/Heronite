@@ -164,6 +164,29 @@ pub struct SavesGamePaths {
     pub extra: Extra,
 }
 
+/// A save location learned from the files a game changed while it ran.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnedSavePath {
+    /// `prefix`, `install`, `userdata`, `home` or `absolute`.
+    #[serde(default)]
+    pub root: String,
+    /// Subpath inside the root (a folder or a file), or the full path for `absolute`.
+    #[serde(default)]
+    pub path: String,
+    /// Sessions whose snapshot diff changed files under this location.
+    #[serde(default)]
+    pub sessions: u32,
+    /// ISO time of the last session that changed files here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen: Option<String>,
+    /// An engine feature (Unity, Unreal, ...) proved this location.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub verified: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
 /// The in-app save backup engine's settings (`local_library/settings.json`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -186,9 +209,16 @@ pub struct SavesSettings {
     /// Extra folders searched read-only for backups (old formats included).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub restore_paths: Vec<String>,
+    /// Watch the game's folders in real time while it runs to learn save
+    /// locations (inotify); off = only the before/after snapshot is compared.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub realtime_learning: bool,
     /// Per-game save locations (`runner:appName` -> paths).
     #[serde(skip_serializing_if = "IndexMap::is_empty")]
     pub game_paths: IndexMap<String, SavesGamePaths>,
+    /// Per-game save locations learned from snapshot diffs (`runner:appName` -> paths).
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub learned: IndexMap<String, Vec<LearnedSavePath>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_backup_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -211,7 +241,9 @@ impl Default for SavesSettings {
             notify_only_on_failure: false,
             interval_minutes: None,
             restore_paths: Vec::new(),
+            realtime_learning: true,
             game_paths: IndexMap::new(),
+            learned: IndexMap::new(),
             last_backup_at: None,
             last_backup_game: None,
             last_backup_path: None,
@@ -272,6 +304,17 @@ impl SavesSettings {
     pub fn game_paths_for(&self, runner: &str, app_name: &str) -> Option<&SavesGamePaths> {
         self.game_paths.get(&super::game_key(runner, app_name))
     }
+
+    /// The save locations learned for a game.
+    pub fn learned_for(&self, runner: &str, app_name: &str) -> &[LearnedSavePath] {
+        self.learned.get(&super::game_key(runner, app_name)).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// A learned location is used automatically after two sessions or when an
+    /// engine feature proved it.
+    pub fn learned_active(entry: &LearnedSavePath) -> bool {
+        entry.sessions >= 2 || entry.verified
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -305,6 +348,10 @@ pub struct ScreenshotsSettings {
     pub capture_accelerator: String,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 fn default_true() -> bool {

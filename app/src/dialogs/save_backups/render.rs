@@ -321,6 +321,58 @@ impl SaveBackupsView {
         });
         let auto_card = card_box().py(px(6.)).child(row(tr!("Automatic backup"), Some(self.auto_backup_summary()), auto_control));
 
+        let home = crate::env::home().unwrap_or_default();
+        let manifest_available = !self.orphan && heronite_emulation::saves::ludusavi::manifest_available(&home);
+        let mut learned_card = card_box().py(px(8.)).gap(px(6.));
+        if self.learned.is_empty() {
+            learned_card = learned_card.child(meta_text(tr!(
+                "No learned save locations yet. A game's save folders are learned when files change there while it runs."
+            )));
+        } else {
+            for (i, entry) in self.learned.iter().enumerate() {
+                let root = entry.root.clone();
+                let path = entry.path.clone();
+                let active = entry.sessions >= 2 || entry.verified;
+                let facts = if entry.verified {
+                    tr!("verified").to_string()
+                } else {
+                    trn!(entry.sessions, "{n} session", "{n} sessions", n = entry.sessions).to_string()
+                };
+                learned_card = learned_card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.))
+                                .text_color(if active { theme::text_primary() } else { theme::text_muted() })
+                                .truncate()
+                                .child(format!("{}: {}", entry.root, entry.path)),
+                        )
+                        .child(div().flex_none().text_size(px(11.)).text_color(theme::text_dim()).child(facts))
+                        .child(action_button(
+                            format!("sb-forget-{i}"),
+                            ButtonKind::Ghost,
+                            tr!("Forget"),
+                            !busy,
+                            cx.listener(move |v, _, _, cx| v.forget_learned(root.clone(), path.clone(), cx)),
+                        )),
+                );
+            }
+        }
+        if manifest_available {
+            learned_card = learned_card.child(action_button(
+                "sb-import-ludusavi",
+                ButtonKind::Glass,
+                tr!("Import from Ludusavi"),
+                !busy,
+                cx.listener(|v, _, _, cx| v.import_ludusavi(cx)),
+            ));
+        }
+
         div()
             .flex()
             .flex_col()
@@ -329,6 +381,7 @@ impl SaveBackupsView {
             .child(caption(tr!("Backups")))
             .child(list)
             .child(actions)
+            .when(!self.orphan, |d| d.child(div().mt(px(12.)).child(caption(tr!("Learned save locations")))).child(learned_card))
             .children(undo)
             .into_any_element()
     }

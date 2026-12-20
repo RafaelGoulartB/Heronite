@@ -2,7 +2,7 @@
 //! overrides, save folders and the "last backup" status fields.
 
 use anyhow::Result;
-use heronite_data::models::{CollectionSettingsFile, SavesGamePaths, SavesMode, SavesPath, SavesSettings};
+use heronite_data::models::{CollectionSettingsFile, LearnedSavePath, SavesGamePaths, SavesMode, SavesPath, SavesSettings};
 use heronite_data::{json_store, settings, DataPaths};
 
 /// `Partial<SavesSettings>` of the settings dialog.
@@ -21,6 +21,9 @@ pub struct SavesSettingsPatch {
     pub restore_paths: Option<Vec<String>>,
     #[serde(default)]
     pub notify_only_on_failure: Option<bool>,
+    /// Watch the game's folders in real time while it runs.
+    #[serde(default)]
+    pub realtime_learning: Option<bool>,
 }
 
 fn current_saves(paths: &DataPaths) -> Result<SavesSettings> {
@@ -50,6 +53,9 @@ pub fn set_saves_settings(paths: &DataPaths, patch: &SavesSettingsPatch) -> Resu
     }
     if let Some(v) = patch.notify_only_on_failure {
         next.notify_only_on_failure = v;
+    }
+    if let Some(v) = patch.realtime_learning {
+        next.realtime_learning = v;
     }
     json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
         f.saves = Some(next);
@@ -112,6 +118,123 @@ pub fn set_saves_game_paths(paths: &DataPaths, runner: &str, app_name: &str, lis
         f.saves = Some(next);
         Ok(())
     })
+}
+
+/// One location observed by the session snapshot diff.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LearnedObservation {
+    pub root: String,
+    pub path: String,
+    pub verified: bool,
+    /// ISO time of the session; `None` = now.
+    pub at: Option<String>,
+}
+
+fn valid_learned_root(root: &str) -> Option<String> {
+    let root = root.trim().to_ascii_lowercase();
+    matches!(root.as_str(), "prefix" | "install" | "userdata" | "home" | "absolute").then_some(root)
+}
+
+/// Records the locations changed during a session. A location seen again
+/// increments its session count and keeps its last-seen time; a verified
+/// location keeps `verified` set.
+pub fn record_learned_saves(paths: &DataPaths, runner: &str, app_name: &str, observed: &[LearnedObservation]) -> Result<()> {
+    if observed.is_empty() {
+        return Ok(());
+    }
+    let mut next = current_saves(paths)?;
+    let key = heronite_data::models::game_key(runner, app_name);
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let list = next.learned.entry(key).or_default();
+    for obs in observed {
+        let Some(root) = valid_learned_root(&obs.root) else { continue };
+        let path = obs.path.trim().to_owned();
+        if path.is_empty() {
+            continue;
+        }
+        let at = obs.at.clone().unwrap_or_else(|| now.clone());
+        if let Some(entry) = list.iter_mut().find(|e| e.root == root && e.path == path) {
+            entry.sessions = entry.sessions.saturating_add(1).min(u32::MAX - 1);
+            if entry.last_seen.as_deref().is_none_or(|old| at.as_str() > old) {
+                entry.last_seen = Some(at);
+            }
+            entry.verified |= obs.verified;
+        } else {
+            let entry = LearnedSavePath { root, path, sessions: 1, last_seen: Some(at), verified: obs.verified, extra: Default::default() };
+            // Reuse normalization so the list never holds invalid roots or duplicates.
+            list.push(entry);
+        }
+    }
+    list.retain(|e| valid_learned_root(&e.root).is_some() && !e.path.trim().is_empty());
+    json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
+        f.saves = Some(next);
+        Ok(())
+    })
+}
+
+/// Adds locations imported from an external manifest (Ludusavi); they count
+/// as verified immediately and keep any existing session counts.
+pub fn import_learned_saves(paths: &DataPaths, runner: &str, app_name: &str, entries: &[LearnedObservation]) -> Result<usize> {
+    if entries.is_empty() {
+        return Ok(0);
+    }
+    let mut next = current_saves(paths)?;
+    let key = heronite_data::models::game_key(runner, app_name);
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let list = next.learned.entry(key).or_default();
+    let mut added = 0usize;
+    for obs in entries {
+        let Some(root) = valid_learned_root(&obs.root) else { continue };
+        let path = obs.path.trim().to_owned();
+        if path.is_empty() {
+            continue;
+        }
+        if let Some(entry) = list.iter_mut().find(|e| e.root == root && e.path == path) {
+            if !entry.verified {
+                entry.verified = true;
+                added += 1;
+            }
+        } else {
+            list.push(LearnedSavePath {
+                root,
+                path,
+                sessions: 0,
+                last_seen: Some(obs.at.clone().unwrap_or_else(|| now.clone())),
+                verified: true,
+                extra: Default::default(),
+            });
+            added += 1;
+        }
+    }
+    if added > 0 {
+        json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
+            f.saves = Some(next);
+            Ok(())
+        })?;
+    }
+    Ok(added)
+}
+
+/// Removes one learned location (user correction: "this is not a save").
+pub fn remove_learned_save(paths: &DataPaths, runner: &str, app_name: &str, root: &str, path: &str) -> Result<bool> {
+    let mut next = current_saves(paths)?;
+    let key = heronite_data::models::game_key(runner, app_name);
+    let mut removed = false;
+    if let Some(list) = next.learned.get_mut(&key) {
+        let before = list.len();
+        list.retain(|e| !(e.root == root && e.path == path));
+        removed = list.len() != before;
+        if list.is_empty() {
+            next.learned.shift_remove(&key);
+        }
+    }
+    if removed {
+        json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
+            f.saves = Some(next);
+            Ok(())
+        })?;
+    }
+    Ok(removed)
 }
 
 /// Outcome of a save backup to record.

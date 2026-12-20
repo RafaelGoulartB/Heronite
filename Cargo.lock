@@ -3764,6 +3764,7 @@ dependencies = [
  "heronite-platform",
  "indexmap",
  "log",
+ "notify",
  "regex",
  "serde",
  "serde-saphyr",

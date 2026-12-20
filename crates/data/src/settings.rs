@@ -4,8 +4,8 @@ use anyhow::Result;
 
 use crate::json_store;
 use crate::models::{
-    BackgroundSettings, BackupSettings, CollectionSettingsFile, LudusaviSettings, MetadataSettings, SavesGamePaths, SavesMode, SavesPath,
-    SavesSettings, ScreenshotsSettings, SourcePrefs, StoreConfigFile,
+    BackgroundSettings, BackupSettings, CollectionSettingsFile, LearnedSavePath, LudusaviSettings, MetadataSettings, SavesGamePaths,
+    SavesMode, SavesPath, SavesSettings, ScreenshotsSettings, SourcePrefs, StoreConfigFile,
 };
 use crate::num::{js_round, JsNum};
 use crate::paths::DataPaths;
@@ -291,7 +291,9 @@ pub fn normalize_saves(raw: Option<&SavesSettings>, legacy: Option<&LudusaviSett
                 notify_only_on_failure: l.notify_only_on_failure,
                 interval_minutes: as_saves_interval(l.interval_minutes),
                 restore_paths: clean_paths(&l.restore_paths),
+                realtime_learning: true,
                 game_paths: IndexMap::new(),
+                learned: IndexMap::new(),
                 last_backup_at: l.last_backup_at.clone(),
                 last_backup_game: l.last_backup_game.clone(),
                 last_backup_path: l.last_backup_path.clone(),
@@ -325,6 +327,42 @@ pub fn normalize_saves(raw: Option<&SavesSettings>, legacy: Option<&LudusaviSett
             game_paths.insert(key.clone(), SavesGamePaths { paths, extra: value.extra.clone() });
         }
     }
+    let mut learned: IndexMap<String, Vec<LearnedSavePath>> = IndexMap::new();
+    for (key, list) in &raw.learned {
+        if key.trim().is_empty() {
+            continue;
+        }
+        let mut kept: Vec<LearnedSavePath> = Vec::new();
+        for p in list {
+            let root = p.root.trim().to_ascii_lowercase();
+            if !matches!(root.as_str(), "prefix" | "install" | "userdata" | "home" | "absolute") {
+                continue;
+            }
+            let path = p.path.trim().to_owned();
+            if path.is_empty() {
+                continue;
+            }
+            if let Some(existing) = kept.iter_mut().find(|q| q.root == root && q.path == path) {
+                existing.sessions = existing.sessions.max(p.sessions);
+                existing.verified |= p.verified;
+                if p.last_seen.as_deref().is_some_and(|t| existing.last_seen.as_deref().is_none_or(|e| t > e)) {
+                    existing.last_seen = p.last_seen.clone();
+                }
+                continue;
+            }
+            kept.push(LearnedSavePath {
+                root,
+                path,
+                sessions: p.sessions,
+                last_seen: p.last_seen.clone(),
+                verified: p.verified,
+                extra: p.extra.clone(),
+            });
+        }
+        if !kept.is_empty() {
+            learned.insert(key.clone(), kept);
+        }
+    }
     SavesSettings {
         mode: SavesMode::parse(&raw.mode).as_str().to_owned(),
         backup_path: raw.backup_path.trim().to_owned(),
@@ -333,7 +371,9 @@ pub fn normalize_saves(raw: Option<&SavesSettings>, legacy: Option<&LudusaviSett
         notify_only_on_failure: raw.notify_only_on_failure,
         interval_minutes: as_saves_interval(raw.interval_minutes),
         restore_paths: clean_paths(&raw.restore_paths),
+        realtime_learning: raw.realtime_learning,
         game_paths,
+        learned,
         last_backup_at: raw.last_backup_at.clone(),
         last_backup_game: raw.last_backup_game.clone(),
         last_backup_path: raw.last_backup_path.clone(),

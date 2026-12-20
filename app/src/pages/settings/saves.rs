@@ -103,6 +103,17 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
         save(d, SavesSettingsPatch { notify_only_on_failure: Some(on), ..Default::default() }, cx);
     }));
 
+    let realtime = toggle_row(
+        "saves-realtime-learning",
+        tr!("Learn save locations while the game runs"),
+        Some(tr!("Watch the game's folders for changes (inotify) in addition to comparing them before and after play.")),
+        l.realtime_learning,
+    )
+    .on_click(cx.listener(|d, _, _, cx| {
+        let on = !d.settings.saves.realtime_learning;
+        save(d, SavesSettingsPatch { realtime_learning: Some(on), ..Default::default() }, cx);
+    }));
+
     let any_auto = l.any_auto_backup();
     let interval = card_box()
         .py(px(12.))
@@ -147,7 +158,7 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
             ))),
         )
         .child(card_box().py(px(12.)).gap(px(8.)).child(modes))
-        .child(div().mt(px(10.)).child(card([notify.into_any_element(), folder.into_any_element()])))
+        .child(div().mt(px(10.)).child(card([notify.into_any_element(), folder.into_any_element(), realtime.into_any_element()])))
         .child(div().mt(px(10.)).child(interval))
         .child(div().mt(px(12.)).mx(px(6.)).child(meta_text(last)))
         .children(l.last_error.clone().map(|e| {
@@ -181,6 +192,8 @@ pub(super) fn console_rows(d: &SettingsPage, _cx: &App) -> Vec<crate::console::l
         Row::choice("sv-mode", tr!("Back up saves"), vec![tr!("Automatic").into(), tr!("Manual").into(), tr!("Off").into()], mode_index),
         Row::toggle("sv-notify-failures", tr!("Only notify when a backup fails"), l.notify_only_on_failure)
             .desc(tr!("Hide notifications when an automatic save backup succeeds.")),
+        Row::toggle("sv-realtime-learning", tr!("Learn save locations while the game runs"), l.realtime_learning)
+            .desc(tr!("Watch the game's folders for changes (inotify) in addition to comparing them before and after play.")),
         Row::choice(
             "sv-interval",
             tr!("Also back up while playing"),
@@ -210,6 +223,9 @@ pub(super) fn console_apply(
     match &outcome {
         Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "sv-notify-failures" => {
             save(d, SavesSettingsPatch { notify_only_on_failure: Some(*on), ..Default::default() }, cx);
+        }
+        Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "sv-realtime-learning" => {
+            save(d, SavesSettingsPatch { realtime_learning: Some(*on), ..Default::default() }, cx);
         }
         Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "sv-mode" => {
             if let Some(m) = modes.get(*index) {

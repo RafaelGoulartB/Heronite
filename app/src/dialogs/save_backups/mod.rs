@@ -10,14 +10,14 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;
-use heronite_data::models::SavesMode;
+use heronite_data::models::{LearnedSavePath, SavesMode};
 use heronite_data::{settings, DataPaths};
 use heronite_emulation::saves::restore::undo;
 use heronite_emulation::saves::{
-    apply_restore, backup_for_game, delete_backup, list_backups, plan_restore, set_locked, set_name, steam_game_running, target_for_game,
-    BackupEntry, BackupReason, RestoreOutcome, RestoreTarget, SavesBackupResult, SavesEnv, SavesGame,
+    apply_restore, backup_for_game, delete_backup, list_backups, ludusavi, plan_restore, set_locked, set_name, steam_game_running,
+    target_for_game, BackupEntry, BackupReason, RestoreOutcome, RestoreTarget, SavesBackupResult, SavesEnv, SavesGame,
 };
-use heronite_emulation::settings_ext::set_saves_auto_backup_override;
+use heronite_emulation::settings_ext::{remove_learned_save, set_saves_auto_backup_override};
 use heronite_i18n::tr;
 use heronite_launch::SystemProbe;
 
@@ -126,6 +126,8 @@ pub struct SaveBackupsView {
     auto_backup: Option<bool>,
     /// Backups no library game owns: no automatic-backup choice.
     orphan: bool,
+    /// Save locations learned for this game (shown for user correction).
+    learned: Vec<LearnedSavePath>,
 }
 
 /// The per-game automatic backup choices: as in Settings, on, off.
@@ -189,6 +191,7 @@ impl SaveBackupsView {
         let saves = settings::load(&paths).map(|s| s.saves).unwrap_or_default();
         let auto_backup_global = saves.mode() == SavesMode::Auto;
         let auto_backup = saves.auto_backup_override(&game.runner, &game.app_name);
+        let learned = saves.learned_for(&game.runner, &game.app_name).to_vec();
         Self {
             paths,
             game: SavesGame {
@@ -212,6 +215,7 @@ impl SaveBackupsView {
             auto_backup_global,
             auto_backup,
             orphan: false,
+            learned,
         }
     }
 
@@ -236,6 +240,7 @@ impl SaveBackupsView {
             auto_backup_global: saves.mode() == SavesMode::Auto,
             auto_backup: None,
             orphan: true,
+            learned: Vec::new(),
         }
     }
 
@@ -652,6 +657,54 @@ impl SaveBackupsView {
                     }
                     Err(e) => v.notice = Some((e, true)),
                 }
+            },
+        );
+    }
+
+    fn refresh_learned(&mut self) {
+        self.learned =
+            settings::load(&self.paths).map(|s| s.saves.learned_for(&self.game.runner, &self.game.app_name).to_vec()).unwrap_or_default();
+    }
+
+    /// User correction: forget a location learned from a session diff.
+    pub(crate) fn forget_learned(&mut self, root: String, path: String, cx: &mut Context<Self>) {
+        match remove_learned_save(&self.paths, &self.game.runner, &self.game.app_name, &root, &path) {
+            Ok(_) => {
+                self.refresh_learned();
+                self.notice = Some((tr!("Forgot this save location.").into(), false));
+            }
+            Err(e) => {
+                self.notice = Some((tr!("Could not forget the save location: {error}", error = format!("{e:#}")), true));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Imports the game's save locations from Ludusavi's manifest
+    /// (`~/.config/ludusavi/manifest.yaml`) as verified learned locations.
+    pub(crate) fn import_ludusavi(&mut self, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        let game = self.game.clone();
+        self.working = true;
+        self.notice = None;
+        cx.notify();
+        self.background(
+            cx,
+            move |env| ludusavi::import_for_game(env, &game),
+            |v, n, cx| {
+                v.working = false;
+                v.notice = Some((
+                    if n > 0 {
+                        tr!("Imported {n} save location(s) from Ludusavi.", n = n)
+                    } else {
+                        tr!("No new save locations found in Ludusavi's manifest.").into()
+                    },
+                    false,
+                ));
+                v.refresh_learned();
+                v.reload(cx);
             },
         );
     }

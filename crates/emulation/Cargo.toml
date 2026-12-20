@@ -24,6 +24,7 @@ dirs.workspace = true
 sha2.workspace = true
 zip.workspace = true
 serde-saphyr.workspace = true
+notify = "8.2.2"
 
 [dev-dependencies]
 tempfile.workspace = true

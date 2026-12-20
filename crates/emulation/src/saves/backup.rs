@@ -2,7 +2,7 @@
 //! folder with a `manifest.json`, record the last backup.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -196,7 +196,10 @@ fn backup_inner(env: &SavesEnv, game: &SavesGame, reason: BackupReason) -> Resul
     let dir = manifest::unique_backup_dir(&game_dir, mode, &stamp);
     fs::create_dir_all(&dir)?;
 
-    let written = write_backup(&dir, game, &roots, &files, mode);
+    // A file with the same path, size and mtime as in the newest earlier
+    // backup is taken as unchanged: its sha256 is reused instead of hashing it.
+    let previous = newest_own_backup(&game_dir, &dir);
+    let written = write_backup(&dir, game, &roots, &files, mode, previous.as_ref());
     let manifest = match written {
         Ok(m) => m,
         Err(e) => {
@@ -224,7 +227,49 @@ fn backup_inner(env: &SavesEnv, game: &SavesGame, reason: BackupReason) -> Resul
     })
 }
 
-fn write_backup(dir: &Path, game: &SavesGame, roots: &GameRoots, files: &[scan::ScannedFile], mode: &str) -> Result<Manifest> {
+type Fingerprint = (u64, u64);
+
+fn newest_own_backup(game_dir: &Path, exclude: &Path) -> Option<(PathBuf, Manifest)> {
+    let entries = fs::read_dir(game_dir).ok()?;
+    let mut best: Option<(PathBuf, Manifest)> = None;
+    for entry in entries.filter_map(Result::ok) {
+        let dir = entry.path();
+        if dir == exclude || !dir.is_dir() {
+            continue;
+        }
+        let Some(m) = manifest::read_manifest(&dir) else { continue };
+        if !m.is_own() {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(_, b)| m.created > b.created) {
+            best = Some((dir, m));
+        }
+    }
+    best
+}
+
+fn previous_fingerprints(prev: &(PathBuf, Manifest)) -> std::collections::HashMap<(String, String), (&str, Fingerprint)> {
+    let mut map = std::collections::HashMap::new();
+    for f in &prev.1.files {
+        if f.sha256.is_empty() {
+            continue;
+        }
+        let Some(rel) = manifest::stored_rel(&f.root, &f.rel) else { continue };
+        if prev.0.join(rel).is_file() {
+            map.insert((f.root.clone(), f.rel.clone()), (f.sha256.as_str(), (f.size, f.mtime_ns)));
+        }
+    }
+    map
+}
+
+fn write_backup(
+    dir: &Path,
+    game: &SavesGame,
+    roots: &GameRoots,
+    files: &[scan::ScannedFile],
+    mode: &str,
+    previous: Option<&(PathBuf, Manifest)>,
+) -> Result<Manifest> {
     let mut manifest = Manifest {
         format: manifest::FORMAT,
         app: game.app_name.clone(),
@@ -237,13 +282,30 @@ fn write_backup(dir: &Path, game: &SavesGame, roots: &GameRoots, files: &[scan::
         comment: String::new(),
         locked: false,
     };
+    let fingerprints = previous.map(previous_fingerprints);
     for f in files {
         let Some(rel) = manifest::stored_rel(&f.root, &f.rel) else {
             log::warn!("skipping unsafe save path {}:{}", f.root, f.rel);
             continue;
         };
         let dst = dir.join(&rel);
-        match manifest::copy_file_hashing(&f.path, &dst) {
+        let reused: Option<(u64, String, u64)> = (|| {
+            let (prev_dir, _) = previous?;
+            let (sha, (size, mtime_ns)) = fingerprints.as_ref()?.get(&(f.root.clone(), f.rel.clone()))?;
+            let src_meta = fs::metadata(&f.path).ok()?;
+            let now = (src_meta.len(), manifest::mtime_ns(&src_meta));
+            if now != (*size, *mtime_ns) {
+                return None;
+            }
+            let prev_rel = manifest::stored_rel(&f.root, &f.rel)?;
+            manifest::copy_file_atomic(&prev_dir.join(prev_rel), &dst).ok()?;
+            Some((now.0, (*sha).to_owned(), now.1))
+        })();
+        let copied = match reused {
+            Some(v) => Ok(v),
+            None => manifest::copy_file_hashing(&f.path, &dst),
+        };
+        match copied {
             Ok((size, sha256, mtime_ns)) => {
                 manifest.files.push(ManifestFile { root: f.root.clone(), rel: f.rel.clone(), size, mtime_ns, sha256 })
             }
@@ -295,4 +357,76 @@ pub fn notification(result: &SavesBackupResult, title: &str) -> Option<(String, 
         None => tr!("Saved a backup for {name}", title),
     };
     Some(("Heronite".into(), body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn roots(home: &Path) -> GameRoots {
+        GameRoots {
+            prefix: None,
+            install: None,
+            userdata: None,
+            home: home.to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: false,
+            windows_game: false,
+        }
+    }
+
+    fn scanned(path: &Path) -> scan::ScannedFile {
+        scan::ScannedFile { root: "home".into(), rel: "save.sav".into(), path: path.to_path_buf(), source: scan::SaveSource::UserConfig }
+    }
+
+    #[test]
+    fn unchanged_file_reuses_previous_hash_and_change_rehashes() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("save.sav");
+        fs::write(&src, b"hello").unwrap();
+        let roots = roots(dir.path());
+        let game = SavesGame { app_name: "g".into(), title: "Game".into(), runner: "sideload".into(), steam_app_id: None };
+
+        let b1 = dir.path().join("b1");
+        fs::create_dir_all(&b1).unwrap();
+        let m1 = write_backup(&b1, &game, &roots, &[scanned(&src)], "manual", None).unwrap();
+
+        let b2 = dir.path().join("b2");
+        fs::create_dir_all(&b2).unwrap();
+        let prev1 = (b1.clone(), m1.clone());
+        let m2 = write_backup(&b2, &game, &roots, &[scanned(&src)], "manual", Some(&prev1)).unwrap();
+        assert_eq!(m1.files.len(), 1);
+        assert_eq!(m2.files.len(), 1);
+        assert_eq!(m1.files[0].sha256, m2.files[0].sha256);
+        assert!(b2.join("home/save.sav").is_file());
+
+        // Same path, different content: the mtime changes and it hashes anew.
+        std::thread::sleep(Duration::from_millis(10));
+        fs::write(&src, b"world").unwrap();
+        let b3 = dir.path().join("b3");
+        fs::create_dir_all(&b3).unwrap();
+        let prev2 = (b2.clone(), m2.clone());
+        let m3 = write_backup(&b3, &game, &roots, &[scanned(&src)], "manual", Some(&prev2)).unwrap();
+        assert_ne!(m1.files[0].sha256, m3.files[0].sha256);
+        assert_eq!(m3.files[0].sha256, manifest::sha256_bytes(b"world"));
+    }
+
+    #[test]
+    fn newest_own_backup_skips_legacy_and_the_new_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("legacy");
+        fs::create_dir_all(&legacy).unwrap();
+        let mut old = Manifest { format: manifest::FORMAT, created: "2025-01-01".into(), ..Default::default() };
+        old.writer = "old-script".into();
+        manifest::write_manifest(&legacy, &old).unwrap();
+        let own = dir.path().join("own");
+        fs::create_dir_all(&own).unwrap();
+        let mut m = Manifest { format: manifest::FORMAT, created: "2026-01-01".into(), ..Default::default() };
+        m.writer = manifest::WRITER.into();
+        manifest::write_manifest(&own, &m).unwrap();
+        let new = dir.path().join("new");
+        fs::create_dir_all(&new).unwrap();
+        let found = newest_own_backup(dir.path(), &new).unwrap();
+        assert_eq!(found.0, own);
+    }
 }

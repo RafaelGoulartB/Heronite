@@ -6,8 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use heronite_data::models::{LocalMetaFile, SavesMode};
+use heronite_data::models::{LocalMetaFile, SavesMode, SavesSettings};
 use heronite_data::{json_store, settings, AppPaths, DataPaths};
 use heronite_emulation::saves::{legacy, list_backups, manifest, roots, scan_game, SavesEnv, SavesGame};
 use heronite_launch::{Probe, SystemProbe};
@@ -74,6 +76,57 @@ fn push_orphan(by_key: &mut HashMap<String, OrphanSave>, title: &str, app: &str,
     }
 }
 
+/// How long a deep scan result of one game is reused (its settings and
+/// metadata fingerprint must match too).
+const SCAN_CACHE_TTL: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+struct ScanCacheEntry {
+    fingerprint: u64,
+    at: Instant,
+    saved: bool,
+}
+
+static SCAN_CACHE: OnceLock<Mutex<HashMap<String, ScanCacheEntry>>> = OnceLock::new();
+
+fn scan_fingerprint(paths: &DataPaths, cfg: &SavesSettings, g: &GameRef, sg: &SavesGame) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    g.key.hash(&mut h);
+    g.title.hash(&mut h);
+    g.runner.hash(&mut h);
+    g.app_name.hash(&mut h);
+    sg.steam_app_id.hash(&mut h);
+    if let Some(ps) = cfg.game_paths_for(&g.runner, &g.app_name) {
+        for p in &ps.paths {
+            p.root.hash(&mut h);
+            p.path.hash(&mut h);
+        }
+    }
+    for l in cfg.learned_for(&g.runner, &g.app_name) {
+        l.root.hash(&mut h);
+        l.path.hash(&mut h);
+        l.sessions.hash(&mut h);
+        l.verified.hash(&mut h);
+    }
+    for file in [
+        paths.collection_settings(),
+        paths.local_meta(),
+        paths.legendary_config_dir().join("installed.json"),
+        paths.game_config(&g.app_name),
+    ] {
+        if let Ok(meta) = fs::metadata(&file) {
+            meta.len().hash(&mut h);
+            if let Ok(t) = meta.modified() {
+                if let Ok(d) = t.duration_since(UNIX_EPOCH) {
+                    d.as_nanos().hash(&mut h);
+                }
+            }
+        }
+    }
+    h.finish()
+}
+
 /// Reads the backups of every game (fast) and, when `deep`, also scans save
 /// files on disk and the account's `Saves/<PC>/` folders. Blocking: run it
 /// in `background_spawn`.
@@ -100,8 +153,22 @@ pub fn build(paths: &DataPaths, games: &[GameRef], deep: bool) -> SaveIndex {
         };
         let mut saved = !list_backups(&env, &sg).is_empty();
         if !saved && deep {
-            let game_roots = roots::game_roots(&env, &sg);
-            saved = !scan_game(&env, &sg, &game_roots, &cfg).is_empty();
+            let fingerprint = scan_fingerprint(paths, &cfg, g, &sg);
+            let now = Instant::now();
+            let cached = SCAN_CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().ok().and_then(|map| {
+                map.get(&g.key).filter(|e| e.fingerprint == fingerprint && now.duration_since(e.at) < SCAN_CACHE_TTL).map(|e| e.saved)
+            });
+            saved = match cached {
+                Some(hit) => hit,
+                None => {
+                    let game_roots = roots::game_roots(&env, &sg);
+                    let found = !scan_game(&env, &sg, &game_roots, &cfg).is_empty();
+                    if let Ok(mut map) = SCAN_CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+                        map.insert(g.key.clone(), ScanCacheEntry { fingerprint, at: now, saved: found });
+                    }
+                    found
+                }
+            };
         }
         if saved {
             index.games.insert(g.key.clone());
