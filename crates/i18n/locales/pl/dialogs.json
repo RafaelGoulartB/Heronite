@@ -22,7 +22,6 @@
   "Automatic (from the file)": "Automatycznie (z pliku)",
   "Back to names": "Powrót do nazw",
   "Backgrounds found": "Znaleziono tła",
-  "Backing up saves with Ludusavi…": "Kopowanie zapisów za pomocą Ludusavi…",
   "Boot the game normally. In-game saves on memory cards are kept.": "Uruchom grę normalnie. Zapisy w grze na kartach pamięci zostaną zachowane.",
   "Can't add \"{title}\" to Steam user \"{folder}\". \"{file}\" is corrupted!\n{problems}": "Nie można dodać „{title}” użytkownikowi Steam „{folder}”. Plik „{file}” jest uszkodzony!\n{problems}",
   "Can't add \"{title}\" to Steam while Steam is running. Close Steam and try again (Steam overwrites shortcuts.vdf when it exits).": "Nie można dodać „{title}” do Steam, gdy Steam jest uruchomiony. Zamknij Steam i spróbuj ponownie (przy zamykaniu Steam nadpisuje plik shortcuts.vdf).",
@@ -174,8 +173,6 @@
   "Looking for logs...": "Szukanie logów...",
   "Looking for logs…": "Szukanie logów…",
   "Low resolution": "Niska rozdzielczość",
-  "Ludusavi is already backing up a save. Wait a moment and try again.": "Ludusavi już wykonuje kopię zapasową zapisu gry. Poczekaj chwilę i spróbuj ponownie.",
-  "Ludusavi save backup": "Kopia zapasowa zapisów Ludusavi",
   "Manage statuses": "Zarządzanie statusami",
   "Manual": "Ręcznie",
   "Matching names": "Pasujące nazwy",
@@ -293,8 +290,6 @@
   "Save state": "Zapis stanu",
   "Save this field empty": "Zapisz to pole jako puste",
   "Saved": "Zapisano",
-  "Saved a Ludusavi backup for {name} in {path}.": "Zapisano kopię Ludusavi dla {name} w {path}.",
-  "Saved a Ludusavi backup for {name}.": "Zapisano kopię Ludusavi dla {name}.",
   "Saved empty. Click to keep a value.": "Zapisane jako puste. Kliknij, aby zachować wartość.",
   "Score must be a number, or empty.": "Wynik musi być liczbą albo pusty.",
   "Screenshot": "Zrzut ekranu",
@@ -318,7 +313,6 @@
   "Set in Images": "Ustawiono w sekcji „Obrazy”",
   "Show all ({count})": "Pokaż wszystkie ({count})",
   "Show fewer": "Pokaż mniej",
-  "Show in folder": "Pokaż w folderze",
   "Shown instead of the name in console mode": "Wyświetlane zamiast nazwy w trybie konsoli",
   "Shown on the game card": "Wyświetlane na karcie gry",
   "Shown whole: the picture is square": "Wyświetlane w całości: obrazek jest kwadratowy",
@@ -587,5 +581,8 @@
   "Imported by an extension": "Zaimportowano przez rozszerzenie",
   "Install it later from its page": "Zainstaluj później ze strony gry",
   "No files yet": "Na razie bez plików",
-  "The game goes to your library as not installed: a way to keep the games you want to play. When you have it, Install on its page asks for its files.": "Gra trafi do biblioteki jako niezainstalowana, dzięki czemu zachowasz gry, w które chcesz zagrać. Gdy będziesz mieć grę, wybierz „Zainstaluj” na jej stronie, aby wskazać pliki."
+  "The game goes to your library as not installed: a way to keep the games you want to play. When you have it, Install on its page asks for its files.": "Gra trafi do biblioteki jako niezainstalowana, dzięki czemu zachowasz gry, w które chcesz zagrać. Gdy będziesz mieć grę, wybierz „Zainstaluj” na jej stronie, aby wskazać pliki.",
+  "A save backup is already running. Wait a moment and try again.": "Kopia zapasowa zapisów gry jest już wykonywana. Poczekaj chwilę i spróbuj ponownie.",
+  "Saved a backup for {name} in {path}.": "Zapisano kopię zapasową dla {name} w {path}.",
+  "Saved a backup for {name}.": "Zapisano kopię zapasową dla {name}."
 }

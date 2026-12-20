@@ -114,7 +114,7 @@ fn abs_or_none(value: Option<&str>, home: &str) -> Option<String> {
     }
     let expanded = yaml::expand_home(v, home);
     let p = Path::new(&expanded);
-    p.is_absolute().then(|| expanded)
+    p.is_absolute().then_some(expanded)
 }
 
 /// The install folder kept in the sideload library / overlay meta.

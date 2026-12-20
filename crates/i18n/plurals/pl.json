@@ -919,14 +919,6 @@
       "Już w kolekcji: {n}"
     ]
   },
-  "{n} backup": {
-    "{n} backups": [
-      "{n} kopia zapasowa",
-      "{n} kopie zapasowe",
-      "{n} kopii zapasowych",
-      "{n} kopii zapasowej"
-    ]
-  },
   "{n} backup, {size} on disk.": {
     "{n} backups, {size} on disk.": [
       "{n} kopia zapasowa, zajęte miejsce: {size}.",

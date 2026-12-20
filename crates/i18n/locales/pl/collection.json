@@ -54,7 +54,6 @@
   "Automatic backup": "Automatyczna kopia zapasowa",
   "A–Z": "A–Z",
   "Back to the search (from the first result)": "Powrót do wyszukiwania (od pierwszego wyniku)",
-  "Back up saves (Ludusavi)": "Kopia zapasowa zapisów (Ludusavi)",
   "Backlog": "Do zagrania",
   "Backup save": "Kopia zapasowa zapisów",
   "Best first": "Najlepsze najpierw",
@@ -613,5 +612,9 @@
   "{title} is listed by {store} and cannot be started from Heronite": "Gra „{title}” znajduje się na liście sklepu {store} i nie można jej uruchomić z poziomu Heronite",
   "{title} is listed by {store} and cannot be started from Heronite: {emulator} has no profile {profile}": "Nie można uruchomić gry „{title}” z listy sklepu {store} z poziomu Heronite: emulator {emulator} nie ma profilu {profile}",
   "{title} is listed by {store} and cannot be started from Heronite: there is no emulator {emulator}": "Nie można uruchomić gry „{title}” z listy sklepu {store} z poziomu Heronite: brak emulatora {emulator}",
-  "{title} is not installed: {store} has not downloaded its ROM yet": "Gra „{title}” nie jest zainstalowana: sklep {store} nie pobrał jeszcze jej pliku ROM"
+  "{title} is not installed: {store} has not downloaded its ROM yet": "Gra „{title}” nie jest zainstalowana: sklep {store} nie pobrał jeszcze jej pliku ROM",
+  "Back up saves": "Utwórz kopię zapasową zapisów",
+  "On this PC": "Na tym komputerze",
+  "Saved only": "Tylko z zapisami",
+  "Unlinked saves": "Niepowiązane zapisy"
 }
