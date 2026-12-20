@@ -207,8 +207,16 @@ fn bucket_for(root: &str, rel: &str) -> Option<String> {
                             // Directly in the category: learn the file itself.
                             parts.extend_from_slice(rest);
                         } else {
-                            // One or two folder levels (developer/game).
-                            let take = dirs_below.min(2);
+                            // One or two folder levels (developer/game), or
+                            // through the deepest save-named folder (Unreal's
+                            // `Saved/SaveGames`, not the whole `Saved` tree).
+                            let mut take = dirs_below.min(2);
+                            if let Some(idx) = rest[..dirs_below].iter().rposition(|c| {
+                                let l = c.to_ascii_lowercase();
+                                super::scan::SAVE_DIR_NAMES.contains(&l.as_str()) || l.contains("save") || l.contains("profile")
+                            }) {
+                                take = take.max(idx + 1);
+                            }
                             parts.extend_from_slice(&rest[..take]);
                             // Only learn a directory if the changed file is
                             // not directly its sole child (take >= 1).
@@ -356,6 +364,17 @@ mod tests {
         let changed = vec![dir.path().join("install/Game_Data/Saves/0/prefs.bin")];
         let obs = learn_observations(&changed, &r, &EngineFeatures::default());
         assert!(obs.iter().any(|o| o.root == "install" && o.path == "Game_Data/Saves"));
+    }
+
+    #[test]
+    fn learns_the_unreal_savegames_folder_not_the_saved_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = roots(dir.path());
+        let changed = vec![dir.path().join("prefix/drive_c/users/steamuser/AppData/Local/ZingangGame/Saved/SaveGames/EGSSaveData 0.sav")];
+        let obs = learn_observations(&changed, &r, &EngineFeatures::default());
+        assert_eq!(obs.len(), 1);
+        assert_eq!(obs[0].root, "prefix");
+        assert_eq!(obs[0].path, "drive_c/users/steamuser/AppData/Local/ZingangGame/Saved/SaveGames");
     }
 
     #[test]

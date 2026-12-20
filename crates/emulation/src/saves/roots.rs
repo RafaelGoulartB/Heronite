@@ -136,6 +136,17 @@ fn windows_like_install(paths: &DataPaths, game: &SavesGame, half: Option<&heron
     metas.games.get(&game.app_name).is_some_and(|m| m.windows_executable.is_some() || m.windows_install_directory.is_some())
 }
 
+/// The install folder legendary records in `installed.json` for an Epic
+/// game. Older versions leave it out of the library entry.
+fn legendary_install_path(paths: &DataPaths, game: &SavesGame, home: &str) -> Option<String> {
+    if game.runner != "legendary" {
+        return None;
+    }
+    let doc = json_store::read_value(&paths.legendary_config_dir().join("installed.json")).ok()?;
+    let path = doc.get(game.app_name.as_str())?.get("install_path")?.as_str()?;
+    abs_or_none(Some(path), home)
+}
+
 /// Resolves a game's roots from its metadata, Steam and Wine setup.
 pub fn game_roots(env: &SavesEnv, game: &SavesGame) -> GameRoots {
     let home = env.probe.home();
@@ -180,6 +191,8 @@ pub fn game_roots(env: &SavesEnv, game: &SavesGame) -> GameRoots {
         {
             roots.install = Some(p);
         } else if let Some(p) = meta.and_then(|m| abs_or_none(m.windows_install_directory.as_deref(), &home)) {
+            roots.install = Some(p);
+        } else if let Some(p) = legendary_install_path(env.paths, game, &home) {
             roots.install = Some(p);
         }
     }
@@ -258,5 +271,37 @@ pub fn paths_same(a: &Path, b: &Path) -> bool {
     } else {
         let norm = |p: &Path| p.to_string_lossy().trim_end_matches('/').to_string();
         norm(a) == norm(b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legendary_install_path_comes_from_installed_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let install = dir.path().join("FIST");
+        fs::create_dir_all(&install).unwrap();
+        fs::create_dir_all(paths.legendary_config_dir()).unwrap();
+        fs::write(
+            paths.legendary_config_dir().join("installed.json"),
+            serde_json::json!({
+                "bf4808": {
+                    "install_path": install.to_string_lossy().into_owned(),
+                    "executable": "ZingangGame.exe",
+                    "save_path": null
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let probe = heronite_launch::SystemProbe;
+        let env = SavesEnv::new(&paths, &probe);
+        let game = SavesGame { app_name: "bf4808".into(), title: "F.I.S.T.".into(), runner: "legendary".into(), steam_app_id: None };
+        let roots = game_roots(&env, &game);
+        let expected = install.to_string_lossy().into_owned();
+        assert_eq!(roots.install.as_deref(), Some(expected.as_str()));
     }
 }

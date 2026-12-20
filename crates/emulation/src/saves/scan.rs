@@ -473,10 +473,10 @@ pub fn scan_game(env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Save
     // Learned locations are adopted once two sessions changed files there or
     // an engine fingerprint verified them.
     for learned in cfg.learned_for(&game.runner, &game.app_name) {
-        if !SavesSettings::learned_active(learned) {
+        let verified = learned.verified || features.verifies_location(&learned.root, &learned.path);
+        if !SavesSettings::learned_active(learned) && !verified {
             continue;
         }
-        let verified = learned.verified || features.verifies_location(&learned.root, &learned.path);
         let mut tmp = Found::new();
         super::precise::scan_location(&mut tmp, roots, &learned.root, &learned.path, SaveSource::Learned);
         let source = if verified { SaveSource::EngineFeature } else { SaveSource::Learned };
@@ -607,5 +607,51 @@ mod tests {
         scan_install_keys("install", dir.path(), "", 0, &keys, &mut out, SaveSource::Heuristic);
         let rels: Vec<&str> = out.keys().map(|(_, rel)| rel.as_str()).collect();
         assert_eq!(rels, vec!["data/villagedb_383510262.qt"]);
+    }
+
+    #[test]
+    fn engine_verified_learned_location_is_scanned_after_one_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let install = dir.path().join("install");
+        let user = prefix.join("drive_c/users/steamuser");
+        let game_dir = user.join("AppData/Local/ZingangGame");
+        fs::create_dir_all(game_dir.join("Saved/SaveGames")).unwrap();
+        fs::write(game_dir.join("Saved/SaveGames/a.sav"), b"save").unwrap();
+        fs::create_dir_all(game_dir.join("Other")).unwrap();
+        fs::write(game_dir.join("Other/b.sav"), b"save").unwrap();
+        fs::create_dir_all(install.join("Engine/Binaries")).unwrap();
+        let roots = GameRoots {
+            prefix: Some(prefix.to_string_lossy().into_owned()),
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: false,
+            windows_game: true,
+        };
+        let data = dir.path().join("data");
+        fs::create_dir(&data).unwrap();
+        let paths = heronite_data::DataPaths::at(data.clone());
+        let probe = heronite_launch::SystemProbe;
+        let env = SavesEnv::new(&paths, &probe);
+        let game = SavesGame { app_name: "bf4808".into(), title: "F.I.S.T.".into(), runner: "legendary".into(), steam_app_id: None };
+        let cfg: SavesSettings = serde_json::from_value(serde_json::json!({
+            "learned": {
+                "legendary:bf4808": [{
+                    "root": "prefix",
+                    "path": "drive_c/users/steamuser/AppData/Local/ZingangGame",
+                    "sessions": 1
+                }]
+            }
+        }))
+        .unwrap();
+        let files = scan_game(&env, &game, &roots, &cfg);
+        let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        let b = files
+            .iter()
+            .find(|f| f.rel == "drive_c/users/steamuser/AppData/Local/ZingangGame/Other/b.sav")
+            .unwrap_or_else(|| panic!("learned location verified by the Unreal fingerprint should be scanned: {rels:?}"));
+        assert_eq!(b.source, SaveSource::EngineFeature);
     }
 }
