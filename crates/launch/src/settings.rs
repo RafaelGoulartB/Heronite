@@ -69,6 +69,7 @@ pub struct GameSettings {
     pub mangohud_hidden: bool,
     pub enable_esync: bool,
     pub enable_fsync: bool,
+    pub enable_ntsync: bool,
     pub enable_wine_wayland: bool,
     pub enable_hdr: bool,
     pub enable_wow64: bool,
@@ -226,6 +227,8 @@ impl GameSettings {
             mangohud_hidden: b(crate::fps_limit::KEY_MANGOHUD_HIDDEN),
             enable_esync: b("enableEsync"),
             enable_fsync: b("enableFsync"),
+            // Older profiles enabled both backends by default.
+            enable_ntsync: if m.contains_key("enableNtsync") { b("enableNtsync") } else { b("enableFsync") && b("enableEsync") },
             enable_wine_wayland: b("enableWineWayland"),
             enable_hdr: b("enableHDR"),
             enable_wow64: b("enableWoW64"),

@@ -466,7 +466,7 @@
   "Integer scaling": "Целочисленное масштабирование",
   "Keep the computer awake": "Не давать компьютеру переходить в спящий режим",
   "Keep the mouse in the game": "Удерживать курсор в окне игры",
-  "Less CPU overhead in busy games. Fsync is the fastest where the kernel has it.": "Меньше нагрузки на процессор в тяжёлых играх (Fsync работает быстрее всего, если поддерживается ядром).",
+  "Auto lets the runner choose. NTSync needs kernel and runner support.": "В режиме «Авто» выбирает среда запуска. Для NTSync нужна поддержка ядра и среды запуска.",
   "Like --backend sdl": "Например, --backend sdl",
   "More detail in the game's log, for troubleshooting": "Более подробный вывод в лог игры для диагностики проблем",
   "On screen": "На экране",

@@ -296,7 +296,7 @@ fn source_of(name: &str, value: &str, s: &GameSettings) -> Source {
     let found = match name {
         "WINEPREFIX" | "STEAM_COMPAT_DATA_PATH" => (C, tr!("Prefix")),
         "PROTONPATH" => (C, tr!("Wine / Proton")),
-        "WINEESYNC" | "WINEFSYNC" | "PROTON_NO_ESYNC" | "PROTON_NO_FSYNC" => (C, tr!("Sync")),
+        "WINEESYNC" | "WINEFSYNC" | "WINENTSYNC" | "PROTON_NO_ESYNC" | "PROTON_NO_FSYNC" | "PROTON_NO_NTSYNC" => (C, tr!("Sync")),
         "PROTON_ENABLE_WAYLAND" | "DISPLAY" => (C, tr!("Wayland driver")),
         "PROTON_ENABLE_HDR" | "DXVK_HDR" => (C, "HDR"),
         "PROTON_USE_WOW64" | "WINEARCH" => (C, "WoW64"),

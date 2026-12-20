@@ -211,7 +211,7 @@
   "Leave it empty to use the one in the data folder (tools/bin/legendary).": "Pozostaw to pole puste, aby użyć pliku z folderu danych (tools/bin/legendary).",
   "Legacy (mostly deprecated)": "Starsze opcje (w większości przestarzałe)",
   "Legendary binary": "Plik wykonywalny Legendary",
-  "Less CPU overhead in busy games. Fsync is the fastest where the kernel has it.": "Mniejsze obciążenie CPU w wymagających grach. Fsync działa najszybciej, jeśli jądro go obsługuje.",
+  "Auto lets the runner choose. NTSync needs kernel and runner support.": "W trybie automatycznym decyduje program uruchamiający. NTSync wymaga obsługi przez jądro i program uruchamiający.",
   "Less input lag in Vulkan games with Reflex. DirectX games have it already": "Reflex zmniejsza opóźnienie reakcji w grach korzystających z Vulkan. Gry korzystające z DirectX obsługują już tę funkcję",
   "Less input lag, from Mesa's Anti-Lag layer": "Mniejsze opóźnienie reakcji dzięki warstwie Anti-Lag sterownika Mesa",
   "Lighter model, a little less quality": "Mniej wymagający model, nieco niższa jakość",

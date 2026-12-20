@@ -51,7 +51,7 @@ const GROUPS: &[Group] = &[
     t("autoInstallVkd3d", C, &["autoInstallVkd3d"]),
     t("autoInstallDxvkNvapi", C, &["autoInstallDxvkNvapi"]),
     t("preferSystemLibs", C, &["preferSystemLibs"]),
-    t("sync", C, &["enableEsync", "enableFsync"]),
+    t("sync", C, &["enableEsync", "enableFsync", "enableNtsync"]),
     t("enableWineWayland", C, &["enableWineWayland"]),
     g("enableHDR", C, &["enableHDR"]),
     t("enableWoW64", C, &["enableWoW64"]),

@@ -87,6 +87,7 @@ const FACTORY_JSON: &str = r#"{
   "winePrefix": "",
   "enableEsync": true,
   "enableFsync": true,
+  "enableNtsync": true,
   "enableMsync": false,
   "enableWineWayland": false,
   "enableHDR": false,
@@ -126,6 +127,10 @@ pub fn load_global(paths: &DataPaths, home: &str) -> Settings {
         for (k, v) in saved {
             out.insert(k.clone(), v.clone());
         }
+        if !saved.contains_key("enableNtsync") {
+            let auto = out["enableFsync"] == true && out["enableEsync"] == true;
+            out.insert("enableNtsync".into(), Value::Bool(auto));
+        }
     }
     // Old configs only have `defaultWinePrefix`.
     let missing_dir = saved_str(&out, "defaultWinePrefixDir").is_none();
@@ -149,7 +154,7 @@ fn saved_str(m: &Settings, key: &str) -> Option<String> {
     }
 }
 
-const INHERITED_KEYS: [&str; 24] = [
+const INHERITED_KEYS: [&str; 25] = [
     "autoInstallDxvk",
     "autoInstallDxvkNvapi",
     "autoInstallVkd3d",
@@ -160,6 +165,7 @@ const INHERITED_KEYS: [&str; 24] = [
     "enableMsync",
     "enableFSR",
     "enableFsync",
+    "enableNtsync",
     "enableWineWayland",
     "enableHDR",
     "enableWoW64",
@@ -268,10 +274,15 @@ fn read_game_section(paths: &DataPaths, app_name: &str) -> (bool, Settings) {
     let path = paths.game_config(app_name);
     let existed = path.exists();
     let doc = json_store::read_value(&path).unwrap_or(Value::Null);
-    let section = match doc.get(app_name) {
+    let mut section = match doc.get(app_name) {
         Some(Value::Object(o)) => o.clone(),
         _ => Settings::new(),
     };
+    // Resolve the legacy choice before either the settings panel or launch merges global defaults.
+    if let Some(fsync) = section.get("enableFsync").and_then(Value::as_bool) {
+        let auto = fsync && section.get("enableEsync") != Some(&Value::Bool(false));
+        section.entry("enableNtsync").or_insert(Value::Bool(auto));
+    }
     (existed, section)
 }
 
@@ -291,8 +302,7 @@ pub fn load_game(paths: &DataPaths, app_name: &str, home: &str) -> Settings {
     out
 }
 
-/// Only the keys the game's file sets itself (to tell overrides from
-/// inherited values).
+/// The game's own overrides, including the Sync choice implied by older files.
 pub fn game_overrides(paths: &DataPaths, app_name: &str) -> Settings {
     read_game_section(paths, app_name).1
 }
@@ -404,6 +414,32 @@ mod tests {
     }
 
     const GLOBAL: &str = "{\n  \"defaultSettings\": {\n    \"useGameMode\": true,\n    \"winePrefix\": \"~/pfx\",\n    \"wineVersion\": {\n      \"bin\": \"/w/wine\",\n      \"name\": \"W\",\n      \"type\": \"wine\"\n    },\n    \"zzCustom\": [\n      1,\n      2\n    ]\n  },\n  \"version\": \"v0\"\n}";
+
+    #[test]
+    fn legacy_game_sync_takes_precedence_over_global_ntsync() {
+        let (_d, paths) = setup();
+        for fsync in [true, false] {
+            set_global_setting(&paths, "/home/u", "enableNtsync", json!(!fsync)).unwrap();
+            let game = json!({"g": {"enableFsync": fsync, "enableEsync": true}});
+            fs::write(paths.game_config("g"), game.to_string()).unwrap();
+            assert_eq!(load_game(&paths, "g", "/home/u")["enableNtsync"], fsync);
+            assert_eq!(game_overrides(&paths, "g")["enableNtsync"], fsync);
+            assert_eq!(load_game(&paths, "other", "/home/u")["enableNtsync"], !fsync);
+        }
+    }
+
+    #[test]
+    fn inherited_sync_defaults_to_auto_and_preserves_legacy_fsync_only() {
+        let (_d, paths) = setup();
+        let global = load_global(&paths, "/home/u");
+        assert_eq!(factory_defaults("/home/u")["enableNtsync"], true);
+        assert_eq!(default_game_settings(&global, false, "/home/u")["enableNtsync"], true);
+        let sync = json!({"enableFsync": true, "enableEsync": false});
+        fs::write(paths.game_config("g"), json!({"g": sync}).to_string()).unwrap();
+        assert_eq!(load_game(&paths, "g", "/home/u")["enableNtsync"], false);
+        fs::write(paths.global_config(), json!({"defaultSettings": sync}).to_string()).unwrap();
+        assert_eq!(load_global(&paths, "/home/u")["enableNtsync"], false);
+    }
 
     #[test]
     fn global_load_merges_factory_defaults_and_expands_tilde() {
