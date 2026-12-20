@@ -52,6 +52,9 @@ pub(super) struct Queue {
     current: Option<Uploading>,
     /// Times in a row the account refused each kind, and when it goes again.
     refused: HashMap<Upload, (usize, SystemTime)>,
+    /// Goes up when the user stops the uploads: a check still looking at what
+    /// the saves have does not add the job after that.
+    epoch: u64,
 }
 
 impl LibrarySync {
@@ -70,6 +73,32 @@ impl LibrarySync {
 
     /// Adds `job` to the queue (once; a newer backup replaces one waiting) and starts it when nothing is in the way.
     pub fn upload(&mut self, job: Job, manual: bool, cx: &mut Context<Self>) {
+        // Save backups go up after each game, but with nothing new since the
+        // last upload there is nothing to send: checked off the UI thread so
+        // neither rclone nor the progress starts.
+        if job == Job::Saves && !manual {
+            let (data, app) = (self.data_paths.clone(), self.app_paths.clone());
+            let epoch = self.queue.epoch;
+            cx.spawn(async move |this, cx| {
+                let behind =
+                    cx.background_spawn(async move { saves_root(&data).is_none_or(|root| cloud::saves_behind(&app, &root, false)) }).await;
+                if !behind {
+                    return;
+                }
+                this.update(cx, |s, cx| {
+                    if s.queue.epoch == epoch {
+                        s.enqueue(job, false, cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
+        self.enqueue(job, manual, cx);
+    }
+
+    fn enqueue(&mut self, job: Job, manual: bool, cx: &mut Context<Self>) {
         let jobs = &mut self.queue.jobs;
         if job.upload() == Upload::Backups {
             jobs.retain(|(j, _)| j.upload() != Upload::Backups);
@@ -90,6 +119,7 @@ impl LibrarySync {
 
     /// Stops the upload running and empties the queue; the next game or timer starts them again.
     pub fn stop_uploads(&mut self, cx: &mut Context<Self>) {
+        self.queue.epoch = self.queue.epoch.wrapping_add(1);
         self.queue.jobs.clear();
         if let Some(c) = &self.queue.current {
             c.cancel.request();
@@ -188,11 +218,19 @@ impl LibrarySync {
 
     /// The app is closing: the upload stops (the next start sends what it had not).
     pub(super) fn stop_for_quit(&mut self) {
+        self.queue.epoch = self.queue.epoch.wrapping_add(1);
         self.queue.jobs.clear();
         if let Some(c) = &self.queue.current {
             c.cancel.request();
         }
     }
+}
+
+/// The save backups folder of the settings (where `Job::Saves` mirrors).
+fn saves_root(data: &heronite_data::DataPaths) -> Option<PathBuf> {
+    let s = settings::load(data).ok()?;
+    let probe = heronite_launch::SystemProbe;
+    Some(heronite_emulation::saves::roots::backup_root(data, &s.saves, &probe.home()))
 }
 
 /// Runs one upload (blocking): finds what it needs in the settings.
