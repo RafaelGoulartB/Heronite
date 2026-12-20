@@ -551,7 +551,7 @@ impl CollectionView {
             .child(stars)
     }
 
-    /// Score, library, last save backup and Linux compatibility.
+    /// Native quick facts, then the extensions' published rows.
     pub(super) fn facts_card(&self, vm: &FocusVm, cx: &mut Context<Self>) -> Div {
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(score) = vm.score {
@@ -615,6 +615,10 @@ impl CollectionView {
                 None => row.into_any_element(),
             });
         }
+        let on_field = self.on_game_field(cx);
+        for field in crate::ui::hui::game_fields(&vm.key, heronite_ext::manifest::GameFieldTarget::QuickFacts) {
+            rows.push(field.render(true, &on_field, |label, value| fact_row_with_label(label.max_w(relative(0.6)), value)));
+        }
         let mut card = panel(true).when(!super::focus::bare_panels(), |d| d.pt(px(6.)).pb(px(6.)));
         let n = rows.len();
         for (i, r) in rows.into_iter().enumerate() {
@@ -633,6 +637,10 @@ impl CollectionView {
 }
 
 pub(super) fn fact_row(label: &'static str, value: Div) -> Div {
+    fact_row_with_label(div().flex_none().child(label), value)
+}
+
+fn fact_row_with_label(label: Div, value: Div) -> Div {
     div()
         .flex()
         .items_center()
@@ -640,7 +648,7 @@ pub(super) fn fact_row(label: &'static str, value: Div) -> Div {
         .gap(px(12.))
         .py(px(7.))
         .text_size(px(13.))
-        .child(div().flex_none().text_color(theme::ink_a(0.66)).child(label))
+        .child(label.text_color(theme::ink_a(0.66)))
         .child(value.min_w_0().truncate().text_color(theme::ink_a(0.94)))
 }
 

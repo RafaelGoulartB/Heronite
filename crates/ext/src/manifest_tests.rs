@@ -595,6 +595,129 @@ fn views(kind: &str, rows: &[&str]) -> String {
 }
 
 #[test]
+fn game_fields_use_the_extensions_own_game_data_in_either_native_section() {
+    let fact = "id = \"time\"\nlabel = \"Hours\"\ntarget = \"game.quick_facts\"\nfrom = \"hours\"";
+    let detail = "id = \"maker\"\nlabel = \"Studio\"\ntarget = \"game.details\"\nfrom = \"studio\"";
+    let m = parse(&views("game_fields", &[fact, detail])).unwrap();
+    assert!(m.contributes.widgets.is_empty());
+    assert!(m.permissions.keys().is_empty());
+    assert_eq!(m.contributes.game_fields[0].target, GameFieldTarget::QuickFacts);
+    assert_eq!(m.contributes.game_fields[1].target, GameFieldTarget::Details);
+    assert_eq!(
+        serde_json::to_value(&m.contributes.game_fields[0]).unwrap(),
+        serde_json::json!({"id":"time","label":"Hours","target":"game.quick_facts","from":"hours"})
+    );
+    let padded = fact.replace("Hours", "\\n Hours \\t");
+    assert_eq!(parse(&views("game_fields", &[&padded])).unwrap().contributes.game_fields[0].label, "Hours");
+    let base = parse(&views("game_fields", &[])).unwrap();
+    assert!(base.contributes.game_fields.is_empty());
+    assert!(!crate::permissions::PermissionDiff::between(&base, &m).needs_approval());
+    let summary = crate::permissions::summary(&m);
+    assert!(summary.iter().any(|i| i.key == "contributes.game_fields" && i.kind == crate::permissions::ItemKind::Contribution));
+    for (key, why) in [
+        ("ready", "scope is not game"),
+        ("unknown", "names no [[data]] key"),
+        ("other.hours", "names no [[data]] key"),
+        ("tags", "list"),
+        ("tint", "color"),
+    ] {
+        assert_refused(&views("game_fields", &[&fact.replace("hours", key)]), why);
+    }
+}
+
+#[test]
+fn game_fields_reject_invalid_rows_and_duplicate_ids_across_targets() {
+    let row = "id = \"time\"\nlabel = \"Hours\"\ntarget = \"game.quick_facts\"\nfrom = \"hours\"";
+    for (from, to, why) in [
+        ("game.quick_facts", "game.overview", "unknown variant"),
+        ("time", "bad id", "is not an id"),
+        ("Hours", "  ", "label is empty"),
+        ("Hours", "Two\\nlines", "line breaks"),
+        ("from", "source", "unknown field"),
+    ] {
+        assert_refused(&views("game_fields", &[&row.replace(from, to)]), why);
+    }
+    let other = row.replace("time", "TIME").replace("game.quick_facts", "game.details");
+    assert_refused(&views("game_fields", &[row, &other]), "is given twice");
+    let rows: Vec<_> = (0..9).map(|i| row.replace("time", &format!("time{i}"))).collect();
+    let rows: Vec<_> = rows.iter().map(String::as_str).collect();
+    assert!(parse(&views("game_fields", &rows[..8])).is_ok());
+    assert_refused(&views("game_fields", &rows), "more than 8");
+}
+
+#[test]
+fn game_fields_opt_in_to_native_presentation_and_an_own_command() {
+    let fact = r#"id = "time"
+label = "Hours"
+target = "game.quick_facts"
+from = "hours"
+icon = "dot"
+tone = "success"
+format = "grouped"
+tooltip = "  Last checked  "
+tooltip_from = "studio"
+command = "inspect""#;
+    let detail = r#"id = "offer"
+label = "Offer"
+target = "game.details"
+from = "deal"
+icon = "tag"
+tone = "status"
+tooltip_from = "studio"
+command = "inspect""#;
+    let text = views("game_fields", &[fact, detail]);
+    assert_refused(&text, "names no command");
+    let m = parse(&with(&text, "[[contributes.commands]]\nid = \"inspect\"\nlabel = \"Inspect\"")).unwrap();
+    assert!(m.permissions.keys().is_empty());
+    assert!(!m.contributes.commands[0].expose);
+    let fields = serde_json::to_value(m.contributes.game_fields).unwrap();
+    assert_eq!(fields[0]["tooltip"], "Last checked");
+    assert_eq!(fields[0]["format"], "grouped");
+    assert_eq!(fields[0]["tone"], "success");
+    assert_eq!(fields[1]["tone"], "status");
+    assert_eq!(fields[1]["command"], "inspect");
+}
+
+#[test]
+fn game_fields_reject_unsafe_presentation_and_wrong_references() {
+    let row = "id = \"time\"\nlabel = \"Hours\"\ntarget = \"game.details\"\nfrom = \"hours\"";
+    let command = "[[contributes.commands]]\nid = \"inspect\"\nlabel = \"Inspect\"";
+    let source = |key: &str, options: &str| with(&views("game_fields", &[&format!("{}\n{options}", row.replace("hours", key))]), command);
+    for (key, options, why) in [
+        ("hours", "icon = \"not-an-icon\"", "not a built-in icon"),
+        ("hours", "icon = \"https://example.org/a.svg\"", "not a built-in icon"),
+        ("hours", "icon = \"../image.svg\"", "not a built-in icon"),
+        ("hours", "tone = \"#ff0000\"", "variant"),
+        ("hours", "tone = \"status\"", "status key"),
+        ("studio", "format = \"grouped\"", "number key"),
+        ("coop", "format = \"grouped\"", "number key"),
+        ("deal", "format = \"grouped\"", "number key"),
+        ("hours", "format = \"%.2f\"", "variant"),
+        ("hours", "tooltip = \"  \"", "tooltip is empty"),
+        ("hours", "tooltip = \"two\\nlines\"", "line breaks"),
+        ("hours", "tooltip = \"\\u202efoo\"", "formatting characters"),
+        ("hours", "tooltip_from = \"other.studio\"", "tooltip_from"),
+        ("hours", "tooltip_from = \"ready\"", "scope is not game"),
+        ("hours", "tooltip_from = \"tags\"", "string key"),
+        ("hours", "tooltip_from = \"hours\"", "string key"),
+        ("hours", "command = \"other.inspect\"", "names no command"),
+        ("hours", "command = \"inspect:other\"", "names no command"),
+        ("hours", "command = \"INSPECT\"", "names no command"),
+        ("hours", "command = \"inspect()\"", "names no command"),
+        ("hours", "style = \"color:red\"", "unknown field"),
+        ("hours", "url = \"https://example.org/\"", "unknown field"),
+        ("hours", "args = { gameKey = \"another\" }", "unknown field"),
+        ("hours", "on_click = \"doIt()\"", "unknown field"),
+        ("hours", "shell = \"inspect\"", "unknown field"),
+    ] {
+        assert_refused(&source(key, options), why);
+    }
+    let tooltip = |n| source("hours", &format!("tooltip = \"{}\"", "時".repeat(n)));
+    assert!(parse(&tooltip(120)).is_ok());
+    assert_refused(&tooltip(121), "longer than 120");
+}
+
+#[test]
 fn a_collection_shows_a_list_the_script_publishes() {
     let plan = "id = \"plan\"\nlabel = \"Backlog plan\"\nfrom = \"plan\"";
     let m = parse(&views("collections", &[&format!("{plan}\nicon = \"list\"\nwhen = \"data.ready\"")])).unwrap();

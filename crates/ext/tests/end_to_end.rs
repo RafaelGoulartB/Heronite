@@ -393,6 +393,48 @@ fn end_to_end_ext_manager_with_real_host_process() {
     manager.supervisor().shutdown_all();
 }
 
+#[test]
+fn game_fields_with_matching_local_ids_run_in_their_own_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = SupervisorConfig::new(host_binary());
+    cfg.sandboxed = false;
+    let library = Arc::new(MockLibraryHost::new());
+    let key = "local:game";
+    library
+        .games
+        .lock()
+        .insert(key.into(), GameRecord { key: key.into(), title: "Local game".into(), playtime_mins: Some(0), ..Default::default() });
+    let manager = ExtManager::with_secrets(dir.path().join("root"), cfg, library.clone(), Arc::new(MemorySecretBackend::new()));
+    let first = manager.register_dev(std::path::Path::new("tests/addons/playtime-goal")).unwrap();
+    let other = dir.path().join("second");
+    std::fs::create_dir(&other).unwrap();
+    let manifest = include_str!("addons/playtime-goal/extension.toml").replace("playtime-goal", "second-goal");
+    std::fs::write(other.join("extension.toml"), manifest).unwrap();
+    std::fs::write(other.join("main.js"), include_str!("addons/playtime-goal/main.js")).unwrap();
+    let second = manager.register_dev(&other).unwrap();
+
+    manager.emit_event(ExtEvent::SelectionChanged { keys: vec![key.into()] });
+    let delivered = manager.flush_events();
+    assert_eq!(delivered.len(), 2);
+    assert!(delivered.iter().all(|(_, result)| result.is_ok()), "{delivered:?}");
+    let remaining = |id| manager.snapshot().get_game(key, id, "remaining").cloned();
+    assert_eq!(remaining(&first.id), Some(json!(6000)));
+    assert_eq!(remaining(&second.id), Some(json!(6000)));
+
+    library.games.lock().get_mut(key).unwrap().playtime_mins = Some(6000);
+    let field = &second.contributes.game_fields[1];
+    let payload = json!({ "command": field.command, "args": { "gameKey": key } });
+    manager.invoke_with_gesture(&second.id, "onCommand", payload, InvokeOptions::command()).unwrap();
+    assert_eq!(remaining(&first.id), Some(json!(6000)));
+    assert_eq!(remaining(&second.id), Some(json!(0)));
+    let notifications = library.notifications.lock();
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(notifications[0].0, second.id);
+    assert!(notifications[0].1.message.contains("100 h 0 min"));
+    drop(notifications);
+    manager.supervisor().shutdown_all();
+}
+
 /// Registers, as a folder in development, an extension with `hook` and
 /// `veto`, `optional` of them listed as optional, whose `onBeforeLaunch`
 /// answers `answer`.

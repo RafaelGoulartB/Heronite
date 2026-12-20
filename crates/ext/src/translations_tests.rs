@@ -85,6 +85,14 @@ from = "planned"
 tone = "accent"
 text = "Planned"
 
+[[contributes.game_fields]]
+id = "time"
+label = "Planned hours"
+target = "game.details"
+from = "hours"
+tooltip = "Time estimate"
+command = "export"
+
 [[contributes.nav_tabs]]
 id = "tab"
 route = "ext:words/plan"
@@ -169,6 +177,8 @@ const WRITTEN: &[&str] = &[
     "Plan card",
     "Plan shelf",
     "Planned",
+    "Planned hours",
+    "Time estimate",
     "Plan tab",
     "Search the plan",
     "A game of the plan",
@@ -216,6 +226,10 @@ fn every_text_heronite_draws_is_translated() {
     let c = &german.contributes;
     assert_eq!(c.commands[0].label, "DE Export library");
     assert_eq!(c.game_menu[0].items[0].label, "DE Plan it first");
+    assert_eq!(c.game_fields[0].label, "DE Planned hours");
+    let field = serde_json::to_value(&c.game_fields[0]).unwrap();
+    assert_eq!(field["tooltip"], "DE Time estimate");
+    assert_eq!(field["command"], "export");
     assert_eq!(c.nav_tabs[0].label.as_deref(), Some("DE Plan tab"));
     assert_eq!(german.description.as_deref(), Some("DE Plans what to play."));
     let crate::schema::FieldKind::Select { options, .. } = &german.settings.fields[1].kind else { panic!("a select") };
@@ -296,6 +310,9 @@ fn the_tables_are_read_and_checked() {
 
 #[test]
 fn a_translation_longer_than_its_field_allows_is_refused_with_the_field_named() {
+    let tooltip = format!("[translations.de]\n\"Time estimate\" = \"{}\"\n", "x".repeat(121));
+    let e = manifest(&format!("{EVERYTHING}{tooltip}")).unwrap_err().to_string();
+    assert!(e.contains("contributes.game_fields.time.tooltip is longer than 120 characters"), "{e}");
     let long_tab = "[translations.de]\n\"Plan tab\" = \"Der Reiter des Plans für alle\"\n";
     let e = manifest(&format!("{EVERYTHING}{long_tab}")).unwrap_err().to_string();
     assert!(e.contains("translations.de: the translation of contributes.nav_tabs.tab.label is longer than 24 characters"), "{e}");

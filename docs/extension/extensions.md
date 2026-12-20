@@ -150,6 +150,7 @@ refused there ("cannot move the granted root folder itself").
 | `nav_pages` | a page of its own (`surface` draws it); with `replaces`, in the place of one of Heronite's pages (below) |
 | `game_menu` | items of a game's context menu, with `when`, `checked` and one level of sub-items |
 | `widgets` | panels on a game's page (`targets = ["focus","drawer","shell","console"]`); a frame with an empty `body` takes no room |
+| `game_fields` | [native rows in Quick facts or Details](#native-rows-on-a-games-page) from the extension's own game data |
 | `console_shelves` | shelves of console mode fed by `data.publishList` |
 | `card_badges` | a badge on game cards from a game-scoped `[[data]]` key |
 | `moments` | a surface opened by Heronite itself: `on = "boot"` (when it starts) or `"console_enter"` |
@@ -161,6 +162,156 @@ refused there ("cannot move the granted root folder itself").
 | `collections` | collections of the desktop Collection's filters, each the games of a list it publishes with `data.publishList` (below) |
 | `filters` | filters of the desktop Collection on a game-scoped `bool`, `enum` or `status` `[[data]]` key (below) |
 | `sorts` | sort orders of the desktop Collection on a game-scoped `number` or `string` `[[data]]` key (below) |
+
+### Native rows on a game's page
+
+Use `[[contributes.game_fields]]` for a label and a value inside an existing
+section. The same four properties work in Quick facts and Details.
+Heronite draws the rows from the extension's published data.
+
+```toml
+[[data]]
+key = "hours"
+scope = "game"
+type = "number"
+
+[[data]]
+key = "engine"
+scope = "game"
+type = "string"
+
+[[contributes.game_fields]]
+id = "estimate"
+label = "Estimated hours"
+target = "game.quick_facts"
+from = "hours"
+
+[[contributes.game_fields]]
+id = "engine"
+label = "Engine"
+target = "game.details"
+from = "engine"
+```
+
+- Up to eight rows per extension. Each `id` starts with a letter or digit,
+  uses up to 40 ASCII letters, digits, `-` or `_`, and is unique across both
+  targets within the extension (ignoring case). The translatable `label`
+  takes up to 40 characters.
+- `from` names a `scope = "game"` key declared by this extension. Use a
+  `number`, `string`, `enum`, `bool` (Yes or No), or `status` (its `text`).
+  No `expose` or extra permission is needed for the row.
+- Publish with `await ctx.call("data.setGame", { gameKey, key: "hours", value: 0 })`
+  or [`data.setMany`](#publishing-data). Both zero and `false` are shown.
+  Clear with `null`.
+  Missing or blank values take no space. Text is trimmed and must fit on
+  one line of up to 200 characters without control or formatting characters.
+- On the desktop, Focus and the grid drawer append rows after the built-in
+  ones (including On Linux / ProtonDB), in extension id order, then manifest
+  order. A theme gets them wherever it draws the section. Hiding or omitting
+  the section hides its rows. Each row has its own switch in Settings →
+  Extensions → UI & Activity. Console mode has its own layout.
+
+#### Adding an indicator, a tooltip and an action
+
+All six properties below are optional on either target. Omit them for
+plain text. For example, an extension that indexes screenshots can show
+the count in Details and let the user inspect the index.
+
+```toml
+[[data]]
+key = "shots"
+scope = "game"
+type = "number"
+
+[[data]]
+key = "checked"
+scope = "game"
+type = "string"
+
+[[contributes.game_fields]]
+id = "shots"
+label = "Indexed screenshots"
+target = "game.details"
+from = "shots"
+icon = "dot"
+tone = "success"
+format = "grouped"
+tooltip = "Last indexed (UTC)"
+tooltip_from = "checked"
+command = "inspect"
+
+[[contributes.commands]]
+id = "inspect"
+label = "Inspect screenshot index"
+icon = "image"
+```
+
+Publish a reading and its timestamp together to keep them in sync.
+
+```js
+await ctx.call("data.setMany", {
+  games: { [gameKey]: { shots: 12345, checked: new Date().toISOString() } }
+});
+```
+
+| Property | What Heronite draws or does |
+| --- | --- |
+| `icon` | A built-in [HUI icon](../../crates/ext/src/hui.rs) such as `clock`, `save` or `image`, or `dot` for a small round indicator beside the value. Unknown names, paths and URLs are refused. |
+| `tone` | The theme's `accent`, `info` (uses the accent), `success`, `warning`, `danger` or `muted` colour for the value and its icon. Use `"status"` only on a `status` key to follow its published tone. Keep the meaning in the text so colour is optional. |
+| `format` | `"grouped"` on a `number` uses the interface language's grouping and decimal separators. For example, `12345.67` becomes `12,345.67` in English and `12.345,67` in German. Digits and exponents are preserved. Sorting, filtering and other consumers still see the original data. JavaScript's own precision limits apply before publication. |
+| `tooltip` | One translatable line of plain text, up to 120 characters. |
+| `tooltip_from` | A `string` key declared by the same extension with `scope = "game"`. Its value for the displayed game appears below the static line or on its own. The same 200-character, single-line rules as the row apply. Missing, blank or invalid context is ignored. The script supplies the final text, including any date formatting. |
+| `command` | The exact id of one of the same extension's `[[contributes.commands]]`. Clicking the row or activating it with Enter or Space while focused runs that command as a user action. The tooltip names the command and extension. |
+
+With `type = "status"`, try `icon = "dot"` and `tone = "status"` with a
+published value such as `{ tone: "warning", text: "Index incomplete" }`.
+A missing or `neutral` status tone uses the normal text colour. Without
+`tone`, even a status appears as plain text. A fixed tone always wins.
+
+In `onCommand({ command, args }, ctx)`, use `args.gameKey` for the game the
+row showed. The palette also supplies a game key when a game is selected,
+so handle a missing key there. The field never supplies custom arguments.
+The command needs no `expose` flag. Library reads, hidden games and other
+calls still follow the extension's existing permissions. Switching off
+the command leaves a read-only row. A click on an obsolete row after a
+game switch is ignored.
+
+Drawing or hovering a row never runs the script. There are no style,
+markup, URL, script or shell actions. Use a [widget](#surfaces-hui)
+for custom layouts or more controls.
+
+#### Keeping a row up to date
+
+To load a live value without a widget,
+subscribe to `"event:selection.changed"` in `[activation] on` with
+`[permissions.library] read = ["games"]`. Use `payload.keys[0]` in `onEvent`
+and keep that key through the request. Fast selections are combined and
+hidden games follow the usual read permissions. For a game already selected
+when the extension starts, handle `"event:library.loaded"` and call
+`games.selected`. Each game keeps its own value until the extension clears
+it or is disabled. For a live reading, clear the previous value before fetching,
+discard replies overtaken by a newer request and stay within the
+[three-second event limit](#limits).
+
+Two complete examples show different ways of using the same fields.
+
+- [Playtime Goal](../../crates/ext/tests/addons/playtime-goal) works offline.
+  It reads local playtime on selection, shows progress toward 100 hours as
+  a status in Quick facts and the remaining minutes in Details. Activate
+  either row or **Inspect playtime goal** in the palette to read the
+  current total and see it in a toast. At the goal the remaining time is
+  zero. Without a playtime value both rows disappear.
+- [Steam Players Now](../../crates/ext/tests/addons/steam-players-now) sends
+  only a Steam game's app id to Steam's public player-count API. It needs
+  no API key and does not poll. Quick facts shows a dot and a grouped
+  count. Hover for the UTC time of the last successful reading. Activate
+  the row to refresh it. The count and timestamp clear together on a
+  new selection or refresh. If the request fails and the row disappears,
+  use **Refresh Steam player count** in the command palette to retry.
+
+To try the offline example from a checkout, run
+`heronite-rs --ext-dev crates/ext/tests/addons/playtime-goal`. Substitute
+`steam-players-now` for the online example.
 
 ### Hiding parts of Heronite
 
@@ -730,7 +881,8 @@ it elsewhere, and its value is that text in the table's language.
 
 What is translated: the `description`; the `label` of every contribution
 (`commands`, `sidebar`, `library_add_menu`, `header_actions`, `nav_pages`,
-`game_menu` and its sub-items, `widgets`, `console_shelves`, `nav_tabs`,
+`game_menu` and its sub-items, `widgets`, `game_fields` and its `tooltip`,
+`console_shelves`, `nav_tabs`,
 `search` and its `placeholder`, `collections`, `filters`, `sorts`; a
 keyboard shortcut shows its command's), a card badge's `text`, the settings'
 pages' and sections' `label` and `help`, every `[[settings]]` field's
@@ -1942,6 +2094,8 @@ Who reads them:
   `ext.<extension id>.<key>` reads another extension's.
 - **`card_badges`**: a badge reads a `game` key (`from`), and shows while it
   is set (or while it equals `when`).
+- **[`game_fields`](#native-rows-on-a-games-page)** read their `from` and
+  optional `tooltip_from` from the same extension and the same game.
 - **Settings**: a `status` field shows a global `status` or `string` key
   (`bind = "data:<key>"`).
 - **A widget with no `surface`**: its frame lists up to four of the

@@ -535,6 +535,9 @@ pub fn summary(m: &Manifest) -> Vec<PermissionItem> {
     if !c.card_badges.is_empty() {
         out.push(contribution("contributes.card_badges", format!("Adds {} to game cards", plural(c.card_badges.len(), "badge", "badges"))));
     }
+    if !c.game_fields.is_empty() {
+        out.push(contribution("contributes.game_fields", format!("Adds {} to game pages", plural(c.game_fields.len(), "row", "rows"))));
+    }
     if c.uri {
         out.push(contribution("contributes.uri", "Opens heronite://ext links".to_owned()));
     }

@@ -1,5 +1,6 @@
 mod dialog;
 pub mod effects;
+mod game_fields;
 pub mod image;
 mod markdown;
 mod moves;
@@ -27,6 +28,7 @@ use crate::services::extensions::InstalledExtSummary;
 use crate::theme;
 
 pub use dialog::HuiSurfaceView;
+pub use game_fields::{game_fields, GameFieldAction, GameFieldRow, OnGameField};
 pub use slots::{contribution_slot, widget_slots, Contribution};
 
 /// Running background job reported by an extension (displayed in `shell.status.pills`).
@@ -43,6 +45,7 @@ pub struct ActiveExtJob {
 pub struct ExtUiCache {
     pub snapshot: Arc<ExtSnapshot>,
     pub manifests: Vec<Arc<Manifest>>,
+    game_fields: game_fields::GameFields,
     pub active_jobs: Vec<ActiveExtJob>,
 }
 
@@ -51,10 +54,11 @@ static CACHE: RwLock<Option<ExtUiCache>> = RwLock::new(None);
 /// Updates the shared UI cache from `ExtensionsService` whenever extensions or their published data change.
 pub fn sync_ext_cache(snapshot: Arc<ExtSnapshot>, installed: &[InstalledExtSummary]) {
     let manifests = ui_manifests(installed);
+    let game_fields = game_fields::GameFields::new(&manifests);
     crate::theme::suggest_ext_sections(suggested_sections(&manifests));
     let mut guard = CACHE.write().unwrap_or_else(|e| e.into_inner());
     let active_jobs = guard.as_ref().map(|c| c.active_jobs.clone()).unwrap_or_default();
-    *guard = Some(ExtUiCache { snapshot, manifests, active_jobs });
+    *guard = Some(ExtUiCache { snapshot, manifests, game_fields, active_jobs });
     drop(guard);
     crate::ui::hidden_parts::rebuild_ext();
     crate::ui::replaced_pages::rebuild();

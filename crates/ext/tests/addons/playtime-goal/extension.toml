@@ -1,0 +1,48 @@
+api = 1
+id = "playtime-goal"
+name = "Playtime Goal"
+version = "1.0.0"
+author = "Heronite"
+license = "GPL-3.0-only"
+description = "Tracks progress toward 100 hours per game using local playtime."
+main = "main.js"
+
+[activation]
+on = ["event:library.loaded", "event:selection.changed", "command:inspect"]
+
+[permissions.library]
+read = ["games", "playtime"]
+
+[[data]]
+key = "goal"
+scope = "game"
+type = "status"
+
+[[data]]
+key = "remaining"
+scope = "game"
+type = "number"
+
+[[contributes.game_fields]]
+id = "goal"
+label = "100-hour goal"
+target = "game.quick_facts"
+from = "goal"
+icon = "dot"
+tone = "status"
+command = "inspect"
+
+[[contributes.game_fields]]
+id = "remaining"
+label = "Minutes to goal"
+target = "game.details"
+from = "remaining"
+icon = "clock"
+format = "grouped"
+tooltip = "Minutes left to reach 100 hours of playtime"
+command = "inspect"
+
+[[contributes.commands]]
+id = "inspect"
+label = "Inspect playtime goal"
+icon = "trophy"

@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use crate::console::ext_surface::ExtSurfaceView;
 use crate::dialogs::extensions_manager::{ExtQuestionDialog, PermissionPromptDialog};
 use crate::services::extensions::{self, ActiveSurfaceId, ExtAppAction, ExtensionsEvent, Reply};
 use crate::ui::hui::effects::{spawn_web_login, WebLoginOutcome};
-use crate::ui::hui::{ext_display_name, sync_ext_cache, HuiSurfaceView};
+use crate::ui::hui::{ext_display_name, sync_ext_cache, GameFieldAction, HuiSurfaceView, OnGameField};
 
 /// How long the toast that says the extensions are off after a failed start stays.
 const EXTENSIONS_OFF_TOAST: Duration = Duration::from_secs(15);
@@ -296,6 +297,30 @@ impl CollectionView {
     pub(super) fn run_ext_command_for_user(&mut self, ext_id: String, command: String, cx: &mut Context<Self>) {
         let args = self.selected.as_deref().map(|k| serde_json::json!({ "gameKey": k })).unwrap_or(serde_json::Value::Null);
         self.invoke_ext_command(ext_id, command, args, cx);
+    }
+
+    /// Both native sections use the game shown by Focus or the drawer, even
+    /// when the library has a multi-selection or a different copy to play.
+    pub(super) fn on_game_field(&self, cx: &mut Context<Self>) -> OnGameField {
+        use crate::ui::hidden_parts;
+        use heronite_ext::manifest::GameFieldTarget;
+
+        Rc::new(cx.listener(|this, action: &GameFieldAction, _, cx| {
+            if !this.list_free() || (this.ui.grid_view && !this.drawer_open()) {
+                return;
+            }
+            let shown = match action.target {
+                GameFieldTarget::QuickFacts => !hidden_parts::hidden(heronite_package::ui_parts::UiPart::QuickFacts),
+                GameFieldTarget::Details => {
+                    hidden_parts::sections(crate::theme::appearance().sections).shown(heronite_data::appearance::Section::Details)
+                }
+            };
+            let displayed = this.focus.as_ref().map(|vm| vm.key.as_ref());
+            let Some(service) = extensions::extensions_started(cx) else { return };
+            if shown && action.is_current(displayed, service.read(cx)) {
+                this.invoke_ext_command(action.ext_id.clone(), action.command.clone(), action.args(), cx);
+            }
+        }))
     }
 
     pub(super) fn ext_slot_filter_and_order<T>(&self, slot_id: &str, items: Vec<(String, T)>) -> Vec<(String, T)> {

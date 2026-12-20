@@ -33,7 +33,7 @@ use heronite_data::appearance::{Block, Section};
 
 use self::description::render_html;
 use self::panels::{details_panel, hltb_missing_panel, hltb_panel, related_panel};
-use super::vm::{DetailRow, FocusVm};
+use super::vm::{DetailField, DetailRow, DetailValue, FocusVm};
 use crate::icons::Icon;
 use crate::theme;
 use heronite_i18n::tr;
@@ -48,6 +48,7 @@ pub(super) struct DetailsUi {
     /// Labels of the chip rows showing every value (their "+N" was clicked).
     pub open: Vec<SharedString>,
     pub measure: MeasureChip,
+    pub on_field: crate::ui::hui::OnGameField,
     /// The section pointed at and the open title menu.
     pub titles: TitleState,
     /// Keys of the rows the user turned off (`UiState::detail_rows_hidden`).
@@ -206,9 +207,24 @@ pub(super) fn hover_section(id: &'static str, menu: TitleMenu, on_title: &OnTitl
     div().id(id).flex().flex_col().on_hover(move |hovered: &bool, window, cx| on(TitleAction::Hovered(menu, *hovered), window, cx))
 }
 
-/// The Details rows the user did not turn off.
-fn shown_rows(rows: &[DetailRow], hidden: &BTreeSet<String>) -> Vec<DetailRow> {
+impl DetailsUi {
+    fn rows(&self, vm: &FocusVm) -> Vec<DetailRow> {
+        let extra = crate::ui::hui::game_fields(&vm.key, heronite_ext::manifest::GameFieldTarget::Details);
+        let extra = extra.into_iter().map(|f| (f.label.clone(), DetailValue::Extension(Box::new(f))));
+        shown_rows(&vm.details, &self.hidden, extra)
+    }
+}
+
+/// The visible native rows followed by one group of published fields.
+fn shown_rows(
+    rows: &[DetailRow],
+    hidden: &BTreeSet<String>,
+    extra: impl IntoIterator<Item = (SharedString, DetailValue)>,
+) -> Vec<DetailRow> {
     let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.field.key())).cloned().collect();
+    for (i, (label, value)) in extra.into_iter().enumerate() {
+        shown.push(DetailRow { field: DetailField::Extension, label, value, split: i == 0 });
+    }
     if let Some(first) = shown.first_mut() {
         first.split = false;
     }
@@ -333,17 +349,9 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
 
     let header = header(&vm, title_size);
     let details_w = if lay.stacked { lay.main_w } else { lay.side_w };
-    let rows = shown_rows(&vm.details, &details_ui.hidden);
-    let details = details_panel(
-        &rows,
-        &active_facets,
-        details_w,
-        &details_ui.open,
-        &details_ui.measure,
-        actions.on_facet,
-        actions.on_open_folder,
-        actions.on_expand_detail,
-    );
+    let rows = details_ui.rows(&vm);
+    let details =
+        details_panel(&rows, &active_facets, details_w, &details_ui, actions.on_facet, actions.on_open_folder, actions.on_expand_detail);
     let sections = Sections {
         screenshots,
         overview: overview(&vm, &html_images, main_column_width(panel_w)),
@@ -450,17 +458,9 @@ pub(super) struct StackedProps {
 pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div {
     let StackedProps { vm, cover_for, html_images, width, active_facets, screenshots, timeline, extras, related_ui, details_ui } = props;
     let lay = Layout { narrow: true, left_w: 0., stacked: true, main_w: width, side_w: width, offset: 0. };
-    let rows = shown_rows(&vm.details, &details_ui.hidden);
-    let details = details_panel(
-        &rows,
-        &active_facets,
-        width,
-        &details_ui.open,
-        &details_ui.measure,
-        actions.on_facet,
-        actions.on_open_folder,
-        actions.on_expand_detail,
-    );
+    let rows = details_ui.rows(&vm);
+    let details =
+        details_panel(&rows, &active_facets, width, &details_ui, actions.on_facet, actions.on_open_folder, actions.on_expand_detail);
     body(
         &lay,
         Sections {
@@ -514,13 +514,12 @@ pub(super) fn theme_parts(
         .then(|| with_bare_panels(bare("game.overview"), || self::overview(vm, &p.html_images, p.overview_w).into_any_element()));
     let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
         with_bare_panels(bare("game.details"), || {
-            let rows = shown_rows(&vm.details, &p.details_ui.hidden);
+            let rows = p.details_ui.rows(vm);
             let panel = details_panel(
                 &rows,
                 &p.active_facets,
                 p.details_w,
-                &p.details_ui.open,
-                &p.details_ui.measure,
+                &p.details_ui,
                 actions.on_facet.clone(),
                 actions.on_open_folder.clone(),
                 actions.on_expand_detail.clone(),
@@ -661,8 +660,25 @@ fn body(lay: &Layout, s: Sections) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{layout, MAIN_MIN_W, SIDE_MAX_W};
+    use super::{layout, shown_rows, MAIN_MIN_W, SIDE_MAX_W};
+    use crate::collection::vm::{DetailField, DetailRow, DetailValue};
     use crate::theme;
+
+    #[test]
+    fn game_fields_split_details_only_between_visible_groups() {
+        let native = [DetailRow { field: DetailField::Notes, label: "Notes".into(), value: DetailValue::Text("abc".into()), split: true }];
+        let extra = || [("Time".into(), DetailValue::Text("0".into())), ("Studio".into(), DetailValue::Text("North".into()))];
+        let hidden = ["notes".to_string()].into_iter().collect();
+        assert!(shown_rows(&native, &hidden, Vec::new()).is_empty());
+        let alone = shown_rows(&native, &hidden, extra());
+        assert!(alone.iter().all(|row| !row.split));
+        let both = shown_rows(&native, &Default::default(), extra());
+        assert_eq!(
+            both.iter().map(|r| (r.label.as_ref(), r.split)).collect::<Vec<_>>(),
+            [("Notes", false), ("Time", true), ("Studio", false)]
+        );
+        assert!(matches!(&both[1].value, DetailValue::Text(t) if t.as_ref() == "0"));
+    }
 
     #[test]
     fn the_panel_width_picks_columns_stacked_or_narrow() {

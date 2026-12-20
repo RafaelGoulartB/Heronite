@@ -17,6 +17,7 @@ pub enum Contribution {
     NavPage,
     ConsoleShelf,
     CardBadge,
+    GameField,
     /// A widget, for each place it may be drawn in.
     Widget(WidgetTarget),
     /// A part of the interface it hides (`[[contributes.hide]]`, the
@@ -53,6 +54,7 @@ pub fn contribution_slot(kind: Contribution, ext_id: &str, local_id: &str) -> (&
         Contribution::NavPage => "nav.pages",
         Contribution::ConsoleShelf => "console.shelves",
         Contribution::CardBadge => "card.badges",
+        Contribution::GameField => "game.fields",
         Contribution::Widget(WidgetTarget::Focus) => "focus.panels",
         Contribution::Widget(WidgetTarget::Drawer) => "drawer.panels",
         Contribution::Widget(WidgetTarget::Shell) => "shell.widgets",

@@ -274,7 +274,10 @@ impl CollectionView {
                 "game.status_picker" => Some(sized(div().flex().child(self.status_picker(vm, p.vh, cx)), s, 200.)),
                 "game.action_buttons" => Some(self.action_buttons(vm, cx).into_any_element()),
                 "game.rating" => Some(self.rating_row(&vm.key, cx).when(!s.inline, |d| d.w_full()).into_any_element()),
-                "game.quick_facts" => Some(focus::with_bare_panels(s.styled_box, || self.facts_card(vm, cx).w_full().into_any_element())),
+                "game.quick_facts" => Some(focus::with_bare_panels(s.styled_box, || {
+                    // A theme may also draw these rows inside game.left_column.
+                    self.facts_card(vm, cx).id("theme-quick-facts").w_full().into_any_element()
+                })),
                 "game.left_column" => {
                     let epic = self.epic_focus(&self.acting_key(&vm.key), vm.installed, cx);
                     let narrow = s.w < 200.;
@@ -405,6 +408,7 @@ impl CollectionView {
         focus::DetailsUi {
             open: self.facts.details_open.clone(),
             measure,
+            on_field: self.on_game_field(cx),
             titles: self.facts.titles,
             hidden: self.ui.detail_rows_hidden.clone(),
         }
