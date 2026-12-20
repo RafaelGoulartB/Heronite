@@ -73,5 +73,13 @@
   "Old backups are read-only.": "Eski yedekler salt okunur.",
   "Old format · read-only": "Eski biçim · salt okunur",
   "The backup's manifest is missing or unreadable.": "Yedeğin manifesti eksik veya okunamıyor.",
-  "These files cannot be restored here:": "Bu dosyalar burada geri yüklenemez:"
+  "These files cannot be restored here:": "Bu dosyalar burada geri yüklenemez:",
+  "Could not forget the save location: {error}": "Kayıt konumu unutulamadı: {error}",
+  "Forgot this save location.": "Bu kayıt konumu unutuldu.",
+  "Import from Ludusavi": "Ludusavi'den içe aktar",
+  "Imported {n} save location(s) from Ludusavi.": "Ludusavi'den {n} kayıt konumu içe aktarıldı.",
+  "Learned save locations": "Öğrenilen kayıt konumları",
+  "No learned save locations yet. A game's save folders are learned when files change there while it runs.": "Henüz öğrenilen kayıt konumu yok. Bir oyunun kayıt klasörleri, oyun çalışırken içlerindeki dosyalar değiştiğinde öğrenilir.",
+  "No new save locations found in Ludusavi's manifest.": "Ludusavi manifestinde yeni kayıt konumu bulunamadı.",
+  "verified": "doğrulandı"
 }

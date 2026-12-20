@@ -607,5 +607,7 @@
   "Icon and name": "Ícone e nome",
   "Icons only": "Só ícones",
   "Automatic backs up saves after a game closes, Manual only when you ask, and Off stops new backups.": "Automático faz backup dos saves ao fechar um jogo, Manual só quando você pedir e Desligado interrompe novos backups.",
-  "Starts with the next game you launch. A game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.": "Começa no próximo jogo que você abrir. Um jogo que salva durante a cópia pode deixar um backup misturado, então o backup feito depois que o jogo fecha é o confiável. Nada é restaurado sozinho."
+  "Starts with the next game you launch. A game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.": "Começa no próximo jogo que você abrir. Um jogo que salva durante a cópia pode deixar um backup misturado, então o backup feito depois que o jogo fecha é o confiável. Nada é restaurado sozinho.",
+  "Learn save locations while the game runs": "Aprender locais de save enquanto o jogo está em execução",
+  "Watch the game's folders for changes (inotify) in addition to comparing them before and after play.": "Observar as pastas do jogo em busca de alterações (inotify) além de compará-las antes e depois de jogar."
 }

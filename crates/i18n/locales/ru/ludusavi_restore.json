@@ -73,5 +73,13 @@
   "Old backups are read-only.": "Старые резервные копии доступны только для чтения.",
   "Old format · read-only": "Старый формат · только чтение",
   "The backup's manifest is missing or unreadable.": "Манифест резервной копии отсутствует или не читается.",
-  "These files cannot be restored here:": "Эти файлы нельзя восстановить здесь:"
+  "These files cannot be restored here:": "Эти файлы нельзя восстановить здесь:",
+  "Could not forget the save location: {error}": "Не удалось забыть расположение сохранения: {error}",
+  "Forgot this save location.": "Расположение сохранения забыто.",
+  "Import from Ludusavi": "Импортировать из Ludusavi",
+  "Imported {n} save location(s) from Ludusavi.": "Импортировано мест сохранения из Ludusavi: {n}.",
+  "Learned save locations": "Изученные расположения сохранений",
+  "No learned save locations yet. A game's save folders are learned when files change there while it runs.": "Пока нет изученных расположений сохранений. Папки сохранений игры изучаются, когда во время её работы в них изменяются файлы.",
+  "No new save locations found in Ludusavi's manifest.": "В манифесте Ludusavi не найдено новых расположений сохранений.",
+  "verified": "подтверждено"
 }

@@ -607,5 +607,7 @@
   "Icon and name": "图标和名称",
   "Icons only": "仅图标",
   "Automatic backs up saves after a game closes, Manual only when you ask, and Off stops new backups.": "自动会在游戏关闭后备份存档，手动仅在你要求时备份，关闭会停止新的备份。",
-  "Starts with the next game you launch. A game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.": "从你下次启动的游戏开始。如果游戏在复制期间保存，备份可能混杂；因此游戏关闭后的备份才可靠。不会自动还原任何内容。"
+  "Starts with the next game you launch. A game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.": "从你下次启动的游戏开始。如果游戏在复制期间保存，备份可能混杂；因此游戏关闭后的备份才可靠。不会自动还原任何内容。",
+  "Learn save locations while the game runs": "游戏运行时学习存档位置",
+  "Watch the game's folders for changes (inotify) in addition to comparing them before and after play.": "除在游戏前后比较文件夹外，还实时监视游戏文件夹中的更改（inotify）。"
 }

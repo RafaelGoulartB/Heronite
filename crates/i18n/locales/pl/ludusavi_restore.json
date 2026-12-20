@@ -73,5 +73,13 @@
   "{n} replace files on this PC": "Pliki zastępowane na tym komputerze: {n}",
   "{n} replaces a file on this PC": "Pliki zastępowane na tym komputerze: {n}",
   "{n} was already the same.": "Pliki już zgodne z kopią: {n}.",
-  "{n} were already the same.": "Pliki już zgodne z kopią: {n}."
+  "{n} were already the same.": "Pliki już zgodne z kopią: {n}.",
+  "Could not forget the save location: {error}": "Nie udało się zapomnieć lokalizacji zapisu: {error}",
+  "Forgot this save location.": "Zapomniano tę lokalizację zapisu.",
+  "Import from Ludusavi": "Importuj z Ludusavi",
+  "Imported {n} save location(s) from Ludusavi.": "Zaimportowano z Ludusavi lokalizacje zapisu: {n}.",
+  "Learned save locations": "Nauczone lokalizacje zapisu",
+  "No learned save locations yet. A game's save folders are learned when files change there while it runs.": "Brak nauczonych lokalizacji zapisu. Foldery zapisu gry są uczone, gdy podczas jej działania zmieniają się w nich pliki.",
+  "No new save locations found in Ludusavi's manifest.": "Nie znaleziono nowych lokalizacji zapisu w manifeście Ludusavi.",
+  "verified": "zweryfikowano"
 }

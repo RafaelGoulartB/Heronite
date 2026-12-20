@@ -73,5 +73,13 @@
   "Old backups are read-only.": "Backups antigos são só para leitura.",
   "Old format · read-only": "Formato antigo · só leitura",
   "The backup's manifest is missing or unreadable.": "O manifesto do backup está ausente ou ilegível.",
-  "These files cannot be restored here:": "Estes arquivos não podem ser restaurados aqui:"
+  "These files cannot be restored here:": "Estes arquivos não podem ser restaurados aqui:",
+  "Could not forget the save location: {error}": "Não foi possível esquecer o local de save: {error}",
+  "Forgot this save location.": "Local de save esquecido.",
+  "Import from Ludusavi": "Importar do Ludusavi",
+  "Imported {n} save location(s) from Ludusavi.": "Importado(s) {n} local(is) de save do Ludusavi.",
+  "Learned save locations": "Locais de save aprendidos",
+  "No learned save locations yet. A game's save folders are learned when files change there while it runs.": "Ainda não há locais de save aprendidos. As pastas de save de um jogo são aprendidas quando arquivos são alterados nelas enquanto ele está em execução.",
+  "No new save locations found in Ludusavi's manifest.": "Nenhum novo local de save encontrado no manifesto do Ludusavi.",
+  "verified": "verificado"
 }

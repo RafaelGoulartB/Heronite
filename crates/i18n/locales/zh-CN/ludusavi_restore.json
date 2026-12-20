@@ -73,5 +73,13 @@
   "Old backups are read-only.": "旧备份为只读。",
   "Old format · read-only": "旧格式 · 只读",
   "The backup's manifest is missing or unreadable.": "此备份的清单缺失或无法读取。",
-  "These files cannot be restored here:": "以下文件无法在此还原："
+  "These files cannot be restored here:": "以下文件无法在此还原：",
+  "Could not forget the save location: {error}": "无法忘记此存档位置：{error}",
+  "Forgot this save location.": "已忘记此存档位置。",
+  "Import from Ludusavi": "从 Ludusavi 导入",
+  "Imported {n} save location(s) from Ludusavi.": "已从 Ludusavi 导入 {n} 个存档位置。",
+  "Learned save locations": "已学习的存档位置",
+  "No learned save locations yet. A game's save folders are learned when files change there while it runs.": "尚未学习任何存档位置。游戏运行时，如果其存档文件夹中的文件发生变化，就会学习该位置。",
+  "No new save locations found in Ludusavi's manifest.": "在 Ludusavi 的清单中未找到新的存档位置。",
+  "verified": "已验证"
 }

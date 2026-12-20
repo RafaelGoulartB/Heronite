@@ -607,5 +607,7 @@
   "Icon and name": "Simge ve ad",
   "Icons only": "Yalnızca simgeler",
   "Automatic backs up saves after a game closes, Manual only when you ask, and Off stops new backups.": "Otomatik, bir oyun kapandıktan sonra kayıtları yedekler; Elle yalnızca siz istediğinizde yedekler; Kapalı yeni yedekleri durdurur.",
-  "Starts with the next game you launch. A game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.": "Başlattığınız bir sonraki oyunda devreye girer. Oyun kopyalama sırasında kayıt yaparsa yedek tutarsız olabilir; güvenilir olan, oyunun kapanışından sonra alınan yedektir. Hiçbir şey otomatik geri yüklenmez."
+  "Starts with the next game you launch. A game saving during the copy can leave a mixed backup, so the backup after the game closes is the one to trust. Nothing is restored on its own.": "Başlattığınız bir sonraki oyunda devreye girer. Oyun kopyalama sırasında kayıt yaparsa yedek tutarsız olabilir; güvenilir olan, oyunun kapanışından sonra alınan yedektir. Hiçbir şey otomatik geri yüklenmez.",
+  "Learn save locations while the game runs": "Oyun çalışırken kayıt konumlarını öğren",
+  "Watch the game's folders for changes (inotify) in addition to comparing them before and after play.": "Oyun öncesi ve sonrası karşılaştırmaya ek olarak oyunun klasörlerini değişiklikler için izle (inotify)."
 }

@@ -607,5 +607,7 @@
   "Top bar tabs": "Karty górnego paska",
   "The pages you pin in the ☰ menu, beside its button.": "Strony przypięte w menu ☰, obok jego przycisku.",
   "Icon and name": "Ikona i nazwa",
-  "Icons only": "Tylko ikony"
+  "Icons only": "Tylko ikony",
+  "Learn save locations while the game runs": "Ucz się lokalizacji zapisu podczas gry",
+  "Watch the game's folders for changes (inotify) in addition to comparing them before and after play.": "Obserwuj zmiany w folderach gry (inotify) oprócz porównywania ich przed i po grze."
 }
