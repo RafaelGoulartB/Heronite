@@ -235,6 +235,23 @@ fn detect_unreal(install: &Path, user_dir: Option<&Path>, roots: &GameRoots, fea
     if let Some(name) = install.file_name().and_then(|n| n.to_str()) {
         projects.push(name.to_string());
     }
+    // Packaged Unreal games put `<Project>/Binaries` (and `Content`) next to
+    // `Engine/`; the per-user folder under `AppData/Local` is named after
+    // that project (`ZingangGame`, `ProjectMayhem`, `SB`).
+    for e in dir_entries(install) {
+        if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.eq_ignore_ascii_case("engine") {
+            continue;
+        }
+        let path = e.path();
+        if resolve_ci(&path, &["Binaries"]).is_some() || resolve_ci(&path, &["Content"]).is_some() {
+            features.add_token(&name);
+            projects.push(name);
+        }
+    }
     if let Some(user_dir) = user_dir {
         // `<LocalAppData>/<Project>/Saved/SaveGames` (and `Saved/Saves`).
         if let Ok(entries) = fs::read_dir(user_dir.join("AppData").join("Local")) {
@@ -243,7 +260,10 @@ fn detect_unreal(install: &Path, user_dir: Option<&Path>, roots: &GameRoots, fea
                 let named = projects.iter().any(|p| p.eq_ignore_ascii_case(&folder));
                 let saved =
                     resolve_ci(&e.path(), &["Saved", "SaveGames"]).is_some() || resolve_ci(&e.path(), &["Saved", "Saves"]).is_some();
-                if named || saved {
+                // Many games share the default prefix: another game's
+                // `Saved/SaveGames` under `AppData/Local` is not ours. Unnamed
+                // folders are only taken when the prefix belongs to this game.
+                if named || (saved && roots.dedicated_prefix) {
                     for sub in [["Saved", "SaveGames"], ["Saved", "Saves"]] {
                         add_prefix_dir(features, Some(user_dir), roots, &["AppData", "Local", &folder, sub[0], sub[1]]);
                     }
@@ -524,5 +544,60 @@ mod tests {
         let features = detect(&game, &roots);
         assert!(features.has(EngineKind::RenPy));
         assert!(features.exact_dirs.iter().any(|(_, rel)| rel.ends_with("RenPy/MyGame-123")));
+    }
+
+    #[test]
+    fn unreal_in_a_shared_prefix_only_takes_this_games_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("FIST");
+        fs::create_dir_all(install.join("Engine/Binaries")).unwrap();
+        fs::create_dir_all(install.join("ZingangGame/Content")).unwrap();
+        let prefix = dir.path().join("prefix");
+        let user = prefix.join("drive_c/users/steamuser/AppData/Local");
+        fs::create_dir_all(user.join("ZingangGame/Saved/SaveGames")).unwrap();
+        fs::write(user.join("ZingangGame/Saved/SaveGames/own.sav"), b"own").unwrap();
+        fs::create_dir_all(user.join("SB/Saved/SaveGames")).unwrap();
+        fs::write(user.join("SB/Saved/SaveGames/other.sav"), b"other").unwrap();
+        let roots = GameRoots {
+            prefix: Some(prefix.to_string_lossy().into_owned()),
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: false,
+            windows_game: true,
+        };
+        let game = SavesGame { app_name: "bf4808".into(), title: "F.I.S.T.".into(), runner: "legendary".into(), steam_app_id: None };
+        let features = detect(&game, &roots);
+        let mut out = Found::new();
+        scan_feature_dirs(&features, &roots, &mut out);
+        let rels: Vec<&str> = out.keys().map(|(_, rel)| rel.as_str()).collect();
+        assert!(rels.iter().any(|r| r.ends_with("ZingangGame/Saved/SaveGames/own.sav")));
+        assert!(!rels.iter().any(|r| r.contains("/SB/")));
+    }
+
+    #[test]
+    fn unreal_in_a_dedicated_prefix_keeps_the_saved_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("MyGame");
+        fs::create_dir_all(install.join("Engine/Binaries")).unwrap();
+        let prefix = dir.path().join("prefix");
+        let user = prefix.join("drive_c/users/steamuser/AppData/Local");
+        fs::create_dir_all(user.join("ZingangGame/Saved/SaveGames")).unwrap();
+        fs::write(user.join("ZingangGame/Saved/SaveGames/own.sav"), b"own").unwrap();
+        let roots = GameRoots {
+            prefix: Some(prefix.to_string_lossy().into_owned()),
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: true,
+            windows_game: true,
+        };
+        let game = SavesGame { app_name: "g".into(), title: "My Game".into(), runner: "steam".into(), steam_app_id: None };
+        let features = detect(&game, &roots);
+        let mut out = Found::new();
+        scan_feature_dirs(&features, &roots, &mut out);
+        assert!(out.keys().any(|(_, rel)| rel.ends_with("ZingangGame/Saved/SaveGames/own.sav")));
     }
 }

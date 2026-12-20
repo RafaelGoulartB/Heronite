@@ -70,7 +70,10 @@ const NOISE_DIRS: &[&str] = &[
     "code cache",
     "crashdumps",
     "crashpad",
+    "crashes",
     "shadercache",
+    "dxvk",
+    "easyanticheat",
     "logs",
     "log",
     // Electron/Chromium caches that never hold saves.
@@ -118,6 +121,28 @@ pub(crate) fn is_noise(name: &str) -> bool {
 /// `*.bak-*`: backing up a copy of the saves would duplicate them.
 fn is_backup_copy(name: &str) -> bool {
     name.match_indices(".bak-").any(|(i, _)| i > 0 && i + ".bak-".len() < name.len())
+}
+
+/// Files that never hold saves: logs, crash dumps, anti-cheat binaries.
+fn is_noise_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(lower.rsplit_once('.').map(|(_, ext)| ext), Some("log" | "dmp" | "eac"))
+}
+
+/// The Sims 4 keeps older copies of each save as `Slot_xxx.save.verN`; skip
+/// those when the current `.save` exists in the same folder.
+fn is_old_save_version(lower: &str, names: &BTreeSet<String>) -> bool {
+    let Some((stem, version)) = lower.rsplit_once(".save.ver") else { return false };
+    if version.is_empty() || !version.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    names.contains(&format!("{stem}.save"))
+}
+
+/// A game's own content folder (not equipment for saves).
+fn is_content_noise(rel: &str) -> bool {
+    let lower = rel.replace('\\', "/").to_ascii_lowercase();
+    lower == "the sims 4/content" || lower.ends_with("/the sims 4/content")
 }
 
 /// The lowercased alphanumeric words of `s`, with a Roman numeral word turned
@@ -307,6 +332,7 @@ pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, sourc
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
+    let names: BTreeSet<String> = entries.iter().map(|e| e.file_name().to_string_lossy().to_ascii_lowercase()).collect();
     for e in entries {
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
@@ -318,13 +344,16 @@ pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, sourc
         }
         let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         if ft.is_dir() {
-            if is_noise(&name) {
+            if is_noise(&name) || is_content_noise(&child_rel) {
                 continue;
             }
             walk_dir(root, &e.path(), &child_rel, out, source);
         } else if ft.is_file() {
             let lower = name.to_ascii_lowercase();
-            if matches!(lower.as_str(), "desktop.ini" | "thumbs.db" | ".ds_store") {
+            if matches!(lower.as_str(), "desktop.ini" | "thumbs.db" | ".ds_store")
+                || is_noise_file(&lower)
+                || is_old_save_version(&lower, &names)
+            {
                 continue;
             }
             insert_found(out, root, &child_rel, e.path(), source);
@@ -358,7 +387,7 @@ pub(crate) fn walk_matching(
         }
         let child_rel = format!("{rel_prefix}/{name}");
         if ft.is_dir() {
-            if is_noise(&name) {
+            if is_noise(&name) || is_content_noise(&child_rel) {
                 continue;
             }
             if name_matches(&name, tokens) {
@@ -366,7 +395,7 @@ pub(crate) fn walk_matching(
             } else {
                 walk_matching(root, &e.path(), &child_rel, tokens, depth + 1, out, source);
             }
-        } else if ft.is_file() && name_matches(&name, tokens) {
+        } else if ft.is_file() && !is_noise_file(&name) && name_matches(&name, tokens) {
             insert_found(out, root, &child_rel, e.path(), source);
         }
     }
@@ -586,6 +615,37 @@ mod tests {
         assert!(!is_noise("backup"));
         assert!(!is_noise(".bak-1"));
         assert!(!is_noise("x.bak-"));
+        assert!(is_noise("Crashes"));
+        assert!(is_noise("EasyAntiCheat"));
+        assert!(is_noise("dxvk"));
+        assert!(is_noise_file("Player.log"));
+        assert!(is_noise_file("UE4Minidump.dmp"));
+        assert!(is_noise_file("easyanticheat_linux_x64.eac"));
+        assert!(!is_noise_file("Slot_00000002.save"));
+    }
+
+    #[test]
+    fn noise_files_content_and_old_save_versions_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("Documents");
+        let game = docs.join("Electronic Arts/The Sims 4");
+        fs::create_dir_all(game.join("saves")).unwrap();
+        fs::create_dir_all(game.join("content/1.content.beta.pc.31.0.2")).unwrap();
+        fs::write(game.join("content/1.content.beta.pc.31.0.2/a.package"), b"pack").unwrap();
+        fs::write(game.join("saves/Slot_00000002.save"), b"save").unwrap();
+        fs::write(game.join("saves/Slot_00000002.save.ver0"), b"old").unwrap();
+        fs::write(game.join("saves/Slot_orphan.save.ver1"), b"no base").unwrap();
+        fs::write(game.join("saves/Player.log"), b"log").unwrap();
+        fs::write(game.join("saves/UE4Minidump.dmp"), b"dump").unwrap();
+        let mut out = BTreeMap::new();
+        walk_dir("prefix", &docs, "drive_c/users/steamuser/Documents", &mut out, SaveSource::Heuristic);
+        let rels: Vec<&str> = out.keys().map(|(_, rel)| rel.as_str()).collect();
+        assert!(rels.iter().any(|r| r.ends_with("/saves/Slot_00000002.save")));
+        assert!(rels.iter().any(|r| r.ends_with("/saves/Slot_orphan.save.ver1")));
+        assert!(!rels.iter().any(|r| r.contains("/content/")));
+        assert!(!rels.iter().any(|r| r.ends_with("Slot_00000002.save.ver0")));
+        assert!(!rels.iter().any(|r| r.ends_with("Player.log")));
+        assert!(!rels.iter().any(|r| r.ends_with("UE4Minidump.dmp")));
     }
 
     #[test]
@@ -621,6 +681,7 @@ mod tests {
         fs::create_dir_all(game_dir.join("Other")).unwrap();
         fs::write(game_dir.join("Other/b.sav"), b"save").unwrap();
         fs::create_dir_all(install.join("Engine/Binaries")).unwrap();
+        fs::create_dir_all(install.join("ZingangGame/Content")).unwrap();
         let roots = GameRoots {
             prefix: Some(prefix.to_string_lossy().into_owned()),
             install: Some(install.to_string_lossy().into_owned()),

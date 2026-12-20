@@ -1,6 +1,7 @@
 //! Backing up one game: scan its saves, copy them into a dated backup
 //! folder with a `manifest.json`, record the last backup.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -78,7 +79,7 @@ impl SavesGame {
 #[serde(rename_all = "camelCase")]
 pub struct SavesBackupResult {
     pub ran: bool,
-    /// 'disabled' | 'off-for-game' | 'already-running' | 'no-saves'
+    /// 'disabled' | 'off-for-game' | 'already-running' | 'no-saves' | 'unchanged'
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -192,13 +193,17 @@ fn backup_inner(env: &SavesEnv, game: &SavesGame, reason: BackupReason) -> Resul
     let backup_root = roots::backup_root(env.paths, &cfg, &home);
     let game_dir = backup_root.join(manifest::game_folder(&game.title, &game.app_name));
     let mode = reason.mode_str();
+    // A file with the same path, size and mtime as in the newest earlier
+    // backup is taken as unchanged: its sha256 is reused instead of hashing it.
+    let previous = newest_own_backup(&game_dir, None);
+    if reason.automatic() && unchanged_from_previous(previous.as_ref(), &files) {
+        log::info!("Saves backup of {} skipped: no save files changed since the newest backup", game.title);
+        return Ok(SavesBackupResult { skipped_reason: Some("unchanged".into()), ..Default::default() });
+    }
     let stamp = manifest::backup_stamp();
     let dir = manifest::unique_backup_dir(&game_dir, mode, &stamp);
     fs::create_dir_all(&dir)?;
 
-    // A file with the same path, size and mtime as in the newest earlier
-    // backup is taken as unchanged: its sha256 is reused instead of hashing it.
-    let previous = newest_own_backup(&game_dir, &dir);
     let written = write_backup(&dir, game, &roots, &files, mode, previous.as_ref());
     let manifest = match written {
         Ok(m) => m,
@@ -229,12 +234,12 @@ fn backup_inner(env: &SavesEnv, game: &SavesGame, reason: BackupReason) -> Resul
 
 type Fingerprint = (u64, u64);
 
-fn newest_own_backup(game_dir: &Path, exclude: &Path) -> Option<(PathBuf, Manifest)> {
+fn newest_own_backup(game_dir: &Path, exclude: Option<&Path>) -> Option<(PathBuf, Manifest)> {
     let entries = fs::read_dir(game_dir).ok()?;
     let mut best: Option<(PathBuf, Manifest)> = None;
     for entry in entries.filter_map(Result::ok) {
         let dir = entry.path();
-        if dir == exclude || !dir.is_dir() {
+        if exclude == Some(dir.as_path()) || !dir.is_dir() {
             continue;
         }
         let Some(m) = manifest::read_manifest(&dir) else { continue };
@@ -246,6 +251,29 @@ fn newest_own_backup(game_dir: &Path, exclude: &Path) -> Option<(PathBuf, Manife
         }
     }
     best
+}
+
+/// Whether the current scan has exactly the files of `previous` (same paths,
+/// sizes and mtimes), so an automatic backup would only duplicate it.
+fn unchanged_from_previous(previous: Option<&(PathBuf, Manifest)>, files: &[scan::ScannedFile]) -> bool {
+    let Some((prev_dir, manifest)) = previous else { return false };
+    let mut old: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
+    for f in &manifest.files {
+        let Some(rel) = manifest::stored_rel(&f.root, &f.rel) else { continue };
+        if !prev_dir.join(rel).is_file() {
+            return false;
+        }
+        old.insert((f.root.clone(), f.rel.clone()), (f.size, f.mtime_ns));
+    }
+    let mut now: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
+    for f in files {
+        if manifest::stored_rel(&f.root, &f.rel).is_none() {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&f.path) else { return false };
+        now.insert((f.root.clone(), f.rel.clone()), (meta.len(), manifest::mtime_ns(&meta)));
+    }
+    !now.is_empty() && now == old
 }
 
 fn previous_fingerprints(prev: &(PathBuf, Manifest)) -> std::collections::HashMap<(String, String), (&str, Fingerprint)> {
@@ -426,7 +454,36 @@ mod tests {
         manifest::write_manifest(&own, &m).unwrap();
         let new = dir.path().join("new");
         fs::create_dir_all(&new).unwrap();
-        let found = newest_own_backup(dir.path(), &new).unwrap();
+        let found = newest_own_backup(dir.path(), Some(&new)).unwrap();
         assert_eq!(found.0, own);
+    }
+
+    #[test]
+    fn unchanged_scan_matches_previous_backup_until_a_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("save.sav");
+        fs::write(&src, b"hello").unwrap();
+        let roots = roots(dir.path());
+        let game = SavesGame { app_name: "g".into(), title: "Game".into(), runner: "sideload".into(), steam_app_id: None };
+        let b1 = dir.path().join("b1");
+        fs::create_dir_all(&b1).unwrap();
+        let m1 = write_backup(&b1, &game, &roots, &[scanned(&src)], "auto", None).unwrap();
+        let prev = (b1.clone(), m1.clone());
+
+        assert!(unchanged_from_previous(Some(&prev), &[scanned(&src)]));
+
+        // Same size, different mtime: treated as changed.
+        std::thread::sleep(Duration::from_millis(10));
+        fs::write(&src, b"world").unwrap();
+        assert!(!unchanged_from_previous(Some(&prev), &[scanned(&src)]));
+
+        // An extra or missing file is a change too.
+        let extra = dir.path().join("extra.sav");
+        fs::write(&extra, b"x").unwrap();
+        let mut extra_scanned = scanned(&extra);
+        extra_scanned.rel = "extra.sav".into();
+        assert!(!unchanged_from_previous(Some(&prev), &[scanned(&src), extra_scanned]));
+        assert!(!unchanged_from_previous(Some(&prev), &[]));
+        assert!(!unchanged_from_previous(None, &[scanned(&src)]));
     }
 }
