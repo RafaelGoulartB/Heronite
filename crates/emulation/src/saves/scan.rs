@@ -1,10 +1,13 @@
 //! Finding a game's save files: the configured `gamePaths` first, then
 //! conservative default locations (a dedicated prefix's user folders,
 //! Steam `userdata/<account>/<appid>`, save-named folders next to the game;
-//! in a shared prefix only folders matching the game's title/app name).
+//! in a shared prefix only folders matching the game's title/app name,
+//! Electron userData named by the install's package.json, and files that
+//! share a Local Storage key).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use heronite_data::models::{SavesPath, SavesSettings};
@@ -25,19 +28,108 @@ pub struct ScannedFile {
 }
 
 const PREFIX_USER_DIRS: &[&str] = &["AppData/Roaming", "AppData/LocalLow", "AppData/Local", "Documents", "Saved Games"];
-const NOISE_DIRS: &[&str] =
-    &["temp", "tmp", "cache", "caches", "gpucache", "code cache", "crashdumps", "crashpad", "shadercache", "logs", "log"];
+const NOISE_DIRS: &[&str] = &[
+    "temp",
+    "tmp",
+    "cache",
+    "caches",
+    "gpucache",
+    "code cache",
+    "crashdumps",
+    "crashpad",
+    "shadercache",
+    "logs",
+    "log",
+    // Electron/Chromium caches that never hold saves.
+    "dawncache",
+    "dawngraphitecache",
+    "dawnwebgpucache",
+    "graphitedawncache",
+    "shared_proto_db",
+    // Chromium's spellcheck dictionary (hundreds of KB per language).
+    "dictionaries",
+];
 const SAVE_DIR_NAMES: &[&str] =
     &["save", "saves", "savedata", "save_data", "saved", "savegames", "save_games", "userdata", "win64_save", "profile", "profiles"];
 
 type Found = BTreeMap<(String, String), PathBuf>;
 
+/// Folders that never hold saves: caches, Chromium internals, and a
+/// player's own backup copy (`<save>.bak-<stamp>`) next to the saves.
 fn is_noise(name: &str) -> bool {
-    NOISE_DIRS.contains(&name.to_ascii_lowercase().as_str())
+    let lower = name.to_ascii_lowercase();
+    NOISE_DIRS.contains(&lower.as_str()) || is_backup_copy(&lower)
 }
 
+/// `*.bak-*`: backing up a copy of the saves would duplicate them.
+fn is_backup_copy(name: &str) -> bool {
+    name.match_indices(".bak-").any(|(i, _)| i > 0 && i + ".bak-".len() < name.len())
+}
+
+/// The lowercased alphanumeric words of `s`, with a Roman numeral word turned
+/// into its decimal value: `Final Fantasy VII` and `Final Fantasy 7` give the
+/// same token.
 fn normalize_token(s: &str) -> String {
-    s.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+    s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).fold(String::new(), |mut out, word| {
+        out.push_str(&roman_to_decimal(word).map_or_else(|| word.to_lowercase(), |n| n.to_string()));
+        out
+    })
+}
+
+/// A canonical Roman numeral word (`II`..`XII`, `MCMXC`...) as its value.
+/// Single letters are left alone: `I`, `V` and `X` are common words.
+fn roman_to_decimal(word: &str) -> Option<u32> {
+    let letters = word.chars().count();
+    if !(2..=12).contains(&letters) {
+        return None;
+    }
+    let mut value = 0u32;
+    let mut previous = 0u32;
+    for ch in word.chars().rev() {
+        let digit = match ch.to_ascii_uppercase() {
+            'I' => 1,
+            'V' => 5,
+            'X' => 10,
+            'L' => 50,
+            'C' => 100,
+            'D' => 500,
+            'M' => 1000,
+            _ => return None,
+        };
+        if digit < previous {
+            value = value.checked_sub(digit)?;
+        } else {
+            value = value.checked_add(digit)?;
+            previous = digit;
+        }
+    }
+    (to_roman(value) == word.to_ascii_uppercase()).then_some(value)
+}
+
+fn to_roman(mut value: u32) -> String {
+    const STEPS: &[(u32, &str)] = &[
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    let mut out = String::new();
+    for &(amount, letters) in STEPS {
+        while value >= amount {
+            out.push_str(letters);
+            value -= amount;
+        }
+    }
+    out
 }
 
 fn game_tokens(game: &SavesGame) -> Vec<String> {
@@ -57,6 +149,126 @@ fn name_matches(name: &str, tokens: &[String]) -> bool {
         return false;
     }
     tokens.iter().any(|t| n == *t || n.contains(t.as_str()) || (n.len() >= 4 && t.contains(n.as_str())))
+}
+
+/// The `productName` / `name` of an Electron install's
+/// `resources/app/package.json`: the folder names Electron uses under
+/// `AppData/Roaming` for its userData.
+fn electron_app_names(install: &Path) -> Vec<String> {
+    let package = install.join("resources").join("app").join("package.json");
+    let Ok(text) = fs::read_to_string(package) else { return Vec::new() };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new() };
+    let mut names = Vec::new();
+    for key in ["productName", "name"] {
+        let Some(name) = json.get(key).and_then(serde_json::Value::as_str).map(str::trim).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+            continue;
+        }
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+/// Names stored in Electron's `Local Storage` LevelDB. A game that also
+/// writes a save file next to its install often uses the same name (for
+/// example `villagedb_383510262` and `villagedb_383510262.qt`).
+fn electron_save_keys(user_data: &Path) -> BTreeSet<String> {
+    let dir = user_data.join("Local Storage").join("leveldb");
+    let Ok(entries) = fs::read_dir(dir) else { return BTreeSet::new() };
+    let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    let mut keys = BTreeSet::new();
+    let mut budget = 32 * 1024 * 1024usize;
+    for e in entries {
+        if budget == 0 {
+            break;
+        }
+        if !e.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(file) = fs::File::open(e.path()) else { continue };
+        let mut bytes = Vec::new();
+        if file.take(budget as u64).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        budget = budget.saturating_sub(bytes.len());
+        keys.extend(ascii_names(&bytes));
+    }
+    keys
+}
+
+/// Lowercased ASCII names (letters, digits, `_`, `-`, `.`) in a binary file.
+fn ascii_names(bytes: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.') {
+            continue;
+        }
+        push_ascii_name(&bytes[start..index], &mut out);
+        start = index + 1;
+    }
+    push_ascii_name(&bytes[start..], &mut out);
+    out
+}
+
+fn push_ascii_name(bytes: &[u8], out: &mut Vec<String>) {
+    if !(6..=128).contains(&bytes.len()) || !bytes.iter().any(|b| b.is_ascii_alphabetic()) {
+        return;
+    }
+    let Ok(name) = std::str::from_utf8(bytes) else { return };
+    let mut suffix = name.to_ascii_lowercase();
+    // LevelDB stores the key next to its block metadata, so the run can start
+    // with an internal byte that happens to be ASCII (`jvillagedb_...`). The
+    // useful key is a suffix; keep every suffix that can name a file.
+    while suffix.len() >= 6 {
+        if suffix.len() <= 64 {
+            out.push(suffix.clone());
+        }
+        suffix.remove(0);
+    }
+}
+
+/// Files under the install folder whose stem is also a Local Storage key:
+/// an Electron game that mirrors a file save into `localStorage` uses one
+/// name for both (`villagedb_383510262.qt` and the `villagedb_383510262`
+/// key), so the key proves the file is a save rather than game data.
+fn scan_install_keys(root: &str, base: &Path, rel: &str, depth: usize, keys: &BTreeSet<String>, out: &mut Found) {
+    if depth > 4 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(base) else { return };
+    let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let Ok(ft) = e.file_type() else { continue };
+        if ft.is_symlink() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        if ft.is_dir() {
+            if !is_noise(&name) {
+                scan_install_keys(root, &e.path(), &child_rel, depth + 1, keys, out);
+            }
+        } else if ft.is_file() {
+            let Some(stem) = Path::new(&name).file_stem().and_then(|s| s.to_str()) else { continue };
+            let stem = stem.to_ascii_lowercase();
+            // Short keys (`storage`, cache names) are too generic to identify a file.
+            if stem.len() < 8 {
+                continue;
+            }
+            let named = keys.contains(&stem)
+                || keys.iter().any(|key| key.strip_prefix(&stem).is_some_and(|rest| rest.starts_with('_') || rest.starts_with('-')));
+            if named {
+                out.insert((root.to_string(), child_rel), e.path());
+            }
+        }
+    }
 }
 
 fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found) {
@@ -213,6 +425,7 @@ pub fn scan_game(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Sav
         return finish(out);
     }
     let tokens = game_tokens(game);
+    let electron_names = roots.install.as_deref().map(|install| electron_app_names(Path::new(install))).unwrap_or_default();
     if let Some(prefix) = roots.prefix.as_deref() {
         let pbase = Path::new(prefix);
         if let Some(user) = roots::wine_user(pbase, None) {
@@ -228,6 +441,27 @@ pub fn scan_game(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Sav
                     walk_dir("prefix", &dir, &rel, &mut out);
                 } else if !tokens.is_empty() {
                     walk_matching("prefix", &dir, &rel, &tokens, 0, &mut out);
+                }
+            }
+            // Electron names its userData folder after package.json, not after
+            // the game title, so a shared prefix's title matching cannot find
+            // it. The package name is exact evidence; take that folder and the
+            // install files that share a Local Storage key (a save mirror).
+            if !electron_names.is_empty() {
+                let mut keys = BTreeSet::new();
+                for name in &electron_names {
+                    let dir = user_dir.join("AppData").join("Roaming").join(name);
+                    if !dir.is_dir() {
+                        continue;
+                    }
+                    let rel = format!("{user_rel}/AppData/Roaming/{name}");
+                    walk_dir("prefix", &dir, &rel, &mut out);
+                    keys.extend(electron_save_keys(&dir));
+                }
+                if !keys.is_empty() {
+                    if let Some(install) = roots.install.as_deref() {
+                        scan_install_keys("install", Path::new(install), "", 0, &keys, &mut out);
+                    }
                 }
             }
         }
@@ -254,4 +488,51 @@ pub fn scan_game(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Sav
         }
     }
     finish(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roman_numerals_match_their_digits() {
+        assert_eq!(roman_to_decimal("VII"), Some(7));
+        assert_eq!(roman_to_decimal("IV"), Some(4));
+        assert_eq!(roman_to_decimal("ii"), Some(2));
+        assert_eq!(roman_to_decimal("I"), None);
+        assert_eq!(roman_to_decimal("IIII"), None);
+        assert_eq!(roman_to_decimal("DIVX"), None);
+        assert_eq!(normalize_token("Crisis Core - Final Fantasy 7 Reunion"), normalize_token("CRISIS CORE FINAL FANTASY VII REUNION"));
+        assert_ne!(normalize_token("Final Fantasy 8"), normalize_token("Final Fantasy VII"));
+    }
+
+    #[test]
+    fn backup_copies_are_not_saves() {
+        assert!(is_noise("76561197960270388.bak-20261128002550"));
+        assert!(is_noise("SAVE.BAK-1"));
+        assert!(!is_noise("backup"));
+        assert!(!is_noise(".bak-1"));
+        assert!(!is_noise("x.bak-"));
+    }
+
+    #[test]
+    fn leveldb_keys_keep_the_suffix() {
+        let mut out = Vec::new();
+        push_ascii_name(b"jvillagedb_383510262", &mut out);
+        assert!(out.iter().any(|key| key == "villagedb_383510262"));
+    }
+
+    #[test]
+    fn install_files_need_a_matching_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir(&data).unwrap();
+        fs::write(data.join("villagedb_383510262.qt"), b"save").unwrap();
+        fs::write(dir.path().join("storage.js"), b"code").unwrap();
+        let keys: BTreeSet<String> = ["villagedb_383510262".to_string(), "storage".to_string()].into_iter().collect();
+        let mut out = BTreeMap::new();
+        scan_install_keys("install", dir.path(), "", 0, &keys, &mut out);
+        let rels: Vec<&str> = out.keys().map(|(_, rel)| rel.as_str()).collect();
+        assert_eq!(rels, vec!["data/villagedb_383510262.qt"]);
+    }
 }
