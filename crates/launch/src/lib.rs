@@ -35,6 +35,7 @@ pub mod log_reader;
 pub mod log_writer;
 pub mod lsfg;
 pub mod mako;
+pub mod mangohud;
 pub mod native;
 pub mod native_setup;
 pub mod net;
