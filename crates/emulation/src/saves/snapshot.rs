@@ -12,7 +12,7 @@ use super::features::{self, EngineFeatures};
 use super::manifest;
 use super::precise;
 use super::roots::{self, GameRoots};
-use super::scan::is_noise;
+use super::scan::{is_noise, is_noise_file, is_saved_engine_noise};
 use super::wine;
 use super::SavesEnv;
 use crate::settings_ext::LearnedObservation;
@@ -144,12 +144,22 @@ const SAVE_EXTENSIONS: &[&str] = &[
     "profile", "rpgsave", "rmmzsave", "lsd", "rvdata2", "rxdata", "anl",
 ];
 
+/// A path component that names a save folder. Unreal's generic `Saved`
+/// root is not enough: it also holds Config, Logs, Crashes and Screenshots.
+fn names_save_dir(component: &str) -> bool {
+    let lower = component.to_ascii_lowercase();
+    lower != "saved" && (super::scan::SAVE_DIR_NAMES.contains(&lower.as_str()) || lower.contains("save") || lower.contains("profile"))
+}
+
 fn save_like(rel: &str) -> bool {
     let lower = rel.replace('\\', "/").to_ascii_lowercase();
-    if lower.split('/').any(is_noise) {
+    if lower.split('/').any(is_noise) || is_saved_engine_noise(&lower) {
         return false;
     }
     let name = lower.rsplit('/').next().unwrap_or("");
+    if is_noise_file(name) {
+        return false;
+    }
     if matches!(name, "desktop.ini" | "thumbs.db" | ".ds_store" | "settings.ini" | "options.ini" | "input.ini" | "engine.ini" | "game.ini")
     {
         return false;
@@ -170,7 +180,7 @@ fn save_like(rel: &str) -> bool {
     }) {
         return true;
     }
-    if lower.split('/').any(|c| c.contains("save") || c.contains("profile")) {
+    if lower.split('/').any(|c| c != "saved" && (c.contains("save") || c.contains("profile"))) {
         return true;
     }
     match name.rsplit('.').next() {
@@ -211,11 +221,13 @@ fn bucket_for(root: &str, rel: &str) -> Option<String> {
                             // through the deepest save-named folder (Unreal's
                             // `Saved/SaveGames`, not the whole `Saved` tree).
                             let mut take = dirs_below.min(2);
-                            if let Some(idx) = rest[..dirs_below].iter().rposition(|c| {
-                                let l = c.to_ascii_lowercase();
-                                super::scan::SAVE_DIR_NAMES.contains(&l.as_str()) || l.contains("save") || l.contains("profile")
-                            }) {
+                            if let Some(idx) = rest[..dirs_below].iter().rposition(|c| names_save_dir(c)) {
                                 take = take.max(idx + 1);
+                            }
+                            // Do not learn Unreal's broad `Saved` root when
+                            // the changed file sits in a folder below it.
+                            if let Some(idx) = rest[..dirs_below].iter().position(|c| c.eq_ignore_ascii_case("saved")) {
+                                take = take.max((idx + 2).min(dirs_below));
                             }
                             parts.extend_from_slice(&rest[..take]);
                             // Only learn a directory if the changed file is
@@ -232,10 +244,7 @@ fn bucket_for(root: &str, rel: &str) -> Option<String> {
                 return Some(rel);
             }
             let dirs = &comps[..comps.len() - 1];
-            if let Some(idx) = dirs.iter().position(|c| {
-                let l = c.to_ascii_lowercase();
-                super::scan::SAVE_DIR_NAMES.contains(&l.as_str()) || l.contains("save") || l.contains("profile")
-            }) {
+            if let Some(idx) = dirs.iter().rposition(|c| names_save_dir(c)) {
                 return Some(comps[..=idx].join("/"));
             }
             Some(dirs.join("/"))
@@ -378,10 +387,24 @@ mod tests {
     }
 
     #[test]
+    fn learns_a_folder_below_unreal_saved_not_the_saved_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = roots(dir.path());
+        let changed = vec![dir.path().join("prefix/drive_c/users/steamuser/AppData/Local/SB/Saved/Other/slot.sav")];
+        let obs = learn_observations(&changed, &r, &EngineFeatures::default());
+        assert_eq!(obs.len(), 1);
+        assert_eq!(obs[0].path, "drive_c/users/steamuser/AppData/Local/SB/Saved/Other");
+    }
+
+    #[test]
     fn config_files_are_not_learned() {
         let dir = tempfile::tempdir().unwrap();
         let r = roots(dir.path());
-        let changed = vec![dir.path().join("prefix/drive_c/users/steamuser/AppData/Local/Game/settings.ini")];
+        let changed = vec![
+            dir.path().join("prefix/drive_c/users/steamuser/AppData/Local/Game/settings.ini"),
+            dir.path().join("prefix/drive_c/users/steamuser/AppData/Local/SB/Saved/Config/WindowsNoEditor/Engine.ini"),
+            dir.path().join("prefix/drive_c/users/steamuser/AppData/Roaming/GSE Saves/3489700/playtime.txt"),
+        ];
         let obs = learn_observations(&changed, &r, &EngineFeatures::default());
         assert!(obs.is_empty());
     }

@@ -123,10 +123,26 @@ fn is_backup_copy(name: &str) -> bool {
     name.match_indices(".bak-").any(|(i, _)| i > 0 && i + ".bak-".len() < name.len())
 }
 
-/// Files that never hold saves: logs, crash dumps, anti-cheat binaries.
-fn is_noise_file(name: &str) -> bool {
+/// Engine settings and screenshots kept under an Unreal-style `Saved` tree:
+/// `Saved/Config`, `Saved/Screenshots`. They are never saves.
+pub(crate) fn is_saved_engine_noise(rel: &str) -> bool {
+    let lower = rel.replace('\\', "/").to_ascii_lowercase();
+    let comps: Vec<&str> = lower.split('/').filter(|c| !c.is_empty()).collect();
+    comps.windows(2).any(|w| w[0] == "saved" && matches!(w[1], "config" | "screenshots"))
+}
+
+/// Files that never hold saves: logs, crash dumps, anti-cheat binaries and
+/// Steam emulators' playtime counters.
+pub(crate) fn is_noise_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    matches!(lower.rsplit_once('.').map(|(_, ext)| ext), Some("log" | "dmp" | "eac"))
+    lower == "playtime.txt" || matches!(lower.rsplit_once('.').map(|(_, ext)| ext), Some("log" | "dmp" | "eac"))
+}
+
+/// Whether an entry of an older manifest is skipped by the current noise rules.
+pub(crate) fn is_ignored_manifest_rel(rel: &str) -> bool {
+    let lower = rel.replace('\\', "/").to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    lower.split('/').any(is_noise) || is_content_noise(rel) || is_saved_engine_noise(rel) || is_noise_file(name)
 }
 
 /// The Sims 4 keeps older copies of each save as `Slot_xxx.save.verN`; skip
@@ -344,7 +360,7 @@ pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, sourc
         }
         let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         if ft.is_dir() {
-            if is_noise(&name) || is_content_noise(&child_rel) {
+            if is_noise(&name) || is_content_noise(&child_rel) || is_saved_engine_noise(&child_rel) {
                 continue;
             }
             walk_dir(root, &e.path(), &child_rel, out, source);
@@ -387,7 +403,7 @@ pub(crate) fn walk_matching(
         }
         let child_rel = format!("{rel_prefix}/{name}");
         if ft.is_dir() {
-            if is_noise(&name) || is_content_noise(&child_rel) {
+            if is_noise(&name) || is_content_noise(&child_rel) || is_saved_engine_noise(&child_rel) {
                 continue;
             }
             if name_matches(&name, tokens) {
@@ -621,7 +637,13 @@ mod tests {
         assert!(is_noise_file("Player.log"));
         assert!(is_noise_file("UE4Minidump.dmp"));
         assert!(is_noise_file("easyanticheat_linux_x64.eac"));
+        assert!(is_noise_file("playtime.txt"));
         assert!(!is_noise_file("Slot_00000002.save"));
+        assert!(is_saved_engine_noise("drive_c/users/steamuser/AppData/Local/SB/Saved/Config/WindowsNoEditor/Engine.ini"));
+        assert!(is_saved_engine_noise("Engine/Saved/Screenshots/shot.png"));
+        assert!(!is_saved_engine_noise("drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames/a.sav"));
+        assert!(is_ignored_manifest_rel("drive_c/users/steamuser/AppData/Local/SB/Saved/Crashes/cc/CrashContext.runtime-xml"));
+        assert!(!is_ignored_manifest_rel("drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames/a.sav"));
     }
 
     #[test]
@@ -646,6 +668,29 @@ mod tests {
         assert!(!rels.iter().any(|r| r.ends_with("Slot_00000002.save.ver0")));
         assert!(!rels.iter().any(|r| r.ends_with("Player.log")));
         assert!(!rels.iter().any(|r| r.ends_with("UE4Minidump.dmp")));
+    }
+
+    #[test]
+    fn saved_config_screenshots_and_playtime_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved = dir.path().join("SB/Saved");
+        fs::create_dir_all(saved.join("Config/WindowsNoEditor")).unwrap();
+        fs::create_dir_all(saved.join("Screenshots")).unwrap();
+        fs::create_dir_all(saved.join("SaveGames")).unwrap();
+        fs::write(saved.join("Config/WindowsNoEditor/Engine.ini"), b"cfg").unwrap();
+        fs::write(saved.join("Screenshots/shot.png"), b"png").unwrap();
+        fs::write(saved.join("SaveGames/a.sav"), b"save").unwrap();
+        let mut out = BTreeMap::new();
+        walk_dir("prefix", &saved, "drive_c/users/steamuser/AppData/Local/SB/Saved", &mut out, SaveSource::Heuristic);
+        let rels: Vec<&str> = out.keys().map(|(_, rel)| rel.as_str()).collect();
+        assert_eq!(rels, vec!["drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames/a.sav"]);
+
+        let gse = dir.path().join("GSE Saves/3489700");
+        fs::create_dir_all(&gse).unwrap();
+        fs::write(gse.join("playtime.txt"), b"0").unwrap();
+        let mut out = BTreeMap::new();
+        walk_dir("prefix", &gse, "drive_c/users/steamuser/AppData/Roaming/GSE Saves/3489700", &mut out, SaveSource::Heuristic);
+        assert!(out.is_empty());
     }
 
     #[test]
@@ -714,5 +759,50 @@ mod tests {
             .find(|f| f.rel == "drive_c/users/steamuser/AppData/Local/ZingangGame/Other/b.sav")
             .unwrap_or_else(|| panic!("learned location verified by the Unreal fingerprint should be scanned: {rels:?}"));
         assert_eq!(b.source, SaveSource::EngineFeature);
+    }
+
+    #[test]
+    fn learned_unreal_saved_root_does_not_collect_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let install = dir.path().join("install");
+        let user = prefix.join("drive_c/users/steamuser");
+        let game_dir = user.join("AppData/Local/SB");
+        fs::create_dir_all(game_dir.join("Saved/Config/WindowsNoEditor")).unwrap();
+        fs::create_dir_all(game_dir.join("Saved/SaveGames")).unwrap();
+        fs::write(game_dir.join("Saved/Config/WindowsNoEditor/Engine.ini"), b"cfg").unwrap();
+        fs::write(game_dir.join("Saved/SaveGames/a.sav"), b"save").unwrap();
+        fs::create_dir_all(install.join("Engine/Binaries")).unwrap();
+        fs::create_dir_all(install.join("SB/Content")).unwrap();
+        let roots = GameRoots {
+            prefix: Some(prefix.to_string_lossy().into_owned()),
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: false,
+            windows_game: true,
+        };
+        let data = dir.path().join("data");
+        fs::create_dir(&data).unwrap();
+        let paths = heronite_data::DataPaths::at(data);
+        let probe = heronite_launch::SystemProbe;
+        let env = SavesEnv::new(&paths, &probe);
+        let game = SavesGame { app_name: "g".into(), title: "Stellar Blade".into(), runner: "sideload".into(), steam_app_id: None };
+        let cfg: SavesSettings = serde_json::from_value(serde_json::json!({
+            "learned": {
+                "sideload:g": [{
+                    "root": "prefix",
+                    "path": "drive_c/users/steamuser/AppData/Local/SB/Saved",
+                    "sessions": 1,
+                    "verified": true
+                }]
+            }
+        }))
+        .unwrap();
+        let files = scan_game(&env, &game, &roots, &cfg);
+        let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        assert!(rels.iter().any(|r| r.ends_with("SB/Saved/SaveGames/a.sav")), "{rels:?}");
+        assert!(!rels.iter().any(|r| r.contains("/Config/")), "{rels:?}");
     }
 }

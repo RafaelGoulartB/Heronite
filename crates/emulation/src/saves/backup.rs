@@ -253,27 +253,48 @@ fn newest_own_backup(game_dir: &Path, exclude: Option<&Path>) -> Option<(PathBuf
     best
 }
 
-/// Whether the current scan has exactly the files of `previous` (same paths,
-/// sizes and mtimes), so an automatic backup would only duplicate it.
+/// Whether the current scan has exactly the files of `previous`, so an
+/// automatic backup would only duplicate it. Same path/size/mtime counts as
+/// unchanged; a touched file with a new mtime is hashed and counts as
+/// unchanged when its bytes still match. Entries the current noise rules no
+/// longer keep (for example Unreal's `Saved/Config`) are ignored in `previous`.
 fn unchanged_from_previous(previous: Option<&(PathBuf, Manifest)>, files: &[scan::ScannedFile]) -> bool {
     let Some((prev_dir, manifest)) = previous else { return false };
-    let mut old: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
+    let mut old: BTreeMap<(String, String), (u64, u64, &str)> = BTreeMap::new();
     for f in &manifest.files {
+        if scan::is_ignored_manifest_rel(&f.rel) {
+            continue;
+        }
         let Some(rel) = manifest::stored_rel(&f.root, &f.rel) else { continue };
         if !prev_dir.join(rel).is_file() {
             return false;
         }
-        old.insert((f.root.clone(), f.rel.clone()), (f.size, f.mtime_ns));
+        old.insert((f.root.clone(), f.rel.clone()), (f.size, f.mtime_ns, f.sha256.as_str()));
     }
-    let mut now: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
+    let mut seen = 0usize;
     for f in files {
         if manifest::stored_rel(&f.root, &f.rel).is_none() {
             continue;
         }
+        seen += 1;
+        let Some((old_size, old_mtime, old_sha)) = old.get(&(f.root.clone(), f.rel.clone())) else {
+            return false;
+        };
         let Ok(meta) = fs::metadata(&f.path) else { return false };
-        now.insert((f.root.clone(), f.rel.clone()), (meta.len(), manifest::mtime_ns(&meta)));
+        if meta.len() != *old_size {
+            return false;
+        }
+        if manifest::mtime_ns(&meta) != *old_mtime {
+            if old_sha.is_empty() {
+                return false;
+            }
+            let Ok(sha) = manifest::sha256_file(&f.path) else { return false };
+            if sha != *old_sha {
+                return false;
+            }
+        }
     }
-    !now.is_empty() && now == old
+    seen > 0 && seen == old.len()
 }
 
 fn previous_fingerprints(prev: &(PathBuf, Manifest)) -> std::collections::HashMap<(String, String), (&str, Fingerprint)> {
@@ -472,7 +493,12 @@ mod tests {
 
         assert!(unchanged_from_previous(Some(&prev), &[scanned(&src)]));
 
-        // Same size, different mtime: treated as changed.
+        // Touched but same bytes: still unchanged.
+        std::thread::sleep(Duration::from_millis(10));
+        fs::write(&src, b"hello").unwrap();
+        assert!(unchanged_from_previous(Some(&prev), &[scanned(&src)]));
+
+        // Same size, different bytes: changed.
         std::thread::sleep(Duration::from_millis(10));
         fs::write(&src, b"world").unwrap();
         assert!(!unchanged_from_previous(Some(&prev), &[scanned(&src)]));
@@ -485,5 +511,29 @@ mod tests {
         assert!(!unchanged_from_previous(Some(&prev), &[scanned(&src), extra_scanned]));
         assert!(!unchanged_from_previous(Some(&prev), &[]));
         assert!(!unchanged_from_previous(None, &[scanned(&src)]));
+    }
+
+    #[test]
+    fn previous_noise_entries_are_ignored_when_matching() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("save.sav");
+        fs::write(&src, b"save").unwrap();
+        let noise = dir.path().join("Engine.ini");
+        fs::write(&noise, b"cfg").unwrap();
+        let mut noise_scanned = scanned(&noise);
+        noise_scanned.root = "prefix".into();
+        noise_scanned.rel = "drive_c/users/steamuser/AppData/Local/SB/Saved/Config/WindowsNoEditor/Engine.ini".into();
+        let crash = dir.path().join("CrashContext.runtime-xml");
+        fs::write(&crash, b"crash").unwrap();
+        let mut crash_scanned = scanned(&crash);
+        crash_scanned.root = "prefix".into();
+        crash_scanned.rel = "drive_c/users/steamuser/AppData/Local/SB/Saved/Crashes/cc/CrashContext.runtime-xml".into();
+        let roots = roots(dir.path());
+        let game = SavesGame { app_name: "g".into(), title: "Game".into(), runner: "sideload".into(), steam_app_id: None };
+        let b1 = dir.path().join("b1");
+        fs::create_dir_all(&b1).unwrap();
+        let m1 = write_backup(&b1, &game, &roots, &[scanned(&src), noise_scanned, crash_scanned], "auto", None).unwrap();
+        assert_eq!(m1.files.len(), 3);
+        assert!(unchanged_from_previous(Some(&(b1, m1)), &[scanned(&src)]));
     }
 }

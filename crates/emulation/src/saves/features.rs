@@ -76,13 +76,20 @@ impl EngineFeatures {
     pub fn verifies_location(&self, root: &str, rel: &str) -> bool {
         let rel = rel.replace('\\', "/");
         for (r, dir) in &self.exact_dirs {
-            if r.eq_ignore_ascii_case(root) && (rel == *dir || rel.starts_with(&format!("{dir}/")) || dir.starts_with(&format!("{rel}/"))) {
+            if r.eq_ignore_ascii_case(root) && (rel == *dir || rel.starts_with(&format!("{dir}/"))) {
                 return true;
             }
         }
+        let lower = rel.to_ascii_lowercase();
+        let parts: Vec<&str> = lower.split('/').filter(|part| !part.is_empty()).collect();
+        // Unreal's `Saved` root holds Config/Logs/Crashes too: a token in an
+        // ancestor folder does not prove the whole `Saved` tree is saves.
+        if parts.last().is_some_and(|part| part.eq_ignore_ascii_case("saved")) {
+            return false;
+        }
         for token in &self.tokens {
             let needle = token.to_ascii_lowercase();
-            if rel.to_ascii_lowercase().split('/').any(|part| part == needle) {
+            if parts.iter().any(|part| *part == needle) {
                 return true;
             }
         }
@@ -464,6 +471,22 @@ pub fn extra_tokens(features: &EngineFeatures) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreal_token_does_not_verify_the_bare_saved_root() {
+        let features = EngineFeatures { tokens: vec!["SB".into()], ..Default::default() };
+        assert!(features.verifies_location("prefix", "drive_c/users/steamuser/AppData/Local/SB"));
+        assert!(!features.verifies_location("prefix", "drive_c/users/steamuser/AppData/Local/SB/Saved"));
+        assert!(features.verifies_location("prefix", "drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames"));
+
+        let exact = EngineFeatures {
+            exact_dirs: vec![("prefix".into(), "drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames".into())],
+            ..Default::default()
+        };
+        assert!(!exact.verifies_location("prefix", "drive_c/users/steamuser/AppData/Local/SB/Saved"));
+        assert!(exact.verifies_location("prefix", "drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames"));
+        assert!(exact.verifies_location("prefix", "drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames/Backup"));
+    }
 
     #[test]
     fn detects_unity_from_app_info_and_finds_local_low() {
