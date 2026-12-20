@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_ext::manifest::{Contributes, WidgetTarget};
+use heronite_ext::manifest::{Contributes, GameFieldTarget, WidgetTarget};
 use heronite_ext::supervisor::ExtStatus;
 use heronite_i18n::{tr, trn};
 
@@ -175,6 +175,18 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
             kind_label: tr!("Card badge"),
             title: b.text.clone().unwrap_or_else(|| b.from.clone()),
             detail: Some(b.from.clone()),
+        });
+    }
+    for field in &c.game_fields {
+        let command = field.command.as_ref().and_then(|id| c.commands.iter().find(|cmd| cmd.id == *id));
+        out.push(UiContribItem {
+            slots: one(Contribution::GameField, &field.id),
+            kind_label: match field.target {
+                GameFieldTarget::QuickFacts => tr!("Quick facts"),
+                GameFieldTarget::Details => tr!("Details"),
+            },
+            title: field.label.clone(),
+            detail: Some(command.map_or_else(|| field.from.clone(), |cmd| format!("{} \u{b7} {}", field.from, cmd.label.trim()))),
         });
     }
     // On: the part is hidden; off, the user shows it again.
@@ -477,13 +489,16 @@ mod tests {
     }
 
     #[test]
-    fn each_collection_filter_and_sort_order_is_listed_with_a_switch_of_its_own() {
+    fn each_library_contribution_is_listed_with_a_switch_of_its_own() {
         let text = "api = 1\nid = \"views\"\nname = \"Views\"\nversion = \"1.0.0\"\nauthor = \"T\"\nmain = \"main.js\"\n\
                     [[data]]\nkey = \"coop\"\nscope = \"game\"\ntype = \"bool\"\n\
                     [[data]]\nkey = \"hours\"\nscope = \"game\"\ntype = \"number\"\n\
+                    [[contributes.commands]]\nid = \"inspect\"\nlabel = \"Inspect co-op\"\n\
                     [[contributes.collections]]\nid = \"plan\"\nlabel = \"Backlog plan\"\nfrom = \"plan\"\nwhen = \"data.ready\"\n\
                     [[contributes.filters]]\nid = \"coop\"\nlabel = \"Co-op\"\nfrom = \"coop\"\n\
-                    [[contributes.sorts]]\nid = \"hours\"\nlabel = \"Hours to beat\"\nfrom = \"hours\"\n";
+                    [[contributes.sorts]]\nid = \"hours\"\nlabel = \"Hours to beat\"\nfrom = \"hours\"\n\
+                    [[contributes.game_fields]]\nid = \"hours\"\nlabel = \"Estimate\"\ntarget = \"game.details\"\nfrom = \"hours\"\n\
+                    [[contributes.game_fields]]\nid = \"coop\"\nlabel = \"Co-op\"\ntarget = \"game.quick_facts\"\nfrom = \"coop\"\ncommand = \"inspect\"\n";
         let m = heronite_ext::manifest::parse(text).unwrap();
         let items = collect_contributions(&m.id, &m.contributes);
         let of = |slot: &str| items.iter().find(|i| i.slots[0].0 == slot).unwrap();
@@ -497,5 +512,11 @@ mod tests {
         let hours = of("collection.sorts");
         assert_eq!((hours.title.as_str(), hours.kind_label), ("Hours to beat", "Sort order of the library"));
         assert_eq!(hours.slots, [contribution_slot(Contribution::Sort, "views", "hours")]);
+        let estimate = of("game.fields");
+        assert_eq!((estimate.title.as_str(), estimate.kind_label, estimate.detail.as_deref()), ("Estimate", "Details", Some("hours")));
+        assert_eq!(estimate.slots, [contribution_slot(Contribution::GameField, "views", "hours")]);
+        let coop = items.iter().find(|i| i.slots[0] == contribution_slot(Contribution::GameField, "views", "coop")).unwrap();
+        assert_eq!((coop.kind_label, coop.detail.as_deref()), ("Quick facts", Some("coop · Inspect co-op")));
+        assert_eq!(of("palette.commands").slots, [contribution_slot(Contribution::Command, "views", "inspect")]);
     }
 }

@@ -251,6 +251,7 @@ fn about_text(f: &crate::collection::vm::FocusVm) -> Option<SharedString> {
 fn detail_text(v: &DetailValue) -> String {
     match v {
         DetailValue::Text(t) => t.to_string(),
+        DetailValue::Extension(row) => row.text.to_string(),
         DetailValue::Chips { values, .. } => values.iter().map(|s| s.as_ref()).collect::<Vec<_>>().join(", "),
         DetailValue::Folder { path, .. } => path.to_string(),
     }

@@ -747,7 +747,7 @@ pub struct ConsoleShelf {
     pub surface: Option<String>,
 }
 
-/// The colour a badge is drawn in (the theme's).
+/// The theme colour of a badge or a game field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
@@ -772,6 +772,55 @@ pub struct CardBadge {
     pub tone: Tone,
     #[serde(default)]
     pub text: Option<String>,
+}
+
+/// The native game sections that accept extra rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GameFieldTarget {
+    #[serde(rename = "game.quick_facts")]
+    QuickFacts,
+    #[serde(rename = "game.details")]
+    Details,
+}
+
+/// A theme colour, or the tone published with this field's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameFieldTone {
+    Status,
+    #[serde(untagged)]
+    Fixed(Tone),
+}
+
+/// Display only. Filters and sort orders always see the original value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GameFieldFormat {
+    Grouped,
+}
+
+/// One native row backed by a game-scoped `[[data]]` key of this extension.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameField {
+    pub id: String,
+    pub label: String,
+    pub target: GameFieldTarget,
+    pub from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<GameFieldTone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<GameFieldFormat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    /// A second game-scoped key, supplying one line of plain text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip_from: Option<String>,
+    /// A local `[[contributes.commands]]` id, invoked only on user action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 /// `[[contributes.hide]]`: a part of Heronite's interface the extension
@@ -987,6 +1036,8 @@ pub struct Contributes {
     pub console_shelves: Vec<ConsoleShelf>,
     #[serde(default)]
     pub card_badges: Vec<CardBadge>,
+    #[serde(default)]
+    pub game_fields: Vec<GameField>,
     #[serde(default)]
     pub uri: bool,
     #[serde(default)]
@@ -1398,7 +1449,7 @@ pub fn parse(text: &str) -> Result<Manifest, ExtError> {
     check_contributes(&id, &contributes, &data)?;
     check_keybindings(&mut contributes)?;
     check_search(&contributes.search)?;
-    crate::library_views::check(&contributes, &data)?;
+    crate::library_views::check(&mut contributes, &data)?;
     if activation.contains(&ActivationEvent::Uri) && !contributes.uri {
         return Err(err("activation.on has uri, but [contributes] uri is not true"));
     }

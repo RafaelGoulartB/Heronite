@@ -114,6 +114,8 @@ pub(super) fn resolve_anchor(items: &[ListItem], groups: &[GroupVm], columns: us
 #[derive(Clone)]
 pub(super) enum DetailValue {
     Text(SharedString),
+    /// Added to the desktop rows at render time, never stored in FocusVm.
+    Extension(Box<crate::ui::hui::GameFieldRow>),
     /// Chips; `facet` makes them clickable filters (`"developer"`, ...).
     Chips {
         values: Vec<SharedString>,
@@ -141,6 +143,8 @@ pub(super) enum DetailField {
     SteamTags,
     AgeRating,
     Notes,
+    /// Each has its own switch in Extensions → UI & Activity, outside `ALL`.
+    Extension,
 }
 
 impl DetailField {
@@ -179,6 +183,7 @@ impl DetailField {
             Self::SteamTags => "steamTags",
             Self::AgeRating => "ageRating",
             Self::Notes => "notes",
+            Self::Extension => "extensions",
         }
     }
 
@@ -198,6 +203,7 @@ impl DetailField {
             Self::SteamTags => tr!("Steam tags"),
             Self::AgeRating => tr!("Age rating"),
             Self::Notes => tr!("Notes"),
+            Self::Extension => tr!("Extensions"),
         }
     }
 }

@@ -137,6 +137,12 @@ fn texts(m: &mut Manifest) -> Vec<Text<'_>> {
             out.line(format!("contributes.card_badges.{}.text", shown(&b.from)), text, 24);
         }
     }
+    for f in &mut c.game_fields {
+        out.line(format!("contributes.game_fields.{}.label", f.id), &mut f.label, crate::library_views::MAX_LABEL);
+        if let Some(text) = &mut f.tooltip {
+            out.line(format!("contributes.game_fields.{}.tooltip", f.id), text, crate::library_views::MAX_FIELD_TOOLTIP);
+        }
+    }
     for t in &mut c.nav_tabs {
         if let Some(label) = &mut t.label {
             out.line(format!("contributes.nav_tabs.{}.label", t.id), label, 24);

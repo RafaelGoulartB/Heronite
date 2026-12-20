@@ -527,14 +527,25 @@ pub fn decimal(v: f64, digits: usize) -> String {
 
 /// An integer with thousands separators (`12,345` / `12.345` / `12 345`).
 pub fn grouped(v: i64) -> String {
-    let sep = match current() {
+    grouped_text(&v.to_string(), current())
+}
+
+/// Localise the number as JSON represents it. In particular, do not round a
+/// wide integer through a float or pick a fixed precision for a fraction.
+pub fn grouped_number(v: &serde_json::Number) -> String {
+    grouped_text(&v.to_string(), current())
+}
+
+fn grouped_text(text: &str, lang: Lang) -> String {
+    let sep = match lang {
         Lang::En | Lang::ZhCn => ',',
         Lang::PtBr | Lang::Es | Lang::De | Lang::Tr => '.',
         Lang::Fr | Lang::Ru | Lang::Pl => '\u{202f}',
     };
-    let digits = v.unsigned_abs().to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
-    if v < 0 {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let (digits, rest) = unsigned.split_at(unsigned.find(['.', 'e', 'E']).unwrap_or(unsigned.len()));
+    let mut out = String::with_capacity(text.len() + digits.len() / 3 * sep.len_utf8());
+    if text.starts_with('-') {
         out.push('-');
     }
     for (i, c) in digits.chars().enumerate() {
@@ -542,6 +553,12 @@ pub fn grouped(v: i64) -> String {
             out.push(sep);
         }
         out.push(c);
+    }
+    if let Some(fraction) = rest.strip_prefix('.') {
+        out.push(lang.decimal_separator());
+        out.push_str(fraction);
+    } else {
+        out.push_str(rest);
     }
     out
 }
@@ -729,6 +746,18 @@ mod tests {
         assert_eq!(lang_from_env(env(&[("LANG", "tr_TR.UTF-8")])), Lang::Tr);
         assert_eq!(lang_from_env(env(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "ja:es:en")])), Lang::Es);
         assert_eq!(lang_from_env(env(&[("LANG", ""), ("LC_ALL", "")])), Lang::En);
+    }
+
+    #[test]
+    fn grouped_numbers_keep_the_sign_fraction_and_exponent() {
+        assert_eq!(grouped_text("0", Lang::ZhCn), "0");
+        assert_eq!(grouped_text("-0.0", Lang::De), "-0,0");
+        assert_eq!(grouped_text("12345.670089", Lang::De), "12.345,670089");
+        assert_eq!(grouped_text("-12345.670089", Lang::Fr), "-12\u{202f}345,670089");
+        assert_eq!(grouped_text("1.2345678901234567e+120", Lang::Pl), "1,2345678901234567e+120");
+        assert_eq!(grouped_text("1e-308", Lang::En), "1e-308");
+        assert_eq!(grouped_text(&i64::MIN.to_string(), Lang::En), "-9,223,372,036,854,775,808");
+        assert_eq!(grouped_text(&u64::MAX.to_string(), Lang::En), "18,446,744,073,709,551,615");
     }
 
     #[test]

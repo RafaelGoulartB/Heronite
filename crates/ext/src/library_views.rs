@@ -1,20 +1,21 @@
-//! The ways an extension offers to look at the library on the desktop
-//! (`[[contributes.collections]]`, `[[contributes.filters]]` and
-//! `[[contributes.sorts]]`): what each reads of what the extension publishes,
-//! and the rules of the manifest.
+//! The desktop library's collections, filters, sort orders and game fields:
+//! what each reads of what the extension publishes, and the rules of the manifest.
 //!
-//! All three read only the data the extension publishes already (a list of
-//! `data.publishList`, the values of a game-scoped `[[data]]` key). The
-//! extension is never told that the user picked one of them.
+//! All read only the data the extension publishes already (a list of
+//! `data.publishList`, the values of a game-scoped `[[data]]` key). Only
+//! activating a game field with a command calls the extension.
 
 use crate::manifest::{
-    err, expression, icon, line, local_id, reads_game, shown, unique, CollectionContribution, Contributes, DataKey, DataScope, DataType,
-    FilterContribution, SortContribution,
+    err, expression, icon, line, local_id, opt_line, reads_game, shown, unique, CollectionContribution, CommandContribution, Contributes,
+    DataKey, DataScope, DataType, FilterContribution, GameField, GameFieldTone, SortContribution,
 };
 use crate::ExtError;
 
-/// The most entries of each kind one manifest declares.
+/// The most collections, filters or sort orders one manifest declares, each.
 pub const MAX_PER_KIND: usize = 16;
+/// Rows shared between Quick facts and Details.
+const MAX_GAME_FIELDS: usize = 8;
+pub(crate) const MAX_FIELD_TOOLTIP: usize = 120;
 /// The most characters of a `label`.
 pub const MAX_LABEL: usize = 40;
 /// The most characters of a list id (`data.publishList`).
@@ -66,11 +67,54 @@ fn type_name(t: DataType) -> &'static str {
     }
 }
 
-/// Checks the three kinds of `c` against the manifest's `[[data]]`.
-pub(crate) fn check(c: &Contributes, data: &[DataKey]) -> Result<(), ExtError> {
+/// Checks the library contributions against the manifest's `[[data]]`.
+pub(crate) fn check(c: &mut Contributes, data: &[DataKey]) -> Result<(), ExtError> {
+    check_game_fields(&mut c.game_fields, data, &c.commands)?;
     check_collections(&c.collections)?;
     check_filters(&c.filters, data)?;
     check_sorts(&c.sorts, data)
+}
+
+fn check_game_fields(fields: &mut [GameField], data: &[DataKey], commands: &[CommandContribution]) -> Result<(), ExtError> {
+    if fields.len() > MAX_GAME_FIELDS {
+        return Err(err(format!("contributes.game_fields lists more than {MAX_GAME_FIELDS} rows")));
+    }
+    for field in fields.iter_mut() {
+        local_id("contributes.game_fields.id", &field.id)?;
+        let at = format!("contributes.game_fields.{}", field.id);
+        field.label = line(&format!("{at}.label"), &field.label, MAX_LABEL)?;
+        let key = game_key(&format!("{at}.from"), &field.from, data)?;
+        if matches!(key.kind, DataType::List | DataType::Color) {
+            return Err(err(format!(
+                "{at}.from: \"{}\" has type {}; a game field takes text, a number, a bool, an enum or a status",
+                key.key,
+                type_name(key.kind)
+            )));
+        }
+        if let Some(icon) = &field.icon {
+            if icon != "dot" && !crate::hui::is_allowed_icon(icon) {
+                return Err(err(format!("{at}.icon: \"{}\" is not a built-in icon", shown(icon))));
+            }
+        }
+        if field.format.is_some() && key.kind != DataType::Number {
+            return Err(err(format!("{at}.format: grouped needs a number key")));
+        }
+        if field.tone == Some(GameFieldTone::Status) && key.kind != DataType::Status {
+            return Err(err(format!("{at}.tone: status needs a status key")));
+        }
+        field.tooltip = opt_line(&format!("{at}.tooltip"), field.tooltip.as_deref(), MAX_FIELD_TOOLTIP)?;
+        if let Some(from) = &field.tooltip_from {
+            if game_key(&format!("{at}.tooltip_from"), from, data)?.kind != DataType::String {
+                return Err(err(format!("{at}.tooltip_from: \"{}\" must be a string key", shown(from))));
+            }
+        }
+        if let Some(id) = &field.command {
+            if !commands.iter().any(|cmd| cmd.id == *id) {
+                return Err(err(format!("{at}.command: \"{}\" names no command of contributes.commands", shown(id))));
+            }
+        }
+    }
+    unique("contributes.game_fields", fields.iter().map(|f| f.id.as_str()))
 }
 
 /// The rules every entry of `kind` shares: at most [`MAX_PER_KIND`], an id
@@ -113,14 +157,12 @@ fn check_collections(collections: &[CollectionContribution]) -> Result<(), ExtEr
     Ok(())
 }
 
-/// The `[[data]]` key `from` names, which must be game-scoped.
+/// The `[[data]]` key named at `at`, which must be game-scoped.
 fn game_key<'a>(at: &str, from: &str, data: &'a [DataKey]) -> Result<&'a DataKey, ExtError> {
     match data.iter().find(|d| d.key == from) {
         Some(d) if d.scope == DataScope::Game => Ok(d),
-        Some(_) => {
-            Err(err(format!("{at}.from: \"{}\" is a [[data]] key whose scope is not game; it must be scope = \"game\"", shown(from))))
-        }
-        None => Err(err(format!("{at}.from: \"{}\" names no [[data]] key", shown(from)))),
+        Some(_) => Err(err(format!("{at}: \"{}\" is a [[data]] key whose scope is not game; it must be scope = \"game\"", shown(from)))),
+        None => Err(err(format!("{at}: \"{}\" names no [[data]] key", shown(from)))),
     }
 }
 
@@ -129,7 +171,7 @@ fn check_filters(filters: &[FilterContribution], data: &[DataKey]) -> Result<(),
     check_common("filters", "a filter", entries)?;
     for f in filters {
         let at = format!("contributes.filters.{}", f.id);
-        let key = game_key(&at, &f.from, data)?;
+        let key = game_key(&format!("{at}.from"), &f.from, data)?;
         if FilterKind::of(key.kind).is_none() {
             return Err(err(format!(
                 "{at}.from: \"{}\" is a [[data]] key of type {}; a filter takes a bool, enum or status key",
@@ -146,7 +188,7 @@ fn check_sorts(sorts: &[SortContribution], data: &[DataKey]) -> Result<(), ExtEr
     check_common("sorts", "a sort order", entries)?;
     for s in sorts {
         let at = format!("contributes.sorts.{}", s.id);
-        let key = game_key(&at, &s.from, data)?;
+        let key = game_key(&format!("{at}.from"), &s.from, data)?;
         if !sortable(key.kind) {
             return Err(err(format!(
                 "{at}.from: \"{}\" is a [[data]] key of type {}; a sort order takes a number or string key",

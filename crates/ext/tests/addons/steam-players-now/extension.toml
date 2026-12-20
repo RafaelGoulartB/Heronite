@@ -1,0 +1,45 @@
+api = 1
+id = "steam-players-now"
+name = "Steam Players Now"
+version = "1.0.0"
+author = "Heronite"
+license = "GPL-3.0-only"
+description = "Shows the current player count in Quick facts when you select a Steam game."
+main = "main.js"
+
+[activation]
+on = ["event:library.loaded", "event:selection.changed", "command:refresh"]
+
+[permissions.library]
+read = ["games"]
+
+[permissions.network]
+hosts = ["api.steampowered.com"]
+rate = "2/s"
+
+[[data]]
+key = "players"
+scope = "game"
+type = "number"
+
+[[data]]
+key = "updated"
+scope = "game"
+type = "string"
+
+[[contributes.game_fields]]
+id = "players"
+label = "Players now"
+target = "game.quick_facts"
+from = "players"
+format = "grouped"
+icon = "dot"
+tone = "success"
+tooltip = "Updated (UTC)"
+tooltip_from = "updated"
+command = "refresh"
+
+[[contributes.commands]]
+id = "refresh"
+label = "Refresh Steam player count"
+icon = "refresh"
