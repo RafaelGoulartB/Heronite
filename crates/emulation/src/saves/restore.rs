@@ -59,7 +59,7 @@ pub fn steam_game_running(app_id: &str) -> bool {
     }
 }
 
-#[cfg(any(not(windows), test))]
+#[cfg(not(windows))]
 fn steam_game_running_in(proc_dir: &Path, app_id: &str) -> bool {
     if app_id.is_empty() {
         return false;

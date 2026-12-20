@@ -42,8 +42,6 @@ pub struct SaveIndex {
     pub orphans: Vec<OrphanSave>,
     /// A scan is running.
     pub loading: bool,
-    /// At least the backups were read once.
-    pub loaded: bool,
     /// Bumped per request: an older result is dropped.
     pub generation: u64,
 }
@@ -87,7 +85,7 @@ pub fn build(paths: &DataPaths, games: &[GameRef], deep: bool) -> SaveIndex {
     let deep = deep && cfg.mode() != SavesMode::Off;
     let home = probe.home();
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
-    let mut index = SaveIndex { loaded: true, ..Default::default() };
+    let mut index = SaveIndex::default();
 
     let mut owned_folders: HashSet<String> = HashSet::new();
     let mut owned_titles: HashSet<String> = HashSet::new();

@@ -542,7 +542,7 @@ impl CollectionView {
             _health_activation: health_activation,
             steam_watch: None,
             steam_recheck: None,
-            saves: crate::services::saves::SaveIndex { loaded: true, ..Default::default() },
+            saves: crate::services::saves::SaveIndex::default(),
             saves_task: None,
         };
         this.apply_start_view();

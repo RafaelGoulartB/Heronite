@@ -121,12 +121,6 @@ impl Drop for InFlight {
     }
 }
 
-#[cfg(test)]
-pub(super) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
-    static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    L.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 fn record_error(paths: &DataPaths, error: &str) {
     if let Err(e) = record_saves_backup(paths, &SavesRecord { error: Some(error.to_string()), ..Default::default() }) {
         log::error!("could not record saves backup error: {e:#}");

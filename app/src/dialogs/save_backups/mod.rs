@@ -110,7 +110,6 @@ enum Stage {
 pub struct SaveBackupsView {
     paths: DataPaths,
     game: SavesGame,
-    run_kind: RunKind,
     installed: bool,
     steam_app_id: Option<String>,
     load: Load,
@@ -187,7 +186,6 @@ pub fn has_tab(game: &Game) -> bool {
 
 impl SaveBackupsView {
     pub fn new(paths: DataPaths, game: &Game) -> Self {
-        let run_kind = save_kind(game).unwrap_or(RunKind::None);
         let saves = settings::load(&paths).map(|s| s.saves).unwrap_or_default();
         let auto_backup_global = saves.mode() == SavesMode::Auto;
         let auto_backup = saves.auto_backup_override(&game.runner, &game.app_name);
@@ -199,7 +197,6 @@ impl SaveBackupsView {
                 runner: game.runner.clone(),
                 steam_app_id: game.steam_launch_id.clone().filter(|s| !s.is_empty()),
             },
-            run_kind,
             installed: game.installed,
             steam_app_id: game.steam_launch_id.clone().filter(|s| !s.is_empty()),
             load: Load::Idle,
@@ -224,7 +221,6 @@ impl SaveBackupsView {
         Self {
             paths,
             game: SavesGame { app_name: orphan.app.clone(), title: orphan.title.clone(), runner: String::new(), steam_app_id: None },
-            run_kind: RunKind::None,
             installed: false,
             steam_app_id: None,
             load: Load::Idle,
