@@ -74,6 +74,7 @@ pub fn settings_for_log(merged: &Map<String, Value>, native: bool) -> Value {
             "eacRuntime",
             "enableEsync",
             "enableFsync",
+            "enableNtsync",
             "enableWineWayland",
             "enableHDR",
             "enableWoW64",

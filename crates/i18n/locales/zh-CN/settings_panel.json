@@ -466,7 +466,7 @@
   "Integer scaling": "整数缩放",
   "Keep the computer awake": "保持电脑唤醒",
   "Keep the mouse in the game": "将鼠标限制在游戏内",
-  "Less CPU overhead in busy games. Fsync is the fastest where the kernel has it.": "在负载高的游戏中减少 CPU 开销。在内核支持的地方 Fsync 最快。",
+  "Auto lets the runner choose. NTSync needs kernel and runner support.": "自动模式由运行器选择。NTSync 需要内核和运行器支持。",
   "Like --backend sdl": "例如 --backend sdl",
   "More detail in the game's log, for troubleshooting": "在游戏日志中记录更多细节，便于排查",
   "On screen": "屏幕上",

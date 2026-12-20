@@ -31,7 +31,8 @@ const SWITCHES: [(&str, &str); 7] = [
     (heronite_launch::env::KEY_PREFER_SDL, "PROTON_PREFER_SDL"),
 ];
 /// Switches that are on unless `VAR=1`.
-const INVERTED: [(&str, &str); 2] = [("enableEsync", "PROTON_NO_ESYNC"), ("enableFsync", "PROTON_NO_FSYNC")];
+const INVERTED: [(&str, &str); 3] =
+    [("enableEsync", "PROTON_NO_ESYNC"), ("enableFsync", "PROTON_NO_FSYNC"), ("enableNtsync", "PROTON_NO_NTSYNC")];
 /// What "use the dedicated GPU" sets (`setupEnvVars` with `nvidiaPrime`).
 const PRIME: [(&str, &str); 3] = gpu::PRIME;
 const DXVK_HUD: &str = "DXVK_HUD";
@@ -181,12 +182,19 @@ fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, mako_launcher: O
     frame_gen::read(&mut env, mako_launcher, s);
     gpu::read_launch_options(&mut env, s);
     let has = |k: &str, v: &str| env.iter().any(|(key, value)| key == k && value == v);
+    // Older Esync and Off lines had no NTSync switch. Only an explicit zero opts back in.
+    if !has("PROTON_NO_NTSYNC", "0") && (has("PROTON_NO_FSYNC", "1") || has("PROTON_NO_ESYNC", "1")) {
+        s.insert("enableNtsync".into(), Value::Bool(false));
+    }
     let prime = PRIME.iter().all(|(k, v)| has(k, v));
     let mangohud_on = s.get("showMangohud") == Some(&Value::Bool(true));
     // `DXVK_FRAME_RATE` and `VKD3D_FRAME_RATE` with the same value are one limit.
     let mut dxvk: Option<String> = None;
     let mut rest: Vec<Value> = Vec::new();
     for (key, value) in env {
+        if key == "PROTON_NO_NTSYNC" && value == "0" {
+            continue;
+        }
         let one = value == "1";
         if let Some((name, _)) = SWITCHES.iter().find(|(_, var)| *var == key).filter(|_| one) {
             s.insert((*name).into(), Value::Bool(true));
@@ -368,6 +376,9 @@ pub fn build_with(settings: &Settings, wrap: &str, probe: &dyn heronite_launch::
             set(var, "1");
         }
     }
+    if flag("enableNtsync") && (!flag("enableFsync") || !flag("enableEsync")) {
+        set("PROTON_NO_NTSYNC", "0");
+    }
     for (key, var) in SWITCHES {
         if flag(key) {
             set(var, "1");
@@ -515,6 +526,28 @@ mod tests {
 
     fn env(p: &Parsed) -> Vec<(String, String)> {
         heronite_launch::settings::GameSettings::from_map(&p.settings, "").env_options
+    }
+
+    #[test]
+    fn ntsync_disable_roundtrips_as_a_sync_setting() {
+        let line = "PROTON_NO_NTSYNC=1 %command%";
+        let p = parse(line);
+        assert_eq!(p.settings["enableNtsync"], false);
+        assert!(env(&p).is_empty());
+        assert_eq!(roundtrip(line), line);
+        assert_eq!(parse("").settings["enableNtsync"], true);
+    }
+
+    #[test]
+    fn legacy_sync_lines_are_distinct_from_explicit_ntsync() {
+        for old in ["PROTON_NO_FSYNC=1", "PROTON_NO_ESYNC=1", "PROTON_NO_ESYNC=1 PROTON_NO_FSYNC=1"] {
+            let line = format!("{old} %command%");
+            assert_eq!(parse(&line).settings["enableNtsync"], false);
+            assert_eq!(roundtrip(&line), format!("{old} PROTON_NO_NTSYNC=1 %command%"));
+        }
+        let nt = "PROTON_NO_ESYNC=1 PROTON_NO_FSYNC=1 PROTON_NO_NTSYNC=0 %command%";
+        assert_eq!(parse(nt).settings["enableNtsync"], true);
+        assert_eq!(roundtrip(nt), nt);
     }
 
     #[test]

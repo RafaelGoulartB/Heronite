@@ -466,7 +466,7 @@
   "Integer scaling": "Escala inteira",
   "Keep the computer awake": "Manter o computador acordado",
   "Keep the mouse in the game": "Prender o mouse no jogo",
-  "Less CPU overhead in busy games. Fsync is the fastest where the kernel has it.": "Menos uso de CPU em jogos pesados. Fsync é o mais rápido quando o kernel tem.",
+  "Auto lets the runner choose. NTSync needs kernel and runner support.": "No modo automático, o executor escolhe. O NTSync requer suporte do kernel e do executor.",
   "Like --backend sdl": "Como --backend sdl",
   "More detail in the game's log, for troubleshooting": "Mais detalhes no log do jogo, para investigar problemas",
   "On screen": "Na tela",

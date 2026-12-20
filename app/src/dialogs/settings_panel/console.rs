@@ -378,23 +378,15 @@ impl SettingsPanel {
     }
 
     fn c_sync(&self, steam: bool) -> Item {
-        let (esync, fsync) = (self.flag("enableEsync", steam), self.flag("enableFsync", steam));
-        let index = if fsync {
-            0
-        } else if esync {
-            1
-        } else {
-            2
-        };
-        let opts = vec!["Fsync".into(), "Esync".into(), tr!("Off").into()];
+        let (names, index) = self.sync_options();
+        let opts = names.into_iter().map(Into::into).collect();
         let enabled = !(steam && !self.steam_fields_editable());
         item(
             Row::choice("c:sync", tr!("Sync"), opts, index)
-                .desc(tr!("Less CPU overhead in busy games. Fsync is the fastest where the kernel has it."))
+                .desc(tr!("Auto lets the runner choose. NTSync needs kernel and runner support."))
                 .enabled(enabled),
             Act::Choice(Rc::new(|this, i, cx| {
-                let (e, f) = [(true, true), (true, false), (false, false)][i];
-                this.set_all(vec![("enableEsync", Value::Bool(e)), ("enableFsync", Value::Bool(f))], cx);
+                this.set_sync(i, cx);
             })),
         )
     }

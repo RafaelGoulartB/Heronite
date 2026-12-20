@@ -559,7 +559,7 @@ impl SettingsPanel {
             let off = !self.steam_fields_editable();
             let sync = rows().field_help(
                 self.sync_select(off, cx),
-                vec![help(tr!("Less CPU overhead in busy games. Fsync is the fastest where the kernel has it."))],
+                vec![help(tr!("Auto lets the runner choose. NTSync needs kernel and runner support."))],
             );
             col = col
                 .child(heading(tr!("Graphics and libraries")))

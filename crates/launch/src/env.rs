@@ -178,6 +178,12 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
         ret.insert("WINE_FULLSCREEN_FSR".into(), "0".into());
     }
     let is_proton = kind == "proton";
+    // GE's wineserver reads PROTON_NO_NTSYNC even when invoked directly as Wine.
+    if !s.enable_ntsync {
+        ret.insert("PROTON_NO_NTSYNC".into(), "1".into());
+    } else if !is_proton {
+        ret.insert("WINENTSYNC".into(), "1".into());
+    }
     if s.enable_esync && !is_proton {
         ret.insert("WINEESYNC".into(), "1".into());
     }
@@ -453,6 +459,46 @@ mod tests {
 
     fn settings(v: serde_json::Value) -> GameSettings {
         GameSettings::from_map(v.as_object().unwrap(), "/home/u")
+    }
+
+    #[test]
+    fn legacy_proton_sync_only_defaults_to_auto_with_both_backends() {
+        let probe = FakeProbe::new("/h");
+        for (fsync, esync) in [(true, true), (true, false), (false, true), (false, false)] {
+            let s = settings(json!({
+                "wineVersion": {"bin": "/ge/proton", "type": "proton"},
+                "enableFsync": fsync, "enableEsync": esync
+            }));
+            let env = setup_wine_env_vars(&s, "0", "/r", &probe);
+            assert_eq!(env.contains_key("PROTON_NO_NTSYNC"), !(fsync && esync));
+        }
+    }
+
+    #[test]
+    fn sync_backends_follow_the_selected_mode() {
+        let probe = FakeProbe::new("/h");
+        for (nt, f, e, disabled) in [
+            (true, true, true, vec![]),
+            (true, false, false, vec!["PROTON_NO_FSYNC", "PROTON_NO_ESYNC"]),
+            (false, true, true, vec!["PROTON_NO_NTSYNC"]),
+            (false, false, true, vec!["PROTON_NO_NTSYNC", "PROTON_NO_FSYNC"]),
+            (false, false, false, vec!["PROTON_NO_NTSYNC", "PROTON_NO_FSYNC", "PROTON_NO_ESYNC"]),
+        ] {
+            let mut s = settings(json!({
+                "wineVersion": {"bin": "/ge/proton", "type": "proton"},
+                "enableNtsync": nt, "enableFsync": f, "enableEsync": e
+            }));
+            let env = setup_wine_env_vars(&s, "0", "/r", &probe);
+            for key in ["PROTON_NO_NTSYNC", "PROTON_NO_FSYNC", "PROTON_NO_ESYNC"] {
+                assert_eq!(env.get(key).map(String::as_str), disabled.contains(&key).then_some("1"), "{key}");
+            }
+            s.wine_version.kind = "wine".into();
+            let env = setup_wine_env_vars(&s, "0", "/r", &probe);
+            assert_eq!(env.get("PROTON_NO_NTSYNC").map(String::as_str), (!nt).then_some("1"));
+            for (key, on) in [("WINENTSYNC", nt), ("WINEFSYNC", f), ("WINEESYNC", e)] {
+                assert_eq!(env.get(key).map(String::as_str), on.then_some("1"), "{key}");
+            }
+        }
     }
 
     #[test]
