@@ -48,8 +48,7 @@ impl SettingsPanel {
     fn mangohud_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let on = self.flag("showMangohud", false);
         let hidden = on && self.flag(KEY_MANGOHUD_HIDDEN, false);
-        let help =
-            if hidden { self.mangohud_hidden_help() } else { tr!("FPS, frame times, temperatures and load (needs MangoHud)").to_string() };
+        let help = self.mangohud_help(hidden);
         let eye = on.then(|| {
             let (ic, label, tip) = if hidden {
                 (Icon::VisibilityOff, tr!("Hidden"), tr!("Starts hidden. Click to show it when the game starts."))
@@ -76,6 +75,21 @@ impl SettingsPanel {
             row.opacity(0.4).cursor_not_allowed().into_any_element()
         } else {
             row.on_click(cx.listener(|this, _, _, cx| this.toggle("showMangohud", false, cx))).into_any_element()
+        }
+    }
+
+    /// The MangoHud row's description: it is missing (games start without it), or what shows it when
+    /// it starts hidden, or where what it shows is chosen.
+    pub(super) fn mangohud_help(&self, hidden: bool) -> String {
+        if !self.mangohud_installed && self.steam.is_some() {
+            // Steam runs `mangohud %command%`: without it the game does not start.
+            tr!("Not installed: Steam cannot start the game while it is on. Settings → MangoHud installs it.").into()
+        } else if !self.mangohud_installed {
+            tr!("Not installed: games start without it. Settings → MangoHud installs it.").into()
+        } else if hidden {
+            self.mangohud_hidden_help()
+        } else {
+            tr!("FPS, frame times, temperatures and load; Settings → MangoHud chooses which").into()
         }
     }
 

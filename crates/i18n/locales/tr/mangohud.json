@@ -152,7 +152,6 @@
   "Looking for MangoHud…": "MangoHud aranıyor…",
   "MangoHud reads this file again when it changes, in games already running.": "Bu dosya değiştiğinde MangoHud onu çalışan oyunlarda da yeniden okur.",
   "Your file from before Heronite changed it is kept beside it: {file}": "Heronite değiştirmeden önceki dosyanız yanında saklanır: {file}",
-  "/etc/MangoHud.conf exists: games Heronite does not start read it instead of this file.": "/etc/MangoHud.conf mevcut: Heronite’ın başlatmadığı oyunlar bu dosya yerine onu okur.",
   "{n} game has a file of its own in this folder, which it reads instead.": "{n} oyunun bu klasörde kendi dosyası var ve bu dosya yerine onu okur.",
   "{n} games have a file of their own in this folder, which they read instead.": "{n} oyunun bu klasörde kendi dosyası var ve bu dosya yerine onu okur.",
   "Reset MangoHud's settings?": "MangoHud ayarları sıfırlansın mı?",
@@ -161,5 +160,17 @@
   "What MangoHud's HUD shows over every game (frame rate, temperatures, load) and how it looks. Each game turns it on in its own settings.": "MangoHud’un HUD’unun her oyunun üzerinde neleri gösterdiği (kare hızı, sıcaklıklar, yük) ve nasıl göründüğü. Her oyun onu kendi ayarlarında açar.",
   "What the HUD shows over games and how it looks": "HUD’un oyunların üzerinde neleri gösterdiği ve nasıl göründüğü",
   "Heronite cannot install it here: run the command in a terminal.": "Heronite onu burada yükleyemez: komutu bir terminalde çalıştırın.",
-  "The password was not given: nothing was installed.": "Parola girilmedi: hiçbir şey yüklenmedi."
+  "The password was not given: nothing was installed.": "Parola girilmedi: hiçbir şey yüklenmedi.",
+  "/etc/MangoHud.conf exists: MangoHud reads it instead of this file, except in the games Heronite runs itself (not through Steam or a store's app).": "/etc/MangoHud.conf mevcut: MangoHud, Heronite’ın kendisinin çalıştırdığı oyunlar dışında (Steam veya bir mağaza uygulaması üzerinden değil) bu dosya yerine onu okur.",
+  "DISABLE_MANGOHUD=1 is set in your session: Vulkan games and Windows games show no HUD.": "Oturumunuzda DISABLE_MANGOHUD=1 ayarlı: Vulkan oyunları ve Windows oyunları HUD göstermez.",
+  "FPS, frame times, temperatures and load; Settings → MangoHud chooses which": "FPS, kare süreleri, sıcaklıklar ve yük; hangilerinin görüneceğini Ayarlar → MangoHud seçer",
+  "Games in gamescope show no HUD: gamescope draws it with mangoapp, which is not installed (it comes with MangoHud in most distributions).": "gamescope’taki oyunlar HUD göstermez: gamescope onu yüklü olmayan mangoapp ile çizer (çoğu dağıtımda MangoHud ile birlikte gelir).",
+  "MANGOHUD_CONFIG={value} is set in your session: MangoHud ignores this file.": "Oturumunuzda MANGOHUD_CONFIG={value} ayarlı: MangoHud bu dosyayı yok sayar.",
+  "MANGOHUD_CONFIGFILE={value} is set in your session: MangoHud reads that file instead of this one.": "Oturumunuzda MANGOHUD_CONFIGFILE={value} ayarlı: MangoHud bunun yerine o dosyayı okur.",
+  "MangoHud does not show in gamescope: mangoapp, which gamescope draws it with, was not found": "MangoHud gamescope’ta görünmez: gamescope’un onu çizdiği mangoapp bulunamadı",
+  "MangoHud is not installed: the game starts without it. Settings → MangoHud installs it.": "MangoHud yüklü değil: oyun onsuz başlar. Ayarlar → MangoHud onu yükler.",
+  "Not installed: games start without it. Settings → MangoHud installs it.": "Yüklü değil: oyunlar onsuz başlar. Ayarlar → MangoHud onu yükler.",
+  "Only the 64-bit MangoHud is installed: 32-bit games show no HUD. Install its 32-bit package too (lib32-mangohud, mangohud:i386 or mangohud.i686).": "Yalnızca 64 bit MangoHud yüklü: 32 bit oyunlar HUD göstermez. 32 bit paketini de yükleyin (lib32-mangohud, mangohud:i386 veya mangohud.i686).",
+  "Steam games start with the launch options Steam keeps: turn MangoHud on in each one's settings, as Game defaults do not reach them.": "Steam oyunları Steam’in sakladığı başlatma seçenekleriyle başlar: MangoHud’u her birinin ayarlarında açın, çünkü oyun varsayılanları onlara ulaşmaz.",
+  "Not installed: Steam cannot start the game while it is on. Settings → MangoHud installs it.": "Yüklü değil: açıkken Steam oyunu başlatamaz. Ayarlar → MangoHud onu yükler."
 }

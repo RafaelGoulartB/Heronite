@@ -82,7 +82,6 @@
   "Ludusavi is already backing up a save. Wait a moment and try again.": "Ludusavi 已在备份存档。请稍等片刻后重试。",
   "Ludusavi save backup": "Ludusavi 存档备份",
   "Manage statuses": "管理状态",
-  "Mangohud is enabled, but `mangohud` executable could not be found on $PATH": "已启用 MangoHud，但在 $PATH 中找不到 `mangohud` 可执行文件",
   "Manual": "手动",
   "New status": "新状态",
   "No URL is configured for this browser game": "此浏览器游戏未配置 URL",

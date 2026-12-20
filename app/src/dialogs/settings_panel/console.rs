@@ -90,8 +90,7 @@ impl SettingsPanel {
             (true, true) => 2,
         };
         let options = vec![tr!("Off").into(), tr!("On").into(), tr!("On, starts hidden").into()];
-        let desc =
-            if index == 2 { self.mangohud_hidden_help() } else { tr!("FPS, frame times, temperatures and load (needs MangoHud)").into() };
+        let desc = self.mangohud_help(index == 2);
         item(
             Row::choice("c:mangohud", "MangoHud", options, index).desc(desc).enabled(!disabled),
             Act::Choice(Rc::new(|this, i, cx| {

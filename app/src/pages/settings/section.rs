@@ -162,7 +162,9 @@ impl Section {
             Section::Extensions => tr!("Installed add-ons, their configuration, permissions, runtime grants and activity."),
             Section::ConsoleMode => tr!("The controller-first TV mode: its themes, tabs and shelves, covers, background, interface and controls. Changes show at once; ☰ → Customize in console mode has the same options."),
             Section::Advanced => tr!("Logs, folders and cache."),
-            Section::GameDefaults => tr!("What new games start with. To change a game you already have, open its own settings."),
+            Section::GameDefaults => tr!(
+                "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change."
+            ),
             Section::Downloads => tr!("Downloads and updates of Epic Games, GOG and Amazon Games games."),
             Section::Library => tr!("What the Collection shows: hidden games, favourites and recent games."),
             Section::Launchers if cfg!(windows) => {

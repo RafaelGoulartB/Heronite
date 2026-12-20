@@ -177,7 +177,6 @@
   "Ludusavi is already backing up a save. Wait a moment and try again.": "Ludusavi już wykonuje kopię zapasową zapisu gry. Poczekaj chwilę i spróbuj ponownie.",
   "Ludusavi save backup": "Kopia zapasowa zapisów Ludusavi",
   "Manage statuses": "Zarządzanie statusami",
-  "Mangohud is enabled, but `mangohud` executable could not be found on $PATH": "Mangohud jest włączony, ale nie znaleziono pliku wykonywalnego `mangohud` w $PATH",
   "Manual": "Ręcznie",
   "Matching names": "Pasujące nazwy",
   "Merge": "Scal",

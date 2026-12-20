@@ -243,6 +243,7 @@ fn installed(d: &SettingsPage, path: &str, cx: &mut Context<SettingsPage>) -> Di
         .gap(px(10.))
         .child(icon(Icon::Check, px(18.), theme::success()))
         .child(div().text_size(px(15.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(tr!("MangoHud is installed")))
+        .children(found.and_then(|f| f.health.version.clone()).map(|v| div().text_size(px(12.5)).text_color(theme::text_muted()).child(v)))
         .child(div().min_w_0().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(path.to_string()));
     let tester = found.and_then(|f| f.tester.clone());
     let try_button = match tester {
@@ -254,10 +255,48 @@ fn installed(d: &SettingsPage, path: &str, cx: &mut Context<SettingsPage>) -> Di
         }
         None => div().into_any_element(),
     };
+    let warnings = found.map(|f| warnings(&f.health)).unwrap_or_default();
     card_box()
         .py(px(14.))
         .child(div().flex().items_center().justify_between().gap(px(12.)).child(div().flex_1().min_w_0().child(title)).child(try_button))
         .child(div().pt(px(6.)).child(meta_text(lead)))
+        .child(div().pt(px(4.)).child(meta_text(tr!(
+            "Steam games start with the launch options Steam keeps: turn MangoHud on in each one's settings, as Game defaults do not reach them."
+        ))))
+        .children((!warnings.is_empty()).then(|| {
+            div().flex().flex_col().gap(px(6.)).pt(px(10.)).children(warnings.into_iter().map(|w| {
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .text_size(px(12.5))
+                    .text_color(theme::text_primary())
+                    .child(div().pt(px(1.)).child(icon(Icon::Warning, px(14.), theme::warning())))
+                    .child(div().flex_1().min_w_0().child(w))
+            }))
+        }))
+}
+
+/// What keeps MangoHud from showing in some games though it is installed.
+fn warnings(h: &heronite_launch::mangohud::check::Health) -> Vec<String> {
+    use heronite_launch::mangohud::check::Override;
+    let mut out = Vec::new();
+    if h.misses_32_bit() {
+        out.push(tr!("Only the 64-bit MangoHud is installed: 32-bit games show no HUD. Install its 32-bit package too (lib32-mangohud, mangohud:i386 or mangohud.i686).").to_string());
+    }
+    if h.misses_mangoapp() {
+        out.push(tr!("Games in gamescope show no HUD: gamescope draws it with mangoapp, which is not installed (it comes with MangoHud in most distributions).").to_string());
+    }
+    for o in &h.overrides {
+        out.push(match o {
+            Override::Config(v) => tr!("MANGOHUD_CONFIG={value} is set in your session: MangoHud ignores this file.", value = v),
+            Override::ConfigFile(v) => {
+                tr!("MANGOHUD_CONFIGFILE={value} is set in your session: MangoHud reads that file instead of this one.", value = v)
+            }
+            Override::Disabled => tr!("DISABLE_MANGOHUD=1 is set in your session: Vulkan games and Windows games show no HUD.").to_string(),
+        });
+    }
+    out
 }
 
 pub(super) fn status(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
@@ -291,7 +330,7 @@ pub(super) fn file_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div
     }
     if let Some(f) = d.mangohud.found.as_ref() {
         if f.system_file {
-            notes.push(tr!("/etc/MangoHud.conf exists: games Heronite does not start read it instead of this file.").into());
+            notes.push(tr!("/etc/MangoHud.conf exists: MangoHud reads it instead of this file, except in the games Heronite runs itself (not through Steam or a store's app).").into());
         }
         if f.game_files > 0 {
             notes.push(heronite_i18n::trn!(

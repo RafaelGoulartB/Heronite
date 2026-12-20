@@ -68,7 +68,11 @@ pub(super) struct Found {
     system_file: bool,
     /// The files of single games beside the user's (`<program>.conf`), which those games read instead.
     game_files: usize,
+    health: heronite_launch::mangohud::check::Health,
 }
+
+/// The settings of every user of the computer, which MangoHud reads before the user's own.
+const SYSTEM_FILE: &str = "/etc/MangoHud.conf";
 
 /// The sliders of the Look tab: key, least, most, step.
 const SLIDERS: [(&str, f32, f32, f32); 5] = [
@@ -186,8 +190,16 @@ fn slider_value(key: &str, c: &Conf) -> f32 {
 pub fn shown(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let path = d.mangohud.path.clone();
     cx.spawn_in(window, async move |this, cx| {
-        let loaded =
-            cx.background_spawn(async move { conf::read_text(&path).map(|text| (Conf::parse(&text), text, latest_backup(&path))) }).await;
+        let loaded = cx
+            .background_spawn(async move {
+                let text = conf::read_text(&path)?;
+                // No file of the user's yet: MangoHud shows what /etc/MangoHud.conf says, so the
+                // section starts from it (the first change writes the user's file).
+                let start =
+                    if path.is_file() { text.clone() } else { conf::read_text(std::path::Path::new(SYSTEM_FILE)).unwrap_or_default() };
+                Ok::<_, std::io::Error>((Conf::parse(&start), text, latest_backup(&path)))
+            })
+            .await;
         this.update_in(cx, |d, window, cx| {
             match loaded {
                 Ok((conf, text, backup)) => {
@@ -255,8 +267,9 @@ fn find(dir: &std::path::Path) -> Found {
         mangohud,
         install: heronite_launch::mangohud::install::detect(&probe),
         tester,
-        system_file: probe.exists("/etc/MangoHud.conf"),
+        system_file: probe.exists(SYSTEM_FILE),
         game_files,
+        health: heronite_launch::mangohud::check::check(&probe, true),
     }
 }
 

@@ -333,7 +333,8 @@ pub fn build_wrappers_in(
     if s.show_mangohud && probe.env_var("SteamDeck").as_deref() != Some("1") {
         match probe.which("mangohud") {
             Some(bin) => mangohud = vec![bin, "--dlsym".into()],
-            None => error = Some(tr!("Mangohud is enabled, but `mangohud` executable could not be found on $PATH").to_string()),
+            // Not a reason to keep the game from starting (Game defaults may turn it on for all).
+            None => notes.push(tr!("MangoHud is not installed: the game starts without it. Settings → MangoHud installs it.").to_string()),
         }
     } else if limit_by(Method::MangoHud).is_some() {
         // Only limits: the overlay stays hidden (`no_display`).
@@ -355,7 +356,12 @@ pub fn build_wrappers_in(
         if let Some(bin) = probe.which("gamescope") {
             let old = probe.gamescope_is_old(&bin);
             gamescope.push(bin);
-            gamescope.extend(gamescope_args(g, old, s.show_mangohud, gs_limit.as_ref()));
+            // gamescope draws MangoHud through mangoapp, a program of its own.
+            let mangoapp = s.show_mangohud && probe.which("mangoapp").is_some();
+            if s.show_mangohud && !mangoapp {
+                notes.push(tr!("MangoHud does not show in gamescope: mangoapp, which gamescope draws it with, was not found").to_string());
+            }
+            gamescope.extend(gamescope_args(g, old, mangoapp, gs_limit.as_ref()));
         } else {
             log::warn!("Gamescope is enabled, but `gamescope` executable could not be found on $PATH");
         }
@@ -552,7 +558,18 @@ mod tests {
         assert!(w.error.is_none());
         assert_eq!(w.wrappers, ["taskset", "-c", "0-3", "/usr/bin/mangohud", "--dlsym", "/usr/bin/gamemoderun", "/umu"]);
         let missing = build_wrappers(&s, &FakeProbe::new("/h"), None);
-        assert!(missing.error.unwrap().contains("mangohud"));
+        assert!(missing.error.unwrap().contains("gamemoderun"), "GameMode still keeps the game from starting");
+        assert!(missing.notes.iter().any(|n| n.contains("MangoHud")), "a missing MangoHud does not: {:?}", missing.notes);
+        let no_gamemode = settings(json!({"showMangohud": true}));
+        let w = build_wrappers(&no_gamemode, &FakeProbe::new("/h"), None);
+        assert!(w.error.is_none() && w.wrappers.is_empty());
+        let gs = settings(json!({"showMangohud": true, "gamescope": {"enableUpscaling": true}}));
+        let with_gs = FakeProbe::new("/h").with_bin("gamescope", "/usr/bin/gamescope").with_bin("mangohud", "/usr/bin/mangohud");
+        let w = build_wrappers(&gs, &with_gs, None);
+        assert!(!w.wrappers.contains(&"--mangoapp".to_string()), "no mangoapp, no --mangoapp: {:?}", w.wrappers);
+        assert!(w.notes.iter().any(|n| n.contains("mangoapp")));
+        let w = build_wrappers(&gs, &with_gs.with_bin("mangoapp", "/usr/bin/mangoapp"), None);
+        assert!(w.wrappers.contains(&"--mangoapp".to_string()));
     }
 
     #[test]

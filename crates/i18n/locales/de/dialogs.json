@@ -82,7 +82,6 @@
   "Ludusavi is already backing up a save. Wait a moment and try again.": "Ludusavi sichert bereits einen Speicherstand. Warte einen Moment und versuche es erneut.",
   "Ludusavi save backup": "Ludusavi-Sicherung",
   "Manage statuses": "Status verwalten",
-  "Mangohud is enabled, but `mangohud` executable could not be found on $PATH": "MangoHud ist aktiviert, aber die ausführbare Datei `mangohud` wurde nicht in $PATH gefunden",
   "Manual": "Manuell",
   "New status": "Neuer Status",
   "No URL is configured for this browser game": "Für dieses Browserspiel ist keine URL festgelegt",

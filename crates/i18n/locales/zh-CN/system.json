@@ -135,7 +135,7 @@
   "Updating EOS Overlay": "正在更新 EOS 覆盖层",
   "Updating {titles} in the background": "正在后台更新 {titles}",
   "Values new games start with": "新游戏的初始值",
-  "What new games start with. To change a game you already have, open its own settings.": "新游戏的初始设置。要更改已有的游戏，请打开其自身的设置。",
+  "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change.": "新游戏的初始设置。要更改已有的游戏，请打开其自身的设置。Steam 游戏使用其在 Steam 中的启动选项启动，可在其自身的设置中更改。",
   "Verifying": "正在校验",
   "Version, data folders, system": "版本、数据文件夹、系统",
   "What the Collection shows: hidden games, favourites and recent games.": "合集显示的内容：隐藏的游戏、收藏和最近游玩。",
