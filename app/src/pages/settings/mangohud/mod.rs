@@ -9,7 +9,6 @@ mod install;
 mod look;
 mod preview;
 mod shows;
-mod steam;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -70,8 +69,6 @@ pub(super) struct Found {
     /// The files of single games beside the user's (`<program>.conf`), which those games read instead.
     game_files: usize,
     health: heronite_launch::mangohud::check::Health,
-    /// Steam's games, whose launch options can get MangoHud.
-    steam: steam::SteamSide,
 }
 
 /// The settings of every user of the computer, which MangoHud reads before the user's own.
@@ -105,7 +102,6 @@ pub struct State {
     /// A key combination that was not written, and why.
     key_error: Option<(&'static str, SharedString)>,
     install: install::Progress,
-    steam: steam::SteamGames,
     confirm_reset: bool,
     /// Bumped by every change: a save waits a moment and only the last one writes.
     save_gen: u64,
@@ -165,7 +161,6 @@ impl State {
             inputs,
             key_error: None,
             install: Default::default(),
-            steam: Default::default(),
             confirm_reset: false,
             save_gen: 0,
             saving: false,
@@ -239,9 +234,8 @@ fn look_around(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     }
     d.mangohud.looking = true;
     let dir = d.mangohud.path.parent().map(PathBuf::from).unwrap_or_default();
-    let paths = d.ctx.data_paths.clone();
     cx.spawn(async move |this, cx| {
-        let found = cx.background_spawn(async move { find(&dir, &paths) }).await;
+        let found = cx.background_spawn(async move { find(&dir) }).await;
         this.update(cx, |d, cx| {
             d.mangohud.found = Some(found);
             d.mangohud.looking = false;
@@ -252,7 +246,7 @@ fn look_around(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     .detach();
 }
 
-fn find(dir: &std::path::Path, paths: &heronite_data::DataPaths) -> Found {
+fn find(dir: &std::path::Path) -> Found {
     use heronite_launch::Probe;
     let probe = heronite_launch::SystemProbe;
     // `HERONITE_DEBUG_NO_MANGOHUD=1`: as if MangoHud were not installed.
@@ -264,12 +258,14 @@ fn find(dir: &std::path::Path, paths: &heronite_data::DataPaths) -> Found {
                 .flatten()
                 .filter(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    name.ends_with(".conf") && name != "MangoHud.conf" && name != "presets.conf"
+                    name.ends_with(".conf")
+                        && name != "MangoHud.conf"
+                        && name != "presets.conf"
+                        && name != heronite_launch::mangohud::steam::FILE_NAME
                 })
                 .count()
         })
         .unwrap_or(0);
-    let steam = steam::find(paths);
     Found {
         mangohud,
         install: heronite_launch::mangohud::install::detect(&probe),
@@ -277,7 +273,6 @@ fn find(dir: &std::path::Path, paths: &heronite_data::DataPaths) -> Found {
         system_file: probe.exists(SYSTEM_FILE),
         game_files,
         health: heronite_launch::mangohud::check::check(&probe, true),
-        steam,
     }
 }
 
@@ -335,11 +330,11 @@ pub(super) fn edit(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change:
                 Err(_) => return,
             }
         }
-        let Ok(Some((conf, path, expected))) = this.update(cx, |d, _| {
+        let Ok(Some((conf, path, expected, paths))) = this.update(cx, |d, _| {
             let st = &mut d.mangohud;
             let conf = st.conf.clone().filter(|_| st.save_gen == gen)?;
             st.saving = true;
-            Some((conf, st.path.clone(), st.disk.clone()))
+            Some((conf, st.path.clone(), st.disk.clone(), d.ctx.data_paths.clone()))
         }) else {
             return;
         };
@@ -350,6 +345,7 @@ pub(super) fn edit(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change:
                     return Ok(Err(now));
                 }
                 let text = conf.save(&path)?;
+                steam_games_follow(&paths);
                 Ok(Ok((text, latest_backup(&path))))
             })
             .await;
@@ -383,6 +379,15 @@ pub(super) fn edit(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change:
     .detach();
 }
 
+/// The settings file of Steam games follows the user's (Game defaults → MangoHud → Also in Steam
+/// games).
+fn steam_games_follow(paths: &heronite_data::DataPaths) {
+    let global = heronite_launch::settings::GlobalSettings::load(paths);
+    if let Err(e) = heronite_launch::mangohud::steam::refresh(&global, &heronite_launch::SystemProbe) {
+        log::warn!("MangoHud: the settings of Steam games: {e}");
+    }
+}
+
 /// Turns the switch `key` on or off.
 pub(super) fn set_on(d: &mut SettingsPage, key: &str, on: bool, cx: &mut Context<SettingsPage>) {
     let key = key.to_string();
@@ -402,10 +407,17 @@ pub(super) fn set_on(d: &mut SettingsPage, key: &str, on: bool, cx: &mut Context
 /// Back to MangoHud's own settings (the user's own file is kept beside it).
 fn reset(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let path = d.mangohud.path.clone();
+    let paths = d.ctx.data_paths.clone();
     d.mangohud.confirm_reset = false;
     d.mangohud.save_gen += 1;
     cx.spawn_in(window, async move |this, cx| {
-        let res = cx.background_spawn(async move { Conf::reset(&path).map(|text| (text, latest_backup(&path))) }).await;
+        let res = cx
+            .background_spawn(async move {
+                let res = Conf::reset(&path).map(|text| (text, latest_backup(&path)));
+                steam_games_follow(&paths);
+                res
+            })
+            .await;
         this.update_in(cx, |d, window, cx| {
             match res {
                 Ok((text, backup)) => {
@@ -446,8 +458,7 @@ pub fn reveal(d: &mut SettingsPage, label: &str) {
 /// `HERONITE_DEBUG_MANGOHUD=<action>[,<action>...]`, run once the section has its settings and
 /// knows what is installed (for screenshots): `preset:<id>`, `colour:<key>` (opens its picker),
 /// `install` (as if Install MangoHud were pressed), `reset` (asks to remove the file),
-/// `set:<key>=<value>`, `on:<key>`, `off:<key>`, `find:<label>` (as if the search picked it),
-/// `steam:on|off` (asks to change every Steam game), `steam-run:on|off` (changes them).
+/// `set:<key>=<value>`, `on:<key>`, `off:<key>`, `find:<label>` (as if the search picked it).
 fn debug_actions(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     if d.mangohud.debug_done || d.mangohud.conf.is_none() || d.mangohud.found.is_none() {
         return;
@@ -472,7 +483,6 @@ fn debug_actions(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
                 }
             }
             "on" | "off" => set_on(d, arg, what == "on", cx),
-            "steam" | "steam-run" => steam::debug(d, what, arg, cx),
             "find" => {
                 let labels = look::LABELS.iter().chain(extras::GRAPHICS_LABELS).chain(extras::KEYS_LABELS);
                 if let Some(&label) = labels.into_iter().find(|l| **l == arg) {
@@ -519,12 +529,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     };
     let error = d.mangohud.error.clone().map(|e| div().mt(px(10.)).text_size(px(12.5)).text_color(crate::theme::danger_text()).child(e));
     let notice = d.mangohud.notice.clone().map(|n| div().mt(px(10.)).text_size(px(12.5)).text_color(crate::theme::warning()).child(n));
-    let steam = steam::card_for(d, cx).map(|c| div().child(caption(tr!("Steam games"))).child(c));
     div()
         .flex()
         .flex_col()
         .child(status)
-        .children(steam)
         .child(caption(tr!("Preview")))
         .child(top)
         .children(error)

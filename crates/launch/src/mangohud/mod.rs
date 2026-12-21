@@ -5,5 +5,6 @@ pub mod check;
 pub mod conf;
 pub mod install;
 pub mod params;
+pub mod steam;
 
 pub use conf::{user_config_path, Conf};

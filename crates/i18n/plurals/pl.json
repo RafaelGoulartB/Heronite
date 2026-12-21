@@ -2279,38 +2279,6 @@
       "Koniec za {n} sekundy"
     ]
   },
-  "Turn MangoHud on in {n} Steam game?": {
-    "Turn MangoHud on in {n} Steam games?": [
-      "Włączyć MangoHud w {n} grze ze Steam?",
-      "Włączyć MangoHud w {n} grach ze Steam?",
-      "Włączyć MangoHud w {n} grach ze Steam?",
-      "Włączyć MangoHud w {n} gry ze Steam?"
-    ]
-  },
-  "Turn MangoHud off in {n} Steam game?": {
-    "Turn MangoHud off in {n} Steam games?": [
-      "Wyłączyć MangoHud w {n} grze ze Steam?",
-      "Wyłączyć MangoHud w {n} grach ze Steam?",
-      "Wyłączyć MangoHud w {n} grach ze Steam?",
-      "Wyłączyć MangoHud w {n} gry ze Steam?"
-    ]
-  },
-  "MangoHud was turned on in {n} Steam game.": {
-    "MangoHud was turned on in {n} Steam games.": [
-      "MangoHud włączono w {n} grze ze Steam.",
-      "MangoHud włączono w {n} grach ze Steam.",
-      "MangoHud włączono w {n} grach ze Steam.",
-      "MangoHud włączono w {n} gry ze Steam."
-    ]
-  },
-  "MangoHud was turned off in {n} Steam game.": {
-    "MangoHud was turned off in {n} Steam games.": [
-      "MangoHud wyłączono w {n} grze ze Steam.",
-      "MangoHud wyłączono w {n} grach ze Steam.",
-      "MangoHud wyłączono w {n} grach ze Steam.",
-      "MangoHud wyłączono w {n} gry ze Steam."
-    ]
-  },
   "{n} game needed no change.": {
     "{n} games needed no change.": [
       "{n} gra nie wymagała zmian.",
@@ -2341,6 +2309,30 @@
       "Steam nie przyjął zmiany w {n} grach, które zostały bez zmian: {names}.",
       "Steam nie przyjął zmiany w {n} grach, które zostały bez zmian: {names}.",
       "Steam nie przyjął zmiany w {n} gry, które zostały bez zmian: {names}."
+    ]
+  },
+  "MangoHud was put in {n} Steam game.": {
+    "MangoHud was put in {n} Steam games.": [
+      "MangoHud dopisano do {n} gry ze Steam.",
+      "MangoHud dopisano do {n} gier ze Steam.",
+      "MangoHud dopisano do {n} gier ze Steam.",
+      "MangoHud dopisano do {n} gry ze Steam."
+    ]
+  },
+  "MangoHud was taken out of {n} Steam game.": {
+    "MangoHud was taken out of {n} Steam games.": [
+      "MangoHud usunięto z {n} gry ze Steam.",
+      "MangoHud usunięto z {n} gier ze Steam.",
+      "MangoHud usunięto z {n} gier ze Steam.",
+      "MangoHud usunięto z {n} gry ze Steam."
+    ]
+  },
+  "{n} game has a MangoHud of its own and keeps it: {names}.": {
+    "{n} games have a MangoHud of their own and keep it: {names}.": [
+      "{n} gra ma własny MangoHud i go zachowuje: {names}.",
+      "{n} gry mają własny MangoHud i go zachowują: {names}.",
+      "{n} gier ma własny MangoHud i go zachowuje: {names}.",
+      "{n} gry ma własny MangoHud i go zachowuje: {names}."
     ]
   }
 }

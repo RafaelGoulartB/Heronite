@@ -86,7 +86,25 @@ fn library_check(paths: &DataPaths) -> Checked {
 fn sync_blocking(paths: &DataPaths) -> Result<ImportReport, String> {
     let steam = steam(paths);
     let read = steam.read_library()?;
-    heronite_steam::library::import(paths, read, find_steam_binary(&SystemProbe).as_deref()).map_err(|e| format!("{e:#}"))
+    let report = heronite_steam::library::import(paths, read, find_steam_binary(&SystemProbe).as_deref()).map_err(|e| format!("{e:#}"))?;
+    let hidden = heronite_launch::mangohud::steam::wanted(&GlobalSettings::load(paths));
+    let _ = sync_mangohud(paths, &steam, hidden);
+    Ok(report)
+}
+
+/// Game defaults' MangoHud in Steam games (Game defaults → MangoHud → Also in Steam games):
+/// `hidden` as [`heronite_launch::mangohud::steam::wanted`] gives it. Blocking.
+pub fn sync_mangohud(paths: &DataPaths, steam: &Steam, hidden: Option<bool>) -> Result<Option<heronite_steam::mangohud::Summary>, String> {
+    if !cfg!(target_os = "linux") {
+        return Ok(None);
+    }
+    let res = steam.sync_mangohud(paths, hidden);
+    match &res {
+        Ok(Some((access, summary))) => log::info!("MangoHud in Steam games ({access:?}): {summary:?}"),
+        Ok(None) => {}
+        Err(e) => log::warn!("MangoHud in Steam games: {e}"),
+    }
+    res.map(|r| r.map(|(_, summary)| summary))
 }
 
 /// Saves whether Steam is read: always the latest value asked for, and one save at a time, so quick toggles cannot land out of order.

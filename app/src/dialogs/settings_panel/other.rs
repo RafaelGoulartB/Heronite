@@ -42,7 +42,12 @@ impl SettingsPanel {
                 cx,
             ));
         }
-        r.child(self.mangohud_row(disabled, cx))
+        let mangohud = self.mangohud_row(disabled, cx);
+        if self.steam_mangohud_offered() && self.flag("showMangohud", false) {
+            r.child(crate::ui::controls::with_sub_rows(mangohud, vec![self.steam_mangohud_row(disabled, cx)]))
+        } else {
+            r.child(mangohud)
+        }
     }
 
     fn mangohud_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {

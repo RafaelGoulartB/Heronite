@@ -24,6 +24,7 @@ mod sandbox;
 mod saves;
 mod shared_folders;
 mod steam;
+mod steam_mangohud;
 mod wine;
 mod winetricks;
 
@@ -186,6 +187,8 @@ pub struct SettingsPanel {
     /// turned on; its chevron shows or hides them).
     pub(super) gamescope_open: bool,
     pub(super) mangohud_installed: bool,
+    /// Game defaults' MangoHud in Steam games (Also in Steam games).
+    pub(super) steam_hud: steam_mangohud::SteamHud,
     pub(super) runtimes: (bool, bool),
     /// Frame generation on this machine (`None` while looked for).
     pub(super) lsfg: Option<heronite_launch::lsfg::Install>,
@@ -328,6 +331,7 @@ impl SettingsPanel {
                 || heronite_launch::Probe::which(&heronite_launch::SystemProbe, "gamescope").is_some(),
             gamescope_open: crate::env::value("HERONITE_DEBUG_GAMESCOPE").as_deref() == Some("open"),
             // `HERONITE_DEBUG_NO_MANGOHUD=1`: as if MangoHud were not installed.
+            steam_hud: Default::default(),
             mangohud_installed: !crate::env::flag("HERONITE_DEBUG_NO_MANGOHUD")
                 && heronite_launch::Probe::which(&heronite_launch::SystemProbe, "mangohud").is_some(),
             runtimes,
@@ -364,6 +368,10 @@ impl SettingsPanel {
         }
         this.load_lsfg(cx);
         this.load_mako(cx);
+        // `HERONITE_DEBUG_STEAM_MANGOHUD=1`: Game defaults bring the Steam games in line as they open.
+        if crate::env::flag("HERONITE_DEBUG_STEAM_MANGOHUD") {
+            this.steam_mangohud_changed(heronite_launch::mangohud::steam::KEY, cx);
+        }
         if this.section == Section::Performance {
             this.load_reshade(false, cx);
         }
@@ -552,6 +560,7 @@ impl SettingsPanel {
         self.settings.insert(key.to_string(), value.clone());
         self.queue.push((key.to_string(), value));
         self.flush(cx);
+        self.steam_mangohud_changed(key, cx);
         if key == "wineVersion" {
             self.load_proton_features(cx);
         }
@@ -590,11 +599,16 @@ impl SettingsPanel {
             }
             return self.steam_set(last_key, last, cx);
         }
+        let mut keys = Vec::new();
         for (k, v) in changed.into_iter().chain([(last_key, last)]) {
             self.settings.insert(k.to_string(), v.clone());
             self.queue.push((k.to_string(), v));
+            keys.push(k);
         }
         self.flush(cx);
+        for k in keys {
+            self.steam_mangohud_changed(k, cx);
+        }
         self.refresh_preview(cx);
         cx.notify();
     }

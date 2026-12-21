@@ -292,7 +292,7 @@ pub fn read_text(path: &Path) -> std::io::Result<String> {
 
 /// Writes `new` over the file from the first byte that differs, then cuts what is left: MangoHud
 /// watches the file itself (not a new one renamed over it) and never reads it empty.
-fn write_in_place(path: &Path, new: &str) -> std::io::Result<()> {
+pub(crate) fn write_in_place(path: &Path, new: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

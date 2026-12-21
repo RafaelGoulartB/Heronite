@@ -9,93 +9,70 @@ use serde_json::json;
 use super::*;
 
 const WRAP: &str = "/data/tools/bin/heronite-steam-wrap";
-const ON: Want = Want { on: true, hidden: false };
-const HIDDEN: Want = Want { on: true, hidden: true };
-const OFF: Want = Want { on: false, hidden: false };
+const FILE: &str = "/home/u/.config/MangoHud/heronite-steam.conf";
 
-fn line(old: &str, want: Want) -> Edit {
-    edit(old, want, WRAP, &FakeProbe::default())
+fn on(old: &str) -> Edit {
+    edit(old, true, FILE, WRAP, &FakeProbe::default())
+}
+
+fn off(old: &str) -> Edit {
+    edit(old, false, FILE, WRAP, &FakeProbe::default())
+}
+
+fn with(rest: &str) -> String {
+    format!("MANGOHUD_CONFIGFILE={FILE} {rest}")
 }
 
 #[test]
-fn an_empty_line_gets_mangohud() {
-    assert_eq!(line("", ON), Edit::Line("mangohud %command%".into()));
-    assert_eq!(line("", HIDDEN), Edit::Line("MANGOHUD_CONFIG=read_cfg,no_display=1 mangohud %command%".into()));
-    assert_eq!(line("", OFF), Edit::Same);
+fn the_line_names_the_file_not_whether_it_shows() {
+    assert_eq!(on(""), Edit::Line(with("mangohud %command%")));
+    assert_eq!(off(&with("mangohud %command%")), Edit::Line(String::new()));
+    assert_eq!(on(&with("mangohud %command%")), Edit::Same);
+    assert_eq!(off(""), Edit::Same);
+    // Turned off in the game's own settings: it stays so.
+    assert_eq!(on(&with("%command%")), Edit::Same);
+    // The file moved (another XDG_CONFIG_HOME): the line follows it, and still goes when turned off.
+    let before = "MANGOHUD_CONFIGFILE=/old/MangoHud/heronite-steam.conf mangohud %command%";
+    assert_eq!(on(before), Edit::Line(with("mangohud %command%")));
+    assert_eq!(off(before), Edit::Line(String::new()));
 }
 
 #[test]
 fn what_else_the_line_has_stays() {
     assert_eq!(
-        line("PROTON_LOG=1 gamemoderun %command% -novid", ON),
-        Edit::Line("PROTON_LOG=1 mangohud gamemoderun %command% -novid".into())
+        on("PROTON_LOG=1 gamemoderun %command% -novid"),
+        Edit::Line(format!("PROTON_LOG=1 {}", with("mangohud gamemoderun %command% -novid")))
     );
     assert_eq!(
-        line("PROTON_LOG=1 mangohud gamemoderun %command% -novid", OFF),
+        off(&format!("PROTON_LOG=1 {}", with("mangohud gamemoderun %command% -novid"))),
         Edit::Line("PROTON_LOG=1 gamemoderun %command% -novid".into())
     );
+    // Without `%command%`, Steam puts the line after the game's command.
+    assert_eq!(on("-novid -console"), Edit::Line(with("mangohud %command% -novid -console")));
+    assert_eq!(on("gamescope -w 1920 -- %command%"), Edit::Line(with("gamescope -w 1920 --mangoapp -- %command%")));
 }
 
 #[test]
-fn a_line_of_arguments_alone_goes_after_the_command() {
-    assert_eq!(line("-novid -console", ON), Edit::Line("mangohud %command% -novid -console".into()));
-}
-
-#[test]
-fn a_game_that_has_it_already_is_left_as_it_is() {
-    assert_eq!(line("mangohud %command%", ON), Edit::Same);
-    // Started hidden on purpose: turning it on everywhere does not show it there.
-    assert_eq!(line("MANGOHUD_CONFIG=read_cfg,no_display=1 mangohud %command%", ON), Edit::Same);
-    assert_eq!(line("%command% -novid", OFF), Edit::Same);
-}
-
-#[test]
-fn turning_it_off_keeps_a_limit_mangohud_holds() {
-    let old = "MANGOHUD_CONFIG=read_cfg,fps_limit=60 mangohud %command%";
-    let Edit::Line(new) = line(old, OFF) else { panic!("{:?}", line(old, OFF)) };
-    assert!(new.contains("fps_limit=60") && new.contains("no_display") && new.contains("mangohud %command%"), "{new}");
-    assert_eq!(line(&new, ON), Edit::Line(old.into()));
+fn a_game_with_a_mangohud_of_its_own_keeps_it() {
+    for own in [
+        "mangohud %command%",
+        "MANGOHUD_CONFIG=read_cfg,no_display=1 mangohud %command%",
+        // #653: typed in Steam.
+        "MANGOHUD_CONFIG=no_display mangohud %command%",
+        "MANGOHUD=1 %command%",
+        "MANGOHUD_CONFIGFILE=/elsewhere.conf mangohud %command%",
+    ] {
+        assert_eq!(on(own), Edit::Own, "{own}");
+        assert_eq!(off(own), Edit::Same, "{own}");
+    }
 }
 
 #[test]
 fn lines_heronite_would_write_otherwise_are_left_alone() {
-    // Shell syntax.
-    assert_eq!(line("bash -c 'echo hi; %command%'", ON), Edit::Skip);
-    assert_eq!(line("FOO=$(cat x) %command%", ON), Edit::Skip);
-    // Not what Heronite would write for it: rewriting it would move or lose something.
-    assert_eq!(line("mangohud gamemoderun PROTON_LOG=1 %command%", OFF), Edit::Skip);
-    assert_eq!(line("LD_PRELOAD=\"\" %command%", ON), Edit::Skip);
-}
-
-#[test]
-fn the_workaround_of_the_report_counts_as_on() {
-    // #653: `MANGOHUD_CONFIG=no_display mangohud %command%`, typed in Steam.
-    let typed = "MANGOHUD_CONFIG=no_display mangohud %command%";
-    assert_eq!(line(typed, ON), Edit::Same);
-    assert_eq!(line(typed, OFF), Edit::Line("MANGOHUD_CONFIG=no_display %command%".into()));
-}
-
-#[test]
-fn in_gamescope_mangoapp_draws_it() {
-    assert_eq!(line("gamescope -w 1920 -- %command%", ON), Edit::Line("gamescope -w 1920 --mangoapp -- %command%".into()));
-}
-
-#[test]
-fn the_plan_counts_each_kind_of_game() {
-    let games: Vec<Game> = [("1", "Empty"), ("2", "Has it"), ("3", "Shell"), ("4", "Unknown")]
-        .iter()
-        .map(|(id, name)| Game { app_id: id.to_string(), name: name.to_string() })
-        .collect();
-    let current: HashMap<String, String> = [("1", ""), ("2", "mangohud %command%"), ("3", "bash -c '%command%'")]
-        .iter()
-        .map(|(a, b)| (a.to_string(), b.to_string()))
-        .collect();
-    let (lines, summary) = plan(&games, &current, ON, WRAP, &FakeProbe::default());
-    assert_eq!(lines, vec![("1".to_string(), "mangohud %command%".to_string())]);
-    assert_eq!(
-        summary,
-        Summary { changed: 1, already: 1, skipped: vec!["Shell".into()], unknown: vec!["Unknown".into()], ..Default::default() }
-    );
+    assert_eq!(on("bash -c 'echo hi; %command%'"), Edit::Skip);
+    assert_eq!(on("FOO=$(cat x) %command%"), Edit::Skip);
+    assert_eq!(on("gamemoderun PROTON_LOG=1 %command%"), Edit::Skip);
+    assert_eq!(on("LD_PRELOAD=\"\" %command%"), Edit::Skip);
 }
 
 fn write(p: &Path, text: &str) {
@@ -135,77 +112,145 @@ fn the_library_has_the_games_read_and_installed_but_no_tools() {
     assert_eq!(ids(), ["440", "620"]);
 }
 
-const LOCALCONFIG: &str = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"620\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid\"\n\t\t\t\t\t}\n\t\t\t\t\t\"440\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"bash -c '%command%'\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";
+const LOCALCONFIG: &str = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"620\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid\"\n\t\t\t\t\t}\n\t\t\t\t\t\"440\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"bash -c '%command%'\"\n\t\t\t\t\t}\n\t\t\t\t\t\"730\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"mangohud %command%\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";
 
 fn games(ids: &[&str]) -> Vec<Game> {
     ids.iter().map(|id| Game { app_id: id.to_string(), name: format!("Game {id}") }).collect()
 }
 
-#[test]
-fn with_steam_closed_its_file_changes_once_and_is_kept_beside_it() {
+/// A machine with MangoHud, its home in `home`.
+fn probe(home: &Path) -> FakeProbe {
+    let mut p = FakeProbe { home: home.to_string_lossy().into_owned(), ..Default::default() };
+    p.bins.insert("mangohud".into(), "/usr/bin/mangohud".into());
+    p
+}
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    paths: DataPaths,
+    root: PathBuf,
+    probe: FakeProbe,
+    steam: Steam,
+}
+
+const USER: &str = "314512607";
+
+fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(dir.path().join("data"));
     let home = dir.path().join("home");
     let root = home.join(".local/share/Steam");
     crate::tests::install(&root);
-    let user = "314512607";
-    write(&files::localconfig_vdf(&root, user), LOCALCONFIG);
+    write(&files::localconfig_vdf(&root, USER), LOCALCONFIG);
     let steam = crate::tests::steam_in(&home, root.clone(), "127.0.0.1:9");
-    let probe = FakeProbe::default();
+    let probe = probe(&home);
+    Setup { _dir: dir, paths, root, probe, steam }
+}
 
-    let (access, summary) = steam.set_mangohud_with(Access::Files, &paths, &games(&["620", "440", "570"]), HIDDEN, &probe).unwrap();
-    assert_eq!(access, Access::Files);
-    assert_eq!(summary, Summary { changed: 2, skipped: vec!["Game 440".into()], ..Default::default() });
-    let lines = files::read_many_launch_options(&root, user, &["620", "440", "570"]).unwrap();
+impl Setup {
+    fn sync(&self, games: &[Game], on: bool) -> Option<Summary> {
+        self.steam.sync_with(|| Access::Files, &self.paths, games, on, &self.probe).unwrap().map(|(_, s)| s)
+    }
+
+    fn lines(&self, ids: &[&str]) -> Vec<String> {
+        files::read_many_launch_options(&self.root, USER, ids).unwrap()
+    }
+}
+
+#[test]
+// Linux only, as MangoHud: the line names a Linux path.
+#[cfg(target_os = "linux")]
+fn with_steam_closed_each_game_gets_the_line_once_and_loses_it_when_turned_off() {
+    let s = setup();
+    let file = heronite_launch::mangohud::steam::path(&s.probe);
+    let file_text = file.to_string_lossy().into_owned();
+    let marked = |rest: &str| format!("MANGOHUD_CONFIGFILE={file_text} {rest}");
+    let ids = ["620", "440", "570", "730"];
+    let summary = s.sync(&games(&ids), true).unwrap();
     assert_eq!(
-        lines,
-        [
-            "MANGOHUD_CONFIG=read_cfg,no_display=1 mangohud %command% -novid",
-            "bash -c '%command%'",
-            "MANGOHUD_CONFIG=read_cfg,no_display=1 mangohud %command%"
-        ]
+        summary,
+        Summary { on: true, changed: 2, own: vec!["Game 730".into()], skipped: vec!["Game 440".into()], ..Default::default() }
     );
-    let backup = files::localconfig_vdf(&root, user).with_file_name("localconfig.vdf.heronite.bak");
+    assert_eq!(
+        s.lines(&ids),
+        [marked("mangohud %command% -novid"), "bash -c '%command%'".into(), marked("mangohud %command%"), "mangohud %command%".into()]
+    );
+    let backup = files::localconfig_vdf(&s.root, USER).with_file_name("localconfig.vdf.heronite.bak");
     assert_eq!(fs::read_to_string(backup).unwrap(), LOCALCONFIG);
 
-    let (_, summary) = steam.set_mangohud_with(Access::Files, &paths, &games(&["620", "440", "570"]), OFF, &probe).unwrap();
-    assert_eq!(summary.changed, 2);
-    let lines = files::read_many_launch_options(&root, user, &["620", "440", "570"]).unwrap();
-    assert_eq!(lines, ["%command% -novid", "bash -c '%command%'", ""]);
+    // Nothing new: Steam is not read. A game new to the library gets it.
+    assert_eq!(s.sync(&games(&ids), true), None);
+    let more = games(&["620", "440", "570", "730", "999"]);
+    assert_eq!(s.sync(&more, true).map(|s| s.changed), Some(1));
+    assert_eq!(s.lines(&["999"]), [marked("mangohud %command%")]);
+
+    // Turned off: only the games Heronite put it in change.
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "x").unwrap();
+    let summary = s.sync(&more, false).unwrap();
+    assert_eq!(summary, Summary { on: false, changed: 3, ..Default::default() });
+    assert_eq!(s.lines(&["620", "440", "570", "730", "999"]), ["%command% -novid", "bash -c '%command%'", "", "mangohud %command%", ""]);
+    assert!(!file.exists(), "no game reads it any more");
+    assert_eq!(s.sync(&more, false), None);
 }
 
 #[test]
-fn steam_running_without_its_access_changes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = DataPaths::at(dir.path().join("data"));
-    let steam = crate::tests::steam_in(&dir.path().join("home"), dir.path().join("Steam"), "127.0.0.1:9");
-    let err = steam.set_mangohud_with(Access::ReadOnly, &paths, &games(&["620"]), ON, &FakeProbe::default()).unwrap_err();
+// Linux only, as MangoHud: the line names a Linux path.
+#[cfg(target_os = "linux")]
+fn without_mangohud_where_steam_runs_nothing_changes() {
+    let mut s = setup();
+    s.probe.bins.clear();
+    let err = s.steam.sync_with(|| Access::Files, &s.paths, &games(&["620"]), true, &s.probe).unwrap_err();
+    assert!(err.contains("Settings → MangoHud"), "{err}");
+    assert_eq!(s.lines(&["620"]), ["-novid"]);
+    // Taking it out needs no MangoHud.
+    assert_eq!(s.sync(&games(&["620"]), false), None);
+}
+
+#[test]
+// Linux only, as MangoHud: the line names a Linux path.
+#[cfg(target_os = "linux")]
+fn steam_running_without_its_access_changes_nothing_and_is_tried_again() {
+    let s = setup();
+    let err = s.steam.sync_with(|| Access::ReadOnly, &s.paths, &games(&["620"]), true, &s.probe).unwrap_err();
     assert_eq!(err, read_only_message());
+    assert_eq!(s.sync(&games(&["620"]), true).map(|s| s.changed), Some(1));
 }
 
 #[test]
+// Linux only, as MangoHud: the line names a Linux path.
+#[cfg(target_os = "linux")]
 fn through_the_client_games_are_read_and_changed_many_at_a_time() {
     let fake = start(Box::new(|expr: &str| {
         if expr.contains("RegisterForAppDetails") {
             // 570 does not answer (the account does not have it).
             json!({"620": "-novid", "440": ""})
         } else {
+            // 440 was changed in Steam meanwhile: Steam keeps its line.
             json!([620])
         }
     }));
-    let dir = tempfile::tempdir().unwrap();
-    let paths = DataPaths::at(dir.path().join("data"));
-    let mut steam = crate::tests::steam_in(&dir.path().join("home"), dir.path().join("Steam"), &fake.addr);
-    steam.client = SteamClient::new(&fake.addr);
+    let mut s = setup();
+    s.steam.client = SteamClient::new(&fake.addr);
+    let file = heronite_launch::mangohud::steam::path(&s.probe).to_string_lossy().into_owned();
     let (access, summary) =
-        steam.set_mangohud_with(Access::Client, &paths, &games(&["620", "440", "570"]), ON, &FakeProbe::default()).unwrap();
+        s.steam.sync_with(|| Access::Client, &s.paths, &games(&["620", "440", "570"]), true, &s.probe).unwrap().unwrap();
     assert_eq!(access, Access::Client);
-    // 440 was changed in Steam meanwhile: Steam keeps its line.
-    assert_eq!(summary, Summary { changed: 1, unknown: vec!["Game 570".into()], failed: vec!["Game 440".into()], ..Default::default() });
+    assert_eq!(
+        summary,
+        Summary { on: true, changed: 1, unknown: vec!["Game 570".into()], failed: vec!["Game 440".into()], ..Default::default() }
+    );
     let seen = fake.expressions.lock().unwrap().clone();
     assert_eq!(seen.len(), 2, "{seen:?}");
     assert!(seen[0].contains("[620,440,570]"), "{}", seen[0]);
-    assert!(seen[1].contains(r#"[[620,"-novid","mangohud %command% -novid"],[440,"","mangohud %command%"]]"#), "{}", seen[1]);
+    let set = format!(
+        r#"[[620,"-novid","MANGOHUD_CONFIGFILE={file} mangohud %command% -novid"],[440,"","MANGOHUD_CONFIGFILE={file} mangohud %command%"]]"#
+    );
+    assert!(seen[1].contains(&set), "{}", seen[1]);
+    // The two Steam did not change are read again next time.
+    let record: Record = heronite_data::json_store::read(&record_path(&s.paths)).unwrap();
+    assert_eq!(record.done, ["620"]);
+    assert_eq!(record.marked, ["620"]);
 }
 
 #[test]
@@ -250,7 +295,7 @@ fn mangohud_is_looked_for_where_steam_runs() {
     let root = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
     crate::tests::install(&root);
     let flatpak = crate::tests::steam_in(&home, root, "127.0.0.1:9");
-    assert!(flatpak.is_flatpak());
+    assert!(flatpak.flatpak());
     if !Path::new("/var/lib/flatpak/runtime").join(FLATPAK_LAYER).exists() && !heronite_platform::flatpak::active() {
         assert_eq!(flatpak.has_mangohud(&probe), Some(false));
     }
