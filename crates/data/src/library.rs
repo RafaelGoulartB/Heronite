@@ -486,6 +486,7 @@ struct RawGame {
     is_linux_native: Option<bool>,
     description: Option<String>,
     extra: Option<Value>,
+    acquired: Option<String>,
     /// Kept in `GameInfo::rest` (the game settings show the Cloud saves tab).
     cloud_save_enabled: Option<bool>,
     #[serde(rename = "thirdPartyManagedApp")]
@@ -535,6 +536,7 @@ impl From<RawGame> for GameInfo {
             is_linux_native: g.is_linux_native,
             description: g.description,
             extra: g.extra,
+            acquired: g.acquired,
             rest: {
                 let mut rest = crate::models::Extra::new();
                 if let Some(b) = g.cloud_save_enabled {
@@ -1108,6 +1110,7 @@ pub(crate) mod tests_support {
         pub offline: Option<bool>,
         pub store_title: Option<String>,
         pub steam_launch: Option<String>,
+        pub acquired: Option<String>,
     }
 
     pub fn game(app: &str, title: &str, f: impl FnOnce(&mut Spec)) -> Arc<CollectionGame> {
@@ -1118,6 +1121,7 @@ pub(crate) mod tests_support {
             app_name: app.into(),
             title: spec.store_title.clone().unwrap_or_else(|| title.into()),
             is_installed: spec.installed,
+            acquired: spec.acquired.clone(),
             ..Default::default()
         };
         if let Some(offline) = spec.offline {

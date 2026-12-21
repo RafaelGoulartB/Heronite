@@ -29,6 +29,8 @@ struct Release {
     external_id: String,
     /// Proof of ownership `gamesdb` asks for.
     certificate: String,
+    /// When the account got it, RFC 3339.
+    acquired: Option<String>,
 }
 
 pub fn releases_url(user_id: &str, page_token: Option<&str>) -> String {
@@ -60,6 +62,7 @@ fn parse_release_page(doc: &Value) -> (Vec<Release>, Option<String>) {
                     Some(Release {
                         external_id: id_text(i.get("external_id"))?,
                         certificate: i.get("certificate").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        acquired: acquired(i),
                     })
                 })
                 .collect()
@@ -67,6 +70,24 @@ fn parse_release_page(doc: &Value) -> (Vec<Release>, Option<String>) {
         .unwrap_or_default();
     let next = doc.get("next_page_token").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string);
     (releases, next)
+}
+
+/// When the account got a release: `owned_since`, else the day it entered
+/// the library (`date_created`); Unix seconds.
+fn acquired(item: &Value) -> Option<String> {
+    let at = ["owned_since", "date_created"].iter().find_map(|k| item.get(*k).and_then(Value::as_i64).filter(|t| *t > 0))?;
+    let at = chrono::DateTime::from_timestamp(at, 0)?;
+    Some(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// Writes each release's purchase date into its game.
+fn stamp_acquired(games: &mut [Value], releases: &[Release]) {
+    let dates: HashMap<&str, &str> = releases.iter().filter_map(|r| Some((r.external_id.as_str(), r.acquired.as_deref()?))).collect();
+    for game in games {
+        if let Some(at) = dates.get(app_name_of(game)).map(|at| at.to_string()) {
+            game["acquired"] = json!(at);
+        }
+    }
 }
 
 fn fetch_releases(creds: &Credentials) -> Result<Vec<Release>> {
@@ -317,7 +338,8 @@ pub fn refresh(paths: &DataPaths, gogdl: &Gogdl) -> Result<usize> {
         load_one(&creds, rel, cache.get(&cache_key(&rel.external_id)), folder)
     });
 
-    let (games, records) = assemble(loaded, &saved, &installed::load(paths));
+    let (mut games, records) = assemble(loaded, &saved, &installed::load(paths));
+    stamp_acquired(&mut games, &releases);
     if let Err(err) = write_api_cache(paths, records) {
         log::warn!("saving GOG metadata: {err:#}");
     }
@@ -407,6 +429,25 @@ mod tests {
 
     fn app_names(games: &[Value]) -> Vec<&str> {
         games.iter().map(app_name_of).collect()
+    }
+
+    #[test]
+    fn releases_carry_the_day_the_account_got_them() {
+        let page = json!({"items": [
+            {"platform_id": "gog", "external_id": "1", "certificate": "c", "owned_since": 1_555_713_091, "date_created": 1_600_000_000},
+            {"platform_id": "gog", "external_id": 2, "date_created": 1_589_808_018, "owned_since": null},
+            {"platform_id": "gog", "external_id": "3", "date_created": 0},
+            {"platform_id": "steam", "external_id": "4", "date_created": 1_589_808_018}
+        ], "next_page_token": ""});
+        let (releases, next) = parse_release_page(&page);
+        assert_eq!(next, None);
+        let dates: Vec<_> = releases.iter().map(|r| (r.external_id.as_str(), r.acquired.as_deref())).collect();
+        assert_eq!(dates, [("1", Some("2019-04-19T22:31:31Z")), ("2", Some("2020-05-18T13:20:18Z")), ("3", None)]);
+
+        let mut games = vec![json!({"app_name": "1"}), json!({"app_name": "3"}), json!({"app_name": "9"})];
+        stamp_acquired(&mut games, &releases);
+        assert_eq!(games[0]["acquired"], "2019-04-19T22:31:31Z");
+        assert!(games[1].get("acquired").is_none() && games[2].get("acquired").is_none());
     }
 
     #[test]

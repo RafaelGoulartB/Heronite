@@ -138,6 +138,10 @@ pub struct GameInfo {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<Value>,
+    /// When the account got the game (bought or claimed), as an RFC 3339
+    /// instant, from the stores that tell it (Epic, GOG, itch.io).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acquired: Option<String>,
     #[serde(flatten)]
     pub rest: Extra,
 }

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -188,9 +188,27 @@ fn install_fields(info: Option<&Value>, is_dlc: bool) -> Value {
     Value::Object(install)
 }
 
+/// When the account got each namespace's game: the earliest `grantDate` of
+/// its entitlements (`entitlements.json`, which legendary keeps).
+fn acquired_by_namespace(data_paths: &DataPaths) -> HashMap<String, String> {
+    let Ok(Value::Array(entitlements)) = json_store::read_value(&data_paths.legendary_config_dir().join("entitlements.json")) else {
+        return HashMap::new();
+    };
+    let mut out: HashMap<String, String> = HashMap::new();
+    for e in &entitlements {
+        let (Some(namespace), Some(granted)) = (text(e, "namespace"), text(e, "grantDate").filter(|d| !d.is_empty())) else { continue };
+        let earliest = out.entry(namespace).or_insert_with(|| granted.clone());
+        if granted < *earliest {
+            *earliest = granted;
+        }
+    }
+    out
+}
+
 /// Every game of the account in Heroic's `GameInfo` format.
 pub fn build_library(data_paths: &DataPaths) -> Vec<Value> {
     let installed = installed_games(data_paths);
+    let acquired = acquired_by_namespace(data_paths);
     let mut names: Vec<String> = std::fs::read_dir(metadata_dir(data_paths))
         .map(|d| {
             d.filter_map(|e| e.ok())
@@ -205,7 +223,10 @@ pub fn build_library(data_paths: &DataPaths) -> Vec<Value> {
         let path = metadata_dir(data_paths).join(format!("{app}.json"));
         match json_store::read_value(&path) {
             Ok(file) => {
-                if let Some(game) = game_info(&app, &file, installed.get(&app)) {
+                if let Some(mut game) = game_info(&app, &file, installed.get(&app)) {
+                    if let Some(at) = text(&game, "namespace").and_then(|ns| acquired.get(&ns)) {
+                        game["acquired"] = json!(at);
+                    }
                     out.push(game);
                 }
             }
@@ -422,6 +443,24 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.join("user.json"), json!({"account_id": "1", "displayName": "P"}).to_string()).unwrap();
+    }
+
+    #[test]
+    fn the_first_entitlement_of_a_namespace_dates_its_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_paths = DataPaths::at(dir.path().join("h"));
+        setup(&data_paths);
+        assert!(build_library(&data_paths)[0].get("acquired").is_none(), "no entitlements file");
+        let entitlements = json!([
+            {"namespace": "calluna", "grantDate": "2021-03-05T10:00:00.000Z"},
+            {"namespace": "calluna", "grantDate": "2019-04-19T22:31:31.735Z"},
+            {"namespace": "other", "grantDate": "2018-01-01T00:00:00.000Z"},
+            {"namespace": "calluna"}
+        ]);
+        std::fs::write(data_paths.legendary_config_dir().join("entitlements.json"), entitlements.to_string()).unwrap();
+        let games = build_library(&data_paths);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0]["acquired"], "2019-04-19T22:31:31.735Z");
     }
 
     #[test]
