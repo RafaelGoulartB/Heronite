@@ -26,7 +26,7 @@ body:
     id: system
     attributes:
       label: System information
-      description: In Heronite, open **Settings › About** and click **Copy to clipboard**, then paste it here. It includes the Heronite version, distribution, CPU, GPU, and memory.
+      description: In Heronite, open **Settings › About** and click **Copy to clipboard**, then paste it here. It includes the Heronite version, operating system, CPU, GPU, and memory.
       render: text
     validations:
       required: true
@@ -35,7 +35,14 @@ body:
     attributes:
       label: How did you install Heronite?
       options:
-        - AppImage from the GitHub releases
+        - AppImage (Linux)
+        - .deb, .rpm, or .pkg.tar.zst from the GitHub releases
+        - COPR (Fedora, Bazzite)
+        - Nix or NixOS (flake)
+        - Windows installer (Heronite-Setup)
+        - Windows portable zip
+        - Scoop
+        - winget
         - Built from source
         - Other (tell us below)
     validations:
@@ -49,7 +56,7 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Paste the relevant part from **Settings › Logs** (or **View log** in a game's menu). The files are in `~/.local/share/heronite/logs/`.
+      description: Paste the relevant part from **Settings › Logs** (or **View log** in a game's menu). The files are in `~/.local/share/heronite/logs/` on Linux, `%APPDATA%\heronite\data\logs` on Windows, or `data\logs` inside the folder of a portable copy.
       render: text
   - type: textarea
     id: extra
