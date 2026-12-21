@@ -545,6 +545,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
     for (mode, id, title) in [
         (SortMode::Title, "title", tr!("Sort by title")),
         (SortMode::LastPlayed, "last-played", tr!("Sort by last played")),
+        (SortMode::RecentActivity, "recent-activity", tr!("Sort by recent activity")),
         (SortMode::Playtime, "playtime", tr!("Sort by playtime")),
         (SortMode::DateAdded, "date-added", tr!("Sort by date added")),
         (SortMode::TimesPlayed, "times-played", tr!("Sort by times played")),
@@ -686,6 +687,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::Series, tr!("Group by series")),
         (GroupBy::GameMode, tr!("Group by game mode")),
         (GroupBy::Year, tr!("Group by release year")),
+        (GroupBy::Activity, tr!("Group by recent activity")),
         (GroupBy::Playtime, tr!("Group by playtime")),
         (GroupBy::InstallSize, tr!("Group by install size")),
         (GroupBy::Installed, tr!("Group by installation")),

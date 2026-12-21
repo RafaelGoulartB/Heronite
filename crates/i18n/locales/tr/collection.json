@@ -613,5 +613,9 @@
   "Normal": "Normal",
   "Loose": "Geniş aralıklı",
   "Details drawer": "Ayrıntılar paneli",
-  "Push": "Gönder"
+  "Push": "Gönder",
+  "Recent activity": "Son etkinlik",
+  "Sort by recent activity": "Son etkinliğe göre sırala",
+  "Group by recent activity": "Son etkinliğe göre grupla",
+  "No activity": "Etkinlik yok"
 }

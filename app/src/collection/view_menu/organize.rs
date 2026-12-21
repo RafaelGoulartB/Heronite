@@ -37,6 +37,7 @@ pub(in crate::collection) fn sort_label(mode: SortMode) -> &'static str {
         SortMode::ReleaseDate => tr!("Release date"),
         SortMode::Rating => tr!("Your rating"),
         SortMode::CriticScore => tr!("Critic score"),
+        SortMode::RecentActivity => tr!("Recent activity"),
     }
 }
 
@@ -50,6 +51,7 @@ fn sort_short(mode: SortMode) -> &'static str {
         SortMode::ReleaseDate => tr!("Release"),
         SortMode::Rating => tr!("Rating"),
         SortMode::CriticScore => tr!("Score"),
+        SortMode::RecentActivity => tr!("Activity"),
         other => sort_label(other),
     }
 }
@@ -65,13 +67,14 @@ pub(in crate::collection) fn sort_icon(mode: SortMode) -> Icon {
         SortMode::ReleaseDate => Icon::Event,
         SortMode::Rating => Icon::Star,
         SortMode::CriticScore => Icon::BarChart,
+        SortMode::RecentActivity => Icon::Update,
     }
 }
 
 pub(in crate::collection) fn sort_direction(mode: SortMode, descending: bool) -> &'static str {
     let (natural, turned) = match mode {
         SortMode::Title => (tr!("A → Z"), tr!("Z → A")),
-        SortMode::LastPlayed => (tr!("Recent first"), tr!("Oldest first")),
+        SortMode::LastPlayed | SortMode::RecentActivity => (tr!("Recent first"), tr!("Oldest first")),
         SortMode::Playtime | SortMode::TimesPlayed => (tr!("Most first"), tr!("Least first")),
         SortMode::DateAdded | SortMode::ReleaseDate => (tr!("Newest first"), tr!("Oldest first")),
         SortMode::InstallSize => (tr!("Largest first"), tr!("Smallest first")),
@@ -96,7 +99,7 @@ pub(in crate::collection) fn sort_direction_icon(mode: SortMode, descending: boo
 
 fn sort_section(mode: SortMode) -> &'static str {
     match mode {
-        SortMode::DateAdded | SortMode::TimesPlayed | SortMode::InstallSize => tr!("Library"),
+        SortMode::DateAdded | SortMode::TimesPlayed | SortMode::InstallSize | SortMode::RecentActivity => tr!("Library"),
         _ => tr!("Game info"),
     }
 }
@@ -117,6 +120,7 @@ pub(in crate::collection) fn group_label(by: GroupBy) -> &'static str {
         GroupBy::Playtime => tr!("Playtime"),
         GroupBy::InstallSize => tr!("Install size"),
         GroupBy::Installed => tr!("Installation"),
+        GroupBy::Activity => tr!("Recent activity"),
     }
 }
 
@@ -124,6 +128,7 @@ fn group_short(by: GroupBy) -> &'static str {
     match by {
         GroupBy::Year => tr!("Year"),
         GroupBy::InstallSize => tr!("Size"),
+        GroupBy::Activity => tr!("Activity"),
         other => group_label(other),
     }
 }
@@ -131,7 +136,7 @@ fn group_short(by: GroupBy) -> &'static str {
 fn group_section(by: GroupBy) -> &'static str {
     match by {
         GroupBy::Category | GroupBy::Platform | GroupBy::Emulator | GroupBy::Installed => tr!("Library"),
-        GroupBy::Playtime | GroupBy::InstallSize => tr!("Activity"),
+        GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Activity => tr!("Activity"),
         _ => tr!("Game info"),
     }
 }
