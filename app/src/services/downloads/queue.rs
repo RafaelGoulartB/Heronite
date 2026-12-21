@@ -201,6 +201,7 @@ impl Downloads {
                         size: req.size.clone(),
                         ignore_free_space: req.ignore_free_space,
                         build: req.build.clone(),
+                        upload: req.upload,
                         ..Default::default()
                     };
                     add_install(&manager, &data_paths, base);
@@ -448,6 +449,7 @@ impl Downloads {
                 wine_version: None,
                 ignore_free_space: false,
                 build: None,
+                upload: None,
             },
             cx,
         );
@@ -462,6 +464,13 @@ fn add_install(manager: &DownloadManager, data_paths: &DataPaths, mut base: Inst
         let folder = heronite_amazon::ops::install_folder_name(title.as_deref(), &base.app_name);
         if let Some(info) = base.game_info.as_object_mut() {
             info.insert("folder_name".into(), Value::String(folder));
+        }
+    }
+    if base.runner == "itch" {
+        // butler names the folder and its job deletes an unfinished one. This one is of the game's other installed file:
+        // "Stop, delete files" must not reach it.
+        if let Some(info) = base.game_info.as_object_mut() {
+            info.remove("folder_name");
         }
     }
     manager.add(DmElement::new(ElementKind::Install, base.clone()));

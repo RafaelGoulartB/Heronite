@@ -69,6 +69,7 @@ impl Downloads {
                 wine_version: None,
                 ignore_free_space: false,
                 build: None,
+                upload: None,
             },
             cx,
         );

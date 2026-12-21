@@ -143,7 +143,7 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 ## Stores and launchers
 
 - **Epic Games, GOG, and Amazon Games:** log in and install, update, repair, or move games from one download queue. On Windows, games from their official launchers come in without downloading again.
-- **itch.io:** log in with an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. Windows-only games run under Wine/Proton on Linux.
+- **itch.io:** log in with an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. When a game has several files, you choose which one to install, can keep more than one, and pick the one Play starts. Windows-only games run under Wine/Proton on Linux.
 - **Steam:** your library comes in by itself, no login needed.
 - **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
 - **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.

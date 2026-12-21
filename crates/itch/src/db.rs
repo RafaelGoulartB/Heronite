@@ -41,16 +41,28 @@ pub struct Owned {
     pub linux: bool,
 }
 
-/// An installed game (a cave).
+/// An installed file of a game (a cave). A game can have several.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cave {
     pub id: String,
     pub game_id: i64,
+    pub upload_id: i64,
+    /// The name of the file it was installed from.
+    pub file: String,
     pub folder: PathBuf,
     /// The program it starts here, when butler found one for this system.
     pub program: Option<Program>,
+    /// itch.io lists the file for Windows (and not for Linux), or for Linux; `None`: for neither.
+    pub tagged_windows: Option<bool>,
     /// Bytes.
     pub size: u64,
+}
+
+impl Cave {
+    /// It is a Windows game: its program's, else what itch.io says of its file.
+    pub fn windows(&self) -> bool {
+        cfg!(windows) || self.program.as_ref().map(|p| p.windows).or(self.tagged_windows).unwrap_or(false)
+    }
 }
 
 /// A game's program.
@@ -149,10 +161,14 @@ fn games(conn: &Connection, from: &str, params: impl rusqlite::Params) -> Result
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Every installed file, by game, the one last used first.
 pub fn caves(conn: &Connection) -> Result<Vec<Cave>> {
     // `c.*`: the columns an older butler lacks (`local_last_run_at`) read as none.
-    let mut stmt =
-        conn.prepare("SELECT c.*, l.path AS location FROM caves c LEFT JOIN install_locations l ON l.id = c.install_location_id")?;
+    let mut stmt = conn.prepare(
+        "SELECT c.*, l.path AS location, u.filename AS upload_filename, u.display_name AS upload_name,
+           u.windows AS upload_windows, u.linux AS upload_linux
+         FROM caves c LEFT JOIN install_locations l ON l.id = c.install_location_id LEFT JOIN uploads u ON u.id = c.upload_id",
+    )?;
     let mut found: Vec<(String, Cave)> = Vec::new();
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
@@ -162,7 +178,6 @@ pub fn caves(conn: &Connection) -> Result<Vec<Cave>> {
         }
     }
     found.sort_by(|(fa, a), (fb, b)| a.game_id.cmp(&b.game_id).then_with(|| fb.cmp(fa)));
-    found.dedup_by(|(_, later), (_, kept)| later.game_id == kept.game_id);
     Ok(found.into_iter().map(|(_, c)| c).collect())
 }
 
@@ -181,12 +196,24 @@ fn cave(row: &Row) -> Option<Cave> {
     let verdict: Value = text(row, "verdict").and_then(|v| serde_json::from_str(&v).ok()).unwrap_or(Value::Null);
     let program = program_in(&verdict, &folder);
     let size = row.get::<_, Option<i64>>("installed_size").ok().flatten().unwrap_or(0).max(0) as u64;
-    Some(Cave { id, game_id, folder, program, size })
+    let upload_id = row.get::<_, Option<i64>>("upload_id").ok().flatten().unwrap_or(0);
+    let file = text(row, "upload_name").or_else(|| text(row, "upload_filename")).unwrap_or_default();
+    let tagged_windows = match (text(row, "upload_linux"), text(row, "upload_windows")) {
+        (Some(_), _) => Some(false),
+        (None, windows) => windows.map(|_| true),
+    };
+    Some(Cave { id, game_id, upload_id, file, folder, program, tagged_windows, size })
 }
 
 pub fn program_in(verdict: &Value, folder: &Path) -> Option<Program> {
     let (path, windows) = program(verdict)?;
     Some(Program { path: path.split('/').fold(folder.to_path_buf(), |p, part| p.join(part)), windows })
+}
+
+/// Whether a program butler says is for `arch` starts on this PC ("": it could not tell).
+pub(crate) fn runs_here(arch: &str) -> bool {
+    // butler itself comes for x86-64 only.
+    !matches!(arch, "arm64" | "arm" | "riscv64")
 }
 
 fn program(verdict: &Value) -> Option<(String, bool)> {
@@ -199,9 +226,13 @@ fn program(verdict: &Value) -> Option<(String, bool)> {
             let path = c.get("path")?.as_str()?;
             let flavor = c.get("flavor").and_then(Value::as_str)?;
             let rank = flavors.iter().position(|f| *f == flavor)?;
-            let arch = match c.get("arch").and_then(Value::as_str) {
-                Some("amd64") => 0,
-                Some("386") => 1,
+            let arch = c.get("arch").and_then(Value::as_str).unwrap_or_default();
+            if !runs_here(arch) {
+                return None;
+            }
+            let arch = match arch {
+                "amd64" => 0,
+                "386" => 1,
                 _ => 2,
             };
             // Never out of the game's folder (whichever separator it has).
@@ -230,6 +261,8 @@ pub(crate) mod tests {
                  "verdict" TEXT, "settings" TEXT, "installed_size" INTEGER, "install_location_id" TEXT, "install_folder_name" TEXT,
                  "custom_install_folder" TEXT, PRIMARY KEY ("id"));
                CREATE TABLE "install_locations" ("id" TEXT NOT NULL, "path" TEXT, PRIMARY KEY ("id"));
+               CREATE TABLE "uploads" ("id" INTEGER NOT NULL, "filename" TEXT, "display_name" TEXT, "windows" TEXT, "linux" TEXT,
+                 PRIMARY KEY ("id"));
                CREATE TABLE "games" ("id" INTEGER NOT NULL, "url" TEXT, "title" TEXT, "short_text" TEXT, "type" TEXT,
                  "classification" TEXT, "cover_url" TEXT, "still_cover_url" TEXT, "created_at" DATETIME, "published_at" DATETIME,
                  "min_price" INTEGER, "can_be_bought" BOOLEAN, "has_demo" BOOLEAN, "in_press_system" BOOLEAN, "windows" TEXT,
@@ -293,6 +326,14 @@ pub(crate) mod tests {
         cave(&conn, "c7", 50, ("escapes", ""), &verdict(&[("../../bin/sh", "linux", "")]), "2026-01-01T00:00:00Z");
         let none = json!({"basePath": "/x", "totalSize": 1, "candidates": null}).to_string();
         cave(&conn, "c8", 60, ("nothing-found", ""), &none, "2026-01-01T00:00:00Z");
+        let arm = verdict(&[("game.arm64", "linux", "arm64"), ("game.x86_64", "linux", "amd64")]);
+        cave(&conn, "c9", 70, ("two-processors", ""), &arm, "2026-01-01T00:00:00Z");
+        cave(&conn, "ca", 80, ("arm-only", ""), &verdict(&[("game", "linux", "arm64")]), "2026-01-01T00:00:00Z");
+        conn.execute_batch(
+            "INSERT INTO uploads (id, filename, display_name, windows, linux) VALUES (1, 'two.zip', 'Two', 'all', ''), (2, 'demo.zip', '', '', 'all');
+             UPDATE caves SET upload_id = 1 WHERE id IN ('c5', 'c8'); UPDATE caves SET upload_id = 2 WHERE id = 'c4';",
+        )
+        .unwrap();
 
         let me = account(&paths).unwrap();
         assert_eq!((me.profile_id, me.user_id, me.name()), (7, 7, "heron"));
@@ -305,7 +346,7 @@ pub(crate) mod tests {
 
         let caves = caves(&conn).unwrap();
         let ids: Vec<_> = caves.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(ids, ["c1", "c2", "c6", "c5", "c7", "c8"]);
+        assert_eq!(ids, ["c1", "c2", "c6", "c5", "c4", "c7", "c8", "c9", "ca"], "a game's installs, the last one first");
         let program = |i: usize| caves[i].program.clone().map(|p| (p.path, p.windows));
         assert_eq!((caves[0].folder.clone(), caves[0].size), (games.join("celeste-classic"), 2048));
         if cfg!(windows) {
@@ -316,6 +357,14 @@ pub(crate) mod tests {
             assert_eq!(program(3), Some((custom.join("run.sh"), false)));
         }
         assert_eq!(program(1), Some((games.join("windows-only").join("x64").join("game.exe"), true)));
-        assert_eq!((program(2), program(4), program(5)), (None, None, None));
+        assert_eq!((program(2), program(5), program(6)), (None, None, None));
+        assert_eq!(program(7).map(|p| p.0), (!cfg!(windows)).then(|| games.join("two-processors").join("game.x86_64")));
+        assert_eq!(program(8), None, "a program for ARM does not start here");
+        assert_eq!(
+            (caves[3].upload_id, caves[3].file.as_str(), caves[4].file.as_str(), caves[0].file.as_str()),
+            (1, "Two", "demo.zip", "")
+        );
+        assert!(caves[6].windows(), "no program found: what itch.io says of the file");
+        assert_eq!((caves[3].windows(), caves[8].windows()), (cfg!(windows), cfg!(windows)));
     }
 }

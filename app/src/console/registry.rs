@@ -24,6 +24,7 @@ pub fn hook_for(view: &AnyView) -> Option<PadHook> {
         crate::dialogs::epic_import::EpicImportPicker,
         crate::dialogs::store_import::StoreImportPicker,
         crate::dialogs::epic_modify::EpicModifyDialog,
+        crate::dialogs::itch_files::ItchFilesDialog,
         crate::dialogs::game_settings::GameSettingsDialog,
         crate::dialogs::covers::CoversDialog,
         crate::dialogs::client_settings::ClientSettingsDialog,

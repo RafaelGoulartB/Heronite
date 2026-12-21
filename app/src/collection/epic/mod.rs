@@ -28,6 +28,13 @@ pub enum Request {
         key: String,
         import: bool,
     },
+    /// The install dialog of an itch.io game, on one of its files.
+    InstallFile {
+        key: String,
+        file: i64,
+    },
+    /// The files of an installed itch.io game.
+    Files(String),
     Uninstall(String),
     Move(String),
     Verify(String),
@@ -64,6 +71,8 @@ pub(crate) enum EpicAction {
     Update,
     Verify,
     Move,
+    /// The files of an itch.io game.
+    Files,
     Modify,
     Eos,
     Sync,
@@ -307,7 +316,9 @@ impl CollectionView {
             Request::OpenDownloads => self.navigate_own(Page::Downloads, window, cx),
             Request::OpenEpic => self.navigate_own(Page::Epic, window, cx),
             Request::SignedOut(key) => self.epic_open_signed_out(&key, window, cx),
-            Request::Install { key, import } => self.epic_open_install(&key, import, window, cx),
+            Request::Install { key, import } => self.epic_open_install(&key, import, None, window, cx),
+            Request::InstallFile { key, file } => self.epic_open_install(&key, false, Some(file), window, cx),
+            Request::Files(key) => self.itch_open_files(&key, cx),
             Request::Uninstall(key) => self.epic_open_uninstall(&key, window, cx),
             Request::Move(key) => self.epic_open_move(&key, window, cx),
             Request::Verify(key) => self.epic_open_verify(&key, window, cx),

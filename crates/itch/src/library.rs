@@ -1,6 +1,8 @@
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use anyhow::{anyhow, Result};
+use heronite_data::models::OTHER_INSTALLS;
 use heronite_data::DataPaths;
 use heronite_epic::cache_store::CacheStore;
 use heronite_epic::session::SessionExpired;
@@ -10,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::butler::{Butler, Daemon};
 use crate::db::{self, Account, Cave, Owned};
+use crate::files;
 
 const CACHE: &str = "itch_library";
 const KEY: &str = "library";
@@ -47,7 +50,17 @@ pub fn write_library(paths: &DataPaths) -> Result<usize> {
 
 fn build(paths: &DataPaths) -> Result<Vec<Value>> {
     let Some(conn) = db::open(paths)? else { return Ok(Vec::new()) };
-    let mut caves: HashMap<i64, Cave> = db::caves(&conn)?.into_iter().map(|c| (c.game_id, c)).collect();
+    // Each game's installs, the one Play starts and the folders of its other ones.
+    let mut caves: HashMap<i64, Cave> = HashMap::new();
+    let mut others: HashMap<i64, Vec<String>> = HashMap::new();
+    for cave in files::main_first(db::caves(&conn)?, &files::Picks::read(paths)) {
+        match caves.entry(cave.game_id) {
+            Entry::Vacant(e) => {
+                e.insert(cave);
+            }
+            Entry::Occupied(_) => others.entry(cave.game_id).or_default().push(cave.folder.to_string_lossy().into_owned()),
+        }
+    }
     // butler on Linux keeps no program for a Windows-only game (the itch app
     // runs none): it is asked for the Windows one, to run under Wine.
     if !cfg!(windows) && caves.values().any(|c| c.program.is_none()) {
@@ -84,6 +97,9 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             if let Some(at) = acquired.get(&g.id).and_then(|at| instant(at)) {
                 info["acquired"] = json!(at);
             }
+            if let Some(folders) = others.get(&g.id) {
+                info[OTHER_INSTALLS] = json!(folders);
+            }
             info
         })
         .collect())
@@ -106,7 +122,8 @@ pub(crate) fn to_game_info(game: &Owned, cave: Option<&Cave>) -> Value {
     let (is_installed, install, linux) = match cave {
         Some(c) => {
             // Without a program found, the game settings can name one.
-            let linux = c.program.as_ref().map_or(linux_build && !game.windows, |p| !p.windows);
+            let known = c.program.is_some() || c.tagged_windows.is_some();
+            let linux = if known { !c.windows() } else { linux_build && !game.windows };
             let mut install = json!({
                 "install_path": c.folder.to_string_lossy(),
                 "install_size": file_size(c.size as f64),
@@ -242,6 +259,20 @@ mod tests {
         assert_eq!(stats(&paths), Stats { owned: expected.len(), installed: 2 });
         assert_eq!(game_info(&paths, "20").unwrap()["title"], "Penguin: Story");
         assert!(game_info(&paths, "40").is_none());
+
+        // A second file of an installed game: the last one is the one Play starts, until another is picked.
+        cave(&conn, "c3", 20, ("penguin-story 2", ""), &verdict(&[("Old.exe", "windows", "amd64")]), "2026-02-01T00:00:00Z");
+        let folders = || {
+            let game = game_info(&paths, "20").unwrap();
+            let folder = |v: &Value| v.as_str().unwrap().rsplit(['/', '\\']).next().unwrap().to_string();
+            (folder(&game["install"]["install_path"]), folder(&game[OTHER_INSTALLS][0]))
+        };
+        write_library(&paths).unwrap();
+        assert_eq!(folders(), ("penguin-story 2".into(), "penguin-story".into()));
+        files::set_main(&paths, "20", "c1").unwrap();
+        assert_eq!(folders(), ("penguin-story".into(), "penguin-story 2".into()));
+        assert!(files::set_main(&paths, "20", "c2").is_err(), "an install of another game");
+        assert!(game_info(&paths, "30").unwrap().get(OTHER_INSTALLS).is_none());
 
         conn.execute("DELETE FROM profiles", []).unwrap();
         crate::ops::tests::write_updates(&paths, &["20"]);

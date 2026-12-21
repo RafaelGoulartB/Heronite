@@ -5,7 +5,7 @@ use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 
 use super::super::{text_of, DialogEvent};
-use super::{language_name, platform_name, StoreInstallDialog};
+use super::{file_note, language_name, platform_name, StoreInstallDialog};
 use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, Value};
@@ -51,6 +51,15 @@ impl StoreInstallDialog {
                 let index = languages.iter().position(|l| *l == self.language).unwrap_or(0);
                 rows.push(Row::choice("language", tr!("Language"), names, index).icon(Icon::Language));
             }
+        }
+        if self.files.len() > 1 {
+            let names = self.files.iter().map(|f| SharedString::from(f.name.clone())).collect();
+            let note = if self.file_is_foreign() {
+                tr!("This file is for ARM processors: it does not run on this PC.").to_string()
+            } else {
+                self.files.get(self.file_index()).map(file_note).unwrap_or_default()
+            };
+            rows.push(Row::choice("file", tr!("File"), names, self.file_index()).icon(Icon::Update).desc(note));
         }
         rows.push(
             Row::text("path", tr!("Install folder"), text_of(&self.path, cx)).icon(Icon::FolderOpen).desc(
@@ -184,6 +193,7 @@ impl PadTarget for StoreInstallDialog {
             Outcome::Changed(id, value) => match (id.as_ref(), value) {
                 ("platform", Value::Choice { index, .. }) => self.set_platform(index, cx),
                 ("build", Value::Choice { index, .. }) => self.set_build(index, cx),
+                ("file", Value::Choice { index, .. }) => self.set_file(index, cx),
                 ("language", Value::Choice { index, .. }) => {
                     if let Some(l) = self.languages().get(index).cloned() {
                         self.language = l;

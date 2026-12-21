@@ -232,7 +232,7 @@ impl<K: StoreKind> StorePage<K> {
                 if let Ok(picker) = view.clone().into_any().downcast::<StoreImportPicker>() {
                     if let Some(game) = picker.update(cx, |p, _| p.picked.take()) {
                         let (data_paths, store) = (this.ctx.data_paths.clone(), this.store());
-                        let dlg = cx.new(|cx| StoreInstallDialog::new(data_paths, store, game, StoreInstallMode::Import, window, cx));
+                        let dlg = cx.new(|cx| StoreInstallDialog::new(data_paths, store, game, StoreInstallMode::Import, None, window, cx));
                         this.open_dialog(dlg, window, cx);
                     }
                 }

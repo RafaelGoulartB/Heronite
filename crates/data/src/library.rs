@@ -507,6 +507,9 @@ struct RawGame {
     /// Kept in `GameInfo::rest`: the address a browser game (or a store extension's `uri` or `steam` game) opens.
     #[serde(rename = "browserUrl")]
     browser_url: Option<String>,
+    /// Kept in `GameInfo::rest`: [`crate::models::OTHER_INSTALLS`].
+    #[serde(rename = "heroniteOtherInstalls")]
+    other_installs: Option<Value>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -562,6 +565,9 @@ impl From<RawGame> for GameInfo {
                 }
                 if let Some(url) = g.browser_url.filter(|s| !s.trim().is_empty()) {
                     rest.insert("browserUrl".to_string(), Value::String(url));
+                }
+                if let Some(folders) = g.other_installs {
+                    rest.insert(crate::models::OTHER_INSTALLS.to_string(), folders);
                 }
                 rest
             },
@@ -1219,6 +1225,23 @@ mod tests {
         let url = |key: &str| lib.get(key).unwrap().game.rest.get("browserUrl").cloned();
         assert_eq!(url("sideload_web"), Some(Value::String("https://play.example.org".into())));
         assert_eq!(url("sideload_none"), None);
+    }
+
+    #[test]
+    fn an_itch_game_keeps_the_folders_of_its_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        fs::create_dir_all(paths.itch_library().parent().unwrap()).unwrap();
+        fs::write(
+            paths.itch_library(),
+            r#"{"__timestamp":{"library":"now"},"library":[
+              {"runner":"itch","app_name":"10","title":"TIC-80","is_installed":true,"install":{"install_path":"/g/tic80"},"heroniteOtherInstalls":["/g/tic80 2"]},
+              {"runner":"itch","app_name":"20","title":"One","is_installed":true,"install":{"install_path":"/g/one"}}]}"#,
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.get("itch_10").unwrap().game.other_installs(), ["/g/tic80 2"]);
+        assert!(lib.get("itch_20").unwrap().game.other_installs().is_empty());
     }
 
     #[test]
