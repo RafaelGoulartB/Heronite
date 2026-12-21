@@ -10,7 +10,7 @@ use heronite_i18n::tr;
 use heronite_software::Program;
 
 use super::commands::{close_dialog, CommandCtx, PageCommand, PaletteCommands};
-use super::{caption_with, empty_row, icon_action, list_item, stores, Page, PageCtx, PageEvent};
+use super::{empty_row, icon_action, list_item, stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
 use crate::console::list::{ListNav, Outcome, Row};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
@@ -48,6 +48,20 @@ pub fn icon_of(svc: &Software, id: &str, size: Pixels) -> AnyElement {
         Some(picture) => img(ImageSource::Render(picture)).flex_none().size(size).object_fit(ObjectFit::Contain).into_any_element(),
         None => icon(Page::Software.icon(), size, theme::text_muted()).into_any_element(),
     }
+}
+
+/// A caption with a button at its end: as tall as the button, and clear of
+/// the card under it (`pages::caption_with` is for a line of text).
+fn heading(text: &'static str, button: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.))
+        .mt(px(14.))
+        .mb(px(10.))
+        .child(div().mx(px(6.)).text_size(px(12.)).text_color(theme::text_muted()).child(text))
+        .child(button)
 }
 
 /// Whether every word of `query` (folded) is in the program's name or line.
@@ -142,7 +156,7 @@ impl SoftwarePage {
         } else {
             tools.iter().map(|t| self.render_tool(t, cx)).collect()
         };
-        div().child(caption_with(tr!("Your software"), add)).child(card(rows))
+        div().child(heading(tr!("Your software"), add)).child(card(rows))
     }
 
     fn render_options(&self, cx: &mut Context<Self>) -> Div {
@@ -207,11 +221,8 @@ impl SoftwarePage {
             !scanning,
             cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.scan(true, cx))),
         );
-        let mut out = div()
-            .flex()
-            .flex_col()
-            .child(caption_with(tr!("On this computer"), refresh))
-            .child(div().flex().py(px(4.)).child(search_box(&self.search)));
+        let mut out =
+            div().flex().flex_col().child(heading(tr!("On this computer"), refresh)).child(div().flex().child(search_box(&self.search)));
         let info = |text: String| card_box().child(empty_row(text));
         let Some(found) = found else {
             return out.child(info(error.unwrap_or_else(|| tr!("Looking for programs\u{2026}").into())));
