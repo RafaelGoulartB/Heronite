@@ -6,6 +6,7 @@ pub mod disc_id;
 pub mod discover;
 pub mod glob;
 pub mod import;
+pub mod install;
 mod iso;
 pub mod jobs;
 pub mod ludusavi;
