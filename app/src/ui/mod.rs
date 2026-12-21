@@ -188,14 +188,14 @@ impl Render for Tip {
     }
 }
 
-#[cfg(test)]
+// Windows writes no `~`: the test has nothing to say there.
+#[cfg(all(test, not(windows)))]
 mod tests {
     use std::path::Path;
 
     use super::tilde;
 
     #[test]
-    #[cfg(not(windows))]
     fn the_home_folder_is_written_tilde() {
         assert_eq!(tilde(Path::new("/home/u/Applications"), "/home/u"), "~/Applications");
         assert_eq!(tilde(Path::new("/home/u"), "/home/u"), "~");
