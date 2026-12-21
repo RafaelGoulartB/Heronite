@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Datelike, Local};
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use heronite_i18n::tr;
 
 use crate::categories::Categories;
@@ -31,10 +31,13 @@ pub enum GroupBy {
     Playtime,
     InstallSize,
     Installed,
+    /// The month of the latest activity ([`last_activity`]) in the current
+    /// year, its year before.
+    Activity,
 }
 
 impl GroupBy {
-    pub const ALL: [GroupBy; 14] = [
+    pub const ALL: [GroupBy; 15] = [
         GroupBy::None,
         GroupBy::Status,
         GroupBy::Category,
@@ -47,6 +50,7 @@ impl GroupBy {
         GroupBy::Series,
         GroupBy::GameMode,
         GroupBy::Year,
+        GroupBy::Activity,
         GroupBy::Playtime,
         GroupBy::InstallSize,
     ];
@@ -67,6 +71,7 @@ impl GroupBy {
             Self::Playtime => "playtime",
             Self::InstallSize => "installSize",
             Self::Installed => "installed",
+            Self::Activity => "activity",
         }
     }
 
@@ -173,6 +178,27 @@ pub fn release_year(g: &CollectionGame) -> Option<i32> {
     g.release_date().and_then(release_ymd).map(|(y, _, _)| y)
 }
 
+/// When the player last did something with the game: its last play, or the
+/// day it was added (bought, for the stores that tell it) when that is later.
+/// Local time; a day alone counts from its start.
+pub fn last_activity(g: &CollectionGame, o: &Organize) -> Option<NaiveDateTime> {
+    let played = g.last_played.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t.trim()).ok());
+    let played = played.map(|t| t.with_timezone(&Local).naive_local());
+    let added = o.added(g).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok()).map(|d| d.and_time(NaiveTime::MIN));
+    played.max(added)
+}
+
+/// The [`GroupBy::Activity`] section of a time: its month in `this_year`, its
+/// year before (`(key, label)`; the keys sort newest first).
+fn activity_section(at: NaiveDateTime, this_year: i32) -> (String, String) {
+    if at.year() >= this_year {
+        let month = at.month();
+        (format!("{:04}-{month:02}", at.year()), heronite_i18n::month_name(month).to_owned())
+    } else {
+        (at.year().to_string(), at.year().to_string())
+    }
+}
+
 /// A key the sort compares; games without one go last.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SortValue {
@@ -196,6 +222,7 @@ pub fn sort_value(g: &CollectionGame, sort: SortMode, o: &Organize) -> Option<So
         }
         SortMode::Rating => o.rating(g).map(|r| Num(i64::from(r))),
         SortMode::CriticScore => g.critic_score().filter(|s| *s > 0.).map(|s| Num((s * 100.).round() as i64)),
+        SortMode::RecentActivity => last_activity(g, o).map(|t| Num(t.and_utc().timestamp())),
     }
 }
 
@@ -337,6 +364,7 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
             .map(|e| vec![(facet_key(e), e.clone())])
             .unwrap_or_default(),
         GroupBy::Year => release_year(g).map(|y| vec![(y.to_string(), y.to_string())]).unwrap_or_default(),
+        GroupBy::Activity => last_activity(g, o).map(|at| vec![activity_section(at, Local::now().year())]).unwrap_or_default(),
         GroupBy::Playtime => {
             let (id, label, _) = playtime_ranges().into_iter().find(|(_, _, least)| g.playtime_minutes >= *least).expect("0 matches");
             vec![(id.into(), label.into())]
@@ -368,6 +396,7 @@ fn empty_label(by: GroupBy) -> &'static str {
         GroupBy::Emulator => tr!("Not emulated"),
         GroupBy::GameMode => tr!("No game mode"),
         GroupBy::Year => tr!("Unknown year"),
+        GroupBy::Activity => tr!("No activity"),
         _ => tr!("Other"),
     }
 }
@@ -414,7 +443,7 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
         ids.iter().position(|id| *id == key).unwrap_or(usize::MAX)
     };
     sections.sort_by(|a, b| match by {
-        GroupBy::Year => b.0.cmp(&a.0),
+        GroupBy::Year | GroupBy::Activity => b.0.cmp(&a.0),
         GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed => rank(&a.0).cmp(&rank(&b.0)),
         _ => locale_cmp(&a.1, &b.1).then_with(|| a.0.cmp(&b.0)),
     });
@@ -542,5 +571,54 @@ mod tests {
         assert_eq!(size[0].id, "installSize:none");
         let all = group_games(&games, GroupBy::None, &o);
         assert_eq!(all[0].games.len(), 3);
+    }
+
+    fn at(y: i32, m: u32, d: u32, h: u32) -> String {
+        let local = NaiveDate::from_ymd_opt(y, m, d).unwrap().and_hms_opt(h, 0, 0).unwrap().and_local_timezone(Local).unwrap();
+        local.to_rfc3339()
+    }
+
+    #[test]
+    fn recent_activity_takes_the_later_of_the_last_play_and_the_day_added() {
+        let year = Local::now().year();
+        let games = vec![
+            game("played", "Played", |s| s.last_played = Some(at(year, 1, 10, 20))),
+            game("bought", "Bought", |_| {}),
+            game("both", "Both", |s| s.last_played = Some(at(year - 3, 5, 1, 20))),
+            game("old", "Old", |s| s.last_played = Some(at(year - 1, 12, 31, 23))),
+            game("none", "None", |_| {}),
+        ];
+        let added = [("sideload_bought", format!("{year}-01-11")), ("sideload_both", format!("{}-02-01", year - 2))];
+        let extras = GameExtras { added: added.into_iter().map(|(k, d)| (k.to_owned(), d)).collect(), ..Default::default() };
+        let o = Organize { extras: Some(&extras), ..Default::default() };
+        let mut order: Vec<_> = games.iter().filter_map(|g| last_activity(g, &o).map(|t| (t, g.title.as_str()))).collect();
+        order.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let titles: Vec<_> = order.iter().map(|(_, t)| *t).collect();
+        assert_eq!(titles, ["Bought", "Played", "Old", "Both"], "an added day counts from its start, after a play the day before");
+        assert_eq!(sort_value(&games[4], SortMode::RecentActivity, &o), None);
+
+        let groups = group_games(&games, GroupBy::Activity, &o);
+        let summary: Vec<_> = groups.iter().map(|g| (g.id.clone(), g.name.clone(), g.games.len())).collect();
+        let (last, two) = ((year - 1).to_string(), (year - 2).to_string());
+        assert_eq!(
+            summary,
+            [
+                (format!("activity:{year}-01"), "January".to_string(), 2),
+                (format!("activity:{last}"), last.clone(), 1),
+                (format!("activity:{two}"), two.clone(), 1),
+                ("activity:".to_string(), "No activity".to_string(), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn activity_sections_are_months_this_year_and_years_before() {
+        let day = |y, m| NaiveDate::from_ymd_opt(y, m, 15).unwrap().and_time(NaiveTime::MIN);
+        assert_eq!(activity_section(day(2026, 12), 2026), ("2026-12".into(), "December".into()));
+        assert_eq!(activity_section(day(2026, 3), 2026), ("2026-03".into(), "March".into()));
+        assert_eq!(activity_section(day(2025, 12), 2026), ("2025".into(), "2025".into()));
+        let mut keys = vec!["2025", "2026-03", "2026-12", "2019"];
+        keys.sort_by_key(|k| std::cmp::Reverse(*k));
+        assert_eq!(keys, ["2026-12", "2026-03", "2025", "2019"]);
     }
 }

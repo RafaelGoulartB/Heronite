@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -105,6 +106,22 @@ pub fn owned(conn: &Connection, user_id: i64) -> Result<Vec<Owned>> {
          WHERE k.owner_id = ?1 AND COALESCE(g.classification, 'game') IN ('game', 'tool')",
         [user_id],
     )
+}
+
+/// When the account got each game (bought or claimed): the day its first
+/// key was made, as butler saved it, by game id.
+pub fn acquired(conn: &Connection, user_id: i64) -> Result<HashMap<i64, String>> {
+    let mut stmt = conn.prepare(
+        "SELECT game_id, MIN(created_at) AS created_at FROM download_keys WHERE owner_id = ?1 AND game_id IS NOT NULL GROUP BY game_id",
+    )?;
+    let mut out = HashMap::new();
+    let mut rows = stmt.query([user_id])?;
+    while let Some(row) = rows.next()? {
+        if let (Some(game), Some(at)) = (row.get::<_, Option<i64>>(0).ok().flatten(), text(row, "created_at")) {
+            out.insert(game, at);
+        }
+    }
+    Ok(out)
 }
 
 /// The installed games (signed out, they stay: their files are on disk), by title.

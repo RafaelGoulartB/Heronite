@@ -613,5 +613,9 @@
   "Normal": "Normal",
   "Loose": "Weit",
   "Details drawer": "Detailleiste",
-  "Push": "Verschieben"
+  "Push": "Verschieben",
+  "Recent activity": "Letzte Aktivität",
+  "Sort by recent activity": "Nach letzter Aktivität sortieren",
+  "Group by recent activity": "Nach letzter Aktivität gruppieren",
+  "No activity": "Keine Aktivität"
 }

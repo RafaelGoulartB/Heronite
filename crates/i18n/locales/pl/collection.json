@@ -613,5 +613,9 @@
   "{title} is listed by {store} and cannot be started from Heronite": "Gra „{title}” znajduje się na liście sklepu {store} i nie można jej uruchomić z poziomu Heronite",
   "{title} is listed by {store} and cannot be started from Heronite: {emulator} has no profile {profile}": "Nie można uruchomić gry „{title}” z listy sklepu {store} z poziomu Heronite: emulator {emulator} nie ma profilu {profile}",
   "{title} is listed by {store} and cannot be started from Heronite: there is no emulator {emulator}": "Nie można uruchomić gry „{title}” z listy sklepu {store} z poziomu Heronite: brak emulatora {emulator}",
-  "{title} is not installed: {store} has not downloaded its ROM yet": "Gra „{title}” nie jest zainstalowana: sklep {store} nie pobrał jeszcze jej pliku ROM"
+  "{title} is not installed: {store} has not downloaded its ROM yet": "Gra „{title}” nie jest zainstalowana: sklep {store} nie pobrał jeszcze jej pliku ROM",
+  "Recent activity": "Ostatnia aktywność",
+  "Sort by recent activity": "Sortuj według ostatniej aktywności",
+  "Group by recent activity": "Grupuj według ostatniej aktywności",
+  "No activity": "Brak aktywności"
 }

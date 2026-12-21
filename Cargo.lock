@@ -3867,6 +3867,7 @@ name = "heronite-gog"
 version = "2.3.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "heronite-data",
  "heronite-epic",
  "heronite-i18n",

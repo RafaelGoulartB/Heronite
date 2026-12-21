@@ -613,5 +613,9 @@
   "Normal": "正常",
   "Loose": "宽松",
   "Details drawer": "详情面板",
-  "Push": "推开"
+  "Push": "推开",
+  "Recent activity": "最近活动",
+  "Sort by recent activity": "按最近活动排序",
+  "Group by recent activity": "按最近活动分组",
+  "No activity": "无活动"
 }

@@ -61,9 +61,14 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
         }
     }
     // The account's games and, signed in or out, the installed ones.
-    let mut games = match db::account(paths) {
+    let account = db::account(paths);
+    let mut games = match &account {
         Some(account) => db::owned(&conn, account.user_id)?,
         None => Vec::new(),
+    };
+    let acquired = match &account {
+        Some(account) => db::acquired(&conn, account.user_id)?,
+        None => HashMap::new(),
     };
     for game in db::installed(&conn)? {
         if !games.iter().any(|g| g.id == game.id) {
@@ -74,8 +79,24 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
     Ok(games
         .iter()
         .filter(|g| g.windows || (g.linux && !cfg!(windows)) || caves.contains_key(&g.id))
-        .map(|g| to_game_info(g, caves.get(&g.id)))
+        .map(|g| {
+            let mut info = to_game_info(g, caves.get(&g.id));
+            if let Some(at) = acquired.get(&g.id).and_then(|at| instant(at)) {
+                info["acquired"] = json!(at);
+            }
+            info
+        })
         .collect())
+}
+
+/// A date of butler's database ("2019-03-07 12:34:56.789+00:00") as an RFC
+/// 3339 instant; one in another form is kept when it starts with its day.
+fn instant(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    match chrono::DateTime::parse_from_rfc3339(&raw.replacen(' ', "T", 1)) {
+        Ok(at) => Some(at.to_utc().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+        Err(_) => chrono::NaiveDate::parse_from_str(raw.get(..10)?, "%Y-%m-%d").ok().map(|_| raw.to_string()),
+    }
 }
 
 /// One owned game (and its install) as a `GameInfo`.
@@ -171,7 +192,9 @@ mod tests {
                (20, 'Penguin: Story', '', '', '', 'game', 'amd64', NULL),
                (30, 'Linux Only', '', '', '', 'game', NULL, 'all'),
                (40, 'Web Only', '', '', '', 'game', NULL, NULL);
-             INSERT INTO download_keys (id, game_id, owner_id) VALUES (1, 10, 7), (2, 20, 7), (3, 30, 7), (4, 40, 7);",
+             INSERT INTO download_keys (id, game_id, owner_id, created_at) VALUES
+               (1, 10, 7, '2024-01-01 00:00:00+00:00'), (2, 20, 7, NULL), (3, 30, 7, '2021-05-02'), (4, 40, 7, NULL),
+               (5, 10, 7, '2019-03-07 12:34:56.789+00:00'), (6, 20, 99, '2018-01-01 00:00:00+00:00');",
         )
         .unwrap();
         cave(&conn, "c1", 20, ("penguin-story", ""), &verdict(&[("Penguin.exe", "windows", "amd64")]), "2026-01-01T00:00:00Z");
@@ -193,6 +216,7 @@ mod tests {
         assert_eq!(celeste["extra"]["storeUrl"], "https://maddy.itch.io/celeste");
         assert_eq!(celeste["folder_name"], "celeste", "the folder butler makes");
         assert_eq!(celeste["is_linux_native"], !cfg!(windows));
+        assert_eq!(celeste["acquired"], "2019-03-07T12:34:56Z", "its first key");
 
         let penguin = list.iter().find(|g| g["app_name"] == "20").unwrap();
         assert_eq!(penguin["is_installed"], true);
@@ -207,11 +231,13 @@ mod tests {
             (Some("Windows"), Some("2 KiB"))
         );
         assert_eq!(penguin["is_linux_native"], false);
+        assert!(penguin.get("acquired").is_none(), "no date, and another account's key does not count");
 
         let linux_only = list.iter().find(|g| g["app_name"] == "30").unwrap();
         assert_eq!(linux_only["is_installed"], true);
         assert!(linux_only["install"].get("executable").is_none(), "the game settings can name one");
         assert_eq!(linux_only["install"]["platform"], if cfg!(windows) { "Windows" } else { "linux" });
+        assert_eq!(linux_only["acquired"], "2021-05-02");
 
         assert_eq!(stats(&paths), Stats { owned: expected.len(), installed: 2 });
         assert_eq!(game_info(&paths, "20").unwrap()["title"], "Penguin: Story");

@@ -65,12 +65,16 @@ pub enum SortMode {
     Rating,
     #[serde(rename = "criticScore")]
     CriticScore,
+    /// The latest of the last play and the day the game was added.
+    #[serde(rename = "recentActivity")]
+    RecentActivity,
 }
 
 impl SortMode {
-    pub const ALL: [SortMode; 9] = [
+    pub const ALL: [SortMode; 10] = [
         SortMode::Title,
         SortMode::LastPlayed,
+        SortMode::RecentActivity,
         SortMode::Playtime,
         SortMode::DateAdded,
         SortMode::TimesPlayed,
@@ -91,6 +95,7 @@ impl SortMode {
             Self::ReleaseDate => "releaseDate",
             Self::Rating => "rating",
             Self::CriticScore => "criticScore",
+            Self::RecentActivity => "recentActivity",
         }
     }
 
