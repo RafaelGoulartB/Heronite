@@ -110,6 +110,24 @@ pub fn volumes() -> Vec<Volume> {
     win::volumes()
 }
 
+/// A drive letter of a Windows PC, as File Explorer lists it under This PC.
+#[cfg(windows)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LetterDrive {
+    /// `E:\`.
+    pub root: PathBuf,
+    /// The name it was given (`Games`); empty without one and for a network drive.
+    pub label: String,
+    /// A mapped network share: its label is not asked, as a server that is away keeps the call waiting.
+    pub network: bool,
+}
+
+/// The drive letters in use, in order: disks holding a medium (fixed, removable, optical, RAM) and mapped network shares.
+#[cfg(windows)]
+pub fn letter_drives() -> Vec<LetterDrive> {
+    win::letter_drives()
+}
+
 #[cfg(windows)]
 mod win {
     use std::ffi::OsString;
@@ -123,18 +141,21 @@ mod win {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
         FileFullDirectoryInfo, FileStandardInfo, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetCompressedFileSizeW, GetDriveTypeW,
-        GetFileInformationByHandleEx, GetVolumeInformationW, GetVolumePathNameW, GetVolumePathNamesForVolumeNameW,
+        GetFileInformationByHandleEx, GetLogicalDrives, GetVolumeInformationW, GetVolumePathNameW, GetVolumePathNamesForVolumeNameW,
         FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FULL_DIR_INFO, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE,
         FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, INVALID_FILE_SIZE,
     };
     use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
 
-    use super::{SizedEntry, Volume};
+    use super::{LetterDrive, SizedEntry, Volume};
 
     // What `GetDriveTypeW` returns (windows-sys keeps the names in a feature this crate does not use).
     const DRIVE_REMOVABLE: u32 = 2;
     const DRIVE_FIXED: u32 = 3;
+    const DRIVE_REMOTE: u32 = 4;
+    const DRIVE_CDROM: u32 = 5;
+    const DRIVE_RAMDISK: u32 = 6;
 
     const NAME_SURROGATE: u32 = 0x2000_0000;
 
@@ -222,6 +243,41 @@ mod win {
             fs: from_wide(&fs).to_string_lossy().into_owned(),
             removable: kind == DRIVE_REMOVABLE,
         })
+    }
+
+    pub(super) fn letter_drives() -> Vec<LetterDrive> {
+        let _quiet = QuietErrors::new();
+        // SAFETY: no arguments; 0 means it failed.
+        let mask = unsafe { GetLogicalDrives() };
+        (0..26u8).filter(|bit| mask & (1 << bit) != 0).filter_map(|bit| letter_drive((b'A' + bit) as char)).collect()
+    }
+
+    fn letter_drive(letter: char) -> Option<LetterDrive> {
+        let root = [letter as u16, ':' as u16, '\\' as u16, 0];
+        let path = PathBuf::from(format!("{letter}:\\"));
+        // SAFETY: `root` is NUL-terminated.
+        match unsafe { GetDriveTypeW(root.as_ptr()) } {
+            DRIVE_REMOTE => Some(LetterDrive { root: path, label: String::new(), network: true }),
+            DRIVE_FIXED | DRIVE_REMOVABLE | DRIVE_CDROM | DRIVE_RAMDISK => {
+                let mut label = [0u16; 261];
+                // SAFETY: `root` is NUL-terminated; `label` is writable for its length; the other outputs may be null.
+                let ok = unsafe {
+                    GetVolumeInformationW(
+                        root.as_ptr(),
+                        label.as_mut_ptr(),
+                        label.len() as u32,
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                        0,
+                    )
+                };
+                // No medium (an empty card reader or disc drive), or locked by BitLocker: nothing to open.
+                (ok != 0).then(|| LetterDrive { root: path, label: from_wide(&label).to_string_lossy().trim().to_string(), network: false })
+            }
+            _ => None,
+        }
     }
 
     fn mount_points(name: &[u16]) -> Vec<PathBuf> {
@@ -400,6 +456,16 @@ mod tests {
         assert_eq!(win::without_verbatim(PathBuf::from(r"\\?\UNC\nas\share\x")), PathBuf::from(r"\\nas\share\x"));
         let odd = PathBuf::from(r"\\?\Volume{1234}\x");
         assert_eq!(win::without_verbatim(odd.clone()), odd);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_system_drive_is_a_letter_drive() {
+        let system = PathBuf::from(format!("{}\\", std::env::var("SystemDrive").unwrap()));
+        let drives = letter_drives();
+        let found = drives.iter().find(|d| d.root == system).unwrap_or_else(|| panic!("{system:?} not in {drives:?}"));
+        assert!(!found.network);
+        assert!(drives.windows(2).all(|w| w[0].root < w[1].root), "{drives:?}");
     }
 
     #[cfg(windows)]

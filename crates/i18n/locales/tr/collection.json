@@ -130,6 +130,7 @@
   "Up": "Yukarı",
   "Reading…": "Okunuyor…",
   "Cannot open this folder: {err}": "Bu klasör açılamıyor: {err}",
+  "Drives": "Sürücüler",
   "Select or type to add": "Eklemek için seçin veya yazın",
   "Show in Downloads": "İndirmelerde göster",
   "Import an existing install": "Mevcut kurulumu içe aktar",
