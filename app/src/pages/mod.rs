@@ -9,6 +9,7 @@ pub mod ext_page;
 pub mod methods;
 pub mod settings;
 pub mod side_nav;
+pub mod software;
 pub mod stats;
 pub mod steam;
 pub mod store;
@@ -43,6 +44,8 @@ pub enum Page {
     Ubisoft,
     Rockstar,
     Emulators,
+    /// The software tools of the user, listed with the stores.
+    Software,
     Statistics,
     Settings,
     Ext(ext_page::ExtPage),
@@ -65,6 +68,7 @@ impl Page {
             Page::Ubisoft => "Ubisoft Connect",
             Page::Rockstar => "Rockstar Games",
             Page::Emulators => tr!("Emulators"),
+            Page::Software => tr!("Software"),
             Page::Statistics => tr!("Statistics"),
             Page::Settings => tr!("Settings"),
             Page::Ext(p) => p.title(),
@@ -87,6 +91,7 @@ impl Page {
             Page::Ubisoft => Icon::BrandUbisoft,
             Page::Rockstar => Icon::BrandRockstar,
             Page::Emulators => Icon::SportsEsports,
+            Page::Software => Icon::Build,
             Page::Statistics => Icon::BarChart,
             Page::Settings => Icon::Settings,
             Page::Ext(p) => p.icon(),
@@ -97,7 +102,7 @@ impl Page {
     pub fn available(self) -> bool {
         use heronite_platform::{supported, Feature};
         match self {
-            Page::Collection | Page::Statistics | Page::Settings | Page::Steam => true,
+            Page::Collection | Page::Software | Page::Statistics | Page::Settings | Page::Steam => true,
             Page::Downloads => heronite_platform::features::any_store(),
             Page::Epic => supported(Feature::EpicStore),
             Page::Gog => supported(Feature::GogStore),
@@ -131,6 +136,7 @@ impl Page {
             Route::Stats => Page::Statistics,
             Route::Wine => Page::WineManager,
             Route::Emulators => Page::Emulators,
+            Route::Software => Page::Software,
             Route::Epic => Page::Epic,
             Route::Gog => Page::Gog,
             Route::Amazon => Page::Amazon,
@@ -169,6 +175,7 @@ impl Page {
             Page::Ubisoft => "ubisoft",
             Page::Rockstar => "rockstar",
             Page::Emulators => "emulators",
+            Page::Software => "software",
             Page::Statistics => "stats",
             Page::Settings => "settings",
             Page::Ext(p) => {
@@ -198,6 +205,7 @@ impl Page {
             "ubisoft" => Some(Page::Ubisoft),
             "rockstar" => Some(Page::Rockstar),
             "emulators" => Some(Page::Emulators),
+            "software" => Some(Page::Software),
             s if s == "stats" || s.starts_with("stats:") => Some(Page::Statistics),
             s if s == "settings" || s.starts_with("settings:") => Some(Page::Settings),
             // `ext:<extension id>/<page id>`: a page an extension contributes.

@@ -176,6 +176,7 @@ pub(super) fn run_session(shared: Arc<Shared>, req: LaunchRequest, control: Arc<
     match &req.plan {
         LaunchPlan::SteamUri { app_id, uri, extras } => run_steam(&shared, &log, &req, &control, app_id, uri, extras),
         LaunchPlan::Browser { url } => run_browser(&shared, &log, &req, &control, url),
+        LaunchPlan::Software(launch) => open_software(&shared, &log, &req, &control, launch),
         other => run_process(&shared, &log, &req, &control, other.process().expect("process plan")),
     }
     // Every path above closed it already; this covers a panic-free early return.
@@ -188,6 +189,17 @@ fn run_browser(shared: &Shared, log: &GameLog, req: &LaunchRequest, control: &Co
         let message = tr!("Could not open the browser: {err}", err);
         return fail(shared, log, req, Notice::warn(message, format!("open_uri {url}: {err}")));
     }
+    finish(shared, log, req, control, Duration::ZERO, None);
+}
+
+fn open_software(shared: &Shared, log: &GameLog, req: &LaunchRequest, control: &Control, launch: &heronite_data::software::Launch) {
+    let what = crate::software::describe(launch);
+    log.info(&format!("Opening software: {what}"));
+    if let Err(err) = shared.spawner.open_software(launch) {
+        let message = tr!("Could not open {title}: {err}", title = &req.title, err);
+        return fail(shared, log, req, Notice::warn(message, format!("opening {what}: {err}")));
+    }
+    // It never counts as playing: no start, no play time, no history.
     finish(shared, log, req, control, Duration::ZERO, None);
 }
 
@@ -247,7 +259,7 @@ fn open_game_log(shared: &Shared, req: &LaunchRequest) -> Arc<GameLog> {
         return log;
     }
     let process = req.plan.process();
-    let native = matches!(req.plan, LaunchPlan::Native(_) | LaunchPlan::Emulator { .. } | LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. })
+    let native = matches!(req.plan, LaunchPlan::Native(_) | LaunchPlan::Emulator { .. } | LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Software(_))
             // An Epic game on Windows: no Wine.
             || process.is_some_and(|p| p.ask_legendary);
     let system_info = shared.system_info.lock().unwrap().clone().map(|f| f());

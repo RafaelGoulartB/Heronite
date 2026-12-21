@@ -78,6 +78,8 @@ windows = { workspace = true, features = [
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Graphics_Dxgi",
+    # The picture of a program (`apps_folder`).
+    "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     # The named pipe ffmpeg writes its sound into (`audio::pcm`).

@@ -111,6 +111,7 @@ impl GameFacts {
                     | heronite_data::launchers::LAUNCH_KIND
                     | heronite_data::clients::LAUNCH_KIND
                     | heronite_data::xbox::LAUNCH_KIND
+                    | heronite_data::software::LAUNCH_KIND
             )
             || platform == "browser"
             || g.rest.get("browserUrl").is_some_and(|v| !v.is_null() && v != "")

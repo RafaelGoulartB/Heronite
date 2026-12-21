@@ -1,0 +1,307 @@
+{
+  "allow": [
+    {
+      "id": "keep-get-help",
+      "field": "aumid",
+      "match": "fuzzy",
+      "patterns": [
+        "Microsoft.GetHelp*"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "unresolved-resource-names",
+      "field": "title",
+      "match": "fuzzy",
+      "patterns": [
+        "@{*",
+        "ms-resource:*"
+      ]
+    },
+    {
+      "id": "systemapps-install-dir",
+      "field": "installDir",
+      "match": "fuzzy",
+      "patterns": [
+        "*/Windows/SystemApps/*"
+      ]
+    },
+    {
+      "id": "microsoftwindows-packages",
+      "field": "aumid",
+      "match": "fuzzy",
+      "patterns": [
+        "MicrosoftWindows.*"
+      ]
+    },
+    {
+      "id": "windows-shell-hosts",
+      "field": "aumid",
+      "match": "fuzzy",
+      "patterns": [
+        "Microsoft.Windows.CloudExperienceHost*",
+        "Microsoft.Windows.ShellExperienceHost*",
+        "Microsoft.Windows.StartMenuExperienceHost*",
+        "Microsoft.Windows.Search_*",
+        "Microsoft.Windows.ContentDeliveryManager*",
+        "Microsoft.Windows.OOBE*",
+        "Microsoft.Windows.PeopleExperienceHost*",
+        "Microsoft.Windows.PinningConfirmationDialog*",
+        "Microsoft.Windows.SecureAssessmentBrowser*",
+        "Microsoft.Windows.XGpuEjectDialog*",
+        "Microsoft.Windows.CapturePicker*",
+        "Microsoft.Windows.AssignedAccessLockApp*",
+        "Microsoft.Windows.Apprep.ChxApp*",
+        "Microsoft.Windows.ParentalControls*",
+        "Microsoft.Windows.NarratorQuickStart*",
+        "Microsoft.LockApp*",
+        "Microsoft.AAD.BrokerPlugin*",
+        "Microsoft.AccountsControl*",
+        "Microsoft.CredDialogHost*",
+        "Microsoft.ECApp*",
+        "Microsoft.BioEnrollment*",
+        "Microsoft.Win32WebViewHost*",
+        "Windows.PrintDialog*"
+      ]
+    },
+    {
+      "id": "runtime-titles",
+      "field": "title",
+      "match": "fuzzy",
+      "patterns": [
+        "Microsoft Visual C++*",
+        "*Redistributable*",
+        "Microsoft .NET*",
+        "*Desktop Runtime*",
+        "Microsoft Edge WebView2*",
+        "Windows App Runtime*"
+      ]
+    },
+    {
+      "id": "runtime-packages",
+      "field": "aumid",
+      "match": "fuzzy",
+      "patterns": [
+        "Microsoft.VCLibs*",
+        "Microsoft.NET.Native*",
+        "Microsoft.UI.Xaml*",
+        "Microsoft.WindowsAppRuntime*",
+        "MicrosoftCorporationII.WinAppRuntime*"
+      ]
+    },
+    {
+      "id": "xbox-store-hosts",
+      "field": "aumid",
+      "match": "fuzzy",
+      "patterns": [
+        "Microsoft.XboxIdentityProvider*",
+        "Microsoft.Xbox.TCUI*",
+        "Microsoft.XboxGameCallableUI*",
+        "Microsoft.StorePurchaseApp*"
+      ]
+    },
+    {
+      "id": "non-app-shortcut-targets",
+      "field": "target",
+      "match": "fuzzy",
+      "patterns": [
+        "*.url",
+        "*.ini",
+        "*.txt",
+        "*.log",
+        "*.chm",
+        "*.hlp",
+        "*.pdf",
+        "*.rtf",
+        "*.md",
+        "*.htm",
+        "*.html"
+      ]
+    },
+    {
+      "id": "uninstall-titles",
+      "field": "title",
+      "match": "fuzzy",
+      "patterns": [
+        "uninstall"
+      ]
+    },
+    {
+      "id": "uninstall-targets",
+      "field": "target",
+      "match": "fuzzy",
+      "patterns": [
+        "*/unins*.exe",
+        "*/*uninstall*.exe",
+        "*/msiexec.exe"
+      ]
+    },
+    {
+      "id": "updater-and-reporter-titles",
+      "field": "title",
+      "match": "fuzzy",
+      "patterns": [
+        "*Updater",
+        "Check for Update*",
+        "*Update Checker",
+        "*Error Reporter",
+        "*Crash Reporter",
+        "*Crash Handler",
+        "*Bug Report*",
+        "Activate *",
+        "*Product Activation*",
+        "Reset settings",
+        "Reset to default*"
+      ]
+    },
+    {
+      "id": "updater-and-reporter-targets",
+      "field": "target",
+      "match": "fuzzy",
+      "patterns": [
+        "*/*updater.exe",
+        "*/*errorreporter.exe",
+        "*/*error_reporter.exe",
+        "*/*crashreport*.exe",
+        "*/*crashpad*.exe",
+        "*/*bugreport*.exe",
+        "*/activation*.exe",
+        "*/*regreset.exe",
+        "*/cscript.exe",
+        "*/wscript.exe"
+      ]
+    },
+    {
+      "id": "help-and-doc-titles",
+      "field": "title",
+      "match": "fuzzy",
+      "patterns": [
+        "* Help",
+        "* Documentation",
+        "Documentation*",
+        "*User Guide",
+        "*Manual",
+        "*Tutorial*",
+        "Readme*",
+        "Read Me",
+        "Release Notes*",
+        "*Release Notes",
+        "What's New*"
+      ]
+    },
+    {
+      "id": "vs-command-prompts",
+      "field": "title",
+      "match": "fuzzy",
+      "patterns": [
+        "Developer Command Prompt*",
+        "Developer PowerShell*",
+        "*Tools Command Prompt*",
+        "Application Verifier*"
+      ]
+    },
+    {
+      "id": "windows-sdk-shortcuts",
+      "field": "installDir",
+      "match": "fuzzy",
+      "patterns": [
+        "*/Windows Kits/*/Shortcuts*"
+      ]
+    },
+    {
+      "id": "windows-sdk-titles",
+      "field": "title",
+      "match": "exact",
+      "patterns": [
+        "Windows Software Development Kit",
+        "Debuggable Package Manager"
+      ]
+    },
+    {
+      "id": "admin-tools-folder",
+      "field": "shortcut",
+      "match": "fuzzy",
+      "patterns": [
+        "*/Start Menu/Programs/Administrative Tools*",
+        "*/Start Menu/Programs/Windows Administrative Tools*",
+        "*/Start Menu/Programs/Windows Tools*"
+      ]
+    },
+    {
+      "id": "admin-tools-titles",
+      "field": "title",
+      "match": "exact",
+      "patterns": [
+        "Administrative Tools",
+        "Computer Management",
+        "dfrgui",
+        "Disk Cleanup",
+        "iSCSI Initiator",
+        "Memory Diagnostics Tool",
+        "ODBC Data Sources (32-bit)",
+        "ODBC Data Sources (64-bit)",
+        "Performance Monitor",
+        "RecoveryDrive",
+        "System Configuration",
+        "System Information",
+        "Task Scheduler",
+        "Steps Recorder",
+        "Windows Fax and Scan"
+      ]
+    },
+    {
+      "id": "accessibility-folder",
+      "field": "shortcut",
+      "match": "fuzzy",
+      "patterns": [
+        "*/Start Menu/Programs/Accessibility/*",
+        "*/Start Menu/Programs/Accessibility.lnk"
+      ]
+    },
+    {
+      "id": "accessibility-titles",
+      "field": "title",
+      "match": "exact",
+      "patterns": [
+        "LiveCaptions",
+        "Magnify",
+        "Narrator",
+        "On-Screen Keyboard",
+        "VoiceAccess"
+      ]
+    },
+    {
+      "id": "known-product-helpers",
+      "field": "title",
+      "match": "fuzzy",
+      "patterns": [
+        "Office Language Preferences",
+        "Google Password Manager*"
+      ]
+    },
+    {
+      "id": "known-product-targets",
+      "field": "target",
+      "match": "fuzzy",
+      "patterns": [
+        "*/DesktopOverlayHost.exe",
+        "*/SETLANG.EXE"
+      ]
+    },
+    {
+      "id": "game-links",
+      "field": "arguments",
+      "match": "fuzzy",
+      "patterns": [
+        "steam://",
+        "com.epicgames.launcher://",
+        "uplay://launch",
+        "/command=runGame",
+        "heroic://launch",
+        "lutris:rungame",
+        "heronite://"
+      ]
+    }
+  ]
+}

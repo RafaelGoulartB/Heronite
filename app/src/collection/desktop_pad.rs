@@ -78,7 +78,7 @@ fn key_of(pad: Pad) -> Option<&'static str> {
 }
 
 fn nav_pages(stores: Page) -> Vec<Page> {
-    [Page::Collection, Page::Downloads, Page::Statistics, stores, Page::Emulators, Page::WineManager, Page::Settings]
+    [Page::Collection, Page::Downloads, Page::Statistics, stores, Page::Emulators, Page::WineManager, Page::Software, Page::Settings]
         .into_iter()
         .filter(|p| p.available() && !crate::ui::hidden_parts::page_hidden(*p))
         .collect()

@@ -58,6 +58,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-backup` | Incremental local snapshots of data/state folders with retention and restore. |
 | `heronite-sync` | Multi-PC library, backup, save, and screenshot sync via a shared folder or `rclone` cloud account. |
 | `heronite-shortcuts` | `.desktop` entries, Windows `.lnk`/icon extraction, and Steam `shortcuts.vdf` management. |
+| `heronite-software` | Finds the programs installed on the computer (Start menu and Microsoft Store apps on Windows, `.desktop` entries on Linux, the host's from inside the Flatpak) for the Software page, and draws their icons and covers. The tools the user added are `heronite_data::software`; `heronite_launch::software` opens them. |
 | `heronite-sunshine` | Syncs Heronite games into Sunshine's application list for Moonlight streaming. |
 | `heronite-update` | Release checks, minisign-verified `SHA256SUMS` downloads, and AppImage/system-package/installer updates. |
 

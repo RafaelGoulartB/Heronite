@@ -148,10 +148,10 @@ fn unlinked_from_steam(game: &CollectionGame) -> bool {
     game.metadata.as_deref().is_some_and(crate::library::not_on_steam)
 }
 
-/// Emulated and browser games never link by themselves (same rule as Steam twins).
+/// Emulated and browser games, and software, never link by themselves (same rule as Steam twins).
 fn joinable(game: &CollectionGame) -> bool {
     let browser = game.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("browser"));
-    !browser && game.launch_kind.as_deref() != Some("emulator")
+    !browser && !game.is_software() && game.launch_kind.as_deref() != Some("emulator")
 }
 
 fn ids(game: &CollectionGame) -> Vec<String> {

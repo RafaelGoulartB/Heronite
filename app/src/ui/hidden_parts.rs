@@ -170,6 +170,7 @@ pub fn page_part(page: Page) -> Option<UiPart> {
         Page::Statistics => Some(UiPart::NavStats),
         Page::WineManager => Some(UiPart::NavWine),
         Page::Emulators => Some(UiPart::NavEmulators),
+        Page::Software => Some(UiPart::NavSoftware),
         p if crate::pages::stores::is_store_page(p) => Some(UiPart::NavStores),
         _ => None,
     }
@@ -190,6 +191,7 @@ pub fn label(part: UiPart) -> &'static str {
         UiPart::NavWine => tr!("Wine Manager"),
         UiPart::NavEmulators => tr!("Emulators"),
         UiPart::NavStores => tr!("Stores"),
+        UiPart::NavSoftware => tr!("Software"),
         UiPart::FilterButton => tr!("Filter button"),
         UiPart::QuickToolbar => tr!("Quick toolbar"),
         UiPart::FilterChips => tr!("Filter chips"),

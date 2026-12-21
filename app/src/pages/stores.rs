@@ -17,16 +17,31 @@ use crate::services::downloads::Store;
 use crate::services::steam_library::{SteamState, Summary};
 use crate::services::xbox_library::Found;
 
-pub const PAGES: [Page; 10] =
-    [Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox, Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar];
-
-const GROUPS: [(&str, &[Page]); 2] = [
-    (n_!("Stores"), &[Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox]),
-    (n_!("Store apps"), &[Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar]),
+/// The pages of the list, in its order (and of LB / RB).
+pub const PAGES: [Page; 11] = [
+    Page::Steam,
+    Page::Epic,
+    Page::Gog,
+    Page::Amazon,
+    Page::Itch,
+    Page::Xbox,
+    Page::BattleNet,
+    Page::Ea,
+    Page::Ubisoft,
+    Page::Rockstar,
+    Page::Software,
 ];
 
+const GROUPS: [(&str, &[Page]); 3] = [
+    (n_!("Stores"), &[Page::Steam, Page::Epic, Page::Gog, Page::Amazon, Page::Itch, Page::Xbox]),
+    (n_!("Store apps"), &[Page::BattleNet, Page::Ea, Page::Ubisoft, Page::Rockstar]),
+    (n_!("Tools"), &[Page::Software]),
+];
+
+/// Whether `page` is a store's: Software is on the list, with an entry of its
+/// own in the menus.
 pub fn is_store_page(page: Page) -> bool {
-    PAGES.contains(&page)
+    page != Page::Software && PAGES.contains(&page)
 }
 
 /// The store pages this system has, in [`PAGES`] order.
@@ -148,6 +163,10 @@ fn glance_of(page: Page, cx: &App) -> Glance {
         Page::Ea => client(Client::Ea),
         Page::Ubisoft => client(Client::Ubisoft),
         Page::Rockstar => client(Client::Rockstar),
+        Page::Software => crate::services::software_started(cx).map_or_else(unknown, |s| {
+            let count = s.read(cx).tools().len();
+            glance(if count == 0 { Dot::Off } else { Dot::On }, super::software::count_line(count))
+        }),
         _ => unknown(),
     }
 }
@@ -162,6 +181,7 @@ pub fn watch<V: 'static>(cx: &mut Context<V>) {
     observe(crate::services::steam_library_started(cx), &shown, cx);
     observe(crate::services::clients_started(cx), &shown, cx);
     observe(crate::services::xbox_library_started(cx), &shown, cx);
+    observe(crate::services::software_started(cx), &shown, cx);
 }
 
 fn observe<V: 'static, T: 'static>(entity: Option<Entity<T>>, shown: &Rc<RefCell<Vec<Glance>>>, cx: &mut Context<V>) {
@@ -265,12 +285,14 @@ mod tests {
     fn lb_and_rb_cycle_through_the_stores() {
         let switch = |active, pad| super::switch_in(&PAGES, active, pad);
         assert_eq!(switch(Page::Steam, Pad::RB), Some(Page::Epic));
-        assert_eq!(switch(Page::Rockstar, Pad::RB), Some(Page::Steam));
-        assert_eq!(switch(Page::Steam, Pad::LB), Some(Page::Rockstar));
+        assert_eq!(switch(Page::Rockstar, Pad::RB), Some(Page::Software));
+        assert_eq!(switch(Page::Software, Pad::RB), Some(Page::Steam));
+        assert_eq!(switch(Page::Steam, Pad::LB), Some(Page::Software));
         assert_eq!(switch(Page::BattleNet, Pad::LB), Some(Page::Xbox));
         assert_eq!(switch(Page::Gog, Pad::A), None);
         assert_eq!(switch(Page::Downloads, Pad::RB), None);
         assert!(is_store_page(Page::Gog) && is_store_page(Page::Ubisoft) && !is_store_page(Page::Emulators));
+        assert!(!is_store_page(Page::Software), "listed with the stores, but not one");
         assert_eq!(super::switch_in(&[Page::Steam], Page::Steam, Pad::RB), Some(Page::Steam));
     }
 

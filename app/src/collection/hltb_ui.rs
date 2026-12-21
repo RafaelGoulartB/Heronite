@@ -16,7 +16,7 @@ impl CollectionView {
     /// What HowLongToBeat is asked about the selected game.
     fn hltb_query(&self) -> Option<HltbQuery> {
         let vm = self.focus.as_ref()?;
-        let game = self.lib.as_ref()?.get(&vm.key)?;
+        let game = self.lib.as_ref()?.get(&vm.key).filter(|g| !g.is_software())?;
         Some(HltbQuery {
             title: game.title.trim().to_owned(),
             store_title: Some(game.game.title.trim().to_owned()).filter(|t| !t.is_empty() && *t != game.title.trim()),

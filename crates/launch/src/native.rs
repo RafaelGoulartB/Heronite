@@ -98,7 +98,13 @@ pub fn is_executable_game(game: &GameInfo, meta: Option<&LocalGameMeta>) -> bool
     }
     !matches!(
         meta.map(|m| m.launch_kind.as_str()),
-        Some("emulator" | "steam-uri" | heronite_data::launchers::LAUNCH_KIND | heronite_data::xbox::LAUNCH_KIND)
+        Some(
+            "emulator"
+                | "steam-uri"
+                | heronite_data::launchers::LAUNCH_KIND
+                | heronite_data::xbox::LAUNCH_KIND
+                | heronite_data::software::LAUNCH_KIND
+        )
     )
 }
 

@@ -1,0 +1,24 @@
+[package]
+name = "heronite-software"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Finding the programs installed on the computer (Start menu and Microsoft Store apps on Windows, .desktop entries on Linux) and drawing their icons, for the software tools the user adds"
+
+[dependencies]
+heronite-data = { path = "../data" }
+heronite-platform = { path = "../platform" }
+anyhow.workspace = true
+image = { workspace = true, features = ["png", "jpeg"] }
+log.workspace = true
+# Linux icons are mostly SVG (GPUI builds the same version).
+resvg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shlex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

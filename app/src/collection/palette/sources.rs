@@ -281,6 +281,7 @@ fn page_name_en(p: Page) -> &'static str {
         Page::Ubisoft => "ubisoft connect",
         Page::Rockstar => "rockstar games",
         Page::Emulators => "emulators",
+        Page::Software => "software tools",
         Page::Statistics => "statistics",
         Page::Settings => "settings",
         Page::Ext(_) => "extension",
@@ -333,6 +334,12 @@ pub(super) fn static_entries() -> Vec<Entry> {
     v.push(page(Page::Ubisoft, ubisoft, "", "ubisoft connect uplay loja"));
     v.push(page(Page::Rockstar, rockstar, "", "rockstar social club gta red dead loja"));
     v.push(page(Page::Emulators, tr!("Emulators and ROM folders"), "Ctrl 5", "emulator rom retro console emulador emuladores"));
+    v.push(page(
+        Page::Software,
+        tr!("Programs you use beside your games"),
+        "",
+        "software tools apps programs obs ferramentas programas aplicativos herramientas",
+    ));
     v.push(page(
         Page::Statistics,
         tr!("Play time and habits"),

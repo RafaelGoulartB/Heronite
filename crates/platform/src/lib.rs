@@ -1,5 +1,6 @@
 //! What differs between operating systems.
 
+pub mod desktop_entry;
 pub mod dirs;
 pub mod disks;
 pub mod features;
@@ -15,6 +16,8 @@ pub mod secret;
 pub mod shell;
 
 #[cfg(windows)]
+pub mod apps_folder;
+#[cfg(windows)]
 pub mod audio;
 #[cfg(windows)]
 mod com;
@@ -26,6 +29,8 @@ pub mod gamepad;
 pub mod gpu_adapters;
 #[cfg(windows)]
 pub mod hid;
+#[cfg(windows)]
+pub mod known_folders;
 #[cfg(windows)]
 pub mod media;
 #[cfg(windows)]
