@@ -135,7 +135,7 @@
   "Updating EOS Overlay": "Обновление оверлея EOS",
   "Updating {titles} in the background": "Фоновое обновление: {titles}",
   "Values new games start with": "Параметры по умолчанию",
-  "What new games start with. To change a game you already have, open its own settings.": "Настройки для новых игр (параметры уже добавленных игр меняются в их карточках).",
+  "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change.": "Настройки для новых игр (параметры уже добавленных игр меняются в их карточках). Игры Steam запускаются с параметрами запуска из Steam, которые меняются в их собственных настройках.",
   "Verifying": "Проверка файлов",
   "Version, data folders, system": "Версия, папки данных и система",
   "What the Collection shows: hidden games, favourites and recent games.": "Отображение в коллекции: скрытые игры, избранное и недавние запуски.",

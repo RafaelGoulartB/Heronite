@@ -152,7 +152,6 @@
   "Looking for MangoHud…": "正在查找 MangoHud…",
   "MangoHud reads this file again when it changes, in games already running.": "此文件更改后，MangoHud 会在已运行的游戏中重新读取它。",
   "Your file from before Heronite changed it is kept beside it: {file}": "Heronite 修改前的原文件保存在旁边：{file}",
-  "/etc/MangoHud.conf exists: games Heronite does not start read it instead of this file.": "存在 /etc/MangoHud.conf：不是由 Heronite 启动的游戏会读取它，而不是此文件。",
   "{n} game has a file of its own in this folder, which it reads instead.": "有 {n} 个游戏在此文件夹中有自己的文件，会改为读取该文件。",
   "{n} games have a file of their own in this folder, which they read instead.": "有 {n} 个游戏在此文件夹中有自己的文件，会改为读取该文件。",
   "Reset MangoHud's settings?": "重置 MangoHud 的设置？",
@@ -161,5 +160,17 @@
   "What MangoHud's HUD shows over every game (frame rate, temperatures, load) and how it looks. Each game turns it on in its own settings.": "MangoHud 的 HUD 在所有游戏上显示的内容（帧率、温度、负载）及其外观。每个游戏在自己的设置中开启它。",
   "What the HUD shows over games and how it looks": "HUD 在游戏上显示的内容及其外观",
   "Heronite cannot install it here: run the command in a terminal.": "Heronite 无法在此安装它：请在终端中运行该命令。",
-  "The password was not given: nothing was installed.": "未输入密码：未安装任何内容。"
+  "The password was not given: nothing was installed.": "未输入密码：未安装任何内容。",
+  "/etc/MangoHud.conf exists: MangoHud reads it instead of this file, except in the games Heronite runs itself (not through Steam or a store's app).": "/etc/MangoHud.conf 存在：MangoHud 会读取它而不是此文件，Heronite 自己运行的游戏除外（不经由 Steam 或商店应用）。",
+  "DISABLE_MANGOHUD=1 is set in your session: Vulkan games and Windows games show no HUD.": "你的会话中设置了 DISABLE_MANGOHUD=1：Vulkan 游戏和 Windows 游戏不显示 HUD。",
+  "FPS, frame times, temperatures and load; Settings → MangoHud chooses which": "FPS、帧时间、温度和负载；在 设置 → MangoHud 中选择显示哪些",
+  "Games in gamescope show no HUD: gamescope draws it with mangoapp, which is not installed (it comes with MangoHud in most distributions).": "gamescope 中的游戏不显示 HUD：gamescope 通过 mangoapp 绘制它，但 mangoapp 未安装（大多数发行版中它随 MangoHud 一起提供）。",
+  "MANGOHUD_CONFIG={value} is set in your session: MangoHud ignores this file.": "你的会话中设置了 MANGOHUD_CONFIG={value}：MangoHud 会忽略此文件。",
+  "MANGOHUD_CONFIGFILE={value} is set in your session: MangoHud reads that file instead of this one.": "你的会话中设置了 MANGOHUD_CONFIGFILE={value}：MangoHud 会读取该文件而不是此文件。",
+  "MangoHud does not show in gamescope: mangoapp, which gamescope draws it with, was not found": "MangoHud 不会在 gamescope 中显示：未找到 gamescope 用来绘制它的 mangoapp",
+  "MangoHud is not installed: the game starts without it. Settings → MangoHud installs it.": "MangoHud 未安装：游戏将在没有它的情况下启动。可在 设置 → MangoHud 中安装。",
+  "Not installed: games start without it. Settings → MangoHud installs it.": "未安装：游戏将在没有它的情况下启动。可在 设置 → MangoHud 中安装。",
+  "Only the 64-bit MangoHud is installed: 32-bit games show no HUD. Install its 32-bit package too (lib32-mangohud, mangohud:i386 or mangohud.i686).": "只安装了 64 位 MangoHud：32 位游戏不显示 HUD。请同时安装其 32 位软件包（lib32-mangohud、mangohud:i386 或 mangohud.i686）。",
+  "Steam games start with the launch options Steam keeps: turn MangoHud on in each one's settings, as Game defaults do not reach them.": "Steam 游戏使用 Steam 保存的启动选项启动：请在每个游戏的设置中开启 MangoHud，因为游戏默认值不会作用于它们。",
+  "Not installed: Steam cannot start the game while it is on. Settings → MangoHud installs it.": "未安装：开启时 Steam 无法启动该游戏。可在 设置 → MangoHud 中安装。"
 }

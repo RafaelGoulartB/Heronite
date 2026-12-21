@@ -19,6 +19,27 @@ pub const HEADER: &str = "# MangoHud settings, edited by Heronite (Settings → 
 /// hiding the HUD of a game Heronite did not start): kept as it is, so it can take it out again.
 const BLOCK: &str = "# Heronite:";
 
+/// The settings such a block holds under its `# Heronite:` line, `no_display` always last.
+const BLOCK_KEYS: [&str; 3] = ["fps_limit", "fps_limit_method", "no_display"];
+
+fn block_key(line: &str) -> Option<&'static str> {
+    let key = line.split(['=', '#']).next().unwrap_or_default().trim();
+    BLOCK_KEYS.into_iter().find(|k| *k == key)
+}
+
+/// The lines of the block after its `# Heronite:` line: up to its `no_display`, so a setting of
+/// the user's right after it stays the user's.
+fn block_lines<'a, I: Iterator<Item = &'a str>>(lines: &mut std::iter::Peekable<I>) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    while let Some(line) = lines.next_if(|l| block_key(l).is_some()) {
+        out.push(line);
+        if block_key(line) == Some("no_display") {
+            break;
+        }
+    }
+    out
+}
+
 /// Rows a file in MangoHud's legacy layout lists without drawing them.
 const LEGACY_HIDDEN: [&str; 3] = ["custom_text", "custom_text_center", "exec"];
 
@@ -48,9 +69,7 @@ impl Conf {
             let trimmed = line.trim();
             if trimmed.starts_with(BLOCK) {
                 conf.kept.push(trimmed.to_string());
-                while let Some(next) = lines.next_if(|l| !l.trim().is_empty() && !l.trim().starts_with('#')) {
-                    conf.kept.push(next.trim().to_string());
-                }
+                conf.kept.extend(block_lines(&mut lines).into_iter().map(|l| l.trim().to_string()));
                 continue;
             }
             let line = trimmed.split('#').next().unwrap_or_default().trim();
@@ -339,11 +358,31 @@ fn keep_copy(path: &Path) -> std::io::Result<()> {
     std::fs::write(target, text)
 }
 
-/// The config MangoHud reads for every game: `$XDG_CONFIG_HOME/MangoHud/MangoHud.conf` (inside
-/// Heronite's Flatpak, the sandbox's own, which the games it starts read too).
-pub fn user_config_path(probe: &dyn crate::probe::Probe) -> PathBuf {
+/// The folder of the user's settings: `$XDG_CONFIG_HOME`, else `~/.config` (inside Heronite's
+/// Flatpak, the sandbox's, which the games it starts read too).
+pub fn config_dir(probe: &dyn crate::probe::Probe) -> PathBuf {
     let config = probe.env_var("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).unwrap_or_else(|| format!("{}/.config", probe.home()));
-    Path::new(&config).join("MangoHud").join("MangoHud.conf")
+    PathBuf::from(config)
+}
+
+/// The config MangoHud reads for every game: `MangoHud/MangoHud.conf` in [`config_dir`].
+pub fn user_config_path(probe: &dyn crate::probe::Probe) -> PathBuf {
+    config_dir(probe).join("MangoHud").join("MangoHud.conf")
+}
+
+/// `text` without the blocks other parts of Heronite add to a user's config (a `# Heronite:` line
+/// and the [`BLOCK_KEYS`] under it).
+pub fn without_blocks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut lines = text.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next() {
+        if line.trim().starts_with(BLOCK) {
+            block_lines(&mut lines);
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 #[cfg(test)]

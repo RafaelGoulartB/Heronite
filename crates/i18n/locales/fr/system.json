@@ -135,7 +135,7 @@
   "Updating EOS Overlay": "Mise à jour d’EOS Overlay",
   "Updating {titles} in the background": "Mise à jour de {titles} en arrière-plan",
   "Values new games start with": "Valeurs initiales des nouveaux jeux",
-  "What new games start with. To change a game you already have, open its own settings.": "Valeurs initiales des nouveaux jeux. Pour modifier un jeu déjà présent, ouvrez ses propres paramètres.",
+  "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change.": "Valeurs initiales des nouveaux jeux. Pour modifier un jeu déjà présent, ouvrez ses propres paramètres. Les jeux Steam démarrent avec leurs options de lancement dans Steam, que leurs propres paramètres modifient.",
   "Verifying": "Vérification",
   "Version, data folders, system": "Version, dossiers de données, système",
   "What the Collection shows: hidden games, favourites and recent games.": "Ce qu’affiche la Collection : jeux masqués, favoris et jeux récents.",

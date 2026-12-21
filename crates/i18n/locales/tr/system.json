@@ -135,7 +135,7 @@
   "Updating EOS Overlay": "EOS Overlay güncelleniyor",
   "Updating {titles} in the background": "{titles} arka planda güncelleniyor",
   "Values new games start with": "Yeni oyunların başlangıç değerleri",
-  "What new games start with. To change a game you already have, open its own settings.": "Yeni oyunlara uygulanan başlangıç ayarları. Mevcut bir oyunu değiştirmek için o oyunun ayarlarını açın.",
+  "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change.": "Yeni oyunlara uygulanan başlangıç ayarları. Mevcut bir oyunu değiştirmek için o oyunun ayarlarını açın. Steam oyunları Steam’deki başlatma seçenekleriyle başlar; bunları oyunun kendi ayarları değiştirir.",
   "Verifying": "Doğrulanıyor",
   "Version, data folders, system": "Sürüm, veri klasörleri, sistem",
   "What the Collection shows: hidden games, favourites and recent games.": "Koleksiyonda gösterilenler: gizli oyunlar, favoriler ve son oyunlar.",

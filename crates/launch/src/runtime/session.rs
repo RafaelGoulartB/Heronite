@@ -255,6 +255,8 @@ fn open_game_log(shared: &Shared, req: &LaunchRequest) -> Arc<GameLog> {
     let mut notes = process.map(|p| p.notes.clone()).unwrap_or_default();
     if let LaunchPlan::SteamUri { uri, .. } = &req.plan {
         notes.push(format!("Steam game, opened through {uri}"));
+        // Game defaults and the settings above do not reach it: Steam keeps its own.
+        notes.push("Steam starts it with its launch options in Steam (the game's settings in Heronite change them); the settings above are not applied".into());
     }
     if let LaunchPlan::Browser { url } = &req.plan {
         notes.push(format!("Browser game, opened in the default browser: {url}"));

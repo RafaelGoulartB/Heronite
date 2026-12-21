@@ -98,6 +98,9 @@ pub fn prepare(cmd: &mut Command, app_name: &str, game_program: Option<&str>, pr
     // The game command follows `--`; only the wrappers before it count.
     let wrappers = &words[..words.iter().position(|w| *w == "--").unwrap_or(words.len())];
     if let Some(i) = wrappers.iter().position(|w| is_program(w, "gamescope")) {
+        if wrappers[i..].contains(&"--mangoapp") {
+            mangoapp_config(cmd, game_program, probe);
+        }
         // gamescope only offers its limit here, and DXVK holds the limit.
         if dxvk_limits {
             return None;
@@ -115,18 +118,11 @@ pub fn prepare(cmd: &mut Command, app_name: &str, game_program: Option<&str>, pr
         None if probe.env_var(MANGOHUD_CONFIG).is_some() => return None,
         None => (0, false, true),
     };
-    let base_file = cmd
-        .env
-        .get(MANGOHUD_CONFIGFILE)
-        .cloned()
-        .or_else(|| probe.env_var(MANGOHUD_CONFIGFILE))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| user_config(game_program, probe));
-    let base = std::fs::read_to_string(&base_file).unwrap_or_default();
+    let base_file = base_file(cmd, game_program, probe);
+    let base = read_base(&base_file);
     // Ours says whether it shows from now on, so the user's choice counts first.
     let hud = hud && !hides_hud(&base);
-    let dir = probe.env_var("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).unwrap_or_else(|| "/tmp".into());
-    let file = Path::new(&dir).join("heronite/mangohud").join(format!("{}.conf", file_name(app_name)));
+    let file = runtime_file(app_name, probe);
     let live = LiveFps::MangoHud { file: file.clone(), base, base_file: Some(base_file), smooth, limit, hud, limits: !dxvk_limits };
     if let Err(e) = set_mangohud(&live, limit, hud) {
         log::warn!("MangoHud config for {app_name}: {e}");
@@ -139,6 +135,44 @@ pub fn prepare(cmd: &mut Command, app_name: &str, game_program: Option<&str>, pr
     cmd.env.insert(MANGOHUD_CONFIGFILE.into(), file.to_string_lossy().into_owned());
     share_with_container(cmd, &file, probe);
     Some(live)
+}
+
+/// gamescope draws MangoHud through mangoapp, which looks for its config like a game would
+/// (`/etc/MangoHud.conf` first, then `mangoapp.conf`): it reads the user's, the file a game started
+/// with MangoHud would, and follows its changes while the game runs.
+fn mangoapp_config(cmd: &mut Command, game_program: Option<&str>, probe: &dyn Probe) {
+    let ours_or_none = match cmd.env.get(MANGOHUD_CONFIG) {
+        Some(c) => fps_limit::read_mangohud_config(c).is_some(),
+        None => probe.env_var(MANGOHUD_CONFIG).is_none(),
+    };
+    // The user's own `MANGOHUD_CONFIG` or `MANGOHUD_CONFIGFILE` decides.
+    if !ours_or_none || cmd.env.contains_key(MANGOHUD_CONFIGFILE) || probe.env_var(MANGOHUD_CONFIGFILE).is_some() {
+        return;
+    }
+    let file = user_config(game_program, probe);
+    cmd.env.insert(MANGOHUD_CONFIGFILE.into(), file.to_string_lossy().into_owned());
+}
+
+/// The config the game's MangoHud would read: one named for it, else the user's.
+fn base_file(cmd: &Command, game_program: Option<&str>, probe: &dyn Probe) -> PathBuf {
+    cmd.env
+        .get(MANGOHUD_CONFIGFILE)
+        .cloned()
+        .or_else(|| probe.env_var(MANGOHUD_CONFIGFILE))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| user_config(game_program, probe))
+}
+
+/// The user's config without what the in-game overlay put in it for a game it did not start
+/// (removed when that game ends; left behind if Heronite stopped first).
+fn read_base(path: &Path) -> String {
+    crate::mangohud::conf::without_blocks(&std::fs::read_to_string(path).unwrap_or_default())
+}
+
+/// The file of ours MangoHud reads for the game while it runs.
+fn runtime_file(app_name: &str, probe: &dyn Probe) -> PathBuf {
+    let dir = probe.env_var("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()).unwrap_or_else(|| "/tmp".into());
+    Path::new(&dir).join("heronite/mangohud").join(format!("{}.conf", file_name(app_name)))
 }
 
 /// Sets the limit of a game MangoHud limits (`0` = none of ours: the user's config decides) and
@@ -171,15 +205,14 @@ pub fn follow_user_config(live: &LiveFps) {
 
 fn base_now(live: &LiveFps) -> String {
     match live {
-        LiveFps::MangoHud { base_file: Some(f), .. } => std::fs::read_to_string(f).unwrap_or_default(),
+        LiveFps::MangoHud { base_file: Some(f), .. } => read_base(f),
         LiveFps::MangoHud { base, .. } => base.clone(),
         LiveFps::Gamescope { .. } => String::new(),
     }
 }
 
 fn user_config(game_program: Option<&str>, probe: &dyn Probe) -> PathBuf {
-    let config = probe.env_var("XDG_CONFIG_HOME").filter(|d| !d.is_empty()).unwrap_or_else(|| format!("{}/.config", probe.home()));
-    let dir = Path::new(&config).join("MangoHud");
+    let dir = crate::mangohud::conf::config_dir(probe).join("MangoHud");
     let shared = dir.join("MangoHud.conf");
     let mut paths = Vec::new();
     if let Some(program) = game_program.filter(|p| !p.is_empty()) {
@@ -317,6 +350,44 @@ mod tests {
         set_mangohud(&live, 30, true).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.ends_with("fps_limit=30\nfps_limit_method=early\nno_display=0\n"), "shown again, same limit");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mangoapp_in_gamescope_reads_the_users_config_as_it_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = probe(tmp.path());
+        let user = tmp.path().join("home/.config/MangoHud/MangoHud.conf");
+        std::fs::create_dir_all(user.parent().unwrap()).unwrap();
+        std::fs::write(&user, "fps\ngpu_temp\n").unwrap();
+        let mut c =
+            cmd("/usr/bin/gamescope", &["-r", "60", "--mangoapp", "--", "/games/run.sh"], &[("MANGOHUD_CONFIG", "read_cfg,no_display=1")]);
+        let live = prepare(&mut c, "g", None, &p).unwrap();
+        assert_eq!(live, LiveFps::Gamescope { limit: 60 });
+        assert_eq!(c.env["MANGOHUD_CONFIGFILE"], user.to_string_lossy(), "the user's own file, not /etc/MangoHud.conf nor mangoapp.conf");
+        assert_eq!(c.env["MANGOHUD_CONFIG"], "read_cfg,no_display=1", "starting hidden stays");
+
+        let mut plain = cmd("/usr/bin/gamescope", &["-r", "60", "--", "/games/run.sh"], &[]);
+        prepare(&mut plain, "h", None, &p).unwrap();
+        assert!(!plain.env.contains_key("MANGOHUD_CONFIGFILE"), "no mangoapp, no MangoHud");
+        let mut own = cmd("/usr/bin/gamescope", &["--mangoapp", "--", "/games/run.sh"], &[("MANGOHUD_CONFIG", "fps,ram")]);
+        prepare(&mut own, "i", None, &p).unwrap();
+        assert!(!own.env.contains_key("MANGOHUD_CONFIGFILE"), "the user's own variable decides");
+    }
+
+    #[test]
+    fn what_the_overlay_left_in_the_users_config_does_not_hide_the_next_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = probe(tmp.path());
+        let user = tmp.path().join("home/.config/MangoHud/MangoHud.conf");
+        std::fs::create_dir_all(user.parent().unwrap()).unwrap();
+        let block = "# Heronite: HUD shown or hidden by the in-game overlay (removed when the game ends)\nno_display=1\n";
+        std::fs::write(&user, format!("fps\n{block}ram\n")).unwrap();
+        let mut c = cmd("/usr/bin/mangohud", &["/games/run.sh"], &[]);
+        let live = prepare(&mut c, "g", None, &p).unwrap();
+        assert_eq!(live.hud(), Some(true));
+        let LiveFps::MangoHud { file, .. } = &live else { unreachable!() };
+        assert_eq!(std::fs::read_to_string(file).unwrap(), format!("fps\nram\n{OURS}\nno_display=0\n"));
     }
 
     #[test]

@@ -126,6 +126,21 @@ fn every_new_file_of_the_users_is_kept_once_and_reset_keeps_the_file_watched() {
 }
 
 #[test]
+fn the_blocks_of_other_parts_of_heronite_come_out_of_a_copy() {
+    let block = "# Heronite: HUD shown or hidden by the in-game overlay (removed when the game ends)\nno_display=1\n";
+    assert_eq!(without_blocks(&format!("fps\n{block}\n# mine\nram\n")), "fps\n\n# mine\nram\n");
+    assert_eq!(without_blocks(&format!("fps\n{block}ram\n")), "fps\nram\n", "the user's lines after it stay");
+    assert_eq!(without_blocks(&format!("{block}fps_limit=60\n")), "fps_limit=60\n", "the block ends at its no_display");
+    let ours = "# Heronite: the game's FPS limit, changed by the in-game overlay\nfps_limit=90\nfps_limit_method=early\nno_display=0\n";
+    assert_eq!(without_blocks(&format!("fps\n{ours}")), "fps\n");
+    assert_eq!(
+        without_blocks(&format!("{HEADER}\nlegacy_layout=0\nfps\n")),
+        format!("{HEADER}\nlegacy_layout=0\nfps\n"),
+        "Heronite's own file stays"
+    );
+}
+
+#[test]
 fn writing_in_place_keeps_the_same_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("MangoHud.conf");

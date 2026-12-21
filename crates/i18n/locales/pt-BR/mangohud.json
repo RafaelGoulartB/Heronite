@@ -152,7 +152,6 @@
   "Looking for MangoHud…": "Procurando o MangoHud…",
   "MangoHud reads this file again when it changes, in games already running.": "O MangoHud lê este arquivo de novo quando ele muda, mesmo em jogos já abertos.",
   "Your file from before Heronite changed it is kept beside it: {file}": "O seu arquivo de antes de o Heronite mudá-lo fica guardado ao lado: {file}",
-  "/etc/MangoHud.conf exists: games Heronite does not start read it instead of this file.": "O /etc/MangoHud.conf existe: os jogos que o Heronite não inicia leem esse arquivo em vez deste.",
   "{n} game has a file of its own in this folder, which it reads instead.": "{n} jogo tem um arquivo próprio nesta pasta, que ele lê em vez deste.",
   "{n} games have a file of their own in this folder, which they read instead.": "{n} jogos têm um arquivo próprio nesta pasta, que eles leem em vez deste.",
   "Reset MangoHud's settings?": "Redefinir as configurações do MangoHud?",
@@ -161,5 +160,17 @@
   "What MangoHud's HUD shows over every game (frame rate, temperatures, load) and how it looks. Each game turns it on in its own settings.": "O que o HUD do MangoHud mostra sobre todos os jogos (taxa de quadros, temperaturas, uso) e a aparência dele. Cada jogo o liga nas próprias configurações.",
   "What the HUD shows over games and how it looks": "O que o HUD mostra sobre os jogos e a aparência dele",
   "Heronite cannot install it here: run the command in a terminal.": "O Heronite não consegue instalá-lo aqui: execute o comando num terminal.",
-  "The password was not given: nothing was installed.": "A senha não foi informada: nada foi instalado."
+  "The password was not given: nothing was installed.": "A senha não foi informada: nada foi instalado.",
+  "/etc/MangoHud.conf exists: MangoHud reads it instead of this file, except in the games Heronite runs itself (not through Steam or a store's app).": "O /etc/MangoHud.conf existe: o MangoHud o lê em vez deste arquivo, exceto nos jogos que o próprio Heronite executa (não pela Steam nem pelo app de uma loja).",
+  "DISABLE_MANGOHUD=1 is set in your session: Vulkan games and Windows games show no HUD.": "DISABLE_MANGOHUD=1 está definido na sua sessão: jogos Vulkan e jogos de Windows não mostram o HUD.",
+  "FPS, frame times, temperatures and load; Settings → MangoHud chooses which": "FPS, tempo de quadro, temperaturas e uso; Configurações → MangoHud escolhe quais",
+  "Games in gamescope show no HUD: gamescope draws it with mangoapp, which is not installed (it comes with MangoHud in most distributions).": "Jogos no gamescope não mostram o HUD: o gamescope o desenha com o mangoapp, que não está instalado (ele vem com o MangoHud na maioria das distribuições).",
+  "MANGOHUD_CONFIG={value} is set in your session: MangoHud ignores this file.": "MANGOHUD_CONFIG={value} está definido na sua sessão: o MangoHud ignora este arquivo.",
+  "MANGOHUD_CONFIGFILE={value} is set in your session: MangoHud reads that file instead of this one.": "MANGOHUD_CONFIGFILE={value} está definido na sua sessão: o MangoHud lê aquele arquivo em vez deste.",
+  "MangoHud does not show in gamescope: mangoapp, which gamescope draws it with, was not found": "O MangoHud não aparece no gamescope: o mangoapp, com que o gamescope o desenha, não foi encontrado",
+  "MangoHud is not installed: the game starts without it. Settings → MangoHud installs it.": "O MangoHud não está instalado: o jogo inicia sem ele. Configurações → MangoHud o instala.",
+  "Not installed: games start without it. Settings → MangoHud installs it.": "Não instalado: os jogos iniciam sem ele. Configurações → MangoHud o instala.",
+  "Only the 64-bit MangoHud is installed: 32-bit games show no HUD. Install its 32-bit package too (lib32-mangohud, mangohud:i386 or mangohud.i686).": "Só o MangoHud de 64 bits está instalado: jogos de 32 bits não mostram o HUD. Instale também o pacote de 32 bits (lib32-mangohud, mangohud:i386 ou mangohud.i686).",
+  "Steam games start with the launch options Steam keeps: turn MangoHud on in each one's settings, as Game defaults do not reach them.": "Os jogos da Steam iniciam com as opções de inicialização que a Steam guarda: ligue o MangoHud nas configurações de cada um, pois os Padrões dos jogos não chegam a eles.",
+  "Not installed: Steam cannot start the game while it is on. Settings → MangoHud installs it.": "Não instalado: a Steam não consegue iniciar o jogo com ele ligado. Configurações → MangoHud o instala."
 }

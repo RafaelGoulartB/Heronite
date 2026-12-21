@@ -82,7 +82,6 @@
   "Ludusavi is already backing up a save. Wait a moment and try again.": "Ludusavi zaten bir oyun kaydını yedekliyor. Biraz bekleyip tekrar deneyin.",
   "Ludusavi save backup": "Ludusavi oyun kaydı yedeği",
   "Manage statuses": "Durumları yönet",
-  "Mangohud is enabled, but `mangohud` executable could not be found on $PATH": "MangoHud etkin, ancak `mangohud` çalıştırılabilir dosyası $PATH içinde bulunamadı",
   "Manual": "Elle",
   "New status": "Yeni durum",
   "No URL is configured for this browser game": "Bu tarayıcı oyunu için URL ayarlanmamış",

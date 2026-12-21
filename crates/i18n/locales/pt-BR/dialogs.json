@@ -82,7 +82,6 @@
   "Ludusavi is already backing up a save. Wait a moment and try again.": "O Ludusavi já está fazendo backup de um save. Aguarde um instante e tente novamente.",
   "Ludusavi save backup": "Backup dos saves com o Ludusavi",
   "Manage statuses": "Gerenciar status",
-  "Mangohud is enabled, but `mangohud` executable could not be found on $PATH": "O MangoHud está ativado, mas o executável `mangohud` não foi encontrado no $PATH",
   "Manual": "Manual",
   "New status": "Novo status",
   "No URL is configured for this browser game": "Nenhuma URL está configurada para este jogo de navegador",
