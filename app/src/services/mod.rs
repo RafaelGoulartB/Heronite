@@ -2,6 +2,7 @@ pub mod achievements;
 pub mod clients;
 pub mod compression;
 pub mod downloads;
+pub mod emulator_installs;
 pub mod extensions;
 pub mod game_folders;
 pub mod hidden_lock;
