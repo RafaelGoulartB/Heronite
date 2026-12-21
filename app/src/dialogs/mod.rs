@@ -9,6 +9,7 @@ pub mod detail_rows;
 pub mod emulator_confirm;
 pub mod emulator_detect;
 pub mod emulator_edit;
+pub mod emulator_install;
 pub mod epic_confirm;
 pub mod epic_import;
 pub mod epic_install;
@@ -83,6 +84,9 @@ pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool 
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
     if let Ok(d) = view.clone().downcast::<add_game::AddGameDialog>() {
+        return d.update(cx, |d, cx| d.on_escape(cx));
+    }
+    if let Ok(d) = view.clone().downcast::<emulator_install::EmulatorInstallDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
     if let Ok(d) = view.clone().downcast::<scan_folder::ScanFolderDialog>() {

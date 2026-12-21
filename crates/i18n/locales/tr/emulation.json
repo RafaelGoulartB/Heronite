@@ -141,7 +141,6 @@
   "Art found, but the images you chose were kept.": "Görseller bulundu, ancak seçtiğiniz görseller korundu.",
   "No background": "Arka plan yok",
   "No cover": "Kapak yok",
-  "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "Henüz emülatör yapılandırılmadı. Bu bilgisayarda kurulu olanları algılayın ya da katalogdan veya özel bir program olarak emülatör ekleyin.",
   "No emulators configured yet. Detect the ones installed on this PC, or add one.": "Henüz emülatör yapılandırılmadı. Bu bilgisayarda kurulu olanları algılayın ya da bir emülatör ekleyin.",
   "No emulators found automatically. Scan a folder that contains them (for example your Emulation folder).": "Otomatik olarak emülatör bulunamadı. Emülatörleri içeren bir klasörü (örneğin Emulation klasörünüzü) tarayın.",
   "No emulators were found on PATH or Flatpak. Add one manually.": "PATH üzerinde veya Flatpak’te emülatör bulunamadı. Elle bir emülatör ekleyin.",

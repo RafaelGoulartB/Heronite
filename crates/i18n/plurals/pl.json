@@ -375,6 +375,14 @@
       "Importuj {n} parsera"
     ]
   },
+  "Installing {n} emulator…": {
+    "Installing {n} emulators…": [
+      "Instalowanie {n} emulatora…",
+      "Instalowanie {n} emulatorów…",
+      "Instalowanie {n} emulatorów…",
+      "Instalowanie {n} emulatora…"
+    ]
+  },
   "It starts after {n} more game.": {
     "It starts after {n} more games.": [
       "Aktualizacja rozpocznie się po przetworzeniu jeszcze {n} gry.",

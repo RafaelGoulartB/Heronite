@@ -21,6 +21,9 @@ flate2.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 # Windows' Documents and AppData folders (known folders, not variables).
 dirs.workspace = true
+# Downloaded emulator builds: their checksum and zip archives.
+sha2.workspace = true
+zip.workspace = true
 
 [features]
 # Opt-in tests against real data, real tools or the network, and benchmarks:
@@ -41,6 +44,10 @@ required-features = ["manual-tests"]
 
 [[test]]
 name = "real_windows"
+required-features = ["manual-tests"]
+
+[[test]]
+name = "real_install_sources"
 required-features = ["manual-tests"]
 
 [lints]

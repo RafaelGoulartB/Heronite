@@ -4,41 +4,14 @@
 
 use heronite_i18n::tr;
 
-use crate::diagnose::Distro;
 use crate::probe::Probe;
+use crate::system_packages::{self, os_value, Failure, SystemFacts};
 
 /// The MangoHud Vulkan layer of the Flatpak runtime Heronite's Flatpak runs on
 /// (`packaging/flatpak`: its `org.freedesktop.Platform` extensions are 26.08).
 const FLATPAK_LAYER: &str = "org.freedesktop.Platform.VulkanLayer.MangoHud//26.08";
 
-/// The family of the system, as far as installing MangoHud goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Family {
-    /// pacman (Arch, CachyOS, Manjaro, EndeavourOS...).
-    Arch,
-    /// apt (Debian, Ubuntu, Mint, Pop!_OS...).
-    Debian,
-    /// dnf (Fedora, Nobara...).
-    Fedora,
-    /// zypper (openSUSE).
-    Suse,
-    /// xbps (Void Linux).
-    Void,
-    /// eopkg (Solus).
-    Solus,
-    /// Portage: compiled, so only by hand.
-    Gentoo,
-    /// NixOS: the system's configuration lists its packages.
-    Nix,
-    /// Booted from an image (Fedora Silverblue and Kinoite, Bazzite, Bluefin...): `rpm-ostree`
-    /// layers it and it shows after a restart.
-    Atomic,
-    /// SteamOS: its image ships MangoHud.
-    SteamOs,
-    /// Heronite runs as a Flatpak: games see the runtime's Vulkan layer.
-    Flatpak,
-    Unknown,
-}
+pub use crate::system_packages::Family;
 
 /// What installs MangoHud here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,21 +46,15 @@ pub struct Facts {
 
 /// Reads the [`Facts`] of this computer (a few small files).
 pub fn detect(probe: &dyn Probe) -> Install {
-    let text = |p: &str| probe.read_head(p, 1 << 16).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let mut os_release = text("/etc/os-release");
-    if os_release.is_empty() {
-        os_release = text("/usr/lib/os-release");
-    }
+    let shared = system_packages::read_facts(probe);
+    let text = |p: &str| system_packages::read_text(probe, p);
     let facts = Facts {
-        os_release,
-        image_based: probe.exists("/run/ostree-booted"),
-        flatpak: heronite_platform::flatpak::active(),
+        os_release: shared.os_release,
+        image_based: shared.image_based,
+        flatpak: shared.flatpak,
         multilib: has_multilib(&text("/etc/pacman.conf")),
         i386: text("/var/lib/dpkg/arch").lines().any(|l| l.trim() == "i386"),
-        pkexec: ["/run/wrappers/bin/pkexec", "/usr/bin/pkexec", "/bin/pkexec"]
-            .into_iter()
-            .find(|p| probe.is_executable(p))
-            .map(String::from),
+        pkexec: shared.pkexec,
     };
     plan(&facts)
 }
@@ -95,7 +62,7 @@ pub fn detect(probe: &dyn Probe) -> Install {
 /// The family of the system and what installs MangoHud on it.
 pub fn plan(f: &Facts) -> Install {
     let family = family(f);
-    let system = os_value(&f.os_release, "PRETTY_NAME").or_else(|| os_value(&f.os_release, "NAME"));
+    let system = system_packages::pretty_name(&f.os_release);
     let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<String>>();
     let like = os_value(&f.os_release, "ID_LIKE").unwrap_or_default().to_ascii_lowercase();
     // RHEL and its rebuilds (Alma, Rocky) have no 32-bit MangoHud, and dnf fails on a missing one.
@@ -109,32 +76,15 @@ pub fn plan(f: &Facts) -> Install {
         Family::Arch | Family::Debian | Family::Fedora | Family::Suse | Family::Solus => vec!["mangohud"],
         _ => Vec::new(),
     };
-    let list = packages.join(" ");
     let command = match family {
-        Family::Arch => Some(format!("sudo pacman -S --needed {list}")),
-        Family::Debian => Some(format!("sudo apt install {list}")),
-        Family::Fedora => Some(format!("sudo dnf install {list}")),
-        Family::Suse => Some(format!("sudo zypper install {list}")),
-        Family::Void => Some(format!("sudo xbps-install -S {list}")),
-        Family::Solus => Some(format!("sudo eopkg install {list}")),
         Family::Gentoo => Some("sudo emerge --ask games-util/mangohud".into()),
         Family::Nix => Some("environment.systemPackages = [ pkgs.mangohud ];".into()),
         Family::Atomic => Some("rpm-ostree install mangohud".into()),
         Family::Flatpak | Family::SteamOs => Some(format!("flatpak install flathub {FLATPAK_LAYER}")),
-        Family::Unknown => None,
+        _ => system_packages::typed_command(family, &packages),
     };
     // As root through pkexec, without questions: the desktop asks for the password instead.
-    let admin = match family {
-        Family::Arch => Some([words(&["pacman", "-S", "--needed", "--noconfirm"]), words(&packages)].concat()),
-        Family::Debian => {
-            Some(words(&["/bin/sh", "-c", &format!("apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y {list}")]))
-        }
-        Family::Fedora => Some([words(&["dnf", "install", "-y"]), words(&packages)].concat()),
-        Family::Suse => Some([words(&["zypper", "--non-interactive", "install"]), words(&packages)].concat()),
-        Family::Void => Some([words(&["xbps-install", "-Sy"]), words(&packages)].concat()),
-        Family::Solus => Some([words(&["eopkg", "install", "-y"]), words(&packages)].concat()),
-        _ => None,
-    };
+    let admin = system_packages::admin_argv(family, &packages);
     let (run, needs_admin) = match (family, admin, &f.pkexec) {
         // The host's flatpak, into the installation that has Flathub (it asks for a password itself).
         (Family::Flatpak, _, _) => {
@@ -147,44 +97,12 @@ pub fn plan(f: &Facts) -> Install {
 }
 
 fn family(f: &Facts) -> Family {
-    if f.flatpak {
-        return Family::Flatpak;
-    }
-    let id = os_value(&f.os_release, "ID").unwrap_or_default().to_ascii_lowercase();
-    if id == "steamos" {
-        return Family::SteamOs;
-    }
-    if f.image_based {
-        return Family::Atomic;
-    }
-    match Distro::parse(&f.os_release, false) {
-        Distro::Arch => return Family::Arch,
-        Distro::Debian => return Family::Debian,
-        Distro::Fedora => return Family::Fedora,
-        Distro::Suse => return Family::Suse,
-        Distro::Other => {}
-    }
-    let like = os_value(&f.os_release, "ID_LIKE").unwrap_or_default().to_ascii_lowercase();
-    let is = |name: &str| id == name || like.split_whitespace().any(|l| l == name);
-    if is("void") {
-        Family::Void
-    } else if is("solus") {
-        Family::Solus
-    } else if is("gentoo") {
-        Family::Gentoo
-    } else if is("nixos") {
-        Family::Nix
-    } else {
-        Family::Unknown
-    }
-}
-
-fn os_value(os_release: &str, key: &str) -> Option<String> {
-    os_release
-        .lines()
-        .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix('='))
-        .map(|v| v.trim().trim_matches('"').trim_matches('\'').to_string())
-        .filter(|v| !v.is_empty())
+    system_packages::family(&SystemFacts {
+        os_release: f.os_release.clone(),
+        image_based: f.image_based,
+        flatpak: f.flatpak,
+        pkexec: f.pkexec.clone(),
+    })
 }
 
 /// Whether `pacman.conf` turns on the `[multilib]` repository (a line of its own, not commented).
@@ -195,48 +113,18 @@ fn has_multilib(pacman_conf: &str) -> bool {
 /// Runs `install.run` and waits (blocking): `Ok` once it finished well. `line` hears what it
 /// prints, a line at a time.
 pub fn run(install: &Install, line: &(dyn Fn(String) + Sync)) -> Result<(), String> {
-    use std::io::{BufRead, BufReader};
     let Some((program, args)) = install.run.as_ref().and_then(|r| r.split_first()) else {
         return Err(tr!("Heronite cannot install it here: run the command in a terminal.").into());
     };
     if install.needs_admin {
         line(tr!("Waiting for the administrator password\u{2026}").into());
     }
-    let mut child = std::process::Command::new(program)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| tr!("Could not run {program}: {error}", program = program, error = e))?;
-    let err =
-        child.stderr.take().map(|e| std::thread::spawn(move || BufReader::new(e).lines().map_while(Result::ok).collect::<Vec<String>>()));
-    let mut last = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        for l in BufReader::new(out).lines().map_while(Result::ok) {
-            let l = l.trim().to_string();
-            if !l.is_empty() {
-                line(l.clone());
-                last.push(l);
-            }
-        }
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    let errors = err.and_then(|h| h.join().ok()).unwrap_or_default();
-    match status.code() {
-        Some(0) => Ok(()),
-        // pkexec: the password prompt was dismissed; not authorised, or no polkit agent to ask.
-        Some(126) if install.needs_admin => Err(tr!("The password was not given: nothing was installed.").into()),
-        Some(127) if install.needs_admin => Err(tr!("Not authorized (is a polkit agent running?)").into()),
-        _ => {
-            // What went wrong is on stderr; stdout has the progress.
-            let lines: Vec<&String> =
-                if errors.iter().any(|l| !l.trim().is_empty()) { errors.iter().collect() } else { last.iter().collect() };
-            let lines: Vec<&str> = lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
-            let tail = lines[lines.len().saturating_sub(3)..].join(" · ");
-            Err(tr!("The installation failed ({status}): {output}", status = status, output = tail))
-        }
-    }
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    system_packages::run(cmd, install.needs_admin, &[], &|| false, line).map_err(|e| match e {
+        Failure::Failed(message) => message,
+        Failure::Cancelled => tr!("Cancelled").into(),
+    })
 }
 
 #[cfg(test)]

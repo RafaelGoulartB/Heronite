@@ -17,6 +17,7 @@ impl EmulatorsPage {
         match id {
             "add" => self.open_add_emulator(window, cx),
             "detect" => self.open_detect(window, cx),
+            "install" => self.open_install(window, cx),
             "folder" => self.open_folder_dialog(None, None, window, cx),
             _ => {}
         }
@@ -36,6 +37,8 @@ impl PaletteCommands for EmulatorsPage {
                 Icon::TravelExplore,
             )
             .keywords("scan find search emulation"),
+            PageCommand::new("install", tr!("Install emulators\u{2026}"), super::install::install_hint(), Icon::Download)
+                .keywords("download get appimage flatpak winget scoop emulation"),
             PageCommand::new("folder", tr!("Add ROM folder\u{2026}"), tr!("A folder of games for an emulator"), Icon::FolderOpen)
                 .keywords("roms directory scan emulation")
                 .disabled(none.then_some(tr!("Add an emulator first"))),

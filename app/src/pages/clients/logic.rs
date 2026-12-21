@@ -145,19 +145,7 @@ pub(super) fn shows_games_folder(st: &ClientState) -> bool {
     !heronite_clients::native() && st.installed()
 }
 
-/// `path` with the home folder written `~`.
-pub(super) fn tilde(path: &Path, home: &str) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if !cfg!(windows) && !home.is_empty() && home != "/" => {
-            if rest.as_os_str().is_empty() {
-                "~".to_string()
-            } else {
-                format!("~/{}", rest.to_string_lossy())
-            }
-        }
-        _ => path.to_string_lossy().into_owned(),
-    }
-}
+pub(super) use crate::ui::tilde;
 
 /// The folder the client's program is in, once it is installed.
 pub(super) fn program_folder(st: &ClientState) -> Option<&Path> {

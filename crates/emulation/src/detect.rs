@@ -226,7 +226,7 @@ pub fn profiles_for_definition(env: &dyn DetectEnv, definition_id: &str, executa
     profiles
 }
 
-fn windows_install(env: &dyn DetectEnv, def: &EmulatorDefinition) -> Option<(String, String)> {
+pub(crate) fn windows_install(env: &dyn DetectEnv, def: &EmulatorDefinition) -> Option<(String, String)> {
     let installs = windows_install_bases(env).into_iter().map(|(base, label)| (base, None, label));
     let scoop = scoop_apps(env).into_iter().map(|apps| (apps, Some("current"), "Scoop".to_string()));
     for (base, sub, label) in installs.chain(scoop) {
@@ -242,6 +242,49 @@ fn windows_install(env: &dyn DetectEnv, def: &EmulatorDefinition) -> Option<(Str
         }
     }
     None
+}
+
+/// Windows: a program winget installed: its links (`%LOCALAPPDATA%\Microsoft\WinGet\Links`, and
+/// `%ProgramFiles%\WinGet\Links` for every user), then the folders of the package `package_id`
+/// (`...\WinGet\Packages\<Id>_<source>`), a few levels down, for one of `binaries`.
+pub(crate) fn winget_install(env: &dyn DetectEnv, binaries: &[String], package_id: Option<&str>) -> Option<String> {
+    let local = env.var("LOCALAPPDATA").map(|l| join_all(&l, &["Microsoft", "WinGet"]));
+    let machine = env.var("ProgramFiles").map(|p| join(&p, "WinGet"));
+    let roots: Vec<String> = [local, machine].into_iter().flatten().collect();
+    for root in &roots {
+        let links = join(root, "Links");
+        if let Some(found) = binaries.iter().map(|b| join(&links, b)).find(|p| env.exists(p)) {
+            return Some(found);
+        }
+    }
+    let prefix = format!("{}_", package_id?.to_ascii_lowercase());
+    for root in &roots {
+        let packages = join(root, "Packages");
+        let mut names = env.read_dir(&packages);
+        names.sort();
+        for name in names.iter().filter(|n| n.to_ascii_lowercase().starts_with(&prefix)) {
+            if let Some(found) = find_below(env, &join(&packages, name), binaries, 3) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// One of `binaries` in `dir` or up to `depth` folders below it (letter case aside), the
+/// shallowest first.
+fn find_below(env: &dyn DetectEnv, dir: &str, binaries: &[String], depth: usize) -> Option<String> {
+    let mut names = env.read_dir(dir);
+    names.sort();
+    for bin in binaries {
+        if let Some(name) = names.iter().find(|n| n.eq_ignore_ascii_case(bin)) {
+            return Some(join(dir, name));
+        }
+    }
+    if depth == 0 {
+        return None;
+    }
+    names.iter().find_map(|n| find_below(env, &join(dir, n), binaries, depth - 1))
 }
 
 /// Windows: where programs are installed, with the name shown for it:
@@ -284,6 +327,9 @@ fn detect_one(env: &dyn DetectEnv, def: &EmulatorDefinition, existing: &[UserEmu
         if let Some((path, found_in)) = windows_install(env, def) {
             executable = Some(path);
             source = found_in;
+        } else if let Some(path) = winget_install(env, &def.binaries, crate::install::sources::sources(&def.id).and_then(|s| s.winget)) {
+            executable = Some(path);
+            source = "winget".into();
         }
     }
     if executable.is_none() && !cfg!(windows) {
@@ -487,6 +533,26 @@ mod tests {
         );
         assert_eq!(retroarch_core_dirs(&env, None)[..2], [r"C:\RetroArch-Win64\cores", r"D:\RetroArch-Win64\cores"]);
         assert_eq!(find_core_path(&env, "snes9x_libretro", None).as_deref(), Some(r"D:\RetroArch-Win64\cores\snes9x_libretro.dll"));
+    }
+
+    #[test]
+    fn winget_links_and_package_folders() {
+        let mut env = Fake::default();
+        let local = r"C:\Users\u\AppData\Local";
+        env.vars.insert("LOCALAPPDATA".into(), local.into());
+        let winget = join_all(local, &["Microsoft", "WinGet"]);
+        let bins = ["pcsx2-qt.exe".to_string()];
+        assert_eq!(winget_install(&env, &bins, Some("PCSX2Team.PCSX2")), None);
+        let packages = join(&winget, "Packages");
+        let package = join(&packages, "PCSX2Team.PCSX2_Microsoft.Winget.Source_8wekyb3d8bbwe");
+        env.dirs.insert(packages.clone(), vec!["Other_x".into(), "PCSX2Team.PCSX2_Microsoft.Winget.Source_8wekyb3d8bbwe".into()]);
+        env.dirs.insert(package.clone(), vec!["PCSX2 2.4".into()]);
+        env.dirs.insert(join(&package, "PCSX2 2.4"), vec!["PCSX2-QT.EXE".into(), "resources".into()]);
+        assert_eq!(winget_install(&env, &bins, Some("pcsx2team.pcsx2")), Some(join_all(&package, &["PCSX2 2.4", "PCSX2-QT.EXE"])));
+        assert_eq!(winget_install(&env, &bins, None), None);
+        let link = join_all(&winget, &["Links", "pcsx2-qt.exe"]);
+        env.files.insert(link.clone());
+        assert_eq!(winget_install(&env, &bins, None), Some(link));
     }
 
     #[cfg(windows)]

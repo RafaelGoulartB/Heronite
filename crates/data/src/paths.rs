@@ -516,6 +516,10 @@ impl AppPaths {
     pub fn overlay_prefs(&self) -> PathBuf {
         self.config.join("overlay.json")
     }
+    /// Where emulator downloads go (see `heronite_emulation::install::prefs`).
+    pub fn emulator_install_prefs(&self) -> PathBuf {
+        self.config.join("emulator-installs.json")
+    }
     /// Replay buffer options (see `heronite_data::replay_prefs`).
     pub fn replay_prefs(&self) -> PathBuf {
         self.config.join("replay.json")
