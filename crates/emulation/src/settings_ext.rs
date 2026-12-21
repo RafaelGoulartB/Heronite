@@ -344,4 +344,405 @@ mod tests {
         import_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "game/save")]).unwrap();
         assert_eq!(learned(&paths), vec![("install".into(), "game/save".into())]);
     }
+
+    #[test]
+    fn learned_parent_then_child_scans_only_the_child_folder() {
+        use std::fs;
+
+        use crate::saves::backup::SavesGame;
+        use crate::saves::roots::GameRoots;
+        use crate::saves::scan::{scan_game, SaveSource};
+        use crate::saves::SavesEnv;
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let install = dir.path().join("install");
+        fs::create_dir_all(install.join("GameData/slotdata")).unwrap();
+        fs::write(install.join("GameData/slotdata/slot1.sav"), b"save").unwrap();
+        fs::create_dir_all(install.join("GameData/other")).unwrap();
+        fs::write(install.join("GameData/other/other.bin"), b"data").unwrap();
+
+        // Learn the whole game folder in two sessions, then its save subfolder.
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "GameData")]).unwrap();
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "GameData")]).unwrap();
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "GameData/slotdata")]).unwrap();
+        assert_eq!(learned(&paths), vec![("install".into(), "GameData/slotdata".into())]);
+        // A second session of the save folder makes the learned location active.
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "GameData/slotdata")]).unwrap();
+
+        let cfg = current_saves(&paths).unwrap();
+        let roots = GameRoots {
+            prefix: None,
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: false,
+            windows_game: false,
+        };
+        let probe = heronite_launch::SystemProbe;
+        let env = SavesEnv::new(&paths, &probe);
+        let game = SavesGame { app_name: "deadcell".into(), title: "Dead Cells".into(), runner: "sideload".into(), steam_app_id: None };
+        let files = scan_game(&env, &game, &roots, &cfg);
+        let slot = files.iter().find(|f| f.rel == "GameData/slotdata/slot1.sav");
+        assert!(slot.is_some(), "learned child folder should be scanned: {files:?}");
+        assert_eq!(slot.unwrap().source, SaveSource::Learned);
+        assert!(
+            !files.iter().any(|f| f.rel.starts_with("GameData/other/")),
+            "the superseded parent folder must no longer be scanned: {files:?}"
+        );
+    }
+
+    #[test]
+    fn set_saves_settings_trims_dedups_clamps_and_keeps_unspecified_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let patch = SavesSettingsPatch {
+            mode: Some(" manual ".into()),
+            backup_path: Some("  /tmp/backups  ".into()),
+            interval_minutes: Some(Some(1)),
+            restore_paths: Some(vec![" /a ".into(), "".into(), "/b".into(), " /a".into(), "   ".into()]),
+            notify_only_on_failure: Some(true),
+            realtime_learning: Some(false),
+        };
+        let eff = set_saves_settings(&paths, &patch).unwrap();
+        assert_eq!(eff.saves.mode, "manual");
+        assert_eq!(eff.saves.backup_path, "/tmp/backups");
+        assert_eq!(eff.saves.interval_minutes, Some(5));
+        assert_eq!(eff.saves.restore_paths, vec!["/a".to_string(), "/b".to_string()]);
+        assert!(eff.saves.notify_only_on_failure);
+        assert!(!eff.saves.realtime_learning);
+        assert_eq!(settings::load(&paths).unwrap().saves, eff.saves);
+
+        // A later patch changes only the fields it sets; 2000 is clamped to 24 hours.
+        let eff = set_saves_settings(
+            &paths,
+            &SavesSettingsPatch { mode: Some("  ".into()), interval_minutes: Some(Some(2000)), ..Default::default() },
+        )
+        .unwrap();
+        assert_eq!(eff.saves.interval_minutes, Some(1440));
+        assert_eq!(eff.saves.mode, "auto");
+        assert_eq!(eff.saves.backup_path, "/tmp/backups");
+        assert_eq!(eff.saves.restore_paths, vec!["/a".to_string(), "/b".to_string()]);
+        assert!(eff.saves.notify_only_on_failure);
+        assert!(!eff.saves.realtime_learning);
+
+        // 0 turns the interval off; a missing interval keeps the current one.
+        let eff = set_saves_settings(&paths, &SavesSettingsPatch { interval_minutes: Some(Some(0)), ..Default::default() }).unwrap();
+        assert_eq!(eff.saves.interval_minutes, None);
+        let eff = set_saves_settings(&paths, &SavesSettingsPatch { interval_minutes: Some(Some(30)), ..Default::default() }).unwrap();
+        assert_eq!(eff.saves.interval_minutes, Some(30));
+        let eff = set_saves_settings(&paths, &SavesSettingsPatch { notify_only_on_failure: Some(false), ..Default::default() }).unwrap();
+        assert_eq!(eff.saves.interval_minutes, Some(30));
+        assert!(!eff.saves.notify_only_on_failure);
+
+        // Trimming to empty clears the backup folder and restore paths.
+        let eff = set_saves_settings(
+            &paths,
+            &SavesSettingsPatch { backup_path: Some("   ".into()), restore_paths: Some(vec![]), ..Default::default() },
+        )
+        .unwrap();
+        assert_eq!(eff.saves.backup_path, "");
+        assert!(eff.saves.restore_paths.is_empty());
+    }
+
+    #[test]
+    fn auto_backup_override_moves_keys_and_auto_helpers_clear_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let override_of = |paths: &DataPaths| settings::load(paths).unwrap().saves.auto_backup_override("sideload", "g");
+
+        set_saves_auto_backup_override(&paths, "sideload", "g", Some(true)).unwrap();
+        assert_eq!(override_of(&paths), Some(true));
+        set_saves_auto_backup_override(&paths, "sideload", "g", Some(false)).unwrap();
+        assert_eq!(override_of(&paths), Some(false));
+        let s = settings::load(&paths).unwrap().saves;
+        assert!(s.auto_backup_on.is_empty());
+        assert_eq!(s.auto_backup_off, vec!["sideload:g".to_string()]);
+        set_saves_auto_backup_override(&paths, "sideload", "g", None).unwrap();
+        assert_eq!(override_of(&paths), None);
+        let s = settings::load(&paths).unwrap().saves;
+        assert!(s.auto_backup_on.is_empty() && s.auto_backup_off.is_empty());
+
+        // Default auto mode: turning off stores an off override, turning on clears it.
+        set_saves_auto_backup(&paths, "sideload", "g", false).unwrap();
+        assert_eq!(override_of(&paths), Some(false));
+        set_saves_auto_backup(&paths, "sideload", "g", true).unwrap();
+        assert_eq!(override_of(&paths), None);
+
+        // Manual mode: turning on stores an on override, turning off clears it.
+        set_saves_settings(&paths, &SavesSettingsPatch { mode: Some("manual".into()), ..Default::default() }).unwrap();
+        set_saves_auto_backup(&paths, "sideload", "g", true).unwrap();
+        assert_eq!(override_of(&paths), Some(true));
+        set_saves_auto_backup(&paths, "sideload", "g", false).unwrap();
+        assert_eq!(override_of(&paths), None);
+
+        // Keys are `runner:appName` and each game is independent.
+        set_saves_auto_backup_override(&paths, "steam", "app1", Some(true)).unwrap();
+        assert_eq!(settings::load(&paths).unwrap().saves.auto_backup_override("steam", "app1"), Some(true));
+        assert_eq!(override_of(&paths), None);
+    }
+
+    #[test]
+    fn save_game_paths_filter_roots_trim_and_clear_when_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let entry = |root: &str, path: &str| SavesPath { root: root.into(), path: path.into(), extra: Default::default() };
+
+        set_saves_game_paths(
+            &paths,
+            "sideload",
+            "g",
+            &[entry(" HOME ", " saves "), entry("bogus", "x"), entry("", "x"), entry("install", "Saves")],
+        )
+        .unwrap();
+        let s = settings::load(&paths).unwrap().saves;
+        assert_eq!(s.game_paths_for("sideload", "g").unwrap().paths, vec![entry("home", "saves"), entry("install", "Saves")]);
+        assert!(s.game_paths_for("sideload", "other").is_none());
+
+        // An absolute location without a path is dropped when settings load.
+        set_saves_game_paths(&paths, "sideload", "g", &[entry("absolute", "   ")]).unwrap();
+        assert!(settings::load(&paths).unwrap().saves.game_paths_for("sideload", "g").is_none());
+
+        // An empty subpath means the whole root and is kept for non-absolute roots.
+        set_saves_game_paths(&paths, "sideload", "g", &[entry("home", "")]).unwrap();
+        assert_eq!(settings::load(&paths).unwrap().saves.game_paths_for("sideload", "g").unwrap().paths, vec![entry("home", "")]);
+
+        // Empty or all-invalid lists remove only that game's entry.
+        set_saves_game_paths(&paths, "steam", "app1", &[entry("home", "a")]).unwrap();
+        set_saves_game_paths(&paths, "sideload", "g", &[entry("nope", "x")]).unwrap();
+        let s = settings::load(&paths).unwrap().saves;
+        assert!(s.game_paths_for("sideload", "g").is_none());
+        assert!(s.game_paths_for("steam", "app1").is_some());
+        set_saves_game_paths(&paths, "steam", "app1", &[]).unwrap();
+        assert!(settings::load(&paths).unwrap().saves.game_paths_for("steam", "app1").is_none());
+    }
+
+    #[test]
+    fn record_learned_saves_ignores_invalid_inputs_and_does_not_write_on_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        record_learned_saves(&paths, "sideload", "g", &[]).unwrap();
+        assert!(!paths.collection_settings().exists(), "an empty observation list must not write settings");
+
+        record_learned_saves(
+            &paths,
+            "sideload",
+            "g",
+            &[
+                LearnedObservation { root: " BOGUS ".into(), path: "x".into(), verified: false, at: None },
+                LearnedObservation { root: " home ".into(), path: "   ".into(), verified: false, at: None },
+                LearnedObservation {
+                    root: " HOME ".into(),
+                    path: " saves ".into(),
+                    verified: false,
+                    at: Some("2026-01-01T00:00:00.000Z".into()),
+                },
+            ],
+        )
+        .unwrap();
+        let list = current_saves(&paths).unwrap().learned_for("sideload", "g").to_vec();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].root, "home");
+        assert_eq!(list[0].path, "saves");
+        assert_eq!(list[0].sessions, 1);
+        assert!(!list[0].verified);
+        assert_eq!(list[0].last_seen.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+    }
+
+    #[test]
+    fn record_learned_saves_prunes_invalid_entries_caps_sessions_and_keeps_newest_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let mut learned_map = indexmap::IndexMap::new();
+        learned_map.insert(
+            "sideload:g".to_string(),
+            vec![
+                LearnedSavePath { root: "bogus".into(), path: "x".into(), sessions: 9, ..Default::default() },
+                LearnedSavePath { root: "home".into(), path: "   ".into(), sessions: 9, ..Default::default() },
+                LearnedSavePath {
+                    root: "home".into(),
+                    path: "saves".into(),
+                    sessions: u32::MAX - 1,
+                    last_seen: Some("2026-01-02T00:00:00.000Z".into()),
+                    verified: true,
+                    extra: Default::default(),
+                },
+            ],
+        );
+        // Bypass normalization: the writer itself must clean the stored list.
+        json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
+            f.saves = Some(SavesSettings { learned: learned_map.clone(), ..Default::default() });
+            Ok(())
+        })
+        .unwrap();
+
+        record_learned_saves(
+            &paths,
+            "sideload",
+            "g",
+            &[
+                LearnedObservation {
+                    root: "home".into(),
+                    path: "saves".into(),
+                    verified: false,
+                    at: Some("2026-01-01T00:00:00.000Z".into()),
+                },
+                LearnedObservation { root: "home".into(), path: "other".into(), verified: false, at: None },
+            ],
+        )
+        .unwrap();
+        let raw = json_store::read::<CollectionSettingsFile>(&paths.collection_settings()).unwrap();
+        let list = raw.saves.unwrap().learned.get("sideload:g").cloned().unwrap_or_default();
+        assert_eq!(list.len(), 2, "{list:?}");
+        assert!(!list.iter().any(|e| e.root == "bogus" || e.path.trim().is_empty()));
+        let saves = list.iter().find(|e| e.path == "saves").unwrap();
+        assert_eq!(saves.sessions, u32::MAX - 1, "session count is capped below u32::MAX");
+        assert!(saves.verified, "verified stays set once true");
+        assert_eq!(saves.last_seen.as_deref(), Some("2026-01-02T00:00:00.000Z"), "an older time must not replace last_seen");
+        let other = list.iter().find(|e| e.path == "other").unwrap();
+        assert_eq!(other.sessions, 1);
+        assert!(other.last_seen.is_some());
+        assert!(!other.verified);
+    }
+
+    #[test]
+    fn learned_parent_matching_handles_windows_separators() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        record_learned_saves(
+            &paths,
+            "sideload",
+            "deadcell",
+            &[observation("install", "game\\save"), observation("install", "game/save/slot1.sav")],
+        )
+        .unwrap();
+        assert_eq!(learned(&paths), vec![("install".into(), "game/save/slot1.sav".into())]);
+    }
+
+    #[test]
+    fn import_learned_saves_counts_changes_and_skips_writes_without_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        assert_eq!(import_learned_saves(&paths, "sideload", "g", &[]).unwrap(), 0);
+        assert!(!paths.collection_settings().exists());
+
+        let obs = |root: &str, path: &str| LearnedObservation {
+            root: root.into(),
+            path: path.into(),
+            verified: false,
+            at: Some("2026-01-01T00:00:00.000Z".into()),
+        };
+        assert_eq!(
+            import_learned_saves(&paths, "sideload", "g", &[obs("home", "saves"), obs("bogus", "x"), obs("home", "   ")]).unwrap(),
+            1
+        );
+        let entries = current_saves(&paths).unwrap().learned_for("sideload", "g").to_vec();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].sessions, 0);
+        assert!(entries[0].verified);
+        assert_eq!(entries[0].last_seen.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+
+        // Re-importing the same verified location adds nothing and writes nothing.
+        let before = std::fs::metadata(paths.collection_settings()).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(import_learned_saves(&paths, "sideload", "g", &[obs("home", "saves")]).unwrap(), 0);
+        let after = std::fs::metadata(paths.collection_settings()).unwrap().modified().unwrap();
+        assert_eq!(before, after, "a no-change import must not move the settings file's mtime");
+
+        // An existing unverified location is upgraded and counted once.
+        record_learned_saves(&paths, "sideload", "g", &[observation("install", "game")]).unwrap();
+        assert_eq!(import_learned_saves(&paths, "sideload", "g", &[obs("install", "game")]).unwrap(), 1);
+        assert_eq!(import_learned_saves(&paths, "sideload", "g", &[obs("install", "game")]).unwrap(), 0);
+        let entries = current_saves(&paths).unwrap().learned_for("sideload", "g").to_vec();
+        assert!(entries.iter().any(|e| e.root == "install" && e.path == "game" && e.verified));
+    }
+
+    #[test]
+    fn import_learned_saves_writes_when_it_drops_a_stale_parent_even_without_new_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let mut learned_map = indexmap::IndexMap::new();
+        learned_map.insert(
+            "sideload:deadcell".to_string(),
+            vec![
+                LearnedSavePath { root: "install".into(), path: "game".into(), sessions: 2, ..Default::default() },
+                LearnedSavePath { root: "install".into(), path: "game/save".into(), sessions: 2, verified: true, ..Default::default() },
+            ],
+        );
+        json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
+            f.saves = Some(SavesSettings { learned: learned_map, ..Default::default() });
+            Ok(())
+        })
+        .unwrap();
+        let added = import_learned_saves(
+            &paths,
+            "sideload",
+            "deadcell",
+            &[LearnedObservation { root: "install".into(), path: "game/save".into(), verified: false, at: None }],
+        )
+        .unwrap();
+        assert_eq!(added, 0);
+        let raw = json_store::read::<CollectionSettingsFile>(&paths.collection_settings()).unwrap();
+        let list = raw.saves.unwrap().learned.get("sideload:deadcell").cloned().unwrap_or_default();
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].root.as_str(), list[0].path.as_str()), ("install", "game/save"));
+        assert_eq!(learned(&paths), vec![("install".into(), "game/save".into())]);
+    }
+
+    #[test]
+    fn remove_learned_save_only_removes_exact_locations_and_drops_the_empty_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        assert!(!remove_learned_save(&paths, "sideload", "g", "home", "saves").unwrap());
+        assert!(!paths.collection_settings().exists(), "nothing to remove must not create settings");
+
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("home", "saves"), observation("home", "other")]).unwrap();
+        assert!(!remove_learned_save(&paths, "sideload", "deadcell", "home", "saves/").unwrap());
+        assert!(!remove_learned_save(&paths, "sideload", "deadcell", "install", "saves").unwrap());
+        assert_eq!(learned(&paths).len(), 2);
+
+        assert!(remove_learned_save(&paths, "sideload", "deadcell", "home", "saves").unwrap());
+        assert_eq!(learned(&paths), vec![("home".into(), "other".into())]);
+        assert!(remove_learned_save(&paths, "sideload", "deadcell", "home", "other").unwrap());
+        assert!(learned(&paths).is_empty());
+        let raw = json_store::read::<CollectionSettingsFile>(&paths.collection_settings()).unwrap();
+        assert!(!raw.saves.unwrap().learned.contains_key("sideload:deadcell"), "an emptied game key is dropped");
+        assert!(!remove_learned_save(&paths, "sideload", "deadcell", "home", "other").unwrap());
+    }
+
+    #[test]
+    fn record_saves_backup_keeps_success_on_error_and_clears_error_on_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        record_saves_backup(
+            &paths,
+            &SavesRecord {
+                at: Some("2026-01-01T00:00:00.000Z".into()),
+                game: Some("Dead Cells".into()),
+                path: Some("/backups/1".into()),
+                error: None,
+            },
+        )
+        .unwrap();
+        let s = current_saves(&paths).unwrap();
+        assert_eq!(s.last_backup_at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        assert_eq!(s.last_backup_game.as_deref(), Some("Dead Cells"));
+        assert_eq!(s.last_backup_path.as_deref(), Some("/backups/1"));
+        assert_eq!(s.last_error, None);
+
+        record_saves_backup(&paths, &SavesRecord { error: Some("disk full".into()), ..Default::default() }).unwrap();
+        let s = current_saves(&paths).unwrap();
+        assert_eq!(s.last_backup_at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+        assert_eq!(s.last_backup_game.as_deref(), Some("Dead Cells"));
+        assert_eq!(s.last_backup_path.as_deref(), Some("/backups/1"));
+        assert_eq!(s.last_error.as_deref(), Some("disk full"));
+
+        record_saves_backup(&paths, &SavesRecord { at: Some("2026-01-02T00:00:00.000Z".into()), ..Default::default() }).unwrap();
+        let s = current_saves(&paths).unwrap();
+        assert_eq!(s.last_backup_at.as_deref(), Some("2026-01-02T00:00:00.000Z"));
+        assert_eq!(s.last_backup_game, None);
+        assert_eq!(s.last_backup_path, None);
+        assert_eq!(s.last_error, None);
+    }
 }

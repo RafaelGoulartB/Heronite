@@ -277,6 +277,8 @@ pub fn paths_same(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heronite_data::models::{GameInfo, InstallInfo, LocalGameMeta};
+    use heronite_launch::probe::FakeProbe;
 
     #[test]
     fn legendary_install_path_comes_from_installed_json() {
@@ -303,5 +305,378 @@ mod tests {
         let roots = game_roots(&env, &game);
         let expected = install.to_string_lossy().into_owned();
         assert_eq!(roots.install.as_deref(), Some(expected.as_str()));
+    }
+
+    fn fake_probe(home: &Path) -> FakeProbe {
+        FakeProbe::new(&home.to_string_lossy())
+    }
+
+    fn data(dir: &tempfile::TempDir) -> (DataPaths, PathBuf) {
+        let home = dir.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        (DataPaths::at(dir.path().join("data")), home)
+    }
+
+    fn game(app_name: &str, runner: &str) -> SavesGame {
+        SavesGame { app_name: app_name.into(), title: "Game".into(), runner: runner.into(), steam_app_id: None }
+    }
+
+    #[test]
+    fn expand_home_and_join_path_normalize_tildes_and_separators() {
+        assert_eq!(expand_home("", "/home/u"), None);
+        assert_eq!(expand_home("   ", "/home/u"), None);
+        assert_eq!(expand_home("~/saves", "/home/u"), Some("/home/u/saves".into()));
+        assert_eq!(expand_home("  ~/saves  ", "/home/u/"), Some("/home/u/saves".into()));
+        assert_eq!(expand_home("~", "/home/u"), Some("/home/u".into()));
+        assert_eq!(expand_home("~other/x", "/home/u"), Some("~other/x".into()));
+        assert_eq!(expand_home("/abs/x", "/home/u"), Some("/abs/x".into()));
+
+        assert_eq!(join_path("", "b"), "b");
+        assert_eq!(join_path("a", ""), "a");
+        assert_eq!(join_path("", ""), "");
+        assert_eq!(PathBuf::from(join_path("a/", "/b")), Path::new("a").join("b"));
+        assert_eq!(PathBuf::from(join_path("a\\", "\\b")), Path::new("a").join("b"));
+        assert_eq!(PathBuf::from(join_path("a", "b/c")), Path::new("a").join("b/c"));
+
+        assert_eq!(abs_or_none(Some("~/x"), "/home/u"), Some("/home/u/x".into()));
+        assert_eq!(abs_or_none(Some("  /abs/x "), "/home/u"), Some("/abs/x".into()));
+        assert_eq!(abs_or_none(Some("relative/x"), "/home/u"), None);
+        assert_eq!(abs_or_none(Some(""), "/home/u"), None);
+        assert_eq!(abs_or_none(None, "/home/u"), None);
+    }
+
+    #[test]
+    fn wine_prefix_for_accepts_the_prefix_or_a_pfx_child() {
+        let probe = FakeProbe::new("/h").with_path("/pfx/drive_c").with_path("/nested/pfx/drive_c");
+        assert_eq!(wine_prefix_for("/pfx", &probe), Some("/pfx".into()));
+        assert_eq!(wine_prefix_for(" /pfx ", &probe), Some("/pfx".into()));
+        assert_eq!(wine_prefix_for("/nested", &probe), Some("/nested/pfx".into()));
+        assert_eq!(wine_prefix_for("/missing", &probe), None);
+        assert_eq!(wine_prefix_for("", &probe), None);
+        assert_eq!(wine_prefix_for("   ", &probe), None);
+
+        let both = FakeProbe::new("/h").with_path("/both/drive_c").with_path("/both/pfx/drive_c");
+        assert_eq!(wine_prefix_for("/both", &both), Some("/both".into()), "the prefix itself wins over its pfx child");
+    }
+
+    #[test]
+    fn backup_root_uses_the_configured_backup_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let tilde = SavesSettings { backup_path: "~/my-backups".into(), ..Default::default() };
+        assert_eq!(backup_root(&paths, &tilde, "/home/u"), PathBuf::from("/home/u/my-backups"));
+        let absolute = SavesSettings { backup_path: "/mnt/backups".into(), ..Default::default() };
+        assert_eq!(backup_root(&paths, &absolute, "/home/u"), PathBuf::from("/mnt/backups"));
+    }
+
+    #[test]
+    fn ludusavi_config_path_uses_xdg_when_set_and_otherwise_home() {
+        let xdg = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty());
+        let home = "/home/someone";
+        match xdg {
+            Some(xdg) => {
+                let expected = Some(PathBuf::from(&xdg).join("ludusavi/config.yaml"));
+                assert_eq!(ludusavi_config_path(home), expected);
+                assert_eq!(ludusavi_config_path(""), expected);
+            }
+            None => {
+                assert_eq!(ludusavi_config_path(home), Some(PathBuf::from(home).join(".config/ludusavi/config.yaml")));
+                assert_eq!(ludusavi_config_path("  "), None);
+            }
+        }
+    }
+
+    #[test]
+    fn root_base_and_resolve_saves_path_handle_every_root_kind() {
+        let roots = GameRoots {
+            prefix: Some("/pfx".into()),
+            install: Some("/games/G".into()),
+            userdata: Some("/steam/userdata".into()),
+            home: "/home/u".into(),
+            ..Default::default()
+        };
+        assert_eq!(root_base("PREFIX", &roots), Some("/pfx"));
+        assert_eq!(root_base(" install ", &roots), Some("/games/G"));
+        assert_eq!(root_base("userdata", &roots), Some("/steam/userdata"));
+        assert_eq!(root_base("home", &roots), Some("/home/u"));
+        assert_eq!(root_base("absolute", &roots), None);
+        assert_eq!(root_base("other", &roots), None);
+
+        let entry = |root: &str, path: &str| SavesPath { root: root.into(), path: path.into(), extra: Default::default() };
+        assert_eq!(resolve_saves_path(&entry("prefix", "drive_c/users/x"), &roots), Some(PathBuf::from("/pfx").join("drive_c/users/x")));
+        assert_eq!(resolve_saves_path(&entry(" INSTALL ", "/saves"), &roots), Some(PathBuf::from("/games/G").join("saves")));
+        assert_eq!(resolve_saves_path(&entry("userdata", ""), &roots), Some(PathBuf::from("/steam/userdata")));
+        assert_eq!(resolve_saves_path(&entry("prefix", ""), &roots), Some(PathBuf::from("/pfx")));
+        assert_eq!(resolve_saves_path(&entry("home", "saves"), &roots), Some(PathBuf::from("/home/u/saves")));
+        assert_eq!(resolve_saves_path(&entry("absolute", "~/abs/saves"), &roots), Some(PathBuf::from("/home/u/abs/saves")));
+        assert_eq!(resolve_saves_path(&entry("absolute", "/abs/saves"), &roots), Some(PathBuf::from("/abs/saves")));
+        assert_eq!(resolve_saves_path(&entry("absolute", ""), &roots), None);
+        assert_eq!(resolve_saves_path(&entry("absolute", "   "), &roots), None);
+        assert_eq!(resolve_saves_path(&entry("unknown", "x"), &roots), None);
+
+        let no_prefix = GameRoots { home: "/home/u".into(), ..Default::default() };
+        assert_eq!(resolve_saves_path(&entry("prefix", "x"), &no_prefix), None);
+        assert_eq!(resolve_saves_path(&entry("home", "x"), &no_prefix), Some(PathBuf::from("/home/u/x")));
+        let no_home = GameRoots::default();
+        assert_eq!(root_base("home", &no_home), None);
+        assert_eq!(resolve_saves_path(&entry("home", "x"), &no_home), None);
+    }
+
+    #[test]
+    fn wine_user_skips_shared_users_and_prefers_steamuser_then_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        assert_eq!(wine_user(&missing, Some("alice")), None);
+
+        let prefix = dir.path().join("pfx");
+        let users = prefix.join("drive_c/users");
+        fs::create_dir_all(users.join("Public")).unwrap();
+        fs::create_dir_all(users.join("Default")).unwrap();
+        fs::write(users.join("fileuser"), b"not a folder").unwrap();
+        assert_eq!(wine_user(&prefix, None), None);
+
+        fs::create_dir_all(users.join("zoe")).unwrap();
+        fs::create_dir_all(users.join("alice")).unwrap();
+        assert_eq!(wine_user(&prefix, None), Some("alice".into()), "first by name when no steamuser/login matches");
+        assert_eq!(wine_user(&prefix, Some("zoe")), Some("zoe".into()));
+        assert_eq!(wine_user(&prefix, Some("missing")), Some("alice".into()));
+        fs::create_dir_all(users.join("steamuser")).unwrap();
+        assert_eq!(wine_user(&prefix, Some("zoe")), Some("steamuser".into()), "steamuser wins even with a matching login");
+
+        let single = dir.path().join("single");
+        fs::create_dir_all(single.join("drive_c/users/Public")).unwrap();
+        fs::create_dir_all(single.join("drive_c/users/bob")).unwrap();
+        assert_eq!(wine_user(&single, Some("alice")), Some("bob".into()), "a single user wins over the login name");
+    }
+
+    #[test]
+    fn paths_same_ignores_trailing_separators() {
+        assert!(paths_same(Path::new("/a/b/"), Path::new("/a/b")));
+        assert!(paths_same(Path::new("/a/b"), Path::new("/a/b/")));
+        assert!(!paths_same(Path::new("/a/b"), Path::new("/a/c")));
+    }
+
+    #[test]
+    fn game_roots_reads_local_meta_for_install_features_and_steam_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, home) = data(&dir);
+        let home_str = home.to_string_lossy().into_owned();
+        let mut meta = LocalMetaFile::default();
+        meta.games.insert(
+            "g".into(),
+            LocalGameMeta {
+                app_name: "g".into(),
+                runner: "sideload".into(),
+                steam_app_id: Some(" 123 ".into()),
+                windows_install_directory: Some("~/win/Game".into()),
+                windows_executable: Some("~/win/Game/game.exe".into()),
+                ..Default::default()
+            },
+        );
+        json_store::write(&paths.local_meta(), &meta).unwrap();
+        let probe = fake_probe(&home);
+        let env = SavesEnv::new(&paths, &probe);
+        let roots = game_roots(&env, &game("g", "sideload"));
+        assert_eq!(roots.home, home_str);
+        assert_eq!(roots.steam_app_id.as_deref(), Some("123"));
+        assert_eq!(roots.install.as_deref(), Some(format!("{home_str}/win/Game").as_str()));
+        assert_eq!(roots.prefix, None);
+        assert_eq!(roots.userdata, None);
+        assert!(!roots.dedicated_prefix);
+        assert!(roots.windows_game, "a Windows install folder makes it a Windows game");
+    }
+
+    #[test]
+    fn game_roots_install_comes_from_sideload_library_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, home) = data(&dir);
+        let home_str = home.to_string_lossy().into_owned();
+        let write_lib = |install: InstallInfo, folder_name: Option<&str>, runner: &str| {
+            let lib = SideloadLibraryFile {
+                games: vec![GameInfo {
+                    runner: runner.into(),
+                    app_name: "sg".into(),
+                    title: "SG".into(),
+                    folder_name: folder_name.map(str::to_string),
+                    install,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            json_store::write(&paths.sideload_library(), &lib).unwrap();
+        };
+        let probe = fake_probe(&home);
+        let env = SavesEnv::new(&paths, &probe);
+
+        write_lib(
+            InstallInfo {
+                install_path: Some("~/games/SG".into()),
+                platform: Some("windows".into()),
+                executable: Some("~/ignored/x.exe".into()),
+                ..Default::default()
+            },
+            None,
+            "sideload",
+        );
+        let roots = game_roots(&env, &game("sg", "sideload"));
+        assert_eq!(roots.install.as_deref(), Some(format!("{home_str}/games/SG").as_str()));
+        assert!(roots.windows_game);
+        assert_eq!(roots.prefix, None);
+
+        write_lib(InstallInfo::default(), Some("~/games/Folder"), "sideload");
+        let roots = game_roots(&env, &game("sg", "sideload"));
+        assert_eq!(roots.install.as_deref(), Some(format!("{home_str}/games/Folder").as_str()));
+        assert!(!roots.windows_game);
+
+        write_lib(InstallInfo { executable: Some("~/games/Bin/run.exe".into()), ..Default::default() }, None, "sideload");
+        let roots = game_roots(&env, &game("sg", "sideload"));
+        assert_eq!(roots.install.as_deref(), Some(format!("{home_str}/games/Bin").as_str()));
+        assert!(roots.windows_game, "a .exe executable marks it as a Windows game");
+
+        write_lib(InstallInfo { install_path: Some("~/games/SG".into()), ..Default::default() }, None, "steam");
+        let roots = game_roots(&env, &game("sg", "sideload"));
+        assert_eq!(roots.install, None, "a library entry of another runner is ignored");
+        assert!(!roots.windows_game);
+    }
+
+    #[test]
+    fn game_roots_prefix_and_dedicated_flag_follow_the_game_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, home) = data(&dir);
+        let home_str = home.to_string_lossy().into_owned();
+        let game = game("g", "sideload");
+        let set_prefix = |prefix: &str| {
+            json_store::write(&paths.game_config("g"), &serde_json::json!({ "g": { "winePrefix": prefix } })).unwrap();
+        };
+
+        let probe = fake_probe(&home);
+        let env = SavesEnv::new(&paths, &probe);
+        let roots = game_roots(&env, &game);
+        assert_eq!(roots.prefix, None, "no drive_c anywhere means no prefix");
+        assert!(!roots.dedicated_prefix);
+        assert!(!roots.windows_game);
+
+        set_prefix("~/wine/custom");
+        let custom = format!("{home_str}/wine/custom");
+        let probe = fake_probe(&home).with_path(&format!("{custom}/drive_c"));
+        let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
+        assert_eq!(roots.prefix.as_deref(), Some(custom.as_str()));
+        assert!(roots.dedicated_prefix);
+        assert!(roots.windows_game);
+
+        set_prefix("~/wine/nested");
+        let nested = format!("{home_str}/wine/nested");
+        let probe = fake_probe(&home).with_path(&format!("{nested}/pfx/drive_c"));
+        let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
+        assert_eq!(roots.prefix.as_deref(), Some(format!("{nested}/pfx").as_str()));
+        assert!(roots.dedicated_prefix);
+
+        let shared = heronite_data::game_config::shared_wine_prefix(&home_str);
+        set_prefix(&shared);
+        let probe = fake_probe(&home).with_path(&format!("{shared}/drive_c"));
+        let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
+        assert_eq!(roots.prefix.as_deref(), Some(shared.as_str()));
+        assert!(!roots.dedicated_prefix, "the shared prefix is not dedicated to one game");
+
+        fs::remove_file(paths.game_config("g")).unwrap();
+        let default = format!("{}/Games/Heronite/Prefixes/default", home_str);
+        let probe = fake_probe(&home).with_path(&format!("{default}/drive_c"));
+        let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
+        assert_eq!(roots.prefix.as_deref(), Some(default.as_str()));
+        assert!(!roots.dedicated_prefix, "the default shared prefix is not dedicated");
+    }
+
+    #[test]
+    fn game_roots_steam_app_finds_install_userdata_and_dedicated_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, home) = data(&dir);
+        let steam = home.join(".steam/steam");
+        fs::create_dir_all(steam.join("config")).unwrap();
+        fs::create_dir_all(steam.join("steamapps/common/MyGame")).unwrap();
+        fs::create_dir_all(steam.join("steamapps/compatdata/1234/pfx/drive_c")).unwrap();
+        fs::create_dir_all(steam.join("userdata/111/1234")).unwrap();
+        fs::write(
+            steam.join("steamapps/appmanifest_1234.acf"),
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"1234\"\n\t\"name\"\t\t\"My Game\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"MyGame\"\n}\n",
+        )
+        .unwrap();
+        let home_str = home.to_string_lossy().into_owned();
+        let probe = fake_probe(&home).with_steam_roots(vec![steam.clone()]).with_path(&steam.join("config").to_string_lossy());
+        let mut game = game("g", "steam");
+        game.steam_app_id = Some("1234".into());
+        let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
+        assert_eq!(roots.steam_app_id.as_deref(), Some("1234"));
+        assert_eq!(roots.install.as_deref(), Some(steam.join("steamapps/common/MyGame").to_string_lossy().as_ref()));
+        assert_eq!(roots.userdata.as_deref(), Some(steam.join("userdata").to_string_lossy().as_ref()));
+        let pfx = steam.join("steamapps/compatdata/1234/pfx");
+        assert_eq!(roots.prefix.as_deref(), Some(pfx.to_string_lossy().as_ref()));
+        assert!(roots.dedicated_prefix, "Steam's compatdata prefix belongs to this game");
+        assert!(roots.windows_game);
+        assert_eq!(roots.home, home_str);
+    }
+
+    #[test]
+    fn game_roots_steam_app_id_prefers_the_game_then_meta_and_needs_digits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, home) = data(&dir);
+        let mut meta = LocalMetaFile::default();
+        meta.games.insert(
+            "g".into(),
+            LocalGameMeta { app_name: "g".into(), runner: "sideload".into(), steam_app_id: Some(" 42 ".into()), ..Default::default() },
+        );
+        json_store::write(&paths.local_meta(), &meta).unwrap();
+        let probe = fake_probe(&home);
+        let env = SavesEnv::new(&paths, &probe);
+
+        let roots = game_roots(&env, &game("g", "sideload"));
+        assert_eq!(roots.steam_app_id.as_deref(), Some("42"));
+        assert_eq!(roots.install, None);
+        assert_eq!(roots.userdata, None);
+        assert_eq!(roots.prefix, None);
+        assert!(!roots.windows_game);
+
+        let mut override_game = game("g", "sideload");
+        override_game.steam_app_id = Some(" 99 ".into());
+        let roots = game_roots(&env, &override_game);
+        assert_eq!(roots.steam_app_id.as_deref(), Some("99"), "the game's own id wins over meta");
+
+        let mut garbage = game("g", "sideload");
+        garbage.steam_app_id = Some("not-a-number".into());
+        let roots = game_roots(&env, &garbage);
+        assert_eq!(roots.steam_app_id.as_deref(), Some("not-a-number"));
+        assert_eq!(roots.install, None, "a non-numeric id cannot name a Steam folder");
+        assert_eq!(roots.userdata, None);
+        assert_eq!(roots.prefix, None);
+        assert!(!roots.windows_game);
+    }
+
+    #[test]
+    fn legendary_install_path_needs_the_runner_and_an_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, home) = data(&dir);
+        let install = dir.path().join("FIST");
+        fs::create_dir_all(&install).unwrap();
+        fs::create_dir_all(paths.legendary_config_dir()).unwrap();
+        fs::write(
+            paths.legendary_config_dir().join("installed.json"),
+            serde_json::json!({
+                "bf4808": { "install_path": install.to_string_lossy().into_owned(), "executable": "g.exe", "save_path": null },
+                "rel1": { "install_path": "relative/dir", "executable": "g.exe", "save_path": null }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let probe = fake_probe(&home);
+        let env = SavesEnv::new(&paths, &probe);
+
+        let roots = game_roots(&env, &game("bf4808", "sideload"));
+        assert_eq!(roots.install, None, "legendary's installed.json only applies to legendary games");
+        assert!(!roots.windows_game);
+
+        let roots = game_roots(&env, &game("rel1", "legendary"));
+        assert_eq!(roots.install, None, "a relative install path is ignored");
+
+        let roots = game_roots(&env, &game("bf4808", "legendary"));
+        assert_eq!(roots.install.as_deref(), Some(install.to_string_lossy().as_ref()));
     }
 }

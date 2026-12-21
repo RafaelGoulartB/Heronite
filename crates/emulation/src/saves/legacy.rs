@@ -179,3 +179,170 @@ pub fn extract_to(backup: &LegacyBackup, file: &LegacyFile, dst: &Path) -> io::R
     out.sync_all()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn read_mapping_parses_backups_newest_first_and_tolerates_missing_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Stardew Valley");
+        fs::create_dir_all(&game).unwrap();
+        let yaml = "\
+name: Stardew Valley
+drives:
+  drive-0: ''
+  drive-1: D:/
+backups:
+  - name: backup-old.zip
+    when: 2024-01-01T00:00:00Z
+    files:
+      'C:\\Users\\steamuser\\save.dat': {hash: 'abc', size: 4}
+      '/home/u/other.sav': {size: '12'}
+      '/home/u/empty': {}
+  - name: backup-new.zip
+    when: 2024-06-01T00:00:00Z
+    os: windows
+    files:
+      '/home/u/new.sav': {size: 9, hash: def}
+  - when: 2025-01-01T00:00:00Z
+    files:
+      '/home/u/ignored.sav': {size: 1}
+  - name: '.'
+    when: 2024-03-01T00:00:00Z
+";
+        fs::write(game.join("mapping.yaml"), yaml).unwrap();
+        let backups = read_mapping(&game).unwrap();
+        assert_eq!(backups.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), vec!["backup-new.zip", ".", "backup-old.zip"]);
+        assert!(backups.iter().all(|b| b.game_name == "Stardew Valley"));
+        assert!(backups.iter().all(|b| b.game_dir == game));
+
+        let old = &backups[2];
+        assert_eq!(old.when, "2024-01-01T00:00:00Z");
+        assert_eq!(old.os, None);
+        assert_eq!(old.drives.len(), 2);
+        assert!(old.drives.contains(&("drive-0".to_string(), String::new())));
+        assert!(old.drives.contains(&("drive-1".to_string(), "D:/".to_string())));
+        let by_orig: std::collections::HashMap<_, _> = old.files.iter().map(|f| (f.original.as_str(), f)).collect();
+        assert_eq!(by_orig["C:\\Users\\steamuser\\save.dat"].size, 4);
+        assert_eq!(by_orig["C:\\Users\\steamuser\\save.dat"].hash, "abc");
+        assert_eq!(by_orig["/home/u/other.sav"].size, 12);
+        assert_eq!(by_orig["/home/u/other.sav"].hash, "");
+        assert_eq!(by_orig["/home/u/empty"].size, 0);
+
+        let new = &backups[0];
+        assert_eq!(new.os.as_deref(), Some("windows"));
+        assert_eq!(new.files.len(), 1);
+        assert_eq!(new.files[0].size, 9);
+        assert_eq!(new.files[0].hash, "def");
+        assert_eq!(backup_path(new), game.join("backup-new.zip"));
+        assert_eq!(backup_path(&backups[1]), game);
+    }
+
+    #[test]
+    fn read_mapping_reports_missing_and_invalid_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = read_mapping(&dir.path().join("missing")).unwrap_err();
+        assert!(err.contains("mapping.yaml"), "{err}");
+
+        let bad = dir.path().join("bad");
+        fs::create_dir_all(&bad).unwrap();
+        fs::write(bad.join("mapping.yaml"), "backups: [unterminated").unwrap();
+        let err = read_mapping(&bad).unwrap_err();
+        assert!(err.contains("mapping.yaml"), "{err}");
+
+        let empty = dir.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        fs::write(empty.join("mapping.yaml"), "{}").unwrap();
+        assert!(read_mapping(&empty).unwrap().is_empty());
+    }
+
+    #[test]
+    fn extract_to_copies_from_an_unpacked_drive_folder_using_the_drive_map() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Game");
+        let file_bytes = b"unpacked save";
+        fs::create_dir_all(game.join("drive-0/Users/steamuser/AppData/Roaming/Game")).unwrap();
+        fs::write(game.join("drive-0/Users/steamuser/AppData/Roaming/Game/save.dat"), file_bytes).unwrap();
+        fs::create_dir_all(game.join("drive-1/Other")).unwrap();
+        fs::write(game.join("drive-1/Other/file.bin"), b"other").unwrap();
+
+        let backup = LegacyBackup {
+            game_dir: game.clone(),
+            game_name: "Game".into(),
+            name: ".".into(),
+            when: String::new(),
+            os: None,
+            drives: vec![("drive-0".into(), "C:/".into()), ("drive-1".into(), String::new())],
+            files: Vec::new(),
+        };
+        let export = |original: &str| LegacyFile { original: original.into(), size: 0, hash: String::new() };
+
+        // The drive prefix is stripped before looking inside the drive folder.
+        let dst = dir.path().join("out1/save.dat");
+        extract_to(&backup, &export("C:\\Users\\steamuser\\AppData\\Roaming\\Game\\save.dat"), &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), file_bytes);
+
+        // An empty drive value keeps the whole original path under that drive.
+        let dst = dir.path().join("out2/file.bin");
+        extract_to(&backup, &export("/Other/file.bin"), &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"other");
+
+        // Without a drive map, the original path under drive-0 is the fallback.
+        let backup_bare = LegacyBackup { drives: Vec::new(), ..backup.clone() };
+        let dst = dir.path().join("out3/save.dat");
+        extract_to(&backup_bare, &export("/Users/steamuser/AppData/Roaming/Game/save.dat"), &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), file_bytes);
+
+        let err = extract_to(&backup, &export("Z:\\missing.sav"), &dir.path().join("out4/missing")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn extract_to_reads_a_zip_backup_and_matches_drive_and_tail_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Game");
+        fs::create_dir_all(&game).unwrap();
+        let zip_path = game.join("backup-1.zip");
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let options = || zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("drive-0/Users/steamuser/Saved/slot.sav", options()).unwrap();
+            zip.write_all(b"zip save").unwrap();
+            zip.start_file("weird/prefix/Saved/other.sav", options()).unwrap();
+            zip.write_all(b"tail match").unwrap();
+            zip.finish().unwrap();
+        }
+        let backup = LegacyBackup {
+            game_dir: game.clone(),
+            game_name: "Game".into(),
+            name: "backup-1.zip".into(),
+            when: String::new(),
+            os: None,
+            drives: vec![("drive-0".into(), "C:/".into())],
+            files: Vec::new(),
+        };
+        let file = |original: &str| LegacyFile { original: original.into(), size: 0, hash: String::new() };
+
+        let dst = dir.path().join("out/slot.sav");
+        extract_to(&backup, &file("C:\\Users\\steamuser\\Saved\\slot.sav"), &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"zip save");
+
+        // Falls back to matching the tail of the original path.
+        let dst = dir.path().join("out/other.sav");
+        extract_to(&backup, &file("/home/somewhere/Saved/other.sav"), &dst).unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"tail match");
+
+        let err = extract_to(&backup, &file("/not/there.sav"), &dir.path().join("out/missing.sav")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert!(err.to_string().contains("backup-1.zip"), "{err}");
+
+        fs::write(game.join("corrupt.zip"), b"not a zip").unwrap();
+        let bad = LegacyBackup { name: "corrupt.zip".into(), ..backup.clone() };
+        let err = extract_to(&bad, &file("/anything.sav"), &dir.path().join("out/bad.sav")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+}

@@ -506,3 +506,354 @@ pub mod undo {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heronite_data::DataPaths;
+
+    fn entry(format: BackupFormat, id: &str, path: &Path) -> BackupEntry {
+        BackupEntry {
+            format,
+            id: id.into(),
+            path: path.to_path_buf(),
+            when: "2026-01-01T00:00:00Z".into(),
+            mode: "manual".into(),
+            files: 0,
+            bytes: 0,
+            comment: String::new(),
+            locked: false,
+            app: "g".into(),
+            title: "Game".into(),
+        }
+    }
+
+    fn mfile(root: &str, rel: &str, bytes: &[u8]) -> manifest::ManifestFile {
+        manifest::ManifestFile {
+            root: root.into(),
+            rel: rel.into(),
+            size: bytes.len() as u64,
+            mtime_ns: 0,
+            sha256: manifest::sha256_bytes(bytes),
+        }
+    }
+
+    /// `apply_restore` and the backup functions share one process-wide
+    /// in-flight flag, so tests that take it run one at a time.
+    fn in_flight_guard() -> std::sync::MutexGuard<'static, ()> {
+        crate::saves::BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[test]
+    fn plan_from_manifest_marks_new_replaced_unchanged_and_unresolved_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup");
+        let home = dir.path().join("home");
+        fs::create_dir_all(&backup).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("same.sav"), b"same").unwrap();
+        fs::write(home.join("diff.sav"), b"old").unwrap();
+
+        let mut mf = Manifest::default();
+        mf.format = manifest::FORMAT;
+        mf.files = vec![
+            mfile("home", "same.sav", b"same"),
+            mfile("home", "diff.sav", b"new!"),
+            mfile("home", "new.sav", b"created"),
+            mfile("home", "../escape.sav", b"bad"),
+            mfile("bogus", "x.sav", b"bad"),
+        ];
+        let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
+        let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
+        let status = |rel: &str| plan.files.iter().find(|f| f.target == home.join(rel)).map(|f| f.status);
+        assert_eq!(status("same.sav"), Some(RestoreStatus::Unchanged));
+        assert_eq!(status("diff.sav"), Some(RestoreStatus::Replaced));
+        assert_eq!(status("new.sav"), Some(RestoreStatus::New));
+        assert_eq!(plan.files.len(), 3);
+        assert_eq!(plan.overwrites(), 1);
+        assert_eq!(plan.unresolved.len(), 2, "{:?}", plan.unresolved);
+        assert!(
+            plan.unresolved.iter().any(|(display, why)| display == "home:../escape.sav" && why.contains("unsafe")),
+            "{:?}",
+            plan.unresolved
+        );
+        assert!(
+            plan.unresolved.iter().any(|(display, why)| display == "bogus:x.sav" && why.contains("unsafe path")),
+            "{:?}",
+            plan.unresolved
+        );
+
+        let mut plan = plan;
+        for f in &mut plan.files {
+            if f.target == home.join("diff.sav") {
+                f.selected = false;
+            }
+        }
+        assert_eq!(plan.selected().count(), 2);
+        assert_eq!(plan.overwrites(), 0);
+    }
+
+    #[test]
+    fn plan_from_manifest_maps_each_root_and_rewrites_the_wine_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup");
+        fs::create_dir_all(&backup).unwrap();
+        let prefix = dir.path().join("prefix");
+        let install = dir.path().join("install");
+        let userdata = dir.path().join("userdata");
+        let home = dir.path().join("home");
+        let mut mf = Manifest::default();
+        mf.format = manifest::FORMAT;
+        mf.files = vec![
+            mfile("prefix", "drive_c/users/olduser/Documents/Game/slot.sav", b"a"),
+            mfile("prefix", "drive_c/users/Public/shared.sav", b"b"),
+            mfile("prefix", "drive_c/Game/config.sav", b"c"),
+            mfile("install", "Saves/slot.sav", b"d"),
+            mfile("userdata", "123/456/remote/s.sav", b"e"),
+            mfile("home", ".local/share/Game/s.sav", b"f"),
+            mfile("absolute", "/opt/game/slot.sav", b"g"),
+        ];
+        let target = RestoreTarget {
+            prefix: Some(prefix.clone()),
+            user: Some("steamuser".into()),
+            install_dir: Some(install.clone()),
+            steam_userdata: Some(userdata.clone()),
+            home: Some(home.clone()),
+            needs_prefix: true,
+        };
+        assert!(!target.missing_prefix());
+        let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
+        assert!(plan.unresolved.is_empty(), "{:?}", plan.unresolved);
+        let targets: Vec<PathBuf> = plan.files.iter().map(|f| f.target.clone()).collect();
+        assert_eq!(
+            targets,
+            vec![
+                prefix.join("drive_c/users/steamuser/Documents/Game/slot.sav"),
+                prefix.join("drive_c/users/Public/shared.sav"),
+                prefix.join("drive_c/Game/config.sav"),
+                install.join("Saves/slot.sav"),
+                userdata.join("123/456/remote/s.sav"),
+                home.join(".local/share/Game/s.sav"),
+                PathBuf::from("/opt/game/slot.sav"),
+            ]
+        );
+        assert!(RestoreTarget { needs_prefix: true, ..Default::default() }.missing_prefix());
+        assert!(!RestoreTarget { prefix: Some(prefix), needs_prefix: true, ..Default::default() }.missing_prefix());
+    }
+
+    #[test]
+    fn plan_from_manifest_reports_missing_target_roots_as_unresolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup");
+        fs::create_dir_all(&backup).unwrap();
+        let mut mf = Manifest::default();
+        mf.format = manifest::FORMAT;
+        mf.files = vec![mfile("prefix", "drive_c/a.sav", b"a"), mfile("absolute", "relative.sav", b"b")];
+        let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &RestoreTarget::default());
+        assert!(plan.files.is_empty());
+        assert_eq!(plan.unresolved.len(), 2, "{:?}", plan.unresolved);
+        assert!(plan.unresolved.iter().any(|(display, why)| display == "prefix:drive_c/a.sav" && why.contains("prefix")));
+        assert!(plan.unresolved.iter().any(|(display, why)| display == "relative.sav" && why.contains("absolute")));
+    }
+
+    #[test]
+    fn plan_restore_reports_a_missing_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let probe = heronite_launch::SystemProbe;
+        let env = SavesEnv::new(&paths, &probe);
+        let game = SavesGame { app_name: "g".into(), title: "Game".into(), runner: "sideload".into(), steam_app_id: None };
+        let backup = dir.path().join("empty backup");
+        fs::create_dir_all(&backup).unwrap();
+        let err = plan_restore(&env, &game, &entry(BackupFormat::Own, "b1", &backup)).unwrap_err();
+        assert!(err.contains("manifest"), "{err}");
+    }
+
+    #[test]
+    fn apply_restore_replaces_files_and_undo_puts_them_back() {
+        let _serial = in_flight_guard();
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup");
+        let home = dir.path().join("home");
+        let undo_root = dir.path().join("undo");
+        fs::create_dir_all(backup.join("home")).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("existing.sav"), b"old-bytes").unwrap();
+        fs::write(backup.join("home/existing.sav"), b"new-bytes").unwrap();
+        fs::write(backup.join("home/new.sav"), b"created").unwrap();
+
+        let mut mf = Manifest::default();
+        mf.format = manifest::FORMAT;
+        mf.files = vec![mfile("home", "existing.sav", b"new-bytes"), mfile("home", "new.sav", b"created")];
+        let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
+        let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
+        let outcome = apply_restore(&plan, &undo_root, "deadcell").unwrap();
+        assert_eq!(outcome.written, 2);
+        assert_eq!(outcome.unchanged, 0);
+        assert!(outcome.failed.is_empty(), "{:?}", outcome.failed);
+        assert_eq!(fs::read(home.join("existing.sav")).unwrap(), b"new-bytes");
+        assert_eq!(fs::read(home.join("new.sav")).unwrap(), b"created");
+
+        let record = outcome.undo.expect("undo record");
+        let stored: Vec<bool> = record.entries.iter().map(|e| e.stored.is_some()).collect();
+        assert_eq!(stored, vec![true, false]);
+        assert_eq!(undo::latest(&undo_root, "deadcell").as_ref(), Some(&record));
+
+        let restored = undo::undo(&record).unwrap();
+        assert_eq!(restored, 2);
+        assert_eq!(fs::read(home.join("existing.sav")).unwrap(), b"old-bytes");
+        assert!(!home.join("new.sav").exists());
+        assert!(undo::latest(&undo_root, "deadcell").is_none());
+    }
+
+    #[test]
+    fn apply_restore_skips_identical_files_and_requires_a_selection() {
+        let _serial = in_flight_guard();
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup");
+        let home = dir.path().join("home");
+        let undo_root = dir.path().join("undo");
+        fs::create_dir_all(backup.join("home")).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("same.sav"), b"same").unwrap();
+        fs::write(backup.join("home/same.sav"), b"same").unwrap();
+        let mut mf = Manifest::default();
+        mf.format = manifest::FORMAT;
+        mf.files = vec![mfile("home", "same.sav", b"same")];
+        let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
+        let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
+        assert_eq!(plan.files[0].status, RestoreStatus::Unchanged);
+        let outcome = apply_restore(&plan, &undo_root, "deadcell").unwrap();
+        assert_eq!(outcome.written, 0);
+        assert_eq!(outcome.unchanged, 1);
+        assert!(outcome.undo.is_none());
+        assert!(!undo_root.exists(), "no undo copy when nothing is written");
+
+        let mut plan = plan;
+        plan.files[0].selected = false;
+        let err = apply_restore(&plan, &undo_root, "deadcell").unwrap_err();
+        assert_eq!(err, heronite_i18n::tr!("Choose at least one file to restore."));
+    }
+
+    #[test]
+    fn apply_restore_is_refused_while_another_backup_is_in_flight() {
+        let _serial = in_flight_guard();
+        let dir = tempfile::tempdir().unwrap();
+        let _in_flight = InFlight::acquire().expect("in-flight flag should be free");
+        let plan = RestorePlan {
+            backup: entry(BackupFormat::Own, "b1", dir.path()),
+            target: RestoreTarget::default(),
+            files: Vec::new(),
+            unresolved: Vec::new(),
+        };
+        let err = apply_restore(&plan, &dir.path().join("undo"), "deadcell").unwrap_err();
+        assert_eq!(err, heronite_i18n::tr!("A backup is already being made."));
+    }
+
+    #[test]
+    fn apply_restore_reports_missing_backup_files_without_touching_other_targets() {
+        let _serial = in_flight_guard();
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup");
+        let home = dir.path().join("home");
+        let undo_root = dir.path().join("undo");
+        fs::create_dir_all(backup.join("home")).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::write(home.join("good.sav"), b"old-good").unwrap();
+        fs::write(backup.join("home/good.sav"), b"new-good").unwrap();
+        fs::write(home.join("broken.sav"), b"keep-me").unwrap();
+        // `broken.sav` is not stored in the backup folder, so writing it fails.
+
+        let mut mf = Manifest::default();
+        mf.format = manifest::FORMAT;
+        mf.files = vec![mfile("home", "good.sav", b"new-good"), mfile("home", "broken.sav", b"new-broken")];
+        let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
+        let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
+        let outcome = apply_restore(&plan, &undo_root, "deadcell").unwrap();
+        assert_eq!(outcome.written, 1);
+        assert_eq!(outcome.failed.len(), 1, "{:?}", outcome.failed);
+        assert!(outcome.failed[0].0.ends_with("broken.sav"), "{:?}", outcome.failed);
+        assert_eq!(fs::read(home.join("good.sav")).unwrap(), b"new-good");
+        assert_eq!(fs::read(home.join("broken.sav")).unwrap(), b"keep-me");
+        let leftovers: Vec<String> = fs::read_dir(&home)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("heronite-saves-tmp") || n.contains("heronite-tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "failed write left temp files: {leftovers:?}");
+
+        let record = outcome.undo.expect("undo record");
+        let undone = undo::undo(&record).unwrap();
+        assert_eq!(undone, 2);
+        assert_eq!(fs::read(home.join("good.sav")).unwrap(), b"old-good");
+        assert_eq!(fs::read(home.join("broken.sav")).unwrap(), b"keep-me");
+    }
+
+    #[test]
+    fn undo_keeps_only_the_three_newest_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("undo");
+        let mut dirs = Vec::new();
+        for i in 0..4 {
+            let record = undo::snapshot(&root, "game/one", "Game", &format!("b{i}"), &[]).unwrap();
+            dirs.push(record.dir.clone());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!dirs[0].exists(), "oldest undo copy should be pruned");
+        assert!(dirs[1].exists() && dirs[2].exists() && dirs[3].exists());
+        let latest = undo::latest(&root, "game/one").unwrap();
+        assert_eq!(latest.backup_id, "b3");
+        assert!(undo::latest(&root, "other").is_none());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn steam_running_detection_checks_app_id_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let proc_dir = dir.path().join("proc");
+        fs::create_dir_all(proc_dir.join("1234")).unwrap();
+        fs::write(proc_dir.join("1234/cmdline"), b"reaper\0SteamLaunch\0AppId=42\0--\0").unwrap();
+        fs::create_dir_all(proc_dir.join("self")).unwrap();
+        assert!(steam_game_running_in(&proc_dir, "42"));
+        assert!(!steam_game_running_in(&proc_dir, "4"));
+        assert!(!steam_game_running_in(&proc_dir, "420"));
+        assert!(!steam_game_running_in(&proc_dir, ""));
+        assert!(!steam_game_running_in(&dir.path().join("missing"), "42"));
+    }
+
+    #[test]
+    fn legacy_restore_paths_map_drive_c_and_rewrite_the_wine_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let game_dir = dir.path().join("legacy game");
+        let target = RestoreTarget { prefix: Some(prefix.clone()), user: Some("steamuser".into()), ..Default::default() };
+        let backup = legacy::LegacyBackup {
+            game_dir: game_dir.clone(),
+            game_name: "Game".into(),
+            name: "backup-1.zip".into(),
+            when: "2026-01-01T00:00:00Z".into(),
+            os: None,
+            drives: vec![],
+            files: vec![
+                legacy::LegacyFile {
+                    original: "/home/old/.wine/drive_c/users/olduser/Documents/Game/slot.sav".into(),
+                    size: 4,
+                    hash: "h".into(),
+                },
+                legacy::LegacyFile { original: "/opt/not-a-prefix/slot.sav".into(), size: 1, hash: String::new() },
+            ],
+        };
+        let plan = plan_from_legacy(&backup, &entry(BackupFormat::LegacyLudusavi, "backup-1.zip", &game_dir), &target);
+        assert_eq!(plan.files.len(), 1);
+        assert_eq!(plan.files[0].target, prefix.join("drive_c/users/steamuser/Documents/Game/slot.sav"));
+        assert_eq!(plan.files[0].status, RestoreStatus::New);
+        assert_eq!(plan.unresolved.len(), 1);
+        assert!(plan.unresolved[0].1.contains("cannot map"), "{:?}", plan.unresolved);
+
+        let no_prefix =
+            plan_from_legacy(&backup, &entry(BackupFormat::LegacyLudusavi, "backup-1.zip", &game_dir), &RestoreTarget::default());
+        assert!(no_prefix.files.is_empty());
+        assert_eq!(no_prefix.unresolved.len(), 2);
+    }
+}

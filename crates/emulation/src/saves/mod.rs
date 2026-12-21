@@ -37,6 +37,10 @@ impl<'a> SavesEnv<'a> {
     }
 }
 
+/// Serializes tests that take the process-wide backup in-flight flag.
+#[cfg(test)]
+pub(crate) static BACKUP_IN_FLIGHT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub use backup::{
     backup_after_play, backup_for_game, notification, AfterPlay, BackupReason, SavesBackupResult, SavesGame, AFTER_PLAY_WAIT,
     SKIP_SESSION_SECONDS,

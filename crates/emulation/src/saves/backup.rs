@@ -402,8 +402,8 @@ pub fn notification(result: &SavesBackupResult, title: &str) -> Option<(String, 
         return None;
     }
     let body = match &result.backup_path {
-        Some(p) => tr!("Saved {name} to {path}", title, path = p),
-        None => tr!("Saved a backup for {name}", title),
+        Some(p) => tr!("Saved {name} to {path}", name = title, path = p),
+        None => tr!("Saved a backup for {name}", name = title),
     };
     Some(("Heronite".into(), body))
 }
@@ -411,6 +411,13 @@ pub fn notification(result: &SavesBackupResult, title: &str) -> Option<(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use heronite_data::models::SavesPath;
+    use heronite_launch::probe::FakeProbe;
+
+    use crate::saves::BACKUP_IN_FLIGHT_LOCK;
+    use crate::settings_ext::{
+        set_saves_auto_backup, set_saves_auto_backup_override, set_saves_game_paths, set_saves_settings, SavesSettingsPatch,
+    };
 
     fn roots(home: &Path) -> GameRoots {
         GameRoots {
@@ -535,5 +542,326 @@ mod tests {
         let m1 = write_backup(&b1, &game, &roots, &[scanned(&src), noise_scanned, crash_scanned], "auto", None).unwrap();
         assert_eq!(m1.files.len(), 3);
         assert!(unchanged_from_previous(Some(&(b1, m1)), &[scanned(&src)]));
+    }
+
+    fn prepare_home_game(dir: &Path) -> (DataPaths, FakeProbe) {
+        let home = dir.join("home");
+        fs::create_dir_all(home.join("saves")).unwrap();
+        let paths = DataPaths::at(dir.join("data"));
+        let probe = FakeProbe::new(&home.to_string_lossy());
+        set_saves_game_paths(
+            &paths,
+            "sideload",
+            "g",
+            &[SavesPath { root: "home".into(), path: "saves".into(), extra: Default::default() }],
+        )
+        .unwrap();
+        // Isolate from the real Ludusavi config (XDG_CONFIG_HOME may point at
+        // the user's actual backups folder).
+        set_saves_settings(
+            &paths,
+            &SavesSettingsPatch { backup_path: Some(dir.join("backups").to_string_lossy().into_owned()), ..Default::default() },
+        )
+        .unwrap();
+        (paths, probe)
+    }
+
+    fn simple_game() -> SavesGame {
+        SavesGame { app_name: "g".into(), title: "Game".into(), runner: "sideload".into(), steam_app_id: None }
+    }
+
+    #[test]
+    fn manual_backup_writes_a_manifest_and_runs_again_when_unchanged() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, probe) = prepare_home_game(dir.path());
+        fs::write(dir.path().join("home/saves/save.sav"), b"hello").unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+        let game = simple_game();
+
+        let first = backup_for_game(&env, &game, BackupReason::Manual);
+        assert!(first.ran, "{first:?}");
+        assert_eq!(first.skipped_reason, None);
+        assert_eq!(first.files, Some(1));
+        assert_eq!(first.bytes, Some(5));
+        assert_eq!(first.error, None);
+        let path = PathBuf::from(first.backup_path.clone().unwrap());
+        let manifest = manifest::read_manifest(&path).unwrap();
+        assert_eq!(manifest.app, "g");
+        assert_eq!(manifest.title, "Game");
+        assert_eq!(manifest.mode, "manual");
+        assert!(manifest.is_own());
+        let expected_home = dir.path().join("home").to_string_lossy().into_owned();
+        assert_eq!(manifest.roots.get("home").map(String::as_str), Some(expected_home.as_str()));
+        assert_eq!(manifest.files.len(), 1);
+        assert_eq!(manifest.files[0].root, "home");
+        assert_eq!(manifest.files[0].rel, "saves/save.sav");
+        assert_eq!(manifest.files[0].sha256, manifest::sha256_bytes(b"hello"));
+        assert!(path.join("home/saves/save.sav").is_file());
+
+        let recorded = settings::load(&paths).unwrap().saves;
+        assert_eq!(recorded.last_backup_game.as_deref(), Some("Game"));
+        assert_eq!(recorded.last_backup_path.as_deref(), first.backup_path.as_deref());
+        assert_eq!(recorded.last_backup_at, Some(manifest.created.clone()));
+        assert_eq!(recorded.last_error, None);
+
+        // Manual backups do not skip an unchanged scan.
+        let second = backup_for_game(&env, &game, BackupReason::Manual);
+        assert!(second.ran, "{second:?}");
+        assert_ne!(second.backup_path, first.backup_path);
+    }
+
+    #[test]
+    fn automatic_backup_skips_when_unchanged_and_runs_after_a_change() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, probe) = prepare_home_game(dir.path());
+        set_saves_settings(&paths, &SavesSettingsPatch { mode: Some("auto".into()), ..Default::default() }).unwrap();
+        let save = dir.path().join("home/saves/save.sav");
+        fs::write(&save, b"hello").unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+        let game = simple_game();
+
+        let first = backup_for_game(&env, &game, BackupReason::Auto);
+        assert!(first.ran, "{first:?}");
+
+        let second = backup_for_game(&env, &game, BackupReason::Auto);
+        assert!(!second.ran);
+        assert_eq!(second.skipped_reason.as_deref(), Some("unchanged"));
+        assert_eq!(second.error, None);
+        let periodic = backup_for_game(&env, &game, BackupReason::Periodic);
+        assert_eq!(periodic.skipped_reason.as_deref(), Some("unchanged"));
+
+        std::thread::sleep(Duration::from_millis(10));
+        fs::write(&save, b"changed bytes").unwrap();
+        let third = backup_for_game(&env, &game, BackupReason::Auto);
+        assert!(third.ran, "{third:?}");
+        assert_ne!(third.backup_path, first.backup_path);
+
+        std::thread::sleep(Duration::from_millis(10));
+        fs::write(&save, b"periodic bytes!").unwrap();
+        let fourth = backup_for_game(&env, &game, BackupReason::Periodic);
+        assert!(fourth.ran, "{fourth:?}");
+        let manifest = manifest::read_manifest(&PathBuf::from(fourth.backup_path.unwrap())).unwrap();
+        assert_eq!(manifest.mode, "periodic");
+    }
+
+    #[test]
+    fn backup_reasons_honor_mode_and_per_game_overrides() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, probe) = prepare_home_game(dir.path());
+        let save = dir.path().join("home/saves/save.sav");
+        fs::write(&save, b"v1").unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+        let game = simple_game();
+
+        assert!(backup_for_game(&env, &game, BackupReason::Auto).ran);
+
+        // Automatic backups off for this game only.
+        set_saves_auto_backup(&paths, "sideload", "g", false).unwrap();
+        assert_eq!(backup_for_game(&env, &game, BackupReason::Auto).skipped_reason.as_deref(), Some("off-for-game"));
+        assert_eq!(backup_for_game(&env, &game, BackupReason::Periodic).skipped_reason.as_deref(), Some("off-for-game"));
+        fs::write(&save, b"v2--").unwrap();
+        assert!(backup_for_game(&env, &game, BackupReason::Manual).ran, "manual backups stay allowed");
+
+        // Manual mode: automatic backups stay off until this game is turned on.
+        set_saves_auto_backup_override(&paths, "sideload", "g", None).unwrap();
+        set_saves_settings(&paths, &SavesSettingsPatch { mode: Some("manual".into()), ..Default::default() }).unwrap();
+        fs::write(&save, b"v3----").unwrap();
+        assert_eq!(backup_for_game(&env, &game, BackupReason::Auto).skipped_reason.as_deref(), Some("off-for-game"));
+        assert_eq!(backup_for_game(&env, &game, BackupReason::Periodic).skipped_reason.as_deref(), Some("off-for-game"));
+        assert!(backup_for_game(&env, &game, BackupReason::Manual).ran);
+        set_saves_auto_backup(&paths, "sideload", "g", true).unwrap();
+        fs::write(&save, b"v4------").unwrap();
+        assert!(backup_for_game(&env, &game, BackupReason::Auto).ran);
+
+        // Off mode refuses every reason, including manual.
+        set_saves_settings(&paths, &SavesSettingsPatch { mode: Some("off".into()), ..Default::default() }).unwrap();
+        for reason in [BackupReason::Auto, BackupReason::Periodic, BackupReason::Manual] {
+            let r = backup_for_game(&env, &game, reason);
+            assert_eq!(r.skipped_reason.as_deref(), Some("disabled"), "{reason:?}: {r:?}");
+            assert!(!r.ran);
+        }
+    }
+
+    #[test]
+    fn backup_without_save_files_reports_no_saves_and_creates_nothing() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir_all(home.join("empty")).unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let probe = FakeProbe::new(&home.to_string_lossy());
+        set_saves_game_paths(
+            &paths,
+            "sideload",
+            "g",
+            &[SavesPath { root: "home".into(), path: "empty".into(), extra: Default::default() }],
+        )
+        .unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+        let game = simple_game();
+        for reason in [BackupReason::Manual, BackupReason::Auto, BackupReason::Periodic] {
+            let r = backup_for_game(&env, &game, reason);
+            assert!(!r.ran);
+            assert_eq!(r.skipped_reason.as_deref(), Some("no-saves"), "{reason:?}: {r:?}");
+        }
+        assert!(!paths.root.join("saves").exists(), "no backup folder is created when nothing was found");
+    }
+
+    #[test]
+    fn backup_is_skipped_while_another_backup_is_in_flight() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, probe) = prepare_home_game(dir.path());
+        fs::write(dir.path().join("home/saves/save.sav"), b"hello").unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+        let game = simple_game();
+
+        let held = InFlight::acquire().expect("the in-flight flag should start free");
+        assert!(InFlight::acquire().is_none());
+        assert!(InFlight::acquire_within(Duration::ZERO).is_none());
+        for reason in [BackupReason::Manual, BackupReason::Periodic] {
+            let r = backup_for_game(&env, &game, reason);
+            assert_eq!(r.skipped_reason.as_deref(), Some("already-running"), "{reason:?}");
+            assert!(!r.ran);
+        }
+        let started = std::time::Instant::now();
+        let r = backup_for_game_within(&env, &game, BackupReason::Auto, Duration::from_millis(20));
+        assert_eq!(r.skipped_reason.as_deref(), Some("already-running"));
+        assert!(started.elapsed() >= Duration::from_millis(15));
+        drop(held);
+        assert!(InFlight::acquire().is_some());
+        let r = backup_for_game(&env, &game, BackupReason::Manual);
+        assert!(r.ran, "{r:?}");
+    }
+
+    #[test]
+    fn in_flight_acquire_within_waits_for_the_running_backup_to_finish() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let held = InFlight::acquire().unwrap();
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            drop(held);
+        });
+        let acquired = InFlight::acquire_within(Duration::from_secs(2));
+        assert!(acquired.is_some());
+        drop(acquired);
+        releaser.join().unwrap();
+    }
+
+    #[test]
+    fn backup_reports_and_records_settings_read_errors() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let probe = FakeProbe::new(&dir.path().join("home").to_string_lossy());
+        fs::create_dir_all(paths.collection_settings().parent().unwrap()).unwrap();
+        fs::write(paths.collection_settings(), b"{ not json").unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+
+        let r = backup_for_game(&env, &simple_game(), BackupReason::Manual);
+        assert!(!r.ran);
+        assert_eq!(r.skipped_reason, None);
+        let error = r.error.expect("a settings read failure must be reported");
+        assert!(error.contains("settings.json"), "{error}");
+        assert_eq!(fs::read(paths.collection_settings()).unwrap(), b"{ not json");
+    }
+
+    #[test]
+    fn after_play_skips_short_sessions_and_runs_an_automatic_backup_otherwise() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, probe) = prepare_home_game(dir.path());
+        fs::write(dir.path().join("home/saves/save.sav"), b"hello").unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+        let play = |elapsed| AfterPlay { app_name: "g".into(), title: "Game".into(), runner: "sideload".into(), elapsed_seconds: elapsed };
+
+        assert!(backup_after_play(&env, &play(SKIP_SESSION_SECONDS - 1)).is_none());
+        assert!(!paths.root.join("saves").exists(), "a short session must not create backups");
+
+        let result = backup_after_play(&env, &play(SKIP_SESSION_SECONDS)).expect("five seconds is long enough");
+        assert!(result.ran, "{result:?}");
+        let manifest = manifest::read_manifest(&PathBuf::from(result.backup_path.unwrap())).unwrap();
+        assert_eq!(manifest.mode, "auto");
+
+        set_saves_settings(&paths, &SavesSettingsPatch { mode: Some("off".into()), ..Default::default() }).unwrap();
+        let skipped = backup_after_play(&env, &play(SKIP_SESSION_SECONDS)).unwrap();
+        assert_eq!(skipped.skipped_reason.as_deref(), Some("disabled"));
+    }
+
+    #[test]
+    fn of_session_reads_the_steam_app_id_from_the_overlay_meta() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        fs::create_dir_all(paths.local_meta().parent().unwrap()).unwrap();
+        fs::write(
+            paths.local_meta(),
+            serde_json::json!({
+                "games": {
+                    "g": {
+                        "appName": "g",
+                        "runner": "steam",
+                        "steamAppId": "12345",
+                        "title": "Game"
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let game = SavesGame::of_session(&paths, "g", "Game", "steam");
+        assert_eq!(game.steam_app_id.as_deref(), Some("12345"));
+        let missing = SavesGame::of_session(&paths, "other", "Other", "sideload");
+        assert_eq!(missing.steam_app_id, None);
+        assert_eq!(missing.app_name, "other");
+        assert_eq!(missing.runner, "sideload");
+    }
+
+    #[test]
+    fn notification_reports_only_finished_backups() {
+        assert_eq!(notification(&SavesBackupResult::default(), "Game"), None);
+        let skipped = SavesBackupResult { skipped_reason: Some("unchanged".into()), ..Default::default() };
+        assert_eq!(notification(&skipped, "Game"), None);
+        let failed = SavesBackupResult { error: Some("boom".into()), ..Default::default() };
+        assert_eq!(notification(&failed, "Game"), None);
+
+        let with_path = SavesBackupResult { ran: true, backup_path: Some("/b/1".into()), ..Default::default() };
+        let expected = heronite_i18n::tr!("Saved {name} to {path}", name = "Game", path = "/b/1");
+        assert_eq!(notification(&with_path, "Game"), Some(("Heronite".to_string(), expected)));
+        let no_path = SavesBackupResult { ran: true, ..Default::default() };
+        let expected = heronite_i18n::tr!("Saved a backup for {name}", name = "Game");
+        assert_eq!(notification(&no_path, "Game"), Some(("Heronite".to_string(), expected)));
+    }
+
+    #[test]
+    fn write_backup_skips_unsafe_paths_and_unreadable_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("save.sav");
+        fs::write(&src, b"save").unwrap();
+        let missing = dir.path().join("missing.sav");
+        let roots = roots(dir.path());
+        let game = simple_game();
+        let mut unsafe_file = scanned(&src);
+        unsafe_file.rel = "../escape.sav".into();
+        let mut missing_file = scanned(&missing);
+        missing_file.rel = "missing.sav".into();
+        let out = dir.path().join("out");
+        fs::create_dir_all(&out).unwrap();
+
+        let manifest = write_backup(&out, &game, &roots, &[unsafe_file, missing_file], "manual", None).unwrap();
+        assert!(manifest.files.is_empty());
+        assert!(!out.join("manifest.json").exists(), "an empty backup gets no manifest");
+        assert!(!out.parent().unwrap().join("escape.sav").exists());
+
+        let mut missing_file = scanned(&missing);
+        missing_file.rel = "missing.sav".into();
+        let ok = write_backup(&out, &game, &roots, &[scanned(&src), missing_file], "manual", None).unwrap();
+        assert_eq!(ok.files.len(), 1);
+        assert_eq!(ok.files[0].rel, "save.sav");
+        assert_eq!(ok.total_bytes(), 4);
+        assert!(out.join("home/save.sav").is_file());
+        assert!(!out.join("home/missing.sav").exists());
     }
 }

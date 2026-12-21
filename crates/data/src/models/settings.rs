@@ -439,3 +439,125 @@ impl SourcePrefs {
         self.enabled.is_none() && self.options.is_empty() && self.fields_off.is_empty() && self.extra.is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn learned(sessions: u32, verified: bool) -> LearnedSavePath {
+        LearnedSavePath { sessions, verified, ..Default::default() }
+    }
+
+    #[test]
+    fn learned_locations_need_two_sessions_or_verification() {
+        assert!(!SavesSettings::learned_active(&learned(0, false)));
+        assert!(!SavesSettings::learned_active(&learned(1, false)));
+        assert!(SavesSettings::learned_active(&learned(2, false)));
+        assert!(SavesSettings::learned_active(&learned(10, false)));
+        assert!(SavesSettings::learned_active(&learned(0, true)));
+        assert!(SavesSettings::learned_active(&learned(1, true)));
+    }
+
+    #[test]
+    fn auto_backup_for_respects_mode_and_per_game_overrides() {
+        let mut s = SavesSettings::default();
+        assert_eq!(s.mode(), SavesMode::Auto);
+        assert!(s.auto_backup_for("sideload", "g"));
+        assert!(s.manual_backup_allowed());
+        assert!(s.any_auto_backup());
+
+        // Auto mode with a per-game off override: automatic backups are off,
+        // manual ones stay allowed.
+        s.auto_backup_off.push("sideload:g".into());
+        assert!(!s.auto_backup_for("sideload", "g"));
+        assert!(s.auto_backup_for("sideload", "other"));
+        assert!(s.manual_backup_allowed());
+        assert!(s.any_auto_backup());
+        assert_eq!(s.auto_backup_override("sideload", "g"), Some(false));
+        assert_eq!(s.auto_backup_override("sideload", "other"), None);
+
+        // Off mode wins over an on override and refuses manual backups too.
+        let off = SavesSettings { mode: "off".into(), auto_backup_on: vec!["sideload:g".into()], ..Default::default() };
+        assert!(!off.auto_backup_for("sideload", "g"));
+        assert!(!off.manual_backup_allowed());
+        assert!(!off.any_auto_backup());
+        assert_eq!(off.auto_backup_override("sideload", "g"), Some(true));
+
+        // Manual mode: only games explicitly turned on are backed up automatically.
+        let mut manual = SavesSettings { mode: "manual".into(), ..Default::default() };
+        assert!(!manual.auto_backup_for("sideload", "g"));
+        assert!(manual.manual_backup_allowed());
+        assert!(!manual.any_auto_backup());
+        manual.auto_backup_on.push("sideload:g".into());
+        assert!(manual.auto_backup_for("sideload", "g"));
+        assert!(!manual.auto_backup_for("sideload", "other"));
+        assert!(manual.any_auto_backup());
+
+        // A key in both lists counts as off.
+        let both =
+            SavesSettings { auto_backup_on: vec!["sideload:g".into()], auto_backup_off: vec!["sideload:g".into()], ..Default::default() };
+        assert_eq!(both.auto_backup_override("sideload", "g"), Some(false));
+        assert!(!both.auto_backup_for("sideload", "g"));
+    }
+
+    #[test]
+    fn periodic_interval_is_in_whole_minutes_and_follows_auto_backup() {
+        let mut s = SavesSettings::default();
+        assert_eq!(s.periodic_interval_for("sideload", "g"), None);
+        s.interval_minutes = Some(0);
+        assert_eq!(s.periodic_interval_for("sideload", "g"), None);
+        s.interval_minutes = Some(5);
+        assert_eq!(s.periodic_interval_for("sideload", "g"), Some(Duration::from_secs(300)));
+        s.interval_minutes = Some(24 * 60);
+        assert_eq!(s.periodic_interval_for("sideload", "g"), Some(Duration::from_secs(86_400)));
+        // No automatic backups for this game means no periodic backups either.
+        s.auto_backup_off.push("sideload:g".into());
+        assert_eq!(s.periodic_interval_for("sideload", "g"), None);
+        s.mode = "off".into();
+        assert_eq!(s.periodic_interval_for("sideload", "other"), None);
+    }
+
+    #[test]
+    fn game_lookups_and_serde_defaults() {
+        let mut s = SavesSettings::default();
+        assert_eq!(s.mode(), SavesMode::Auto);
+        assert!(s.realtime_learning);
+        assert!(s.game_paths_for("sideload", "g").is_none());
+        assert!(s.learned_for("sideload", "g").is_empty());
+
+        let parsed: SavesSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(parsed, SavesSettings::default());
+        assert!(parsed.realtime_learning);
+        assert_eq!(parsed.mode, "auto");
+
+        let mut custom = SavesSettings::default();
+        custom.realtime_learning = false;
+        custom.mode = "manual".into();
+        custom.interval_minutes = Some(10);
+        let value = serde_json::to_value(&custom).unwrap();
+        assert_eq!(value["realtimeLearning"], serde_json::json!(false));
+        assert_eq!(value["mode"], "manual");
+        assert_eq!(value["intervalMinutes"], 10);
+        let back: SavesSettings = serde_json::from_value(value).unwrap();
+        assert_eq!(back, custom);
+
+        // Default-true / unset fields stay out of the file.
+        let value = serde_json::to_value(SavesSettings::default()).unwrap();
+        assert!(value.get("realtimeLearning").is_none());
+        assert!(value.get("intervalMinutes").is_none());
+        assert_eq!(value["mode"], "auto");
+
+        let learned: LearnedSavePath = serde_json::from_str("{}").unwrap();
+        assert_eq!(learned, LearnedSavePath::default());
+        assert_eq!(learned.sessions, 0);
+        assert!(!learned.verified);
+        assert!(learned.last_seen.is_none());
+
+        assert_eq!(SavesMode::parse("manual"), SavesMode::Manual);
+        assert_eq!(SavesMode::parse("off"), SavesMode::Off);
+        assert_eq!(SavesMode::parse("auto"), SavesMode::Auto);
+        assert_eq!(SavesMode::parse("bogus"), SavesMode::Auto);
+        assert_eq!(SavesMode::Manual.as_str(), "manual");
+    }
+}

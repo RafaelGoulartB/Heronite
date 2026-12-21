@@ -248,3 +248,161 @@ pub fn build(paths: &DataPaths, games: &[GameRef], deep: bool) -> SaveIndex {
     index.orphans = orphans;
     index
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use heronite_emulation::saves::manifest::{self, Manifest};
+
+    fn write_json(path: &std::path::Path, value: serde_json::Value) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, value.to_string()).unwrap();
+    }
+
+    fn game(key: &str, title: &str) -> GameRef {
+        let (runner, app_name) = key.split_once(':').unwrap();
+        GameRef { key: key.into(), app_name: app_name.into(), title: title.into(), runner: runner.into() }
+    }
+
+    #[test]
+    fn build_lists_backed_up_games_and_merges_orphans_from_all_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let paths = DataPaths::at(root.join("data"));
+        let backups = root.join("backups");
+        let extra = root.join("extra-backups");
+        fs::create_dir_all(&backups).unwrap();
+        fs::create_dir_all(&extra).unwrap();
+        write_json(
+            &paths.collection_settings(),
+            serde_json::json!({
+                "saves": {
+                    "mode": "manual",
+                    "backupPath": backups.to_string_lossy(),
+                    "restorePaths": [format!("{}/", backups.display()), extra.to_string_lossy()]
+                }
+            }),
+        );
+
+        // Own backup of a library game.
+        let own_dir = backups.join(manifest::game_folder("My Game", "g")).join("20260101T000000Z");
+        fs::create_dir_all(&own_dir).unwrap();
+        manifest::write_manifest(
+            &own_dir,
+            &Manifest {
+                format: manifest::FORMAT,
+                writer: manifest::WRITER.into(),
+                app: "g".into(),
+                title: "My Game".into(),
+                created: "2026-01-01T00:00:00.000Z".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Legacy Ludusavi backup of an owned title: it is not an orphan.
+        let legacy_owned = backups.join("Owned Legacy");
+        fs::create_dir_all(&legacy_owned).unwrap();
+        fs::write(
+            legacy_owned.join("mapping.yaml"),
+            "name: Owned Legacy\nbackups:\n  - name: backup-a.zip\n    when: 2026-02-01T00:00:00Z\n    files:\n      '/home/u/a.sav': {size: 7}\n",
+        )
+        .unwrap();
+
+        // Two orphan folders that name the same title and app merge into one entry.
+        for (folder, when) in [("Orphan One [zz]", "2025-01-01T00:00:00.000Z"), ("Orphan Alias [zz]", "2025-03-01T00:00:00.000Z")] {
+            let d = backups.join(folder).join("b1");
+            fs::create_dir_all(&d).unwrap();
+            manifest::write_manifest(
+                &d,
+                &Manifest {
+                    format: manifest::FORMAT,
+                    writer: manifest::WRITER.into(),
+                    app: "zz".into(),
+                    title: "Orphan Game".into(),
+                    created: when.into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+
+        // Orphan legacy Ludusavi backups, one under each root.
+        let legacy_orphan = backups.join("Legacy Orphan");
+        fs::create_dir_all(&legacy_orphan).unwrap();
+        fs::write(
+            legacy_orphan.join("mapping.yaml"),
+            "name: Legacy Orphan\nbackups:\n  - name: backup-a.zip\n    when: 2026-01-01T00:00:00Z\n    files:\n      '/home/u/a.sav': {size: 1}\n  - name: backup-b.zip\n    when: 2026-04-01T00:00:00Z\n    files:\n      '/home/u/b.sav': {size: 2}\n",
+        )
+        .unwrap();
+        let extra_orphan = extra.join("Extra Old");
+        fs::create_dir_all(&extra_orphan).unwrap();
+        fs::write(
+            extra_orphan.join("mapping.yaml"),
+            "name: Extra Old\nbackups:\n  - name: backup-c.zip\n    when: 2025-05-01T00:00:00Z\n    files:\n      '/home/u/c.sav': {size: 3}\n",
+        )
+        .unwrap();
+
+        // A plain file at the backup root is ignored.
+        fs::write(backups.join("not-a-folder"), b"x").unwrap();
+
+        let games = vec![game("sideload:g", "My Game"), game("sideload:owned-legacy", "Owned Legacy"), game("sideload:unsaved", "Unsaved")];
+        let index = build(&paths, &games, false);
+        assert!(index.games.contains("sideload:g"));
+        assert!(index.games.contains("sideload:owned-legacy"), "a legacy backup marks the game saved");
+        assert!(!index.games.contains("sideload:unsaved"));
+        assert_eq!(index.generation, 0);
+        assert!(!index.loading);
+
+        let found: Vec<(String, String, String, usize)> =
+            index.orphans.iter().map(|o| (o.title.clone(), o.app.clone(), o.when.clone(), o.count)).collect();
+        assert_eq!(
+            found,
+            vec![
+                ("Extra Old".into(), "".into(), "2025-05-01T00:00:00Z".into(), 1),
+                ("Legacy Orphan".into(), "".into(), "2026-04-01T00:00:00Z".into(), 2),
+                ("Orphan Game".into(), "zz".into(), "2025-03-01T00:00:00.000Z".into(), 2),
+            ],
+            "the trailing-slash duplicate root was deduplicated"
+        );
+        let orphan_game = index.orphans.iter().find(|o| o.title == "Orphan Game").unwrap();
+        assert!(orphan_game.key.starts_with("save:"));
+        assert_eq!(index.orphan(&orphan_game.key), Some(orphan_game));
+        assert_eq!(index.orphan("save:missing"), None);
+    }
+
+    #[test]
+    fn build_scans_save_files_only_when_deep_and_the_mode_is_not_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let paths = DataPaths::at(root.join("data"));
+        let backups = root.join("backups");
+        let saves = root.join("game-saves");
+        fs::create_dir_all(&backups).unwrap();
+        fs::create_dir_all(&saves).unwrap();
+        let save_file = saves.join("slot1.sav");
+        fs::write(&save_file, b"progress").unwrap();
+        let write_settings = |mode: &str| {
+            write_json(
+                &paths.collection_settings(),
+                serde_json::json!({
+                    "saves": {
+                        "mode": mode,
+                        "backupPath": backups.to_string_lossy(),
+                        "gamePaths": {
+                            "sideload:saved": { "paths": [ { "root": "absolute", "path": save_file.to_string_lossy() } ] }
+                        }
+                    }
+                }),
+            );
+        };
+        let games = vec![game("sideload:saved", "Saved Game")];
+
+        write_settings("manual");
+        assert!(build(&paths, &games, false).games.is_empty(), "a fast scan only lists backups");
+        assert!(build(&paths, &games, true).games.contains("sideload:saved"), "a deep scan finds save files");
+
+        write_settings("off");
+        assert!(build(&paths, &games, true).games.is_empty(), "mode off skips disk scans even when deep");
+    }
+}

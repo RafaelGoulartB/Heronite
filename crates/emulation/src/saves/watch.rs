@@ -176,4 +176,94 @@ mod tests {
         let changed = watcher.stop();
         assert!(changed.iter().any(|p| p.ends_with("slot1.sav")), "expected the new save file to be reported, got {changed:?}");
     }
+
+    #[test]
+    fn watch_dirs_covers_prefix_user_folders_install_and_numeric_steam_userdata() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let user = prefix.join("drive_c/users/steamuser");
+        fs::create_dir_all(user.join("Documents/Game")).unwrap();
+        fs::create_dir_all(user.join("AppData/Roaming")).unwrap();
+        fs::create_dir_all(user.join("Saved Games")).unwrap();
+        let install = dir.path().join("install");
+        fs::create_dir_all(&install).unwrap();
+        let userdata = dir.path().join("userdata");
+        fs::create_dir_all(userdata.join("111/123/remote")).unwrap();
+        fs::create_dir_all(userdata.join("222/123")).unwrap();
+        fs::create_dir_all(userdata.join("111/999")).unwrap();
+
+        let roots = GameRoots {
+            prefix: Some(prefix.to_string_lossy().into_owned()),
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: Some(userdata.to_string_lossy().into_owned()),
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: Some("123".into()),
+            dedicated_prefix: true,
+            windows_game: true,
+        };
+        let dirs = watch_dirs(&roots);
+        let has = |p: PathBuf| dirs.iter().any(|d| d == &p);
+        assert!(has(user.join("Documents")));
+        assert!(has(user.join("AppData/Roaming")));
+        assert!(has(user.join("Saved Games")));
+        assert!(has(install.clone()));
+        assert!(has(userdata.join("111/123")));
+        assert!(has(userdata.join("222/123")));
+        assert!(!has(userdata.join("111/999")));
+        assert!(!has(user.join("AppData/Local")), "missing folders are not watched");
+        let mut sorted = dirs.clone();
+        sorted.sort();
+        assert_eq!(dirs, sorted, "watch_dirs output must be sorted");
+        assert_eq!(dirs.len(), 6, "found folders are deduplicated: {dirs:?}");
+    }
+
+    #[test]
+    fn watch_dirs_ignores_non_numeric_app_ids_and_start_needs_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let userdata = dir.path().join("userdata");
+        fs::create_dir_all(userdata.join("111/abc")).unwrap();
+        let roots =
+            GameRoots { userdata: Some(userdata.to_string_lossy().into_owned()), steam_app_id: Some("abc".into()), ..Default::default() };
+        assert!(watch_dirs(&roots).is_empty());
+        let empty = GameRoots { home: dir.path().join("home").to_string_lossy().into_owned(), ..Default::default() };
+        assert!(SessionWatcher::start_for_roots(&empty).is_none());
+        let userdata_str = userdata.to_string_lossy().into_owned();
+        assert!(watch_dirs(&GameRoots { userdata: Some(userdata_str.clone()), steam_app_id: Some(String::new()), ..Default::default() })
+            .is_empty());
+        assert!(watch_dirs(&GameRoots { userdata: Some(userdata_str), steam_app_id: None, ..Default::default() }).is_empty());
+    }
+
+    #[test]
+    fn watcher_returns_empty_without_changes_and_ignores_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("install");
+        fs::create_dir_all(&install).unwrap();
+        let roots = GameRoots { install: Some(install.to_string_lossy().into_owned()), ..Default::default() };
+        let Some(watcher) = SessionWatcher::start_for_roots(&roots) else {
+            // No inotify available in this environment.
+            return;
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        fs::create_dir_all(install.join("subdir")).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        let changed = watcher.stop();
+        assert!(changed.is_empty(), "directories must not be reported, got {changed:?}");
+    }
+
+    #[test]
+    fn watcher_reports_files_changed_in_the_install_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("install");
+        fs::create_dir_all(&install).unwrap();
+        let roots = GameRoots { install: Some(install.to_string_lossy().into_owned()), ..Default::default() };
+        let Some(watcher) = SessionWatcher::start_for_roots(&roots) else {
+            // No inotify available in this environment.
+            return;
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        fs::write(install.join("save.dat"), b"data").unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let changed = watcher.stop();
+        assert!(changed.iter().any(|p| p.ends_with("save.dat")), "expected save.dat, got {changed:?}");
+    }
 }

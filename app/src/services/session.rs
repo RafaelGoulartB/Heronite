@@ -586,8 +586,9 @@ mod tests {
 
     fn settings_with_save(home: &std::path::Path, mode: &str, notify_only_on_failure: bool, extra: &str) -> String {
         std::fs::write(home.join("hades.sav"), b"save").unwrap();
+        let backups = home.join("backups").to_string_lossy().replace('\\', "/");
         format!(
-            r#"{{"saves":{{"mode":"{mode}","gamePaths":{{"sideload:hades":{{"paths":[{{"root":"home","path":"hades.sav"}}]}}}},"autoBackupOn":["sideload:hades"],"notifyOnlyOnFailure":{notify_only_on_failure}{extra}}}}}"#,
+            r#"{{"saves":{{"mode":"{mode}","backupPath":"{backups}","gamePaths":{{"sideload:hades":{{"paths":[{{"root":"home","path":"hades.sav"}}]}}}},"autoBackupOn":["sideload:hades"],"notifyOnlyOnFailure":{notify_only_on_failure}{extra}}}}}"#,
         )
     }
 
@@ -623,7 +624,7 @@ mod tests {
         let n = after_play(&paths, &info(), Duration::from_secs(120), &probe);
         assert_eq!(n, None, "success notice is hidden when notifyOnlyOnFailure is on");
         if heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
-            assert!(paths.root.join("saves").is_dir(), "the backup folder was written");
+            assert!(home.join("backups").is_dir(), "the backup folder was written");
         }
         let dir2 = tempfile::tempdir().unwrap();
         let home2 = dir2.path().join("home");
@@ -632,7 +633,7 @@ mod tests {
         let (_d2, paths) = data_dir(&off);
         let probe2 = FakeProbe::new(home2.to_str().unwrap());
         assert_eq!(after_play(&paths, &info(), Duration::from_secs(120), &probe2), None);
-        assert!(!paths.root.join("saves").is_dir(), "off mode never backs up");
+        assert!(!home2.join("backups").is_dir(), "off mode never backs up");
     }
 
     #[test]

@@ -49,8 +49,8 @@ fn describe(result: &SavesBackupResult, title: &str) -> BackupOutcome {
         }
     }
     match result.backup_path.as_deref().filter(|p| !p.is_empty()) {
-        Some(path) => BackupOutcome::Done { message: tr!("Saved a backup for {name} in {path}.", title, path) },
-        None => BackupOutcome::Done { message: tr!("Saved a backup for {name}.", title) },
+        Some(path) => BackupOutcome::Done { message: tr!("Saved a backup for {name} in {path}.", name = title, path = path) },
+        None => BackupOutcome::Done { message: tr!("Saved a backup for {name}.", name = title) },
     }
 }
 
@@ -744,5 +744,141 @@ impl Render for SaveBackupsView {
             return self.render_console(window, cx);
         }
         self.render_desktop(window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // `gpui_kit::*` above brings GPUI's own `test` macro.
+    use core::prelude::v1::test;
+    use heronite_emulation::saves::restore::RestoreTarget;
+    use heronite_emulation::saves::{BackupEntry, BackupFormat, SavesBackupResult};
+    use std::fs;
+
+    fn outcome_text(result: &SavesBackupResult, title: &str) -> (&'static str, String) {
+        match describe(result, title) {
+            BackupOutcome::Message(m) => ("message", m),
+            BackupOutcome::Error(e) => ("error", e),
+            BackupOutcome::Done { message } => ("done", message),
+        }
+    }
+
+    #[test]
+    fn describe_reports_skips_failures_and_successes() {
+        let running =
+            SavesBackupResult { skipped_reason: Some("already-running".into()), error: Some("boom".into()), ..Default::default() };
+        assert_eq!(
+            outcome_text(&running, "Game"),
+            ("message", heronite_i18n::tr!("A save backup is already running. Wait a moment and try again.").to_string()),
+            "an in-flight backup is reported before any error"
+        );
+
+        let failed = SavesBackupResult { error: Some("disk full".into()), ..Default::default() };
+        assert_eq!(outcome_text(&failed, "Game"), ("error", "disk full".to_string()));
+
+        for (reason, expected) in [
+            ("no-saves", heronite_i18n::tr!("No save files were found for this game.")),
+            ("disabled", heronite_i18n::tr!("Backups are turned off in Settings → Saves.")),
+            ("off-for-game", heronite_i18n::tr!("Automatic backup is off for this game.")),
+            ("something-else", heronite_i18n::tr!("No backup was made.")),
+        ] {
+            let result = SavesBackupResult { skipped_reason: Some(reason.into()), ..Default::default() };
+            assert_eq!(outcome_text(&result, "Game"), ("message", expected.to_string()), "reason {reason}");
+        }
+
+        let with_path = SavesBackupResult { ran: true, backup_path: Some("/b/1".into()), ..Default::default() };
+        let expected = heronite_i18n::tr!("Saved a backup for {name} in {path}.", name = "Game", path = "/b/1");
+        assert_eq!(outcome_text(&with_path, "Game"), ("done", expected));
+
+        let no_path = SavesBackupResult { ran: true, ..Default::default() };
+        let expected = heronite_i18n::tr!("Saved a backup for {name}.", name = "Game");
+        assert_eq!(outcome_text(&no_path, "Game"), ("done", expected));
+
+        let silent = SavesBackupResult::default();
+        let expected = heronite_i18n::tr!("Saved a backup for {name}.", name = "Game");
+        assert_eq!(outcome_text(&silent, "Game"), ("done", expected), "no skip reason and no path still says done");
+    }
+
+    #[test]
+    fn auto_backup_labels_match_each_choice() {
+        assert_eq!(auto_backup_label(None), heronite_i18n::tr!("As in Settings"));
+        assert_eq!(auto_backup_label(Some(true)), heronite_i18n::tr!("On"));
+        assert_eq!(auto_backup_label(Some(false)), heronite_i18n::tr!("Off"));
+    }
+
+    #[test]
+    fn backup_keys_select_one_entry_across_reloads() {
+        let entry = |id: &str, path: &str, when: &str| BackupEntry {
+            format: BackupFormat::Own,
+            id: id.into(),
+            path: PathBuf::from(path),
+            when: when.into(),
+            mode: "manual".into(),
+            files: 1,
+            bytes: 10,
+            comment: String::new(),
+            locked: false,
+            app: "g".into(),
+            title: "Game".into(),
+        };
+        let b1 = entry("b1", "/saves/1", "2026-01-01");
+        let b2 = entry("b2", "/saves/2", "2026-02-01");
+        let unit = BackupKey::of(&b1);
+        assert!(unit.is(&b1));
+        assert_ne!(unit, BackupKey::of(&b2));
+
+        let mut other_id = b1.clone();
+        other_id.id = "b9".into();
+        assert!(!unit.is(&other_id));
+        let mut other_path = b1.clone();
+        other_path.path = PathBuf::from("/saves/9");
+        assert!(!unit.is(&other_path));
+        let mut other_when = b1.clone();
+        other_when.when = "2026-03-01".into();
+        assert!(!unit.is(&other_when));
+
+        let key2 = BackupKey::of(&b2);
+        let mut loaded = Loaded { target: RestoreTarget::default(), backups: vec![b1, b2], undo: None };
+        assert_eq!(loaded.find(&key2).map(|b| b.id.as_str()), Some("b2"));
+        assert!(loaded.find(&unit).is_some());
+        assert!(loaded.find(&BackupKey::of(&entry("b3", "/saves/3", "2026-03-01"))).is_none());
+        loaded.find_mut(&key2).unwrap().comment = "renamed".into();
+        assert_eq!(loaded.backups[1].comment, "renamed");
+    }
+
+    #[test]
+    fn orphan_views_follow_the_saves_mode_and_ignore_per_game_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        fs::create_dir_all(paths.collection_settings().parent().unwrap()).unwrap();
+        fs::write(&paths.collection_settings(), r#"{"saves":{"mode":"manual","autoBackupOn":["sideload:x"]}}"#).unwrap();
+        let orphan = crate::services::saves::OrphanSave {
+            key: "save:abc".into(),
+            title: "Old Game".into(),
+            app: "app1".into(),
+            when: "2026-01-01T00:00:00Z".into(),
+            count: 2,
+        };
+        let mut view = SaveBackupsView::new_orphan(paths.clone(), &orphan);
+        assert!(view.orphan);
+        assert_eq!(view.auto_backup, None, "orphans have no per-game auto-backup choice");
+        assert!(!view.auto_backup_global);
+        assert_eq!(view.game.app_name, "app1");
+        assert_eq!(view.game.title, "Old Game");
+        assert_eq!(view.game.runner, "");
+        assert_eq!(view.game.steam_app_id, None);
+        assert!(!view.installed);
+        assert!(view.learned.is_empty());
+        assert_eq!(view.auto_backup_summary(), heronite_i18n::tr!("Off, as in Settings → Saves."));
+        view.auto_backup = Some(true);
+        assert_eq!(view.auto_backup_summary(), heronite_i18n::tr!("On for this game, whatever Settings → Saves says."));
+        view.auto_backup = Some(false);
+        assert_eq!(view.auto_backup_summary(), heronite_i18n::tr!("Off for this game, whatever Settings → Saves says."));
+
+        fs::write(&paths.collection_settings(), r#"{"saves":{"mode":"auto"}}"#).unwrap();
+        let auto_view = SaveBackupsView::new_orphan(paths.clone(), &orphan);
+        assert!(auto_view.auto_backup_global);
+        assert_eq!(auto_view.auto_backup_summary(), heronite_i18n::tr!("On, as in Settings → Saves."));
     }
 }

@@ -805,4 +805,74 @@ mod tests {
         assert!(rels.iter().any(|r| r.ends_with("SB/Saved/SaveGames/a.sav")), "{rels:?}");
         assert!(!rels.iter().any(|r| r.contains("/Config/")), "{rels:?}");
     }
+
+    #[test]
+    fn stale_parent_and_child_learned_entries_both_scan_until_the_next_learning_trims() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("install");
+        fs::create_dir_all(install.join("GameData/slotdata")).unwrap();
+        fs::write(install.join("GameData/slotdata/slot1.sav"), b"save").unwrap();
+        fs::create_dir_all(install.join("GameData/other")).unwrap();
+        fs::write(install.join("GameData/other/other.bin"), b"data").unwrap();
+        let data = dir.path().join("data");
+        let paths = heronite_data::DataPaths::at(data);
+        fs::create_dir_all(paths.collection_settings().parent().unwrap()).unwrap();
+        fs::write(
+            paths.collection_settings(),
+            serde_json::json!({
+                "saves": {
+                    "learned": {
+                        "sideload:deadcell": [
+                            { "root": "install", "path": "GameData", "sessions": 2 },
+                            { "root": "install", "path": "GameData/slotdata", "sessions": 2 }
+                        ]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let roots = GameRoots {
+            prefix: None,
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: false,
+            windows_game: false,
+        };
+        let probe = heronite_launch::SystemProbe;
+        let env = SavesEnv::new(&paths, &probe);
+        let game = SavesGame { app_name: "deadcell".into(), title: "Dead Cells".into(), runner: "sideload".into(), steam_app_id: None };
+
+        // Saved settings written before the fix still hold both entries, and
+        // scanning alone does not trim the parent.
+        let cfg = heronite_data::settings::load(&paths).unwrap().saves;
+        assert_eq!(cfg.learned_for("sideload", "deadcell").len(), 2);
+        let files = scan_game(&env, &game, &roots, &cfg);
+        let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        assert!(rels.contains(&"GameData/slotdata/slot1.sav"), "{rels:?}");
+        assert!(rels.contains(&"GameData/other/other.bin"), "stale parent still scans its files: {rels:?}");
+
+        // Learning the child again trims the stale parent.
+        crate::settings_ext::record_learned_saves(
+            &paths,
+            "sideload",
+            "deadcell",
+            &[crate::settings_ext::LearnedObservation {
+                root: "install".into(),
+                path: "GameData/slotdata".into(),
+                verified: false,
+                at: Some("2026-12-21T05:45:15.880Z".into()),
+            }],
+        )
+        .unwrap();
+        let cfg = heronite_data::settings::load(&paths).unwrap().saves;
+        let learned: Vec<&str> = cfg.learned_for("sideload", "deadcell").iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(learned, vec!["GameData/slotdata"]);
+        let files = scan_game(&env, &game, &roots, &cfg);
+        let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        assert!(rels.contains(&"GameData/slotdata/slot1.sav"), "{rels:?}");
+        assert!(!rels.contains(&"GameData/other/other.bin"), "trimmed parent must not be scanned: {rels:?}");
+    }
 }

@@ -83,3 +83,71 @@ pub fn scalar(text: &str) -> String {
     }
     t.to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yaml_get_finds_nested_values_and_skips_comments_and_blank_lines() {
+        let text = "\
+# leading comment
+backup:
+  # indented comment
+  path: /mnt/backups
+
+  other: x
+runtime:
+  threads: 12
+";
+        assert_eq!(yaml_get(text, &["backup", "path"]).as_deref(), Some("/mnt/backups"));
+        assert_eq!(yaml_get(text, &["runtime", "threads"]).as_deref(), Some("12"));
+        assert_eq!(yaml_get("backup: value\n", &["backup"]).as_deref(), Some("value"));
+        assert_eq!(yaml_get(text, &["backup"]), None, "a key with no inline value is not itself a scalar");
+        assert_eq!(yaml_get(text, &["missing", "path"]), None);
+        assert_eq!(yaml_get(text, &["backup", "missing"]), None);
+        assert_eq!(yaml_get("backup:\npath: x\n", &["backup", "path"]), None, "the nested key needs its indentation");
+
+        // Quoted values lose their outer quotes and backslash escapes.
+        let quoted = "backup:\n  path: \"C:\\\\saves \\\"x\\\"\"\n  single: 'a b'\n";
+        assert_eq!(yaml_get(quoted, &["backup", "path"]).as_deref(), Some("C:\\saves \"x\""));
+        assert_eq!(yaml_get(quoted, &["backup", "single"]).as_deref(), Some("a b"));
+
+        // Block scalars and empty values are not one-line scalars.
+        assert_eq!(yaml_get("backup:\n  path: |\n    a\n", &["backup", "path"]), None);
+        assert_eq!(yaml_get("backup:\n  path: >\n    a\n", &["backup", "path"]), None);
+        assert_eq!(yaml_get("backup:\n  path:\n", &["backup", "path"]), None);
+        assert_eq!(yaml_get("", &["backup", "path"]), None);
+        assert_eq!(yaml_get("backup: value\n", &["backup", "path"]), None);
+    }
+
+    #[test]
+    fn unescape_double_quoted_handles_only_backslash_quote_slash_escapes() {
+        assert_eq!(unescape_double_quoted(r#"a\"b\\c\/d"#), "a\"b\\c/d");
+        assert_eq!(unescape_double_quoted(r"line\nnext"), r"line\nnext");
+        assert_eq!(unescape_double_quoted(r"trailing\\"), r"trailing\");
+        assert_eq!(unescape_double_quoted("plain"), "plain");
+    }
+
+    #[test]
+    fn expand_home_only_touches_a_leading_tilde() {
+        assert_eq!(expand_home("~/saves", "/home/u"), "/home/u/saves");
+        assert_eq!(expand_home("  ~/saves  ", "/home/u/"), "/home/u/saves");
+        assert_eq!(expand_home("~", "/home/u"), "/home/u");
+        assert_eq!(expand_home("~other/saves", "/home/u"), "~other/saves");
+        assert_eq!(expand_home("/abs/path", "/home/u"), "/abs/path");
+        assert_eq!(expand_home("  rel/path ", "/home/u"), "rel/path");
+        assert_eq!(expand_home("", "/home/u"), "");
+    }
+
+    #[test]
+    fn scalar_unquotes_single_and_double_quotes_but_not_unclosed_ones() {
+        assert_eq!(scalar("  plain  "), "plain");
+        assert_eq!(scalar("'it''s'"), "it's");
+        assert_eq!(scalar("\"a\\\"b\""), "a\"b");
+        assert_eq!(scalar("'unclosed"), "'unclosed");
+        assert_eq!(scalar("\"a\" extra"), "\"a\" extra");
+        assert_eq!(scalar("'"), "'");
+        assert_eq!(scalar("''"), "");
+    }
+}
