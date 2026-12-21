@@ -338,25 +338,28 @@ mod tests {
         assert_eq!(PathBuf::from(join_path("a\\", "\\b")), Path::new("a").join("b"));
         assert_eq!(PathBuf::from(join_path("a", "b/c")), Path::new("a").join("b/c"));
 
-        assert_eq!(abs_or_none(Some("~/x"), "/home/u"), Some("/home/u/x".into()));
-        assert_eq!(abs_or_none(Some("  /abs/x "), "/home/u"), Some("/abs/x".into()));
-        assert_eq!(abs_or_none(Some("relative/x"), "/home/u"), None);
-        assert_eq!(abs_or_none(Some(""), "/home/u"), None);
-        assert_eq!(abs_or_none(None, "/home/u"), None);
+        let (home, abs) = if cfg!(windows) { (r"C:\home\u", r"C:\abs\x") } else { ("/home/u", "/abs/x") };
+        assert_eq!(abs_or_none(Some("~/x"), home), Some(format!("{home}/x")));
+        assert_eq!(abs_or_none(Some(&format!("  {abs} ")), home), Some(abs.into()));
+        assert_eq!(abs_or_none(Some("relative/x"), home), None);
+        assert_eq!(abs_or_none(Some(""), home), None);
+        assert_eq!(abs_or_none(None, home), None);
     }
 
     #[test]
     fn wine_prefix_for_accepts_the_prefix_or_a_pfx_child() {
-        let probe = FakeProbe::new("/h").with_path("/pfx/drive_c").with_path("/nested/pfx/drive_c");
-        assert_eq!(wine_prefix_for("/pfx", &probe), Some("/pfx".into()));
-        assert_eq!(wine_prefix_for(" /pfx ", &probe), Some("/pfx".into()));
-        assert_eq!(wine_prefix_for("/nested", &probe), Some("/nested/pfx".into()));
+        let (pfx, nested, both_root) = if cfg!(windows) { (r"C:\pfx", r"C:\nested", r"C:\both") } else { ("/pfx", "/nested", "/both") };
+        let probe = FakeProbe::new("/h").with_path(&join_path(pfx, "drive_c")).with_path(&join_path(&join_path(nested, "pfx"), "drive_c"));
+        assert_eq!(wine_prefix_for(pfx, &probe), Some(pfx.into()));
+        assert_eq!(wine_prefix_for(&format!(" {pfx} "), &probe), Some(pfx.into()));
+        assert_eq!(wine_prefix_for(nested, &probe), Some(join_path(nested, "pfx")));
         assert_eq!(wine_prefix_for("/missing", &probe), None);
         assert_eq!(wine_prefix_for("", &probe), None);
         assert_eq!(wine_prefix_for("   ", &probe), None);
 
-        let both = FakeProbe::new("/h").with_path("/both/drive_c").with_path("/both/pfx/drive_c");
-        assert_eq!(wine_prefix_for("/both", &both), Some("/both".into()), "the prefix itself wins over its pfx child");
+        let both =
+            FakeProbe::new("/h").with_path(&join_path(both_root, "drive_c")).with_path(&join_path(&join_path(both_root, "pfx"), "drive_c"));
+        assert_eq!(wine_prefix_for(both_root, &both), Some(both_root.into()), "the prefix itself wins over its pfx child");
     }
 
     #[test]
@@ -558,7 +561,7 @@ mod tests {
 
         set_prefix("~/wine/custom");
         let custom = format!("{home_str}/wine/custom");
-        let probe = fake_probe(&home).with_path(&format!("{custom}/drive_c"));
+        let probe = fake_probe(&home).with_path(&join_path(&custom, "drive_c"));
         let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
         assert_eq!(roots.prefix.as_deref(), Some(custom.as_str()));
         assert!(roots.dedicated_prefix);
@@ -566,21 +569,22 @@ mod tests {
 
         set_prefix("~/wine/nested");
         let nested = format!("{home_str}/wine/nested");
-        let probe = fake_probe(&home).with_path(&format!("{nested}/pfx/drive_c"));
+        let nested_pfx = join_path(&nested, "pfx");
+        let probe = fake_probe(&home).with_path(&join_path(&nested_pfx, "drive_c"));
         let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
-        assert_eq!(roots.prefix.as_deref(), Some(format!("{nested}/pfx").as_str()));
+        assert_eq!(roots.prefix.as_deref(), Some(nested_pfx.as_str()));
         assert!(roots.dedicated_prefix);
 
         let shared = heronite_data::game_config::shared_wine_prefix(&home_str);
         set_prefix(&shared);
-        let probe = fake_probe(&home).with_path(&format!("{shared}/drive_c"));
+        let probe = fake_probe(&home).with_path(&join_path(&shared, "drive_c"));
         let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
         assert_eq!(roots.prefix.as_deref(), Some(shared.as_str()));
         assert!(!roots.dedicated_prefix, "the shared prefix is not dedicated to one game");
 
         fs::remove_file(paths.game_config("g")).unwrap();
         let default = format!("{}/Games/Heronite/Prefixes/default", home_str);
-        let probe = fake_probe(&home).with_path(&format!("{default}/drive_c"));
+        let probe = fake_probe(&home).with_path(&join_path(&default, "drive_c"));
         let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
         assert_eq!(roots.prefix.as_deref(), Some(default.as_str()));
         assert!(!roots.dedicated_prefix, "the default shared prefix is not dedicated");
@@ -606,9 +610,10 @@ mod tests {
         game.steam_app_id = Some("1234".into());
         let roots = game_roots(&SavesEnv::new(&paths, &probe), &game);
         assert_eq!(roots.steam_app_id.as_deref(), Some("1234"));
-        assert_eq!(roots.install.as_deref(), Some(steam.join("steamapps/common/MyGame").to_string_lossy().as_ref()));
+        let install_dir = steam.join("steamapps").join("common").join("MyGame");
+        assert_eq!(roots.install.as_deref(), Some(install_dir.to_string_lossy().as_ref()));
         assert_eq!(roots.userdata.as_deref(), Some(steam.join("userdata").to_string_lossy().as_ref()));
-        let pfx = steam.join("steamapps/compatdata/1234/pfx");
+        let pfx = steam.join("steamapps").join("compatdata").join("1234").join("pfx");
         assert_eq!(roots.prefix.as_deref(), Some(pfx.to_string_lossy().as_ref()));
         assert!(roots.dedicated_prefix, "Steam's compatdata prefix belongs to this game");
         assert!(roots.windows_game);

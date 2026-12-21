@@ -554,15 +554,17 @@ mod tests {
         fs::write(home.join("same.sav"), b"same").unwrap();
         fs::write(home.join("diff.sav"), b"old").unwrap();
 
-        let mut mf = Manifest::default();
-        mf.format = manifest::FORMAT;
-        mf.files = vec![
-            mfile("home", "same.sav", b"same"),
-            mfile("home", "diff.sav", b"new!"),
-            mfile("home", "new.sav", b"created"),
-            mfile("home", "../escape.sav", b"bad"),
-            mfile("bogus", "x.sav", b"bad"),
-        ];
+        let mf = Manifest {
+            format: manifest::FORMAT,
+            files: vec![
+                mfile("home", "same.sav", b"same"),
+                mfile("home", "diff.sav", b"new!"),
+                mfile("home", "new.sav", b"created"),
+                mfile("home", "../escape.sav", b"bad"),
+                mfile("bogus", "x.sav", b"bad"),
+            ],
+            ..Default::default()
+        };
         let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
         let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
         let status = |rel: &str| plan.files.iter().find(|f| f.target == home.join(rel)).map(|f| f.status);
@@ -602,17 +604,21 @@ mod tests {
         let install = dir.path().join("install");
         let userdata = dir.path().join("userdata");
         let home = dir.path().join("home");
-        let mut mf = Manifest::default();
-        mf.format = manifest::FORMAT;
-        mf.files = vec![
-            mfile("prefix", "drive_c/users/olduser/Documents/Game/slot.sav", b"a"),
-            mfile("prefix", "drive_c/users/Public/shared.sav", b"b"),
-            mfile("prefix", "drive_c/Game/config.sav", b"c"),
-            mfile("install", "Saves/slot.sav", b"d"),
-            mfile("userdata", "123/456/remote/s.sav", b"e"),
-            mfile("home", ".local/share/Game/s.sav", b"f"),
-            mfile("absolute", "/opt/game/slot.sav", b"g"),
-        ];
+        let absolute = dir.path().join("elsewhere/slot.sav");
+        let absolute_str = absolute.to_string_lossy().into_owned();
+        let mf = Manifest {
+            format: manifest::FORMAT,
+            files: vec![
+                mfile("prefix", "drive_c/users/olduser/Documents/Game/slot.sav", b"a"),
+                mfile("prefix", "drive_c/users/Public/shared.sav", b"b"),
+                mfile("prefix", "drive_c/Game/config.sav", b"c"),
+                mfile("install", "Saves/slot.sav", b"d"),
+                mfile("userdata", "123/456/remote/s.sav", b"e"),
+                mfile("home", ".local/share/Game/s.sav", b"f"),
+                mfile("absolute", &absolute_str, b"g"),
+            ],
+            ..Default::default()
+        };
         let target = RestoreTarget {
             prefix: Some(prefix.clone()),
             user: Some("steamuser".into()),
@@ -634,7 +640,7 @@ mod tests {
                 install.join("Saves/slot.sav"),
                 userdata.join("123/456/remote/s.sav"),
                 home.join(".local/share/Game/s.sav"),
-                PathBuf::from("/opt/game/slot.sav"),
+                absolute,
             ]
         );
         assert!(RestoreTarget { needs_prefix: true, ..Default::default() }.missing_prefix());
@@ -646,9 +652,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let backup = dir.path().join("backup");
         fs::create_dir_all(&backup).unwrap();
-        let mut mf = Manifest::default();
-        mf.format = manifest::FORMAT;
-        mf.files = vec![mfile("prefix", "drive_c/a.sav", b"a"), mfile("absolute", "relative.sav", b"b")];
+        let mf = Manifest {
+            format: manifest::FORMAT,
+            files: vec![mfile("prefix", "drive_c/a.sav", b"a"), mfile("absolute", "relative.sav", b"b")],
+            ..Default::default()
+        };
         let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &RestoreTarget::default());
         assert!(plan.files.is_empty());
         assert_eq!(plan.unresolved.len(), 2, "{:?}", plan.unresolved);
@@ -682,9 +690,11 @@ mod tests {
         fs::write(backup.join("home/existing.sav"), b"new-bytes").unwrap();
         fs::write(backup.join("home/new.sav"), b"created").unwrap();
 
-        let mut mf = Manifest::default();
-        mf.format = manifest::FORMAT;
-        mf.files = vec![mfile("home", "existing.sav", b"new-bytes"), mfile("home", "new.sav", b"created")];
+        let mf = Manifest {
+            format: manifest::FORMAT,
+            files: vec![mfile("home", "existing.sav", b"new-bytes"), mfile("home", "new.sav", b"created")],
+            ..Default::default()
+        };
         let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
         let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
         let outcome = apply_restore(&plan, &undo_root, "deadcell").unwrap();
@@ -717,9 +727,7 @@ mod tests {
         fs::create_dir_all(&home).unwrap();
         fs::write(home.join("same.sav"), b"same").unwrap();
         fs::write(backup.join("home/same.sav"), b"same").unwrap();
-        let mut mf = Manifest::default();
-        mf.format = manifest::FORMAT;
-        mf.files = vec![mfile("home", "same.sav", b"same")];
+        let mf = Manifest { format: manifest::FORMAT, files: vec![mfile("home", "same.sav", b"same")], ..Default::default() };
         let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
         let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
         assert_eq!(plan.files[0].status, RestoreStatus::Unchanged);
@@ -764,9 +772,11 @@ mod tests {
         fs::write(home.join("broken.sav"), b"keep-me").unwrap();
         // `broken.sav` is not stored in the backup folder, so writing it fails.
 
-        let mut mf = Manifest::default();
-        mf.format = manifest::FORMAT;
-        mf.files = vec![mfile("home", "good.sav", b"new-good"), mfile("home", "broken.sav", b"new-broken")];
+        let mf = Manifest {
+            format: manifest::FORMAT,
+            files: vec![mfile("home", "good.sav", b"new-good"), mfile("home", "broken.sav", b"new-broken")],
+            ..Default::default()
+        };
         let target = RestoreTarget { home: Some(home.clone()), ..Default::default() };
         let plan = plan_from_manifest(&mf, &backup, &entry(BackupFormat::Own, "b1", &backup), &target);
         let outcome = apply_restore(&plan, &undo_root, "deadcell").unwrap();

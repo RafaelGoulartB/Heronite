@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn game_lookups_and_serde_defaults() {
-        let mut s = SavesSettings::default();
+        let s = SavesSettings::default();
         assert_eq!(s.mode(), SavesMode::Auto);
         assert!(s.realtime_learning);
         assert!(s.game_paths_for("sideload", "g").is_none());
@@ -531,10 +531,7 @@ mod tests {
         assert!(parsed.realtime_learning);
         assert_eq!(parsed.mode, "auto");
 
-        let mut custom = SavesSettings::default();
-        custom.realtime_learning = false;
-        custom.mode = "manual".into();
-        custom.interval_minutes = Some(10);
+        let custom = SavesSettings { realtime_learning: false, mode: "manual".into(), interval_minutes: Some(10), ..Default::default() };
         let value = serde_json::to_value(&custom).unwrap();
         assert_eq!(value["realtimeLearning"], serde_json::json!(false));
         assert_eq!(value["mode"], "manual");

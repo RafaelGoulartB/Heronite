@@ -852,7 +852,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path().join("data"));
         fs::create_dir_all(paths.collection_settings().parent().unwrap()).unwrap();
-        fs::write(&paths.collection_settings(), r#"{"saves":{"mode":"manual","autoBackupOn":["sideload:x"]}}"#).unwrap();
+        fs::write(paths.collection_settings(), r#"{"saves":{"mode":"manual","autoBackupOn":["sideload:x"]}}"#).unwrap();
         let orphan = crate::services::saves::OrphanSave {
             key: "save:abc".into(),
             title: "Old Game".into(),
@@ -876,7 +876,7 @@ mod tests {
         view.auto_backup = Some(false);
         assert_eq!(view.auto_backup_summary(), heronite_i18n::tr!("Off for this game, whatever Settings → Saves says."));
 
-        fs::write(&paths.collection_settings(), r#"{"saves":{"mode":"auto"}}"#).unwrap();
+        fs::write(paths.collection_settings(), r#"{"saves":{"mode":"auto"}}"#).unwrap();
         let auto_view = SaveBackupsView::new_orphan(paths.clone(), &orphan);
         assert!(auto_view.auto_backup_global);
         assert_eq!(auto_view.auto_backup_summary(), heronite_i18n::tr!("On, as in Settings → Saves."));

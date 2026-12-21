@@ -225,26 +225,34 @@ mod tests {
         )
         .unwrap();
         // A raw title folder different from the sanitized name is searched too.
-        let raw_dir = backups.join(game.title.trim());
-        fs::create_dir_all(&raw_dir).unwrap();
-        fs::write(
-            raw_dir.join("mapping.yaml"),
-            "name: Game\nbackups:\n  - name: backup-b.zip\n    when: 2026-02-15T00:00:00Z\n    files:\n      '/home/u/b.sav': {size: 1}\n",
-        )
-        .unwrap();
+        // The sample title contains `:`, which Windows cannot use in a folder
+        // name, so that raw folder can only exist on Unix.
+        #[cfg(not(windows))]
+        let raw_dir = {
+            let raw_dir = backups.join(game.title.trim());
+            fs::create_dir_all(&raw_dir).unwrap();
+            fs::write(
+                raw_dir.join("mapping.yaml"),
+                "name: Game\nbackups:\n  - name: backup-b.zip\n    when: 2026-02-15T00:00:00Z\n    files:\n      '/home/u/b.sav': {size: 1}\n",
+            )
+            .unwrap();
+            raw_dir
+        };
 
         let list = list_backups(&env, &game);
         let summary: Vec<(BackupFormat, &str, &str)> = list.iter().map(|e| (e.format, e.id.as_str(), e.when.as_str())).collect();
-        assert_eq!(
-            summary,
-            vec![
-                (BackupFormat::LegacyLudusavi, ".", "2026-04-01T00:00:00Z"),
-                (BackupFormat::Own, "20260301T000000Z", "2026-03-01T00:00:00.000Z"),
-                (BackupFormat::LegacyLudusavi, "backup-b.zip", "2026-02-15T00:00:00Z"),
-                (BackupFormat::LegacyLudusavi, "backup-a.zip", "2026-02-01T00:00:00Z"),
-                (BackupFormat::LegacyScript, "20260101T000000Z", "2026-01-01T00:00:00.000Z"),
-            ]
-        );
+        #[allow(unused_mut)]
+        let mut expected = vec![
+            (BackupFormat::LegacyLudusavi, ".", "2026-04-01T00:00:00Z"),
+            (BackupFormat::Own, "20260301T000000Z", "2026-03-01T00:00:00.000Z"),
+        ];
+        #[cfg(not(windows))]
+        expected.push((BackupFormat::LegacyLudusavi, "backup-b.zip", "2026-02-15T00:00:00Z"));
+        expected.extend([
+            (BackupFormat::LegacyLudusavi, "backup-a.zip", "2026-02-01T00:00:00Z"),
+            (BackupFormat::LegacyScript, "20260101T000000Z", "2026-01-01T00:00:00.000Z"),
+        ]);
+        assert_eq!(summary, expected);
 
         let own_entry = list.iter().find(|e| e.format == BackupFormat::Own).unwrap();
         assert_eq!(own_entry.mode, "manual");
@@ -279,8 +287,11 @@ mod tests {
         assert_eq!(zip_entry.path, clean_dir.join("backup-a.zip"));
         assert_eq!(zip_entry.files, 1);
         assert_eq!(zip_entry.bytes, 7);
-        let raw_zip = list.iter().find(|e| e.id == "backup-b.zip").unwrap();
-        assert_eq!(raw_zip.path, raw_dir.join("backup-b.zip"));
+        #[cfg(not(windows))]
+        {
+            let raw_zip = list.iter().find(|e| e.id == "backup-b.zip").unwrap();
+            assert_eq!(raw_zip.path, raw_dir.join("backup-b.zip"));
+        }
     }
 
     #[test]

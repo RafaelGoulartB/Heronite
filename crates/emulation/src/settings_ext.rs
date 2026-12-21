@@ -136,7 +136,7 @@ fn valid_learned_root(root: &str) -> Option<String> {
 }
 
 fn path_parts(path: &str) -> Vec<&str> {
-    path.split(|c| c == '/' || c == '\\').filter(|part| !part.is_empty()).collect()
+    path.split(['/', '\\']).filter(|part| !part.is_empty()).collect()
 }
 
 /// Whether `parent` names a folder that strictly contains `path`.
