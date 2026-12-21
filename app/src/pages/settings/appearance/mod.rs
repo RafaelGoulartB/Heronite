@@ -213,6 +213,11 @@ fn follow_file(ctx: &PageCtx, window: &mut Window, cx: &mut Context<SettingsPage
 }
 
 impl State {
+    /// The focused game's art and how pictures load (Settings → MangoHud draws its preview on it).
+    pub(super) fn art(&self) -> (Vec<ImageRef>, Opts) {
+        (self.preview_chain.clone(), self.opts.clone())
+    }
+
     /// A different game is focused: the preview is rebuilt on the next render.
     pub fn set_chain(&mut self, chain: Vec<ImageRef>) {
         self.preview_chain = chain;

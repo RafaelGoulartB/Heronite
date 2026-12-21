@@ -251,6 +251,7 @@ fn section_help(s: Section) -> &'static str {
         Section::Controls => tr!("What every controller button does, and changing them"),
         Section::Overlay => crate::overlay::labels::palette_help(),
         Section::Replay => tr!("Last seconds of a game, saved with Guide + X"),
+        Section::MangoHud => tr!("What the HUD shows over games and how it looks"),
         Section::Metadata => tr!("Sources of details and pictures, their order and keys"),
         Section::Extensions => tr!("Installed extensions, permissions and settings"),
         Section::Achievements => tr!("RetroAchievements account, Steam key, notifications"),

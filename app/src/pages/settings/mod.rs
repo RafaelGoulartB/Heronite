@@ -14,6 +14,7 @@ mod integrations;
 mod launchers;
 mod library;
 pub mod logs;
+mod mangohud;
 mod metadata;
 mod mods;
 mod nav_keys;
@@ -143,6 +144,7 @@ pub struct SettingsPage {
     integrations: integrations::State,
     overlay: overlay::State,
     replay: replay::State,
+    mangohud: mangohud::State,
     quick_launch: quick_launch::State,
     extensions: extensions::State,
     mods: mods::State,
@@ -236,6 +238,7 @@ impl SettingsPage {
             integrations: integrations::State::new(window, cx),
             overlay: overlay::State::new(&ctx, cx),
             replay: replay::State::new(&ctx, cx),
+            mangohud: mangohud::State::new(window, cx),
             quick_launch: quick_launch::State::new(cx),
             extensions: Default::default(),
             mods: mods::State::new(window, cx),
@@ -436,6 +439,7 @@ impl SettingsPage {
             Section::Overlay => overlay::shown(cx),
             Section::Launchers => launchers::shown(self, cx),
             Section::Replay => replay::shown(self, cx),
+            Section::MangoHud => mangohud::shown(self, window, cx),
             Section::Saves => saves::State::shown(self, window, cx),
             Section::Storage => storage::State::shown(self, cx),
             Section::Mods => mods::shown(cx),
@@ -754,6 +758,9 @@ impl SettingsPage {
         if section == Section::Replay {
             replay::reveal(self, setting.label);
         }
+        if section == Section::MangoHud {
+            mangohud::reveal(self, setting.label);
+        }
         if section == Section::Metadata {
             metadata::reveal(self, setting.label);
         }
@@ -843,6 +850,7 @@ impl SettingsPage {
             Section::Launchers => launchers::render(self, cx),
             Section::Integrations => integrations::render(self, window, cx),
             Section::Replay => replay::render(self, window, cx),
+            Section::MangoHud => mangohud::render(self, window, cx),
             Section::QuickLauncher => quick_launch::render(self, window, cx),
             Section::Extensions => extensions::render(self, window, cx),
             Section::Appearance => Self::collection_section(appearance::render(self, window, cx), self.error.clone()),

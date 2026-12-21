@@ -1247,6 +1247,14 @@
       "Gry z aplikacji {launcher}, które znikną z Twojej kolekcji wraz ze statusami i notatkami: {n}. Po ponownym imporcie zostaną przywrócone czas gry i dzienniki. W aplikacji {launcher} nic się nie zmieni."
     ]
   },
+  "{n} game has a file of its own in this folder, which it reads instead.": {
+    "{n} games have a file of their own in this folder, which they read instead.": [
+      "{n} gra ma w tym folderze własny plik i czyta go zamiast tego pliku.",
+      "{n} gry mają w tym folderze własne pliki i czytają je zamiast tego pliku.",
+      "{n} gier ma w tym folderze własne pliki i czyta je zamiast tego pliku.",
+      "{n} gry ma w tym folderze własne pliki i czyta je zamiast tego pliku."
+    ]
+  },
   "{n} game has it on or off on its own (Game settings → Performance).": {
     "{n} games have it on or off on its own (Game settings → Performance).": [
       "Powtórki włączono lub wyłączono osobno dla {n} gry (Ustawienia gry → Wydajność).",

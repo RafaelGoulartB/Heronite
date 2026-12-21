@@ -288,6 +288,47 @@ const INDEX: &[(Section, &[&str])] = &[
             "Status",
         ],
     ),
+    (
+        Section::MangoHud,
+        &[
+            "Install MangoHud",
+            "Try it",
+            "Presets",
+            "What it shows",
+            "Frames per second",
+            "Frame time graph",
+            "Average and 1% low",
+            "Graphics card",
+            "Processor",
+            "Video memory",
+            "Memory and disk",
+            "Game and system",
+            "Position",
+            "Move it right",
+            "Move it down",
+            "Direction",
+            "Columns",
+            "Stretch across the screen",
+            "Compact",
+            "Text size",
+            "Background opacity",
+            "Rounded corners",
+            "Text outline",
+            "Temperatures in Fahrenheit",
+            "Colours",
+            "VSync in Vulkan games",
+            "VSync in OpenGL games",
+            "Texture filtering",
+            "Anisotropic filtering",
+            "Show or hide the HUD",
+            "Move the HUD",
+            "Start or stop a log",
+            "Read the settings again",
+            "Log folder",
+            "Log length",
+            "Back to MangoHud's own settings",
+        ],
+    ),
     (Section::Storage, &["Free up space"]),
     (
         Section::Saves,
@@ -560,7 +601,8 @@ pub fn search(query: &str) -> Vec<Hit> {
         let settings = found.into_iter().take(SHOWN).map(|(_, _, s)| s).collect();
         hits.push((score, ix, Hit { section, settings, section_first: own.is_some() && own >= best_setting }));
     }
-    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    // A tie goes to the section the words name (the MangoHud section before Game defaults' MangoHud).
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.2.section_first.cmp(&a.2.section_first)).then(a.1.cmp(&b.1)));
     hits.into_iter().map(|(_, _, h)| h).collect()
 }
 
@@ -588,6 +630,7 @@ mod tests {
         assert_eq!(sections("Aparência").first(), Some(&Section::Appearance));
         assert!(sections("proton").contains(&Section::GameDefaults));
         assert_eq!(sections("while")[..3], [Section::Overlay, Section::Screenshots, Section::Replay]);
+        assert_eq!(search("mangohud")[0].pick(), Pick::Section(Section::MangoHud), "the section, not Game defaults' switch");
     }
 
     #[cfg(target_os = "linux")]
