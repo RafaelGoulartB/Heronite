@@ -43,6 +43,8 @@
   "Easy Anti-Cheat runtime": "Среда Easy Anti-Cheat",
   "Empty": "Пусто",
   "Emulator executable was not found": "Исполняемый файл эмулятора не найден",
+  "No RetroArch core is set for the {profile} profile. Choose its core on the Emulators page.": "Для профиля {profile} не задано ядро RetroArch. Выберите его ядро на странице «Эмуляторы».",
+  "The RetroArch core of the {profile} profile was not found: {core}": "Ядро RetroArch профиля {profile} не найдено: {core}",
   "Executable not found: {executable}": "Исполняемый файл не найден: {executable}",
   "Fetching…": "Получение данных…",
   "File not found": "Файл не найден",

@@ -29,7 +29,7 @@ impl EmulatorEditDialog {
             || p.arguments.contains("{CorePath}")
             || emulator_definition(&self.definition_id)
                 .and_then(|d| d.profiles.iter().find(|x| Some(&x.id) == p.definition_profile_id.as_ref()))
-                .is_some_and(|d| d.core.is_some())
+                .is_some_and(|d| !d.cores.is_empty())
     }
 
     pub(super) fn edit_profile(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {

@@ -168,8 +168,21 @@ pub fn retroarch_core_dirs(env: &dyn DetectEnv, install_dir: Option<&str>) -> Ve
 
 /// `findCorePath`.
 pub fn find_core_path(env: &dyn DetectEnv, core: &str, install_dir: Option<&str>) -> Option<String> {
-    let file = core_file_name(core);
-    retroarch_core_dirs(env, install_dir).into_iter().map(|d| join(&d, &file)).find(|full| env.exists(full))
+    find_any_core_path(env, &[core], install_dir)
+}
+
+/// The first of `cores` (by preference, not by folder) in a core folder: a
+/// preferred core anywhere beats a stand-in next to RetroArch, so its saves
+/// and states stay the ones in use.
+pub fn find_any_core_path(env: &dyn DetectEnv, cores: &[impl AsRef<str>], install_dir: Option<&str>) -> Option<String> {
+    if cores.is_empty() {
+        return None;
+    }
+    let dirs = retroarch_core_dirs(env, install_dir);
+    cores.iter().find_map(|core| {
+        let file = core_file_name(core.as_ref());
+        dirs.iter().map(|d| join(d, &file)).find(|full| env.exists(full))
+    })
 }
 
 /// `existingProfiles` / `attachDetectedCores`: the catalog profiles usable
@@ -181,8 +194,8 @@ pub fn existing_profiles(env: &dyn DetectEnv, definition_id: &str, executable: &
     let install_dir = (launch_kind != "flatpak").then(|| dirname(executable));
     let mut out = Vec::new();
     for p in &def.profiles {
-        let core_path = p.core.as_deref().and_then(|c| find_core_path(env, c, install_dir.as_deref()));
-        if p.core.is_some() && core_path.is_none() {
+        let core_path = find_any_core_path(env, &p.cores, install_dir.as_deref());
+        if !p.cores.is_empty() && core_path.is_none() {
             continue;
         }
         out.push(DetectedEmulatorProfile {
@@ -206,10 +219,9 @@ pub fn profiles_for_definition(env: &dyn DetectEnv, definition_id: &str, executa
     let install_dir = (launch_kind != "flatpak" && has_dir(executable)).then(|| dirname(executable));
     let mut any_core = false;
     for p in &mut profiles {
-        let core =
-            p.definition_profile_id.as_deref().and_then(|pid| def.profiles.iter().find(|d| d.id == pid)).and_then(|d| d.core.as_deref());
-        if let Some(core) = core {
-            p.core_path = find_core_path(env, core, install_dir.as_deref());
+        let cores = p.definition_profile_id.as_deref().and_then(|pid| def.profiles.iter().find(|d| d.id == pid)).map(|d| &d.cores);
+        if let Some(cores) = cores.filter(|c| !c.is_empty()) {
+            p.core_path = find_any_core_path(env, cores, install_dir.as_deref());
             any_core |= p.core_path.is_some();
         }
     }
@@ -219,11 +231,55 @@ pub fn profiles_for_definition(env: &dyn DetectEnv, definition_id: &str, executa
                 .definition_profile_id
                 .as_deref()
                 .and_then(|pid| def.profiles.iter().find(|d| d.id == pid))
-                .is_some_and(|d| d.core.is_some());
+                .is_some_and(|d| !d.cores.is_empty());
             !has_core || p.core_path.is_some()
         });
     }
     profiles
+}
+
+/// `(profile id, core)` for each catalog profile of `emulator` that has no
+/// core and whose system has one installed.
+pub fn missing_cores(env: &dyn DetectEnv, emulator: &UserEmulator) -> Vec<(String, String)> {
+    // A Windows RetroArch under Wine cannot load the cores of this system.
+    let Some(def) = emulator_definition(&emulator.definition_id).filter(|_| emulator.launch_kind != "wine") else {
+        return vec![];
+    };
+    let install_dir = (emulator.launch_kind != "flatpak" && has_dir(&emulator.executable)).then(|| dirname(&emulator.executable));
+    emulator
+        .profiles
+        .iter()
+        .filter(|p| p.core_path.as_deref().is_none_or(|c| c.trim().is_empty()))
+        .filter_map(|p| {
+            let catalog = def.profiles.iter().find(|d| Some(d.id.as_str()) == p.definition_profile_id.as_deref())?;
+            Some((p.id.clone(), find_any_core_path(env, &catalog.cores, install_dir.as_deref())?))
+        })
+        .collect()
+}
+
+/// Gives the profiles of emulator `id` without a core the one installed now
+/// (a profile made before its core was, or by a Heronite that knew fewer
+/// cores). Writes only when it finds one; returns how many it filled.
+pub fn fill_missing_cores(paths: &DataPaths, env: &dyn DetectEnv, id: &str) -> Result<usize> {
+    let Some(emulator) = store::get_user_emulator(paths, id)? else {
+        return Ok(0);
+    };
+    let found = missing_cores(env, &emulator);
+    if found.is_empty() {
+        return Ok(0);
+    }
+    heronite_data::json_store::update::<heronite_launch::emulators::EmulatorsFile, _>(&paths.emulators(), |file| {
+        let mut filled = 0;
+        for p in file.emulators.iter_mut().filter(|e| e.id == id).flat_map(|e| e.profiles.iter_mut()) {
+            if p.core_path.as_deref().is_none_or(|c| c.trim().is_empty()) {
+                if let Some((_, core)) = found.iter().find(|(pid, _)| *pid == p.id) {
+                    p.core_path = Some(core.clone());
+                    filled += 1;
+                }
+            }
+        }
+        Ok(filled)
+    })
 }
 
 pub(crate) fn windows_install(env: &dyn DetectEnv, def: &EmulatorDefinition) -> Option<(String, String)> {
@@ -369,14 +425,21 @@ pub fn add_detected_emulators(paths: &DataPaths, env: &dyn DetectEnv) -> Result<
     let current = store::list_user_emulators(paths)?;
     let detected = detect_emulators(env, &current);
     heronite_data::json_store::update::<heronite_launch::emulators::EmulatorsFile, _>(&paths.emulators(), |file| {
-        apply_detected(&mut file.emulators, &current, &detected);
+        apply_detected(&mut file.emulators, &current, &detected, &|core| env.exists(core));
         Ok(())
     })?;
     store::list_user_emulators(paths)
 }
 
-/// The pure part of `addDetectedEmulators`.
-pub fn apply_detected(emulators: &mut Vec<UserEmulator>, snapshot: &[UserEmulator], detected: &[DetectedEmulator]) {
+/// The pure part of `addDetectedEmulators`. A known profile's core is
+/// replaced by the detected one unless `core_exists` says it is still there
+/// (one the user picked stays).
+pub fn apply_detected(
+    emulators: &mut Vec<UserEmulator>,
+    snapshot: &[UserEmulator],
+    detected: &[DetectedEmulator],
+    core_exists: &dyn Fn(&str) -> bool,
+) {
     for item in detected {
         let existing = snapshot.iter().find(|e| {
             e.definition_id == item.definition_id
@@ -412,7 +475,13 @@ pub fn apply_detected(emulators: &mut Vec<UserEmulator>, snapshot: &[UserEmulato
                     .profiles
                     .iter()
                     .map(|profile| match incoming.iter().find(|i| i.definition_profile_id == profile.definition_profile_id) {
-                        Some(fresh) => UserEmulatorProfile { core_path: fresh.core_path.clone(), ..profile.clone() },
+                        Some(fresh) => {
+                            let kept = profile.core_path.as_deref().filter(|c| !c.trim().is_empty() && core_exists(c));
+                            UserEmulatorProfile {
+                                core_path: kept.map(str::to_string).or_else(|| fresh.core_path.clone()),
+                                ..profile.clone()
+                            }
+                        }
                         None => profile.clone(),
                     })
                     .collect();
@@ -553,6 +622,178 @@ mod tests {
         let link = join_all(&winget, &["Links", "pcsx2-qt.exe"]);
         env.files.insert(link.clone());
         assert_eq!(winget_install(&env, &bins, None), Some(link));
+    }
+
+    /// The cores each profile of `profiles` got, as `(profile, core file)`.
+    fn cores_of(profiles: &[DetectedEmulatorProfile]) -> Vec<(String, String)> {
+        let file = |c: &str| c.rsplit(['/', '\\']).next().unwrap_or(c).to_string();
+        profiles.iter().filter_map(|p| Some((p.id.clone(), file(p.core_path.as_deref()?)))).collect()
+    }
+
+    // Issue #667: melonDS DS, Beetle PSX and SwanStation next to RetroArch,
+    // none of them the profile's preferred core.
+    #[cfg(windows)]
+    #[test]
+    fn other_cores_of_a_system_stand_in_for_its_preferred_one() {
+        let mut env = Fake::default();
+        let exe = r"E:\Heronite\Emulation\RetroArch\retroarch.exe";
+        for core in ["melondsds_libretro", "mednafen_psx_libretro", "swanstation_libretro", "snes9x_libretro"] {
+            env.files.insert(format!(r"E:\Heronite\Emulation\RetroArch\cores\{core}.dll"));
+        }
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let expected =
+            [pair("snes", "snes9x_libretro.dll"), pair("nds", "melondsds_libretro.dll"), pair("ps1", "swanstation_libretro.dll")];
+        assert_eq!(cores_of(&existing_profiles(&env, "retroarch", exe, "native")), expected);
+        let new: Vec<_> = profiles_for_definition(&env, "retroarch", exe, "native")
+            .into_iter()
+            .map(|p| (p.definition_profile_id.unwrap_or_default(), p.core_path.unwrap_or_default()))
+            .collect();
+        assert_eq!(
+            new,
+            [
+                pair("snes", r"E:\Heronite\Emulation\RetroArch\cores\snes9x_libretro.dll"),
+                pair("nds", r"E:\Heronite\Emulation\RetroArch\cores\melondsds_libretro.dll"),
+                pair("ps1", r"E:\Heronite\Emulation\RetroArch\cores\swanstation_libretro.dll"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn other_cores_of_a_system_stand_in_for_its_preferred_one() {
+        let mut env = Fake::default();
+        let exe = "/emu/RetroArch/retroarch";
+        for core in ["melondsds_libretro", "mednafen_psx_libretro", "swanstation_libretro", "snes9x_libretro", "parallel_n64_libretro"] {
+            env.files.insert(format!("/emu/RetroArch/cores/{core}.so"));
+        }
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            cores_of(&existing_profiles(&env, "retroarch", exe, "native")),
+            [
+                pair("snes", "snes9x_libretro.so"),
+                pair("n64", "parallel_n64_libretro.so"),
+                pair("nds", "melondsds_libretro.so"),
+                pair("ps1", "swanstation_libretro.so"),
+            ]
+        );
+        let new: Vec<_> = profiles_for_definition(&env, "retroarch", exe, "native")
+            .into_iter()
+            .map(|p| (p.definition_profile_id.unwrap_or_default(), p.core_path.unwrap_or_default()))
+            .collect();
+        assert_eq!(
+            new,
+            [
+                pair("snes", "/emu/RetroArch/cores/snes9x_libretro.so"),
+                pair("n64", "/emu/RetroArch/cores/parallel_n64_libretro.so"),
+                pair("nds", "/emu/RetroArch/cores/melondsds_libretro.so"),
+                pair("ps1", "/emu/RetroArch/cores/swanstation_libretro.so"),
+            ]
+        );
+        // The preferred core wins wherever it is, so a profile that had it keeps it.
+        env.files.insert("/home/u/.config/retroarch/cores/pcsx_rearmed_libretro.so".into());
+        let ps1 = existing_profiles(&env, "retroarch", exe, "native").into_iter().find(|p| p.id == "ps1").unwrap();
+        assert_eq!(ps1.core_path.as_deref(), Some("/home/u/.config/retroarch/cores/pcsx_rearmed_libretro.so"));
+        assert_eq!(find_any_core_path(&env, &[] as &[&str], Some("/emu/RetroArch")), None);
+    }
+
+    // The profiles of issue #667, saved without their cores, get them at the next launch.
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_fills_the_cores_a_profile_is_missing() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(d.path());
+        let profile = |id: &str, core: Option<&str>| UserEmulatorProfile {
+            id: id.into(),
+            definition_profile_id: Some(id.into()),
+            arguments: "-L {CorePath} {ImagePath}".into(),
+            core_path: core.map(Into::into),
+            ..Default::default()
+        };
+        let ra = UserEmulator {
+            id: "ra".into(),
+            definition_id: "retroarch".into(),
+            executable: "/emu/RetroArch/retroarch".into(),
+            launch_kind: "native".into(),
+            profiles: vec![
+                profile("snes", Some("/mine/bsnes_libretro.so")),
+                profile("nds", None),
+                profile("ps1", Some("")),
+                profile("gba", None),
+                profile("mine", None),
+            ],
+            ..Default::default()
+        };
+        let file = heronite_launch::emulators::EmulatorsFile { emulators: vec![ra], ..Default::default() };
+        heronite_data::json_store::write(&paths.emulators(), &file).unwrap();
+        let mut env = Fake::default();
+        for core in ["melondsds_libretro", "mednafen_psx_libretro", "snes9x_libretro"] {
+            env.files.insert(format!("/emu/RetroArch/cores/{core}.so"));
+        }
+        assert_eq!(fill_missing_cores(&paths, &env, "other").unwrap(), 0);
+        assert_eq!(fill_missing_cores(&paths, &env, "ra").unwrap(), 2);
+        let saved = store::get_user_emulator(&paths, "ra").unwrap().unwrap();
+        let cores: Vec<_> = saved.profiles.iter().map(|p| p.core_path.as_deref().unwrap_or("-")).collect();
+        assert_eq!(
+            cores,
+            [
+                "/mine/bsnes_libretro.so",
+                "/emu/RetroArch/cores/melondsds_libretro.so",
+                "/emu/RetroArch/cores/mednafen_psx_libretro.so",
+                "-",
+                "-"
+            ]
+        );
+        assert_eq!(fill_missing_cores(&paths, &env, "ra").unwrap(), 0, "nothing left to fill");
+        let under_wine = UserEmulator { launch_kind: "wine".into(), profiles: vec![profile("nds", None)], ..saved };
+        assert!(missing_cores(&env, &under_wine).is_empty());
+    }
+
+    #[test]
+    fn detecting_again_keeps_a_core_the_user_picked() {
+        let profile = |id: &str, core: Option<&str>| UserEmulatorProfile {
+            id: id.into(),
+            definition_profile_id: Some(id.into()),
+            core_path: core.map(Into::into),
+            ..Default::default()
+        };
+        let known = UserEmulator {
+            id: "ra".into(),
+            definition_id: "retroarch".into(),
+            name: "RetroArch".into(),
+            executable: "/emu/retroarch".into(),
+            launch_kind: "native".into(),
+            profiles: vec![
+                profile("ps1", Some("/mine/mednafen_psx_hw_libretro.so")),
+                profile("nds", None),
+                profile("snes", Some("/gone/snes9x_libretro.so")),
+            ],
+            ..Default::default()
+        };
+        let fresh = |id: &str, core: &str| DetectedEmulatorProfile {
+            id: id.into(),
+            name: id.into(),
+            platform_name: id.into(),
+            core_path: Some(core.into()),
+            ..Default::default()
+        };
+        let detected = DetectedEmulator {
+            definition_id: "retroarch".into(),
+            name: "RetroArch".into(),
+            executable: "/emu/retroarch".into(),
+            launch_kind: "native".into(),
+            flatpak_id: None,
+            profiles: vec![
+                fresh("ps1", "/emu/cores/swanstation_libretro.so"),
+                fresh("nds", "/emu/cores/melondsds_libretro.so"),
+                fresh("snes", "/emu/cores/snes9x_libretro.so"),
+            ],
+            already_added: true,
+            source: "PATH".into(),
+        };
+        let mut emulators = vec![known.clone()];
+        apply_detected(&mut emulators, &[known], &[detected], &|c| c.starts_with("/mine/") || c.starts_with("/emu/"));
+        let cores: Vec<_> = emulators[0].profiles.iter().map(|p| p.core_path.as_deref().unwrap_or("")).collect();
+        assert_eq!(cores, ["/mine/mednafen_psx_hw_libretro.so", "/emu/cores/melondsds_libretro.so", "/emu/cores/snes9x_libretro.so"]);
     }
 
     #[cfg(windows)]

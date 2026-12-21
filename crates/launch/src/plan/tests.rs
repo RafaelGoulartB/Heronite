@@ -308,6 +308,70 @@ fn native_emulator_gets_its_rom_and_stop_pattern() {
     assert_eq!(process.stop.kill_patterns, ["pcsx2.AppImage"]);
 }
 
+// Issue #667: a RetroArch profile without its core started `retroarch -L {CorePath}`.
+#[test]
+fn a_retroarch_profile_needs_its_core_to_launch() {
+    let retroarch = |core: Option<&str>| UserEmulator {
+        id: "e1".into(),
+        definition_id: "retroarch".into(),
+        name: "RetroArch".into(),
+        executable: "/emu/retroarch".into(),
+        launch_kind: "native".into(),
+        profiles: vec![UserEmulatorProfile {
+            name: "PlayStation".into(),
+            core_path: core.map(Into::into),
+            ..profile("ps1", "-L {CorePath} {ImagePath}")
+        }],
+        ..Default::default()
+    };
+    let probe = FakeProbe::new("/h").with_path("/emu/retroarch").with_path("/roms/x5.bin").with_path("/emu/cores/swanstation_libretro.so");
+    let m = LocalGameMeta { emulator_profile_id: Some("ps1".into()), ..emu_meta(&["/roms/x5.bin"]) };
+    let game = sideload("g", "/emu/retroarch", "linux");
+    let plan_with = |core: Option<&str>| {
+        build_plan_with_settings(&emu_ctx(retroarch(core)), &probe, &game, Some(&m), &settings(json!({})), &Default::default())
+    };
+    let no_core =
+        LaunchPlan::Unavailable("No RetroArch core is set for the PlayStation profile. Choose its core on the Emulators page.".into());
+    assert_eq!(plan_with(None), no_core);
+    assert_eq!(plan_with(Some(" ")), no_core);
+    assert_eq!(
+        plan_with(Some("/emu/cores/gone_libretro.so")),
+        LaunchPlan::Unavailable("The RetroArch core of the PlayStation profile was not found: /emu/cores/gone_libretro.so".into())
+    );
+    let plan = plan_with(Some("/emu/cores/swanstation_libretro.so"));
+    let LaunchPlan::Emulator { process, .. } = plan else { panic!("{plan:?}") };
+    assert_eq!(process.command.args, ["-L", "/emu/cores/swanstation_libretro.so", "/roms/x5.bin"]);
+    // A profile without `{CorePath}` (a core-less custom command) still starts.
+    let custom = UserEmulator { profiles: vec![profile("ps1", "{ImagePath}")], ..retroarch(None) };
+    let plan = build_plan_with_settings(&emu_ctx(custom), &probe, &game, Some(&m), &settings(json!({})), &Default::default());
+    let LaunchPlan::Emulator { process, .. } = plan else { panic!("{plan:?}") };
+    assert_eq!(process.command.args, ["/roms/x5.bin"]);
+}
+
+// A Flatpak RetroArch's core path may be one only its sandbox sees.
+#[cfg(unix)]
+#[test]
+fn a_flatpak_retroarch_core_is_not_looked_for_on_the_host() {
+    let emu = UserEmulator {
+        id: "e1".into(),
+        definition_id: "retroarch".into(),
+        executable: "flatpak".into(),
+        launch_kind: "flatpak".into(),
+        flatpak_id: Some("org.libretro.RetroArch".into()),
+        profiles: vec![UserEmulatorProfile {
+            core_path: Some("/app/lib/libretro/swanstation_libretro.so".into()),
+            ..profile("ps1", "-L {CorePath} {ImagePath}")
+        }],
+        ..Default::default()
+    };
+    let probe = FakeProbe::new("/h").with_path("/roms/x5.bin");
+    let m = LocalGameMeta { emulator_profile_id: Some("ps1".into()), ..emu_meta(&["/roms/x5.bin"]) };
+    let game = sideload("g", "flatpak", "linux");
+    let plan = build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&m), &settings(json!({})), &Default::default());
+    let LaunchPlan::Emulator { process, .. } = plan else { panic!("{plan:?}") };
+    assert_eq!(process.command.args, ["run", "org.libretro.RetroArch", "-L", "/app/lib/libretro/swanstation_libretro.so", "/roms/x5.bin"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn exe_emulators_run_through_wine() {
