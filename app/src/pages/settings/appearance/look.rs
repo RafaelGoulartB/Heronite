@@ -3,7 +3,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{
     Accent, Appearance, BackgroundSource, Block, CategoryStyle, Corners, CoverFit, CoverHover, CoverLabel, Density, ExtSections,
-    FontChoice, HomeBackground, Motion, Section, StartView, Theme,
+    FontChoice, HomeBackground, Motion, Section, StartView, TabStyle, Theme,
 };
 use heronite_i18n::tr;
 
@@ -112,6 +112,10 @@ pub(super) fn hover_items() -> [(CoverHover, &'static str); 3] {
 
 pub(super) fn motion_items() -> [(Motion, &'static str); 3] {
     [(Motion::Full, tr!("Full")), (Motion::Reduced, tr!("Reduced")), (Motion::Off, tr!("Off"))]
+}
+
+pub(super) fn tab_style_items() -> [(TabStyle, &'static str); 2] {
+    [(TabStyle::Labels, tr!("Icon and name")), (TabStyle::Icons, tr!("Icons only"))]
 }
 
 pub(super) fn start_items() -> [(StartView, &'static str); 3] {
@@ -845,6 +849,12 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
     )
     .on_click(cx.listener(move |d, _, _, cx| set_look(d, cx, |a| a.quick_toolbar_controls = !a.quick_toolbar_controls)))
     .into_any_element();
+    let tab_style = row(
+        tr!("Top bar tabs"),
+        Some(tr!("The pages you pin in the ☰ menu, beside its button.")),
+        choice("tab-style", &tab_style_items(), a.tab_style, cx, |a, v| a.tab_style = v),
+    )
+    .into_any_element();
     let start = row(tr!("Open the Collection in"), None, choice("start-view", &start_items(), a.start_view, cx, |a, v| a.start_view = v))
         .into_any_element();
     let with_game = toggle_row(
@@ -968,5 +978,5 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
             }
         }
     }
-    card([toolbar, start, with_game, with_sub_rows(switch, width), widths, with_sub_rows(sections_row, rows)])
+    card([toolbar, tab_style, start, with_game, with_sub_rows(switch, width), widths, with_sub_rows(sections_row, rows)])
 }

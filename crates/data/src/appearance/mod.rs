@@ -214,6 +214,8 @@ pub struct Appearance {
     pub auto_view: AutoView,
     /// Show Collection shortcuts when the header has room (off by default).
     pub quick_toolbar_controls: bool,
+    /// How the header's tabs look.
+    pub tab_style: TabStyle,
     pub sections: Sections,
 }
 
@@ -259,6 +261,7 @@ impl Appearance {
         open_with_game: true,
         auto_view: AutoView::DEFAULT,
         quick_toolbar_controls: false,
+        tab_style: TabStyle::DEFAULT,
         sections: Sections::DEFAULT,
     };
 }
@@ -312,6 +315,7 @@ impl Appearance {
             auto_view: other.auto_view,
             interface_scale: other.interface_scale,
             quick_toolbar_controls: other.quick_toolbar_controls,
+            tab_style: other.tab_style,
             theme: other.theme,
             custom: other.custom,
             ..self
@@ -366,6 +370,7 @@ impl Appearance {
             open_with_game: flag("openWithGame", d.open_with_game),
             auto_view: AutoView { on: flag("autoView", d.auto_view.on), width: num("autoViewWidth", d.auto_view.width) },
             quick_toolbar_controls: flag("quickToolbarControls", d.quick_toolbar_controls),
+            tab_style: name("tabStyle").and_then(TabStyle::parse).unwrap_or_default(),
             sections: Sections::from_names(names("sections"), names("hiddenSections")),
         }
         .normalized()
@@ -410,6 +415,7 @@ impl Appearance {
             "autoView": self.auto_view.on,
             "autoViewWidth": self.auto_view.width,
             "quickToolbarControls": self.quick_toolbar_controls,
+            "tabStyle": self.tab_style.as_str(),
             "sections": self.sections.order().iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             "hiddenSections": self.sections.hidden_names(),
         })
@@ -514,6 +520,7 @@ mod tests {
             open_with_game: false,
             auto_view: AutoView { on: true, width: 1600. },
             quick_toolbar_controls: true,
+            tab_style: TabStyle::Icons,
             sections: Sections::DEFAULT.moved(Section::Related, -10).toggled(Section::Timeline).toggled(Section::Media),
         };
         a.save(&p).unwrap();
@@ -528,6 +535,7 @@ mod tests {
         assert_eq!(on_disk["theme"], "system");
         assert_eq!(on_disk["customPalette"]["accent"], "#010203");
         assert_eq!(on_disk["homeBackground"], "random-screenshot");
+        assert_eq!(on_disk["tabStyle"], "icons");
         assert_eq!(on_disk["openWithGame"], false);
         assert_eq!(on_disk["interfaceSolidColour"], "#280a14");
         assert_eq!(on_disk["interfaceSolidColourLight"], Value::Null);

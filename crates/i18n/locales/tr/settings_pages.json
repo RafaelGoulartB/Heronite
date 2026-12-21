@@ -621,5 +621,9 @@
   "{n} game of a store or launcher to bring back": "Bir mağaza veya launcher’dan geri getirilecek {n} oyun",
   "{n} games of a store or launcher to bring back": "Bir mağaza veya launcher’dan geri getirilecek {n} oyun",
   "Data from IGDB via LizardByte GameDB. Experimental keyless PC game metadata, matched by store ID or exact title and release year when known.": "LizardByte GameDB aracılığıyla IGDB’den alınan deneysel bilgisayar oyunu üst verileri; API anahtarı gerekmez. Biliniyorsa mağaza kimliğiyle, yoksa tam ad ve çıkış yılıyla eşleştirilir.",
-  "Data from IGDB via LizardByte GameDB": "LizardByte GameDB aracılığıyla IGDB’den gelen veriler"
+  "Data from IGDB via LizardByte GameDB": "LizardByte GameDB aracılığıyla IGDB’den gelen veriler",
+  "Top bar tabs": "Üst çubuk sekmeleri",
+  "The pages you pin in the ☰ menu, beside its button.": "☰ menüsünde sabitlediğin sayfalar, düğmesinin yanında.",
+  "Icon and name": "Simge ve ad",
+  "Icons only": "Yalnızca simgeler"
 }

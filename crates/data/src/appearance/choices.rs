@@ -214,6 +214,16 @@ choice! {
 }
 
 choice! {
+    /// How the header's tabs (the pages pinned in the ☰ menu) are drawn.
+    TabStyle {
+        /// Icon and name.
+        Labels = "labels",
+        /// The icon alone, the name in its tooltip.
+        Icons = "icons",
+    } default Labels
+}
+
+choice! {
     StartView {
         Last = "last",
         Focus = "focus",

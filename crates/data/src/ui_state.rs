@@ -57,6 +57,11 @@ pub struct UiState {
     pub console_mode: bool,
     /// Ids of the command palette items run lately, most recent first.
     pub palette_recent: Vec<String>,
+    /// The ☰ menu's pages and actions the user pinned to the header's tabs,
+    /// in the order they were pinned: page routes (`downloads`, `stats`,
+    /// `ext:<extension id>/<page id>`), `stores` for the store pages, and
+    /// the actions' (`add-game`, `add-folder`, `console`, `palette`).
+    pub pinned_tabs: Vec<String>,
     pub grid_view: bool,
     /// Smallest cover width of the grid, in logical px ([`GRID_COVER_W`]).
     pub grid_cover_w: f32,
@@ -349,6 +354,7 @@ impl Default for UiState {
             group_copies: true,
             console_mode: false,
             palette_recent: Vec::new(),
+            pinned_tabs: Vec::new(),
             grid_view: true,
             grid_cover_w: GRID_COVER_W.2,
             grid_label: GridLabel::default(),
@@ -409,6 +415,13 @@ impl UiState {
         state.console_mode = value.get("consoleMode").and_then(Value::as_bool).unwrap_or(false);
         if let Some(list) = value.get("paletteRecent").and_then(Value::as_array) {
             state.palette_recent = list.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        }
+        if let Some(list) = value.get(PINNED_TABS_KEY).and_then(Value::as_array) {
+            for route in list.iter().filter_map(Value::as_str).filter(|r| !r.trim().is_empty()) {
+                if !state.pinned_tabs.iter().any(|r| r == route) {
+                    state.pinned_tabs.push(route.to_owned());
+                }
+            }
         }
         // The grid until the user picks the Focus view.
         state.grid_view = value.get("gridView").and_then(Value::as_bool).unwrap_or(true);
@@ -507,7 +520,22 @@ impl UiState {
         if let Some(before) = &self.ext_sort_before_listed {
             doc[EXT_SORT_BEFORE_LISTED_KEY] = json!(before);
         }
+        if !self.pinned_tabs.is_empty() {
+            doc[PINNED_TABS_KEY] = json!(self.pinned_tabs);
+        }
         doc
+    }
+
+    /// Pins the page of `route` to the header's tabs (at the end), or takes
+    /// its pin away; whether it is pinned now.
+    pub fn toggle_pinned_tab(&mut self, route: &str) -> bool {
+        if let Some(i) = self.pinned_tabs.iter().position(|r| r == route) {
+            self.pinned_tabs.remove(i);
+            false
+        } else {
+            self.pinned_tabs.push(route.to_owned());
+            true
+        }
     }
 
     /// Grid layout policy derived from this state's grid preferences.
@@ -1047,6 +1075,7 @@ const GRID_COLUMNS_KEY: &str = "gridColumns";
 const GRID_GAP_KEY: &str = "gridGap";
 const GRID_DRAWER_MODE_KEY: &str = "gridDrawerMode";
 const EXT_SLOTS_KEY: &str = "extSlots";
+const PINNED_TABS_KEY: &str = "pinnedTabs";
 
 /// How a manual category shows: its colour (`None`: the one its place in
 /// the list picks) and whether it is pinned to the Collection header.
@@ -1365,6 +1394,10 @@ mod tests {
             list_column_w: Some(560.),
             ..Default::default()
         };
+        assert!(state.toggle_pinned_tab("downloads"));
+        assert!(state.toggle_pinned_tab("stores"));
+        assert!(state.toggle_pinned_tab("stats"));
+        assert!(!state.toggle_pinned_tab("stores"));
         state.toggle_category("RPG");
         state.toggle_category(crate::categories::UNCATEGORIZED);
         state.toggle_category("Gone");
@@ -1391,6 +1424,7 @@ mod tests {
         assert_eq!(on_disk["listColumnWidth"], 560.);
         assert_eq!(on_disk["gridDrawerWidth"], Value::Null);
         assert_eq!(on_disk["categories"], json!([crate::categories::UNCATEGORIZED, "RPG"]));
+        assert_eq!(on_disk["pinnedTabs"], json!(["downloads", "stats"]));
         state.clear_facets();
         assert!(!state.facet_filters.is_active());
     }

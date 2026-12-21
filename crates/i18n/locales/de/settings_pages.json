@@ -621,5 +621,9 @@
   "{n} game of a store or launcher to bring back": "{n} Spiel eines Stores oder Launchers zum Zurückholen",
   "{n} games of a store or launcher to bring back": "{n} Spiele eines Stores oder Launchers zum Zurückholen",
   "Data from IGDB via LizardByte GameDB. Experimental keyless PC game metadata, matched by store ID or exact title and release year when known.": "Daten von IGDB über LizardByte GameDB. Experimentelle PC-Spielmetadaten ohne API-Schlüssel, zugeordnet anhand der Store-ID oder des exakten Titels und, falls bekannt, des Erscheinungsjahrs.",
-  "Data from IGDB via LizardByte GameDB": "Daten von IGDB über LizardByte GameDB"
+  "Data from IGDB via LizardByte GameDB": "Daten von IGDB über LizardByte GameDB",
+  "Top bar tabs": "Tabs der oberen Leiste",
+  "The pages you pin in the ☰ menu, beside its button.": "Die Seiten, die du im ☰-Menü anheftest, neben seiner Schaltfläche.",
+  "Icon and name": "Symbol und Name",
+  "Icons only": "Nur Symbole"
 }
