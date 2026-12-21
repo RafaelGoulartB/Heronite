@@ -7,6 +7,7 @@
   "Downloading… {size}": "İndiriliyor… {size}",
   "Finish the installation in the terminal that opened.": "Kurulumu açılan terminalde tamamlayın.",
   "Found on this PC: add it as Detect emulators does.": "Bu bilgisayarda bulundu: Emülatörleri algıla'nın yaptığı gibi ekleyin.",
+  "Heronite downloaded it: its files are deleted too.": "Heronite indirdi: dosyaları da silinir.",
   "Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.": "Heronite emülatörü sizin için indirir veya yükler, ardından ROM klasörlerine hazır şekilde buraya ekler.",
   "Heronite's Flatpak": "Heronite'ın Flatpak'i",
   "How to install {name}": "{name} nasıl yüklenir",

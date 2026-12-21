@@ -7,6 +7,7 @@
   "Downloading… {size}": "Загрузка… {size}",
   "Finish the installation in the terminal that opened.": "Завершите установку в открывшемся терминале.",
   "Found on this PC: add it as Detect emulators does.": "Найден на этом ПК: добавьте его так же, как это делает «Найти эмуляторы».",
+  "Heronite downloaded it: its files are deleted too.": "Его загрузил Heronite: его файлы тоже будут удалены.",
   "Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.": "Heronite загрузит или установит эмулятор за вас, а затем добавит его сюда, готовым для папок с ROM.",
   "Heronite's Flatpak": "Flatpak Heronite",
   "How to install {name}": "Как установить {name}",

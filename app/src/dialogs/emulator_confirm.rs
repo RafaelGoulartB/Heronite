@@ -5,6 +5,7 @@ use gpui_kit::*;
 use heronite_data::DataPaths;
 use heronite_emulation::{remove_rom_scanner, remove_user_emulator};
 use heronite_i18n::{tr, trn};
+use heronite_launch::emulators::UserEmulator;
 
 use super::DialogEvent;
 use crate::theme;
@@ -12,10 +13,16 @@ use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::paragraph;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum ConfirmAction {
-    RemoveEmulator { id: String },
-    RemoveScanner { id: String },
+    RemoveEmulator {
+        id: String,
+        /// The emulator, when it runs from a build Heronite downloaded: those files are deleted too.
+        managed: Option<Box<UserEmulator>>,
+    },
+    RemoveScanner {
+        id: String,
+    },
 }
 
 pub struct EmulatorConfirmDialog {
@@ -49,12 +56,18 @@ pub fn remove_emulator_message(name: &str, games: usize, folders: usize) -> Stri
 }
 
 impl EmulatorConfirmDialog {
-    pub fn remove_emulator(paths: DataPaths, id: String, name: &str, games: usize, folders: usize) -> Self {
+    /// `managed`: the emulator, when it runs from a build Heronite downloaded.
+    pub fn remove_emulator(paths: DataPaths, id: String, name: &str, games: usize, folders: usize, managed: Option<UserEmulator>) -> Self {
+        let mut message = remove_emulator_message(name, games, folders);
+        if managed.is_some() {
+            message.push(' ');
+            message.push_str(tr!("Heronite downloaded it: its files are deleted too."));
+        }
         Self {
             paths,
-            action: ConfirmAction::RemoveEmulator { id },
+            action: ConfirmAction::RemoveEmulator { id, managed: managed.map(Box::new) },
             title: tr!("Remove emulator").into(),
-            message: remove_emulator_message(name, games, folders),
+            message,
             working: false,
             error: None,
             console_list: Default::default(),
@@ -87,7 +100,13 @@ impl EmulatorConfirmDialog {
             let res = cx
                 .background_spawn(async move {
                     match action {
-                        ConfirmAction::RemoveEmulator { id } => remove_user_emulator(&paths, &id).map(|_| ()),
+                        ConfirmAction::RemoveEmulator { id, managed } => {
+                            remove_user_emulator(&paths, &id)?;
+                            if let Some(e) = managed {
+                                heronite_emulation::install::remove_managed_files(&paths, &e)?;
+                            }
+                            Ok(())
+                        }
                         ConfirmAction::RemoveScanner { id } => remove_rom_scanner(&paths, &id).map(|_| ()),
                     }
                 })
