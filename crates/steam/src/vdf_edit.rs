@@ -96,6 +96,86 @@ pub fn set(text: &str, path: &[&str], value: &str) -> Result<String, EditError> 
     }
 }
 
+/// The object at `path` (its entries and the offset of its `}`), if there is one.
+fn object<'a>(doc: &'a [Entry], path: &[&str]) -> Option<(&'a [Entry], usize)> {
+    let mut entries = doc;
+    let mut close = 0;
+    for p in path {
+        match find(entries, p).map(|e| &e.value) {
+            Some(Value::Obj { entries: inner, close: c }) => {
+                entries = inner;
+                close = *c;
+            }
+            _ => return None,
+        }
+    }
+    Some((entries, close))
+}
+
+/// [`get`] of `parent/child/key` for each of `children`, parsing the text once.
+pub fn get_each(text: &str, parent: &[&str], children: &[&str], key: &str) -> Result<Vec<Option<String>>, EditError> {
+    let doc = parse(text)?;
+    let Some((entries, _)) = object(&doc, parent) else { return Ok(vec![None; children.len()]) };
+    Ok(children
+        .iter()
+        .map(|child| match find(entries, child).map(|e| &e.value) {
+            Some(Value::Obj { entries: inner, .. }) => match find(inner, key).map(|e| &e.value) {
+                Some(Value::Str { text, .. }) => Some(text.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect())
+}
+
+/// [`set`] of `parent/child/key` to each (child, value), parsing the text once: the same text
+/// as setting them one after the other.
+pub fn set_each(text: &str, parent: &[&str], items: &[(&str, &str)], key: &str) -> Result<String, EditError> {
+    let doc = parse(text)?;
+    let Some((entries, close)) = object(&doc, parent) else {
+        // The objects on the way are missing: the first set makes them.
+        let mut out = text.to_string();
+        for (child, value) in items {
+            out = set(&out, &[parent, &[child, key]].concat(), value)?;
+        }
+        return Ok(out);
+    };
+    let depth = parent.len();
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    let mut added = String::new();
+    for (child, value) in items {
+        match find(entries, child).map(|e| &e.value) {
+            Some(Value::Obj { entries: inner, close: c }) => match find(inner, key).map(|e| &e.value) {
+                Some(Value::Str { start, end, .. }) => edits.push((*start, *end, quoted(value))),
+                Some(Value::Obj { .. }) => return Err(err(format!("\"{key}\" is an object"))),
+                None => {
+                    let (at, lead) = insertion(text, *c);
+                    edits.push((at, at, format!("{lead}{}{}\t\t{}\n", tabs(depth + 1), quoted(key), quoted(value))));
+                }
+            },
+            Some(Value::Str { .. }) => return Err(err(format!("\"{child}\" is not an object"))),
+            None => added.push_str(&block(&[child], key, value, depth)),
+        }
+    }
+    if !added.is_empty() {
+        let (at, lead) = insertion(text, close);
+        edits.push((at, at, format!("{lead}{added}")));
+    }
+    edits.sort_by_key(|e| e.0);
+    let mut out = String::with_capacity(text.len() + edits.iter().map(|e| e.2.len()).sum::<usize>());
+    let mut pos = 0;
+    for (start, end, new) in edits {
+        if start < pos {
+            return Err(err(format!("\"{key}\" is set twice in one object")));
+        }
+        out.push_str(&text[pos..start]);
+        out.push_str(&new);
+        pos = end;
+    }
+    out.push_str(&text[pos..]);
+    Ok(out)
+}
+
 /// Removes the entry at `path` (a string or a whole object), with its line.
 pub fn remove(text: &str, path: &[&str]) -> Result<String, EditError> {
     let doc = parse(text)?;
@@ -121,10 +201,15 @@ pub fn remove(text: &str, path: &[&str]) -> Result<String, EditError> {
 
 /// Inserts `block` (whole lines) on the line of the `}` at `close`.
 fn insert_before(text: &str, close: usize, block: &str) -> String {
+    let (at, lead) = insertion(text, close);
+    format!("{}{lead}{block}{}", &text[..at], &text[at..])
+}
+
+/// Where whole lines go before the `}` at `close`, and what goes before them.
+fn insertion(text: &str, close: usize) -> (usize, &'static str) {
     let line_start = text[..close].rfind('\n').map_or(0, |i| i + 1);
     let at = if text[line_start..close].trim().is_empty() { line_start } else { close };
-    let lead = if at == close { "\n" } else { "" };
-    format!("{}{lead}{block}{}", &text[..at], &text[at..])
+    (at, if at == close { "\n" } else { "" })
 }
 
 /// Nested objects `names` holding `key` = `value`, starting at `depth`.
@@ -284,5 +369,35 @@ mod tests {
         assert_eq!(get(&out, &p).unwrap().as_deref(), Some("proton_9"));
         assert!(out.contains("\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n"));
         assert!(set("\"Other\"\n{\n}\n", &p, "x").is_err());
+    }
+
+    #[test]
+    fn many_at_once_write_what_one_after_the_other_writes() {
+        let apps = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"];
+        let items = [("400", "mangohud %command%"), ("500", "%command% -x"), ("600", "-y"), ("700", "")];
+        for text in [LOCAL.to_string(), LOCAL.replace('\n', "\r\n")] {
+            let mut one_by_one = text.clone();
+            for (app, line) in items {
+                one_by_one = set(&one_by_one, &path(app), line).unwrap();
+            }
+            assert_eq!(set_each(&text, &apps, &items, "LaunchOptions").unwrap(), one_by_one);
+        }
+        // The `}` of `apps` after another one on its line: the new games go on lines of their own.
+        let odd = LOCAL.replace("\t\t\t\t\t}\n\t\t\t\t}\n", "\t\t\t\t\t}}\n");
+        let out = set_each(&odd, &apps, &items, "LaunchOptions").unwrap();
+        let ids: Vec<&str> = items.iter().map(|i| i.0).collect();
+        let lines: Vec<Option<String>> = items.iter().map(|i| Some(i.1.to_string())).collect();
+        assert_eq!(get_each(&out, &apps, &ids, "LaunchOptions").unwrap(), lines);
+        assert!(out.contains("\t\t\t\t\t}\n\t\t\t\t\t\"600\""), "{out}");
+        let ids = ["400", "500", "900"];
+        assert_eq!(get_each(LOCAL, &apps, &ids, "LaunchOptions").unwrap(), [Some("A=\"x\" %command%".to_string()), None, None]);
+        // No `apps` yet: made as a single set makes it.
+        let bare = "\"UserLocalConfigStore\"\n{\n}\n";
+        let mut one_by_one = bare.to_string();
+        for (app, line) in items {
+            one_by_one = set(&one_by_one, &path(app), line).unwrap();
+        }
+        assert_eq!(set_each(bare, &apps, &items, "LaunchOptions").unwrap(), one_by_one);
+        assert_eq!(get_each(bare, &apps, &ids, "LaunchOptions").unwrap(), [None, None, None]);
     }
 }

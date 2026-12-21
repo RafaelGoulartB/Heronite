@@ -197,5 +197,9 @@
   "{n} game was left alone, as Heronite cannot change its launch options safely: {names}. Change them in its settings.": "{n} juego se quedó como estaba, porque Heronite no puede cambiar sus opciones de inicio con seguridad: {names}. Cámbialas en sus ajustes.",
   "{n} games were left alone, as Heronite cannot change their launch options safely: {names}. Change them in their settings.": "{n} juegos se quedaron como estaban, porque Heronite no puede cambiar sus opciones de inicio con seguridad: {names}. Cámbialas en los ajustes de cada uno.",
   "Steam did not answer for {n} game, which stays as it was: {names}.": "Steam no respondió sobre {n} juego, que se queda como estaba: {names}.",
-  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam no respondió sobre {n} juegos, que se quedan como estaban: {names}."
+  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam no respondió sobre {n} juegos, que se quedan como estaban: {names}.",
+  "Steam did not take the change in {n} game, which stays as it was: {names}.": "Steam no aceptó el cambio en {n} juego, que se queda como estaba: {names}.",
+  "Steam did not take the change in {n} games, which stay as they were: {names}.": "Steam no aceptó el cambio en {n} juegos, que se quedan como estaban: {names}.",
+  "Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud": "El Flatpak de Steam ejecuta sus juegos en su propio sandbox, que antes necesita la extensión Flatpak de MangoHud: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud",
+  "Heronite cannot tell whether MangoHud is installed where Steam runs. If it is not, Steam cannot start these games until Turn off in all takes it out again.": "Heronite no puede saber si MangoHud está instalado donde se ejecuta Steam. Si no lo está, Steam no podrá iniciar estos juegos hasta que Desactivar en todos lo quite de nuevo."
 }

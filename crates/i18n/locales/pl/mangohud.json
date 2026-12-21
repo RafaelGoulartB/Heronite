@@ -197,5 +197,9 @@
   "{n} game was left alone, as Heronite cannot change its launch options safely: {names}. Change them in its settings.": "Gry pozostawione bez zmian, bo Heronite nie może bezpiecznie zmienić ich opcji uruchamiania ({n}): {names}. Zmień je w ustawieniach każdej gry.",
   "{n} games were left alone, as Heronite cannot change their launch options safely: {names}. Change them in their settings.": "Gry pozostawione bez zmian, bo Heronite nie może bezpiecznie zmienić ich opcji uruchamiania ({n}): {names}. Zmień je w ustawieniach każdej gry.",
   "Steam did not answer for {n} game, which stays as it was: {names}.": "Steam nie odpowiedział w sprawie gier ({n}), które zostały bez zmian: {names}.",
-  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam nie odpowiedział w sprawie gier ({n}), które zostały bez zmian: {names}."
+  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam nie odpowiedział w sprawie gier ({n}), które zostały bez zmian: {names}.",
+  "Steam did not take the change in {n} game, which stays as it was: {names}.": "Steam nie przyjął zmiany w grach ({n}), które zostały bez zmian: {names}.",
+  "Steam did not take the change in {n} games, which stay as they were: {names}.": "Steam nie przyjął zmiany w grach ({n}), które zostały bez zmian: {names}.",
+  "Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud": "Flatpak Steama uruchamia gry we własnej piaskownicy, która najpierw potrzebuje rozszerzenia Flatpak MangoHud: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud",
+  "Heronite cannot tell whether MangoHud is installed where Steam runs. If it is not, Steam cannot start these games until Turn off in all takes it out again.": "Heronite nie potrafi stwierdzić, czy MangoHud jest zainstalowany tam, gdzie działa Steam. Jeśli nie jest, Steam nie uruchomi tych gier, dopóki „Wyłącz we wszystkich” znów go nie usunie."
 }

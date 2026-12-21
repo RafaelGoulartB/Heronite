@@ -105,23 +105,32 @@ pub fn write_launch_options(root: &Path, user: &str, app_id: &str, line: &str) -
 pub fn read_many_launch_options(root: &Path, user: &str, app_ids: &[&str]) -> Result<Vec<String>, String> {
     let file = localconfig_vdf(root, user);
     let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    app_ids
-        .iter()
-        .map(|id| {
-            let path = [&LOCAL_ROOT[..], &[*id, "LaunchOptions"]].concat();
-            vdf_edit::get(&text, &path).map(Option::unwrap_or_default).map_err(|e| format!("{}: {e}", file.display()))
-        })
-        .collect()
+    let lines = vdf_edit::get_each(&text, &LOCAL_ROOT, app_ids, "LaunchOptions").map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(lines.into_iter().map(Option::unwrap_or_default).collect())
 }
 
 /// Sets several games' launch options (app id, line) with one write of the file.
 pub fn write_many_launch_options(root: &Path, user: &str, lines: &[(String, String)]) -> Result<(), String> {
+    change_launch_options(root, user, &[], |_| lines.to_vec())
+}
+
+/// Changes launch options with one read and one write of the file: `change` gets the lines of
+/// `app_ids` as the file has them (`""` for none) and gives the new ones (app id, line).
+pub fn change_launch_options(
+    root: &Path,
+    user: &str,
+    app_ids: &[&str],
+    change: impl FnOnce(&[String]) -> Vec<(String, String)>,
+) -> Result<(), String> {
     edit_file(&localconfig_vdf(root, user), |text| {
-        let mut out = text.to_string();
-        for (app_id, line) in lines {
-            out = vdf_edit::set(&out, &[&LOCAL_ROOT[..], &[app_id.as_str(), "LaunchOptions"]].concat(), line)?;
+        let now = vdf_edit::get_each(text, &LOCAL_ROOT, app_ids, "LaunchOptions")?;
+        let now: Vec<String> = now.into_iter().map(Option::unwrap_or_default).collect();
+        let lines = change(&now);
+        let items: Vec<(&str, &str)> = lines.iter().map(|(id, line)| (id.as_str(), line.as_str())).collect();
+        if items.is_empty() {
+            return Ok(text.to_string());
         }
-        Ok(out)
+        vdf_edit::set_each(text, &LOCAL_ROOT, &items, "LaunchOptions")
     })
 }
 
@@ -145,6 +154,9 @@ pub fn write_compat_tool(root: &Path, app_id: &str, tool: &str) -> Result<(), St
 
 /// Rewrites `file` through `edit`, keeping its permissions and the previous version next to it (`<name>.heronite.bak`).
 fn edit_file(file: &Path, edit: impl FnOnce(&str) -> Result<String, vdf_edit::EditError>) -> Result<(), String> {
+    // One change at a time: each one reads what the last one wrote.
+    static EDITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = EDITING.lock().unwrap_or_else(|e| e.into_inner());
     let shown = file.display();
     let text = fs::read_to_string(file).map_err(|e| format!("{shown}: {e}"))?;
     let out = edit(&text).map_err(|e| format!("{shown}: {e}"))?;

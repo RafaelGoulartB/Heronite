@@ -70,10 +70,8 @@ pub(super) struct Found {
     /// The files of single games beside the user's (`<program>.conf`), which those games read instead.
     game_files: usize,
     health: heronite_launch::mangohud::check::Health,
-    /// The Steam games whose launch options can get MangoHud.
-    steam_games: Vec<heronite_steam::mangohud::Game>,
-    /// Game defaults start the HUD hidden.
-    steam_hidden: bool,
+    /// Steam's games, whose launch options can get MangoHud.
+    steam: steam::SteamSide,
 }
 
 /// The settings of every user of the computer, which MangoHud reads before the user's own.
@@ -271,7 +269,7 @@ fn find(dir: &std::path::Path, paths: &heronite_data::DataPaths) -> Found {
                 .count()
         })
         .unwrap_or(0);
-    let (steam_games, steam_hidden) = steam::find(paths);
+    let steam = steam::find(paths);
     Found {
         mangohud,
         install: heronite_launch::mangohud::install::detect(&probe),
@@ -279,8 +277,7 @@ fn find(dir: &std::path::Path, paths: &heronite_data::DataPaths) -> Found {
         system_file: probe.exists(SYSTEM_FILE),
         game_files,
         health: heronite_launch::mangohud::check::check(&probe, true),
-        steam_games,
-        steam_hidden,
+        steam,
     }
 }
 

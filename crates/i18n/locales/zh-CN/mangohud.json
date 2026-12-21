@@ -197,5 +197,9 @@
   "{n} game was left alone, as Heronite cannot change its launch options safely: {names}. Change them in its settings.": "{n} 个游戏保持不变，因为 Heronite 无法安全修改其启动选项：{names}。请在其设置中修改。",
   "{n} games were left alone, as Heronite cannot change their launch options safely: {names}. Change them in their settings.": "{n} 个游戏保持不变，因为 Heronite 无法安全修改其启动选项：{names}。请在各自的设置中修改。",
   "Steam did not answer for {n} game, which stays as it was: {names}.": "Steam 未回应 {n} 个游戏，它保持原样：{names}。",
-  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam 未回应 {n} 个游戏，它们保持原样：{names}。"
+  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam 未回应 {n} 个游戏，它们保持原样：{names}。",
+  "Steam did not take the change in {n} game, which stays as it was: {names}.": "Steam 未接受 {n} 个游戏的更改，它保持原样：{names}。",
+  "Steam did not take the change in {n} games, which stay as they were: {names}.": "Steam 未接受 {n} 个游戏的更改，它们保持原样：{names}。",
+  "Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud": "Steam 的 Flatpak 版在自己的沙盒中运行游戏，需要先安装 MangoHud 的 Flatpak 扩展：flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud",
+  "Heronite cannot tell whether MangoHud is installed where Steam runs. If it is not, Steam cannot start these games until Turn off in all takes it out again.": "Heronite 无法确定 Steam 运行的环境中是否安装了 MangoHud。如果没有安装，Steam 将无法启动这些游戏，直到“全部关闭”再次将其移除。"
 }

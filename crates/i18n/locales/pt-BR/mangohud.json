@@ -197,5 +197,9 @@
   "{n} game was left alone, as Heronite cannot change its launch options safely: {names}. Change them in its settings.": "{n} jogo ficou como estava, pois o Heronite não consegue alterar as opções de inicialização dele com segurança: {names}. Altere-as nas configurações dele.",
   "{n} games were left alone, as Heronite cannot change their launch options safely: {names}. Change them in their settings.": "{n} jogos ficaram como estavam, pois o Heronite não consegue alterar as opções de inicialização deles com segurança: {names}. Altere-as nas configurações de cada um.",
   "Steam did not answer for {n} game, which stays as it was: {names}.": "A Steam não respondeu sobre {n} jogo, que ficou como estava: {names}.",
-  "Steam did not answer for {n} games, which stay as they were: {names}.": "A Steam não respondeu sobre {n} jogos, que ficaram como estavam: {names}."
+  "Steam did not answer for {n} games, which stay as they were: {names}.": "A Steam não respondeu sobre {n} jogos, que ficaram como estavam: {names}.",
+  "Steam did not take the change in {n} game, which stays as it was: {names}.": "A Steam não aceitou a mudança em {n} jogo, que ficou como estava: {names}.",
+  "Steam did not take the change in {n} games, which stay as they were: {names}.": "A Steam não aceitou a mudança em {n} jogos, que ficaram como estavam: {names}.",
+  "Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud": "O Flatpak da Steam roda os jogos na própria sandbox, que precisa antes da extensão Flatpak do MangoHud: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud",
+  "Heronite cannot tell whether MangoHud is installed where Steam runs. If it is not, Steam cannot start these games until Turn off in all takes it out again.": "O Heronite não consegue saber se o MangoHud está instalado onde a Steam roda. Se não estiver, a Steam não consegue iniciar esses jogos até que Desligar em todos o tire de novo."
 }

@@ -27,28 +27,59 @@ pub(super) struct SteamGames {
     restarting: bool,
     /// Steam was restarted from here.
     restarted: bool,
+    /// Game defaults start the HUD hidden, as of the last ask.
+    hidden: bool,
 }
 
-/// The Steam games and whether the HUD starts hidden in them (Game defaults), looked up with the
-/// rest of the section (blocking).
-pub(super) fn find(paths: &DataPaths) -> (Vec<Game>, bool) {
-    let global = heronite_launch::settings::GlobalSettings::load(paths);
-    let locator = heronite_launch::steam::SteamLocator::detect(&global, &heronite_launch::SystemProbe);
-    let hidden = global.flag(heronite_launch::fps_limit::KEY_MANGOHUD_HIDDEN);
-    (heronite_steam::mangohud::library_games(paths, &locator), hidden)
+/// What Steam has here, looked up with the rest of the section (blocking).
+pub(super) struct SteamSide {
+    pub games: Vec<Game>,
+    /// MangoHud is there for the games Steam starts (`None`: Heronite cannot tell).
+    pub mangohud: Option<bool>,
+    /// Steam is the Flatpak.
+    pub flatpak: bool,
+}
+
+pub(super) fn find(paths: &DataPaths) -> SteamSide {
+    let steam = crate::services::steam_library::steam(paths);
+    let games = heronite_steam::mangohud::library_games(paths, &steam.locator);
+    // `HERONITE_DEBUG_NO_MANGOHUD=1`: as if MangoHud were not installed.
+    let mangohud = if crate::env::flag("HERONITE_DEBUG_NO_MANGOHUD") {
+        Some(false)
+    } else if games.is_empty() {
+        None
+    } else {
+        steam.has_mangohud(&heronite_launch::SystemProbe)
+    };
+    SteamSide { games, mangohud, flatpak: steam.is_flatpak() }
+}
+
+/// Asks before changing every Steam game.
+fn ask(d: &mut SettingsPage, on: bool, cx: &mut Context<SettingsPage>) {
+    let st = &mut d.mangohud.steam;
+    if st.running.is_some() || st.restarting {
+        return;
+    }
+    st.confirm = Some(on);
+    st.result = None;
+    // Game defaults may have changed since the section showed.
+    let global = heronite_launch::settings::GlobalSettings::load(&d.ctx.data_paths);
+    st.hidden = global.flag(heronite_launch::fps_limit::KEY_MANGOHUD_HIDDEN);
+    cx.notify();
 }
 
 /// Changes the launch options of every Steam game (off the UI thread).
 fn start(d: &mut SettingsPage, on: bool, cx: &mut Context<SettingsPage>) {
     let Some(found) = d.mangohud.found.as_ref() else { return };
+    let st = &d.mangohud.steam;
     // Steam could not start the games while MangoHud is missing.
-    if d.mangohud.steam.running.is_some() || (on && found.mangohud.is_none()) {
+    if st.running.is_some() || st.restarting || (on && found.steam.mangohud == Some(false)) {
         return;
     }
-    let games = found.steam_games.clone();
-    let want = Want { on, hidden: found.steam_hidden };
+    let games = found.steam.games.clone();
+    let want = Want { on, hidden: st.hidden };
     let paths = d.ctx.data_paths.clone();
-    d.mangohud.steam = SteamGames { running: Some(on), ..Default::default() };
+    d.mangohud.steam = SteamGames { running: Some(on), hidden: want.hidden, ..Default::default() };
     cx.notify();
     cx.spawn(async move |this, cx| {
         let res =
@@ -86,7 +117,11 @@ fn restart(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
             let st = &mut d.mangohud.steam;
             st.restarting = false;
             match res {
-                Ok(()) => *st = SteamGames { restarted: true, ..Default::default() },
+                Ok(()) => {
+                    st.restarted = true;
+                    st.read_only = false;
+                    st.result = None;
+                }
                 Err(e) => st.result = Some(Err(e)),
             }
             cx.notify();
@@ -100,7 +135,7 @@ fn restart(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
 pub(super) fn debug(d: &mut SettingsPage, what: &str, arg: &str, cx: &mut Context<SettingsPage>) {
     let on = arg != "off";
     match what {
-        "steam" => d.mangohud.steam.confirm = Some(on),
+        "steam" => ask(d, on, cx),
         "steam-run" => start(d, on, cx),
         _ => {}
     }
@@ -127,16 +162,32 @@ fn outcome(on: bool, s: &Summary) -> Vec<Div> {
     } else {
         trn!(s.changed, "MangoHud was turned off in {n} Steam game.", "MangoHud was turned off in {n} Steam games.")
     };
-    out.push(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(13.))
-            .text_color(theme::success())
-            .child(icon(Icon::Check, px(15.), theme::success()))
-            .child(changed),
-    );
+    if s.changed > 0 || s.failed.is_empty() {
+        out.push(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(13.))
+                .text_color(theme::success())
+                .child(icon(Icon::Check, px(15.), theme::success()))
+                .child(changed),
+        );
+    }
+    if !s.failed.is_empty() {
+        out.push(line(
+            trn!(
+                s.failed.len(),
+                "Steam did not take the change in {n} game, which stays as it was: {names}.",
+                "Steam did not take the change in {n} games, which stay as they were: {names}.",
+                names = names(&s.failed)
+            ),
+            theme::danger_text(),
+        ));
+    }
+    if let Some(e) = &s.error {
+        out.push(line(e.clone(), theme::danger_text()));
+    }
     if s.already > 0 {
         out.push(line(trn!(s.already, "{n} game needed no change.", "{n} games needed no change."), theme::text_muted()));
     }
@@ -168,11 +219,11 @@ fn outcome(on: bool, s: &Summary) -> Vec<Div> {
 /// The card, when Steam has games here.
 pub(super) fn card_for(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Option<AnyElement> {
     let found = d.mangohud.found.as_ref()?;
-    let n = found.steam_games.len();
+    let n = found.steam.games.len();
     if n == 0 {
         return None;
     }
-    let installed = found.mangohud.is_some();
+    let can_on = found.steam.mangohud != Some(false);
     let st = &d.mangohud.steam;
     let control: AnyElement = if let Some(on) = st.running {
         div()
@@ -206,35 +257,35 @@ pub(super) fn card_for(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Opti
             )
             .into_any_element()
     } else {
-        let ask = |on: bool| {
-            cx.listener(move |d: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>| {
-                d.mangohud.steam.confirm = Some(on);
-                d.mangohud.steam.result = None;
-                cx.notify();
-            })
+        let click = |on: bool| {
+            cx.listener(move |d: &mut SettingsPage, _: &ClickEvent, _: &mut Window, cx: &mut Context<SettingsPage>| ask(d, on, cx))
         };
         let mut on = button_sm("mh-steam-on", ButtonKind::Glass, tr!("Turn on in all"));
-        on = if installed { on.on_click(ask(true)) } else { on.opacity(0.45) };
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(8.))
-            .child(on)
-            .child(button_sm("mh-steam-off", ButtonKind::Ghost, tr!("Turn off in all")).on_click(ask(false)))
-            .into_any_element()
+        on = if can_on && !st.restarting { on.on_click(click(true)) } else { on.opacity(0.45) };
+        let mut off = button_sm("mh-steam-off", ButtonKind::Ghost, tr!("Turn off in all"));
+        off = if st.restarting { off.opacity(0.45) } else { off.on_click(click(false)) };
+        div().flex().flex_wrap().items_center().gap(px(8.)).child(on).child(off).into_any_element()
     };
     let detail = tr!("Steam starts its games with the launch options it keeps, which Game defaults do not reach. These buttons write MangoHud into them, or take it out.");
     let main = row(tr!("MangoHud in every Steam game"), Some(detail), control).into_any_element();
     let mut notes: Vec<Div> = Vec::new();
-    if !installed {
-        notes.push(line(
+    match (found.steam.mangohud, found.steam.flatpak) {
+        (Some(false), false) => notes.push(line(
             tr!("Install MangoHud first: Steam cannot start a game whose launch options run it while it is missing."),
             theme::warning(),
-        ));
+        )),
+        (Some(false), true) => notes.push(line(
+            tr!("Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud"),
+            theme::warning(),
+        )),
+        (None, _) => notes.push(line(
+            tr!("Heronite cannot tell whether MangoHud is installed where Steam runs. If it is not, Steam cannot start these games until Turn off in all takes it out again."),
+            theme::warning(),
+        )),
+        (Some(true), _) => {}
     }
     if st.confirm == Some(true) {
-        let hidden = if found.steam_hidden {
+        let hidden = if st.hidden {
             tr!("It starts hidden, as in Game defaults: its key shows it (Right Shift + F12, unless Keys and logs sets another).")
         } else {
             tr!("It shows from the start, as in Game defaults.")

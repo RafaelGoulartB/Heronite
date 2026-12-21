@@ -92,7 +92,10 @@ fn the_plan_counts_each_kind_of_game() {
         .collect();
     let (lines, summary) = plan(&games, &current, ON, WRAP, &FakeProbe::default());
     assert_eq!(lines, vec![("1".to_string(), "mangohud %command%".to_string())]);
-    assert_eq!(summary, Summary { changed: 1, already: 1, skipped: vec!["Shell".into()], unknown: vec!["Unknown".into()] });
+    assert_eq!(
+        summary,
+        Summary { changed: 1, already: 1, skipped: vec!["Shell".into()], unknown: vec!["Unknown".into()], ..Default::default() }
+    );
 }
 
 fn write(p: &Path, text: &str) {
@@ -124,8 +127,12 @@ fn the_library_has_the_games_read_and_installed_but_no_tools() {
         fs::create_dir_all(apps.join("common").join(name)).unwrap();
     }
     let steam = crate::tests::steam_in(&home, root, "127.0.0.1:9");
-    let ids: Vec<String> = library_games(&paths, &steam.locator).into_iter().map(|g| g.app_id).collect();
-    assert_eq!(ids, ["620", "570", "440"]);
+    let ids = || library_games(&paths, &steam.locator).into_iter().map(|g| g.app_id).collect::<Vec<_>>();
+    // The library read lists only games: installed apps it does not list (SteamVR, tools) stay out.
+    assert_eq!(ids(), ["620", "570"]);
+    // Not read yet: the installed apps but Proton.
+    fs::remove_file(paths.steam_owned()).unwrap();
+    assert_eq!(ids(), ["440", "620"]);
 }
 
 const LOCALCONFIG: &str = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n\t\t\t\t\t\"620\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid\"\n\t\t\t\t\t}\n\t\t\t\t\t\"440\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"bash -c '%command%'\"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";
@@ -148,7 +155,7 @@ fn with_steam_closed_its_file_changes_once_and_is_kept_beside_it() {
 
     let (access, summary) = steam.set_mangohud_with(Access::Files, &paths, &games(&["620", "440", "570"]), HIDDEN, &probe).unwrap();
     assert_eq!(access, Access::Files);
-    assert_eq!(summary, Summary { changed: 2, already: 0, skipped: vec!["Game 440".into()], unknown: vec![] });
+    assert_eq!(summary, Summary { changed: 2, skipped: vec!["Game 440".into()], ..Default::default() });
     let lines = files::read_many_launch_options(&root, user, &["620", "440", "570"]).unwrap();
     assert_eq!(
         lines,
@@ -183,7 +190,7 @@ fn through_the_client_games_are_read_and_changed_many_at_a_time() {
             // 570 does not answer (the account does not have it).
             json!({"620": "-novid", "440": ""})
         } else {
-            json!(true)
+            json!([620])
         }
     }));
     let dir = tempfile::tempdir().unwrap();
@@ -193,9 +200,60 @@ fn through_the_client_games_are_read_and_changed_many_at_a_time() {
     let (access, summary) =
         steam.set_mangohud_with(Access::Client, &paths, &games(&["620", "440", "570"]), ON, &FakeProbe::default()).unwrap();
     assert_eq!(access, Access::Client);
-    assert_eq!(summary, Summary { changed: 2, already: 0, skipped: vec![], unknown: vec!["Game 570".into()] });
+    // 440 was changed in Steam meanwhile: Steam keeps its line.
+    assert_eq!(summary, Summary { changed: 1, unknown: vec!["Game 570".into()], failed: vec!["Game 440".into()], ..Default::default() });
     let seen = fake.expressions.lock().unwrap().clone();
     assert_eq!(seen.len(), 2, "{seen:?}");
     assert!(seen[0].contains("[620,440,570]"), "{}", seen[0]);
-    assert!(seen[1].contains(r#"[[620,"mangohud %command% -novid"],[440,"mangohud %command%"]]"#), "{}", seen[1]);
+    assert!(seen[1].contains(r#"[[620,"-novid","mangohud %command% -novid"],[440,"","mangohud %command%"]]"#), "{}", seen[1]);
+}
+
+#[test]
+fn with_steam_closed_a_change_made_meanwhile_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let root = home.join(".local/share/Steam");
+    crate::tests::install(&root);
+    let user = "314512607";
+    write(&files::localconfig_vdf(&root, user), LOCALCONFIG);
+    let mut other = None;
+    files::change_launch_options(&root, user, &["620"], |now| {
+        assert_eq!(now, ["-novid"]);
+        // A game's own settings save while the change is worked out: it waits for it.
+        let root = root.clone();
+        let saving = std::thread::spawn(move || files::write_launch_options(&root, user, "570", "-x").unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!saving.is_finished());
+        other = Some(saving);
+        vec![("620".into(), "mangohud %command% -novid".into())]
+    })
+    .unwrap();
+    other.unwrap().join().unwrap();
+    let lines = files::read_many_launch_options(&root, user, &["620", "570"]).unwrap();
+    assert_eq!(lines, ["mangohud %command% -novid", "-x"]);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn mangohud_is_looked_for_where_steam_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let mut probe = FakeProbe::default();
+    let native = crate::tests::steam_in(&home, home.join(".local/share/Steam"), "127.0.0.1:9");
+    crate::tests::install(&home.join(".local/share/Steam"));
+    if !heronite_platform::flatpak::active() {
+        assert_eq!(native.has_mangohud(&probe), Some(false));
+        probe.bins.insert("mangohud".into(), "/usr/bin/mangohud".into());
+        assert_eq!(native.has_mangohud(&probe), Some(true));
+    }
+    // Steam's Flatpak does not see the system's MangoHud: it needs the Flatpak layer.
+    let root = home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam");
+    crate::tests::install(&root);
+    let flatpak = crate::tests::steam_in(&home, root, "127.0.0.1:9");
+    assert!(flatpak.is_flatpak());
+    if !Path::new("/var/lib/flatpak/runtime").join(FLATPAK_LAYER).exists() && !heronite_platform::flatpak::active() {
+        assert_eq!(flatpak.has_mangohud(&probe), Some(false));
+    }
+    fs::create_dir_all(home.join(".local/share/flatpak/runtime").join(FLATPAK_LAYER)).unwrap();
+    assert_eq!(flatpak.has_mangohud(&probe), Some(true));
 }

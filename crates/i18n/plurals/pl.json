@@ -2334,5 +2334,13 @@
       "Steam nie odpowiedział w sprawie {n} gier, które zostały bez zmian: {names}.",
       "Steam nie odpowiedział w sprawie {n} gry, które zostały bez zmian: {names}."
     ]
+  },
+  "Steam did not take the change in {n} game, which stays as it was: {names}.": {
+    "Steam did not take the change in {n} games, which stay as they were: {names}.": [
+      "Steam nie przyjął zmiany w {n} grze, która została bez zmian: {names}.",
+      "Steam nie przyjął zmiany w {n} grach, które zostały bez zmian: {names}.",
+      "Steam nie przyjął zmiany w {n} grach, które zostały bez zmian: {names}.",
+      "Steam nie przyjął zmiany w {n} gry, które zostały bez zmian: {names}."
+    ]
   }
 }

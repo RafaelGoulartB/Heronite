@@ -197,5 +197,9 @@
   "{n} game was left alone, as Heronite cannot change its launch options safely: {names}. Change them in its settings.": "{n} Spiel blieb unverändert, da Heronite seine Startoptionen nicht sicher ändern kann: {names}. Ändere sie in seinen Einstellungen.",
   "{n} games were left alone, as Heronite cannot change their launch options safely: {names}. Change them in their settings.": "{n} Spiele blieben unverändert, da Heronite ihre Startoptionen nicht sicher ändern kann: {names}. Ändere sie in den Einstellungen des jeweiligen Spiels.",
   "Steam did not answer for {n} game, which stays as it was: {names}.": "Steam hat zu {n} Spiel nicht geantwortet; es bleibt, wie es war: {names}.",
-  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam hat zu {n} Spielen nicht geantwortet; sie bleiben, wie sie waren: {names}."
+  "Steam did not answer for {n} games, which stay as they were: {names}.": "Steam hat zu {n} Spielen nicht geantwortet; sie bleiben, wie sie waren: {names}.",
+  "Steam did not take the change in {n} game, which stays as it was: {names}.": "Steam hat die Änderung in {n} Spiel nicht übernommen; es bleibt, wie es war: {names}.",
+  "Steam did not take the change in {n} games, which stay as they were: {names}.": "Steam hat die Änderung in {n} Spielen nicht übernommen; sie bleiben, wie sie waren: {names}.",
+  "Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud": "Das Flatpak von Steam startet seine Spiele in einer eigenen Sandbox, die zuerst die Flatpak-Erweiterung von MangoHud braucht: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud",
+  "Heronite cannot tell whether MangoHud is installed where Steam runs. If it is not, Steam cannot start these games until Turn off in all takes it out again.": "Heronite kann nicht feststellen, ob MangoHud dort installiert ist, wo Steam läuft. Falls nicht, kann Steam diese Spiele nicht starten, bis „In allen ausschalten“ es wieder herausnimmt."
 }

@@ -2,7 +2,7 @@
 
 use anyhow::{anyhow, Result};
 use heronite_shortcuts::steam_client::SteamClient;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::CompatTool;
 
@@ -110,19 +110,36 @@ pub fn launch_options_of(client: &SteamClient, app_ids: &[&str]) -> Result<std::
     Ok(out)
 }
 
-/// Sets several games' launch options (app id, line).
-pub fn set_many_launch_options(client: &SteamClient, lines: &[(String, String)]) -> Result<()> {
+/// Sets launch options (app id, the line read, the new line) where Steam still has the line read
+/// (one changed in Steam meanwhile stays); the app ids set, and what stopped the rest.
+pub fn set_many_launch_options(client: &SteamClient, lines: &[(String, String, String)]) -> (Vec<String>, Option<String>) {
+    let mut done = Vec::new();
     for chunk in lines.chunks(100) {
-        let pairs = chunk
-            .iter()
-            .map(|(id, line)| Ok(Value::from(vec![Value::from(app_id_number(id)?), Value::String(line.clone())])))
-            .collect::<Result<Vec<Value>>>()?;
-        let pairs = Value::from(pairs);
-        client.eval(&format!(
-            "(async () => {{ for (const [id, line] of {pairs}) SteamClient.Apps.SetAppLaunchOptions(id, line); return true }})()"
-        ))?;
+        let items = match chunk.iter().map(|(id, old, line)| Ok(json!([app_id_number(id)?, old, line]))).collect::<Result<Vec<Value>>>() {
+            Ok(items) => Value::from(items),
+            Err(e) => return (done, Some(format!("{e:#}"))),
+        };
+        let res = client.eval(&format!(
+            r#"(async () => {{
+      const store = typeof appDetailsStore !== 'undefined' ? appDetailsStore : null
+      const done = []
+      for (const [id, old, line] of {items}) {{
+        try {{
+          const now = store?.GetAppDetails?.(id)?.strLaunchOptions
+          if (typeof now === 'string' && now !== old) continue
+          SteamClient.Apps.SetAppLaunchOptions(id, line)
+          done.push(id)
+        }} catch (e) {{}}
+      }}
+      return done
+    }})()"#
+        ));
+        match res {
+            Ok(value) => done.extend(value.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|id| id.to_string())),
+            Err(e) => return (done, Some(format!("{e:#}"))),
+        }
     }
-    Ok(())
+    (done, None)
 }
 
 /// `""` goes back to Steam's default.
