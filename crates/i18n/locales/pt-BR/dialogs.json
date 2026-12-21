@@ -43,6 +43,8 @@
   "Easy Anti-Cheat runtime": "runtime do Easy Anti-Cheat",
   "Empty": "Vazio",
   "Emulator executable was not found": "O executável do emulador não foi encontrado",
+  "No RetroArch core is set for the {profile} profile. Choose its core on the Emulators page.": "Nenhum core do RetroArch foi definido para o perfil {profile}. Escolha o core dele na página Emuladores.",
+  "The RetroArch core of the {profile} profile was not found: {core}": "O core do RetroArch do perfil {profile} não foi encontrado: {core}",
   "Executable not found: {executable}": "Executável não encontrado: {executable}",
   "Fetching…": "Buscando…",
   "File not found": "Arquivo não encontrado",

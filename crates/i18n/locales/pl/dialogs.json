@@ -97,6 +97,8 @@
   "Easy Anti-Cheat runtime": "Środowisko uruchomieniowe Easy Anti-Cheat",
   "Empty": "Puste",
   "Emulator executable was not found": "Nie znaleziono pliku wykonywalnego emulatora",
+  "No RetroArch core is set for the {profile} profile. Choose its core on the Emulators page.": "Profil {profile} nie ma ustawionego rdzenia RetroArch. Wybierz jego rdzeń na stronie Emulatory.",
+  "The RetroArch core of the {profile} profile was not found: {core}": "Nie znaleziono rdzenia RetroArch profilu {profile}: {core}",
   "Ends {when}.": "Kończy się {when}.",
   "Enter": "Wprowadź",
   "Enter to rename": "Enter, aby zmienić nazwę",

@@ -203,6 +203,14 @@ impl GameRuntime {
         if let Some(why) = rom_not_downloaded(game) {
             return Err(why);
         }
+        // A RetroArch profile made before its core was installed gets it now, instead of a launch without one.
+        if let Some(id) =
+            game.meta.as_ref().and_then(|m| m.emulator_id.as_deref()).filter(|_| game.launch_kind.as_deref() == Some("emulator"))
+        {
+            if let Err(e) = heronite_emulation::detect::fill_missing_cores(&self.paths, &heronite_emulation::SystemEnv, id) {
+                log::warn!("filling the missing cores of emulator {id}: {e:#}");
+            }
+        }
         let ctx = PlanContext::load(&self.paths);
         // A store client that starts one of its games installs the next ones in its games folder.
         if let Some(client) = client_of(game).filter(|_| !heronite_clients::native()) {
