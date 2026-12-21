@@ -152,7 +152,7 @@ impl CollectionView {
                     .overflow_hidden()
                     .bg(kit::ink(0.08))
                     .shadow(kit::shadow(0.5, 10., 26.))
-                    .children(cover.map(|c| img(c).size_full().object_fit(ObjectFit::Cover))),
+                    .children(cover.map(|c| img(c).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover))),
             )
             .child(
                 div()

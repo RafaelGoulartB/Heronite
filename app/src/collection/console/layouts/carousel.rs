@@ -604,6 +604,8 @@ impl CollectionView {
         // The arc's covers in cases (`tiles.header`): a frame of the focus
         // colour with the store's name on its strip.
         let case = arc && theme.tiles.header;
+        // The art's corners: those of the cover, or of the art inside its case.
+        let art_r = if case { 2. * k } else { radius };
         let accent: Hsla = theme::console_focus().into();
 
         // Far covers first, so the near ones paint over them.
@@ -642,7 +644,11 @@ impl CollectionView {
                     let dark = Hsla { h: 0., s: 0., l: 0., a: ARC_EDGE * d.abs().min(1.) };
                     let clear = Hsla { a: 0., ..dark };
                     let angle = if d > 0. { 90. } else { 270. };
-                    div().absolute().inset_0().bg(linear_gradient(angle, linear_color_stop(clear, 0.15), linear_color_stop(dark, 1.)))
+                    div().absolute().inset_0().rounded(px(art_r)).bg(linear_gradient(
+                        angle,
+                        linear_color_stop(clear, 0.15),
+                        linear_color_stop(dark, 1.),
+                    ))
                 });
                 let face = div()
                     .relative()
@@ -652,7 +658,7 @@ impl CollectionView {
                     .bg(kit::ink(0.08))
                     .shadow(kit::shadow(0.4 + 0.2 * near, 10. + 12. * near, 24. + 24. * near))
                     .child(match src {
-                        Some(s) => img(s).size_full().object_fit(fit).grayscale(grey).into_any_element(),
+                        Some(s) => img(s).size_full().rounded(px(art_r)).object_fit(fit).grayscale(grey).into_any_element(),
                         None => div()
                             .size_full()
                             .flex()
@@ -670,7 +676,7 @@ impl CollectionView {
                     .children(copies.map(|c| tile::copies_corner_at(c, k * p.scale)))
                     .children(edge)
                     // A case darkens as a whole, below.
-                    .when(p.shade > 0.005 && !case, |f| f.child(div().absolute().inset_0().bg(kit::dim(p.shade))));
+                    .when(p.shade > 0.005 && !case, |f| f.child(div().absolute().inset_0().rounded(px(radius)).bg(kit::dim(p.shade))));
                 // In its case: the art inside a frame of the focus colour, the
                 // store's name on the strip along its top.
                 let face = match store {

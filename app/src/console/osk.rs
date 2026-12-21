@@ -264,7 +264,7 @@ impl Osk {
                         .rounded(u(12.))
                         .overflow_hidden()
                         .bg(kit::well(0.35))
-                        .child(img(path).size_full().object_fit(ObjectFit::Cover))
+                        .child(img(path).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover))
                 }))
                 .child(field)
                 .child(self.grid(cx)),
