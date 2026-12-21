@@ -159,6 +159,20 @@ impl Render for TitledTip {
     }
 }
 
+/// `path` with the home folder written `~` (not on Windows, where `~` means nothing).
+pub fn tilde(path: &std::path::Path, home: &str) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) if !cfg!(windows) && !home.is_empty() && home != "/" => {
+            if rest.as_os_str().is_empty() {
+                "~".to_string()
+            } else {
+                format!("~/{}", rest.to_string_lossy())
+            }
+        }
+        _ => path.to_string_lossy().into_owned(),
+    }
+}
+
 struct Tip(SharedString);
 
 impl Render for Tip {
@@ -171,5 +185,22 @@ impl Render for Tip {
             .line_height(px(17.))
             .text_color(theme::text_primary())
             .child(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::tilde;
+
+    #[test]
+    #[cfg(not(windows))]
+    fn the_home_folder_is_written_tilde() {
+        assert_eq!(tilde(Path::new("/home/u/Applications"), "/home/u"), "~/Applications");
+        assert_eq!(tilde(Path::new("/home/u"), "/home/u"), "~");
+        assert_eq!(tilde(Path::new("/home/user2/x"), "/home/u"), "/home/user2/x");
+        assert_eq!(tilde(Path::new("/mnt/games"), ""), "/mnt/games");
+        assert_eq!(tilde(Path::new("/mnt/games"), "/"), "/mnt/games");
     }
 }
