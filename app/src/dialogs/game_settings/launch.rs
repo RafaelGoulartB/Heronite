@@ -515,6 +515,8 @@ fn write_command_options(paths: &DataPaths, game: &heronite_data::CollectionGame
             }
             g["install"]["install_path"] = serde_json::Value::String(folder.clone());
             g["install"]["platform"] = serde_json::Value::String("linux".into());
+            // `check_command` found the folder: installed, as for a program.
+            g["is_installed"] = serde_json::Value::Bool(true);
         }
         Ok(())
     })?;
@@ -583,6 +585,11 @@ fn write_launch_options(paths: &DataPaths, game: &heronite_data::CollectionGame,
                     g["install"] = serde_json::json!({});
                 }
                 g["install"]["executable"] = serde_json::Value::String(exe.clone());
+                // A game marked uninstalled because its program was gone plays
+                // again, as the next check of the install states would say.
+                if Path::new(&exe).exists() {
+                    g["is_installed"] = serde_json::Value::Bool(true);
+                }
             }
             if !g["install"].is_object() {
                 g["install"] = serde_json::json!({});
@@ -592,4 +599,51 @@ fn write_launch_options(paths: &DataPaths, game: &heronite_data::CollectionGame,
         Ok(())
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use core::prelude::v1::test;
+
+    use heronite_data::sideload::{self, SideloadPlatform, SideloadSpec};
+    use heronite_data::Library;
+
+    use super::*;
+
+    #[test]
+    fn a_game_whose_program_was_gone_plays_again_once_it_starts_one_that_is_there() {
+        let (data, games) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let paths = DataPaths::at(data.path());
+        let exe = games.path().join("Game.exe").to_string_lossy().into_owned();
+        let spec = SideloadSpec {
+            app_name: "moved".into(),
+            title: "Moved".into(),
+            executable: exe.replace("Game.exe", "Old.exe"),
+            platform: SideloadPlatform::Windows,
+            art_cover: String::new(),
+            art_square: String::new(),
+            browser_url: String::new(),
+            custom_user_agent: String::new(),
+            launch_full_screen: false,
+            run_as: None,
+            install: false,
+            install_folder: String::new(),
+            command: String::new(),
+        };
+        sideload::save_games(&paths, &[spec]).unwrap();
+        // What the check of the install states writes once the program is gone.
+        json_store::update_value(&paths.sideload_library(), |doc| {
+            doc["games"][0]["is_installed"] = false.into();
+            Ok(())
+        })
+        .unwrap();
+        let game = || Library::load(&paths).unwrap().get("sideload_moved").unwrap().clone();
+        assert!(!game().installed);
+
+        write_launch_options(&paths, &game(), &exe, "windows").unwrap();
+        assert!(!game().installed, "a program that is not there either");
+        std::fs::write(&exe, b"MZ").unwrap();
+        write_launch_options(&paths, &game(), &exe, "windows").unwrap();
+        assert!(game().installed);
+    }
 }
