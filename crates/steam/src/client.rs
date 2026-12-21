@@ -2,7 +2,7 @@
 
 use anyhow::{anyhow, Result};
 use heronite_shortcuts::steam_client::SteamClient;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::CompatTool;
 
@@ -73,6 +73,73 @@ pub fn set_launch_options(client: &SteamClient, app_id: &str, line: &str) -> Res
     let line = Value::String(line.to_string());
     client.eval(&format!("(async () => {{ SteamClient.Apps.SetAppLaunchOptions({id}, {line}); return true }})()"))?;
     Ok(())
+}
+
+/// How many games one request to the client reads: each may take up to 5 s to answer, and the
+/// client is given 10 s.
+const READ_CHUNK: usize = 25;
+
+/// The launch options of each of `app_ids` the client knows (a game it does not answer for is
+/// left out), read many at a time.
+pub fn launch_options_of(client: &SteamClient, app_ids: &[&str]) -> Result<std::collections::HashMap<String, String>> {
+    let mut out = std::collections::HashMap::new();
+    for chunk in app_ids.chunks(READ_CHUNK) {
+        let ids = chunk.iter().map(|id| app_id_number(id)).collect::<Result<Vec<u32>>>()?;
+        let ids = Value::from(ids);
+        let value = client.eval(&format!(
+            r#"(async () => {{
+      const one = (id) => new Promise((resolve) => {{
+        let done = false
+        let reg = null
+        const finish = (d) => {{ if (!done) {{ done = true; reg?.unregister(); resolve(d ? (d.strLaunchOptions ?? '') : null) }} }}
+        reg = SteamClient.Apps.RegisterForAppDetails(id, finish)
+        if (done) reg.unregister()
+        setTimeout(() => finish(null), 5000)
+      }})
+      const ids = {ids}
+      const got = await Promise.all(ids.map(one))
+      const out = {{}}
+      ids.forEach((id, i) => {{ if (got[i] !== null) out[id] = got[i] }})
+      return out
+    }})()"#
+        ))?;
+        if let Some(map) = value.as_object() {
+            out.extend(map.iter().filter_map(|(id, line)| Some((id.clone(), line.as_str()?.to_string()))));
+        }
+    }
+    Ok(out)
+}
+
+/// Sets launch options (app id, the line read, the new line) where Steam still has the line read
+/// (one changed in Steam meanwhile stays); the app ids set, and what stopped the rest.
+pub fn set_many_launch_options(client: &SteamClient, lines: &[(String, String, String)]) -> (Vec<String>, Option<String>) {
+    let mut done = Vec::new();
+    for chunk in lines.chunks(100) {
+        let items = match chunk.iter().map(|(id, old, line)| Ok(json!([app_id_number(id)?, old, line]))).collect::<Result<Vec<Value>>>() {
+            Ok(items) => Value::from(items),
+            Err(e) => return (done, Some(format!("{e:#}"))),
+        };
+        let res = client.eval(&format!(
+            r#"(async () => {{
+      const store = typeof appDetailsStore !== 'undefined' ? appDetailsStore : null
+      const done = []
+      for (const [id, old, line] of {items}) {{
+        try {{
+          const now = store?.GetAppDetails?.(id)?.strLaunchOptions
+          if (typeof now === 'string' && now !== old) continue
+          SteamClient.Apps.SetAppLaunchOptions(id, line)
+          done.push(id)
+        }} catch (e) {{}}
+      }}
+      return done
+    }})()"#
+        ));
+        match res {
+            Ok(value) => done.extend(value.as_array().into_iter().flatten().filter_map(Value::as_u64).map(|id| id.to_string())),
+            Err(e) => return (done, Some(format!("{e:#}"))),
+        }
+    }
+    (done, None)
 }
 
 /// `""` goes back to Steam's default.

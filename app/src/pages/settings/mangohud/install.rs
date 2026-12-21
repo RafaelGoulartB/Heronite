@@ -261,7 +261,7 @@ fn installed(d: &SettingsPage, path: &str, cx: &mut Context<SettingsPage>) -> Di
         .child(div().flex().items_center().justify_between().gap(px(12.)).child(div().flex_1().min_w_0().child(title)).child(try_button))
         .child(div().pt(px(6.)).child(meta_text(lead)))
         .child(div().pt(px(4.)).child(meta_text(tr!(
-            "Steam games start with the launch options Steam keeps: turn MangoHud on in each one's settings, as Game defaults do not reach them."
+            "Steam games start with their launch options in Steam: Game defaults → Performance → MangoHud → Also in Steam games puts it in them."
         ))))
         .children((!warnings.is_empty()).then(|| {
             div().flex().flex_col().gap(px(6.)).pt(px(10.)).children(warnings.into_iter().map(|w| {

@@ -258,7 +258,10 @@ fn find(dir: &std::path::Path) -> Found {
                 .flatten()
                 .filter(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    name.ends_with(".conf") && name != "MangoHud.conf" && name != "presets.conf"
+                    name.ends_with(".conf")
+                        && name != "MangoHud.conf"
+                        && name != "presets.conf"
+                        && name != heronite_launch::mangohud::steam::FILE_NAME
                 })
                 .count()
         })
@@ -327,11 +330,11 @@ pub(super) fn edit(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change:
                 Err(_) => return,
             }
         }
-        let Ok(Some((conf, path, expected))) = this.update(cx, |d, _| {
+        let Ok(Some((conf, path, expected, paths))) = this.update(cx, |d, _| {
             let st = &mut d.mangohud;
             let conf = st.conf.clone().filter(|_| st.save_gen == gen)?;
             st.saving = true;
-            Some((conf, st.path.clone(), st.disk.clone()))
+            Some((conf, st.path.clone(), st.disk.clone(), d.ctx.data_paths.clone()))
         }) else {
             return;
         };
@@ -342,6 +345,7 @@ pub(super) fn edit(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change:
                     return Ok(Err(now));
                 }
                 let text = conf.save(&path)?;
+                steam_games_follow(&paths);
                 Ok(Ok((text, latest_backup(&path))))
             })
             .await;
@@ -375,6 +379,15 @@ pub(super) fn edit(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, change:
     .detach();
 }
 
+/// The settings file of Steam games follows the user's (Game defaults → MangoHud → Also in Steam
+/// games).
+fn steam_games_follow(paths: &heronite_data::DataPaths) {
+    let global = heronite_launch::settings::GlobalSettings::load(paths);
+    if let Err(e) = heronite_launch::mangohud::steam::refresh(&global, &heronite_launch::SystemProbe) {
+        log::warn!("MangoHud: the settings of Steam games: {e}");
+    }
+}
+
 /// Turns the switch `key` on or off.
 pub(super) fn set_on(d: &mut SettingsPage, key: &str, on: bool, cx: &mut Context<SettingsPage>) {
     let key = key.to_string();
@@ -394,10 +407,17 @@ pub(super) fn set_on(d: &mut SettingsPage, key: &str, on: bool, cx: &mut Context
 /// Back to MangoHud's own settings (the user's own file is kept beside it).
 fn reset(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let path = d.mangohud.path.clone();
+    let paths = d.ctx.data_paths.clone();
     d.mangohud.confirm_reset = false;
     d.mangohud.save_gen += 1;
     cx.spawn_in(window, async move |this, cx| {
-        let res = cx.background_spawn(async move { Conf::reset(&path).map(|text| (text, latest_backup(&path))) }).await;
+        let res = cx
+            .background_spawn(async move {
+                let res = Conf::reset(&path).map(|text| (text, latest_backup(&path)));
+                steam_games_follow(&paths);
+                res
+            })
+            .await;
         this.update_in(cx, |d, window, cx| {
             match res {
                 Ok((text, backup)) => {
