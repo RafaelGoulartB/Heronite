@@ -47,6 +47,10 @@ pub trait Spawner: Send + Sync {
     }
     /// Opens a URI with the desktop handler (`xdg-open`, the shell on Windows), without waiting.
     fn open_uri(&self, uri: &str) -> io::Result<()>;
+    /// Opens a software tool and leaves it alone (see [`crate::software::open`]).
+    fn open_software(&self, launch: &heronite_data::software::Launch) -> io::Result<()> {
+        crate::software::open(launch)
+    }
     /// Hands a `steam://` URI to the Steam client itself, not through the desktop (whose handler
     /// can be broken or another program), unless it already was since `asked_at` (when it was asked
     /// for through [`Spawner::open_uri`], which falls back to the client by itself).

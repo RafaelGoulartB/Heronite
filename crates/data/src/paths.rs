@@ -85,6 +85,10 @@ impl DataPaths {
     pub fn xbox(&self) -> PathBuf {
         self.j("local_library/xbox.json")
     }
+    /// The software tools the user added (`software`).
+    pub fn software(&self) -> PathBuf {
+        self.j("local_library/software.json")
+    }
     /// Games of a store or launcher taken out of the Collection (`removed_games`).
     pub fn removed_games(&self) -> PathBuf {
         self.j("local_library/removed-games.json")

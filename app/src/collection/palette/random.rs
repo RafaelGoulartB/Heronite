@@ -73,7 +73,7 @@ impl CollectionView {
         let Some(lib) = self.lib.as_ref() else { return Vec::new() };
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        for g in lib.games.iter().filter(|g| self.ui.show_hidden || !g.hidden) {
+        for g in lib.games.iter().filter(|g| (self.ui.show_hidden || !g.hidden) && !g.is_software()) {
             // A card stands for all its copies: it counts once, by its first.
             let copies: Vec<Arc<CollectionGame>> =
                 if self.ui.group_copies { lib.copies_of(&g.key).into_iter().cloned().collect() } else { vec![g.clone()] };
@@ -96,10 +96,17 @@ impl CollectionView {
         })
     }
 
+    /// The cards on screen, software tools left out.
+    fn shown_games(&self) -> Vec<String> {
+        let lib = self.lib.as_ref();
+        let game = |k: &SharedString| lib.and_then(|l| l.get(k)).is_none_or(|g| !g.is_software());
+        self.shown_keys().into_iter().filter(game).map(|k| k.to_string()).collect()
+    }
+
     /// The keys `scope` picks from.
     fn random_pool(&self, scope: &RandomScope) -> Vec<String> {
         if *scope == RandomScope::OnScreen {
-            return self.shown_keys().into_iter().map(|k| k.to_string()).collect();
+            return self.shown_games();
         }
         let smart = match scope {
             RandomScope::Smart(id) => match self.smart_groups.get(id) {
@@ -124,7 +131,7 @@ impl CollectionView {
             }
         }
         let count = |scope: &RandomScope| match scope {
-            RandomScope::OnScreen => self.shown_keys().len(),
+            RandomScope::OnScreen => self.shown_games().len(),
             RandomScope::Category(name) => by_category.get(name.as_str()).copied().unwrap_or(0),
             RandomScope::Smart(id) => {
                 let members = self.smart_groups.get(id).map(|g| self.group_members(g));

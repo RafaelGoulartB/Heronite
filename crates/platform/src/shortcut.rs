@@ -7,11 +7,14 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 use windows::core::{Interface, HSTRING};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
     CoCreateInstance, IPersistStream, IStream, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, STREAM_SEEK_END,
     STREAM_SEEK_SET,
 };
-use windows::Win32::UI::Shell::{IShellLinkW, SHCreateMemStream, ShellLink, SLGP_RAWPATH};
+use windows::Win32::UI::Shell::{
+    IShellLinkW, SHCreateMemStream, ShellLink, SLGP_RAWPATH, SLR_NOSEARCH, SLR_NOTRACK, SLR_NOUPDATE, SLR_NO_UI,
+};
 
 use crate::com::Com;
 
@@ -61,14 +64,31 @@ pub fn encode(link: &Link) -> io::Result<Vec<u8>> {
 
 /// What the `.lnk` file `bytes` holds.
 pub fn decode(bytes: &[u8]) -> io::Result<Link> {
+    decode_with(bytes, false)
+}
+
+/// Reads the shortcut `path` and has the shell find its target again (moved
+/// programs, `%ProgramFiles%`...) without showing anything, searching the
+/// disk or writing to the shortcut.
+pub fn read_resolved(path: &Path) -> io::Result<Link> {
+    decode_with(&std::fs::read(path)?, true)
+}
+
+fn decode_with(bytes: &[u8], resolve: bool) -> io::Result<Link> {
     let _com = Com::init(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     // SAFETY: as in `encode`; the buffers outlive the calls that fill them.
     unsafe {
         let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(err)?;
         let stream = SHCreateMemStream(Some(bytes)).ok_or_else(|| io::Error::other("SHCreateMemStream failed"))?;
         shell_link.cast::<IPersistStream>().map_err(err)?.Load(&stream).map_err(err)?;
+        if resolve {
+            let flags = SLR_NO_UI.0 | SLR_NOSEARCH.0 | SLR_NOTRACK.0 | SLR_NOUPDATE.0;
+            shell_link.Resolve(HWND::default(), flags as u32).map_err(err)?;
+        }
         let mut buf = vec![0u16; BUFFER];
-        shell_link.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32).map_err(err)?;
+        // The expanded path only when it was resolved: `decode` gives back what the shortcut says.
+        let form = if resolve { 0 } else { SLGP_RAWPATH.0 as u32 };
+        shell_link.GetPath(&mut buf, std::ptr::null_mut(), form).map_err(err)?;
         let target = PathBuf::from(wide(&buf));
         buf.fill(0);
         shell_link.GetArguments(&mut buf).map_err(err)?;

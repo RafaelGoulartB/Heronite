@@ -412,6 +412,7 @@ fn check_sideload(_paths: &DataPaths, game: &CollectionGame, _home: &str, mounts
             res
         }
         "emulator" => check_emulator(game, mounts, cache),
+        crate::software::LAUNCH_KIND => InstallPresence::Present,
         _ => {
             if let Some((_, folder)) = crate::sideload::command_of(&game.game) {
                 let p = Path::new(folder);

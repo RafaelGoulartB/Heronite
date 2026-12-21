@@ -17,6 +17,7 @@ pub struct FakeSpawner {
 struct FakeState {
     spawned: Vec<Command>,
     uris: Vec<String>,
+    software: Vec<heronite_data::software::Launch>,
     steam_uris: Vec<String>,
     silent_steam_uris: Vec<String>,
     silent_steam_roots: Vec<Option<PathBuf>>,
@@ -80,6 +81,10 @@ impl FakeSpawner {
     pub fn uris(&self) -> Vec<String> {
         self.state.lock().unwrap().uris.clone()
     }
+    /// The software tools opened ([`Spawner::open_software`]).
+    pub fn software(&self) -> Vec<heronite_data::software::Launch> {
+        self.state.lock().unwrap().software.clone()
+    }
     /// The URIs handed to the Steam client directly ([`Spawner::open_with_steam`]).
     pub fn steam_uris(&self) -> Vec<String> {
         self.state.lock().unwrap().steam_uris.clone()
@@ -131,6 +136,14 @@ impl Spawner for FakeSpawner {
             return Err(io::Error::new(io::ErrorKind::NotFound, msg));
         }
         s.uris.push(uri.to_string());
+        Ok(())
+    }
+    fn open_software(&self, launch: &heronite_data::software::Launch) -> io::Result<()> {
+        let mut s = self.state.lock().unwrap();
+        if let Some(msg) = s.fail_uri.take() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, msg));
+        }
+        s.software.push(launch.clone());
         Ok(())
     }
     fn open_with_steam(&self, uri: &str, _asked_at: std::time::Instant) -> io::Result<()> {

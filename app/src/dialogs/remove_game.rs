@@ -130,6 +130,11 @@ pub fn launcher_of(lib: &Library, app_name: &str) -> Option<Origin> {
 /// Tells the import of the launcher, or the sync of the store client, that
 /// the user removed `app_name`.
 pub fn note_removed(origin: Option<Origin>, app_name: &str, cx: &mut App) {
+    // A software tool leaves the ☰ menu too, or it would be listed again.
+    let software = crate::services::software(cx);
+    if software.read(cx).tools().iter().any(|t| t.id == app_name) {
+        software.update(cx, |s, cx| s.remove(app_name.to_string(), cx));
+    }
     match origin {
         Some(Origin::Launcher(launcher)) => {
             let svc = crate::services::launcher_imports(cx);

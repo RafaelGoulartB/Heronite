@@ -45,7 +45,11 @@ impl GameFacts {
         let (beaten_ids, abandoned_ids) = (ids(&BEATEN), ids(&ABANDONED));
         let mut f = Self::default();
         for (i, g) in lib.games.iter().enumerate() {
-            let slug = slug_of.get(g.status_id.as_str()).map_or_else(|| g.status_id.clone(), |s| (*s).to_string());
+            // A software tool listed with the games is not one to play or beat.
+            let slug = match g.is_software() {
+                true => String::new(),
+                false => slug_of.get(g.status_id.as_str()).map_or_else(|| g.status_id.clone(), |s| (*s).to_string()),
+            };
             let day = |slugs: &[&str], ids: &[&str]| {
                 slugs
                     .contains(&slug.as_str())
@@ -58,7 +62,7 @@ impl GameFacts {
             f.index.insert(g.key.clone(), i);
             if g.family.is_some() {
                 f.shared.insert(i);
-            } else {
+            } else if !g.is_software() {
                 f.owned += 1;
                 *f.per_status.entry(g.status_id.clone()).or_default() += 1;
                 f.opened += usize::from(g.playtime_minutes > 0 || g.sessions.as_ref().is_some_and(|s| !s.is_empty()));

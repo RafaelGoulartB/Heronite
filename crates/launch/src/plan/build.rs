@@ -29,6 +29,10 @@ pub fn build_plan_with_settings(
     settings: &GameSettings,
     opts: &LaunchOptions,
 ) -> LaunchPlan {
+    // A software tool listed with the games: nothing of a game's launch is for it.
+    if let Some(m) = meta.filter(|m| game.runner == "sideload" && m.launch_kind == heronite_data::software::LAUNCH_KIND) {
+        return crate::software::plan(m);
+    }
     // A store client starts these games, with the client's settings (its
     // sandbox and Wine) under what the game sets of the client's start
     // (`client_game`). Their umu id stays `umu-0`.

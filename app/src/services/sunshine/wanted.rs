@@ -22,6 +22,8 @@ pub fn picked(lib: &Library, games: Games) -> impl Iterator<Item = &Arc<Collecti
     lib.games.iter().filter(move |g| {
         g.installed
             && !g.hidden
+            // It opens and is left alone: there is no session for Sunshine to follow.
+            && !g.is_software()
             && g.game.install.is_dlc != Some(true)
             && g.launch_kind.as_deref() != Some("unavailable")
             && (games == Games::Installed || g.favourite)

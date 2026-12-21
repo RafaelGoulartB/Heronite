@@ -62,6 +62,7 @@ pub mod settings;
 pub mod sideload;
 pub mod sideload_uninstall;
 pub mod smart_groups;
+pub mod software;
 pub mod source_prefs;
 pub mod stats;
 pub mod status;

@@ -242,6 +242,7 @@ fn describe(plan: &LaunchPlan, s: &GameSettings) -> Preview {
     let process = match plan {
         LaunchPlan::Unavailable(why) => return Preview { error: Some(why.clone()), ..Default::default() },
         LaunchPlan::SteamUri { uri, .. } => return Preview { command: uri.clone(), ..Default::default() },
+        LaunchPlan::Software(launch) => return Preview { command: heronite_launch::software::describe(launch), ..Default::default() },
         LaunchPlan::Browser { url } => return Preview { command: url.clone(), ..Default::default() },
         _ => plan.process().expect("every other plan runs a process"),
     };

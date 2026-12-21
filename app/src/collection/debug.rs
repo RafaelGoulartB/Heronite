@@ -140,7 +140,13 @@ impl CollectionView {
                 "nav" => Some(Menu::Nav),
                 // The ☰ menu with its Add-ons flyout open.
                 "nav-addons" => {
-                    self.nav_addons = 1;
+                    self.nav_flyout_parts = 1;
+                    Some(Menu::Nav)
+                }
+                // The ☰ menu with its Software flyout open.
+                "nav-software" => {
+                    self.nav_flyout = super::nav::NavFlyout::Software;
+                    self.nav_flyout_parts = 1;
                     Some(Menu::Nav)
                 }
                 "downloads" => Some(Menu::Downloads),

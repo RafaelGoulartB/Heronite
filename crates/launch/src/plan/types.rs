@@ -252,6 +252,8 @@ pub enum LaunchPlan {
     Emulator { process: ProcessPlan, emulator: String, rom: Option<String> },
     /// `legendary launch <app>` (Epic).
     Legendary { process: ProcessPlan, app_name: String },
+    /// A software tool: opened and left alone (see [`crate::software`]).
+    Software(heronite_data::software::Launch),
     /// Cannot be launched; the string says why.
     Unavailable(String),
 }
@@ -263,7 +265,7 @@ impl LaunchPlan {
             | LaunchPlan::Wine { process: p, .. }
             | LaunchPlan::Emulator { process: p, .. }
             | LaunchPlan::Legendary { process: p, .. } => Some(p),
-            LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Unavailable(_) => None,
+            LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Software(_) | LaunchPlan::Unavailable(_) => None,
         }
     }
 
@@ -273,7 +275,7 @@ impl LaunchPlan {
             | LaunchPlan::Wine { process: p, .. }
             | LaunchPlan::Emulator { process: p, .. }
             | LaunchPlan::Legendary { process: p, .. } => Some(p),
-            LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Unavailable(_) => None,
+            LaunchPlan::SteamUri { .. } | LaunchPlan::Browser { .. } | LaunchPlan::Software(_) | LaunchPlan::Unavailable(_) => None,
         }
     }
 
@@ -293,6 +295,7 @@ impl LaunchPlan {
             LaunchPlan::Wine { .. } => "wine",
             LaunchPlan::Emulator { .. } => "emulator",
             LaunchPlan::Legendary { .. } => "legendary",
+            LaunchPlan::Software(_) => "software",
             LaunchPlan::Unavailable(_) => "unavailable",
         }
     }

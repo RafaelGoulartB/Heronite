@@ -53,6 +53,7 @@ pub mod sandbox;
 pub mod scripts;
 pub mod settings;
 pub mod shared_folders;
+pub mod software;
 pub mod steam;
 pub mod steam_command;
 pub mod steam_extras;

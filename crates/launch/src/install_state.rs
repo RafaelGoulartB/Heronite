@@ -77,6 +77,11 @@ fn next_install_state_with_mounts(
         };
     }
 
+    // A software tool: whether its program is still there is the system's to say when it opens.
+    if meta.launch_kind == heronite_data::software::LAUNCH_KIND {
+        return InstallState { is_installed: game.is_installed, executable: String::new() };
+    }
+
     // Installed in the launcher, store client or Xbox app it came from (their sync says so; there
     // is no executable), while its folder is there or on a temporarily unmounted volume.
     if matches!(

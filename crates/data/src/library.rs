@@ -137,6 +137,7 @@ fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
             "faugus" => return "Faugus",
             "playnite" => return "Playnite",
             "itch" => return "itch.io",
+            crate::software::SOURCE => return tr!("Software"),
             "manual" => return tr!("Local"),
             "other" => return tr!("Other"),
             other => {
@@ -414,6 +415,11 @@ impl CollectionGame {
     /// package, which Windows starts and the Xbox app uninstalls).
     pub fn is_xbox(&self) -> bool {
         self.launch_kind.as_deref() == Some(crate::xbox::LAUNCH_KIND)
+    }
+
+    /// A software tool the user has listed with the games: not a game.
+    pub fn is_software(&self) -> bool {
+        self.launch_kind.as_deref() == Some(crate::software::LAUNCH_KIND)
     }
 
     /// The Steam app id of the game's installed Steam copy, if any (a Steam
@@ -727,7 +733,9 @@ fn steam_joins(
                 title: &titles[i],
                 steam_ids,
                 steam_entry: steam_entry_id(g, meta),
-                joinable: !browser && !unlinked && meta.is_none_or(|m| m.launch_kind != "emulator"),
+                joinable: !browser
+                    && !unlinked
+                    && meta.is_none_or(|m| m.launch_kind != "emulator" && m.launch_kind != crate::software::LAUNCH_KIND),
                 year,
             }
         })
