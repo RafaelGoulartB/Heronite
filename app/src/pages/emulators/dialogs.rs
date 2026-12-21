@@ -7,6 +7,7 @@ use super::{EmulatorsPage, Notice};
 use crate::dialogs::emulator_confirm::EmulatorConfirmDialog;
 use crate::dialogs::emulator_detect::DetectEmulatorsDialog;
 use crate::dialogs::emulator_edit::EmulatorEditDialog;
+use crate::dialogs::emulator_install::EmulatorInstallDialog;
 use crate::dialogs::rom_folder::RomFolderDialog;
 use crate::dialogs::srm_import::SrmImportDialog;
 use crate::dialogs::DialogEvent;
@@ -53,6 +54,13 @@ impl EmulatorsPage {
             Ok(d) => {
                 let n = d.update(cx, |d, _| d.added);
                 self.notice = Some(Notice { lines: vec![trn!(n, "Added {n} emulator.", "Added {n} emulators.")], error: false });
+                return;
+            }
+            Err(v) => v,
+        };
+        let view = match view.downcast::<EmulatorInstallDialog>() {
+            Ok(d) => {
+                self.pending_folder = d.update(cx, |d, _| d.rom_folder_for.take());
                 return;
             }
             Err(v) => v,

@@ -5,6 +5,7 @@ mod console;
 mod debug;
 mod dialogs;
 pub(crate) mod icon;
+mod install;
 mod palette;
 mod render;
 
@@ -51,6 +52,8 @@ pub struct EmulatorsPage {
     menu: Option<Menu>,
     search: Entity<InputState>,
     query: String,
+    /// The emulator whose ROM folder dialog opens once the page knows it (after an install).
+    pending_folder: Option<String>,
 }
 
 impl EventEmitter<PageEvent> for EmulatorsPage {}
@@ -76,6 +79,9 @@ impl EmulatorsPage {
             }
         })
         .detach();
+        let installs = crate::services::emulator_installs::get(cx);
+        cx.observe(&installs, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&installs, |this, _, ev, cx| this.install_finished(ev, cx)).detach();
         let this = Self {
             ctx,
             summaries: vec![],
@@ -95,6 +101,7 @@ impl EmulatorsPage {
             menu: None,
             search,
             query: String::new(),
+            pending_folder: None,
         };
         this.reload(cx);
         this
@@ -186,6 +193,9 @@ impl Render for EmulatorsPage {
             if let Some(id) = self.palette_pending.take() {
                 self.run_command(&id, window, cx);
             }
+        }
+        if self.loaded {
+            self.open_pending_folder(window, cx);
         }
         if crate::console::active() {
             return self.render_console(window, cx);

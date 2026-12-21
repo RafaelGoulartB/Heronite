@@ -30,6 +30,7 @@ pub fn hook_for(view: &AnyView) -> Option<PadHook> {
         crate::dialogs::add_game::AddGameDialog,
         crate::dialogs::emulator_edit::EmulatorEditDialog,
         crate::dialogs::emulator_detect::DetectEmulatorsDialog,
+        crate::dialogs::emulator_install::EmulatorInstallDialog,
         crate::dialogs::emulator_confirm::EmulatorConfirmDialog,
         crate::dialogs::rom_folder::RomFolderDialog,
         crate::dialogs::scan_roms::ScanRomsDialog,
