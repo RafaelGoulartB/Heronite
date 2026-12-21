@@ -9,6 +9,7 @@ mod install;
 mod look;
 mod preview;
 mod shows;
+mod steam;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -69,6 +70,10 @@ pub(super) struct Found {
     /// The files of single games beside the user's (`<program>.conf`), which those games read instead.
     game_files: usize,
     health: heronite_launch::mangohud::check::Health,
+    /// The Steam games whose launch options can get MangoHud.
+    steam_games: Vec<heronite_steam::mangohud::Game>,
+    /// Game defaults start the HUD hidden.
+    steam_hidden: bool,
 }
 
 /// The settings of every user of the computer, which MangoHud reads before the user's own.
@@ -102,6 +107,7 @@ pub struct State {
     /// A key combination that was not written, and why.
     key_error: Option<(&'static str, SharedString)>,
     install: install::Progress,
+    steam: steam::SteamGames,
     confirm_reset: bool,
     /// Bumped by every change: a save waits a moment and only the last one writes.
     save_gen: u64,
@@ -161,6 +167,7 @@ impl State {
             inputs,
             key_error: None,
             install: Default::default(),
+            steam: Default::default(),
             confirm_reset: false,
             save_gen: 0,
             saving: false,
@@ -234,8 +241,9 @@ fn look_around(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     }
     d.mangohud.looking = true;
     let dir = d.mangohud.path.parent().map(PathBuf::from).unwrap_or_default();
+    let paths = d.ctx.data_paths.clone();
     cx.spawn(async move |this, cx| {
-        let found = cx.background_spawn(async move { find(&dir) }).await;
+        let found = cx.background_spawn(async move { find(&dir, &paths) }).await;
         this.update(cx, |d, cx| {
             d.mangohud.found = Some(found);
             d.mangohud.looking = false;
@@ -246,7 +254,7 @@ fn look_around(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     .detach();
 }
 
-fn find(dir: &std::path::Path) -> Found {
+fn find(dir: &std::path::Path, paths: &heronite_data::DataPaths) -> Found {
     use heronite_launch::Probe;
     let probe = heronite_launch::SystemProbe;
     // `HERONITE_DEBUG_NO_MANGOHUD=1`: as if MangoHud were not installed.
@@ -263,6 +271,7 @@ fn find(dir: &std::path::Path) -> Found {
                 .count()
         })
         .unwrap_or(0);
+    let (steam_games, steam_hidden) = steam::find(paths);
     Found {
         mangohud,
         install: heronite_launch::mangohud::install::detect(&probe),
@@ -270,6 +279,8 @@ fn find(dir: &std::path::Path) -> Found {
         system_file: probe.exists(SYSTEM_FILE),
         game_files,
         health: heronite_launch::mangohud::check::check(&probe, true),
+        steam_games,
+        steam_hidden,
     }
 }
 
@@ -438,7 +449,8 @@ pub fn reveal(d: &mut SettingsPage, label: &str) {
 /// `HERONITE_DEBUG_MANGOHUD=<action>[,<action>...]`, run once the section has its settings and
 /// knows what is installed (for screenshots): `preset:<id>`, `colour:<key>` (opens its picker),
 /// `install` (as if Install MangoHud were pressed), `reset` (asks to remove the file),
-/// `set:<key>=<value>`, `on:<key>`, `off:<key>`, `find:<label>` (as if the search picked it).
+/// `set:<key>=<value>`, `on:<key>`, `off:<key>`, `find:<label>` (as if the search picked it),
+/// `steam:on|off` (asks to change every Steam game), `steam-run:on|off` (changes them).
 fn debug_actions(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) {
     if d.mangohud.debug_done || d.mangohud.conf.is_none() || d.mangohud.found.is_none() {
         return;
@@ -463,6 +475,7 @@ fn debug_actions(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
                 }
             }
             "on" | "off" => set_on(d, arg, what == "on", cx),
+            "steam" | "steam-run" => steam::debug(d, what, arg, cx),
             "find" => {
                 let labels = look::LABELS.iter().chain(extras::GRAPHICS_LABELS).chain(extras::KEYS_LABELS);
                 if let Some(&label) = labels.into_iter().find(|l| **l == arg) {
@@ -509,10 +522,12 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     };
     let error = d.mangohud.error.clone().map(|e| div().mt(px(10.)).text_size(px(12.5)).text_color(crate::theme::danger_text()).child(e));
     let notice = d.mangohud.notice.clone().map(|n| div().mt(px(10.)).text_size(px(12.5)).text_color(crate::theme::warning()).child(n));
+    let steam = steam::card_for(d, cx).map(|c| div().child(caption(tr!("Steam games"))).child(c));
     div()
         .flex()
         .flex_col()
         .child(status)
+        .children(steam)
         .child(caption(tr!("Preview")))
         .child(top)
         .children(error)

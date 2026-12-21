@@ -2278,5 +2278,61 @@
       "Koniec za {n} sekund",
       "Koniec za {n} sekundy"
     ]
+  },
+  "Turn MangoHud on in {n} Steam game?": {
+    "Turn MangoHud on in {n} Steam games?": [
+      "Włączyć MangoHud w {n} grze ze Steam?",
+      "Włączyć MangoHud w {n} grach ze Steam?",
+      "Włączyć MangoHud w {n} grach ze Steam?",
+      "Włączyć MangoHud w {n} gry ze Steam?"
+    ]
+  },
+  "Turn MangoHud off in {n} Steam game?": {
+    "Turn MangoHud off in {n} Steam games?": [
+      "Wyłączyć MangoHud w {n} grze ze Steam?",
+      "Wyłączyć MangoHud w {n} grach ze Steam?",
+      "Wyłączyć MangoHud w {n} grach ze Steam?",
+      "Wyłączyć MangoHud w {n} gry ze Steam?"
+    ]
+  },
+  "MangoHud was turned on in {n} Steam game.": {
+    "MangoHud was turned on in {n} Steam games.": [
+      "MangoHud włączono w {n} grze ze Steam.",
+      "MangoHud włączono w {n} grach ze Steam.",
+      "MangoHud włączono w {n} grach ze Steam.",
+      "MangoHud włączono w {n} gry ze Steam."
+    ]
+  },
+  "MangoHud was turned off in {n} Steam game.": {
+    "MangoHud was turned off in {n} Steam games.": [
+      "MangoHud wyłączono w {n} grze ze Steam.",
+      "MangoHud wyłączono w {n} grach ze Steam.",
+      "MangoHud wyłączono w {n} grach ze Steam.",
+      "MangoHud wyłączono w {n} gry ze Steam."
+    ]
+  },
+  "{n} game needed no change.": {
+    "{n} games needed no change.": [
+      "{n} gra nie wymagała zmian.",
+      "{n} gry nie wymagały zmian.",
+      "{n} gier nie wymagało zmian.",
+      "{n} gry nie wymagało zmian."
+    ]
+  },
+  "{n} game was left alone, as Heronite cannot change its launch options safely: {names}. Change them in its settings.": {
+    "{n} games were left alone, as Heronite cannot change their launch options safely: {names}. Change them in their settings.": [
+      "{n} gra została bez zmian, bo Heronite nie może bezpiecznie zmienić jej opcji uruchamiania: {names}. Zmień je w jej ustawieniach.",
+      "{n} gry zostały bez zmian, bo Heronite nie może bezpiecznie zmienić ich opcji uruchamiania: {names}. Zmień je w ustawieniach każdej gry.",
+      "{n} gier zostało bez zmian, bo Heronite nie może bezpiecznie zmienić ich opcji uruchamiania: {names}. Zmień je w ustawieniach każdej gry.",
+      "{n} gry zostało bez zmian, bo Heronite nie może bezpiecznie zmienić ich opcji uruchamiania: {names}. Zmień je w ustawieniach każdej gry."
+    ]
+  },
+  "Steam did not answer for {n} game, which stays as it was: {names}.": {
+    "Steam did not answer for {n} games, which stay as they were: {names}.": [
+      "Steam nie odpowiedział w sprawie {n} gry, która została bez zmian: {names}.",
+      "Steam nie odpowiedział w sprawie {n} gier, które zostały bez zmian: {names}.",
+      "Steam nie odpowiedział w sprawie {n} gier, które zostały bez zmian: {names}.",
+      "Steam nie odpowiedział w sprawie {n} gry, które zostały bez zmian: {names}."
+    ]
   }
 }

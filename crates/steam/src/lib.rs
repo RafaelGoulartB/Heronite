@@ -6,6 +6,7 @@ pub mod client;
 pub mod files;
 pub mod hidden;
 pub mod library;
+pub mod mangohud;
 pub mod options;
 pub mod vdf_edit;
 pub mod wrap;

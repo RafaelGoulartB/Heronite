@@ -98,8 +98,31 @@ pub fn read_compat_tool(root: &Path, app_id: &str) -> String {
 }
 
 pub fn write_launch_options(root: &Path, user: &str, app_id: &str, line: &str) -> Result<(), String> {
-    let path = [&LOCAL_ROOT[..], &[app_id, "LaunchOptions"]].concat();
-    edit_file(&localconfig_vdf(root, user), |text| vdf_edit::set(text, &path, line))
+    write_many_launch_options(root, user, &[(app_id.to_string(), line.to_string())])
+}
+
+/// The launch options of each of `app_ids` (`""` for a game without any), from one read of the file.
+pub fn read_many_launch_options(root: &Path, user: &str, app_ids: &[&str]) -> Result<Vec<String>, String> {
+    let file = localconfig_vdf(root, user);
+    let text = fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    app_ids
+        .iter()
+        .map(|id| {
+            let path = [&LOCAL_ROOT[..], &[*id, "LaunchOptions"]].concat();
+            vdf_edit::get(&text, &path).map(Option::unwrap_or_default).map_err(|e| format!("{}: {e}", file.display()))
+        })
+        .collect()
+}
+
+/// Sets several games' launch options (app id, line) with one write of the file.
+pub fn write_many_launch_options(root: &Path, user: &str, lines: &[(String, String)]) -> Result<(), String> {
+    edit_file(&localconfig_vdf(root, user), |text| {
+        let mut out = text.to_string();
+        for (app_id, line) in lines {
+            out = vdf_edit::set(&out, &[&LOCAL_ROOT[..], &[app_id.as_str(), "LaunchOptions"]].concat(), line)?;
+        }
+        Ok(out)
+    })
 }
 
 /// `""` goes back to Steam's default (it drops the mapping, as Steam does).

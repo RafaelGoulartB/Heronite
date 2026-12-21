@@ -75,6 +75,56 @@ pub fn set_launch_options(client: &SteamClient, app_id: &str, line: &str) -> Res
     Ok(())
 }
 
+/// How many games one request to the client reads: each may take up to 5 s to answer, and the
+/// client is given 10 s.
+const READ_CHUNK: usize = 25;
+
+/// The launch options of each of `app_ids` the client knows (a game it does not answer for is
+/// left out), read many at a time.
+pub fn launch_options_of(client: &SteamClient, app_ids: &[&str]) -> Result<std::collections::HashMap<String, String>> {
+    let mut out = std::collections::HashMap::new();
+    for chunk in app_ids.chunks(READ_CHUNK) {
+        let ids = chunk.iter().map(|id| app_id_number(id)).collect::<Result<Vec<u32>>>()?;
+        let ids = Value::from(ids);
+        let value = client.eval(&format!(
+            r#"(async () => {{
+      const one = (id) => new Promise((resolve) => {{
+        let done = false
+        let reg = null
+        const finish = (d) => {{ if (!done) {{ done = true; reg?.unregister(); resolve(d ? (d.strLaunchOptions ?? '') : null) }} }}
+        reg = SteamClient.Apps.RegisterForAppDetails(id, finish)
+        if (done) reg.unregister()
+        setTimeout(() => finish(null), 5000)
+      }})
+      const ids = {ids}
+      const got = await Promise.all(ids.map(one))
+      const out = {{}}
+      ids.forEach((id, i) => {{ if (got[i] !== null) out[id] = got[i] }})
+      return out
+    }})()"#
+        ))?;
+        if let Some(map) = value.as_object() {
+            out.extend(map.iter().filter_map(|(id, line)| Some((id.clone(), line.as_str()?.to_string()))));
+        }
+    }
+    Ok(out)
+}
+
+/// Sets several games' launch options (app id, line).
+pub fn set_many_launch_options(client: &SteamClient, lines: &[(String, String)]) -> Result<()> {
+    for chunk in lines.chunks(100) {
+        let pairs = chunk
+            .iter()
+            .map(|(id, line)| Ok(Value::from(vec![Value::from(app_id_number(id)?), Value::String(line.clone())])))
+            .collect::<Result<Vec<Value>>>()?;
+        let pairs = Value::from(pairs);
+        client.eval(&format!(
+            "(async () => {{ for (const [id, line] of {pairs}) SteamClient.Apps.SetAppLaunchOptions(id, line); return true }})()"
+        ))?;
+    }
+    Ok(())
+}
+
 /// `""` goes back to Steam's default.
 pub fn set_compat_tool(client: &SteamClient, app_id: &str, tool: &str) -> Result<()> {
     let id = app_id_number(app_id)?;
