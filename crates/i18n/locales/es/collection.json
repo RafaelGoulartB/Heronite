@@ -130,6 +130,7 @@
   "Up": "Subir",
   "Reading…": "Leyendo…",
   "Cannot open this folder: {err}": "No se puede abrir esta carpeta: {err}",
+  "Drives": "Unidades",
   "Select or type to add": "Selecciona o escribe para añadir",
   "Show in Downloads": "Mostrar en Descargas",
   "Import an existing install": "Importar una instalación existente",

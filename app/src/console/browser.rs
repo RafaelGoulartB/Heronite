@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::maintenance::human_size;
+use heronite_storage::disks::Drive;
 
 use super::kit::{self, u};
 use super::list::{ListNav, Outcome, Row};
@@ -29,6 +31,14 @@ struct Entry {
     dir: bool,
 }
 
+/// What the picker lists.
+enum Shown {
+    /// The entries of [`Browser::dir`].
+    Folder,
+    /// The home folder and the drives (`None` while they are read): above every drive's root, as This PC is in File Explorer.
+    Drives(Option<Vec<Drive>>),
+}
+
 pub struct Browser {
     title: SharedString,
     kind: PickKind,
@@ -36,6 +46,7 @@ pub struct Browser {
     entries: Vec<Entry>,
     loading: bool,
     error: Option<String>,
+    shown: Shown,
     nav: ListNav,
 }
 
@@ -71,6 +82,28 @@ fn read_dir(dir: &Path, kind: &PickKind) -> Result<Vec<Entry>, String> {
     Ok(out)
 }
 
+/// Index of the place in `roots` that holds `dir` most closely (the deepest one it is inside), ignoring case on Windows.
+fn holder(dir: &Path, roots: &[PathBuf]) -> Option<usize> {
+    let key = |p: &Path| if cfg!(windows) { PathBuf::from(p.to_string_lossy().to_lowercase()) } else { p.to_path_buf() };
+    let dir = key(dir);
+    roots.iter().enumerate().filter(|(_, r)| dir.starts_with(key(r))).max_by_key(|(_, r)| r.components().count()).map(|(i, _)| i)
+}
+
+fn drive_rows(drives: &[Drive]) -> Vec<Row> {
+    let mut rows = vec![Row::action("home", trc!("folder", "Home")).icon(Icon::Home)];
+    for (i, d) in drives.iter().enumerate() {
+        let id = SharedString::from(format!("d{i}"));
+        let row = match d.space {
+            Some((total, free)) => {
+                Row::info(id, d.name.clone(), tr!("{free} free of {total}", free = human_size(free), total = human_size(total)))
+            }
+            None => Row::action(id, d.name.clone()),
+        };
+        rows.push(row.icon(Icon::FaHardDrive).desc(d.detail.clone().unwrap_or_default()));
+    }
+    rows
+}
+
 impl Browser {
     /// Starts at `start` (or its closest existing parent, or home).
     pub fn new(title: impl Into<SharedString>, kind: PickKind, start: Option<&Path>, cx: &mut Context<Self>) -> Self {
@@ -84,14 +117,23 @@ impl Browser {
                 }
             }
         }
-        let mut this =
-            Self { title: title.into(), kind, dir: dir.clone(), entries: Vec::new(), loading: true, error: None, nav: ListNav::default() };
+        let mut this = Self {
+            title: title.into(),
+            kind,
+            dir: dir.clone(),
+            entries: Vec::new(),
+            loading: true,
+            error: None,
+            shown: Shown::Folder,
+            nav: ListNav::default(),
+        };
         this.open(dir, cx);
         this
     }
 
     fn open(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.dir = dir.clone();
+        self.shown = Shown::Folder;
         self.loading = true;
         self.nav.reset();
         let kind = self.kind.clone();
@@ -121,50 +163,96 @@ impl Browser {
         cx.notify();
     }
 
-    fn rows(&self) -> Vec<Row> {
-        let mut rows = Vec::new();
-        if self.kind == PickKind::Folder {
-            rows.push(Row::action("use", tr!("Use this folder")).icon(Icon::Check));
-        }
-        for (i, e) in self.entries.iter().enumerate() {
-            rows.push(Row::action(SharedString::from(format!("e{i}")), e.name.clone()).icon(if e.dir {
-                Icon::Folder
-            } else {
-                Icon::Description
-            }));
-        }
-        rows
+    /// Lists the drives, read again each time (a USB stick may have come or gone); the focus goes to the place the folder shown was in.
+    fn open_drives(&mut self, cx: &mut Context<Self>) {
+        self.shown = Shown::Drives(None);
+        self.nav.reset();
+        cx.spawn(async move |this, cx| {
+            let drives = cx.background_spawn(async move { heronite_storage::disks::drives() }).await;
+            this.update(cx, |this, cx| {
+                if !matches!(this.shown, Shown::Drives(None)) {
+                    return;
+                }
+                let roots: Vec<PathBuf> = std::iter::once(home()).chain(drives.iter().map(|d| d.root.clone())).collect();
+                let rows = drive_rows(&drives);
+                if let Some(i) = holder(&this.dir, &roots) {
+                    this.nav.focus_id(&rows, &rows[i].id);
+                }
+                this.shown = Shown::Drives(Some(drives));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
+    fn rows(&self) -> Vec<Row> {
+        match &self.shown {
+            Shown::Drives(drives) => drives.as_deref().map(drive_rows).unwrap_or_default(),
+            Shown::Folder => {
+                let mut rows = Vec::new();
+                if self.kind == PickKind::Folder {
+                    rows.push(Row::action("use", tr!("Use this folder")).icon(Icon::Check));
+                }
+                for (i, e) in self.entries.iter().enumerate() {
+                    rows.push(Row::action(SharedString::from(format!("e{i}")), e.name.clone()).icon(if e.dir {
+                        Icon::Folder
+                    } else {
+                        Icon::Description
+                    }));
+                }
+                rows
+            }
+        }
+    }
+
+    /// Up to the parent; from a drive's root (`C:\`, `/`, `\\server\share`) to the drives.
     fn up(&mut self, cx: &mut Context<Self>) {
         match self.dir.parent() {
             Some(p) => self.open(p.to_path_buf(), cx),
-            None => cx.emit(BrowserEvent::Cancel),
+            None => self.open_drives(cx),
+        }
+    }
+
+    fn activate(&mut self, id: &str, cx: &mut Context<Self>) {
+        if id == "use" {
+            cx.emit(BrowserEvent::Picked(self.dir.clone()));
+        } else if id == "home" {
+            self.open(home(), cx);
+        } else if let Some(i) = id.strip_prefix('d').and_then(|i| i.parse::<usize>().ok()) {
+            let root = match &self.shown {
+                Shown::Drives(Some(drives)) => drives.get(i).map(|d| d.root.clone()),
+                _ => None,
+            };
+            if let Some(root) = root {
+                self.open(root, cx);
+            }
+        } else if let Some(e) = id.strip_prefix('e').and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.entries.get(i).cloned()) {
+            if e.dir {
+                self.open(e.path, cx);
+            } else {
+                cx.emit(BrowserEvent::Picked(e.path));
+            }
         }
     }
 }
 
 impl PadTarget for Browser {
     fn on_pad(&mut self, pad: Pad, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        let drives = matches!(self.shown, Shown::Drives(_));
         match pad {
+            // Nothing is above the drives: B leaves, as it did on a root before.
+            Pad::B if drives => cx.emit(BrowserEvent::Cancel),
             Pad::B => self.up(cx),
-            Pad::Y => self.open(home(), cx),
-            Pad::X if self.kind == PickKind::Folder => cx.emit(BrowserEvent::Picked(self.dir.clone())),
+            Pad::Y if drives => self.open(home(), cx),
+            Pad::Y => self.open_drives(cx),
+            Pad::X if self.kind == PickKind::Folder && !drives => cx.emit(BrowserEvent::Picked(self.dir.clone())),
             Pad::Start => cx.emit(BrowserEvent::Cancel),
             _ => {
                 let rows = self.rows();
                 match self.nav.on_pad(pad, &rows) {
-                    Outcome::Activate(id) if id.as_ref() == "use" => cx.emit(BrowserEvent::Picked(self.dir.clone())),
-                    Outcome::Activate(id) => {
-                        let i: usize = id.trim_start_matches('e').parse().unwrap_or(usize::MAX);
-                        if let Some(e) = self.entries.get(i).cloned() {
-                            if e.dir {
-                                self.open(e.path, cx);
-                            } else {
-                                cx.emit(BrowserEvent::Picked(e.path));
-                            }
-                        }
-                    }
+                    Outcome::Activate(id) => self.activate(&id, cx),
                     Outcome::Ignored => return false,
                     _ => {}
                 }
@@ -175,11 +263,14 @@ impl PadTarget for Browser {
     }
 
     fn hints(&self, _: &App) -> Vec<Hint> {
+        if matches!(self.shown, Shown::Drives(_)) {
+            return vec![hint(Btn::A, tr!("Open")), hint(Btn::Y, trc!("folder", "Home")), hint(Btn::B, tr!("Cancel"))];
+        }
         let mut h = vec![hint(Btn::A, tr!("Open"))];
         if self.kind == PickKind::Folder {
             h.push(hint(Btn::X, tr!("Use this folder")));
         }
-        h.extend([hint(Btn::Y, trc!("folder", "Home")), hint(Btn::B, tr!("Up")), hint(Btn::Start, tr!("Cancel"))]);
+        h.extend([hint(Btn::Y, tr!("Drives")), hint(Btn::B, tr!("Up")), hint(Btn::Start, tr!("Cancel"))]);
         h
     }
 }
@@ -187,9 +278,13 @@ impl PadTarget for Browser {
 impl Render for Browser {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let rows = self.rows();
-        let body: AnyElement = if self.loading {
+        let (loading, place) = match &self.shown {
+            Shown::Drives(drives) => (drives.is_none(), tr!("Drives").to_string()),
+            Shown::Folder => (self.loading, self.dir.display().to_string()),
+        };
+        let body: AnyElement = if loading {
             kit::body_text(tr!("Reading\u{2026}")).px(u(22.)).into_any_element()
-        } else if let Some(err) = &self.error {
+        } else if let (Shown::Folder, Some(err)) = (&self.shown, &self.error) {
             kit::body_text(tr!("Cannot open this folder: {err}", err)).px(u(22.)).into_any_element()
         } else {
             self.nav.render("console-browser", &rows, true).flex_1().min_h_0().into_any_element()
@@ -208,10 +303,57 @@ impl Render for Browser {
                     .border_1()
                     .border_color(kit::ink(0.1))
                     .child(kit::title(self.title.clone(), 24.))
-                    .child(div().text_size(u(14.)).text_color(theme::text_muted()).truncate().child(self.dir.display().to_string()))
+                    .child(div().text_size(u(14.)).text_color(theme::text_muted()).truncate().child(place))
                     .shadow(kit::shadow(0.5, 18., 48.))
                     .child(div().flex().flex_col().flex_1().min_h_0().child(body)),
             )),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use heronite_data::maintenance::human_size;
+    use heronite_i18n::tr;
+    use heronite_storage::disks::Drive;
+
+    use super::{drive_rows, holder};
+    use crate::console::list::Value;
+
+    #[test]
+    fn the_drives_list_focuses_the_place_holding_the_folder() {
+        let (home, c, e) = if cfg!(windows) {
+            (PathBuf::from(r"C:\Users\jox"), PathBuf::from(r"C:\"), PathBuf::from(r"E:\"))
+        } else {
+            (PathBuf::from("/home/jox"), PathBuf::from("/"), PathBuf::from("/run/media/jox/E"))
+        };
+        let roots = [home.clone(), c.clone(), e.clone()];
+        assert_eq!(holder(&home.join("Games"), &roots), Some(0), "home is deeper than its drive");
+        assert_eq!(holder(&e.join("Games"), &roots), Some(2));
+        assert_eq!(holder(&c.join("Program Files"), &roots), Some(1));
+        assert_eq!(holder(&e, &roots), Some(2));
+        if cfg!(windows) {
+            assert_eq!(holder(Path::new(r"e:\games"), &roots), Some(2), "a drive letter in either case");
+            assert_eq!(holder(Path::new(r"\\nas\roms"), &roots), None);
+        }
+    }
+
+    #[test]
+    fn a_drive_shows_its_space_and_where_it_is() {
+        let drive = |space| Drive {
+            root: PathBuf::from("/run/media/deck/SD"),
+            name: "SD".into(),
+            detail: Some("/run/media/deck/SD".into()),
+            space,
+        };
+        let rows = drive_rows(&[drive(Some((2048, 1024))), drive(None)]);
+        assert_eq!(rows.iter().map(|r| r.id.as_ref()).collect::<Vec<_>>(), ["home", "d0", "d1"]);
+        let space = tr!("{free} free of {total}", free = human_size(1024), total = human_size(2048));
+        assert_eq!(rows[1].value, Value::Info(space.into()));
+        assert_eq!(rows[1].desc.as_deref(), Some("/run/media/deck/SD"));
+        // A network drive is not asked its space: a plain row.
+        assert_eq!(rows[2].value, Value::Action);
     }
 }

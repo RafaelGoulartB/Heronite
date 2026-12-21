@@ -130,6 +130,7 @@
   "Up": "Monter",
   "Reading…": "Lecture…",
   "Cannot open this folder: {err}": "Impossible d’ouvrir ce dossier : {err}",
+  "Drives": "Lecteurs",
   "Select or type to add": "Sélectionnez ou saisissez pour ajouter",
   "Show in Downloads": "Afficher dans Téléchargements",
   "Import an existing install": "Importer une installation existante",

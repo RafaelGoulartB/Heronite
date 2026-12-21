@@ -130,6 +130,7 @@
   "Up": "Hoch",
   "Reading…": "Lese…",
   "Cannot open this folder: {err}": "Dieser Ordner kann nicht geöffnet werden: {err}",
+  "Drives": "Laufwerke",
   "Select or type to add": "Wählen oder tippen",
   "Show in Downloads": "In Downloads anzeigen",
   "Import an existing install": "Bestehende Installation importieren",

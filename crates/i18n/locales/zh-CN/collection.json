@@ -130,6 +130,7 @@
   "Up": "上一级",
   "Reading…": "正在读取…",
   "Cannot open this folder: {err}": "无法打开此文件夹：{err}",
+  "Drives": "驱动器",
   "Select or type to add": "选择或输入以添加",
   "Show in Downloads": "在下载中显示",
   "Import an existing install": "导入已有安装",

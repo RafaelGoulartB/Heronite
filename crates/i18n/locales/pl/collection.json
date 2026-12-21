@@ -122,6 +122,7 @@
   "Do you want to uninstall \"{title}\"?": "Czy chcesz odinstalować „{title}”?",
   "Do you want to uninstall \"{title}\"?\nIt stays in Collection with its playtime and status, marked as not installed.": "Odinstalować „{title}”?\nGra pozostanie w kolekcji z dotychczasowym czasem gry i statusem, oznaczona jako niezainstalowana.",
   "Download Proton": "Pobierz Proton",
+  "Drives": "Dyski",
   "Drop to add a game": "Upuść, aby dodać grę",
   "EOS Overlay": "Nakładka EOS",
   "Edit fields…": "Edytuj pola…",

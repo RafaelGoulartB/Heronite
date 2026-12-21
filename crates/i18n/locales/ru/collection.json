@@ -130,6 +130,7 @@
   "Up": "Вверх",
   "Reading…": "Чтение…",
   "Cannot open this folder: {err}": "Не удалось открыть папку: {err}",
+  "Drives": "Диски",
   "Select or type to add": "Выберите или введите для добавления",
   "Show in Downloads": "Показать в загрузках",
   "Import an existing install": "Импортировать установленную игру",
