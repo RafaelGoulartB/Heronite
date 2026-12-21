@@ -285,6 +285,7 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
         ubisoft_managed: flag(&game.rest, "isUbisoftManaged"),
         winetricks,
         run_in_prefix,
+        stale_files: Vec::new(),
         post_install: Vec::new(),
     });
     // What legendary starts (`--override-exe` first): MangoHud's config may be its own.

@@ -4,6 +4,7 @@ pub mod actions;
 pub mod anticheat_data;
 pub mod antimicrox;
 mod args;
+mod client_fixes;
 pub mod client_game;
 mod clients;
 pub mod companions;
