@@ -36,7 +36,9 @@ struct Env {
 
 impl DetectEnv for Env {
     fn which(&self, name: &str) -> Option<String> {
-        (name == "pcsx2-qt" && self.files.contains("/usr/bin/pcsx2-qt")).then(|| "/usr/bin/pcsx2-qt".into())
+        // The catalog names its programs per system (`pcsx2-qt.exe` on Windows).
+        let known = crate::catalog::emulator_definition("pcsx2").is_some_and(|d| d.binaries.iter().any(|b| b == name));
+        (known && self.files.contains("/usr/bin/pcsx2-qt")).then(|| "/usr/bin/pcsx2-qt".into())
     }
     fn flatpak_installed(&self, _: &str) -> bool {
         false

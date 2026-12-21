@@ -164,9 +164,7 @@ pub(crate) fn install_with(
             Found::Search { winget: None }
         }
     };
-    if cancel.load(Ordering::Relaxed) {
-        return Err(InstallError::Cancelled);
-    }
+    // Installed: a cancel that comes now is too late, and the emulator is added all the same.
     progress(Progress::Registering);
     register::register(paths, m.env, definition_id, found, m.os)
         .map_err(|e| InstallError::Failed(tr!("It was installed, but adding it failed: {error}", error = e)))

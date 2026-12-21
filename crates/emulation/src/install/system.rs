@@ -80,6 +80,11 @@ pub(crate) trait Look {
     fn var(&self, key: &str) -> Option<String>;
     /// What `flatpak remotes --columns=name,options` prints; `None` when it failed or took too long.
     fn flatpak_remotes(&self) -> Option<String>;
+    /// Windows' own `tar.exe` reads 7z archives: Windows 11's does, Windows 10's was built without
+    /// LZMA and fails on them.
+    fn tar_reads_7z(&self) -> bool {
+        false
+    }
 }
 
 /// The real machine.
@@ -115,6 +120,11 @@ impl Look for RealLook {
         let mut cmd = Command::new("flatpak");
         cmd.args(["remotes", "--columns=name,options"]);
         quick_output(heronite_platform::flatpak::host(cmd), Duration::from_secs(4))
+    }
+    fn tar_reads_7z(&self) -> bool {
+        let mut cmd = Command::new("tar");
+        cmd.arg("--version");
+        quick_output(cmd, Duration::from_secs(4)).is_some_and(|version| version.contains("liblzma"))
     }
 }
 
@@ -214,7 +224,6 @@ fn windows(look: &dyn Look) -> System {
         .var("ProgramFiles")
         .map(|p| Path::new(&p).join(r"7-Zip\7z.exe").to_string_lossy().into_owned())
         .is_some_and(|p| look.exists(&p));
-    let system_tar = look.var("SystemRoot").map(|r| Path::new(&r).join(r"System32\tar.exe").to_string_lossy().into_owned());
     System {
         os: Os::Windows,
         runs_x86_64: matches!(look.arch(), "x86_64" | "aarch64"),
@@ -222,9 +231,7 @@ fn windows(look: &dyn Look) -> System {
         name: Some("Windows".into()),
         winget,
         scoop,
-        seven_zip: ["7z", "7zz", "7za", "tar"].into_iter().any(|n| look.which(n).is_some())
-            || program_files_7z
-            || system_tar.is_some_and(|t| look.exists(&t)),
+        seven_zip: ["7z", "7zz", "7za"].into_iter().any(|n| look.which(n).is_some()) || program_files_7z || look.tar_reads_7z(),
         ..Default::default()
     }
 }
@@ -266,7 +273,6 @@ pub(crate) fn terminal_command(has: &dyn Fn(&str) -> bool, terminal_var: Option<
         ("ptyxis", &["--"]),
         ("kgx", &["--"]),
         ("xfce4-terminal", &["-x"]),
-        ("tilix", &["-e"]),
         ("terminator", &["-x"]),
         ("xterm", &["-e"]),
     ];

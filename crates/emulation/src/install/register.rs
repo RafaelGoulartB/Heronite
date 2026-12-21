@@ -67,6 +67,12 @@ pub(crate) fn register(paths: &DataPaths, env: &dyn DetectEnv, definition_id: &s
             return Ok(Installed { note: note(e), emulator: Some(e.clone()), already_added: true });
         }
     }
+    if flatpak_id.is_none() {
+        if let Some(moved) = moved_build(paths, env, definition_id, &existing, &executable) {
+            let saved = store::replace_user_emulator(paths, moved)?;
+            return Ok(Installed { note: note(&saved), emulator: Some(saved), already_added: true });
+        }
+    }
     let launch_kind = if flatpak_id.is_some() { "flatpak" } else { "native" };
     let emulator = UserEmulator {
         definition_id: definition_id.into(),
@@ -79,6 +85,33 @@ pub(crate) fn register(paths: &DataPaths, env: &dyn DetectEnv, definition_id: &s
     };
     let added = store::insert_user_emulator(paths, emulator)?;
     Ok(Installed { note: note(&added), emulator: Some(added), already_added: false })
+}
+
+/// The emulator already configured from the downloaded build `executable` replaced, now running
+/// the new program. A newer archive may keep it elsewhere in the folder (`app/Cemu_2.7/Cemu.exe`
+/// after `app/Cemu_2.6/Cemu.exe`): the emulator follows it and keeps its settings and games,
+/// where adding a second one would leave the first pointing at nothing.
+fn moved_build(
+    paths: &DataPaths,
+    env: &dyn DetectEnv,
+    definition_id: &str,
+    existing: &[UserEmulator],
+    executable: &str,
+) -> Option<UserEmulator> {
+    let folder = managed_folder(paths, executable)?;
+    let old = existing.iter().find(|e| {
+        e.definition_id == definition_id
+            && e.launch_kind != "flatpak"
+            && managed_folder(paths, &e.executable).as_ref() == Some(&folder)
+            && !env.exists(&e.executable)
+    })?;
+    let mut next = old.clone();
+    next.executable = executable.to_string();
+    // A folder of the build that is gone would start it nowhere.
+    if next.install_dir.as_deref().is_some_and(|d| !d.is_empty() && !env.exists(d)) {
+        next.install_dir = None;
+    }
+    Some(next)
 }
 
 fn same_file(a: &str, b: &str) -> bool {
@@ -152,6 +185,27 @@ mod tests {
     }
 
     #[test]
+    fn an_update_that_moves_the_program_keeps_the_emulator() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(d.path());
+        let build = |version: &str| managed_dir(&paths).join("cemu/app").join(version).join("Cemu").to_string_lossy().into_owned();
+        let (old, new) = (build("Cemu_2.6"), build("Cemu_2.7"));
+        let first = register(&paths, &Env::default(), "cemu", Found::Executable(old.clone()), Os::Linux).unwrap().emulator.unwrap();
+        // The update replaced the folder: only the new program is there.
+        let env = Env { files: [new.clone()].into(), ..Default::default() };
+        let updated = register(&paths, &env, "cemu", Found::Executable(new.clone()), Os::Linux).unwrap();
+        assert!(updated.already_added);
+        let all = store::list_user_emulators(&paths).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].id.as_str(), all[0].executable.as_str()), (first.id.as_str(), new.as_str()));
+        // An old build that is still there is another emulator: a second one is added beside it.
+        let env = Env { files: [new.clone(), old.clone()].into(), ..Default::default() };
+        let other = register(&paths, &env, "cemu", Found::Executable(old), Os::Linux).unwrap();
+        assert!(!other.already_added);
+        assert_eq!(store::list_user_emulators(&paths).unwrap().len(), 2);
+    }
+
+    #[test]
     fn a_flatpak_keeps_its_own_id_and_is_not_added_twice() {
         let d = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(d.path());
@@ -176,7 +230,8 @@ mod tests {
         let lost = register(&paths, &Env::default(), "pcsx2", Found::Search { winget: None }, Os::Linux).unwrap();
         assert!(lost.emulator.is_none() && lost.note.unwrap().contains("Detect emulators"));
         let mut env = Env::default();
-        env.bins.insert("retroarch".into(), "/usr/bin/retroarch".into());
+        let bin = emulator_definition("retroarch").unwrap().binaries[0].clone();
+        env.bins.insert(bin, "/usr/bin/retroarch".into());
         let ra = register(&paths, &env, "retroarch", Found::Search { winget: None }, Os::Linux).unwrap();
         assert_eq!(ra.emulator.as_ref().unwrap().executable, "/usr/bin/retroarch");
         assert!(!ra.emulator.unwrap().profiles.is_empty(), "registered even without cores");

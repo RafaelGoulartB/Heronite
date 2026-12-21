@@ -233,7 +233,9 @@ pub fn run(
             last.push(l);
         }
     }
-    if cancelled {
+    // A package manager that `pkexec` already started as root cannot be stopped from here: when
+    // it finished well all the same, the package is installed.
+    if cancelled && !status.success() {
         return Err(Failure::Cancelled);
     }
     match status.code() {

@@ -134,10 +134,11 @@ fn fedora_and_opensuse_use_their_own_package_managers() {
 
 #[test]
 fn image_based_systems_steamos_nixos_and_unknown_ones_get_no_system_package() {
-    for family in [Family::Atomic, Family::SteamOs, Family::Nix, Family::Unknown, Family::Gentoo] {
+    for family in [Family::Atomic, Family::SteamOs, Family::Unknown, Family::Gentoo] {
         let s = with_flathub(linux(family), Some(Flathub::System));
         assert_eq!(plan(&EVERYWHERE, &s), ["AppImage", "Flatpak"], "{family:?}");
     }
+    assert_eq!(plan(&EVERYWHERE, &with_flathub(linux(Family::Nix), Some(Flathub::System))), ["Flatpak"]);
     assert_eq!(plan(&EVERYWHERE, &linux(Family::Unknown)), ["AppImage", "Flatpak!"]);
 }
 

@@ -98,14 +98,21 @@ fn winget_and_scoop_commands() {
     let r = FakeRunner { output: Some("Name   Source\n----   ------\nmain   https://x\nGames  https://y\n".into()), ..Default::default() };
     scoop(&r, "scoop.cmd", "games", "pcsx2", &AtomicBool::new(false), &|_| {}).unwrap();
     assert_eq!(argvs(&r), ["scoop.cmd bucket list", "scoop.cmd install games/pcsx2"]);
+    // The bucket could not be added and the app is then not found: what adding it said is the reason.
     let no_git = FakeRunner {
         output: Some("main https://x\n".into()),
-        fail: vec![("scoop bucket add".into(), Failure::Failed("git is required".into()))],
+        fail: vec![
+            ("scoop bucket add".into(), Failure::Failed("git is required".into())),
+            ("scoop install".into(), Failure::Failed("Couldn't find manifest".into())),
+        ],
         ..Default::default()
     };
     let err = scoop(&no_git, "scoop", "extras", "dolphin", &AtomicBool::new(false), &|_| {}).unwrap_err();
     assert!(matches!(&err, InstallError::Failed(e) if e.contains("extras") && e.contains("git is required")), "{err:?}");
-    assert_eq!(argvs(&no_git), ["scoop bucket list", "scoop bucket add extras"]);
+    assert_eq!(argvs(&no_git), ["scoop bucket list", "scoop bucket add extras", "scoop install extras/dolphin"]);
+    // A bucket that was there all along (its list was not read) fails to be added: the install goes on.
+    let there = FakeRunner { fail: vec![("scoop bucket add".into(), Failure::Failed("already exists".into()))], ..Default::default() };
+    scoop(&there, "scoop", "games", "pcsx2", &AtomicBool::new(false), &|_| {}).unwrap();
 }
 
 fn run_aur(r: &FakeRunner, cancel: bool) -> (Result<(), InstallError>, tempfile::TempDir) {

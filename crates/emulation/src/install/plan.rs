@@ -115,7 +115,8 @@ fn unavailable(mut o: InstallOption, why: Option<String>) -> InstallOption {
 
 fn linux(s: &Sources, system: &System) -> Vec<(InstallOption, bool)> {
     let mut out = Vec::new();
-    if let Some(d) = s.linux.filter(|_| system.runs_x86_64) {
+    // NixOS does not start programs built for other distributions as they are.
+    if let Some(d) = s.linux.filter(|_| system.runs_x86_64 && system.family != Family::Nix) {
         let appimage = d.is_appimage();
         let label = if appimage { "AppImage".to_string() } else { tr!("Official build").to_string() };
         let no_fuse = appimage && !system.fuse;

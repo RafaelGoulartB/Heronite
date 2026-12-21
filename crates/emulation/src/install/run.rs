@@ -201,14 +201,23 @@ pub(crate) fn scoop(
     let line = |l: String| progress(Progress::Line(shown(l)));
     let buckets = runner.output(&Cmd::new(&[program, "bucket", "list"])).unwrap_or_default();
     let has = buckets.lines().any(|l| l.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case(bucket)));
+    // Adding a bucket that is there fails too (the list may not have been read): what it said is
+    // only reported when the install then fails as well.
+    let mut bucket_problem = None;
     if !has {
-        runner.run(&Cmd::new(&[program, "bucket", "add", bucket]), false, &[], &stop, &line).map_err(|f| match f {
-            Failure::Cancelled => InstallError::Cancelled,
-            Failure::Failed(e) => InstallError::Failed(tr!("Could not add Scoop's {bucket} bucket: {error}", bucket = bucket, error = e)),
-        })?;
+        match runner.run(&Cmd::new(&[program, "bucket", "add", bucket]), false, &[], &stop, &line) {
+            Ok(()) => {}
+            Err(Failure::Cancelled) => return Err(InstallError::Cancelled),
+            Err(Failure::Failed(e)) => bucket_problem = Some(e),
+        }
     }
     let target = format!("{bucket}/{app}");
-    outcome(runner.run(&Cmd::new(&[program, "install", &target]), false, &[], &stop, &line))
+    match (outcome(runner.run(&Cmd::new(&[program, "install", &target]), false, &[], &stop, &line)), bucket_problem) {
+        (Err(InstallError::Failed(_)), Some(e)) => {
+            Err(InstallError::Failed(tr!("Could not add Scoop's {bucket} bucket: {error}", bucket = bucket, error = e)))
+        }
+        (result, _) => result,
+    }
 }
 
 /// A path between single quotes for `sh`.
