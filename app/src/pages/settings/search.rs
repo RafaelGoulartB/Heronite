@@ -79,6 +79,7 @@ const INDEX: &[(Section, &[&str])] = &[
             "Animations",
             "Layout",
             "Quick toolbar controls",
+            "Top bar tabs",
             "Open the Collection in",
             "Switch with the window's width",
             "Panel widths",

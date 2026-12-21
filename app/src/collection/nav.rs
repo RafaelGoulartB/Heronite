@@ -2,6 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::header::Menu;
+use super::nav_tabs::TabAction;
 use super::CollectionView;
 use crate::icons::Icon;
 use crate::pages::commands::{CommandCtx, PageCommand, PaletteCommands};
@@ -51,8 +52,10 @@ pub struct Pages {
     /// Controller hooks of the pages (console mode).
     hooks: std::collections::HashMap<Page, crate::console::PadHook>,
     pub(super) downloads_seen: u64,
-    /// The ☰ menu's Collection row is under the pointer: it shows its refresh button.
-    pub(super) collection_hovered: bool,
+    /// The ☰ menu's page row under the pointer: it shows its pin (and the
+    /// Collection's, its refresh button).
+    /// (Its key, `CollectionView::nav_key` or a `TabAction`'s route.)
+    pub(super) nav_hovered: Option<String>,
 }
 
 impl Pages {
@@ -472,50 +475,53 @@ impl CollectionView {
                             (SharedString::from(format!("nav-{page:?}")), page.icon(), page.title())
                         };
                         let active = on_screen == page || (is_stores && pages::stores::is_store_page(on_screen));
-                        p = p.child(
-                            nav_row(id, ic, title, trailing(page), active)
-                                .when(page == Page::Collection, |row| {
-                                    row.on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                                        if this.pages.collection_hovered != *hovered {
-                                            this.pages.collection_hovered = *hovered;
-                                            cx.notify();
-                                        }
-                                    }))
-                                })
-                                .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx))),
-                        );
+                        let row = nav_row(id, ic, title, trailing(page), active)
+                            .on_click(cx.listener(move |this, _, window, cx| this.navigate(page, window, cx)));
+                        p = p.child(this.pinnable(row, Self::nav_key(page), cx));
                     }
                 }
                 p.child(menu_separator())
                     .child(
-                        nav_row(
-                            "nav-add-game".into(),
-                            Icon::Add,
-                            tr!("Add game"),
-                            Trailing::Meta(tr!("Program or script").into(), false),
-                            false,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_add_game(window, cx);
-                        })),
+                        this.pinnable(
+                            nav_row(
+                                "nav-add-game".into(),
+                                Icon::Add,
+                                tr!("Add game"),
+                                Trailing::Meta(tr!("Program or script").into(), false),
+                                false,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_add_game(window, cx);
+                            })),
+                            TabAction::AddGame.route().to_owned(),
+                            cx,
+                        ),
                     )
                     .child(
-                        nav_row(
-                            "nav-scan-folder".into(),
-                            Icon::FolderOpen,
-                            tr!("Add from folder"),
-                            Trailing::Meta(tr!("Find many games at once").into(), false),
-                            false,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_scan_folder(window, cx);
-                        })),
+                        this.pinnable(
+                            nav_row(
+                                "nav-scan-folder".into(),
+                                Icon::FolderOpen,
+                                tr!("Add from folder"),
+                                Trailing::Meta(tr!("Find many games at once").into(), false),
+                                false,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_scan_folder(window, cx);
+                            })),
+                            TabAction::AddFolder.route().to_owned(),
+                            cx,
+                        ),
                     )
                     .children(add_rows)
                     .child(menu_separator())
                     .child(
-                        nav_row("nav-console".into(), Icon::Tv, tr!("Console mode"), Trailing::None, false)
-                            .on_click(cx.listener(|this, _, window, cx| this.set_console(true, window, cx))),
+                        this.pinnable(
+                            nav_row("nav-console".into(), Icon::Tv, tr!("Console mode"), Trailing::None, false)
+                                .on_click(cx.listener(|this, _, window, cx| this.set_console(true, window, cx))),
+                            TabAction::Console.route().to_owned(),
+                            cx,
+                        ),
                     )
                     // Add-ons (managing what extends the app, in its flyout),
                     // then what the extensions add to the menu.
@@ -524,25 +530,78 @@ impl CollectionView {
                     .children(sidebar_rows)
                     .child(menu_separator())
                     .child(
-                        nav_row(
-                            "nav-Settings".into(),
-                            Icon::Settings,
-                            tr!("Settings"),
-                            trailing(Page::Settings),
-                            this.page == Page::Settings,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Settings, window, cx))),
+                        this.pinnable(
+                            nav_row(
+                                "nav-Settings".into(),
+                                Icon::Settings,
+                                tr!("Settings"),
+                                trailing(Page::Settings),
+                                this.page == Page::Settings,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Settings, window, cx))),
+                            Self::nav_key(Page::Settings),
+                            cx,
+                        ),
                     )
-                    .child(nav_row("nav-palette".into(), Icon::FaSearch, tr!("Command palette"), Trailing::Key("Ctrl K"), false).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.open_menu = None;
-                            this.open_palette(window, cx);
-                        }),
+                    .child(this.pinnable(
+                        nav_row("nav-palette".into(), Icon::FaSearch, tr!("Command palette"), Trailing::Key("Ctrl K"), false).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.open_menu = None;
+                                this.open_palette(window, cx);
+                            }),
+                        ),
+                        TabAction::Palette.route().to_owned(),
+                        cx,
                     ))
                     .into_any_element()
             },
             cx,
         )
+    }
+
+    /// `row` of the ☰ menu (`key`: see [`Pages::nav_hovered`]) with its pin
+    /// at the end, only while the row is under the pointer; filled while
+    /// the page or action is pinned to the header's tabs.
+    fn pinnable(&self, row: Stateful<Div>, key: String, cx: &mut Context<Self>) -> Stateful<Div> {
+        let hovered = self.pages.nav_hovered.as_deref() == Some(key.as_str());
+        let pin = (hovered && key != Page::Collection.route()).then(|| {
+            let pinned = self.ui.pinned_tabs.contains(&key);
+            let tip = if pinned { tr!("Unpin from the top bar") } else { tr!("Pin to the top bar") };
+            let (ic, color) = if pinned { (Icon::PushPin, theme::accent()) } else { (Icon::PushPinOutlined, theme::text_muted()) };
+            let route = key.clone();
+            div()
+                .id("nav-pin")
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(24.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::ink_a(0.08)))
+                .tooltip(crate::ui::tooltip(tip))
+                .child(icon(ic, px(15.), color))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    // The row under it opens the page.
+                    cx.stop_propagation();
+                    this.toggle_pinned_tab(&route, cx);
+                }))
+        });
+        row.children(pin).on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.nav_row_hover(&key, *hovered, cx)))
+    }
+
+    /// The pointer entered or left the ☰ menu's row of `key`.
+    fn nav_row_hover(&mut self, key: &str, hovered: bool, cx: &mut Context<Self>) {
+        let now = match (hovered, &self.pages.nav_hovered) {
+            (true, _) => Some(key.to_owned()),
+            // Leaving a row after the next one was entered keeps that one.
+            (false, Some(k)) if k != key => Some(k.clone()),
+            (false, _) => None,
+        };
+        if self.pages.nav_hovered != now {
+            self.pages.nav_hovered = now;
+            cx.notify();
+        }
     }
 
     fn nav_addons_row(&self, themes_trailing: Trailing, extensions_trailing: Trailing, cx: &mut Context<Self>) -> Div {
@@ -638,7 +697,7 @@ impl CollectionView {
     }
 
     fn nav_refresh_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        if !self.pages.collection_hovered && !self.refreshing {
+        if self.pages.nav_hovered.as_deref() != Some(Page::Collection.route().as_str()) && !self.refreshing {
             return None;
         }
         let refresh_icon = icon(Icon::Refresh, px(16.), theme::tool_icon());

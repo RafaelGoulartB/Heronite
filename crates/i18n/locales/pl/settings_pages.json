@@ -621,5 +621,9 @@
   "{start}–{end} of {total} · Page {page} of {pages}": "{start}–{end} z {total} · Strona {page} z {pages}",
   "{vendor} {name}  (driver {driver})": "{vendor} {name}  (sterownik {driver})",
   "{why}: restart later, or it starts the next time you open Heronite.": "{why}: możesz uruchomić aplikację ponownie później. Nowa wersja włączy się przy następnym uruchomieniu Heronite.",
-  "{wine} Wine, {proton} Proton": "Wine: {wine}, Proton: {proton}"
+  "{wine} Wine, {proton} Proton": "Wine: {wine}, Proton: {proton}",
+  "Top bar tabs": "Karty górnego paska",
+  "The pages you pin in the ☰ menu, beside its button.": "Strony przypięte w menu ☰, obok jego przycisku.",
+  "Icon and name": "Ikona i nazwa",
+  "Icons only": "Tylko ikony"
 }
