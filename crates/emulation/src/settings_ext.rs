@@ -135,6 +135,32 @@ fn valid_learned_root(root: &str) -> Option<String> {
     matches!(root.as_str(), "prefix" | "install" | "userdata" | "home" | "absolute").then_some(root)
 }
 
+fn path_parts(path: &str) -> Vec<&str> {
+    path.split(|c| c == '/' || c == '\\').filter(|part| !part.is_empty()).collect()
+}
+
+/// Whether `parent` names a folder that strictly contains `path`.
+fn is_parent_path(parent: &str, path: &str) -> bool {
+    let parent = path_parts(parent);
+    let path = path_parts(path);
+    parent.len() < path.len() && parent.iter().zip(path.iter()).all(|(a, b)| a == b)
+}
+
+/// Drops a learned location when a deeper one under the same root replaces it
+/// (a whole install folder was learned before its save subfolder).
+fn drop_superseded(list: &mut Vec<LearnedSavePath>) {
+    let mut drop = vec![false; list.len()];
+    for (i, entry) in list.iter().enumerate() {
+        drop[i] = list.iter().enumerate().any(|(j, other)| i != j && other.root == entry.root && is_parent_path(&entry.path, &other.path));
+    }
+    let mut index = 0;
+    list.retain(|_| {
+        let keep = !drop[index];
+        index += 1;
+        keep
+    });
+}
+
 /// Records the locations changed during a session. A location seen again
 /// increments its session count and keeps its last-seen time; a verified
 /// location keeps `verified` set.
@@ -166,6 +192,7 @@ pub fn record_learned_saves(paths: &DataPaths, runner: &str, app_name: &str, obs
         }
     }
     list.retain(|e| valid_learned_root(&e.root).is_some() && !e.path.trim().is_empty());
+    drop_superseded(list);
     json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
         f.saves = Some(next);
         Ok(())
@@ -206,7 +233,9 @@ pub fn import_learned_saves(paths: &DataPaths, runner: &str, app_name: &str, ent
             added += 1;
         }
     }
-    if added > 0 {
+    let before = list.len();
+    drop_superseded(list);
+    if added > 0 || list.len() != before {
         json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
             f.saves = Some(next);
             Ok(())
@@ -260,4 +289,59 @@ pub fn record_saves_backup(paths: &DataPaths, rec: &SavesRecord) -> Result<()> {
         f.saves = Some(next);
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn observation(root: &str, path: &str) -> LearnedObservation {
+        LearnedObservation { root: root.into(), path: path.into(), verified: false, at: Some("2026-12-21T05:45:15.880Z".into()) }
+    }
+
+    fn learned(paths: &DataPaths) -> Vec<(String, String)> {
+        current_saves(paths).unwrap().learned_for("sideload", "deadcell").iter().map(|e| (e.root.clone(), e.path.clone())).collect()
+    }
+
+    #[test]
+    fn learning_a_subfolder_drops_the_broader_learned_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "game")]).unwrap();
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "game")]).unwrap();
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "game/save")]).unwrap();
+        assert_eq!(learned(&paths), vec![("install".into(), "game/save".into())]);
+    }
+
+    #[test]
+    fn only_a_strict_same_root_parent_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        record_learned_saves(
+            &paths,
+            "sideload",
+            "deadcell",
+            &[
+                observation("install", "game"),
+                observation("install", "game/save"),
+                observation("install", "game/save/deep"),
+                observation("install", "gameplay"),
+                observation("prefix", "game/save"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            learned(&paths),
+            vec![("install".into(), "game/save/deep".into()), ("install".into(), "gameplay".into()), ("prefix".into(), "game/save".into()),]
+        );
+    }
+
+    #[test]
+    fn importing_a_subfolder_drops_an_existing_broader_learned_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        record_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "game")]).unwrap();
+        import_learned_saves(&paths, "sideload", "deadcell", &[observation("install", "game/save")]).unwrap();
+        assert_eq!(learned(&paths), vec![("install".into(), "game/save".into())]);
+    }
 }
