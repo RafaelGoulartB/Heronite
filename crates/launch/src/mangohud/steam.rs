@@ -59,8 +59,12 @@ pub fn write(probe: &dyn Probe, hidden: bool) -> std::io::Result<PathBuf> {
 }
 
 fn write_from(source: &Path, target: &Path, hidden: bool) -> std::io::Result<()> {
-    let new = text(&conf::read_text(source).unwrap_or_default(), hidden);
-    if conf::read_text(target).ok().as_deref() == Some(new.as_str()) {
+    let old = conf::read_text(target).unwrap_or_default();
+    let mut new = text(&conf::read_text(source).unwrap_or_default(), hidden);
+    // What the in-game overlay put in it for a running game stays until that game ends (the
+    // overlay takes it out then).
+    new.push_str(&conf::blocks(&old));
+    if old == new {
         return Ok(());
     }
     conf::write_in_place(target, &new)
@@ -108,5 +112,22 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&target).unwrap(), text("fps\n", false));
         write_from(&dir.path().join("none.conf"), &target, false).unwrap();
         assert_eq!(std::fs::read_to_string(&target).unwrap(), text("", false));
+    }
+
+    #[test]
+    fn what_the_overlay_shows_or_hides_in_a_running_game_stays_when_it_is_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (source, target) = (dir.path().join("MangoHud.conf"), dir.path().join(FILE_NAME));
+        std::fs::write(&source, "fps\n").unwrap();
+        write_from(&source, &target, true).unwrap();
+        // The overlay shows the HUD of a Steam game that reads this file.
+        let block = "# Heronite: HUD shown or hidden by the in-game overlay (removed when the game ends)\nno_display=0\n";
+        let mut now = std::fs::read_to_string(&target).unwrap();
+        now.push_str(block);
+        std::fs::write(&target, &now).unwrap();
+        // The look changes meanwhile (Settings → MangoHud).
+        std::fs::write(&source, "fps\nram\n").unwrap();
+        write_from(&source, &target, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), format!("{}{block}", text("fps\nram\n", true)));
     }
 }

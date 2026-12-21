@@ -373,16 +373,30 @@ pub fn user_config_path(probe: &dyn crate::probe::Probe) -> PathBuf {
 /// `text` without the blocks other parts of Heronite add to a user's config (a `# Heronite:` line
 /// and the [`BLOCK_KEYS`] under it).
 pub fn without_blocks(text: &str) -> String {
+    split_blocks(text).0
+}
+
+/// Only those blocks of `text` (with their lines).
+pub fn blocks(text: &str) -> String {
+    split_blocks(text).1
+}
+
+/// `text` without its blocks, and the blocks.
+fn split_blocks(text: &str) -> (String, String) {
+    let mut blocks = String::new();
     let mut out = String::with_capacity(text.len());
     let mut lines = text.split_inclusive('\n').peekable();
     while let Some(line) = lines.next() {
         if line.trim().starts_with(BLOCK) {
-            block_lines(&mut lines);
+            blocks.push_str(line);
+            for l in block_lines(&mut lines) {
+                blocks.push_str(l);
+            }
             continue;
         }
         out.push_str(line);
     }
-    out
+    (out, blocks)
 }
 
 #[cfg(test)]

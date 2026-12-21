@@ -229,6 +229,11 @@ impl Steam {
         let record_file = record_path(paths);
         let mut record: Record = heronite_data::json_store::read(&record_file).unwrap_or_default();
         let before = record.clone();
+        // Never turned on: nothing to take out, and nothing to note (every read of the library
+        // comes here).
+        if !on && before == Record::default() {
+            return Ok(None);
+        }
         if record.on != on || record.file != file {
             record = Record { on, file: file.clone(), done: Vec::new(), marked: record.marked };
         }
