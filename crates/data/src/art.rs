@@ -117,6 +117,27 @@ fn store_cover(game: &CollectionGame) -> Option<&str> {
     (game.game.art_square.as_deref() == Some(file)).then_some(file)
 }
 
+/// The key of a game's metadata record (`metadata.json`, kept in `extra`)
+/// for the portrait cover the Steam store lists for the game's app:
+/// `{"appId": "…", "url": "…"}`, `url` empty when the store lists none of
+/// its own (the plain one, or none).
+/// Newer apps keep it only under a hashed address: their plain CDN path
+/// ([`steam_library_cover`]) is 404, or a grey placeholder.
+pub const STEAM_CAPSULE_KEY: &str = "steamCapsule";
+
+/// The Steam store's portrait cover of `game` ([`STEAM_CAPSULE_KEY`]) and
+/// the plain CDN path it stands in for, while the game is still linked to
+/// the app it is of.
+fn steam_capsule(game: &CollectionGame) -> Option<(String, &str)> {
+    let entry = game.metadata.as_deref()?.extra.get(STEAM_CAPSULE_KEY)?;
+    let app = entry.get("appId")?.as_str()?;
+    if game.tag_steam_id() != Some(app) {
+        return None;
+    }
+    let url = entry.get("url")?.as_str().filter(|u| !u.is_empty())?;
+    Some((steam_library_cover(app), url))
+}
+
 /// Whether the metadata's cover was chosen by hand (typed, or its field locked).
 fn cover_by_hand(game: &CollectionGame) -> bool {
     game.metadata.as_deref().is_some_and(|m| {
@@ -128,14 +149,18 @@ fn cover_by_hand(game: &CollectionGame) -> bool {
 /// Card / Focus cover chain (`collectionCoverSources`), in order: the cover
 /// set by hand (`art.json`), the metadata's, the store's... A cover a store
 /// extension's server gave ([`EXT_COVER_KEY`]) goes before a fetched metadata
-/// cover, never before one chosen by hand.
+/// cover, never before one chosen by hand. The Steam store's portrait
+/// ([`STEAM_CAPSULE_KEY`]) replaces the plain CDN path of its app, and goes
+/// before any wide picture.
 pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
     let info = &game.game;
     let steam_cover = game.steam_app_id.as_deref().map(steam_library_cover);
     let steam_header = game.steam_app_id.as_deref().map(steam_header_image);
+    let capsule = steam_capsule(game);
     let defaults = [
         game.overrides.as_ref().and_then(|o| o.art_square.as_deref()),
         info.art_square.as_deref(),
+        capsule.as_ref().map(|(_, url)| *url),
         info.art_cover.as_deref(),
         steam_cover.as_deref(),
         steam_header.as_deref(),
@@ -153,6 +178,10 @@ pub fn card_cover(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> 
 
     let mut chain = Vec::new();
     for value in candidates.flatten().filter(|v| !v.is_empty()) {
+        let value = match &capsule {
+            Some((plain, url)) if value == plain.as_str() => *url,
+            _ => value,
+        };
         let item = if ArtContext::is_local(value) {
             match ctx.resolve(value) {
                 Some(item) => item,
@@ -389,6 +418,31 @@ mod tests {
                 ImageRef::Fallback,
             ]
         );
+    }
+
+    #[test]
+    fn the_steam_store_s_portrait_replaces_the_plain_cdn_one_while_the_game_is_its_app() {
+        let (_d, paths) = setup();
+        let ctx = ArtContext::new(&paths, None);
+        let capsule = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/42/abc/library_capsule_2x.jpg";
+        let game = |app: &str, url: &str| {
+            game_with("steam_42", "sideload", |info, _, metadata, meta, _| {
+                info.art_square = Some(steam_library_cover("42"));
+                info.art_cover = Some(steam_header_image("42"));
+                metadata.cover_url = Some(steam_library_cover("42"));
+                metadata.extra.insert(STEAM_CAPSULE_KEY.into(), serde_json::json!({ "appId": app, "url": url }));
+                meta.steam_app_id = Some("42".into());
+            })
+        };
+        let urls = |g: &CollectionGame| card_cover(&ctx, g);
+        assert_eq!(
+            urls(&game("42", capsule)),
+            [ImageRef::Url(capsule.into()), ImageRef::Url(steam_header_image("42")), ImageRef::Fallback],
+            "the plain path may hold a grey placeholder"
+        );
+        let without = [ImageRef::Url(steam_library_cover("42")), ImageRef::Url(steam_header_image("42")), ImageRef::Fallback];
+        assert_eq!(urls(&game("7", capsule)), without, "the portrait of the app the game was linked to before");
+        assert_eq!(urls(&game("42", "")), without, "the store lists none");
     }
 
     #[test]

@@ -9,6 +9,7 @@ mod pipeline;
 mod protondb;
 mod review;
 mod sources;
+mod steam_capsules;
 mod steam_link;
 mod steam_tags;
 mod steamgriddb;
