@@ -1,6 +1,10 @@
-//! Downloading a project's own build into `<data>/tools/emulators/<catalog id>/`: streamed to a
-//! `.part` file, checked against GitHub's SHA-256, unpacked into a temporary folder and only then
-//! swapped into place, so a cancelled or failed update never breaks the install before it.
+//! Downloading a project's own build into the `<catalog id>` folder of the downloads folder
+//! (`prefs::downloads_dir`): streamed to a `.part` file, checked against GitHub's SHA-256,
+//! unpacked into a temporary folder and only then swapped into place, so a cancelled or failed
+//! update never breaks the install before it.
+//!
+//! The downloads folder is the user's to pick, so a build's folder is known by the record left in
+//! it ([`RECORD`]) and nothing is replaced or deleted in a folder without one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,8 +25,12 @@ use super::{InstallError, Progress};
 
 /// The folder an archive is unpacked into, under the emulator's folder.
 pub(crate) const APP_DIR: &str = "app";
-/// What a download wrote, next to it, so a later version can offer updates.
+/// What a download wrote, next to it: it marks the folder as a build Heronite downloaded, and
+/// names the version so a later one can offer updates.
 pub(crate) const RECORD: &str = "install.json";
+/// The unpacked archive before it is swapped in, and the build it replaces until then.
+const APP_NEW: &str = ".app-new";
+const APP_OLD: &str = ".app-old";
 
 /// What [`RECORD`] holds.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -69,6 +77,12 @@ pub fn fetch(
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<PathBuf, InstallError> {
     let stop = || cancel.load(Ordering::Relaxed);
+    if is_foreign(dir) {
+        return Err(failed(tr!(
+            "{path} already has files Heronite did not put there. Choose another folder for downloads.",
+            path = dir.display()
+        )));
+    }
     fs::create_dir_all(dir).map_err(|e| failed(tr!("Could not create {path}: {error}", path = dir.display(), error = e)))?;
     let part = dir.join(format!(".{}.part", release.asset));
     let _ = fs::remove_file(&part);
@@ -103,6 +117,18 @@ pub fn fetch(
             return Err(failed(tr!("The download is damaged (its size or checksum is not the published one). Try again.")));
         }
     }
+    let record = Record {
+        repo: release.repo.clone(),
+        tag: release.tag.clone(),
+        asset: release.asset.clone(),
+        installed_at: chrono::Utc::now().to_rfc3339(),
+    };
+    // A program is never in the folder without its record: the folder would no longer be known
+    // as Heronite's. (A build already there keeps its own record until the new one is in.)
+    if read_record(dir).is_none() {
+        write_record(dir, &record)
+            .map_err(|e| failed(tr!("Could not create {path}: {error}", path = dir.join(RECORD).display(), error = e)))?;
+    }
     let program = match download.package {
         Package::File => {
             let target = dir.join(file_name(download, release, name, windows_binary));
@@ -114,7 +140,7 @@ pub fn fetch(
         }
         Package::Archive { exe } => {
             progress(Progress::Unpacking);
-            let fresh = dir.join(".app-new");
+            let fresh = dir.join(APP_NEW);
             let _ = fs::remove_dir_all(&fresh);
             let fresh_guard = Leftover(Some(fresh.clone()));
             fs::create_dir_all(&fresh).map_err(failed)?;
@@ -140,16 +166,8 @@ pub fn fetch(
             dir.join(APP_DIR).join(relative)
         }
     };
-    let record = Record {
-        repo: release.repo.clone(),
-        tag: release.tag.clone(),
-        asset: release.asset.clone(),
-        installed_at: chrono::Utc::now().to_rfc3339(),
-    };
-    if let Ok(text) = serde_json::to_string_pretty(&record) {
-        if let Err(e) = fs::write(dir.join(RECORD), text) {
-            log::warn!("emulator install: writing {}: {e}", dir.join(RECORD).display());
-        }
+    if let Err(e) = write_record(dir, &record) {
+        log::warn!("emulator install: writing {}: {e}", dir.join(RECORD).display());
     }
     Ok(program)
 }
@@ -157,6 +175,60 @@ pub fn fetch(
 /// The record of the build in `dir`, when Heronite downloaded one there.
 pub(crate) fn read_record(dir: &Path) -> Option<Record> {
     serde_json::from_str(&fs::read_to_string(dir.join(RECORD)).ok()?).ok()
+}
+
+fn write_record(dir: &Path, record: &Record) -> std::io::Result<()> {
+    fs::write(dir.join(RECORD), serde_json::to_string_pretty(record)?)
+}
+
+/// Makes `dir` a build's folder, as a download would.
+#[cfg(test)]
+pub(crate) fn mark_as_build(dir: &Path) {
+    fs::create_dir_all(dir).unwrap();
+    let record = Record { repo: "o/r".into(), tag: "v1".into(), asset: "a".into(), installed_at: String::new() };
+    write_record(dir, &record).unwrap();
+}
+
+/// What a download that was interrupted may have left in its folder.
+fn is_leftover(name: &str) -> bool {
+    name == APP_NEW || name == APP_OLD || (name.starts_with('.') && name.ends_with(".part"))
+}
+
+/// `dir` has something in it and no record of Heronite's: someone else's folder (the user picked
+/// `~/.config` and this is their RetroArch settings), where a download would replace their files.
+fn is_foreign(dir: &Path) -> bool {
+    read_record(dir).is_none()
+        && fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| !is_leftover(&e.file_name().to_string_lossy())))
+}
+
+/// Deletes the build in `dir` that runs `program`: only what Heronite put there (the unpacked
+/// archive or the program, what an interrupted download left, the record). The folder goes too
+/// unless the user keeps something else in it.
+pub(crate) fn remove_build(dir: &Path, program: &Path) -> std::io::Result<()> {
+    let gone = |res: std::io::Result<()>| match res {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    for name in [APP_DIR, APP_NEW, APP_OLD] {
+        let unpacked = dir.join(name);
+        if unpacked.is_dir() {
+            gone(fs::remove_dir_all(&unpacked))?;
+        }
+    }
+    if program.parent() == Some(dir) {
+        gone(fs::remove_file(program))?;
+    }
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') && name.ends_with(".part") {
+            gone(fs::remove_file(entry.path()))?;
+        }
+    }
+    // Last: until then the folder is still known as Heronite's, and removing can be tried again.
+    gone(fs::remove_file(dir.join(RECORD)))?;
+    let _ = fs::remove_dir(dir);
+    Ok(())
 }
 
 fn sha256_of(path: &Path) -> std::io::Result<String> {
@@ -196,7 +268,7 @@ fn file_name(download: &Download, release: &Release, name: &str, windows_binary:
 /// Moves `fresh` in as `<dir>/app`; the previous one comes back when that fails.
 fn swap_in(dir: &Path, fresh: &Path) -> std::io::Result<()> {
     let app = dir.join(APP_DIR);
-    let old = dir.join(".app-old");
+    let old = dir.join(APP_OLD);
     let _ = fs::remove_dir_all(&old);
     let had = app.exists();
     if had {

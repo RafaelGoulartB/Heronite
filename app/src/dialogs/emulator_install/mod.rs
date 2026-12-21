@@ -3,6 +3,8 @@
 //! themselves belong to `services::emulator_installs` and go on after the dialog closes.
 
 mod console;
+mod debug;
+mod folder;
 mod render;
 
 use std::collections::{HashMap, HashSet};
@@ -217,6 +219,7 @@ impl EmulatorInstallDialog {
         };
         this.sync_options(cx);
         this.load(true, cx);
+        this.debug_pick_downloads(cx);
         this
     }
 
@@ -423,37 +426,6 @@ impl EmulatorInstallDialog {
     /// The catalog ids shown, in the catalog's order.
     fn shown(&self) -> Vec<&'static EmulatorDefinition> {
         catalog().filter(|d| matches_query(d, &self.query)).collect()
-    }
-
-    pub fn debug_open_menu(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.menu = Some(id.to_string());
-        self.debug_show(id, cx);
-    }
-
-    /// Scrolls the list to `id`'s row.
-    pub fn debug_show(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(i) = self.shown().iter().position(|d| d.id == id) {
-            self.list_scroll.scroll_to_item(i);
-        }
-        // The scroll needs the rows laid out once: one more frame.
-        cx.spawn(async |this, cx| {
-            cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    pub fn debug_search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.update(cx, |s, cx| s.set_value(text.to_string(), window, cx));
-        self.query = text.trim().to_lowercase();
-        cx.notify();
-    }
-
-    /// Starts installing `id` with its recommended option, as Install does.
-    pub fn debug_install(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.install_when_ready = Some(id.to_string());
-        self.install_pending(cx);
     }
 }
 

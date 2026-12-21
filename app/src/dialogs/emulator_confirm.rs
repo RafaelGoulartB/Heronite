@@ -1,5 +1,7 @@
 mod console;
 
+use std::path::PathBuf;
+
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::DataPaths;
@@ -56,13 +58,27 @@ pub fn remove_emulator_message(name: &str, games: usize, folders: usize) -> Stri
 }
 
 impl EmulatorConfirmDialog {
-    /// `managed`: the emulator, when it runs from a build Heronite downloaded.
-    pub fn remove_emulator(paths: DataPaths, id: String, name: &str, games: usize, folders: usize, managed: Option<UserEmulator>) -> Self {
+    /// `managed`: the emulator and the folder of its build, when it runs from a build Heronite
+    /// downloaded.
+    pub fn remove_emulator(
+        paths: DataPaths,
+        id: String,
+        name: &str,
+        games: usize,
+        folders: usize,
+        managed: Option<(UserEmulator, PathBuf)>,
+    ) -> Self {
         let mut message = remove_emulator_message(name, games, folders);
-        if managed.is_some() {
+        // The downloads folder is the user's to pick: name the one whose files go.
+        let managed = managed.map(|(emulator, folder)| {
+            let home = crate::env::home().unwrap_or_default();
             message.push(' ');
-            message.push_str(tr!("Heronite downloaded it: its files are deleted too."));
-        }
+            message.push_str(&tr!(
+                "Heronite downloaded it: its files in {folder} are deleted too.",
+                folder = crate::ui::tilde(&folder, &home)
+            ));
+            emulator
+        });
         Self {
             paths,
             action: ConfirmAction::RemoveEmulator { id, managed: managed.map(Box::new) },

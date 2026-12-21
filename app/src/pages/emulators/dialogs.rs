@@ -169,7 +169,7 @@ impl EmulatorsPage {
         let Some(s) = self.summaries.iter().find(|s| s.emulator.id == id) else { return };
         self.confirm_notice = Some(tr!("Removed {name}.", name = s.emulator.name));
         // Its downloaded files go with it when Heronite installed it.
-        let managed = heronite_emulation::install::is_managed(&self.ctx.data_paths, &s.emulator).then(|| s.emulator.clone());
+        let managed = heronite_emulation::install::managed_folder(&s.emulator).map(|folder| (s.emulator.clone(), folder));
         let view = cx.new(|_| {
             EmulatorConfirmDialog::remove_emulator(
                 self.ctx.data_paths.clone(),

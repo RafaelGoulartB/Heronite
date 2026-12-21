@@ -7,7 +7,6 @@
   "Downloading… {size}": "正在下载… {size}",
   "Finish the installation in the terminal that opened.": "请在已打开的终端中完成安装。",
   "Found on this PC: add it as Detect emulators does.": "已在此电脑上找到：像“检测模拟器”那样添加它。",
-  "Heronite downloaded it: its files are deleted too.": "这是 Heronite 下载的：其文件也会被删除。",
   "Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.": "Heronite 会为你下载或安装模拟器，然后添加到这里，随时可以添加 ROM 文件夹。",
   "Heronite's Flatpak": "Heronite 的 Flatpak",
   "How to install {name}": "如何安装 {name}",
@@ -37,5 +36,10 @@
   "This computer": "此电脑",
   "Website": "网站",
   "{system}: nothing to install with here, but each emulator's website is linked.": "{system}：此处没有可用的安装方式，但每个模拟器的网站都已列出。",
-  "{system}: {methods}": "{system}：{methods}"
+  "{system}: {methods}": "{system}：{methods}",
+  "Downloads go to {folder}": "下载保存到 {folder}",
+  "Emulators already downloaded stay where they are.": "已下载的模拟器保留在原位置。",
+  "Folder for emulator downloads": "模拟器下载文件夹",
+  "Downloads folder": "下载文件夹",
+  "Heronite downloaded it: its files in {folder} are deleted too.": "这是 Heronite 下载的：其在 {folder} 中的文件也会被删除。"
 }

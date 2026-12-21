@@ -5,6 +5,7 @@
 
 pub mod download;
 mod plan;
+pub mod prefs;
 mod register;
 pub mod release;
 mod run;
@@ -94,7 +95,8 @@ pub(crate) struct Machine<'a> {
 }
 
 /// Installs the catalog emulator `definition_id` with `option` (one of [`options`]), then adds it
-/// to the user's emulators. Blocking: from seconds to many minutes (a download, a package
+/// to the user's emulators. A download goes into `downloads` ([`prefs::downloads_dir`]), in a
+/// `<catalog id>` folder of its own. Blocking: from seconds to many minutes (a download, a package
 /// manager, the user's terminal). `cancel` is polled throughout; once it is set the install stops,
 /// leaves nothing half-installed and returns [`InstallError::Cancelled`]. `progress` hears how it
 /// goes, from the same thread.
@@ -102,6 +104,7 @@ pub fn install(
     paths: &DataPaths,
     definition_id: &str,
     option: &InstallOption,
+    downloads: &Path,
     cancel: &AtomicBool,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<Installed, InstallError> {
@@ -113,7 +116,7 @@ pub fn install(
         os: if cfg!(windows) { Os::Windows } else { Os::Linux },
         temp: std::env::temp_dir(),
     };
-    install_with(&machine, paths, definition_id, option, cancel, progress)
+    install_with(&machine, paths, definition_id, option, downloads, cancel, progress)
 }
 
 pub(crate) fn install_with(
@@ -121,6 +124,7 @@ pub(crate) fn install_with(
     paths: &DataPaths,
     definition_id: &str,
     option: &InstallOption,
+    downloads: &Path,
     cancel: &AtomicBool,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> Result<Installed, InstallError> {
@@ -138,7 +142,7 @@ pub(crate) fn install_with(
                 return Err(InstallError::Cancelled);
             }
             let windows_binary = (m.os == Os::Windows).then(|| def.binaries.first().map(String::as_str)).flatten();
-            let dir = managed_dir(paths).join(definition_id);
+            let dir = downloads.join(definition_id);
             let program = download::fetch(m.net, &dir, download, &release, &def.name, windows_binary, cancel, progress)?;
             Found::Executable(program.to_string_lossy().into_owned())
         }
@@ -170,40 +174,37 @@ pub(crate) fn install_with(
         .map_err(|e| InstallError::Failed(tr!("It was installed, but adding it failed: {error}", error = e)))
 }
 
-/// The folder of the builds Heronite downloads: `<data>/tools/emulators`, one `<catalog id>`
-/// folder each.
-pub fn managed_dir(paths: &DataPaths) -> PathBuf {
-    register::managed_dir(paths)
+/// The folder of the build Heronite downloaded that `emulator` runs from, wherever the downloads
+/// went then (the folder is known by the record Heronite left in it). Reads a few small files.
+pub fn managed_folder(emulator: &UserEmulator) -> Option<PathBuf> {
+    (emulator.launch_kind != "flatpak").then(|| register::managed_folder(&emulator.executable)).flatten()
 }
 
-/// `emulator` runs from a build Heronite downloaded (its program is inside [`managed_dir`]).
-pub fn is_managed(paths: &DataPaths, emulator: &UserEmulator) -> bool {
-    emulator.launch_kind != "flatpak" && register::managed_folder(paths, &emulator.executable).is_some()
+/// `emulator` runs from a build Heronite downloaded.
+pub fn is_managed(emulator: &UserEmulator) -> bool {
+    managed_folder(emulator).is_some()
 }
 
-/// Deletes the downloaded build `emulator` runs from (its `<catalog id>` folder of
-/// [`managed_dir`]) when it is managed and no other configured emulator runs from that folder:
-/// `true` when it was deleted. For the "Remove emulator" confirmation; works the same before or
-/// after the emulator is removed from the list.
+/// Deletes the downloaded build `emulator` runs from when it is managed and no other configured
+/// emulator runs from the same folder: `true` when it was deleted. Only what Heronite put there
+/// goes; the folder itself stays when the user keeps something else in it. For the "Remove
+/// emulator" confirmation; works the same before or after the emulator is removed from the list.
 pub fn remove_managed_files(paths: &DataPaths, emulator: &UserEmulator) -> Result<bool> {
-    if emulator.launch_kind == "flatpak" {
-        return Ok(false);
-    }
-    let Some(folder) = register::managed_folder(paths, &emulator.executable) else {
+    let Some(folder) = managed_folder(emulator) else {
         return Ok(false);
     };
     let others = crate::store::list_user_emulators(paths)?;
     let in_use = others.iter().any(|e| e.id != emulator.id && e.launch_kind != "flatpak" && Path::new(&e.executable).starts_with(&folder));
-    if in_use || !folder.exists() {
+    if in_use {
         return Ok(false);
     }
-    std::fs::remove_dir_all(&folder)?;
+    download::remove_build(&folder, Path::new(&emulator.executable))?;
     Ok(true)
 }
 
-/// The release tag of the build Heronite downloaded for `definition_id`, when there is one.
-pub fn installed_tag(paths: &DataPaths, definition_id: &str) -> Option<String> {
-    download::read_record(&managed_dir(paths).join(definition_id)).map(|r| r.tag)
+/// The release tag of the build Heronite downloaded that `emulator` runs from.
+pub fn installed_tag(emulator: &UserEmulator) -> Option<String> {
+    download::read_record(&managed_folder(emulator)?).map(|r| r.tag)
 }
 
 #[cfg(test)]

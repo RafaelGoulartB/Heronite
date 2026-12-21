@@ -7,7 +7,6 @@
   "Downloading… {size}": "Téléchargement… {size}",
   "Finish the installation in the terminal that opened.": "Terminez l'installation dans le terminal qui s'est ouvert.",
   "Found on this PC: add it as Detect emulators does.": "Trouvé sur ce PC : ajoutez-le comme le fait Détecter les émulateurs.",
-  "Heronite downloaded it: its files are deleted too.": "Heronite l'a téléchargé : ses fichiers sont aussi supprimés.",
   "Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.": "Heronite télécharge ou installe l'émulateur pour vous, puis l'ajoute ici, prêt pour ses dossiers de ROM.",
   "Heronite's Flatpak": "Le Flatpak de Heronite",
   "How to install {name}": "Comment installer {name}",
@@ -37,5 +36,10 @@
   "This computer": "Cet ordinateur",
   "Website": "Site web",
   "{system}: nothing to install with here, but each emulator's website is linked.": "{system} : rien pour installer ici, mais le site web de chaque émulateur est indiqué.",
-  "{system}: {methods}": "{system} : {methods}"
+  "{system}: {methods}": "{system} : {methods}",
+  "Downloads go to {folder}": "Les téléchargements vont dans {folder}",
+  "Emulators already downloaded stay where they are.": "Les émulateurs déjà téléchargés restent où ils sont.",
+  "Folder for emulator downloads": "Dossier des téléchargements d'émulateurs",
+  "Downloads folder": "Dossier des téléchargements",
+  "Heronite downloaded it: its files in {folder} are deleted too.": "Heronite l'a téléchargé : ses fichiers dans {folder} sont aussi supprimés."
 }

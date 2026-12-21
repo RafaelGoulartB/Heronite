@@ -9,7 +9,7 @@ use heronite_i18n::tr;
 use heronite_launch::emulators::UserEmulator;
 
 use super::system::Os;
-use super::Installed;
+use super::{download, Installed};
 use crate::catalog::emulator_definition;
 use crate::detect::{self, DetectEnv};
 use crate::discover::is_configured;
@@ -68,7 +68,7 @@ pub(crate) fn register(paths: &DataPaths, env: &dyn DetectEnv, definition_id: &s
         }
     }
     if flatpak_id.is_none() {
-        if let Some(moved) = moved_build(paths, env, definition_id, &existing, &executable) {
+        if let Some(moved) = moved_build(env, definition_id, &existing, &executable) {
             let saved = store::replace_user_emulator(paths, moved)?;
             return Ok(Installed { note: note(&saved), emulator: Some(saved), already_added: true });
         }
@@ -91,18 +91,12 @@ pub(crate) fn register(paths: &DataPaths, env: &dyn DetectEnv, definition_id: &s
 /// the new program. A newer archive may keep it elsewhere in the folder (`app/Cemu_2.7/Cemu.exe`
 /// after `app/Cemu_2.6/Cemu.exe`): the emulator follows it and keeps its settings and games,
 /// where adding a second one would leave the first pointing at nothing.
-fn moved_build(
-    paths: &DataPaths,
-    env: &dyn DetectEnv,
-    definition_id: &str,
-    existing: &[UserEmulator],
-    executable: &str,
-) -> Option<UserEmulator> {
-    let folder = managed_folder(paths, executable)?;
+fn moved_build(env: &dyn DetectEnv, definition_id: &str, existing: &[UserEmulator], executable: &str) -> Option<UserEmulator> {
+    let folder = managed_folder(executable)?;
     let old = existing.iter().find(|e| {
         e.definition_id == definition_id
             && e.launch_kind != "flatpak"
-            && managed_folder(paths, &e.executable).as_ref() == Some(&folder)
+            && managed_folder(&e.executable).as_ref() == Some(&folder)
             && !env.exists(&e.executable)
     })?;
     let mut next = old.clone();
@@ -124,17 +118,24 @@ fn retroarch_note(definition_id: &str, e: &UserEmulator) -> Option<String> {
         .then(|| tr!("RetroArch has no cores yet: download them in RetroArch, under Online Updater → Core Downloader.").to_string())
 }
 
-/// The folder of the builds Heronite downloads.
-pub(crate) fn managed_dir(paths: &DataPaths) -> std::path::PathBuf {
-    paths.tools_dir().join("emulators")
-}
+/// How far above a program its build's folder is looked for: `app` and the folders an archive
+/// may nest its program in ([`download::find_program`] goes as deep).
+const FOLDER_DEPTH: usize = 10;
 
-/// The `<catalog id>` folder of the managed build `executable` runs from.
-pub(crate) fn managed_folder(paths: &DataPaths, executable: &str) -> Option<std::path::PathBuf> {
-    let root = managed_dir(paths);
-    let rest = Path::new(executable).strip_prefix(&root).ok()?;
-    let first = rest.components().next()?;
-    matches!(first, std::path::Component::Normal(_)).then(|| root.join(first))
+/// The folder of the build Heronite downloaded that `executable` runs from: the nearest folder
+/// above it with Heronite's record, the program being the file beside the record or inside the
+/// unpacked `app` folder. The user picks where downloads go, and may pick again later, so a
+/// build is known by its record and not by where it is.
+pub(crate) fn managed_folder(executable: &str) -> Option<std::path::PathBuf> {
+    let program = Path::new(executable);
+    if !program.is_absolute() {
+        return None;
+    }
+    let folder = program.ancestors().skip(1).take(FOLDER_DEPTH).find(|dir| download::read_record(dir).is_some())?;
+    let mut inside = program.strip_prefix(folder).ok()?.components();
+    let first = inside.next()?;
+    let ours = inside.next().is_none() || first.as_os_str() == download::APP_DIR;
+    ours.then(|| folder.to_path_buf())
 }
 
 #[cfg(test)]
@@ -170,7 +171,9 @@ mod tests {
     fn a_download_is_added_with_the_catalogs_profiles_once() {
         let d = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(d.path());
-        let exe = managed_dir(&paths).join("pcsx2/PCSX2.AppImage").to_string_lossy().into_owned();
+        let downloads = d.path().join("Applications");
+        download::mark_as_build(&downloads.join("pcsx2"));
+        let exe = downloads.join("pcsx2/PCSX2.AppImage").to_string_lossy().into_owned();
         let first = register(&paths, &Env::default(), "pcsx2", Found::Executable(exe.clone()), Os::Linux).unwrap();
         let e = first.emulator.unwrap();
         assert!(!first.already_added && first.note.is_none());
@@ -180,15 +183,31 @@ mod tests {
         assert!(again.already_added);
         assert_eq!(again.emulator.unwrap().id, e.id);
         assert_eq!(store::list_user_emulators(&paths).unwrap().len(), 1);
-        assert_eq!(managed_folder(&paths, &e.executable), Some(managed_dir(&paths).join("pcsx2")));
-        assert_eq!(managed_folder(&paths, "/usr/bin/pcsx2-qt"), None);
+        assert_eq!(managed_folder(&e.executable), Some(downloads.join("pcsx2")));
+        assert_eq!(managed_folder("/usr/bin/pcsx2-qt"), None);
+    }
+
+    #[test]
+    fn a_build_is_known_by_its_record_wherever_it_is() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("cemu");
+        let at = |rest: &str| folder.join(rest).to_string_lossy().into_owned();
+        // No record: a folder like any other.
+        assert_eq!(managed_folder(&at("Cemu.AppImage")), None);
+        download::mark_as_build(&folder);
+        assert_eq!(managed_folder(&at("Cemu.AppImage")), Some(folder.clone()));
+        assert_eq!(managed_folder(&at("app/Cemu_2.6/bin/Cemu")), Some(folder.clone()));
+        // Something else the user keeps in the folder is not the build.
+        assert_eq!(managed_folder(&at("mine/Cemu")), None);
+        assert_eq!(managed_folder("Cemu.AppImage"), None);
     }
 
     #[test]
     fn an_update_that_moves_the_program_keeps_the_emulator() {
         let d = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(d.path());
-        let build = |version: &str| managed_dir(&paths).join("cemu/app").join(version).join("Cemu").to_string_lossy().into_owned();
+        download::mark_as_build(&d.path().join("cemu"));
+        let build = |version: &str| d.path().join("cemu/app").join(version).join("Cemu").to_string_lossy().into_owned();
         let (old, new) = (build("Cemu_2.6"), build("Cemu_2.7"));
         let first = register(&paths, &Env::default(), "cemu", Found::Executable(old.clone()), Os::Linux).unwrap().emulator.unwrap();
         // The update replaced the folder: only the new program is there.

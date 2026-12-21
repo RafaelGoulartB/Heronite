@@ -7,7 +7,6 @@
   "Downloading… {size}": "Загрузка… {size}",
   "Finish the installation in the terminal that opened.": "Завершите установку в открывшемся терминале.",
   "Found on this PC: add it as Detect emulators does.": "Найден на этом ПК: добавьте его так же, как это делает «Найти эмуляторы».",
-  "Heronite downloaded it: its files are deleted too.": "Его загрузил Heronite: его файлы тоже будут удалены.",
   "Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.": "Heronite загрузит или установит эмулятор за вас, а затем добавит его сюда, готовым для папок с ROM.",
   "Heronite's Flatpak": "Flatpak Heronite",
   "How to install {name}": "Как установить {name}",
@@ -37,5 +36,10 @@
   "This computer": "Этот компьютер",
   "Website": "Сайт",
   "{system}: nothing to install with here, but each emulator's website is linked.": "{system}: здесь нечем устанавливать, но у каждого эмулятора указан сайт.",
-  "{system}: {methods}": "{system}: {methods}"
+  "{system}: {methods}": "{system}: {methods}",
+  "Downloads go to {folder}": "Загрузки сохраняются в {folder}",
+  "Emulators already downloaded stay where they are.": "Уже загруженные эмуляторы остаются на своих местах.",
+  "Folder for emulator downloads": "Папка для загрузки эмуляторов",
+  "Downloads folder": "Папка загрузок",
+  "Heronite downloaded it: its files in {folder} are deleted too.": "Его загрузил Heronite: его файлы в {folder} тоже будут удалены."
 }

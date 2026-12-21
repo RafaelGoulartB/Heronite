@@ -80,7 +80,7 @@ fn an_appimage_is_placed_under_a_stable_name_and_made_executable() {
 fn a_damaged_download_or_a_cancel_leaves_the_previous_install() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("emu");
-    fs::create_dir_all(&dir).unwrap();
+    mark_as_build(&dir);
     fs::write(dir.join("My Emu.AppImage"), "old").unwrap();
     let bytes = b"new".to_vec();
     let r = release("emu.AppImage", &bytes, Some("0".repeat(64)));

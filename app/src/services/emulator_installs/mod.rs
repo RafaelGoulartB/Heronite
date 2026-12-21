@@ -1,17 +1,18 @@
 //! Emulator installs started from the Emulators page: this computer's facts (what it can install
-//! with) and one job per catalog emulator. Jobs run on the background executor and outlive the
-//! dialog, the page and the window going to the tray.
+//! with), where downloads go, and one job per catalog emulator. Jobs run on the background
+//! executor and outlive the dialog, the page and the window going to the tray.
 
 mod debug;
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::*;
-use heronite_data::DataPaths;
-use heronite_emulation::install::{self, InstallError, InstallOption, Installed, Method, Progress, System};
+use heronite_data::{AppPaths, DataPaths};
+use heronite_emulation::install::{self, prefs, InstallError, InstallOption, Installed, Method, Progress, System};
 
 /// How often a running install's progress is looked at.
 const POLL: Duration = Duration::from_millis(250);
@@ -52,8 +53,27 @@ pub struct Finished {
     pub result: Result<Installed, String>,
 }
 
+/// Where the next download goes.
+#[derive(Clone, Debug)]
+pub struct Downloads {
+    pub folder: PathBuf,
+    /// The user picked it (else it is the default one, in the data folder).
+    pub picked: bool,
+}
+
+impl Downloads {
+    fn read(paths: &DataPaths, app: &AppPaths) -> Self {
+        match prefs::chosen_downloads_dir(app) {
+            Some(folder) => Self { folder, picked: true },
+            None => Self { folder: prefs::default_downloads_dir(paths), picked: false },
+        }
+    }
+}
+
 pub struct EmulatorInstalls {
     paths: DataPaths,
+    app: AppPaths,
+    downloads: Downloads,
     system: Option<Arc<System>>,
     detecting: bool,
     /// By catalog id.
@@ -71,7 +91,11 @@ pub fn get(cx: &mut App) -> Entity<EmulatorInstalls> {
         return g.0.clone();
     }
     let paths = DataPaths::detect();
-    let entity = cx.new(|_| EmulatorInstalls { paths, system: None, detecting: false, jobs: debug::jobs() });
+    // Its own config folder for a throwaway data folder, never the user's.
+    let app = AppPaths::for_data(&paths);
+    // One small file: read once, then kept up to date by `set_downloads`.
+    let downloads = Downloads::read(&paths, &app);
+    let entity = cx.new(|_| EmulatorInstalls { paths, app, downloads, system: None, detecting: false, jobs: debug::jobs() });
     cx.set_global(InstallsGlobal(entity.clone()));
     entity
 }
@@ -109,6 +133,56 @@ impl EmulatorInstalls {
         .detach();
     }
 
+    pub fn downloads(&self) -> &Downloads {
+        &self.downloads
+    }
+
+    /// Makes `folder` the downloads folder (`None`: back to the default) once it is checked
+    /// (made, written to, able to run programs) and saved, in the background. The error is
+    /// translated; the folder stays as it was then. Installs running keep the folder they
+    /// started with, and the builds downloaded before stay where they are.
+    pub fn set_downloads(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let default = prefs::default_downloads_dir(&self.paths);
+        // Picking the default folder is the same as going back to it.
+        let folder = folder.filter(|f| *f != default);
+        let next = match &folder {
+            Some(folder) => Downloads { folder: folder.clone(), picked: true },
+            None => Downloads { folder: default, picked: false },
+        };
+        let (app, to) = (self.app.clone(), next.folder.clone());
+        let save = move || {
+            if let Some(f) = &folder {
+                prefs::check_downloads_dir(f)?;
+            }
+            prefs::set_downloads_dir(&app, folder.as_deref()).map_err(|e| format!("{e:#}"))?;
+            log::info!("emulator install: downloads go to {}", to.display());
+            Ok(())
+        };
+        // Screenshots: the hidden window does not repaint late results.
+        if crate::env::flag("HERONITE_DEBUG_SYNC") {
+            let res = save();
+            if res.is_ok() {
+                self.downloads = next;
+                cx.notify();
+            }
+            return Task::ready(res);
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_spawn(async move { save() }).await?;
+            this.update(cx, |this, cx| {
+                this.downloads = next;
+                cx.notify();
+            })
+            .ok();
+            Ok(())
+        })
+    }
+
+    /// The folder `HERONITE_DEBUG_EMU_INSTALL_DIR` picks (`Some(None)`: the default).
+    pub fn debug_downloads_pick() -> Option<Option<PathBuf>> {
+        debug::downloads_pick()
+    }
+
     pub fn job(&self, definition_id: &str) -> Option<&Job> {
         self.jobs.get(definition_id)
     }
@@ -140,11 +214,12 @@ impl EmulatorInstalls {
         log::info!("emulator install: {definition_id} with {}", option.label);
         let task = cx.background_spawn({
             let (paths, id, cancel, slot) = (self.paths.clone(), definition_id.to_string(), cancel.clone(), slot.clone());
+            let downloads = self.downloads.folder.clone();
             async move {
                 let progress = move |p: Progress| *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
                 match fake.as_deref() {
                     Some(outcome) => debug::pretend(outcome, &id, &option, &cancel, &progress),
-                    None => install::install(&paths, &id, &option, &cancel, &progress),
+                    None => install::install(&paths, &id, &option, &downloads, &cancel, &progress),
                 }
             }
         });

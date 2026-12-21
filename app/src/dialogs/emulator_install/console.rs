@@ -2,11 +2,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 
+use super::folder::{short, stays_hint};
 use super::{activity, system_line, EmulatorInstallDialog, State};
+use crate::console::browser::PickKind;
 use crate::console::kit::{self, u};
-use crate::console::layers::{open_sheet, HasLayer};
+use crate::console::layers::{open_browser, open_sheet, HasLayer};
 use crate::console::list::{Outcome, Row};
 use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
+use crate::icons::Icon;
 use crate::pages::emulators::icon::of_definition;
 use crate::services::emulator_installs::JobState;
 use crate::theme;
@@ -66,8 +69,36 @@ impl EmulatorInstallDialog {
             }
             rows.push(row.enabled(!matches!(state, State::Added)));
         }
+        if self.shows_downloads() {
+            let downloads = self.installs.read(cx).downloads();
+            rows.push(
+                Row::info("downloads", tr!("Downloads folder"), short(&downloads.folder))
+                    .desc(stays_hint())
+                    .icon(Icon::FolderOpen)
+                    .enabled(self.can_pick_downloads()),
+            );
+            if downloads.picked {
+                rows.push(Row::action("downloads-default", tr!("Use the default folder")).icon(Icon::Undo));
+            }
+        }
         rows.push(Row::action("close", tr!("Close")));
         rows
+    }
+
+    /// Opens the console browser at the downloads folder; the folder picked becomes it.
+    fn console_pick_downloads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let start = self.installs.read(cx).downloads().folder.clone();
+        // A folder not made yet (the default before the first download) opens at its parent.
+        let start = start.ancestors().find(|p| p.is_dir()).map(std::path::Path::to_path_buf);
+        open_browser(
+            &mut self.layer,
+            tr!("Folder for emulator downloads"),
+            PickKind::Folder,
+            start.as_deref(),
+            window,
+            cx,
+            |this: &mut Self, p, _, cx| this.set_downloads(Some(p), cx),
+        );
     }
 
     fn focused_id(&self, cx: &App) -> Option<String> {
@@ -178,6 +209,8 @@ impl PadTarget for EmulatorInstallDialog {
         match self.console_list.on_pad(pad, &rows) {
             Outcome::Activate(id) => match id.as_ref() {
                 "close" => self.close(cx),
+                "downloads" => self.console_pick_downloads(window, cx),
+                "downloads-default" => self.set_downloads(None, cx),
                 other => {
                     if let Some(eid) = other.strip_prefix("e:") {
                         self.console_activate(eid, cx);

@@ -11,8 +11,12 @@
 //!   RetroArch cores note), `notfound`, `failed`.
 //! - `HERONITE_DEBUG_EMU_INSTALL_FAKE=ok|fail`: Install pretends (a few timed steps) instead of
 //!   installing.
+//! - `HERONITE_DEBUG_EMU_INSTALL_DIR=<path>`: "Install emulators" picks `<path>` for downloads
+//!   when it opens, as Change… does (checked, then saved in the config folder of the data folder
+//!   in use; a path that fails the check shows its error); `default` goes back to the default.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -121,6 +125,12 @@ pub(super) fn jobs() -> BTreeMap<String, Job> {
         jobs.insert(def.id.clone(), Job { name: def.name.clone(), method, label: label.into(), state });
     }
     jobs
+}
+
+/// `HERONITE_DEBUG_EMU_INSTALL_DIR`: `Some(None)` for `default`.
+pub(super) fn downloads_pick() -> Option<Option<PathBuf>> {
+    let value = crate::env::value("HERONITE_DEBUG_EMU_INSTALL_DIR")?;
+    Some((value != "default").then(|| PathBuf::from(value)))
 }
 
 /// `HERONITE_DEBUG_EMU_INSTALL_FAKE`: `ok` or `fail`.

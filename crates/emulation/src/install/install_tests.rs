@@ -85,7 +85,8 @@ fn run(
     let tmp = tempfile::tempdir().unwrap();
     let m = Machine { net, runner, env, os, temp: tmp.path().to_path_buf() };
     let seen = Mutex::new(Vec::new());
-    let res = install_with(&m, paths, "pcsx2", o, &AtomicBool::new(cancel), &|p| seen.lock().unwrap().push(p));
+    let downloads = prefs::default_downloads_dir(paths);
+    let res = install_with(&m, paths, "pcsx2", o, &downloads, &AtomicBool::new(cancel), &|p| seen.lock().unwrap().push(p));
     (res, seen.into_inner().unwrap())
 }
 
@@ -107,12 +108,13 @@ fn a_download_is_installed_added_and_removed_with_its_files() {
         run(&paths, &github(b"elf"), &FakeRunner::default(), &Env::default(), Os::Linux, &option(&arch(), Method::Download), false);
     let installed = res.unwrap();
     let e = installed.emulator.unwrap();
-    assert_eq!(Path::new(&e.executable), managed_dir(&paths).join("pcsx2/PCSX2.AppImage"));
+    let folder = prefs::default_downloads_dir(&paths).join("pcsx2");
+    assert_eq!(Path::new(&e.executable), folder.join("PCSX2.AppImage"));
     assert!(!installed.already_added);
     assert_eq!(seen.first(), Some(&Progress::Resolving));
     assert_eq!(seen.last(), Some(&Progress::Registering));
-    assert_eq!(installed_tag(&paths, "pcsx2").as_deref(), Some("v2.4.0"));
-    assert!(is_managed(&paths, &e));
+    assert_eq!(installed_tag(&e).as_deref(), Some("v2.4.0"));
+    assert_eq!(managed_folder(&e), Some(folder.clone()));
     // Installing again keeps the one emulator.
     let (again, _) =
         run(&paths, &github(b"elf2"), &FakeRunner::default(), &Env::default(), Os::Linux, &option(&arch(), Method::Download), false);
@@ -122,9 +124,37 @@ fn a_download_is_installed_added_and_removed_with_its_files() {
     assert!(!remove_managed_files(&paths, &e).unwrap());
     crate::store::remove_user_emulator(&paths, &copy.id).unwrap();
     assert!(remove_managed_files(&paths, &e).unwrap());
-    assert!(!managed_dir(&paths).join("pcsx2").exists());
+    assert!(!folder.exists());
     let system = UserEmulator { executable: "/usr/bin/pcsx2-qt".into(), launch_kind: "native".into(), ..Default::default() };
-    assert!(!is_managed(&paths, &system) && !remove_managed_files(&paths, &system).unwrap());
+    assert!(!is_managed(&system) && !remove_managed_files(&paths, &system).unwrap());
+}
+
+#[test]
+fn a_download_goes_to_the_folder_picked_and_only_its_own_files_are_removed() {
+    let d = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(d.path().join("data"));
+    let picked = d.path().join("Applications");
+    let tmp = tempfile::tempdir().unwrap();
+    let (net, runner, env) = (github(b"elf"), FakeRunner::default(), Env::default());
+    let m = Machine { net: &net, runner: &runner, env: &env, os: Os::Linux, temp: tmp.path().to_path_buf() };
+    let install = |downloads: &Path| {
+        install_with(&m, &paths, "pcsx2", &option(&arch(), Method::Download), downloads, &AtomicBool::new(false), &|_| {})
+    };
+    let e = install(&picked).unwrap().emulator.unwrap();
+    assert_eq!(Path::new(&e.executable), picked.join("pcsx2/PCSX2.AppImage"));
+    assert!(!prefs::default_downloads_dir(&paths).exists());
+    assert_eq!(managed_folder(&e), Some(picked.join("pcsx2")));
+    // What the user keeps beside it stays, and so does the folder.
+    std::fs::write(picked.join("pcsx2/memcard.ps2"), b"save").unwrap();
+    assert!(remove_managed_files(&paths, &e).unwrap());
+    let left: Vec<_> = std::fs::read_dir(picked.join("pcsx2")).unwrap().flatten().map(|f| f.file_name()).collect();
+    assert_eq!(left, ["memcard.ps2"]);
+    // A folder that is someone else's is not downloaded into.
+    let config = d.path().join("config");
+    std::fs::create_dir_all(config.join("pcsx2")).unwrap();
+    std::fs::write(config.join("pcsx2/PCSX2.AppImage"), b"theirs").unwrap();
+    assert!(matches!(install(&config), Err(InstallError::Failed(why)) if why.contains("did not put there")));
+    assert_eq!(std::fs::read(config.join("pcsx2/PCSX2.AppImage")).unwrap(), b"theirs");
 }
 
 #[test]

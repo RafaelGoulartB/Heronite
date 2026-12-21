@@ -48,7 +48,15 @@ impl EmulatorInstallDialog {
     pub(super) fn render_desktop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let area = crate::ui::content_size(window);
         // A fixed height: the dialog does not jump while the search narrows the list.
-        let list_h = (f32::from(area.height) * 0.95 - 310.).clamp(200., 640.);
+        let width = 760f32.min(f32::from(area.width) * 0.92 - 64.) + 64.;
+        // Room for the lines around it: the downloads folder line, an error (three lines at most)
+        // and the lead paragraph's second line in a narrower dialog stay in view without
+        // scrolling the dialog.
+        let above = 310.
+            + if self.shows_downloads() { 24. } else { 0. }
+            + if self.error.is_some() { 66. } else { 0. }
+            + if width < 800. { 22. } else { 0. };
+        let list_h = (f32::from(area.height) * 0.95 - above).clamp(200., 640.);
         let shown = self.shown();
         let mut list =
             div().id("emu-install-list").flex().flex_col().gap(px(2.)).h(px(list_h)).overflow_y_scroll().track_scroll(&self.list_scroll);
@@ -80,9 +88,13 @@ impl EmulatorInstallDialog {
             .gap(px(12.))
             .child(paragraph(tr!("Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.")))
             .child(div().flex().child(search_box(&self.search)))
-            .child(system)
+            .child(div().flex().flex_col().gap(px(6.)).child(system).children(self.render_downloads(cx)))
             .child(card_box().py(px(6.)).child(list))
-            .children(self.error.clone().map(|e| div().text_color(theme::danger_text()).text_size(px(13.)).child(e)));
+            .children(
+                self.error
+                    .clone()
+                    .map(|e| div().text_color(theme::danger_text()).text_size(px(13.)).line_clamp(3).text_ellipsis().child(e)),
+            );
 
         let running = self.installs.read(cx).running().count() > 0;
         let footer = div()
@@ -102,12 +114,7 @@ impl EmulatorInstallDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "emulator-install".into(),
-                title: tr!("Install emulators").into(),
-                width: 760f32.min(f32::from(area.width) * 0.92 - 64.) + 64.,
-                height: None,
-            },
+            DialogProps { id: "emulator-install".into(), title: tr!("Install emulators").into(), width, height: None },
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

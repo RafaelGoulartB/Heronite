@@ -123,7 +123,7 @@ fn linux(s: &Sources, system: &System) -> Vec<(InstallOption, bool)> {
         let detail = if no_fuse {
             tr!("This computer lacks FUSE (fusermount), which an AppImage needs to start.").to_string()
         } else {
-            tr!("The project's own build from GitHub, kept in Heronite's folder. No password needed.").to_string()
+            tr!("The project's own build from GitHub, kept in the downloads folder. No password needed.").to_string()
         };
         let o = option(Method::Download, label, detail, Some(releases_page(&d)), Action::Download(d));
         out.push((unavailable(o, unpack_problem(&d, system)), no_fuse));
@@ -191,7 +191,7 @@ fn flatpak(app: &str, system: &System) -> InstallOption {
 fn windows(s: &Sources, system: &System) -> Vec<(InstallOption, bool)> {
     let mut out = Vec::new();
     if let Some(d) = s.windows.filter(|_| system.runs_x86_64) {
-        let detail = tr!("The project's own build from GitHub, kept in Heronite's folder.").to_string();
+        let detail = tr!("The project's own build from GitHub, kept in the downloads folder.").to_string();
         let o = option(Method::Download, tr!("Portable").to_string(), detail, Some(releases_page(&d)), Action::Download(d));
         out.push((unavailable(o, unpack_problem(&d, system)), false));
     }
