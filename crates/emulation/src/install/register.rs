@@ -1,0 +1,185 @@
+//! Adding the emulator once it is installed, exactly as if the user had added it: the catalog's
+//! profiles, RetroArch's cores where they are; never a second copy of one already configured.
+
+use std::path::Path;
+
+use anyhow::Result;
+use heronite_data::DataPaths;
+use heronite_i18n::tr;
+use heronite_launch::emulators::UserEmulator;
+
+use super::system::Os;
+use super::Installed;
+use crate::catalog::emulator_definition;
+use crate::detect::{self, DetectEnv};
+use crate::discover::is_configured;
+use crate::store;
+
+/// What the install left on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Found {
+    /// A program at this path.
+    Executable(String),
+    /// A Flatpak with this id.
+    Flatpak(String),
+    /// A package manager put it somewhere: look for it (`winget`: the package's id).
+    Search { winget: Option<String> },
+}
+
+/// Where a package manager put the emulator `definition_id`: `PATH`, then on Windows winget's and
+/// the usual folders (Program Files, Scoop's apps...).
+pub(crate) fn find_installed(env: &dyn DetectEnv, definition_id: &str, os: Os, winget: Option<&str>) -> Option<String> {
+    let def = emulator_definition(definition_id)?;
+    if let Some(found) = def.binaries.iter().find_map(|b| env.which(b)) {
+        return Some(found);
+    }
+    if os != Os::Windows {
+        return None;
+    }
+    // The `PATH` of this process predates the install: winget's links are looked for directly.
+    detect::winget_install(env, &def.binaries, winget).or_else(|| detect::windows_install(env, def).map(|(path, _)| path))
+}
+
+/// Registers what `found` names as an emulator of `definition_id`.
+pub(crate) fn register(paths: &DataPaths, env: &dyn DetectEnv, definition_id: &str, found: Found, os: Os) -> Result<Installed> {
+    let (executable, flatpak_id) = match found {
+        Found::Executable(path) => (path, None),
+        Found::Flatpak(id) => ("flatpak".to_string(), Some(id)),
+        Found::Search { winget } => match find_installed(env, definition_id, os, winget.as_deref()) {
+            Some(path) => (path, None),
+            None => {
+                return Ok(Installed {
+                    emulator: None,
+                    already_added: false,
+                    note: Some(tr!("It was installed, but Heronite could not find it: use Detect emulators.").into()),
+                })
+            }
+        },
+    };
+    let existing = store::list_user_emulators(paths)?;
+    let note = |e: &UserEmulator| retroarch_note(definition_id, e);
+    if is_configured(&existing, &executable, flatpak_id.as_deref()) {
+        let same = existing.iter().find(|e| match &flatpak_id {
+            Some(id) => e.launch_kind == "flatpak" && e.flatpak_id.as_deref() == Some(id),
+            None => e.launch_kind != "flatpak" && same_file(&e.executable, &executable),
+        });
+        if let Some(e) = same {
+            return Ok(Installed { note: note(e), emulator: Some(e.clone()), already_added: true });
+        }
+    }
+    let launch_kind = if flatpak_id.is_some() { "flatpak" } else { "native" };
+    let emulator = UserEmulator {
+        definition_id: definition_id.into(),
+        name: emulator_definition(definition_id).map(|d| d.name.clone()).unwrap_or_else(|| definition_id.into()),
+        profiles: detect::profiles_for_definition(env, definition_id, &executable, launch_kind),
+        executable,
+        launch_kind: launch_kind.into(),
+        flatpak_id,
+        ..Default::default()
+    };
+    let added = store::insert_user_emulator(paths, emulator)?;
+    Ok(Installed { note: note(&added), emulator: Some(added), already_added: false })
+}
+
+fn same_file(a: &str, b: &str) -> bool {
+    a == b || std::fs::canonicalize(a).ok().is_some_and(|x| std::fs::canonicalize(b).ok().is_some_and(|y| x == y))
+}
+
+/// RetroArch without cores runs nothing yet: they are downloaded inside it.
+fn retroarch_note(definition_id: &str, e: &UserEmulator) -> Option<String> {
+    (definition_id == "retroarch" && e.profiles.iter().all(|p| p.core_path.is_none()))
+        .then(|| tr!("RetroArch has no cores yet: download them in RetroArch, under Online Updater → Core Downloader.").to_string())
+}
+
+/// The folder of the builds Heronite downloads.
+pub(crate) fn managed_dir(paths: &DataPaths) -> std::path::PathBuf {
+    paths.tools_dir().join("emulators")
+}
+
+/// The `<catalog id>` folder of the managed build `executable` runs from.
+pub(crate) fn managed_folder(paths: &DataPaths, executable: &str) -> Option<std::path::PathBuf> {
+    let root = managed_dir(paths);
+    let rest = Path::new(executable).strip_prefix(&root).ok()?;
+    let first = rest.components().next()?;
+    matches!(first, std::path::Component::Normal(_)).then(|| root.join(first))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{HashMap, HashSet};
+
+    #[derive(Default)]
+    struct Env {
+        bins: HashMap<String, String>,
+        files: HashSet<String>,
+    }
+
+    impl DetectEnv for Env {
+        fn which(&self, name: &str) -> Option<String> {
+            self.bins.get(name).cloned()
+        }
+        fn flatpak_installed(&self, _: &str) -> bool {
+            false
+        }
+        fn exists(&self, path: &str) -> bool {
+            self.files.contains(path)
+        }
+        fn read_dir(&self, _: &str) -> Vec<String> {
+            vec![]
+        }
+        fn home(&self) -> String {
+            "/home/u".into()
+        }
+    }
+
+    #[test]
+    fn a_download_is_added_with_the_catalogs_profiles_once() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(d.path());
+        let exe = managed_dir(&paths).join("pcsx2/PCSX2.AppImage").to_string_lossy().into_owned();
+        let first = register(&paths, &Env::default(), "pcsx2", Found::Executable(exe.clone()), Os::Linux).unwrap();
+        let e = first.emulator.unwrap();
+        assert!(!first.already_added && first.note.is_none());
+        assert_eq!((e.name.as_str(), e.executable.as_str(), e.launch_kind.as_str()), ("PCSX2", exe.as_str(), "native"));
+        assert_eq!(e.profiles[0].definition_profile_id.as_deref(), Some("ps2"));
+        let again = register(&paths, &Env::default(), "pcsx2", Found::Executable(exe), Os::Linux).unwrap();
+        assert!(again.already_added);
+        assert_eq!(again.emulator.unwrap().id, e.id);
+        assert_eq!(store::list_user_emulators(&paths).unwrap().len(), 1);
+        assert_eq!(managed_folder(&paths, &e.executable), Some(managed_dir(&paths).join("pcsx2")));
+        assert_eq!(managed_folder(&paths, "/usr/bin/pcsx2-qt"), None);
+    }
+
+    #[test]
+    fn a_flatpak_keeps_its_own_id_and_is_not_added_twice() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(d.path());
+        let a = register(&paths, &Env::default(), "dolphin", Found::Flatpak("org.DolphinEmu.dolphin-emu".into()), Os::Linux).unwrap();
+        let e = a.emulator.unwrap();
+        assert_eq!(
+            (e.executable.as_str(), e.launch_kind.as_str(), e.flatpak_id.as_deref()),
+            ("flatpak", "flatpak", Some("org.DolphinEmu.dolphin-emu"))
+        );
+        let b = register(&paths, &Env::default(), "dolphin", Found::Flatpak("org.DolphinEmu.dolphin-emu".into()), Os::Linux).unwrap();
+        assert!(b.already_added);
+        // Another id of the same emulator is another install.
+        let c = register(&paths, &Env::default(), "dolphin", Found::Flatpak("org.other.Dolphin".into()), Os::Linux).unwrap();
+        assert!(!c.already_added);
+        assert_eq!(store::list_user_emulators(&paths).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_package_is_looked_for_and_retroarch_says_where_its_cores_come_from() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(d.path());
+        let lost = register(&paths, &Env::default(), "pcsx2", Found::Search { winget: None }, Os::Linux).unwrap();
+        assert!(lost.emulator.is_none() && lost.note.unwrap().contains("Detect emulators"));
+        let mut env = Env::default();
+        env.bins.insert("retroarch".into(), "/usr/bin/retroarch".into());
+        let ra = register(&paths, &env, "retroarch", Found::Search { winget: None }, Os::Linux).unwrap();
+        assert_eq!(ra.emulator.as_ref().unwrap().executable, "/usr/bin/retroarch");
+        assert!(!ra.emulator.unwrap().profiles.is_empty(), "registered even without cores");
+        assert!(ra.note.unwrap().contains("Core Downloader"));
+    }
+}
