@@ -20,6 +20,7 @@ pub mod game_links;
 pub mod game_settings;
 pub mod hidden_pin;
 pub mod hltb_match;
+pub mod itch_files;
 pub mod launch_problem;
 pub mod launch_state;
 pub mod log_viewer;

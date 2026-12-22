@@ -162,6 +162,16 @@ pub struct InstallInfo {
     pub rest: Extra,
 }
 
+/// `GameInfo::rest`: the folders of an itch.io game's other installed files (its `install` is the one Play starts).
+pub const OTHER_INSTALLS: &str = "heroniteOtherInstalls";
+
+impl GameInfo {
+    /// The folders of the game's other installs, see [`OTHER_INSTALLS`].
+    pub fn other_installs(&self) -> Vec<&str> {
+        self.rest.get(OTHER_INSTALLS).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
+    }
+}
+
 /// Collection's key for a game across overlay stores: `"runner:appName"`.
 pub fn game_key(runner: &str, app_name: &str) -> String {
     format!("{runner}:{app_name}")

@@ -138,6 +138,8 @@ pub struct InstallRequest {
     pub ignore_free_space: bool,
     /// GOG: an older build to install instead of the latest.
     pub build: Option<String>,
+    /// itch.io: the file to install.
+    pub upload: Option<i64>,
 }
 
 #[derive(Clone, Debug)]

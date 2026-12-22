@@ -11,7 +11,8 @@ use heronite_epic::disk::{self, DiskSpace};
 use heronite_epic::util::{file_size, remove_special_characters};
 use heronite_gog::cmd::Gogdl;
 use heronite_gog::info::{Build, Dlc, InstallInfo as GogInfo};
-use heronite_i18n::Lang;
+use heronite_i18n::{tr, Lang};
+use heronite_itch::files::{GameFile, System};
 use heronite_wine::WineInstallation;
 use serde_json::Value;
 
@@ -51,6 +52,10 @@ pub struct StoreInstallDialog {
     build: Option<String>,
     build_open: bool,
     dlcs: Vec<(Dlc, bool)>,
+    /// itch.io: the game's files that can be installed, and the chosen one.
+    files: Vec<GameFile>,
+    file: Option<i64>,
+    file_open: bool,
     path: Entity<InputState>,
     space: Option<DiskSpace>,
     reserved: u64,
@@ -119,6 +124,25 @@ fn language_name(code: &str) -> String {
     name.to_string()
 }
 
+/// What tells an itch.io file from the game's others: its version, system and size, and whether it runs here.
+pub fn file_note(file: &GameFile) -> String {
+    let system = match file.system {
+        Some(System::Linux) => "Linux",
+        Some(System::Windows) => "Windows",
+        None => tr!("System not given"),
+    };
+    let mut parts: Vec<String> = file.version.iter().cloned().collect();
+    parts.push(system.to_string());
+    if file.foreign {
+        parts.push("ARM".into());
+    }
+    if file.demo {
+        parts.push(tr!("Demo").into());
+    }
+    parts.push(heronite_epic::util::file_size_local(file.size as f64));
+    parts.join(" \u{b7} ")
+}
+
 fn platform_name(platform: &str) -> &'static str {
     if platform.eq_ignore_ascii_case("linux") {
         "Linux"
@@ -133,6 +157,7 @@ impl StoreInstallDialog {
         store: Store,
         game: Value,
         mode: StoreInstallMode,
+        file: Option<i64>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -155,10 +180,14 @@ impl StoreInstallDialog {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| game_config::default_wine_prefix_dir(&home));
-        let suggested_prefix = format!("{prefix_dir}/{}", remove_special_characters(&title));
+        // Another file of an installed itch.io game: the game's own prefix and Wine stay.
+        let own = if store == Store::Itch { game_config::game_overrides(&data_paths, &app_name) } else { Default::default() };
+        let own_prefix =
+            own.get("winePrefix").and_then(Value::as_str).filter(|p| !p.is_empty()).map(|p| game_config::expand_tilde(p, &home));
+        let suggested_prefix = own_prefix.unwrap_or_else(|| format!("{prefix_dir}/{}", remove_special_characters(&title)));
         let shared_prefix_path =
             global.get("winePrefix").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| game_config::shared_wine_prefix(&home));
-        let default_wine = global.get("wineVersion").filter(|v| v.get("bin").is_some()).cloned();
+        let default_wine = own.get("wineVersion").or_else(|| global.get("wineVersion")).filter(|v| v.get("bin").is_some()).cloned();
 
         let path = new_input(window, cx, &default_install, &default_install);
         on_commit(&path, window, cx, |this: &mut Self, _, _, cx| this.check_space(cx));
@@ -184,6 +213,9 @@ impl StoreInstallDialog {
             build: None,
             build_open: false,
             dlcs: Vec::new(),
+            files: Vec::new(),
+            file,
+            file_open: crate::env::value("HERONITE_DEBUG_OPEN_SELECT").as_deref() == Some("store-file"),
             path,
             space: None,
             reserved: 0,
@@ -253,7 +285,7 @@ impl StoreInstallDialog {
         self.load_token += 1;
         let token = self.load_token;
         let (data_paths, app, store, platform) = (self.data_paths.clone(), self.app_name.clone(), self.store, self.platform.clone());
-        let build = self.build.clone();
+        let (build, file) = (self.build.clone(), self.file);
         cx.spawn(async move |this, cx| {
             let res = cx
                 .background_spawn(async move {
@@ -266,7 +298,7 @@ impl StoreInstallDialog {
                             let nile = Nile::locate_or_install(&data_paths)?;
                             heronite_amazon::info::install_info(&data_paths, &nile, &app).map(Loaded::Amazon)
                         }
-                        Store::Itch => heronite_itch::ops::install_info(&data_paths, &app).map(Loaded::Itch),
+                        Store::Itch => heronite_itch::ops::install_info(&data_paths, &app, file).map(Loaded::Itch),
                     }
                 })
                 .await;
@@ -298,9 +330,15 @@ impl StoreInstallDialog {
             }
         }
         if let Loaded::Itch(i) = &loaded {
-            // butler picks the download: the Wine choices show for a Windows one.
+            // The file has a system: the Wine choices show for a Windows one.
             self.platform = if i.windows { "Windows" } else { "linux" }.into();
             self.platforms = vec![self.platform.clone()];
+            self.files = i.files.clone();
+            self.file = Some(i.file);
+            if i.problem.is_some() {
+                self.info_error = i.problem.clone();
+                return;
+            }
         }
         self.info = Some(loaded);
         self.info_error = None;
@@ -362,6 +400,21 @@ impl StoreInstallDialog {
         }
         self.build = build;
         self.load_info(cx);
+    }
+
+    fn set_file(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(id) = self.files.get(index).map(|f| f.id).filter(|id| self.file != Some(*id)) else { return };
+        self.file = Some(id);
+        self.load_info(cx);
+    }
+
+    fn file_index(&self) -> usize {
+        self.files.iter().position(|f| Some(f.id) == self.file).unwrap_or(0)
+    }
+
+    /// The chosen itch.io file is for another processor.
+    fn file_is_foreign(&self) -> bool {
+        self.files.get(self.file_index()).is_some_and(|f| f.foreign)
     }
 
     fn build_index(&self) -> usize {
@@ -441,6 +494,7 @@ impl StoreInstallDialog {
             wine_version,
             ignore_free_space: false,
             build: self.build.clone(),
+            upload: self.file,
         };
         services::downloads(cx).update(cx, |s, cx| s.queue_install(req, cx));
         cx.emit(DialogEvent::Close);

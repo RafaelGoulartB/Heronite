@@ -1,9 +1,11 @@
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_config;
+use heronite_data::models::GameInfo;
 use heronite_data::sideload_uninstall::prefix_shared_note;
 use serde_json::Value;
 
@@ -12,6 +14,7 @@ use crate::collection::CollectionView;
 use crate::dialogs::epic_confirm::{Confirm, EpicConfirmDialog, Toggle};
 use crate::dialogs::epic_install::{EpicInstallDialog, Mode};
 use crate::dialogs::epic_modify::EpicModifyDialog;
+use crate::dialogs::itch_files::{Actions, ItchFilesDialog};
 use crate::dialogs::store_install::{StoreInstallDialog, StoreInstallMode};
 use crate::services::downloads::Store;
 use heronite_i18n::tr;
@@ -49,13 +52,65 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    pub(super) fn epic_open_install(&mut self, key: &str, import: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn itch_open_files(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(game) = self.epic_game(key).filter(|g| g.runner == "itch") else { return };
+        let (weak, k) = (cx.entity().downgrade(), key.to_string());
+        let play = {
+            let (weak, k) = (weak.clone(), k.clone());
+            Rc::new(move |cave: String, cx: &mut App| {
+                weak.update(cx, |this, cx| this.itch_play_file(&k, cave, cx)).ok();
+            })
+        };
+        let install = Rc::new(move |file: i64, cx: &mut App| {
+            weak.update(cx, |this, cx| {
+                this.epic.pending = Some(Request::InstallFile { key: k.clone(), file });
+                cx.notify();
+            })
+            .ok();
+        });
+        let (paths, app, title) = (self.data_paths.clone(), game.app_name.clone(), game.title.clone());
+        let view = cx.new(|cx| ItchFilesDialog::new(paths, app, title, Actions { play, install }, cx));
+        self.open_dialog(view, cx);
+    }
+
+    /// Makes the install `cave` the one Play starts and starts it.
+    fn itch_play_file(&mut self, key: &str, cave: String, cx: &mut Context<Self>) {
+        let Some(game) = self.epic_game(key) else { return };
+        self.dialog = None;
+        self.dialog_sub = None;
+        let (paths, app) = (self.data_paths.clone(), game.app_name.clone());
+        cx.spawn(async move |this, cx| {
+            let entry = cx
+                .background_spawn(async move {
+                    heronite_itch::files::set_main(&paths, &app, &cave)?;
+                    let entry = heronite_itch::library::game_info(&paths, &app).unwrap_or_default();
+                    anyhow::Ok(serde_json::from_value::<GameInfo>(entry)?)
+                })
+                .await;
+            this.update(cx, |this, cx| match entry {
+                Ok(info) => {
+                    // The library on screen still has the file played before.
+                    let mut now = (*game).clone();
+                    now.game = Arc::new(info);
+                    this.reload(cx);
+                    this.primary_action_on(&Arc::new(now), cx);
+                }
+                Err(err) => this.show_toast(format!("{err:#}"), true, cx),
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// `file`: the file of an itch.io game to install.
+    pub(super) fn epic_open_install(&mut self, key: &str, import: bool, file: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.epic_game(key) else { return };
         let info = Self::epic_game_info(&game);
         let (data_paths, app) = (self.data_paths.clone(), self.app_paths.clone());
         if let Some(store) = Store::from_runner(&game.runner) {
             let mode = if import { StoreInstallMode::Import } else { StoreInstallMode::Install };
-            let view = cx.new(|cx| StoreInstallDialog::new(data_paths, store, info, mode, window, cx));
+            let view = cx.new(|cx| StoreInstallDialog::new(data_paths, store, info, mode, file, window, cx));
             self.open_dialog(view, cx);
             return;
         }
@@ -89,7 +144,12 @@ impl CollectionView {
         let prefix = settings.get("winePrefix").and_then(Value::as_str).unwrap_or_default().to_string();
         let default_prefix = global.get("winePrefix").and_then(Value::as_str).unwrap_or_default().to_string();
         let windows = game.game.install.platform.as_deref().is_some_and(|p| p.eq_ignore_ascii_case("windows"));
-        let mut spec = Confirm::new("epic-uninstall", tr!("Uninstall"), tr!("Do you want to uninstall \"{title}\"?", title = game.title));
+        let mut message = tr!("Do you want to uninstall \"{title}\"?", title = game.title);
+        if !game.game.other_installs().is_empty() {
+            message.push('\n');
+            message.push_str(tr!("All the installed files of this game are removed. To remove just one, open Files and versions."));
+        }
+        let mut spec = Confirm::new("epic-uninstall", tr!("Uninstall"), message);
         if windows && cfg!(target_os = "linux") && !prefix.is_empty() {
             let protect = prefix == default_prefix;
             let shared = (!protect)
@@ -481,8 +541,8 @@ impl CollectionView {
     /// `epic-uninstall:<appName>` / `epic-move:..` / `epic-verify:..` /
     /// `epic-update:..` / `epic-modify:..` / `epic-eos-install:..` /
     /// `epic-signed-out:..` / `epic-message`;
-    /// `gog-<what>:<appName>` and `nile-<what>:<appName>` open the same for a
-    /// GOG / Amazon game.
+    /// `gog-<what>:<appName>`, `nile-<what>:<appName>` and `itch-<what>:<appName>`
+    /// open the same for a GOG / Amazon / itch.io game (`itch-files:..` its files).
     pub(in crate::collection) fn epic_debug_dialog(&mut self, which: &str, _window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((kind, app)) =
             which.split_once(':').map(|(k, a)| (k, a.to_string())).or_else(|| which.starts_with("epic-").then(|| (which, String::new())))
@@ -492,6 +552,7 @@ impl CollectionView {
         let (runner, kind) = match kind.split_once('-') {
             Some(("gog", rest)) => ("gog", format!("epic-{rest}")),
             Some(("nile", rest)) => ("nile", format!("epic-{rest}")),
+            Some(("itch", rest)) => ("itch", format!("epic-{rest}")),
             _ => ("legendary", kind.to_string()),
         };
         let kind = kind.as_str();
@@ -504,6 +565,7 @@ impl CollectionView {
             "epic-verify" => Some(Request::Verify(key)),
             "epic-update" => Some(Request::UpdatePrompt(key)),
             "epic-modify" => Some(Request::Modify(key)),
+            "epic-files" => Some(Request::Files(key)),
             "epic-eos-install" => Some(Request::EosInstall(app.clone())),
             "epic-signed-out" => Some(Request::SignedOut(key)),
             "epic-message" => Some(Request::Message {

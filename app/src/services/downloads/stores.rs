@@ -444,7 +444,7 @@ impl Downloads {
                 let res = match store {
                     Store::Gog => heronite_gog::ops::uninstall(paths, &app),
                     Store::Amazon => Nile::locate(paths).and_then(|n| heronite_amazon::ops::uninstall(paths, &n, &app)),
-                    Store::Itch => heronite_itch::ops::uninstall(paths, &app).map(|()| None),
+                    Store::Itch => heronite_itch::ops::uninstall(paths, &app, None).map(|()| None),
                 };
                 // What did not go as asked, for the toast.
                 let mut problems: Vec<String> = match res {
@@ -464,6 +464,22 @@ impl Downloads {
                     OpResult::warn(format!("{}. {}", tr!("Uninstalled"), problems.join(" ")))
                 }
             },
+            |_, _, _| {},
+        );
+    }
+
+    /// Uninstalls one of the installed files of an itch.io game (`cave`: its install).
+    pub fn itch_uninstall_file(&mut self, app_name: &str, cave: &str, cx: &mut Context<Self>) {
+        if self.files_in_use(app_name, cx) {
+            return;
+        }
+        let (app, cave) = (app_name.to_string(), cave.to_string());
+        self.run_task_then(
+            app_name,
+            tr!("Uninstalling"),
+            false,
+            cx,
+            move |paths, _, _| heronite_itch::ops::uninstall(paths, &app, Some(&cave)).map_or_else(failed, |()| done(tr!("Uninstalled"))),
             |_, _, _| {},
         );
     }

@@ -112,6 +112,12 @@ fn build_itch(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &
     if !game.is_installed {
         return LaunchPlan::Unavailable(tr!("This itch.io game is not installed").into());
     }
+    // A program picked in the game settings is of one of the game's installed files: another one starts its own.
+    let picked = std::path::Path::new(&settings.target_exe);
+    if game.other_installs().iter().any(|folder| picked.starts_with(folder)) {
+        let own = GameSettings { target_exe: String::new(), ..settings.clone() };
+        return executable_plan(ctx, probe, game, None, &own, opts);
+    }
     executable_plan(ctx, probe, game, None, settings, opts)
 }
 

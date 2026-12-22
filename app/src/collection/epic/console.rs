@@ -95,6 +95,13 @@ impl CollectionView {
                 rows.push(Row::action("epic:relocate", tr!("Change install location\u{2026}")).icon(Icon::FolderOpen));
             }
         }
+        if itch {
+            rows.push(
+                Row::action("epic:files", tr!("Files and versions\u{2026}"))
+                    .icon(Icon::Folder)
+                    .desc(tr!("Play another file of the game, or install one more")),
+            );
+        }
         if flags.has_dlcs && !flags.third_party {
             rows.push(
                 Row::action("epic:modify", tr!("Modify installation")).icon(Icon::Tune).desc(tr!("Choose the DLCs to keep installed")),
@@ -122,6 +129,7 @@ impl CollectionView {
             "epic:import" => Some(Request::Install { key: k, import: true }),
             "epic:verify" => Some(Request::Verify(k)),
             "epic:move" => Some(Request::Move(k)),
+            "epic:files" => Some(Request::Files(k)),
             "epic:modify" => Some(Request::Modify(k)),
             "epic:eos" => Some(Request::EosToggle(k)),
             "epic:uninstall" => Some(Request::Uninstall(k)),

@@ -489,6 +489,24 @@ fn store_game(runner: &str, app: &str, path: &str, platform: &str) -> GameInfo {
 
 #[cfg(unix)]
 #[test]
+fn a_program_picked_for_an_itch_file_does_not_start_in_place_of_another_one() {
+    let probe = FakeProbe::new("/h").with_path("/games/tic80/tic80").with_path("/games/tic80 2/tic80").with_path("/games/tic80 2/other");
+    let mut game = store_game("itch", "10", "/games/tic80", "linux");
+    game.install.executable = Some("/games/tic80/tic80".into());
+    let started = |game: &GameInfo, target: &str| {
+        let plan =
+            build_plan_with_settings(&ctx(json!({})), &probe, game, None, &settings(json!({ "targetExe": target })), &Default::default());
+        let process = plan.process().unwrap_or_else(|| panic!("{plan:?}")).command.clone();
+        std::iter::once(process.program).chain(process.args).find(|a| a.starts_with("/games")).unwrap()
+    };
+    assert_eq!(started(&game, "/games/tic80 2/other"), "/games/tic80 2/other");
+    game.rest.insert(heronite_data::models::OTHER_INSTALLS.into(), json!(["/games/tic80 2"]));
+    assert_eq!(started(&game, "/games/tic80 2/other"), "/games/tic80/tic80", "that one is of the game's other file");
+    assert_eq!(started(&game, "/games/tic80/tic80"), "/games/tic80/tic80");
+}
+
+#[cfg(unix)]
+#[test]
 fn gog_windows_games_run_their_primary_task_in_wine() {
     let info = br#"{"playTasks": [{"category": "game", "isPrimary": true, "type": "FileTask", "path": "bin\\game.exe", "arguments": "-x", "workingDir": "bin"}]}"#;
     let probe = proton_probe().with_path("/games/gog").with_path("/games/gog/bin/game.exe").with_file("/games/gog/goggame-42.info", info);
