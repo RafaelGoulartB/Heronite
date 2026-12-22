@@ -317,7 +317,7 @@
   "Width: {value} px": "Breite: {value} px",
   "Grid while the window is narrower than the width below, Focus once it is wider. The Focus / Grid switch in the header still works until the window crosses it again.": "Raster, solange das Fenster schmaler als die Breite unten ist, Fokus, sobald es breiter ist. Der Fokus-/Raster-Schalter in der Kopfzeile funktioniert weiterhin, bis das Fenster diese Breite erneut überschreitet.",
   "Switch with the window's width": "Je nach Fensterbreite wechseln",
-  "Order and visibility of the blocks of a game's page and of the grid's panel.": "Reihenfolge und Sichtbarkeit der Blöcke der Spielseite und des Panels im Raster.",
+  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "Reihenfolge und Sichtbarkeit der Blöcke der Spielseite und des Panels im Raster. Ziehen, um die Reihenfolge zu ändern.",
   "Panel widths": "Panel-Breiten",
   "Picture": "Bild",
   "Playtime or the sort value": "Spielzeit oder der Sortierwert",
