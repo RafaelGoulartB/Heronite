@@ -602,6 +602,7 @@
   "{picked} cannot limit this game ({why}), so {used} does.": "{picked} nie może ograniczyć liczby klatek w tej grze ({why}), więc robi to {used}.",
   "{picked}: {why} on this computer. Steam may not start the game.": "{picked}: {why} na tym komputerze. Steam może nie uruchomić gry.",
   "{seconds} s after the game": "{seconds} s po zakończeniu gry",
+  "Start with the game": "Uruchamiaj razem z grą",
   "{text} (running)": "{text} (w toku)",
   "{verb} could not be installed: {why}": "Nie udało się zainstalować {verb}: {why}",
   "{verb} installed in the prefix.": "Zainstalowano {verb} w prefiksie.",
