@@ -57,6 +57,9 @@ pub struct Pages {
     /// Collection's, its refresh button).
     /// (Its key, `CollectionView::nav_key` or a `TabAction`'s route.)
     pub(super) nav_hovered: Option<String>,
+    /// The mouse went down on the Software tab while its menu was open: the
+    /// click that follows closes it.
+    pub(super) software_tab_press: bool,
 }
 
 impl Pages {
@@ -677,10 +680,9 @@ impl CollectionView {
 
     /// Software: its page, and the tools in a flyout, each a click away.
     fn nav_software_row(&self, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let svc = crate::services::software(cx);
-        let tools = svc.read(cx).tools().to_vec();
+        let tools = crate::services::software(cx).read(cx).tools().len();
         let open = self.nav_flyout_open(NavFlyout::Software);
-        let count = if tools.is_empty() { String::new() } else { tools.len().to_string() };
+        let count = if tools == 0 { String::new() } else { tools.to_string() };
         let trailing = Trailing::MetaWith(count, icon(Icon::ChevronRight, px(16.), theme::text_muted()).into_any_element());
         let row = nav_row("nav-Software".into(), Page::Software.icon(), Page::Software.title(), trailing, active || open)
             .on_click(cx.listener(|this, _, window, cx| this.navigate(Page::Software, window, cx)));
@@ -693,6 +695,19 @@ impl CollectionView {
         if !open {
             return wrap;
         }
+        let fly = self.software_panel(cx).on_hover(cx.listener(|this, h: &bool, _, cx| {
+            this.nav_flyout_hover(NavFlyout::Software, NAV_FLYOUT_PANEL, *h, cx);
+            // The ☰ menu stays open while the pointer is here.
+            this.menu_hover(Menu::Nav, NAV_FLYOUT_MENU_PART, *h, cx);
+        }));
+        wrap.child(super::context_menu::place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), false))
+    }
+
+    /// The user's software tools, each a click away, and the way to their
+    /// page: the ☰ menu's flyout, and the menu of the Software tab.
+    pub(super) fn software_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let svc = crate::services::software(cx);
+        let tools = svc.read(cx).tools().to_vec();
         let none = tools.is_empty();
         let mut list = div().id("nav-software-list").flex().flex_col().gap(px(2.)).max_h(px(NAV_SOFTWARE_LIST_H)).overflow_y_scroll();
         for (i, tool) in tools.into_iter().enumerate() {
@@ -721,18 +736,13 @@ impl CollectionView {
             );
         }
         let manage = if none { tr!("Add software\u{2026}") } else { tr!("Add or manage\u{2026}") };
-        let fly = glass::glass_panel(theme::R_POPOVER)
-            .id("nav-software-flyout")
+        glass::glass_panel(theme::R_POPOVER)
+            .id("nav-software-panel")
             .w(px(280.))
             .p(px(6.))
             .flex()
             .flex_col()
             .gap(px(2.))
-            .on_hover(cx.listener(|this, h: &bool, _, cx| {
-                this.nav_flyout_hover(NavFlyout::Software, NAV_FLYOUT_PANEL, *h, cx);
-                // The ☰ menu stays open while the pointer is here.
-                this.menu_hover(Menu::Nav, NAV_FLYOUT_MENU_PART, *h, cx);
-            }))
             .map(|d| match none {
                 true => d.child(
                     div()
@@ -751,8 +761,7 @@ impl CollectionView {
                     this.close_nav_menu(cx);
                     this.navigate(Page::Software, window, cx);
                 },
-            )));
-        wrap.child(super::context_menu::place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), false))
+            )))
     }
 
     fn nav_flyout_open(&self, which: NavFlyout) -> bool {
