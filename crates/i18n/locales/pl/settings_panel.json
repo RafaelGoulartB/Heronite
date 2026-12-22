@@ -421,6 +421,8 @@
   "Steam launch options": "Opcje uruchamiania Steam",
   "Steam only sees a new build after it restarts": "Steam wykryje nową wersję dopiero po ponownym uruchomieniu",
   "Steam runs them through a small Heronite script, however the game starts.": "Steam uruchamia je przez mały skrypt Heronite, niezależnie od sposobu uruchomienia gry.",
+  "Steam is a Flatpak and cannot see this script, so it will not run. Put it in {folder}, or give Steam access to its folder.": "Steam to pakiet Flatpak i nie widzi tego skryptu, więc skrypt się nie uruchomi. Umieść go w {folder} albo daj Steamowi dostęp do jego folderu.",
+  "Steam is a Flatpak and cannot see MAKO: the game does not start while it is on.": "Steam to pakiet Flatpak i nie widzi MAKO: gra nie uruchomi się, dopóki jest włączone.",
   "Steam was not found in {path}.": "Nie znaleziono Steam w {path}.",
   "Steam's default": "Domyślne ustawienie Steam",
   "Steam's default ({tool})": "Domyślne ustawienie Steam ({tool})",

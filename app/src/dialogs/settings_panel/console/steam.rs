@@ -189,8 +189,16 @@ impl SettingsPanel {
             let mut it = self.c_text("launcherArgs", tr!("Game arguments"), cx);
             it.row = it.row.desc(if err.is_empty() { tr!("Appended to the launch command, like -nolauncher") } else { err });
             v.push(it);
-            v.push(self.c_path("beforeScript", tr!("Script before launch"), false, cx));
-            v.push(self.c_path("afterScript", tr!("Script after exit"), false, cx));
+            for (id, label, key) in [
+                ("beforeScript", tr!("Script before launch"), "beforeLaunchScriptPath"),
+                ("afterScript", tr!("Script after exit"), "afterLaunchScriptPath"),
+            ] {
+                let mut script = self.c_path(id, label, false, cx);
+                if let Some(why) = self.steam_script_problem(key) {
+                    script.row = script.row.desc(why).danger();
+                }
+                v.push(script);
+            }
             v.extend(self.c_presets(true));
             v.extend(self.c_pairs(WRAPPERS));
             v.extend(self.c_pairs(ENV));

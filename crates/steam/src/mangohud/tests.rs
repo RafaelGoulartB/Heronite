@@ -303,4 +303,26 @@ fn mangohud_is_looked_for_where_steam_runs() {
     }
     fs::create_dir_all(home.join(".local/share/flatpak/runtime").join(FLATPAK_LAYER)).unwrap();
     assert_eq!(flatpak.has_mangohud(&probe), Some(true));
+    // gamescope the same way, each with its own layer.
+    probe.bins.insert("gamescope".into(), "/usr/bin/gamescope".into());
+    if !Path::new("/var/lib/flatpak/runtime").join(FLATPAK_GAMESCOPE).exists() && !heronite_platform::flatpak::active() {
+        assert_eq!(native.has_gamescope(&probe), Some(true));
+        assert_eq!(flatpak.has_gamescope(&probe), Some(false));
+    }
+    fs::create_dir_all(home.join(".local/share/flatpak/runtime").join(FLATPAK_GAMESCOPE)).unwrap();
+    assert_eq!(flatpak.has_gamescope(&probe), Some(true));
+}
+
+#[test]
+fn a_line_with_the_script_where_a_flatpak_steam_cannot_see_it_moves_to_the_copy() {
+    let copy = "/home/u/.var/app/com.valvesoftware.Steam/.local/share/heronite/heronite-steam-wrap";
+    let old = format!("{WRAP} --before /mnt/b.sh -- %command%");
+    let moved = edit(&old, true, FILE, copy, &FakeProbe::default());
+    assert_eq!(moved, Edit::Line(with(&format!("{copy} --before /mnt/b.sh -- mangohud %command%"))));
+    // The game's own settings read it, and write the copy at the next change.
+    let parsed = options::parse(&old);
+    assert!(parsed.editable);
+    assert_eq!(parsed.settings["beforeLaunchScriptPath"], "/mnt/b.sh");
+    let line = options::build_with(&parsed.settings, copy, &FakeProbe::default());
+    assert_eq!(line, format!("{copy} --before /mnt/b.sh -- %command%"));
 }

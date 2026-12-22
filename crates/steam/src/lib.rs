@@ -14,12 +14,13 @@ pub mod wrap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use heronite_data::steam_roots::{is_valid_install_dir, kind_of_root, SteamKind};
+use heronite_data::steam_roots::{flatpak_steam_home, is_valid_install_dir, kind_of_root, SteamKind, FLATPAK_STEAM_ID};
 use heronite_i18n::tr;
 use heronite_launch::probe::SystemProbe;
 use heronite_launch::procs::SystemProcs;
 use heronite_launch::steam::{desktop_protocol_env, find_steam_binary, SteamLocator};
 use heronite_launch::steam_launcher::{client_commands_for, steam_processes};
+use heronite_platform::flatpak_app::{self, Permissions};
 pub use heronite_shortcuts::steam::ClientApiFlag;
 use heronite_shortcuts::steam::{client_api_flag, enable_client_api_on_next_start, is_steam_running};
 pub use heronite_shortcuts::steam_client::PortOwner;
@@ -111,8 +112,13 @@ pub struct Snapshot {
     pub access: Access,
     /// `None` until Steam runs the game through Proton once.
     pub prefix: Option<files::Prefix>,
-    /// Steam's Flatpak: programs outside its sandbox (our script, a gamescope or MangoHud of the system) are not visible to it.
-    pub flatpak: bool,
+    /// The home of Steam's Flatpak, whose games do not see the programs and files of the system; `None` for another Steam.
+    pub sandbox: Option<PathBuf>,
+    /// What that Flatpak may reach, when Flatpak could be asked.
+    pub permissions: Option<Permissions>,
+    /// Whether the games this Steam starts have MangoHud and gamescope ([`Steam::has_mangohud`]).
+    pub mangohud: Option<bool>,
+    pub gamescope: Option<bool>,
 }
 
 impl Snapshot {
@@ -127,7 +133,10 @@ impl Snapshot {
             unseen: Vec::new(),
             access: Access::Files,
             prefix: None,
-            flatpak: false,
+            sandbox: None,
+            permissions: None,
+            mangohud: None,
+            gamescope: None,
         }
     }
 }
@@ -317,12 +326,31 @@ impl Steam {
             Access::Files => Vec::new(),
             _ => files::unseen_tools(&self.locator, self.started_at()),
         };
-        Ok(Snapshot { launch_options, compat_tool, tools, default_tool, last_ran, unseen, access, prefix, flatpak: self.flatpak() })
+        let sandbox = self.sandbox();
+        Ok(Snapshot {
+            launch_options,
+            compat_tool,
+            tools,
+            default_tool,
+            last_ran,
+            unseen,
+            access,
+            prefix,
+            permissions: sandbox.is_some().then(|| flatpak_app::permissions(FLATPAK_STEAM_ID)).flatten(),
+            sandbox,
+            mangohud: self.has_mangohud(&SystemProbe),
+            gamescope: self.has_gamescope(&SystemProbe),
+        })
     }
 
     /// Through links, and in either folder the Flatpak keeps Steam in.
     fn flatpak(&self) -> bool {
         kind_of_root(&self.effective_root()) == SteamKind::Flatpak
+    }
+
+    /// [`Snapshot::sandbox`].
+    fn sandbox(&self) -> Option<PathBuf> {
+        self.flatpak().then(|| flatpak_steam_home(&self.locator.home))
     }
 
     /// When the running Steam started: the time of its pid file.

@@ -484,6 +484,8 @@
   "Starting": "Başlatılıyor",
   "Starts without signing in to Epic": "Epic’te oturum açmadan başlar",
   "Steam runs them through a small Heronite script, however the game starts.": "Steam, oyun nasıl başlatılırsa başlatılsın bunları küçük bir Heronite betiğiyle çalıştırır.",
+  "Steam is a Flatpak and cannot see this script, so it will not run. Put it in {folder}, or give Steam access to its folder.": "Steam bir Flatpak uygulaması ve bu betiği göremiyor, bu yüzden betik çalışmayacak. Betiği {folder} klasörüne koyun veya Steam'e betiğin klasörüne erişim verin.",
+  "Steam is a Flatpak and cannot see MAKO: the game does not start while it is on.": "Steam bir Flatpak uygulaması ve MAKO'yu göremiyor: MAKO açıkken oyun başlamaz.",
   "Steam's libraries for Linux games; can help a game that misses some": "Steam’in Linux oyunları için sağladığı kütüphaneler. Bazı kütüphaneleri eksik olan oyunlarda işe yarayabilir",
   "Stretch": "Esnet",
   "System tweaks while the game runs (needs GameMode)": "Oyun çalışırken sistem optimizasyonları uygular (GameMode gerekir)",

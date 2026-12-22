@@ -166,9 +166,16 @@ impl SettingsPanel {
     /// The user's scripts before the game starts and after it exits.
     /// `steam`: Steam runs them through Heronite's wrapper script.
     pub(super) fn scripts_section(&mut self, steam: bool, cx: &mut Context<Self>) -> Div {
+        let problem = |key: &str| self.steam_script_problem(key).iter().map(|why| danger_text(why)).collect();
         let mut r = rows()
-            .field(self.path_row("beforeScript", Some(tr!("Before the game starts")), false, tr!("Select script ..."), true, cx))
-            .field(self.path_row("afterScript", Some(tr!("After the game exits")), false, tr!("Select script ..."), true, cx));
+            .field_help(
+                self.path_row("beforeScript", Some(tr!("Before the game starts")), false, tr!("Select script ..."), true, cx),
+                problem("beforeLaunchScriptPath"),
+            )
+            .field_help(
+                self.path_row("afterScript", Some(tr!("After the game exits")), false, tr!("Select script ..."), true, cx),
+                problem("afterLaunchScriptPath"),
+            );
         if steam {
             r = r.child(help(tr!("Steam runs them through a small Heronite script, however the game starts.")).pb(px(12.)));
         } else if cfg!(windows) {

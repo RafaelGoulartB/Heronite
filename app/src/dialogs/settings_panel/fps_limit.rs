@@ -199,7 +199,15 @@ impl SettingsPanel {
             }
             // A Steam game's pick is written as it is.
             (m, Some(_)) => {
-                if let Some(why) = self.fps_unavailable(m, &tools) {
+                let needs = match m {
+                    _ if self.steam_sandbox().is_none() => None,
+                    Method::MangoHud if !tools.mangohud => Some(heronite_steam::mangohud::flatpak_needs_mangohud()),
+                    Method::Gamescope if !tools.gamescope => Some(heronite_steam::mangohud::flatpak_needs_gamescope()),
+                    _ => None,
+                };
+                if let Some(needs) = needs {
+                    notes.push((needs.to_string(), true));
+                } else if let Some(why) = self.fps_unavailable(m, &tools) {
                     notes.push((tr!("{picked}: {why} on this computer. Steam may not start the game.", picked, why).to_string(), true));
                 }
             }

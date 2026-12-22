@@ -484,6 +484,8 @@
   "Starting": "启动时",
   "Starts without signing in to Epic": "无需登录 Epic 即可启动",
   "Steam runs them through a small Heronite script, however the game starts.": "无论游戏如何启动，Steam 都会通过一个小型 Heronite 脚本运行它们。",
+  "Steam is a Flatpak and cannot see this script, so it will not run. Put it in {folder}, or give Steam access to its folder.": "Steam 是 Flatpak，看不到此脚本，因此脚本不会运行。请将它放到 {folder}，或允许 Steam 访问它所在的文件夹。",
+  "Steam is a Flatpak and cannot see MAKO: the game does not start while it is on.": "Steam 是 Flatpak，看不到 MAKO：启用它时游戏无法启动。",
   "Steam's libraries for Linux games; can help a game that misses some": "Steam 为 Linux 游戏提供的库；可帮助缺少某些库的游戏",
   "Stretch": "拉伸",
   "System tweaks while the game runs (needs GameMode)": "游戏运行时的系统调整（需要 GameMode）",

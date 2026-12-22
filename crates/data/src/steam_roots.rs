@@ -22,7 +22,8 @@ fn unsandboxed() -> SteamKind {
     }
 }
 
-fn flatpak_home(home: &Path) -> PathBuf {
+/// The home of Steam's Flatpak, the one folder in the user's home its sandbox always has.
+pub fn flatpak_steam_home(home: &Path) -> PathBuf {
     home.join(".var/app").join(FLATPAK_STEAM_ID)
 }
 
@@ -32,13 +33,13 @@ fn snap_home(home: &Path) -> PathBuf {
 
 /// Steam's folder inside the Flatpak sandbox data.
 pub fn flatpak_steam_root(home: &Path) -> PathBuf {
-    flatpak_home(home).join(".local/share/Steam")
+    flatpak_steam_home(home).join(".local/share/Steam")
 }
 
 /// Steam's folder under the Flatpak's `$XDG_DATA_HOME` (where ProtonUp-Qt and
 /// similar tools place `compatibilitytools.d`, and where some builds store data).
 pub fn flatpak_steam_data_root(home: &Path) -> PathBuf {
-    flatpak_home(home).join("data/Steam")
+    flatpak_steam_home(home).join("data/Steam")
 }
 
 /// Steam's folder for the Snap (Ubuntu's App Center installs this one):
@@ -237,7 +238,7 @@ pub fn kind_of_root(root: &Path) -> SteamKind {
 pub fn translate_sandbox_paths(path: &Path, kind: SteamKind, home: &Path) -> Vec<PathBuf> {
     let same = || vec![path.to_path_buf()];
     let base = match kind {
-        SteamKind::Flatpak => flatpak_home(home),
+        SteamKind::Flatpak => flatpak_steam_home(home),
         SteamKind::Snap => snap_home(home),
         SteamKind::Native | SteamKind::Windows => return same(),
     };
@@ -292,7 +293,7 @@ pub fn htmlcache_port_files(installs: &[PathBuf], home: &Path) -> Vec<PathBuf> {
             in_cache(home.join(".cache")),
             in_install(&flatpak_steam_root(home)),
             in_install(&flatpak_steam_data_root(home)),
-            in_cache(flatpak_home(home).join("cache")),
+            in_cache(flatpak_steam_home(home).join("cache")),
             in_install(&snap_steam_root(home)),
             in_cache(snap_home(home).join(".cache")),
         ]);

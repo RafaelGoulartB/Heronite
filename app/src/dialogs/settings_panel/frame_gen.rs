@@ -96,9 +96,12 @@ impl SettingsPanel {
         }
     }
 
-    /// Settings that have both a method and Smooth Motion on (both stay
-    /// usable): which to turn off.
+    /// Why the method does not work as set: a Steam that cannot run it, or
+    /// Smooth Motion on too (both stay usable): which to turn off.
     pub(super) fn fg_conflict(&self) -> Option<String> {
+        if self.fg_method() == Method::Mako && self.steam_cannot_see(&self.text(mako::KEY_DIR)) {
+            return Some(tr!("Steam is a Flatpak and cannot see MAKO: the game does not start while it is on.").into());
+        }
         (self.fg_method() != Method::Off && self.smooth_motion_on())
             .then(|| tr!("NVIDIA Smooth Motion is on too ({tab} tab): use one of them.", tab = Section::Gpu.label()))
     }

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::services::steam_library::steam;
@@ -123,6 +123,7 @@ impl SettingsPanel {
                     st.inputs_stale = true;
                 }
                 if read && !line_only {
+                    this.steam_programs();
                     this.apply_debug_settings(cx);
                     this.sync_steam_reshade(cx);
                     this.mako_follow_up(cx);
@@ -133,6 +134,38 @@ impl SettingsPanel {
         })
         .detach();
         cx.notify();
+    }
+
+    /// The home of Steam's Flatpak, when Steam is one.
+    pub(super) fn steam_sandbox(&self) -> Option<PathBuf> {
+        self.steam.as_ref()?.ready()?.sandbox.clone()
+    }
+
+    /// MangoHud and gamescope are there when Steam's games have them, not when the system does.
+    fn steam_programs(&mut self) {
+        let Some(snap) = self.steam.as_ref().and_then(SteamState::ready) else { return };
+        let (mangohud, gamescope) = (snap.mangohud, snap.gamescope);
+        if let Some(found) = mangohud.filter(|_| !crate::env::flag("HERONITE_DEBUG_NO_MANGOHUD")) {
+            self.mangohud_installed = found;
+        }
+        if let Some(found) = gamescope.filter(|_| !crate::env::flag("HERONITE_DEBUG_GAMESCOPE")) {
+            self.gamescope_installed = found;
+        }
+    }
+
+    /// Whether `path` is somewhere Steam's Flatpak has no access to.
+    pub(super) fn steam_cannot_see(&self, path: &str) -> bool {
+        let permissions = self.steam.as_ref().and_then(SteamState::ready).and_then(|s| s.permissions.as_ref());
+        !path.is_empty() && permissions.is_some_and(|p| !p.sees(Path::new(path), Path::new(&self.home)))
+    }
+
+    /// Why the script of the setting `key` does not run, when Steam's Flatpak cannot see it.
+    pub(super) fn steam_script_problem(&self, key: &str) -> Option<String> {
+        let folder = self.steam_sandbox().filter(|_| self.steam_cannot_see(&self.text(key)))?;
+        Some(tr!(
+            "Steam is a Flatpak and cannot see this script, so it will not run. Put it in {folder}, or give Steam access to its folder.",
+            folder = folder.display()
+        ))
     }
 
     /// Why nothing can be changed now, if so.
@@ -165,7 +198,7 @@ impl SettingsPanel {
         self.settings.insert(key.to_string(), value);
         self.steam_lsfg_dll();
         self.steam_mako_dir();
-        let line = options::build(&self.settings, &wrap::path(&self.paths).to_string_lossy());
+        let line = options::build(&self.settings, &wrap::path(&self.paths, self.steam_sandbox().as_deref()).to_string_lossy());
         self.steam_send_line(line, cx);
     }
 
@@ -218,7 +251,7 @@ impl SettingsPanel {
     }
 
     fn steam_flush(&mut self, cx: &mut Context<Self>) {
-        let paths = self.paths.clone();
+        let (paths, sandbox) = (self.paths.clone(), self.steam_sandbox());
         let st = self.steam_mut();
         if st.writing || st.pending == Change::default() {
             return;
@@ -230,8 +263,9 @@ impl SettingsPanel {
             let res = cx
                 .background_spawn(async move {
                     if change.launch_options.as_deref().is_some_and(|l| l.contains(options::WRAP_NAME)) {
-                        wrap::install(&paths)
-                            .map_err(|e| tr!("Could not write {path}: {error}", path = wrap::path(&paths).display(), error = e))?;
+                        let sandbox = sandbox.as_deref();
+                        wrap::install(&paths, sandbox)
+                            .map_err(|e| tr!("Could not write {path}: {error}", path = wrap::path(&paths, sandbox).display(), error = e))?;
                     }
                     steam(&paths).apply(&app_id, &change)
                 })
@@ -495,7 +529,7 @@ impl SettingsPanel {
                 "These launch options use shell syntax (like ; $VAR or redirections) that the fields here cannot rebuild. Edit them as text in Advanced, or clear them there to use the fields."
             )));
         }
-        if self.steam.as_ref().and_then(SteamState::ready).is_some_and(|s| s.flatpak) {
+        if self.steam_sandbox().is_some() {
             col = col.child(
                 help(tr!(
                     "Steam is a Flatpak: programs it runs (gamescope, MangoHud, GameMode, scripts) must be visible inside its sandbox."

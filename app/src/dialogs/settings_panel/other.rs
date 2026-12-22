@@ -86,7 +86,9 @@ impl SettingsPanel {
     /// The MangoHud row's description: it is missing (games start without it), or what shows it when
     /// it starts hidden, or where what it shows is chosen.
     pub(super) fn mangohud_help(&self, hidden: bool) -> String {
-        if !self.mangohud_installed && self.steam.is_some() {
+        if !self.mangohud_installed && self.steam_sandbox().is_some() {
+            heronite_steam::mangohud::flatpak_needs_mangohud().into()
+        } else if !self.mangohud_installed && self.steam.is_some() {
             // Steam runs `mangohud %command%`: without it the game does not start.
             tr!("Not installed: Steam cannot start the game while it is on. Settings → MangoHud installs it.").into()
         } else if !self.mangohud_installed {
