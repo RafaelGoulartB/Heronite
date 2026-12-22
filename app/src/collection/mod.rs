@@ -213,6 +213,8 @@ pub struct CollectionView {
     /// What of it is pointed at; 0 while it is closed.
     nav_flyout_parts: u8,
     nav_flyout_close: Option<Task<()>>,
+    /// The flyout whose row the pointer just reached, open once it rests there.
+    nav_flyout_pending: Option<(nav::NavFlyout, Task<()>)>,
     /// Pending hover-intent open of a header menu.
     menu_open: Option<Task<()>>,
     menu_close: Option<Task<()>>,
@@ -474,6 +476,7 @@ impl CollectionView {
             nav_flyout: Default::default(),
             nav_flyout_parts: 0,
             nav_flyout_close: None,
+            nav_flyout_pending: None,
             toolbar: toolbar::State::default(),
             nav_tab_room: nav_tabs::Room::default(),
             menu_open: None,
