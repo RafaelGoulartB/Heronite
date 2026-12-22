@@ -16,7 +16,7 @@ impl SettingsPanel {
     pub(super) fn c_fps(&self, steam: bool) -> Vec<Item> {
         let enabled = !(steam && !self.steam_fields_editable());
         let f = self.fps();
-        let mut v = vec![Self::c_header(tr!("FPS limit"))];
+        let mut v = Vec::new();
         let desc = tr!("The most frames per second the game draws");
         let mut limit = number_row("c:fps-limit", tr!("Maximum FPS"), desc, &LIMITS, f.limit, tr!("No limit"), enabled, |f, n| f.limit = n);
         // Its options come and go with the method: A always opens them.
@@ -85,8 +85,7 @@ impl SettingsPanel {
             _ => {}
         }
         // How it is limited belongs to the limit: its sub-settings.
-        let head = v.remove(0);
-        std::iter::once(head).chain(super::grouped(v)).collect()
+        super::grouped(v)
     }
 }
 

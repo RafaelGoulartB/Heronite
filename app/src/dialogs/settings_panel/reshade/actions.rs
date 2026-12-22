@@ -9,6 +9,7 @@ use heronite_launch::reshade::install::{self, Request};
 use heronite_launch::reshade::{self, manage, State};
 use serde_json::{json, Value};
 
+use super::super::folds::RESHADE;
 use super::{Confirm, SettingsPanel};
 use crate::ui::fields::choose_path;
 
@@ -158,6 +159,7 @@ impl SettingsPanel {
                 this.reshade.all_packages = false;
                 this.reshade.setup = false;
                 this.reshade.advanced = false;
+                this.set_open(RESHADE, true);
                 this.set(reshade::KEY_ENABLED, Value::Bool(true), cx);
                 this.reshade.message =
                     Some((tr!("ReShade {version} is installed. Press Home in the game to open its menu.", version = m.version), false));

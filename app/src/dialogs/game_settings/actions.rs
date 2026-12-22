@@ -109,7 +109,9 @@ impl GameSettingsDialog {
                     Ok(()) => {
                         this.actions.list = list;
                         this.actions.play = play;
-                        this.actions.editor = None;
+                        if this.actions.editor.take().is_some() {
+                            this.reset_console_rows(cx);
+                        }
                         this.actions.deleting = None;
                         this.actions.own_open = false;
                         cx.emit(DialogEvent::Changed);
@@ -164,7 +166,7 @@ impl GameSettingsDialog {
         )
     }
 
-    /// The tab: the game's own way and the actions in the menus' order, in one card.
+    /// Start's first card: the game's own way and the actions in the menus' order.
     pub(super) fn actions_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let own_open = self.own_open();
         let editing = self.actions.editor.as_ref().map(|e| e.id.clone());
@@ -383,6 +385,7 @@ fn menu_heading(can_drag: bool) -> Div {
         .items_center()
         .justify_between()
         .gap(px(12.))
+        .pt(px(4.))
         .pb(px(10.))
         .text_size(px(12.))
         .child(div().text_color(theme::text_muted()).child(tr!("Play and the menu next to it")))

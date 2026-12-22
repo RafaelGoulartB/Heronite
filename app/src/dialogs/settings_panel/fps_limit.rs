@@ -4,7 +4,8 @@ use heronite_i18n::tr;
 use heronite_launch::fps_limit::{self, FpsLimit, Method, Tools};
 use serde_json::{json, Value};
 
-use super::parts::{help, rows};
+use super::folds::FPS;
+use super::parts::{help, rows, Rows};
 use super::SettingsPanel;
 use crate::theme;
 use crate::ui::controls::{row, tabs};
@@ -71,6 +72,9 @@ impl SettingsPanel {
         let old = self.fps();
         let mut f = old.clone();
         change(&mut f);
+        if f.is_on() && !old.is_on() {
+            self.set_open(FPS, true);
+        }
         if f == old {
             return;
         }
@@ -103,17 +107,31 @@ impl SettingsPanel {
         self.set_all(values, cx);
     }
 
-    /// The caption and card. `disabled`: a Steam game whose launch options
+    /// The limit and how it is kept. `disabled`: a Steam game whose launch options
     /// cannot change now.
-    pub(super) fn fps_section(&mut self, disabled: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn fps_rows(&mut self, disabled: bool, cx: &mut Context<Self>) -> Rows {
         let f = self.fps();
-        let limit = div().w(px(NUMBER_W)).child(input_box(&self.input("fps.limit"), disabled));
-        let mut card =
-            rows().child(row(tr!("Maximum FPS"), Some(tr!("The most frames per second the game draws. Empty: no limit.")), limit));
-        if f.is_on() {
-            let effective = self.fps_effective(&f);
-            let notes =
-                self.fps_notes(&f, effective).into_iter().map(|(text, warn)| if warn { warning(text) } else { help(&text) }).collect();
+        let input = div().w(px(NUMBER_W)).child(input_box(&self.input("fps.limit"), disabled));
+        let on = f.is_on();
+        let open = on && self.is_open(FPS);
+        let effective = self.fps_effective(&f);
+        let about = match effective.filter(|_| on && !open) {
+            Some(m) => format!("{}: {}", tr!("Limited by"), method_name(m)),
+            None => tr!("The most frames per second the game draws. Empty: no limit.").to_string(),
+        };
+        let fold = on.then(|| self.fold_button(FPS, cx));
+        let limit = div().flex().items_center().gap(px(10.)).children(self.reset_button("fps", cx)).children(fold).child(input);
+        let mut main = row(tr!("Maximum FPS"), Some(&about), limit).into_any_element();
+        let notes = if on { self.fps_notes(&f, effective) } else { Vec::new() };
+        let mut card = rows();
+        if on && !open {
+            // Closed, only what is wrong shows.
+            let warnings: Vec<Div> = notes.into_iter().filter(|(_, warn)| *warn).map(|(text, _)| warning(text).pb(px(12.))).collect();
+            if !warnings.is_empty() {
+                main = div().child(main).children(warnings).into_any_element();
+            }
+        } else if on {
+            let notes = notes.into_iter().map(|(text, warn)| if warn { warning(text) } else { help(&text) }).collect();
             card = card.field_help(self.fps_method_select(&f, effective, disabled, cx), notes);
             match effective {
                 Some(Method::MangoHud) => card = card.child(self.fps_pacing_row(&f, disabled, cx)),
@@ -128,7 +146,7 @@ impl SettingsPanel {
                 _ => {}
             }
         }
-        div().flex().flex_col().gap(px(6.)).child(self.marked_heading(tr!("FPS limit"), "fps", cx)).child(card.card())
+        rows().child(card.under(main))
     }
 
     fn fps_method_select(&self, f: &FpsLimit, effective: Option<Method>, disabled: bool, cx: &mut Context<Self>) -> Div {

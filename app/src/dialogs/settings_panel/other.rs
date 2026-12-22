@@ -1,52 +1,23 @@
 use crate::icons::Icon;
-use crate::ui::controls::{icon_button_sm, row, toggle, ButtonKind};
+use crate::ui::controls::{icon_button_sm, row, toggle, with_sub_rows, ButtonKind};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_launch::fps_limit::KEY_MANGOHUD_HIDDEN;
 use serde_json::{json, Value};
 
 use super::logic;
-use super::parts::{column, heading, rows, Rows};
+use super::parts::field_help;
 use super::SettingsPanel;
 use heronite_i18n::tr;
 
 impl SettingsPanel {
-    pub(super) fn perf_tab(&mut self, cx: &mut Context<Self>) -> Div {
-        let native = self.native();
-        let mut col = column().child(heading(tr!("On screen"))).child(self.overlay_rows(false, cx).card());
-        col = self.replay_section(col, cx);
-        col = col.child(self.fps_section(false, cx)).child(self.frame_gen_section(false, cx));
-        // Linux games get a line about vkBasalt instead.
-        if self.reshade_applies() || (native && cfg!(not(windows))) {
-            col = col.child(self.reshade_section(cx));
-        }
-        let mut image = rows();
-        if !native {
-            image = self.fsr_rows(image, cx);
-        }
-        col = col.child(self.gamescope_section(image, false, cx));
-        col.child(heading(tr!("System"))).child(self.game_system_rows(false, cx).card())
-    }
-
-    /// The FPS counter of DXVK and MangoHud.
-    pub(super) fn overlay_rows(&self, disabled: bool, cx: &mut Context<Self>) -> Rows {
-        let mut r = rows();
-        if !self.native() {
-            r = r.child(self.toggle_row(
-                "show-fps",
-                "showFps",
-                false,
-                tr!("FPS counter"),
-                Some(tr!("A small counter for DirectX 9 to 11 games")),
-                disabled,
-                cx,
-            ));
-        }
+    /// MangoHud and, in Game defaults, whether Steam's games get it too.
+    pub(super) fn mangohud_rows(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let mangohud = self.mangohud_row(disabled, cx);
         if self.steam_mangohud_offered() && self.flag("showMangohud", false) {
-            r.child(crate::ui::controls::with_sub_rows(mangohud, vec![self.steam_mangohud_row(disabled, cx)]))
+            with_sub_rows(mangohud, vec![self.steam_mangohud_row(disabled, cx)])
         } else {
-            r.child(mangohud)
+            mangohud
         }
     }
 
@@ -110,8 +81,9 @@ impl SettingsPanel {
         }
     }
 
-    fn fsr_rows(&self, mut r: Rows, cx: &mut Context<Self>) -> Rows {
-        r = r.child(self.toggle_row(
+    /// Wine's FSR and, on, its sharpness.
+    pub(super) fn fsr_rows(&self, cx: &mut Context<Self>) -> AnyElement {
+        let fsr = self.toggle_row(
             "fsr",
             "enableFSR",
             false,
@@ -119,49 +91,21 @@ impl SettingsPanel {
             Some(tr!("Upscales fullscreen games running below the screen's resolution (needs a Wine build with the FSR hack)")),
             false,
             cx,
-        ));
-        if self.flag("enableFSR", false) {
-            let sharp = self.number("maxSharpness").unwrap_or(5).clamp(1, 5);
-            r = r.field(self.select_row(
-                "fsr-sharpness",
-                Some(tr!("FSR sharpness")),
-                sharp.to_string(),
-                (1..=5).map(|n| (SharedString::from(n.to_string()), n == sharp)).collect(),
-                false,
-                cx,
-                |this, i, _, cx| this.set("maxSharpness", json!(i as i64 + 1), cx),
-            ));
+        );
+        if !self.flag("enableFSR", false) {
+            return fsr;
         }
-        r
-    }
-
-    /// GameMode, keeping the computer awake, controllers.
-    pub(super) fn game_system_rows(&self, disabled: bool, cx: &mut Context<Self>) -> Rows {
-        let mut r = rows().child(self.toggle_row(
-            "gamemode",
-            "useGameMode",
+        let sharp = self.number("maxSharpness").unwrap_or(5).clamp(1, 5);
+        let field = self.select_row(
+            "fsr-sharpness",
+            Some(tr!("FSR sharpness")),
+            sharp.to_string(),
+            (1..=5).map(|n| (SharedString::from(n.to_string()), n == sharp)).collect(),
             false,
-            "GameMode",
-            Some(tr!("System tweaks while the game runs (needs GameMode)")),
-            disabled,
             cx,
-        ));
-        // Steam keeps the computer awake itself while a game runs.
-        if !self.is_steam() {
-            r = r.child(self.toggle_row(
-                "keep-awake",
-                heronite_launch::keep_awake::KEY,
-                true,
-                tr!("Keep the computer awake"),
-                Some(tr!("A controller does not count as activity, so the computer could sleep mid-game")),
-                disabled,
-                cx,
-            ));
-        }
-        if self.is_steam() || (!self.native() && self.wine_version().kind == "proton") {
-            r = r.child(self.sdl_row(disabled, cx));
-        }
-        r
+            |this, i, _, cx| this.set("maxSharpness", json!(i as i64 + 1), cx),
+        );
+        with_sub_rows(fsr, vec![field_help(field, Vec::new())])
     }
 
     pub(super) fn sdl_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {

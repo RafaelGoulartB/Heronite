@@ -131,7 +131,7 @@ impl SettingsPanel {
                 ))],
             );
         }
-        let mut col = column().child(heading(tr!("Sandbox"))).child(card.card());
+        let mut col = column().child(card.card());
         if unavailable.is_some() {
             col = col.child(hint(tr!(
                 "Install bubblewrap from your distribution: sudo pacman -S bubblewrap · sudo apt install bubblewrap · sudo dnf install bubblewrap"

@@ -6,18 +6,14 @@ use heronite_i18n::tr;
 
 use super::{entries, Entry, SettingsPage, GROUPS};
 use crate::console::kit::{self, u};
-use crate::console::motion::{self, Goal};
-use crate::console::pointer::{self, Clickable};
-use crate::console::Pad;
+use crate::console::motion::Goal;
+use crate::console::nav_column;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::icon;
 
 thread_local! {
     static ICON_IMAGE: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Png, crate::system::app_icon::PNG.to_vec()));
 }
-
-pub(super) const WIDTH: f32 = 290.;
 
 /// The icon and name of a stop.
 fn look(e: Entry) -> (Icon, SharedString) {
@@ -84,8 +80,7 @@ fn heading(text: &str) -> Div {
 pub(super) fn render(p: &mut SettingsPage) -> Div {
     let all = entries();
     let nav = p.console.nav.min(all.len() - 1);
-    let content = p.console.content;
-    let layer_open = p.console.layer.is_open();
+    let focus = nav_column::Focus { at: nav, content: p.console.content, layer_open: p.console.layer.is_open() };
     let mut list =
         div().id("console-settings-side").flex().flex_col().gap(u(2.)).pb(u(20.)).overflow_y_scroll().track_scroll(p.console.side.handle());
     // The index of each stop among the list's children (the headings are
@@ -104,7 +99,8 @@ pub(super) fn render(p: &mut SettingsPage) -> Div {
         if i == nav {
             focus_child = child;
         }
-        list = list.child(stop(*e, i, nav, content, layer_open));
+        let (ic, label) = look(*e);
+        list = list.child(nav_column::stop(format!("settings-stop-{i}"), ic, label, 0, i, focus));
         child += 1;
     }
     if std::mem::take(&mut p.console.side_reveal) {
@@ -114,41 +110,8 @@ pub(super) fn render(p: &mut SettingsPage) -> Div {
         .flex()
         .flex_col()
         .flex_none()
-        .w(u(WIDTH))
+        .w(u(nav_column::WIDTH))
         .h_full()
         .child(header())
         .child(div().flex().flex_col().flex_1().min_h_0().child(list.child(p.console.side.driver())))
-}
-
-/// One stop: its icon and name, on the focus pill when it is shown and the
-/// sidebar has the focus.
-fn stop(e: Entry, i: usize, nav: usize, content: bool, layer_open: bool) -> AnyElement {
-    let (ic, label) = look(e);
-    let on = i == nav;
-    let lit = on && !content && !layer_open;
-    // A click: back from the content (B), ↑ ↓ to the stop; on the one shown, A.
-    let mut pads = if content { vec![Pad::B] } else { Vec::new() };
-    pads.extend(pointer::along(nav, i, Pad::Up, Pad::Down));
-    // The mouse over a stop shows it while the sidebar has the focus.
-    let hover = if content { Vec::new() } else { pads.clone() };
-    if pads.is_empty() {
-        pads.push(Pad::A);
-    }
-    let rest: Hsla = if on { kit::ink(0.08) } else { transparent_black() };
-    let row = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(u(14.))
-        .h(u(40.))
-        .px(u(16.))
-        .rounded(u(12.))
-        .when(!layer_open, |d| d.on_hover_pads(hover).on_pads(pads));
-    let id = SharedString::from(format!("settings-stop-{i}"));
-    motion::spring(id, row, motion::SOFT, lit, move |d, k| {
-        let k = k.clamp(0., 1.);
-        let fill = motion::mix(rest, theme::console_focus(), k);
-        let ink = motion::mix(theme::text_primary(), theme::console_on_focus(), k);
-        d.bg(fill).child(icon(ic, u(20.), ink)).child(div().flex_1().min_w_0().truncate().text_size(u(16.)).text_color(ink).child(label))
-    })
 }

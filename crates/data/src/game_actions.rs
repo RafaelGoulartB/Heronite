@@ -49,7 +49,7 @@ impl Action {
 }
 
 /// The game's own way to start (its store, launcher or program) as the
-/// Actions tab shows it, and the action Play starts instead of it.
+/// game settings show it, and the action Play starts instead of it.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaySetup {

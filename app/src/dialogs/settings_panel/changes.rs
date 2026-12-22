@@ -3,31 +3,33 @@ use gpui_kit::*;
 use heronite_launch::{fps_limit, gpu, lsfg, mako};
 use serde_json::{Map, Value};
 
+use super::layout::Setting;
 use super::logic::Section;
-use super::SettingsPanel;
+use super::{SettingsPanel, View};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, ButtonKind};
 use heronite_i18n::tr;
 
-/// One setting as the user sees it: what it is saved as, and its tab.
+/// One value as the user sees it: what it is saved as. Where it shows is
+/// [`Setting::groups`].
 pub(super) struct Group {
     /// The row, input or setting key that shows it.
     pub id: &'static str,
-    pub section: Section,
     pub keys: &'static [&'static str],
     /// Its row gets the reset icon when changed. Plain settings (a switch
-    /// anyone can flip back, a text box to empty) don't, so the tabs don't
-    /// fill up with icons; "Reset this tab" still covers them.
+    /// anyone can flip back, a text box to empty) don't, so the categories
+    /// don't fill up with icons; "Changed" and "Reset this category" still
+    /// cover them.
     pub button: bool,
 }
 
-const fn g(id: &'static str, section: Section, keys: &'static [&'static str]) -> Group {
-    Group { id, section, keys, button: false }
+const fn g(id: &'static str, keys: &'static [&'static str]) -> Group {
+    Group { id, keys, button: false }
 }
 
-const fn t(id: &'static str, section: Section, keys: &'static [&'static str]) -> Group {
-    Group { id, section, keys, button: true }
+const fn t(id: &'static str, keys: &'static [&'static str]) -> Group {
+    Group { id, keys, button: true }
 }
 
 const FRAME_GEN_KEYS: [&str; lsfg::INHERITED_KEYS.len() + mako::INHERITED_KEYS.len()] = {
@@ -41,73 +43,93 @@ const FRAME_GEN_KEYS: [&str; lsfg::INHERITED_KEYS.len() + mako::INHERITED_KEYS.l
     out
 };
 
-use Section::{Compatibility as C, Gpu as G, Launch as L, Performance as P, Sandbox as X, Saves as S};
-
 const GROUPS: &[Group] = &[
-    t("wine-version", C, &["wineVersion"]),
-    g("crossoverBottle", C, &["wineCrossoverBottle"]),
-    g("umuId", C, &[heronite_launch::umu_ids::KEY]),
-    t("autoInstallDxvk", C, &["autoInstallDxvk"]),
-    t("autoInstallVkd3d", C, &["autoInstallVkd3d"]),
-    t("autoInstallDxvkNvapi", C, &["autoInstallDxvkNvapi"]),
-    t("preferSystemLibs", C, &["preferSystemLibs"]),
-    t("sync", C, &["enableEsync", "enableFsync", "enableNtsync"]),
-    t("enableWineWayland", C, &["enableWineWayland"]),
-    g("enableHDR", C, &["enableHDR"]),
-    t("enableWoW64", C, &["enableWoW64"]),
-    g("battlEyeRuntime", C, &["battlEyeRuntime"]),
-    g("eacRuntime", C, &["eacRuntime"]),
-    t(heronite_steam::options::KEY_NVAPI, C, &[heronite_steam::options::KEY_NVAPI]),
-    t(heronite_steam::options::KEY_WINED3D, C, &[heronite_steam::options::KEY_WINED3D]),
-    g("showFps", P, &["showFps"]),
-    g("showMangohud", P, &["showMangohud"]),
-    g(fps_limit::KEY_MANGOHUD_HIDDEN, P, &[fps_limit::KEY_MANGOHUD_HIDDEN]),
-    t("fps", P, &[fps_limit::KEY_LIMIT, fps_limit::KEY_METHOD, fps_limit::KEY_SMOOTH, fps_limit::KEY_NO_FOCUS]),
-    t("frame-gen", P, &FRAME_GEN_KEYS),
-    g("enableFSR", P, &["enableFSR"]),
-    t("fsr-sharpness", P, &["maxSharpness"]),
-    t("gamescope", P, &["gamescope"]),
-    g("useGameMode", P, &["useGameMode"]),
-    g(heronite_launch::keep_awake::KEY, P, &[heronite_launch::keep_awake::KEY]),
-    t(heronite_launch::env::KEY_PREFER_SDL, P, &[heronite_launch::env::KEY_PREFER_SDL]),
-    t("gpu-device", G, &[gpu::KEY_DEVICE, gpu::KEY_PRIME]),
-    t("gpu-preference", G, &[gpu::KEY_PREFERENCE]),
-    g(gpu::KEY_SMOOTH_MOTION, G, &[gpu::KEY_SMOOTH_MOTION]),
-    g(gpu::KEY_REFLEX, G, &[gpu::KEY_REFLEX]),
-    t(gpu::KEY_SHADER_CACHE, G, &[gpu::KEY_SHADER_CACHE]),
-    t(gpu::KEY_DLSS_UPGRADE, G, &[gpu::KEY_DLSS_UPGRADE]),
-    t("gpu-dlss-preset", G, &[gpu::KEY_DLSS_PRESET]),
-    g(gpu::KEY_DLSS_INDICATOR, G, &[gpu::KEY_DLSS_INDICATOR]),
-    t(gpu::KEY_FSR4_UPGRADE, G, &[gpu::KEY_FSR4_UPGRADE]),
-    g(gpu::KEY_FSR4_INDICATOR, G, &[gpu::KEY_FSR4_INDICATOR]),
-    t(gpu::KEY_XESS_UPGRADE, G, &[gpu::KEY_XESS_UPGRADE]),
-    g(gpu::KEY_ANTI_LAG, G, &[gpu::KEY_ANTI_LAG]),
-    t(gpu::KEY_GLTHREAD, G, &[gpu::KEY_GLTHREAD]),
-    t("gpu-vsync", G, &[gpu::KEY_VSYNC]),
-    t("gpu-vendor", G, &[gpu::KEY_VENDOR]),
-    t("gpu-vram", G, &[gpu::KEY_VRAM]),
-    g("launch-option", L, &[heronite_launch::launch_option::KEY]),
-    g("launcherArgs", L, &["launcherArgs"]),
-    g("offlineMode", L, &["offlineMode"]),
-    g("ignoreGameUpdates", L, &["ignoreGameUpdates"]),
-    g("language", L, &["language"]),
-    g("beforeScript", L, &["beforeLaunchScriptPath"]),
-    g("afterScript", L, &["afterLaunchScriptPath"]),
-    g("companions", L, &[heronite_launch::companions::KEY]),
-    g("antimicrox", L, &[heronite_launch::antimicrox::KEY]),
-    g("targetExe", L, &["targetExe"]),
-    g("verboseLogs", L, &["verboseLogs"]),
-    t("steam-runtime", L, &["steamRuntime"]),
-    t("disableUMU", L, &["disableUMU"]),
-    g("wrapperOptions", L, &["wrapperOptions"]),
-    g("enviromentOptions", L, &["enviromentOptions"]),
-    g("sandbox", X, &[heronite_launch::sandbox::KEY]),
-    g("autoSyncSaves", S, &["autoSyncSaves"]),
-    g("enableQuickSavesMenu", S, &["enableQuickSavesMenu"]),
+    t("wine-version", &["wineVersion"]),
+    g("crossoverBottle", &["wineCrossoverBottle"]),
+    g("umuId", &[heronite_launch::umu_ids::KEY]),
+    t("autoInstallDxvk", &["autoInstallDxvk"]),
+    t("autoInstallVkd3d", &["autoInstallVkd3d"]),
+    t("autoInstallDxvkNvapi", &["autoInstallDxvkNvapi"]),
+    t("preferSystemLibs", &["preferSystemLibs"]),
+    t("sync", &["enableEsync", "enableFsync", "enableNtsync"]),
+    t("enableWineWayland", &["enableWineWayland"]),
+    g("enableHDR", &["enableHDR"]),
+    t("enableWoW64", &["enableWoW64"]),
+    g("battlEyeRuntime", &["battlEyeRuntime"]),
+    g("eacRuntime", &["eacRuntime"]),
+    t(heronite_steam::options::KEY_NVAPI, &[heronite_steam::options::KEY_NVAPI]),
+    t(heronite_steam::options::KEY_WINED3D, &[heronite_steam::options::KEY_WINED3D]),
+    g("showFps", &["showFps"]),
+    g("showMangohud", &["showMangohud"]),
+    g(fps_limit::KEY_MANGOHUD_HIDDEN, &[fps_limit::KEY_MANGOHUD_HIDDEN]),
+    t("fps", &[fps_limit::KEY_LIMIT, fps_limit::KEY_METHOD, fps_limit::KEY_SMOOTH, fps_limit::KEY_NO_FOCUS]),
+    t("frame-gen", &FRAME_GEN_KEYS),
+    g("enableFSR", &["enableFSR"]),
+    t("fsr-sharpness", &["maxSharpness"]),
+    t("gamescope", &["gamescope"]),
+    g("useGameMode", &["useGameMode"]),
+    g(heronite_launch::keep_awake::KEY, &[heronite_launch::keep_awake::KEY]),
+    t(heronite_launch::env::KEY_PREFER_SDL, &[heronite_launch::env::KEY_PREFER_SDL]),
+    t("gpu-device", &[gpu::KEY_DEVICE, gpu::KEY_PRIME]),
+    t("gpu-preference", &[gpu::KEY_PREFERENCE]),
+    g(gpu::KEY_SMOOTH_MOTION, &[gpu::KEY_SMOOTH_MOTION]),
+    g(gpu::KEY_REFLEX, &[gpu::KEY_REFLEX]),
+    t(gpu::KEY_SHADER_CACHE, &[gpu::KEY_SHADER_CACHE]),
+    t(gpu::KEY_DLSS_UPGRADE, &[gpu::KEY_DLSS_UPGRADE]),
+    t("gpu-dlss-preset", &[gpu::KEY_DLSS_PRESET]),
+    g(gpu::KEY_DLSS_INDICATOR, &[gpu::KEY_DLSS_INDICATOR]),
+    t(gpu::KEY_FSR4_UPGRADE, &[gpu::KEY_FSR4_UPGRADE]),
+    g(gpu::KEY_FSR4_INDICATOR, &[gpu::KEY_FSR4_INDICATOR]),
+    t(gpu::KEY_XESS_UPGRADE, &[gpu::KEY_XESS_UPGRADE]),
+    g(gpu::KEY_ANTI_LAG, &[gpu::KEY_ANTI_LAG]),
+    t(gpu::KEY_GLTHREAD, &[gpu::KEY_GLTHREAD]),
+    t("gpu-vsync", &[gpu::KEY_VSYNC]),
+    t("gpu-vendor", &[gpu::KEY_VENDOR]),
+    t("gpu-vram", &[gpu::KEY_VRAM]),
+    g("launch-option", &[heronite_launch::launch_option::KEY]),
+    g("launcherArgs", &["launcherArgs"]),
+    g("offlineMode", &["offlineMode"]),
+    g("ignoreGameUpdates", &["ignoreGameUpdates"]),
+    g("language", &["language"]),
+    g("beforeScript", &["beforeLaunchScriptPath"]),
+    g("afterScript", &["afterLaunchScriptPath"]),
+    g("companions", &[heronite_launch::companions::KEY]),
+    g("antimicrox", &[heronite_launch::antimicrox::KEY]),
+    g("targetExe", &["targetExe"]),
+    g("verboseLogs", &["verboseLogs"]),
+    t("steam-runtime", &["steamRuntime"]),
+    t("disableUMU", &["disableUMU"]),
+    g("wrapperOptions", &["wrapperOptions"]),
+    g("enviromentOptions", &["enviromentOptions"]),
+    g("shared-folders", &[heronite_launch::shared_folders::KEY]),
+    g(heronite_launch::mangohud::steam::KEY, &[heronite_launch::mangohud::steam::KEY]),
+    g("sandbox", &[heronite_launch::sandbox::KEY]),
+    g("autoSyncSaves", &["autoSyncSaves"]),
+    g("enableQuickSavesMenu", &["enableQuickSavesMenu"]),
 ];
+
+/// Values Game defaults cannot compare: the Wine found first is the default,
+/// and the language is the app's own.
+const NO_FACTORY_VALUE: [&str; 2] = ["wine-version", "language"];
 
 pub(super) fn group(id: &str) -> Option<&'static Group> {
     GROUPS.iter().find(|g| g.id == id)
+}
+
+#[cfg(test)]
+pub(super) fn ids() -> impl Iterator<Item = &'static str> {
+    GROUPS.iter().map(|g| g.id)
+}
+
+/// The switch `id` is under: its row shows only while that one is on.
+fn parent(id: &str) -> Option<&'static str> {
+    match id {
+        fps_limit::KEY_MANGOHUD_HIDDEN | heronite_launch::mangohud::steam::KEY => Some("showMangohud"),
+        "fsr-sharpness" => Some("enableFSR"),
+        "gpu-dlss-preset" | gpu::KEY_DLSS_INDICATOR => Some(gpu::KEY_DLSS_UPGRADE),
+        gpu::KEY_FSR4_INDICATOR => Some(gpu::KEY_FSR4_UPGRADE),
+        _ => None,
+    }
 }
 
 fn implicit(key: &str) -> Value {
@@ -180,14 +202,36 @@ fn off_like(v: Option<&Value>) -> Value {
 }
 
 impl SettingsPanel {
-    /// Whether `group` differs from the defaults (never for the defaults
-    /// themselves).
+    /// Whether `group` differs from what it would be on its own: the game
+    /// defaults for a game, what Heronite ships with for the defaults.
+    /// What only counts under a switch does not while that one is off.
     pub(super) fn changed(&self, group: &Group) -> bool {
+        parent(group.id).is_none_or(|switch| self.flag(switch, false)) && self.differs(group)
+    }
+
+    fn differs(&self, group: &Group) -> bool {
+        if !self.is_game() && NO_FACTORY_VALUE.contains(&group.id) {
+            return false;
+        }
         self.inherited.as_ref().is_some_and(|base| print(group, &self.settings) != print(group, base))
     }
 
+    fn changed_groups(&self, settings: &[Setting]) -> Vec<&'static Group> {
+        settings.iter().flat_map(|s| s.groups()).filter_map(|id| group(id)).filter(|g| self.changed(g)).collect()
+    }
+
+    /// Whether `setting` (or one of its sub-settings) is changed.
+    pub(super) fn setting_changed(&self, setting: Setting) -> bool {
+        !self.changed_groups(&[setting]).is_empty()
+    }
+
     fn changed_in(&self, section: Section) -> Vec<&'static Group> {
-        GROUPS.iter().filter(|g| g.section == section && self.changed(g)).collect()
+        self.changed_groups(&self.settings_of(section))
+    }
+
+    /// How many settings of `section` are changed.
+    pub fn changed_count(&self, section: Section) -> usize {
+        self.settings_of(section).into_iter().filter(|s| self.setting_changed(*s)).count()
     }
 
     fn reset_values(&self, groups: &[&Group]) -> Vec<(&'static str, Value)> {
@@ -213,8 +257,12 @@ impl SettingsPanel {
     /// Sets the groups back to the defaults. DXVK and its kind are installed
     /// or removed like their switches do.
     pub(super) fn reset(&mut self, groups: &[&Group], cx: &mut Context<Self>) {
+        // With what is under them: a switch that comes back on brings those too.
+        let resets = |key: &str| groups.iter().any(|g| g.keys.contains(&key));
+        let under = GROUPS.iter().filter(|g| parent(g.id).is_some_and(resets) && self.differs(g));
+        let groups: Vec<&Group> = groups.iter().copied().chain(under).collect();
         let mut plain = Vec::new();
-        for (key, value) in self.reset_values(groups) {
+        for (key, value) in self.reset_values(&groups) {
             if super::wine::prefix_tool(key).is_some() {
                 if value.as_bool().unwrap_or(false) != self.flag(key, false) {
                     self.toggle(key, false, cx);
@@ -226,6 +274,8 @@ impl SettingsPanel {
         if !plain.is_empty() {
             self.set_all(plain, cx);
         }
+        // A text field still holds what it had: `render` fills it again.
+        self.inputs_stale = true;
         self.notice = None;
         self.confirm_reset = false;
         cx.notify();
@@ -237,7 +287,7 @@ impl SettingsPanel {
         div().relative().child(el).children(self.reset_button(id, cx).map(|b| b.absolute().top(px(-3.)).right(px(0.))))
     }
 
-    /// A caption whose card is one setting (lists, the FPS limit, gamescope),
+    /// A caption whose card is one setting (lists, gamescope),
     /// with the reset button after the text when it changed.
     pub(super) fn marked_heading(&self, text: &str, id: &str, cx: &mut Context<Self>) -> Div {
         let caption = super::parts::heading(text);
@@ -248,9 +298,11 @@ impl SettingsPanel {
     }
 
     /// Bare ↺ (accent under the pointer) that sets the group of `id` back to
-    /// the defaults; `None` while it has not changed or is a plain setting.
+    /// the defaults; `None` while it has not changed or is a plain setting
+    /// (outside "Changed").
     pub(super) fn reset_button(&self, id: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let g = group(id).filter(|g| g.button && self.changed(g))?;
+        // "Changed" lists what to undo: there every one has its icon.
+        let g = group(id).filter(|g| (g.button || self.view == View::Changed) && self.changed(g))?;
         let hover = SharedString::from(format!("reset-{}", g.id));
         Some(
             div()
@@ -272,17 +324,17 @@ impl SettingsPanel {
         )
     }
 
-    /// Whether the tab shown has settings that differ from the defaults.
+    /// Whether the category shown has settings that differ from the defaults.
     pub fn tab_changed(&self) -> bool {
         !self.changed_in(self.section).is_empty()
     }
 
-    /// Whether "Reset this tab" is waiting for its answer.
+    /// Whether "Reset this category" is waiting for its answer.
     pub fn asking_reset(&self) -> bool {
         self.confirm_reset
     }
 
-    /// Starts the question before "Reset this tab".
+    /// Starts the question before "Reset this category".
     pub fn ask_reset(&mut self, cx: &mut Context<Self>) {
         self.confirm_reset = true;
         cx.notify();
@@ -297,7 +349,7 @@ impl SettingsPanel {
         asking
     }
 
-    /// The footer row that replaces "Reset this tab" while it is being
+    /// The footer row that replaces "Reset this category" while it is being
     /// asked: what will happen, Cancel and the danger button.
     pub fn reset_question(panel: &Entity<Self>, id: &'static str) -> Div {
         let (no, yes) = (panel.clone(), panel.clone());
@@ -314,7 +366,7 @@ impl SettingsPanel {
                     .min_w_0()
                     .text_size(px(13.))
                     .text_color(theme::text_muted())
-                    .child(tr!("This tab's changed settings go back to the defaults.")),
+                    .child(tr!("This category's changed settings go back to the defaults.")),
             )
             .child(action_button(SharedString::from(format!("{id}-no")), ButtonKind::Ghost, tr!("Cancel"), true, move |_, _, cx| {
                 no.update(cx, |p, cx| {
@@ -324,13 +376,13 @@ impl SettingsPanel {
             .child(action_button(
                 SharedString::from(format!("{id}-yes")),
                 ButtonKind::Danger,
-                tr!("Reset this tab"),
+                tr!("Reset this category"),
                 true,
                 move |_, _, cx| yes.update(cx, |p, cx| p.reset_tab(cx)),
             ))
     }
 
-    /// Sets every changed setting of the tab shown back to the defaults.
+    /// Sets every changed setting of the category shown back to the defaults.
     pub fn reset_tab(&mut self, cx: &mut Context<Self>) {
         let groups = self.changed_in(self.section);
         self.reset(&groups, cx);
@@ -344,15 +396,21 @@ impl SettingsPanel {
             "fps-limit" => "fps",
             "sharp" => "fsr-sharpness",
             "runtime" => "steam-runtime",
+            "mangohud" => "showMangohud",
+            "env" => "enviromentOptions",
+            "wrap" => "wrapperOptions",
             "enableUpscaling" if row_id.starts_with("g:") => "gamescope",
             other => other,
         };
         // A group of several keys is shown by the row of its first one.
         let found = group(id).or_else(|| GROUPS.iter().find(|g| g.keys.len() > 1 && g.keys[0] == id));
-        found.filter(|g| self.changed(g))
+        let found = found.filter(|g| self.changed(g));
+        // MangoHud's row also says whether it starts hidden.
+        let hidden = || group(fps_limit::KEY_MANGOHUD_HIDDEN).filter(|g| id == "showMangohud" && self.changed(g));
+        found.or_else(hidden)
     }
 
-    /// Console: the tab's changed groups, for "Reset this tab".
+    /// Console: the category's changed groups, for "Reset this category".
     pub(super) fn console_tab_changes(&self) -> Vec<&'static Group> {
         self.changed_in(self.section)
     }

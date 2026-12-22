@@ -360,31 +360,22 @@ impl CollectionView {
             }
             "wine-missing" => self.report_launch_error(heronite_launch::wine::no_wine_message(""), cx),
             "gallery" | "viewer" | "viewer-zoom" | "viewer-fit" | "confirm" | "delete" => self.shots.debug = Some(which),
-            // Game settings tabs: gamesettings:wine|other|advanced|gamescope|gpu|saves|proton|backups|sandbox|actions
-            w @ ("gamesettings:wine"
-            | "gamesettings:gpu"
-            | "gamesettings:sandbox"
-            | "gamesettings:other"
-            | "gamesettings:advanced"
-            | "gamesettings:gamescope"
-            | "gamesettings:saves"
-            | "gamesettings:proton"
-            | "gamesettings:backups"
-            | "gamesettings:actions") => {
+            // gamesettings:<category>: the game settings on it.
+            w if w.starts_with("gamesettings:") && w != "gamesettings:details" => {
                 use crate::dialogs::game_settings::Tab;
-                let tab = match w {
-                    "gamesettings:wine" | "gamesettings:proton" => Tab::Compatibility,
-                    "gamesettings:advanced" => Tab::Launch,
-                    "gamesettings:saves" => Tab::CloudSaves,
-                    "gamesettings:backups" => Tab::Saves,
-                    "gamesettings:gpu" => Tab::Gpu,
-                    "gamesettings:sandbox" => Tab::Sandbox,
-                    "gamesettings:actions" => Tab::Actions,
-                    _ => Tab::Performance,
-                };
+                use crate::dialogs::settings_panel::Section as S;
+                let tab = Tab::Category(match &w["gamesettings:".len()..] {
+                    "compatibility" => S::Compatibility,
+                    "graphics" => S::Graphics,
+                    "performance" => S::Performance,
+                    "controller" => S::Controller,
+                    "saves" => S::Saves,
+                    "sandbox" => S::Sandbox,
+                    _ => S::Start,
+                });
                 self.open_game_settings_tab(tab, window, cx);
             }
-            "metadata" | "gamesettings" | "gamesettings:details" | "gamesettings:launch" | "webimage" | "wizard" | "review" | "covers" => {
+            "metadata" | "gamesettings" | "gamesettings:details" | "webimage" | "wizard" | "review" | "covers" => {
                 self.open_metadata_debug(which.as_str(), window, cx)
             }
             w if w.starts_with("wizard:")

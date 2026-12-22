@@ -306,6 +306,24 @@ pub fn nav_pill(id: impl Into<ElementId>, ic: Icon, label: impl Into<SharedStrin
         .child(label.into())
 }
 
+/// How many of something an item holds (the changed settings of a category): a small accent pill.
+pub fn count_badge(n: usize) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w(px(17.))
+        .h(px(17.))
+        .px(px(5.))
+        .rounded_full()
+        .bg(theme::accent_tint())
+        .text_size(px(11.))
+        .font_weight(theme::W_BOLD)
+        .text_color(theme::accent())
+        .child(n.to_string())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ButtonKind {
     Primary,

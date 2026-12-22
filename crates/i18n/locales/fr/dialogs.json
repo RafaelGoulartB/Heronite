@@ -61,7 +61,6 @@
   "Image URL must be http(s)": "L’URL de l’image doit être en http(s)",
   "Image not found: {path}": "Image introuvable : {path}",
   "Image search timed out": "La recherche d’images a expiré",
-  "Images": "Images",
   "Install folder not found: {install_path}": "Dossier d’installation introuvable : {install_path}",
   "Installing Redistributables (EPIC)": "Installation des composants redistribuables (EPIC)",
   "Installing Redistributables (FIXES)": "Installation des composants redistribuables (FIXES)",

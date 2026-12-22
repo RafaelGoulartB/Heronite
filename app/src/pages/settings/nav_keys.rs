@@ -6,17 +6,24 @@ use gpui_kit::*;
 
 use super::search::{self, Pick};
 use super::{Section, SettingsPage};
+use crate::dialogs::settings_panel::logic::DEFAULT_SECTIONS;
 
 pub(super) type ItemBounds = Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
 
 const MARGIN: f32 = 12.;
 
 impl SettingsPage {
-    /// The list's items in drawing order: every section, or the results
+    /// The list's items in drawing order: every section (under Game defaults,
+    /// while it is shown, its categories), or the results
     /// (each section, then the settings found in it).
     pub(super) fn nav_items(&self) -> Vec<Pick> {
         if self.nav_query.is_empty() {
-            return Section::ALL.iter().filter(|s| s.available()).map(|&s| Pick::Section(s)).collect();
+            let categories = |s: Section| {
+                let open = s == Section::GameDefaults && self.defaults_listed();
+                open.then_some(DEFAULT_SECTIONS).into_iter().flatten().map(Pick::Defaults)
+            };
+            let sections = Section::ALL.iter().copied().filter(|s| s.available());
+            return sections.flat_map(|s| std::iter::once(Pick::Section(s)).chain(categories(s))).collect();
         }
         search::search(&self.nav_query)
             .into_iter()
@@ -41,7 +48,7 @@ impl SettingsPage {
         if items.is_empty() {
             return;
         }
-        let ix = if self.nav_query.is_empty() { items.iter().position(|p| *p == Pick::Section(self.section)).unwrap_or(0) } else { 0 };
+        let ix = if self.nav_query.is_empty() { items.iter().position(|p| *p == self.shown_pick()).unwrap_or(0) } else { 0 };
         self.nav_cursor = Some(ix);
         window.focus(&self.nav_focus, cx);
         self.nav_reveal(ix);

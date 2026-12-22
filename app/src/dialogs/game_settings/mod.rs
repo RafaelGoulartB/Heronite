@@ -2,14 +2,18 @@ mod action_editor;
 mod actions;
 mod console;
 mod console_actions;
+mod console_details;
 mod details;
 mod images;
 mod launch;
+mod menu;
 mod own_play;
 mod sessions;
+mod width;
 
 use std::sync::Arc;
 
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::collection::Game;
@@ -25,73 +29,39 @@ use super::metadata::MetadataDialog;
 use super::metadata_wizard::hub;
 use super::save_backups::{self, SaveBackupsView};
 use super::screenshot_art::ScreenshotArtDialog;
-use super::settings_panel::{GameFacts, Section, SettingsPanel, Target};
+use super::settings_panel::{GameFacts, PanelEvent, Section, SettingsPanel, Target, View};
 use super::web_image::WebImageDialog;
 use super::{DialogCtx, DialogEvent};
+use crate::console::motion::{Axis as GlideAxis, Glide};
 use crate::theme;
-use crate::ui::controls::{action_button, button, close_button, dialog_title, kicker, tabs, ButtonKind};
-use crate::ui::dialog::{drawer, DrawerProps};
+use crate::ui::controls::{action_button, button, close_button, dialog_title, kicker, ButtonKind};
+use crate::ui::dialog::{drawer_to_top, drawer_with_menu, DrawerProps};
 use actions::ActionsState;
 use details::{form_from, Details, Form};
 use launch::LaunchState;
 use sessions::SessionsState;
 
+/// What the drawer shows: the game's details, or a category of its settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
-    Game,
-    Actions,
-    Launch,
-    Compatibility,
-    Performance,
-    Gpu,
-    Saves,
-    CloudSaves,
-    Sandbox,
+    Details,
+    Category(Section),
 }
 
 impl Tab {
-    fn section(self) -> Option<Section> {
+    pub const START: Tab = Tab::Category(Section::Start);
+
+    fn category(self) -> Option<Section> {
         match self {
-            Tab::Launch => Some(Section::Launch),
-            Tab::Compatibility => Some(Section::Compatibility),
-            Tab::Performance => Some(Section::Performance),
-            Tab::Gpu => Some(Section::Gpu),
-            Tab::CloudSaves => Some(Section::Saves),
-            Tab::Sandbox => Some(Section::Sandbox),
-            _ => None,
+            Tab::Details => None,
+            Tab::Category(s) => Some(s),
         }
     }
 
-    fn of_section(s: Section) -> Tab {
-        match s {
-            Section::Launch => Tab::Launch,
-            Section::Compatibility => Tab::Compatibility,
-            Section::Performance => Tab::Performance,
-            Section::Gpu => Tab::Gpu,
-            Section::Saves => Tab::CloudSaves,
-            Section::Sandbox => Tab::Sandbox,
-            Section::General => Tab::Game,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Tab::Game => tr!("Details"),
-            Tab::Actions => tr!("Actions"),
-            Tab::Launch => tr!("Launch"),
-            Tab::Compatibility => tr!("Compatibility"),
-            Tab::Performance => tr!("Performance"),
-            Tab::Gpu => tr!("GPU"),
-            Tab::Saves => tr!("Saves"),
-            Tab::CloudSaves => tr!("Cloud saves"),
-            Tab::Sandbox => tr!("Sandbox"),
-        }
-    }
-
-    /// The tab the settings open on: Compatibility for games run through
-    /// Wine or Proton, Performance for Linux games, Game otherwise.
+    /// The category the settings open on: Compatibility for games run through
+    /// Wine or Proton, Performance for Linux games, Start otherwise.
     pub fn settings_start(game: &Game) -> Tab {
-        GameFacts::of(game).start_section().map(Tab::of_section).unwrap_or(Tab::Game)
+        Tab::Category(GameFacts::of(game).start_section().unwrap_or(Section::Start))
     }
 }
 
@@ -117,6 +87,8 @@ pub struct GameSettingsDialog {
     metadata: Option<Arc<CollectionGameMetadata>>,
     title: String,
     tab: Tab,
+    /// The menu's search.
+    search: Entity<InputState>,
     art: CollectionGameArt,
     hero_moves: crate::dialogs::animated_art::Moves,
     default_cover: Vec<ImageRef>,
@@ -136,9 +108,24 @@ pub struct GameSettingsDialog {
     sessions: SessionsState,
     launch: Option<LaunchState>,
     actions: ActionsState,
-    panel: Option<(Entity<SettingsPanel>, Vec<Section>)>,
+    /// The drawer's width as dragged (`None`: the default), and while it is
+    /// dragged, where the border was taken.
+    width: Option<f32>,
+    resizing: Option<f32>,
+    /// What the last render left beside the menu.
+    content_w: f32,
+    /// The search field still holds a search that was left.
+    search_stale: bool,
+    panel: Option<Entity<SettingsPanel>>,
     backups: Option<Entity<SaveBackupsView>>,
+    /// Console mode: the stop of the column (`None`: the one of `tab`), and
+    /// whether the rows beside it have the focus.
+    console_nav: Option<console::Stop>,
+    console_content: bool,
     console_list: crate::console::list::ListNav,
+    /// The column's scroll, and that it has to follow the stop shown.
+    console_side: Glide,
+    console_side_reveal: bool,
     layer: crate::console::Layer,
 }
 
@@ -146,12 +133,12 @@ impl EventEmitter<DialogEvent> for GameSettingsDialog {}
 
 impl GameSettingsDialog {
     fn cancel_reset_question(&mut self, cx: &mut Context<Self>) -> bool {
-        self.panel.as_ref().is_some_and(|(p, _)| p.update(cx, |p, cx| p.cancel_reset(cx)))
+        self.panel.as_ref().is_some_and(|p| p.update(cx, |p, cx| p.cancel_reset(cx)))
     }
 
     /// Esc, offered by the host before it closes the drawer: answers the
-    /// question about resetting the tab, else closes once the Details tab
-    /// saved what it has pending.
+    /// question about resetting the category, leaves the search or "Changed",
+    /// else closes once the details saved what they have pending.
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
         if let Some(Nested::Covers(view, _)) = &self.nested {
             if !view.update(cx, |v, cx| v.on_escape(cx)) {
@@ -161,6 +148,12 @@ impl GameSettingsDialog {
             return true;
         }
         if self.cancel_reset_question(cx) {
+            return true;
+        }
+        if let Some(panel) = self.panel.clone().filter(|p| *p.read(cx).view() != View::Section) {
+            self.search_stale = true;
+            panel.update(cx, |p, cx| p.set_view(View::Section, cx));
+            drawer_to_top(DRAWER_ID);
             return true;
         }
         self.close(cx);
@@ -180,37 +173,51 @@ impl GameSettingsDialog {
         let actions = Self::build_actions(&game, &ctx.data_paths, window, cx);
         let facts = GameFacts::of(&game);
         let mut sections = facts.sections();
-        // The Sandbox tab only for a game put in the sandbox (when it was
-        // added or installed), where there is one (not in the Flatpak).
-        // Decided once: turning it off here keeps the tab.
+        // The sandbox only for a game put in it (when it was added or
+        // installed), where there is one (not in the Flatpak). Decided once:
+        // turning it off here keeps the category.
         if !heronite_platform::supported(heronite_platform::Feature::Sandbox) || !sandboxed(&ctx, &game.app_name) {
             sections.retain(|s| *s != Section::Sandbox);
         }
         let panel = (!sections.is_empty()).then(|| {
-            let start = tab.section().filter(|s| sections.contains(s)).unwrap_or(sections[0]);
-            let panel = cx.new(|cx| SettingsPanel::new(ctx.data_paths.clone(), Target::Game(facts), start, window, cx));
+            let start = tab.category().filter(|s| sections.contains(s)).unwrap_or(sections[0]);
+            let panel = cx.new(|cx| {
+                let mut p = SettingsPanel::new(ctx.data_paths.clone(), Target::Game(facts), start, window, cx);
+                p.set_sections(sections);
+                p
+            });
             cx.observe(&panel, |_, _, cx| cx.notify()).detach();
-            (panel, sections)
+            cx.subscribe_in(&panel, window, |this, _, PanelEvent::Open(section), window, cx| {
+                this.show(Tab::Category(*section), window, cx)
+            })
+            .detach();
+            panel
         });
+        let search = crate::ui::fields::new_input(window, cx, "", tr!("Search"));
+        cx.subscribe(&search, |this, input, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                let text = input.read(cx).value().trim().to_string();
+                this.search_changed(text, cx);
+            }
+        })
+        .detach();
         let backups = save_backups::has_tab(&game).then(|| {
             let view = cx.new(|_| SaveBackupsView::new(ctx.data_paths.clone(), &game));
             cx.observe(&view, |_, _, cx| cx.notify()).detach();
             cx.subscribe(&view, |_, _, &(), cx| cx.emit(DialogEvent::Changed)).detach();
             view
         });
-        let has = |s: Section| panel.as_ref().is_some_and(|(_, secs)| secs.contains(&s));
-        let tab = match tab {
-            Tab::Saves if backups.is_none() => Tab::Game,
-            t if t.section().is_some_and(|s| !has(s)) => Tab::Game,
-            t => t,
-        };
-
         let mut this = Self {
             service,
             images,
             title: game.title.clone(),
             metadata: game.metadata.clone(),
             tab,
+            search,
+            search_stale: false,
+            width: heronite_data::ui_state::game_settings_width(&ctx.app),
+            resizing: None,
+            content_w: 0.,
             art: game.art.as_deref().cloned().unwrap_or_default(),
             hero_moves: Default::default(),
             default_cover,
@@ -234,23 +241,31 @@ impl GameSettingsDialog {
             backups,
             game,
             ctx,
+            console_nav: None,
+            console_content: false,
             console_list: Default::default(),
+            console_side: Glide::new(GlideAxis::Y),
+            console_side_reveal: true,
             layer: Default::default(),
         };
         if let Some(text) = this.launch.as_ref().map(|l| l.initial_exe.clone()) {
             this.refresh_launch(&text);
         }
-        if this.tab == Tab::Saves {
-            this.show_backups(cx);
+        // What the game does not have opens on its first category.
+        if let Some(s) = this.tab.category().filter(|s| !this.categories(cx).contains(s)) {
+            log::debug!("no {s:?} settings for this game");
+            this.tab = Tab::START;
         }
+        this.shown(cx);
+        this.debug_view(window, cx);
         this.debug_set_art(cx);
         this.read_families(cx);
-        // `HERONITE_DEBUG_ACTION_EDIT=new|<id>`: the Actions tab's action editor starts open.
+        // `HERONITE_DEBUG_ACTION_EDIT=new|<id>`: the action editor starts open.
         if let Some(which) = crate::env::value("HERONITE_DEBUG_ACTION_EDIT") {
             this.edit_action((which != "new").then_some(which), window, cx);
         }
         this.debug_sessions(window, cx);
-        // `HERONITE_DEBUG_DETAILS_EDIT=<name>[@undo|@close]`: that name typed in the Details tab,
+        // `HERONITE_DEBUG_DETAILS_EDIT=<name>[@undo|@close]`: that name typed in the details,
         // which then saves by itself; `undo` presses Undo once saved, `close` closes at once
         // (use a copy of the data folder).
         if let Some(spec) = crate::env::value("HERONITE_DEBUG_DETAILS_EDIT") {
@@ -270,29 +285,6 @@ impl GameSettingsDialog {
             }
         }
         this
-    }
-
-    fn tab_list(&self) -> Vec<Tab> {
-        let has = |s: Section| self.panel.as_ref().is_some_and(|(_, secs)| secs.contains(&s));
-        let mut t = vec![Tab::Game, Tab::Actions];
-        t.extend(
-            [Tab::Launch, Tab::Compatibility, Tab::Performance, Tab::Gpu, Tab::Sandbox]
-                .into_iter()
-                .filter(|t| t.section().is_some_and(has)),
-        );
-        if self.backups.is_some() {
-            t.push(Tab::Saves);
-        }
-        if has(Section::Saves) {
-            t.push(Tab::CloudSaves);
-        }
-        t
-    }
-
-    fn show_backups(&self, cx: &mut Context<Self>) {
-        if let Some(view) = &self.backups {
-            view.update(cx, |v, cx| v.shown(cx));
-        }
     }
 
     fn runner(&self) -> String {
@@ -365,40 +357,23 @@ fn block(el: impl IntoElement) -> AnyElement {
 
 impl Render for GameSettingsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.leave_missing(window, cx);
         if crate::console::active() {
             return self.render_console(window, cx);
         }
         self.images.update(cx, |im, _| im.frame(window));
-        let items: Vec<(Tab, &'static str)> = self.tab_list().into_iter().map(|t| (t, t.label())).collect();
-        let entity = cx.entity().downgrade();
-        let panel = self.panel.clone();
-        let tab_bar = tabs("gs", &items, self.tab, move |t, window, cx| {
-            if let Some((panel, _)) = panel.as_ref() {
-                panel.update(cx, |p, cx| {
-                    p.cancel_reset(cx);
-                });
-            }
-            if let (Some(section), Some((panel, secs))) = (t.section(), panel.as_ref()) {
-                if secs.contains(&section) {
-                    panel.update(cx, |p, cx| p.set_section(section, window, cx));
-                }
-            }
-            entity
-                .update(cx, |this, cx| {
-                    this.tab = t;
-                    if t == Tab::Saves {
-                        this.show_backups(cx);
-                    }
-                    cx.notify();
-                })
-                .ok();
-        });
-        let panel_view = self.panel.as_ref().map(|(p, _)| p.clone());
-        let content = match self.tab {
-            Tab::Game => div().flex().flex_col().gap(px(6.)).child(self.images_tab(cx)).child(self.details_tab(cx)),
-            Tab::Actions => self.actions_tab(cx),
-            Tab::Saves => div().children(self.backups.clone()),
-            _ => div().children(panel_view),
+        if std::mem::take(&mut self.search_stale) {
+            self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        let width = self.drawer_width(window);
+        // Too narrow for a column: the menu goes above the settings.
+        let column = width >= MENU_MIN_W;
+        self.content_w = if column { width - menu::W } else { width };
+        let details = self.shows_details(cx);
+        let content = if details {
+            div().flex().flex_col().gap(px(6.)).child(self.images_tab(cx)).child(self.details_tab(cx))
+        } else {
+            self.category_content(cx)
         };
         let mut body = div().flex().flex_col().gap(px(10.)).child(content);
         if !self.error.is_empty() {
@@ -415,8 +390,8 @@ impl Render for GameSettingsDialog {
         }
 
         // "Use defaults" only where a reset exists: the custom images.
-        let can_reset = self.tab == Tab::Game && self.busy.is_none() && ArtKind::ALL.iter().any(|k| k.of_art(&self.art).is_some());
-        let left = div().child(if self.tab == Tab::Game {
+        let can_reset = details && self.busy.is_none() && ArtKind::ALL.iter().any(|k| k.of_art(&self.art).is_some());
+        let left = div().child(if details {
             action_button(
                 "gs-defaults",
                 ButtonKind::Ghost,
@@ -429,13 +404,16 @@ impl Render for GameSettingsDialog {
             div().into_any_element()
         });
         let mut right = div().flex().items_center().gap(px(8.));
-        if self.tab == Tab::Game {
+        if details {
             right = right.children(self.save_status(cx));
         }
-        // The panel's tab: its changed settings back to the game defaults.
-        let changed_panel =
-            self.panel.as_ref().map(|(p, _)| p.clone()).filter(|p| self.tab.section().is_some() && p.read(cx).tab_changed());
-        // While "Reset this tab" is asked, its question takes the buttons' place.
+        // The category's changed settings back to the game defaults.
+        let changed_panel = self.panel.clone().filter(|p| {
+            let p = p.read(cx);
+            let own = self.tab.category().is_some_and(|s| p.offers(s));
+            own && *p.view() == View::Section && p.tab_changed()
+        });
+        // While "Reset this category" is asked, its question takes the buttons' place.
         let asking = changed_panel.as_ref().is_some_and(|p| p.read(cx).asking_reset());
         if let (Some(panel), true) = (changed_panel.clone(), asking) {
             right = SettingsPanel::reset_question(&panel, "gs-reset");
@@ -444,7 +422,7 @@ impl Render for GameSettingsDialog {
                 right = right.child(action_button(
                     "gs-reset-tab",
                     ButtonKind::Ghost,
-                    tr!("Reset this tab"),
+                    tr!("Reset this category"),
                     true,
                     cx.listener(move |_, _, _, cx| panel.update(cx, |p, cx| p.ask_reset(cx))),
                 ));
@@ -461,17 +439,20 @@ impl Render for GameSettingsDialog {
                 entity.update(cx, |this, cx| this.close(cx)).ok();
             }
         };
+        let menu = self.menu(column, cx);
+        let (side, above) = if column { (Some(menu), None) } else { (None, Some(menu)) };
         let header = div()
             .flex()
             .flex_col()
             .gap(px(14.))
-            .pb(px(10.))
+            .pb(px(if column { 16. } else { 10. }))
             .child(self.drawer_header(header_close, cx))
-            .child(div().px(px(20.)).child(tab_bar));
-        let vw = f32::from(crate::ui::content_size(window).width);
-        let main = drawer(
-            DrawerProps { id: "collection-game-settings".into(), width: DRAWER_W.min(vw * 0.96) },
+            .children(above.map(|m| div().px(px(20.)).child(m)));
+        let main = drawer_with_menu(
+            DrawerProps { id: DRAWER_ID.into(), width },
             header.into_any_element(),
+            side,
+            Some(self.width_handle(cx)),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {
@@ -489,7 +470,9 @@ impl Render for GameSettingsDialog {
     }
 }
 
-const DRAWER_W: f32 = 580.;
+const DRAWER_ID: &str = "collection-game-settings";
+/// The least width the menu keeps a column of its own in.
+const MENU_MIN_W: f32 = 640.;
 
 fn sandboxed(ctx: &DialogCtx, app_name: &str) -> bool {
     let home = crate::env::home().unwrap_or_else(|| "/".into());

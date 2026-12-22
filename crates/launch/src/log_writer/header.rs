@@ -141,7 +141,7 @@ pub fn write_launch_header(log: &GameLog, h: &HeaderInfo<'_>) {
 /// The "not verbose" notice at the top of a launch log (forced).
 pub fn write_disabled_notice(log: &GameLog) {
     log.forced_warning("IMPORTANT: Logs are disabled");
-    log.forced_warning("Enable verbose logs in Game's settings > Advanced tab > 'Enable verbose logs' before reporting an issue.");
+    log.forced_warning("Turn on 'Detailed logs' in the game's settings (Start > More options) before reporting an issue.");
 }
 
 #[cfg(test)]
