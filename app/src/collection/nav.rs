@@ -188,6 +188,9 @@ const NAV_FLYOUT_LEAVING: u8 = 4;
 const NAV_FLYOUT_MENU_PART: u8 = 4;
 /// The tools of the Software flyout past this height scroll.
 const NAV_SOFTWARE_LIST_H: f32 = 320.;
+/// Hover intent: how long the pointer rests on a row before its flyout opens,
+/// so running down the menu opens none.
+const NAV_FLYOUT_OPEN_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 /// How long the flyout waits after the pointer left it and its row.
 const NAV_FLYOUT_CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
 
@@ -633,7 +636,7 @@ impl CollectionView {
         };
         let row = nav_row("nav-addons".into(), Icon::Extension, tr!("Add-ons"), active, open)
             .on_hover(cx.listener(|this, h: &bool, _, cx| this.nav_flyout_hover(NavFlyout::Addons, NAV_FLYOUT_ROW, *h, cx)))
-            .on_click(cx.listener(|this, _, _, cx| this.nav_flyout_hover(NavFlyout::Addons, NAV_FLYOUT_ROW, true, cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.open_nav_flyout(NavFlyout::Addons, NAV_FLYOUT_ROW, cx)));
         let mut wrap = div().relative().child(row);
         if !open {
             return wrap;
@@ -768,21 +771,45 @@ impl CollectionView {
         self.nav_flyout == which && self.nav_flyout_parts != 0
     }
 
-    /// Opens the flyout `which` of the ☰ menu (its row was pointed at), or its
-    /// part starts or stops being pointed at.
-    pub(super) fn nav_flyout_hover(&mut self, which: NavFlyout, part: u8, hovered: bool, cx: &mut Context<Self>) {
+    /// Opens the flyout `which` of the ☰ menu now, or keeps it open: `part`
+    /// of it is pointed at.
+    fn open_nav_flyout(&mut self, which: NavFlyout, part: u8, cx: &mut Context<Self>) {
+        if self.nav_flyout != which {
+            self.nav_flyout = which;
+            self.nav_flyout_parts = 0;
+        }
+        self.nav_flyout_parts = (self.nav_flyout_parts & !NAV_FLYOUT_LEAVING) | part;
+        self.nav_flyout_close = None;
+        self.nav_flyout_pending = None;
+        cx.notify();
+    }
+
+    /// A part of the flyout `which` of the ☰ menu starts or stops being
+    /// pointed at. Its row opens it after [`NAV_FLYOUT_OPEN_DELAY`].
+    fn nav_flyout_hover(&mut self, which: NavFlyout, part: u8, hovered: bool, cx: &mut Context<Self>) {
         if hovered {
-            if self.nav_flyout != which {
-                self.nav_flyout = which;
-                self.nav_flyout_parts = 0;
+            if self.nav_flyout_open(which) {
+                self.open_nav_flyout(which, part, cx);
+                return;
             }
-            self.nav_flyout_parts = (self.nav_flyout_parts & !NAV_FLYOUT_LEAVING) | part;
-            self.nav_flyout_close = None;
-            cx.notify();
+            let wait = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(NAV_FLYOUT_OPEN_DELAY).await;
+                this.update(cx, |this, cx| {
+                    // The menu may have closed under the pointer meanwhile.
+                    if this.open_menu == Some(Menu::Nav) {
+                        this.open_nav_flyout(which, part, cx);
+                    }
+                })
+                .ok();
+            });
+            self.nav_flyout_pending = Some((which, wait));
             return;
         }
-        // The other flyout took its place already.
-        if self.nav_flyout != which {
+        if self.nav_flyout_pending.as_ref().is_some_and(|(pending, _)| *pending == which) {
+            self.nav_flyout_pending = None;
+        }
+        // It never opened, or the other flyout took its place already.
+        if !self.nav_flyout_open(which) {
             return;
         }
         self.nav_flyout_parts &= !part;
@@ -808,6 +835,7 @@ impl CollectionView {
         self.open_menu = None;
         self.nav_flyout_parts = 0;
         self.nav_flyout_close = None;
+        self.nav_flyout_pending = None;
         cx.notify();
     }
 

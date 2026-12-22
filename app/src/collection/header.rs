@@ -96,6 +96,7 @@ impl CollectionView {
             self.menu_parts = PART_BUTTON;
             self.nav_flyout_parts = 0;
             self.nav_flyout_close = None;
+            self.nav_flyout_pending = None;
             // A menu closed under the pointer saw no hover end.
             self.pages.nav_hovered = None;
         }
