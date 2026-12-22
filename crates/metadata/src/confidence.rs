@@ -43,8 +43,13 @@ fn is_addon_word(word: &str) -> bool {
     )
 }
 
-fn has_subtitle_mark(title: &str) -> bool {
-    title.contains(':') || title.contains(" - ") || title.contains(" – ") || title.contains(" — ") || title.contains('(')
+const SUBTITLE_MARKS: [&str; 5] = [":", " - ", " – ", " — ", "("];
+
+/// Whether `title` has a subtitle mark right after the words that normalize to `main`: "The
+/// Witcher 3: Wild Hunt" after "the witcher 3", but not "The Bridge Curse 2: The Extrication"
+/// after "the bridge" (its subtitle comes after more of the name).
+fn has_subtitle_after(title: &str, main: &str) -> bool {
+    SUBTITLE_MARKS.iter().flat_map(|mark| title.match_indices(mark)).any(|(at, _)| normalize_title(&title[..at]) == main)
 }
 
 /// Whether two names are the same game's: equal once normalized.
@@ -62,7 +67,7 @@ pub fn same_title(a: &str, b: &str) -> bool {
     if words().all(|w| EDITION_WORDS.contains(&w)) {
         return true;
     }
-    has_subtitle_mark(long_raw) && !words().next().is_some_and(is_sequel_word) && !words().any(is_addon_word)
+    has_subtitle_after(long_raw, short) && !words().next().is_some_and(is_sequel_word) && !words().any(is_addon_word)
 }
 
 /// Whether two found games are the same one (see the module docs).
@@ -162,6 +167,12 @@ mod tests {
         assert!(!same_title("NieR:Automata", "Untitled NieR:Automata Project"));
         assert!(!same_title("Hades", "Hades Soundtrack"));
         assert!(!same_title("Portal", "Portal Knights"));
+        assert!(same_title("Halo", "Halo: Combat Evolved"));
+        assert!(same_title("Halo: Combat Evolved", "Halo: Combat Evolved - Anniversary"));
+        assert!(same_title("The Bridge", "The Bridge (Director's Cut)"));
+        // #669: the subtitle of a longer name is not the shorter game's.
+        assert!(!same_title("The Bridge", "The Bridge Curse 2: The Extrication"));
+        assert!(!same_title("Star Wars", "Star Wars Jedi: Fallen Order"));
         assert!(same_title("Tomb Raider", "Tomb Raider Game of the Year"));
         assert!(!same_title("", ""));
     }
