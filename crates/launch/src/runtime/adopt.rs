@@ -448,7 +448,8 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             }
             finish(&shared, &log, &req, &control, elapsed, None);
             if *opened_steam && finished {
-                super::steam::close_steam(&shared, &entry.title);
+                let probe = shared.services.lock().unwrap().probe.clone();
+                super::steam::close_steam(&shared, &entry.title, shared.steam.uri_install(app_id, &*probe).as_deref());
             }
         }
     }

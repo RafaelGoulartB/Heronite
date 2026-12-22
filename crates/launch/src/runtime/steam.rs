@@ -2,6 +2,7 @@
 
 use heronite_i18n::tr;
 use std::cell::RefCell;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -61,9 +62,10 @@ pub(super) fn run_steam(
         message: tr!("Waiting for Steam to start the game...").into(),
         cancellable: true,
     });
+    let install = shared.steam.uri_install(app_id, &*probe);
     // Steam closes after the game, and starts silently, only when this launch
     // is what opened it.
-    let opened_steam = !shared.steam.client_running(&*shared.procs);
+    let opened_steam = !shared.steam.install_running(&*shared.procs, install.as_deref());
     let silent_steam = opened_steam && GlobalSettings::load(&shared.paths).flag_or(KEY_START_SILENT, true);
     // What Steam logs from here on tells whether it got the URI and whether
     // it is still preparing the launch (updates, shaders, runtime, setup).
@@ -74,7 +76,7 @@ pub(super) fn run_steam(
         let root = shared.steam.install_for_app(app_id);
         shared.spawner.open_steam_silent(uri, Some(&root))
     } else {
-        shared.spawner.open_uri(uri)
+        shared.spawner.open_steam_uri(uri, install.as_deref())
     };
     if let Err(e) = open_result {
         return fail(
@@ -184,7 +186,7 @@ pub(super) fn run_steam(
             finish(shared, log, req, control, elapsed, None);
             // Stopping only ends the tracking: the game may still run.
             if opened_steam && matches!(outcome, SteamWaitOutcome::Finished) {
-                close_steam(shared, &req.title);
+                close_steam(shared, &req.title, install.as_deref());
             }
         }
     }
@@ -226,11 +228,11 @@ fn game_gone(shared: &Shared, control: &Control) -> bool {
     }
 }
 
-/// Closes Steam (opened for `title`, which just ended) when the setting asks for it, unless it is
-/// still needed: another Steam game this app follows, or any game Steam runs (its `reaper`),
-/// started from Steam itself meanwhile.
-pub(super) fn close_steam(shared: &Shared, title: &str) {
-    if !GlobalSettings::load(&shared.paths).flag(KEY_CLOSE_AFTER_GAME) || !shared.steam.client_running(&*shared.procs) {
+/// Closes Steam (opened for `title`, which just ended; `install` tells which when several are
+/// installed) when the setting asks for it, unless it is still needed: another Steam game this app
+/// follows, or any game Steam runs (its `reaper`), started from Steam itself meanwhile.
+pub(super) fn close_steam(shared: &Shared, title: &str, install: Option<&Path>) {
+    if !GlobalSettings::load(&shared.paths).flag(KEY_CLOSE_AFTER_GAME) || !shared.steam.install_running(&*shared.procs, install) {
         return;
     }
     if shared.sessions.lock().unwrap().values().any(|c| c.steam) || !processes_matching("reaper", 0).is_empty() {
@@ -238,7 +240,7 @@ pub(super) fn close_steam(shared: &Shared, title: &str) {
         return;
     }
     log::info!("closing Steam, opened for {title}");
-    if let Err(e) = shared.spawner.open_uri("steam://exit") {
+    if let Err(e) = shared.spawner.open_steam_uri("steam://exit", install) {
         log::warn!("could not close Steam: {e}");
     }
 }

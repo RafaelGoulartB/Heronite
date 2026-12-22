@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use heronite_data::steam_roots::kind_of_root;
 pub use heronite_data::steam_roots::{flatpak_steam_root, platform_roots, snap_steam_root, FLATPAK_STEAM_ID};
 use heronite_i18n::tr;
 use regex::Regex;
@@ -13,6 +14,7 @@ use regex::Regex;
 use crate::probe::Probe;
 use crate::procs::Procs;
 use crate::runtime::Spawner;
+use crate::steam_launcher::install_commands;
 use crate::vdf::Vdf;
 
 mod detect;
@@ -101,11 +103,17 @@ pub fn not_found_message() -> String {
 }
 
 /// Opens `steam://install/<id>` or `steam://uninstall/<id>` in the Steam client.
-pub fn open_steam_client_uri(spawner: &dyn Spawner, probe: &dyn Probe, action: SteamAction, app_id: &str) -> Result<(), String> {
+pub fn open_steam_client_uri(
+    spawner: &dyn Spawner,
+    probe: &dyn Probe,
+    steam: &SteamLocator,
+    action: SteamAction,
+    app_id: &str,
+) -> Result<(), String> {
     if find_steam_binary(probe).is_none() {
         return Err(tr!("Steam client was not found").into());
     }
-    spawner.open_uri(&steam_uri(action.as_str(), app_id)).map_err(|e| e.to_string())
+    spawner.open_steam_uri(&steam_uri(action.as_str(), app_id), steam.uri_install(app_id, probe).as_deref()).map_err(|e| e.to_string())
 }
 
 const ENV_BLOCK_EXACT: &[&str] = &[
@@ -216,9 +224,27 @@ impl SteamLocator {
     /// The Steam install whose libraries hold `app_id` (a fully installed manifest beats a leftover
     /// partial one), else `self.steam_path`.
     pub fn install_for_app(&self, app_id: &str) -> PathBuf {
+        self.install_with_app(app_id).unwrap_or_else(|| self.steam_path.clone())
+    }
+
+    /// The Steam install a `steam://` URI about `app_id` is for, when Steam is installed in more
+    /// than one way (natively and as a Flatpak): the one with the app, else the one that runs, else
+    /// the chosen one. `None` when it is installed in one way: the desktop's handler, which always
+    /// opens the same client, is right then.
+    pub fn uri_install(&self, app_id: &str, probe: &dyn Probe) -> Option<PathBuf> {
+        let has_client = |root: &PathBuf| !install_commands(probe, root).is_empty();
+        let kinds: Vec<_> = self.installs().iter().filter(|root| has_client(root)).map(|root| kind_of_root(root)).collect();
+        if kinds.iter().all(|kind| *kind == kinds[0]) {
+            return None;
+        }
+        let install = self.install_with_app(app_id).or_else(|| probe.running_steam_root()).unwrap_or_else(|| self.steam_path.clone());
+        Some(install).filter(has_client)
+    }
+
+    fn install_with_app(&self, app_id: &str) -> Option<PathBuf> {
         let valid_id = !app_id.is_empty() && app_id.bytes().all(|b| b.is_ascii_digit());
         if !valid_id {
-            return self.steam_path.clone();
+            return None;
         }
         let manifest = format!("appmanifest_{app_id}.acf");
         let installs = dedup_existing(std::iter::once(self.steam_path.clone()).chain(self.installs()).collect());
@@ -229,14 +255,14 @@ impl SteamLocator {
                     continue;
                 };
                 if parse_app_manifest(&text, app_id).fully_installed {
-                    return install;
+                    return Some(install);
                 }
                 if partial.is_none() {
                     partial = Some(install.clone());
                 }
             }
         }
-        partial.unwrap_or_else(|| self.steam_path.clone())
+        partial
     }
 
     /// Steam's `userdata` folder that keeps `app_id`'s saves.
@@ -334,6 +360,15 @@ impl SteamLocator {
     /// Steam content logs (`content_log.txt`) that report app updates and queuing.
     pub fn content_log_files(&self) -> Vec<PathBuf> {
         self.log_files_named(&["content_log.txt"])
+    }
+
+    /// Whether the client of `install` runs; any Steam client without one
+    /// ([`uri_install`](Self::uri_install) names one only when there are several).
+    pub fn install_running(&self, procs: &dyn Procs, install: Option<&Path>) -> bool {
+        match install {
+            Some(root) => procs.steam_kind_running(kind_of_root(root)),
+            None => self.client_running(procs),
+        }
     }
 
     /// Whether the Steam client runs: the platform's client check, or on Linux a
@@ -646,6 +681,37 @@ mod tests {
         assert_eq!(loc.install_dir("400"), None);
         assert_eq!(loc.install_dir("9"), None);
         assert_eq!(loc.install_dir("../x"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_uri_is_for_the_install_with_the_app_when_steam_is_installed_twice() {
+        use crate::probe::FakeProbe;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let (native, flatpak) = (home.join(".local/share/Steam"), flatpak_steam_root(&home));
+        for root in [&native, &flatpak] {
+            fs::create_dir_all(root.join("config")).unwrap();
+        }
+        write(&native.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
+        write(&flatpak.join("steamapps/appmanifest_620.acf"), &acf("620", "Portal 2", "4"));
+        let roots = vec![native.clone(), flatpak.clone()];
+        let loc = SteamLocator { home: home.clone(), steam_path: native.clone(), system_roots: vec![], platform_roots: roots };
+        let mut probe =
+            FakeProbe::new(home.to_str().unwrap()).with_bin("steam", "/usr/bin/steam").with_bin(FLATPAK_STEAM_ID, "/exports/steam");
+        assert_eq!(loc.uri_install("400", &probe), Some(native.clone()));
+        assert_eq!(loc.uri_install("620", &probe), Some(flatpak.clone()));
+        assert_eq!(loc.uri_install("730", &probe), Some(native.clone()), "installed nowhere: the chosen Steam");
+        probe.running_steam_root = Some(flatpak.clone());
+        assert_eq!(loc.uri_install("730", &probe), Some(flatpak.clone()), "installed nowhere: the Steam that runs");
+        assert_eq!(loc.uri_install("400", &probe), Some(native.clone()));
+
+        // What a removed native Steam left behind is no second Steam.
+        let probe = FakeProbe::new(home.to_str().unwrap()).with_bin(FLATPAK_STEAM_ID, "/exports/steam");
+        assert_eq!(loc.uri_install("620", &probe), None);
+        fs::remove_dir_all(&flatpak).unwrap();
+        let probe = FakeProbe::new(home.to_str().unwrap()).with_bin("steam", "/usr/bin/steam");
+        assert_eq!(loc.uri_install("400", &probe), None, "one Steam: the desktop's handler");
     }
 
     #[test]

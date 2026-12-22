@@ -288,7 +288,8 @@ impl CollectionView {
     fn steam_uninstall(&mut self, app_id: &str, cx: &mut Context<Self>) {
         use heronite_launch::steam::{open_steam_client_uri, SteamAction};
         use heronite_launch::{SystemProbe, SystemSpawner};
-        if let Err(err) = open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, SteamAction::Uninstall, app_id) {
+        let steam = crate::services::game_folders::steam_locator(&self.data_paths);
+        if let Err(err) = open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, &steam, SteamAction::Uninstall, app_id) {
             self.report_launch_error(err, cx);
         }
     }

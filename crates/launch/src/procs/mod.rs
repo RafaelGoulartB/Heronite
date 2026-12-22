@@ -4,6 +4,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 
+use heronite_data::steam_roots::SteamKind;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -25,6 +27,11 @@ pub trait Procs: Send + Sync {
     /// gamescope session on Linux.
     fn steam_client_running(&self) -> bool {
         false
+    }
+    /// Whether a Steam client installed as `kind` runs, when several kinds are installed (Linux).
+    fn steam_kind_running(&self, kind: SteamKind) -> bool {
+        let _ = kind;
+        self.steam_client_running()
     }
     /// Alive and not a zombie.
     fn is_alive(&self, pid: u32) -> bool;
@@ -221,6 +228,7 @@ struct FakeState {
     steam_apps: HashMap<u32, String>,
     env: HashMap<(u32, String), String>,
     steam_sandbox: HashMap<u32, u32>,
+    steams: Vec<SteamKind>,
 }
 
 impl FakeProcs {
@@ -277,6 +285,10 @@ impl FakeProcs {
     pub fn set_env_var(&self, pid: u32, name: &str, value: &str) {
         self.inner.lock().unwrap().env.insert((pid, name.to_string()), value.to_string());
     }
+    /// The kinds of Steam client that run ([`Procs::steam_kind_running`]).
+    pub fn set_running_steams(&self, kinds: &[SteamKind]) {
+        self.inner.lock().unwrap().steams = kinds.to_vec();
+    }
     /// Puts `pid` in a Flatpak Steam's sandbox, where it is `sandbox_pid` (see
     /// [`Procs::sandboxed_steam_pids`]).
     pub fn set_sandboxed_steam_pid(&self, sandbox_pid: u32, pid: u32) {
@@ -292,6 +304,9 @@ impl Procs for FakeProcs {
     fn steam_client_running(&self) -> bool {
         let s = self.inner.lock().unwrap();
         cfg!(windows) && s.alive.iter().any(|pid| s.comms.get(pid).is_some_and(|name| name.eq_ignore_ascii_case("steam.exe")))
+    }
+    fn steam_kind_running(&self, kind: SteamKind) -> bool {
+        self.inner.lock().unwrap().steams.contains(&kind)
     }
     fn is_alive(&self, pid: u32) -> bool {
         self.inner.lock().unwrap().alive.contains(&pid)

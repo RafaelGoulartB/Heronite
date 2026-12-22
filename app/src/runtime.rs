@@ -317,7 +317,13 @@ impl GameRuntime {
 
     /// Opens Steam's install of the game's Steam copy.
     pub fn install_with_steam(&self, app_id: &str) -> Result<(), String> {
-        open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, SteamAction::Install, app_id)
+        open_steam_client_uri(
+            &SystemSpawner::default(),
+            &SystemProbe,
+            &crate::services::game_folders::steam_locator(&self.paths),
+            SteamAction::Install,
+            app_id,
+        )
     }
 
     /// Starts `plan` as `game`'s session; the ROM it runs, for emulated games.
@@ -370,7 +376,7 @@ impl GameRuntime {
     /// Install action for a game that is not installed.
     pub fn install(&self, game: &CollectionGame) -> Result<(), String> {
         if let Some(id) = game.steam_app_id.as_deref() {
-            return open_steam_client_uri(&SystemSpawner::default(), &SystemProbe, SteamAction::Install, id);
+            return self.install_with_steam(id);
         }
         if let Some(why) = rom_not_downloaded(game).or_else(|| listed_only(game)) {
             return Err(why);
