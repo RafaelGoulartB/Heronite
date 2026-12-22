@@ -156,7 +156,9 @@ impl CollectionView {
         let steam_game = matches!(g.launch_kind.as_deref(), Some("steam-uri"));
         if g.installed && !steam_game && g.game.install.is_dlc != Some(true) {
             let (shortcuts, in_steam) = self.probe_shortcuts(g, cx);
-            manage.push(Row::toggle("sys:shortcuts", tr!("Desktop and menu shortcuts"), shortcuts).icon(Icon::OpenInNew));
+            if crate::system::shortcuts::manages_shortcuts(g) {
+                manage.push(Row::toggle("sys:shortcuts", tr!("Desktop and menu shortcuts"), shortcuts).icon(Icon::OpenInNew));
+            }
             manage.push(
                 Row::toggle("sys:steam", tr!("In Steam"), in_steam)
                     .icon(Icon::SportsEsports)
@@ -193,6 +195,7 @@ impl CollectionView {
                         | heronite_data::launchers::LAUNCH_KIND
                         | heronite_data::clients::LAUNCH_KIND
                         | heronite_data::xbox::LAUNCH_KIND
+                        | heronite_data::software::LAUNCH_KIND
                 )
             )
         {
@@ -422,7 +425,7 @@ impl CollectionView {
                     .border_1()
                     .border_color(kit::ink(0.12))
                     .shadow(kit::shadow(0.6, 12., 34.))
-                    .children(cover.map(|c| img(c).size_full().object_fit(ObjectFit::Cover))),
+                    .children(cover.map(|c| img(c).size_full().rounded(u(look::tile_radius() + 1.)).object_fit(ObjectFit::Cover))),
             )
             .child(motion::enter(
                 SharedString::from(format!("game-head-{key}")),

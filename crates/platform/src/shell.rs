@@ -11,6 +11,15 @@ pub fn open(target: impl AsRef<OsStr>) -> io::Result<()> {
     imp::open(target.as_ref())
 }
 
+/// Starts `program` as the desktop does when the user opens it: with
+/// `arguments` (one line, as the program gets it) from `working_dir`, asking
+/// for administrator rights when the program needs them. Waits for the
+/// shell's answer, not for the program: call it off the UI thread.
+#[cfg(windows)]
+pub fn open_program(program: &Path, arguments: &str, working_dir: Option<&Path>) -> io::Result<()> {
+    imp::open_program(program, arguments, working_dir)
+}
+
 /// Why [`run_elevated`] did not run the program.
 #[derive(Debug)]
 pub enum ElevatedError {
@@ -137,20 +146,26 @@ mod imp {
         // waits for the shell there and tells how it went.
         // SAFETY: only asks about this thread (FALSE: does not make it a GUI thread).
         if unsafe { IsGUIThread(0) } == 0 {
-            return execute(&file);
+            return execute(&file, None, None);
         }
         let shown = target.to_string_lossy().into_owned();
         std::thread::Builder::new()
             .name("shell-open".into())
             .spawn(move || {
-                if let Err(e) = execute(&file) {
+                if let Err(e) = execute(&file, None, None) {
                     log::warn!("opening {shown}: {e}");
                 }
             })
             .map(drop)
     }
 
-    fn execute(file: &[u16]) -> io::Result<()> {
+    pub(super) fn open_program(program: &Path, arguments: &str, working_dir: Option<&Path>) -> io::Result<()> {
+        let arguments = Some(arguments.trim()).filter(|a| !a.is_empty()).map(|a| wide(OsStr::new(a)));
+        let dir = working_dir.map(|d| wide(d.as_os_str()));
+        execute(&wide(program.as_os_str()), arguments.as_deref(), dir.as_deref())
+    }
+
+    fn execute(file: &[u16], arguments: Option<&[u16]>, dir: Option<&[u16]>) -> io::Result<()> {
         let verb = wide(OsStr::new("open"));
         // What Microsoft asks of a thread that calls ShellExecute: COM in a
         // single-threaded apartment, without OLE1's DDE.
@@ -163,6 +178,8 @@ mod imp {
         info.fMask = SEE_MASK_NOASYNC;
         info.lpVerb = verb.as_ptr();
         info.lpFile = file.as_ptr();
+        info.lpParameters = arguments.map_or(std::ptr::null(), <[u16]>::as_ptr);
+        info.lpDirectory = dir.map_or(std::ptr::null(), <[u16]>::as_ptr);
         info.nShow = SW_SHOWNORMAL;
         // SAFETY: `info` is filled in as the call expects.
         if unsafe { ShellExecuteExW(&mut info) } != 0 {

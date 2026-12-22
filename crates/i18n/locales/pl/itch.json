@@ -26,5 +26,19 @@
   "itch.io games cannot be imported": "Nie można zaimportować gier z itch.io",
   "itch.io games cannot be moved": "Nie można przenosić gier z itch.io",
   "itch.io games cannot be verified": "Nie można zweryfikować plików gier z itch.io",
-  "itch.io refused the API key: sign in again": "itch.io odrzucił klucz API. Zaloguj się ponownie"
+  "itch.io refused the API key: sign in again": "itch.io odrzucił klucz API. Zaloguj się ponownie",
+  "This file is already installed": "Ten plik jest już zainstalowany",
+  "itch.io no longer has this file: choose another one": "itch.io nie ma już tego pliku: wybierz inny",
+  "System not given": "Nie podano systemu",
+  "File:": "Plik:",
+  "This file is for ARM processors: it does not run on this PC.": "Ten plik jest przeznaczony dla procesorów ARM: nie działa na tym komputerze.",
+  "Uninstall this file? Its folder is deleted.": "Odinstalować ten plik? Jego folder zostanie usunięty.",
+  "Make main": "Ustaw jako główny",
+  "Asking itch.io for the game's files…": "Pobieranie listy plików gry z itch.io…",
+  "Every file for this system is installed.": "Wszystkie pliki dla tego systemu są zainstalowane.",
+  "Play starts the main file. You can keep several installed, and they share the game's settings and play time.": "Przycisk Graj uruchamia główny plik. Możesz mieć zainstalowanych kilka plików: mają wspólne ustawienia i czas gry.",
+  "Other files on itch.io": "Inne pliki na itch.io",
+  "Files and versions…": "Pliki i wersje…",
+  "Play another file of the game, or install one more": "Uruchom inny plik gry lub zainstaluj kolejny",
+  "All the installed files of this game are removed. To remove just one, open Files and versions.": "Wszystkie zainstalowane pliki tej gry zostaną usunięte. Aby usunąć tylko jeden, otwórz „Pliki i wersje”."
 }

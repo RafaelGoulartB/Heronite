@@ -9,6 +9,7 @@ pub mod detail_rows;
 pub mod emulator_confirm;
 pub mod emulator_detect;
 pub mod emulator_edit;
+pub mod emulator_install;
 pub mod epic_confirm;
 pub mod epic_import;
 pub mod epic_install;
@@ -19,6 +20,7 @@ pub mod game_links;
 pub mod game_settings;
 pub mod hidden_pin;
 pub mod hltb_match;
+pub mod itch_files;
 pub mod launch_problem;
 pub mod launch_state;
 pub mod log_viewer;
@@ -46,6 +48,7 @@ pub mod script_install;
 pub mod settings_panel;
 pub mod shortcuts;
 pub mod smart_group;
+pub mod software_edit;
 pub mod srm_import;
 pub mod steamgrid_styles;
 pub mod store_import;
@@ -82,6 +85,9 @@ pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool 
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
     if let Ok(d) = view.clone().downcast::<add_game::AddGameDialog>() {
+        return d.update(cx, |d, cx| d.on_escape(cx));
+    }
+    if let Ok(d) = view.clone().downcast::<emulator_install::EmulatorInstallDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));
     }
     if let Ok(d) = view.clone().downcast::<scan_folder::ScanFolderDialog>() {

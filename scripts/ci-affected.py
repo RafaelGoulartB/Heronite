@@ -55,7 +55,7 @@ GLOBAL_PREFIXES = (
 
 # Files outside crate directories that specific crates embed or test directly.
 EXTRA_PATH_PACKAGES: list[tuple[str, tuple[str, ...]]] = [
-    ("data/", ("heronite-launch",)),
+    ("data/", ("heronite-launch", "heronite-software")),
     # Only the list Heronite 1.7 and 1.8 read: nothing builds or tests it.
     ("extensions/", ()),
     ("packaging/windows/heronite.ico", ("heronite", "heronite-epic-login")),

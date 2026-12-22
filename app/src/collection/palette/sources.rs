@@ -236,6 +236,7 @@ fn section_help(s: Section) -> &'static str {
         Section::Appearance => tr!("Page background, blur, covers"),
         Section::QuickLauncher => tr!("Shortcut that opens the launcher from anywhere"),
         Section::ConsoleMode => tr!("Themes, tabs, covers and controls of the TV mode"),
+        Section::Hooks => tr!("Your scripts when Heronite or a game opens or closes"),
         Section::Advanced => tr!("Folders, cache, copy settings"),
         Section::GameDefaults => tr!("Values new games start with"),
         Section::Downloads => tr!("Store downloads and updates"),
@@ -281,6 +282,7 @@ fn page_name_en(p: Page) -> &'static str {
         Page::Ubisoft => "ubisoft connect",
         Page::Rockstar => "rockstar games",
         Page::Emulators => "emulators",
+        Page::Software => "software tools",
         Page::Statistics => "statistics",
         Page::Settings => "settings",
         Page::Ext(_) => "extension",
@@ -333,6 +335,12 @@ pub(super) fn static_entries() -> Vec<Entry> {
     v.push(page(Page::Ubisoft, ubisoft, "", "ubisoft connect uplay loja"));
     v.push(page(Page::Rockstar, rockstar, "", "rockstar social club gta red dead loja"));
     v.push(page(Page::Emulators, tr!("Emulators and ROM folders"), "Ctrl 5", "emulator rom retro console emulador emuladores"));
+    v.push(page(
+        Page::Software,
+        tr!("Programs you use beside your games"),
+        "",
+        "software tools apps programs obs ferramentas programas aplicativos herramientas",
+    ));
     v.push(page(
         Page::Statistics,
         tr!("Play time and habits"),
@@ -545,6 +553,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
     for (mode, id, title) in [
         (SortMode::Title, "title", tr!("Sort by title")),
         (SortMode::LastPlayed, "last-played", tr!("Sort by last played")),
+        (SortMode::RecentActivity, "recent-activity", tr!("Sort by recent activity")),
         (SortMode::Playtime, "playtime", tr!("Sort by playtime")),
         (SortMode::DateAdded, "date-added", tr!("Sort by date added")),
         (SortMode::TimesPlayed, "times-played", tr!("Sort by times played")),
@@ -686,6 +695,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::Series, tr!("Group by series")),
         (GroupBy::GameMode, tr!("Group by game mode")),
         (GroupBy::Year, tr!("Group by release year")),
+        (GroupBy::Activity, tr!("Group by recent activity")),
         (GroupBy::Playtime, tr!("Group by playtime")),
         (GroupBy::InstallSize, tr!("Group by install size")),
         (GroupBy::Installed, tr!("Group by installation")),

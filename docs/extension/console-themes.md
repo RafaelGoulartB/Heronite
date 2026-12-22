@@ -96,7 +96,7 @@ in **All options** and export.
 | `hero` | the focused game's name or logo, facts and overview |
 | `tiles` | the covers: `shape`, `size`, `titles`, `badges`, `corners`, `focus` |
 | `background` | `source` (`art`, `cover`, `screenshots`, `game-colour`, `solid`, `image`), `dim`, `blur`, `motion`, `image`, `silhouette` |
-| `interface` | `accent`, `font`, `scale`, `clock`, `date`, `tabBar`, `headings` |
+| `interface` | `accent`, `font`, `scale`, `clock`, `date`, `statusIcons` (controller, Bluetooth, network and battery), `tabBar`, `headings` |
 | `colors` | `background`, `panel`, `text`, `muted`, `focusText`, `on` (`#rrggbb`) |
 | `controls` | `hints`, `hintStyle`, `colourGlyphs`, `sounds`, `soundStyle` |
 | `gamePage` | `classic`, `hero`, `tabs`, `sheet`, `showcase` |

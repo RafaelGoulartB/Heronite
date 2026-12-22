@@ -506,6 +506,7 @@ pub fn menu_item_name(item: &str) -> &'static str {
         "wine-manager" => tr!("Wine Manager"),
         "stores" => tr!("Stores"),
         "emulators" => tr!("Emulators"),
+        "software" => tr!("Software"),
         "statistics" => tr!("Statistics"),
         "add-game" => tr!("Add game"),
         "customize" => tr!("Customize"),

@@ -36,6 +36,9 @@ pub struct InstallParams {
     /// GOG: the build to install instead of the latest (Heroic's `build`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<String>,
+    /// itch.io: the file to install (its upload id) instead of the suggested one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload: Option<i64>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }

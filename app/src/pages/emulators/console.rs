@@ -54,6 +54,7 @@ impl EmulatorsPage {
         let busy = self.busy.is_some();
         let folders = self.total_folders();
         let mut rows = vec![
+            Row::action("install", tr!("Install emulators")).desc(super::install::install_hint()).icon(Icon::Download),
             Row::action("add", tr!("Add emulator\u{2026}")).desc(tr!("Pick one from the catalog or describe any program")).icon(Icon::Add),
             Row::action("detect", tr!("Detect emulators on this PC"))
                 .desc(if cfg!(windows) {
@@ -67,7 +68,7 @@ impl EmulatorsPage {
                 .icon(Icon::FolderOpen),
             Row::action("srm-import", tr!("Import from Steam ROM Manager\u{2026}"))
                 .desc(tr!("Bring over emulators, ROM folders and globs"))
-                .icon(Icon::Download),
+                .icon(Icon::Inbox),
             Row::action("add-folder", tr!("Add ROM folder")).desc(tr!("Games found in it are added to the Collection")).icon(Icon::Folder),
             Row::action("scan-all", if busy { tr!("Scanning\u{2026}") } else { tr!("Scan all ROM folders") })
                 .desc(tr!("Adds the games not imported yet from every saved folder"))
@@ -111,6 +112,7 @@ impl EmulatorsPage {
 
     fn console_activate(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
+            "install" => self.open_install(window, cx),
             "add" => self.open_add_emulator(window, cx),
             "detect" => self.open_detect(window, cx),
             "scan-folder" => {

@@ -404,13 +404,14 @@ impl CollectionView {
             Some(shape) => self.console_shaped_art(key, shape, w, h, priority, window).0,
             None => self.console_wide_art(key, w, h, priority, window),
         };
+        let r = u(look::tile_radius());
         div()
             .absolute()
             .inset_0()
-            .rounded(u(look::tile_radius()))
+            .rounded(r)
             .overflow_hidden()
             .bg(kit::ink(0.07))
-            .children(src.map(|s| img(s).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)))
+            .children(src.map(|s| img(s).absolute().inset_0().size_full().rounded(r).object_fit(ObjectFit::Cover)))
     }
 
     fn dash_game(&mut self, key: &SharedString, shape: Option<TileShape>, w: f32, h: f32, on: bool, window: &Window) -> Div {
@@ -538,7 +539,7 @@ impl CollectionView {
                     .overflow_hidden()
                     .bg(kit::ink(0.07))
                     .relative()
-                    .children(cover.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
+                    .children(cover.map(|s| img(s).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover)))
                     .children(self.console_copies_corner(key).map(|(n, _)| super::super::tile::copies_corner((n, false)))),
             )
             .child(

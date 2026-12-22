@@ -143,20 +143,22 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 ## Stores and launchers
 
 - **Epic Games, GOG, and Amazon Games:** log in and install, update, repair, or move games from one download queue. On Windows, games from their official launchers come in without downloading again.
-- **itch.io:** log in with an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. Windows-only games run under Wine/Proton on Linux.
+- **itch.io:** log in with an API key; the games your account bought or claimed come in, and you install, update, and uninstall them from the same download queue, through butler, itch.io's own tool. When a game has several files, you choose which one to install, can keep more than one, and pick the one Play starts. Windows-only games run under Wine/Proton on Linux.
 - **Steam:** your library comes in by itself, no login needed.
 - **Xbox and PC Game Pass (Windows):** Microsoft Store and Game Pass games show up in your Collection, launch from Heronite, and count their play time.
 - **Battle.net, EA app, Ubisoft Connect, and Rockstar Games:** their games join your Collection, through the store's own app on Windows and in its own Wine prefix on Linux. Connect your EA account on the EA app's page to also see the EA games you own that are not installed.
 - **Other launchers:** import and sync games from Heroic, Lutris, Bottles, and Faugus on Linux, and from Heroic and Playnite on Windows (Settings → Other launchers).
 - **Games you already have:** add one by hand, or a whole folder at once.
+- **Software:** keep OBS, a mod manager, or a controller mapper one click away in the ☰ menu. Pick them from the programs Heronite finds on your PC (Start menu and Microsoft Store apps on Windows; `.desktop` entries, Flatpak and Snap included, on Linux) or add any other, and list them in the library too if you want.
 
 ## Configure and play
 
 - **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free and downloaded by Heronite when you pick it, or Lossless Scaling through lsfg-vk.
 - **Wine Manager (Linux):** download Proton-CachyOS, GE-Proton, and other builds, and manage prefixes.
 - **Launching:** scripts before and after, programs alongside (like trainers), and presets to reuse.
+- **Hooks:** your own scripts or programs when Heronite opens, closes, comes to the front or leaves it, and when any game starts or ends (Settings → Hooks).
 - **Sandbox (Linux):** run untrusted games without network or access to your home folder.
-- **Emulators:** detected by themselves or added with RetroArch cores, with ROM scanning and save states.
+- **Emulators:** detected by themselves, installed from inside Heronite (AppImage, Flatpak, your distribution's packages, winget or Scoop), or added with RetroArch cores, with ROM scanning and save states.
 - **GOG achievements without GOG Galaxy:** [Comet](https://github.com/imLinguin/comet) runs beside GOG games on Windows and Linux, so what they unlock counts on your GOG account and shows over the game as it happens.
 - **In-game overlay:** volume, screenshots and notes over the game; Linux also has live FPS limits and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
 - **MangoHud (Linux):** choose what its HUD shows over every game (frame rate, frame times, temperatures, load) and how it looks, with a live preview and presets (Settings → MangoHud). When MangoHud is missing, Heronite installs it with your distribution's package manager or shows the command. Game defaults → MangoHud → Also in Steam games puts it in Steam games too, whose launch options Steam keeps: each gets it once, and starting hidden or shown follows the defaults.

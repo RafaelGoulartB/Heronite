@@ -42,6 +42,8 @@
   "Easy Anti-Cheat runtime": "Easy Anti-Cheat 运行时",
   "Empty": "空",
   "Emulator executable was not found": "未找到模拟器可执行文件",
+  "No RetroArch core is set for the {profile} profile. Choose its core on the Emulators page.": "{profile} 配置文件未设置 RetroArch 核心。请在“模拟器”页面中选择它的核心。",
+  "The RetroArch core of the {profile} profile was not found: {core}": "未找到 {profile} 配置文件的 RetroArch 核心：{core}",
   "Executable not found: {executable}": "未找到可执行文件：{executable}",
   "Fetching…": "正在获取…",
   "File not found": "未找到文件",

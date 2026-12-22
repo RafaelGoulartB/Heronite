@@ -616,5 +616,9 @@
   "Back up saves": "Utwórz kopię zapasową zapisów",
   "On this PC": "Na tym komputerze",
   "Saved only": "Tylko z zapisami",
-  "Unlinked saves": "Niepowiązane zapisy"
+  "Unlinked saves": "Niepowiązane zapisy",
+  "Recent activity": "Ostatnia aktywność",
+  "Sort by recent activity": "Sortuj według ostatniej aktywności",
+  "Group by recent activity": "Grupuj według ostatniej aktywności",
+  "No activity": "Brak aktywności"
 }

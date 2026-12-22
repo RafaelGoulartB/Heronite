@@ -10,6 +10,16 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
+/// A picture of a row's own (a program's icon). Two are equal when they are the same one.
+#[derive(Clone, Debug)]
+pub struct Picture(pub std::sync::Arc<RenderImage>);
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     /// Plain action ("›" on the right).
@@ -49,6 +59,8 @@ pub struct Row {
     pub compact: bool,
     /// A picture drawn in place of the value (a capture's preview).
     pub image: Option<std::path::PathBuf>,
+    /// An icon in colours at the start of a card.
+    pub picture: Option<Picture>,
     /// What A does on an action row, written at its end in card lists ("Open", "Refresh"); without it a card shows a chevron.
     pub verb: Option<SharedString>,
     /// The row this one is a sub-setting of: the rows of a group come right after their parent, show only while it is open and draw inside its card ([`Row::child_of`]).
@@ -72,6 +84,7 @@ impl Row {
             changed: false,
             compact: false,
             image: None,
+            picture: None,
             verb: None,
             parent: None,
             summary: None,
@@ -132,6 +145,10 @@ impl Row {
     }
     pub fn image(mut self, path: Option<std::path::PathBuf>) -> Self {
         self.image = path;
+        self
+    }
+    pub fn picture(mut self, picture: Option<std::sync::Arc<RenderImage>>) -> Self {
+        self.picture = picture.map(Picture);
         self
     }
     /// A row that only gathers the sub-settings after it (A opens it).
@@ -852,7 +869,7 @@ fn render_row_full(
             .rounded(u(8.))
             .overflow_hidden()
             .bg(kit::ink(0.06))
-            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .child(img(path.clone()).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover))
             .into_any_element(),
         None => value,
     };
@@ -943,7 +960,7 @@ fn card_value(r: &Row, route: Option<&[Pad]>, usable: bool) -> AnyElement {
             .rounded(u(8.))
             .overflow_hidden()
             .bg(kit::ink(0.06))
-            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .child(img(path.clone()).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover))
             .into_any_element(),
         None => value,
     }
@@ -1034,6 +1051,10 @@ pub fn render_card_in(
     let fade = if r.enabled { 1. } else { 0.45 };
     kit::card_base(focused)
         .when(place.body, |d| d.rounded_bl(px(0.)).rounded_br(px(0.)))
+        .children(r.picture.as_ref().map(|p| {
+            let picture = img(ImageSource::Render(p.0.clone())).size(u(36.)).object_fit(ObjectFit::Contain);
+            div().flex_none().mr(u(14.)).opacity(fade).child(picture)
+        }))
         .child(text.opacity(fade))
         .child(div().flex().flex_none().max_w(relative(0.55)).justify_end().opacity(fade).child(value))
         .children(place.group.map(|open| chevron(&r.id, open, false, chevron_pads)))

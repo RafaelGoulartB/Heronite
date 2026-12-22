@@ -8,8 +8,8 @@ use gpui_kit::*;
 use heronite_i18n::{n_, tr};
 
 use super::{
-    about, advanced, backup, console_mode, extensions, launchers, library, logs, metadata, mods, overlay, replay, saves, screenshots,
-    storage, Section, SettingsPage,
+    about, advanced, backup, console_mode, extensions, hooks, launchers, library, logs, metadata, mods, overlay, replay, saves,
+    screenshots, storage, Section, SettingsPage,
 };
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, RowStyle};
@@ -49,6 +49,7 @@ const GROUPS: [(&str, &[CSec]); 7] = [
             CSec::Panel(Section::Advanced),
             CSec::Extras,
             CSec::Rows(Section::Extensions),
+            CSec::Rows(Section::Hooks),
             CSec::Rows(Section::Logs),
             CSec::Rows(Section::About),
         ],
@@ -229,6 +230,7 @@ impl SettingsPage {
             CSec::Rows(Section::Saves) => saves::console_rows(self, cx),
             CSec::Rows(Section::Backups) => backup::console_rows(self, cx),
             CSec::Rows(Section::Extensions) => extensions::console_rows(cx),
+            CSec::Rows(Section::Hooks) => hooks::console_rows(cx),
             _ => Vec::new(),
         }
     }
@@ -237,6 +239,7 @@ impl SettingsPage {
         match sec {
             CSec::Extras => advanced::console_apply(self, outcome, cx),
             CSec::Rows(Section::Extensions) => extensions::console_apply(outcome, cx),
+            CSec::Rows(Section::Hooks) => hooks::console_apply(self, outcome, window, cx),
             CSec::Rows(Section::Library) => library::console_apply(self, outcome, cx),
             CSec::Rows(Section::Launchers) => launchers::console_apply(self, outcome, cx),
             CSec::Rows(Section::Storage) => storage::console_apply(self, outcome, cx),

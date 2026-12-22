@@ -29,6 +29,7 @@ pub fn game_icons(games: &[impl std::ops::Deref<Target = CollectionGame>]) -> Ve
     let store = FacetKind::Store.index();
     once_each(games.iter().flat_map(|g| match emulator_icon(g) {
         Some(i) => vec![i],
+        None if g.is_software() => vec![crate::pages::Page::Software.icon()],
         None => g.facets[store].iter().filter_map(|f| store_icon(&f.value)).collect(),
     }))
 }

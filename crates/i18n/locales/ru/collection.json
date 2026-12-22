@@ -616,5 +616,9 @@
   "Push": "Сдвигать контент",
   "On this PC": "На этом ПК",
   "Saved only": "Только с сохранениями",
-  "Unlinked saves": "Непривязанные сохранения"
+  "Unlinked saves": "Непривязанные сохранения",
+  "Recent activity": "Недавняя активность",
+  "Sort by recent activity": "Сортировать по недавней активности",
+  "Group by recent activity": "Группировать по недавней активности",
+  "No activity": "Без активности"
 }

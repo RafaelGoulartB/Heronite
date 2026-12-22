@@ -474,7 +474,7 @@ impl CollectionView {
                     .overflow_hidden()
                     .bg(kit::ink(0.07))
                     .shadow(kit::shadow(0.45, 14., 30.))
-                    .children(art.map(|s| img(s).size_full().object_fit(ObjectFit::Cover))),
+                    .children(art.map(|s| img(s).size_full().rounded(u(14.)).object_fit(ObjectFit::Cover))),
             )
             .child(name)
             .when(theme.hero.facts, |d| d.child(self.console_fact_line(g, Self::console_facts(g), 14.).flex_wrap().gap(u(10.))))

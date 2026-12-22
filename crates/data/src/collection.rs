@@ -65,12 +65,16 @@ pub enum SortMode {
     Rating,
     #[serde(rename = "criticScore")]
     CriticScore,
+    /// The latest of the last play and the day the game was added.
+    #[serde(rename = "recentActivity")]
+    RecentActivity,
 }
 
 impl SortMode {
-    pub const ALL: [SortMode; 9] = [
+    pub const ALL: [SortMode; 10] = [
         SortMode::Title,
         SortMode::LastPlayed,
+        SortMode::RecentActivity,
         SortMode::Playtime,
         SortMode::DateAdded,
         SortMode::TimesPlayed,
@@ -91,6 +95,7 @@ impl SortMode {
             Self::ReleaseDate => "releaseDate",
             Self::Rating => "rating",
             Self::CriticScore => "criticScore",
+            Self::RecentActivity => "recentActivity",
         }
     }
 
@@ -440,6 +445,7 @@ pub(crate) fn store_facet_interned(
         ("amazon", _) | (_, "nile") => "Amazon Games",
         ("itch", _) | (_, "itch") => "itch.io",
         ("xbox", _) => "Xbox",
+        (crate::software::SOURCE, _) => heronite_i18n::tr!("Software"),
         (_, "zoom") => "Zoom Platform",
         ("emulator", _) => heronite_i18n::tr!("Emulated"),
         ("lutris", _) => "Lutris",

@@ -214,7 +214,7 @@ impl EmulatorEditDialog {
                     this.launch_kind = super::kind_of_pick(p, &this.launch_kind);
                     if this.create {
                         let (def, kind) = (this.definition_id.clone(), this.launch_kind.clone());
-                        if emulator_definition(&def).is_some_and(|d| d.profiles.iter().any(|p| p.core.is_some())) {
+                        if emulator_definition(&def).is_some_and(|d| d.profiles.iter().any(|p| !p.cores.is_empty())) {
                             this.profiles = profiles_for_definition(&SystemEnv, &def, p, &kind);
                             this.open_profile = None;
                             this.form = None;

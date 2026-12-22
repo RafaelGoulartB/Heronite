@@ -166,7 +166,7 @@ tabs = ["downloads", "stats"]
 | Key | What it does |
 | --- | --- |
 | `hide` | a list of parts to take away: the same list as an extension's [`[[contributes.hide]]`](extensions.md#hiding-parts-of-heronite) (`action.play`, `nav.downloads`, `game.overview`, `card.title`, ...) |
-| `tabs` | the pages of Heronite to put in the header as tabs, in order, by their [route names](extensions.md#route-names) (`downloads`, `stats`, `wine`, `emulators`, a store's page, `settings`) |
+| `tabs` | the pages of Heronite to put in the header as tabs, in order, by their [route names](extensions.md#route-names) (`downloads`, `stats`, `wine`, `emulators`, `software`, a store's page, `settings`) |
 
 - A part that is not in the list, or one that always stays (the ☰
   button, the search box, the window's controls, Settings, Extensions and

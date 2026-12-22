@@ -263,6 +263,8 @@ impl MetadataService {
                 .games
                 .into_values()
                 .filter(|meta| meta.extra.get(STATUS_ONLY_KEY) != Some(&serde_json::Value::Bool(true)))
+                // A game may share the name of a software tool (Vortex): nothing is searched for it.
+                .filter(|meta| meta.launch_kind != heronite_data::software::LAUNCH_KIND)
                 .filter_map(|meta| {
                     let key = metadata_key(&meta.runner, &meta.app_name);
                     if queued.contains_key(&key) {

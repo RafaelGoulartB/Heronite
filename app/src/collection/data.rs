@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::Datelike;
 use gpui_kit::{rgb, Rgba, SharedString};
 use heronite_data::appearance::CoverLabel;
 use heronite_data::collection::Game;
@@ -80,6 +81,10 @@ fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale)
             Some(score) => shown(Icon::BarChart, tr!("Score {score}", score = format!("{score:.0}"))),
             None => missing(Icon::BarChart, tr!("No score")),
         },
+        SortMode::RecentActivity => match organize::last_activity(g, o) {
+            Some(at) => shown(Icon::Update, locale.format(at.year(), at.month(), at.day())),
+            None => missing(Icon::Update, tr!("No activity")),
+        },
     })
 }
 
@@ -117,6 +122,7 @@ pub(super) fn group_icon(by: GroupBy) -> Option<Icon> {
         GroupBy::Playtime => Icon::AccessTime,
         GroupBy::InstallSize => Icon::FaHardDrive,
         GroupBy::Installed => Icon::Download,
+        GroupBy::Activity => Icon::Update,
     })
 }
 

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::console_theme::{GridPanel, HintStyle, Hints, KeptFilters, Layout, TabSpec};
+use heronite_data::console_theme::{GridPanel, HintStyle, Hints, KeptFilters, Layout, TabBar, TabSpec};
 use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
@@ -161,7 +161,7 @@ impl CollectionView {
             // Cinema: the same centred pill (in its gold), the tabs around the
             // current one when they would come near the status icons.
             None if look::theme().tabs.iter().any(|t| t.layout == Layout::Cinema) => {
-                let (first, last) = cinema_tab_window(names, active, kit::vw());
+                let (first, last) = cinema_tab_window(names, active, kit::vw(), self.console_status_width());
                 spotlight::spotlight_tabs_in(&names[first..last], active - first, 0., kit::ink(0.72), (first, names.len() - last))
             }
             None => kit::tabs(names, active),
@@ -198,8 +198,23 @@ impl CollectionView {
         }
     }
 
+    /// Whether the tabs, the name of the one shown or a Carousel's filters are in the middle of the top bar.
+    pub(super) fn tabs_centred(&self) -> bool {
+        let theme = look::theme();
+        if self.layout_top_filters().is_some() {
+            return true;
+        }
+        match theme.interface.tab_bar {
+            TabBar::Title => true,
+            TabBar::Top => {
+                theme.tabs.len() > 1 && (self.spotlight_lift().is_some() || theme.tabs.iter().any(|t| t.layout == Layout::Cinema))
+            }
+            _ => false,
+        }
+    }
+
     /// How far the page of the Spotlight tab on screen has risen (`None` for other layouts).
-    fn spotlight_lift(&self) -> Option<f32> {
+    pub(super) fn spotlight_lift(&self) -> Option<f32> {
         let (tab, spec) = self.console_shown_tab();
         (spec.layout == Layout::Spotlight).then(|| self.console.tab_navs.get(tab).map_or(0., |n| n.spotlight.lift()))
     }
@@ -240,11 +255,12 @@ fn loads(seen: &RangeInclusive<usize>, i: usize, focus: usize) -> bool {
     seen.contains(&i) || i.abs_diff(focus) <= 2
 }
 
-const CINEMA_STATUS_W: f32 = 46. + 200.;
+/// The bar's end without the status icons: its margin, the clock, and the space around them.
+const CINEMA_CLOCK_W: f32 = 46. + 180.;
 const CINEMA_TABS_CLEAR: f32 = 48.;
 
-fn cinema_tab_window(names: &[SharedString], active: usize, vw: f32) -> (usize, usize) {
-    let room = vw - 2. * (CINEMA_STATUS_W + CINEMA_TABS_CLEAR) - 2. * 40.;
+fn cinema_tab_window(names: &[SharedString], active: usize, vw: f32, status_w: f32) -> (usize, usize) {
+    let room = vw - 2. * (CINEMA_CLOCK_W + status_w + CINEMA_TABS_CLEAR) - 2. * 40.;
     let widths: Vec<f32> = names.iter().map(|n| kit::text_w(n.chars().count(), 14.5) + 30.).collect();
     kit::fit_row(&widths, 4., active, room)
 }

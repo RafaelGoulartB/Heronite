@@ -458,7 +458,7 @@ pub struct InterfaceOptions {
     pub date: bool,
     /// Text in the top-left corner; empty shows nothing.
     pub label: String,
-    /// Controller, downloads and battery icons in the top bar.
+    /// Controller, Bluetooth, network and battery icons in the top bar.
     pub status_icons: bool,
     pub motion: Motion,
     pub tab_bar: TabBar,

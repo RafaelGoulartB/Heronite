@@ -140,7 +140,6 @@
   "Art found, but the images you chose were kept.": "Imagens encontradas, mas as que você escolheu foram mantidas.",
   "No background": "Sem fundo",
   "No cover": "Sem capa",
-  "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "Nenhum emulador configurado ainda. Detecte os instalados neste PC ou adicione um do catálogo ou como programa personalizado.",
   "No emulators configured yet. Detect the ones installed on this PC, or add one.": "Nenhum emulador configurado ainda. Detecte os instalados neste PC ou adicione um.",
   "No emulators found automatically. Scan a folder that contains them (for example your Emulation folder).": "Nenhum emulador encontrado automaticamente. Escaneie uma pasta que os contenha (por exemplo, sua pasta Emulation).",
   "No emulators were found on PATH or Flatpak. Add one manually.": "Nenhum emulador foi encontrado no PATH nem no Flatpak. Adicione um manualmente.",

@@ -137,6 +137,7 @@ fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
             "faugus" => return "Faugus",
             "playnite" => return "Playnite",
             "itch" => return "itch.io",
+            crate::software::SOURCE => return tr!("Software"),
             "manual" => return tr!("Local"),
             "other" => return tr!("Other"),
             other => {
@@ -416,6 +417,11 @@ impl CollectionGame {
         self.launch_kind.as_deref() == Some(crate::xbox::LAUNCH_KIND)
     }
 
+    /// A software tool the user has listed with the games: not a game.
+    pub fn is_software(&self) -> bool {
+        self.launch_kind.as_deref() == Some(crate::software::LAUNCH_KIND)
+    }
+
     /// The Steam app id of the game's installed Steam copy, if any (a Steam
     /// entry, or the Steam twin of another entry).
     pub fn steam_installed_id(&self) -> Option<&str> {
@@ -486,6 +492,7 @@ struct RawGame {
     is_linux_native: Option<bool>,
     description: Option<String>,
     extra: Option<Value>,
+    acquired: Option<String>,
     /// Kept in `GameInfo::rest` (the game settings show the Cloud saves tab).
     cloud_save_enabled: Option<bool>,
     #[serde(rename = "thirdPartyManagedApp")]
@@ -500,6 +507,9 @@ struct RawGame {
     /// Kept in `GameInfo::rest`: the address a browser game (or a store extension's `uri` or `steam` game) opens.
     #[serde(rename = "browserUrl")]
     browser_url: Option<String>,
+    /// Kept in `GameInfo::rest`: [`crate::models::OTHER_INSTALLS`].
+    #[serde(rename = "heroniteOtherInstalls")]
+    other_installs: Option<Value>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -535,6 +545,7 @@ impl From<RawGame> for GameInfo {
             is_linux_native: g.is_linux_native,
             description: g.description,
             extra: g.extra,
+            acquired: g.acquired,
             rest: {
                 let mut rest = crate::models::Extra::new();
                 if let Some(b) = g.cloud_save_enabled {
@@ -554,6 +565,9 @@ impl From<RawGame> for GameInfo {
                 }
                 if let Some(url) = g.browser_url.filter(|s| !s.trim().is_empty()) {
                     rest.insert("browserUrl".to_string(), Value::String(url));
+                }
+                if let Some(folders) = g.other_installs {
+                    rest.insert(crate::models::OTHER_INSTALLS.to_string(), folders);
                 }
                 rest
             },
@@ -725,7 +739,9 @@ fn steam_joins(
                 title: &titles[i],
                 steam_ids,
                 steam_entry: steam_entry_id(g, meta),
-                joinable: !browser && !unlinked && meta.is_none_or(|m| m.launch_kind != "emulator"),
+                joinable: !browser
+                    && !unlinked
+                    && meta.is_none_or(|m| m.launch_kind != "emulator" && m.launch_kind != crate::software::LAUNCH_KIND),
                 year,
             }
         })
@@ -1108,6 +1124,7 @@ pub(crate) mod tests_support {
         pub offline: Option<bool>,
         pub store_title: Option<String>,
         pub steam_launch: Option<String>,
+        pub acquired: Option<String>,
     }
 
     pub fn game(app: &str, title: &str, f: impl FnOnce(&mut Spec)) -> Arc<CollectionGame> {
@@ -1118,6 +1135,7 @@ pub(crate) mod tests_support {
             app_name: app.into(),
             title: spec.store_title.clone().unwrap_or_else(|| title.into()),
             is_installed: spec.installed,
+            acquired: spec.acquired.clone(),
             ..Default::default()
         };
         if let Some(offline) = spec.offline {
@@ -1207,6 +1225,23 @@ mod tests {
         let url = |key: &str| lib.get(key).unwrap().game.rest.get("browserUrl").cloned();
         assert_eq!(url("sideload_web"), Some(Value::String("https://play.example.org".into())));
         assert_eq!(url("sideload_none"), None);
+    }
+
+    #[test]
+    fn an_itch_game_keeps_the_folders_of_its_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        fs::create_dir_all(paths.itch_library().parent().unwrap()).unwrap();
+        fs::write(
+            paths.itch_library(),
+            r#"{"__timestamp":{"library":"now"},"library":[
+              {"runner":"itch","app_name":"10","title":"TIC-80","is_installed":true,"install":{"install_path":"/g/tic80"},"heroniteOtherInstalls":["/g/tic80 2"]},
+              {"runner":"itch","app_name":"20","title":"One","is_installed":true,"install":{"install_path":"/g/one"}}]}"#,
+        )
+        .unwrap();
+        let lib = Library::load(&paths).unwrap();
+        assert_eq!(lib.get("itch_10").unwrap().game.other_installs(), ["/g/tic80 2"]);
+        assert!(lib.get("itch_20").unwrap().game.other_installs().is_empty());
     }
 
     #[test]

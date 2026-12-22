@@ -42,6 +42,8 @@
   "Easy Anti-Cheat runtime": "Easy Anti-Cheat çalışma ortamı",
   "Empty": "Boş",
   "Emulator executable was not found": "Emülatörün çalıştırılabilir dosyası bulunamadı",
+  "No RetroArch core is set for the {profile} profile. Choose its core on the Emulators page.": "{profile} profili için bir RetroArch çekirdeği ayarlanmamış. Çekirdeğini Emülatörler sayfasından seçin.",
+  "The RetroArch core of the {profile} profile was not found: {core}": "{profile} profilinin RetroArch çekirdeği bulunamadı: {core}",
   "Executable not found: {executable}": "Çalıştırılabilir dosya bulunamadı: {executable}",
   "Fetching…": "Alınıyor…",
   "File not found": "Dosya bulunamadı",

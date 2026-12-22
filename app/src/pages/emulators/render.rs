@@ -14,7 +14,7 @@ use crate::pages::{caption_with, columns, icon_action, status_pill, tag_pill, Pa
 use crate::theme;
 use crate::ui::controls::{action_button, button, button_sm, caption, card, card_box, icon_button_sm, ButtonKind};
 use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
-use crate::ui::fields::{meta_text, paragraph, search_box};
+use crate::ui::fields::{meta_text, search_box};
 use crate::ui::icon;
 
 const SEARCH_FROM: usize = 8;
@@ -28,7 +28,7 @@ pub(super) fn launch_label(kind: &str) -> &'static str {
 }
 
 /// What "Scan a folder for emulators" finds.
-fn folder_hint() -> &'static str {
+pub(super) fn folder_hint() -> &'static str {
     if cfg!(windows) {
         tr!("Programs kept in one folder")
     } else {
@@ -203,6 +203,12 @@ impl EmulatorsPage {
                 .child(div().flex().flex_col().child(title).child(div().text_size(px(12.)).text_color(theme::text_muted()).child(line)))
         };
         let menu = menu_panel(300.)
+            .child(way("emus-add-install", Icon::Download, tr!("Install an emulator\u{2026}"), super::install::install_hint()).on_click(
+                cx.listener(|this, _, window, cx| {
+                    this.menu = None;
+                    this.open_install(window, cx);
+                }),
+            ))
             .child(way("emus-add-new", Icon::Add, tr!("Add emulator\u{2026}"), tr!("From the catalog, or any program")).on_click(
                 cx.listener(|this, _, window, cx| {
                     this.menu = None;
@@ -230,7 +236,7 @@ impl EmulatorsPage {
             .child(
                 way(
                     "emus-add-srm",
-                    Icon::Download,
+                    Icon::Inbox,
                     tr!("Import from Steam ROM Manager\u{2026}"),
                     tr!("Bring over emulators, ROM folders and globs"),
                 )
@@ -272,7 +278,7 @@ impl EmulatorsPage {
     }
 
     /// The result of the last action with a "Dismiss" button.
-    fn render_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn render_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
         let n = self.notice.clone()?;
         let color = if n.error { theme::danger_text() } else { theme::success() };
         let mut lines = div().flex().flex_col().gap(px(2.)).flex_1().min_w_0().py(px(12.));
@@ -285,71 +291,6 @@ impl EmulatorsPage {
                 cx.notify();
             })),
         ))
-    }
-
-    /// No emulator yet: the ways to add the first one.
-    fn render_empty(&self, cx: &mut Context<Self>) -> Div {
-        let way = |id: &'static str, ic: Icon, title: &'static str, line: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .flex_1()
-                .min_w_0()
-                .p(px(16.))
-                .rounded(px(theme::R_CARD))
-                .bg(if primary { theme::accent_tint() } else { theme::card_fill() })
-                .border_1()
-                .border_color(if primary { theme::accent_tint_border() } else { theme::ink_a(0.08) })
-                .cursor_pointer()
-                .hover(|s| s.bg(theme::ink_a(0.08)))
-                .child(icon(ic, px(20.), theme::accent()))
-                .child(div().mt(px(4.)).text_size(px(14.)).font_weight(theme::W_BOLD).child(title))
-                .child(div().text_size(px(12.5)).line_height(px(18.)).text_color(theme::text_muted()).child(line))
-        };
-        div()
-            .flex()
-            .flex_col()
-            .max_w(px(720.))
-            .gap(px(18.))
-            .children(self.render_notice(cx))
-            .child(paragraph(tr!(
-                "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program."
-            )))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(12.))
-                    .child(
-                        way(
-                            "emus-empty-detect",
-                            Icon::TravelExplore,
-                            tr!("Detect emulators\u{2026}"),
-                            tr!("Find the emulators installed on this computer"),
-                            true,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.open_detect(window, cx))),
-                    )
-                    .child(
-                        way("emus-empty-add", Icon::Add, tr!("Add emulator\u{2026}"), tr!("From the catalog, or any program"), false)
-                            .on_click(cx.listener(|this, _, window, cx| this.open_add_emulator(window, cx))),
-                    )
-                    .child(
-                        way("emus-empty-folder", Icon::FolderOpen, tr!("Scan a folder for emulators\u{2026}"), folder_hint(), false)
-                            .on_click(cx.listener(|this, _, window, cx| this.open_scan_folder_for_emulators(window, cx))),
-                    )
-                    .child(
-                        way(
-                            "emus-empty-srm",
-                            Icon::Download,
-                            tr!("Import from Steam ROM Manager\u{2026}"),
-                            tr!("Bring over emulators, ROM folders and globs"),
-                            false,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.open_srm_import(None, window, cx))),
-                    ),
-            )
     }
 
     fn render_overview_header(&self, cx: &mut Context<Self>) -> Div {
@@ -442,7 +383,13 @@ impl EmulatorsPage {
             .on_click(cx.listener(|this, _, window, cx| this.open_folder_dialog(None, None, window, cx)));
         let left = div().child(caption(tr!("Needs attention"))).child(card(attention));
         let right = div().child(caption_with(tr!("ROM folders"), add_folder)).child(card(folders));
-        div().flex().flex_col().children(self.render_busy()).children(self.render_notice(cx)).child(columns(wide, [left, right]))
+        div()
+            .flex()
+            .flex_col()
+            .children(self.render_installing(cx))
+            .children(self.render_busy())
+            .children(self.render_notice(cx))
+            .child(columns(wide, [left, right]))
     }
 
     /// An emulator's name, kind and health, where it starts from, and Open,
@@ -569,6 +516,7 @@ impl EmulatorsPage {
             .flex()
             .flex_col()
             .children(broken)
+            .children(self.render_installing(cx))
             .children(self.render_busy())
             .children(self.render_notice(cx))
             .child(columns(wide, [left, right]))

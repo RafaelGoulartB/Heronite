@@ -130,7 +130,7 @@ impl CollectionView {
             return Vec::new();
         }
         let (has_shortcuts, in_steam) = self.probe_shortcuts(game, cx);
-        vec![
+        let mut items = vec![
             GameActionItem::new(
                 GameAction::Shortcuts { add: !has_shortcuts },
                 "shortcuts",
@@ -145,7 +145,11 @@ impl CollectionView {
                 Icon::SportsEsports,
                 "non-steam shortcut big picture atalho adicionar remover",
             ),
-        ]
+        ];
+        if !crate::system::shortcuts::manages_shortcuts(game) {
+            items.remove(0);
+        }
+        items
     }
 
     pub(super) fn run_shortcuts(&mut self, key: &str, add: bool, cx: &mut Context<Self>) {

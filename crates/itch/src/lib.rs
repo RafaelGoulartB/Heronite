@@ -3,6 +3,7 @@
 
 pub mod butler;
 pub mod db;
+pub mod files;
 pub mod library;
 pub mod ops;
 pub mod user;

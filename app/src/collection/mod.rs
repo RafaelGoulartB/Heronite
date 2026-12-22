@@ -207,8 +207,10 @@ pub struct CollectionView {
     search: String,
     search_input: Entity<InputState>,
     open_menu: Option<Menu>,
-    nav_addons: u8,
-    nav_addons_close: Option<Task<()>>,
+    nav_flyout: nav::NavFlyout,
+    /// What of it is pointed at; 0 while it is closed.
+    nav_flyout_parts: u8,
+    nav_flyout_close: Option<Task<()>>,
     /// Pending hover-intent open of a header menu.
     menu_open: Option<Task<()>>,
     menu_close: Option<Task<()>>,
@@ -310,6 +312,7 @@ pub struct CollectionView {
     /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
     theme_card_cache: theme_layout::CardPlanCache,
     _health_activation: Subscription,
+    _hooks_activation: Subscription,
     /// The watch on Steam's libraries (`steam_installs.rs`), with the idle jobs.
     steam_watch: Option<crate::services::steam_watch::SteamWatch>,
     steam_recheck: Option<Instant>,
@@ -427,6 +430,10 @@ impl CollectionView {
             }
         });
 
+        let hooks_activation = cx.observe_window_activation(window, |_, window, cx| {
+            crate::services::hooks::window_active(window.is_window_active(), cx);
+        });
+
         let search_input = Self::new_search_input(window, cx);
         let view_menu = view_menu::ViewMenu::new(window, cx);
         let onboarding = onboarding::OnboardingGlue::load(&app_paths);
@@ -463,8 +470,9 @@ impl CollectionView {
             search: String::new(),
             search_input,
             open_menu: None,
-            nav_addons: 0,
-            nav_addons_close: None,
+            nav_flyout: Default::default(),
+            nav_flyout_parts: 0,
+            nav_flyout_close: None,
             toolbar: toolbar::State::default(),
             nav_tab_room: nav_tabs::Room::default(),
             menu_open: None,
@@ -540,6 +548,7 @@ impl CollectionView {
             theme_logo: None,
             theme_card_cache: Default::default(),
             _health_activation: health_activation,
+            _hooks_activation: hooks_activation,
             steam_watch: None,
             steam_recheck: None,
             saves: crate::services::saves::SaveIndex::default(),

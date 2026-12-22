@@ -42,6 +42,8 @@
   "Easy Anti-Cheat runtime": "Environnement d’exécution Easy Anti-Cheat",
   "Empty": "Vide",
   "Emulator executable was not found": "L’exécutable de l’émulateur est introuvable",
+  "No RetroArch core is set for the {profile} profile. Choose its core on the Emulators page.": "Aucun cœur RetroArch n’est défini pour le profil {profile}. Choisissez son cœur dans la page Émulateurs.",
+  "The RetroArch core of the {profile} profile was not found: {core}": "Le cœur RetroArch du profil {profile} est introuvable : {core}",
   "Executable not found: {executable}": "Exécutable introuvable : {executable}",
   "Fetching…": "Récupération…",
   "File not found": "Fichier introuvable",

@@ -614,7 +614,11 @@
   "Loose": "宽松",
   "Details drawer": "详情面板",
   "Push": "推开",
-  "On this PC": "本机",
+  "On this PC": "在此电脑上",
   "Saved only": "仅已存档",
-  "Unlinked saves": "未关联的存档"
+  "Unlinked saves": "未关联的存档",
+  "Recent activity": "最近活动",
+  "Sort by recent activity": "按最近活动排序",
+  "Group by recent activity": "按最近活动分组",
+  "No activity": "无活动"
 }

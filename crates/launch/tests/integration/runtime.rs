@@ -264,6 +264,74 @@ fn steam_games_are_found_through_the_log_and_followed_until_exit() {
     assert!(ts["steam_400"]["firstPlayed"].is_string());
 }
 
+/// A Flatpak Steam's log names the game by its pid in the sandbox, and Flatpak's portal starts the
+/// game, in a sandbox beside Steam's: Stop closes it though it is no child of the process named.
+#[cfg(target_os = "linux")]
+#[test]
+fn stop_closes_a_game_a_flatpak_steam_runs_in_a_sandbox_beside_its_own() {
+    use heronite_launch::runtime::StopOptions;
+    let dir = tempfile::tempdir().unwrap();
+    let paths = DataPaths::at(dir.path().join("heroic"));
+    let home = dir.path().join("home");
+    let root = heronite_data::steam_roots::flatpak_steam_root(&home);
+    let log = root.join("logs/console_log.txt");
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(&log, "").unwrap();
+    let steam = SteamLocator { home, steam_path: root.clone(), system_roots: vec![], platform_roots: vec![root] };
+    let (tx, rx) = channel();
+    let procs = Arc::new(FakeProcs::new());
+    let launcher = Launcher::new(paths, steam, Arc::new(FakeSpawner::new()), procs.clone(), fast_cfg(), tx);
+    // (pid here, pid in the sandbox, name, parent, the app in its environment)
+    for (pid, inside, comm, parent, app) in [
+        (81000, 12, "steam", None, None),
+        (81234, 57, "reaper", Some(81000), None),
+        (82000, 60, "pv-adverb", None, Some("400")),
+        (82001, 61, "game", Some(82000), Some("400")),
+        (83000, 70, "other-game", None, Some("4000")),
+    ] {
+        procs.start(pid, comm, parent);
+        procs.set_sandboxed_steam_pid(inside, pid);
+        if let Some(app) = app {
+            procs.set_env_var(pid, "SteamAppId", app);
+        }
+    }
+    let plan = LaunchPlan::SteamUri { app_id: "400".into(), uri: "steam://rungameid/400".into(), extras: Default::default() };
+    launcher.launch(request("steam_400", plan)).unwrap();
+    assert!(matches!(next(&rx), LaunchEvent::Launching { .. }));
+    fs::OpenOptions::new().append(true).open(&log).unwrap().write_all(b"Game process added : AppID 400 \"x\" ProcID 57\n").unwrap();
+    let LaunchEvent::Running { pid, .. } = next(&rx) else { panic!() };
+    assert_eq!(pid, 81234);
+
+    launcher.stop_with("steam_400", StopOptions { kill_steam_processes: true });
+    let told: std::collections::BTreeSet<u32> = procs.signals().into_iter().map(|(pid, _)| pid).collect();
+    assert_eq!(told, [81234, 82000, 82001].into(), "the game, not Steam nor another game");
+}
+
+/// A software tool listed with the games opens and is over at once: nothing is tracked, played or
+/// written down.
+#[test]
+fn software_opens_and_leaves_no_history() {
+    use heronite_data::models::LocalGameMeta;
+    use heronite_data::software::{Launch, LAUNCH_KEY, LAUNCH_KIND, SOURCE};
+    let r = rig();
+    let launch = Launch { target: "obs".into(), ..Default::default() };
+    let game = heronite_data::models::GameInfo { runner: "sideload".into(), app_name: "software_1".into(), ..Default::default() };
+    let mut meta = LocalGameMeta { source: SOURCE.into(), launch_kind: LAUNCH_KIND.into(), ..Default::default() };
+    let ctx = heronite_launch::plan::PlanContext::load(&r.paths);
+    let probe = heronite_launch::probe::FakeProbe::new("/h");
+    let plan = |meta: &LocalGameMeta| heronite_launch::plan::build_plan(&ctx, &probe, &game, Some(meta), &Default::default());
+    assert!(matches!(plan(&meta), LaunchPlan::Unavailable(_)));
+    meta.extra.insert(LAUNCH_KEY.into(), serde_json::to_value(&launch).unwrap());
+
+    r.launcher.launch(request("software_1", plan(&meta))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    let LaunchEvent::Exited { record, elapsed, .. } = next(&r.rx) else { panic!() };
+    assert!(record.is_none() && elapsed.is_zero());
+    assert_eq!(r.spawner.software(), [launch]);
+    assert!(!r.launcher.is_running("software_1"));
+    assert!(!r.paths.timestamps().exists() && !r.paths.sessions().exists());
+}
+
 #[test]
 fn steam_extras_run_around_the_game_steam_starts() {
     let dir = tempfile::tempdir().unwrap();

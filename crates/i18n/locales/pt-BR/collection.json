@@ -616,5 +616,9 @@
   "Push": "Empurrar",
   "On this PC": "Neste PC",
   "Saved only": "Só com save",
-  "Unlinked saves": "Saves não vinculados"
+  "Unlinked saves": "Saves não vinculados",
+  "Recent activity": "Atividade recente",
+  "Sort by recent activity": "Ordenar por atividade recente",
+  "Group by recent activity": "Agrupar por atividade recente",
+  "No activity": "Sem atividade"
 }

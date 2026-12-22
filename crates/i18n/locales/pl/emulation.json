@@ -166,7 +166,6 @@
   "No art found for this title.": "Nie znaleziono grafik dla tego tytułu.",
   "No background": "Brak tła",
   "No cover": "Brak okładki",
-  "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "Nie skonfiguowano jeszcze żadnych emulatorów. Wykryj te zainstalowane na tym komputerze albo dodaj jeden z katalogu lub jako program niestandardowy.",
   "No emulators configured yet. Detect the ones installed on this PC, or add one.": "Nie skonfiguowano jeszcze żadnych emulatorów. Wykryj te zainstalowane na tym komputerze albo dodaj jeden.",
   "No emulators found automatically. Scan a folder that contains them (for example your Emulation folder).": "Nie znaleziono emulatorów automatycznie. Przeszukaj folder, w którym się znajdują (np. folder Emulation).",
   "No emulators were found on PATH or Flatpak. Add one manually.": "Nie znaleziono emulatorów w PATH ani Flatpak. Dodaj jeden ręcznie.",

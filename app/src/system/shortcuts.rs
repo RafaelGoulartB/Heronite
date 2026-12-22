@@ -292,6 +292,13 @@ fn lnk_icon(data_paths: &DataPaths, lib: &Library, game: &CollectionGame) -> Opt
     }
 }
 
+/// Whether the desktop and menu shortcuts with the title of `game` are
+/// Heronite's to write and delete: the ones of a software tool are the
+/// program's own.
+pub fn manages_shortcuts(game: &CollectionGame) -> bool {
+    !game.is_software()
+}
+
 /// Desktop and menu shortcuts (`addShortcuts` without Steam).
 fn write_desktop(data_paths: &DataPaths, lib: &Library, game: &CollectionGame, desktop: bool, menu: bool, out: &mut Outcome) {
     let roots = Roots::detect();
@@ -315,7 +322,7 @@ pub fn add_shortcuts(data_paths: &DataPaths, runner: &str, app_name: &str) -> Ou
     let mut out = Outcome::default();
     match find_game(data_paths, runner, app_name) {
         Ok((lib, game)) => {
-            if !is_dlc(&game) {
+            if !is_dlc(&game) && manages_shortcuts(&game) {
                 write_desktop(data_paths, &lib, &game, true, true, &mut out);
             }
         }
@@ -326,9 +333,14 @@ pub fn add_shortcuts(data_paths: &DataPaths, runner: &str, app_name: &str) -> Ou
 
 /// Context-menu "Remove shortcuts".
 pub fn remove_shortcuts(data_paths: &DataPaths, runner: &str, app_name: &str) -> Outcome {
+    remove_in(&Roots::detect(), data_paths, runner, app_name)
+}
+
+fn remove_in(roots: &Roots, data_paths: &DataPaths, runner: &str, app_name: &str) -> Outcome {
     let mut out = Outcome::default();
     match find_game(data_paths, runner, app_name) {
-        Ok((_, game)) => match menu::remove(&Roots::detect(), &game.title) {
+        Ok((_, game)) if !manages_shortcuts(&game) => {}
+        Ok((_, game)) => match menu::remove(roots, &game.title) {
             Ok(_) => out.ok(tr!("Shortcuts were removed from Desktop and Start Menu")),
             Err(e) => out.err(tr!("Could not remove the shortcuts of {title}: {error}", title = game.title, error = format!("{e:#}"))),
         },
@@ -339,7 +351,7 @@ pub fn remove_shortcuts(data_paths: &DataPaths, runner: &str, app_name: &str) ->
 
 /// `shortcutsExists`: for the menu label.
 pub fn shortcuts_exist(data_paths: &DataPaths, runner: &str, app_name: &str) -> bool {
-    find_game(data_paths, runner, app_name).map(|(_, g)| menu::exists(&Roots::detect(), &g.title)).unwrap_or(false)
+    find_game(data_paths, runner, app_name).is_ok_and(|(_, g)| manages_shortcuts(&g) && menu::exists(&Roots::detect(), &g.title))
 }
 
 fn last_play_secs(game: &CollectionGame) -> Option<u32> {
@@ -629,6 +641,30 @@ mod tests {
             fs::create_dir_all(decoy.join("userdata/7/config")).unwrap();
             assert_eq!(users_root(&locator(home, decoy.clone())), decoy);
         }
+    }
+
+    #[test]
+    fn the_shortcuts_of_a_software_tool_are_the_programs_own() {
+        use heronite_data::software::{sync_library, Launch, SoftwareFile};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let roots = Roots { desktop: Some(dir.path().join("Desktop")), applications: dir.path().join("menu") };
+        let mut tool = String::new();
+        SoftwareFile::update(&paths, |f| {
+            tool = f.add("Cursor", Launch { target: "cursor".into(), ..Default::default() });
+            f.in_library = true;
+        })
+        .unwrap();
+        sync_library(&paths, |_| None).unwrap();
+        let (desktop, menu_file) = menu::shortcut_files(&roots, "Cursor");
+        for file in [desktop.clone().unwrap(), menu_file.clone()] {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "the program's").unwrap();
+        }
+        assert!(remove_in(&roots, &paths, "sideload", &tool).messages.is_empty());
+        assert!(desktop.unwrap().exists() && menu_file.exists());
+        assert!(add_shortcuts(&paths, "sideload", &tool).messages.is_empty());
+        assert!(!shortcuts_exist(&paths, "sideload", &tool));
     }
 
     #[test]

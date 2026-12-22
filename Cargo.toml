@@ -28,6 +28,7 @@ pollster = "0.4"
 quick-xml = "0.41"
 regex = "1"
 regex-syntax = "0.8"
+resvg = { version = "0.46.0", default-features = false }
 roxmltree = "0.21"
 ring = { version = "0.17", default-features = false }
 rquickjs = { version = "=0.14.0", default-features = false, features = ["std"] }

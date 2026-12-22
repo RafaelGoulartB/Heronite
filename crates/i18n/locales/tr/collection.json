@@ -616,5 +616,9 @@
   "Push": "Gönder",
   "On this PC": "Bu bilgisayarda",
   "Saved only": "Yalnızca kaydı olanlar",
-  "Unlinked saves": "Bağlantısız kayıtlar"
+  "Unlinked saves": "Bağlantısız kayıtlar",
+  "Recent activity": "Son etkinlik",
+  "Sort by recent activity": "Son etkinliğe göre sırala",
+  "Group by recent activity": "Son etkinliğe göre grupla",
+  "No activity": "Etkinlik yok"
 }

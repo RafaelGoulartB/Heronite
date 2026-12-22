@@ -1,0 +1,428 @@
+//! The files of a game (itch.io's uploads): which ones can run here, the one
+//! to suggest, the ones installed and the one Play starts.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use heronite_data::models::Extra;
+use heronite_data::{json_store, DataPaths};
+use heronite_i18n::tr;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::butler::{Butler, Daemon};
+use crate::db::{self, Cave};
+use crate::library;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    Linux,
+    Windows,
+}
+
+/// A file itch.io has for a game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFile {
+    pub id: i64,
+    /// The developer's name for it, else its file name.
+    pub name: String,
+    /// The version of its latest build, when the developer gives one.
+    pub version: Option<String>,
+    /// Bytes.
+    pub size: u64,
+    /// The system it runs as here; `None` when the developer did not say.
+    pub system: Option<System>,
+    /// Made for another processor (ARM): it does not run on this PC.
+    pub foreign: bool,
+    pub demo: bool,
+}
+
+/// An installed file of a game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledFile {
+    /// Its install (butler's cave id).
+    pub cave: String,
+    pub name: String,
+    /// Bytes.
+    pub size: u64,
+    pub folder: PathBuf,
+    pub system: System,
+    pub foreign: bool,
+    /// The one Play starts.
+    pub main: bool,
+}
+
+fn text<'a>(upload: &'a Value, key: &str) -> &'a str {
+    upload.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default()
+}
+
+pub(crate) fn id_of(upload: &Value) -> Option<i64> {
+    upload.get("id").and_then(Value::as_i64)
+}
+
+fn tagged(upload: &Value, os: &str) -> bool {
+    upload.pointer(&format!("/platforms/{os}")).is_some_and(|v| !v.is_null() && v != "")
+}
+
+/// The system `upload` runs as on this one; `None` without any system.
+fn system_of(upload: &Value, windows: bool) -> Option<System> {
+    if !windows && tagged(upload, "linux") {
+        Some(System::Linux)
+    } else {
+        tagged(upload, "windows").then_some(System::Windows)
+    }
+}
+
+/// Whether a file or its name says ARM (or another processor PCs do not have) and nothing of a PC's.
+/// The developer has no tag for it on itch.io: such a file is just a "Linux" one.
+pub(crate) fn named_for_another_cpu(name: &str) -> bool {
+    let name = name.to_lowercase();
+    if ["x86_64", "x86-64", "amd64", "x64"].iter().any(|pc| name.contains(pc)) {
+        return false;
+    }
+    ["arm64", "aarch64", "arm32", "armhf", "armv6", "armv7", "armv8", "riscv64"].iter().any(|cpu| {
+        name.match_indices(cpu).any(|(at, _)| {
+            let before = &name[..at];
+            // "charm64" is a word; "linuxarm64" is a system and its processor.
+            !before.ends_with(char::is_alphabetic) || ["linux", "windows", "win"].iter().any(|os| before.ends_with(os))
+        })
+    })
+}
+
+/// The processors of the programs itch.io found in `upload`; none when it did not look.
+fn processors(upload: &Value) -> Vec<&str> {
+    let programs = upload.get("launchTargets").and_then(Value::as_array).into_iter().flatten();
+    programs.filter(|t| matches!(text(t, "flavor"), "linux" | "windows")).map(|t| text(t, "arch")).filter(|arch| !arch.is_empty()).collect()
+}
+
+/// Whether `upload` is made for another processor than a PC's: what itch.io found in it, else its name.
+pub(crate) fn foreign(upload: &Value) -> bool {
+    let found = processors(upload);
+    if found.is_empty() {
+        return named_for_another_cpu(text(upload, "filename")) || named_for_another_cpu(text(upload, "displayName"));
+    }
+    !found.iter().any(|arch| db::runs_here(arch))
+}
+
+/// A package of another tool (or system): butler only copies it.
+fn is_package(upload: &Value) -> bool {
+    let name = text(upload, "filename").to_lowercase();
+    [".deb", ".rpm", ".pkg", ".dmg", ".apk"].iter().any(|ext| name.ends_with(ext))
+}
+
+/// The files of `Install.GetUploads`' answer that can be installed here, the one to suggest first. butler's own order stays
+/// between files as good, but not its first pick: it takes an ARM file for any other Linux one, and without a system Wine
+/// (Heronite has its own) it leaves the Windows files out.
+pub(crate) fn candidates(found: &Value, windows: bool) -> Vec<Value> {
+    let list = |key: &str| found.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let compatible = list("uploads");
+    let playable = |u: &Value| {
+        let kind = text(u, "type");
+        let other_system = system_of(u, windows).is_none() && (tagged(u, "linux") || tagged(u, "osx"));
+        (kind.is_empty() || kind == "default") && !is_package(u) && !other_system
+    };
+    let mut files: Vec<Value> = compatible.iter().cloned().chain(list("incompatibleUploads")).filter(playable).collect();
+    if files.is_empty() {
+        return compatible;
+    }
+    files.sort_by_key(|u| {
+        let system = system_of(u, windows);
+        let demo = u.get("demo").and_then(Value::as_bool).unwrap_or(false);
+        let found = processors(u);
+        let bits32 = !found.is_empty() && found.iter().all(|arch| *arch == "386");
+        (foreign(u), system.is_none(), demo, !windows && system == Some(System::Windows), bits32)
+    });
+    files
+}
+
+fn game_file(upload: &Value, windows: bool) -> Option<GameFile> {
+    let name = [text(upload, "displayName"), text(upload, "filename")].into_iter().find(|n| !n.is_empty()).unwrap_or("???");
+    let version = upload.pointer("/build/userVersion").and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    Some(GameFile {
+        id: id_of(upload)?,
+        name: name.to_string(),
+        version: version.map(str::to_string),
+        size: upload.get("size").and_then(Value::as_f64).filter(|v| *v > 0.).unwrap_or(0.) as u64,
+        system: system_of(upload, windows),
+        foreign: foreign(upload),
+        demo: upload.get("demo").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+pub(crate) fn game_files(uploads: &[Value]) -> Vec<GameFile> {
+    uploads.iter().filter_map(|u| game_file(u, cfg!(windows))).collect()
+}
+
+/// `Install.GetUploads`: the game and its files that are not installed yet.
+pub(crate) fn fetch(daemon: &mut Daemon, game_id: i64, profile_id: i64) -> Result<Value> {
+    daemon.call("Install.GetUploads", json!({ "gameId": game_id, "profileId": profile_id }))
+}
+
+/// The files that can still be installed, the best one for this PC first (network).
+pub fn available(paths: &DataPaths, app_name: &str) -> Result<Vec<GameFile>> {
+    let game_id: i64 = app_name.parse().context("not an itch.io game")?;
+    let butler = Butler::locate_or_install(paths)?;
+    let (mut daemon, account) = library::signed_in(paths, &butler)?;
+    Ok(game_files(&candidates(&fetch(&mut daemon, game_id, account.profile_id)?, cfg!(windows))))
+}
+
+/// The installed files, the one Play starts first. Reads the database, runs nothing.
+pub fn installed(paths: &DataPaths, app_name: &str) -> Result<Vec<InstalledFile>> {
+    let game_id: i64 = app_name.parse().context("not an itch.io game")?;
+    let caves = caves_of(paths, game_id)?;
+    Ok(caves
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| InstalledFile {
+            system: if c.windows() { System::Windows } else { System::Linux },
+            foreign: named_for_another_cpu(&c.file),
+            name: if c.file.is_empty() {
+                c.folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            } else {
+                c.file
+            },
+            cave: c.id,
+            size: c.size,
+            folder: c.folder,
+            main: i == 0,
+        })
+        .collect())
+}
+
+/// `itch_config/files.json`: what the user picked among the files of their games.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct Picks {
+    /// The install Play starts, by game id.
+    #[serde(default)]
+    main: BTreeMap<String, String>,
+    /// Installs of a file the user chose over the suggested one: they get that file's new builds, never another file in its place.
+    #[serde(default)]
+    kept: BTreeSet<String>,
+    #[serde(flatten)]
+    extra: Extra,
+}
+
+impl Picks {
+    pub(crate) fn read(paths: &DataPaths) -> Self {
+        let file = picks_file(paths);
+        json_store::read(&file).unwrap_or_else(|err| {
+            log::warn!("{}: {err:#}", file.display());
+            Self::default()
+        })
+    }
+
+    pub(crate) fn keeps(&self, cave: &str) -> bool {
+        self.kept.contains(cave)
+    }
+}
+
+fn picks_file(paths: &DataPaths) -> PathBuf {
+    paths.itch_db().with_file_name("files.json")
+}
+
+/// `caves` with the install Play starts first of its game's.
+pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
+    caves.sort_by_key(|c| (c.game_id, picks.main.get(&c.game_id.to_string()) != Some(&c.id)));
+    caves
+}
+
+/// The installs of a game, the one Play starts first.
+pub(crate) fn caves_of(paths: &DataPaths, game_id: i64) -> Result<Vec<Cave>> {
+    let Some(conn) = db::open(paths)? else { return Ok(Vec::new()) };
+    let caves = db::caves(&conn)?.into_iter().filter(|c| c.game_id == game_id).collect();
+    Ok(main_first(caves, &Picks::read(paths)))
+}
+
+/// Play starts the install `cave` of the game from now on.
+pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
+    let game_id: i64 = app_name.parse().context("not an itch.io game")?;
+    anyhow::ensure!(caves_of(paths, game_id)?.iter().any(|c| c.id == cave), tr!("The game is not installed"));
+    pick(paths, game_id, cave, false)?;
+    library::write_library(paths)?;
+    Ok(())
+}
+
+/// Saves `cave` as the install Play starts; `kept`: see [`Picks::kept`].
+pub(crate) fn pick(paths: &DataPaths, game_id: i64, cave: &str, kept: bool) -> Result<()> {
+    json_store::update::<Picks, _>(&picks_file(paths), |picks| {
+        picks.main.insert(game_id.to_string(), cave.to_string());
+        if kept {
+            picks.kept.insert(cave.to_string());
+        }
+        Ok(())
+    })
+}
+
+/// Drops what was picked for installs that are gone.
+pub(crate) fn unpick(paths: &DataPaths, caves: &[Cave]) {
+    if !picks_file(paths).exists() {
+        return;
+    }
+    let gone = |id: &String| caves.iter().any(|c| c.id == *id);
+    let saved = json_store::update::<Picks, _>(&picks_file(paths), |picks| {
+        picks.main.retain(|_, id| !gone(id));
+        picks.kept.retain(|id| !gone(id));
+        Ok(())
+    });
+    if let Err(err) = saved {
+        log::warn!("itch: saving the picked files: {err:#}");
+    }
+}
+
+/// A newer download of an installed file.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Update {
+    pub game_id: i64,
+    pub cave: String,
+    pub upload: Value,
+    pub build: Value,
+}
+
+/// The updates of `CheckUpdate`'s answer to install. A new build of the installed file always is one. A newer file of the game
+/// is only butler's guess: not for a file the user chose, never one that is installed too, nor one for another processor.
+pub(crate) fn updates(found: &Value, caves: &[Cave], picks: &Picks) -> Vec<Update> {
+    let mut taken: BTreeSet<i64> = caves.iter().map(|c| c.upload_id).collect();
+    let mut out = Vec::new();
+    for update in found.get("updates").and_then(Value::as_array).into_iter().flatten() {
+        let Some(cave) = caves.iter().find(|c| c.id == text(update, "caveId")) else { continue };
+        let choices = update.get("choices").and_then(Value::as_array).into_iter().flatten();
+        let pick = choices
+            .filter_map(|c| Some((id_of(c.get("upload")?)?, c)))
+            .find(|(id, c)| *id == cave.upload_id || (!picks.keeps(&cave.id) && !taken.contains(id) && !foreign(&c["upload"])));
+        let Some((id, choice)) = pick else { continue };
+        taken.insert(id);
+        out.push(Update { game_id: cave.game_id, cave: cave.id.clone(), upload: choice["upload"].clone(), build: choice["build"].clone() });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upload(id: i64, filename: &str, platforms: Value) -> Value {
+        json!({ "id": id, "filename": filename, "displayName": "", "type": "default", "size": 10, "platforms": platforms })
+    }
+
+    /// A Linux file itch.io looked into, with programs for `arches`.
+    fn scanned(filename: &str, arches: &[&str]) -> Value {
+        let mut u = upload(1, filename, json!({ "linux": "all" }));
+        u["launchTargets"] = arches.iter().map(|a| json!({ "path": "g", "flavor": "linux", "arch": a })).collect();
+        u
+    }
+
+    fn names(files: &[Value]) -> Vec<&str> {
+        files.iter().map(|u| text(u, "filename")).collect()
+    }
+
+    fn cave(id: &str, upload_id: i64) -> Cave {
+        Cave {
+            id: id.into(),
+            game_id: 10,
+            upload_id,
+            file: String::new(),
+            folder: "/g".into(),
+            program: None,
+            tagged_windows: None,
+            size: 0,
+        }
+    }
+
+    #[test]
+    fn the_files_of_tic_80_suggest_the_one_for_this_pc() {
+        let linux = || json!({ "linux": "all" });
+        // As butler answers on Linux without Wine: the ARM file first, as it is on the game's page.
+        let found = json!({
+            "uploads": [upload(2, "tic80-linux-arm64-pro", linux()), upload(4, "tic80-linux-pro", linux()), upload(7, "tic80-1.1.2837-linux-pro", linux())],
+            "incompatibleUploads": [
+                upload(1, "tic80-win-pro.exe", json!({ "windows": "all" })),
+                upload(3, "tic80-linux-pro.deb", linux()),
+                upload(5, "tic80-mac-pro.zip", json!({ "osx": "all" })),
+                upload(6, "tic80-android-pro.apk", json!({})),
+            ],
+        });
+        let on_linux = candidates(&found, false);
+        assert_eq!(names(&on_linux), ["tic80-linux-pro", "tic80-1.1.2837-linux-pro", "tic80-win-pro.exe", "tic80-linux-arm64-pro"]);
+        assert_eq!(names(&candidates(&found, true)), ["tic80-win-pro.exe"]);
+        let file = game_file(&on_linux[3], false).unwrap();
+        assert_eq!((file.id, file.name.as_str(), file.system, file.foreign), (2, "tic80-linux-arm64-pro", Some(System::Linux), true));
+    }
+
+    #[test]
+    fn full_tagged_and_native_files_come_first() {
+        let mut demo = upload(1, "demo.zip", json!({ "linux": "all" }));
+        demo["demo"] = json!(true);
+        let mut soundtrack = upload(5, "ost.zip", json!({}));
+        soundtrack["type"] = json!("soundtrack");
+        let found = json!({ "uploads": [
+            upload(2, "game-win.zip", json!({ "windows": "all" })),
+            demo,
+            soundtrack.clone(),
+            upload(3, "extras.zip", json!({})),
+            scanned("game.zip", &["386"]),
+            scanned("game64.zip", &["amd64"]),
+        ]});
+        assert_eq!(names(&candidates(&found, false)), ["game64.zip", "game.zip", "game-win.zip", "demo.zip", "extras.zip"]);
+        // Nothing else to install: what butler has.
+        assert_eq!(names(&candidates(&json!({ "uploads": [soundtrack] }), false)), ["ost.zip"]);
+        assert!(candidates(&json!({ "game": {} }), false).is_empty());
+    }
+
+    #[test]
+    fn a_file_for_another_processor_is_told_by_its_programs_then_its_name() {
+        for name in ["game-linux-arm64.zip", "Game_aarch64.tar.gz", "gamelinuxarm64", "pi-armhf.zip", "game-armv7l", "win-arm64.zip"] {
+            assert!(named_for_another_cpu(name), "{name}");
+        }
+        for name in ["game-linux.zip", "Charm64.zip", "strong-arm.zip", "armada.zip", "game-x64-arm64.zip", "linux-x86_64"] {
+            assert!(!named_for_another_cpu(name), "{name}");
+        }
+        assert!(foreign(&scanned("game.zip", &["arm64"])));
+        assert!(!foreign(&scanned("game.zip", &["arm64", "amd64"])));
+        assert!(!foreign(&scanned("game-arm64.zip", &["386"])), "what is in it over its name");
+        assert!(foreign(&scanned("game-arm64.zip", &[])));
+    }
+
+    #[test]
+    fn an_update_never_takes_the_place_of_a_file_the_user_chose() {
+        let choice = |id: i64, name: &str| json!({ "upload": upload(id, name, json!({ "linux": "all" })), "build": null, "confidence": 1 });
+        let update = |cave: &str, choices: Vec<Value>| json!({ "updates": [{ "caveId": cave, "game": { "id": 10 }, "choices": choices }] });
+        let ids = |found: &Value, caves: &[Cave], picks: &Picks| {
+            updates(found, caves, picks).iter().map(|u| (u.cave.clone(), id_of(&u.upload).unwrap())).collect::<Vec<_>>()
+        };
+        let caves = [cave("a", 1), cave("b", 2)];
+        let none = Picks::default();
+        let kept = Picks { kept: ["a".to_string()].into(), ..Default::default() };
+
+        let newer = update("a", vec![choice(8, "game-arm64"), choice(2, "game-2"), choice(9, "game-3")]);
+        assert_eq!(ids(&newer, &caves, &none), [("a".to_string(), 9)], "neither ARM nor the one installed as b");
+        assert!(ids(&newer, &caves, &kept).is_empty());
+        let same_file = update("a", vec![choice(1, "game")]);
+        assert_eq!(ids(&same_file, &caves, &kept), [("a".to_string(), 1)], "its own new build");
+        assert!(ids(&update("gone", vec![choice(9, "x")]), &caves, &none).is_empty());
+
+        let both = json!({ "updates": [
+            { "caveId": "a", "choices": [choice(9, "game-3")] },
+            { "caveId": "b", "choices": [choice(9, "game-3")] },
+        ]});
+        assert_eq!(ids(&both, &caves, &none), [("a".to_string(), 9)], "one file, one install");
+    }
+
+    #[test]
+    fn play_starts_the_picked_install_else_the_last_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        std::fs::create_dir_all(paths.itch_db().parent().unwrap()).unwrap();
+        let order =
+            |picks: &Picks| main_first(vec![cave("new", 1), cave("old", 2)], picks).iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        assert_eq!(order(&Picks::read(&paths)), ["new", "old"]);
+        pick(&paths, 10, "old", true).unwrap();
+        let picks = Picks::read(&paths);
+        assert_eq!(order(&picks), ["old", "new"]);
+        assert!(picks.keeps("old") && !picks.keeps("new"));
+        unpick(&paths, &[cave("old", 2)]);
+        let picks = Picks::read(&paths);
+        assert_eq!(order(&picks), ["new", "old"]);
+        assert!(!picks.keeps("old"));
+    }
+}

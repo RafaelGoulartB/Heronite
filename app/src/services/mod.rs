@@ -2,9 +2,11 @@ pub mod achievements;
 pub mod clients;
 pub mod compression;
 pub mod downloads;
+pub mod emulator_installs;
 pub mod extensions;
 pub mod game_folders;
 pub mod hidden_lock;
+pub mod hooks;
 pub mod install_health;
 pub mod launch_blocker;
 pub mod launcher_imports;
@@ -14,6 +16,7 @@ pub mod replay;
 pub mod saves;
 pub mod script_install;
 pub mod session;
+pub mod software;
 pub mod steam_library;
 pub mod steam_watch;
 pub mod sunshine;
@@ -96,6 +99,24 @@ pub fn xbox_library(cx: &mut App) -> Entity<xbox_library::XboxLibrary> {
     }
     let entity = cx.new(|cx| xbox_library::XboxLibrary::new(DataPaths::detect(), cx));
     cx.set_global(XboxLibraryGlobal(entity.clone()));
+    entity
+}
+
+struct SoftwareGlobal(Entity<software::Software>);
+impl Global for SoftwareGlobal {}
+
+/// The user's software tools when something read them already.
+pub fn software_started(cx: &App) -> Option<Entity<software::Software>> {
+    cx.try_global::<SoftwareGlobal>().map(|g| g.0.clone())
+}
+
+/// The user's software tools (read on first use).
+pub fn software(cx: &mut App) -> Entity<software::Software> {
+    if let Some(g) = cx.try_global::<SoftwareGlobal>() {
+        return g.0.clone();
+    }
+    let entity = cx.new(|cx| software::Software::new(DataPaths::detect(), cx));
+    cx.set_global(SoftwareGlobal(entity.clone()));
     entity
 }
 

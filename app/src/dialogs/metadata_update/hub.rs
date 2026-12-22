@@ -389,9 +389,9 @@ impl MetadataHub {
 
     /// Idle maintenance like Heronite's `scheduleIdleMaintenance` (90 s after
     /// startup): fills missing Collection metadata when `autoFillMissing` is
-    /// on, and local covers; then refreshes the sources' databases that are
-    /// a week old (only those the user downloaded, while the source is on).
-    /// Runs off the UI thread.
+    /// on, Steam's portrait covers, and local covers; then refreshes the
+    /// sources' databases that are a week old (only those the user
+    /// downloaded, while the source is on). Runs off the UI thread.
     pub fn schedule_idle(&mut self, delay: Duration, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
@@ -412,6 +412,13 @@ impl MetadataHub {
                             0
                         }
                     };
+                    let capsules = match service.fill_steam_capsules_while(&|| false) {
+                        Ok(n) => n,
+                        Err(err) => {
+                            log::warn!("idle Steam cover fill: {err:#}");
+                            0
+                        }
+                    };
                     let covers = match service.refresh_missing_local_covers() {
                         Ok(n) => n,
                         Err(err) => {
@@ -427,7 +434,7 @@ impl MetadataHub {
                         }
                     };
                     service.clear_idle_caches();
-                    filled + rated + covers + tags
+                    filled + rated + capsules + covers + tags
                 })
                 .await;
             crate::trim_heap_later();

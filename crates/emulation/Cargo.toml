@@ -21,13 +21,24 @@ flate2.workspace = true
 indexmap = { workspace = true, features = ["serde"] }
 # Windows' Documents and AppData folders (known folders, not variables).
 dirs.workspace = true
+# Downloaded emulator builds: their checksum and zip archives.
 sha2.workspace = true
 zip.workspace = true
 serde-saphyr.workspace = true
 notify = "8.2.2"
 
+[features]
+# Opt-in tests against real data, real tools or the network, and benchmarks:
+# `cargo test -p heronite-emulation --features manual-tests --test <name>`. Off by
+# default so CI does not build and link binaries that would skip anyway.
+manual-tests = []
+
 [dev-dependencies]
 tempfile.workspace = true
+
+[[test]]
+name = "real_install_sources"
+required-features = ["manual-tests"]
 
 [lints]
 workspace = true

@@ -140,7 +140,6 @@
   "Art found, but the images you chose were kept.": "已找到图片，但保留了你选择的图片。",
   "No background": "无背景",
   "No cover": "无封面",
-  "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "尚未配置模拟器。请检测本机已安装的模拟器，或从目录添加，或作为自定义程序添加。",
   "No emulators configured yet. Detect the ones installed on this PC, or add one.": "尚未配置模拟器。请检测本机已安装的模拟器，或添加一个。",
   "No emulators found automatically. Scan a folder that contains them (for example your Emulation folder).": "未自动找到模拟器。请扫描包含它们的文件夹（例如你的 Emulation 文件夹）。",
   "No emulators were found on PATH or Flatpak. Add one manually.": "在 PATH 或 Flatpak 中未找到模拟器。请手动添加一个。",

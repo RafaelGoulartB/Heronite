@@ -18,6 +18,7 @@ pub fn default_menu() -> Vec<MenuItemSpec> {
         "wine-manager",
         "stores",
         "emulators",
+        "software",
         "statistics",
         "separator",
         "add-game",

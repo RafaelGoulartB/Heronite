@@ -10,6 +10,7 @@ pub enum Section {
     QuickLauncher,
     Extensions,
     ConsoleMode,
+    Hooks,
     Advanced,
     GameDefaults,
     Downloads,
@@ -42,10 +43,10 @@ impl Section {
         (n_!("Collection"), &[Section::Library, Section::Metadata, Section::Achievements]),
         (n_!("While playing"), &[Section::Overlay, Section::Screenshots, Section::Replay, Section::MangoHud]),
         (n_!("Data"), &[Section::Storage, Section::Saves, Section::Backups, Section::Cloud]),
-        (n_!("System"), &[Section::Advanced, Section::Logs, Section::About]),
+        (n_!("System"), &[Section::Hooks, Section::Advanced, Section::Logs, Section::About]),
     ];
 
-    pub const ALL: [Section; 25] = [
+    pub const ALL: [Section; 26] = [
         Section::General,
         Section::Appearance,
         Section::ConsoleMode,
@@ -68,6 +69,7 @@ impl Section {
         Section::Saves,
         Section::Backups,
         Section::Cloud,
+        Section::Hooks,
         Section::Advanced,
         Section::Logs,
         Section::About,
@@ -99,6 +101,7 @@ impl Section {
             Section::QuickLauncher => tr!("Quick launcher"),
             Section::Extensions => tr!("Extensions"),
             Section::ConsoleMode => tr!("Console mode"),
+            Section::Hooks => tr!("Hooks"),
             Section::Advanced => tr!("Advanced"),
             Section::GameDefaults => tr!("Game defaults"),
             Section::Downloads => tr!("Downloads"),
@@ -129,6 +132,7 @@ impl Section {
             Section::QuickLauncher => Icon::FaSearch,
             Section::Extensions => Icon::Extension,
             Section::ConsoleMode => Icon::Tv,
+            Section::Hooks => Icon::Terminal,
             Section::Advanced => Icon::Build,
             Section::GameDefaults => Icon::Tune,
             Section::Downloads => Icon::Download,
@@ -161,6 +165,7 @@ impl Section {
             Section::QuickLauncher => tr!("The command palette in a small window of its own: open it from anywhere with a key, type a few letters and press Enter to play, without opening Heronite."),
             Section::Extensions => tr!("Installed add-ons, their configuration, permissions, runtime grants and activity."),
             Section::ConsoleMode => tr!("The controller-first TV mode: its themes, tabs and shelves, covers, background, interface and controls. Changes show at once; ☰ → Customize in console mode has the same options."),
+            Section::Hooks => tr!("Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them."),
             Section::Advanced => tr!("Logs, folders and cache."),
             Section::GameDefaults => tr!(
                 "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change."
@@ -201,6 +206,7 @@ impl Section {
             Section::QuickLauncher => "quick launcher launch run play search spotlight palette command global shortcut hotkey key anywhere tray lancador rapido iniciar jogar buscar paleta comando atalho global tecla",
             Section::Extensions => "extensions addons add-ons plugins scripts settings permissions grants revoke activity undo extensoes complementos",
             Section::ConsoleMode => "console mode tv couch controller gamepad theme themes tabs shelves layout covers background font scale clock accent colours glyphs hints menu startup customize export import preset modo console televisao sofa controle tema temas abas prateleiras capas fundo fonte tamanho relogio destaque cores botoes dicas menu personalizar exportar importar perfil",
+            Section::Hooks => "hooks scripts script powershell bash command commands programs run start stop launch exit close background foreground automation game ganchos comandos programas executar iniciar fechar segundo plano primeiro plano automacao jogo",
             Section::Advanced => "advanced cache folders copy settings avancado pastas copiar configuracoes",
             Section::GameDefaults => "game defaults wine proton version prefix dxvk nvapi esync fsync sync wayland wow64 gpu performance fps frame generation fg mako lossless scaling lsfg gamescope launch options new games geracao de quadros padroes dos jogos versao prefixo desempenho opcoes de inicializacao novos jogos",
             Section::Downloads => "downloads epic updates install atualizacoes instalar baixar",
@@ -240,6 +246,7 @@ impl Section {
             "quick-launcher" | "quick-launch" => Some(Section::QuickLauncher),
             "extensions" | "addons" | "plugins" => Some(Section::Extensions),
             "console-mode" | "console" => Some(Section::ConsoleMode),
+            "hooks" | "scripts" => Some(Section::Hooks),
             "advanced" => Some(Section::Advanced),
             "defaults" => Some(Section::GameDefaults),
             "downloads" => Some(Section::Downloads),

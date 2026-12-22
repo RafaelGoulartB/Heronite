@@ -257,6 +257,19 @@ pub fn mark_known(games: &mut [FoundGame], known: &KnownGames) {
     }
 }
 
+/// The games to add first, then those maybe in the Collection (by title),
+/// those in it, and those hidden from searches; in the same order otherwise.
+pub fn sort_unadded_first(games: &mut [FoundGame]) {
+    games.sort_by_key(|g| {
+        let known = match g.known {
+            Known::No => 0,
+            Known::Title => 1,
+            Known::Path => 2,
+        };
+        (g.hidden, known)
+    });
+}
+
 /// Every this many entries read, a search checks whether it was stopped (a
 /// newer one replaced it, or the dialog closed), also within one folder.
 const STOP_CHECK_EVERY: usize = 1024;
@@ -661,6 +674,22 @@ mod tests {
         mark_known(&mut scan.games, &known);
         let marks: Vec<(Known, bool)> = scan.games.iter().map(|g| (g.known, g.import)).collect();
         assert_eq!(marks, [(Known::Path, false), (Known::Title, false), (Known::Path, false)]);
+    }
+
+    #[test]
+    fn games_to_add_come_first_in_their_found_order() {
+        let t = Tree::new("order");
+        for rel in ["A/A.exe", "B/B.exe", "C/C.exe", "D/D.exe", "E/E.exe", "F/F.exe"] {
+            t.file(rel, b"MZ");
+        }
+        let mut scan = search(&t.0, false);
+        let mut known = KnownGames::default();
+        known.add(&[&t.at("A/A.exe").to_string_lossy(), &t.at("D/D.exe").to_string_lossy()], &[], "");
+        known.add(&[], &[], "C");
+        mark_known(&mut scan.games, &known);
+        mark_hidden(&mut scan.games, &[t.at("B/B.exe").to_string_lossy().into_owned()]);
+        sort_unadded_first(&mut scan.games);
+        assert_eq!(titles(&scan), ["E", "F", "C", "A", "D", "B"]);
     }
 
     fn search(root: &Path, linux_programs: bool) -> Scan {

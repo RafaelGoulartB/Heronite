@@ -15,7 +15,7 @@ use crate::log_writer::GameLog;
 use crate::plan::SteamExtras;
 use crate::playtime_watch::{wait_for_steam_session, LogMarks, SteamWaitOutcome, SteamWaitSources};
 use crate::prepare::Notice;
-use crate::procs::processes_matching;
+use crate::procs::{processes_matching, Procs};
 use crate::record;
 use crate::settings::GlobalSettings;
 use crate::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
@@ -196,6 +196,20 @@ fn steam_got_uri(shared: &Shared, marks: &LogMarks, uri: &str, opened_steam: boo
     }
     let files = shared.steam.log_files();
     files.is_empty() || marks.steam_received(&files, uri)
+}
+
+/// The processes of the game `app_id` when a Flatpak Steam runs `pids` (what its log names): it
+/// starts its games through Flatpak's portal, in a sandbox beside its own, so they do not descend
+/// from those. They share its process ids and carry the app's id in their environment.
+pub(super) fn flatpak_game_pids(procs: &dyn Procs, pids: &[u32], app_id: &str) -> Vec<u32> {
+    let sandbox = procs.sandboxed_steam_pids();
+    if !sandbox.values().any(|p| pids.contains(p)) {
+        return Vec::new();
+    }
+    let mut game: Vec<u32> =
+        sandbox.into_values().filter(|p| !pids.contains(p) && procs.env_var(*p, "SteamAppId").as_deref() == Some(app_id)).collect();
+    game.sort_unstable();
+    game
 }
 
 fn game_gone(shared: &Shared, control: &Control) -> bool {

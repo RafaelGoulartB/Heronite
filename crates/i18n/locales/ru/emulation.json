@@ -140,7 +140,6 @@
   "Art found, but the images you chose were kept.": "Изображения найдены, но выбранные вами оставлены.",
   "No background": "Без фона",
   "No cover": "Без обложки",
-  "No emulators configured yet. Detect the ones installed on this PC, or add one from the catalog or as a custom program.": "Эмуляторы ещё не настроены. Найдите установленные на этом ПК, выберите из каталога или добавьте вручную.",
   "No emulators configured yet. Detect the ones installed on this PC, or add one.": "Эмуляторы ещё не настроены. Выполните автопоиск или добавьте вручную.",
   "No emulators found automatically. Scan a folder that contains them (for example your Emulation folder).": "Эмуляторы не найдены автоматически. Укажите папку, в которой они хранятся (например, Emulation).",
   "No emulators were found on PATH or Flatpak. Add one manually.": "Эмуляторы не найдены в PATH и Flatpak. Добавьте вручную.",

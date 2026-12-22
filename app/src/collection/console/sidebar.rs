@@ -83,6 +83,7 @@ impl Item {
             "wine-manager" => Item::Go(Page::WineManager),
             "stores" => Item::Stores,
             "emulators" => Item::Go(Page::Emulators),
+            "software" => Item::Go(Page::Software),
             "statistics" => Item::Go(Page::Statistics),
             "separator" => Item::Separator,
             "add-game" => Item::AddGame,
@@ -116,7 +117,8 @@ pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions:
         let available = match &item {
             Item::Go(page) => page.available() && !crate::ui::hidden_parts::page_hidden(*page),
             Item::Stores => {
-                crate::pages::stores::PAGES.iter().any(|p| p.available()) && !crate::ui::hidden_parts::hidden(UiPart::NavStores)
+                crate::pages::stores::PAGES.iter().any(|p| crate::pages::stores::is_store_page(*p) && p.available())
+                    && !crate::ui::hidden_parts::hidden(UiPart::NavStores)
             }
             _ => true,
         };

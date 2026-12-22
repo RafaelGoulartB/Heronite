@@ -616,5 +616,9 @@
   "Push": "Empujar",
   "On this PC": "En este PC",
   "Saved only": "Solo con guardados",
-  "Unlinked saves": "Guardados sin vincular"
+  "Unlinked saves": "Guardados sin vincular",
+  "Recent activity": "Actividad reciente",
+  "Sort by recent activity": "Ordenar por actividad reciente",
+  "Group by recent activity": "Agrupar por actividad reciente",
+  "No activity": "Sin actividad"
 }

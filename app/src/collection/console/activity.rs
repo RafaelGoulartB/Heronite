@@ -578,7 +578,7 @@ impl CollectionView {
     pub(super) fn activity_in_bar(&self) -> Option<AnyElement> {
         // A fifth of the bar at most, clear of tabs centred in it: on a narrow
         // window the label truncates.
-        let pill = self.activity_pill(false)?;
+        let pill = self.activity_pill(false).filter(|_| !self.top_bar_crowded())?;
         Some(div().flex().min_w_0().max_w(relative(0.2)).child(pill).into_any_element())
     }
 
@@ -595,7 +595,7 @@ impl CollectionView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         self.ensure_activity_ticker(window, cx);
-        let pill = (!top_bar).then(|| self.activity_pill(true)).flatten();
+        let pill = (!top_bar || self.top_bar_crowded()).then(|| self.activity_pill(true)).flatten();
         let toasts = self.activity_toasts();
         if pill.is_none() && card.is_none() && toasts.is_empty() {
             return None;

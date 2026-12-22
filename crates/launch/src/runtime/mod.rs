@@ -34,7 +34,7 @@ use state::{Control, Ledger, Shared};
 
 pub use adopt::AdoptedGame;
 pub use fake::{FakeHandleState, FakeSpawner};
-pub(crate) use spawner::script_host;
+pub(crate) use spawner::{is_batch, script_host};
 pub use spawner::{ExitInfo, ProcessHandle, Spawner, SystemSpawner};
 pub use types::{
     failed_launch, AppliedMods, GameMods, HandoffConfig, LaunchError, LaunchEvent, LaunchRequest, LauncherConfig, PrepServices,
@@ -222,8 +222,10 @@ impl Launcher {
         };
         let steam_pids: Vec<u32> = control.steam_pids.lock().unwrap().iter().copied().collect();
         if opts.kill_steam_processes {
-            for pid in &steam_pids {
-                signal_tree(&*self.shared.procs, *pid, Sig::Term);
+            let procs = &*self.shared.procs;
+            let apart = control.steam_app.as_deref().map(|app| steam::flatpak_game_pids(procs, &steam_pids, app)).unwrap_or_default();
+            for pid in steam_pids.iter().chain(&apart) {
+                signal_tree(procs, *pid, Sig::Term);
             }
         }
         if control.steam {

@@ -616,5 +616,9 @@
   "Push": "Pousser",
   "On this PC": "Sur ce PC",
   "Saved only": "Avec sauvegarde uniquement",
-  "Unlinked saves": "Sauvegardes non associées"
+  "Unlinked saves": "Sauvegardes non associées",
+  "Recent activity": "Activité récente",
+  "Sort by recent activity": "Trier par activité récente",
+  "Group by recent activity": "Regrouper par activité récente",
+  "No activity": "Aucune activité"
 }

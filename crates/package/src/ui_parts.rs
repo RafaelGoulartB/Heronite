@@ -71,6 +71,7 @@ parts! {
     NavWine = "nav.wine", Navigation, "the Wine Manager page";
     NavEmulators = "nav.emulators", Navigation, "the Emulators page";
     NavStores = "nav.stores", Navigation, "the store pages";
+    NavSoftware = "nav.software", Navigation, "the Software page";
     FilterButton = "view.filter_button", Screen, "the filter button";
     QuickToolbar = "view.quick_toolbar", Screen, "the quick toolbar";
     FilterChips = "view.filter_chips", Screen, "the filter chips";
@@ -187,6 +188,7 @@ routes! {
     Stats = "stats";
     Wine = "wine";
     Emulators = "emulators";
+    Software = "software";
     Epic = "epic";
     Gog = "gog";
     Amazon = "amazon";
@@ -215,6 +217,7 @@ impl Route {
             Route::Stats => "Statistics",
             Route::Wine => "Wine Manager",
             Route::Emulators => "Emulators",
+            Route::Software => "Software",
             Route::Epic => "Epic Games",
             Route::Gog => "GOG",
             Route::Amazon => "Amazon Games",
@@ -238,6 +241,7 @@ impl Route {
             Route::Stats => Some(UiPart::NavStats),
             Route::Wine => Some(UiPart::NavWine),
             Route::Emulators => Some(UiPart::NavEmulators),
+            Route::Software => Some(UiPart::NavSoftware),
             Route::Epic
             | Route::Gog
             | Route::Amazon

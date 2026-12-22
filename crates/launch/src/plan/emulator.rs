@@ -110,6 +110,24 @@ pub(super) fn emulator_plan(
         .filter(|s| !s.is_empty())
         .or_else(|| meta.launcher_args.clone().filter(|s| !s.is_empty()))
         .unwrap_or_else(|| "{ImagePath}".to_string());
+    let under_wine = runs_under_wine(emulator.is_some_and(|e| e.launch_kind == "wine"), &executable);
+    if argv_template.contains("{CorePath}") {
+        // Left unset, RetroArch gets `-L {CorePath}` and quits at once.
+        let profile = profile.map(|p| p.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| meta.title.clone());
+        match core_path.as_deref().filter(|c| !c.trim().is_empty()) {
+            None => {
+                return unavailable(&tr!(
+                    "No RetroArch core is set for the {profile} profile. Choose its core on the Emulators page.",
+                    profile
+                ))
+            }
+            // A Flatpak or Wine path may only exist inside the emulator's own view of the disk.
+            Some(core) if !is_flatpak && !under_wine && !probe.exists(core) => {
+                return unavailable(&tr!("The RetroArch core of the {profile} profile was not found: {core}", profile, core))
+            }
+            Some(_) => {}
+        }
+    }
     let mut argv = expand_argv(&argv_template, &vars);
     if let Some(rom) = &rom_path {
         for r in meta.roms.iter().flatten() {
@@ -131,7 +149,7 @@ pub(super) fn emulator_plan(
         argv.splice(0..0, opts.state_args.iter().cloned());
     }
 
-    if runs_under_wine(emulator.is_some_and(|e| e.launch_kind == "wine"), &executable) {
+    if under_wine {
         return EmulatorOutcome::Wine { executable, args: argv };
     }
 

@@ -616,5 +616,9 @@
   "Push": "Verschieben",
   "On this PC": "Auf diesem PC",
   "Saved only": "Nur mit Speicherstand",
-  "Unlinked saves": "Nicht verknüpfte Speicherstände"
+  "Unlinked saves": "Nicht verknüpfte Speicherstände",
+  "Recent activity": "Letzte Aktivität",
+  "Sort by recent activity": "Nach letzter Aktivität sortieren",
+  "Group by recent activity": "Nach letzter Aktivität gruppieren",
+  "No activity": "Keine Aktivität"
 }

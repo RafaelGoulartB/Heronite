@@ -985,7 +985,7 @@ impl CollectionView {
                     .rounded(u(12.))
                     .overflow_hidden()
                     .bg(kit::ink(0.08))
-                    .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
+                    .children(src.map(|s| img(s).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover)))
                     .into_any_element()
             };
             tiles.push(
@@ -1051,7 +1051,7 @@ impl CollectionView {
                         .overflow_hidden()
                         .bg(kit::ink(0.08))
                         .child(match src {
-                            Some(s) => img(s).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+                            Some(s) => img(s).size_full().rounded(u(10.)).object_fit(ObjectFit::Cover).into_any_element(),
                             None => div()
                                 .size_full()
                                 .p(u(8.))
@@ -1398,7 +1398,7 @@ impl CollectionView {
                 .rounded(u(8.))
                 .overflow_hidden()
                 .bg(kit::ink(0.1))
-                .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
+                .children(src.map(|s| img(s).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover)))
         }));
         let content = move |t: f32| {
             div()

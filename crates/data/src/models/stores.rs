@@ -138,6 +138,10 @@ pub struct GameInfo {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<Value>,
+    /// When the account got the game (bought or claimed), as an RFC 3339
+    /// instant, from the stores that tell it (Epic, GOG, itch.io).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acquired: Option<String>,
     #[serde(flatten)]
     pub rest: Extra,
 }
@@ -156,6 +160,16 @@ pub struct InstallInfo {
     pub install_size: Option<String>,
     #[serde(flatten)]
     pub rest: Extra,
+}
+
+/// `GameInfo::rest`: the folders of an itch.io game's other installed files (its `install` is the one Play starts).
+pub const OTHER_INSTALLS: &str = "heroniteOtherInstalls";
+
+impl GameInfo {
+    /// The folders of the game's other installs, see [`OTHER_INSTALLS`].
+    pub fn other_installs(&self) -> Vec<&str> {
+        self.rest.get(OTHER_INSTALLS).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
+    }
 }
 
 /// Collection's key for a game across overlay stores: `"runner:appName"`.

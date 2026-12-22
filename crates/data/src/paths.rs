@@ -85,6 +85,10 @@ impl DataPaths {
     pub fn xbox(&self) -> PathBuf {
         self.j("local_library/xbox.json")
     }
+    /// The software tools the user added (`software`).
+    pub fn software(&self) -> PathBuf {
+        self.j("local_library/software.json")
+    }
     /// Games of a store or launcher taken out of the Collection (`removed_games`).
     pub fn removed_games(&self) -> PathBuf {
         self.j("local_library/removed-games.json")
@@ -516,6 +520,10 @@ impl AppPaths {
     pub fn overlay_prefs(&self) -> PathBuf {
         self.config.join("overlay.json")
     }
+    /// Where emulator downloads go (see `heronite_emulation::install::prefs`).
+    pub fn emulator_install_prefs(&self) -> PathBuf {
+        self.config.join("emulator-installs.json")
+    }
     /// Replay buffer options (see `heronite_data::replay_prefs`).
     pub fn replay_prefs(&self) -> PathBuf {
         self.config.join("replay.json")
@@ -523,6 +531,14 @@ impl AppPaths {
     /// Quick launcher options (see `heronite_data::quick_launch_prefs`).
     pub fn quick_launch_prefs(&self) -> PathBuf {
         self.config.join("quick-launch.json")
+    }
+    /// What runs when Heronite or a game opens or closes (see `heronite_data::hooks`).
+    pub fn hooks(&self) -> PathBuf {
+        self.config.join("hooks.json")
+    }
+    /// The scripts Heronite made for the user's hooks.
+    pub fn hooks_dir(&self) -> PathBuf {
+        self.config.join("hooks")
     }
     /// Settings → Integrations → Sunshine (see `heronite_sunshine::prefs`).
     pub fn sunshine_prefs(&self) -> PathBuf {

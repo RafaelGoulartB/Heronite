@@ -55,6 +55,7 @@ futures = "0.3"
 trash.workspace = true
 chrono.workspace = true
 heronite-shortcuts = { path = "../crates/shortcuts" }
+heronite-software = { path = "../crates/software" }
 heronite-steam = { path = "../crates/steam" }
 heronite-xbox = { path = "../crates/xbox" }
 heronite-storage = { path = "../crates/storage" }

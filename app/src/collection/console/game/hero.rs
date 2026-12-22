@@ -232,7 +232,7 @@ impl CollectionView {
             .border_3()
             .border_color(if focused { theme::console_focus().into() } else { transparent_black() })
             .when(focused, |d| d.shadow(kit::shadow(0.5, 8., 24.)))
-            .children(src.map(|s| img(s).size_full().object_fit(ObjectFit::Cover)))
+            .children(src.map(|s| img(s).size_full().rounded(u(9.)).object_fit(ObjectFit::Cover)))
     }
 
     /// Opens screenshot `i` full screen.
@@ -454,7 +454,7 @@ impl CollectionView {
                     .rounded(u(12.))
                     .overflow_hidden()
                     .bg(kit::ink(0.08))
-                    .children(cover.map(|c| img(c).size_full().object_fit(ObjectFit::Cover))),
+                    .children(cover.map(|c| img(c).size_full().rounded(u(12.)).object_fit(ObjectFit::Cover))),
             )
             .child(
                 div()
