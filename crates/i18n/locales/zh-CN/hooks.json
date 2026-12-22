@@ -1,0 +1,22 @@
+{
+  "A game or another program is in front, or the window closed to the tray.": "游戏或其他程序位于前台，或窗口已关闭到托盘。",
+  "Besides the script in the game's own settings.": "与游戏自身设置中的脚本一起运行。",
+  "Besides the script in the game's own settings. The game does not wait for it.": "与游戏自身设置中的脚本一起运行。游戏不会等待它。",
+  "Hooks": "钩子",
+  "Its window gets the focus, also when it opens.": "窗口获得焦点时运行，打开窗口时也会运行。",
+  "Makes a script that does nothing yet and opens it for you to edit.": "创建一个暂时不执行任何操作的脚本，并打开供你编辑。",
+  "New script": "新建脚本",
+  "Not when only its window closes and it stays in the tray.": "仅关闭窗口并留在托盘时不会运行。",
+  "Once per start, in the tray too.": "每次启动运行一次，启动到托盘时也会运行。",
+  "Scripts folder": "脚本文件夹",
+  "Stop running it. The file stays.": "停止运行它。文件会保留。",
+  "The scripts made here. What a hook prints goes to hooks.log, beside this app's own logs.": "在此处创建的脚本。钩子输出的内容会写入 hooks.log，与本应用的日志放在一起。",
+  "When Heronite closes": "Heronite 关闭时",
+  "When Heronite comes to the front": "Heronite 切换到前台时",
+  "When Heronite leaves the front": "Heronite 离开前台时",
+  "When Heronite opens": "Heronite 打开时",
+  "When any game ends": "任何游戏结束时",
+  "When any game starts": "任何游戏开始时",
+  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "你自己的程序或脚本，在 Heronite 打开或关闭、切换到前台或离开前台，以及任何游戏开始或结束时运行。Heronite 只负责启动它们，不会等待其结束。",
+  "Your scripts when Heronite or a game opens or closes": "Heronite 或游戏打开、关闭时运行你的脚本"
+}

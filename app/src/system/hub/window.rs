@@ -360,6 +360,7 @@ pub(super) fn on_window_closed(cx: &mut App, id: WindowId) {
         }
         s.has_tray() && (hiding || settings.exit_to_tray)
     };
+    crate::services::hooks::window_active(false, cx);
     if keep {
         log::info!("window closed, staying in the tray");
         // Past an extension's boot intro, with the app still up.

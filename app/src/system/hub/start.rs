@@ -54,6 +54,7 @@ pub fn init(
     let summoning = runtime.clone();
     // Post-game work (backup, capture session) runs here, with or without a window.
     crate::services::session::init(cx, data_paths.clone(), runtime.clone());
+    crate::services::hooks::init(cx, &data_paths);
     // The general extensions hear the games start and stop and run their background schedules with or without a window; `--ext-dev` folders are registered with them.
     crate::services::extensions::set_dev_folders(cli.ext_dev.clone());
     crate::services::extensions::init(cx, false);
@@ -118,6 +119,9 @@ pub fn init(
         placement: Default::default(),
     }))));
     STARTED.with(|s| s.set(Some(started)));
+    if !exit_when_idle {
+        crate::services::hooks::heronite_started(cx);
+    }
 
     cx.spawn(async move |cx| {
         let mut events = events;

@@ -42,6 +42,8 @@ pub struct SessionInfo {
     pub client: Option<heronite_data::clients::Client>,
     /// GOG Galaxy started the GOG game: Galaxy sends the play session to GOG itself.
     pub galaxy: bool,
+    /// Heronite knows when it ends: not a game of the browser, nor a software tool of the library.
+    pub followed: bool,
 }
 
 /// Which window has the focus, asked of the desktop: play time can count only while the game has it (Settings → General).
@@ -153,6 +155,7 @@ impl GameRuntime {
                 selected_rom: None,
                 client: None,
                 galaxy: false,
+                followed: true,
             });
             if let Ok(mut s) = self.sessions.lock() {
                 s.insert(g.app_name.clone(), info);
@@ -331,6 +334,7 @@ impl GameRuntime {
         let mut info = session_info(game, played_rom.clone());
         // A GOG game handed to a store client is one GOG Galaxy starts.
         info.galaxy = game.runner == "gog" && plan.process().and_then(|p| p.handoff.as_ref()).is_some_and(|h| h.client.is_some());
+        info.followed = !matches!(plan, LaunchPlan::Browser { .. } | LaunchPlan::Software(_));
         let previous = self.sessions.lock().ok().and_then(|mut s| s.insert(game.app_name.clone(), info));
         let launched = self.launcher.launch(LaunchRequest {
             app_name: game.app_name.clone(),
@@ -466,6 +470,7 @@ fn session_info(game: &CollectionGame, rom: Option<String>) -> SessionInfo {
         selected_rom: game.meta.as_ref().and_then(|m| m.selected_rom_path.clone()),
         client: client_of(game),
         galaxy: false,
+        followed: true,
     }
 }
 

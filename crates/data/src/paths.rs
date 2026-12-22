@@ -532,6 +532,14 @@ impl AppPaths {
     pub fn quick_launch_prefs(&self) -> PathBuf {
         self.config.join("quick-launch.json")
     }
+    /// What runs when Heronite or a game opens or closes (see `heronite_data::hooks`).
+    pub fn hooks(&self) -> PathBuf {
+        self.config.join("hooks.json")
+    }
+    /// The scripts Heronite made for the user's hooks.
+    pub fn hooks_dir(&self) -> PathBuf {
+        self.config.join("hooks")
+    }
     /// Settings → Integrations → Sunshine (see `heronite_sunshine::prefs`).
     pub fn sunshine_prefs(&self) -> PathBuf {
         self.config.join("sunshine.json")

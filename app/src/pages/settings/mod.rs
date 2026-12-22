@@ -10,6 +10,7 @@ mod console;
 mod console_mode;
 mod controls;
 pub(crate) mod extensions;
+mod hooks;
 mod integrations;
 mod launchers;
 mod library;
@@ -433,6 +434,7 @@ impl SettingsPage {
         match self.section {
             Section::Advanced => self.advanced.measure(&self.ctx, cx),
             Section::About => self.about.load(&self.ctx, cx),
+            Section::Hooks => hooks::shown(cx),
             Section::Screenshots => self.screenshots.shown(cx),
             Section::Achievements => achievements::shown(self, cx),
             Section::Controls => controls::shown(self, cx),
@@ -879,6 +881,7 @@ impl SettingsPage {
             }
             Section::Cloud => cloud::render(self, window, cx),
             Section::ConsoleMode => console_mode::render(self, window, cx),
+            Section::Hooks => hooks::render(cx),
             Section::Logs => self.logs_section(cx),
             Section::About => self.about_section(cx).into_any_element(),
         }

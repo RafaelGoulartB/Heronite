@@ -211,6 +211,7 @@ pub(super) fn graceful_quit(cx: &mut App) {
     let hotkeys = [crate::overlay::take_hotkey(cx), crate::services::replay::take_hotkey(cx), crate::quick_launch::take_hotkey(cx)];
     // Running extensions hear `shutdown`, then their processes end (below).
     let extensions = crate::services::extensions::shutdown_handle(cx);
+    let stop_hook = crate::services::hooks::heronite_stopping(cx);
     let downloads = crate::services::try_downloads(cx);
     if let Some(d) = &downloads {
         // Only asks (legendary gets SIGTERM); waited for below.
@@ -224,6 +225,10 @@ pub(super) fn graceful_quit(cx: &mut App) {
         std::process::exit(0);
     });
     cx.spawn(async move |cx| {
+        // First, so no slow step below can leave it out.
+        if let Some(start) = stop_hook {
+            cx.background_spawn(async move { start() }).await;
+        }
         // Removes the overlay's and the replay's keyboard shortcuts from the desktop.
         if hotkeys.iter().any(Option::is_some) {
             cx.background_spawn(async move { drop(hotkeys) }).await;

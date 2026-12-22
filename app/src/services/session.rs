@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use futures::channel::mpsc::unbounded;
 use futures::StreamExt;
 use gpui_kit::*;
+use heronite_data::hooks::Hook;
 use heronite_data::DataPaths;
 use heronite_emulation::ludusavi::{
     backup_after_play, notification, periodic_backup, AfterPlay, CommandRunner, LudusaviBackupResult, LudusaviEnv, LudusaviGame,
@@ -13,6 +14,7 @@ use heronite_emulation::ludusavi::{
 };
 use heronite_emulation::{remember_save_state_key, HostEnv};
 use heronite_i18n::tr;
+use heronite_launch::hooks::HookGame;
 use heronite_launch::probe::Probe;
 use heronite_launch::{LaunchEvent, SystemProbe};
 use heronite_media::capture::{ActiveGame, CaptureConfig, CaptureEvent, CaptureService, GameOutput, ServiceOptions};
@@ -97,6 +99,7 @@ impl Session {
         match ev {
             LaunchEvent::Launching { app_name } => {
                 self.running.insert(app_name.clone());
+                self.run_hook(Hook::GameStart, app_name, cx);
                 self.begin_capture(app_name, cx);
                 self.begin_periodic(app_name, cx);
                 self.tell_client(app_name, true, cx);
@@ -106,13 +109,16 @@ impl Session {
                 self.running.remove(app_name);
                 self.end_capture(app_name);
                 // Before the session is taken out.
+                self.run_hook(Hook::GameStop, app_name, cx);
                 self.tell_client(app_name, false, cx);
                 self.tell_extensions(app_name, Some((*elapsed, record.is_some())), cx);
                 let periodic = self.periodic.remove(app_name);
                 self.game_ended(app_name, *elapsed, record.is_some(), periodic, cx);
             }
             LaunchEvent::Error { app_name, .. } => {
-                self.running.remove(app_name);
+                if self.running.remove(app_name) {
+                    self.run_hook(Hook::GameStop, app_name, cx);
+                }
                 // Not running any more for `launch.running` either.
                 if let Some(info) = self.runtime.session_info(app_name) {
                     crate::services::extensions::game_running(&format!("{}_{}", info.runner, info.app_name), false);
@@ -133,6 +139,13 @@ impl Session {
             LaunchEvent::Running { app_name, .. } => self.tell_extensions(app_name, None, cx),
             LaunchEvent::Status { .. } | LaunchEvent::Preparing { .. } => {}
         }
+    }
+
+    /// The user's hook of every game (Settings → Hooks). A game picked up again
+    /// after a restart had its [`Hook::GameStart`] in the run that launched it.
+    fn run_hook(&self, hook: Hook, app_name: &str, cx: &mut Context<Self>) {
+        let Some(info) = self.runtime.session_info(app_name).filter(|i| i.followed) else { return };
+        crate::services::hooks::game(hook, HookGame { app_name: info.app_name, runner: info.runner, title: info.title }, cx);
     }
 
     /// `game.started` (`ended` none) or `game.stopped` / `session.recorded` (`ended`: how long it ran, and whether its session was written) of the game the launch event is about.
@@ -489,6 +502,7 @@ mod tests {
             selected_rom: None,
             client: None,
             galaxy: false,
+            followed: true,
         }
     }
 

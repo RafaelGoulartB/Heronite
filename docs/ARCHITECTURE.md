@@ -9,7 +9,7 @@ See [CODE-STYLE.md](CODE-STYLE.md) for Rust style rules and [UI-CONVENTIONS.md](
 | Kind | Linux | Windows | Purpose |
 |---|---|---|---|
 | **Data** (`DataPaths`) | `~/.local/share/heronite/` | `%APPDATA%\heronite\data\` | Library, game configs, playtime, sessions, journal, achievements, backups, installed add-ons. Overridden by `HERONITE_DATA_DIR`. |
-| **UI state** (`AppPaths`) | `~/.config/heronite/` | `%APPDATA%\heronite\config\` | `appearance.json`, `ui-state.json`, `console.json`, `overlay.json`, `replay.json`, `quick-launch.json`, `onboarding.json`. |
+| **UI state** (`AppPaths`) | `~/.config/heronite/` | `%APPDATA%\heronite\config\` | `appearance.json`, `ui-state.json`, `console.json`, `overlay.json`, `replay.json`, `quick-launch.json`, `onboarding.json`, `hooks.json` and the `hooks/` scripts. |
 | **Cache** (`AppPaths`) | `~/.cache/heronite/` | `%LOCALAPPDATA%\heronite\cache\` | Thumbnails, image cache, store media cache. |
 
 When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data` places UI state and cache in a sibling `<folder>.heronite/{config,cache}` directory so test copies never leak into your real config. Portable Windows builds keep `data/`, `config/`, and `cache/` beside `portable.txt`.
@@ -94,7 +94,7 @@ New optional features, extra metadata sources, and visual overhauls usually fit 
 | `runtime.rs` | Bridge between `heronite-launch` events and UI state. |
 | `assets.rs`, `icons.rs`, `images.rs`, `language.rs` | Embedded assets, SVG icon registry, GPU texture cache (`ImageStore`), live language switching. |
 | `system/` | Window/quit/launch lifecycle (`hub/`), CLI, single instance, tray icon/menu, notifications, shortcuts, UI scaling, desktop colours, extension start guard. |
-| `services/` | Long-lived GPUI global entities shared across views: store/download queues (`downloads/`, `clients/`, `steam_library/`, `xbox_library`, `launcher_imports`), launch & media (`session`, `replay`, `compression`, `proton_setup`), library/system (`achievements/`, `sync/`, `mods/`, `update/`, `upkeep`, `sunshine/`, `install_health`, `game_folders`), and add-ons (`extensions/`, `themes`). |
+| `services/` | Long-lived GPUI global entities shared across views: store/download queues (`downloads/`, `clients/`, `steam_library/`, `xbox_library`, `launcher_imports`), launch & media (`session`, `replay`, `compression`, `proton_setup`), library/system (`achievements/`, `sync/`, `mods/`, `update/`, `upkeep`, `sunshine/`, `install_health`, `game_folders`, `hooks`), and add-ons (`extensions/`, `themes`). |
 | `collection/` | Main library view (`CollectionView`): list, Focus and Grid views, View/filter menu, smart groups, multi-select dock, journal, context menu, command palette, welcome/onboarding, and desktop controller navigation. Extensions add header tabs (`nav_tabs`), keyboard shortcuts tried after Heronite's own (`ext_keys`), collections, filters and sort orders gathered once per change of their published data (`ext_views`), and palette searches behind a keyword (`palette/ext_search`). |
 | `console/` | Controller-first TV/couch mode: themes, layouts, shelves, gamepad input, and summon-from-anywhere flow. |
 | `overlay/` | In-game overlay panel, media/audio/notes/achievements tabs, toast notices, and platform surfaces (Wayland layer-shell / Windows topmost window). |

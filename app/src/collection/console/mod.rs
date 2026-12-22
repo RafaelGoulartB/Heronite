@@ -17,6 +17,7 @@ mod power;
 pub(super) mod session_card;
 mod sidebar;
 mod sources;
+mod status;
 mod tile;
 
 use std::time::{Duration, Instant};
@@ -96,6 +97,7 @@ pub(super) struct ConsoleUi {
     sources: std::cell::RefCell<sources::SourceCache>,
     logos: art::LogoCache,
     controls: controls::ControlsState,
+    status: status::StatusUi,
     customize: Option<customize::CustomizeNav>,
     /// The Achievements screen of a game, over the current screen.
     achievements: Option<achievements::AchNav>,
@@ -283,6 +285,7 @@ impl CollectionView {
                 break;
             }
         }));
+        self.start_console_status(window, cx);
         self.show_console_hints(cx);
         self.console_controls_started(window, cx);
         cx.notify();
@@ -320,6 +323,7 @@ impl CollectionView {
                                 }
                                 look::set_controller(Some(&name));
                                 this.console.controller = Some(name);
+                                this.start_console_status(window, cx);
                             }
                             PadMsg::Disconnected { remaining } => {
                                 look::set_controller(remaining.as_deref());
@@ -328,6 +332,7 @@ impl CollectionView {
                                     this.show_toast(tr!("Controller disconnected"), true, cx);
                                 }
                                 this.console.controller = remaining;
+                                this.start_console_status(window, cx);
                             }
                         }
                     })
@@ -844,12 +849,7 @@ impl CollectionView {
             })
             .child(div().flex_1())
             .children(self.activity_in_bar())
-            .when(theme.interface.status_icons, |d| {
-                d.when(self.console.controller.is_some(), |d| {
-                    d.child(crate::ui::icon(crate::icons::Icon::SportsEsports, u(20.), theme::text_muted()))
-                })
-            })
-            .child(self.layout_clock())
+            .child(div().flex().flex_none().items_center().gap(u(22.)).children(self.console_status_icons()).child(self.layout_clock()))
     }
 
     /// The tabs along the bottom (`tab_bar: bottom`), when there are several.

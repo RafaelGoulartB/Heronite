@@ -312,6 +312,7 @@ pub struct CollectionView {
     /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
     theme_card_cache: theme_layout::CardPlanCache,
     _health_activation: Subscription,
+    _hooks_activation: Subscription,
     /// The watch on Steam's libraries (`steam_installs.rs`), with the idle jobs.
     steam_watch: Option<crate::services::steam_watch::SteamWatch>,
     steam_recheck: Option<Instant>,
@@ -424,6 +425,10 @@ impl CollectionView {
                 this.scan_install_health(true, cx);
                 this.recheck_steam_installs(cx);
             }
+        });
+
+        let hooks_activation = cx.observe_window_activation(window, |_, window, cx| {
+            crate::services::hooks::window_active(window.is_window_active(), cx);
         });
 
         let search_input = Self::new_search_input(window, cx);
@@ -540,6 +545,7 @@ impl CollectionView {
             theme_logo: None,
             theme_card_cache: Default::default(),
             _health_activation: health_activation,
+            _hooks_activation: hooks_activation,
             steam_watch: None,
             steam_recheck: None,
         };
