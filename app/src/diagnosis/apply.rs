@@ -85,7 +85,8 @@ fn pick_proton(paths: &DataPaths, not: Option<&str>) -> Result<heronite_wine::Wi
 
 /// `pkexec /bin/sh -c <script>`: the desktop asks for the password.
 fn raise_max_map_count(line: &(dyn Fn(String) + Sync)) -> Result<(), String> {
-    let pkexec = ["/usr/bin/pkexec", "/bin/pkexec"].into_iter().find(|p| std::path::Path::new(p).exists());
+    // NixOS has it in `/run/wrappers`.
+    let pkexec = ["/run/wrappers/bin/pkexec", "/usr/bin/pkexec", "/bin/pkexec"].into_iter().find(|p| std::path::Path::new(p).exists());
     let Some(pkexec) = pkexec else { return Err(tr!("pkexec is not installed").into()) };
     line(tr!("Waiting for the administrator password\u{2026}").into());
     let status = std::process::Command::new(pkexec)
