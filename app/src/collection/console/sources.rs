@@ -205,6 +205,7 @@ impl CollectionView {
             "smart" => self.in_smart(value, g),
             "store" => g.source_label == value,
             "platform" => self.organize().platform(g) == value,
+            "genre" => has_genre(g, value),
             // The games an extension published for `ext:<id>.<name>`.
             "ext" => ext_shelf_game_keys(source).contains(&g.key),
             _ => true,
@@ -321,7 +322,9 @@ impl CollectionView {
         let games = self.source_copies(lib, source);
         let games: Vec<&CollectionGame> = games.iter().map(|g| g.as_ref()).collect();
         let limit = if theme.shelf_limit == 0 { usize::MAX } else { theme.shelf_limit as usize };
-        // `statuses` stands for one shelf per status of the library, in its order.
+        let org = self.organize();
+        // `statuses` stands for one shelf per status of the library, in its order;
+        // `systems` for one per emulated system of the games shown, by name.
         let specs: Vec<ShelfSpec> = theme
             .shelves
             .iter()
@@ -329,6 +332,8 @@ impl CollectionView {
             .flat_map(|s| {
                 if s.kind == "statuses" {
                     lib.statuses.iter().map(|st| ShelfSpec::new(&format!("status:{}", st.id), true)).collect()
+                } else if s.kind == "systems" {
+                    org.systems_of(&games).into_iter().map(|name| ShelfSpec::new(&format!("platform:{name}"), true)).collect()
                 } else {
                     vec![s.clone()]
                 }
@@ -407,7 +412,7 @@ impl CollectionView {
                 let org = self.organize();
                 by_last_played(pick(&|g| org.platform(g) == value))
             }
-            "genre" => by_last_played(pick(&|g| g.metadata.as_ref().is_some_and(|m| m.genres.iter().any(|x| x == value)))),
+            "genre" => by_last_played(pick(&|g| has_genre(g, value))),
             "category" => by_last_played(pick(&|g| self.categories.contains(value, &g.runner, &g.app_name))),
             "smart" => by_last_played(pick(&|g| self.in_smart(value, g))),
             // In the order the extension published them.
@@ -419,6 +424,10 @@ impl CollectionView {
             _ => Vec::new(),
         }
     }
+}
+
+fn has_genre(g: &CollectionGame, genre: &str) -> bool {
+    g.metadata.as_ref().is_some_and(|m| m.genres.iter().any(|x| x == genre))
 }
 
 fn fxhash(s: &str) -> u64 {

@@ -308,6 +308,10 @@ pub(super) struct FocusVm {
     pub score_source: Option<SharedString>,
     /// "Library" of the facts card: Steam, Epic, GOG...
     pub library: SharedString,
+    /// The console or computer an emulated game runs on.
+    pub system: Option<SharedString>,
+    /// The emulator that starts it.
+    pub emulator: Option<SharedString>,
     pub install_size: Option<SharedString>,
     pub installed: bool,
     pub playing: bool,

@@ -18,6 +18,8 @@ use crate::ui::icon;
 
 /// Kinds with a pill of their own in "Filter by"; the others are in its "More" list.
 const FILTER_BY: [Kind; 3] = [Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
+/// The same in a library with emulated games.
+const FILTER_BY_EMULATED: [Kind; 4] = [Kind::System, Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
 
 pub(super) const CATEGORY_ROWS: usize = 5;
 const CHIP_GAP: f32 = 6.;
@@ -223,9 +225,17 @@ impl CollectionView {
             .child(div().flex().flex_wrap().gap(px(6.)).children(pills))
     }
 
+    fn filter_by_kinds(&self) -> &'static [Kind] {
+        if self.game_extras.systems.is_empty() {
+            &FILTER_BY
+        } else {
+            &FILTER_BY_EMULATED
+        }
+    }
+
     pub(super) fn vm_filter_by(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
-        let pills = FILTER_BY.into_iter().enumerate().map(|(i, kind)| {
+        let pills = self.filter_by_kinds().iter().copied().enumerate().map(|(i, kind)| {
             pill(("vm-filter-by", i), d).child(icon(kind.icon(), px(14.), theme::text_muted())).child(kind.label()).on_click(cx.listener(
                 move |this, _, window, cx| {
                     let text = choices::scoped_query(kind, "");
@@ -253,8 +263,9 @@ impl CollectionView {
     }
 
     fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Div {
+        let pills = self.filter_by_kinds();
         let kinds =
-            Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !FILTER_BY.contains(k));
+            Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !pills.contains(k));
         let mut list = div().flex().flex_col().gap(px(2.));
         for (i, kind) in kinds.enumerate() {
             list = list.child(

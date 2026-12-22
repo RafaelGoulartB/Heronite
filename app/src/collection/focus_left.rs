@@ -530,6 +530,17 @@ impl CollectionView {
                 .on_click(cx.listener(move |this, _, _, cx| this.filter_by_store_of(&key, cx)))
                 .into_any_element(),
         );
+        if let Some(system) = vm.system.clone() {
+            let key = vm.key.clone();
+            rows.push(
+                clickable(fact_row(tr!("System"), div().child(system)), "focus-system")
+                    .on_click(cx.listener(move |this, _, _, cx| this.filter_by_system_of(&key, cx)))
+                    .into_any_element(),
+            );
+        }
+        if let Some(emulator) = vm.emulator.clone() {
+            rows.push(fact_row(tr!("Emulator"), div().child(emulator)).into_any_element());
+        }
         if let Some(text) = self.mods_counts_text(&vm.key, cx).filter(|_| !crate::console::active()) {
             let key = vm.key.clone();
             rows.push(

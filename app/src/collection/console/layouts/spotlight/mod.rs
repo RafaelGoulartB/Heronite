@@ -420,6 +420,9 @@ impl CollectionView {
         }
         let place = if f.installed { tr!("Installed") } else { tr!("Not installed") };
         rows.push((Icon::Folder, tr!("Store").into(), format!("{} \u{b7} {place}", f.library)));
+        if let Some(system) = &f.system {
+            rows.push((Icon::SportsEsports, tr!("System").into(), system.to_string()));
+        }
         if let Some(score) = f.score.filter(|s| *s > 0.) {
             let from = f.score_source.as_ref().map_or(String::new(), |s| format!(" \u{b7} {s}"));
             rows.push((Icon::Star, tr!("Critic score").into(), format!("{score:.0}/100{from}")));
