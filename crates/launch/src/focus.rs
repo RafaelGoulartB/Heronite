@@ -70,6 +70,10 @@ impl GameProcs<'_> {
         if known(pid) || (self.root > 1 && procs.pgid(pid) == Some(self.root)) {
             return true;
         }
+        // A Flatpak Steam's game is no child of the `reaper`.
+        if self.steam_app.is_some_and(|app| procs.flatpak_steam_app(pid).as_deref() == Some(app)) {
+            return true;
+        }
         let parents = parents.get_or_insert_with(|| procs.parents());
         let mut current = pid;
         // A pid reused as its own ancestor does not loop.
@@ -262,5 +266,21 @@ mod tests {
         let me = std::process::id();
         procs.start(me, "heronite", Some(100));
         assert_eq!(focus(&Desktop::with(Some(Active::Pids(vec![me])), Some(&[me])), &procs, 100, None, &[]), Focus::Unknown);
+    }
+
+    #[test]
+    fn a_flatpak_steams_game_is_told_by_its_app() {
+        let procs = procs();
+        // The game runs in a sandbox beside the one of the `reaper` Steam's log names (250).
+        procs.start(400, "game", None);
+        procs.set_flatpak_steam_app(400, "620");
+        procs.start(500, "othergame", None);
+        procs.set_flatpak_steam_app(500, "400");
+        let look = |active: u32, windowed: &[u32]| {
+            focus(&Desktop::with(Some(Active::Pids(vec![active])), Some(windowed)), &procs, 250, Some("620"), &[250])
+        };
+        assert_eq!(look(400, &[200, 400]), Focus::Game);
+        assert_eq!(look(200, &[200, 400]), Focus::Other);
+        assert_eq!(look(500, &[500]), Focus::Unknown, "another game of the same Steam");
     }
 }

@@ -278,6 +278,18 @@ pub fn translate_sandbox_paths(path: &Path, kind: SteamKind, home: &Path) -> Vec
     vec![base.join(rel.as_ref())]
 }
 
+/// Where the library `path` listed by the Steam install at `install` is on
+/// this system. A Flatpak's or a Snap's Steam names a library in its own home
+/// as if it were the user's (`/home/u/SteamLibrary`). The one inside the
+/// sandbox comes first when it holds a library: a folder with the same name in
+/// the user's home may be another Steam's.
+pub fn library_on_host(path: &Path, install: &Path, home: &Path) -> PathBuf {
+    translate_sandbox_paths(path, kind_of_root(install), home)
+        .into_iter()
+        .find(|p| p.join("steamapps").is_dir())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 /// Where Chromium's `DevToolsActivePort` of a Steam client can be: in the
 /// `config/htmlcache` of each of `installs`, then in the cache and sandbox
 /// folders of a Linux Steam under `home`. For when the client's processes
@@ -376,5 +388,28 @@ mod tests {
         let inside = format!("{base}/.local/share/Steam/config/htmlcache");
         assert_eq!(host(&inside), paths(&[&inside]));
         assert_eq!(host("/mnt/games/Steam"), paths(&["/mnt/games/Steam"]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_in_the_sandboxs_home_is_found_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let library = home.join("SteamLibrary");
+        let inside = home.join(".var/app/com.valvesoftware.Steam/SteamLibrary");
+        let (native, flatpak) = (home.join(".local/share/Steam"), flatpak_steam_root(home));
+        // Shared with the sandbox: Flatpak leaves an empty folder where it is mounted.
+        std::fs::create_dir_all(library.join("steamapps")).unwrap();
+        std::fs::create_dir_all(&inside).unwrap();
+        assert_eq!(library_on_host(&library, &flatpak, home), library);
+        // The sandbox's own, beside a native Steam's of the same name.
+        std::fs::create_dir_all(inside.join("steamapps")).unwrap();
+        assert_eq!(library_on_host(&library, &flatpak, home), inside);
+        assert_eq!(library_on_host(&library, &native, home), library);
+        let snap = home.join("snap/steam/common/SteamLibrary");
+        std::fs::create_dir_all(snap.join("steamapps")).unwrap();
+        assert_eq!(library_on_host(&library, &snap_steam_root(home), home), snap);
+        // A drive that is not there keeps its name.
+        assert_eq!(library_on_host(Path::new("/mnt/games/Steam"), &flatpak, home), Path::new("/mnt/games/Steam"));
     }
 }
