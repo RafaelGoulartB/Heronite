@@ -211,7 +211,7 @@ fn versions_of_a_rom_merge_together_unless_the_user_keeps_some_apart() {
     assert_eq!(groups(&games, &CopiesFile::default()).versions, std::slice::from_ref(&all));
 
     let (_dir, paths) = paths();
-    link_all(&paths, &[all[..2].to_vec(), vec![key("other")]]).unwrap();
+    link_versions(&paths, &[all[..2].to_vec(), vec![key("other")]]).unwrap();
     let file = CopiesFile::read(&paths);
     assert_eq!(file.links.len(), 1, "a game alone links nothing");
     assert_eq!(groups(&games, &file).versions, std::slice::from_ref(&all), "one version is still out");
@@ -222,8 +222,73 @@ fn versions_of_a_rom_merge_together_unless_the_user_keeps_some_apart() {
     let kept = groups(&games, &file);
     assert!(kept.versions.is_empty() && kept.suggested(&key("pt")).is_empty());
 
-    link_all(&paths, std::slice::from_ref(&all)).unwrap();
+    // A stale batch cannot override the separation. An explicit manual link can.
+    assert!(link_versions(&paths, std::slice::from_ref(&all)).is_err());
+    assert_eq!(CopiesFile::read(&paths), file);
+    link(&paths, &all).unwrap();
     let merged = groups(&games, &CopiesFile::read(&paths));
     assert_eq!(merged.get(&key("pt")).unwrap().members.len(), 3);
     assert!(merged.versions.is_empty());
+}
+
+#[test]
+fn version_batches_never_bridge_other_groups_or_pull_in_missing_copies() {
+    let games = [
+        rom("a", "Alpha (USA)", "snes"),
+        rom("b", "Alpha (Japan)", "snes"),
+        rom("c", "Beta (USA)", "snes"),
+        rom("d", "Beta (Japan)", "snes"),
+    ];
+    let key = |i: usize| games[i].key.clone();
+    let (_dir, paths) = paths();
+    let batch = groups(&games, &CopiesFile::default()).versions;
+    assert_eq!(batch.len(), 2);
+    let before = link_versions(&paths, &batch).unwrap();
+    assert_eq!(CopiesFile::read(&paths).links, batch);
+    restore(&paths, &before).unwrap();
+
+    link(&paths, &[key(0), key(2)]).unwrap();
+    keep_apart(&paths, &[key(1), key(3)]).unwrap();
+    let file = CopiesFile::read(&paths);
+    assert!(groups(&games, &file).versions.is_empty());
+    assert!(groups(&games[..2], &file).versions.is_empty());
+    assert!(link_versions(&paths, &batch).is_err());
+    assert_eq!(CopiesFile::read(&paths), file);
+}
+
+#[test]
+fn a_multi_system_emulator_needs_a_matching_profile_when_the_system_is_unknown() {
+    let legacy = |app: &str, profile: Option<&str>| {
+        game_with(app, "sideload", |info, _, _, meta, _| {
+            info.title = "Aladdin".into();
+            meta.launch_kind = "emulator".into();
+            meta.emulator_id = Some("retroarch".into());
+            meta.emulator_profile_id = profile.map(str::to_owned);
+        })
+    };
+    let games = [legacy("a", Some("snes")), legacy("b", Some("gba")), legacy("c", None), legacy("d", None)];
+    let copies = groups(&games, &CopiesFile::default());
+    assert!(copies.versions.is_empty() && copies.suggested("sideload_a").is_empty());
+    let same = [games[0].clone(), legacy("e", Some("snes"))];
+    assert_eq!(groups(&same, &CopiesFile::default()).versions.len(), 1);
+}
+
+#[test]
+fn discs_imported_separately_are_not_offered_as_versions_of_a_clean_title() {
+    let disc = |app: &str, path: &str, name: &str| {
+        game_with(app, "sideload", |info, _, _, meta, _| {
+            info.title = "Riven".into();
+            meta.launch_kind = "emulator".into();
+            meta.platform_id = Some("sony_playstation".into());
+            meta.roms = Some(vec![crate::models::LocalGameRom { name: Some(name.into()), path: path.into(), ..Default::default() }]);
+        })
+    };
+    let games = [
+        disc("a", "CD1/Riven (Disc 1).chd", "Riven"),
+        disc("b", r"CD2\Riven [Disk 2].chd", "Riven"),
+        disc("c", "Riven.chd", "Disc 3"),
+        rom("d", "Riven", "sony_playstation"),
+    ];
+    let copies = groups(&games, &CopiesFile::default());
+    assert!(copies.versions.is_empty() && copies.suggested("sideload_d").is_empty());
 }

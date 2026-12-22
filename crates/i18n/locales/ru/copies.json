@@ -28,6 +28,7 @@
   "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "Регионы, ревизии, хаки и переводы игры становятся одной карточкой, а при запуске можно выбрать версию. У каждой остаются своё игровое время и сохранения.",
   "Nothing to merge: no ROM looks like a version of another.": "Нечего объединять: ни один ROM не похож на версию другого.",
   "One card for a game's regions, hacks and translations": "Одна карточка для регионов, хаков и переводов игры",
+  "The copies have changed. Review the ROM versions again.": "Копии изменились. Проверьте версии ROM ещё раз.",
   "Merge {n} game": "Объединить игры: {n}",
   "Merge {n} games": "Объединить игры: {n}",
   "Merged the versions of {n} game": "Объединены версии игр: {n}",

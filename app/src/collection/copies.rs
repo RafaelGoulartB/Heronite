@@ -215,13 +215,14 @@ impl CollectionView {
     fn merge_versions(&mut self, groups: &[Vec<String>], cx: &mut Context<Self>) {
         self.dialog = None;
         self.dialog_sub = None;
-        let before = Arc::new(copies::CopiesFile::read(&self.data_paths));
-        let res = copies::link_all(&self.data_paths, groups);
-        let merged = res.is_ok();
-        let n = groups.len();
-        self.after_copies_change(res, Some(trn!(n, "Merged the versions of {n} game", "Merged the versions of {n} games")), cx);
-        if merged {
-            self.toast_action = Some(super::ToastAction::UndoCopies(before));
+        match copies::link_versions(&self.data_paths, groups) {
+            Ok(before) => {
+                let n = groups.len();
+                let done = trn!(n, "Merged the versions of {n} game", "Merged the versions of {n} games");
+                self.after_copies_change(Ok(()), Some(done), cx);
+                self.toast_action = Some(super::ToastAction::UndoCopies(Arc::new(before)));
+            }
+            Err(err) => self.after_copies_change(Err(err), None, cx),
         }
     }
 

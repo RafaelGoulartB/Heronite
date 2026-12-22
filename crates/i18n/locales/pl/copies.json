@@ -28,6 +28,7 @@
   "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "Regiony, rewizje, hacki i tłumaczenia gry stają się jedną kartą, a przy uruchamianiu wybierasz wersję. Każda zachowuje własny czas gry i zapisy.",
   "Nothing to merge: no ROM looks like a version of another.": "Nie ma czego scalać: żaden ROM nie wygląda na wersję innego.",
   "One card for a game's regions, hacks and translations": "Jedna karta dla regionów, hacków i tłumaczeń gry",
+  "The copies have changed. Review the ROM versions again.": "Kopie uległy zmianie. Sprawdź ponownie wersje ROM-ów.",
   "Merge {n} game": "Scal gry: {n}",
   "Merge {n} games": "Scal gry: {n}",
   "Merged the versions of {n} game": "Scalono wersje gier: {n}",

@@ -38,11 +38,17 @@ impl EventEmitter<VersionsChoice> for MergeVersionsDialog {}
 
 impl MergeVersionsDialog {
     pub fn new(rows: Vec<VersionsRow>) -> Self {
-        Self { rows: rows.into_iter().map(|row| (row, true)).collect(), scroll: ScrollHandle::new() }
+        Self { rows: rows.into_iter().map(|row| (row, false)).collect(), scroll: ScrollHandle::new() }
     }
 
     fn picked(&self) -> usize {
         self.rows.iter().filter(|(_, on)| *on).count()
+    }
+
+    fn select_all(&mut self, on: bool) {
+        for (_, picked) in &mut self.rows {
+            *picked = on;
+        }
     }
 
     fn merge(&mut self, cx: &mut Context<Self>) {
@@ -103,6 +109,8 @@ impl Render for MergeVersionsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows: Vec<AnyElement> = self.rows.iter().enumerate().map(|(i, (row, on))| self.render_row(i, row, *on, cx)).collect();
         let list = if rows.is_empty() { empty_row(tr!("Nothing to merge: no ROM looks like a version of another.")) } else { card(rows) };
+        let n = self.picked();
+        let all = n == self.rows.len();
         let body = div()
             .flex()
             .flex_col()
@@ -110,8 +118,16 @@ impl Render for MergeVersionsDialog {
             .child(help_text(tr!(
                 "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves."
             )))
+            .when(self.rows.len() > 1, |body| {
+                let label = if all { tr!("Select none") } else { tr!("Select all") };
+                body.child(div().flex().child(button_sm("versions-all", ButtonKind::Glass, label).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.select_all(!all);
+                        cx.notify();
+                    },
+                ))))
+            })
             .child(list);
-        let n = self.picked();
         let footer = div()
             .flex()
             .gap(px(10.))
@@ -142,5 +158,26 @@ impl Render for MergeVersionsDialog {
                 entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MergeVersionsDialog, VersionsRow};
+
+    #[test]
+    fn versions_selection_starts_empty_and_can_be_cleared() {
+        let rows = ["Alpha", "Beta"].into_iter().map(|title| VersionsRow {
+            title: title.into(),
+            system: None,
+            names: vec![],
+            keys: vec![format!("{title}-usa"), format!("{title}-japan")],
+        });
+        let mut dialog = MergeVersionsDialog::new(rows.collect());
+        assert_eq!(dialog.picked(), 0);
+        dialog.select_all(true);
+        assert_eq!(dialog.picked(), 2);
+        dialog.select_all(false);
+        assert_eq!(dialog.picked(), 0);
     }
 }

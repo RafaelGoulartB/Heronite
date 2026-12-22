@@ -28,6 +28,7 @@
   "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "同一游戏的不同地区版、修订版、改版和翻译版会合并为一张卡片，开始游戏时可选择启动哪一个。每个版本保留各自的游戏时间和存档。",
   "Nothing to merge: no ROM looks like a version of another.": "没有可合并的内容：没有 ROM 看起来是另一个的版本。",
   "One card for a game's regions, hacks and translations": "将同一游戏的地区版、改版和翻译版合并为一张卡片",
+  "The copies have changed. Review the ROM versions again.": "副本已更改。请重新检查 ROM 版本。",
   "Merge {n} game": "合并 {n} 个游戏",
   "Merge {n} games": "合并 {n} 个游戏",
   "Merged the versions of {n} game": "已合并 {n} 个游戏的版本",
