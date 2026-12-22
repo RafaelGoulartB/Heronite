@@ -208,13 +208,13 @@ fn versions_of_a_rom_merge_together_unless_the_user_keeps_some_apart() {
     ];
     let key = |app: &str| format!("sideload_{app}");
     let all = vec![key("usa"), key("hack"), key("pt")];
-    assert_eq!(groups(&games, &CopiesFile::default()).versions, [all.clone()]);
+    assert_eq!(groups(&games, &CopiesFile::default()).versions, std::slice::from_ref(&all));
 
     let (_dir, paths) = paths();
     link_all(&paths, &[all[..2].to_vec(), vec![key("other")]]).unwrap();
     let file = CopiesFile::read(&paths);
     assert_eq!(file.links.len(), 1, "a game alone links nothing");
-    assert_eq!(groups(&games, &file).versions, [all.clone()], "one version is still out");
+    assert_eq!(groups(&games, &file).versions, std::slice::from_ref(&all), "one version is still out");
 
     keep_apart(&paths, &all).unwrap();
     let file = CopiesFile::read(&paths);
