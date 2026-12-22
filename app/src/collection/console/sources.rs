@@ -333,7 +333,7 @@ impl CollectionView {
                 if s.kind == "statuses" {
                     lib.statuses.iter().map(|st| ShelfSpec::new(&format!("status:{}", st.id), true)).collect()
                 } else if s.kind == "systems" {
-                    org.systems_of(&games).into_iter().map(|name| ShelfSpec::new(&format!("platform:{name}"), true)).collect()
+                    system_shelves(org.systems_of(&games), &theme.shelves)
                 } else {
                     vec![s.clone()]
                 }
@@ -426,10 +426,36 @@ impl CollectionView {
     }
 }
 
+/// An explicit shelf keeps its position and custom title, even after the automatic ones.
+fn system_shelves<'a>(systems: impl IntoIterator<Item = &'a str>, shelves: &[ShelfSpec]) -> Vec<ShelfSpec> {
+    systems
+        .into_iter()
+        .map(|name| format!("platform:{name}"))
+        .filter(|kind| !shelves.iter().any(|s| s.on && s.kind == *kind))
+        .map(|kind| ShelfSpec::new(&kind, true))
+        .collect()
+}
+
 fn has_genre(g: &CollectionGame, genre: &str) -> bool {
     g.metadata.as_ref().is_some_and(|m| m.genres.iter().any(|x| x == genre))
 }
 
 fn fxhash(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{system_shelves, ShelfSpec};
+
+    #[test]
+    fn automatic_system_shelves_skip_systems_with_a_visible_shelf() {
+        let shelves = [
+            ShelfSpec::new("systems", true),
+            ShelfSpec::new("platform:Game Boy Advance", true),
+            ShelfSpec::new("platform:PlayStation", false),
+        ];
+        let automatic = system_shelves(["Game Boy Advance", "PlayStation", "Super Nintendo"], &shelves);
+        assert_eq!(automatic, [ShelfSpec::new("platform:PlayStation", true), ShelfSpec::new("platform:Super Nintendo", true)]);
+    }
 }
