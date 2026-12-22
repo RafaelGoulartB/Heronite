@@ -928,6 +928,7 @@ pub fn tab_icon(source: &str, layout: Layout) -> Icon {
     let source = source.trim();
     let kind = source.split_once(':').map_or(source, |(k, _)| k);
     match kind {
+        _ if layout == Layout::Systems => Icon::Tv,
         "all" => Icon::Collections,
         "installed" => Icon::Download,
         "not-installed" => Icon::CloudDownload,

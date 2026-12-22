@@ -43,6 +43,7 @@ fn icon_of(item: &str) -> Icon {
         "downloads" => Page::Downloads.icon(),
         "wine-manager" => Page::WineManager.icon(),
         "stores" => Icon::Storefront,
+        "systems" => Icon::Tv,
         "emulators" => Page::Emulators.icon(),
         "software" => Page::Software.icon(),
         "statistics" => Page::Statistics.icon(),

@@ -105,7 +105,8 @@ in **All options** and export.
 | `launch` | the screen while a game starts and the card when it ends |
 
 The layouts are `shelves`, `spotlight`, `cinema`, `dashboard`, `grid`,
-`wheel`, `carousel` and `xbox` (shown as Series X).
+`wheel`, `carousel`, `xbox` (shown as Series X) and `systems` (a tile per
+emulated system, each opening its games in a grid).
 
 A few options exist for themes that copy a console's look:
 

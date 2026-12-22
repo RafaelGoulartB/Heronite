@@ -96,6 +96,8 @@ str_enum! {
         Carousel = "carousel",
         /// A row of tiles over the art, the newest one wide, groups below.
         Xbox = "xbox",
+        /// A tile per emulated system; each opens its games in a grid.
+        Systems = "systems",
     } default Shelves
 }
 

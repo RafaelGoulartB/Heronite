@@ -45,6 +45,11 @@ impl CollectionView {
             return (tab, spec);
         }
         let theme = look::theme();
+        // A system's games open over the Systems screen, apart from the other results.
+        if spec.layout == Layout::Systems {
+            let source = layouts::systems_source(&spec.source).to_owned();
+            return (theme.tabs.len() + 1, TabSpec { layout: Layout::Grid, source, ..spec });
+        }
         match theme.tabs.iter().position(|t| t.layout == Layout::Grid) {
             Some(i) => (i, theme.tabs[i].clone()),
             // The tab's games, in a grid.

@@ -14,6 +14,7 @@ pub fn default_theme() -> ConsoleTheme {
 pub fn default_menu() -> Vec<MenuItemSpec> {
     [
         "collection",
+        "systems",
         "downloads",
         "wine-manager",
         "stores",

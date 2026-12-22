@@ -145,6 +145,21 @@ impl Organize<'_> {
     }
 }
 
+impl GameExtras {
+    /// The emulated ones of `games` by the system they run on, A–Z.
+    pub fn by_system<'a>(&'a self, games: impl IntoIterator<Item = &'a CollectionGame>) -> Vec<(&'a str, Vec<&'a CollectionGame>)> {
+        let mut systems: HashMap<&str, Vec<&CollectionGame>> = HashMap::new();
+        for g in games {
+            if let Some(system) = self.systems.get(&g.key).filter(|s| !s.is_empty()) {
+                systems.entry(system).or_default().push(g);
+            }
+        }
+        let mut systems: Vec<_> = systems.into_iter().collect();
+        systems.sort_by(|a, b| locale_cmp(a.0, b.0));
+        systems
+    }
+}
+
 /// Times the game was played (sessions recorded).
 pub fn times_played(g: &CollectionGame) -> usize {
     g.sessions.as_ref().map_or(0, |s| s.len())
@@ -620,5 +635,19 @@ mod tests {
         let mut keys = vec!["2025", "2026-03", "2026-12", "2019"];
         keys.sort_by_key(|k| std::cmp::Reverse(*k));
         assert_eq!(keys, ["2026-12", "2026-03", "2025", "2019"]);
+    }
+
+    #[test]
+    fn emulated_games_gather_by_system() {
+        let games = [game("a", "Alpha", |_| {}), game("b", "Beta", |_| {}), game("c", "Gamma", |_| {}), game("pc", "Delta", |_| {})];
+        let systems = [(0, "Super Nintendo"), (1, "Mega Drive"), (2, "Super Nintendo")];
+        let systems = systems.into_iter().map(|(i, s)| (games[i].key.clone(), s.to_string())).collect();
+        let extras = GameExtras { systems, ..Default::default() };
+        let by_system: Vec<(&str, Vec<&str>)> = extras
+            .by_system(games.iter().map(|g| &**g))
+            .into_iter()
+            .map(|(system, games)| (system, games.iter().map(|g| g.title.as_str()).collect()))
+            .collect();
+        assert_eq!(by_system, [("Mega Drive", vec!["Beta"]), ("Super Nintendo", vec!["Alpha", "Gamma"])]);
     }
 }
