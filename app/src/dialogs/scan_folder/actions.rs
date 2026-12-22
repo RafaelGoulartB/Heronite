@@ -182,9 +182,21 @@ impl ScanFolderDialog {
 
 fn find_games(root: &Path, lib: &Library, paths: &DataPaths, max_entries: Option<usize>, stop: &AtomicBool) -> scan::Scan {
     let mut found = scan::scan(root, !cfg!(windows), max_entries, stop);
-    scan::mark_known(&mut found.games, &known_games(lib, &game_actions::load(paths)));
+    let whole = whole_library(lib, paths);
+    scan::mark_known(&mut found.games, &known_games(whole.as_ref().unwrap_or(lib), &game_actions::load(paths)));
     scan::mark_hidden(&mut found.games, &scan_hidden::load(paths));
+    scan::sort_unadded_first(&mut found.games);
     found
+}
+
+/// The Collection with its hidden games, as it is on disk now: `None` when
+/// `lib` is that already. The Collection on screen leaves the hidden games
+/// out (unless they are shown), and may not have read a change yet.
+fn whole_library(lib: &Library, paths: &DataPaths) -> Option<Library> {
+    if !lib.hidden_left_out() && !lib.changed_on_disk() {
+        return None;
+    }
+    Library::load_with(paths, true).inspect_err(|err| log::warn!("scan folder: could not read the Collection: {err:#}")).ok()
 }
 
 /// What the Collection has: each game's program, folder and title, and the
@@ -290,13 +302,47 @@ mod tests {
         game_actions::save(&paths, &key, &[action]).unwrap();
         assert_eq!(
             marks(&find(&lib)),
-            [("Hades", Known::Path, false, false), ("Other", Known::No, false, true), ("Vortex", Known::Path, false, false)]
+            [("Other", Known::No, false, true), ("Hades", Known::Path, false, false), ("Vortex", Known::Path, false, false)]
         );
 
         scan_hidden::set(&paths, &[root.join("Other/Other.exe").to_string_lossy().into_owned()], true).unwrap();
         assert_eq!(
             marks(&find(&lib)),
-            [("Hades", Known::Path, false, false), ("Other", Known::No, true, false), ("Vortex", Known::Path, false, false)]
+            [("Hades", Known::Path, false, false), ("Vortex", Known::Path, false, false), ("Other", Known::No, true, false)]
         );
+    }
+
+    #[test]
+    fn games_hidden_in_the_collection_and_added_since_it_loaded_count_as_in_it() {
+        let (data, games) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let paths = DataPaths::at(data.path());
+        let root = games.path();
+        for rel in ["Hades/Hades.exe", "Mods/Vortex/Vortex.exe", "Other/Other.exe", "Celeste/Celeste.exe"] {
+            std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(rel), b"MZ").unwrap();
+        }
+        let find = |lib: &Library| find_games(root, lib, &paths, None, &AtomicBool::new(false));
+        let found = find(&Library::load(&paths).unwrap());
+        let spec = |title: &str| spec_for(found.games.iter().find(|g| g.title == title).unwrap());
+        let hades = spec("Hades");
+        sideload::save_games(&paths, std::slice::from_ref(&hades)).unwrap();
+        let lib = Library::load(&paths).unwrap();
+        sideload::save_games(&paths, &[spec("Celeste")]).unwrap();
+        let vortex = root.join("Mods/Vortex/Vortex.exe").to_string_lossy().into_owned();
+        let action = Action { id: "1".into(), name: "Vortex".into(), kind: ActionKind::Program, target: vortex, ..Default::default() };
+        game_actions::save(&paths, &format!("sideload_{}", hades.app_name), &[action]).unwrap();
+        let expected = [
+            ("Other", Known::No, false, true),
+            ("Celeste", Known::Path, false, false),
+            ("Hades", Known::Path, false, false),
+            ("Vortex", Known::Path, false, false),
+        ];
+        assert_eq!(marks(&find(&lib)), expected);
+
+        heronite_data::config_games::hide_game(&paths, &hades.app_name, &hades.title).unwrap();
+        // As the Collection shows it: without its hidden games.
+        let lib = Library::load(&paths).unwrap();
+        assert!(lib.hidden_left_out() && lib.games.iter().all(|g| g.title != "Hades"));
+        assert_eq!(marks(&find(&lib)), expected);
     }
 }
