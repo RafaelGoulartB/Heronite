@@ -17,6 +17,9 @@ use crate::types::{BulkArgs, BulkItem, BulkProgress, BulkState};
 pub enum UpdateMode {
     Fill,
     Refresh,
+    /// Starts over: replaces hand edits, finds again the games that were guessed by another
+    /// name, and empties what came from a source that is off or of another game. A source that
+    /// only has no value now, or did not answer, keeps what it gave.
     Replace,
 }
 
@@ -83,6 +86,10 @@ pub struct FieldChange {
     /// A [`bulk_fields`] id.
     pub field: String,
     pub source: String,
+    /// The field had a value and is empty now ("Replace everything" took away a value of a
+    /// source that is off or of another game); `source` is then empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emptied: bool,
 }
 
 /// What a job did with one game. The UI words each one.
@@ -104,6 +111,8 @@ pub enum NoChangeReason {
     NothingMissing,
     NothingNew,
     Locked,
+    /// Nothing changed, and a source that could have had something new did not answer.
+    SourceMissed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

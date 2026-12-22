@@ -222,6 +222,14 @@ impl MetadataDialog {
         words::source_name(&self.service, id)
     }
 
+    /// Which source gave the value the game has for `field`, for a value none of them has now:
+    /// says where a wrong one came from (that source may be off). `None`: not from a source.
+    pub(super) fn kept_from(&self, field: &str) -> Option<String> {
+        let source = self.current()?.field_sources.get(field)?;
+        self.service.sources().get(source)?;
+        Some(tr!("Kept from {source}", source = self.source_name(source)))
+    }
+
     /// Whether `source`'s match is pinned (here or in the record).
     pub(super) fn pinned(&self, source: &str) -> bool {
         match self.pins.get(source) {

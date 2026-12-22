@@ -218,6 +218,19 @@ impl MetadataService {
         current: Option<&CollectionGameMetadata>,
         candidates: &[MetadataCandidate],
     ) -> CollectionGameMetadata {
+        self.propose_with(sources, args, current, candidates, None)
+    }
+
+    /// [`Self::propose`], emptying the fields no candidate fills whose value `stale` says is
+    /// stale ([`MergeArgs::stale`]).
+    pub(super) fn propose_with(
+        &self,
+        sources: &SourceRegistry,
+        args: &MetadataApplyArgs,
+        current: Option<&CollectionGameMetadata>,
+        candidates: &[MetadataCandidate],
+        stale: Option<&dyn Fn(&str, &str) -> bool>,
+    ) -> CollectionGameMetadata {
         let has_picks = args.field_picks.as_ref().is_some_and(|p| !p.is_empty());
         let overwrite = args.overwrite_existing != Some(false);
         let preserve_manual = if has_picks { false } else { args.preserve_manual.unwrap_or(args.overwrite_existing == Some(false)) };
@@ -247,6 +260,7 @@ impl MetadataService {
             preserve_manual,
             field_picks: args.field_picks.as_ref(),
             fields: Some(&fields),
+            stale,
         });
         NameRules::load(&self.paths).apply_metadata(&mut proposed);
         if args.only_fields.is_some() {
@@ -316,7 +330,7 @@ impl MetadataService {
         let current = get_game_metadata(&self.paths, &runner, &args.app_name)?;
         let mut args = args.clone();
         args.runner = runner;
-        let Gathered { candidates, offline, asked, mut states, sources, unreachable } = self.gather(&args);
+        let Gathered { candidates, offline, asked, mut states, sources, unreachable, .. } = self.gather(&args);
         let anchors = without_unlinked(&args, current.as_ref());
         let decision = decide_in(&sources, &candidates, anchors.as_ref().or(current.as_ref()));
         for state in &mut states {

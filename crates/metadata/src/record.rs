@@ -7,6 +7,8 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::confidence::same_title;
+use crate::edit::WEBSITES;
 use crate::types::MatchedBy;
 use crate::util::{normalize_title, now_iso};
 
@@ -41,6 +43,11 @@ impl SourceMatch {
     /// Whether it says who the game is with certainty.
     pub fn is_sure(&self) -> bool {
         self.pinned || self.matched_by.is_some_and(MatchedBy::is_sure)
+    }
+
+    /// Whether it is an id alone, in a record that never asked its source which game it is.
+    fn is_brought_along(&self) -> bool {
+        !self.pinned && self.matched_by.is_none()
     }
 }
 
@@ -140,6 +147,44 @@ pub fn drop_link(md: &mut CollectionGameMetadata, source: &str) {
         md.steam_app_id = None;
     }
     clear_source_match(md, source);
+}
+
+/// The games (their ids, by source) that were only guessed, by a name that is not `title`'s, and
+/// that the user did not choose: an update that starts over finds them again instead of asking
+/// for them. With them, an IGDB id that no search found: another source brought it along.
+pub fn guessed_by_another_name(md: &CollectionGameMetadata, title: &str) -> IndexMap<String, String> {
+    let guessed = |m: &SourceMatch| {
+        !m.pinned && m.matched_by == Some(MatchedBy::FuzzyTitle) && m.title.as_deref().is_some_and(|name| !same_title(name, title))
+    };
+    let mut matches = source_matches(md);
+    if !matches.values().any(guessed) {
+        return IndexMap::new();
+    }
+    matches.retain(|source, m| guessed(m) || (source == IGDB && m.is_brought_along()));
+    matches.into_iter().map(|(source, m)| (source, m.id)).collect()
+}
+
+/// `md` without the games of `sources` and what they brought along that has no source of its
+/// own: the record's title, its websites (unless set by hand) and a Steam id no search found.
+pub fn without_matches<'a>(md: &CollectionGameMetadata, sources: impl IntoIterator<Item = &'a String>) -> CollectionGameMetadata {
+    let mut md = md.clone();
+    let mut sources = sources.into_iter().peekable();
+    if sources.peek().is_none() {
+        return md;
+    }
+    for source in sources {
+        if source_match(&md, source).is_some_and(|m| m.title.is_some() && m.title == md.title) {
+            md.title = None;
+        }
+        drop_link(&mut md, source);
+    }
+    if source_match(&md, STEAM).is_some_and(|m| m.is_brought_along()) {
+        md.steam_app_id = None;
+    }
+    if md.field_sources.get(WEBSITES).is_none_or(|s| s != "manual") {
+        md.websites.clear();
+    }
+    md
 }
 
 /// The sources the user said the game is not on (see [`unlink`]).

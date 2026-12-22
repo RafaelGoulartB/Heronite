@@ -64,7 +64,7 @@ fn outcome(i: usize, ends: Ends) -> (GameOutcome, Vec<FieldChange>) {
             let n = 1 + i % 3;
             let changes = (0..n)
                 .map(|k| CHANGES[(i + k * 2) % CHANGES.len()])
-                .map(|(field, source)| FieldChange { field: field.into(), source: source.into() })
+                .map(|(field, source)| FieldChange { field: field.into(), source: source.into(), emptied: false })
                 .collect();
             (GameOutcome::Updated, changes)
         }

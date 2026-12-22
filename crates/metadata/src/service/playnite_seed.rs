@@ -209,6 +209,7 @@ impl MetadataService {
                 preserve_manual: true,
                 field_picks: None,
                 fields: Some(&fields),
+                stale: None,
             });
             if priority.get(AGE_RATINGS).is_some_and(|order| order.iter().any(|s| s == PLAYNITE)) {
                 add_age_ratings(&mut merged, from_playnite);

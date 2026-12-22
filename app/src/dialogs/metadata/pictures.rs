@@ -252,6 +252,8 @@ impl MetadataDialog {
             (None, false) => Some("\u{2026}".to_string()),
             (None, true) => None,
         };
+        let only_kept = choice.sources().count() == 0;
+        let name = self.kept_from(field).filter(|_| only_kept).unwrap_or_else(|| self.choice_name(choice));
         col.child(
             div()
                 .flex()
@@ -259,7 +261,7 @@ impl MetadataDialog {
                 .gap(px(5.))
                 .min_w_0()
                 .child(self.marks(choice, 15.))
-                .child(div().min_w_0().truncate().text_size(px(12.5)).text_color(theme::text_bright()).child(self.choice_name(choice)))
+                .child(div().min_w_0().truncate().text_size(px(12.5)).text_color(theme::text_bright()).child(name))
                 .children(size_text.map(|s| div().flex_none().text_size(px(12.)).text_color(theme::text_muted()).child(s))),
         )
         .child(badges)

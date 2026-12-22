@@ -162,6 +162,7 @@ impl MetadataDialog {
         let Some(choice) = choices.first() else { return column };
         let names = self.names(field, choice, ", ");
         let line = match (choice.sources().count(), choice.keeps()) {
+            (0, true) => self.kept_from(field).unwrap_or_else(|| tr!("No source has it").to_string()),
             (0, _) => tr!("No source has it").to_string(),
             (1, false) => tr!("Only {source}", source = names),
             _ => names,

@@ -615,12 +615,12 @@
       "Usunięto {n} najstarszej kopii zapasowej."
     ]
   },
-  "This replaces what you edited by hand in this game.": {
-    "This replaces what you edited by hand in these {n} games.": [
-      "Zastąpi to zmiany wprowadzone ręcznie w tej grze.",
-      "Zastąpi to zmiany wprowadzone ręcznie w tych {n} grach.",
-      "Zastąpi to zmiany wprowadzone ręcznie w tych {n} grach.",
-      "Zastąpi to zmiany wprowadzone ręcznie (liczba gier: {n})."
+  "This replaces what you edited by hand in this game and removes what came from sources that are off or from another game.": {
+    "This replaces what you edited by hand in these {n} games and removes what came from sources that are off or from another game.": [
+      "Zastąpi to zmiany wprowadzone ręcznie w tej grze i usunie to, co pochodzi z wyłączonych źródeł lub z innej gry.",
+      "Zastąpi to zmiany wprowadzone ręcznie w tych {n} grach i usunie to, co pochodzi z wyłączonych źródeł lub z innej gry.",
+      "Zastąpi to zmiany wprowadzone ręcznie w tych {n} grach i usunie to, co pochodzi z wyłączonych źródeł lub z innej gry.",
+      "Zastąpi to zmiany wprowadzone ręcznie (liczba gier: {n}) i usunie to, co pochodzi z wyłączonych źródeł lub z innej gry."
     ]
   },
   "Undone: {n} file is back as it was.": {
