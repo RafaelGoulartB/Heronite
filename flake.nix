@@ -27,10 +27,12 @@
         in
         {
           inherit heronite;
-          # No login window (no WebKitGTK) and no store tools on PATH.
+          # No login window (no WebKitGTK), no store tools on PATH and nothing
+          # to run prebuilt games with.
           heronite-minimal = heronite.override {
             withEpicLogin = false;
             withStoreTools = false;
+            withNativeRun = false;
           };
           default = heronite;
         }
@@ -45,14 +47,29 @@
       });
 
       # Builds the package, which runs its install check (the binaries start,
-      # the desktop file and the AppStream metadata are valid). ci-fast is the
-      # same package unoptimised, which pull-request CI builds.
-      checks = forAllSystems (pkgs: {
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) heronite;
-        ci-fast = self.packages.${pkgs.stdenv.hostPlatform.system}.heronite.override {
-          fastBuild = true;
-        };
-      });
+      # the desktop file and the AppStream metadata are valid), and starts it on
+      # NixOS in a virtual machine (packaging/nix/tests). The ci-fast ones do
+      # the same with an unoptimised package, which pull-request CI builds.
+      checks = forAllSystems (
+        pkgs:
+        let
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) heronite;
+          ci-fast = heronite.override { fastBuild = true; };
+          gogLinuxGame =
+            package:
+            pkgs.testers.runNixOSTest (
+              import ./packaging/nix/tests/gog-linux-game.nix {
+                module = self.nixosModules.heronite;
+                inherit package;
+              }
+            );
+        in
+        {
+          inherit heronite ci-fast;
+          gog-linux-game = gogLinuxGame heronite;
+          ci-fast-gog-linux-game = gogLinuxGame ci-fast;
+        }
+      );
 
       # `nix develop`: the toolchain and libraries for `cargo build` and
       # `cargo run` (see "Run from source" in README.md).

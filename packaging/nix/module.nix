@@ -37,10 +37,9 @@ in
       type = lib.types.bool;
       default = false;
       description = ''
-        Turn on `programs.nix-ld`, so that prebuilt native Linux games (GOG,
-        itch.io, Humble...) and a Wine or Proton not run through umu find
-        their libraries. Games run through umu (Proton) or an emulator do not
-        need it.
+        Turn on `programs.nix-ld`, for prebuilt programs started outside
+        Heronite. Those it starts (native games, emulators, Wine) do not need
+        it: the package runs them in an environment of their own.
       '';
     };
   };

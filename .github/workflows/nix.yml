@@ -2,7 +2,7 @@ name: Nix
 
 # Evaluates the flake and builds the Nix package (packaging/nix), whose
 # install check starts the binaries and validates the desktop file and the
-# AppStream metadata.
+# AppStream metadata. Then tries it on NixOS, in a virtual machine.
 # - Pull requests: only when the Nix files, the lock files or the build
 #   settings change (a full release build takes about 20 minutes).
 # - main: also when the app's sources change, as that build goes to the
@@ -96,6 +96,17 @@ jobs:
       - name: Push to the binary cache
         if: env.CACHIX_AUTH_TOKEN != ''
         run: cachix push heronite "$(readlink -f result)"
+      # NixOS in a virtual machine: the app installs a native Linux game from a
+      # stand-in for GOG and starts it (packaging/nix/tests).
+      - name: Test on NixOS
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            nix build .#checks.x86_64-linux.ci-fast-gog-linux-game --no-link --print-build-logs
+          else
+            nix build .#checks.x86_64-linux.gog-linux-game --no-link --print-build-logs
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
       - name: No token
         if: github.event_name != 'pull_request' && env.CACHIX_AUTH_TOKEN == ''
         run: echo "::notice::CACHIX_AUTH_TOKEN is not set, so the package was not pushed to the binary cache"
