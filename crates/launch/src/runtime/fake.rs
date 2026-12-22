@@ -19,6 +19,7 @@ struct FakeState {
     uris: Vec<String>,
     software: Vec<heronite_data::software::Launch>,
     steam_uris: Vec<String>,
+    steam_installs: Vec<Option<PathBuf>>,
     silent_steam_uris: Vec<String>,
     silent_steam_roots: Vec<Option<PathBuf>>,
     patterns: Vec<String>,
@@ -93,6 +94,11 @@ impl FakeSpawner {
     pub fn silent_steam_uris(&self) -> Vec<String> {
         self.state.lock().unwrap().silent_steam_uris.clone()
     }
+    /// The Steam installs URIs were for ([`Spawner::open_steam_uri`]), in the order of
+    /// [`uris`](Self::uris) without the silent ones.
+    pub fn steam_installs(&self) -> Vec<Option<PathBuf>> {
+        self.state.lock().unwrap().steam_installs.clone()
+    }
     /// The Steam roots passed to [`Spawner::open_steam_silent`].
     pub fn silent_steam_roots(&self) -> Vec<Option<PathBuf>> {
         self.state.lock().unwrap().silent_steam_roots.clone()
@@ -136,6 +142,11 @@ impl Spawner for FakeSpawner {
             return Err(io::Error::new(io::ErrorKind::NotFound, msg));
         }
         s.uris.push(uri.to_string());
+        Ok(())
+    }
+    fn open_steam_uri(&self, uri: &str, install: Option<&Path>) -> io::Result<()> {
+        self.open_uri(uri)?;
+        self.state.lock().unwrap().steam_installs.push(install.map(Path::to_path_buf));
         Ok(())
     }
     fn open_software(&self, launch: &heronite_data::software::Launch) -> io::Result<()> {

@@ -58,6 +58,14 @@ pub fn has_running_steam(processes: &[ProcessInfo]) -> bool {
         .any(|p| in_flatpak_steam(&p.cgroup) || in_snap_steam(&p.cgroup) || p.exe.as_deref().and_then(native_root).is_some())
 }
 
+/// Whether a Steam client installed as `kind` is among `processes`.
+pub fn has_running_kind(processes: &[ProcessInfo], kind: SteamKind) -> bool {
+    processes.iter().filter(|p| p.comm == "steam").any(|p| match steam_roots::kind_of_cgroup(&p.cgroup) {
+        SteamKind::Native => kind == SteamKind::Native && p.exe.as_deref().and_then(native_root).is_some(),
+        sandboxed => kind == sandboxed,
+    })
+}
+
 /// The one kind of Steam client running among `processes`; `None` when none is seen, or more than
 /// one (then nothing tells which got the URI wrong).
 pub fn running_steam(processes: &[ProcessInfo]) -> Option<RunningSteam> {
@@ -160,6 +168,23 @@ fn host_launchers_for(steam: &RunningSteam, probe: &dyn Probe) -> Vec<Vec<String
             out
         }
     }
+}
+
+/// The commands that hand a URI to the Steam client of the install at `root` and to no other;
+/// empty when that client has no launcher. A native install's own `steam.sh` does not count: its
+/// folder may be what a removed Steam left behind.
+pub fn install_commands(probe: &dyn Probe, root: &Path) -> Vec<Vec<String>> {
+    install_commands_in(probe, root, heronite_platform::flatpak::active())
+}
+
+fn install_commands_in(probe: &dyn Probe, root: &Path, in_flatpak: bool) -> Vec<Vec<String>> {
+    if cfg!(windows) {
+        return Vec::new();
+    }
+    let steam = kind_of_root(root);
+    let mut commands = if in_flatpak { host_launchers_for(&steam, probe) } else { launcher_for(&steam, probe).into_iter().collect() };
+    commands.retain(|c| !c[0].ends_with("/steam.sh"));
+    commands
 }
 
 fn push_unique(out: &mut Vec<Vec<String>>, cmd: Vec<String>) {
@@ -306,6 +331,29 @@ mod tests {
             None,
             "two native installs"
         );
+    }
+
+    #[test]
+    fn a_kind_is_seen_running_beside_another() {
+        let both = [proc_in(FLATPAK_CG), native("/home/u/.local/share/Steam/ubuntu12_32/steam")];
+        assert!(has_running_kind(&both, SteamKind::Flatpak) && has_running_kind(&both, SteamKind::Native));
+        assert!(!has_running_kind(&both, SteamKind::Snap));
+        assert!(!has_running_kind(&both[1..], SteamKind::Flatpak));
+        assert!(!has_running_kind(&both[..1], SteamKind::Native));
+    }
+
+    #[test]
+    fn an_install_is_asked_through_its_own_launcher_only() {
+        let native = Path::new("/home/u/.local/share/Steam");
+        let flatpak = Path::new("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam");
+        let export = "/home/u/.local/share/flatpak/exports/bin/com.valvesoftware.Steam";
+        let probe = FakeProbe::new("/home/u").with_bin("steam", "/usr/bin/steam").with_path(export);
+        assert_eq!(install_commands_in(&probe, native, false), vec![vec!["/usr/bin/steam"]]);
+        assert_eq!(install_commands_in(&probe, flatpak, false), vec![vec![export]]);
+        assert_eq!(install_commands_in(&probe, native, true), vec![vec!["steam"]], "the host's, from Heronite's own Flatpak");
+        assert_eq!(install_commands_in(&probe, flatpak, true)[0], [export]);
+        let leftover = FakeProbe::new("/home/u").with_path("/home/u/.local/share/Steam/steam.sh").with_path(export);
+        assert!(install_commands_in(&leftover, native, false).is_empty(), "the folder of a removed Steam");
     }
 
     #[test]

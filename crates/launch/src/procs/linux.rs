@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use heronite_data::steam_roots;
+use heronite_data::steam_roots::{self, SteamKind};
 
 use super::{program_matches, same_prefix, Procs, Sig, WinProgram, WINE_SERVICES};
 
@@ -120,6 +120,10 @@ impl Procs for SystemProcs {
         // live native, Flatpak, or Snap Steam client in `/proc`.
         std::env::var("XDG_CURRENT_DESKTOP").as_deref() == Ok("gamescope")
             || crate::steam_launcher::has_running_steam(&crate::steam_launcher::steam_processes())
+    }
+
+    fn steam_kind_running(&self, kind: SteamKind) -> bool {
+        crate::steam_launcher::has_running_kind(&crate::steam_launcher::steam_processes(), kind)
     }
 
     fn is_alive(&self, pid: u32) -> bool {
@@ -332,8 +336,7 @@ fn flatpak_steam_client() -> Option<u32> {
     rd.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).find(|pid| {
         std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == me)
             && std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.trim() == "steam")
-            && std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
-                .is_ok_and(|c| steam_roots::kind_of_cgroup(&c) == steam_roots::SteamKind::Flatpak)
+            && std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|c| steam_roots::kind_of_cgroup(&c) == SteamKind::Flatpak)
     })
 }
 

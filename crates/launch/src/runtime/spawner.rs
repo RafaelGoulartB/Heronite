@@ -47,6 +47,12 @@ pub trait Spawner: Send + Sync {
     }
     /// Opens a URI with the desktop handler (`xdg-open`, the shell on Windows), without waiting.
     fn open_uri(&self, uri: &str) -> io::Result<()>;
+    /// Opens a `steam://` URI in the Steam client of `install`, for a PC with several
+    /// ([`crate::steam::SteamLocator::uri_install`]); with the desktop handler when it is `None` or
+    /// that client cannot be started.
+    fn open_steam_uri(&self, uri: &str, _install: Option<&Path>) -> io::Result<()> {
+        self.open_uri(uri)
+    }
     /// Opens a software tool and leaves it alone (see [`crate::software::open`]).
     fn open_software(&self, launch: &heronite_data::software::Launch) -> io::Result<()> {
         crate::software::open(launch)
@@ -364,10 +370,11 @@ fn spawn_steam_candidates_with_fallback<F>(
 where
     F: FnOnce(&str) + Send + 'static,
 {
+    let shown = |steam: &[String]| steam.iter().map(String::as_str).chain(extra_args.iter().copied()).collect::<Vec<_>>().join(" ");
     let mut error = io::Error::new(io::ErrorKind::NotFound, "Steam client not found");
     let mut iter = commands.into_iter();
     while let Some(steam) = iter.next() {
-        log::info!("handing {uri} to the Steam client ({} {})", steam.join(" "), extra_args.join(" "));
+        log::info!("handing {uri} to the Steam client ({})", shown(&steam));
         match spawn_detached(&steam, extra_args, uri) {
             Ok(mut child) => {
                 let handed_at = std::time::Instant::now();
@@ -384,7 +391,7 @@ where
                     let how = status.map_or_else(|e| e.to_string(), |s| s.to_string());
                     log::warn!("Steam client ({}) exited quickly ({how}); trying fallback for {uri}", steam.join(" "));
                     for next in remaining {
-                        log::info!("handing {uri} to the Steam client ({} {})", next.join(" "), extra_args.join(" "));
+                        log::info!("handing {uri} to the Steam client ({})", shown(&next));
                         let next_started = std::time::Instant::now();
                         match spawn_detached(&next, extra_args, &uri) {
                             Ok(mut next_child) => {
@@ -411,6 +418,20 @@ where
         }
     }
     Err(error)
+}
+
+/// Hands `uri` to the first of `commands` that can be run, else to the desktop handler.
+fn open_with_candidates(commands: Vec<Vec<String>>, extra_args: &'static [&'static str], uri: &str) -> io::Result<()> {
+    let on_all_failed = |uri: &str| {
+        log::warn!("no Steam client took {uri}; falling back to the desktop handler");
+        if let Err(e) = open_uri_system(uri) {
+            log::warn!("could not open {uri} via desktop handler: {e}");
+        }
+    };
+    spawn_steam_candidates_with_fallback(commands, extra_args, uri, XDG_OPEN_QUICK_FAILURE, on_all_failed).or_else(|e| {
+        log::warn!("could not hand {uri} to a Steam client ({e}); falling back to the desktop handler");
+        open_uri_system(uri)
+    })
 }
 
 fn open_uri_system(uri: &str) -> io::Result<()> {
@@ -482,6 +503,13 @@ impl Spawner for SystemSpawner {
         open_uri_system(uri)
     }
 
+    fn open_steam_uri(&self, uri: &str, install: Option<&Path>) -> io::Result<()> {
+        match install {
+            Some(root) => open_with_candidates(crate::steam_launcher::install_commands(&crate::probe::SystemProbe, root), &[], uri),
+            None => self.open_uri(uri),
+        }
+    }
+
     fn open_with_steam(&self, uri: &str, asked_at: std::time::Instant) -> io::Result<()> {
         if cfg!(windows) {
             return self.open_uri(uri);
@@ -490,20 +518,8 @@ impl Spawner for SystemSpawner {
     }
 
     fn open_steam_silent(&self, uri: &str, steam_root: Option<&Path>) -> io::Result<()> {
-        let commands =
-            crate::steam_launcher::client_commands_for(&crate::probe::SystemProbe, &crate::steam_launcher::steam_processes(), steam_root);
-        match spawn_steam_candidates_with_fallback(commands, &["-silent"], uri, XDG_OPEN_QUICK_FAILURE, |fallback_uri| {
-            log::warn!("all silent Steam candidates failed for {fallback_uri}; falling back to the desktop handler");
-            if let Err(e) = open_uri_system(fallback_uri) {
-                log::warn!("could not open {fallback_uri} via desktop handler: {e}");
-            }
-        }) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                log::warn!("could not start Steam silently for {uri} ({e}); falling back to the desktop handler");
-                self.open_uri(uri)
-            }
-        }
+        // The Steam to start is not running: one that is would be another install.
+        open_with_candidates(crate::steam_launcher::client_commands_for(&crate::probe::SystemProbe, &[], steam_root), &["-silent"], uri)
     }
 
     fn kill_pattern(&self, pattern: &str, since: u64) {
