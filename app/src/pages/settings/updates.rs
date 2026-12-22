@@ -121,6 +121,7 @@ fn package_no_auto(u: &Updater) -> &'static str {
         Some(Package::Scoop) => tr!("Scoop updates this copy, not Heronite."),
         Some(Package::Copr) => tr!("COPR packages are updated by your package manager, not by Heronite."),
         Some(Package::Nix) => tr!("Nix packages are updated by Nix, not by Heronite."),
+        Some(Package::Distro) => tr!("Distro packages are updated by your package manager, not by Heronite."),
         _ => tr(PACKAGE_NO_AUTO),
     }
 }

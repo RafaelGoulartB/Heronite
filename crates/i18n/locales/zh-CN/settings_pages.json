@@ -7,6 +7,7 @@
   "A shows it again": "按 A 重新显示",
   "API keys are left out": "不含 API 密钥",
   "AUR packages are updated by your AUR helper, not by Heronite.": "AUR 包由你的 AUR 助手更新，而不是 Heronite。",
+  "Distro packages are updated by your package manager, not by Heronite.": "发行版软件包由你的软件包管理器更新，而不是 Heronite。",
   "COPR packages are updated by your package manager, not by Heronite.": "COPR 包由你的包管理器更新，而不是 Heronite。",
   "Nix packages are updated by Nix, not by Heronite.": "Nix 包由 Nix 更新，而不是 Heronite。",
   "Scoop updates this copy, not Heronite.": "Scoop 会更新此副本，而不是 Heronite。",

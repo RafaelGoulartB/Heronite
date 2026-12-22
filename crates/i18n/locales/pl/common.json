@@ -196,6 +196,7 @@
   "Update with dnf: sudo dnf upgrade": "Zaktualizuj za pomocą dnf: sudo dnf upgrade",
   "Update with rpm-ostree: rpm-ostree upgrade": "Zaktualizuj za pomocą rpm-ostree: rpm-ostree upgrade",
   "Update with your AUR helper, for example yay -Syu": "Zaktualizuj za pomocą programu do obsługi AUR, na przykład yay -Syu",
+  "Update with your distro's package manager": "Zaktualizuj za pomocą menedżera pakietów swojej dystrybucji",
   "Updates": "Aktualizacje",
   "Use shared Wine prefix": "Używaj współdzielonego prefiksu Wine",
   "Version": "Wersja",

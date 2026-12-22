@@ -7,6 +7,7 @@
   "A shows it again": "A ile yeniden göster",
   "API keys are left out": "API anahtarları dahil edilmez",
   "AUR packages are updated by your AUR helper, not by Heronite.": "AUR paketlerini Heronite değil, AUR yardımcınız günceller.",
+  "Distro packages are updated by your package manager, not by Heronite.": "Dağıtım paketlerini Heronite değil, paket yöneticiniz günceller.",
   "COPR packages are updated by your package manager, not by Heronite.": "COPR paketlerini Heronite değil, paket yöneticiniz günceller.",
   "Nix packages are updated by Nix, not by Heronite.": "Nix paketlerini Heronite değil, Nix günceller.",
   "Scoop updates this copy, not Heronite.": "Bu kopyayı Heronite değil, Scoop günceller.",
