@@ -43,6 +43,13 @@ through `[patch.crates-io]` in the workspace `Cargo.toml`. Changes, in
   forwards through the socket, with that process's token; without it GNOME leaves the window
   behind the focused one. Returns `None` and does nothing on X11.
 
+- `pressed_chord` (`src/linux.rs`, exported from the crate root, through the same `Weak`,
+  `LinuxPlatform::pressed_chord_now` and the connection's and each client's
+  `pressed_chord`): the XKB names of the key held down and its modifiers, which `HeldKeys`
+  (`src/linux/platform.rs`) keeps from each client's key events and drops when the window
+  loses the keyboard. MangoHud tells the left and right Shift apart and GPUI's `Keystroke`
+  does not, so Settings → MangoHud records its keys with this.
+
 - Wayland frame pacing (`src/linux/wayland/client.rs`, `src/linux/wayland/window.rs`):
   Zed's open PR #65013 (https://github.com/zed-industries/zed/pull/65013), applied
   unchanged. Compositors that apply a commit only once its buffer is rendered (KWin,

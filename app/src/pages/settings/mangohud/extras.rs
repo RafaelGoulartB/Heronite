@@ -4,11 +4,11 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
-use heronite_launch::mangohud::{params, Conf};
+use heronite_launch::mangohud::Conf;
 
-use super::{edit, SettingsPage};
+use super::{edit, keys::key_row, SettingsPage};
 use crate::ui::controls::{caption, card, row};
-use crate::ui::fields::{choose_path, input_box, meta_text, path_field, select_field};
+use crate::ui::fields::{choose_path, meta_text, path_field, select_field};
 
 /// The settings of the Graphics tab the search finds (`super::reveal`).
 pub(super) const GRAPHICS_LABELS: &[&str] =
@@ -114,79 +114,53 @@ pub(super) fn graphics(d: &SettingsPage, conf: &Conf, cx: &mut Context<SettingsP
         .into_any_element()
 }
 
-/// A key combination (or the log folder) was typed: written when MangoHud can read it (an empty
-/// field leaves MangoHud's own), else the file keeps the one it has and the field says why.
-pub(super) fn key_typed(d: &mut SettingsPage, key: &'static str, text: String, cx: &mut Context<SettingsPage>) {
-    let text = text.trim().to_string();
-    if key == "output_folder" {
-        if text.contains('#') {
-            d.mangohud.key_error = Some((key, tr!("MangoHud cannot read a folder with # in its name.").into()));
-            return cx.notify();
-        }
-        d.mangohud.key_error = None;
-        return edit(d, cx, |c| c.set(key, &text));
-    }
-    if !text.is_empty() && !params::valid_keys(&text) {
-        d.mangohud.key_error = Some((key, tr!("Key names joined with +, like Shift_R+F12.").into()));
+/// The log folder was typed or picked: written when MangoHud can read it (an empty field leaves
+/// it out), else the file keeps the one it has and the field says why.
+pub(super) fn folder_typed(d: &mut SettingsPage, text: String, cx: &mut Context<SettingsPage>) {
+    if text.contains('#') {
+        d.mangohud.log_folder_error = Some(tr!("MangoHud cannot read a folder with # in its name.").into());
         return cx.notify();
     }
-    if d.mangohud.key_error.as_ref().is_some_and(|(k, _)| *k == key) {
-        d.mangohud.key_error = None;
-    }
-    edit(d, cx, |c| c.set(key, &text));
+    d.mangohud.log_folder_error = None;
+    edit(d, cx, |c| c.set("output_folder", text.trim()));
 }
 
-fn key_row(d: &SettingsPage, key: &'static str, label: &'static str) -> AnyElement {
-    let Some((_, input)) = d.mangohud.inputs.iter().find(|(k, _)| *k == key) else { return div().into_any_element() };
-    let error = d.mangohud.key_error.as_ref().filter(|(k, _)| *k == key).map(|(_, e)| e.clone());
-    let field = div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .w(px(240.))
-        .child(input_box(input, false))
-        .children(error.map(|e| div().text_size(px(12.)).text_color(crate::theme::danger_text()).child(e)));
-    row(label, None, field).into_any_element()
-}
-
-pub(super) fn keys(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
+pub(super) fn keys(d: &SettingsPage, window: &Window, cx: &mut Context<SettingsPage>) -> AnyElement {
     let conf = d.mangohud.conf.clone().unwrap_or_default();
     let keys = card([
-        key_row(d, "toggle_hud", tr!("Show or hide the HUD")),
-        key_row(d, "toggle_hud_position", tr!("Move the HUD")),
-        key_row(d, "toggle_logging", tr!("Start or stop a log")),
-        key_row(d, "reload_cfg", tr!("Read the settings again")),
+        key_row(d, &conf, "toggle_hud", tr!("Show or hide the HUD"), window, cx),
+        key_row(d, &conf, "toggle_hud_position", tr!("Move the HUD"), window, cx),
+        key_row(d, &conf, "toggle_logging", tr!("Start or stop a log"), window, cx),
+        key_row(d, &conf, "reload_cfg", tr!("Read the settings again"), window, cx),
     ]);
-    let folder_input = d.mangohud.inputs.iter().find(|(k, _)| *k == "output_folder").map(|(_, i)| i.clone());
     let has_folder = conf.value("output_folder").is_some();
-    let folder = folder_input.map(|input| {
-        let field = path_field("mh-log-folder", None, &input, has_folder, false, {
+    let input = d.mangohud.log_folder.clone();
+    let field = path_field("mh-log-folder", None, &input, has_folder, false, {
+        let input = input.clone();
+        cx.listener(move |d, _: &ClickEvent, window, cx| {
+            if d.mangohud.conf.as_ref().is_some_and(|c| c.value("output_folder").is_some()) {
+                input.update(cx, |s, cx| s.set_value("", window, cx));
+                edit(d, cx, |c| c.remove("output_folder"));
+                return;
+            }
             let input = input.clone();
-            cx.listener(move |d, _: &ClickEvent, window, cx| {
-                if d.mangohud.conf.as_ref().is_some_and(|c| c.value("output_folder").is_some()) {
-                    input.update(cx, |s, cx| s.set_value("", window, cx));
-                    edit(d, cx, |c| c.remove("output_folder"));
-                    return;
-                }
-                let input = input.clone();
-                choose_path(window, cx, true, tr!("Folder for MangoHud's logs"), move |d, path, window, cx| {
-                    input.update(cx, |s, cx| s.set_value(path.clone(), window, cx));
-                    key_typed(d, "output_folder", path, cx);
-                });
-            })
-        });
-        let error = d.mangohud.key_error.as_ref().filter(|(k, _)| *k == "output_folder").map(|(_, e)| e.clone());
-        div()
-            .py(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(div().text_size(px(14.)).text_color(crate::theme::text_primary()).child(tr!("Log folder")))
-            .child(field)
-            .children(error.map(|e| div().text_size(px(12.)).text_color(crate::theme::danger_text()).child(e)))
-            .child(meta_text(tr!("MangoHud logs only when it has a folder: a CSV of frame times, load and temperatures per log.")))
-            .into_any_element()
+            choose_path(window, cx, true, tr!("Folder for MangoHud's logs"), move |d, path, window, cx| {
+                input.update(cx, |s, cx| s.set_value(path.clone(), window, cx));
+                folder_typed(d, path, cx);
+            });
+        })
     });
+    let error = d.mangohud.log_folder_error.clone();
+    let folder = div()
+        .py(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .child(div().text_size(px(14.)).text_color(crate::theme::text_primary()).child(tr!("Log folder")))
+        .child(field)
+        .children(error.map(|e| div().text_size(px(12.)).text_color(crate::theme::danger_text()).child(e)))
+        .child(meta_text(tr!("MangoHud logs only when it has a folder: a CSV of frame times, load and temperatures per log.")))
+        .into_any_element();
     const LENGTHS: [&str; 5] = ["", "30", "60", "120", "300"];
     let length = choice(
         d,
@@ -202,9 +176,9 @@ pub(super) fn keys(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyEleme
         .child(caption(tr!("While playing")))
         .child(keys)
         .child(div().mt(px(10.)).px(px(6.)).child(meta_text(tr!(
-            "Key names joined with +: Shift_L and Shift_R are the left and right Shift, Control_L, Alt_L, F1 to F12. An empty field keeps MangoHud's own key, shown in grey."
+            "Click a field and press the keys together. Backspace goes back to MangoHud's own keys, shown in grey. MangoHud tells the left Shift (Shift_L) from the right one (Shift_R)."
         ))))
         .child(caption(tr!("Benchmark logs")))
-        .child(card(folder.into_iter().chain([row(tr!("Log length"), None, length).into_any_element()])))
+        .child(card([folder, row(tr!("Log length"), None, length).into_any_element()]))
         .into_any_element()
 }
