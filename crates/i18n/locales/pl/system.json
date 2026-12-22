@@ -245,6 +245,7 @@
   "{title} log": "Dziennik gry {title}",
   "{title} settings": "Ustawienia gry {title}",
   "{title} was successfully added to Steam.": "Dodano {title} do Steam.",
+  "{title} was added to Steam, but Steam is a Flatpak and is not allowed to start Heronite. To let Steam start programs outside its sandbox, run this and restart Steam: {command}": "Dodano {title} do Steam, ale Steam to pakiet Flatpak i nie może uruchomić Heronite. Aby pozwolić Steamowi uruchamiać programy spoza jego piaskownicy, uruchom to polecenie i zrestartuj Steam: {command}",
   "{title} was successfully added to Steam. A restart of Steam is required for changes to take effect.": "Dodano {title} do Steam. Zmiany zaczną obowiązywać po ponownym uruchomieniu Steam.",
   "{title} was successfully removed from Steam.": "Usunięto {title} ze Steam.",
   "{title} was successfully removed from Steam. A restart of Steam is required for changes to take effect.": "Usunięto {title} ze Steam. Zmiany zaczną obowiązywać po ponownym uruchomieniu Steam.",

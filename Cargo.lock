@@ -4289,6 +4289,7 @@ dependencies = [
  "dirs 6.0.0",
  "heronite-data",
  "heronite-i18n",
+ "heronite-launch",
  "log",
  "parking_lot",
  "serde",

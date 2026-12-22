@@ -171,6 +171,7 @@
   "{title} log": "Log de {title}",
   "{title} settings": "Ajustes de {title}",
   "{title} was successfully added to Steam.": "{title} se añadió a Steam correctamente.",
+  "{title} was added to Steam, but Steam is a Flatpak and is not allowed to start Heronite. To let Steam start programs outside its sandbox, run this and restart Steam: {command}": "{title} se añadió a Steam, pero Steam es un Flatpak y no tiene permiso para iniciar Heronite. Para que Steam pueda iniciar programas fuera de su sandbox, ejecuta esto y reinicia Steam: {command}",
   "{title} was successfully added to Steam. A restart of Steam is required for changes to take effect.": "{title} se añadió a Steam correctamente. Es necesario reiniciar Steam para que los cambios surtan efecto.",
   "{title} was successfully removed from Steam.": "{title} se quitó de Steam correctamente.",
   "{title} was successfully removed from Steam. A restart of Steam is required for changes to take effect.": "{title} se quitó de Steam correctamente. Es necesario reiniciar Steam para que los cambios surtan efecto.",

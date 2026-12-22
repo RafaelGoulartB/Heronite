@@ -65,6 +65,7 @@
   "Download {download}  ·  On disk {disk}": "İndirme {download} · Diskte {disk}",
   "Downloading": "İndiriliyor",
   "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder, the ones already here are registered there. Steam sees them after it restarts.": "Steam oyunlarında da bu sürümleri seçebilirsiniz. Yeni sürümler Steam’in compatibilitytools.d klasörüne indirilir; zaten yüklü olanlar da oraya kaydedilir. Steam yeniden başlatıldığında bunları görür.",
+  "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder. Steam is a Flatpak and does not see the ones already here. Steam sees the new ones after it restarts.": "Steam oyunlarında da bu sürümleri seçebilirsiniz. Yeni sürümler Steam’in compatibilitytools.d klasörüne indirilir. Steam bir Flatpak uygulaması olduğundan burada zaten yüklü olanları göremez. Yenileri, yeniden başlatıldığında görür.",
   "EOS Overlay enabled": "EOS Overlay etkin",
   "EOS Overlay installed": "EOS Overlay yüklendi",
   "EOS Overlay uninstalled": "EOS Overlay kaldırıldı",

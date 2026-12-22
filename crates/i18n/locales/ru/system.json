@@ -171,6 +171,7 @@
   "{title} log": "Лог «{title}»",
   "{title} settings": "Настройки «{title}»",
   "{title} was successfully added to Steam.": "Игра «{title}» добавлена в Steam.",
+  "{title} was added to Steam, but Steam is a Flatpak and is not allowed to start Heronite. To let Steam start programs outside its sandbox, run this and restart Steam: {command}": "Игра «{title}» добавлена в Steam, но Steam установлен как Flatpak и не имеет права запускать Heronite. Чтобы разрешить Steam запускать программы вне его песочницы, выполните эту команду и перезапустите Steam: {command}",
   "{title} was successfully added to Steam. A restart of Steam is required for changes to take effect.": "Игра «{title}» добавлена в Steam. Перезапустите Steam, чтобы она появилась в библиотеке.",
   "{title} was successfully removed from Steam.": "Игра «{title}» удалена из Steam.",
   "{title} was successfully removed from Steam. A restart of Steam is required for changes to take effect.": "Игра «{title}» удалена из Steam. Перезапустите Steam для применения изменений.",

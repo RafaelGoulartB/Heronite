@@ -40,9 +40,9 @@ impl From<anyhow::Error> for InstallError {
 
 /// Folder the build is installed into (`getInstallDir`): wine builds in
 /// `tools/wine`, GPTK in `tools/game-porting-toolkit`, Proton in
-/// `tools/proton` or Steam's `compatibilitytools.d` when
-/// `downloadProtonToSteam` is on and the Steam path is valid.
-pub fn install_dir_for(data_paths: &DataPaths, cfg: &WineConfig, info: &WineVersionInfo) -> PathBuf {
+/// `tools/proton` or the `compatibilitytools.d` of `steam`, the Steam folder in
+/// use, when `downloadProtonToSteam` is on.
+pub fn install_dir_for(data_paths: &DataPaths, cfg: &WineConfig, steam: Option<&Path>, info: &WineVersionInfo) -> PathBuf {
     let tools = data_paths.tools_dir();
     if info.kind.starts_with("Wine-") || info.kind == "Wine" {
         return tools.join("wine");
@@ -50,15 +50,11 @@ pub fn install_dir_for(data_paths: &DataPaths, cfg: &WineConfig, info: &WineVers
     if info.kind == "Toolkit" || info.kind.starts_with("Game-Porting-Toolkit") {
         return tools.join("game-porting-toolkit");
     }
-    if cfg.download_proton_to_steam && !cfg.default_steam_path.is_empty() {
-        let steam = Path::new(&cfg.default_steam_path);
-        if steam.join("steam.sh").exists() {
+    if cfg.download_proton_to_steam {
+        if let Some(steam) = steam {
             return steam.join("compatibilitytools.d");
         }
-        log::warn!(
-            "Configured Steam path (\"{}\") does not appear to be valid, installing into the tools folder instead",
-            cfg.default_steam_path
-        );
+        log::warn!("No Steam folder was found, installing into the tools folder instead");
     }
     tools.join("proton")
 }
@@ -71,7 +67,8 @@ pub fn install_version(
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<WineVersionInfo, InstallError> {
-    let install_dir = install_dir_for(data_paths, cfg, info);
+    let steam = cfg.download_proton_to_steam.then(|| crate::steam_link::steam_folder(data_paths)).flatten();
+    let install_dir = install_dir_for(data_paths, cfg, steam.as_deref(), info);
     let overwrite = info.has_update();
     let updated = install_into(info, &install_dir, overwrite, cancel, on_progress)?;
     store::mark_installed(data_paths, &updated).map_err(InstallError::from)?;

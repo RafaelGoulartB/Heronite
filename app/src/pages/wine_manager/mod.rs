@@ -34,6 +34,8 @@ pub struct WineManagerPage {
     confirm_remove: Option<String>,
     show_other: bool,
     download_to_steam: bool,
+    /// Steam is a Flatpak: only new builds reach it.
+    steam_flatpak: bool,
     auto_update_latest: bool,
     last_rev: u64,
     shown: bool,
@@ -113,6 +115,7 @@ impl WineManagerPage {
             // `HERONITE_DEBUG_WINE=...,other`: the other versions start unfolded.
             show_other: debug_has("other"),
             download_to_steam: false,
+            steam_flatpak: false,
             auto_update_latest: true,
             last_rev: 0,
             shown: false,
@@ -176,9 +179,14 @@ impl WineManagerPage {
     ) {
         let data_paths = self.ctx.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let (sources, releases, cfg) = cx
+            let (sources, releases, cfg, steam_flatpak) = cx
                 .background_spawn(async move {
-                    (Source::offered(&data_paths), heronite_wine::store::read_releases(&data_paths), WineConfig::load(&data_paths))
+                    (
+                        Source::offered(&data_paths),
+                        heronite_wine::store::read_releases(&data_paths),
+                        WineConfig::load(&data_paths),
+                        heronite_wine::steam_link::steam_is_flatpak(&data_paths),
+                    )
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -191,6 +199,7 @@ impl WineManagerPage {
                 this.releases = releases;
                 this.loaded = true;
                 this.download_to_steam = cfg.download_proton_to_steam;
+                this.steam_flatpak = steam_flatpak;
                 this.auto_update_latest = cfg.auto_update_latest;
                 if fake_progress {
                     this.install_fakes(fake_confirm);

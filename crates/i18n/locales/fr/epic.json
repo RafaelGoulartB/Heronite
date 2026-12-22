@@ -65,6 +65,7 @@
   "Download {download}  ·  On disk {disk}": "Téléchargement {download}  ·  Sur le disque {disk}",
   "Downloading": "Téléchargement",
   "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder, the ones already here are registered there. Steam sees them after it restarts.": "Les jeux Steam peuvent aussi choisir ces versions : les nouvelles sont téléchargées dans son dossier compatibilitytools.d, celles déjà présentes y sont enregistrées. Steam les détecte après son redémarrage.",
+  "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder. Steam is a Flatpak and does not see the ones already here. Steam sees the new ones after it restarts.": "Les jeux Steam peuvent aussi choisir ces versions : les nouvelles sont téléchargées dans son dossier compatibilitytools.d. Steam est un Flatpak et ne voit pas celles déjà présentes ici. Il détecte les nouvelles après son redémarrage.",
   "EOS Overlay enabled": "EOS Overlay activé",
   "EOS Overlay installed": "EOS Overlay installé",
   "EOS Overlay uninstalled": "EOS Overlay désinstallé",
