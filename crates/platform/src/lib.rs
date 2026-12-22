@@ -5,6 +5,7 @@ pub mod dirs;
 pub mod disks;
 pub mod features;
 pub mod flatpak;
+pub mod flatpak_app;
 pub mod fs;
 pub mod locale;
 pub mod net;

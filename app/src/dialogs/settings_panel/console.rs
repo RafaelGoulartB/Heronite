@@ -632,8 +632,15 @@ impl SettingsPanel {
     }
 
     fn c_gamescope(&self, cx: &App) -> Vec<Item> {
-        if !self.gamescope_installed {
-            return vec![Self::c_info("gs-missing", "gamescope", tr!("Not installed"))];
+        let needs = (!self.gamescope_installed && self.steam_sandbox().is_some()).then(heronite_steam::mangohud::flatpak_needs_gamescope);
+        // On in the launch options of a Steam whose games do not have it: it can still be turned off.
+        let warning = needs.filter(|_| self.gs_flag("enableUpscaling"));
+        if !self.gamescope_installed && warning.is_none() {
+            let mut missing = Self::c_info("gs-missing", "gamescope", tr!("Not installed"));
+            if let Some(needs) = needs {
+                missing.row = missing.row.desc(needs);
+            }
+            return vec![missing];
         }
         let g = self.gamescope();
         let gs_choice = |id: &'static str, field: &'static str, label: &str, table: &'static [(&'static str, &'static str)]| {
@@ -649,6 +656,9 @@ impl SettingsPanel {
             item(Row::toggle(SharedString::from(format!("g:{field}")), label.to_string(), self.gs_flag(field)), Act::GsToggle(field))
         };
         let mut v = vec![gs_toggle("enableUpscaling", tr!("gamescope"))];
+        if let Some(needs) = warning {
+            v[0].row = v[0].row.clone().desc(needs).danger();
+        }
         if self.gs_flag("enableUpscaling") {
             v.push(gs_choice("c:gs-method", "upscaleMethod", tr!("Upscale method"), &UPSCALE_METHODS));
             if has_sharpness(g.get("upscaleMethod").and_then(Value::as_str).unwrap_or("")) {

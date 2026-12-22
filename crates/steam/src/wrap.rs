@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use heronite_data::DataPaths;
 
@@ -30,14 +30,18 @@ status=$?
 exit $status
 "#;
 
-/// `<data>/tools/bin/heronite-steam-wrap`.
-pub fn path(paths: &DataPaths) -> PathBuf {
-    paths.tools_dir().join("bin").join(WRAP_NAME)
+/// `<data>/tools/bin/heronite-steam-wrap`; for a Steam in a sandbox, which does not see Heronite's
+/// folder, a copy in the sandbox's home ([`crate::Snapshot::sandbox`]).
+pub fn path(paths: &DataPaths, sandbox: Option<&Path>) -> PathBuf {
+    match sandbox {
+        Some(home) => home.join(".local/share/heronite").join(WRAP_NAME),
+        None => paths.tools_dir().join("bin").join(WRAP_NAME),
+    }
 }
 
 /// Writes the script when it is missing or out of date.
-pub fn install(paths: &DataPaths) -> io::Result<PathBuf> {
-    let file = path(paths);
+pub fn install(paths: &DataPaths, sandbox: Option<&Path>) -> io::Result<PathBuf> {
+    let file = path(paths, sandbox);
     if fs::read_to_string(&file).is_ok_and(|t| t == SCRIPT) {
         return Ok(file);
     }
@@ -58,7 +62,7 @@ mod tests {
     fn runs_the_scripts_around_the_command_and_keeps_its_status() {
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
-        let wrap = install(&paths).unwrap();
+        let wrap = install(&paths, None).unwrap();
         let log = dir.path().join("log");
         let script = |name: &str| {
             let f = dir.path().join(name);
@@ -75,7 +79,12 @@ mod tests {
         assert_eq!(status.code(), Some(3));
         assert_eq!(fs::read_to_string(&log).unwrap(), "b.sh before\ngame\na.sh after\n");
         let modified = fs::metadata(&wrap).unwrap().modified().unwrap();
-        install(&paths).unwrap();
+        install(&paths, None).unwrap();
         assert_eq!(fs::metadata(&wrap).unwrap().modified().unwrap(), modified);
+
+        let home = dir.path().join(".var/app/com.valvesoftware.Steam");
+        let copy = install(&paths, Some(&home)).unwrap();
+        assert!(copy.starts_with(&home));
+        assert_eq!(fs::read(&copy).unwrap(), fs::read(&wrap).unwrap());
     }
 }

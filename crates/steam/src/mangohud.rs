@@ -25,6 +25,18 @@ use crate::{client, files, options, read_only_message, wrap, Access, Steam};
 const CONFIGFILE: &str = "MANGOHUD_CONFIGFILE";
 /// MangoHud's Vulkan layer for Flatpak apps, which gives Steam's Flatpak the `mangohud` command.
 const FLATPAK_LAYER: &str = "org.freedesktop.Platform.VulkanLayer.MangoHud";
+/// The same for gamescope.
+const FLATPAK_GAMESCOPE: &str = "org.freedesktop.Platform.VulkanLayer.gamescope";
+
+/// What a Flatpak Steam needs before its games can run MangoHud.
+pub fn flatpak_needs_mangohud() -> &'static str {
+    tr!("Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud")
+}
+
+/// The same for gamescope.
+pub fn flatpak_needs_gamescope() -> &'static str {
+    tr!("Steam's Flatpak runs its games in its own sandbox, which needs gamescope's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.gamescope")
+}
 
 /// A Steam game whose launch options are changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,9 +144,12 @@ pub fn edit(line: &str, on: bool, file: &str, wrap: &str, probe: &dyn Probe) -> 
     }
     // Heronite writes the whole line again: one it would write otherwise holds something it
     // could lose or move. Without `%command%`, Steam puts the line after the game's command.
+    // Our script may be named where it was before (a Flatpak Steam got Heronite's own copy): it moves
+    // to `wrap`.
+    let wrap_now = options::wrap_in(line);
     let as_run =
         if line.contains(options::COMMAND) || line.trim().is_empty() { line.to_string() } else { format!("{} {line}", options::COMMAND) };
-    if words(&options::build_with(&settings, wrap, probe)) != words(&as_run) {
+    if words(&options::build_with(&settings, wrap_now.as_deref().unwrap_or(wrap), probe)) != words(&as_run) {
         return Edit::Skip;
     }
     if on && marked {
@@ -175,11 +190,21 @@ impl Steam {
     /// Whether MangoHud is there for the games this Steam starts, which may not be where Heronite
     /// runs (either can be a Flatpak); `None` when Heronite cannot tell.
     pub fn has_mangohud(&self, probe: &dyn Probe) -> Option<bool> {
+        self.has_program(probe, "mangohud", FLATPAK_LAYER)
+    }
+
+    /// [`has_mangohud`](Self::has_mangohud) for gamescope.
+    pub fn has_gamescope(&self, probe: &dyn Probe) -> Option<bool> {
+        self.has_program(probe, "gamescope", FLATPAK_GAMESCOPE)
+    }
+
+    /// `layer` is the Flatpak extension that gives Steam's Flatpak `program`.
+    fn has_program(&self, probe: &dyn Probe, program: &str, layer: &str) -> Option<bool> {
         let sandboxed = heronite_platform::flatpak::active();
         match kind_of_root(&self.effective_root()) {
             SteamKind::Flatpak => {
                 let runtimes = [self.locator.home.join(".local/share/flatpak/runtime"), PathBuf::from("/var/lib/flatpak/runtime")];
-                if runtimes.iter().any(|r| r.join(FLATPAK_LAYER).is_dir()) {
+                if runtimes.iter().any(|r| r.join(layer).is_dir()) {
                     Some(true)
                 } else if sandboxed {
                     // The host's Flatpak folders are hidden from Heronite's own sandbox.
@@ -190,10 +215,10 @@ impl Steam {
             }
             SteamKind::Native if sandboxed => {
                 let mut ask = std::process::Command::new("sh");
-                ask.args(["-c", "command -v mangohud"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+                ask.args(["-c", "command -v \"$0\"", program]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
                 heronite_platform::flatpak::host(ask).status().ok().map(|s| s.success())
             }
-            SteamKind::Native => Some(probe.which("mangohud").is_some()),
+            SteamKind::Native => Some(probe.which(program).is_some()),
             SteamKind::Snap | SteamKind::Windows => None,
         }
     }
@@ -255,7 +280,7 @@ impl Steam {
         }
         if on && self.has_mangohud(probe) == Some(false) {
             return Err(if self.flatpak() {
-                tr!("Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud").to_string()
+                flatpak_needs_mangohud().to_string()
             } else {
                 tr!("MangoHud is not installed where Steam runs, and Steam cannot start a game whose launch options run it while it is missing. Settings → MangoHud installs it.").to_string()
             });
@@ -293,12 +318,14 @@ impl Steam {
         probe: &dyn Probe,
     ) -> Result<(Summary, HashSet<String>), String> {
         let ids: Vec<&str> = games.iter().map(|g| g.app_id.as_str()).collect();
-        let wrap_path = wrap::path(paths);
+        let sandbox = self.sandbox();
+        let wrap_path = wrap::path(paths, sandbox.as_deref());
         let wrap_text = wrap_path.to_string_lossy();
         // A line that runs the script needs it in place first.
         let ready = |lines: &[(String, String)]| -> Result<(), String> {
             if lines.iter().any(|(_, l)| l.contains(options::WRAP_NAME)) {
-                wrap::install(paths).map_err(|e| tr!("Could not write {path}: {error}", path = wrap_path.display(), error = e))?;
+                wrap::install(paths, sandbox.as_deref())
+                    .map_err(|e| tr!("Could not write {path}: {error}", path = wrap_path.display(), error = e))?;
             }
             Ok(())
         };

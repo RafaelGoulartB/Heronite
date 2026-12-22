@@ -2,7 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::Value;
 
-use super::parts::{column, heading, help, Rows};
+use super::parts::{column, danger_text, heading, help, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -186,15 +186,21 @@ impl SettingsPanel {
     /// The "Image" caption and card: `rows` (Wine's FSR) then gamescope.
     /// `disabled`: a Steam game whose launch options cannot change now.
     pub(super) fn gamescope_section(&mut self, mut up: Rows, disabled: bool, cx: &mut Context<Self>) -> Div {
-        if !self.gamescope_installed {
+        let needs = (!self.gamescope_installed && self.steam_sandbox().is_some()).then(heronite_steam::mangohud::flatpak_needs_gamescope);
+        // On in the launch options of a Steam whose games do not have it: it can still be turned off.
+        let warning = needs.filter(|_| self.gs_flag("enableUpscaling"));
+        if !self.gamescope_installed && warning.is_none() {
             up = up.child(row(
                 tr!("gamescope"),
-                Some(tr!("Upscaling, a fixed resolution and window modes for any game")),
+                Some(needs.unwrap_or(tr!("Upscaling, a fixed resolution and window modes for any game"))),
                 div().text_size(px(13.)).text_color(theme::text_dim()).child(tr!("Not installed")),
             ));
             return column().child(heading(tr!("Image"))).child(up.card());
         }
-        let main = self.gs_main_row(disabled, cx);
+        let mut main = self.gs_main_row(disabled, cx);
+        if let Some(needs) = warning {
+            main = div().child(main).child(danger_text(needs).pb(px(12.))).into_any_element();
+        }
         if !(self.gs_flag("enableUpscaling") && self.gamescope_open) {
             return column().child(heading(tr!("Image"))).child(up.child(main).card());
         }

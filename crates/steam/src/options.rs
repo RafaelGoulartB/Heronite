@@ -112,6 +112,11 @@ fn assignment(token: &str) -> Option<(String, String)> {
         .then(|| (key.to_string(), value.to_string()))
 }
 
+/// The path of [`crate::wrap`]'s script as `line` has it, when it runs the script.
+pub(crate) fn wrap_in(line: &str) -> Option<String> {
+    shlex::split(line)?.into_iter().find(|word| base_name(word) == WRAP_NAME)
+}
+
 fn base_name(token: &str) -> &str {
     token.rsplit('/').next().unwrap_or(token)
 }

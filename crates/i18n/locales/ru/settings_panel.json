@@ -484,6 +484,8 @@
   "Starting": "Запуск",
   "Starts without signing in to Epic": "Запускает игру без авторизации в Epic",
   "Steam runs them through a small Heronite script, however the game starts.": "Steam запускает их через вспомогательный скрипт Heronite при любом способе старта.",
+  "Steam is a Flatpak and cannot see this script, so it will not run. Put it in {folder}, or give Steam access to its folder.": "Steam установлен как Flatpak и не видит этот скрипт, поэтому он не запустится. Поместите его в {folder} или дайте Steam доступ к его папке.",
+  "Steam is a Flatpak and cannot see MAKO: the game does not start while it is on.": "Steam установлен как Flatpak и не видит MAKO: пока он включён, игра не запускается.",
   "Steam's libraries for Linux games; can help a game that misses some": "Библиотеки Steam для нативных игр Linux (помогают при нехватке системных библиотек)",
   "Stretch": "Растянуть",
   "System tweaks while the game runs (needs GameMode)": "Оптимизация системы на время игры (требуется GameMode)",

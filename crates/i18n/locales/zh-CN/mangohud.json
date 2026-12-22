@@ -181,6 +181,7 @@
   "Steam did not take the change in {n} game, which stays as it was: {names}.": "Steam 未接受 {n} 个游戏的更改，它保持原样：{names}。",
   "Steam did not take the change in {n} games, which stay as they were: {names}.": "Steam 未接受 {n} 个游戏的更改，它们保持原样：{names}。",
   "Steam's Flatpak runs its games in its own sandbox, which needs MangoHud's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud": "Steam 的 Flatpak 版在自己的沙盒中运行游戏，需要先安装 MangoHud 的 Flatpak 扩展：flatpak install flathub org.freedesktop.Platform.VulkanLayer.MangoHud",
+  "Steam's Flatpak runs its games in its own sandbox, which needs gamescope's Flatpak extension first: flatpak install flathub org.freedesktop.Platform.VulkanLayer.gamescope": "Steam 的 Flatpak 版在自己的沙盒中运行游戏，需要先安装 gamescope 的 Flatpak 扩展：flatpak install flathub org.freedesktop.Platform.VulkanLayer.gamescope",
   "Also in Steam games": "也用于 Steam 游戏",
   "Steam starts its games with its own launch options: Heronite puts MangoHud in them once. Then whether it starts hidden follows these defaults, and its look Settings → MangoHud. Games with a MangoHud of their own keep it.": "Steam 使用自己的启动选项启动游戏：Heronite 会在其中加入一次 MangoHud。之后，是否隐藏启动跟随这些默认值，外观跟随 设置 → MangoHud。已有自己 MangoHud 设置的游戏保持不变。",
   "Putting MangoHud in the Steam games…": "正在为 Steam 游戏加入 MangoHud…",
