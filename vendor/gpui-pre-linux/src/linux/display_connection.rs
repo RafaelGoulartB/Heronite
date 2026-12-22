@@ -175,6 +175,11 @@ impl DisplayConnection {
         })
     }
 
+    /// Heronite: the key held down and its modifiers, by XKB name.
+    pub(crate) fn pressed_chord(&self) -> Vec<String> {
+        dispatch!(self, connection => connection.pressed_chord(), headless => Vec::new())
+    }
+
     pub(crate) fn is_cursor_visible(&self) -> bool {
         dispatch!(self, connection => connection.is_cursor_visible(), headless => true)
     }

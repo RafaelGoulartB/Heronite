@@ -320,6 +320,11 @@ impl LinuxPlatform {
         self.connection.borrow().replace_activation_token(token)
     }
 
+    /// Heronite: see [`crate::pressed_chord`].
+    pub(crate) fn pressed_chord_now(&self) -> Vec<String> {
+        self.connection.borrow().pressed_chord()
+    }
+
     /// Creates the platform, headless until `run` connects it in its initial mode.
     pub(crate) fn new(allowed_modes: WindowingModes) -> Self {
         let startup = StartupEnvironment {
@@ -1402,6 +1407,55 @@ fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
     };
 
     Some(c)
+}
+
+/// Heronite: the keys held down, for [`crate::pressed_chord`].
+#[cfg(any(feature = "wayland", feature = "x11"))]
+#[derive(Default)]
+pub(super) struct HeldKeys {
+    modifiers: Vec<(Keycode, String)>,
+    /// The last other key pressed and the names of the whole chord. X11
+    /// repeats a held key's press: the chord stays the first one's.
+    chord: Option<(Keycode, Vec<String>)>,
+}
+
+#[cfg(any(feature = "wayland", feature = "x11"))]
+impl HeldKeys {
+    pub(super) fn press(&mut self, state: &State, keycode: Keycode) {
+        let keysym = state.key_get_one_sym(keycode);
+        if keysym.is_modifier_key() {
+            if self.modifiers.iter().any(|(k, _)| *k == keycode) {
+                return;
+            }
+            // The key's own symbol: with Shift held, Alt gives Meta.
+            let keymap = state.get_keymap();
+            let own = keymap.key_get_syms_by_level(keycode, state.key_get_layout(keycode), 0);
+            let name = xkb::keysym_get_name(own.first().copied().unwrap_or(keysym));
+            self.modifiers.push((keycode, name));
+        } else if keysym != Keysym::NoSymbol
+            && self.chord.as_ref().is_none_or(|(k, _)| *k != keycode)
+        {
+            let mut names: Vec<String> = self.modifiers.iter().map(|(_, n)| n.clone()).collect();
+            names.push(xkb::keysym_get_name(keysym));
+            self.chord = Some((keycode, names));
+        }
+    }
+
+    pub(super) fn release(&mut self, keycode: Keycode) {
+        self.modifiers.retain(|(k, _)| *k != keycode);
+        if self.chord.as_ref().is_some_and(|(k, _)| *k == keycode) {
+            self.chord = None;
+        }
+    }
+
+    /// The keyboard left the window: the releases go to another one.
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(super) fn chord(&self) -> Vec<String> {
+        self.chord.as_ref().map(|(_, names)| names.clone()).unwrap_or_default()
+    }
 }
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
