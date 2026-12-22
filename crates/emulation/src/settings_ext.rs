@@ -161,6 +161,34 @@ fn drop_superseded(list: &mut Vec<LearnedSavePath>) {
     });
 }
 
+/// Drops learned locations that match the current noise rules (old `dxvk`
+/// folders recorded before `dxvk` was classified as noise). Player-data
+/// locations are never removed; only entries whose path is noise.
+fn prune_noisy_learned(learned: &mut indexmap::IndexMap<String, Vec<LearnedSavePath>>) -> usize {
+    let mut removed = 0usize;
+    for list in learned.values_mut() {
+        let before = list.len();
+        list.retain(|entry| !crate::saves::scan::learned_path_is_noise(&entry.path));
+        removed += before - list.len();
+    }
+    learned.retain(|_, list| !list.is_empty());
+    removed
+}
+
+/// Removes learned locations that are noise under the current rules.
+/// Returns how many entries were removed.
+pub fn cleanup_learned_noise(paths: &DataPaths) -> Result<usize> {
+    let mut next = current_saves(paths)?;
+    let removed = prune_noisy_learned(&mut next.learned);
+    if removed > 0 {
+        json_store::update::<CollectionSettingsFile, _>(&paths.collection_settings(), |f| {
+            f.saves = Some(next);
+            Ok(())
+        })?;
+    }
+    Ok(removed)
+}
+
 /// Records the locations changed during a session. A location seen again
 /// increments its session count and keeps its last-seen time; a verified
 /// location keeps `verified` set.
@@ -169,13 +197,14 @@ pub fn record_learned_saves(paths: &DataPaths, runner: &str, app_name: &str, obs
         return Ok(());
     }
     let mut next = current_saves(paths)?;
+    prune_noisy_learned(&mut next.learned);
     let key = heronite_data::models::game_key(runner, app_name);
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let list = next.learned.entry(key).or_default();
     for obs in observed {
         let Some(root) = valid_learned_root(&obs.root) else { continue };
         let path = obs.path.trim().to_owned();
-        if path.is_empty() {
+        if path.is_empty() || crate::saves::scan::learned_path_is_noise(&path) {
             continue;
         }
         let at = obs.at.clone().unwrap_or_else(|| now.clone());
@@ -206,6 +235,7 @@ pub fn import_learned_saves(paths: &DataPaths, runner: &str, app_name: &str, ent
         return Ok(0);
     }
     let mut next = current_saves(paths)?;
+    prune_noisy_learned(&mut next.learned);
     let key = heronite_data::models::game_key(runner, app_name);
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let list = next.learned.entry(key).or_default();
@@ -213,7 +243,7 @@ pub fn import_learned_saves(paths: &DataPaths, runner: &str, app_name: &str, ent
     for obs in entries {
         let Some(root) = valid_learned_root(&obs.root) else { continue };
         let path = obs.path.trim().to_owned();
-        if path.is_empty() {
+        if path.is_empty() || crate::saves::scan::learned_path_is_noise(&path) {
             continue;
         }
         if let Some(entry) = list.iter_mut().find(|e| e.root == root && e.path == path) {
@@ -293,6 +323,8 @@ pub fn record_saves_backup(paths: &DataPaths, rec: &SavesRecord) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn observation(root: &str, path: &str) -> LearnedObservation {
@@ -744,5 +776,36 @@ mod tests {
         assert_eq!(s.last_backup_game, None);
         assert_eq!(s.last_backup_path, None);
         assert_eq!(s.last_error, None);
+    }
+
+    #[test]
+    fn cleanup_learned_noise_drops_old_cache_folders_but_keeps_player_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        fs::create_dir_all(paths.collection_settings().parent().unwrap()).unwrap();
+        fs::write(
+            paths.collection_settings(),
+            serde_json::json!({
+                "saves": {
+                    "learned": {
+                        "sideload:g": [
+                            { "root": "prefix", "path": "drive_c/users/steamuser/AppData/Local/dxvk", "sessions": 2 },
+                            { "root": "prefix", "path": "drive_c/users/steamuser/Documents/MyGame", "sessions": 2 }
+                        ]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        assert_eq!(cleanup_learned_noise(&paths).unwrap(), 1);
+        let kept: Vec<String> = current_saves(&paths).unwrap().learned_for("sideload", "g").iter().map(|e| e.path.clone()).collect();
+        assert_eq!(kept, vec!["drive_c/users/steamuser/Documents/MyGame"]);
+        assert_eq!(cleanup_learned_noise(&paths).unwrap(), 0, "a second cleanup changes nothing");
+
+        record_learned_saves(&paths, "sideload", "g", &[observation("prefix", "drive_c/users/steamuser/AppData/Local/dxvk")]).unwrap();
+        let kept: Vec<String> = current_saves(&paths).unwrap().learned_for("sideload", "g").iter().map(|e| e.path.clone()).collect();
+        assert_eq!(kept, vec!["drive_c/users/steamuser/Documents/MyGame"], "a noisy observation is not recorded");
     }
 }

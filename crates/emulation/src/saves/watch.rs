@@ -43,6 +43,11 @@ fn watch_dirs(roots: &GameRoots) -> Vec<PathBuf> {
                 }
             }
         }
+        // Shared prefix folders are watched during the session too: a write
+        // there while this game runs is attributed to it.
+        for (_, dir) in roots::prefix_shared_dirs(prefix) {
+            dirs.push(dir);
+        }
     }
     if let Some(install) = roots.install.as_deref().map(Path::new) {
         if install.is_dir() {
@@ -248,6 +253,20 @@ mod tests {
         std::thread::sleep(Duration::from_millis(400));
         let changed = watcher.stop();
         assert!(changed.is_empty(), "directories must not be reported, got {changed:?}");
+    }
+
+    #[test]
+    fn watch_dirs_include_public_and_programdata_when_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let public = prefix.join("drive_c/users/Public/Documents");
+        let program_data = prefix.join("drive_c/ProgramData");
+        fs::create_dir_all(&public).unwrap();
+        fs::create_dir_all(&program_data).unwrap();
+        let roots = GameRoots { prefix: Some(prefix.to_string_lossy().into_owned()), ..Default::default() };
+        let dirs = watch_dirs(&roots);
+        assert!(dirs.iter().any(|d| d == &prefix.join("drive_c/users/Public")));
+        assert!(dirs.iter().any(|d| d == &program_data));
     }
 
     #[test]

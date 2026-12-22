@@ -53,5 +53,5 @@ pub use restore::{
     RestoreTarget,
 };
 pub use scan::{scan_game, SaveSource, ScannedFile};
-pub use snapshot::{capture as capture_snapshot, finish_session, Snapshot};
+pub use snapshot::{capture as capture_snapshot, finish_session, finish_session_after, Snapshot, AFTER_SESSION_GRACE};
 pub use watch::SessionWatcher;

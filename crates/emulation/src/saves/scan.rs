@@ -17,6 +17,12 @@ use super::roots::{self, GameRoots};
 use super::yaml;
 use super::SavesEnv;
 
+/// Bounds on a save scan: a shared prefix or a huge install tree must not
+/// stall a scan or produce unbounded work.
+const MAX_WALK_DEPTH: usize = 12;
+const MAX_ENTRIES_PER_DIR: usize = 4096;
+const MAX_FOUND_FILES: usize = 20_000;
+
 /// What proved a save file/location belongs to the game; earlier variants
 /// win when the same root+rel is found twice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -93,6 +99,10 @@ const NOISE_DIRS: &[&str] = &[
     "node_modules",
     "component_crx_cache",
     "extensions_crx_cache",
+    // Game content folders, never the player's own save data.
+    "mods",
+    "workshop",
+    "screenshots",
 ];
 pub(crate) const SAVE_DIR_NAMES: &[&str] =
     &["save", "saves", "savedata", "save_data", "saved", "savegames", "save_games", "userdata", "win64_save", "profile", "profiles"];
@@ -101,26 +111,54 @@ pub(crate) const SAVE_DIR_NAMES: &[&str] =
 pub(crate) type Found = BTreeMap<(String, String), (PathBuf, SaveSource)>;
 
 /// Inserts a found file; a stronger evidence source replaces a weaker one
-/// for the same root+rel.
+/// for the same root+rel. The total number of found files is capped so a
+/// pathological tree cannot grow the result without bound.
 pub(crate) fn insert_found(out: &mut Found, root: &str, rel: &str, path: PathBuf, source: SaveSource) {
-    match out.get(&(root.to_string(), rel.to_string())) {
+    let key = (root.to_string(), rel.to_string());
+    if !out.contains_key(&key) && out.len() >= MAX_FOUND_FILES {
+        return;
+    }
+    match out.get(&key) {
         Some((_, existing)) if *existing <= source => {}
         _ => {
-            out.insert((root.to_string(), rel.to_string()), (path, source));
+            out.insert(key, (path, source));
         }
     }
 }
 
-/// Folders that never hold saves: caches, Chromium internals, and a
-/// player's own backup copy (`<save>.bak-<stamp>`) next to the saves.
-pub(crate) fn is_noise(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    NOISE_DIRS.contains(&lower.as_str()) || is_backup_copy(&lower)
+/// Sorted entries of a directory, capped at `MAX_ENTRIES_PER_DIR`.
+fn sorted_entries(dir: &Path) -> Vec<fs::DirEntry> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    entries.truncate(MAX_ENTRIES_PER_DIR);
+    entries
 }
 
-/// `*.bak-*`: backing up a copy of the saves would duplicate them.
+/// Folders that never hold saves: caches, Chromium internals, and a
+/// player's own backup copy (`<save>.bak-<stamp>`, `*_old`, ...) next to the
+/// saves.
+pub(crate) fn is_noise(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    NOISE_DIRS.contains(&lower.as_str()) || is_cache_dir_name(&lower) || is_backup_copy(&lower)
+}
+
+/// Vendor cache folders often carry the game's or engine's prefix
+/// (`GameShaderCache`, `WeGameCache`). The exact names in `NOISE_DIRS` miss
+/// those; any `*cache` folder is a cache, as in Hoard's `junkdirs.rs`.
+fn is_cache_dir_name(name: &str) -> bool {
+    name.len() > "cache".len() && name.ends_with("cache")
+}
+
+/// Backups of the saves (a player's copy, a game's `.old`) must not be
+/// backed up again. `backup` itself stays allowed: a folder named just
+/// `backup` can hold live saves.
 fn is_backup_copy(name: &str) -> bool {
-    name.match_indices(".bak-").any(|(i, _)| i > 0 && i + ".bak-".len() < name.len())
+    if name.match_indices(".bak-").any(|(i, _)| i > 0 && i + ".bak-".len() < name.len()) {
+        return true;
+    }
+    const SUFFIXES: &[&str] = &[".bak", "-bak", "_bak", ".backup", "-backup", "_backup", ".old", "-old", "_old"];
+    SUFFIXES.iter().any(|suffix| name.len() > suffix.len() && name.ends_with(suffix))
 }
 
 /// Engine settings and screenshots kept under an Unreal-style `Saved` tree:
@@ -185,6 +223,13 @@ pub(crate) fn is_ignored_manifest_rel(rel: &str) -> bool {
         || is_saved_engine_noise(rel)
         || is_windows_system_noise(rel)
         || is_noise_file(name)
+}
+
+/// Whether a stored learned location is noise under the current rules
+/// (for example the old `AppData/Local/dxvk` entries recorded before `dxvk`
+/// became a noise folder).
+pub(crate) fn learned_path_is_noise(path: &str) -> bool {
+    is_ignored_manifest_rel(path)
 }
 
 /// The Sims 4 keeps older copies of each save as `Slot_xxx.save.verN`; skip
@@ -353,13 +398,10 @@ fn push_ascii_name(bytes: &[u8], out: &mut Vec<String>) {
 /// name for both (`villagedb_383510262.qt` and the `villagedb_383510262`
 /// key), so the key proves the file is a save rather than game data.
 fn scan_install_keys(root: &str, base: &Path, rel: &str, depth: usize, keys: &BTreeSet<String>, out: &mut Found, source: SaveSource) {
-    if depth > 4 {
+    if depth > 4 || out.len() >= MAX_FOUND_FILES {
         return;
     }
-    let Ok(entries) = fs::read_dir(base) else { return };
-    let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
+    for e in sorted_entries(base) {
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
             continue;
@@ -387,11 +429,19 @@ fn scan_install_keys(root: &str, base: &Path, rel: &str, depth: usize, keys: &BT
 }
 
 pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, source: SaveSource) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
-    entries.sort_by_key(|e| e.file_name());
+    walk_dir_at(root, dir, rel, 0, out, source);
+}
+
+fn walk_dir_at(root: &str, dir: &Path, rel: &str, depth: usize, out: &mut Found, source: SaveSource) {
+    if depth > MAX_WALK_DEPTH || out.len() >= MAX_FOUND_FILES {
+        return;
+    }
+    let entries = sorted_entries(dir);
     let names: BTreeSet<String> = entries.iter().map(|e| e.file_name().to_string_lossy().to_ascii_lowercase()).collect();
     for e in entries {
+        if out.len() >= MAX_FOUND_FILES {
+            return;
+        }
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
             continue;
@@ -405,7 +455,7 @@ pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, sourc
             if is_noise(&name) || is_content_noise(&child_rel) || is_saved_engine_noise(&child_rel) || is_windows_system_noise(&child_rel) {
                 continue;
             }
-            walk_dir(root, &e.path(), &child_rel, out, source);
+            walk_dir_at(root, &e.path(), &child_rel, depth + 1, out, source);
         } else if ft.is_file() {
             let lower = name.to_ascii_lowercase();
             if matches!(lower.as_str(), "desktop.ini" | "thumbs.db" | ".ds_store")
@@ -429,13 +479,13 @@ pub(crate) fn walk_matching(
     out: &mut Found,
     source: SaveSource,
 ) {
-    if depth > 5 {
+    if depth > 5 || out.len() >= MAX_FOUND_FILES {
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
+    for e in sorted_entries(dir) {
+        if out.len() >= MAX_FOUND_FILES {
+            return;
+        }
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
             continue;
@@ -461,13 +511,13 @@ pub(crate) fn walk_matching(
 }
 
 fn scan_install(root: &str, base: &Path, rel: &str, depth: usize, out: &mut Found, source: SaveSource) {
-    if depth > 4 {
+    if depth > 4 || out.len() >= MAX_FOUND_FILES {
         return;
     }
-    let Ok(entries) = fs::read_dir(base) else { return };
-    let mut entries: Vec<fs::DirEntry> = entries.filter_map(Result::ok).collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
+    for e in sorted_entries(base) {
+        if out.len() >= MAX_FOUND_FILES {
+            return;
+        }
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
             continue;
@@ -561,6 +611,9 @@ pub fn scan_game(env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Save
     // Learned locations are adopted once two sessions changed files there or
     // an engine fingerprint verified them.
     for learned in cfg.learned_for(&game.runner, &game.app_name) {
+        if learned_path_is_noise(&learned.path) {
+            continue;
+        }
         let verified = learned.verified || features.verifies_location(&learned.root, &learned.path);
         if !SavesSettings::learned_active(learned) && !verified {
             continue;
@@ -617,6 +670,15 @@ pub fn scan_game(env: &SavesEnv, game: &SavesGame, roots: &GameRoots, cfg: &Save
                         scan_install_keys("install", Path::new(install), "", 0, &keys, &mut out, SaveSource::EngineFeature);
                     }
                 }
+            }
+        }
+        // `Public` and `ProgramData` are shared folders, not user profiles:
+        // only a prefix dedicated to this game proves they belong to it.
+        // Shared prefixes reach them through session learning instead (the
+        // writer is attributed to the running game).
+        if roots.dedicated_prefix {
+            for (rel, dir) in roots::prefix_shared_dirs(pbase) {
+                walk_dir("prefix", &dir, rel, &mut out, SaveSource::Heuristic);
             }
         }
     }
@@ -677,6 +739,13 @@ mod tests {
         assert!(is_noise("Crashes"));
         assert!(is_noise("EasyAntiCheat"));
         assert!(is_noise("dxvk"));
+        assert!(is_noise("GameShaderCache"), "cache-suffixed folders are noise");
+        assert!(is_noise("slot.sav.bak"));
+        assert!(is_noise("slot.old"));
+        assert!(is_noise("Mods"));
+        assert!(is_noise("Screenshots"));
+        assert!(is_noise("workshop"));
+        assert!(!is_noise("showcase"), "only names ending in cache are caches");
         assert!(is_noise_file("Player.log"));
         assert!(is_noise_file("UE4Minidump.dmp"));
         assert!(is_noise_file("easyanticheat_linux_x64.eac"));
@@ -695,6 +764,8 @@ mod tests {
         assert!(!is_windows_system_noise("drive_c/users/steamuser/AppData/Roaming/DeadCell/save.json"));
         assert!(is_ignored_manifest_rel("drive_c/users/steamuser/AppData/Local/SB/Saved/Crashes/cc/CrashContext.runtime-xml"));
         assert!(!is_ignored_manifest_rel("drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames/a.sav"));
+        assert!(learned_path_is_noise("drive_c/users/steamuser/AppData/Local/dxvk"));
+        assert!(!learned_path_is_noise("drive_c/users/Public/Documents/Steam/CODEX/883710/remote/win64_save"));
     }
 
     #[test]
@@ -964,5 +1035,80 @@ mod tests {
         let files = scan_game(&env, &game, &roots, &cfg);
         let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
         assert_eq!(rels, vec!["game/save/user_0.dat"]);
+    }
+
+    #[test]
+    fn public_and_programdata_scan_only_when_the_prefix_belongs_to_the_game_or_was_learned() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("prefix");
+        let public = prefix.join("drive_c/users/Public/Documents/Steam/CODEX/883710/remote/win64_save");
+        fs::create_dir_all(&public).unwrap();
+        fs::write(public.join("data00-1.bin"), b"save").unwrap();
+        let program_data = prefix.join("drive_c/ProgramData/MyGame");
+        fs::create_dir_all(&program_data).unwrap();
+        fs::write(program_data.join("slot.sav"), b"save").unwrap();
+        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
+        let env = SavesEnv::new(&paths, &heronite_launch::SystemProbe);
+        let game = SavesGame { app_name: "re2".into(), title: "Resident Evil 2".into(), runner: "sideload".into(), steam_app_id: None };
+        let make = |dedicated_prefix| GameRoots {
+            prefix: Some(prefix.to_string_lossy().into_owned()),
+            install: None,
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix,
+            windows_game: true,
+        };
+        let cfg = SavesSettings::default();
+        let dedicated = scan_game(&env, &game, &make(true), &cfg);
+        let rels: Vec<&str> = dedicated.iter().map(|f| f.rel.as_str()).collect();
+        assert!(rels.contains(&"drive_c/users/Public/Documents/Steam/CODEX/883710/remote/win64_save/data00-1.bin"), "{rels:?}");
+        assert!(rels.contains(&"drive_c/ProgramData/MyGame/slot.sav"), "{rels:?}");
+
+        let shared = make(false);
+        assert!(scan_game(&env, &game, &shared, &cfg).is_empty(), "a shared prefix has no static attribution for Public/ProgramData");
+
+        let learned: SavesSettings = serde_json::from_value(serde_json::json!({
+            "learned": {
+                "sideload:re2": [{
+                    "root": "prefix",
+                    "path": "drive_c/users/Public/Documents/Steam/CODEX/883710/remote/win64_save",
+                    "sessions": 2
+                }]
+            }
+        }))
+        .unwrap();
+        let files = scan_game(&env, &game, &shared, &learned);
+        let found = files
+            .iter()
+            .find(|f| f.rel.ends_with("win64_save/data00-1.bin"))
+            .unwrap_or_else(|| panic!("learned Public location should scan in a shared prefix: {files:?}"));
+        assert_eq!(found.source, SaveSource::Learned);
+    }
+
+    #[test]
+    fn walk_dir_is_bounded_in_depth_and_result_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("saves");
+        let mut deep = root.clone();
+        for i in 0..(MAX_WALK_DEPTH + 2) {
+            deep.push(format!("d{i}"));
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("too-deep.sav"), b"x").unwrap();
+        let shallow = root.join("a/b/c");
+        fs::create_dir_all(&shallow).unwrap();
+        fs::write(shallow.join("ok.sav"), b"x").unwrap();
+        let mut out = BTreeMap::new();
+        walk_dir("prefix", &root, "saves", &mut out, SaveSource::Heuristic);
+        let rels: Vec<&str> = out.keys().map(|(_, rel)| rel.as_str()).collect();
+        assert!(rels.iter().any(|r| r.ends_with("/ok.sav")), "{rels:?}");
+        assert!(!rels.iter().any(|r| r.ends_with("too-deep.sav")), "deeper than the cap is skipped: {rels:?}");
+
+        let mut capped = BTreeMap::new();
+        for i in 0..(MAX_FOUND_FILES + 10) {
+            insert_found(&mut capped, "prefix", &format!("f{i}.sav"), PathBuf::from(format!("/x/f{i}.sav")), SaveSource::Heuristic);
+        }
+        assert_eq!(capped.len(), MAX_FOUND_FILES);
     }
 }

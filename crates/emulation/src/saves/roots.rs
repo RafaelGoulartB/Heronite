@@ -240,6 +240,24 @@ pub fn resolve_saves_path(entry: &SavesPath, roots: &GameRoots) -> Option<PathBu
     }
 }
 
+/// Shared folders inside a prefix that games still write saves into
+/// (CODEX/Steam-emulator layouts use `users/Public/Documents/...`, some
+/// installers use `ProgramData`). They are not user profiles: only collect
+/// them when the writer is known (a dedicated prefix, or during this game's
+/// session).
+pub const PREFIX_SHARED_DIRS: &[&str] = &["drive_c/users/Public", "drive_c/ProgramData"];
+
+/// The existing shared folders of a prefix as `(prefix-relative, host path)`.
+pub fn prefix_shared_dirs(prefix: &Path) -> Vec<(&'static str, PathBuf)> {
+    PREFIX_SHARED_DIRS
+        .iter()
+        .filter_map(|rel| {
+            let path = prefix.join(rel);
+            path.is_dir().then_some((*rel, path))
+        })
+        .collect()
+}
+
 /// The Wine user folder in a prefix (`Public` is shared): `steamuser` when
 /// there (Proton), the only one, the login name, then the first by name.
 pub fn wine_user(prefix: &Path, login: Option<&str>) -> Option<String> {

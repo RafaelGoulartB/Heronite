@@ -9,8 +9,8 @@ use gpui_kit::*;
 use heronite_data::hooks::Hook;
 use heronite_data::DataPaths;
 use heronite_emulation::saves::{
-    backup_after_play, capture_snapshot, finish_session, notification, periodic_backup, roots as save_roots, AfterPlay, PeriodicBackups,
-    SavesBackupResult, SavesEnv, SavesGame, SessionWatcher, Snapshot,
+    backup_after_play, capture_snapshot, finish_session_after, notification, periodic_backup, roots as save_roots, AfterPlay,
+    PeriodicBackups, SavesBackupResult, SavesEnv, SavesGame, SessionWatcher, Snapshot, AFTER_SESSION_GRACE,
 };
 use heronite_emulation::{remember_save_state_key, HostEnv};
 use heronite_i18n::tr;
@@ -431,6 +431,27 @@ impl Session {
                     .map(|started_unix| (paths.clone(), info.app_name.clone(), started_unix))
             })
             .flatten();
+        // Save learning keeps watching for a grace window after the game
+        // exits: exit handlers and launchers often flush saves late. It runs
+        // on its own thread so the post-game backup and notice are not delayed.
+        if before_snapshot.is_some() || watcher.is_some() {
+            let learn_paths = paths.clone();
+            let learn_app = info.app_name.clone();
+            let learn_title = info.title.clone();
+            let learn_runner = info.runner.clone();
+            let spawned = std::thread::Builder::new().name("save-learn".into()).spawn(move || {
+                let probe = SystemProbe;
+                let env = SavesEnv::new(&learn_paths, &probe);
+                let game = SavesGame::of_session(&learn_paths, &learn_app, &learn_title, &learn_runner);
+                let learned = finish_session_after(&env, &game, before_snapshot, watcher, AFTER_SESSION_GRACE);
+                if learned > 0 {
+                    log::info!("learned {learned} save location(s) of {learn_title}");
+                }
+            });
+            if let Err(e) = spawned {
+                log::warn!("starting the post-session save learning: {e}");
+            }
+        }
         PENDING.fetch_add(1, Ordering::SeqCst);
         cx.spawn(async move |this, cx| {
             let notice = cx
@@ -439,15 +460,6 @@ impl Session {
                         p.finish();
                     }
                     let probe = SystemProbe;
-                    let watched = watcher.map(|w| w.stop()).unwrap_or_default();
-                    {
-                        let env = SavesEnv::new(&paths, &probe);
-                        let game = SavesGame::of_session(&paths, &info.app_name, &info.title, &info.runner);
-                        let learned = finish_session(&env, &game, before_snapshot.as_ref(), &watched);
-                        if learned > 0 {
-                            log::info!("learned {learned} save location(s) of {}", info.title);
-                        }
-                    }
                     after_play(&paths, &info, elapsed, &probe)
                 })
                 .await;
