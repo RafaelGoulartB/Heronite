@@ -35,7 +35,7 @@ pub fn run(hook: Hook, path: &str, game: Option<&HookGame>, log: &Path) -> io::R
             log::warn!("chmod {path}: {e}");
         }
     }
-    let cmd = command(hook, path, game);
+    let cmd = crate::nixos::wrap(&SystemProbe, None, command(hook, path, game));
     let mut c = std::process::Command::new(&cmd.program);
     crate::wine::drop_host_certs(&cmd, &mut c);
     c.args(&cmd.args).envs(&cmd.env);
