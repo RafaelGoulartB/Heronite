@@ -7,7 +7,7 @@ use gpui_kit::*;
 use heronite_data::anticheat::{self, AntiCheatInfo};
 use heronite_data::models::LocalGameSession;
 use heronite_data::timeline::{build_timeline, TimelineDay};
-use heronite_data::{ratings, settings, CollectionGame};
+use heronite_data::{ratings, CollectionGame};
 use heronite_emulation::saves::{list_backups, SavesEnv, SavesGame};
 use heronite_launch::SystemProbe;
 use heronite_metadata::{protondb, sources, Endpoints, Http};
@@ -29,8 +29,9 @@ fn backup_when(iso: &str) -> Option<SystemTime> {
 /// The last save backup of the focused game.
 #[derive(Clone)]
 pub(super) enum Backup {
+    /// Save backups are not available on this system.
     Off,
-    /// On, but nothing backed up for this game yet.
+    /// Nothing backed up for this game yet.
     Never,
     At(SystemTime),
 }
@@ -190,9 +191,10 @@ impl CollectionView {
         cx.spawn(async move |this, cx| {
             let (local, net) = cx
                 .background_spawn(async move {
-                    let enabled = heronite_platform::supported(heronite_platform::Feature::SaveBackups)
-                        && settings::load(&paths).map(|s| s.saves.auto_backup_for(&game.runner, &game.app_name)).unwrap_or(false);
-                    let backup = if !enabled {
+                    // Viewing a game's backups does not depend on its automatic
+                    // backup being on: the row is also the way into them.
+                    let available = heronite_platform::supported(heronite_platform::Feature::SaveBackups);
+                    let backup = if !available {
                         Backup::Off
                     } else {
                         let probe = SystemProbe;
