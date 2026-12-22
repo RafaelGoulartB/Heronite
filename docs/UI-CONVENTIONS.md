@@ -49,6 +49,7 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 
 ### Settings, command palette, and console mode
 - **Settings (`pages/settings/`):** each section is a title, lead (`Section::blurb`), and captioned cards of rows. Start process/disk work in `SettingsPage::on_section_shown`, never at page creation. Register new settings in `pages/settings/search.rs` (`INDEX`) so `Ctrl F` finds and highlights them. Check layouts at 640px, ~780px, and 1000px.
+- **Scrolling areas:** give each one a visible bar with `ui::with_scrollbar` (`ui::scroll_of` keeps the scroll when the view has no field for it); GPUI draws none by itself.
 - **Command palette (`collection/palette/`):** discovers actions automatically. Add game actions in `collection/game_actions.rs` (`GameAction`) and page actions in the page's `PaletteCommands`. Keep unavailable actions visible with `disabled(Some(reason))` instead of hiding them silently.
 - **Console mode (`app/src/console/`):**
   - Keep desktop `render` unchanged: when `console::active()` is true, delegate to `render_console` and implement `console::PadTarget` (`on_pad` + `hints`).

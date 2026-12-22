@@ -317,7 +317,7 @@
   "Width: {value} px": "Largeur : {value} px",
   "Grid while the window is narrower than the width below, Focus once it is wider. The Focus / Grid switch in the header still works until the window crosses it again.": "Grille lorsque la fenêtre est plus étroite que la largeur ci-dessous, Focus lorsqu’elle est plus large. Le bouton Focus / Grille de l’en-tête reste utilisable jusqu’à ce que la fenêtre franchisse à nouveau ce seuil.",
   "Switch with the window's width": "Basculer selon la largeur de la fenêtre",
-  "Order and visibility of the blocks of a game's page and of the grid's panel.": "Ordre et visibilité des blocs de la page d’un jeu et du panneau de la grille.",
+  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "Ordre et visibilité des blocs de la page d’un jeu et du panneau de la grille. Faites glisser pour changer l’ordre.",
   "Panel widths": "Largeur des panneaux",
   "Picture": "Image",
   "Playtime or the sort value": "Temps de jeu ou valeur du tri",

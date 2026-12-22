@@ -317,7 +317,7 @@
   "Width: {value} px": "Genişlik: {value} px",
   "Grid while the window is narrower than the width below, Focus once it is wider. The Focus / Grid switch in the header still works until the window crosses it again.": "Pencere aşağıdaki genişlikten darsa Izgara, daha genişse Odak görünümü kullanılır. Üst alandaki Odak / Izgara anahtarı, pencere bu sınırı tekrar geçene kadar kullanılabilir.",
   "Switch with the window's width": "Pencere genişliğine göre değiştir",
-  "Order and visibility of the blocks of a game's page and of the grid's panel.": "Oyun sayfasındaki ve ızgara panelindeki bölümlerin sırası ve görünürlüğü.",
+  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "Oyun sayfasındaki ve ızgara panelindeki bölümlerin sırası ve görünürlüğü. Sıralamayı değiştirmek için sürükleyin.",
   "Panel widths": "Panel genişlikleri",
   "Picture": "Görsel",
   "Playtime or the sort value": "Oynama süresi veya sıralama değeri",

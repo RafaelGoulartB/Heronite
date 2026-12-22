@@ -24,6 +24,7 @@ use heronite_metadata::sources::{builtin_descriptors, OptionKind, OptionValue, S
 use heronite_metadata::MetadataService;
 
 pub(super) use console::{console_apply, console_rows};
+pub(super) use sources::DragGhost;
 
 use super::SettingsPage;
 use crate::dialogs::metadata_wizard::{hub, HubEvent, HubGlobal};

@@ -352,7 +352,7 @@
   "Open with the last game selected": "Po otwarciu zaznacz ostatnio wybraną grę",
   "Opens a bug report on GitHub with this computer's information already filled in.": "Otwiera formularz zgłoszenia błędu w serwisie GitHub z wypełnionymi już informacjami o tym komputerze.",
   "Optional. Get a key at steamgriddb.com/profile/preferences/api": "Opcjonalnie. Klucz uzyskasz pod adresem steamgriddb.com/profile/preferences/api",
-  "Order and visibility of the blocks of a game's page and of the grid's panel.": "Kolejność i widoczność sekcji na stronie gry i w panelu siatki.",
+  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "Kolejność i widoczność sekcji na stronie gry i w panelu siatki. Przeciągnij, aby zmienić kolejność.",
   "Order for one field (advanced)": "Kolejność dla pojedynczego pola (zaawansowane)",
   "PNG captures become lossless WebP: same pixels, about half the space": "Zrzuty ekranu PNG są konwertowane na bezstratny format WebP: obraz pozostaje identyczny, a pliki zajmują około połowy dotychczasowego miejsca",
   "Packages ask for your password, so Heronite installs them only when you click Update.": "Instalacja pakietów wymaga podania hasła, dlatego Heronite instaluje je dopiero po kliknięciu „Aktualizuj”.",

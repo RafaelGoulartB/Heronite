@@ -317,7 +317,7 @@
   "Width: {value} px": "Ширина: {value} пикс.",
   "Grid while the window is narrower than the width below, Focus once it is wider. The Focus / Grid switch in the header still works until the window crosses it again.": "Режим «Сетка», пока окно уже указанной ширины, и «Фокус», когда шире. Переключатель в заголовке продолжает работать до следующего пересечения порога.",
   "Switch with the window's width": "Переключать по ширине окна",
-  "Order and visibility of the blocks of a game's page and of the grid's panel.": "Порядок и видимость блоков на странице игры и на боковой панели в режиме «Сетка».",
+  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "Порядок и видимость блоков на странице игры и на боковой панели в режиме «Сетка». Перетащите, чтобы изменить порядок.",
   "Panel widths": "Ширина панелей",
   "Picture": "Изображение",
   "Playtime or the sort value": "Время в игре или значение сортировки",

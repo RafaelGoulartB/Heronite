@@ -16,6 +16,7 @@ mod custom;
 mod look;
 mod profiles;
 pub(crate) mod scheme;
+mod sections;
 
 pub(super) use look::set_look;
 
