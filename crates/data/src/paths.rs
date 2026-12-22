@@ -196,6 +196,10 @@ impl DataPaths {
     pub fn game_actions(&self) -> PathBuf {
         self.j("local_library/actions.json")
     }
+    /// The programs run in each Wine prefix ([`crate::prefix_programs`]).
+    pub fn prefix_programs(&self) -> PathBuf {
+        self.j("local_library/prefix-programs.json")
+    }
     /// The local copy of every game's achievements (`heronite_achievements::store`).
     pub fn achievements_dir(&self) -> PathBuf {
         self.j("local_library/achievements")

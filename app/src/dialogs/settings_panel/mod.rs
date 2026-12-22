@@ -16,6 +16,7 @@ mod mako;
 mod other;
 mod parts;
 mod prefix_menu;
+mod prefix_programs;
 mod presets;
 mod protondb;
 mod replay;
@@ -170,6 +171,12 @@ pub struct SettingsPanel {
     confirm_reset: bool,
     /// Name of the Wine tool running.
     pub(super) tool_busy: Option<&'static str>,
+    /// The programs the open "Run .exe in prefix" menu offers.
+    pub(super) recent_exes: Vec<String>,
+    /// Whether the pointer is on a "Run .exe in prefix" button (a click there toggles its menu).
+    pub(super) run_exe_hover: bool,
+    /// The prefix [`Self::recent_exes`] was read for (`None`: not read yet).
+    pub(super) recent_exes_prefix: Option<String>,
     winetricks: Option<winetricks::WinetricksPage>,
     /// An Epic game's other ways to start (Advanced tab).
     pub(super) launch_options: Vec<heronite_launch::launch_option::LaunchOption>,
@@ -321,6 +328,9 @@ impl SettingsPanel {
             // `HERONITE_DEBUG_ASK_RESET=1`: "Reset this tab" starts asked (screenshots).
             confirm_reset: crate::env::flag("HERONITE_DEBUG_ASK_RESET"),
             tool_busy: None,
+            recent_exes: Vec::new(),
+            run_exe_hover: false,
+            recent_exes_prefix: None,
             winetricks: None,
             launch_options: Vec::new(),
             tool_toggle: None,

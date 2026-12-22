@@ -187,6 +187,15 @@ impl SettingsPanel {
                 )),
                 false,
                 cx,
+            ))
+            .child(self.toggle_row(
+                "remember-prefix-programs",
+                heronite_data::prefix_programs::KEY,
+                true,
+                tr!("Remember the programs run in a prefix"),
+                Some(tr!("Run .exe in prefix lists them first, the newest on top.")),
+                false,
+                cx,
             ));
         column()
             .child(heading(tr!("Language and region")))

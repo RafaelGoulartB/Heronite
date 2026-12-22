@@ -143,13 +143,7 @@ impl SettingsPanel {
         v.push(Self::c_do("steam-winecfg", "Winecfg", Icon::Tune, can_run, |this, _, cx| this.run_tool("winecfg", WineTool::Winecfg, cx)));
         v.push(Self::c_do("steam-winetricks", "Winetricks", Icon::Build, can_run, |this, window, cx| this.open_winetricks(window, cx)));
         v.push(Self::c_do("steam-runexe", tr!("Run a program in the prefix\u{2026}"), Icon::PlayArrow, can_run, |this, window, cx| {
-            this.console_pick_file(
-                tr!("Run a program in the prefix"),
-                vec!["exe".into(), "msi".into(), "bat".into()],
-                window,
-                cx,
-                |this, path, cx| this.run_tool("runexe", WineTool::RunExe(path), cx),
-            )
+            this.console_run_exe(window, cx)
         }));
         v.push(Self::c_do("steam-openpfx", tr!("Open prefix folder"), Icon::FolderOpen, true, |this, _, cx| this.open_steam_prefix(cx)));
         v

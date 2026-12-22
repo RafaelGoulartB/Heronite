@@ -355,13 +355,7 @@ impl SettingsPanel {
             v.push(Self::c_do("winecfg", "Winecfg", Icon::Tune, idle, |this, _, cx| this.run_tool("winecfg", WineTool::Winecfg, cx)));
             v.push(Self::c_do("winetricks", "Winetricks", Icon::Build, idle, |this, window, cx| this.open_winetricks(window, cx)));
             v.push(Self::c_do("runexe", tr!("Run a program in the prefix\u{2026}"), Icon::PlayArrow, idle, |this, window, cx| {
-                this.console_pick_file(
-                    tr!("Run a program in the prefix"),
-                    vec!["exe".into(), "msi".into(), "bat".into()],
-                    window,
-                    cx,
-                    |this, path, cx| this.run_tool("runexe", WineTool::RunExe(path), cx),
-                )
+                this.console_run_exe(window, cx)
             }));
             v.push(Self::c_do("openpfx", tr!("Open prefix folder"), Icon::FolderOpen, true, |this, _, cx| this.open_wine_prefix(cx)));
         }
@@ -912,6 +906,13 @@ impl SettingsPanel {
                 false,
             ),
             self.c_toggle("downloadProtonToSteam", false, tr!("Download GE-Proton to Steam"), None, false),
+            self.c_toggle(
+                heronite_data::prefix_programs::KEY,
+                true,
+                tr!("Remember the programs run in a prefix"),
+                Some(tr!("Run .exe in prefix lists them first, the newest on top.")),
+                false,
+            ),
         ]);
         // The other builds: a group, their list inside.
         let paths = self.custom_paths();
@@ -992,7 +993,7 @@ impl SettingsPanel {
         self.console_layer.open(&osk, sub);
     }
 
-    fn console_pick_file(
+    pub(super) fn console_pick_file(
         &mut self,
         title: &str,
         exts: Vec<String>,

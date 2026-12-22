@@ -15,7 +15,7 @@ use super::logic::launcher_args_error;
 use super::parts::{column, danger_text, heading, help, hint, rows};
 use super::protondb::{best_ge, runs_well, ProtonDb, Recommendation};
 use super::{Notice, SettingsPanel};
-use crate::ui::fields::{choose_path, SelectOption};
+use crate::ui::fields::SelectOption;
 
 const CLIENT_WAIT: Duration = Duration::from_secs(20);
 
@@ -639,11 +639,7 @@ impl SettingsPanel {
             .child(self.outline_button("steam-winetricks", &label("winetricks", "Winetricks"), can_run, cx, |this, window, cx| {
                 this.open_winetricks(window, cx)
             }))
-            .child(self.outline_button("steam-runexe", &label("runexe", tr!("Run .exe in prefix")), can_run, cx, |_, window, cx| {
-                choose_path(window, cx, false, tr!("Choose the .exe to run"), |this: &mut Self, path, _, cx| {
-                    this.run_tool("runexe", WineTool::RunExe(path), cx)
-                });
-            }))
+            .child(self.run_exe_button("steam-runexe", &label("runexe", tr!("Run .exe in prefix")), can_run, cx))
             .child(self.outline_button("steam-openpfx", tr!("Open prefix folder"), true, cx, |this, _, cx| this.open_steam_prefix(cx)));
         let mut col = div().flex().flex_col().gap(px(6.)).py(px(12.)).child(buttons);
         for n in notes {

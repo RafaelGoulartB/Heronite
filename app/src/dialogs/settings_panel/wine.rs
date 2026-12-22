@@ -16,7 +16,7 @@ use super::parts::{column, danger_text, heading, help, rows};
 use super::protondb::{best_ge, ProtonDb, Recommendation};
 use super::{Notice, SettingsPanel, Target};
 use crate::theme;
-use crate::ui::fields::{choose_path, SelectOption};
+use crate::ui::fields::SelectOption;
 use heronite_wine::WineInstallation;
 
 impl SettingsPanel {
@@ -291,11 +291,7 @@ impl SettingsPanel {
                 .child(self.outline_button("tool-winetricks", &label("winetricks", "Winetricks"), idle, cx, |this, window, cx| {
                     this.open_winetricks(window, cx)
                 }))
-                .child(self.outline_button("tool-runexe", &label("runexe", tr!("Run .exe in prefix")), idle, cx, |_, window, cx| {
-                    choose_path(window, cx, false, tr!("Choose the .exe to run"), |this: &mut Self, path, _, cx| {
-                        this.run_tool("runexe", WineTool::RunExe(path), cx)
-                    });
-                }))
+                .child(self.run_exe_button("tool-runexe", &label("runexe", tr!("Run .exe in prefix")), idle, cx))
                 .child(self.outline_button("tool-openpfx", tr!("Open prefix folder"), true, cx, |this, _, cx| this.open_wine_prefix(cx))),
         )
     }
@@ -311,8 +307,16 @@ impl SettingsPanel {
         if self.is_steam() && steam.is_none() {
             return;
         }
+        // A program run in the prefix is offered again next time (prefix_programs.rs).
+        let remember = match &tool {
+            WineTool::RunExe(exe) => self.run_exe_prefix().map(|prefix| (prefix, exe.clone())),
+            _ => None,
+        };
         self.tool_busy = Some(name);
         self.notice = None;
+        if let Some((prefix, exe)) = remember {
+            self.remember_exe(prefix, exe, cx);
+        }
         let (paths, home) = (self.paths.clone(), self.home.clone());
         let (tx, rx) = futures::channel::oneshot::channel();
         std::thread::spawn(move || {

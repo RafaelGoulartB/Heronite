@@ -118,6 +118,8 @@
   "Offer Valve's Proton builds": "提供 Valve 的 Proton 版本",
   "Builds like GE-Proton or Proton-CachyOS run more games: Valve's lack winetricks and protonfixes.": "GE-Proton 或 Proton-CachyOS 等版本能运行更多游戏：Valve 的版本没有 winetricks 和 protonfixes。",
   "Download GE-Proton into Steam": "将 GE-Proton 下载到 Steam 文件夹",
+  "Remember the programs run in a prefix": "记住在前缀中运行过的程序",
+  "Run .exe in prefix lists them first, the newest on top.": "“在前缀中运行 .exe”会先列出它们，最新的在最上面。",
   "Puts GE-Proton in Steam's compatibility tools folder (in the Steam folder above) instead of Heronite's tools folder.": "将 GE-Proton 放入 Steam 的兼容性工具文件夹（上方 Steam 文件夹内），而不是 Heronite 的工具文件夹。",
   "Other Wine and Proton builds": "其他 Wine 和 Proton 版本",
   "Hide the tray icon": "隐藏托盘图标",

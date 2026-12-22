@@ -120,6 +120,8 @@
   "DirectX 9 to 11 through Vulkan, installed and kept up to date in the prefix": "Obsługa DirectX od 9 do 11 przez Vulkan. Składnik jest instalowany i aktualizowany w prefiksie",
   "Disable logs": "Wyłącz zapisywanie dzienników",
   "Download GE-Proton into Steam": "Pobieraj GE-Proton do Steam",
+  "Remember the programs run in a prefix": "Zapamiętuj programy uruchomione w prefiksie",
+  "Run .exe in prefix lists them first, the newest on top.": "„Uruchom plik .exe w prefiksie” pokazuje je najpierw, najnowszy na górze.",
   "Download GE-Proton to Steam": "Pobieraj GE-Proton do Steam",
   "Download games without HTTPS": "Pobieraj gry bez HTTPS",
   "Download without HTTPS (LanCache)": "Pobieraj bez HTTPS (LanCache)",
