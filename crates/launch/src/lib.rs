@@ -42,6 +42,7 @@ pub mod native;
 pub mod native_setup;
 pub mod net;
 pub mod nile;
+pub mod nixos;
 pub mod plan;
 pub mod playtime_watch;
 pub mod prepare;

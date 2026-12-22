@@ -158,6 +158,8 @@ pub fn retroarch_core_dirs(env: &dyn DetectEnv, install_dir: Option<&str>) -> Ve
         Some("/usr/lib64/libretro".into()),
         Some("/usr/lib/x86_64-linux-gnu/libretro".into()),
         Some("/usr/share/libretro/cores".into()),
+        // Nix: the cores RetroArch was built with, in the same profile (`bin/retroarch`).
+        install_dir.and_then(|d| d.strip_suffix("/bin")).map(|d| join(d, "lib/retroarch/cores")),
         // Flatpak RetroArch: the cores it ships (system or `--user` install) and
         // the ones its updater downloads, in the app's own config.
         Some("/var/lib/flatpak/app/org.libretro.RetroArch/current/active/files/lib/libretro".into()),
@@ -575,6 +577,17 @@ mod tests {
             ra.profiles[0].core_path.as_deref(),
             Some("/var/lib/flatpak/app/org.libretro.RetroArch/current/active/files/lib/libretro/snes9x_libretro.so")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_retroarch_from_nix_has_its_cores_in_its_profile() {
+        let mut env = Fake::default();
+        let core = "/run/current-system/sw/lib/retroarch/cores/snes9x_libretro.so";
+        env.files.insert(core.into());
+        let find = |dir: &str| find_core_path(&env, "snes9x_libretro", Some(dir));
+        assert_eq!(find("/run/current-system/sw/bin").as_deref(), Some(core));
+        assert_eq!(find("/run/current-system/sw/games"), None);
     }
 
     #[cfg(windows)]

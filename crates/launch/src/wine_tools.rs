@@ -143,7 +143,7 @@ pub fn wait_prefix_command(ctx: &PlanContext, probe: &dyn Probe, settings: &Game
     let Some(server) = crate::wine::wine_server_of(&version, probe) else { return Ok(None) };
     let mut env = crate::env::Env::new();
     env.insert("WINEPREFIX".into(), prefix);
-    Ok(Some(Command { program: server, args: vec!["-w".into()], env, cwd: None }))
+    Ok(Some(Command { program: server, args: vec!["-w".into()], env, cwd: None }.through(wine.run)))
 }
 
 /// `shutdownWine` for the game's prefix: ends every program in it.
@@ -218,7 +218,7 @@ pub fn alongside_command(
         WineRuntime::Wine => {}
     }
     args.push(exe.to_string());
-    Ok(Command { program: wine.runner_bin(), args, env, cwd: Some(node_dirname(exe)) })
+    Ok(Command { program: wine.runner_bin(), args, env, cwd: Some(node_dirname(exe)) }.through(wine.run.clone()))
 }
 
 /// Set on a game run through umu, it starts a service in the game's container that a second
@@ -247,7 +247,7 @@ fn run_in_prefix_at(
     if wine.runtime == WineRuntime::Proton {
         parts.insert(0, "run".into());
     }
-    Command { program: wine.runner_bin(), args: parts, env, cwd }
+    Command { program: wine.runner_bin(), args: parts, env, cwd }.through(wine.run.clone())
 }
 
 fn quiet_wine_debug(env: &mut Env, s: &GameSettings) {
@@ -327,7 +327,7 @@ fn winetricks(
         Some(v) => std::iter::once("-q".to_string()).chain(v.iter().cloned()).collect(),
         None => vec!["-q".to_string(), "--gui".to_string()],
     };
-    Ok(Command { program: script, args, env, cwd: None })
+    Ok(Command { program: script, args, env, cwd: None }.through(wine.run.clone()))
 }
 
 fn missing_dependencies(probe: &dyn Probe) -> Vec<String> {

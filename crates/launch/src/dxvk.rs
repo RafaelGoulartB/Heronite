@@ -81,7 +81,8 @@ fn reg_delete(name: &str) -> Vec<String> {
 
 /// Folder holding `nvngx.dll` (shipped by the NVIDIA driver), for DLSS.
 pub fn nvngx_dir(probe: &dyn Probe) -> Option<String> {
-    ["/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib32"]
+    // The last one: NixOS.
+    ["/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib32", "/run/opengl-driver/lib"]
         .iter()
         .map(|base| format!("{base}/nvidia/wine"))
         .find(|dir| probe.exists(&format!("{dir}/nvngx.dll")))

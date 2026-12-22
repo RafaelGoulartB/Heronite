@@ -113,7 +113,7 @@ nix.settings = {
 };
 ```
 
-`nix flake update` and a rebuild install new versions. More on the binary cache (when it is used, and other ways to add it), the overlay, Home Manager, the package's options, and the note on native Linux games (`programs.nix-ld`) are in [`packaging/nix`](packaging/nix/README.md).
+`nix flake update` and a rebuild install new versions. More on the binary cache (when it is used, and other ways to add it), the overlay, Home Manager, the package's options, and how native Linux games run are in [`packaging/nix`](packaging/nix/README.md).
 
 </details>
 

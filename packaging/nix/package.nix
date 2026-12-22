@@ -52,12 +52,24 @@
   comet-gog,
   butler,
 
+  # Programs built for other distributions.
+  steam,
+  writeShellScript,
+
+  # The names of the graphics cards.
+  hwdata,
+
   # heronite-epic-login, the WebKitGTK window that logs in to Epic Games, GOG
   # and Amazon Games. Without it the app offers the login in the browser.
   withEpicLogin ? true,
   # umu, legendary, gogdl, nile, comet, butler, rclone, Ludusavi... on the
   # app's PATH.
   withStoreTools ? true,
+  # Runs prebuilt programs (native games, emulators, Wine) with the loader,
+  # the /bin/bash and the libraries of the usual distributions.
+  withNativeRun ? true,
+  # More libraries for them: `pkgs: with pkgs; [ ... ]`.
+  extraLibraries ? pkgs: [ ],
   # More programs on the app's PATH (gamescope, mangohud, gamemode...).
   extraPackages ? [ ],
   # Fast unoptimised build for pull-request CI (still runs installCheckPhase).
@@ -97,6 +109,79 @@ let
   ]
   ++ extraPackages;
 
+  # The environment nixpkgs runs umu and Heroic in (free: no Steam in it), for
+  # one program at a time. On NixOS the app starts prebuilt programs with it:
+  # native games, emulators, and a Wine or Proton without umu
+  # (crates/launch/src/nixos.rs).
+  nativeRun = steam.buildRuntimeEnv {
+    pname = "heronite-native-run";
+    version = "1";
+    runScript = writeShellScript "heronite-native-run" ''
+      # An AppImage cannot mount itself here (bubblewrap keeps setuid programs,
+      # as fusermount, from their rights).
+      export APPIMAGE_EXTRACT_AND_RUN=1
+      exec "$@"
+    '';
+    # Proton is a Python script.
+    extraPkgs = pkgs: [ pkgs.python3 ];
+    # What games link to and do not bring, beyond OpenGL and Vulkan. Not SDL2
+    # and OpenAL, which most bring: they would add 700 MiB to the closure.
+    # `inherit (pkgs)`, not `with pkgs`: these are 32-bit packages too, and
+    # `with` would give this file's own arguments (curl...) instead.
+    extraLibraries =
+      pkgs:
+      lib.attrValues {
+        inherit (pkgs)
+          alsa-lib
+          curl
+          dbus
+          fontconfig
+          freetype
+          glib
+          gnutls
+          libGLU
+          libice
+          libjpeg
+          libogg
+          libpng
+          libpulseaudio
+          libsm
+          libusb1
+          libvorbis
+          libx11
+          libxcb
+          libxcomposite
+          libxcursor
+          libxdamage
+          libxext
+          libxfixes
+          libxi
+          libxinerama
+          libxkbcommon
+          libxrandr
+          libxrender
+          libxscrnsaver
+          libxt
+          libxtst
+          libxxf86vm
+          ncurses
+          nspr
+          nss
+          openssl
+          wayland
+          zlib
+          ;
+      }
+      ++ extraLibraries pkgs;
+    privateTmp = false;
+    # The game outlives the thread that starts it, and the app.
+    dieWithParent = false;
+    meta = {
+      description = "Runs a program built for the usual Linux distributions";
+      mainProgram = "heronite-native-run";
+    };
+  };
+
   # Suffix: the system's own copies come first.
   wrapperArgs = [
     "--suffix"
@@ -111,6 +196,11 @@ let
     "--set-default"
     "HERONITE_BUTLER"
     (lib.getExe butler)
+  ]
+  ++ lib.optionals withNativeRun [
+    "--set-default"
+    "HERONITE_NATIVE_RUN"
+    (lib.getExe nativeRun)
   ];
 in
 rustPlatform.buildRustPackage {
@@ -144,6 +234,8 @@ rustPlatform.buildRustPackage {
   # and drops the buildInputs RUNPATHs (also covers fetchFromGitHub in nixpkgs).
   postPatch = ''
     rm -f .cargo/config.toml
+    substituteInPlace crates/launch/src/gpu/detect.rs \
+      --replace-fail /usr/share/hwdata/pci.ids ${hwdata}/share/hwdata/pci.ids
   '';
 
   # Cargo.toml uses fat LTO with 1 codegen unit (~20 min and ~8.5 GiB RAM for

@@ -35,11 +35,7 @@ it (`nix flake update`, then rebuild).
         ./configuration.nix
         heronite.nixosModules.default
         ({ pkgs, ... }: {
-          programs.heronite = {
-            enable = true;
-            # Optional: see "Native games and Wine" below.
-            enableNixLd = true;
-          };
+          programs.heronite.enable = true;
           # Optional: more programs for the games it starts.
           environment.systemPackages = with pkgs; [ gamescope mangohud gamemode ];
           # The binary cache: see "Binary cache" below.
@@ -113,12 +109,14 @@ the nixpkgs of its `flake.lock`. Anything else builds from source:
 
 ## Options of the package
 
-`package.nix` takes three arguments, through `override`:
+`package.nix` takes these arguments, through `override`:
 
 | Argument | Default | What it does |
 |---|---|---|
 | `withEpicLogin` | `true` | Builds `heronite-epic-login`, the WebKitGTK window that logs in to Epic Games, GOG and Amazon Games. Without it the app offers the login in the browser, and the closure has no WebKitGTK. |
 | `withStoreTools` | `true` | Puts umu-launcher, legendary, gogdl, nile, comet, butler, rclone, fuse-overlayfs, innoextract, winetricks and Ludusavi on the app's `PATH`. The copies the app downloads itself are built for other distributions and do not run on NixOS. |
+| `withNativeRun` | `true` | Runs prebuilt games, emulators and Wine in an environment like the usual distributions': see [Prebuilt games, emulators and Wine](#prebuilt-games-emulators-and-wine). |
+| `extraLibraries` | `pkgs: [ ]` | More libraries for them. |
 | `extraPackages` | `[ ]` | More programs on the app's `PATH` (gamescope, MangoHud, GameMode...). |
 
 ```nix
@@ -128,8 +126,7 @@ heronite.packages.x86_64-linux.heronite.override {
 }
 ```
 
-`heronite-minimal` is the package with neither the login window nor the store
-tools.
+`heronite-minimal` is the package with the three `with...` options off.
 
 ## What the package does
 
@@ -149,13 +146,37 @@ tools.
   desktop file and the AppStream metadata are valid (`desktop-file-validate`,
   `appstream-util validate-relax`), as in the COPR spec.
 
-## Native games and Wine
+## Prebuilt games, emulators and Wine
 
-Games run through umu-launcher (Proton) or an emulator work as on any other
-distribution. A prebuilt native Linux game (GOG, itch.io, Humble...) or a
-Wine that is not run through umu expects the libraries at the usual places,
-which NixOS does not have: `programs.heronite.enableNixLd = true` (or
-`programs.nix-ld.enable = true` and its `libraries`) gives them those.
+A program built for other distributions expects what NixOS does not have at
+the usual places: the loader (`/lib64/ld-linux-x86-64.so.2`), `/bin/bash`
+(GOG's `start.sh`) and the libraries. On NixOS the app starts such a program
+with `heronite-native-run`, which the package brings: nixpkgs' environment for
+umu and Heroic, with the libraries games use. That is
+
+- a native Linux game (GOG, itch.io, Humble, added by hand), its settings
+  programs and the programs alongside it;
+- an emulator that did not come from Nix, AppImages included;
+- a Wine or Proton without umu: "Disable umu", the sandbox, or a Wine-GE.
+
+Everything else starts as it is: what Nix built, Flatpaks, Proton through umu,
+a script that calls `sudo` or `gamescope` (the environment would keep them from
+the rights they need), and on a system set up for prebuilt games
+(`programs.nix-ld` with OpenGL among its `libraries`,
+`programs.appimage.binfmt`), what that runs. The rules are in
+`crates/launch/src/nixos.rs`.
+
+For a game that misses a library (this builds the app from source, as any
+`override`):
+
+```nix
+heronite.packages.x86_64-linux.heronite.override {
+  extraLibraries = pkgs: with pkgs; [ SDL2 openal ];
+}
+```
+
+`HERONITE_NATIVE_RUN` empty turns it off: in the app's environment for every
+program, in a game's environment variables for that game.
 
 ## Working on the app
 
@@ -180,6 +201,18 @@ docker run --rm -it -v "$src":/src:ro nixos/nix sh -c '
   export NIX_CONFIG="experimental-features = nix-command flakes"
   cp -r /src /work && cd /work &&
   nix flake check --no-build && nix build .#heronite --print-build-logs'
+```
+
+`checks.x86_64-linux.gog-linux-game` ([`tests/`](tests)) goes further: it starts
+NixOS in a virtual machine, where the app installs a native Linux game from GOG
+and starts it, with nixpkgs' gogdl and a stand-in for GOG's servers (no account,
+no internet). `ci-fast-gog-linux-game` is the same with the unoptimised build,
+much faster to compile. It needs KVM: add `--device /dev/kvm` to the
+`docker run` above, and
+
+```bash
+nix build .#checks.x86_64-linux.ci-fast-gog-linux-game --print-build-logs \
+  --option system-features "kvm nixos-test big-parallel benchmark"
 ```
 
 `.github/workflows/nix.yml` runs the same on changes to the Nix files, the

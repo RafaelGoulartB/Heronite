@@ -57,6 +57,17 @@ impl Gogdl {
         support_dir(&self.config_dir, app_name)
     }
 
+    /// gogdl's list of a game's files to leave out of a download. gogdl 1.4.0 reads it for every
+    /// Linux game and stops when it is not there: an empty one leaves nothing out.
+    pub fn ensure_exclude_file(&self, app_name: &str) -> std::io::Result<()> {
+        let file = self.config_dir.join(TOOL_DIR).join("exclude").join(app_name);
+        if file.exists() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(file.parent().expect("a folder of gogdl's"))?;
+        std::fs::write(file, "")
+    }
+
     fn command(&self, args: &[String]) -> Command {
         let mut cmd = Command::new(&self.bin);
         cmd.arg("--auth-config-path").arg(&self.auth_file).args(args);

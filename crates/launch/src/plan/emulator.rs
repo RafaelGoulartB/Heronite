@@ -65,7 +65,8 @@ pub fn open_emulator_command(ctx: &PlanContext, probe: &dyn Probe, settings: &Ga
     if runs_under_wine(e.launch_kind == "wine", &e.executable) {
         return crate::wine_tools::run_exe_command(ctx, probe, settings, &e.executable, &[]).map(|t| t.command);
     }
-    Ok(Command { program: e.executable.clone(), args: vec![], env: Env::new(), cwd: Some(e.folder()) })
+    let cmd = Command { program: e.executable.clone(), args: vec![], env: Env::new(), cwd: Some(e.folder()) };
+    Ok(cmd.through(crate::nixos::game_runner(probe, settings, &e.executable)))
 }
 
 fn runs_under_wine(wine_kind: bool, executable: &str) -> bool {
@@ -77,7 +78,7 @@ pub(super) fn emulator_plan(
     probe: &dyn Probe,
     game: &GameInfo,
     meta: &LocalGameMeta,
-    _settings: &GameSettings,
+    settings: &GameSettings,
     opts: &LaunchOptions,
 ) -> EmulatorOutcome {
     let unavailable = |s: &str| EmulatorOutcome::Plan(LaunchPlan::Unavailable(s.to_string()));
@@ -184,9 +185,10 @@ pub(super) fn emulator_plan(
         }
     }
 
+    let run = crate::nixos::game_runner(probe, settings, &program);
     EmulatorOutcome::Plan(LaunchPlan::Emulator {
         process: ProcessPlan {
-            command: Command { program, args, env: Env::new(), cwd },
+            command: Command { program, args, env: Env::new(), cwd }.through(run),
             stop: StopSpec { kill_patterns, commands: vec![] },
             ..Default::default()
         },

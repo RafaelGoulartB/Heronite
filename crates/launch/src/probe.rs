@@ -9,6 +9,10 @@ pub trait Probe: Send + Sync {
     fn exists(&self, path: &str) -> bool;
     /// First `n` bytes of a regular file; `None` if it is not a readable file.
     fn read_head(&self, path: &str, n: usize) -> Option<Vec<u8>>;
+    /// `path` with its links followed (as it is when it cannot be read).
+    fn real_path(&self, path: &str) -> String {
+        path.to_string()
+    }
     /// Absolute path of `name` on `$PATH` (Heroic's `searchForExecutableOnPath`).
     fn which(&self, name: &str) -> Option<String>;
     fn env_var(&self, key: &str) -> Option<String>;
@@ -93,6 +97,10 @@ impl Probe for SystemProbe {
         }
         buf.truncate(read);
         Some(buf)
+    }
+
+    fn real_path(&self, path: &str) -> String {
+        std::fs::canonicalize(path).map_or_else(|_| path.to_string(), |p| p.to_string_lossy().into_owned())
     }
 
     fn which(&self, name: &str) -> Option<String> {

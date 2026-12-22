@@ -130,7 +130,10 @@ fn program(
             }
             None => confined(ctx, probe, game, settings, direct(target, args, node_dirname(target))),
         },
-        RunMode::Native => confined(ctx, probe, game, settings, direct(target, args, node_dirname(target))),
+        RunMode::Native => {
+            let cmd = direct(target, args, node_dirname(target)).through(crate::nixos::game_runner(probe, settings, target));
+            confined(ctx, probe, game, settings, cmd)
+        }
         RunMode::Unavailable => Err(unavailable_reason(os)),
     }
 }
