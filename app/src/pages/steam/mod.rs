@@ -56,7 +56,7 @@ impl SteamPage {
             cx.observe(&svc, |_, _, cx| cx.notify()),
             cx.subscribe(&svc, |_, _, ev: &SteamLibraryEvent, cx| match ev {
                 SteamLibraryEvent::Imported(report) if report.changed() => cx.emit(PageEvent::LibraryChanged),
-                SteamLibraryEvent::Imported(_) => {}
+                SteamLibraryEvent::Imported(_) | SteamLibraryEvent::Dlc => {}
                 SteamLibraryEvent::Removed => cx.emit(PageEvent::LibraryChanged),
             }),
         ];

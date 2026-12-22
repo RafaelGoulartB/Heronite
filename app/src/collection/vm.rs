@@ -125,6 +125,8 @@ pub(super) enum DetailValue {
         path: SharedString,
         size: Option<SharedString>,
     },
+    /// The names of the game's DLC; the row opens all of them.
+    Dlc(Vec<SharedString>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +145,8 @@ pub(super) enum DetailField {
     SteamTags,
     AgeRating,
     Notes,
+    /// Switched in Settings → Game sections, outside `ALL`.
+    Dlc,
     /// Each has its own switch in Extensions → UI & Activity, outside `ALL`.
     Extension,
 }
@@ -183,6 +187,7 @@ impl DetailField {
             Self::SteamTags => "steamTags",
             Self::AgeRating => "ageRating",
             Self::Notes => "notes",
+            Self::Dlc => "dlc",
             Self::Extension => "extensions",
         }
     }
@@ -203,6 +208,7 @@ impl DetailField {
             Self::SteamTags => tr!("Steam tags"),
             Self::AgeRating => tr!("Age rating"),
             Self::Notes => tr!("Notes"),
+            Self::Dlc => tr!("DLC"),
             Self::Extension => tr!("Extensions"),
         }
     }

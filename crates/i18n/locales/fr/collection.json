@@ -617,5 +617,14 @@
   "Recent activity": "Activité récente",
   "Sort by recent activity": "Trier par activité récente",
   "Group by recent activity": "Regrouper par activité récente",
-  "No activity": "Aucune activité"
+  "No activity": "Aucune activité",
+  "{n} of {total} installed": "{n} sur {total} installés",
+  "{n} owned": "{n} sur votre compte",
+  "Added {date}": "Ajouté le {date}",
+  "Search DLC": "Rechercher un DLC",
+  "Not installed {n}": "Non installés {n}",
+  "No DLC found.": "Aucun DLC trouvé.",
+  "Show more": "Afficher plus",
+  "Manage in Steam": "Gérer dans Steam",
+  "Full card": "Carte complète"
 }

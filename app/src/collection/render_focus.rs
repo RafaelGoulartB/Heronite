@@ -77,6 +77,9 @@ impl CollectionView {
         if look.shown(Section::Hltb) && (vm.hltb.is_some() || vm.hltb_checked) {
             avail.insert("game.hltb".into());
         }
+        if self.has_dlc_card() {
+            avail.insert("game.dlc".into());
+        }
         if look.shown(Section::Related) && !vm.related.is_empty() {
             avail.insert("game.related".into());
         }
@@ -126,7 +129,7 @@ impl CollectionView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(vm) = self.focus.clone() else { return no_game_selected() };
-        let vm = self.with_folder_rows(vm);
+        let vm = self.with_late_rows(vm, tree.has_widget("game.dlc"));
         // The extensions' values of this game for `ext.*`, `$ext.*` and `{ext.*}`.
         let drawn = &drawn.clone().for_game(&vm.key);
         let logo = if tree.uses_logo() { self.theme_logo(drawn, &vm.key, LOGO_W, LOGO_H, scale) } else { None };
@@ -292,6 +295,7 @@ impl CollectionView {
                 "game.achievements" if shown => {
                     focus::with_bare_panels(s.styled_box, || self.focus_extras(&vm.key, p.scale, cx).achievements)
                 }
+                "game.dlc" if shown => focus::with_bare_panels(s.styled_box, || self.dlc_section(p.scale, cx)),
                 "game.media" if shown => focus::with_bare_panels(s.styled_box, || self.store_media_section(s.w, p.scale, cx)),
                 "game.links" if shown => focus::with_bare_panels(s.styled_box, || self.links_section(&vm.key, cx)),
                 "drawer.head" => Some(self.drawer_head(vm, s.w, p.hero_h, p.scale, cx).into_any_element()),
@@ -355,7 +359,7 @@ impl CollectionView {
     pub(super) fn render_focus_panel(&mut self, vw: f32, vh: f32, list_w: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let active_facets = self.active_facets();
         let Some(vm) = self.focus.clone() else { return no_game_selected() };
-        let vm = self.with_folder_rows(vm);
+        let vm = self.with_late_rows(vm, true);
         let covers = self.focus_covers(&vm, scale);
         let html_images = self.focus_html_images(&vm, focus::main_column_width(vw - list_w), scale);
         let lay = focus::layout(vw - list_w);
@@ -376,6 +380,7 @@ impl CollectionView {
             .collect();
         ext_sections.sort_by(|a, b| a.0.cmp(&b.0));
         focus_extras.links = links;
+        focus_extras.dlc = self.dlc_section(scale, cx);
         focus_extras.ext_sections = ext_sections;
         focus::focus_panel(
             focus::FocusProps {
@@ -433,7 +438,7 @@ impl CollectionView {
     /// Callbacks of the details into the view (focus panel and grid drawer).
     pub(super) fn focus_actions(&self, cx: &mut Context<Self>) -> focus::FocusActions {
         let weak = cx.entity().downgrade();
-        let (w1, w2, w3, w4, w5, w6) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak);
+        let (w1, w2, w3, w4, w5, w6, w7) = (weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak.clone(), weak);
         focus::FocusActions {
             on_scroll: Box::new(cx.listener(|_, _: &(), _, cx| cx.notify()).into_fn()),
             on_facet: Rc::new(move |f, v, _, cx| {
@@ -461,6 +466,9 @@ impl CollectionView {
                 })
                 .ok();
             }),
+            on_dlc: Rc::new(move |window, cx| {
+                w7.update(cx, |this, cx| this.open_dlc(window, cx)).ok();
+            }),
             on_related: Rc::new(move |related, _, cx| {
                 w4.update(cx, |this, cx| {
                     this.facts.related = related;
@@ -475,7 +483,8 @@ impl CollectionView {
         }
     }
 
-    pub(super) fn with_folder_rows(&self, mut vm: super::vm::FocusVm) -> super::vm::FocusVm {
+    /// Details with the rows known only once the game is on screen: its folders and its DLC (`dlc_card`: the page has a place for their section).
+    pub(super) fn with_late_rows(&self, mut vm: super::vm::FocusVm, dlc_card: bool) -> super::vm::FocusVm {
         let measured = |kind: super::open_links::FolderKind| {
             self.facts.folder_size.as_ref().filter(|(k, _)| *k == kind).map(|(_, size)| SharedString::from(size.clone()))
         };
@@ -492,7 +501,7 @@ impl CollectionView {
             split: i == 0,
         });
         let at = vm.details.iter().position(|r| r.label.as_ref() == tr!("Playtime")).map_or(vm.details.len(), |i| i + 1);
-        vm.details.splice(at..at, rows.collect::<Vec<_>>());
+        vm.details.splice(at..at, rows.chain(self.dlc_row(dlc_card)).collect::<Vec<_>>());
         vm
     }
 

@@ -43,6 +43,10 @@ impl Facts {
         self.key.as_ref()
     }
 
+    pub fn is_for(&self, key: &SharedString) -> bool {
+        self.key.as_ref() == Some(key)
+    }
+
     pub fn forget(&mut self) {
         self.key = None;
     }
@@ -60,6 +64,7 @@ pub(super) struct Facts {
     key: Option<SharedString>,
     pub backup: Option<Backup>,
     pub linux: Option<Linux>,
+    pub dlc: Option<super::dlc::Dlc>,
     /// Folders that exist here (install, or emulator + ROM), for Details.
     pub folders: Vec<(FolderKind, PathBuf)>,
     pub folder_size: Option<(FolderKind, String)>,
@@ -133,6 +138,7 @@ impl CollectionView {
         self.facts.key = target.clone();
         self.facts.backup = None;
         self.facts.linux = None;
+        self.facts.dlc = None;
         self.facts.folders.clear();
         self.facts.folder_size = None;
         self.facts.size_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -158,6 +164,7 @@ impl CollectionView {
         self.facts.titles = Default::default();
         let (Some(lib), Some(key)) = (self.lib.clone(), target) else { return };
         let Some(game) = lib.get(&key).cloned() else { return };
+        self.load_dlc(key.clone(), true, cx);
         self.load_facts(key, game, cx);
     }
 

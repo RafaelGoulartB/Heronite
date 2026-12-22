@@ -1482,6 +1482,7 @@ fn tab_label(label: &TabLabel) -> SharedString {
             "media" => tr!("Store media").into(),
             "links" => tr!("Links").into(),
             "hltb" => tr!("How Long To Beat").into(),
+            "dlc" => tr!("DLC").into(),
             other => other.to_owned().into(),
         },
         TabLabel::Text(s) => s.clone().into(),

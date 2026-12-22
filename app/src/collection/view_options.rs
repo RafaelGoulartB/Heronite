@@ -129,6 +129,7 @@ fn section_name(s: Section) -> &'static str {
         Section::Screenshots => tr!("Screenshots"),
         Section::Overview => tr!("Overview"),
         Section::Details => tr!("Details"),
+        Section::Dlc => tr!("DLC"),
         Section::Hltb => tr!("How Long To Beat"),
         Section::Achievements => tr!("Achievements"),
         Section::Timeline => tr!("Timeline"),

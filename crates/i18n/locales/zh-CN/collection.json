@@ -617,5 +617,14 @@
   "Recent activity": "最近活动",
   "Sort by recent activity": "按最近活动排序",
   "Group by recent activity": "按最近活动分组",
-  "No activity": "无活动"
+  "No activity": "无活动",
+  "{n} of {total} installed": "已安装 {n}/{total}",
+  "{n} owned": "已拥有 {n} 个",
+  "Added {date}": "添加于 {date}",
+  "Search DLC": "搜索 DLC",
+  "Not installed {n}": "未安装 {n}",
+  "No DLC found.": "未找到 DLC。",
+  "Show more": "显示更多",
+  "Manage in Steam": "在 Steam 中管理",
+  "Full card": "完整卡片"
 }

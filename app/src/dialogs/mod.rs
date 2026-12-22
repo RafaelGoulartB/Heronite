@@ -51,6 +51,7 @@ pub mod shortcuts;
 pub mod smart_group;
 pub mod software_edit;
 pub mod srm_import;
+pub mod steam_dlc;
 pub mod steamgrid_styles;
 pub mod store_import;
 pub mod store_install;

@@ -38,7 +38,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-gog` | GOG via `gogdl` and GOG web APIs (login, library, install/update, cloud saves). |
 | `heronite-amazon` | Amazon Games via `nile` (login, library, install/update, move). |
 | `heronite-itch` | itch.io via `butler` daemon over JSON-RPC 2.0 (API-key login, library, install/update). |
-| `heronite-steam` | Steam library reading and per-game Steam settings (launch options, Proton) without signing in to Steam. |
+| `heronite-steam` | Steam library and DLC reading and per-game Steam settings (launch options, Proton) without signing in to Steam. |
 | `heronite-xbox` | Microsoft Store and PC Game Pass games on Windows (`Feature::XboxStore`). |
 | `heronite-clients` | Third-party store clients (Battle.net, EA app, Ubisoft Connect, Rockstar Games Launcher): native on Windows, managed Wine prefixes on Linux. |
 | `heronite-emulation` | Emulator detection/management, ROM scanning, disc IDs, save states, and Ludusavi save backups. |
