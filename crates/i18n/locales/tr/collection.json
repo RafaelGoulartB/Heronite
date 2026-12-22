@@ -617,5 +617,14 @@
   "Recent activity": "Son etkinlik",
   "Sort by recent activity": "Son etkinliğe göre sırala",
   "Group by recent activity": "Son etkinliğe göre grupla",
-  "No activity": "Etkinlik yok"
+  "No activity": "Etkinlik yok",
+  "{n} of {total} installed": "{n}/{total} yüklü",
+  "{n} owned": "{n} tanesine sahipsiniz",
+  "Added {date}": "Eklenme: {date}",
+  "Search DLC": "DLC ara",
+  "Not installed {n}": "Yüklü değil {n}",
+  "No DLC found.": "Hiçbir DLC bulunamadı.",
+  "Show more": "Daha fazla göster",
+  "Manage in Steam": "Steam'de yönet",
+  "Full card": "Tam kart"
 }

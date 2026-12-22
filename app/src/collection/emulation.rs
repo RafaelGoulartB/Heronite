@@ -278,6 +278,7 @@ impl CollectionView {
         self.watch_steam_installs(cx);
         let steam = crate::services::steam_library(cx);
         cx.subscribe(&steam, |this, _, ev: &SteamLibraryEvent, cx| {
+            this.on_steam_dlc(ev, cx);
             let SteamLibraryEvent::Imported(report) = ev else { return };
             // One toast: a second would replace the first.
             let mut said: Vec<String> = Vec::new();

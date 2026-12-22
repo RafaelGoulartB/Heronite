@@ -1,3 +1,4 @@
+pub mod dlc;
 mod remove;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -150,6 +151,8 @@ pub enum SteamLibraryEvent {
     Imported(ImportReport),
     /// [`SteamLibrary::remove_games`] took games out of the Collection.
     Removed,
+    /// The DLC of some game changed.
+    Dlc,
 }
 
 /// Where getting the library stands, for the welcome.
@@ -220,6 +223,9 @@ pub struct SteamLibrary {
     /// no-op check updates the Steam page's timestamp without rewriting
     /// `steam-owned.json` on disk).
     last_read_at: Option<String>,
+    /// The DLC of the whole library were read in this session.
+    dlc_read: bool,
+    dlc_reading: bool,
 }
 
 impl EventEmitter<SteamLibraryEvent> for SteamLibrary {}
@@ -251,6 +257,8 @@ impl SteamLibrary {
             removing: false,
             removal: None,
             last_read_at: None,
+            dlc_read: false,
+            dlc_reading: false,
         };
         this.load_summary(cx);
         let retire = this.paths.clone();
@@ -590,6 +598,9 @@ impl SteamLibrary {
                     Ok(report) => {
                         this.last_read_at = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
                         this.set_access(LibraryAccess::Ready, None);
+                        if asked || !this.dlc_read || report.added + report.family_added + report.hidden_added > 0 {
+                            this.read_all_dlc(cx);
+                        }
                         cx.emit(SteamLibraryEvent::Imported(report));
                         Ok(report)
                     }
@@ -655,6 +666,8 @@ mod tests {
             removing: false,
             removal: None,
             last_read_at: None,
+            dlc_read: false,
+            dlc_reading: false,
         }
     }
 

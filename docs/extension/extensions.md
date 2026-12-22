@@ -335,7 +335,7 @@ when = "data.viewer"   # optional
 | Actions, hidden everywhere they are offered: the game page and the drawer, the bar on covers, a game's context menu, the command palette and the quick launcher, console mode's game page and menus | `action.play`, `action.install`, `action.uninstall` |
 | Pages: the ☰ menu's row, the page's entry in the palette, console mode's menu, the bumpers' page order | `nav.downloads`, `nav.stats`, `nav.wine`, `nav.emulators`, `nav.stores` (the Stores row and every store page), `nav.software` |
 | The header | `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills` |
-| The game page and the drawer | `game.status_picker`, `game.action_buttons` (favourite and settings), `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links` |
+| The game page and the drawer | `game.status_picker`, `game.action_buttons` (favourite and settings), `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links` |
 | Covers | `card.title`, `card.caption`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.copies_badge` |
 
 The ids of the last three groups are a theme layout's widget ids: they go
@@ -2275,7 +2275,7 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   page's own sections, or switch it off, in Settings → Appearance → Game
   sections. Until they do, it follows the section its `default_anchor`
   names (`default_anchor = "after:game.related"`; `game.overview`,
-  `game.screenshots`, `game.details`, `game.achievements`,
+  `game.screenshots`, `game.details`, `game.dlc`, `game.achievements`,
   `game.timeline`, `game.related`, `game.media` or `game.links`), else
   Achievements. Heronite 2.1 and older place it after Achievements whatever
   it names; desktop themes read `default_anchor` in their own layouts, and

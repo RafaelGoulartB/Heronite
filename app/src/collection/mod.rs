@@ -15,6 +15,7 @@ mod data;
 mod debug;
 mod desktop_pad;
 mod desktop_script;
+mod dlc;
 mod dock;
 mod downloads_pill;
 mod emulation;

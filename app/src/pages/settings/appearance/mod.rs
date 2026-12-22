@@ -58,6 +58,8 @@ pub struct State {
     preview_light: bool,
     opts: Opts,
     aspect_open: bool,
+    /// The menu of how "DLC" shows is open.
+    dlc_open: bool,
     notice_watch: Option<Subscription>,
     label_open: bool,
     picture_open: bool,
@@ -170,6 +172,7 @@ impl State {
                 ..Opts::new(ctx.data_paths.images_cache_dir(), Some(ctx.app.thumbs_dir()))
             },
             aspect_open: false,
+            dlc_open: false,
             notice_watch: None,
             label_open: false,
             picture_open: false,

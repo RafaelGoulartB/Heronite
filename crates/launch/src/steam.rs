@@ -63,6 +63,8 @@ pub fn steam_uri(action: &str, app_id: &str) -> String {
 pub enum SteamAction {
     Install,
     Uninstall,
+    /// The game's Properties window.
+    Properties,
 }
 
 impl SteamAction {
@@ -70,6 +72,7 @@ impl SteamAction {
         match self {
             SteamAction::Install => "install",
             SteamAction::Uninstall => "uninstall",
+            SteamAction::Properties => "gameproperties",
         }
     }
 }
@@ -552,6 +555,19 @@ pub fn read_manifests(locator: &SteamLocator) -> Vec<SteamManifest> {
     out
 }
 
+/// The DLC with files of their own in `app_id`'s install, by app id; `None` without its manifest.
+pub fn installed_dlc_ids(locator: &SteamLocator, app_id: &str) -> Option<HashSet<String>> {
+    let name = format!("appmanifest_{app_id}.acf");
+    let text = locator.library_roots().into_iter().find_map(|root| fs::read_to_string(root.join("steamapps").join(&name)).ok())?;
+    dlc_ids_of(&text)
+}
+
+fn dlc_ids_of(manifest: &str) -> Option<HashSet<String>> {
+    let doc = Vdf::parse(manifest).ok()?;
+    let depots = doc.get("AppState")?.get("InstalledDepots")?;
+    Some(depots.entries().iter().filter_map(|(_, depot)| depot.str_of("dlcappid")).map(str::to_string).collect())
+}
+
 /// Ids of fully installed Steam apps (games, tools and runtimes alike).
 pub fn installed_app_ids(locator: &SteamLocator) -> HashSet<String> {
     read_manifests(locator).into_iter().filter(|m| m.fully_installed).map(|m| m.app_id).collect()
@@ -628,6 +644,17 @@ mod tests {
 
     fn acf(id: &str, name: &str, flags: &str) -> String {
         format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{flags}\"\n}}\n")
+    }
+
+    #[test]
+    fn a_manifest_names_the_dlc_it_installed() {
+        let text = r#""AppState" { "appid" "1118310" "InstalledDepots" {
+            "1118314" { "manifest" "1" "size" "9" }
+            "1829871" { "manifest" "2" "size" "9" "dlcappid" "1829870" }
+            "2079440" { "manifest" "3" "size" "9" "dlcappid" "2010121" }
+        } }"#;
+        assert_eq!(dlc_ids_of(text), Some(HashSet::from(["1829870".to_string(), "2010121".to_string()])));
+        assert_eq!(dlc_ids_of(&acf("400", "Portal", "4")), None, "nothing to tell from a manifest without depots");
     }
 
     #[test]

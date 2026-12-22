@@ -2,6 +2,7 @@ pub mod achievements;
 pub mod colour_picker;
 pub mod controls;
 pub mod dialog;
+pub mod dlc;
 pub mod dropdown;
 pub mod fields;
 pub mod find;

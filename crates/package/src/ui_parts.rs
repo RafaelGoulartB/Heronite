@@ -87,6 +87,7 @@ parts! {
     Screenshots = "game.screenshots", Screen, "a game's screenshots";
     Media = "game.media", Screen, "a game's store media";
     Details = "game.details", Screen, "a game's details";
+    Dlc = "game.dlc", Screen, "a game's DLC";
     Hltb = "game.hltb", Screen, "How Long To Beat";
     Achievements = "game.achievements", Screen, "a game's achievements";
     Timeline = "game.timeline", Screen, "a game's timeline";
