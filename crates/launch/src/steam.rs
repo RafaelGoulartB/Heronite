@@ -173,7 +173,7 @@ impl SteamLocator {
         // Steam's `config` or `steam.sh`, not any leftover folder).
         let installs = std::iter::once(self.steam_path.clone()).chain(self.installs()).collect();
         for install in dedup_existing(installs) {
-            roots.extend(library_folders(&install.join("steamapps").join("libraryfolders.vdf")));
+            roots.extend(self.libraries_of(&install));
         }
         roots.extend(self.platform_roots.iter().cloned());
         dedup_existing(roots)
@@ -186,7 +186,7 @@ impl SteamLocator {
         let mut apps = HashSet::new();
         let installs = std::iter::once(self.steam_path.clone()).chain(self.installs()).collect();
         for install in dedup_existing(installs) {
-            for (path, ids) in library_folders_with_apps(&install.join("steamapps").join("libraryfolders.vdf")) {
+            for (path, ids) in self.libraries_with_apps(&install) {
                 if !path.exists() && heronite_data::install_health::is_path_storage_unavailable(&path, None, mounts) {
                     match ids {
                         Some(set) => apps.extend(set),
@@ -196,6 +196,20 @@ impl SteamLocator {
             }
         }
         (unknown, apps)
+    }
+
+    /// The libraries `install` lists, where they are on this system (a sandboxed Steam names those
+    /// in its own home as it sees them), each with the apps it is said to hold.
+    fn libraries_with_apps(&self, install: &Path) -> Vec<(PathBuf, Option<HashSet<String>>)> {
+        let mut listed = library_folders_with_apps(&install.join("steamapps").join("libraryfolders.vdf"));
+        for (path, _) in &mut listed {
+            *path = heronite_data::steam_roots::library_on_host(path, install, &self.home);
+        }
+        listed
+    }
+
+    fn libraries_of(&self, install: &Path) -> Vec<PathBuf> {
+        self.libraries_with_apps(install).into_iter().map(|(path, _)| path).collect()
     }
 
     /// Every Steam install on this machine: the chosen folder, then the captured candidates, when
@@ -224,7 +238,7 @@ impl SteamLocator {
         let installs = dedup_existing(std::iter::once(self.steam_path.clone()).chain(self.installs()).collect());
         let mut partial: Option<PathBuf> = None;
         for install in installs {
-            for lib in std::iter::once(install.clone()).chain(library_folders(&install.join("steamapps").join("libraryfolders.vdf"))) {
+            for lib in std::iter::once(install.clone()).chain(self.libraries_of(&install)) {
                 let Ok(text) = fs::read_to_string(lib.join("steamapps").join(&manifest)) else {
                     continue;
                 };
@@ -252,7 +266,7 @@ impl SteamLocator {
         let holds_game = |install: &&PathBuf| {
             let manifest = format!("appmanifest_{app_id}.acf");
             std::iter::once(install.to_path_buf())
-                .chain(library_folders(&install.join("steamapps").join("libraryfolders.vdf")))
+                .chain(self.libraries_of(install))
                 .any(|lib| lib.join("steamapps").join(&manifest).is_file())
         };
         let found = valid_id.then(|| {
@@ -364,10 +378,6 @@ pub const KEY_START_SILENT: &str = "heroniteStartSteamSilent";
 
 /// Global setting: close Steam once the game that made Heronite open it ends.
 pub const KEY_CLOSE_AFTER_GAME: &str = "heroniteCloseSteamAfterGame";
-
-fn library_folders(vdf_file: &Path) -> Vec<PathBuf> {
-    library_folders_with_apps(vdf_file).into_iter().map(|(p, _)| p).collect()
-}
 
 fn library_folders_with_apps(vdf_file: &Path) -> Vec<(PathBuf, Option<HashSet<String>>)> {
     let Ok(text) = fs::read_to_string(vdf_file) else {
@@ -704,5 +714,29 @@ mod tests {
         );
         let keys: Vec<_> = kept.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(keys, ["HOME", "PATH", "DISPLAY", "XDG_SESSION_TYPE"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_in_the_flatpaks_home_is_scanned() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let flatpak = flatpak_steam_root(&home);
+        fs::create_dir_all(flatpak.join("config")).unwrap();
+        // As Steam names it, from inside its sandbox.
+        let named = home.join("SteamLibrary");
+        write(
+            &flatpak.join("steamapps/libraryfolders.vdf"),
+            &format!("\"libraryfolders\" {{ \"1\" {{ \"path\" \"{}\" }} }}", vdf_path(&named)),
+        );
+        let library = home.join(".var/app").join(FLATPAK_STEAM_ID).join("SteamLibrary");
+        write(&library.join("steamapps/appmanifest_400.acf"), &acf("400", "Portal", "4"));
+        let native = home.join(".local/share/Steam");
+        fs::create_dir_all(native.join("config")).unwrap();
+        let roots = vec![native.clone(), flatpak.clone()];
+        let loc = SteamLocator { home, steam_path: native, system_roots: vec![], platform_roots: roots };
+        assert!(loc.library_roots().contains(&library));
+        assert!(is_steam_app_installed(&loc, "400"));
+        assert_eq!(loc.install_for_app("400"), flatpak);
     }
 }

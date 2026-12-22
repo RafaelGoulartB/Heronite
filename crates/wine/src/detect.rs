@@ -169,7 +169,10 @@ pub fn steam_libraries(cfg: &WineConfig, env: &DetectEnv) -> Vec<String> {
     let others = steam_roots::linux_candidates(&env.home, None).into_iter().filter(|p| steam_roots::is_valid_install_dir(p));
     let installs = std::iter::once(PathBuf::from(&cfg.default_steam_path)).chain(others);
     let listed = installs.flat_map(|install| {
-        fs::read_to_string(install.join("steamapps/libraryfolders.vdf")).ok().and_then(|text| vdf::library_paths(&text)).unwrap_or_default()
+        let text = fs::read_to_string(install.join("steamapps/libraryfolders.vdf")).ok();
+        let paths = text.and_then(|text| vdf::library_paths(&text)).unwrap_or_default();
+        let on_host = move |p: String| steam_roots::library_on_host(Path::new(&p), &install, &env.home).to_string_lossy().into_owned();
+        paths.into_iter().map(on_host)
     });
     let mut seen = HashSet::new();
     system

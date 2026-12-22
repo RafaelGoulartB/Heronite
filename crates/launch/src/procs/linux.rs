@@ -240,6 +240,14 @@ impl Procs for SystemProcs {
         reaper_app(&std::fs::read(format!("/proc/{pid}/cmdline")).ok()?)
     }
 
+    fn flatpak_steam_app(&self, pid: u32) -> Option<String> {
+        let cgroup = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).ok()?;
+        if steam_roots::kind_of_cgroup(&cgroup) != steam_roots::SteamKind::Flatpak {
+            return None;
+        }
+        self.env_var(pid, "SteamAppId")
+    }
+
     fn boot_id(&self) -> Option<String> {
         std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
     }

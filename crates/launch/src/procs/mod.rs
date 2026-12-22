@@ -57,6 +57,12 @@ pub trait Procs: Send + Sync {
         let _ = pid;
         None
     }
+    /// The Steam app `pid` runs, when a Flatpak Steam started it (Linux): Flatpak's portal starts
+    /// such a game in a sandbox beside Steam's, so it does not descend from the `reaper`.
+    fn flatpak_steam_app(&self, pid: u32) -> Option<String> {
+        let _ = pid;
+        None
+    }
     /// This boot's id (`/proc/sys/kernel/random/boot_id`): pids and start ticks mean nothing across
     /// a reboot.
     fn boot_id(&self) -> Option<String>;
@@ -219,6 +225,7 @@ struct FakeState {
     user_ns: HashMap<u32, String>,
     programs: Vec<WinProgram>,
     steam_apps: HashMap<u32, String>,
+    flatpak_apps: HashMap<u32, String>,
     env: HashMap<(u32, String), String>,
     steam_sandbox: HashMap<u32, u32>,
 }
@@ -272,6 +279,10 @@ impl FakeProcs {
             .map(|(pid, name)| WinProgram { pid: *pid, name: name.to_string(), path: format!("C:\\games\\{name}"), from_folder: true })
             .collect();
         self.set_win_programs(programs);
+    }
+    /// What [`Procs::flatpak_steam_app`] answers for `pid`.
+    pub fn set_flatpak_steam_app(&self, pid: u32, app: &str) {
+        self.inner.lock().unwrap().flatpak_apps.insert(pid, app.to_string());
     }
     /// What [`Procs::env_var`] answers for `pid`.
     pub fn set_env_var(&self, pid: u32, name: &str, value: &str) {
@@ -334,6 +345,9 @@ impl Procs for FakeProcs {
     }
     fn steam_app(&self, pid: u32) -> Option<String> {
         self.inner.lock().unwrap().steam_apps.get(&pid).cloned()
+    }
+    fn flatpak_steam_app(&self, pid: u32) -> Option<String> {
+        self.inner.lock().unwrap().flatpak_apps.get(&pid).cloned()
     }
     fn boot_id(&self) -> Option<String> {
         Some(self.inner.lock().unwrap().boot.clone().unwrap_or_else(|| "fake-boot".into()))

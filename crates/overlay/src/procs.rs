@@ -42,7 +42,16 @@ pub(crate) fn steam_game_processes(app_id: &str) -> Vec<u32> {
     let pids: Vec<u32> = dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).collect();
     let reapers: Vec<u32> =
         pids.iter().copied().filter(|p| std::fs::read(format!("/proc/{p}/cmdline")).is_ok_and(|c| is_steam_reaper(&c, app_id))).collect();
-    pids.into_iter().filter(|p| reapers.iter().any(|r| belongs_to(*p, *r))).collect()
+    pids.into_iter().filter(|p| reapers.iter().any(|r| belongs_to(*p, *r)) || is_flatpak_steam_game(*p, app_id)).collect()
+}
+
+/// Whether a Flatpak Steam started `pid` as `app_id`: its games run in a sandbox beside Steam's, so
+/// they are no children of the `reaper`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn is_flatpak_steam_game(pid: u32, app_id: &str) -> bool {
+    use heronite_data::steam_roots::{kind_of_cgroup, SteamKind};
+    std::fs::read_to_string(format!("/proc/{pid}/cgroup")).is_ok_and(|c| kind_of_cgroup(&c) == SteamKind::Flatpak)
+        && env_of(pid, "SteamAppId").as_deref() == Some(app_id)
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
