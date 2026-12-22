@@ -42,6 +42,7 @@ const INDEX: &[(Section, &[&str])] = &[
             "Wine and Proton",
             "Offer Valve's Proton builds",
             "Download GE-Proton into Steam",
+            "Remember the programs run in a prefix",
             "Other Wine and Proton builds",
         ],
     ),
