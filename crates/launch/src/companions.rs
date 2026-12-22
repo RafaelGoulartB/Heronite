@@ -24,10 +24,13 @@ pub struct Companion {
     pub path: String,
     /// Seconds after the game started, `0..=MAX_DELAY_SECS`.
     pub delay_secs: u32,
+    /// Off: kept in the list, with its delay, but not started with the game (`"enabled": false`; a
+    /// program without the key is on).
+    pub enabled: bool,
 }
 
-/// The programs of the setting (`[{"path": "...", "delay": 10}]`), in order; entries without a path
-/// are skipped.
+/// The programs of the setting (`[{"path": "...", "delay": 10}]`), in order, those turned off
+/// included; entries without a path are skipped.
 pub fn parse(v: Option<&Value>) -> Vec<Companion> {
     let Some(Value::Array(list)) = v else { return Vec::new() };
     list.iter()
@@ -37,13 +40,28 @@ pub fn parse(v: Option<&Value>) -> Vec<Companion> {
                 return None;
             }
             let delay = item.get("delay").and_then(Value::as_u64).unwrap_or(0).min(MAX_DELAY_SECS as u64) as u32;
-            Some(Companion { path: path.to_string(), delay_secs: delay })
+            let enabled = item.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            Some(Companion { path: path.to_string(), delay_secs: delay, enabled })
         })
         .collect()
 }
 
+/// The programs that start with the game: [`parse`] without those turned off.
+pub fn parse_enabled(v: Option<&Value>) -> Vec<Companion> {
+    parse(v).into_iter().filter(|c| c.enabled).collect()
+}
+
+/// The setting's value; `enabled` is written only for a program turned off,
+/// so a list without one reads the same in older versions.
 pub fn to_value(list: &[Companion]) -> Value {
-    Value::Array(list.iter().map(|c| json!({ "path": c.path, "delay": c.delay_secs })).collect())
+    Value::Array(
+        list.iter()
+            .map(|c| match c.enabled {
+                true => json!({ "path": c.path, "delay": c.delay_secs }),
+                false => json!({ "path": c.path, "delay": c.delay_secs, "enabled": false }),
+            })
+            .collect(),
+    )
 }
 
 /// `path` started as it is, from its folder, and told about the game.
@@ -117,6 +135,22 @@ mod tests {
         .unwrap()
     }
 
+    #[test]
+    fn a_program_turned_off_is_kept_but_not_started() {
+        let v = json!([{"path": "/t/a.exe", "delay": 10, "enabled": false}, {"path": "/t/b.exe"}, {"path": " "}]);
+        let all = parse(Some(&v));
+        assert_eq!(
+            all,
+            [
+                Companion { path: "/t/a.exe".into(), delay_secs: 10, enabled: false },
+                Companion { path: "/t/b.exe".into(), delay_secs: 0, enabled: true },
+            ]
+        );
+        assert_eq!(parse_enabled(Some(&v)), all[1..]);
+        // Written back as it was read, `enabled` only for the one turned off.
+        assert_eq!(to_value(&all), json!([{"path": "/t/a.exe", "delay": 10, "enabled": false}, {"path": "/t/b.exe", "delay": 0}]));
+    }
+
     fn plan_for(settings: serde_json::Value, game: &GameInfo, probe: &FakeProbe) -> LaunchPlan {
         let dir = tempfile::tempdir().unwrap();
         let ctx = PlanContext::load(&DataPaths::at(dir.path()));
@@ -153,5 +187,15 @@ mod tests {
         assert_eq!(tool.command.program, "/t/tool.sh");
         assert_eq!(tool.command.env["HEROIC_GAME_PREFIX"], "/pfx");
         assert!(!tool.command.env.contains_key("SCRIPT_TYPE"));
+    }
+
+    #[test]
+    fn a_program_turned_off_does_not_start_with_the_game() {
+        let probe = FakeProbe::new("/home/u").with_file("/games/one/game.sh", b"#!/bin/sh\n").with_file("/t/tool.sh", b"#!/bin/sh\n");
+        let settings = json!({ KEY: [{"path": "/t/off.sh", "delay": 5, "enabled": false}, {"path": "/t/tool.sh"}] });
+        let plan = plan_for(settings, &game("linux", "/games/one/game.sh"), &probe);
+        let process = plan.process().unwrap_or_else(|| panic!("{plan:?}"));
+        let paths: Vec<&str> = process.companions.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["/t/tool.sh"]);
     }
 }

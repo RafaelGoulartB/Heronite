@@ -476,11 +476,17 @@ impl SettingsPanel {
         let summary = if names.is_empty() { tr!("None").to_string() } else { names.join(", ") };
         let mut v = vec![item(Row::group("grp:companions", tr!("Programs alongside the game")).summary(summary), Act::None)];
         for (i, c) in list.iter().enumerate() {
-            let options = DELAYS.iter().map(|d| SharedString::from(delay_label(*d))).collect();
-            let row = Row::choice(SharedString::from(format!("companion:{i}")), file_name(&c.path), options, delay_index(c.delay_secs));
+            // "Off" first, then the delays: choosing a delay turns the program on.
+            let options =
+                std::iter::once(SharedString::from(tr!("Off"))).chain(DELAYS.iter().map(|d| SharedString::from(delay_label(*d)))).collect();
+            let at = if c.enabled { delay_index(c.delay_secs) + 1 } else { 0 };
+            let row = Row::choice(SharedString::from(format!("companion:{i}")), file_name(&c.path), options, at);
             v.push(item(
                 row.desc(c.path.clone()),
-                Act::Choice(Rc::new(move |this, index, cx| this.set_companion_delay(i, DELAYS[index], cx))),
+                Act::Choice(Rc::new(move |this, index, cx| match index.checked_sub(1) {
+                    None => this.set_companion_enabled(i, false, cx),
+                    Some(d) => this.set_companion_on_after(i, DELAYS[d], cx),
+                })),
             ));
         }
         v.push(Self::c_do("companion-add", tr!("Add a program\u{2026}"), Icon::Add, true, |this, window, cx| {
