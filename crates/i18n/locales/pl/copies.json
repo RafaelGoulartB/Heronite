@@ -22,5 +22,14 @@
   "Ungroup copies": "Rozgrupuj kopie",
   "{n} copies are games of their own again": "Kopie znowu widoczne jako osobne gry: {n}",
   "{n} copy is a game of its own again": "Kopie znowu widoczne jako osobne gry: {n}",
-  "{time} in all": "Łącznie: {time}"
+  "{time} in all": "Łącznie: {time}",
+  "Merge ROM versions": "Scal wersje ROM-ów",
+  "Merge ROM versions…": "Scal wersje ROM-ów…",
+  "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "Regiony, rewizje, hacki i tłumaczenia gry stają się jedną kartą, a przy uruchamianiu wybierasz wersję. Każda zachowuje własny czas gry i zapisy.",
+  "Nothing to merge: no ROM looks like a version of another.": "Nie ma czego scalać: żaden ROM nie wygląda na wersję innego.",
+  "One card for a game's regions, hacks and translations": "Jedna karta dla regionów, hacków i tłumaczeń gry",
+  "Merge {n} game": "Scal gry: {n}",
+  "Merge {n} games": "Scal gry: {n}",
+  "Merged the versions of {n} game": "Scalono wersje gier: {n}",
+  "Merged the versions of {n} games": "Scalono wersje gier: {n}"
 }

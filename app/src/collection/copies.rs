@@ -10,6 +10,7 @@ use heronite_i18n::{tr, trn};
 use super::focus::panel;
 use super::game_actions::{GameAction, GameActionItem};
 use super::CollectionView;
+use crate::dialogs::merge_versions::{MergeVersionsDialog, VersionsChoice, VersionsRow};
 use crate::dialogs::pick_rom::PickRomDialog;
 use crate::icons::Icon;
 use crate::theme;
@@ -181,6 +182,45 @@ impl CollectionView {
         self.after_copies_change(res, Some(trn!(n, "Linked as {n} copy of one game", "Linked as {n} copies of one game")), cx);
         // A Merge of the wrong games (a whole selection) goes back in one click.
         if linked {
+            self.toast_action = Some(super::ToastAction::UndoCopies(before));
+        }
+    }
+
+    /// "Merge ROM versions": the games whose ROMs look like versions of one another.
+    pub(super) fn open_merge_versions(&mut self, cx: &mut Context<Self>) {
+        let Some(lib) = self.lib.clone() else { return };
+        let rows = lib.copies.versions.iter().filter_map(|keys| {
+            let games: Vec<&CollectionGame> = keys.iter().filter_map(|k| lib.get(k)).map(|g| &**g).collect();
+            let first = games.first()?;
+            let names = games.iter().zip(copies::copy_details(&games));
+            Some(VersionsRow {
+                title: copies::rom_base_title(&first.title).trim().to_owned().into(),
+                system: self.game_extras.systems.get(&first.key).map(|s| s.clone().into()),
+                names: names.map(|(g, detail)| detail.unwrap_or_else(|| copies::own_title(g).to_owned()).into()).collect(),
+                keys: keys.clone(),
+            })
+        });
+        let view = cx.new(|_| MergeVersionsDialog::new(rows.collect()));
+        cx.subscribe(&view, |this, _, choice: &VersionsChoice, cx| match choice {
+            VersionsChoice::Merge(groups) => this.merge_versions(groups, cx),
+            VersionsChoice::Apart(keys) => {
+                let res = copies::keep_apart(&this.data_paths, keys);
+                this.after_copies_change(res, None, cx);
+            }
+        })
+        .detach();
+        self.open_dialog(view, cx);
+    }
+
+    fn merge_versions(&mut self, groups: &[Vec<String>], cx: &mut Context<Self>) {
+        self.dialog = None;
+        self.dialog_sub = None;
+        let before = Arc::new(copies::CopiesFile::read(&self.data_paths));
+        let res = copies::link_all(&self.data_paths, groups);
+        let merged = res.is_ok();
+        let n = groups.len();
+        self.after_copies_change(res, Some(trn!(n, "Merged the versions of {n} game", "Merged the versions of {n} games")), cx);
+        if merged {
             self.toast_action = Some(super::ToastAction::UndoCopies(before));
         }
     }

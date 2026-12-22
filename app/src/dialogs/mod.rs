@@ -28,6 +28,7 @@ pub mod ludusavi_backup;
 pub mod manage_categories;
 pub mod manage_fields;
 pub mod manage_statuses;
+pub mod merge_versions;
 pub mod metadata;
 pub mod metadata_review;
 pub mod metadata_update;

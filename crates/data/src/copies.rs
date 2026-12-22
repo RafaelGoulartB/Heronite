@@ -39,24 +39,51 @@ impl CopiesFile {
     fn is_apart(&self, a: &str, b: &str) -> bool {
         self.apart.iter().any(|[x, y]| (x == a && y == b) || (x == b && y == a))
     }
-}
 
-/// Links `keys` as copies of one game (with the groups they are already in).
-pub fn link(paths: &DataPaths, keys: &[String]) -> Result<()> {
-    if keys.len() < 2 {
-        return Ok(());
-    }
-    json_store::update::<CopiesFile, _>(&paths.copies(), |file| {
-        file.apart.retain(|[a, b]| !(keys.contains(a) && keys.contains(b)));
+    fn link(&mut self, keys: &[String]) {
+        self.apart.retain(|[a, b]| !(keys.contains(a) && keys.contains(b)));
         let mut merged: BTreeSet<String> = keys.iter().cloned().collect();
-        file.links.retain(|group| {
+        self.links.retain(|group| {
             let touches = group.iter().any(|k| merged.contains(k));
             if touches {
                 merged.extend(group.iter().cloned());
             }
             !touches
         });
-        file.links.push(merged.into_iter().collect());
+        self.links.push(merged.into_iter().collect());
+    }
+}
+
+/// Links `keys` as copies of one game (with the groups they are already in).
+pub fn link(paths: &DataPaths, keys: &[String]) -> Result<()> {
+    link_all(paths, &[keys.to_vec()])
+}
+
+/// [`link`] on each of `groups`, in one write.
+pub fn link_all(paths: &DataPaths, groups: &[Vec<String>]) -> Result<()> {
+    if groups.iter().all(|keys| keys.len() < 2) {
+        return Ok(());
+    }
+    json_store::update::<CopiesFile, _>(&paths.copies(), |file| {
+        for keys in groups.iter().filter(|keys| keys.len() > 1) {
+            file.link(keys);
+        }
+        Ok(())
+    })
+}
+
+/// `keys` are different games: they are not suggested as copies of one another
+/// again. Those already linked stay so.
+pub fn keep_apart(paths: &DataPaths, keys: &[String]) -> Result<()> {
+    json_store::update::<CopiesFile, _>(&paths.copies(), |file| {
+        for (i, a) in keys.iter().enumerate() {
+            for b in &keys[i + 1..] {
+                let linked = file.links.iter().any(|group| group.contains(a) && group.contains(b));
+                if !linked && !file.is_apart(a, b) {
+                    file.apart.push([a.clone(), b.clone()]);
+                }
+            }
+        }
         Ok(())
     })
 }
@@ -193,6 +220,10 @@ pub struct CopyGroups {
     pub groups: Vec<CopyGroup>,
     by_key: HashMap<String, usize>,
     suggestions: HashMap<String, Vec<String>>,
+    /// The ROMs that look like versions of one game and are not all linked, a
+    /// list per game. One with a pair the user keeps apart is left out: linking
+    /// it whole would undo that.
+    pub versions: Vec<Vec<String>>,
 }
 
 impl CopyGroups {
@@ -359,7 +390,8 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
     }
 
     let preferred: HashSet<&str> = file.preferred.iter().map(String::as_str).collect();
-    let mut out = CopyGroups { suggestions: suggestions(games, &mut sets, file), ..Default::default() };
+    let (suggestions, versions) = suggestions(games, &mut sets, file);
+    let mut out = CopyGroups { suggestions, versions, ..Default::default() };
     for root in 0..games.len() {
         if sets.parent[root] != root || sets.members[root].len() < 2 {
             continue;
@@ -376,7 +408,8 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
     out
 }
 
-fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &CopiesFile) -> HashMap<String, Vec<String>> {
+/// The possible copies of each game, and [`CopyGroups::versions`].
+fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &CopiesFile) -> (HashMap<String, Vec<String>>, Vec<Vec<String>>) {
     let mut by_id: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, g) in games.iter().enumerate().filter(|(_, g)| joinable(g)) {
         for id in ids(g) {
@@ -415,11 +448,18 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
             }
         }
     }
-    for roms in versions.into_values() {
+    let mut by_game: Vec<Vec<usize>> = versions.into_values().collect();
+    by_game.sort();
+    let mut mergeable = Vec::new();
+    for roms in by_game {
         // Counted in groups: versions linked already are one.
-        let sets_in = roms.iter().map(|&i| sets.find(i)).collect::<HashSet<_>>().len();
-        if !(2..=12).contains(&sets_in) {
+        let roots: BTreeSet<usize> = roms.iter().map(|&i| sets.find(i)).collect();
+        if !(2..=12).contains(&roots.len()) {
             continue;
+        }
+        let all: Vec<&String> = roots.iter().flat_map(|&r| &sets.members[r]).map(|&i| &games[i].key).collect();
+        if !all.iter().enumerate().any(|(n, a)| all[n + 1..].iter().any(|b| file.is_apart(a, b))) {
+            mergeable.push(roms.iter().map(|&i| games[i].key.clone()).collect());
         }
         for (n, &a) in roms.iter().enumerate() {
             for &b in &roms[n + 1..] {
@@ -430,7 +470,7 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
             }
         }
     }
-    out
+    (out, mergeable)
 }
 
 fn rom_system(game: &CollectionGame) -> Option<&str> {
@@ -439,7 +479,8 @@ fn rom_system(game: &CollectionGame) -> Option<&str> {
     platform.or(meta.emulator_id.as_deref()).filter(|s| !s.is_empty())
 }
 
-fn rom_base_title(title: &str) -> String {
+/// A ROM's title without what tells its versions apart (`(Hack)`, `[T-En]`).
+pub fn rom_base_title(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
     let mut depth = 0usize;
     for c in title.chars() {

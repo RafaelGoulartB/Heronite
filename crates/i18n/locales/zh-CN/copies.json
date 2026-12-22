@@ -22,5 +22,14 @@
   "Choose version": "选择版本",
   "This game has more than one version. Pick which one to play.": "此游戏有多个版本。请选择要游玩的那一个。",
   "It is a game of its own again": "它已重新成为独立游戏",
-  "Remove from the group": "从组中移除"
+  "Remove from the group": "从组中移除",
+  "Merge ROM versions": "合并 ROM 版本",
+  "Merge ROM versions…": "合并 ROM 版本…",
+  "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "同一游戏的不同地区版、修订版、改版和翻译版会合并为一张卡片，开始游戏时可选择启动哪一个。每个版本保留各自的游戏时间和存档。",
+  "Nothing to merge: no ROM looks like a version of another.": "没有可合并的内容：没有 ROM 看起来是另一个的版本。",
+  "One card for a game's regions, hacks and translations": "将同一游戏的地区版、改版和翻译版合并为一张卡片",
+  "Merge {n} game": "合并 {n} 个游戏",
+  "Merge {n} games": "合并 {n} 个游戏",
+  "Merged the versions of {n} game": "已合并 {n} 个游戏的版本",
+  "Merged the versions of {n} games": "已合并 {n} 个游戏的版本"
 }

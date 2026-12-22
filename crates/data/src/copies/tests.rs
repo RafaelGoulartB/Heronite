@@ -184,3 +184,46 @@ fn groups_survive_reloads_and_refreshes_and_every_record_stays() {
     assert_eq!(lib.get("legendary_h").unwrap().sessions.as_ref().map(|s| s.len()), Some(1));
     assert_eq!(std::fs::read_to_string(paths.sessions()).unwrap(), sessions);
 }
+
+fn rom(app: &str, title: &str, system: &str) -> Arc<CollectionGame> {
+    game_with(app, "sideload", |info, _, _, meta, _| {
+        info.title = title.into();
+        meta.source = "emulator".into();
+        meta.launch_kind = "emulator".into();
+        meta.platform_id = Some(system.into());
+    })
+}
+
+#[test]
+fn versions_of_a_rom_merge_together_unless_the_user_keeps_some_apart() {
+    let (snes, gba) = ("nintendo_super_nes", "nintendo_gameboyadvance");
+    let games = [
+        rom("usa", "Super Metroid (USA)", snes),
+        rom("hack", "Super Metroid (Hack Redux)", snes),
+        rom("pt", "Super Metroid [T-Pt]", snes),
+        rom("gba", "Super Metroid", gba),
+        rom("other", "F-Zero", snes),
+        rom("d1", "Riven (Disc 1)", snes),
+        rom("d2", "Riven (Disc 2)", snes),
+    ];
+    let key = |app: &str| format!("sideload_{app}");
+    let all = vec![key("usa"), key("hack"), key("pt")];
+    assert_eq!(groups(&games, &CopiesFile::default()).versions, [all.clone()]);
+
+    let (_dir, paths) = paths();
+    link_all(&paths, &[all[..2].to_vec(), vec![key("other")]]).unwrap();
+    let file = CopiesFile::read(&paths);
+    assert_eq!(file.links.len(), 1, "a game alone links nothing");
+    assert_eq!(groups(&games, &file).versions, [all.clone()], "one version is still out");
+
+    keep_apart(&paths, &all).unwrap();
+    let file = CopiesFile::read(&paths);
+    assert_eq!((file.links.len(), file.apart.len()), (1, 2), "the linked pair stays linked");
+    let kept = groups(&games, &file);
+    assert!(kept.versions.is_empty() && kept.suggested(&key("pt")).is_empty());
+
+    link_all(&paths, std::slice::from_ref(&all)).unwrap();
+    let merged = groups(&games, &CopiesFile::read(&paths));
+    assert_eq!(merged.get(&key("pt")).unwrap().members.len(), 3);
+    assert!(merged.versions.is_empty());
+}

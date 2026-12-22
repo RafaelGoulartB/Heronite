@@ -22,5 +22,14 @@
   "Choose version": "Elegir versión",
   "This game has more than one version. Pick which one to play.": "Este juego tiene más de una versión. Elige cuál jugar.",
   "It is a game of its own again": "Vuelve a ser un juego aparte",
-  "Remove from the group": "Quitar del grupo"
+  "Remove from the group": "Quitar del grupo",
+  "Merge ROM versions": "Combinar versiones de ROM",
+  "Merge ROM versions…": "Combinar versiones de ROM…",
+  "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "Las regiones, revisiones, hacks y traducciones de un juego pasan a ser una sola tarjeta, y al jugar eliges cuál iniciar. Cada una conserva su tiempo de juego y sus partidas.",
+  "Nothing to merge: no ROM looks like a version of another.": "Nada que combinar: ninguna ROM parece una versión de otra.",
+  "One card for a game's regions, hacks and translations": "Una tarjeta para las regiones, hacks y traducciones de un juego",
+  "Merge {n} game": "Combinar {n} juego",
+  "Merge {n} games": "Combinar {n} juegos",
+  "Merged the versions of {n} game": "Versiones de {n} juego combinadas",
+  "Merged the versions of {n} games": "Versiones de {n} juegos combinadas"
 }

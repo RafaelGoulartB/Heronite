@@ -41,6 +41,8 @@ pub(crate) enum Act {
     ManageStatuses,
     /// The library fields manager (genres, companies...).
     ManageFields,
+    /// "Merge ROM versions".
+    MergeVersions,
     /// "Update metadata" (the selection's games, else the games on screen).
     UpdateMetadata,
     /// "Review matches" on every game waiting for review.
@@ -469,6 +471,14 @@ pub(super) fn static_entries() -> Vec<Entry> {
         tr!("Merge, rename or remove genres, companies and more"),
         Icon::CallMerge,
         "fields names duplicates merge rename genres companies developers publishers series themes features platforms clean campos nomes duplicados mesclar renomear generos empresas plataformas limpar",
+    ));
+    v.push(action(
+        Act::MergeVersions,
+        "merge-versions",
+        tr!("Merge ROM versions…"),
+        tr!("One card for a game's regions, hacks and translations"),
+        Icon::SportsEsports,
+        "merge rom versions regions revisions hacks translations duplicates copies group retro mesclar juntar versoes regioes traducoes duplicados copias agrupar",
     ));
     v.push(action(
         Act::UpdateMetadata,

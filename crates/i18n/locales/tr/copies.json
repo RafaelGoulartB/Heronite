@@ -22,5 +22,14 @@
   "Choose version": "Sürüm seç",
   "This game has more than one version. Pick which one to play.": "Bu oyunun birden fazla sürümü var. Oynamak istediğinizi seçin.",
   "It is a game of its own again": "Yeniden bağımsız bir oyun",
-  "Remove from the group": "Gruptan çıkar"
+  "Remove from the group": "Gruptan çıkar",
+  "Merge ROM versions": "ROM sürümlerini birleştir",
+  "Merge ROM versions…": "ROM sürümlerini birleştir…",
+  "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "Bir oyunun bölgeleri, revizyonları, hack'leri ve çevirileri tek kart olur; oynarken hangisinin başlayacağı sorulur. Her biri kendi oynama süresini ve kayıtlarını korur.",
+  "Nothing to merge: no ROM looks like a version of another.": "Birleştirilecek bir şey yok: hiçbir ROM bir diğerinin sürümü gibi görünmüyor.",
+  "One card for a game's regions, hacks and translations": "Bir oyunun bölgeleri, hack'leri ve çevirileri için tek kart",
+  "Merge {n} game": "{n} oyunu birleştir",
+  "Merge {n} games": "{n} oyunu birleştir",
+  "Merged the versions of {n} game": "{n} oyunun sürümleri birleştirildi",
+  "Merged the versions of {n} games": "{n} oyunun sürümleri birleştirildi"
 }

@@ -22,5 +22,14 @@
   "Choose version": "Выберите версию",
   "This game has more than one version. Pick which one to play.": "У этой игры несколько версий. Выберите, какую запустить.",
   "It is a game of its own again": "Игра снова отображается отдельно",
-  "Remove from the group": "Убрать из группы"
+  "Remove from the group": "Убрать из группы",
+  "Merge ROM versions": "Объединить версии ROM",
+  "Merge ROM versions…": "Объединить версии ROM…",
+  "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves.": "Регионы, ревизии, хаки и переводы игры становятся одной карточкой, а при запуске можно выбрать версию. У каждой остаются своё игровое время и сохранения.",
+  "Nothing to merge: no ROM looks like a version of another.": "Нечего объединять: ни один ROM не похож на версию другого.",
+  "One card for a game's regions, hacks and translations": "Одна карточка для регионов, хаков и переводов игры",
+  "Merge {n} game": "Объединить игры: {n}",
+  "Merge {n} games": "Объединить игры: {n}",
+  "Merged the versions of {n} game": "Объединены версии игр: {n}",
+  "Merged the versions of {n} games": "Объединены версии игр: {n}"
 }

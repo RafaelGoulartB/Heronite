@@ -373,6 +373,19 @@ impl CollectionView {
                         this.open_manage_fields(None, window, cx);
                     })),
             );
+            let versions = self.lib.as_ref().map_or(0, |l| l.copies.versions.len());
+            if versions > 0 && self.ui.group_copies {
+                list = list.child(
+                    menu_item("vm-manage-versions", false)
+                        .child(icon(Icon::SportsEsports, px(16.), theme::text_muted()))
+                        .child(div().flex_1().child(tr!("Merge ROM versions…")))
+                        .child(count_label(versions))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            close(this);
+                            this.open_merge_versions(cx);
+                        })),
+                );
+            }
             if !self.ui.saved_views.is_empty() {
                 list = list.child(
                     menu_item("vm-manage-presets", false)
