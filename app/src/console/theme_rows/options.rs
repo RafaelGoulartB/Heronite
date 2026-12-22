@@ -284,7 +284,7 @@ pub(super) static OPTS: &[Opt] = &[
         "interface.status_icons",
         Interface,
         n_!("Status icons"),
-        n_!("Controller, downloads and battery."),
+        n_!("Controller, Bluetooth, network and battery."),
         &[],
         theme.interface.status_icons
     ),

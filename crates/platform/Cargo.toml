@@ -67,12 +67,18 @@ sdl3-sys = { version = "=0.7.2", default-features = false, features = [
 windows = { workspace = true, features = [
     # A packaged app's name (`media`).
     "ApplicationModel",
+    # What is connected by Bluetooth, and whether it is on (`system_status`).
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
     # Xbox controllers' battery (`pad_battery::xbox`).
     "Devices_Power",
+    "Devices_Radios",
     "Foundation_Collections",
     "Gaming_Input",
     # The system media transport controls and their thumbnails (`media`).
     "Media_Control",
+    # The network in use and its signal (`system_status`).
+    "Networking_Connectivity",
     "Storage_Streams",
     "System_Power",
     "Win32_Devices_FunctionDiscovery",

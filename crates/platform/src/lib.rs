@@ -14,6 +14,7 @@ pub mod sandbox;
 pub mod scoop;
 pub mod secret;
 pub mod shell;
+pub mod system_status;
 
 #[cfg(windows)]
 pub mod apps_folder;
