@@ -80,6 +80,12 @@ pub trait Procs: Send + Sync {
         let _ = (pid, name);
         None
     }
+    /// The processes of a Flatpak Steam, which runs in a sandbox with process ids of its own (the
+    /// ones its logs name): each one's pid here, by its pid in the sandbox. Empty when no Flatpak
+    /// Steam runs (Linux).
+    fn sandboxed_steam_pids(&self) -> HashMap<u32, u32> {
+        HashMap::new()
+    }
 }
 
 /// A Windows program running in a Wine prefix, or on Windows (see [`Procs::prefix_programs`]).
@@ -214,6 +220,7 @@ struct FakeState {
     programs: Vec<WinProgram>,
     steam_apps: HashMap<u32, String>,
     env: HashMap<(u32, String), String>,
+    steam_sandbox: HashMap<u32, u32>,
 }
 
 impl FakeProcs {
@@ -269,6 +276,11 @@ impl FakeProcs {
     /// What [`Procs::env_var`] answers for `pid`.
     pub fn set_env_var(&self, pid: u32, name: &str, value: &str) {
         self.inner.lock().unwrap().env.insert((pid, name.to_string()), value.to_string());
+    }
+    /// Puts `pid` in a Flatpak Steam's sandbox, where it is `sandbox_pid` (see
+    /// [`Procs::sandboxed_steam_pids`]).
+    pub fn set_sandboxed_steam_pid(&self, sandbox_pid: u32, pid: u32) {
+        self.inner.lock().unwrap().steam_sandbox.insert(sandbox_pid, pid);
     }
     /// [`set_prefix_programs`](Self::set_prefix_programs) with every detail.
     pub fn set_win_programs(&self, programs: Vec<WinProgram>) {
@@ -348,6 +360,11 @@ impl Procs for FakeProcs {
 
     fn env_var(&self, pid: u32, name: &str) -> Option<String> {
         self.inner.lock().unwrap().env.get(&(pid, name.to_string())).cloned()
+    }
+
+    fn sandboxed_steam_pids(&self) -> HashMap<u32, u32> {
+        let s = self.inner.lock().unwrap();
+        s.steam_sandbox.iter().filter(|(_, pid)| s.alive.contains(pid)).map(|(a, b)| (*a, *b)).collect()
     }
 }
 

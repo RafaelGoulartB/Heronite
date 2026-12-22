@@ -222,8 +222,10 @@ impl Launcher {
         };
         let steam_pids: Vec<u32> = control.steam_pids.lock().unwrap().iter().copied().collect();
         if opts.kill_steam_processes {
-            for pid in &steam_pids {
-                signal_tree(&*self.shared.procs, *pid, Sig::Term);
+            let procs = &*self.shared.procs;
+            let apart = control.steam_app.as_deref().map(|app| steam::flatpak_game_pids(procs, &steam_pids, app)).unwrap_or_default();
+            for pid in steam_pids.iter().chain(&apart) {
+                signal_tree(procs, *pid, Sig::Term);
             }
         }
         if control.steam {

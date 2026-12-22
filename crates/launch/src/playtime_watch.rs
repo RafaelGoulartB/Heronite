@@ -1,6 +1,7 @@
 //! Finding and following a Steam game's process (port of `playtime-watch.ts`): Steam logs `Game
 //! process added : AppID <id> ... ProcID <pid>` in `logs/console_log.txt`; we read those lines and
-//! then watch the pids in `/proc` until they are gone.
+//! then watch the pids in `/proc` until they are gone. A Flatpak Steam logs the pids its sandbox
+//! gives its processes, which are looked up here (see [`Procs::sandboxed_steam_pids`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -10,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use heronite_data::steam_roots::{kind_of_root, SteamKind};
 use regex::Regex;
 
 use crate::procs::Procs;
@@ -100,7 +102,14 @@ pub struct SteamWatch {
     app_id: String,
     self_pid: u32,
     pids: BTreeSet<u32>,
+    /// The tracked pids a Flatpak Steam's log names, by the pid it names them by.
+    sandboxed: HashMap<u32, u32>,
     started: bool,
+}
+
+/// Whether `log` is a Flatpak Steam's, whose pids are those of its sandbox.
+fn sandboxed_log(log: &Path) -> bool {
+    kind_of_root(log) == SteamKind::Flatpak
 }
 
 fn is_steam_helper(comm: &str) -> bool {
@@ -109,7 +118,7 @@ fn is_steam_helper(comm: &str) -> bool {
 
 impl SteamWatch {
     pub fn new(app_id: &str) -> Self {
-        Self { app_id: app_id.to_string(), self_pid: std::process::id(), pids: BTreeSet::new(), started: false }
+        Self { app_id: app_id.to_string(), self_pid: std::process::id(), pids: BTreeSet::new(), sandboxed: HashMap::new(), started: false }
     }
 
     /// A game already seen running with these pids (a session picked up again).
@@ -121,27 +130,41 @@ impl SteamWatch {
         pid == self.self_pid || !procs.is_alive(pid) || procs.comm(pid).map(|c| is_steam_helper(&c)).unwrap_or(false)
     }
 
-    /// Applies new log text.
-    pub fn apply_chunk(&mut self, chunk: &str, procs: &dyn Procs) -> Vec<u32> {
+    /// Applies new text of the Steam log `log`.
+    pub fn apply_chunk(&mut self, chunk: &str, log: &Path, procs: &dyn Procs) -> Vec<u32> {
         let (added, removed) = parse_steam_log_pids(chunk, &self.app_id);
+        if added.is_empty() && removed.is_empty() {
+            return Vec::new();
+        }
+        // A pid of the sandbox is another process here: it is looked up, never taken as it is.
+        let in_sandbox = sandboxed_log(log);
+        let host = if in_sandbox && !added.is_empty() { procs.sandboxed_steam_pids() } else { HashMap::new() };
         let mut new = Vec::new();
-        for pid in added {
+        for logged in added {
+            let Some(pid) = (if in_sandbox { host.get(&logged).copied() } else { Some(logged) }) else { continue };
             if self.ignorable(pid, procs) {
                 continue;
+            }
+            if in_sandbox {
+                self.sandboxed.insert(logged, pid);
             }
             if self.pids.insert(pid) {
                 new.push(pid);
             }
             self.started = true;
         }
-        for pid in removed {
-            self.pids.remove(&pid);
+        for logged in removed {
+            let pid = if in_sandbox { self.sandboxed.remove(&logged) } else { Some(logged) };
+            if let Some(pid) = pid {
+                self.pids.remove(&pid);
+            }
         }
         new
     }
 
     pub fn prune_dead(&mut self, procs: &dyn Procs) {
         self.pids.retain(|p| procs.is_alive(*p));
+        self.sandboxed.retain(|_, p| self.pids.contains(p));
     }
 
     pub fn pids(&self) -> &BTreeSet<u32> {
@@ -653,7 +676,7 @@ pub fn wait_for_steam_session(
                 continue;
             }
             let (tail, pid_initial, progress_initial) = LogTail::open_with_mark(&f, sources.console_marks.offset(&f));
-            new.extend(watch.apply_chunk(&pid_initial, procs));
+            new.extend(watch.apply_chunk(&pid_initial, &f, procs));
             progressed |= progress.apply_console_chunk(&progress_initial);
             tails.insert(f, tail);
         }
@@ -712,9 +735,9 @@ pub fn wait_for_steam_session(
         wake.wait_while(cfg.poll_interval, || !abort.load(Ordering::SeqCst));
         let mut new = Vec::new();
         let mut progressed = false;
-        for t in tails.values_mut() {
+        for (f, t) in tails.iter_mut() {
             if let Some(chunk) = t.read_new() {
-                new.extend(watch.apply_chunk(&chunk, procs));
+                new.extend(watch.apply_chunk(&chunk, f, procs));
                 progressed |= progress.apply_console_chunk(&chunk);
             }
         }
@@ -790,9 +813,9 @@ fn follow(
         }
         on_tick();
         wake.wait_while(cfg.poll_interval, || !abort.load(Ordering::SeqCst));
-        for t in tails.values_mut() {
+        for (f, t) in tails.iter_mut() {
             if let Some(chunk) = t.read_new() {
-                watch.apply_chunk(&chunk, procs);
+                watch.apply_chunk(&chunk, f, procs);
             }
         }
     }
@@ -819,6 +842,32 @@ mod tests {
         assert_eq!(removed, vec![4242, 4243]);
         let (a, _) = parse_steam_log_pids("Game process added : AppID 4294967696 x ProcID 5", "400");
         assert_eq!(a, vec![5]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_flatpak_steam_names_the_game_by_its_pid_in_the_sandbox() {
+        let home = Path::new("/home/u");
+        let flatpak_log = heronite_data::steam_roots::flatpak_steam_root(home).join("logs/console_log.txt");
+        let native_log = home.join(".local/share/Steam/logs/console_log.txt");
+        let added = |pid: u32| format!("Game process added : AppID 400 \"reaper SteamLaunch AppId=400\" ProcID {pid}\n");
+        let procs = FakeProcs::new();
+        // Processes here that have the numbers of the sandbox's.
+        procs.start(57, "kworker/0:1", None);
+        procs.start(58, "bash", None);
+        procs.start(81234, "reaper", None);
+        procs.set_sandboxed_steam_pid(57, 81234);
+
+        let mut watch = SteamWatch::new("400");
+        assert!(watch.apply_chunk(&added(58), &flatpak_log, &procs).is_empty(), "no process of the sandbox has it");
+        assert!(!watch.started());
+        assert_eq!(watch.apply_chunk(&added(57), &flatpak_log, &procs), vec![81234]);
+        assert!(watch.started());
+        watch.apply_chunk("Game process removed: AppID 400 x ProcID 57\n", &flatpak_log, &procs);
+        assert!(watch.finished(), "the removal names the sandbox's pid too");
+
+        let mut watch = SteamWatch::new("400");
+        assert_eq!(watch.apply_chunk(&added(57), &native_log, &procs), vec![57], "a native Steam names ours");
     }
 
     #[test]
