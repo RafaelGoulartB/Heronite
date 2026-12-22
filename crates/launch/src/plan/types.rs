@@ -16,6 +16,14 @@ pub struct Command {
 }
 
 impl Command {
+    /// Started by `runner` (from [`crate::nixos`]), when there is one.
+    pub fn through(mut self, runner: Option<String>) -> Self {
+        if let Some(runner) = runner {
+            self.args.insert(0, std::mem::replace(&mut self.program, runner));
+        }
+        self
+    }
+
     /// Shell-quoted one-liner for logs.
     pub fn display(&self) -> String {
         let mut parts = vec![self.program.clone()];

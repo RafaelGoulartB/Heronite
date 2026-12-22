@@ -236,7 +236,8 @@ pub fn build(ctx: &PlanContext, probe: &dyn Probe, game: &GameInfo, settings: &G
     if let Some(err) = wp.error {
         return LaunchPlan::Unavailable(tr!("Launch aborted: {error}", error = err));
     }
-    let wrappers = wp.wrappers;
+    let mut wrappers = wp.wrappers;
+    wrappers.extend(wine.run.clone());
     let wrapper_joined = shlex::try_join(wrappers.iter().map(String::as_str)).unwrap_or_else(|_| wrappers.join(" "));
 
     let (launched, mut args) = launch_args(app, s, opts);
@@ -423,6 +424,29 @@ mod tests {
             LaunchPlan::Legendary { process, .. } => process,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn on_nixos_wine_and_proton_without_umu_start_through_the_packages_runner() {
+        const RUN: &str = "/nix/store/x-heronite-native-run/bin/heronite-native-run";
+        let probe = FakeProbe { heads: Default::default(), ..probe() }
+            .with_path("/etc/NIXOS")
+            .with_path(RUN)
+            .with_env("HERONITE_NATIVE_RUN", RUN)
+            .with_file("/p/GE/proton", b"#!/usr/bin/env python3\n")
+            .with_file("/w/bin/wine", b"\x7fELF\x02\x01\0/lib64/ld-linux-x86-64.so.2\0")
+            .with_path("/w/bin/wineserver");
+        let args = |s: serde_json::Value| {
+            let c = legendary_process(&probe, &settings(s), &LaunchOptions::default()).command;
+            assert_eq!(c.program, "/lg/legendary");
+            c.args.join(" ")
+        };
+        let proton = args(json!({"disableUMU": true}));
+        assert!(proton.contains(&format!("--no-wine --wrapper {RUN} \"/p/GE/proton\" waitforexitandrun")), "{proton}");
+        let wine = args(json!({"wineVersion": {"bin": "/w/bin/wine", "name": "W", "type": "wine"}}));
+        assert!(wine.contains(&format!("--wine /w/bin/wine --wrapper {RUN}")), "{wine}");
+        assert!(!args(json!({})).contains(RUN), "umu brings its own environment");
     }
 
     #[test]

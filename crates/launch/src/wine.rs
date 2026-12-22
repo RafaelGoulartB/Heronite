@@ -78,6 +78,8 @@ pub struct WineEnv {
     pub umu: Option<String>,
     /// `umu` is used but not installed yet: the launch downloads it first.
     pub umu_download: bool,
+    /// What Wine starts through on NixOS (see [`crate::nixos`]).
+    pub run: Option<String>,
     pub server: Option<String>,
     pub notes: Vec<String>,
 }
@@ -133,7 +135,8 @@ fn prepare_with(ctx: &PlanContext, probe: &dyn Probe, settings: &GameSettings, d
         WineRuntime::Wine
     };
     let server = if kind == "wine" { wine_server_of(&settings.wine_version, probe) } else { None };
-    Ok(WineEnv { settings, runtime, umu: umu_ok.then_some(umu_file), umu_download, server, notes })
+    let run = if umu_ok { None } else { crate::nixos::wine_runner(probe, &settings, &settings.wine_version.bin) };
+    Ok(WineEnv { settings, runtime, umu: umu_ok.then_some(umu_file), umu_download, run, server, notes })
 }
 
 impl WineEnv {
@@ -155,7 +158,7 @@ impl WineEnv {
         if let Some(server) = &self.server {
             let mut e = Env::new();
             e.insert("WINEPREFIX".into(), self.settings.wine_prefix.clone());
-            return Command { program: server.clone(), args: vec!["-k".into()], env: e, cwd: None };
+            return Command { program: server.clone(), args: vec!["-k".into()], env: e, cwd: None }.through(self.run.clone());
         }
         let mut e = env.clone();
         e.insert("PROTON_VERB".into(), "run".into());
@@ -164,7 +167,7 @@ impl WineEnv {
             args.push("run".to_string());
         }
         args.extend(["wineboot".to_string(), "-k".to_string()]);
-        Command { program: self.runner_bin(), args, env: e, cwd: None }
+        Command { program: self.runner_bin(), args, env: e, cwd: None }.through(self.run.clone())
     }
 
     /// `verifyWinePrefix`: files that must exist for the prefix to be usable, and no creation left
@@ -203,7 +206,7 @@ impl WineEnv {
         if let Some(server) = &self.server {
             out.push(Command { program: server.clone(), args: vec!["--wait".into()], env: e, cwd: None });
         }
-        out
+        out.into_iter().map(|c| c.through(self.run.clone())).collect()
     }
 }
 
@@ -253,17 +256,16 @@ pub fn build_wine_plan(
     parts.extend(args.iter().cloned());
 
     let mut full = wp.wrappers;
+    full.extend(wine.run.clone());
     full.push(runner_bin);
     full.extend(parts);
     let program = full.remove(0);
 
     let (create_dirs, pre_commands) =
         if wine.prefix_missing(probe) { (vec![s.wine_prefix.clone()], wine.prefix_creation(&env)) } else { (vec![], vec![]) };
-    let wait_after_exit = wine.server.as_ref().map(|server| Command {
-        program: server.clone(),
-        args: vec!["--wait".into()],
-        env: env.clone(),
-        cwd: Some(node_dirname(executable)),
+    let wait_after_exit = wine.server.as_ref().map(|server| {
+        let cwd = Some(node_dirname(executable));
+        Command { program: server.clone(), args: vec!["--wait".into()], env: env.clone(), cwd }.through(wine.run.clone())
     });
     let stop = StopSpec { kill_patterns: vec![node_basename(executable)], commands: vec![wine.shutdown_command(&env)] };
     let (pre_commands, wait_after_exit, stop) = sandbox::confine(prelude.as_deref(), pre_commands, wait_after_exit, stop);

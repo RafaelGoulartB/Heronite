@@ -109,8 +109,9 @@ mod imp {
 
     fn spawn(argv: &[String], dir: Option<&Path>) -> io::Result<()> {
         let (program, args) = argv.split_first().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        let mut cmd = Command::new(program);
-        cmd.args(args);
+        let runner = crate::nixos::runner(&crate::probe::SystemProbe, None, program);
+        let mut cmd = Command::new(runner.as_ref().unwrap_or(program));
+        cmd.args(runner.as_ref().map(|_| program)).args(args);
         if let Some(dir) = dir {
             cmd.current_dir(dir);
         }

@@ -340,6 +340,9 @@ fn command_plan(
     }
     notes.extend(fg.notes.into_iter().chain(wp.notes));
     let mut parts = wp.wrappers;
+    if umu.is_none() {
+        parts.extend(program_file.as_deref().and_then(|p| crate::nixos::game_runner(probe, settings, p)));
+    }
     parts.extend(["/bin/sh".to_string(), "-c".to_string(), format!("{command} \"$@\""), "sh".to_string()]);
     parts.extend(extra);
     let program = parts.remove(0);
@@ -415,6 +418,9 @@ pub(crate) fn native_plan(
     notes.extend(fg.notes.into_iter().chain(wp.notes));
 
     let mut parts = wp.wrappers;
+    if umu.is_none() {
+        parts.extend(crate::nixos::game_runner(probe, settings, executable));
+    }
     parts.push(executable.to_string());
     parts.extend(extra);
     let program = parts.remove(0);

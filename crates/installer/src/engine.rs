@@ -528,7 +528,8 @@ impl<'a> State<'a> {
         let cwd = e.working_dir.as_deref().map(|w| self.path(w)).filter(|p| p.is_dir()).unwrap_or_else(|| self.job.game_dir.clone());
         let mut env: heronite_launch::env::Env = self.script_env().into_iter().collect();
         env.extend(e.env.iter().map(|(k, v)| (k.clone(), self.sub(v))));
-        let c = heronite_launch::Command { program, args, env, cwd: Some(cwd.to_string_lossy().into_owned()) };
+        let run = heronite_launch::nixos::game_runner(&heronite_launch::SystemProbe, &self.base_settings(), &program);
+        let c = heronite_launch::Command { program, args, env, cwd: Some(cwd.to_string_lossy().into_owned()) }.through(run);
         let c = self.confine(c)?;
         let mut cmd = Command::new(&c.program);
         cmd.args(&c.args).envs(&c.env).current_dir(cwd);

@@ -47,8 +47,9 @@ pub fn to_value(list: &[Companion]) -> Value {
 }
 
 /// `path` started as it is, from its folder, and told about the game.
-pub(crate) fn direct_command(game: &GameInfo, settings: &GameSettings, path: &str) -> Command {
-    Command { program: path.to_string(), args: vec![], env: game_env(game, settings, &[]), cwd: Some(node_dirname(path)) }
+pub(crate) fn direct_command(probe: &dyn Probe, game: &GameInfo, settings: &GameSettings, path: &str) -> Command {
+    let cmd = Command { program: path.to_string(), args: vec![], env: game_env(game, settings, &[]), cwd: Some(node_dirname(path)) };
+    crate::nixos::wrap(probe, Some(settings), cmd)
 }
 
 /// Adds the game's programs and its AntiMicroX profiles (see [`crate::antimicrox`]) to a plan that
@@ -77,7 +78,7 @@ pub fn attach(plan: &mut LaunchPlan, ctx: &PlanContext, probe: &dyn Probe, game:
                     }
                 }
             }
-            _ => direct_command(game, settings, &c.path),
+            _ => direct_command(probe, game, settings, &c.path),
         };
         process.companions.push(CompanionPlan {
             path: c.path.clone(),

@@ -36,7 +36,7 @@ pub fn attach(plan: &mut LaunchPlan, probe: &dyn Probe, game: &GameInfo, setting
         .iter()
         .map(|c| CompanionPlan {
             path: c.path.clone(),
-            command: crate::companions::direct_command(game, settings, &c.path),
+            command: crate::companions::direct_command(probe, game, settings, &c.path),
             delay: std::time::Duration::from_secs(c.delay_secs.into()),
             ..Default::default()
         })

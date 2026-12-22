@@ -13,14 +13,19 @@ use crate::steps::Task;
 use crate::text::get_nonempty;
 
 /// Runs the command (program and arguments after `$0`), then waits for the prefix's wineserver.
-const WAIT_SCRIPT: &str = "\"$0\" \"$@\"; rc=$?; WINEPREFIX=\"$HERONITE_WAIT_PREFIX\" \"$HERONITE_WAIT_SERVER\" -w; exit $rc";
+/// `HERONITE_WAIT_RUN`: what the wineserver starts through on NixOS.
+const WAIT_SCRIPT: &str = "\"$0\" \"$@\"; rc=$?; WINEPREFIX=\"$HERONITE_WAIT_PREFIX\" ${HERONITE_WAIT_RUN:+\"$HERONITE_WAIT_RUN\"} \"$HERONITE_WAIT_SERVER\" -w; exit $rc";
 
 fn std_command(c: &heronite_launch::Command, wait: Option<&heronite_launch::Command>) -> Command {
     let mut cmd = match wait {
         Some(w) => {
             let mut s = Command::new("sh");
             s.arg("-c").arg(WAIT_SCRIPT).arg(&c.program).args(&c.args);
-            s.env("HERONITE_WAIT_SERVER", &w.program);
+            // `[runner] <wineserver> -w`
+            match &w.args[..] {
+                [server, _wait] => s.env("HERONITE_WAIT_RUN", &w.program).env("HERONITE_WAIT_SERVER", server),
+                _ => s.env("HERONITE_WAIT_SERVER", &w.program),
+            };
             s.env("HERONITE_WAIT_PREFIX", w.env.get("WINEPREFIX").map(String::as_str).unwrap_or(""));
             s
         }
@@ -307,5 +312,17 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(3), "the command's exit code is kept");
+
+        let cmd = std_command(&c, Some(&w.through(Some("/nix/run".into()))));
+        let env = |name: &str| cmd.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v?.to_str().map(String::from));
+        assert_eq!(env("HERONITE_WAIT_RUN").as_deref(), Some("/nix/run"));
+        assert_eq!(env("HERONITE_WAIT_SERVER").as_deref(), Some("/w/wineserver"));
+        let out = Command::new("sh")
+            .args(["-c", WAIT_SCRIPT, "true"])
+            .env("HERONITE_WAIT_RUN", "echo")
+            .env("HERONITE_WAIT_SERVER", "/w/wine server")
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "/w/wine server -w\n");
     }
 }

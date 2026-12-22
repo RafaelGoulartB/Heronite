@@ -58,7 +58,8 @@ pub fn script_command(probe: &dyn Probe, game: &GameInfo, settings: &GameSetting
         return None;
     }
     let cwd = game.install.install_path.clone().filter(|p| !p.is_empty() && probe.exists(p));
-    Some(Command { program: path.clone(), args: vec![], env: script_env(game, settings, kind), cwd })
+    let cmd = Command { program: path.clone(), args: vec![], env: script_env(game, settings, kind), cwd };
+    Some(crate::nixos::wrap(probe, Some(settings), cmd))
 }
 
 /// Adds the game's scripts to a plan that spawns a process.

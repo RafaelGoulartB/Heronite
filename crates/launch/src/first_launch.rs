@@ -155,7 +155,8 @@ impl Prep<'_> {
         if wait && !self.cancelled() && !settings.sandbox.enabled {
             if let Some(server) = &settings.wine_version.wineserver {
                 let wait_cmd =
-                    crate::plan::Command { program: server.clone(), args: vec!["--wait".into()], env: cmd.env.clone(), cwd: None };
+                    crate::plan::Command { program: server.clone(), args: vec!["--wait".into()], env: cmd.env.clone(), cwd: None }
+                        .through(crate::nixos::wine_runner(self.probe, settings, server));
                 run_wait(self.spawner, &wait_cmd, timeout, self.cancel);
             }
         }

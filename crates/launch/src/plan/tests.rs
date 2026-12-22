@@ -82,6 +82,57 @@ fn linux_script_runs_native_with_wrappers_and_env() {
 
 #[cfg(unix)]
 #[test]
+fn on_nixos_prebuilt_programs_start_through_the_packages_runner() {
+    const RUN: &str = "/nix/store/x-heronite-native-run/bin/heronite-native-run";
+    let words = |c: &Command| std::iter::once(&c.program).chain(&c.args).cloned().collect::<Vec<_>>();
+    let plan = |probe: &FakeProbe, game: &GameInfo, s: serde_json::Value| {
+        build_plan_with_settings(&ctx(json!({})), probe, game, Some(&meta("executable")), &settings(s), &Default::default())
+    };
+    let elsewhere = FakeProbe::new("/home/u")
+        .with_file("/g/run.sh", b"#!/bin/bash\n")
+        .with_file("/g/game.exe", b"MZ")
+        .with_file("/w/wine", b"\x7fELF\x02\x01\0/lib64/ld-linux-x86-64.so.2\0")
+        .with_path("/w/wineserver")
+        .with_file("/p/GE/proton", b"#!/usr/bin/env python3\n")
+        .with_path(UMU)
+        .with_bin("gamemoderun", "/bin/gamemoderun")
+        .with_env("HERONITE_NATIVE_RUN", RUN)
+        .with_path(RUN);
+    let nixos = elsewhere.clone().with_path("/etc/NIXOS");
+
+    let native = sideload("g", "/g/run.sh", "linux");
+    for (probe, run) in [(&nixos, vec![RUN]), (&elsewhere, vec![])] {
+        let p = plan(probe, &native, json!({"useGameMode": true}));
+        assert_eq!(words(&p.process().unwrap().command), [vec!["/bin/gamemoderun"], run, vec!["/g/run.sh"]].concat());
+    }
+
+    let windows = sideload("g", "/g/game.exe", "Windows");
+    let wine = json!({"wineVersion": {"bin": "/w/wine", "name": "W", "type": "wine"}, "winePrefix": "/pfx"});
+    for (probe, run) in [(&nixos, vec![RUN]), (&elsewhere, vec![])] {
+        let p = plan(probe, &windows, wine.clone());
+        let p = p.process().unwrap();
+        let with = |rest: &[&'static str]| [run.clone(), rest.to_vec()].concat();
+        assert_eq!(words(&p.command), with(&["/w/wine", "/g/game.exe"]));
+        assert_eq!(
+            p.pre_commands.iter().map(words).collect::<Vec<_>>(),
+            [with(&["/w/wine", "wineboot", "--init"]), with(&["/w/wineserver", "--wait"])]
+        );
+        assert_eq!(words(p.wait_after_exit.as_ref().unwrap()), with(&["/w/wineserver", "--wait"]));
+        assert_eq!(words(&p.stop.commands[0]), with(&["/w/wineserver", "-k"]));
+    }
+
+    // umu brings an environment of its own; Proton without it does not.
+    let proton = json!({"wineVersion": {"bin": "/p/GE/proton", "name": "P", "type": "proton"}, "winePrefix": "/pfx"});
+    let p = plan(&nixos, &windows, proton.clone());
+    assert_eq!(words(&p.process().unwrap().command), [UMU, "/g/game.exe"]);
+    let mut direct = proton;
+    direct["disableUMU"] = json!(true);
+    let p = plan(&nixos, &windows, direct);
+    assert_eq!(words(&p.process().unwrap().command), [RUN, "/p/GE/proton", "waitforexitandrun", "/g/game.exe"]);
+}
+
+#[cfg(unix)]
+#[test]
 fn native_missing_executable_and_missing_tool_are_unavailable() {
     let game = sideload("g", "/g/run.sh", "linux");
     let m = LocalGameMeta { run_as: Some("linux".into()), ..meta("executable") };

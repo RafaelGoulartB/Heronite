@@ -9,6 +9,7 @@ use heronite_data::DataPaths;
 
 use crate::legendary_install::install_binary;
 use crate::net::{Cancel, Net};
+use crate::nixos::MARKER as NIXOS_MARKER;
 use crate::plan::PlanContext;
 use crate::probe::Probe;
 
@@ -92,23 +93,14 @@ pub const COMET: StoreTool = StoreTool {
     ],
 };
 
-const NIXOS_MARKER: &str = "/etc/NIXOS";
-
 /// Why `bin` cannot start here, when what starts it is missing: the Linux builds of legendary and
 /// gogdl are Python zipapps (`#!/usr/bin/env python3`), nile's a program for the usual Linux loader
 /// (`/lib64/ld-linux-x86-64.so.2`), which NixOS has only with nix-ld.
 pub(crate) fn missing_runtime(name: &str, bin: &str, probe: &dyn Probe) -> Option<String> {
     let head = probe.read_head(bin, 4096)?;
     let nixos = probe.exists(NIXOS_MARKER);
-    if let Some(line) = head.strip_prefix(b"#!") {
-        let line = String::from_utf8_lossy(line.split(|&b| b == b'\n').next().unwrap_or_default()).into_owned();
-        let mut words = line.split_whitespace();
-        let first = words.next()?;
-        let program = if first.ends_with("/env") { words.find(|w| !w.starts_with('-'))? } else { first };
-        let found = if program.contains('/') { probe.exists(program) } else { probe.which(program).is_some() };
-        if found {
-            return None;
-        }
+    if head.starts_with(b"#!") {
+        let program = &missing_interpreter(&head, probe)?;
         let python = program.rsplit('/').next().unwrap_or(program).starts_with("python");
         let needs = if python { format!("{program} (Python 3)") } else { program.to_string() };
         let fix = if nixos {
@@ -133,7 +125,18 @@ pub(crate) fn missing_runtime(name: &str, bin: &str, probe: &dyn Probe) -> Optio
     None
 }
 
-fn elf_interpreter(head: &[u8]) -> Option<String> {
+/// The program a script (its first bytes) starts with, when it is not here.
+pub(crate) fn missing_interpreter(head: &[u8], probe: &dyn Probe) -> Option<String> {
+    let line = head.strip_prefix(b"#!")?;
+    let line = String::from_utf8_lossy(line.split(|&b| b == b'\n').next().unwrap_or_default()).into_owned();
+    let mut words = line.split_whitespace();
+    let first = words.next()?;
+    let program = if first.ends_with("/env") { words.find(|w| !w.starts_with('-'))? } else { first };
+    let found = if program.contains('/') { probe.exists(program) } else { probe.which(program).is_some() };
+    (!found).then(|| program.to_string())
+}
+
+pub(crate) fn elf_interpreter(head: &[u8]) -> Option<String> {
     let at = head.windows(8).position(|w| w == b"ld-linux")?;
     let start = head[..at].iter().rposition(|&b| b == 0).map_or(0, |i| i + 1);
     let end = head[at..].iter().position(|&b| b == 0).map_or(head.len(), |i| at + i);
