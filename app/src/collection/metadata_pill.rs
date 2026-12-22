@@ -175,7 +175,7 @@ impl CollectionView {
 }
 
 fn result_row(r: &GameResult, cover: Option<ImageSource>) -> Div {
-    let line = if r.changes.is_empty() { words::reason(&r.outcome).to_string() } else { format!("+ {}", words::changes_line(&r.changes)) };
+    let line = if r.changes.is_empty() { words::reason(&r.outcome).to_string() } else { words::changes_line(&r.changes) };
     game_row(r.title.clone(), line, cover, Bucket::of(&r.outcome).colour())
 }
 

@@ -26,11 +26,25 @@ pub(super) struct Gathered {
     pub(super) sources: Arc<SourceRegistry>,
     /// The online sources asked that did not answer (offline, or throttled).
     pub(super) unreachable: Vec<String>,
+    /// The sources that are not this game's: the user unlinked it from them, they are not for its
+    /// kind of game (or the option that made them so is off), or the game they found is of
+    /// another year. Not one that only has no link now: nobody said it has the wrong game.
+    pub(super) unrelated: Vec<String>,
 }
 
 impl Gathered {
     pub(super) fn missed(&self, fields: Option<&[String]>) -> bool {
         missed(&self.sources, &self.unreachable, fields)
+    }
+
+    /// Whether the game is not `was`, the one `source` was taken to have: `source` is off or not
+    /// this game's, or it found another game, one of `used` or not. A source that did not find it
+    /// or could not say denies nothing.
+    pub(super) fn denies(&self, settings: &MetadataSettings, source: &str, was: Option<&str>, used: &[MetadataCandidate]) -> bool {
+        if let Some(now) = used.iter().find(|c| c.source == source).filter(|_| is_on(settings, source)) {
+            return was.zip(now.match_id.as_deref()).is_some_and(|(was, now)| was != now);
+        }
+        !is_on(settings, source) || self.unrelated.iter().any(|s| s == source) || self.candidates.iter().any(|c| c.source == source)
     }
 }
 
@@ -307,6 +321,15 @@ impl MetadataService {
                 (source.descriptor(), why, answer.unwrap_or(Lookup::Skipped))
             })
             .collect();
+        let mut unrelated: Vec<String> = lookups_done
+            .iter()
+            .filter(|(d, why, _)| match why {
+                Some(NotAsked::NotForThisGame) => true,
+                Some(NotAsked::NotLinked) => said_not_on(&d.id),
+                _ => false,
+            })
+            .map(|(d, _, _)| d.id.clone())
+            .collect();
         let year_of = |c: &MetadataCandidate| c.match_year.or_else(|| release_year(c.metadata.release_date.as_deref()));
         let others: Vec<i32> = lookups_done
             .iter()
@@ -323,6 +346,7 @@ impl MetadataService {
             let Lookup::Found(c) = lookup else { continue };
             if c.matched_by != Some(MatchedBy::SteamId) && year_of(c).is_some_and(|y| others.iter().any(|o| (o - y).abs() > YEAR_SLACK)) {
                 *lookup = Lookup::NotFound;
+                unrelated.push(d.id.clone());
             }
         }
         if !settings.allow_adult_covers {
@@ -364,7 +388,7 @@ impl MetadataService {
                 states.push(SourceState { source: d.id.clone(), answer });
             }
         }
-        Gathered { candidates, offline, asked: any_asked, states, sources: registry.clone(), unreachable }
+        Gathered { candidates, offline, asked: any_asked, states, sources: registry.clone(), unreachable, unrelated }
     }
 
     fn ask<'a>(

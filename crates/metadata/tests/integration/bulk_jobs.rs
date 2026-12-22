@@ -56,7 +56,10 @@ fn make_root(dir: &Path, base: &str) -> DataPaths {
     portal["art_square"] = json!(format!("{base}/img/portal.png"));
     let mut plain = entry("plain", "Plain Game");
     plain["art_square"] = json!(format!("{base}/img/plain.png"));
-    w(paths.sideload_library(), json!({"games": [portal, plain, entry("g3", "Third Game"), entry("g4", "Fourth Game")]}));
+    w(
+        paths.sideload_library(),
+        json!({"games": [portal, plain, entry("g3", "Third Game"), entry("g4", "Fourth Game"), entry("bridge", "The Bridge")]}),
+    );
     let overlay = |app: &str, title: &str, steam: Option<&str>| json!({"appName": app, "runner": "sideload", "title": title, "steamAppId": steam, "playniteId": "", "source": "manual", "launchKind": "executable"});
     w(
         paths.local_meta(),
@@ -65,6 +68,7 @@ fn make_root(dir: &Path, base: &str) -> DataPaths {
             "plain": overlay("plain", "Plain Game", None),
             "g3": overlay("g3", "Third Game", None),
             "g4": overlay("g4", "Fourth Game", None),
+            "bridge": overlay("bridge", "The Bridge", None),
         }}),
     );
     w(
@@ -174,6 +178,181 @@ fn each_mode_on_empty_source_filled_and_hand_edited_fields() {
     assert!(changed(&r).contains(&"description"));
     let change = r.changes.iter().find(|c| c.field == "description").unwrap();
     assert_eq!(change.source, "igdb");
+}
+
+/// #669: "Replace everything" empties what came from a source that is off, that the user
+/// unlinked or that found another game. It keeps a hand edit no source replaces, and what a
+/// source gave that finds the same game without it, does not find it or waits for its key.
+/// "Refresh" keeps all of it.
+#[test]
+fn replace_empties_only_what_came_from_a_source_that_is_off_or_of_another_game() {
+    let s = setup();
+    s.svc.set_source_enabled("igdb", false).unwrap();
+    s.svc.set_source_enabled("launchbox", false).unwrap();
+    let fields = ["themes", "publishers", "gameModes", "series", "logo"];
+    let job = |mode: UpdateMode, sources: [&str; 5], edit: &dyn Fn(&mut CollectionGameMetadata)| {
+        let mut md = mixed_portal();
+        md.themes = vec!["Mine".into()];
+        md.publishers = Vec::new();
+        md.game_modes = vec!["Co-op".into()];
+        md.series = Some("The Bridge Curse".into());
+        md.logo_url = Some("https://example.invalid/the-bridge-curse-2.png".into());
+        md.field_sources.extend(fields.iter().zip(sources).map(|(f, s)| (f.to_string(), s.to_string())));
+        edit(&mut md);
+        put(&s.paths, &md);
+        let done = run(&s.svc, BulkArgs::update(vec![portal()], mode, None, None));
+        let r = &done.results[0];
+        assert!(r.changes.iter().all(|c| c.emptied == c.source.is_empty()));
+        let emptied: Vec<String> = r.changes.iter().filter(|c| c.emptied).map(|c| c.field.clone()).collect();
+        (emptied, get(&s.svc, "steam_620").unwrap())
+    };
+
+    let off = ["manual", "", "gamedb", "igdb", "launchbox"];
+    let (emptied, md) = job(UpdateMode::Replace, off, &|_| {});
+    assert_eq!(emptied, ["gameModes", "series", "logo"]);
+    assert!(md.game_modes.is_empty() && md.series.is_none() && md.logo_url.is_none());
+    assert!(["gameModes", "series", "logo"].iter().all(|f| !md.field_sources.contains_key(*f)));
+    assert_eq!((md.themes.as_slice(), md.field_sources["themes"].as_str()), (["Mine".to_string()].as_slice(), "manual"));
+    assert_eq!((md.field_sources["description"].as_str(), md.publishers.is_empty()), ("steam", false), "what a source has is still taken");
+
+    let (emptied, md) = job(UpdateMode::Refresh, off, &|_| {});
+    assert_eq!((emptied.len(), md.series.as_deref(), md.logo_url.is_some()), (0, Some("The Bridge Curse"), true));
+
+    // Steam finds the same game without a series, Lutris does not find it, SteamGridDB waits for
+    // its key, and nothing is known of an extension that was removed.
+    let silent = ["removed-ext", "", "lutris", "steam", "steamgriddb"];
+    let (emptied, md) = job(UpdateMode::Replace, silent, &|_| {});
+    assert_eq!(emptied, [""; 0]);
+    assert_eq!((md.series.as_deref(), md.field_sources["series"].as_str()), (Some("The Bridge Curse"), "steam"));
+    assert_eq!(job(UpdateMode::Replace, silent, &|md| record::unlink(md, "lutris")).0, ["gameModes"], "unlinked by the user");
+
+    s.svc.set_source_enabled("launchbox", true).unwrap();
+    let launchbox = ["manual", "", "steam", "steam", "launchbox"];
+    assert_eq!(job(UpdateMode::Replace, launchbox, &|_| {}).0, ["logo"], "its option for PC games is off");
+}
+
+/// #669: IGDB was guessed to have "The Bridge" as "The Bridge Curse 2: The Extrication", and
+/// every update asked for that game by its id. "Replace everything" finds the game again.
+#[test]
+fn replace_finds_a_game_guessed_by_another_name_again() {
+    #[derive(PartialEq)]
+    enum Link {
+        Guessed,
+        Chosen,
+        Unknown,
+    }
+    const WRONG: &str = "The Bridge Curse 2: The Extrication";
+    let row = |id: i64, name: &str| json!({"id": id, "name": name, "slug": name, "first_release_date": 1_293_926_400, "summary": name});
+    let after = |mode: UpdateMode, found: Option<Value>, link: Link| {
+        let dir = tempfile::tempdir().unwrap();
+        let server = Server::start(move |req: &Req| match req.path() {
+            "/twitch/oauth2/token" => Resp::json(json!({"access_token": "tok", "expires_in": 3600})),
+            "/igdb/v4/games" if req.body.contains("where id = 99;") => Resp::json(json!([row(99, WRONG)])),
+            "/igdb/v4/games" if req.body.starts_with("search") => found.clone().map_or(Resp::status(429), Resp::json),
+            "/igdb/v4/games" => Resp::json(json!([])),
+            _ => Resp::status(404),
+        });
+        let paths = make_root(dir.path(), &server.base);
+        let svc = MetadataService::with_endpoints(paths.clone(), server.endpoints());
+        let mut md: CollectionGameMetadata = serde_json::from_value(json!({"appName": "bridge", "runner": "sideload"})).unwrap();
+        let guess = record::SourceMatch {
+            id: "99".into(),
+            title: Some(WRONG.into()),
+            matched_by: Some(MatchedBy::FuzzyTitle),
+            pinned: link == Link::Chosen,
+            ..Default::default()
+        };
+        if link != Link::Unknown {
+            record::set_source_match(&mut md, "igdb", guess, None);
+            md.title = Some(WRONG.into());
+            md.steam_app_id = Some("1957990".into());
+        }
+        md.websites = vec!["https://example.invalid/curse".into()];
+        md.description = Some("The wrong game".into());
+        md.series = Some("The Bridge Curse".into());
+        md.field_sources = [("description", "igdb"), ("series", "igdb")].map(|(f, s)| (f.to_string(), s.to_string())).into_iter().collect();
+        put(&paths, &md);
+        let game = item("bridge", "The Bridge", None);
+        let done = run(&svc, BulkArgs::update(vec![game], mode, None, None));
+        let now = get(&svc, "bridge").unwrap();
+        svc.undo_bulk_metadata().unwrap();
+        assert_eq!(
+            serde_json::to_value(get(&svc, "bridge").unwrap()).unwrap(),
+            serde_json::to_value(&md).unwrap(),
+            "undo puts it all back"
+        );
+        (done.results[0].outcome.clone(), now)
+    };
+    let igdb = |md: &CollectionGameMetadata| record::source_match(md, "igdb").map(|m| m.id);
+    let text = |md: &CollectionGameMetadata| (md.description.clone(), md.series.clone());
+    let kept = (Some(WRONG.to_string()), Some("The Bridge Curse".to_string()));
+
+    let (_, md) = after(UpdateMode::Replace, Some(json!([row(1, "The Bridge")])), Link::Guessed);
+    assert_eq!((igdb(&md).as_deref(), text(&md)), (Some("1"), (Some("The Bridge".into()), None)));
+    assert_eq!((md.title.as_deref(), md.steam_app_id, md.websites.len()), (Some("The Bridge"), None, 0));
+
+    // The search finds the wrong one again, which the title rule refuses now: its link goes too.
+    let (outcome, md) = after(UpdateMode::Replace, Some(json!([row(99, WRONG)])), Link::Guessed);
+    assert_eq!((outcome, igdb(&md), text(&md)), (GameOutcome::Updated, None, (None, None)));
+    assert_eq!(text(&after(UpdateMode::Replace, Some(json!([row(99, WRONG)])), Link::Unknown).1), (None, None));
+
+    // A busy IGDB (429) and "not found" say nothing, a game the user chose is theirs, and
+    // "Refresh" does not look again.
+    for silent in [None, Some(json!([]))] {
+        let (_, md) = after(UpdateMode::Replace, silent, Link::Guessed);
+        assert_eq!((igdb(&md).as_deref(), md.description.as_deref()), (Some("99"), Some("The wrong game")));
+        assert_eq!(md.series, kept.1);
+    }
+    let (_, md) = after(UpdateMode::Replace, Some(json!([row(1, "The Bridge")])), Link::Chosen);
+    assert_eq!((igdb(&md).as_deref(), text(&md)), (Some("99"), kept.clone()));
+    let (_, md) = after(UpdateMode::Refresh, Some(json!([row(1, "The Bridge")])), Link::Guessed);
+    assert_eq!((igdb(&md).as_deref(), text(&md)), (Some("99"), kept));
+}
+
+/// #669: "Replace everything" keeps what a busy Steam (429) gave, and a game with no change says
+/// so when a source could not be reached.
+#[test]
+fn replace_keeps_what_a_source_that_fails_gave() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(|req: &Req| match req.path() {
+        "/steam/api/appdetails" => Resp::status(429),
+        p if p.starts_with("/img/") => Resp::image(png()),
+        _ => Resp::status(404),
+    });
+    let paths = make_root(dir.path(), &server.base);
+    let endpoints = http::Endpoints { lutris: "http://127.0.0.1:1".into(), ..server.endpoints() };
+    let svc = MetadataService::with_endpoints(paths.clone(), endpoints);
+    svc.set_source_enabled("igdb", false).unwrap();
+    put(&paths, &mixed_portal());
+
+    let job = || run(&svc, BulkArgs::update(vec![portal()], UpdateMode::Replace, None, None)).results[0].outcome.clone();
+    job();
+    assert_eq!(job(), GameOutcome::NoChange(NoChangeReason::SourceMissed));
+    let md = get(&svc, "steam_620").unwrap();
+    assert_eq!((md.genres.as_slice(), md.field_sources["genres"].as_str()), (["Old".to_string()].as_slice(), "steam"));
+    assert_eq!(md.description.as_deref(), Some("hand text"));
+}
+
+/// A server that refuses one title, or every one for a while, does not hold back the idle fill:
+/// the games still get what the other sources have, the store's own record here.
+#[test]
+fn a_busy_source_does_not_stop_the_idle_fill() {
+    for (status, title) in [(429, "/lutris"), (500, "Plain")] {
+        let dir = tempfile::tempdir().unwrap();
+        let server = Server::start(move |req: &Req| match req.path() {
+            "/lutris/api/games" if req.target.contains(title) => Resp::status(status),
+            "/lutris/api/games" => Resp::json(json!({"results": []})),
+            _ => Resp::status(404),
+        });
+        let paths = make_root(dir.path(), &server.base);
+        let svc = MetadataService::with_endpoints(paths, server.endpoints());
+        svc.set_source_enabled("igdb", false).unwrap();
+        svc.set_source_enabled("steam", false).unwrap();
+        svc.refresh_missing_collection_metadata().unwrap();
+        for app in ["steam_620", "plain", "g3", "g4", "bridge"] {
+            assert!(get(&svc, app).is_some_and(|md| md.fetched_at.is_some()), "{app} with {status}");
+        }
+    }
 }
 
 #[test]

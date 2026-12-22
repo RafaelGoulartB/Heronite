@@ -131,7 +131,17 @@ impl MetadataUpdate {
                 .min_w_0()
                 .overflow_hidden()
                 .children(r.changes.iter().take(CHIPS).map(|c| words::change_chip(c, &service)))
-                .when(more > 0, |d| d.child(div().flex_none().text_size(px(12.)).text_color(theme::text_dim()).child(format!("+{more}"))))
+                .when(more > 0, |d| {
+                    d.child(
+                        div()
+                            .id(("mu-more", i))
+                            .flex_none()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .tooltip(crate::ui::tooltip(words::changes_line(&r.changes)))
+                            .child(format!("+{more}")),
+                    )
+                })
                 .into_any_element()
         };
         div()

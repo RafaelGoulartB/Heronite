@@ -291,7 +291,7 @@ impl MetadataUpdate {
 
     pub(super) fn what_footer(&self, cx: &mut Context<Self>) -> Div {
         let n = self.chosen().len();
-        let row = div().flex().flex_1().items_center().gap(px(10.));
+        let row = div().flex().flex_1().min_w_0().items_center().gap(px(10.));
         if self.confirm_replace {
             return row
                 .child(
@@ -304,8 +304,8 @@ impl MetadataUpdate {
                         .child(icon(Icon::Warning, px(16.), theme::caution_text()))
                         .child(div().min_w_0().text_size(px(12.5)).text_color(theme::caution_text()).child(trn!(
                             n,
-                            "This replaces what you edited by hand in this game.",
-                            "This replaces what you edited by hand in these {n} games."
+                            "This replaces what you edited by hand in this game and removes what came from sources that are off or from another game.",
+                            "This replaces what you edited by hand in these {n} games and removes what came from sources that are off or from another game."
                         ))),
                 )
                 .child(button("mu-replace-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {

@@ -5,9 +5,11 @@ use heronite_metadata::{
     BulkProgress, FieldChange, GameOutcome, JobTally, MatchedBy, MetadataService, NoChangeReason, ReviewReason, SkipReason, UpdateMode,
 };
 
+use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::services::widgets::duration_text;
 use crate::theme;
+use crate::ui::icon;
 
 /// The groups the results are filtered by, in the order of the pills.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,6 +81,7 @@ pub(crate) fn reason(o: &GameOutcome) -> &'static str {
         GameOutcome::NoChange(NoChangeReason::NothingMissing) => tr!("Nothing was missing"),
         GameOutcome::NoChange(NoChangeReason::NothingNew) => tr!("The sources had nothing new"),
         GameOutcome::NoChange(NoChangeReason::Locked) => tr!("Its fields are locked"),
+        GameOutcome::NoChange(NoChangeReason::SourceMissed) => tr!("Nothing new, but a source did not answer"),
         GameOutcome::ToReview(r) => review_short(*r),
         GameOutcome::NotFound => tr!("No source found this game"),
         GameOutcome::Offline => tr!("A source did not answer: try again later"),
@@ -157,10 +160,10 @@ pub(crate) fn field_name(field: &str) -> &str {
     labels::field_name(field)
 }
 
-/// A changed field: its source's mark and the field's name.
+/// A changed field: its source's mark and the field's name; an emptied field has the mark of
+/// "Empty" and its name dimmed.
 pub(crate) fn change_chip(change: &FieldChange, service: &MetadataService) -> Div {
-    let name = source_name(service, &change.source);
-    div()
+    let chip = div()
         .flex()
         .flex_none()
         .items_center()
@@ -170,15 +173,26 @@ pub(crate) fn change_chip(change: &FieldChange, service: &MetadataService) -> Di
         .pr(px(9.))
         .rounded_full()
         .bg(theme::chip_fill())
-        .text_size(px(12.))
-        .text_color(theme::text_primary())
-        .child(labels::mark(&change.source, &name, 16.))
-        .child(field_name(&change.field).to_string())
+        .text_size(px(12.));
+    if change.emptied {
+        let mark =
+            div().flex().flex_none().items_center().justify_center().size(px(16.)).child(icon(Icon::Cancel, px(13.), theme::text_dim()));
+        return chip.text_color(theme::text_dim()).child(mark).child(field_name(&change.field).to_string());
+    }
+    let name = source_name(service, &change.source);
+    chip.text_color(theme::text_primary()).child(labels::mark(&change.source, &name, 16.)).child(field_name(&change.field).to_string())
 }
 
-/// The fields a game got, as one line ("Cover, Genres, Release date").
+/// The fields a game got, as one line ("+ Cover, Genres"), then those it lost ("− Logo").
 pub(crate) fn changes_line(changes: &[FieldChange]) -> String {
-    changes.iter().map(|c| field_name(&c.field)).collect::<Vec<_>>().join(", ")
+    let names =
+        |emptied: bool| changes.iter().filter(|c| c.emptied == emptied).map(|c| field_name(&c.field)).collect::<Vec<_>>().join(", ");
+    let (got, lost) = (names(false), names(true));
+    match (got.is_empty(), lost.is_empty()) {
+        (_, true) => format!("+ {got}"),
+        (true, false) => format!("\u{2212} {lost}"),
+        (false, false) => format!("+ {got} \u{b7} \u{2212} {lost}"),
+    }
 }
 
 /// The line under a finished job: how long it took and how many fields
