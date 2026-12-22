@@ -476,18 +476,16 @@ impl SettingsPanel {
         let summary = if names.is_empty() { tr!("None").to_string() } else { names.join(", ") };
         let mut v = vec![item(Row::group("grp:companions", tr!("Programs alongside the game")).summary(summary), Act::None)];
         for (i, c) in list.iter().enumerate() {
-            // "Off" first, then the delays: choosing a delay turns the program on.
-            let options =
-                std::iter::once(SharedString::from(tr!("Off"))).chain(DELAYS.iter().map(|d| SharedString::from(delay_label(*d)))).collect();
-            let at = if c.enabled { delay_index(c.delay_secs) + 1 } else { 0 };
-            let row = Row::choice(SharedString::from(format!("companion:{i}")), file_name(&c.path), options, at);
+            // The switch and the delay are two rows: ◀ ▶ save each step, so an "Off" among the delays
+            // would lose the delay on the way to it.
+            let on = c.enabled;
             v.push(item(
-                row.desc(c.path.clone()),
-                Act::Choice(Rc::new(move |this, index, cx| match index.checked_sub(1) {
-                    None => this.set_companion_enabled(i, false, cx),
-                    Some(d) => this.set_companion_on_after(i, DELAYS[d], cx),
-                })),
+                Row::toggle(SharedString::from(format!("companion:{i}")), file_name(&c.path), on).desc(c.path.clone()),
+                Act::Do(Rc::new(move |this, _, cx| this.set_companion_enabled(i, !on, cx))),
             ));
+            let options = DELAYS.iter().map(|d| SharedString::from(delay_label(*d))).collect();
+            let delay = Row::choice(SharedString::from(format!("companion-delay:{i}")), tr!("Start"), options, delay_index(c.delay_secs));
+            v.push(item(delay.enabled(on), Act::Choice(Rc::new(move |this, index, cx| this.set_companion_delay(i, DELAYS[index], cx)))));
         }
         v.push(Self::c_do("companion-add", tr!("Add a program\u{2026}"), Icon::Add, true, |this, window, cx| {
             this.console_pick_file(tr!("Program to run alongside the game"), Vec::new(), window, cx, |this, path, cx| {

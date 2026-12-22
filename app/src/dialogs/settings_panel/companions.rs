@@ -81,17 +81,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Turns a program on, started `secs` after the game (console mode's
-    /// list, where "Off" is one of the delays).
-    pub(super) fn set_companion_on_after(&mut self, index: usize, secs: u32, cx: &mut Context<Self>) {
-        let mut list = self.companions();
-        if let Some(c) = list.get_mut(index) {
-            c.enabled = true;
-            c.delay_secs = secs;
-            self.set_companions(&list, cx);
-        }
-    }
-
     fn step_companion_delay(&mut self, index: usize, up: bool, cx: &mut Context<Self>) {
         let Some(c) = self.companions().get(index).cloned() else { return };
         let i = delay_index(c.delay_secs);
