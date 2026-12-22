@@ -225,10 +225,29 @@ pub fn reveal_in_drawer(target: Bounds<Pixels>, top_first: bool) {
     h.set_offset(point(offset.x, (offset.y - delta).clamp(-max, px(0.))));
 }
 
+/// Puts the body of drawer `id` back at its top (another of its pages shows).
+pub fn drawer_to_top(id: &str) {
+    drawer_scroll(&SharedString::from(id.to_string())).set_offset(point(px(0.), px(0.)));
+}
+
 /// Right-hand glass drawer (inset 10px, radius 24) over a dark veil.
 pub fn drawer(
     props: DrawerProps,
     header: AnyElement,
+    body: AnyElement,
+    footer: Option<AnyElement>,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    drawer_with_menu(props, header, None, None, body, footer, on_close)
+}
+
+/// [`drawer`] with `menu` in a column on the left of its body, which scrolls on its own, and
+/// `edge` over its left border (what drags its width).
+pub fn drawer_with_menu(
+    props: DrawerProps,
+    header: AnyElement,
+    menu: Option<AnyElement>,
+    edge: Option<AnyElement>,
     body: AnyElement,
     footer: Option<AnyElement>,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
@@ -259,15 +278,17 @@ pub fn drawer(
         .text_color(theme::text_primary())
         .font_family(theme::font_body())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().flex_none().child(header))
-        // One drawer is open at a time: one id for its scrollbar.
-        .child(crate::ui::with_scrollbar(
-            div().flex().flex_col().flex_1().min_h_0().child(content),
-            "drawer-scrollbar",
-            &scroll,
-            4.,
-            crate::ui::SHEET_BAR_INSET,
-        ));
+        .child(div().flex_none().child(header));
+    // One drawer is open at a time: one id for its scrollbar.
+    let body =
+        |area: Div| crate::ui::with_scrollbar(area.flex_1().child(content), "drawer-scrollbar", &scroll, 4., crate::ui::SHEET_BAR_INSET);
+    panel = match menu {
+        Some(menu) => {
+            let body = body(div().flex().flex_col().min_w_0().h_full());
+            panel.child(div().flex().flex_1().min_h_0().border_t_1().border_color(theme::row_separator()).child(menu).child(body))
+        }
+        None => panel.child(body(div().flex().flex_col().min_h_0())),
+    };
     if let Some(footer) = footer {
         panel = panel.child(
             div()
@@ -282,6 +303,7 @@ pub fn drawer(
                 .child(footer),
         );
     }
+    panel = panel.children(edge);
     let backdrop_close = on_close.clone();
     deferred(
         div()

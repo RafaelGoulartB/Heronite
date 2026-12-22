@@ -5,7 +5,7 @@ use heronite_i18n::tr;
 
 use super::SettingsPanel;
 use crate::theme;
-use crate::ui::controls::{action_button, caption, card, row, toggle, ButtonKind};
+use crate::ui::controls::{action_button, caption, card, row, toggle, with_sub_rows, ButtonKind};
 use crate::ui::fields::{choose_path, field_label, input_box, path_field, select_field, select_menu_field, SelectOption};
 
 const SEARCH_FROM: usize = 8;
@@ -63,13 +63,23 @@ impl Rows {
         self.child(div().py(px(12.)).child(el))
     }
 
-    /// A form field followed by one or more help lines.
+    /// [`field_help`] as a row.
     pub fn field_help(self, el: impl IntoElement, notes: Vec<Div>) -> Self {
-        let mut col = div().flex().flex_col().gap(px(5.)).py(px(12.)).child(el);
-        for n in notes {
-            col = col.child(n);
-        }
-        self.child(col)
+        self.child(field_help(el, notes))
+    }
+
+    pub fn extend(mut self, more: Rows) -> Self {
+        self.0.extend(more.0);
+        self
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The rows as `parent`'s own, under it.
+    pub fn under(self, parent: AnyElement) -> AnyElement {
+        with_sub_rows(parent, self.0)
     }
 
     /// The card holding the rows (nothing when there are none).
@@ -79,6 +89,11 @@ impl Rows {
         }
         card(self.0)
     }
+}
+
+/// A form field followed by one or more help lines.
+pub fn field_help(el: impl IntoElement, notes: Vec<Div>) -> AnyElement {
+    div().flex().flex_col().gap(px(5.)).py(px(12.)).child(el).children(notes).into_any_element()
 }
 
 impl SettingsPanel {
@@ -147,7 +162,7 @@ impl SettingsPanel {
     ) -> AnyElement {
         let on = self.flag(key, default);
         let group = if super::changes::group(id).is_some() { id } else { key };
-        let mut row = self.switch_row(id, group, label, help_text, on, cx);
+        let mut row = self.switch_row(id, group, label, help_text, on, None, cx);
         if disabled {
             row = row.opacity(0.4).cursor_not_allowed();
         } else {
@@ -165,7 +180,8 @@ impl SettingsPanel {
     }
 
     /// `toggle_row` with the reset button of `group` before the switch when
-    /// it changed (the caller adds the click).
+    /// it changed, and the chevron of what is under it (the caller adds the click).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn switch_row(
         &self,
         id: &'static str,
@@ -173,9 +189,10 @@ impl SettingsPanel {
         label: &str,
         help_text: Option<&str>,
         on: bool,
+        fold: Option<Stateful<Div>>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let control = div().flex().items_center().gap(px(10.)).children(self.reset_button(group, cx)).child(toggle(
+        let control = div().flex().items_center().gap(px(10.)).children(self.reset_button(group, cx)).children(fold).child(toggle(
             SharedString::from(format!("{id}-sw")),
             on,
             false,

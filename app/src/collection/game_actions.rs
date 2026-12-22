@@ -23,7 +23,7 @@ pub(crate) enum GameAction {
     PlayOwn,
     /// Opens the store client that starts the game (Battle.net, the EA app...).
     OpenClient,
-    /// The game settings on the Actions tab, where the actions are edited.
+    /// The game settings on Start, where the actions are edited.
     EditActions,
     /// One of the other ways to install (the Install flyout).
     InstallWay(WayKind),

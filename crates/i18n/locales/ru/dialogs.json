@@ -61,7 +61,6 @@
   "Image URL must be http(s)": "Ссылка на изображение должна начинаться с http:// или https://",
   "Image not found: {path}": "Изображение не найдено: {path}",
   "Image search timed out": "Превышено время ожидания поиска изображений",
-  "Images": "Изображения",
   "Install folder not found: {install_path}": "Папка установки не найдена: {install_path}",
   "Installing Redistributables (EPIC)": "Установка дополнительных компонентов (EPIC)",
   "Installing Redistributables (FIXES)": "Установка дополнительных компонентов (FIXES)",

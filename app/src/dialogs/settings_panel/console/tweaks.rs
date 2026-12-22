@@ -12,49 +12,10 @@ use crate::console::sheet::{Sheet, SheetEvent};
 use crate::icons::Icon;
 
 impl SettingsPanel {
-    /// GameMode, keeping the computer awake, controllers. `steam`: a Steam
-    /// game (Steam keeps the computer awake itself).
-    pub(super) fn c_system(&self, steam: bool) -> Vec<Item> {
-        let disabled = steam && !self.steam_fields_editable();
-        let mut v = vec![Self::c_header(tr!("System"))];
-        // GameMode is one of Linux's wrappers (not on Windows).
-        if logic::wrappers() {
-            v.push(self.c_toggle(
-                "useGameMode",
-                false,
-                "GameMode",
-                Some(tr!("System tweaks while the game runs (needs GameMode)")),
-                disabled,
-            ));
-        }
-        if !steam {
-            v.push(self.c_toggle(
-                heronite_launch::keep_awake::KEY,
-                true,
-                tr!("Keep the computer awake"),
-                Some(tr!("A controller does not count as activity, so the computer could sleep mid-game")),
-                false,
-            ));
-        }
-        if steam || (!self.native() && self.wine_version().kind == "proton") {
-            v.push(self.c_toggle(
-                heronite_launch::env::KEY_PREFER_SDL,
-                false,
-                tr!("Read controllers through SDL"),
-                Some(tr!("Fixes a controller the game misses or buttons that repeat; PlayStation extras (gyro, touchpad) stop working")),
-                disabled,
-            ));
-        }
-        v
-    }
-
     pub(super) fn c_fixes(&self, cx: &App) -> Vec<Item> {
-        if !self.shows_game_fixes() {
-            return Vec::new();
-        }
         let mut field = self.c_text("umuId", tr!("umu ID"), cx);
         field.row = field.row.desc(self.umu_status());
-        let mut v = vec![Self::c_header(tr!("Game fixes")), field];
+        let mut v = vec![field];
         for (i, e) in self.umu_suggestions().into_iter().enumerate() {
             let id = e.umu_id.clone();
             v.push(item(
@@ -71,7 +32,7 @@ impl SettingsPanel {
 
     pub(super) fn c_presets(&self, steam: bool) -> Vec<Item> {
         let disabled = steam && !self.steam_fields_editable();
-        let mut v = vec![Self::c_header(tr!("Presets"))];
+        let mut v = Vec::new();
         if !self.presets.is_empty() {
             let mut opts: Vec<SharedString> = vec![tr!("Choose a preset\u{2026}").into()];
             opts.extend(self.presets.iter().map(|p| SharedString::from(format!("{} \u{b7} {}", p.name, summary(p)))));

@@ -5,6 +5,7 @@ use heronite_i18n::{tr, trn};
 
 use super::render::{backup_line, group_facts, group_help, group_title, overwrite_line, short_path, source_name, target_line};
 use super::{auto_backup_label, BackupKey, Load, SaveBackupsView, Stage, AUTO_BACKUP_CHOICES};
+use crate::console::kit;
 use crate::console::list::{Outcome, Row, Value};
 use crate::console::osk::{Osk, OskEvent};
 use crate::console::{hint, Btn, Hint, Pad};
@@ -173,18 +174,30 @@ impl SaveBackupsView {
         rows
     }
 
-    pub(super) fn render_console(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_console(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows();
-        let active = !self.layer.is_open();
+        let free = !self.layer.is_open();
+        let entry = free.then_some(&[Pad::Right][..]);
+        // Settings cards, as the rest of the game's settings.
+        self.console_list.set_style(crate::console::list::RowStyle::Card);
+        let list = self.console_list.render_entered("console-save-backups", &rows, free && self.console_active, entry);
         div()
             .size_full()
-            .child({
-                // Settings cards, as the rest of the game's settings.
-                self.console_list.set_style(crate::console::list::RowStyle::Card);
-                self.console_list.render("console-save-backups", &rows, active).size_full()
-            })
-            .children(self.layer.view())
+            .flex()
+            .flex_col()
+            .child(kit::ring_room(list).flex_1().min_h_0())
+            .children(self.layer.view().map(|v| kit::window_layer(window, v)))
             .into_any_element()
+    }
+
+    /// There are rows above and under what shows.
+    pub fn console_more(&self) -> (bool, bool) {
+        self.console_list.more()
+    }
+
+    /// Whether the rows have the focus: the host's column may have it.
+    pub fn set_console_active(&mut self, on: bool) {
+        self.console_active = on;
     }
 
     fn console_open_backup(&mut self, key: Option<BackupKey>) {
@@ -283,7 +296,7 @@ impl SaveBackupsView {
                     }
                 }
             },
-            Outcome::Ignored => return false,
+            Outcome::Ignored | Outcome::Edge(_) => return false,
             _ => {}
         }
         cx.notify();

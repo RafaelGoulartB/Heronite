@@ -171,7 +171,7 @@ impl CollectionView {
 
     /// Focus footer: "Game settings".
     pub(super) fn open_game_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_game_settings_tab(GameTab::Game, window, cx);
+        self.open_game_settings_tab(GameTab::Details, window, cx);
     }
 
     /// The list's search and filters as words ("Platform: PlayStation 2").
@@ -243,14 +243,13 @@ impl CollectionView {
             w if w.starts_with("metadata:") => self.open_metadata_fake(&w["metadata:".len()..], window, cx),
             w if w == "review" || w.starts_with("review:") => self.open_review_debug(w, window, cx),
             w if w == "covers" || w.starts_with("covers:") => self.open_covers_debug(w.strip_prefix("covers:").unwrap_or(""), window, cx),
-            "gamesettings" => self.open_game_settings_tab(GameTab::Game, window, cx),
-            "gamesettings:details" => self.open_game_settings_tab(GameTab::Game, window, cx),
-            "gamesettings:launch" => self.open_game_settings_tab(GameTab::Actions, window, cx),
+            "gamesettings" => self.open_game_settings(window, cx),
+            "gamesettings:details" => self.open_game_settings_tab(GameTab::Details, window, cx),
             w if w == "webimage" || w.starts_with("webimage:") => {
                 let kind = w.strip_prefix("webimage:").and_then(heronite_metadata::ArtKind::from_field);
                 let Some(key) = self.selected.clone() else { return };
                 let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.game_for(&key)) else { return };
-                let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, GameTab::Game, window, cx));
+                let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, GameTab::Details, window, cx));
                 view.update(cx, |v, cx| v.debug_open_web(kind, window, cx));
                 self.open_dialog(view, cx);
             }

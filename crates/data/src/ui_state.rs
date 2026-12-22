@@ -1263,6 +1263,20 @@ pub fn dismiss_note(paths: &AppPaths, id: &str) -> Result<()> {
     })
 }
 
+/// Key of the width the user dragged the game settings to.
+const GAME_SETTINGS_WIDTH: &str = "gameSettingsWidth";
+
+/// The width of the game settings, when not the default. Kept outside
+/// [`UiState`] like [`DISMISSED_NOTES`].
+pub fn game_settings_width(paths: &AppPaths) -> Option<f32> {
+    let width = json_store::read_value(&paths.ui_state()).ok()?.get(GAME_SETTINGS_WIDTH)?.as_f64()? as f32;
+    (width.is_finite() && width > 0.).then_some(width)
+}
+
+pub fn set_game_settings_width(paths: &AppPaths, width: Option<f32>) -> Result<()> {
+    set_mirror(paths, GAME_SETTINGS_WIDTH, width.map(|w| w.round().into()))
+}
+
 /// Key of the main window's last placement ([`WindowPlacement`]).
 pub const WINDOW: &str = "window";
 

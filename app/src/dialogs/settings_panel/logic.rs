@@ -1,22 +1,24 @@
 use heronite_data::collection::Game;
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trc};
 use heronite_launch::host::{run_mode, Os, RunMode};
 use heronite_launch::native::{effective_platform, Platform};
 use heronite_launch::SystemProbe;
 use heronite_wine::WineInstallation;
 use serde_json::{json, Value};
 
-/// Tabs of the game settings, by what the user wants to change (the General
-/// one only exists for the global settings). Heroic's tabs are spread over
-/// them: Wine (or a Steam game's Proton) is Compatibility, Other and Gamescope
-/// are Performance, Advanced is Launch.
+use crate::icons::Icon;
+
+/// Categories of the game settings, by what the user wants to change (the
+/// General one only exists for the global settings). What each holds is
+/// `layout::blocks`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Section {
     General,
-    Launch,
+    Start,
     Compatibility,
+    Graphics,
     Performance,
-    Gpu,
+    Controller,
     Saves,
     Sandbox,
 }
@@ -25,12 +27,27 @@ impl Section {
     pub fn label(self) -> &'static str {
         match self {
             Section::General => tr!("General"),
-            Section::Launch => tr!("Launch"),
+            // The category, not the button ("Start the game").
+            Section::Start => trc!("category", "Start"),
             Section::Compatibility => tr!("Compatibility"),
+            Section::Graphics => tr!("Graphics"),
             Section::Performance => tr!("Performance"),
-            Section::Gpu => tr!("GPU"),
-            Section::Saves => tr!("Cloud saves"),
+            Section::Controller => tr!("Controller"),
+            Section::Saves => tr!("Saves"),
             Section::Sandbox => tr!("Sandbox"),
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Section::General => Icon::Settings,
+            Section::Start => Icon::PlayArrow,
+            Section::Compatibility => Icon::WineBar,
+            Section::Graphics => Icon::Image,
+            Section::Performance => Icon::BarChart,
+            Section::Controller => Icon::SportsEsports,
+            Section::Saves => Icon::Save,
+            Section::Sandbox => Icon::Lock,
         }
     }
 }
@@ -182,12 +199,12 @@ impl GameFacts {
         sections_for(self.run_kind, &self.runner, self.cloud_saves)
     }
 
-    /// The tab the game settings open on (Heroic's `getStartingTab`).
+    /// The category the game settings open on (Heroic's `getStartingTab`).
     pub fn start_section(&self) -> Option<Section> {
         match self.run_kind {
             RunKind::Wine | RunKind::Steam => Some(Section::Compatibility),
-            RunKind::Native if !wrappers() => Some(Section::Launch),
-            RunKind::SteamDirect | RunKind::Client => Some(Section::Launch),
+            RunKind::Native if !wrappers() => Some(Section::Start),
+            RunKind::SteamDirect | RunKind::Client => Some(Section::Start),
             RunKind::Native => Some(Section::Performance),
             RunKind::None => None,
         }
@@ -218,71 +235,55 @@ pub fn steam_line() -> bool {
 }
 
 /// Whether Linux's wrappers exist here (`heronite_platform::Feature::Wrappers`):
-/// without them a native game only has the Launch tab.
+/// without them a native game has no overlays, limiters or gamescope.
 pub fn wrappers() -> bool {
     heronite_platform::supported(heronite_platform::Feature::Wrappers)
 }
 
-/// Whether the GPU tab picks Windows' per-program GPU preference instead of
+/// Whether the graphics card row picks Windows' per-program GPU preference instead of
 /// Linux's variables (`heronite_launch::gpu::preference`): Windows, where
 /// Heronite starts the game's program itself.
 pub fn windows_gpu() -> bool {
     cfg!(windows)
 }
 
-/// A game whose Performance tab is ReShade alone: Steam starts it as it is,
-/// or Linux's tools (wrappers, overlays, gamescope) are not there (Windows).
-pub fn reshade_only(run_kind: RunKind) -> bool {
-    run_kind == RunKind::SteamDirect || (run_kind == RunKind::Native && !wrappers())
-}
-
-/// Whether a game gets the Cloud saves tab: an Epic or GOG game with cloud
+/// Whether a game gets cloud saves: an Epic or GOG game with cloud
 /// saves whose Windows build runs through Wine, or as it is on Windows (the
 /// stores resolve the save folders of this PC then).
 pub fn saves_tab(run_kind: RunKind, runner: &str, cloud_saves: bool) -> bool {
     cloud_saves && matches!(runner, "legendary" | "gog") && (run_kind == RunKind::Wine || (run_kind == RunKind::Native && cfg!(windows)))
 }
 
-/// The panel's sections of a game, in tab order.
+/// The panel's sections of a game, in order.
 pub fn sections_for(run_kind: RunKind, runner: &str, cloud_saves_tab: bool) -> Vec<Section> {
-    let mut out = vec![Section::Launch];
-    let saves = saves_tab(run_kind, runner, cloud_saves_tab);
-    match run_kind {
+    use Section::*;
+    let mut out = match run_kind {
         RunKind::None => return Vec::new(),
-        // Their Performance tab only has ReShade (`reshade_only`).
-        RunKind::SteamDirect | RunKind::Native if reshade_only(run_kind) => {
-            out.extend(run_kind.reshade().map(|_| Section::Performance));
-            // Steam starts its games itself: Heronite cannot set the
-            // preference for the program it runs.
-            if run_kind == RunKind::Native && windows_gpu() {
-                out.push(Section::Gpu);
-            }
-            if saves {
-                out.push(Section::Saves);
-            }
-            return out;
+        // Steam starts it: what is left is ReShade and what runs beside it.
+        RunKind::SteamDirect => {
+            let mut v = vec![Start];
+            v.extend(run_kind.reshade().map(|_| Graphics));
+            v.extend(heronite_launch::steam_extras::supported().then_some(Controller));
+            return v;
         }
-        RunKind::SteamDirect => return out,
         // The prefix and its Wine are the client's (Stores → the client).
-        RunKind::Client => {
-            out.extend([Section::Performance, Section::Gpu]);
-            return out;
-        }
-        RunKind::Steam | RunKind::Wine => out.extend([Section::Compatibility, Section::Performance, Section::Gpu]),
-        RunKind::Native => out.extend([Section::Performance, Section::Gpu]),
+        RunKind::Client => return vec![Start, Graphics, Performance, Controller],
+        RunKind::Steam | RunKind::Wine => vec![Start, Compatibility, Graphics, Performance, Controller],
+        RunKind::Native => vec![Start, Graphics, Performance, Controller],
+    };
+    if saves_tab(run_kind, runner, cloud_saves_tab) {
+        out.push(Saves);
     }
     // Steam starts its games itself: they cannot run in the sandbox.
-    if run_kind != RunKind::Steam {
-        out.push(Section::Sandbox);
-    }
-    if saves {
-        out.push(Section::Saves);
+    if run_kind != RunKind::Steam && !(run_kind == RunKind::Native && !wrappers()) {
+        out.push(Sandbox);
     }
     out
 }
 
-/// Tabs of the global "Game defaults" editor.
-pub const DEFAULT_SECTIONS: [Section; 4] = [Section::Compatibility, Section::Performance, Section::Gpu, Section::Launch];
+/// Categories of the global "Game defaults" editor. Its one controller
+/// setting is in Compatibility: Settings has a Controller page of its own.
+pub const DEFAULT_SECTIONS: [Section; 4] = [Section::Start, Section::Compatibility, Section::Graphics, Section::Performance];
 
 /// Wine name as Heroic lists it (`WineVersionListItem`).
 pub fn display_wine_name(name: &str) -> String {
@@ -495,20 +496,17 @@ mod tests {
     #[test]
     fn sections_follow_gamessettings() {
         use Section::*;
-        assert_eq!(sections_for(RunKind::Wine, "legendary", true), [Launch, Compatibility, Performance, Gpu, Sandbox, Saves]);
-        assert_eq!(sections_for(RunKind::Wine, "sideload", true), [Launch, Compatibility, Performance, Gpu, Sandbox]);
-        let native: &[Section] = match (wrappers(), cfg!(windows)) {
-            (true, _) => &[Launch, Performance, Gpu, Sandbox],
-            (false, true) => &[Launch, Performance, Gpu],
-            (false, false) => &[Launch],
-        };
-        assert_eq!(sections_for(RunKind::Native, "sideload", false), native);
-        assert!(!sections_for(RunKind::Wine, "legendary", false).contains(&Section::Saves));
+        let wine = [Start, Compatibility, Graphics, Performance, Controller];
+        assert_eq!(sections_for(RunKind::Wine, "legendary", true), [&wine[..], &[Saves, Sandbox]].concat());
+        assert_eq!(sections_for(RunKind::Wine, "sideload", true), [&wine[..], &[Sandbox]].concat());
+        assert_eq!(sections_for(RunKind::Steam, "sideload", true), wine);
+        let native = [Start, Graphics, Performance, Controller];
+        let sandbox: &[Section] = if wrappers() { &[Sandbox] } else { &[] };
+        assert_eq!(sections_for(RunKind::Native, "sideload", false), [&native[..], sandbox].concat());
         assert!(sections_for(RunKind::None, "legendary", true).is_empty());
-        assert_eq!(sections_for(RunKind::Steam, "sideload", true), [Launch, Compatibility, Performance, Gpu]);
-        let direct: &[Section] = if cfg!(windows) { &[Launch, Performance] } else { &[Launch] };
+        let direct: &[Section] = if cfg!(windows) { &[Start, Graphics, Controller] } else { &[Start] };
         assert_eq!(sections_for(RunKind::SteamDirect, "sideload", true), direct);
-        assert_eq!(sections_for(RunKind::Client, "sideload", true), [Launch, Performance, Gpu], "the prefix is the client's");
+        assert_eq!(sections_for(RunKind::Client, "sideload", true), native, "the prefix is the client's");
         assert_eq!(steam_run_kind(true, true, false), RunKind::Steam);
         assert_eq!(steam_run_kind(true, false, false), RunKind::None);
         assert_eq!(steam_run_kind(false, true, true), RunKind::SteamDirect);

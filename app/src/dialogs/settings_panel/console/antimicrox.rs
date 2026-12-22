@@ -19,7 +19,7 @@ impl SettingsPanel {
         let list = self.antimicrox_profiles();
         let names: Vec<String> = list.iter().map(|p| file_name(p)).collect();
         let summary = if names.is_empty() { tr!("None").to_string() } else { names.join(", ") };
-        let mut v = vec![item(Row::group("grp:antimicrox", tr!("AntiMicroX profiles")).summary(summary), Act::None)];
+        let mut v = vec![item(Row::group("grp:antimicrox", tr!("AntiMicroX profiles")).summary(summary).always_folds(), Act::None)];
         for (i, path) in list.iter().enumerate() {
             v.push(
                 Self::c_do(&format!("antimicrox:{i}"), &player_label(i), Icon::SportsEsports, true, move |this, window, cx| {

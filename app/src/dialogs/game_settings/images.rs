@@ -18,7 +18,9 @@ use crate::dialogs::{DialogCtx, DialogEvent};
 use crate::theme;
 use crate::ui::controls::{action_button, caption, card, ButtonKind};
 
-const HERO_W: f32 = 500.;
+/// What the drawer has beside the background's picture: its paddings and its card's.
+const HERO_ROOM: f32 = 78.;
+const HERO_MAX_W: f32 = 840.;
 
 impl GameSettingsDialog {
     /// The cover and background chains the game shows without a custom image.
@@ -289,12 +291,13 @@ impl GameSettingsDialog {
         let rounded = if kind == ArtKind::Hero { 12. } else { 10. };
         let (chain, custom_url) = self.art_chain(kind);
         let listed = !chain.is_empty();
+        let hero_w = (self.content_w - HERO_ROOM).clamp(200., HERO_MAX_W);
         // Requested at the size the Collection uses; shown scaled into the card.
         let (w, h, show_w, show_h) = match kind {
             ArtKind::Cover => (132., 198., 92., 138.),
             ArtKind::CoverSquare => (168., 168., 118., 118.),
             ArtKind::CoverWide => (256., 144., 176., 99.),
-            ArtKind::Hero => (840., 271., HERO_W, HERO_W * 271. / 840.),
+            ArtKind::Hero => (HERO_MAX_W, 271., hero_w, hero_w * 271. / HERO_MAX_W),
             // The inside of the box: the logo keeps a margin.
             ArtKind::Logo => (180., 60., 200., 80.),
         };
@@ -310,6 +313,7 @@ impl GameSettingsDialog {
         let preview = if kind == ArtKind::Logo { logo_picture(src) } else { picture(src) };
         let preview = preview
             .w(px(show_w))
+            .max_w_full()
             .h(px(show_h))
             .flex_none()
             .rounded(px(rounded))

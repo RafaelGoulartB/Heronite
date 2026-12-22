@@ -6,11 +6,12 @@ use gpui_kit::*;
 use heronite_launch::wine_tools::WineTool;
 use serde_json::{json, Value};
 
-use super::advanced::{PairTable, ENV, WRAPPERS};
+use super::advanced::{PairTable, ENV};
 use super::gamescope::{has_sharpness, sharpness_index, sharpness_options, sharpness_value, UPSCALE_METHODS, WINDOW_TYPES};
-use super::logic::{self, launcher_args_error, pairs};
+use super::layout::Setting;
+use super::logic::{self, pairs};
 use super::saves::{GOG_MODES, MODES};
-use super::{GlobalView, Section, SettingsPanel};
+use super::{GlobalView, Section, SettingsPanel, View};
 use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, Value as RowValue};
@@ -29,6 +30,7 @@ mod frame_gen;
 mod gpu;
 mod lsfg;
 mod sandbox;
+mod settings;
 mod steam;
 mod tweaks;
 mod winetricks;
@@ -46,6 +48,18 @@ pub(super) enum Act {
     Path(&'static str, bool, SharedString),
     Do(Run),
     Sandbox(Option<heronite_launch::sandbox::Exception>),
+    /// A row of the host's: it does what the row says.
+    Host,
+}
+
+/// Rows of the host's drawn before the panel's own (Play and the actions,
+/// before what the Start category sets).
+#[derive(Default)]
+pub struct HostRows {
+    rows: Vec<Row>,
+    /// They take the whole list (one of the host's editors).
+    alone: bool,
+    outcome: Option<Outcome>,
 }
 
 pub(super) struct Item {
@@ -77,6 +91,25 @@ pub(super) fn grouped(mut list: Vec<Item>) -> Vec<Item> {
         i.row = i.row.clone().child_of(parent.clone());
     }
     list
+}
+
+/// Adds the rows of a block to `list`, with a space before the ones that have
+/// no caption.
+fn apart(list: &mut Vec<Item>, block: Vec<Item>) {
+    if !list.is_empty() && block.first().is_some_and(|i| i.row.value != RowValue::Header) {
+        list.push(SettingsPanel::c_header(""));
+    }
+    list.extend(block);
+}
+
+/// Whether a caption `title` over `rows` would only repeat their one row.
+fn only_row(rows: &[Item], title: &str) -> bool {
+    rows.first().is_some_and(|i| i.row.label.as_ref() == title) && rows.iter().skip(1).all(|i| i.row.parent.is_some())
+}
+
+/// What a closed "Tools" group of a prefix says.
+pub(super) fn prefix_tools_summary() -> String {
+    format!("Winecfg, Winetricks, {}", tr!("Run .exe in prefix"))
 }
 
 impl SettingsPanel {
@@ -148,81 +181,197 @@ impl SettingsPanel {
     }
 
     fn console_items(&self, cx: &App) -> Vec<Item> {
-        if self.winetricks_open() {
+        if self.shows_winetricks() {
             return self.c_winetricks(cx);
         }
-        let mut v = self.console_items_at(self.section, self.global_view, cx);
-        if let (Some(client), Some(note)) = (self.client(), self.client_note()) {
-            let label = tr!("Started by {client}", client = client.name());
-            v.insert(0, item(Row::info("i:client-game", label, "").desc(note), Act::None));
-        }
+        let mut v = match (&self.view, self.section) {
+            (View::Section, Section::General) => self.c_global(self.global_view, cx),
+            (View::Section, _) => {
+                let host = self.host_rows.rows.iter().map(|r| item(r.clone(), Act::Host));
+                if self.host_rows.alone {
+                    return host.collect();
+                }
+                let notes = self.c_notes();
+                let mut v: Vec<Item> = notes.into_iter().chain(host).chain(self.c_category(cx)).collect();
+                // With nothing to say but how it is, Steam is out of the way.
+                if self.steam_shown() && !self.steam_needs_attention() {
+                    apart(&mut v, self.c_steam_status());
+                }
+                v
+            }
+            _ => self.c_notes().into_iter().chain(self.c_changed(cx)).collect(),
+        };
         if let Some(n) = &self.notice {
             v.push(Self::c_info("notice", if n.error { tr!("Problem") } else { tr!("Done") }, n.text.clone()));
         }
         for i in &mut v {
             i.row.changed = self.console_changed(&i.row.id).is_some();
         }
-        if !self.console_tab_changes().is_empty() {
-            let asking = self.confirm_reset;
-            let mut reset = Self::c_do("reset-tab", tr!("Reset this tab"), Icon::Replay, true, |this, _, cx| {
-                if this.confirm_reset {
-                    let groups = this.console_tab_changes();
-                    this.reset(&groups, cx);
-                } else {
-                    this.confirm_reset = true;
-                }
-            });
-            if asking {
-                reset.row = reset.row.danger().desc(tr!("A again puts this tab's settings back to the defaults."));
-            } else {
-                reset.row = reset.row.desc(tr!("The marked settings go back to the game defaults"));
-            }
-            v.insert(0, reset);
+        if self.view == View::Section && !self.console_tab_changes().is_empty() {
+            apart(&mut v, vec![self.c_reset()]);
         }
         v
     }
 
-    fn console_items_at(&self, section: Section, view: GlobalView, cx: &App) -> Vec<Item> {
-        match section {
-            Section::Compatibility if self.is_steam() => self.c_proton(),
-            Section::Performance if self.is_steam() => self.c_steam_other(cx),
-            Section::Launch if self.is_steam() => self.c_steam_advanced(cx),
-            Section::Gpu if self.is_steam() => self.c_steam_gpu(),
-            Section::Compatibility => self.c_wine(cx),
-            // Windows: no Linux tools (MangoHud, gamescope, GameMode...), and
-            // ReShade is set on the desktop. Keeping the computer awake is all.
-            Section::Performance if !logic::wrappers() && self.facts().is_some_and(|f| logic::reshade_only(f.run_kind)) => {
-                self.c_system(false)
+    /// "Reset this category", the last row: A asks, A again resets.
+    fn c_reset(&self) -> Item {
+        let reset = Self::c_do("reset-tab", tr!("Reset this category"), Icon::Replay, true, |this, _, cx| {
+            if this.confirm_reset {
+                let groups = this.console_tab_changes();
+                this.reset(&groups, cx);
+            } else {
+                this.confirm_reset = true;
             }
-            Section::Performance => self.c_other(cx),
-            Section::Gpu => self.c_gpu(false),
-            Section::Launch => self.c_advanced(cx),
-            Section::Saves => self.c_saves(cx),
-            Section::Sandbox => self.c_sandbox(),
-            Section::General => match view {
-                GlobalView::General => self.c_general(cx),
-                GlobalView::Downloads => self.c_downloads(cx),
-                GlobalView::Advanced => vec![self.c_toggle(
-                    "disableLogs",
-                    false,
-                    tr!("Disable logs"),
-                    Some(tr!("Most log writes stop (critical information is always logged)")),
-                    false,
-                )],
-            },
+        });
+        let Item { row, act } = reset;
+        let row = if self.confirm_reset {
+            row.danger().desc(tr!("A again puts this category's settings back to the defaults."))
+        } else if self.is_game() {
+            row.desc(tr!("The marked settings go back to the game defaults"))
+        } else {
+            row.desc(tr!("The marked settings go back to how Heronite ships them"))
+        };
+        item(row, act)
+    }
+
+    /// Who starts the game, where its settings go.
+    fn c_notes(&self) -> Vec<Item> {
+        let mut v = Vec::new();
+        if let (Some(client), Some(note)) = (self.client(), self.client_note()) {
+            let label = tr!("Started by {client}", client = client.name());
+            v.push(item(Row::info("i:client-game", label, "").desc(note), Act::None));
+        }
+        if self.steam_shown() && self.steam_needs_attention() {
+            v.extend(self.c_steam_status());
+        }
+        v
+    }
+
+    fn steam_shown(&self) -> bool {
+        self.is_steam() || (self.steam_line_only() && self.section == Section::Start)
+    }
+
+    /// The rows of the category shown: its blocks, then "More options" with
+    /// the less used ones.
+    fn c_category(&self, cx: &App) -> Vec<Item> {
+        let mut v = Vec::new();
+        let (main, more) = self.folded_blocks(self.section);
+        main.into_iter().for_each(|b| apart(&mut v, self.c_block(b, cx)));
+        if more.is_empty() {
+            return v;
+        }
+        let names = more.iter().flat_map(|(_, s)| s.iter().map(|s| s.name())).collect::<Vec<_>>().join(", ");
+        let open = self.more_open;
+        let toggle = Self::c_do("more-options", tr!("More options"), Icon::Tune, true, |this, _, cx| {
+            this.more_open = !this.more_open;
+            // What is changed comes out above this row: the focus stays on it.
+            this.raise_changed();
+            let rows: Vec<Row> = this.console_items(cx).into_iter().map(|i| i.row).collect();
+            this.console_list.focus_id(&rows, "d:more-options");
+        });
+        apart(&mut v, vec![item(toggle.row.desc(names).verb(if open { tr!("Hide") } else { tr!("Show") }), toggle.act)]);
+        if open {
+            more.into_iter().for_each(|b| apart(&mut v, self.c_block(b, cx)));
+        }
+        v
+    }
+
+    /// "Changed": what differs from the defaults, by category.
+    fn c_changed(&self, cx: &App) -> Vec<Item> {
+        let mut v = Vec::new();
+        let mut last = None;
+        for (section, (_, settings)) in self.changed_blocks() {
+            let rows: Vec<Item> = settings.into_iter().flat_map(|s| self.c_setting(s, cx)).collect();
+            if !rows.is_empty() && last != Some(section) {
+                v.push(Self::c_header(section.label()));
+                last = Some(section);
+            }
+            v.extend(rows);
+        }
+        if v.is_empty() {
+            let text = tr!("This game uses the values of Settings → Game defaults.");
+            v.push(item(Row::info("i:nothing-changed", tr!("Nothing changed"), "").desc(text), Act::None));
+        }
+        v
+    }
+
+    /// Draws `rows` before those of the category shown; `alone`: in their place.
+    pub fn set_host_rows(&mut self, rows: Vec<Row>, alone: bool) {
+        self.host_rows.rows = rows;
+        self.host_rows.alone = alone;
+    }
+
+    /// What the last press did on one of the host's rows.
+    pub fn take_host_outcome(&mut self) -> Option<Outcome> {
+        self.host_rows.outcome.take()
+    }
+
+    fn c_block(&self, (title, settings): super::available::Shown, cx: &App) -> Vec<Item> {
+        use Setting::*;
+        let title = heronite_i18n::tr(title);
+        // A list is a group row that says the same as the caption would, and
+        // the page's title says it for a block named like its category.
+        let list = matches!(settings[..], [Env | Wrappers | Companions | AntiMicroX | SharedFolders]);
+        let rows: Vec<Item> = settings.into_iter().flat_map(|s| self.c_setting(s, cx)).collect();
+        let bare = list || title == self.section.label() || only_row(&rows, title);
+        let header = (!bare && !rows.is_empty()).then(|| Self::c_header(title));
+        header.into_iter().chain(rows).collect()
+    }
+
+    /// The folders Proton sees, in Game defaults: a group, A on one removes it.
+    fn c_shared_folders(&self) -> Vec<Item> {
+        let list = heronite_launch::shared_folders::parse(self.settings.get(heronite_launch::shared_folders::KEY));
+        let summary = if list.is_empty() { tr!("None").to_string() } else { list.join(", ") };
+        let mut v =
+            vec![item(Row::group("grp:shared-folders", tr!("Folders visible to Proton")).summary(summary).always_folds(), Act::None)];
+        for (i, folder) in list.into_iter().enumerate() {
+            v.push(item(
+                Row::info(SharedString::from(format!("shared-folder:{i}")), folder, tr!("A removes")),
+                Act::Do(Rc::new(move |this, _, cx| this.remove_shared_folder(i, cx))),
+            ));
+        }
+        v.push(Self::c_do("shared-folder-add", tr!("Add folder"), Icon::Add, true, |this, window, cx| {
+            let kind = PickKind::Folder;
+            this.console_pick(tr!("Choose a folder for Proton to see"), kind, window, cx, |this, path, cx| this.add_shared_folder(path, cx))
+        }));
+        grouped(v)
+    }
+
+    fn c_global(&self, view: GlobalView, cx: &App) -> Vec<Item> {
+        match view {
+            GlobalView::General => self.c_general(cx),
+            GlobalView::Downloads => self.c_downloads(cx),
+            GlobalView::Advanced => vec![self.c_toggle(
+                "disableLogs",
+                false,
+                tr!("Disable logs"),
+                Some(tr!("Most log writes stop (critical information is always logged)")),
+                false,
+            )],
         }
     }
 
-    /// The rows of tab `section` (the global panel: of its `view`) as console
-    /// mode draws them, without showing them (Settings' Search).
+    /// The rows of category `section` (the global panel: of its `view`) as
+    /// console mode draws them, the less used ones too, without showing them
+    /// (Settings' Search).
     pub fn console_rows_of(&self, section: Section, view: GlobalView, cx: &App) -> Vec<Row> {
-        self.console_items_at(section, view, cx).into_iter().map(|i| i.row).collect()
+        let items = match section {
+            Section::General => self.c_global(view, cx),
+            _ => self.blocks_of(section).into_iter().flat_map(|b| self.c_block(b, cx)).collect(),
+        };
+        items.into_iter().map(|i| i.row).collect()
     }
 
-    /// Focuses the row `id` of the tab shown (a Search result).
+    /// Focuses the row `id` of the category shown (a Search result), opening
+    /// "More options" when it is in there.
     pub fn console_focus_row(&mut self, id: &str, cx: &App) {
-        let rows: Vec<Row> = self.console_items(cx).into_iter().map(|i| i.row).collect();
-        self.console_list.focus_id(&rows, id);
+        let rows = |this: &Self| -> Vec<Row> { this.console_items(cx).into_iter().map(|i| i.row).collect() };
+        let shown = rows(self);
+        if !self.console_list.focus_id(&shown, id) {
+            self.more_open = true;
+            let all = rows(self);
+            self.console_list.focus_id(&all, id);
+        }
     }
 
     /// Draws the rows as cards (Settings) or on the focus pill.
@@ -230,6 +379,7 @@ impl SettingsPanel {
         self.console_list.set_style(style);
     }
 
+    /// The Wine version and what ProtonDB suggests.
     fn c_wine(&self, cx: &App) -> Vec<Item> {
         let wine = self.wine_version();
         let mut v = Vec::new();
@@ -251,7 +401,7 @@ impl SettingsPanel {
         } else if !std::path::Path::new(&wine.bin).exists() && !list.is_empty() {
             tr!("Wine path is invalid, please select another one").to_string()
         } else {
-            wine.bin.clone()
+            String::new()
         };
         let pick: Pick = Rc::new(|this, i, cx| {
             let list = this.wine_list.clone().unwrap_or_default();
@@ -267,107 +417,49 @@ impl SettingsPanel {
                 if self.wine_list.is_none() { tr!("Loading\u{2026}").to_string() } else { tr!("None found").into() },
             ));
         } else {
-            v.push(item(
-                Row::choice("c:wine", tr!("Wine / Proton version"), names, selected).icon(Icon::WineBar).desc(desc),
-                Act::Choice(pick),
-            ));
+            let row = Row::choice("c:wine", tr!("Wine / Proton version"), names, selected).icon(Icon::WineBar);
+            let row = if desc.is_empty() { row } else { row.desc(desc) };
+            v.push(item(row, Act::Choice(pick)));
         }
         v.extend(self.c_protondb(self.wine_recommendation(&options, &wine), Self::pick_wine));
         if wine.kind == "crossover" {
             v.push(self.c_text("crossoverBottle", tr!("CrossOver bottle"), cx));
             return v;
         }
-        if self.is_game() {
-            let current = std::path::PathBuf::from(self.text("winePrefix").trim().trim_end_matches('/'));
-            let label = self.prefix_choices().iter().find(|p| p.path == current).map(|p| p.name.clone());
-            let mut it =
-                Self::c_do("prefix-pick", tr!("Choose a prefix\u{2026}"), Icon::Folder, self.prefix_list.is_some(), |this, window, cx| {
-                    this.console_prefix_sheet(window, cx)
-                });
-            it.row = it.row.desc(label.unwrap_or_else(|| tr!("Another folder (below)").to_string()));
-            v.push(it);
-        }
-        v.push(self.c_path("winePrefix", tr!("Prefix"), true, cx));
-        let busy = self.tool_toggle.is_some();
-        let dxvk_on = self.flag("autoInstallDxvk", false);
-        v.push(Self::c_header(tr!("Graphics and libraries")));
-        if logic::offers_dxvk(&wine) {
-            v.push(self.c_toggle(
-                "autoInstallDxvk",
-                false,
-                "DXVK",
-                Some(tr!("DirectX 9 to 11 through Vulkan, installed and kept up to date in the prefix")),
-                self.flag("autoInstallDxvkNvapi", false) || self.flag("autoInstallVkd3d", false) || busy,
-            ));
-        }
-        if wine.kind != "proton" {
-            v.push(self.c_toggle(
-                "autoInstallVkd3d",
-                false,
-                "VKD3D",
-                Some(tr!("DirectX 12 through Vulkan (needs DXVK)")),
-                !dxvk_on || busy,
-            ));
-        }
-        v.push(self.c_toggle(
-            "autoInstallDxvkNvapi",
-            false,
-            "DXVK-NVAPI",
-            Some(tr!("DLSS and other NVIDIA features (needs DXVK)")),
-            !dxvk_on || busy,
-        ));
-        // VKD3D and NVAPI need DXVK: its sub-settings.
-        if logic::offers_dxvk(&wine) {
-            let n = v.len();
-            let at = v.iter().position(|i| i.row.id.as_ref() == "t:autoInstallDxvk").unwrap_or(n);
-            for i in v.iter_mut().skip(at + 1) {
-                i.row = i.row.clone().child_of("t:autoInstallDxvk");
-            }
-        }
-        if self.is_game() && logic::offers_system_libs(&wine) {
-            v.push(self.c_toggle(
-                "preferSystemLibs",
-                false,
-                tr!("Prefer system libraries"),
-                Some(tr!("Uses this computer's libraries instead of the ones shipped with this Wine build")),
-                false,
-            ));
-        }
-        v.extend(self.c_fixes(cx));
-        v.push(Self::c_header(tr!("Sync")));
-        v.push(self.c_sync(false));
-        v.push(Self::c_header(tr!("Experimental")));
-        v.push(self.c_toggle(
-            "enableWineWayland",
-            false,
-            tr!("Wayland driver"),
-            Some(tr!("Runs the game on Wayland instead of X11; needs a Wine build that has it")),
-            false,
-        ));
-        v.push(
-            self.c_toggle("enableHDR", false, "HDR", Some(tr!("The screen and the game must support it")), false)
-                .under("t:enableWineWayland"),
-        );
-        v.push(self.c_toggle("enableWoW64", false, "WoW64", Some(tr!("32-bit games on 64-bit Wine; can break older games")), false));
-        if self.is_game() {
-            v.push(Self::c_header(tr!("Tools")));
-            let idle = self.tool_busy.is_none();
-            v.push(Self::c_do("winecfg", "Winecfg", Icon::Tune, idle, |this, _, cx| this.run_tool("winecfg", WineTool::Winecfg, cx)));
-            v.push(Self::c_do("winetricks", "Winetricks", Icon::Build, idle, |this, window, cx| this.open_winetricks(window, cx)));
-            v.push(Self::c_do("runexe", tr!("Run a program in the prefix\u{2026}"), Icon::PlayArrow, idle, |this, window, cx| {
-                this.console_run_exe(window, cx)
-            }));
-            v.push(Self::c_do("openpfx", tr!("Open prefix folder"), Icon::FolderOpen, true, |this, _, cx| this.open_wine_prefix(cx)));
-        }
-        if self.is_game() {
-            let note = |on: bool, installed: bool| (on && !installed).then(|| tr!("Downloaded before the next launch"));
-            v.push(Self::c_header(tr!("Anti-cheat runtimes")));
-            let be = note(self.flag("battlEyeRuntime", false), self.runtimes.0);
-            let eac = note(self.flag("eacRuntime", false), self.runtimes.1);
-            v.push(self.c_toggle("battlEyeRuntime", false, "BattlEye", be, false));
-            v.push(self.c_toggle("eacRuntime", false, "Easy Anti-Cheat", eac, false));
-        }
         v
+    }
+
+    /// The prefix: which one, its folder, then its tools.
+    fn c_prefix(&self, cx: &App) -> Vec<Item> {
+        let mut v = Vec::new();
+        if !self.is_game() {
+            return vec![self.c_path("winePrefix", tr!("Prefix"), true, cx)];
+        }
+        let current = std::path::PathBuf::from(self.text("winePrefix").trim().trim_end_matches('/'));
+        let label = self.prefix_choices().iter().find(|p| p.path == current).map(|p| p.name.clone());
+        let mut it =
+            Self::c_do("prefix-pick", tr!("Choose a prefix\u{2026}"), Icon::Folder, self.prefix_list.is_some(), |this, window, cx| {
+                this.console_prefix_sheet(window, cx)
+            });
+        it.row = it.row.desc(label.unwrap_or_else(|| tr!("Another folder (below)").to_string()));
+        v.push(it);
+        v.push(self.c_path("winePrefix", tr!("Prefix folder"), true, cx));
+        let idle = self.tool_busy.is_none();
+        let mut tools = vec![
+            item(Row::group("grp:prefix-tools", tr!("Tools")).summary(prefix_tools_summary()), Act::None),
+            Self::c_do("winecfg", "Winecfg", Icon::Tune, idle, |this, _, cx| this.run_tool("winecfg", WineTool::Winecfg, cx)),
+            Self::c_do("winetricks", "Winetricks", Icon::Build, idle, |this, window, cx| this.open_winetricks(window, cx)),
+        ];
+        tools.push(self.c_run_exe("runexe", idle));
+        tools.push(Self::c_do("openpfx", tr!("Open prefix folder"), Icon::FolderOpen, true, |this, _, cx| this.open_wine_prefix(cx)));
+        v.extend(grouped(tools));
+        v
+    }
+
+    pub(super) fn c_run_exe(&self, id: &str, enabled: bool) -> Item {
+        Self::c_do(id, tr!("Run a program in the prefix\u{2026}"), Icon::PlayArrow, enabled, |this, window, cx| {
+            this.console_run_exe(window, cx)
+        })
     }
 
     fn c_sync(&self, steam: bool) -> Item {
@@ -406,32 +498,13 @@ impl SettingsPanel {
         v
     }
 
-    fn c_other(&self, cx: &App) -> Vec<Item> {
-        let native = self.native();
-        let mut v = vec![Self::c_header(tr!("On screen"))];
-        if !native {
-            v.push(self.c_toggle("showFps", false, tr!("FPS counter"), Some(tr!("A small counter for DirectX 9 to 11 games")), false));
-        }
-        v.push(self.c_mangohud(false));
-        v.extend(self.c_replay(cx));
-        v.extend(self.c_fps(false));
-        v.extend(self.c_frame_gen(false, cx));
-        v.push(Self::c_header(tr!("Image")));
-        if !native {
-            v.extend(self.c_fsr());
-        }
-        v.extend(self.c_gamescope(cx));
-        v.extend(self.c_system(false));
-        v
-    }
-
     fn c_pairs(&self, t: PairTable) -> Vec<Item> {
         // A group: its list, Add (and typing several) inside.
         let list = pairs(self.settings.get(t.setting), t.k1, t.k2);
         let summary =
             if list.is_empty() { tr!("None").to_string() } else { list.iter().map(|(a, _)| a.as_str()).collect::<Vec<_>>().join(", ") };
         let title = heronite_i18n::tr(t.title).trim_end_matches(':').to_string();
-        let mut v = vec![item(Row::group(format!("grp:{}", t.id), title).summary(summary), Act::None)];
+        let mut v = vec![item(Row::group(format!("grp:{}", t.id), title).summary(summary).always_folds(), Act::None)];
         for (i, (a, b)) in list.into_iter().enumerate() {
             v.push(item(
                 Row::info(SharedString::from(format!("pair:{}:{i}", t.id)), a.clone(), b.clone()),
@@ -468,7 +541,7 @@ impl SettingsPanel {
         let list = self.companions();
         let names: Vec<String> = list.iter().map(|c| file_name(&c.path)).collect();
         let summary = if names.is_empty() { tr!("None").to_string() } else { names.join(", ") };
-        let mut v = vec![item(Row::group("grp:companions", tr!("Programs alongside the game")).summary(summary), Act::None)];
+        let mut v = vec![item(Row::group("grp:companions", tr!("Programs alongside the game")).summary(summary).always_folds(), Act::None)];
         for (i, c) in list.iter().enumerate() {
             // The switch and the delay are two rows: ◀ ▶ save each step, so an "Off" among the delays
             // would lose the delay on the way to it.
@@ -536,97 +609,6 @@ impl SettingsPanel {
             cx.notify();
         });
         self.console_layer.open(&sheet, sub);
-    }
-
-    fn c_advanced(&self, cx: &App) -> Vec<Item> {
-        if self.steam_direct() {
-            let mut v = Vec::new();
-            if heronite_launch::steam_extras::supported() {
-                v.push(Self::c_header(tr!("Launch")));
-                v.push(self.c_path("beforeScript", tr!("Script before launch"), false, cx));
-                v.push(self.c_path("afterScript", tr!("Script after exit"), false, cx));
-                v.extend(self.c_companions());
-                v.extend(self.c_antimicrox());
-            }
-            if self.steam_line_only() {
-                v.push(Self::c_header("Steam"));
-                v.extend(self.c_steam_status());
-                v.push(self.c_text("steamLine", tr!("Steam launch options"), cx));
-            }
-            return v;
-        }
-        let sideload = self.facts().is_some_and(|f| f.is_sideload());
-        let legendary = self.facts().is_some_and(|f| f.runner == "legendary");
-        let game = self.is_game();
-        let mut v = vec![Self::c_header(tr!("General"))];
-        if game && !sideload {
-            v.push(self.c_toggle("ignoreGameUpdates", false, tr!("Ignore game updates"), None, false));
-        }
-        if game && legendary {
-            v.push(self.c_toggle("offlineMode", false, tr!("Run the game offline"), None, false));
-        }
-        if game && !self.launch_options.is_empty() {
-            let (names, index) = self.launch_option_choices();
-            v.push(item(
-                Row::choice("c:launch-option", tr!("Start with"), names, index).icon(Icon::PlayArrow),
-                Act::Choice(Rc::new(|this, i, cx| this.pick_launch_option(i, cx))),
-            ));
-        }
-        v.push(self.c_toggle("verboseLogs", true, tr!("Verbose logs"), None, false));
-        if game && !sideload {
-            v.push(self.c_path("targetExe", tr!("Alternative executable"), false, cx));
-        }
-        if !sideload {
-            let mut it = self.c_text("language", tr!("Preferred language code"), cx);
-            it.row = it.row.desc(tr!("Like \u{201c}fr\u{201d} or \u{201c}pt-BR\u{201d}; empty uses the app's language"));
-            v.push(it);
-        }
-        v.push(Self::c_header(tr!("Launch")));
-        let client = self.client().is_some();
-        if game && !client {
-            let err = launcher_args_error(&self.input_text("launcherArgs", cx));
-            let mut it = self.c_text("launcherArgs", tr!("Game arguments"), cx);
-            it.row = it.row.desc(if err.is_empty() { tr!("Appended to the launch command, like -nolauncher") } else { err });
-            v.push(it);
-        }
-        let (extras, wrappers) = (logic::extras(), logic::wrappers());
-        if extras {
-            v.push(self.c_path("beforeScript", tr!("Script before launch"), false, cx));
-            v.push(self.c_path("afterScript", tr!("Script after exit"), false, cx));
-        }
-        if game && extras {
-            v.extend(self.c_companions());
-            v.extend(self.c_antimicrox());
-        }
-        if extras {
-            v.extend(self.c_presets(false));
-        }
-        if wrappers {
-            v.extend(self.c_pairs(WRAPPERS));
-        }
-        v.extend(self.c_pairs(ENV));
-        v.extend(self.c_preview());
-        if game && !self.native() && !client && self.wine_version().kind == "proton" {
-            v.push(Self::c_header(tr!("Legacy (mostly deprecated)")));
-            v.push(self.c_toggle("disableUMU", false, tr!("Disable umu"), None, false));
-        }
-        if self.native() && wrappers {
-            let current = match self.settings.get("steamRuntime") {
-                Some(Value::String(s)) if !s.is_empty() => s.clone(),
-                _ => "none".to_string(),
-            };
-            let mut opts: Vec<SharedString> = vec![tr!("None").into()];
-            opts.extend(logic::STEAM_RUNTIMES.iter().map(|(_, n)| SharedString::from(*n)));
-            let index = logic::STEAM_RUNTIMES.iter().position(|(id, _)| *id == current).map_or(0, |i| i + 1);
-            v.push(item(
-                Row::choice("c:runtime", tr!("Steam Runtime"), opts, index),
-                Act::Choice(Rc::new(|this, i, cx| {
-                    let val = if i == 0 { Value::Bool(false) } else { Value::String(logic::STEAM_RUNTIMES[i - 1].0.into()) };
-                    this.set("steamRuntime", val, cx);
-                })),
-            ));
-        }
-        v
     }
 
     fn c_gamescope(&self, cx: &App) -> Vec<Item> {
@@ -931,7 +913,7 @@ impl SettingsPanel {
         // The other builds: a group, their list inside.
         let paths = self.custom_paths();
         let summary = if paths.is_empty() { tr!("None").to_string() } else { paths.join(", ") };
-        v.push(item(Row::group("g:wine-paths", tr!("Custom Wine / Proton paths")).summary(summary), Act::None));
+        v.push(item(Row::group("g:wine-paths", tr!("Custom Wine / Proton paths")).summary(summary).always_folds(), Act::None));
         let first = v.len();
         for (i, p) in paths.into_iter().enumerate() {
             v.push(item(
@@ -1015,7 +997,18 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
         done: impl Fn(&mut Self, String, &mut Context<Self>) + 'static,
     ) {
-        let browser = cx.new(|cx| Browser::new(title.to_string(), PickKind::File(exts), None, cx));
+        self.console_pick(title, PickKind::File(exts), window, cx, done);
+    }
+
+    fn console_pick(
+        &mut self,
+        title: &str,
+        kind: PickKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl Fn(&mut Self, String, &mut Context<Self>) + 'static,
+    ) {
+        let browser = cx.new(|cx| Browser::new(title.to_string(), kind, None, cx));
         let sub = cx.subscribe_in(&browser, window, move |this, _, ev: &BrowserEvent, _, cx| {
             this.console_layer.close();
             if let BrowserEvent::Picked(p) = ev {
@@ -1079,7 +1072,10 @@ impl SettingsPanel {
     /// The rows in a scroll area, plus the open keyboard / picker over the
     /// whole window.
     pub fn render_console(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.raise_changed();
+        self.note_steam_attention();
         let rows: Vec<Row> = self.console_items(cx).into_iter().map(|i| i.row).collect();
+        self.follow_row(&rows);
         let active = !self.console_layer.is_open() && self.console_active;
         // Beside the host's own rows (Settings' sections), → gives them the focus.
         let entry = (!self.console_layer.is_open()).then_some(&[crate::console::Pad::Right][..]);
@@ -1088,9 +1084,19 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .size_full()
-            .child(list.flex_1().min_h_0().pb(u(10.)))
+            .child(kit::ring_room(list).flex_1().min_h_0().pb(u(10.)))
             .children(self.console_layer.view().map(|v| kit::window_layer(window, v)))
             .into_any_element()
+    }
+
+    /// There are rows above and under what shows.
+    pub fn console_more(&self) -> (bool, bool) {
+        self.console_list.more()
+    }
+
+    /// A keyboard, a picker or a menu of the panel's is open.
+    pub fn console_busy(&self) -> bool {
+        self.console_layer.is_open()
     }
 
     /// Whether the panel's rows have the focus (the host may focus its own
@@ -1099,7 +1105,23 @@ impl SettingsPanel {
         self.console_active = on;
     }
 
+    /// Keeps the focus on its row when others came or went by themselves
+    /// (Steam read again), not by a press.
+    fn follow_row(&mut self, rows: &[Row]) {
+        if let Some((at, id)) = self.console_at.take() {
+            if self.console_list.at() == at && rows.get(at).is_none_or(|r| r.id != id) {
+                self.console_list.focus_id(rows, &id);
+            }
+        }
+        self.note_row(rows);
+    }
+
+    fn note_row(&mut self, rows: &[Row]) {
+        self.console_at = self.console_list.focused(rows).map(|r| (self.console_list.at(), r.id.clone()));
+    }
+
     pub fn console_reset(&mut self) {
+        self.console_at = None;
         self.console_list.reset();
     }
 }
@@ -1111,7 +1133,7 @@ impl PadTarget for SettingsPanel {
             return true;
         }
         // B leaves the Winetricks page (not while it installs).
-        if pad == Pad::B && self.winetricks_open() {
+        if pad == Pad::B && self.shows_winetricks() {
             self.close_winetricks(cx);
             return true;
         }
@@ -1123,6 +1145,7 @@ impl PadTarget for SettingsPanel {
         }
         let items = self.console_items(cx);
         let rows: Vec<Row> = items.iter().map(|i| i.row.clone()).collect();
+        self.follow_row(&rows);
         let act = |id: &SharedString| items.iter().find(|i| &i.row.id == id).map(|i| i.act.clone()).unwrap_or(Act::None);
         if pad == Pad::X {
             // Clears a path / text row.
@@ -1144,9 +1167,17 @@ impl PadTarget for SettingsPanel {
             return false;
         }
         let outcome = self.console_list.on_pad(pad, &rows);
-        // The question about "Reset this tab" lasts for one press of A on that row.
+        self.note_row(&rows);
+        // The question about "Reset this category" lasts for one press of A on that row.
         if !matches!(&outcome, Outcome::Activate(id) if id.as_ref() == "d:reset-tab") {
             self.confirm_reset = false;
+        }
+        if let Outcome::Changed(id, _) | Outcome::Activate(id) = &outcome {
+            if matches!(act(id), Act::Host) {
+                self.host_rows.outcome = Some(outcome);
+                cx.notify();
+                return true;
+            }
         }
         match outcome {
             Outcome::Changed(id, value) => match (act(&id), value) {

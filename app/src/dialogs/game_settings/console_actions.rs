@@ -140,13 +140,21 @@ impl GameSettingsDialog {
         true
     }
 
+    /// The editor and the list it replaces are other rows: the focus starts over.
+    pub(super) fn reset_console_rows(&mut self, cx: &mut Context<Self>) {
+        self.console_list.reset();
+        if let Some(panel) = &self.panel {
+            panel.update(cx, |p, _| p.console_reset());
+        }
+    }
+
     /// B in the editor goes back to the list.
     pub(super) fn close_action_editor(&mut self, cx: &mut Context<Self>) -> bool {
         if self.actions.editor.take().is_none() {
             return false;
         }
         self.actions.deleting = None;
-        self.console_list.reset();
+        self.reset_console_rows(cx);
         cx.notify();
         true
     }

@@ -115,6 +115,8 @@ pub struct SaveBackupsView {
     confirm_delete: Option<BackupKey>,
     console_backup: Option<BackupKey>,
     console_list: crate::console::list::ListNav,
+    /// The rows have the focus (not the column beside them).
+    console_active: bool,
     layer: crate::console::Layer,
     auto_backup_global: bool,
     auto_backup: Option<bool>,
@@ -211,6 +213,7 @@ impl SaveBackupsView {
             confirm_delete: None,
             console_backup: None,
             console_list: Default::default(),
+            console_active: true,
             layer: Default::default(),
             auto_backup_global,
             auto_backup,

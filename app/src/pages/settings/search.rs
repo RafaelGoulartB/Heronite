@@ -442,71 +442,72 @@ const INDEX: &[(Section, &[&str])] = &[
 
 const DEFAULTS_INDEX: &[(Tab, &[&str])] = &[
     (
+        Tab::Start,
+        &[
+            "Game language",
+            "Starting",
+            "Environment variables",
+            "Before the game starts",
+            "After the game exits",
+            "Scripts",
+            "Wrapper command",
+            "Presets",
+            "Advanced",
+            "Detailed logs",
+        ],
+    ),
+    (
         Tab::Compatibility,
         &[
             "Wine / Proton",
             "Version",
             "Prefix",
-            "Graphics and libraries",
-            "DXVK-NVAPI",
+            "Folders visible to Proton",
+            "Read controllers through SDL",
             "Sync",
             "Experimental",
-            "Wayland driver",
             "WoW64",
-            "Folders visible to Proton",
+        ],
+    ),
+    (
+        Tab::Graphics,
+        &[
+            "Graphics card",
+            "Draws the game",
+            "Card maker the game sees",
+            "Video memory the game sees",
+            "Screen",
+            "VSync",
+            "Wayland driver",
+            "HDR",
+            "Upscalers",
+            "Newest DLSS",
+            "Newest XeSS",
+            "DXVK-NVAPI",
+            "Wine FSR",
+            "gamescope",
         ],
     ),
     (
         Tab::Performance,
         &[
-            "On screen",
-            "FPS counter",
-            "MangoHud",
+            "Frame rate",
             "FPS limit",
             "Maximum FPS",
             "Frame generation",
             "MAKO FG",
             "Lossless Scaling (lsfg-vk)",
             "MAKO overlay",
-            "Wine FSR",
-            "gamescope",
-            "Image",
+            "Smooth Motion",
+            "Latency",
+            "Reflex in Vulkan games",
+            "On screen",
+            "FPS counter",
+            "MangoHud",
             "System",
             "GameMode",
             "Keep the computer awake",
-            "Read controllers through SDL",
-        ],
-    ),
-    (
-        Tab::Gpu,
-        &[
-            "Graphics card",
-            "Draws the game",
-            "Smooth Motion",
-            "Reflex in Vulkan games",
             "Bigger shader cache",
-            "Upscalers",
-            "Newest DLSS",
-            "Newest XeSS",
-            "All cards",
-            "VSync",
-            "Card maker the game sees",
-            "Video memory the game sees",
-        ],
-    ),
-    (
-        Tab::Launch,
-        &[
-            "Game language",
-            "Starting",
-            "Before the game starts",
-            "After the game exits",
-            "Scripts",
-            "Presets",
-            "Wrapper command",
-            "Environment variables",
-            "Advanced",
-            "Detailed logs",
         ],
     ),
 ];
@@ -520,6 +521,8 @@ pub struct Setting {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pick {
     Section(Section),
+    /// A category of Game defaults (its lines in the list).
+    Defaults(Tab),
     Setting(Section, Setting),
 }
 
@@ -659,7 +662,7 @@ mod tests {
         assert_eq!(labels("language", Section::GameDefaults), ["Game language"]);
         let wayland = search("wayland");
         let defaults = wayland.iter().find(|h| h.section == Section::GameDefaults).unwrap();
-        assert_eq!(defaults.settings[0], Setting { label: "Wayland driver", tab: Some(Tab::Compatibility) });
+        assert_eq!(defaults.settings[0], Setting { label: "Wayland driver", tab: Some(Tab::Graphics) });
         assert_eq!(search("downloads")[0].pick(), Pick::Section(Section::Downloads));
         assert_eq!(labels("mako", Section::GameDefaults)[0], "MAKO FG");
         assert!(sections("geração de quadros").contains(&Section::GameDefaults));

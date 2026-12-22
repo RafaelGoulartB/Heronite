@@ -9,6 +9,7 @@ mod cloud;
 mod console;
 mod console_mode;
 mod controls;
+mod defaults;
 pub(crate) mod extensions;
 mod hooks;
 mod integrations;
@@ -51,11 +52,11 @@ use heronite_images::ImageRef;
 use heronite_sync::cloud::Upload;
 
 use super::{Page, PageCtx, PageEvent};
-use crate::dialogs::settings_panel::logic::{Section as HSection, DEFAULT_SECTIONS};
-use crate::dialogs::settings_panel::{GlobalView, SettingsPanel, Target};
+use crate::dialogs::settings_panel::logic::Section as HSection;
+use crate::dialogs::settings_panel::{GlobalView, SettingsPanel};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{close_button, help_text, icon_button, kbd, nav_pill, page_heading, tabs};
+use crate::ui::controls::{close_button, help_text, icon_button, kbd, nav_pill, page_heading};
 use crate::ui::fields::search_box_with;
 use crate::ui::glass::glass_panel;
 use crate::ui::{with_scrollbar, SHEET_BAR_INSET};
@@ -140,6 +141,10 @@ pub struct SettingsPage {
     section: Section,
     global: Option<Entity<SettingsPanel>>,
     defaults: Option<Entity<SettingsPanel>>,
+    /// The section list shows the categories under Game defaults.
+    defaults_open: bool,
+    /// The window is narrow: the list is a column of icons.
+    compact: bool,
     defaults_section: HSection,
     library: library::State,
     launchers: launchers::State,
@@ -184,10 +189,10 @@ impl SettingsPage {
             .filter(|s| s.available())
             .unwrap_or(Section::General);
         let defaults_section = match parts.next() {
-            Some("performance" | "other" | "gamescope") => HSection::Performance,
-            Some("launch" | "advanced") => HSection::Launch,
-            Some("gpu") => HSection::Gpu,
-            _ => DEFAULT_SECTIONS[0],
+            Some("start") => HSection::Start,
+            Some("graphics") => HSection::Graphics,
+            Some("performance") => HSection::Performance,
+            _ => HSection::Compatibility,
         };
         let (settings, chain, library) = match cx.has_global::<Offer>().then(|| cx.remove_global::<Offer>()) {
             Some(o) => (o.settings, o.chain, o.library),
@@ -267,6 +272,8 @@ impl SettingsPage {
             section,
             global: None,
             defaults: None,
+            defaults_open: true,
+            compact: false,
             defaults_section,
         };
         this.on_section_shown(window, cx);
@@ -466,30 +473,6 @@ impl SettingsPage {
         self.global.clone().expect("created above")
     }
 
-    fn defaults_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let section = self.defaults_section;
-        if self.defaults.is_none() {
-            let data_paths = self.ctx.data_paths.clone();
-            let panel = cx.new(|cx| SettingsPanel::new(data_paths, Target::Defaults, section, window, cx));
-            cx.observe(&panel, |_, _, cx| cx.notify()).detach();
-            self.defaults = Some(panel);
-        }
-        let panel = self.defaults.clone().expect("created above");
-        let items: Vec<(HSection, &'static str)> = DEFAULT_SECTIONS.iter().map(|s| (*s, s.label())).collect();
-        let entity = cx.entity().downgrade();
-        let sub = panel.clone();
-        let bar = tabs("gdef", &items, section, move |s, window, cx| {
-            sub.update(cx, |p, cx| p.set_section(s, window, cx));
-            entity
-                .update(cx, |this, cx| {
-                    this.defaults_section = s;
-                    cx.notify();
-                })
-                .ok();
-        });
-        div().flex().flex_col().gap(px(16.)).child(bar).child(panel).into_any_element()
-    }
-
     /// `body` above the row saying whether it goes to the cloud account
     /// (Backups, Saves, Screenshots).
     fn with_cloud_row(&self, upload: Upload, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
@@ -527,10 +510,17 @@ impl SettingsPage {
             ix - 1
         };
         let layer = |ix: usize, radius: f32| nav_keys::item_layer(&self.nav_bounds, ix, cursor == Some(ix), px(radius));
+        let listed = self.nav_query.is_empty() && self.defaults_listed();
         let pill = |s: Section, ix: usize, cx: &mut Context<Self>| {
-            nav_pill(SharedString::from(format!("settings-nav-{s:?}")), nav_icon(s), s.label(), self.section == s)
+            // Open over its categories, the one shown has the tint.
+            let active = self.section == s && !(s == Section::GameDefaults && listed);
+            nav_pill(SharedString::from(format!("settings-nav-{s:?}")), nav_icon(s), s.label(), active)
                 .relative()
                 .child(layer(ix, 999.))
+                .when(s == Section::GameDefaults && self.section == s && self.nav_query.is_empty(), |d| {
+                    let mark = if listed { Icon::ExpandLess } else { Icon::ExpandMore };
+                    d.child(div().flex_1()).child(crate::ui::icon(mark, px(16.), theme::text_muted()))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(ix, search::Pick::Section(s), window, cx)))
         };
         if self.nav_query.is_empty() {
@@ -542,6 +532,16 @@ impl SettingsPage {
                     col.child(div().px(px(12.)).pt(px(12.)).pb(px(5.)).text_size(px(12.)).text_color(theme::text_muted()).child(tr(group)));
                 for s in sections.iter().copied().filter(|s| s.available()) {
                     col = col.child(pill(s, next(), cx));
+                    if s == Section::GameDefaults && listed {
+                        let lines = self.defaults_lines(
+                            || {
+                                let ix = next();
+                                (ix, layer(ix, 999.))
+                            },
+                            cx,
+                        );
+                        col = col.child(lines);
+                    }
                 }
             }
         } else {
@@ -707,7 +707,15 @@ impl SettingsPage {
     /// Game defaults tab, scrolled to it, flashing for a moment).
     fn pick(&mut self, pick: search::Pick, window: &mut Window, cx: &mut Context<Self>) {
         let (section, setting) = match pick {
+            // Again on Game defaults: its lines fold or open.
+            search::Pick::Section(Section::GameDefaults) if self.section == Section::GameDefaults && self.nav_query.is_empty() => {
+                return self.toggle_defaults_list(cx);
+            }
             search::Pick::Section(section) => (section, None),
+            search::Pick::Defaults(tab) => {
+                self.show_defaults(tab, window, cx);
+                (Section::GameDefaults, None)
+            }
             search::Pick::Setting(section, setting) => (section, Some(setting)),
         };
         if self.nav_open {
@@ -721,10 +729,8 @@ impl SettingsPage {
             return;
         };
         if let Some(tab) = setting.tab {
-            self.defaults_section = tab;
-            if let Some(panel) = self.defaults.clone() {
-                panel.update(cx, |p, cx| p.set_section(tab, window, cx));
-            }
+            self.show_defaults(tab, window, cx);
+            self.defaults_panel(window, cx).update(cx, |p, _| p.uncover(setting.label));
         }
         if section == Section::Cloud {
             cloud::reveal(self, setting.label);
@@ -875,6 +881,7 @@ impl Render for SettingsPage {
             self.nav_search.update(cx, |s, cx| s.set_placeholder(tr!("Search settings"), window, cx));
         }
         let section = self.section;
+        self.compact = compact(window);
         // The console theme editor fills the height and scrolls its parts itself.
         let studio = section == Section::ConsoleMode && console_mode::is_studio(self);
         let body = self.render_body(window, cx);
@@ -883,7 +890,10 @@ impl Render for SettingsPage {
             .flex_col()
             .gap(px(4.))
             .pr(px(48.))
-            .child(page_heading(section.label()))
+            .child(match section {
+                Section::GameDefaults => self.defaults_title(window, cx),
+                _ => page_heading(section.label()),
+            })
             .when(!studio, |d| d.child(help_text(section.blurb())));
         // The log viewer and the theme editor want the width; the forms read better narrow.
         let max_w = match section {

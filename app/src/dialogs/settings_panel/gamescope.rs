@@ -2,13 +2,12 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::Value;
 
-use super::parts::{column, danger_text, heading, help, Rows};
+use super::folds::GAMESCOPE;
+use super::parts::{danger_text, help};
 use super::SettingsPanel;
-use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{row, toggle, with_sub_rows};
 use crate::ui::fields::{field_label, input_box};
-use crate::ui::icon;
 use heronite_i18n::{n_, tr};
 
 pub(super) const UPSCALE_METHODS: [(&str, &str); 4] =
@@ -57,7 +56,7 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let on = self.gs_flag(field);
-        let mut row = self.switch_row(id, "", label, help_text, on, cx);
+        let mut row = self.switch_row(id, "", label, help_text, on, None, cx);
         if disabled {
             row = row.opacity(0.4).cursor_not_allowed();
         } else {
@@ -138,33 +137,12 @@ impl SettingsPanel {
 
     fn gs_main_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let on = self.gs_flag("enableUpscaling");
-        let open = on && self.gamescope_open;
+        let open = on && self.is_open(GAMESCOPE);
         let line = match on && !open {
             true => self.gs_summary(),
             false => tr!("Upscaling, a fixed resolution and window modes for any game").to_string(),
         };
-        let chevron = on.then(|| {
-            div()
-                .id("gs-more")
-                .flex_none()
-                .size(px(30.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .bg(theme::button_fill())
-                .border_1()
-                .border_color(theme::button_border())
-                .hover(|s| s.bg(theme::button_fill_hover()))
-                .child(icon(if open { Icon::FaChevronUp } else { Icon::FaChevronDown }, px(12.), theme::button_text()))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    // Not the row's click: gamescope stays as it is.
-                    cx.stop_propagation();
-                    this.gamescope_open = !this.gamescope_open;
-                    cx.notify();
-                }))
-        });
+        let chevron = on.then(|| self.fold_button(GAMESCOPE, cx));
         let control =
             div().flex().items_center().gap(px(10.)).children(self.reset_button("gamescope", cx)).children(chevron).child(toggle(
                 "gs-upscaling-sw",
@@ -177,32 +155,32 @@ impl SettingsPanel {
         }
         row.on_click(cx.listener(|this, _, _, cx| {
             let now = this.gs_flag("enableUpscaling");
-            this.gamescope_open = !now;
+            this.set_open(GAMESCOPE, !now);
             this.set_gamescope("enableUpscaling", Value::Bool(!now), cx)
         }))
         .into_any_element()
     }
 
-    /// The "Image" caption and card: `rows` (Wine's FSR) then gamescope.
-    /// `disabled`: a Steam game whose launch options cannot change now.
-    pub(super) fn gamescope_section(&mut self, mut up: Rows, disabled: bool, cx: &mut Context<Self>) -> Div {
+    /// gamescope's switch and, opened, its settings. `disabled`: a Steam game
+    /// whose launch options cannot change now.
+    pub(super) fn gamescope_row(&mut self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
         let needs = (!self.gamescope_installed && self.steam_sandbox().is_some()).then(heronite_steam::mangohud::flatpak_needs_gamescope);
         // On in the launch options of a Steam whose games do not have it: it can still be turned off.
         let warning = needs.filter(|_| self.gs_flag("enableUpscaling"));
         if !self.gamescope_installed && warning.is_none() {
-            up = up.child(row(
+            return row(
                 tr!("gamescope"),
                 Some(needs.unwrap_or(tr!("Upscaling, a fixed resolution and window modes for any game"))),
                 div().text_size(px(13.)).text_color(theme::text_dim()).child(tr!("Not installed")),
-            ));
-            return column().child(heading(tr!("Image"))).child(up.card());
+            )
+            .into_any_element();
         }
         let mut main = self.gs_main_row(disabled, cx);
         if let Some(needs) = warning {
             main = div().child(main).child(danger_text(needs).pb(px(12.))).into_any_element();
         }
-        if !(self.gs_flag("enableUpscaling") && self.gamescope_open) {
-            return column().child(heading(tr!("Image"))).child(up.child(main).card());
+        if !(self.gs_flag("enableUpscaling") && self.is_open(GAMESCOPE)) {
+            return main;
         }
         let pair = |a: Div, b: Div| div().flex().gap(px(12.)).child(a).child(b);
         let field = |el: Div| div().py(px(12.)).child(el).into_any_element();
@@ -233,7 +211,7 @@ impl SettingsPanel {
             ),
             field(self.gs_input("gs.additionalOptions", tr!("Extra gamescope options"), tr!("Like --backend sdl"))),
         ];
-        column().child(heading(tr!("Image"))).child(up.child(with_sub_rows(main, settings)).card())
+        with_sub_rows(main, settings)
     }
 }
 

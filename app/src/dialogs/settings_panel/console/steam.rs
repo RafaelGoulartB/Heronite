@@ -3,32 +3,49 @@ use std::rc::Rc;
 use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_launch::wine_tools::WineTool;
-use heronite_steam::options;
 
-use super::super::advanced::{ENV, WRAPPERS};
-use super::super::logic::launcher_args_error;
 use super::super::protondb::{not_found_text, tier_advice, tier_name, ProtonDb, Recommendation};
 use super::super::steam::Restart;
-use super::{item, Act, Item, SettingsPanel};
+use super::{grouped, item, prefix_tools_summary, Act, Item, SettingsPanel};
 use crate::console::list::Row;
 use crate::icons::Icon;
 
 impl SettingsPanel {
+    /// Steam's state keeps something from being set (or could not be read).
+    /// While it is read again, as it was: the rows about it stay in place.
+    pub(super) fn steam_needs_attention(&self) -> bool {
+        self.steam.as_ref().is_some_and(|s| if s.snapshot.is_some() { self.steam_blocks() } else { s.attention })
+    }
+
+    fn steam_blocks(&self) -> bool {
+        self.steam_locked().is_some() || !self.steam.as_ref().is_some_and(|s| s.editable)
+    }
+
+    pub(super) fn note_steam_attention(&mut self) {
+        let attention = self.steam_needs_attention();
+        self.steam.iter_mut().for_each(|s| s.attention = attention);
+    }
+
     /// Where the settings go, or why they cannot change, plus "read again".
     pub(super) fn c_steam_status(&self) -> Vec<Item> {
         let (text, error) = self.steam_status();
-        let mut v = vec![Self::c_info("steam-status", if error { tr!("Problem") } else { "Steam" }, text)];
+        let mut status = Self::c_do("steam-reload", if error { tr!("Problem") } else { "Steam" }, Icon::Refresh, true, |this, _, cx| {
+            this.notice = None;
+            this.load_steam(cx)
+        });
+        status.row = status.row.desc(text).verb(tr!("Read again"));
+        let mut v = vec![status];
         if !self.steam.as_ref().is_some_and(|s| s.editable) {
-            v.push(Self::c_info("steam-shell", tr!("Launch options"), tr!("They use shell syntax; edit them as text in Advanced")));
+            v.push(Self::c_info(
+                "steam-shell",
+                tr!("Launch options"),
+                tr!("They use shell syntax; edit them as text in Start \u{2192} Steam launch options"),
+            ));
         }
         let read_only = self.steam_locked().is_some_and(|w| w == heronite_steam::read_only_message());
         if read_only {
             v.extend(self.c_restart());
         }
-        v.push(Self::c_do("steam-reload", tr!("Read from Steam again"), Icon::Refresh, true, |this, _, cx| {
-            this.notice = None;
-            this.load_steam(cx)
-        }));
         v
     }
 
@@ -81,12 +98,9 @@ impl SettingsPanel {
         v
     }
 
-    fn c_steam_toggle(&self, key: &'static str, default: bool, label: &str, desc: Option<&str>) -> Item {
-        self.c_toggle(key, default, label, desc, !self.steam_fields_editable())
-    }
-
-    pub(super) fn c_proton(&self) -> Vec<Item> {
-        let mut v = self.c_steam_status();
+    /// Steam's compatibility tool and what ProtonDB suggests.
+    pub(super) fn c_proton_tool(&self) -> Vec<Item> {
+        let mut v = Vec::new();
         let options = self.steam_tool_options();
         let current = self.steam_current_tool();
         let names = options
@@ -105,7 +119,6 @@ impl SettingsPanel {
                 v.extend(self.c_restart());
             }
         }
-        v.push(Self::c_header("Proton"));
         v.push(item(
             Row::choice("c:steam-tool", tr!("Compatibility tool"), names, selected)
                 .icon(Icon::WineBar)
@@ -115,90 +128,25 @@ impl SettingsPanel {
         ));
         let rec = self.steam_recommendation(&options).filter(|_| self.steam_locked().is_none());
         v.extend(self.c_protondb(rec, |this, i, cx| this.pick_steam_tool(i, cx)));
-        if self.steam.as_ref().is_some_and(|s| s.editable) {
-            v.push(Self::c_header(tr!("Graphics and libraries")));
-            v.push(self.c_steam_toggle(options::KEY_NVAPI, false, "NVAPI", Some(tr!("DLSS and other NVIDIA features"))));
-            v.push(self.c_steam_toggle(
-                options::KEY_WINED3D,
-                false,
-                "WineD3D",
-                Some(tr!("OpenGL instead of DXVK and VKD3D: slower, but can help games that misbehave on Vulkan")),
-            ));
-            v.push(Self::c_header(tr!("Sync")));
-            v.push(self.c_sync(true));
-            v.push(Self::c_header(tr!("Experimental")));
-            v.push(self.c_steam_toggle("enableWineWayland", false, tr!("Wayland driver"), Some(tr!("Proton 10 or newer, or GE-Proton"))));
-            if self.flag("enableWineWayland", false) || self.flag("enableHDR", false) {
-                v.push(self.c_steam_toggle("enableHDR", false, "HDR", Some(tr!("The screen and the game must support it"))));
-            }
-            v.push(self.c_steam_toggle("enableWoW64", false, "WoW64", Some(tr!("32-bit games on 64-bit Wine; can break older games"))));
-        }
-        v.push(Self::c_header(tr!("Prefix")));
+        v
+    }
+
+    /// Steam's prefix: its tools, once there is one.
+    pub(super) fn c_steam_prefix(&self) -> Vec<Item> {
+        let mut v = Vec::new();
         let prefix = self.steam_drive_c();
         if prefix.is_none() {
             v.push(Self::c_info("steam-pfx", tr!("Prefix"), tr!("Created when Steam first runs the game")));
             return v;
         }
         let can_run = self.tool_busy.is_none() && self.steam_tool_settings().is_some();
-        v.push(Self::c_do("steam-winecfg", "Winecfg", Icon::Tune, can_run, |this, _, cx| this.run_tool("winecfg", WineTool::Winecfg, cx)));
-        v.push(Self::c_do("steam-winetricks", "Winetricks", Icon::Build, can_run, |this, window, cx| this.open_winetricks(window, cx)));
-        v.push(Self::c_do("steam-runexe", tr!("Run a program in the prefix\u{2026}"), Icon::PlayArrow, can_run, |this, window, cx| {
-            this.console_run_exe(window, cx)
-        }));
-        v.push(Self::c_do("steam-openpfx", tr!("Open prefix folder"), Icon::FolderOpen, true, |this, _, cx| this.open_steam_prefix(cx)));
-        v
-    }
-
-    pub(super) fn c_steam_other(&self, cx: &App) -> Vec<Item> {
-        let mut v = self.c_steam_status();
-        if !self.steam.as_ref().is_some_and(|s| s.editable) {
-            v.extend(self.c_replay(cx));
-            return v;
-        }
-        v.push(Self::c_header(tr!("On screen")));
-        v.push(self.c_steam_toggle("showFps", false, tr!("FPS counter"), Some(tr!("A small counter for DirectX 9 to 11 games"))));
-        v.push(self.c_mangohud(!self.steam_fields_editable()));
-        v.extend(self.c_replay(cx));
-        v.extend(self.c_fps(true));
-        v.extend(self.c_frame_gen(true, cx));
-        if self.steam_fields_editable() {
-            v.push(Self::c_header(tr!("Image")));
-            v.extend(self.c_gamescope(cx));
-        }
-        v.extend(self.c_system(true));
-        v
-    }
-
-    pub(super) fn c_steam_advanced(&self, cx: &App) -> Vec<Item> {
-        let mut v = self.c_steam_status();
-        if self.steam.as_ref().is_some_and(|s| s.editable) {
-            v.push(Self::c_header(tr!("Starting")));
-            v.push(self.c_steam_toggle(
-                "verboseLogs",
-                false,
-                tr!("Proton logs"),
-                Some(tr!("Proton writes steam-<app id>.log in your home folder.")),
-            ));
-            let err = launcher_args_error(&self.input_text("launcherArgs", cx));
-            let mut it = self.c_text("launcherArgs", tr!("Game arguments"), cx);
-            it.row = it.row.desc(if err.is_empty() { tr!("Appended to the launch command, like -nolauncher") } else { err });
-            v.push(it);
-            for (id, label, key) in [
-                ("beforeScript", tr!("Script before launch"), "beforeLaunchScriptPath"),
-                ("afterScript", tr!("Script after exit"), "afterLaunchScriptPath"),
-            ] {
-                let mut script = self.c_path(id, label, false, cx);
-                if let Some(why) = self.steam_script_problem(key) {
-                    script.row = script.row.desc(why).danger();
-                }
-                v.push(script);
-            }
-            v.extend(self.c_presets(true));
-            v.extend(self.c_pairs(WRAPPERS));
-            v.extend(self.c_pairs(ENV));
-        }
-        v.push(Self::c_header("Steam"));
-        v.push(self.c_text("steamLine", tr!("Steam launch options"), cx));
-        v
+        v.extend([
+            item(Row::group("grp:prefix-tools", tr!("Tools")).summary(prefix_tools_summary()), Act::None),
+            Self::c_do("steam-winecfg", "Winecfg", Icon::Tune, can_run, |this, _, cx| this.run_tool("winecfg", WineTool::Winecfg, cx)),
+            Self::c_do("steam-winetricks", "Winetricks", Icon::Build, can_run, |this, window, cx| this.open_winetricks(window, cx)),
+            self.c_run_exe("steam-runexe", can_run),
+            Self::c_do("steam-openpfx", tr!("Open prefix folder"), Icon::FolderOpen, true, |this, _, cx| this.open_steam_prefix(cx)),
+        ]);
+        grouped(v)
     }
 }

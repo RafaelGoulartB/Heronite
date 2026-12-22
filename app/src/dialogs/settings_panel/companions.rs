@@ -2,7 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_launch::companions::{parse, to_value, Companion, KEY};
 
-use super::parts::{column, help, rows};
+use super::parts::{help, rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -88,7 +88,7 @@ impl SettingsPanel {
         self.set_companion_delay(index, DELAYS[next], cx);
     }
 
-    pub(super) fn companions_section(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn companions_rows(&mut self, cx: &mut Context<Self>) -> (Rows, AnyElement) {
         let round = |id: String, ic: Icon, enabled: bool| {
             let b = div()
                 .id(SharedString::from(id))
@@ -178,9 +178,6 @@ impl SettingsPanel {
         } else {
             tr!("Trainers and tools started with the game and closed with it. Windows programs run in the game's prefix.")
         };
-        column()
-            .child(self.marked_heading(tr!("Programs alongside the game"), "companions", cx))
-            .child(list.card())
-            .child(help(note).px(px(6.)))
+        (list, help(note).px(px(6.)).into_any_element())
     }
 }

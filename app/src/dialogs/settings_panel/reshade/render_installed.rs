@@ -7,6 +7,7 @@ use heronite_launch::reshade::detect::{Api, Arch};
 use heronite_launch::reshade::manifest::{Manifest, ADOPTED};
 use heronite_launch::reshade::{Overview, SourceRow};
 
+use super::super::folds::RESHADE;
 use super::render::{api_label, buttons, warn_line};
 use super::render_setup::{about, link, title_row};
 use super::{Confirm, SettingsPanel};
@@ -78,7 +79,8 @@ impl SettingsPanel {
         };
         let line = format!("{} · {} · {}", m.version, api_label(t.as_ref(), api), state);
         let on = m.enabled;
-        let sw = toggle("reshade-on-sw", on, busy);
+        let open = self.is_open(RESHADE);
+        let sw = div().flex().items_center().gap(px(10.)).child(self.fold_button(RESHADE, cx)).child(toggle("reshade-on-sw", on, busy));
         let mut main = title_row("ReShade", about(line), sw).id("reshade-on");
         if !busy {
             main = main.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.switch_reshade(!on, cx)));
@@ -105,6 +107,15 @@ impl SettingsPanel {
                 "{n} other games use the ReShade in this folder; removing it here keeps their files."
             )));
         }
+        let missing = o.preset_needs.as_ref().map(|n| n.missing.clone()).filter(|m| !m.is_empty()).map(|missing| {
+            tr!(
+                "The preset uses effects that are not installed: {files}. Add the folder or the repository that has them.",
+                files = missing.join(", ")
+            )
+        });
+        if let Some(text) = missing.as_ref().filter(|_| !open) {
+            notes.push(warn_line(text));
+        }
         if !notes.is_empty() {
             card = card.child(notes.into_iter().fold(div().flex().flex_col().gap(px(4.)).py(px(12.)), |d, n| d.child(n)));
         }
@@ -116,6 +127,9 @@ impl SettingsPanel {
                 update,
             ));
         }
+        if !open {
+            return card;
+        }
         let (preset, change) = match &m.preset {
             Some(p) => (p.clone(), tr!("Change")),
             None => (tr!("None: ReShade's default").to_string(), tr!("Choose…")),
@@ -123,11 +137,7 @@ impl SettingsPanel {
         let import =
             self.outline_button_dyn("reshade-import".into(), change, !busy, cx, |this, window, cx| this.pick_reshade_preset(window, cx));
         card = card.child(row(tr!("Preset"), Some(&preset), import.h(px(30.)).text_size(px(12.))));
-        if let Some(missing) = o.preset_needs.as_ref().map(|n| n.missing.clone()).filter(|m| !m.is_empty()) {
-            let text = tr!(
-                "The preset uses effects that are not installed: {files}. Add the folder or the repository that has them.",
-                files = missing.join(", ")
-            );
+        if let Some(text) = missing {
             let folder = small("reshade-missing-folder", ButtonKind::Glass, tr!("Add folder…"), !busy, cx, |this, window, cx| {
                 this.pick_reshade_folder(window, cx)
             });

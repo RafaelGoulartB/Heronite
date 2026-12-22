@@ -4,7 +4,7 @@ use heronite_data::launch_presets::{self, Preset};
 use heronite_i18n::{tr, trn};
 
 use super::logic;
-use super::parts::{heading, help, rows};
+use super::parts::{help, rows, Rows};
 use super::{Notice, SettingsPanel};
 use crate::icons::Icon;
 use crate::theme;
@@ -134,7 +134,7 @@ impl SettingsPanel {
     }
 
     /// `disabled`: a Steam game whose launch options cannot change now.
-    pub(super) fn presets_section(&mut self, disabled: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn presets_rows(&mut self, disabled: bool, cx: &mut Context<Self>) -> Rows {
         let mut card = rows();
         if !self.presets.is_empty() {
             let items = self.presets.iter().map(|p| (SharedString::from(format!("{} \u{b7} {}", p.name, summary(p))), false)).collect();
@@ -198,6 +198,6 @@ impl SettingsPanel {
                     ),
             );
         }
-        div().flex().flex_col().gap(px(6.)).child(heading(tr!("Presets"))).child(card.card())
+        card
     }
 }

@@ -7,7 +7,7 @@ use heronite_launch::umu_ids::{self, Entry, GameKeys, Resolved, Source};
 use serde_json::Value;
 
 use super::logic::RunKind;
-use super::parts::{heading, help, rows};
+use super::parts::{field_help, help};
 use super::SettingsPanel;
 use crate::ui::controls::{action_button, ButtonKind};
 
@@ -99,7 +99,7 @@ impl SettingsPanel {
         self.commit("umuId", cx);
     }
 
-    pub(super) fn game_fixes_section(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn umu_id_field(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let mut buttons = div().flex().flex_wrap().gap(px(8.)).pt(px(4.));
         for (i, e) in self.umu_suggestions().into_iter().enumerate() {
             let id = e.umu_id.clone();
@@ -115,14 +115,13 @@ impl SettingsPanel {
             buttons.child(self.outline_button("umu-site", tr!("Search the umu database"), true, cx, |_, _, _| {
                 crate::ui::open_external(umu_ids::WEBSITE)
             }));
-        let card = rows().field_help(
+        field_help(
             self.text_row("umuId", Some(tr!("umu ID")), None, cx),
             vec![
                 help(&self.umu_status()),
                 help(tr!("GE-Proton and other builds with protonfixes apply per-game fixes picked by this ID. Found by itself; set it only if it is missing or wrong.")),
                 buttons,
             ],
-        );
-        div().flex().flex_col().gap(px(6.)).child(heading(tr!("Game fixes"))).child(card.card())
+        )
     }
 }

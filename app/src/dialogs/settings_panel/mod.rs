@@ -1,15 +1,19 @@
 mod advanced;
 mod antimicrox;
+mod available;
 mod changes;
 mod companions;
 mod console;
+mod desktop;
 mod fixes;
+mod folds;
 mod fps_limit;
 mod frame_gen;
 mod gamescope;
 mod general;
 mod gpu;
 mod launch_preview;
+mod layout;
 pub mod logic;
 mod lsfg;
 mod mako;
@@ -29,7 +33,7 @@ mod steam_mangohud;
 mod wine;
 mod winetricks;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -55,6 +59,26 @@ pub enum Target {
     Game(GameFacts),
     Defaults,
 }
+
+/// What the panel shows of its settings.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum View {
+    /// The category it is on.
+    #[default]
+    Section,
+    /// What differs from the defaults, in every category.
+    Changed,
+    /// What a search finds, in every category.
+    Search(String),
+}
+
+pub enum PanelEvent {
+    /// The panel asks its host for this category (a link to it, or a page
+    /// that opens there).
+    Open(Section),
+}
+
+impl EventEmitter<PanelEvent> for SettingsPanel {}
 
 #[derive(Clone, Copy)]
 enum Bind {
@@ -120,7 +144,7 @@ const INPUTS: &[(&str, Bind, &str)] = &[
     ("reshade.repo", Bind::Scratch, "https://github.com/…"),
 ];
 
-/// Outcome line shown under a tab (tool started, sync result, errors).
+/// Outcome line shown under a category (tool started, sync result, errors).
 #[derive(Clone)]
 pub struct Notice {
     pub text: SharedString,
@@ -137,7 +161,7 @@ pub struct SavesState {
     pub gog: GogSaves,
 }
 
-/// The save folders of a GOG game (GOG's cloud saves tab).
+/// The save folders of a GOG game (GOG's cloud saves).
 #[derive(Default)]
 pub struct GogSaves {
     /// `None` until the first load ends.
@@ -150,6 +174,16 @@ pub struct SettingsPanel {
     pub(super) home: String,
     pub(super) target: Target,
     pub(super) section: Section,
+    /// The categories the host offers, in order.
+    sections: Vec<Section>,
+    view: View,
+    /// "More options" is open.
+    more_open: bool,
+    /// Less used settings out of "More options" since the category was opened,
+    /// because they are changed.
+    raised: HashSet<layout::Setting>,
+    /// The text fields no longer say what the settings hold.
+    inputs_stale: bool,
     /// Which global view the General section shows (Settings page).
     pub(super) global_view: GlobalView,
     /// Effective values (defaults overlaid with the game's own).
@@ -178,21 +212,23 @@ pub struct SettingsPanel {
     /// The prefix [`Self::recent_exes`] was read for (`None`: not read yet).
     pub(super) recent_exes_prefix: Option<String>,
     winetricks: Option<winetricks::WinetricksPage>,
-    /// An Epic game's other ways to start (Advanced tab).
+    /// An Epic game's other ways to start.
     pub(super) launch_options: Vec<heronite_launch::launch_option::LaunchOption>,
+    host_rows: console::HostRows,
     console_list: crate::console::list::ListNav,
+    /// The row that had the focus, by place and id ([`Self::follow_row`]).
+    console_at: Option<(usize, SharedString)>,
     console_layer: crate::console::Layer,
     console_active: bool,
     /// Setting whose DXVK/VKD3D/NVAPI install or removal is running.
     pub(super) tool_toggle: Option<&'static str>,
     /// The graphics cards and driver layers (`None` while looked at).
     pub(super) machine: Option<std::sync::Arc<heronite_launch::gpu::detect::Machine>>,
-    /// What the game's Proton offers the GPU tab: `(its bin, features)`.
+    /// What the game's Proton offers Graphics and Performance: `(its bin, features)`.
     pub(super) proton_features: Option<(String, heronite_launch::gpu::detect::ProtonFeatures)>,
     pub(super) gamescope_installed: bool,
-    /// gamescope's settings are shown under its row (it opens them when
-    /// turned on; its chevron shows or hides them).
-    pub(super) gamescope_open: bool,
+    /// The settings opened or closed with their chevron ([`folds`]).
+    folds: HashMap<&'static str, bool>,
     pub(super) mangohud_installed: bool,
     /// Game defaults' MangoHud in Steam games (Also in Steam games).
     pub(super) steam_hud: steam_mangohud::SteamHud,
@@ -217,8 +253,8 @@ pub struct SettingsPanel {
     protondb: protondb::ProtonDb,
     /// Name of the Wine version new games get (marked in a game's menu).
     pub(super) global_wine: Option<String>,
-    /// What the game would have without its own values (`None` for the
-    /// defaults themselves): the base of the changed marks.
+    /// What the target would have without its own values (the factory values
+    /// for the defaults themselves): the base of the changed marks.
     inherited: Option<Settings>,
     preview: launch_preview::PreviewState,
     debounce: HashMap<&'static str, Task<()>>,
@@ -298,7 +334,11 @@ impl SettingsPanel {
             _ if client_inherited.is_some() => client_inherited,
             _ if steam_settings => Some(heronite_steam::options::defaults()),
             Target::Game(_) => Some(game_config::default_game_settings(&game_config::load_global(&paths, &home), false, &home)),
-            Target::Defaults => None,
+            Target::Defaults => Some(game_config::factory_defaults(&home)),
+        };
+        let sections = match &target {
+            Target::Game(f) => f.sections(),
+            Target::Defaults => logic::DEFAULT_SECTIONS.to_vec(),
         };
         let tools = paths.tools_dir();
         let runtimes = (tools.join("runtimes/battleye_runtime").exists(), tools.join("runtimes/eac_runtime").exists());
@@ -307,6 +347,12 @@ impl SettingsPanel {
             home,
             target,
             section,
+            sections,
+            view: View::default(),
+            // `HERONITE_DEBUG_MORE_OPTIONS=1`: "More options" starts open.
+            more_open: crate::env::flag("HERONITE_DEBUG_MORE_OPTIONS"),
+            raised: HashSet::new(),
+            inputs_stale: false,
             global_view: GlobalView::default(),
             settings,
             wine_list: None,
@@ -325,7 +371,7 @@ impl SettingsPanel {
             },
             inputs,
             notice: None,
-            // `HERONITE_DEBUG_ASK_RESET=1`: "Reset this tab" starts asked (screenshots).
+            // `HERONITE_DEBUG_ASK_RESET=1`: "Reset this category" starts asked (screenshots).
             confirm_reset: crate::env::flag("HERONITE_DEBUG_ASK_RESET"),
             tool_busy: None,
             recent_exes: Vec::new(),
@@ -339,7 +385,10 @@ impl SettingsPanel {
             // `HERONITE_DEBUG_GAMESCOPE=1`: as if gamescope were installed (`=open`: and its settings shown).
             gamescope_installed: crate::env::flag("HERONITE_DEBUG_GAMESCOPE")
                 || heronite_launch::Probe::which(&heronite_launch::SystemProbe, "gamescope").is_some(),
-            gamescope_open: crate::env::value("HERONITE_DEBUG_GAMESCOPE").as_deref() == Some("open"),
+            folds: (crate::env::value("HERONITE_DEBUG_GAMESCOPE").as_deref() == Some("open"))
+                .then_some((folds::GAMESCOPE, true))
+                .into_iter()
+                .collect(),
             // `HERONITE_DEBUG_NO_MANGOHUD=1`: as if MangoHud were not installed.
             steam_hud: Default::default(),
             mangohud_installed: !crate::env::flag("HERONITE_DEBUG_NO_MANGOHUD")
@@ -364,8 +413,10 @@ impl SettingsPanel {
             debounce: HashMap::new(),
             queue: Vec::new(),
             writing: false,
+            host_rows: Default::default(),
             console_list: Default::default(),
             console_layer: Default::default(),
+            console_at: None,
             console_active: true,
             _subs: subs,
         };
@@ -382,7 +433,7 @@ impl SettingsPanel {
         if crate::env::flag("HERONITE_DEBUG_STEAM_MANGOHUD") {
             this.steam_mangohud_changed(heronite_launch::mangohud::steam::KEY, cx);
         }
-        if this.section == Section::Performance {
+        if this.section == Section::Graphics {
             this.load_reshade(false, cx);
         }
         this.load_gpu(cx);
@@ -447,19 +498,59 @@ impl SettingsPanel {
         }
     }
 
-    /// Switches tab (closing open menus).
+    /// Shows category `section` (closing open menus).
     pub fn set_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        if self.section != section {
+        if self.section != section || self.view != View::Section {
             self.section = section;
-            self.open_select = None;
-            self.notice = None;
-            self.confirm_reset = false;
-            self.env_error.clear();
+            self.view = View::Section;
+            self.close_menus();
             self.maybe_detect_saves(window, cx);
-            if section == Section::Performance && self.reshade.overview.is_none() {
-                self.load_reshade(false, cx);
+            if section == Section::Graphics {
+                self.need_reshade(cx);
             }
             cx.notify();
+        }
+    }
+
+    /// Shows "Changed", the results of a search, or the category again.
+    pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
+        if self.view != view {
+            if matches!(view, View::Search(_)) {
+                self.need_reshade(cx);
+            }
+            self.view = view;
+            // What was closed may hold what is listed now.
+            if self.view != View::Section {
+                self.folds.retain(|_, open| *open);
+            }
+            self.close_menus();
+            cx.notify();
+        }
+    }
+
+    pub fn view(&self) -> &View {
+        &self.view
+    }
+
+    /// The categories the host offers (fewer than the game has: the sandbox of
+    /// a game that is not in it).
+    pub fn set_sections(&mut self, sections: Vec<Section>) {
+        self.sections = sections;
+    }
+
+    fn close_menus(&mut self) {
+        self.more_open = false;
+        self.raised.clear();
+        self.console_at = None;
+        self.open_select = None;
+        self.notice = None;
+        self.confirm_reset = false;
+        self.env_error.clear();
+    }
+
+    fn need_reshade(&mut self, cx: &mut Context<Self>) {
+        if self.reshade.overview.is_none() {
+            self.load_reshade(false, cx);
         }
     }
 
@@ -773,25 +864,20 @@ pub(super) fn value_text(v: Option<&Value>) -> String {
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_steam_inputs(window, cx);
+        if std::mem::take(&mut self.inputs_stale) {
+            self.reload_inputs(window, cx);
+        }
+        if self.view != View::Section {
+            self.maybe_detect_saves(window, cx);
+        }
         if crate::console::active() {
             return self.render_console(window, cx);
         }
-        let content = match self.section {
-            Section::Compatibility if self.winetricks_open() => self.winetricks_tab(cx),
-            Section::Compatibility if self.is_steam() => self.proton_tab(cx),
-            Section::Performance if self.is_steam() => self.steam_perf_tab(cx),
-            Section::Performance if self.facts().is_some_and(|f| logic::reshade_only(f.run_kind)) => {
-                parts::column().child(self.reshade_section(cx))
-            }
-            Section::Launch if self.is_steam() => self.steam_launch_tab(cx),
-            Section::Gpu if self.is_steam() => self.steam_gpu_tab(cx),
-            Section::General => self.general_tab(window, cx),
-            Section::Compatibility => self.compat_tab(window, cx),
-            Section::Performance => self.perf_tab(cx),
-            Section::Gpu => self.gpu_tab(false, cx),
-            Section::Launch => self.launch_opts_tab(window, cx),
-            Section::Saves => self.saves_tab(window, cx),
-            Section::Sandbox => self.sandbox_tab(cx),
+        let content = match (&self.view, self.section) {
+            (View::Changed | View::Search(_), _) => self.flat_view(cx),
+            (_, Section::General) => self.general_tab(window, cx),
+            _ if self.shows_winetricks() => self.winetricks_tab(cx),
+            _ => self.section_view(cx),
         };
         // The Settings page says nothing about saving: every setting there saves at once.
         let mut footer = div()

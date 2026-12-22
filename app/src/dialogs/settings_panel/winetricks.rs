@@ -12,7 +12,7 @@ use heronite_launch::winetricks::{self, Category, Verb};
 use heronite_launch::PlanContext;
 
 use super::parts::{column, heading, help, rows};
-use super::{Notice, SettingsPanel};
+use super::{Notice, Section, SettingsPanel, View};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
@@ -55,6 +55,11 @@ impl SettingsPanel {
         self.winetricks.as_ref()
     }
 
+    /// The Winetricks page takes Compatibility's place.
+    pub(super) fn shows_winetricks(&self) -> bool {
+        self.winetricks_open() && self.section == Section::Compatibility && self.view == View::Section
+    }
+
     pub(super) fn winetricks_open(&self) -> bool {
         self.winetricks.is_some()
     }
@@ -73,6 +78,10 @@ impl SettingsPanel {
         let Some(steam) = self.winetricks_settings() else { return };
         self.set_input("wt.search", "", window, cx);
         self.notice = None;
+        // Its page is in Compatibility, wherever its button was.
+        if self.view != super::View::Section {
+            cx.emit(super::PanelEvent::Open(super::Section::Compatibility));
+        }
         self.winetricks = Some(WinetricksPage { catalog: None, installed: Vec::new(), category: Category::Dlls, run: None, problem: None });
         self.console_reset();
         let (paths, home) = (self.paths.clone(), self.home.clone());
@@ -244,7 +253,7 @@ impl SettingsPanel {
         (list, custom)
     }
 
-    /// The desktop page (in place of the Wine / Proton tab).
+    /// The desktop page (in place of Compatibility).
     pub(super) fn winetricks_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let Some(page) = &self.winetricks else { return div() };
         let running = page.run.as_ref().map(|r| r.verb.clone());

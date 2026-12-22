@@ -61,7 +61,6 @@
   "Image URL must be http(s)": "Die Bild-URL muss http(s) sein",
   "Image not found: {path}": "Bild nicht gefunden: {path}",
   "Image search timed out": "Zeitüberschreitung bei der Bildsuche",
-  "Images": "Bilder",
   "Install folder not found: {install_path}": "Installationsordner nicht gefunden: {install_path}",
   "Installing Redistributables (EPIC)": "Redistributables werden installiert (EPIC)",
   "Installing Redistributables (FIXES)": "Redistributables werden installiert (FIXES)",

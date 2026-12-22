@@ -9,17 +9,19 @@ use heronite_launch::gpu::detect::{Card, Machine, ProtonFeatures};
 use heronite_launch::gpu::{self, DlssPreset, Gpu, Preference, Vendor, Vsync};
 use serde_json::{json, Value};
 
-use super::parts::{column, heading, help, rows, Rows};
+use super::folds::DLSS;
+use super::layout::Setting;
+use super::parts::{field_help, help};
 use super::SettingsPanel;
+use crate::ui::controls::with_sub_rows;
 use crate::ui::fields::SelectOption;
 
 static MACHINE: OnceLock<Arc<Machine>> = OnceLock::new();
 
 pub(super) type Pick = Rc<dyn Fn(&mut SettingsPanel, usize, &mut Context<SettingsPanel>)>;
 
-/// One row of the tab.
+/// One row about the graphics card.
 pub(super) enum GpuRow {
-    Header(&'static str),
     Toggle {
         key: &'static str,
         label: &'static str,
@@ -99,7 +101,7 @@ impl SettingsPanel {
         Gpu::from_map(&self.settings)
     }
 
-    /// Whether Smooth Motion is on where it applies: the GPU tab shows it
+    /// Whether Smooth Motion is on where it applies: its row shows
     /// (Linux, a card that may be NVIDIA's) and a launch passes it on.
     pub(super) fn smooth_motion_on(&self) -> bool {
         let g = self.gpu_settings();
@@ -118,32 +120,40 @@ impl SettingsPanel {
         self.proton_features.as_ref().filter(|(bin, _)| *bin == self.wine_version().bin).map(|(_, f)| *f)
     }
 
-    /// The rows of the tab. `disabled`: a Steam game whose launch options
-    /// cannot change now.
-    pub(super) fn gpu_rows(&self, disabled: bool) -> Vec<GpuRow> {
+    /// The rows of `setting` for the card that draws the game, its
+    /// sub-settings after it; none when it does not apply. `disabled`: a Steam
+    /// game whose launch options cannot change now.
+    pub(super) fn gpu_rows(&self, setting: Setting, disabled: bool) -> Vec<GpuRow> {
         let Some(m) = self.machine.clone() else {
-            return vec![GpuRow::Info { id: "gpu-looking", label: tr!("Looking for graphics cards\u{2026}").into(), value: String::new() }];
+            let looking =
+                || GpuRow::Info { id: "gpu-looking", label: tr!("Looking for graphics cards\u{2026}").into(), value: String::new() };
+            return (setting == Setting::GpuDevice).then(looking).into_iter().collect();
         };
         let g = self.gpu_settings();
-        let mut v = vec![GpuRow::Header(tr!("Graphics card"))];
         if super::logic::windows_gpu() {
-            v.push(gpu_preference_row(&m, &g, disabled));
-            return v;
+            return (setting == Setting::GpuDevice).then(|| gpu_preference_row(&m, &g, disabled)).into_iter().collect();
         }
-        v.push(self.gpu_device_row(&m, &g, disabled));
         // No card found: every option shows, as every one applies.
         let target = gpu_target(&m, &g);
         let vendor = target.map(|c| c.vendor_id);
         let nvidia = vendor.is_none_or(|v| v == gpu::NVIDIA);
-        if nvidia {
-            v.extend(self.gpu_nvidia_rows(target, &m, &g, disabled));
-        }
-        if self.gpu_windows() {
-            v.extend(self.gpu_upscaler_rows(vendor, &g, disabled));
-        }
-        if vendor.is_none_or(|v| v != gpu::NVIDIA) {
-            v.push(GpuRow::Header(target.and_then(Card::vendor).map_or("Mesa", Vendor::name)));
-            v.push(GpuRow::Toggle {
+        let mesa = vendor.is_none_or(|v| v != gpu::NVIDIA);
+        let windows = self.gpu_windows();
+        match setting {
+            Setting::GpuDevice => vec![self.gpu_device_row(&m, &g, disabled)],
+            Setting::GpuVendor if windows => vec![gpu_vendor_row(&g, disabled)],
+            Setting::GpuVram if windows => vec![gpu_vram_row(&g, disabled)],
+            Setting::Vsync => vec![gpu_vsync_row(&g, disabled)],
+            Setting::SmoothMotion if nvidia => vec![self.gpu_smooth_motion_row(target, &m, &g, disabled)],
+            Setting::Reflex if nvidia && windows => vec![self.gpu_reflex_row(&g, disabled)],
+            Setting::ShaderCache if nvidia => vec![GpuRow::Toggle {
+                key: gpu::KEY_SHADER_CACHE,
+                label: tr!("Bigger shader cache"),
+                desc: tr!("10 GB that is never trimmed: big games stop compiling shaders again").into(),
+                enabled: !disabled,
+                tip: None,
+            }],
+            Setting::AntiLag if mesa => vec![GpuRow::Toggle {
                 key: gpu::KEY_ANTI_LAG,
                 label: tr!("Anti-Lag"),
                 desc: if m.anti_lag {
@@ -153,17 +163,17 @@ impl SettingsPanel {
                 },
                 enabled: !disabled && (m.anti_lag || g.anti_lag),
                 tip: None,
-            });
-            v.push(GpuRow::Toggle {
+            }],
+            Setting::ThreadedGl if mesa => vec![GpuRow::Toggle {
                 key: gpu::KEY_GLTHREAD,
                 label: tr!("Threaded OpenGL"),
                 desc: tr!("Faster OpenGL games, like Minecraft and older Source games").into(),
                 enabled: !disabled,
                 tip: None,
-            });
+            }],
+            Setting::Dlss | Setting::Fsr4 | Setting::Xess if windows => self.gpu_upscaler_rows(setting, vendor, &g, disabled),
+            _ => Vec::new(),
         }
-        v.extend(self.gpu_display_rows(&g, disabled));
-        v
     }
 
     fn gpu_device_row(&self, m: &Machine, g: &Gpu, disabled: bool) -> GpuRow {
@@ -220,57 +230,49 @@ impl SettingsPanel {
         }
     }
 
-    fn gpu_nvidia_rows(&self, card: Option<&Card>, m: &Machine, g: &Gpu, disabled: bool) -> Vec<GpuRow> {
-        let mut v = vec![GpuRow::Header("NVIDIA")];
+    fn gpu_smooth_motion_row(&self, card: Option<&Card>, m: &Machine, g: &Gpu, disabled: bool) -> GpuRow {
         let blocked = self.smooth_motion_blocked();
-        let smooth_desc = if !m.smooth_motion {
-            tr!("Needs NVIDIA driver 575 or newer").to_string()
+        let desc = if !m.smooth_motion {
+            tr!("Needs NVIDIA driver 575 or newer")
         } else if card.and_then(|c| c.smooth_motion_capable()) == Some(false) {
-            tr!("Needs a GeForce RTX 40 series card or newer").to_string()
+            tr!("Needs a GeForce RTX 40 series card or newer")
         } else if g.smooth_motion && self.fg_method() != Method::Off {
-            tr!("Frame generation is on too ({tab} tab): use one of them", tab = super::logic::Section::Performance.label())
+            tr!("Frame generation is on too: use one of them")
         } else {
-            tr!("The driver generates frames between the game's: about twice the FPS. Vulkan and DirectX games").to_string()
+            tr!("The driver generates frames between the game's: about twice the FPS. Vulkan and DirectX games")
         };
-        v.push(GpuRow::Toggle {
+        GpuRow::Toggle {
             key: gpu::KEY_SMOOTH_MOTION,
             label: tr!("Smooth Motion"),
-            desc: smooth_desc,
+            desc: desc.into(),
             enabled: !disabled && blocked.is_none() && (m.smooth_motion || g.smooth_motion),
             tip: blocked,
-        });
-        if self.gpu_windows() {
-            let has = self.gpu_proton().is_none_or(|f| f.reflex);
-            v.push(GpuRow::Toggle {
-                key: gpu::KEY_REFLEX,
-                label: tr!("Reflex in Vulkan games"),
-                desc: if has {
-                    tr!("Less input lag in Vulkan games with Reflex. DirectX games have it already").into()
-                } else {
-                    tr!("Needs GE-Proton or Proton-CachyOS").into()
-                },
-                enabled: !disabled && (has || g.reflex),
-                tip: None,
-            });
         }
-        v.push(GpuRow::Toggle {
-            key: gpu::KEY_SHADER_CACHE,
-            label: tr!("Bigger shader cache"),
-            desc: tr!("10 GB that is never trimmed: big games stop compiling shaders again").into(),
-            enabled: !disabled,
-            tip: None,
-        });
-        v
     }
 
-    fn gpu_upscaler_rows(&self, vendor: Option<u16>, g: &Gpu, disabled: bool) -> Vec<GpuRow> {
+    fn gpu_reflex_row(&self, g: &Gpu, disabled: bool) -> GpuRow {
+        let has = self.gpu_proton().is_none_or(|f| f.reflex);
+        GpuRow::Toggle {
+            key: gpu::KEY_REFLEX,
+            label: tr!("Reflex in Vulkan games"),
+            desc: if has {
+                tr!("Less input lag in Vulkan games with Reflex. DirectX games have it already").into()
+            } else {
+                tr!("Needs GE-Proton or Proton-CachyOS").into()
+            },
+            enabled: !disabled && (has || g.reflex),
+            tip: None,
+        }
+    }
+
+    fn gpu_upscaler_rows(&self, setting: Setting, vendor: Option<u16>, g: &Gpu, disabled: bool) -> Vec<GpuRow> {
         let proton = self.gpu_proton();
         let has = proton.is_none_or(|f| f.upgrades);
         let enabled = |on: bool| !disabled && (has || on);
         let needs = tr!("Needs GE-Proton or Proton-CachyOS");
         let desc = |text: &str| if has { text.to_string() } else { needs.to_string() };
-        let mut v = vec![GpuRow::Header(tr!("Upscalers"))];
-        if vendor.is_none_or(|v| v == gpu::NVIDIA) {
+        let mut v = Vec::new();
+        if setting == Setting::Dlss && vendor.is_none_or(|v| v == gpu::NVIDIA) {
             v.push(GpuRow::Toggle {
                 key: gpu::KEY_DLSS_UPGRADE,
                 label: tr!("Newest DLSS"),
@@ -303,7 +305,7 @@ impl SettingsPanel {
                 });
             }
         }
-        if vendor.is_none_or(|v| v == gpu::AMD) {
+        if setting == Setting::Fsr4 && vendor.is_none_or(|v| v == gpu::AMD) {
             v.push(GpuRow::Toggle {
                 key: gpu::KEY_FSR4_UPGRADE,
                 label: tr!("FSR 4"),
@@ -321,105 +323,59 @@ impl SettingsPanel {
                 });
             }
         }
-        v.push(GpuRow::Toggle {
-            key: gpu::KEY_XESS_UPGRADE,
-            label: tr!("Newest XeSS"),
-            desc: desc(tr!("Games with XeSS get its newest version (any card)")),
-            enabled: enabled(g.xess_upgrade),
-            tip: None,
-        });
+        if setting == Setting::Xess {
+            v.push(GpuRow::Toggle {
+                key: gpu::KEY_XESS_UPGRADE,
+                label: tr!("Newest XeSS"),
+                desc: desc(tr!("Games with XeSS get its newest version (any card)")),
+                enabled: enabled(g.xess_upgrade),
+                tip: None,
+            });
+        }
         v
     }
 
-    fn gpu_display_rows(&self, g: &Gpu, disabled: bool) -> Vec<GpuRow> {
-        let mut v = vec![GpuRow::Header(tr!("All cards"))];
-        let vsync_names = [tr!("The game's"), tr!("Always on"), tr!("Always off")];
-        v.push(GpuRow::Choice {
-            id: "gpu-vsync",
-            label: tr!("VSync"),
-            desc: tr!("Off: more FPS and less lag, with tearing. NVIDIA's Vulkan follows the game").into(),
-            options: vsync_names.iter().map(|n| (n.to_string(), None)).collect(),
-            selected: Vsync::ALL.iter().position(|s| *s == g.vsync).unwrap_or(0),
-            enabled: !disabled,
-            pick: Rc::new(|this, i, cx| this.set(gpu::KEY_VSYNC, json!(Vsync::ALL[i].id()), cx)),
-        });
-        if !self.gpu_windows() {
-            return v;
-        }
-        let mut vendors: Vec<(String, Option<String>)> = vec![(tr!("The real one").into(), None)];
-        vendors.extend(Vendor::ALL.iter().map(|x| (x.name().to_string(), None)));
-        v.push(GpuRow::Choice {
-            id: "gpu-vendor",
-            label: tr!("Card maker the game sees"),
-            desc: tr!("For DirectX games that refuse a card, or hide options from it").into(),
-            options: vendors,
-            selected: g.vendor.and_then(|x| Vendor::ALL.iter().position(|y| *y == x)).map_or(0, |i| i + 1),
-            enabled: !disabled,
-            pick: Rc::new(|this, i, cx| {
-                let id = if i == 0 { "" } else { Vendor::ALL[i - 1].id() };
-                this.set(gpu::KEY_VENDOR, json!(id), cx);
-            }),
-        });
-        let mut sizes: Vec<(String, Option<String>)> = vec![(tr!("All of it").into(), None)];
-        sizes.extend(gpu::VRAM_CHOICES.iter().map(|mb| (format!("{} GB", mb / 1024), None)));
-        // A size set by hand (in the launch options) stays shown.
-        let mut values: Vec<u32> = std::iter::once(0).chain(gpu::VRAM_CHOICES).collect();
-        if g.vram > 0 && !values.contains(&g.vram) {
-            sizes.push((format!("{} MB", g.vram), None));
-            values.push(g.vram);
-        }
-        v.push(GpuRow::Choice {
-            id: "gpu-vram",
-            label: tr!("Video memory the game sees"),
-            desc: tr!("For DirectX games that misjudge the memory and crash or refuse settings").into(),
-            options: sizes,
-            selected: values.iter().position(|x| *x == g.vram).unwrap_or(0),
-            enabled: !disabled,
-            pick: Rc::new(move |this, i, cx| {
-                if let Some(mb) = values.get(i) {
-                    this.set(gpu::KEY_VRAM, json!(mb), cx);
-                }
-            }),
-        });
-        v
-    }
-
-    /// The desktop tab: a caption and a card per header.
-    pub(super) fn gpu_tab(&mut self, disabled: bool, cx: &mut Context<Self>) -> Div {
-        let mut col = column();
-        let mut card: Option<Rows> = None;
-        for r in self.gpu_rows(disabled) {
-            match r {
-                GpuRow::Header(text) => {
-                    if let Some(c) = card.take() {
-                        col = col.child(c.card());
-                    }
-                    col = col.child(heading(text));
-                    card = Some(rows());
-                }
-                row => {
-                    let c = card.take().unwrap_or_default();
-                    card = Some(self.gpu_desktop_row(c, row, cx));
-                }
+    /// The desktop rows of `setting`, its sub-settings under it.
+    pub(super) fn gpu_piece(&self, setting: Setting, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let mut rows = self.gpu_rows(setting, disabled);
+        // DLSS has a model and an indicator under it once on.
+        let main = match rows.first() {
+            Some(GpuRow::Toggle { label, desc, enabled, .. }) if setting == Setting::Dlss && rows.len() > 1 => {
+                Some(self.gpu_dlss_row(label, desc, *enabled, cx))
             }
+            _ => None,
+        };
+        if main.is_some() && !self.is_open(DLSS) {
+            rows.truncate(1);
         }
-        if let Some(c) = card {
-            col = col.child(c.card());
-        }
-        col
+        let mut rows = rows.into_iter();
+        let first = rows.next().map(|r| main.unwrap_or_else(|| self.gpu_desktop_row(r, cx)));
+        let under = rows.map(|r| self.gpu_desktop_row(r, cx)).collect::<Vec<_>>();
+        with_sub_rows(first.unwrap_or_else(|| div().into_any_element()), under)
     }
 
-    fn gpu_desktop_row(&self, c: Rows, row: GpuRow, cx: &mut Context<Self>) -> Rows {
+    /// DLSS's switch while on, with its chevron.
+    fn gpu_dlss_row(&self, label: &str, desc: &str, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let fold = self.fold_button(DLSS, cx);
+        let row = self.switch_row(DLSS, DLSS, label, Some(desc), true, Some(fold), cx);
+        if !enabled {
+            return row.opacity(0.4).cursor_not_allowed().into_any_element();
+        }
+        row.on_click(cx.listener(|this, _, _, cx| this.toggle(DLSS, false, cx))).into_any_element()
+    }
+
+    fn gpu_desktop_row(&self, row: GpuRow, cx: &mut Context<Self>) -> AnyElement {
         match row {
-            GpuRow::Header(_) => c,
             GpuRow::Toggle { key, label, desc, enabled, tip } => {
                 let row = self.toggle_row(key, key, false, label, Some(&desc), !enabled, cx);
                 match tip {
-                    Some(why) => c.child(div().id(SharedString::from(format!("{key}-tip"))).child(row).tooltip(crate::ui::tooltip(why))),
-                    None => c.child(row),
+                    Some(why) => {
+                        div().id(SharedString::from(format!("{key}-tip"))).child(row).tooltip(crate::ui::tooltip(why)).into_any_element()
+                    }
+                    None => row,
                 }
             }
-            GpuRow::Info { label, value, .. } => c.child(crate::ui::controls::row(label, None, help(&value))),
+            GpuRow::Info { label, value, .. } => crate::ui::controls::row(label, None, help(&value)).into_any_element(),
             GpuRow::Choice { id, label, desc, options, selected, enabled, pick } => {
                 let shown = options.get(selected).map(|(n, _)| n.clone()).unwrap_or_default();
                 let options = options
@@ -435,9 +391,63 @@ impl SettingsPanel {
                     })
                     .collect();
                 let select = self.select_menu_row(id, Some(label), shown, options, !enabled, cx, move |this, i, _, cx| pick(this, i, cx));
-                c.field_help(select, vec![help(&desc)])
+                field_help(select, vec![help(&desc)])
             }
         }
+    }
+}
+
+fn gpu_vsync_row(g: &Gpu, disabled: bool) -> GpuRow {
+    let names = [tr!("The game's"), tr!("Always on"), tr!("Always off")];
+    GpuRow::Choice {
+        id: "gpu-vsync",
+        label: tr!("VSync"),
+        desc: tr!("Off: more FPS and less lag, with tearing. NVIDIA's Vulkan follows the game").into(),
+        options: names.iter().map(|n| (n.to_string(), None)).collect(),
+        selected: Vsync::ALL.iter().position(|s| *s == g.vsync).unwrap_or(0),
+        enabled: !disabled,
+        pick: Rc::new(|this, i, cx| this.set(gpu::KEY_VSYNC, json!(Vsync::ALL[i].id()), cx)),
+    }
+}
+
+fn gpu_vendor_row(g: &Gpu, disabled: bool) -> GpuRow {
+    let mut vendors: Vec<(String, Option<String>)> = vec![(tr!("The real one").into(), None)];
+    vendors.extend(Vendor::ALL.iter().map(|x| (x.name().to_string(), None)));
+    GpuRow::Choice {
+        id: "gpu-vendor",
+        label: tr!("Card maker the game sees"),
+        desc: tr!("For DirectX games that refuse a card, or hide options from it").into(),
+        options: vendors,
+        selected: g.vendor.and_then(|x| Vendor::ALL.iter().position(|y| *y == x)).map_or(0, |i| i + 1),
+        enabled: !disabled,
+        pick: Rc::new(|this, i, cx| {
+            let id = if i == 0 { "" } else { Vendor::ALL[i - 1].id() };
+            this.set(gpu::KEY_VENDOR, json!(id), cx);
+        }),
+    }
+}
+
+fn gpu_vram_row(g: &Gpu, disabled: bool) -> GpuRow {
+    let mut sizes: Vec<(String, Option<String>)> = vec![(tr!("All of it").into(), None)];
+    sizes.extend(gpu::VRAM_CHOICES.iter().map(|mb| (format!("{} GB", mb / 1024), None)));
+    // A size set by hand (in the launch options) stays shown.
+    let mut values: Vec<u32> = std::iter::once(0).chain(gpu::VRAM_CHOICES).collect();
+    if g.vram > 0 && !values.contains(&g.vram) {
+        sizes.push((format!("{} MB", g.vram), None));
+        values.push(g.vram);
+    }
+    GpuRow::Choice {
+        id: "gpu-vram",
+        label: tr!("Video memory the game sees"),
+        desc: tr!("For DirectX games that misjudge the memory and crash or refuse settings").into(),
+        options: sizes,
+        selected: values.iter().position(|x| *x == g.vram).unwrap_or(0),
+        enabled: !disabled,
+        pick: Rc::new(move |this, i, cx| {
+            if let Some(mb) = values.get(i) {
+                this.set(gpu::KEY_VRAM, json!(mb), cx);
+            }
+        }),
     }
 }
 
