@@ -711,6 +711,47 @@ mod tests {
     }
 
     #[test]
+    fn backups_skip_a_save_folder_holding_only_game_options() {
+        let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let saves = home.join("saves");
+        fs::create_dir_all(&saves).unwrap();
+        fs::write(saves.join("dc_options.json"), b"{}").unwrap();
+        let paths = DataPaths::at(dir.path().join("data"));
+        let probe = FakeProbe::new(&home.to_string_lossy());
+        set_saves_game_paths(
+            &paths,
+            "sideload",
+            "g",
+            &[SavesPath { root: "home".into(), path: "saves".into(), extra: Default::default() }],
+        )
+        .unwrap();
+        let backups = dir.path().join("backups");
+        set_saves_settings(&paths, &SavesSettingsPatch { backup_path: Some(backups.to_string_lossy().into_owned()), ..Default::default() })
+            .unwrap();
+        let env = SavesEnv::new(&paths, &probe);
+        let game = simple_game();
+
+        // Only the game's options file is present (no progress save yet): no backup.
+        for reason in [BackupReason::Auto, BackupReason::Periodic, BackupReason::Manual] {
+            let r = backup_for_game(&env, &game, reason);
+            assert!(!r.ran, "{reason:?}: {r:?}");
+            assert_eq!(r.skipped_reason.as_deref(), Some("no-saves"), "{reason:?}: {r:?}");
+        }
+        assert!(!backups.exists(), "options alone must not create a backup");
+
+        // Once a real save appears it is backed up without the options file.
+        fs::write(saves.join("user_0.dat"), b"progress").unwrap();
+        let r = backup_for_game(&env, &game, BackupReason::Auto);
+        assert!(r.ran, "{r:?}");
+        assert_eq!(r.files, Some(1));
+        let manifest = manifest::read_manifest(&PathBuf::from(r.backup_path.unwrap())).unwrap();
+        let rels: Vec<&str> = manifest.files.iter().map(|f| f.rel.as_str()).collect();
+        assert_eq!(rels, vec!["saves/user_0.dat"]);
+    }
+
+    #[test]
     fn backup_is_skipped_while_another_backup_is_in_flight() {
         let _serial = BACKUP_IN_FLIGHT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();

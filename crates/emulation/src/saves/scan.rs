@@ -131,18 +131,60 @@ pub(crate) fn is_saved_engine_noise(rel: &str) -> bool {
     comps.windows(2).any(|w| w[0] == "saved" && matches!(w[1], "config" | "screenshots"))
 }
 
-/// Files that never hold saves: logs, crash dumps, anti-cheat binaries and
-/// Steam emulators' playtime counters.
+/// Windows/Wine system folders (`AppData/.../Microsoft/Windows/INetCookies`,
+/// `INetCache`, `History`). The prefix walk sees them, but no game saves there.
+pub(crate) fn is_windows_system_noise(rel: &str) -> bool {
+    let lower = rel.replace('\\', "/").to_ascii_lowercase();
+    let comps: Vec<&str> = lower.split('/').filter(|c| !c.is_empty()).collect();
+    comps.windows(2).any(|w| w[0] == "microsoft" && w[1] == "windows")
+}
+
+/// Files that never hold saves: logs, crash dumps, anti-cheat binaries,
+/// Steam emulators' playtime counters and games' settings files.
 pub(crate) fn is_noise_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower == "playtime.txt" || matches!(lower.rsplit_once('.').map(|(_, ext)| ext), Some("log" | "dmp" | "eac"))
+    lower == "playtime.txt" || matches!(lower.rsplit_once('.').map(|(_, ext)| ext), Some("log" | "dmp" | "eac")) || is_settings_file(&lower)
+}
+
+/// Options/settings files kept next to saves (`dc_options.json`,
+/// `settings.json`, `config.ini`). Only config-style extensions are matched,
+/// so a save whose name happens to mention one of those words
+/// (`game_config.sav`) is still backed up.
+fn is_settings_file(lower: &str) -> bool {
+    let Some((stem, ext)) = lower.rsplit_once('.') else { return false };
+    if !matches!(ext, "json" | "ini" | "cfg" | "conf" | "toml" | "yaml" | "yml" | "xml") {
+        return false;
+    }
+    stem.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).any(|w| {
+        matches!(
+            w,
+            "option"
+                | "options"
+                | "setting"
+                | "settings"
+                | "config"
+                | "configs"
+                | "configuration"
+                | "preference"
+                | "preferences"
+                | "prefs"
+                | "keybind"
+                | "keybinds"
+                | "keybinding"
+                | "keybindings"
+        )
+    })
 }
 
 /// Whether an entry of an older manifest is skipped by the current noise rules.
 pub(crate) fn is_ignored_manifest_rel(rel: &str) -> bool {
     let lower = rel.replace('\\', "/").to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
-    lower.split('/').any(is_noise) || is_content_noise(rel) || is_saved_engine_noise(rel) || is_noise_file(name)
+    lower.split('/').any(is_noise)
+        || is_content_noise(rel)
+        || is_saved_engine_noise(rel)
+        || is_windows_system_noise(rel)
+        || is_noise_file(name)
 }
 
 /// The Sims 4 keeps older copies of each save as `Slot_xxx.save.verN`; skip
@@ -360,7 +402,7 @@ pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, sourc
         }
         let child_rel = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         if ft.is_dir() {
-            if is_noise(&name) || is_content_noise(&child_rel) || is_saved_engine_noise(&child_rel) {
+            if is_noise(&name) || is_content_noise(&child_rel) || is_saved_engine_noise(&child_rel) || is_windows_system_noise(&child_rel) {
                 continue;
             }
             walk_dir(root, &e.path(), &child_rel, out, source);
@@ -368,6 +410,7 @@ pub(crate) fn walk_dir(root: &str, dir: &Path, rel: &str, out: &mut Found, sourc
             let lower = name.to_ascii_lowercase();
             if matches!(lower.as_str(), "desktop.ini" | "thumbs.db" | ".ds_store")
                 || is_noise_file(&lower)
+                || is_windows_system_noise(&child_rel)
                 || is_old_save_version(&lower, &names)
             {
                 continue;
@@ -403,7 +446,7 @@ pub(crate) fn walk_matching(
         }
         let child_rel = format!("{rel_prefix}/{name}");
         if ft.is_dir() {
-            if is_noise(&name) || is_content_noise(&child_rel) || is_saved_engine_noise(&child_rel) {
+            if is_noise(&name) || is_content_noise(&child_rel) || is_saved_engine_noise(&child_rel) || is_windows_system_noise(&child_rel) {
                 continue;
             }
             if name_matches(&name, tokens) {
@@ -411,7 +454,7 @@ pub(crate) fn walk_matching(
             } else {
                 walk_matching(root, &e.path(), &child_rel, tokens, depth + 1, out, source);
             }
-        } else if ft.is_file() && !is_noise_file(&name) && name_matches(&name, tokens) {
+        } else if ft.is_file() && !is_noise_file(&name) && !is_windows_system_noise(&child_rel) && name_matches(&name, tokens) {
             insert_found(out, root, &child_rel, e.path(), source);
         }
     }
@@ -639,9 +682,17 @@ mod tests {
         assert!(is_noise_file("easyanticheat_linux_x64.eac"));
         assert!(is_noise_file("playtime.txt"));
         assert!(!is_noise_file("Slot_00000002.save"));
+        assert!(is_noise_file("dc_options.json"));
+        assert!(is_noise_file("settings.json"));
+        assert!(is_noise_file("config.ini"));
+        assert!(!is_noise_file("user_0.dat"));
+        assert!(!is_noise_file("save.json"));
+        assert!(!is_noise_file("game_config.sav"), "only config-style extensions are settings");
         assert!(is_saved_engine_noise("drive_c/users/steamuser/AppData/Local/SB/Saved/Config/WindowsNoEditor/Engine.ini"));
         assert!(is_saved_engine_noise("Engine/Saved/Screenshots/shot.png"));
         assert!(!is_saved_engine_noise("drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames/a.sav"));
+        assert!(is_windows_system_noise("drive_c/users/steamuser/AppData/Local/Microsoft/Windows/INetCookies/index.dat"));
+        assert!(!is_windows_system_noise("drive_c/users/steamuser/AppData/Roaming/DeadCell/save.json"));
         assert!(is_ignored_manifest_rel("drive_c/users/steamuser/AppData/Local/SB/Saved/Crashes/cc/CrashContext.runtime-xml"));
         assert!(!is_ignored_manifest_rel("drive_c/users/steamuser/AppData/Local/SB/Saved/SaveGames/a.sav"));
     }
@@ -874,5 +925,44 @@ mod tests {
         let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
         assert!(rels.contains(&"GameData/slotdata/slot1.sav"), "{rels:?}");
         assert!(!rels.contains(&"GameData/other/other.bin"), "trimmed parent must not be scanned: {rels:?}");
+    }
+
+    #[test]
+    fn settings_only_save_folder_and_wine_system_noise_are_not_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("install");
+        let prefix = dir.path().join("prefix");
+        let save_dir = install.join("game/save");
+        fs::create_dir_all(&save_dir).unwrap();
+        fs::write(save_dir.join("dc_options.json"), b"{}").unwrap();
+        let inetcookies = prefix.join("drive_c/users/steamuser/AppData/Local/Microsoft/Windows/INetCookies");
+        fs::create_dir_all(&inetcookies).unwrap();
+        fs::write(inetcookies.join("index.dat"), b"cookies").unwrap();
+        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
+        let env = SavesEnv::new(&paths, &heronite_launch::SystemProbe);
+        let roots = GameRoots {
+            prefix: Some(prefix.to_string_lossy().into_owned()),
+            install: Some(install.to_string_lossy().into_owned()),
+            userdata: None,
+            home: dir.path().join("home").to_string_lossy().into_owned(),
+            steam_app_id: None,
+            dedicated_prefix: true,
+            windows_game: true,
+        };
+        let game = SavesGame { app_name: "deadcell".into(), title: "Dead Cell".into(), runner: "sideload".into(), steam_app_id: None };
+        let cfg: SavesSettings = serde_json::from_value(serde_json::json!({
+            "learned": {
+                "sideload:deadcell": [{ "root": "install", "path": "game/save", "sessions": 2 }]
+            }
+        }))
+        .unwrap();
+
+        // Opening the game recreates only its options file: nothing to back up.
+        assert!(scan_game(&env, &game, &roots, &cfg).is_empty());
+
+        fs::write(save_dir.join("user_0.dat"), b"save").unwrap();
+        let files = scan_game(&env, &game, &roots, &cfg);
+        let rels: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        assert_eq!(rels, vec!["game/save/user_0.dat"]);
     }
 }

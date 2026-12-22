@@ -12,7 +12,7 @@ use super::features::{self, EngineFeatures};
 use super::manifest;
 use super::precise;
 use super::roots::{self, GameRoots};
-use super::scan::{is_noise, is_noise_file, is_saved_engine_noise};
+use super::scan::{is_noise, is_noise_file, is_saved_engine_noise, is_windows_system_noise};
 use super::wine;
 use super::SavesEnv;
 use crate::settings_ext::LearnedObservation;
@@ -153,7 +153,7 @@ fn names_save_dir(component: &str) -> bool {
 
 fn save_like(rel: &str) -> bool {
     let lower = rel.replace('\\', "/").to_ascii_lowercase();
-    if lower.split('/').any(is_noise) || is_saved_engine_noise(&lower) {
+    if lower.split('/').any(is_noise) || is_saved_engine_noise(&lower) || is_windows_system_noise(&lower) {
         return false;
     }
     let name = lower.rsplit('/').next().unwrap_or("");
