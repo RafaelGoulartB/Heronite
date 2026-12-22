@@ -186,7 +186,8 @@ pub struct PrepSpec {
 /// `installed_games` file), ported from `legendarySetup` and `installFixes`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FirstLaunch {
-    /// `legendary`, `gog` or `nile`: which store's setup runs.
+    /// `legendary`, `gog`, `nile`, or `client` (a store client's game: only the fixes run): which
+    /// store's setup runs.
     pub runner: String,
     pub app_name: String,
     pub install_path: String,
@@ -194,10 +195,14 @@ pub struct FirstLaunch {
     pub platform: String,
     pub ea_managed: bool,
     pub ubisoft_managed: bool,
-    /// `known_fixes.json`: winetricks verbs.
+    /// `known_fixes.json` (or the fixes of a store client's game): winetricks verbs.
     pub winetricks: Vec<String>,
     /// `known_fixes.json`: programs (relative to the install folder) to run in the prefix.
     pub run_in_prefix: Vec<String>,
+    /// Files the game built before the winetricks verbs were in (a shader cache), relative to the
+    /// prefix's `drive_c`; a part ending in `*` matches every name that starts with the rest. They
+    /// are deleted once the verbs installed, so the game builds them again.
+    pub stale_files: Vec<String>,
     /// Installers the store names for the game (Amazon's `PostInstall`), run before the store setup
     /// asks for more ([`crate::first_launch::StoreSetup`]).
     pub post_install: Vec<SetupStep>,

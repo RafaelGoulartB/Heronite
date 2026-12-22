@@ -3,7 +3,7 @@
 
 use heronite_i18n::tr;
 use std::cell::Cell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::env::join;
@@ -105,6 +105,7 @@ impl Prep<'_> {
         let incomplete = Cell::new(false);
         let setup = match fl.runner.as_str() {
             "gog" | "nile" => self.store_setup(&ctx, settings, fl, store, &incomplete),
+            crate::client_fixes::RUNNER => Flow::Go,
             _ => self.epic_setup(&ctx, settings, fl, epic, &incomplete),
         };
         if setup != Flow::Go {
@@ -300,13 +301,23 @@ impl Prep<'_> {
     }
 
     fn install_fixes(&self, ctx: &PlanContext, settings: &GameSettings, fl: &FirstLaunch, incomplete: &Cell<bool>) -> Flow {
+        let mut installed = true;
         if !fl.winetricks.is_empty() {
             self.notice(Notice::info("Applying Winetricks fixes", tr!("Applying Winetricks fixes")));
             for verb in &fl.winetricks {
                 if self.cancelled() {
                     return Flow::Cancelled;
                 }
-                self.winetricks_install(ctx, settings, verb, incomplete);
+                installed &= self.winetricks_install(ctx, settings, verb, incomplete);
+            }
+        }
+        if !fl.stale_files.is_empty() && !self.cancelled() {
+            if installed {
+                remove_stale_files(&settings.wine_prefix, &fl.stale_files);
+            } else {
+                // Without the fix the game would build them broken again: both are tried again at
+                // the next launch.
+                incomplete.set(true);
             }
         }
         if !fl.run_in_prefix.is_empty() {
@@ -326,7 +337,8 @@ impl Prep<'_> {
         }
     }
 
-    fn winetricks_install(&self, ctx: &PlanContext, settings: &GameSettings, verb: &str, incomplete: &Cell<bool>) {
+    /// Whether `verb` was installed.
+    fn winetricks_install(&self, ctx: &PlanContext, settings: &GameSettings, verb: &str, incomplete: &Cell<bool>) -> bool {
         // Heroic downloads the script the first time it is needed.
         if !self.probe.exists(&winetricks_path(ctx)) {
             if let Err(e) = crate::tools::download_winetricks(self.paths, self.net, self.cancel) {
@@ -339,12 +351,14 @@ impl Prep<'_> {
                 for note in &tool.notes {
                     log::warn!("winetricks: {note}");
                 }
-                if !run_wait(self.spawner, &tool.command, INSTALLER_TIMEOUT, self.cancel) && !self.cancelled() {
+                let ok = run_wait(self.spawner, &tool.command, INSTALLER_TIMEOUT, self.cancel);
+                if !ok && !self.cancelled() {
                     self.notice(Notice::warn(
                         format!("Winetricks could not install {verb}"),
                         tr!("Winetricks could not install {verb}", verb),
                     ));
                 }
+                ok
             }
             Err(e) => {
                 self.notice(Notice::warn(
@@ -352,9 +366,57 @@ impl Prep<'_> {
                     tr!("Could not install {verb} with winetricks: {error}", verb, error = e),
                 ));
                 incomplete.set(true);
+                false
             }
         }
     }
+}
+
+/// Deletes the files `patterns` name in the C: drive of `prefix` (see [`FirstLaunch::stale_files`]).
+fn remove_stale_files(prefix: &str, patterns: &[String]) {
+    let drive = heronite_data::clients::drive_c(Path::new(prefix));
+    for file in patterns.iter().flat_map(|p| matching_files(&drive, p)) {
+        match std::fs::remove_file(&file) {
+            Ok(()) => log::info!("removed {}: the game builds it again", file.display()),
+            Err(e) => log::warn!("{}: {e}", file.display()),
+        }
+    }
+}
+
+/// The files below `root` that `pattern` names (parts separated by `/`, in any case as Windows
+/// names are; a part ending in `*` matches every name that starts with the rest). Links are not
+/// followed: a folder linked from the prefix to the user's files is left alone.
+fn matching_files(root: &Path, pattern: &str) -> Vec<PathBuf> {
+    let parts: Vec<&str> = pattern.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    let mut found = vec![root.to_path_buf()];
+    for (i, part) in parts.iter().enumerate() {
+        let last = i + 1 == parts.len();
+        let (start, any) = match part.strip_suffix('*') {
+            Some(start) => (start.to_lowercase(), true),
+            None => (part.to_lowercase(), false),
+        };
+        let fits = |name: &str| {
+            let name = name.to_lowercase();
+            if any {
+                name.starts_with(&start)
+            } else {
+                name == start
+            }
+        };
+        found = found
+            .iter()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flat_map(|entries| entries.flatten())
+            .filter(|e| e.file_type().is_ok_and(|t| if last { t.is_file() } else { t.is_dir() }))
+            .filter(|e| fits(&e.file_name().to_string_lossy()))
+            .map(|e| e.path())
+            .collect();
+    }
+    found.sort();
+    found
 }
 
 #[cfg(test)]
@@ -581,5 +643,80 @@ mod tests {
         assert_eq!(flow, Flow::Go);
         assert_eq!(fx.spawned()[0].args, ["msiexec", "/i", "/r/physx.msi", "/qb"]);
         assert!(is_recorded(&fx.prefix, "Calluna"));
+    }
+
+    /// A StarCraft II folder of a Wine prefix: its shader caches, and files that only look like them.
+    #[cfg(unix)]
+    fn starcraft_files(fx: &Fx) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let versions = Path::new(&fx.prefix).join("drive_c/ProgramData/Blizzard Entertainment/StarCraft II/Versions");
+        let caches = vec![versions.join("ShadersD3D9/userCache.bin"), versions.join("shadersGL/USERCACHE.BIN")];
+        let kept = vec![
+            versions.join("ShadersD3D9/userCache.bin.old"),
+            versions.join("ShadersD3D9/other.bin"),
+            versions.join("Base94137/userCache.bin"),
+        ];
+        for file in caches.iter().chain(&kept) {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x").unwrap();
+        }
+        (caches, kept)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_client_game_gets_its_winetricks_fixes_then_a_fresh_shader_cache_once() {
+        let fx = Fx::new();
+        let (caches, kept) = starcraft_files(&fx);
+        let spec = fx.spec(crate::client_fixes::first_launch("battlenet_s2", "/games/sc2").unwrap());
+        let p = probe(&fx);
+        let (flow, notices) = fx.run(&spec, None, &p);
+        assert_eq!(flow, Flow::Go);
+        assert_eq!(notices.iter().map(|n| n.log.as_str()).collect::<Vec<_>>(), ["Applying Winetricks fixes"], "no store setup");
+        let verbs: Vec<String> = fx.spawned().iter().map(|c| c.args.join(" ")).collect();
+        assert_eq!(verbs, ["-q d3dcompiler_42", "-q d3dcompiler_43", "-q d3dcompiler_47"]);
+        assert!(fx.spawned().iter().all(|c| c.env["WINEPREFIX"] == fx.prefix));
+        assert!(caches.iter().all(|f| !f.exists()), "the shaders built with Wine's compilers go");
+        assert!(kept.iter().all(|f| f.exists()));
+        assert!(is_recorded(&fx.prefix, "battlenet_s2"));
+
+        // The cache the game builds afterwards stays.
+        starcraft_files(&fx);
+        fx.spawner.spawned.lock().unwrap().clear();
+        let (_, notices) = fx.run(&spec, None, &p);
+        assert!(notices.is_empty() && fx.spawned().is_empty());
+        assert!(caches.iter().all(|f| f.exists()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_client_fix_that_did_not_install_keeps_the_cache_and_is_tried_again() {
+        let mut fx = Fx::new();
+        fx.spawner.exit_code = 1;
+        let (caches, _) = starcraft_files(&fx);
+        let spec = fx.spec(crate::client_fixes::first_launch("battlenet_s2", "/games/sc2").unwrap());
+        let (flow, notices) = fx.run(&spec, None, &probe(&fx));
+        assert_eq!(flow, Flow::Go, "the game still starts");
+        assert!(notices.iter().any(|n| n.warning && n.log == "Winetricks could not install d3dcompiler_47"), "{notices:?}");
+        assert!(caches.iter().all(|f| f.exists()));
+        assert!(!is_recorded(&fx.prefix, "battlenet_s2"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_files_are_matched_in_any_case_without_following_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("drive_c");
+        let outside = dir.path().join("home");
+        std::fs::create_dir_all(outside.join("Shaders1")).unwrap();
+        std::fs::write(outside.join("Shaders1/cache.bin"), "x").unwrap();
+        std::fs::create_dir_all(root.join("Data/Shaders2")).unwrap();
+        std::fs::write(root.join("Data/Shaders2/Cache.bin"), "x").unwrap();
+        std::fs::create_dir_all(root.join("data/Textures")).unwrap();
+        std::os::unix::fs::symlink(outside.join("Shaders1"), root.join("Data/Shaders1")).unwrap();
+        std::os::unix::fs::symlink(root.join("Data/Shaders2/Cache.bin"), root.join("Data/Shaders2/linked.bin")).unwrap();
+        assert_eq!(matching_files(&root, "data/shaders*/cache.bin"), [root.join("Data/Shaders2/Cache.bin")]);
+        assert_eq!(matching_files(&root, "Data/Shaders*/*"), [root.join("Data/Shaders2/Cache.bin")]);
+        assert!(matching_files(&root, "Data").is_empty(), "a folder is not a file");
+        assert!(matching_files(&root, "").is_empty());
     }
 }
