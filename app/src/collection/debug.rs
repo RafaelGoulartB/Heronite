@@ -26,6 +26,8 @@ fn debug_flyout() -> Flyout {
         Flyout::Install
     } else if on("HERONITE_DEBUG_MENU_MANAGE") {
         Flyout::Manage
+    } else if on("HERONITE_DEBUG_MENU_RATING") {
+        Flyout::Rating
     } else if on("HERONITE_DEBUG_MENU_CATEGORIES") {
         Flyout::Categories
     } else if on("HERONITE_DEBUG_MENU_SAVES") {

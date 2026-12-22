@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use heronite_data::ratings::whole_stars;
 use heronite_import::litedb::{self, Bson, Document};
 use heronite_import::playnite::{self, Install};
 use serde_json::{json, Value};
@@ -270,7 +271,7 @@ fn reads_real_playnite10_library_completely() {
         assert_eq!(g.id, id);
         assert_eq!(g.not_installed, doc["IsInstalled"] != json!(true), "{title}");
         assert_eq!(g.minutes, (int(doc, "Playtime").unwrap() as f64 / 60.0).round() as u64, "{title}");
-        assert_eq!(g.stars, int(doc, "UserScore").and_then(heronite_import::transfer::stars), "{title}");
+        assert_eq!(g.rating, int(doc, "UserScore").and_then(heronite_import::transfer::rating), "{title}");
         assert_eq!(g.last_played, date(doc, "LastActivity").filter(|ms| *ms > 0).map(rfc3339), "{title}");
         assert!(g.windows && g.prefix.is_none() && g.own.is_none(), "{title}");
         assert_eq!(t.favourite, doc["Favorite"] == json!(true), "{title}");
@@ -335,7 +336,7 @@ fn reads_real_playnite10_library_completely() {
     let s1 = game(&found, S1);
     let t = s1.transfer.as_ref().unwrap();
     assert!(!s1.not_installed && !s1.store);
-    assert_eq!((s1.minutes, s1.stars, s1.last_played.as_deref()), (2058, Some(5), Some("2024-11-30T09:30:00.000Z")));
+    assert_eq!((s1.minutes, s1.rating.map(whole_stars), s1.last_played.as_deref()), (2058, Some(5), Some("2024-11-30T09:30:00.000Z")));
     assert_eq!(t.details.release_date.as_deref(), Some("2020-01-05"));
     assert_eq!((t.details.genres.len(), t.details.tags.len(), t.details.features.len()), (15, 15, 15));
     assert_eq!(t.details.age_ratings, ["PEGI 18", "ESRB Mature 17+", "USK 18", "ClassInd 18"]);
@@ -381,7 +382,7 @@ fn reads_real_playnite10_library_completely() {
     assert!(s2.not_installed && !s2.store && t.start.is_none() && s2.folder.is_none());
     assert_eq!(t.details.release_date.as_deref(), Some("2024-09"));
     assert_eq!(t.details.age_ratings, ["PEGI 12", "ESRB T"]);
-    assert_eq!((t.status.as_ref().unwrap().1.as_str(), t.favourite, s2.stars), ("Plan to Play", true, Some(4)));
+    assert_eq!((t.status.as_ref().unwrap().1.as_str(), t.favourite, s2.rating.map(whole_stars)), ("Plan to Play", true, Some(4)));
 
     let s3a = game(&found, "Neon Drift Underground");
     assert_eq!(s3a.command, "rundll32.exe url.dll,FileProtocolHandler https://neondrift.example.com/play?mode=cloud");
@@ -390,7 +391,7 @@ fn reads_real_playnite10_library_completely() {
     let t = s3b.transfer.as_ref().unwrap();
     assert!(!s3b.not_installed && s3b.folder.is_none() && t.start.is_none() && t.actions.is_empty() && s3b.runs_from.is_none());
     assert_eq!(s3b.command, format!("explorer.exe playnite://playnite/start/{}", s3b.id));
-    assert_eq!((t.details.age_ratings.as_slice(), s3b.stars), (["PEGI 5".to_string()].as_slice(), None), "UserScore 0 is none");
+    assert_eq!((t.details.age_ratings.as_slice(), s3b.rating), (["PEGI 5".to_string()].as_slice(), None), "UserScore 0 is none");
 
     let s4a = game(&found, "Gran Saga Trilogy");
     match &s4a.transfer.as_ref().unwrap().start {
@@ -468,11 +469,17 @@ fn reads_real_playnite10_library_completely() {
     let retro = game(&found, "Retro Year Only");
     let t = retro.transfer.as_ref().unwrap();
     assert_eq!((t.details.release_date.as_deref(), t.added.as_deref(), retro.last_played.as_deref()), (Some("1998"), None, None));
-    assert_eq!((t.details.description.as_deref(), t.notes.as_deref(), retro.cover.as_deref(), retro.stars), (None, None, None, Some(1)));
+    assert_eq!(
+        (t.details.description.as_deref(), t.notes.as_deref(), retro.cover.as_deref(), retro.rating.map(whole_stars)),
+        (None, None, None, Some(1))
+    );
     let legacy = game(&found, "Legacy Date Release");
-    assert_eq!((legacy.transfer.as_ref().unwrap().details.release_date.as_deref(), legacy.stars), (Some("2003-10-15"), Some(3)));
+    assert_eq!(
+        (legacy.transfer.as_ref().unwrap().details.release_date.as_deref(), legacy.rating.map(whole_stars)),
+        (Some("2003-10-15"), Some(3))
+    );
     let sentinel = game(&found, "Ancient Sentinel");
-    assert_eq!((sentinel.transfer.as_ref().unwrap().details.release_date.as_deref(), sentinel.stars), (None, Some(5)));
+    assert_eq!((sentinel.transfer.as_ref().unwrap().details.release_date.as_deref(), sentinel.rating.map(whole_stars)), (None, Some(5)));
     assert!(same_path(sentinel.cover.as_deref(), &pn.program.join("ExtraMetadata/covers/sentinel.png")), "{{PlayniteDir}}");
     assert_eq!(sentinel.banner, None, "a link Playnite has not downloaded");
     assert_eq!(game(&found, "Rogue Signal").cover, None, "its file is missing");
@@ -550,7 +557,7 @@ fn syncs_full_multi_year_library_end_to_end() {
     let lib = Library::load_with(&paths, true).unwrap();
     let statuses: Value = read_json(&paths.statuses());
     let timestamps: Value = read_json(&paths.timestamps());
-    let ratings: Value = read_json(&paths.ratings());
+    let rated = heronite_data::ratings::load(&paths);
     let added = heronite_data::added::load(&paths);
     let actions = heronite_data::game_actions::load(&paths);
     let sessions: Value = read_json(&paths.sessions());
@@ -613,7 +620,7 @@ fn syncs_full_multi_year_library_end_to_end() {
         theirs.sort_by_key(by_start);
         ours.sort_by_key(by_start);
         assert_eq!(ours, theirs, "{title}: its sessions");
-        assert_eq!(ratings["ratings"][key(g)].as_u64(), g.stars.map(u64::from), "{title}");
+        assert_eq!(rated.get(&key(g)).copied(), g.rating, "{title}: the score out of 100, as it was");
         assert_eq!(added.get(&key(g)), t.added.as_ref(), "{title}");
         assert_eq!(actions.get(&key(g)).cloned().unwrap_or_default(), t.actions, "{title}");
         if t.favourite {

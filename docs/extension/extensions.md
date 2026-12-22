@@ -977,8 +977,10 @@ running one included. Of a quick series only the last one comes. See
 
 A game, as `games.get` and `games.query` give it: `key`, `title`, `store`,
 `appName`, `steamAppId` (its own, or the one its metadata matched),
-`installed`, `favourite`, `status`, `categories`, `platforms`, `rating`, and
-what the read scopes add (`playtimeMins`, `lastPlayed`, `notes`, ...).
+`installed`, `favourite`, `status`, `categories`, `platforms`, `rating` (the
+user's stars, up to 5 and with decimals: one star is 20 points out of 100, so
+`4.5` is 90 and `4.35` is 87; `applyBatch` takes the same), and what the read
+scopes add (`playtimeMins`, `lastPlayed`, `notes`, ...).
 `installPath` (with `read = ["paths"]`) is where the game lives, as its page
 shows it: a remapped executable, else the install folder an import or a
 sideload gave, else the store's install folder, else its folder name.
@@ -1932,7 +1934,7 @@ otherwise works the same and the editor keeps it as it is.
 | `sessionLength` | as above | the average session, in minutes |
 | `lastPlayed`, `firstPlayed`, `dateAdded` | as above | days ago |
 | `releaseYear` | as above | the year |
-| `rating` | as above | the user's stars, 1 to 5 |
+| `rating` | as above | the user's stars, up to 5, with halves |
 | `criticScore` | as above | 0 to 100 |
 | `ageRating` | as above | the youngest age the game's rating is for |
 | `installSize` | as above | GB on disk, installed games |

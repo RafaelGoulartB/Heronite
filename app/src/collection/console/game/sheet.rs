@@ -32,7 +32,7 @@ const MARGIN: f32 = 18.;
 const RADIUS: f32 = 26.;
 
 fn sheet_rows(all: Vec<Row>, shots: usize) -> Vec<Row> {
-    let mut rows: Vec<Row> = ["primary", "copy-default", "status", "favourite", "settings", "x:pictures", "achievements"]
+    let mut rows: Vec<Row> = ["primary", "copy-default", "status", "rating", "favourite", "settings", "x:pictures", "achievements"]
         .into_iter()
         .filter_map(|id| all.iter().find(|r| r.id.as_ref() == id).cloned())
         .collect();

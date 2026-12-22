@@ -33,8 +33,9 @@ pub struct GameRecord {
     pub platforms: Vec<String>,
     #[serde(default)]
     pub favourite: bool,
+    /// The user's stars, with decimals (87 out of 100 is 4.35).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rating: Option<f32>,
+    pub rating: Option<f64>,
     #[serde(default)]
     pub hidden: bool,
     #[serde(default)]
@@ -291,7 +292,7 @@ pub struct LibraryChange {
     #[serde(default)]
     pub favourite: Option<bool>,
     #[serde(default)]
-    pub rating: Option<Option<f32>>,
+    pub rating: Option<Option<f64>>,
     #[serde(default)]
     pub notes: Option<Option<String>>,
     #[serde(default)]

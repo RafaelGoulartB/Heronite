@@ -507,71 +507,17 @@ impl CollectionView {
         )
     }
 
-    /// "Your rating" and five clickable stars (clicking the current rating clears it).
-    pub(super) fn rating_row(&self, key: &SharedString, cx: &mut Context<Self>) -> Div {
-        let rating = self.facts.rating(key);
-        let shown = self.facts.rating_hover.or(rating).unwrap_or(0);
-        let mut stars = div().flex().items_center().gap(px(2.));
-        for n in 1..=5u8 {
-            let key = key.clone();
-            let on = n <= shown;
-            stars = stars.child(
-                div()
-                    .id(SharedString::from(format!("focus-star-{n}")))
-                    .p(px(1.))
-                    .cursor_pointer()
-                    .child(icon(
-                        if on { Icon::Star } else { Icon::StarBorder },
-                        px(20.),
-                        if on { theme::readable(rgb(STAR)) } else { theme::ink_a(0.42) },
-                    ))
-                    .on_hover(cx.listener(move |this, h: &bool, _, cx| {
-                        if *h {
-                            this.facts.rating_hover = Some(n);
-                        } else if this.facts.rating_hover == Some(n) {
-                            this.facts.rating_hover = None;
-                        }
-                        cx.notify();
-                    }))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = if this.facts.rating(&key) == Some(n) { None } else { Some(n) };
-                        this.set_rating(&key, next, cx);
-                    })),
-            );
-        }
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .pt(px(4.))
-            .text_size(px(13.))
-            // Sits on the art, not on a panel.
-            .text_color(theme::ink_a(0.66))
-            .child(tr!("Your rating"))
-            .child(stars)
-    }
-
     /// Native quick facts, then the extensions' published rows.
     pub(super) fn facts_card(&self, vm: &FocusVm, cx: &mut Context<Self>) -> Div {
         let mut rows: Vec<AnyElement> = Vec::new();
         if let Some(score) = vm.score {
-            let color = score_color(score);
             let value = div()
                 .flex()
                 .items_center()
                 .justify_end()
                 .gap(px(8.))
                 .children(vm.score_source.clone().map(|s| div().text_size(px(12.)).text_color(theme::ink_a(0.6)).child(s)))
-                .child(
-                    div()
-                        .px(px(7.))
-                        .rounded(px(5.))
-                        .bg(Rgba { a: 0.16, ..color })
-                        .font_weight(theme::W_BOLD)
-                        .text_color(theme::readable(color))
-                        .child(format!("{score:.0}")),
-                );
+                .child(super::rating::score_chip(score, format!("{score:.0}")));
             rows.push(fact_row(tr!("Score"), value).into_any_element());
         }
         if vm.age_shown {

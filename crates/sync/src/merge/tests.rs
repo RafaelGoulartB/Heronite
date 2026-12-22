@@ -44,6 +44,18 @@ impl Pc {
         self.local.games[key].value(field)
     }
 
+    fn rate(&mut self, key: &str, score: Value) {
+        self.set(key, Field::Rating, stars_of(&score));
+        self.set(key, Field::Score, score);
+    }
+
+    /// As a version that only knows whole stars does.
+    fn rate_in_stars(&mut self, key: &str, stars: Value) {
+        self.set(key, Field::Rating, stars);
+        self.game(key).values.remove(&Field::Score);
+        self.ledger.games.values_mut().for_each(|g| drop(g.fields.remove("score")));
+    }
+
     fn play(&mut self, key: &str, started_at: &str, minutes: u64) {
         let g = self.game(key);
         g.sessions.push(session(started_at, minutes));
@@ -56,7 +68,12 @@ impl Pc {
         let remotes: Vec<DeviceFile> = others.iter().filter_map(|p| p.own.clone()).collect();
         let out = merge(&self.local, std::mem::take(&mut self.ledger), &remotes, &self.me, now, !self.play_only);
         for c in &out.changes.fields {
-            self.local.games.get_mut(&c.key).unwrap().values.insert(c.field, c.value.clone());
+            let g = self.local.games.get_mut(&c.key).unwrap();
+            g.values.insert(c.field, c.value.clone());
+            // `local::read` makes both of the one rating the data folder has.
+            if c.field == Field::Score {
+                g.values.insert(Field::Rating, stars_of(&c.value));
+            }
         }
         for c in &out.changes.categories {
             let g = self.local.games.values_mut().find(|g| g.app_name == c.app_name).unwrap();
@@ -106,6 +123,10 @@ impl Pc {
         s.sort();
         s
     }
+}
+
+fn stars_of(score: &Value) -> Value {
+    score.as_u64().map_or(Value::Null, |s| json!(ratings::whole_stars(s as u8)))
 }
 
 fn session(started_at: &str, minutes: u64) -> LocalGameSession {
@@ -184,6 +205,69 @@ fn a_change_made_after_reading_the_other_pc_wins_even_with_a_wrong_clock() {
     linux.sync(&[&windows], "2026-11-01T11:30:00.000Z");
     windows.sync(&[&linux], "2026-11-01T14:40:00.000Z");
     assert_eq!(windows.get(ELDEN, Field::Status), json!("abandoned"));
+}
+
+#[test]
+fn a_rating_syncs_to_the_point_and_as_one_change() {
+    let (mut linux, mut windows) = dual_boot();
+    linux.sync(&[], "2026-12-09T10:00:00Z");
+    windows.sync(&[&linux], "2026-12-09T11:00:00Z");
+    linux.rate(ELDEN, json!(87));
+    linux.sync(&[&windows], "2026-12-10T10:00:00Z");
+    assert_eq!(windows.sync(&[&linux], "2026-12-10T11:00:00Z").fields, 1);
+    assert_eq!(windows.get(ELDEN, Field::Score), json!(87));
+
+    // The same whole stars: still a change.
+    windows.rate(ELDEN, json!(84));
+    windows.sync(&[&linux], "2026-12-11T10:00:00Z");
+    linux.sync(&[&windows], "2026-12-11T11:00:00Z");
+    assert_eq!(linux.get(ELDEN, Field::Score), json!(84));
+    assert_eq!(linux.sync(&[&windows], "2026-12-11T12:00:00Z").fields, 0);
+
+    linux.rate(ELDEN, Value::Null);
+    linux.sync(&[&windows], "2026-12-12T10:00:00Z");
+    windows.sync(&[&linux], "2026-12-12T11:00:00Z");
+    assert_eq!(windows.get(ELDEN, Field::Score), Value::Null);
+}
+
+#[test]
+fn a_rating_goes_to_and_from_a_version_that_only_knows_whole_stars() {
+    let (mut linux, mut old) = dual_boot();
+    linux.rate(ELDEN, json!(87));
+    linux.sync(&[], "2026-12-10T10:00:00Z");
+    let sent = &linux.own.as_ref().unwrap().games[ELDEN].fields;
+    assert_eq!((&sent["rating"].value, &sent["score"].value), (&json!(4), &json!(87)));
+
+    // The other PC took the 4 stars and publishes them: the score stays.
+    old.sync(&[&linux], "2026-12-10T11:00:00Z");
+    old.own.as_mut().unwrap().games.get_mut(ELDEN).unwrap().fields.remove("score");
+    linux.sync(&[&old], "2026-12-10T12:00:00Z");
+    assert_eq!(linux.get(ELDEN, Field::Score), json!(87));
+
+    // It gives other stars: the score follows them.
+    old.rate_in_stars(ELDEN, json!(2));
+    let ledger = &mut old.ledger.games.get_mut(ELDEN).unwrap().fields;
+    let stamp = Stamp { clock: 99, at: "2026-12-11T10:00:00Z".into(), device: "windows".into() };
+    ledger.insert("rating".into(), Stamped { value: json!(2), stamp });
+    old.own.as_mut().unwrap().games.get_mut(ELDEN).unwrap().fields = ledger.clone();
+    linux.sync(&[&old], "2026-12-11T11:00:00Z");
+    assert_eq!(linux.get(ELDEN, Field::Score), json!(40));
+    assert_eq!(linux.sync(&[&old], "2026-12-11T12:00:00Z").fields, 0, "settled");
+}
+
+#[test]
+fn a_ledger_of_whole_stars_moves_to_scores_without_losing_a_new_rating() {
+    let (mut linux, mut windows) = dual_boot();
+    linux.rate(ELDEN, json!(80));
+    linux.sync(&[], "2026-12-10T10:00:00Z");
+    linux.ledger.games.get_mut(ELDEN).unwrap().fields.remove("score");
+    // Rated again by the first version that knows scores, within the same stars.
+    linux.rate(ELDEN, json!(87));
+    windows.rate(ELDEN, json!(80));
+    windows.sync(&[], "2026-12-11T09:00:00Z");
+    linux.sync(&[&windows], "2026-12-11T10:00:00Z");
+    windows.sync(&[&linux], "2026-12-11T11:00:00Z");
+    assert_eq!((linux.get(ELDEN, Field::Score), windows.get(ELDEN, Field::Score)), (json!(87), json!(87)));
 }
 
 fn categories(pc: &Pc, key: &str) -> Vec<String> {

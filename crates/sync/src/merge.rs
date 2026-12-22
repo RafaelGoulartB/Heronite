@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use heronite_data::models::LocalGameSession;
+use heronite_data::ratings;
 
 use serde_json::Value;
 
@@ -79,6 +80,7 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
     let mut playtimes = BTreeMap::new();
     for (key, g) in &local.games {
         let lg = ledger.games.entry(key.clone()).or_default();
+        follow_older_rating(lg);
         for (field_key, stamped) in &lg.fields {
             if let Some(name) = category_of(field_key) {
                 let on = stamped.value.as_bool() == Some(true);
@@ -104,7 +106,8 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
                 }
                 continue;
             }
-            let Some(field) = Field::parse(field_key) else { continue };
+            // The stars only say what the score does, to older versions.
+            let Some(field) = Field::parse(field_key).filter(|f| *f != Field::Rating) else { continue };
             if stamped.value != g.value(field) {
                 changes.fields.push(FieldChange {
                     key: key.clone(),
@@ -219,6 +222,12 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
         lg.runner.clone_from(&g.runner);
         lg.app_name.clone_from(&g.app_name);
         lg.title.clone_from(&g.title);
+        if publish_edits && rating_changed(lg, g) {
+            let stamp = fresh(clock);
+            for field in [Field::Rating, Field::Score] {
+                lg.fields.insert(field.key().to_owned(), Stamped { value: g.value(field), stamp: stamp.clone() });
+            }
+        }
         for field in Field::ALL {
             let value = g.value(field);
             let stamp = match lg.fields.get(field.key()) {
@@ -244,6 +253,37 @@ fn stamp_local_changes(local: &LocalLibrary, ledger: &mut Ledger, me: &DeviceInf
             *clock += 1;
             lg.lowered = Some(Stamp { clock: *clock, at: now.to_owned(), device: me.id.clone() });
         }
+    }
+}
+
+/// The score a whole number of stars stands for.
+fn score_of(stars: &Value) -> Value {
+    stars.as_f64().and_then(ratings::from_stars).map_or(Value::Null, Value::from)
+}
+
+/// Whether the rating of `g` was changed here since the last sync. A ledger from before scores
+/// holds the stars alone.
+fn rating_changed(lg: &LedgerGame, g: &LocalGame) -> bool {
+    let held = |field: Field| lg.fields.get(field.key()).map(|s| &s.value);
+    match (held(Field::Score), held(Field::Rating)) {
+        (Some(score), _) => *score != g.value(Field::Score),
+        (None, Some(stars)) => score_of(stars) != g.value(Field::Score),
+        (None, None) => false,
+    }
+}
+
+/// An older version changed the stars after the score was written: the score follows, unless it
+/// already shows as that many stars.
+fn follow_older_rating(lg: &mut LedgerGame) {
+    let Some(rating) = lg.fields.get(Field::Rating.key()) else { return };
+    let score = lg.fields.get(Field::Score.key());
+    if score.is_some_and(|s| s.stamp >= rating.stamp) {
+        return;
+    }
+    let shown = score.and_then(|s| s.value.as_u64()).map(|s| ratings::whole_stars(s.min(u64::from(ratings::MAX)) as u8));
+    if shown.map(u64::from) != rating.value.as_u64() {
+        let followed = Stamped { value: score_of(&rating.value), stamp: rating.stamp.clone() };
+        lg.fields.insert(Field::Score.key().to_owned(), followed);
     }
 }
 

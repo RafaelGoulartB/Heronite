@@ -1,0 +1,15 @@
+{
+  "Clear rating": "Убрать оценку",
+  "Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.": "Пять звёзд с половинками или число. Звезда — это 20 баллов: при переключении ваши оценки не меняются.",
+  "Group by your rating": "Группировать по вашей оценке",
+  "Out of 100": "Из 100",
+  "Stars": "Звёзды",
+  "Rate {rating}": "Оценить на {rating}",
+  "{n} game rated {rating}": "{n} игра оценена на {rating}",
+  "{n} games rated {rating}": "{n} игр оценено на {rating}",
+  "Rating cleared on {n} game": "Оценка убрана у {n} игры",
+  "Rating cleared on {n} games": "Оценка убрана у {n} игр",
+  "Type a rating": "Ввести оценку",
+  "Ratings": "Оценки",
+  "What the Collection shows: hidden games, ratings, favourites and recent games.": "Отображение в коллекции: скрытые игры, оценки, избранное и недавние запуски."
+}

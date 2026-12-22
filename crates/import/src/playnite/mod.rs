@@ -265,7 +265,7 @@ fn game(d: &Document, install: &Install, resolver: &Resolver, names: &library::N
         own: None,
         not_installed: !installed,
         store,
-        stars: d.int("UserScore").and_then(crate::transfer::stars),
+        rating: d.int("UserScore").and_then(crate::transfer::rating),
         sessions: activity.sessions(&id),
         id,
     })
@@ -394,10 +394,10 @@ mod tests {
         assert!(hidden.transfer.as_ref().unwrap().hidden && !starts(hidden));
         let portal = &found.games[3];
         assert!(portal.store && !portal.not_installed && !starts(portal));
-        assert_eq!(portal.stars, Some(4));
+        assert_eq!(portal.rating, Some(80));
         let gone = &found.games[2];
         assert!(gone.not_installed && !gone.store && !starts(gone));
-        assert_eq!((gone.folder.as_deref(), gone.runs_from.as_deref(), gone.stars), (None, None, None));
+        assert_eq!((gone.folder.as_deref(), gone.runs_from.as_deref(), gone.rating), (None, None, None));
 
         let sekiro = &found.games[4];
         assert!(!sekiro.not_installed && !sekiro.store);

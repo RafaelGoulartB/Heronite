@@ -136,7 +136,10 @@ fn unit(field: Field) -> &'static str {
         Field::Playtime | Field::Hltb | Field::RecentPlaytime => tr!("hours"),
         Field::LastPlayed | Field::FirstPlayed | Field::Added => tr!("days ago"),
         Field::InstallSize => "GiB",
-        Field::Rating => tr!("stars"),
+        Field::Rating => match heronite_data::ratings::scale() {
+            heronite_data::ratings::Scale::Stars => tr!("stars"),
+            heronite_data::ratings::Scale::Hundred => "/ 100",
+        },
         Field::TimesPlayed => tr!("sessions"),
         Field::SessionLength => tr!("minutes"),
         Field::Progress => "%",

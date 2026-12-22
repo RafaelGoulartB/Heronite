@@ -290,6 +290,9 @@ impl CollectionView {
     pub(super) fn hung_list(&self, id: &'static str, items: Div, below: f32, right: bool, cx: &mut Context<Self>) -> Div {
         let fits = self.view_menu.more_fits.clone();
         let cap = fits.get().unwrap_or(self.view_menu.room).min(self.view_menu.room).max(MORE_MIN_H);
+        let scroll = &self.view_menu.more_scroll;
+        let items = items.id((id, 0usize)).max_h(px(cap - MORE_PANEL_EDGES)).overflow_y_scroll().track_scroll(scroll);
+        let items = crate::ui::with_scrollbar(div().child(items), "vm-more-scrollbar", scroll, 0., 0.);
         let panel = div()
             .id(id)
             // The gap to the element, on whichever side the list opens.
@@ -297,7 +300,7 @@ impl CollectionView {
             .occlude()
             .on_hover(cx.listener(|this, hovered: &bool, _, _| this.view_menu.more_hovered = *hovered))
             // The rows scroll inside the panel, whose glass layers stay put.
-            .child(menu_panel(MORE_W).w(px(MORE_W)).child(items.id((id, 0usize)).max_h(px(cap - MORE_PANEL_EDGES)).overflow_y_scroll()));
+            .child(menu_panel(MORE_W).w(px(MORE_W)).child(items));
         let (corner, spot) = if right { (Anchor::TopRight, div().right_0()) } else { (Anchor::TopLeft, div().left_0()) };
         // `anchored` flips the list to end at the spot (the element's top)
         // when it does not fit below the element.

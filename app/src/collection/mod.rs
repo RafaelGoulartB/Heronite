@@ -68,6 +68,7 @@ mod open_links;
 pub(crate) mod organize;
 pub(crate) mod palette;
 mod pumps;
+mod rating;
 mod render_focus;
 mod replays;
 mod reshade_menu;
@@ -248,6 +249,8 @@ pub struct CollectionView {
     onboarding: onboarding::OnboardingGlue,
     /// Rating, save backup, Linux facts and timeline of the focused game.
     facts: game_facts::Facts,
+    /// The rating control's pointer and typing (`rating.rs`).
+    rating: rating::RatingUi,
     journal: journal::JournalUi,
     focus_scroll: ScrollHandle,
     /// The Mods manager, FOMOD wizard and game picker (`mods.rs`).
@@ -497,6 +500,7 @@ impl CollectionView {
             welcome: Default::default(),
             onboarding,
             facts: Default::default(),
+            rating: Default::default(),
             journal: Default::default(),
             focus_scroll: ScrollHandle::new(),
             mods: Default::default(),

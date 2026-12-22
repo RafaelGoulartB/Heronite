@@ -9,6 +9,7 @@ use heronite_data::categories::Categories;
 use heronite_data::collection::{collect_facet_options, FacetOptions};
 use heronite_data::hltb::WikiCache;
 use heronite_data::organize::{GameExtras, Organize};
+use heronite_data::ratings::{self, Scale};
 use heronite_data::smart_groups::{self, Cond, Facts, Field, Op, Rule, Simple, SmartGroup, ValueKind};
 use heronite_i18n::tr;
 
@@ -95,6 +96,15 @@ fn number_text(n: f64) -> String {
     }
 }
 
+/// How many of the unit typed one of the rule's is: a rating rule counts in stars, whatever the
+/// scale ratings are given in.
+fn per_unit(field: Field) -> f64 {
+    match (field, ratings::scale()) {
+        (Field::Rating, Scale::Hundred) => 1. / ratings::stars(1),
+        _ => 1.,
+    }
+}
+
 fn default_cond(field: Field) -> Cond {
     let op = match field {
         Field::Playtime => Op::Lt(1.),
@@ -172,11 +182,13 @@ impl SmartGroupDialog {
     }
 
     fn row(&self, cond: Cond, window: &mut Window, cx: &mut Context<Self>) -> Row {
+        let per = per_unit(cond.field);
         let number = op_number(&cond.op).map(|n| {
-            let input = text_input(window, cx, &number_text(n), "0");
-            cx.subscribe(&input, |this, input, ev: &InputEvent, cx| {
+            // Two decimals: 4.35 stars are 87 points, not 86.99999.
+            let input = text_input(window, cx, &number_text((n * per * 100.).round() / 100.), "0");
+            cx.subscribe(&input, move |this, input, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
-                    let value = parse_number(&input.read(cx).value());
+                    let value = parse_number(&input.read(cx).value()).map(|n| n / per);
                     this.set_number(&input, value, cx);
                 }
             })

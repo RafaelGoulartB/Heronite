@@ -169,7 +169,12 @@ fn same_lists(a: &Arc<ExtSnapshot>, b: &Arc<ExtSnapshot>) -> bool {
 
 impl CollectionView {
     pub(in crate::collection) fn organize(&self) -> Organize<'_> {
-        Organize { extras: Some(&self.game_extras), categories: Some(&self.categories), ..Default::default() }
+        Organize {
+            extras: Some(&self.game_extras),
+            ratings: self.facts.ratings(),
+            categories: Some(&self.categories),
+            ..Default::default()
+        }
     }
 
     /// `g` is in the smart category `id`.
