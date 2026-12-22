@@ -106,6 +106,7 @@ const FACTORY_JSON: &str = r#"{
   "advertiseAvxForRosetta": false,
   "noTrayIcon": false,
   "showValveProton": false,
+  "rememberPrefixPrograms": true,
   "steamGridDbApiKey": "",
   "disableGOGPresence": false
 }"#;

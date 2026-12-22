@@ -118,6 +118,8 @@
   "Offer Valve's Proton builds": "Oferecer os builds do Proton da Valve",
   "Builds like GE-Proton or Proton-CachyOS run more games: Valve's lack winetricks and protonfixes.": "Builds como GE-Proton ou Proton-CachyOS rodam mais jogos: os da Valve não têm winetricks nem protonfixes.",
   "Download GE-Proton into Steam": "Baixar o GE-Proton na pasta do Steam",
+  "Remember the programs run in a prefix": "Lembrar os programas executados em um prefixo",
+  "Run .exe in prefix lists them first, the newest on top.": "“Executar .exe no prefixo” mostra eles primeiro, o mais recente no topo.",
   "Puts GE-Proton in Steam's compatibility tools folder (in the Steam folder above) instead of Heronite's tools folder.": "Coloca o GE-Proton na pasta de ferramentas de compatibilidade do Steam (na pasta do Steam acima) em vez da pasta de ferramentas do Heronite.",
   "Other Wine and Proton builds": "Outros builds de Wine e Proton",
   "Hide the tray icon": "Ocultar o ícone da bandeja",
