@@ -234,6 +234,17 @@ pub fn drawer(
     on_close: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let on_close = std::rc::Rc::new(on_close);
+    let scroll = drawer_scroll(&props.id);
+    let content = div()
+        .id(SharedString::from(format!("{}-body", props.id)))
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
+        .px(px(20.))
+        .py(px(16.))
+        // `HERONITE_DEBUG_DIALOG_SCROLL=<px>`: the body starts scrolled (captures).
+        .child(div().when_some(crate::env::parse::<f32>("HERONITE_DEBUG_DIALOG_SCROLL"), |d, y| d.mt(px(-y))).child(body));
     let mut panel = glass::glass_panel(theme::R_DRAWER)
         .id(props.id.clone())
         .occlude()
@@ -249,18 +260,14 @@ pub fn drawer(
         .font_family(theme::font_body())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(div().flex_none().child(header))
-        .child(
-            div()
-                .id(SharedString::from(format!("{}-body", props.id)))
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&drawer_scroll(&props.id))
-                .px(px(20.))
-                .py(px(16.))
-                // `HERONITE_DEBUG_DIALOG_SCROLL=<px>`: the body starts scrolled (captures).
-                .child(div().when_some(crate::env::parse::<f32>("HERONITE_DEBUG_DIALOG_SCROLL"), |d, y| d.mt(px(-y))).child(body)),
-        );
+        // One drawer is open at a time: one id for its scrollbar.
+        .child(crate::ui::with_scrollbar(
+            div().flex().flex_col().flex_1().min_h_0().child(content),
+            "drawer-scrollbar",
+            &scroll,
+            4.,
+            crate::ui::SHEET_BAR_INSET,
+        ));
     if let Some(footer) = footer {
         panel = panel.child(
             div()

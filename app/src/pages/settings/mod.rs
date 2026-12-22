@@ -58,6 +58,7 @@ use crate::theme;
 use crate::ui::controls::{close_button, help_text, icon_button, kbd, nav_pill, page_heading, tabs};
 use crate::ui::fields::search_box_with;
 use crate::ui::glass::glass_panel;
+use crate::ui::{with_scrollbar, SHEET_BAR_INSET};
 
 const FIND_FRAMES: u8 = 30;
 
@@ -411,6 +412,7 @@ impl SettingsPage {
             return;
         }
         self.section = section;
+        self.content_scroll.set_offset(Point::default());
         self.error = None;
         self.dismiss_confirms();
         if let (Some(view), Some(panel)) = (section.global_view(), self.global.clone()) {
@@ -591,36 +593,8 @@ impl SettingsPage {
                 col = col.child(sub);
             }
         }
-        // The list's size is known only after it is laid out: draw once more
-        // so the scrollbar shows from the start.
-        if self.nav_scroll.bounds().size.height <= px(0.) {
-            let view = cx.entity_id();
-            cx.defer(move |cx| cx.notify(view));
-        }
-        let scroll = self.nav_scroll.clone();
-        let scrollbar = crate::ui::scrollbar_draggable(
-            "settings-nav-scrollbar",
-            scroll.offset().y,
-            scroll.max_offset().y,
-            scroll.bounds().size.height,
-            {
-                let (scroll, weak) = (scroll.clone(), cx.entity().downgrade());
-                move |distance, _, cx| {
-                    scroll.set_offset(point(px(0.), px(-distance)));
-                    weak.update(cx, |_, cx| cx.notify()).ok();
-                }
-            },
-            None,
-        );
-        div()
-            .relative()
-            .flex_none()
-            .w(px(NAV_W))
-            .h_full()
-            .border_r_1()
-            .border_color(theme::row_separator())
-            .child(col)
-            .children(scrollbar.map(|b| b.right(px(2.))))
+        let list = div().flex_none().w(px(NAV_W)).h_full().border_r_1().border_color(theme::row_separator()).child(col);
+        with_scrollbar(list, "settings-nav-scrollbar", &self.nav_scroll, 2., 0.)
     }
 
     /// The section list of a narrow window: the search's button, then an
@@ -690,7 +664,8 @@ impl SettingsPage {
                 );
             }
         }
-        div().relative().flex_none().w(px(RAIL_W)).h_full().border_r_1().border_color(theme::row_separator()).child(col)
+        let list = div().flex_none().w(px(RAIL_W)).h_full().border_r_1().border_color(theme::row_separator()).child(col);
+        with_scrollbar(list, "settings-rail-scrollbar", &self.rail_scroll, 0., 0.)
     }
 
     /// The whole section list over the page of a narrow window, while the
@@ -922,7 +897,6 @@ impl Render for SettingsPage {
         let column = div().flex().flex_col().w_full().max_w(max_w).mx_auto().gap(px(14.)).child(title).child(body);
         let content = if studio {
             div()
-                .id("page-settings")
                 .flex_1()
                 .min_w_0()
                 .h_full()
@@ -933,17 +907,16 @@ impl Render for SettingsPage {
                 .pb(px(18.))
                 .child(column.flex_1().min_h_0())
         } else {
-            div()
+            let page = div()
                 .id("page-settings")
-                .flex_1()
-                .min_w_0()
-                .h_full()
+                .size_full()
                 .overflow_y_scroll()
                 .track_scroll(&self.content_scroll)
                 .px(px(pad_x(window)))
                 .pt(px(26.))
                 .pb(px(32.))
-                .child(column)
+                .child(column);
+            with_scrollbar(div().flex_1().min_w_0().h_full().child(page), "settings-scrollbar", &self.content_scroll, 4., SHEET_BAR_INSET)
         };
         let close = close_button("settings-close")
             .absolute()

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -7,7 +5,7 @@ use super::{Page, PageEvent};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{close_button, help_text, page_heading};
-use crate::ui::{glass, icon};
+use crate::ui::{glass, icon, scroll_of, with_scrollbar, SHEET_BAR_INSET};
 
 pub const NAV_W: f32 = 250.;
 
@@ -186,45 +184,6 @@ pub fn link(id: impl Into<ElementId>, ic: Icon, title: impl Into<SharedString>, 
         .child(icon(Icon::OpenInNew, px(14.), theme::text_dim()))
 }
 
-#[derive(Default)]
-struct Scrolls(HashMap<SharedString, ScrollHandle>);
-
-impl Global for Scrolls {}
-
-fn scroll_of(key: SharedString, cx: &mut App) -> ScrollHandle {
-    cx.default_global::<Scrolls>().0.entry(key).or_default().clone()
-}
-
-/// `area` (which holds the element scrolled by `scroll`) with its
-/// scrollbar `right` px from its edge, when the content is taller than it.
-fn with_scrollbar<V: 'static>(area: Div, id: &'static str, scroll: &ScrollHandle, right: f32, cx: &mut Context<V>) -> Div {
-    let (offset, max, height) = (scroll.offset().y, scroll.max_offset().y, scroll.bounds().size.height);
-    let (laid_out, view) = (scroll.clone(), cx.entity_id());
-    let watch = canvas(
-        move |_, _, cx| {
-            if laid_out.max_offset().y != max || laid_out.bounds().size.height != height {
-                cx.notify(view);
-            }
-        },
-        |_, _, _, _| {},
-    )
-    .absolute()
-    .size_0();
-    let (to, weak) = (scroll.clone(), cx.entity().downgrade());
-    let bar = crate::ui::scrollbar_draggable(
-        id,
-        offset,
-        max,
-        height,
-        move |distance, _, cx| {
-            to.set_offset(point(px(0.), px(-distance)));
-            weak.update(cx, |_, cx| cx.notify()).ok();
-        },
-        None,
-    );
-    area.child(watch).children(bar.map(|b| b.right(px(right))))
-}
-
 /// The list on the left: `heading`, then `items` scrolling (kept under
 /// `key`), then `footer` pinned at the bottom.
 pub fn nav<V: 'static>(
@@ -234,7 +193,7 @@ pub fn nav<V: 'static>(
     footer: Option<AnyElement>,
     cx: &mut Context<V>,
 ) -> Div {
-    let scroll = scroll_of(key.into(), cx);
+    let scroll = scroll_of(key, cx);
     let list = div()
         .id(key)
         .size_full()
@@ -256,7 +215,7 @@ pub fn nav<V: 'static>(
         .pb(px(14.))
         .border_r_1()
         .border_color(theme::row_separator())
-        .child(with_scrollbar(div().relative().flex_1().min_h_0().child(list), "side-nav-scrollbar", &scroll, -11., cx))
+        .child(with_scrollbar(div().flex_1().min_h_0().child(list), "side-nav-scrollbar", &scroll, -11., 0.))
         .children(footer.map(|f| div().pt(px(12.)).child(f)))
 }
 
@@ -320,7 +279,7 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
             .text_color(theme::text_primary())
             .font_family(theme::font_body())
             .child(nav)
-            .child(with_scrollbar(div().relative().flex_1().min_w_0().h_full().child(content), "side-page-scrollbar", &scroll, 4., cx))
+            .child(with_scrollbar(div().flex_1().min_w_0().h_full().child(content), "side-page-scrollbar", &scroll, 4., SHEET_BAR_INSET))
             .child(close),
     )
 }

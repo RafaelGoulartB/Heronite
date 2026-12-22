@@ -281,7 +281,8 @@ impl SettingsPanel {
         });
         let (list, custom) = self.winetricks_matches(cx);
         let searching = !self.input_text("wt.search", cx).trim().is_empty();
-        let mut items = div().id("wt-list").flex().flex_col().max_h(px(420.)).overflow_y_scroll();
+        let scroll = crate::ui::scroll_of("wt-list", cx);
+        let mut items = div().id("wt-list").flex().flex_col().max_h(px(420.)).overflow_y_scroll().track_scroll(&scroll);
         if loading {
             items = items.child(div().py(px(12.)).child(help(tr!("Loading\u{2026}"))));
         }
@@ -315,6 +316,7 @@ impl SettingsPanel {
                 "{n} more: narrow the search"
             ))));
         }
+        let items = crate::ui::with_scrollbar(div().child(items), "wt-list-scrollbar", &scroll, -12., 0.);
         let search = div()
             .flex()
             .items_center()

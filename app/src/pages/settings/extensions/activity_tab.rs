@@ -378,7 +378,17 @@ impl ExtensionSettingsPanel {
             }
 
             if !stats.errors.is_empty() {
-                let mut log_box = div().id("ext-error-log").flex().flex_col().gap(px(4.)).max_h(px(200.)).overflow_y_scroll().py(px(10.));
+                let scroll = crate::ui::scroll_of("ext-error-log", cx);
+                let mut log_box = div()
+                    .id("ext-error-log")
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .max_h(px(200.))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .py(px(10.))
+                    .pr(px(8.));
                 for entry in stats.errors.iter().rev() {
                     log_box = log_box.child(
                         div()
@@ -392,7 +402,9 @@ impl ExtensionSettingsPanel {
                             .child(div().flex_1().min_w_0().text_color(theme::danger_text()).child(entry.message.clone())),
                     );
                 }
-                col = col.child(div().flex().flex_col().child(caption(tr!("Recent errors"))).child(card([log_box.into_any_element()])));
+                let log_box =
+                    crate::ui::with_scrollbar(div().child(log_box), "ext-error-log-scrollbar", &scroll, -8., 0.).into_any_element();
+                col = col.child(div().flex().flex_col().child(caption(tr!("Recent errors"))).child(card([log_box])));
             }
         }
 

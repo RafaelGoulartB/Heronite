@@ -11,6 +11,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, button_sm, caption, card_box, dialog_title, help_text, icon_button, icon_button_sm, tabs, ButtonKind};
 use crate::ui::fields::{input_box, labeled, meta_text, search_box_with};
+use crate::ui::{scroll_of, with_scrollbar};
 
 const STUDIO_MIN_W: f32 = 1040.;
 
@@ -126,20 +127,26 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
             .child(details_card(d, &st, cx))
             .children(error)
             .child(options(d, window, cx));
-        return div()
-            .flex_1()
-            .min_h_0()
-            .child(div().id("cm-studio").size_full().overflow_y_scroll().child(div().max_w(px(880.)).mx_auto().pb(px(24.)).child(body)));
+        let scroll = scroll_of("cm-studio", cx);
+        let page = div()
+            .id("cm-studio")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(div().max_w(px(880.)).mx_auto().pb(px(24.)).child(body));
+        // In the page's side padding, clear of the cards.
+        return with_scrollbar(div().flex_1().min_h_0().child(page), "cm-studio-scrollbar", &scroll, -14., 0.);
     }
     let side_w = (w * 0.42).clamp(420., 640.);
+    let (left_scroll, right_scroll) = (scroll_of("cm-studio-options", cx), scroll_of("cm-studio-side", cx));
     let left = div()
         .id("cm-studio-options")
-        .flex_1()
-        .min_w_0()
-        .h_full()
+        .size_full()
         .overflow_y_scroll()
+        .track_scroll(&left_scroll)
         .child(div().pr(px(10.)).pb(px(24.)).flex().flex_col().gap(px(14.)).children(error).child(options(d, window, cx)));
-    let right = div().id("cm-studio-side").flex_none().w(px(side_w)).h_full().overflow_y_scroll().child(
+    let left = with_scrollbar(div().flex_1().min_w_0().h_full().child(left), "cm-studio-options-scrollbar", &left_scroll, -2., 0.);
+    let right = div().id("cm-studio-side").size_full().overflow_y_scroll().track_scroll(&right_scroll).child(
         div()
             .flex()
             .flex_col()
@@ -148,6 +155,7 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
             .child(preview_card(d, &st, side_w - 34., window, cx))
             .child(details_card(d, &st, cx)),
     );
+    let right = with_scrollbar(div().flex_none().w(px(side_w)).h_full().child(right), "cm-studio-side-scrollbar", &right_scroll, -14., 0.);
     div()
         .flex_1()
         .min_h_0()

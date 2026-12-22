@@ -130,3 +130,48 @@ pub fn scrollbar_draggable(
             .child(div().absolute().top(px(top)).right(px(1.)).w(px(3.)).h(px(thumb)).rounded_full().bg(theme::ink_a(0.16))),
     )
 }
+
+#[derive(Default)]
+struct Scrolls(std::collections::HashMap<SharedString, ScrollHandle>);
+
+impl Global for Scrolls {}
+
+/// The `inset` of a scrollbar beside the edge of a sheet or a drawer, clear of its rounded corners.
+pub const SHEET_BAR_INSET: f32 = 20.;
+
+/// The scroll kept under `key`, for areas whose view has no field for it.
+pub fn scroll_of(key: impl Into<SharedString>, cx: &mut App) -> ScrollHandle {
+    cx.default_global::<Scrolls>().0.entry(key.into()).or_default().clone()
+}
+
+/// `area` (which holds the element scrolled by `scroll`) with its scrollbar
+/// `right` px from its edge, when the content is taller than it. `inset`
+/// shortens the bar at both ends, to keep it inside rounded corners.
+pub fn with_scrollbar(area: Div, id: &'static str, scroll: &ScrollHandle, right: f32, inset: f32) -> Div {
+    let (offset, max, height) = (scroll.offset().y, scroll.max_offset().y, scroll.bounds().size.height);
+    // The sizes are known only after the layout: draw once more when they changed.
+    let laid_out = scroll.clone();
+    let watch = canvas(
+        move |_, window, _| {
+            if laid_out.max_offset().y != max || laid_out.bounds().size.height != height {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0();
+    let to = scroll.clone();
+    let bar = scrollbar_draggable(
+        id,
+        offset,
+        max,
+        height - px(2. * inset),
+        move |distance, window, _| {
+            to.set_offset(point(px(0.), px(-distance)));
+            window.refresh();
+        },
+        None,
+    );
+    area.relative().child(watch).children(bar.map(|b| b.right(px(right)).top(px(inset)).bottom(px(inset))))
+}
