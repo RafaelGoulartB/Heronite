@@ -78,6 +78,15 @@ impl Transfer<'_> {
     }
 }
 
+/// What gogdl needs in place before it downloads files of `app_name`.
+fn prepare_transfer(gogdl: &Gogdl, app_name: &str, platform: &str) {
+    if platform == "linux" {
+        if let Err(err) = gogdl.ensure_exclude_file(app_name) {
+            log::warn!("gogdl's list of files to leave out of GOG game {app_name}: {err}");
+        }
+    }
+}
+
 /// Why a finished run failed, for the user.
 fn failure(out: &Output) -> anyhow::Error {
     if out.stdout.contains("Not enough disk space") {
@@ -139,6 +148,7 @@ impl GogJob {
             build,
         }
         .args();
+        prepare_transfer(&self.gogdl, &p.app_name, platform);
         if !self.run_transfer(&args, cancel, on_progress)? {
             return Ok(false);
         }
@@ -183,6 +193,7 @@ impl GogJob {
             build: None,
         }
         .args();
+        prepare_transfer(&self.gogdl, app, os_name(&entry.platform));
         if !self.run_transfer(&args, cancel, on_progress)? {
             return Ok(false);
         }
@@ -245,6 +256,7 @@ pub fn repair(paths: &DataPaths, gogdl: &Gogdl, app_name: &str, cancel: &Cancel,
     if !entry.build_id.is_empty() {
         args.push(format!("-b={}", entry.build_id));
     }
+    prepare_transfer(gogdl, app_name, os_name(&entry.platform));
     let mut parser = ToolProgressParser::new();
     let out = gogdl.run_streaming(&args, cancel, |line| {
         if let Some(progress) = parser.feed(line) {
@@ -416,6 +428,25 @@ mod tests {
         assert_eq!(game["is_installed"], true);
         let saved = json_store::read_value(&paths.gog_library()).unwrap();
         assert_eq!(saved["games"][0]["install"]["install_path"], entry.install_path.as_str());
+    }
+
+    #[test]
+    fn a_linux_install_has_the_exclude_file_gogdl_reads() {
+        let (dir, paths) = setup();
+        let base = dir.path().join("Games");
+        let tool = fake_gog(dir.path(), Reply::new());
+        let job = job(&tool, &paths);
+        let exclude = paths.gogdl_config_dir().join("heroic_gogdl").join("exclude").join("42");
+        let mut linux = element(ElementKind::Install, &base, &[]);
+        linux.params.platform_to_install = "linux".into();
+
+        assert_eq!(job.run(&linux, &Cancel::new(), &mut |_| {}).status, DmStatus::Done);
+        assert_eq!(std::fs::read_to_string(&exclude).unwrap(), "");
+
+        // A list the user wrote stays.
+        std::fs::write(&exclude, "docs/*\n").unwrap();
+        assert_eq!(job.run(&linux, &Cancel::new(), &mut |_| {}).status, DmStatus::Done);
+        assert_eq!(std::fs::read_to_string(&exclude).unwrap(), "docs/*\n");
     }
 
     #[test]
