@@ -423,6 +423,22 @@
       "Konflikty plików: pierwszeństwo innych modów (liczba: {n})"
     ]
   },
+  "Merge {n} game": {
+    "Merge {n} games": [
+      "Scal {n} grę",
+      "Scal {n} gry",
+      "Scal {n} gier",
+      "Scal {n} gry"
+    ]
+  },
+  "Merged the versions of {n} game": {
+    "Merged the versions of {n} games": [
+      "Scalono wersje {n} gry",
+      "Scalono wersje {n} gier",
+      "Scalono wersje {n} gier",
+      "Scalono wersje {n} gry"
+    ]
+  },
   "Put back what this update changed in {n} game? Changes made since stay.": {
     "Put back what this update changed in {n} games? Changes made since stay.": [
       "Cofnąć zmiany wprowadzone przez tę aktualizację w {n} grze? Późniejsze zmiany zostaną zachowane.",
