@@ -151,6 +151,8 @@ impl CollectionView {
                     self.nav_flyout_parts = 1;
                     Some(Menu::Nav)
                 }
+                // The tools under the Software tab, while it is pinned.
+                "software" => Some(Menu::Software),
                 "downloads" => Some(Menu::Downloads),
                 "update" => Some(Menu::Update),
                 "steam" => Some(Menu::Steam),

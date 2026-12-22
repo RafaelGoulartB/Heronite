@@ -26,9 +26,9 @@ const SEG_PAD: f32 = 11.;
 const ICON: f32 = 15.;
 const ICON_GAP: f32 = 6.;
 const LABEL: f32 = 12.5;
-const CARET: f32 = 12.;
-const CARET_SLOT: f32 = 16.;
-const CARET_EXTRA: f32 = CARET_SLOT - SEG_PAD + 8.;
+pub(super) const CARET: f32 = 12.;
+pub(super) const CARET_SLOT: f32 = 16.;
+pub(super) const CARET_EXTRA: f32 = CARET_SLOT - SEG_PAD + 8.;
 
 struct Mode {
     id: &'static str,
@@ -139,31 +139,40 @@ impl CollectionView {
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| this.view_options_press_out(cx)))
                 .child(div().id("view-options").min_h_0().overflow_y_scroll().p(px(MENU_PAD)).child(body)),
         );
-        if !theme::animations() {
-            return panel.into_any_element();
-        }
-        panel
-            .with_animation("view-options-in", Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()), |el, t| {
-                el.opacity(t).top(px(-6. * (1. - t)))
-            })
-            .into_any_element()
+        drop_in("view-options-in", panel)
     }
+}
+
+/// A menu's chevron: down, and turned up while the menu is `open`.
+pub(super) fn turning_caret(id: &'static str, open: bool, fg: Hsla) -> AnyElement {
+    let caret = icon(Icon::ExpandMore, px(CARET), fg);
+    if !theme::animations() {
+        return caret.with_transformation(Transformation::rotate(radians(if open { PI } else { 0. }))).into_any_element();
+    }
+    caret
+        .with_spring(id, SpringAnimation::new(TURN).to(open).with_epsilon(0.002), |svg, phase| {
+            svg.with_transformation(Transformation::rotate(radians(PI * phase.0)))
+        })
+        .into_any_element()
+}
+
+/// A menu's `panel`, fading in as it drops 6px into place.
+pub(super) fn drop_in(id: &'static str, panel: Div) -> AnyElement {
+    if !theme::animations() {
+        return panel.into_any_element();
+    }
+    panel
+        .with_animation(id, Animation::new(Duration::from_millis(180)).with_easing(ease_out_quint()), |el, t| {
+            el.opacity(t).top(px(-6. * (1. - t)))
+        })
+        .into_any_element()
 }
 
 fn mode_segment(mode: &Mode, a: f32, w: f32, active: bool, open: bool) -> Stateful<Div> {
     let a = a.clamp(0., 1.);
     let fg: Hsla = mix(theme::ink_a(0.68), theme::on_solid_pill(), a).into();
     let turn = active && open;
-    let caret = icon(Icon::ExpandMore, px(CARET), fg);
-    let caret = if theme::animations() {
-        caret
-            .with_spring("view-mode-caret", SpringAnimation::new(TURN).to(turn).with_epsilon(0.002), |svg, phase| {
-                svg.with_transformation(Transformation::rotate(radians(PI * phase.0)))
-            })
-            .into_any_element()
-    } else {
-        caret.with_transformation(Transformation::rotate(radians(if turn { PI } else { 0. }))).into_any_element()
-    };
+    let caret = turning_caret("view-mode-caret", turn, fg);
     let hover: Hsla = if active { Hsla { a: 0.08, ..theme::on_solid_pill().into() } } else { theme::ink_a(0.08) };
     div()
         .id(mode.id)

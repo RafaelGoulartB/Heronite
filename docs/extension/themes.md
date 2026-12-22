@@ -194,7 +194,8 @@ those pages through the ☰ menu only:
   the list in the error. A theme cannot name an extension's page
   (`ext:...`). A page named twice counts once.
 - The tab of the page on screen is marked; a click opens the page as its
-  ☰ menu row does. A page hidden with `hide` (`nav.downloads`, ...) or not
+  ☰ menu row does. The `software` tab opens a menu under it instead, with
+  the user's tools and the way to their page. A page hidden with `hide` (`nav.downloads`, ...) or not
   available on this system has no tab. A page an extension's page
   [takes the place of](extensions.md#taking-the-place-of-a-page) keeps its
   tab, with its own title and icon: the tab opens the extension's page, and

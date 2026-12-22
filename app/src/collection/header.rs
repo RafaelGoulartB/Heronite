@@ -30,6 +30,8 @@ pub(super) enum Menu {
     Metadata,
     /// The active view mode's options (`view_mode.rs`); opens on click only.
     Display,
+    /// The Software tab's tools (`nav_tabs.rs`); opens on click only.
+    Software,
     /// Space-dependent Collection shortcuts (`toolbar`).
     Quick(super::toolbar::QuickMenu),
     /// Overflow menu for `shell.header.actions` beyond the 2 visible buttons.

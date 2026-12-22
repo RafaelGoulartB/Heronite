@@ -416,7 +416,8 @@ label = "Board"              # required for its own page
 - The strip starts with the Collection's tab, then the theme's
   (`[interface] tabs`), then the extensions' in the order the user gave;
   a page named twice shows once. The tab of the page on screen is marked; a
-  click opens the page as its ☰ menu row does. The strip is in the
+  click opens the page as its ☰ menu row does (the `software` tab opens a
+  menu with the user's tools and the way to their page). The strip is in the
   Collection's header, between the ☰ button and the search field, and in
   the top bar of every other page. In a narrow window the tabs that do not
   fit are left out from the end (the ☰ menu still lists every page). Console
