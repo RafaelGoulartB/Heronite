@@ -7,6 +7,7 @@ use hero::facts_table;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::ratings::{self, Scale};
 use heronite_data::CollectionGame;
 
 use super::super::vm::DetailValue;
@@ -45,6 +46,37 @@ impl Default for GameNav {
             showcase_more: None,
         }
     }
+}
+
+/// How far ◀ ▶ move a rating out of 100.
+const RATING_STEP: i64 = 5;
+
+/// "Your rating": half stars, or the number out of 100 (none before the first).
+fn rating_choice(rating: Option<u8>) -> Row {
+    let row = match ratings::scale() {
+        Scale::Stars => {
+            let names = std::iter::once(tr!("Not rated").into()).chain((1..=10).map(|n| Scale::Stars.label(n * 10).into())).collect();
+            Row::choice("rating", tr!("Your rating"), names, rating.map_or(0, ratings::half_stars).into())
+        }
+        Scale::Hundred => {
+            let row = Row::number("rating", tr!("Your rating"), rating.unwrap_or(0).into(), 0, ratings::MAX.into(), RATING_STEP, "");
+            if rating.is_none() {
+                row.desc(tr!("Not rated"))
+            } else {
+                row
+            }
+        }
+    };
+    // Its values are short, and its name is long in some languages.
+    row.icon(Icon::Star).compact()
+}
+
+/// Where a press leads from `now` when the row went to `to`: the next multiple of the step, so a
+/// rating of 87 goes to 90 or 85.
+fn rating_step(now: u8, to: i64) -> u8 {
+    let now = i64::from(now);
+    let next = if to > now { (now / RATING_STEP + 1) * RATING_STEP } else { (now - 1).div_euclid(RATING_STEP) * RATING_STEP };
+    next.clamp(0, ratings::MAX.into()) as u8
 }
 
 /// A row an extension added to the game's page.
@@ -126,6 +158,7 @@ impl CollectionView {
             let index = lib.statuses.iter().position(|s| s.id == g.status_id).unwrap_or(0);
             rows.push(Row::choice("status", tr!("Status"), names, index).icon(Icon::Flag));
         }
+        rows.push(rating_choice(self.facts.rating(&g.key)));
         rows.push(Row::toggle("favourite", tr!("Favourite"), g.favourite).icon(Icon::Favorite));
         // An Epic game's other ways to start; Play uses the one picked.
         if g.installed && !self.facts.launch_options.is_empty() && self.selected.as_deref() == Some(g.key.as_str()) {
@@ -602,6 +635,11 @@ impl CollectionView {
                         self.set_status(key, st.id, cx);
                     }
                 }
+                ("rating", Value::Choice { index, .. }) => self.set_rating(key, (index > 0).then_some(index as u8 * 10), cx),
+                ("rating", Value::Number { value, .. }) => {
+                    let next = rating_step(self.facts.rating(key).unwrap_or(0), value);
+                    self.set_rating(key, (next > 0).then_some(next), cx);
+                }
                 ("copy-default", Value::Choice { index, .. }) => {
                     if let Some(copy) = self.default_copy_choices(&g).and_then(|(keys, _, _)| keys.into_iter().nth(index)) {
                         self.make_default_copy(&copy, cx);
@@ -649,5 +687,16 @@ fn row_hidden(id: &str, primary_hidden: bool, plays: impl Fn(&str) -> bool) -> b
         "x:steam-install" | "x:manual-install" | "epic:import" => hidden(UiPart::Install),
         "x:steam-uninstall" | "x:local-uninstall" | "epic:uninstall" => hidden(UiPart::Uninstall),
         id => id.strip_prefix("ua:").is_some_and(plays) && hidden(UiPart::Play),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rating_step;
+
+    #[test]
+    fn a_press_moves_a_rating_to_the_next_multiple_of_five() {
+        assert_eq!([(0, 5), (87, 92), (87, 82), (90, 85), (90, 95), (3, 0)].map(|(now, to)| rating_step(now, to)), [5, 90, 85, 85, 95, 0]);
+        assert_eq!((rating_step(100, 100), rating_step(98, 100)), (95, 100));
     }
 }

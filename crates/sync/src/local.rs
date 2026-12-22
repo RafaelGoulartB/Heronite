@@ -110,7 +110,9 @@ pub fn read(paths: &DataPaths) -> Result<LocalLibrary> {
         values.insert(Field::Status, text(g.status_raw.as_deref()));
         values.insert(Field::Favourite, flag(g.favourite));
         values.insert(Field::Hidden, flag(g.hidden));
-        values.insert(Field::Rating, ratings.get(&g.key).map_or(Value::Null, |s| json!(s)));
+        let rating = ratings.get(&g.key);
+        values.insert(Field::Rating, rating.map_or(Value::Null, |r| json!(ratings::whole_stars(*r))));
+        values.insert(Field::Score, rating.map_or(Value::Null, |r| json!(r)));
         values.insert(Field::Notes, text(g.notes()));
         let status_at =
             g.status_raw.as_deref().and_then(|now| history.get(&g.app_name)?.iter().rev().find(|c| c.status == now).map(|c| c.at.clone()));
@@ -319,7 +321,7 @@ fn write_statuses(paths: &DataPaths, changes: &Changes) -> Result<()> {
 }
 
 fn write_ratings(paths: &DataPaths, changes: &Changes) -> Result<()> {
-    let list: Vec<&FieldChange> = changes.fields.iter().filter(|c| c.field == Field::Rating).collect();
+    let list: Vec<&FieldChange> = changes.fields.iter().filter(|c| c.field == Field::Score).collect();
     if list.is_empty() {
         return Ok(());
     }
@@ -336,7 +338,7 @@ fn write_ratings(paths: &DataPaths, changes: &Changes) -> Result<()> {
         for c in list {
             match c.value.as_u64().filter(|n| *n > 0) {
                 Some(n) => {
-                    map.insert(c.key.clone(), json!(n.min(5)));
+                    map.insert(c.key.clone(), ratings::stored(n.min(u64::from(ratings::MAX)) as u8));
                 }
                 None => {
                     map.shift_remove(&c.key);

@@ -1,0 +1,15 @@
+{
+  "Clear rating": "清除评分",
+  "Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.": "五颗星（可给半星）或一个数字。一颗星为 20 分：切换后你给出的评分保持不变。",
+  "Group by your rating": "按你的评分分组",
+  "Out of 100": "百分制",
+  "Stars": "星级",
+  "Rate {rating}": "评分 {rating}",
+  "{n} game rated {rating}": "{n} 款游戏已评为 {rating}",
+  "{n} games rated {rating}": "{n} 款游戏已评为 {rating}",
+  "Rating cleared on {n} game": "已清除 {n} 款游戏的评分",
+  "Rating cleared on {n} games": "已清除 {n} 款游戏的评分",
+  "Type a rating": "输入评分",
+  "Ratings": "评分",
+  "What the Collection shows: hidden games, ratings, favourites and recent games.": "合集显示的内容：隐藏的游戏、评分、收藏和最近游玩。"
+}

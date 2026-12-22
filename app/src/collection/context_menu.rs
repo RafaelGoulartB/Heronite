@@ -4,6 +4,7 @@ use heronite_data::status::SetStatusExtras;
 use heronite_data::{CollectionGame, Library};
 
 use super::game_actions::{GameAction, GameActionItem};
+use super::rating::{Place, Rated};
 use super::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
@@ -23,6 +24,7 @@ pub(super) struct ContextMenuState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Flyout {
     Status,
+    Rating,
     /// The Play / Install row: the game's actions or the other ways to install.
     Install,
     Categories,
@@ -77,7 +79,7 @@ fn menu_place(action: &GameAction) -> (usize, u8) {
         A::Epic(E::ShowInDownloads) => (0, 4),
         A::Epic(E::Import) => (0, 5),
         A::PlayAsPc => (0, 6),
-        A::Status(_) | A::Category { .. } => (1, 0),
+        A::Status(_) | A::Rate(_) | A::Category { .. } => (1, 0),
         A::Favourite => (1, 1),
         A::Hide => (1, 2),
         A::UngroupCopies => (1, 3),
@@ -238,6 +240,7 @@ impl CollectionView {
             groups[0].push(self.primary_row(&game, &key, playing, open == Some(Flyout::Install), flyout_left, cx).into_any_element());
         }
         groups[1].push(Self::status_row(&lib, &game, &key, open == Some(Flyout::Status), flyout_left, cx).into_any_element());
+        groups[1].push(self.rating_menu_row(&key, open == Some(Flyout::Rating), flyout_left, cx).into_any_element());
         groups[1].push(self.categories_row(&game, &key, open == Some(Flyout::Categories), flyout_left, cx).into_any_element());
         if let Some(row) = self.smart_in_row(&game, cx) {
             groups[1].push(row.into_any_element());
@@ -305,6 +308,7 @@ impl CollectionView {
             div().id("cm-b-st-list").flex().flex_col().gap(px(2.)).overflow_y_scroll().children(self.batch_status_rows(&games, "cm-b", cx)),
         );
         let cats_fly = paper().w(px(320.)).child(self.batch_categories_body(&games, "cm-b", cx));
+        let rate_fly = self.rating_fly(Rated::Selection, self.common_rating(&games), cx);
         let meta_fly = paper().w(px(300.)).children(self.metadata_rows("cm-b", false, cx));
         let fold = |which: Option<Flyout>| {
             cx.listener(move |this: &mut Self, h: &bool, _, cx: &mut Context<Self>| {
@@ -328,6 +332,8 @@ impl CollectionView {
         };
         let status =
             sub("cm-b-status", Icon::Flag, tr!("Status").into(), open == Some(Flyout::Status), status_fly, fold(Some(Flyout::Status)));
+        let rate =
+            sub("cm-b-rate", Icon::Star, tr!("Your rating").into(), open == Some(Flyout::Rating), rate_fly, fold(Some(Flyout::Rating)));
         let cats =
             sub("cm-b-cats", Icon::Label, tr!("Add to").into(), open == Some(Flyout::Categories), cats_fly, fold(Some(Flyout::Categories)));
         let meta = sub(
@@ -351,6 +357,7 @@ impl CollectionView {
                 "{n} games selected"
             )))
             .child(status)
+            .child(rate)
             .child(cats)
             .child(
                 plain(
@@ -463,6 +470,30 @@ impl CollectionView {
             status_row = status_row.child(fly);
         }
         status_row
+    }
+
+    /// "Your rating" with the control that gives it in a flyout.
+    fn rating_menu_row(&self, key: &SharedString, open: bool, flyout_left: bool, cx: &mut Context<Self>) -> Div {
+        let rating = self.facts.rating(key);
+        let row = item("cm-rating")
+            .child(icon(if rating.is_some() { Icon::Star } else { Icon::StarBorder }, px(18.), theme::text_muted()))
+            .child(tr!("Your rating"))
+            .child(div().flex_1())
+            .children(
+                rating.map(|r| div().text_size(px(12.)).text_color(theme::text_dim()).child(heronite_data::ratings::scale().label(r))),
+            )
+            .child(icon(Icon::ChevronRight, px(18.), theme::text_muted()))
+            .on_hover(cx.listener(|this, h: &bool, _, cx| {
+                if *h {
+                    this.show_flyout(Some(Flyout::Rating), cx);
+                }
+            }));
+        let fly = open.then(|| self.rating_fly(Rated::Game(key.clone()), rating, cx));
+        div().relative().child(row).children(fly.map(|fly| place_flyout(div().absolute().top(px(-6.)).occlude().child(fly), flyout_left)))
+    }
+
+    fn rating_fly(&self, rated: Rated, rating: Option<u8>, cx: &mut Context<Self>) -> Div {
+        paper().w(px(250.)).child(self.rating_control(Place::Menu, rated, rating, cx).px(px(10.)).py(px(4.)).text_size(px(13.)))
     }
 
     fn smart_in_row(&self, game: &CollectionGame, cx: &mut Context<Self>) -> Option<Stateful<Div>> {

@@ -855,17 +855,17 @@ fn render_row_full(
     } else {
         theme::text_primary().into()
     };
+    let min_w = if r.compact { 84. } else { 150. };
     let value: AnyElement = match &r.value {
         Value::Action => icon(Icon::ChevronRight, u(18.), if focused { label_color } else { theme::text_dim().into() }).into_any_element(),
         Value::Toggle(on) => kit::toggle_pill(*on, focused).into_any_element(),
         Value::Choice { options, index } => {
             let text = options.get(*index).cloned().unwrap_or_default();
-            let min_w = if r.compact { 84. } else { 150. };
             kit::choice_clickable(text, focused, *index > 0, index + 1 < options.len(), min_w, arrow(Pad::Left), arrow(Pad::Right))
                 .into_any_element()
         }
         Value::Number { value, min, max, suffix, .. } => {
-            kit::choice_clickable(format!("{value}{suffix}"), focused, value > min, value < max, 150., arrow(Pad::Left), arrow(Pad::Right))
+            kit::choice_clickable(format!("{value}{suffix}"), focused, value > min, value < max, min_w, arrow(Pad::Left), arrow(Pad::Right))
                 .into_any_element()
         }
         Value::Text(t) | Value::Info(t) => div()

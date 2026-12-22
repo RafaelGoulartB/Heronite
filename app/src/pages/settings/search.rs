@@ -130,7 +130,15 @@ const INDEX: &[(Section, &[&str])] = &[
     ),
     (
         Section::Library,
-        &["Show hidden games", "Recent games", "Recent games to show", "Clear recent games", "Games removed from the Collection"],
+        &[
+            "Show hidden games",
+            "Ratings",
+            "Your rating",
+            "Recent games",
+            "Recent games to show",
+            "Clear recent games",
+            "Games removed from the Collection",
+        ],
     ),
     (
         Section::Metadata,

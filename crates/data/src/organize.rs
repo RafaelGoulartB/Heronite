@@ -8,6 +8,7 @@ use crate::categories::Categories;
 use crate::collection::{group_by_status, FacetKind, Game, SortMode};
 use crate::library::CollectionGame;
 use crate::models::CompletionStatus;
+use crate::ratings;
 use crate::text::{facet_key, locale_cmp, parse_calendar_date};
 
 /// The field the Collection's list is split into sections by.
@@ -34,10 +35,12 @@ pub enum GroupBy {
     /// The month of the latest activity ([`last_activity`]) in the current
     /// year, its year before.
     Activity,
+    /// The user's own rating, in the sections of the scale it is given in.
+    Rating,
 }
 
 impl GroupBy {
-    pub const ALL: [GroupBy; 15] = [
+    pub const ALL: [GroupBy; 16] = [
         GroupBy::None,
         GroupBy::Status,
         GroupBy::Category,
@@ -50,6 +53,7 @@ impl GroupBy {
         GroupBy::Series,
         GroupBy::GameMode,
         GroupBy::Year,
+        GroupBy::Rating,
         GroupBy::Activity,
         GroupBy::Playtime,
         GroupBy::InstallSize,
@@ -72,6 +76,7 @@ impl GroupBy {
             Self::InstallSize => "installSize",
             Self::Installed => "installed",
             Self::Activity => "activity",
+            Self::Rating => "rating",
         }
     }
 
@@ -101,6 +106,7 @@ pub struct GameExtras {
 #[derive(Clone, Copy, Default)]
 pub struct Organize<'a> {
     pub extras: Option<&'a GameExtras>,
+    /// The user's ratings, `1..=100` ([`crate::ratings`]).
     pub ratings: Option<&'a HashMap<String, u8>>,
     pub categories: Option<&'a Categories>,
     pub statuses: &'a [CompletionStatus],
@@ -383,6 +389,7 @@ fn values_of(g: &CollectionGame, by: GroupBy, o: &Organize) -> Vec<(String, Stri
         }
         GroupBy::Installed if g.installed => vec![("yes".into(), tr!("Installed").into())],
         GroupBy::Installed => vec![("no".into(), tr!("Not installed").into())],
+        GroupBy::Rating => o.rating(g).map(|r| vec![ratings::scale().section(r)]).unwrap_or_default(),
     }
 }
 
@@ -397,6 +404,7 @@ fn empty_label(by: GroupBy) -> &'static str {
         GroupBy::GameMode => tr!("No game mode"),
         GroupBy::Year => tr!("Unknown year"),
         GroupBy::Activity => tr!("No activity"),
+        GroupBy::Rating => tr!("Not rated"),
         _ => tr!("Other"),
     }
 }
@@ -443,7 +451,7 @@ pub fn group_games(filtered: &[Game], by: GroupBy, o: &Organize) -> Vec<GameGrou
         ids.iter().position(|id| *id == key).unwrap_or(usize::MAX)
     };
     sections.sort_by(|a, b| match by {
-        GroupBy::Year | GroupBy::Activity => b.0.cmp(&a.0),
+        GroupBy::Year | GroupBy::Activity | GroupBy::Rating => b.0.cmp(&a.0),
         GroupBy::Playtime | GroupBy::InstallSize | GroupBy::Installed => rank(&a.0).cmp(&rank(&b.0)),
         _ => locale_cmp(&a.1, &b.1).then_with(|| a.0.cmp(&b.0)),
     });
@@ -620,5 +628,17 @@ mod tests {
         let mut keys = vec!["2025", "2026-03", "2026-12", "2019"];
         keys.sort_by_key(|k| std::cmp::Reverse(*k));
         assert_eq!(keys, ["2026-12", "2026-03", "2025", "2019"]);
+    }
+
+    #[test]
+    fn ratings_sort_and_split_the_list() {
+        let games = ["a", "b", "c", "d"].map(|k| game(k, k, |_| {}));
+        let ratings: HashMap<String, u8> = [("sideload_a", 100), ("sideload_b", 87), ("sideload_c", 80)].map(|(k, r)| (k.into(), r)).into();
+        let o = Organize { ratings: Some(&ratings), ..Default::default() };
+        let split: Vec<_> = group_games(&games, GroupBy::Rating, &o).iter().map(|g| (g.name.clone(), g.games.len())).collect();
+        assert_eq!(split, [("5 \u{2605}", 1), ("4\u{2013}4.5 \u{2605}", 2), ("Not rated", 1)].map(|(n, c)| (n.to_owned(), c)));
+        let mut order: Vec<_> = games.iter().map(|g| (sort_value(g, SortMode::Rating, &o), g.title.as_str())).collect();
+        order.sort_by(|a, b| b.0.cmp(&a.0));
+        assert_eq!(order.iter().map(|(_, t)| *t).collect::<String>(), "abcd", "87 comes before 80, though both show in one section");
     }
 }

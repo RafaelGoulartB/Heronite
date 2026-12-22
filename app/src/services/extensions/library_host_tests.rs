@@ -82,7 +82,7 @@ fn synthetic_host(dir: &Path, n: usize) -> AppLibraryHost {
     })
     .unwrap();
     for i in (0..n).step_by(13) {
-        heronite_data::ratings::set_rating(&paths, &format!("sideload_g{i}"), Some(3)).unwrap();
+        heronite_data::ratings::set(&paths, [(format!("sideload_g{i}").as_str(), Some(60))]).unwrap();
     }
     host.set_library(Arc::new(lib));
     host

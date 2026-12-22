@@ -240,7 +240,7 @@ fn section_help(s: Section) -> &'static str {
         Section::Advanced => tr!("Folders, cache, copy settings"),
         Section::GameDefaults => tr!("Values new games start with"),
         Section::Downloads => tr!("Store downloads and updates"),
-        Section::Library => tr!("Hidden games, favourites, recent games"),
+        Section::Library => tr!("Hidden games, ratings, favourites, recent games"),
         Section::Launchers if cfg!(windows) => tr!("Bring in games from Heroic and Playnite"),
         Section::Launchers => tr!("Bring in games from Heroic, Lutris, Bottles and Faugus"),
         Section::Integrations => tr!("Sunshine or Apollo, so Moonlight can start your games"),
@@ -699,6 +699,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::Playtime, tr!("Group by playtime")),
         (GroupBy::InstallSize, tr!("Group by install size")),
         (GroupBy::Installed, tr!("Group by installation")),
+        (GroupBy::Rating, tr!("Group by your rating")),
         (GroupBy::None, tr!("Stop grouping")),
     ] {
         let mut e = cmd(
@@ -1027,6 +1028,14 @@ pub(super) fn action_entries(key: &str, game_title: &str, items: &[GameActionIte
 /// A status entry of a game's action list.
 pub(super) fn is_status(e: &Entry) -> bool {
     matches!(e.act, Act::Game(_, GameAction::Status(_)))
+}
+
+pub(super) fn is_rating(e: &Entry) -> bool {
+    matches!(e.act, Act::Game(_, GameAction::Rate(_)))
+}
+
+pub(super) fn clears_rating(e: &Entry) -> bool {
+    matches!(e.act, Act::Game(_, GameAction::Rate(None)))
 }
 
 #[cfg(test)]

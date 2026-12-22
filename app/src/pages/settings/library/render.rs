@@ -1,6 +1,6 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::config_games;
+use heronite_data::{config_games, ratings};
 use heronite_i18n::{tr, trn};
 
 use super::pager::{ListKind, Pager, COLLAPSED_ROWS};
@@ -8,7 +8,7 @@ use super::{removed_summary, Clear, SettingsPage, Snapshot};
 use crate::icons::Icon;
 use crate::pages::{caption_with, empty_row, icon_action};
 use crate::theme;
-use crate::ui::controls::{action_button, caption, card, icon_badge, row, row_lead, toggle_row, ButtonKind};
+use crate::ui::controls::{action_button, caption, card, icon_badge, row, row_lead, tabs, toggle_row, ButtonKind};
 use crate::ui::fields::{meta_text, select_field};
 use crate::ui::icon;
 
@@ -27,6 +27,8 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .child(show)
+            .child(caption(tr!("Ratings")))
+            .child(self.render_ratings(cx))
             .children(hidden)
             .children(favourites)
             .child(caption(tr!("Recent games")))
@@ -74,6 +76,17 @@ impl SettingsPage {
         }))
         .into_any_element();
         card([Some(show), Some(pin), change].into_iter().flatten())
+    }
+
+    /// The scale the user rates in.
+    fn render_ratings(&self, cx: &mut Context<Self>) -> Div {
+        let scale = tabs("lib-rating-scale", &super::scale_names(), ratings::scale(), {
+            let weak = cx.entity().downgrade();
+            move |scale, _, cx| {
+                weak.update(cx, |this, cx| this.set_rating_scale(scale, cx)).ok();
+            }
+        });
+        card([row(tr!("Your rating"), Some(super::scale_help()), scale).into_any_element()])
     }
 
     /// Caption with "Unhide all", the card of hidden games and its pager;

@@ -94,9 +94,9 @@ pub struct Game {
     /// A game of a store this app brings in itself (Playnite's Steam, Epic,
     /// GOG... games): its store's app starts it, or the launcher.
     pub store: bool,
-    /// The user's rating in the launcher, `1..=5`: copied once, when the
+    /// The user's rating in the launcher, `1..=100`: copied once, when the
     /// game has none here.
-    pub stars: Option<u8>,
+    pub rating: Option<u8>,
     /// The play sessions the launcher recorded (Playnite's Game Activity
     /// add-on), copied as they come: one deleted here stays deleted.
     pub sessions: Vec<heronite_data::models::LocalGameSession>,

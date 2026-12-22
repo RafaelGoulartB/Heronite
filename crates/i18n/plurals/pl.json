@@ -2342,5 +2342,21 @@
       "{n} gier ma własny MangoHud i go zachowuje: {names}.",
       "{n} gry ma własny MangoHud i go zachowuje: {names}."
     ]
+  },
+  "{n} game rated {rating}": {
+    "{n} games rated {rating}": [
+      "{n} gra oceniona na {rating}",
+      "{n} gry ocenione na {rating}",
+      "{n} gier ocenionych na {rating}",
+      "{n} gry ocenionej na {rating}"
+    ]
+  },
+  "Rating cleared on {n} game": {
+    "Rating cleared on {n} games": [
+      "Usunięto ocenę {n} gry",
+      "Usunięto oceny {n} gier",
+      "Usunięto oceny {n} gier",
+      "Usunięto ocenę {n} gry"
+    ]
   }
 }

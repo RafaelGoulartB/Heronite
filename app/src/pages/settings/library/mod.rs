@@ -3,6 +3,7 @@ mod render;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::ratings::{self, Scale};
 use heronite_data::ui_state::UiState;
 use heronite_data::{config_games, game_config, AppPaths, DataPaths};
 use heronite_i18n::{tr, trn};
@@ -46,6 +47,18 @@ fn read_snapshot(data_paths: &DataPaths, app: &AppPaths, home: &str) -> Snapshot
         max_recent,
         removed: heronite_data::removed_games::list(data_paths).len(),
     }
+}
+
+/// The scales a rating is given in, as Settings names them.
+fn scale_names() -> [(Scale, &'static str); 2] {
+    Scale::ALL.map(|scale| match scale {
+        Scale::Stars => (scale, tr!("Stars")),
+        Scale::Hundred => (scale, tr!("Out of 100")),
+    })
+}
+
+fn scale_help() -> &'static str {
+    tr!("Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.")
 }
 
 /// The favourites the page lists: behind the PIN a hidden game is in no list,
@@ -145,6 +158,16 @@ impl State {
 type Job = Box<dyn FnOnce(&DataPaths, &str) -> anyhow::Result<String> + Send>;
 
 impl SettingsPage {
+    fn set_rating_scale(&mut self, scale: Scale, cx: &mut Context<Self>) {
+        if ratings::scale() == scale {
+            return;
+        }
+        crate::rating_scale::choose(&self.ctx.app, scale, cx);
+        // The list's sections of ratings are named in it.
+        cx.emit(PageEvent::LibraryChanged);
+        cx.notify();
+    }
+
     /// Runs a write off the UI thread; on success shows its message, reloads
     /// the lists and tells the Collection.
     fn library_job(&mut self, job: Job, cx: &mut Context<Self>) {
@@ -290,6 +313,13 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     use crate::console::list::Row;
     let s = &p.library.snap;
     let mut rows = vec![
+        Row::choice(
+            "rating-scale",
+            tr!("Your rating"),
+            scale_names().map(|(_, name)| name.into()).to_vec(),
+            Scale::ALL.iter().position(|s| *s == ratings::scale()).unwrap_or(0),
+        )
+        .desc(scale_help()),
         Row::toggle("show-hidden", tr!("Show hidden games"), s.show_hidden).desc(tr!("Hidden games stay in the library, marked")),
         Row::toggle("hidden-pin", tr!("Ask for a PIN"), s.pin).desc(tr!("Before hidden games show")),
     ];
@@ -365,6 +395,11 @@ pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list:
     let asked = p.library.confirm.take();
     match outcome {
         Outcome::Changed(id, Value::Toggle(on)) if id.as_ref() == "show-hidden" => p.set_show_hidden(on, cx),
+        Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "rating-scale" => {
+            if let Some(scale) = Scale::ALL.get(index) {
+                p.set_rating_scale(*scale, cx);
+            }
+        }
         Outcome::Changed(id, Value::Toggle(_)) if id.as_ref() == "hidden-pin" => p.toggle_hidden_pin(cx),
         Outcome::Changed(id, Value::Number { value, .. }) if id.as_ref() == "max-recent" => p.set_max_recent(value, cx),
         Outcome::Activate(id) => match id.as_ref() {

@@ -70,10 +70,6 @@ fn status_id(wanted: Option<&str>, statuses: &[CompletionStatus]) -> Result<Stri
     }
 }
 
-fn stars(rating: Option<f32>) -> Option<u8> {
-    rating.filter(|r| r.is_finite() && *r > 0.).map(|r| r.round().clamp(1., 5.) as u8)
-}
-
 /// A metadata value checked for its field: text, or a list of names, the score, links and age ratings in their own shapes, or `null`; as `games.get` gives it back.
 fn metadata_value(field: &str, value: &Value) -> Result<Value, String> {
     if !METADATA_FIELDS.contains(&field) {
@@ -205,7 +201,7 @@ fn current(g: &CollectionGame, field: &str, cats: &Categories, ratings: &HashMap
             names.sort_unstable();
             json!(names)
         }
-        "rating" => ratings.get(&g.key).map_or(Value::Null, |s| json!(s)),
+        "rating" => ratings.get(&g.key).map_or(Value::Null, |r| heronite_data::ratings::stored(*r)),
         "notes" => g.notes().map_or(Value::Null, |n| Value::String(n.to_owned())),
         other => {
             let Some(name) = other.strip_prefix("metadata.") else { return Value::Null };
@@ -262,7 +258,10 @@ impl AppLibraryHost {
                 wanted.push(("categories".into(), json!(names)));
             }
             if let Some(rating) = change.rating {
-                wanted.push(("rating".into(), stars(rating).map_or(Value::Null, |s| json!(s))));
+                wanted.push((
+                    "rating".into(),
+                    rating.and_then(heronite_data::ratings::from_stars).map_or(Value::Null, heronite_data::ratings::stored),
+                ));
             }
             if let Some(notes) = &change.notes {
                 let notes = notes.as_deref().map(str::trim).filter(|n| !n.is_empty());
@@ -342,6 +341,7 @@ impl AppLibraryHost {
         let mut favourites = Vec::new();
         let mut categories = Vec::new();
         let mut hidden = Vec::new();
+        let mut ratings = Vec::new();
         let mut details: BTreeMap<String, (Arc<CollectionGame>, serde_json::Map<String, Value>)> = BTreeMap::new();
         for (g, field, value) in sets {
             match field.as_str() {
@@ -357,8 +357,7 @@ impl AppLibraryHost {
                     categories.push((g.runner.clone(), g.app_name.clone(), names));
                 }
                 "rating" => {
-                    let stars = value.as_f64().and_then(|r| stars(Some(r as f32)));
-                    heronite_data::ratings::set_rating(&self.paths, &g.key, stars).map_err(err)?;
+                    ratings.push((g.key.as_str(), value.as_f64().and_then(heronite_data::ratings::from_stars)));
                 }
                 other => {
                     let name = if other == "notes" {
@@ -384,6 +383,9 @@ impl AppLibraryHost {
         heronite_data::config_games::set_hidden(&self.paths, &hidden).map_err(err)?;
         if !categories.is_empty() {
             heronite_data::categories::restore_categories(&self.paths, &categories).map_err(err)?;
+        }
+        if !ratings.is_empty() {
+            heronite_data::ratings::set(&self.paths, ratings).map_err(err)?;
         }
         for (g, mut fields) in details.into_values() {
             fields.insert("appName".into(), json!(g.app_name));
@@ -900,7 +902,7 @@ mod tests {
         assert!(after.favourite);
         assert_eq!(after.notes(), Some("Boss rush next"));
         assert_eq!(after.metadata.as_ref().and_then(|m| m.series.clone()).as_deref(), Some("Quail"));
-        assert_eq!(heronite_data::ratings::load(&host.paths).get(&key), Some(&4));
+        assert_eq!(heronite_data::ratings::load(&host.paths).get(&key), Some(&88), "4.4 stars");
         assert_eq!(Categories::load(&host.paths).of_game("sideload", "Quail"), ["RPG"]);
         let statuses = heronite_data::status::load_statuses(&host.paths).unwrap();
         assert_eq!(after.status_raw.as_deref(), Some(status_id(Some("playing"), &statuses).unwrap().as_str()));

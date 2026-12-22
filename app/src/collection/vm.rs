@@ -13,8 +13,8 @@ pub(super) struct Caption {
     pub text: SharedString,
     /// The game has no value for the sort ("Never played", "Not rated").
     pub muted: bool,
-    /// Star rating, drawn instead of the text.
-    pub stars: Option<u8>,
+    /// The user's rating, drawn instead of the text.
+    pub rating: Option<u8>,
     /// Colour of the icon (a status's), else the text's.
     pub tint: Option<Hsla>,
 }
@@ -334,7 +334,7 @@ mod tests {
             Arc::new(CardVm {
                 key: key.to_string().into(),
                 title: key.to_string().into(),
-                caption: Caption { icon: Icon::Add, text: "".into(), muted: false, stars: None, tint: None },
+                caption: Caption { icon: Icon::Add, text: "".into(), muted: false, rating: None, tint: None },
                 installed: true,
                 playing: false,
                 hidden: false,
