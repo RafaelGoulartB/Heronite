@@ -18,7 +18,7 @@ use regex::Regex;
 
 use crate::disc_id::read_sfo;
 use crate::glob::RomGlob;
-use crate::names::{name_without_disc, rom_disc_label, sanitize_rom_name, strip_ext, title_from_rom_path};
+use crate::names::{folder_without_disc, name_without_disc, rom_disc_label, sanitize_rom_name, strip_ext, title_from_rom_path};
 use crate::pathutil::dirname;
 use crate::pathutil::{basename, ext_lower, is_absolute, join, normalize_key, resolve};
 use crate::store::{self, resolve_template};
@@ -259,6 +259,16 @@ struct Candidate {
     title_from_dir: bool,
 }
 
+/// The folder the discs of a game share, given that of one disc: a folder of
+/// its own ("Game (Disc 1)", "Game/Disc 1") counts as the game's.
+fn disc_set_folder(dir: &str) -> String {
+    match folder_without_disc(&basename(dir)) {
+        Some(game) if game.is_empty() => dirname(dir),
+        Some(game) => join(&dirname(dir), &game),
+        None => dir.to_owned(),
+    }
+}
+
 struct Group {
     title: String,
     distinct: String,
@@ -431,19 +441,21 @@ pub fn scan_rom_directory(
     let mut groups: HashMap<String, Group> = HashMap::new();
     for Candidate { path, title, distinct, title_from_dir, .. } in filtered {
         let disc = rom_disc_label(&strip_ext(&basename(&path)));
+        let folder = if disc.is_some() { disc_set_folder(&dirname(&path)) } else { dirname(&path) };
         let rom = LocalGameRom {
             name: Some(disc.filter(|d| !d.is_empty()).unwrap_or_else(|| title.clone())),
             path: path.clone(),
             extra: Default::default(),
         };
-        // Discs of one game: same folder, same name but for the disc. When a
+        // Discs of one game: same folder (or a folder each, side by side), same
+        // name but for the disc. When a
         // glob captured `${title}` from the folder itself, files in that folder
         // belong to the same game even if their filenames differ.
         let key = if options.merge_related_files {
             if title_from_dir {
                 format!("{}|dir|{}", normalize_key(&dirname(&path)), title.to_lowercase())
             } else {
-                format!("{}|{}", normalize_key(&dirname(&path)), name_without_disc(&basename(&path)).to_lowercase())
+                format!("{}|{}", normalize_key(&folder), name_without_disc(&basename(&path)).to_lowercase())
             }
         } else {
             path
@@ -582,6 +594,28 @@ mod tests {
             &HashSet::new(),
         );
         assert_eq!(split.games.len(), 3);
+    }
+
+    #[test]
+    fn discs_in_folders_of_their_own_are_one_game() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        for file in [
+            "FF7 (USA) (Disc 1)/FF7 (USA) (Disc 1).iso",
+            "FF7 (USA) (Disc 2)/FF7 (USA) (Disc 2).iso",
+            "Riven/CD1/Riven (Disc 1).iso",
+            "Riven/CD2/Riven (Disc 2).iso",
+            "FF7 (Europe) (Disc 1)/FF7 (Europe) (Disc 1).iso",
+            "Hack (Disc 1)/Loose.iso",
+            "Hack (Disc 2)/Loose.iso",
+        ] {
+            create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            write(root.join(file), "x").unwrap();
+        }
+        let (e, p) = emu("custom", "custom", "{ImagePath}", &["iso"]);
+        let r = scan_rom_directory(&e, &p, root.to_str().unwrap(), ScanOptions::default(), &HashSet::new());
+        let discs: Vec<(&str, usize)> = r.games.iter().map(|g| (g.title.as_str(), g.roms.len())).collect();
+        assert_eq!(discs, [("FF7 (Europe)", 1), ("FF7 (USA)", 2), ("Loose", 1), ("Loose", 1), ("Riven", 2)]);
     }
 
     #[test]

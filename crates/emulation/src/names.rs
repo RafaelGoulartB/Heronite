@@ -76,6 +76,15 @@ pub fn name_without_disc(file_name: &str) -> String {
     ws_re().replace_all(&kept, " ").trim().to_string()
 }
 
+/// A folder's name without the disc it is for (`FF7 (USA) (Disc 2)` →
+/// `FF7 (USA)`, `CD1` → nothing); `None` when it names no disc.
+pub fn folder_without_disc(folder: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(?i)(?:^|[\s_\-(\[]+)(?:disc|disk|cd)[\s_\-]*\d{1,2}\s*[)\]]?\s*$").unwrap());
+    let found = re.find(folder)?;
+    Some(folder[..found.start()].trim().to_string())
+}
+
 /// `titleFromRomPath(fileName)`.
 pub fn title_from_rom_path(file_name: &str) -> String {
     let base = ext_re().replace(file_name, "").to_string();
@@ -101,6 +110,18 @@ mod tests {
         assert_eq!(sanitize_rom_name("Tony Hawk_s Underground (USA) [!]"), "Tony Hawk s Underground");
         assert_eq!(sanitize_rom_name("Mario\u{2019}s Game\u{2122}"), "Mario's Game");
         assert_eq!(sanitize_rom_name("(USA)"), "");
+    }
+
+    #[test]
+    fn a_folder_of_one_disc_is_named_by_its_game() {
+        let of = |folder: &str| folder_without_disc(folder);
+        for folder in ["FF7 (USA) (Disc 2)", "FF7 (USA) [CD2]", "FF7 (USA) - Disc 2", "FF7 (USA) disk_2"] {
+            assert_eq!(of(folder).as_deref(), Some("FF7 (USA)"), "{folder}");
+        }
+        assert_eq!(of("Disc 1").as_deref(), Some(""));
+        for folder in ["FF7", "Discovery 2", "ABCD2", "Disc 1 extras"] {
+            assert_eq!(of(folder), None, "{folder}");
+        }
     }
 
     #[test]
