@@ -869,7 +869,7 @@ fn render_row_full(
             .rounded(u(8.))
             .overflow_hidden()
             .bg(kit::ink(0.06))
-            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .child(img(path.clone()).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover))
             .into_any_element(),
         None => value,
     };
@@ -960,7 +960,7 @@ fn card_value(r: &Row, route: Option<&[Pad]>, usable: bool) -> AnyElement {
             .rounded(u(8.))
             .overflow_hidden()
             .bg(kit::ink(0.06))
-            .child(img(path.clone()).size_full().object_fit(ObjectFit::Cover))
+            .child(img(path.clone()).size_full().rounded(u(8.)).object_fit(ObjectFit::Cover))
             .into_any_element(),
         None => value,
     }

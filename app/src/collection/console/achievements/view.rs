@@ -88,7 +88,7 @@ fn badge(item: &Item, size: f32) -> Div {
             .items_center()
             .justify_center()
             .when(!unlocked, |d| d.opacity(0.55))
-            .children(item.image.clone().map(|src| img(src).size_full().object_fit(ObjectFit::Cover).grayscale(grey)))
+            .children(item.image.clone().map(|src| img(src).size_full().rounded(radius).object_fit(ObjectFit::Cover).grayscale(grey)))
             .when(item.image.is_none(), |d| {
                 d.child(icon(if item.masked { Icon::Lock } else { Icon::Trophy }, u(size * 0.42), theme::text_dim()))
             }),

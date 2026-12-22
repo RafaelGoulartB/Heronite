@@ -425,7 +425,7 @@ impl CollectionView {
                     .border_1()
                     .border_color(kit::ink(0.12))
                     .shadow(kit::shadow(0.6, 12., 34.))
-                    .children(cover.map(|c| img(c).size_full().object_fit(ObjectFit::Cover))),
+                    .children(cover.map(|c| img(c).size_full().rounded(u(look::tile_radius() + 1.)).object_fit(ObjectFit::Cover))),
             )
             .child(motion::enter(
                 SharedString::from(format!("game-head-{key}")),

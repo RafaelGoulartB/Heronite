@@ -131,7 +131,7 @@ impl CollectionView {
                             .rounded(u(6.))
                             .overflow_hidden()
                             .bg(kit::ink(0.08))
-                            .children(small.map(|c| img(c).size_full().object_fit(ObjectFit::Cover))),
+                            .children(small.map(|c| img(c).size_full().rounded(u(6.)).object_fit(ObjectFit::Cover))),
                     )
                     .child(kit::title(g.title.clone(), 18.).truncate()),
             )
@@ -181,7 +181,7 @@ impl CollectionView {
                     .overflow_hidden()
                     .bg(kit::ink(0.08))
                     .shadow(kit::shadow(0.55, 16., 40.))
-                    .children(cover.map(|c| img(c).size_full().object_fit(ObjectFit::Cover))),
+                    .children(cover.map(|c| img(c).size_full().rounded(u(14.)).object_fit(ObjectFit::Cover))),
             )
             .child(
                 div()
