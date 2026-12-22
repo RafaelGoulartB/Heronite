@@ -424,6 +424,18 @@ const INDEX: &[(Section, &[&str])] = &[
             "Copy system information",
         ],
     ),
+    (
+        Section::Hooks,
+        &[
+            "When Heronite opens",
+            "When Heronite closes",
+            "When Heronite comes to the front",
+            "When Heronite leaves the front",
+            "When any game starts",
+            "When any game ends",
+            "Scripts folder",
+        ],
+    ),
     (Section::Logs, &["This app", "Runners", "Games"]),
 ];
 

@@ -1,0 +1,22 @@
+{
+  "A game or another program is in front, or the window closed to the tray.": "Önde bir oyun veya başka bir program var ya da pencere tepsiye kapandı.",
+  "Besides the script in the game's own settings.": "Oyunun kendi ayarlarındaki betiğe ek olarak.",
+  "Besides the script in the game's own settings. The game does not wait for it.": "Oyunun kendi ayarlarındaki betiğe ek olarak. Oyun onu beklemez.",
+  "Hooks": "Hook'lar",
+  "Its window gets the focus, also when it opens.": "Penceresi odağı alır, açıldığında da.",
+  "Makes a script that does nothing yet and opens it for you to edit.": "Henüz hiçbir şey yapmayan bir betik oluşturur ve düzenlemen için açar.",
+  "New script": "Yeni betik",
+  "Not when only its window closes and it stays in the tray.": "Yalnızca penceresi kapanıp tepside kaldığında değil.",
+  "Once per start, in the tray too.": "Her başlatmada bir kez, tepside de.",
+  "Scripts folder": "Betikler klasörü",
+  "Stop running it. The file stays.": "Çalıştırmayı bırakır. Dosya kalır.",
+  "The scripts made here. What a hook prints goes to hooks.log, beside this app's own logs.": "Burada oluşturulan betikler. Bir hook'un yazdırdıkları, bu uygulamanın loglarının yanındaki hooks.log dosyasına gider.",
+  "When Heronite closes": "Heronite kapandığında",
+  "When Heronite comes to the front": "Heronite öne geldiğinde",
+  "When Heronite leaves the front": "Heronite önden ayrıldığında",
+  "When Heronite opens": "Heronite açıldığında",
+  "When any game ends": "Herhangi bir oyun bittiğinde",
+  "When any game starts": "Herhangi bir oyun başladığında",
+  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "Heronite açıldığında veya kapandığında, öne geldiğinde veya önden ayrıldığında ve herhangi bir oyun başladığında veya bittiğinde çalışan kendi programların veya betiklerin. Heronite onları başlatır ve bitmelerini beklemez.",
+  "Your scripts when Heronite or a game opens or closes": "Heronite veya bir oyun açılıp kapandığında çalışan betiklerin"
+}

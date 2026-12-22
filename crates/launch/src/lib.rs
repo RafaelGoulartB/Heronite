@@ -23,6 +23,7 @@ pub mod galaxy;
 pub mod gfxmods;
 pub mod gog;
 pub mod gpu;
+pub mod hooks;
 pub mod host;
 pub mod install_state;
 pub mod keep_awake;

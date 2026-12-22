@@ -91,7 +91,7 @@ pub fn settings_json(data_paths: &DataPaths, home: &str) -> String {
 }
 
 impl SettingsPage {
-    fn open_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn open_dir(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         self.advanced.notice = match open_folder(&dir) {
             Ok(()) => None,
             Err(err) => Some((tr!("Could not open {path}: {err}", path = dir.display(), err).into(), true)),

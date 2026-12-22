@@ -264,7 +264,7 @@ pub(crate) fn script_host(path: &str) -> Option<(&'static str, &'static [&'stati
     }
 }
 
-fn is_batch(path: &str) -> bool {
+pub(crate) fn is_batch(path: &str) -> bool {
     matches!(extension(path).as_str(), "bat" | "cmd")
 }
 

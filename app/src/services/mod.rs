@@ -6,6 +6,7 @@ pub mod emulator_installs;
 pub mod extensions;
 pub mod game_folders;
 pub mod hidden_lock;
+pub mod hooks;
 pub mod install_health;
 pub mod launch_blocker;
 pub mod launcher_imports;

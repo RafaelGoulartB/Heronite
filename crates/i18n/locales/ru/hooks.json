@@ -1,0 +1,22 @@
+{
+  "A game or another program is in front, or the window closed to the tray.": "На переднем плане игра или другая программа либо окно закрыто в трей.",
+  "Besides the script in the game's own settings.": "В дополнение к скрипту из настроек самой игры.",
+  "Besides the script in the game's own settings. The game does not wait for it.": "В дополнение к скрипту из настроек самой игры. Игра его не ждёт.",
+  "Hooks": "Хуки",
+  "Its window gets the focus, also when it opens.": "Окно получает фокус, в том числе при открытии.",
+  "Makes a script that does nothing yet and opens it for you to edit.": "Создаёт скрипт, который пока ничего не делает, и открывает его для редактирования.",
+  "New script": "Новый скрипт",
+  "Not when only its window closes and it stays in the tray.": "Не тогда, когда закрывается только окно, а Heronite остаётся в трее.",
+  "Once per start, in the tray too.": "Один раз за запуск, в трее тоже.",
+  "Scripts folder": "Папка скриптов",
+  "Stop running it. The file stays.": "Больше не запускать. Файл останется.",
+  "The scripts made here. What a hook prints goes to hooks.log, beside this app's own logs.": "Скрипты, созданные здесь. Вывод хуков попадает в hooks.log, рядом с логами этого приложения.",
+  "When Heronite closes": "Когда Heronite закрывается",
+  "When Heronite comes to the front": "Когда Heronite выходит на передний план",
+  "When Heronite leaves the front": "Когда Heronite уходит с переднего плана",
+  "When Heronite opens": "Когда Heronite открывается",
+  "When any game ends": "Когда завершается любая игра",
+  "When any game starts": "Когда запускается любая игра",
+  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "Ваши собственные программы или скрипты: они запускаются, когда Heronite открывается или закрывается, выходит на передний план или уходит с него, а также когда любая игра начинается или заканчивается. Heronite запускает их и не ждёт завершения.",
+  "Your scripts when Heronite or a game opens or closes": "Ваши скрипты при открытии и закрытии Heronite или игры"
+}
