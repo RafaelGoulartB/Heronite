@@ -284,6 +284,7 @@
   "Starting...": "Uruchamianie...",
   "Starting…": "Uruchamianie…",
   "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder, the ones already here are registered there. Steam sees them after it restarts.": "Gry ze Steama mogą też korzystać z tych wersji: nowe pobierają się do jego folderu compatibilitytools.d, a te już dostępne są tam rejestrowane. Steam zobaczy je po ponownym uruchomieniu.",
+  "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder. Steam is a Flatpak and does not see the ones already here. Steam sees the new ones after it restarts.": "Gry ze Steama mogą też korzystać z tych wersji: nowe pobierają się do jego folderu compatibilitytools.d. Steam to pakiet Flatpak i nie widzi tych, które już tu są. Nowe zobaczy po ponownym uruchomieniu.",
   "Stop and delete the files": "Zatrzymaj i usuń pliki",
   "Stop installing {title}?": "Przerwać instalowanie {title}?",
   "Stop installing…": "Przerwij instalację…",

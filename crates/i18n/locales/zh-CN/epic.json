@@ -65,6 +65,7 @@
   "Download {download}  ·  On disk {disk}": "下载 {download}  ·  磁盘 {disk}",
   "Downloading": "正在下载",
   "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder, the ones already here are registered there. Steam sees them after it restarts.": "Steam 游戏也可以使用这些版本：新版本会下载到其 compatibilitytools.d 文件夹，已有的会在那里注册。Steam 重启后才能看到它们。",
+  "Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder. Steam is a Flatpak and does not see the ones already here. Steam sees the new ones after it restarts.": "Steam 游戏也可以使用这些版本：新版本会下载到其 compatibilitytools.d 文件夹。Steam 是 Flatpak，看不到这里已有的版本。Steam 重启后才能看到新版本。",
   "EOS Overlay enabled": "EOS 覆盖层已启用",
   "EOS Overlay installed": "EOS 覆盖层已安装",
   "EOS Overlay uninstalled": "EOS 覆盖层已卸载",

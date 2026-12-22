@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use heronite_data::steam_roots;
 use heronite_launch::steam::{read_manifests, SteamLocator};
 use heronite_launch::vdf::Vdf;
 
@@ -199,12 +200,15 @@ pub fn compat_tools(locator: &SteamLocator) -> Vec<CompatTool> {
 
 /// Where Steam looks for custom tools.
 fn compat_tool_dirs(locator: &SteamLocator) -> Vec<PathBuf> {
-    let mut dirs = vec![
-        locator.steam_path.join("compatibilitytools.d"),
-        locator.home.join(".steam/root/compatibilitytools.d"),
-        PathBuf::from("/usr/share/steam/compatibilitytools.d"),
-        PathBuf::from("/usr/local/share/steam/compatibilitytools.d"),
-    ];
+    let mut dirs = vec![locator.steam_path.join("compatibilitytools.d")];
+    // A Flatpak's Steam sees neither the native one's folder nor the system's.
+    if steam_roots::kind_of_root(&locator.steam_path) != steam_roots::SteamKind::Flatpak {
+        dirs.extend([
+            locator.home.join(".steam/root/compatibilitytools.d"),
+            PathBuf::from("/usr/share/steam/compatibilitytools.d"),
+            PathBuf::from("/usr/local/share/steam/compatibilitytools.d"),
+        ]);
+    }
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| d.is_dir() && seen.insert(fs::canonicalize(d).unwrap_or_else(|_| d.clone())));
     dirs
@@ -389,6 +393,25 @@ mod tests {
             write_launch_options(&root, user, "620", "").unwrap();
             assert_eq!(read_launch_options(&root, user, "620").unwrap(), "");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_flatpak_steam_does_not_get_the_native_ones_builds() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let (native, flatpak) = (home.join(".steam/root"), steam_roots::flatpak_steam_root(&home));
+        for (steam, name) in [(&native, "GE-Native"), (&flatpak, "GE-Flatpak")] {
+            let vdf = format!("\"compatibilitytools\" {{ \"compat_tools\" {{ \"{name}\" {{ \"install_path\" \".\" }} }} }}");
+            write(&steam.join(format!("compatibilitytools.d/{name}/compatibilitytool.vdf")), &vdf);
+        }
+        let tools = |steam: &Path| -> Vec<String> {
+            let locator =
+                SteamLocator { home: home.clone(), steam_path: steam.to_path_buf(), system_roots: vec![], platform_roots: vec![] };
+            compat_tools(&locator).into_iter().map(|t| t.name).filter(|n| n.starts_with("GE-")).collect()
+        };
+        assert_eq!(tools(&flatpak), ["GE-Flatpak"]);
+        assert!(tools(&home.join(".local/share/Steam")).contains(&"GE-Native".to_string()));
     }
 
     #[test]

@@ -1,7 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use heronite_data::steam_roots::{kind_of_root, SteamKind};
 use heronite_data::DataPaths;
+use heronite_launch::settings::GlobalSettings;
+use heronite_launch::steam::SteamLocator;
+use heronite_launch::SystemProbe;
 
 use crate::types::WineConfig;
 
@@ -13,7 +17,7 @@ const MARK: &str = "// Written by Heronite";
 /// Blocking (a few small files).
 pub fn sync(data_paths: &DataPaths) {
     let cfg = WineConfig::load(data_paths);
-    let Some(steam_tools) = steam_tools_dir(&cfg) else { return };
+    let Some(steam_tools) = steam_folder(data_paths).as_deref().and_then(steam_tools_dir) else { return };
     let proton = data_paths.tools_dir().join("proton");
     let builds = if cfg.download_proton_to_steam { builds(&proton) } else { Vec::new() };
     if let Err(e) = sync_into(&steam_tools, &proton, &builds) {
@@ -21,13 +25,22 @@ pub fn sync(data_paths: &DataPaths) {
     }
 }
 
-fn steam_tools_dir(cfg: &WineConfig) -> Option<PathBuf> {
-    let steam = Path::new(&cfg.default_steam_path);
-    let real = fs::canonicalize(steam).unwrap_or_else(|_| steam.to_path_buf());
-    if !steam.join("steam.sh").exists() || real.to_string_lossy().contains("/.var/app/com.valvesoftware.Steam/") {
-        return None;
-    }
-    Some(steam.join("compatibilitytools.d"))
+/// The Steam folder in use: the chosen one, else the one of the Steam that runs or is found. `None`
+/// when no Steam is installed.
+pub fn steam_folder(data_paths: &DataPaths) -> Option<PathBuf> {
+    let steam = SteamLocator::detect(&GlobalSettings::load(data_paths), &SystemProbe).steam_path;
+    steam.join("steam.sh").exists().then_some(steam)
+}
+
+/// Where builds are registered for `steam`. `None` for a Flatpak's, which does not see Heronite's
+/// folder: only the builds installed in its own reach it ([`crate::install::install_dir_for`]).
+fn steam_tools_dir(steam: &Path) -> Option<PathBuf> {
+    (kind_of_root(steam) != SteamKind::Flatpak).then(|| steam.join("compatibilitytools.d"))
+}
+
+/// Whether the Steam in use is a Flatpak, which gets only the builds installed from now on.
+pub fn steam_is_flatpak(data_paths: &DataPaths) -> bool {
+    steam_folder(data_paths).is_some_and(|steam| kind_of_root(&steam) == SteamKind::Flatpak)
 }
 
 fn builds(dir: &Path) -> Vec<(String, PathBuf)> {
@@ -112,6 +125,24 @@ mod tests {
         fs::write(dir.join("proton"), "").unwrap();
         fs::write(dir.join("toolmanifest.vdf"), "").unwrap();
         dir
+    }
+
+    #[test]
+    fn a_flatpak_steam_gets_builds_in_its_own_folder_and_no_registration() {
+        use crate::install::install_dir_for;
+        use crate::types::WineVersionInfo;
+        let paths = DataPaths::at("/data");
+        let ge = WineVersionInfo { kind: "GE-Proton".into(), ..Default::default() };
+        let to_steam = WineConfig { download_proton_to_steam: true, ..Default::default() };
+        let native = Path::new("/home/u/.local/share/Steam");
+        let flatpak = Path::new("/home/u/.var/app/com.valvesoftware.Steam/.local/share/Steam");
+        for steam in [native, flatpak] {
+            assert_eq!(install_dir_for(&paths, &to_steam, Some(steam), &ge), steam.join("compatibilitytools.d"));
+            assert_eq!(install_dir_for(&paths, &WineConfig::default(), Some(steam), &ge), paths.tools_dir().join("proton"));
+        }
+        assert_eq!(install_dir_for(&paths, &to_steam, None, &ge), paths.tools_dir().join("proton"));
+        assert_eq!(steam_tools_dir(native), Some(native.join("compatibilitytools.d")));
+        assert_eq!(steam_tools_dir(flatpak), None);
     }
 
     #[cfg(unix)]

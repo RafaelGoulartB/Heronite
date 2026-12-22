@@ -281,7 +281,10 @@ impl WineManagerPage {
         card([toggle_row(
             "wine-to-steam",
             tr!("Install Proton into Steam"),
-            Some(tr!("Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder, the ones already here are registered there. Steam sees them after it restarts.")),
+            Some(match self.steam_flatpak {
+                true => tr!("Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder. Steam is a Flatpak and does not see the ones already here. Steam sees the new ones after it restarts."),
+                false => tr!("Steam's games can pick these builds too: new ones download into its compatibilitytools.d folder, the ones already here are registered there. Steam sees them after it restarts."),
+            }),
             self.download_to_steam,
         )
         .on_click(cx.listener(|this, _, _, cx| {

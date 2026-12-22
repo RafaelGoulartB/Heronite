@@ -2,12 +2,14 @@ use std::path::{Path, PathBuf};
 
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::game_config::load_global;
+use heronite_data::steam_roots::{kind_of_root, SteamKind, FLATPAK_STEAM_ID};
 use heronite_data::{art, AppPaths, ArtContext, CollectionGame, DataPaths, Library};
 use heronite_i18n::tr;
 use heronite_launch::procs::SystemProcs;
 use heronite_launch::settings::GlobalSettings;
 use heronite_launch::steam::SteamLocator;
 use heronite_launch::{Probe, SystemProbe};
+use heronite_platform::flatpak_app;
 use heronite_shortcuts::menu::{self, Roots};
 use heronite_shortcuts::steam::{self, ArtFiles, ShortcutSpec};
 use heronite_shortcuts::steam_client::{debugger_addr_for, SteamClient};
@@ -104,7 +106,19 @@ impl SteamTarget {
     fn client(&self) -> SteamClient {
         steam_client_for(&self.locator).0
     }
+
+    fn is_flatpak(&self) -> bool {
+        kind_of_root(&self.dir) == SteamKind::Flatpak
+    }
+
+    /// Whether this Steam starts Heronite: a Flatpak's only with a permission it does not have by itself.
+    fn starts_heronite(&self) -> bool {
+        !self.is_flatpak() || flatpak_app::permissions(FLATPAK_STEAM_ID).is_none_or(|p| p.talks_to("org.freedesktop.Flatpak"))
+    }
 }
+
+/// What lets Steam's Flatpak start a program of the system.
+const FLATPAK_STEAM_PERMISSION: &str = "flatpak override --user --talk-name=org.freedesktop.Flatpak com.valvesoftware.Steam";
 
 /// Where Steam keeps its users among the folders of `locator`: the folder in use when it has `userdata`, else the first install that has one (the Flatpak's or the Snap's beside an empty `~/.steam/steam`), else what `steam::steam_root` makes of the folder in use.
 fn users_root(locator: &SteamLocator) -> PathBuf {
@@ -359,18 +373,24 @@ fn last_play_secs(game: &CollectionGame) -> Option<u32> {
     chrono::DateTime::parse_from_rfc3339(ts).ok().map(|d| d.timestamp().clamp(0, u32::MAX as i64) as u32)
 }
 
-fn steam_spec(game: &CollectionGame, icon: Option<&Path>) -> ShortcutSpec {
-    let exe = own_exe();
-    let start_dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+/// `flatpak`: for a Steam in a Flatpak, whose sandbox does not have Heronite.
+fn steam_spec(game: &CollectionGame, icon: Option<&Path>, flatpak: bool) -> ShortcutSpec {
+    let options = format!("--no-gui \"{}\"", heronite_shortcuts::launch_url(crate::system::cli::SCHEME, &game.runner, &game.app_name));
+    let (exe, start_dir, launch_options) = steam_command(&own_exe(), options, flatpak.then(home));
     ShortcutSpec {
-        exe: format!("\"{}\"", exe.display()),
-        start_dir: format!("\"{}\"", start_dir.display()),
-        launch_options: format!(
-            "--no-gui \"{}\"",
-            heronite_shortcuts::launch_url(crate::system::cli::SCHEME, &game.runner, &game.app_name)
-        ),
+        exe: format!("\"{exe}\""),
+        start_dir: format!("\"{start_dir}\""),
+        launch_options,
         icon: icon.map(|p| p.to_string_lossy().into_owned()),
         last_play_time: last_play_secs(game),
+    }
+}
+
+/// The program, its folder and its arguments a Steam shortcut starts Heronite (`exe`) with. In a Flatpak's sandbox (`sandbox_home`: the user's home, a folder both sides have) that is the sandbox's own `flatpak-spawn`, which asks for `exe` on the system.
+fn steam_command(exe: &Path, options: String, sandbox_home: Option<String>) -> (String, String, String) {
+    match sandbox_home {
+        Some(home) => ("/usr/bin/flatpak-spawn".into(), home, format!("--host \"{}\" {options}", exe.display())),
+        None => (exe.display().to_string(), exe.parent().unwrap_or(Path::new("")).display().to_string(), options),
     }
 }
 
@@ -397,6 +417,20 @@ fn steam_running() -> &'static str {
     tr!("Steam is running. Close Steam and try again, or restart Steam once to let Heronite manage shortcuts while Steam is running.")
 }
 
+/// `done`, or what is still missing for the shortcut of `title` to start.
+fn added(out: &mut Outcome, target: &SteamTarget, done: String, title: &str) {
+    if target.starts_heronite() {
+        return out.ok(done);
+    }
+    // The message goes away: the log keeps the command.
+    log::warn!("Steam's Flatpak cannot start the shortcut of {title} until: {FLATPAK_STEAM_PERMISSION}");
+    out.err(tr!(
+        "{title} was added to Steam, but Steam is a Flatpak and is not allowed to start Heronite. To let Steam start programs outside its sandbox, run this and restart Steam: {command}",
+        title,
+        command = FLATPAK_STEAM_PERMISSION
+    ));
+}
+
 /// "Add to Steam".
 pub fn add_to_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -> Outcome {
     let mut out = Outcome::default();
@@ -418,22 +452,22 @@ pub fn add_to_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -> Out
     if running && !live {
         steam::enable_client_api_on_next_start(&steam_dir);
         if steam::is_added(&steam_dir, &game_id(&game)) {
-            out.ok(tr!("{title} was successfully added to Steam.", title = game.title));
+            added(&mut out, &target, tr!("{title} was successfully added to Steam.", title = game.title), &game.title);
             return out;
         }
     }
     let icon = icon_file(data_paths, &lib, &game);
     let art = steam_art(data_paths, &lib, &game);
-    let spec = steam_spec(&game, icon.as_deref());
+    let spec = steam_spec(&game, icon.as_deref(), target.is_flatpak());
     if live {
         match steam_running::add_with_client(&client, &steam_dir, &game_id(&game), &spec, &art) {
-            Ok(_) => out.ok(tr!("{title} was successfully added to Steam.", title = game.title)),
+            Ok(_) => added(&mut out, &target, tr!("{title} was successfully added to Steam.", title = game.title), &game.title),
             Err(e) => out.err(tr!("Adding {title} to Steam failed with:\n{error}", title = game.title, error = format!("{e:#}"))),
         }
         return out;
     }
-    // Windows' Steam has no `.desktop` wrapper to add: the next Steam start opens the debugging interface (asked for above).
-    if running && cfg!(windows) {
+    // Windows' Steam has no `.desktop` wrapper to add, and `steam` may be another than the Flatpak: the next Steam start opens the debugging interface (asked for above).
+    if running && (cfg!(windows) || target.is_flatpak()) {
         out.err(steam_running());
         return out;
     }
@@ -448,10 +482,13 @@ pub fn add_to_steam(data_paths: &DataPaths, runner: &str, app_name: &str) -> Out
         return out;
     }
     match steam::add_game(&steam_dir, &game_id(&game), &spec, &art) {
-        Ok(report) if report.errors.is_empty() => out.ok(tr!(
-            "{title} was successfully added to Steam. A restart of Steam is required for changes to take effect.",
-            title = game.title
-        )),
+        Ok(report) if report.errors.is_empty() => {
+            let done = tr!(
+                "{title} was successfully added to Steam. A restart of Steam is required for changes to take effect.",
+                title = game.title
+            );
+            added(&mut out, &target, done, &game.title);
+        }
         Ok(report) => {
             for e in &report.errors {
                 log::error!("{e}");
@@ -641,6 +678,18 @@ mod tests {
             fs::create_dir_all(decoy.join("userdata/7/config")).unwrap();
             assert_eq!(users_root(&locator(home, decoy.clone())), decoy);
         }
+    }
+
+    #[test]
+    fn a_flatpak_steam_starts_heronite_through_flatpak() {
+        let options = || "--no-gui \"heronite://launch?appName=A&runner=gog\"".to_string();
+        let exe = Path::new("/opt/heronite/heronite-rs");
+        assert_eq!(steam_command(exe, options(), None), ("/opt/heronite/heronite-rs".into(), "/opt/heronite".into(), options()));
+        let (program, folder, args) = steam_command(exe, options(), Some("/home/u".into()));
+        assert_eq!((program.as_str(), folder.as_str()), ("/usr/bin/flatpak-spawn", "/home/u"));
+        assert_eq!(args, "--host \"/opt/heronite/heronite-rs\" --no-gui \"heronite://launch?appName=A&runner=gog\"");
+        let game = GameId { runner: "gog".into(), app_name: "A".into(), title: "A".into() };
+        assert!(steam::matches_shortcut(&program, "", &args, &game), "found again, to remove it");
     }
 
     #[test]

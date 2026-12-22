@@ -171,6 +171,7 @@
   "{title} log": "{title} kaydı",
   "{title} settings": "{title} ayarları",
   "{title} was successfully added to Steam.": "{title} Steam’e eklendi.",
+  "{title} was added to Steam, but Steam is a Flatpak and is not allowed to start Heronite. To let Steam start programs outside its sandbox, run this and restart Steam: {command}": "{title} Steam’e eklendi ancak Steam bir Flatpak uygulaması ve Heronite’ı başlatma izni yok. Steam’in kendi sandbox’ı dışındaki programları başlatabilmesi için şunu çalıştırın ve Steam’i yeniden başlatın: {command}",
   "{title} was successfully added to Steam. A restart of Steam is required for changes to take effect.": "{title} Steam’e eklendi. Değişikliklerin uygulanması için Steam’i yeniden başlatın.",
   "{title} was successfully removed from Steam.": "{title} Steam’den başarıyla kaldırıldı.",
   "{title} was successfully removed from Steam. A restart of Steam is required for changes to take effect.": "{title} Steam’den kaldırıldı. Değişikliklerin uygulanması için Steam’i yeniden başlatın.",
