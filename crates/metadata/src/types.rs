@@ -2,11 +2,14 @@
 //! that the metadata/art backend uses.
 
 pub use heronite_data::cover_family::CoverFamily;
+use heronite_data::library::CollectionGame;
 use heronite_data::models::{CollectionGameArt, CollectionGameMetadata, LocalGameMeta};
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 pub use heronite_data::settings::SOURCE_IDS;
+
+use crate::store::as_runner;
 
 /// What a network provider got: tells "nothing there" from "could not ask".
 #[derive(Debug, Clone)]
@@ -373,6 +376,19 @@ pub struct BulkItem {
     pub title: String,
     #[serde(default)]
     pub steam_app_id: Option<String>,
+}
+
+impl BulkItem {
+    /// `game` as a bulk job takes it; `None` for a software tool, which may share the name of a
+    /// game (Vortex): nothing is searched for it.
+    pub fn of(game: &CollectionGame) -> Option<Self> {
+        (!game.is_software()).then(|| Self {
+            app_name: game.app_name.clone(),
+            runner: as_runner(&game.runner).to_owned(),
+            title: game.title.clone(),
+            steam_app_id: game.steam_app_id.clone(),
+        })
+    }
 }
 
 /// `CollectionMetadataBulkArgs`, plus what to update.

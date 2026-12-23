@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use heronite_data::cover_family::{CoverFamilies, CoverFamily};
 use heronite_data::json_store;
 use heronite_data::library::metadata_key;
-use heronite_data::models::{ArtFile, LocalMetaFile};
+use heronite_data::models::{ArtFile, LocalGameMeta, LocalMetaFile};
 use heronite_data::status::STATUS_ONLY_KEY;
 
 use super::counts::{missing_details, waits_for_details};
@@ -116,11 +116,17 @@ pub struct FamilyLack {
     pub can_download: bool,
 }
 
+/// Whether details and pictures are looked up for `meta`: not for a status kept alone, nor for a
+/// software tool (see [`BulkItem::of`]).
+pub(super) fn is_looked_up(meta: &LocalGameMeta) -> bool {
+    meta.extra.get(STATUS_ONLY_KEY) != Some(&serde_json::Value::Bool(true)) && meta.launch_kind != heronite_data::software::LAUNCH_KIND
+}
+
 fn collection_games(overlay: &LocalMetaFile) -> Vec<BulkItem> {
     overlay
         .games
         .values()
-        .filter(|m| m.extra.get(STATUS_ONLY_KEY) != Some(&serde_json::Value::Bool(true)))
+        .filter(|m| is_looked_up(m))
         .map(|m| BulkItem {
             app_name: m.app_name.clone(),
             runner: m.runner.clone(),

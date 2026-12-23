@@ -7,6 +7,8 @@ use crate::common::{fixture, png, Req, Resp, Server};
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, MetadataFile};
 use heronite_data::paths::DataPaths;
+use heronite_data::software::{sync_library, Launch, SoftwareFile};
+use heronite_data::Library;
 use heronite_metadata::*;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -229,6 +231,32 @@ fn replace_empties_only_what_came_from_a_source_that_is_off_or_of_another_game()
     s.svc.set_source_enabled("launchbox", true).unwrap();
     let launchbox = ["manual", "", "steam", "steam", "launchbox"];
     assert_eq!(job(UpdateMode::Replace, launchbox, &|_| {}).0, ["logo"], "its option for PC games is off");
+}
+
+/// A tool listed with the games may share the name of a game (Vortex).
+#[test]
+fn software_tools_are_in_no_bulk_job() {
+    let s = setup();
+    let mut tool = String::new();
+    SoftwareFile::update(&s.paths, |f| {
+        tool = f.add("Vortex", Launch { target: "vortex".into(), ..Default::default() });
+        f.in_library = true;
+    })
+    .unwrap();
+    sync_library(&s.paths, |_| None).unwrap();
+    for app in ["plain", tool.as_str()] {
+        let mut md: CollectionGameMetadata = serde_json::from_value(json!({"appName": app, "runner": "sideload"})).unwrap();
+        md.description = Some("text".into());
+        put(&s.paths, &md);
+    }
+
+    let lib = Library::load(&s.paths).unwrap();
+    assert!(lib.games.iter().any(|g| g.app_name == tool));
+    let mut items: Vec<String> = lib.games.iter().filter_map(|g| BulkItem::of(g)).map(|i| i.app_name).collect();
+    items.sort();
+    assert_eq!(items, ["bridge", "g3", "g4", "plain", "steam_620"]);
+    let lack: Vec<String> = s.svc.family_lack(CoverFamily::Square, None).unwrap().games.into_iter().map(|i| i.app_name).collect();
+    assert_eq!(lack, ["plain"]);
 }
 
 /// #669: IGDB was guessed to have "The Bridge" as "The Bridge Curse 2: The Extrication", and
