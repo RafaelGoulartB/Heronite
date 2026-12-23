@@ -63,20 +63,19 @@ impl SettingsPage {
     }
 
     /// The categories under "Game defaults" in the section list. `item` gives
-    /// each its number in the list and the layer of the keyboard's cursor.
-    pub(super) fn defaults_lines(&self, mut item: impl FnMut() -> (usize, AnyElement), cx: &mut Context<Self>) -> Div {
+    /// each the layer of the keyboard's cursor.
+    pub(super) fn defaults_lines(&self, mut item: impl FnMut() -> AnyElement, cx: &mut Context<Self>) -> Div {
         let panel = self.defaults.as_ref().map(|p| p.read(cx));
         let on = panel.is_none_or(|p| *p.view() == View::Section);
         let counts = DEFAULT_SECTIONS.map(|s| panel.map_or(0, |p| p.changed_count(s)));
         let mut lines = div().flex().flex_col().ml(px(19.)).mb(px(6.)).pl(px(6.)).border_l_1().border_color(theme::ink_a(0.1));
         for (s, changed) in DEFAULT_SECTIONS.into_iter().zip(counts) {
             let active = on && self.defaults_section == s;
-            let (ix, layer) = item();
             lines = lines.child(
                 div()
                     .id(SharedString::from(format!("settings-defaults-{s:?}")))
                     .relative()
-                    .child(layer)
+                    .child(item())
                     .flex()
                     .items_center()
                     .gap(px(9.))
@@ -92,7 +91,7 @@ impl SettingsPage {
                     .child(icon(s.icon(), px(15.), if active { theme::accent() } else { theme::nav_text() }))
                     .child(div().flex_1().min_w_0().truncate().child(s.label()))
                     .when(changed > 0, |d| d.child(count_badge(changed)))
-                    .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(ix, Pick::Defaults(s), window, cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(Pick::Defaults(s), window, cx))),
             );
         }
         lines

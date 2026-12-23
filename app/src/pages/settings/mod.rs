@@ -170,7 +170,9 @@ pub struct SettingsPage {
     nav_query: String,
     nav_lang: heronite_i18n::Lang,
     nav_focus: FocusHandle,
-    nav_cursor: Option<usize>,
+    /// The list's item the keyboard is on (not its number: the lines under
+    /// Game defaults come and go above the rest).
+    nav_cursor: Option<search::Pick>,
     nav_bounds: nav_keys::ItemBounds,
     content_scroll: ScrollHandle,
     find_frames: u8,
@@ -523,7 +525,7 @@ impl SettingsPage {
                     let mark = if listed { Icon::ExpandLess } else { Icon::ExpandMore };
                     d.child(div().flex_1()).child(crate::ui::icon(mark, px(16.), theme::text_muted()))
                 })
-                .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(ix, search::Pick::Section(s), window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(search::Pick::Section(s), window, cx)))
         };
         if self.nav_query.is_empty() {
             for (group, sections) in Section::GROUPS {
@@ -535,13 +537,7 @@ impl SettingsPage {
                 for s in sections.iter().copied().filter(|s| s.available()) {
                     col = col.child(pill(s, next(), cx));
                     if s == Section::GameDefaults && listed {
-                        let lines = self.defaults_lines(
-                            || {
-                                let ix = next();
-                                (ix, layer(ix, 999.))
-                            },
-                            cx,
-                        );
+                        let lines = self.defaults_lines(|| layer(next(), 999.), cx);
                         col = col.child(lines);
                     }
                 }
@@ -589,7 +585,7 @@ impl SettingsPage {
                         .cursor_pointer()
                         .hover(|s| s.bg(theme::ink_a(0.05)).text_color(theme::text_bright()))
                         .child(div().flex_1().min_w_0().child(search::shown(setting.label)))
-                        .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(ix, pick, window, cx)));
+                        .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(pick, window, cx)));
                     sub = sub.child(hint(row, enter(ix, pick), false));
                 }
                 col = col.child(sub);
@@ -662,7 +658,7 @@ impl SettingsPage {
                         .tooltip(crate::ui::tooltip(s.label()))
                         .child(crate::ui::icon(nav_icon(s), px(18.), if active { theme::accent() } else { theme::nav_text() }))
                         .when(!self.nav_open, |d| d.child(nav_keys::item_layer(&self.nav_bounds, at, cursor == Some(at), px(12.))))
-                        .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(at, search::Pick::Section(s), window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(search::Pick::Section(s), window, cx))),
                 );
             }
         }
