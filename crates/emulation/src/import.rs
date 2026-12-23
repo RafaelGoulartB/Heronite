@@ -621,4 +621,92 @@ mod tests {
         write(roms.path().join("Delta.iso"), "x").unwrap();
         assert_eq!(run_auto_rom_scanners(&paths).unwrap(), 0);
     }
+
+    #[test]
+    fn discs_imported_as_a_game_each_stay_apart_when_one_is_missing() {
+        let (_h, paths, roms, e, p) = setup();
+        let disc = |n: usize| {
+            let dir = roms.path().join(format!("Riven (USA) (Disc {n})"));
+            create_dir_all(&dir).unwrap();
+            write(dir.join(format!("Riven (USA) (Disc {n}).iso")), "x").unwrap();
+        };
+        let dir = roms.path().to_str().unwrap();
+        disc(1);
+        disc(2);
+        store::upsert_rom_scanner(
+            &paths,
+            UpsertRomScannerArgs { emulator_id: e.clone(), profile_id: p.clone(), directory: dir.into(), ..Default::default() },
+        )
+        .unwrap();
+        let discs = || {
+            let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
+            let mut found: Vec<(String, Vec<String>)> = metas
+                .games
+                .into_values()
+                .filter(|m| m.title.contains("Riven"))
+                .map(|m| (m.title, m.roms.into_iter().flatten().filter_map(|r| r.name).collect()))
+                .collect();
+            found.sort();
+            found
+        };
+        let is = |title: &str, names: &[&str]| (title.to_string(), names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+
+        // As a version that kept them apart imported them.
+        let apart: Vec<RomScanItem> = scan(&paths, &e, &p, dir)
+            .into_iter()
+            .find(|g| g.roms.len() == 2)
+            .unwrap()
+            .roms
+            .into_iter()
+            .map(|r| RomScanItem { title: "Riven (USA)".into(), roms: vec![r], already_imported: false, import: true })
+            .collect();
+        let args =
+            RomScanImportArgs { emulator_id: e.clone(), profile_id: p.clone(), directory: dir.into(), games: apart, ..Default::default() };
+        assert_eq!(import_scanned_roms(&paths, &args).unwrap().imported, 2);
+        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
+            let first = f.games.values_mut().find(|m| m.roms.iter().flatten().any(|r| r.path.contains("Disc 1"))).unwrap();
+            first.title = "My Riven".into();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(run_auto_rom_scanners(&paths).unwrap(), 2, "Alpha and Beta");
+        let before = [is("My Riven", &["Disc 1"]), is("Riven (USA)", &["Disc 2"])];
+        assert_eq!(discs(), before);
+
+        disc(3);
+        assert_eq!(run_auto_rom_scanners(&paths).unwrap(), 1, "the new disc alone");
+        let all = [before[0].clone(), before[1].clone(), is("Riven (USA)", &["Disc 3"])];
+        assert_eq!(discs(), all);
+
+        json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
+            f.games.retain(|_, m| !m.roms.iter().flatten().any(|r| r.path.contains("Disc 2")));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(run_auto_rom_scanners(&paths).unwrap(), 1, "the removed disc alone");
+        assert_eq!(discs(), all);
+    }
+
+    #[test]
+    fn a_new_disc_joins_the_game_its_discs_were_merged_into() {
+        let (_h, paths, roms, e, p) = setup();
+        let disc = |n: usize| {
+            let dir = roms.path().join(format!("Riven/CD{n}"));
+            create_dir_all(&dir).unwrap();
+            write(dir.join(format!("Riven (Disc {n}).iso")), "x").unwrap();
+        };
+        disc(1);
+        disc(2);
+        store::upsert_rom_scanner(
+            &paths,
+            UpsertRomScannerArgs { emulator_id: e, profile_id: p, directory: roms.path().to_str().unwrap().into(), ..Default::default() },
+        )
+        .unwrap();
+        assert_eq!(run_auto_rom_scanners(&paths).unwrap(), 3, "Alpha, Beta and Riven");
+        disc(3);
+        assert_eq!(run_auto_rom_scanners(&paths).unwrap(), 0);
+        let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap();
+        let riven: Vec<usize> = metas.games.values().filter(|m| m.title == "Riven").map(|m| m.roms.iter().flatten().count()).collect();
+        assert_eq!(riven, [3]);
+    }
 }

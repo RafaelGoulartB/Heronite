@@ -5,7 +5,6 @@ use heronite_i18n::{tr, trn};
 use heronite_metadata::{BulkArgs, BulkItem, GameCounts};
 
 use super::context_menu::{item, Flyout};
-use super::metadata_ui::bulk_item;
 use super::selection::DockPop;
 use super::CollectionView;
 use crate::dialogs::covers::words;
@@ -98,7 +97,7 @@ fn crop_hint(n: usize, families: Option<&CoverFamilies>, family: CoverFamily) ->
 
 impl CollectionView {
     fn selection_items(&self) -> Vec<BulkItem> {
-        self.selected_games().iter().map(|g| bulk_item(g)).collect()
+        self.selected_games().iter().filter_map(|g| BulkItem::of(g)).collect()
     }
 
     pub(super) fn ensure_meta_counts(&mut self, cx: &mut Context<Self>) {

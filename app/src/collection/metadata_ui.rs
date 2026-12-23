@@ -189,12 +189,12 @@ impl CollectionView {
 
     fn update_games(&self, selection: bool) -> Option<UpdateGames> {
         let lib = self.lib.clone()?;
-        let shown = self.groups.iter().flat_map(|g| g.cards.iter()).filter_map(|c| lib.get(&c.key)).map(|g| bulk_item(g)).collect();
-        let selected: Vec<BulkItem> = if selection { self.selected_games().iter().map(|g| bulk_item(g)).collect() } else { Vec::new() };
+        let shown = self.groups.iter().flat_map(|g| g.cards.iter()).filter_map(|c| BulkItem::of(lib.get(&c.key)?)).collect();
+        let selected = if selection { self.selected_games() } else { Vec::new() };
         Some(UpdateGames {
-            selected: (!selected.is_empty()).then_some(selected),
+            selected: (!selected.is_empty()).then(|| selected.iter().filter_map(|g| BulkItem::of(g)).collect()),
             shown,
-            all: lib.games.iter().map(|g| bulk_item(g)).collect(),
+            all: lib.games.iter().filter_map(|g| BulkItem::of(g)).collect(),
             filters: self.filters_in_words(),
             art: self.art.clone(),
         })
@@ -303,16 +303,6 @@ impl CollectionView {
             }
         });
         true
-    }
-}
-
-/// A game as a bulk job takes it.
-pub(super) fn bulk_item(g: &heronite_data::CollectionGame) -> BulkItem {
-    BulkItem {
-        app_name: g.app_name.clone(),
-        runner: if g.runner == "zoom" { "sideload".into() } else { g.runner.clone() },
-        title: g.title.clone(),
-        steam_app_id: g.steam_app_id.clone(),
     }
 }
 

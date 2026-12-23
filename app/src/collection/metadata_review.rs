@@ -4,7 +4,6 @@ use gpui_kit::*;
 use heronite_data::library::metadata_key;
 use heronite_metadata::{BulkItem, BulkProgress, GameOutcome};
 
-use super::metadata_ui::bulk_item;
 use super::CollectionView;
 use crate::dialogs::metadata::{origin, MetadataDialog};
 use crate::dialogs::metadata_review::{MetadataReview, ReviewGame};
@@ -84,7 +83,7 @@ impl CollectionView {
         if !cx.has_global::<HubGlobal>() {
             return;
         }
-        let items: Vec<BulkItem> = self.selected_games().iter().map(|g| bulk_item(g)).collect();
+        let items: Vec<BulkItem> = self.selected_games().iter().filter_map(|g| BulkItem::of(g)).collect();
         let h = hub(cx);
         let queued = |g: &BulkItem| h.read(cx).queued(&metadata_key(&g.runner, &g.app_name));
         let (mut first, rest): (Vec<_>, Vec<_>) = items.into_iter().partition(queued);
@@ -114,10 +113,10 @@ impl CollectionView {
     /// screen. States: see `MetadataReview::debug_state`.
     pub(super) fn open_review_debug(&mut self, which: &str, window: &mut Window, cx: &mut Context<Self>) {
         let state = which.strip_prefix("review").unwrap_or("").trim_start_matches(':').to_string();
-        let mut items: Vec<BulkItem> = self.selected_games().iter().map(|g| bulk_item(g)).collect();
+        let mut items: Vec<BulkItem> = self.selected_games().iter().filter_map(|g| BulkItem::of(g)).collect();
         if items.is_empty() {
             let shown = self.shown_keys();
-            items = shown.iter().take(3).filter_map(|k| self.lib.as_ref().and_then(|l| l.get(k))).map(|g| bulk_item(g)).collect();
+            items = shown.iter().take(3).filter_map(|k| self.lib.as_ref().and_then(|l| l.get(k))).filter_map(|g| BulkItem::of(g)).collect();
         }
         if state == "empty" {
             items.truncate(1);
