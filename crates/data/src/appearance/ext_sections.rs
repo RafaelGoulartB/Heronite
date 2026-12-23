@@ -161,6 +161,49 @@ impl ExtSections {
             let b = blocks.remove(i);
             blocks.insert(j, b);
         }
+        self.placed_as(sections, ids, &blocks, block)
+    }
+
+    /// The order with the blocks of one column as `column` lists them: the
+    /// Focus page's two columns are each ordered on their own, so the blocks
+    /// of the other one stay where they are. `moved` is the one dragged;
+    /// `head`: an extension's section may come before all the page's own
+    /// there (it then keeps to the main column).
+    pub fn arranged(&self, sections: &Sections, ids: &[String], column: &[Block], moved: &Block, head: bool) -> (Sections, ExtSections) {
+        let own = |b: &Block| match b {
+            Block::Own(s) => Some(*s),
+            Block::Ext(_) => None,
+        };
+        let first = column.iter().find_map(own).filter(|_| !head);
+        // Each extension's section goes with the one it follows in the column,
+        // not with what comes before it in the order of the whole page.
+        let mut after = first;
+        let mut exts: Vec<(Option<Section>, &Block)> = Vec::new();
+        for b in column {
+            match own(b) {
+                Some(s) => after = Some(s),
+                None => exts.push((after, b)),
+            }
+        }
+        let following = |after: Option<Section>| exts.iter().filter(move |(a, _)| *a == after).map(|(_, b)| (*b).clone());
+        let mut order = column.iter().filter_map(own);
+        let mut out: Vec<Block> = following(None).collect();
+        for b in self.blocks(sections, ids) {
+            match own(&b) {
+                Some(_) if column.contains(&b) => {
+                    let s = order.next();
+                    out.extend(s.map(Block::Own));
+                    out.extend(s.into_iter().flat_map(|s| following(Some(s))));
+                }
+                None if column.contains(&b) => {}
+                _ => out.push(b),
+            }
+        }
+        self.placed_as(sections, ids, &out, moved)
+    }
+
+    /// The page's own order and the extensions' places that give `blocks`.
+    fn placed_as(&self, sections: &Sections, ids: &[String], blocks: &[Block], block: &Block) -> (Sections, ExtSections) {
         let order: Vec<&str> = blocks
             .iter()
             .filter_map(|b| match b {
@@ -171,7 +214,7 @@ impl ExtSections {
         let own = Sections::from_names(order, sections.hidden_names());
         let mut places = Vec::new();
         let mut after = None;
-        for b in &blocks {
+        for b in blocks {
             match b {
                 Block::Own(s) => after = Some(*s),
                 Block::Ext(id) => {
@@ -187,6 +230,11 @@ impl ExtSections {
         // The places of extensions not installed now stay for when they are.
         places.extend(self.places.iter().filter(|p| !ids.contains(&p.id)).cloned());
         (own, ExtSections { places, suggested: self.suggested.clone() })
+    }
+
+    /// Every extension's section shown, where the extension asks for it.
+    pub fn reset(&self) -> Self {
+        Self { places: Vec::new(), suggested: self.suggested.clone() }
     }
 
     /// The section `id` switched on or off; where it shows stays the same.
@@ -225,6 +273,45 @@ mod tests {
         assert_eq!(moved.after("ext:pc.w"), None);
         assert!(!moved.to_value().to_string().contains("related"));
         assert_eq!(ExtSections::from_value(&json!({ KEY: moved.to_value() })).after("ext:pc.w"), None);
+    }
+
+    #[test]
+    fn a_column_is_ordered_without_touching_the_other_one() {
+        let ids = ids(&["ext:a.main", "ext:b.side"]);
+        let ext = ExtSections::default().with_suggested(HashMap::from([("ext:a.main".to_owned(), Section::Related)]));
+        let is_side = |b: &Block| match b {
+            Block::Own(s) => matches!(s, Section::Details | Section::Dlc | Section::Hltb | Section::Achievements | Section::Links),
+            Block::Ext(id) => id == "ext:b.side",
+        };
+        let column = |blocks: Vec<Block>, side: bool| blocks.into_iter().filter(|b| is_side(b) == side).collect::<Vec<_>>();
+        let all = ext.blocks(&Sections::DEFAULT, &ids);
+        let (main, side) = (column(all.clone(), false), column(all.clone(), true));
+
+        // Every block of a column to every place of it: the column reads as
+        // dragged, the other one as before, and nothing changes column.
+        for (blocks, is_main) in [(&main, true), (&side, false)] {
+            for from in 0..blocks.len() {
+                for to in 0..blocks.len() {
+                    let mut wanted = blocks.clone();
+                    let b = wanted.remove(from);
+                    wanted.insert(to, b.clone());
+                    let (own, placed) = ext.arranged(&Sections::DEFAULT, &ids, &wanted, &b, is_main);
+                    let got = placed.blocks(&own, &ids);
+                    assert_eq!(got.len(), all.len());
+                    // The side column's first place belongs to one of the page's own sections.
+                    if !is_main && matches!(wanted[0], Block::Ext(_)) {
+                        wanted.swap(0, 1);
+                    }
+                    let (other, got_other) = if is_main { (&side, column(got.clone(), true)) } else { (&main, column(got.clone(), false)) };
+                    assert_eq!(column(got, !is_main), wanted, "{from} -> {to}");
+                    assert_eq!(&got_other, other, "{from} -> {to}");
+                }
+            }
+        }
+
+        let (own, placed) = ext.arranged(&Sections::DEFAULT, &ids, &all, &all[0], true);
+        assert_eq!((own, placed.blocks(&own, &ids)), (Sections::DEFAULT, all));
+        assert_eq!(placed.reset().after("ext:a.main"), Some(Section::Related));
     }
 
     #[test]

@@ -55,8 +55,8 @@ pub fn linux_platform(allowed_modes: WindowingModes) -> Rc<dyn gpui::Platform> {
 
 thread_local! {
     /// Heronite: the platform made last, for [`show_cursor`],
-    /// [`hide_cursor_until_mouse_moves`] and [`replace_activation_token`] (GPUI
-    /// has no API for them).
+    /// [`hide_cursor_until_mouse_moves`], [`replace_activation_token`] and
+    /// [`pressed_chord`] (GPUI has no API for them).
     static PLATFORM: std::cell::RefCell<std::rc::Weak<LinuxPlatform>> = std::cell::RefCell::new(std::rc::Weak::new());
 }
 
@@ -85,4 +85,12 @@ pub fn show_cursor() {
 /// focused window.
 pub fn replace_activation_token(token: Option<String>) -> Option<String> {
     PLATFORM.with(|p| p.borrow().upgrade()).and_then(|platform| platform.replace_activation_token_now(token))
+}
+
+/// Heronite: the XKB names of the key held down and of the modifiers held when
+/// it was pressed, in the order they were pressed (`Shift_R`, `F12`). GPUI's
+/// `Keystroke` does not say which side a modifier is on. Empty when no key but
+/// modifiers is down.
+pub fn pressed_chord() -> Vec<String> {
+    PLATFORM.with(|p| p.borrow().upgrade()).map(|platform| platform.pressed_chord_now()).unwrap_or_default()
 }

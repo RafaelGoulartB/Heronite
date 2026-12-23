@@ -22,5 +22,15 @@
   "Choose version": "Version wählen",
   "This game has more than one version. Pick which one to play.": "Dieses Spiel hat mehr als eine Version. Wähle, welche du spielen willst.",
   "It is a game of its own again": "Es ist wieder ein eigenes Spiel",
-  "Remove from the group": "Aus der Gruppe entfernen"
+  "Remove from the group": "Aus der Gruppe entfernen",
+  "Group ROM versions": "ROM-Versionen gruppieren",
+  "Group ROM versions…": "ROM-Versionen gruppieren…",
+  "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime.": "Die Versionen eines Spiels erscheinen auf einer Karte. Beim Start wählst du die Version. Deine ROM-Dateien bleiben unverändert. Jede Version behält ihre Spielstände und ihre Spielzeit.",
+  "No ROM versions to group.": "Keine ROM-Versionen zum Gruppieren.",
+  "One card for a game's regions, hacks and translations": "Eine Karte für Regionen, Hacks und Übersetzungen eines Spiels",
+  "The copies have changed. Review the ROM versions again.": "Die Kopien haben sich geändert. Prüfe die ROM-Versionen erneut.",
+  "Group versions for {n} game": "Versionen von {n} Spiel gruppieren",
+  "Group versions for {n} games": "Versionen von {n} Spielen gruppieren",
+  "Grouped versions for {n} game": "Versionen von {n} Spiel gruppiert",
+  "Grouped versions for {n} games": "Versionen von {n} Spielen gruppiert"
 }

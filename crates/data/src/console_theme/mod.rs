@@ -825,7 +825,12 @@ impl ConsoleTheme {
         if format > u64::from(FORMAT) {
             anyhow::bail!("this theme needs a newer version of Heronite (theme format {format}, this app reads {FORMAT})");
         }
-        lenient::<ConsoleTheme>(value).map(Self::normalized).ok_or_else(|| anyhow::anyhow!("not a console theme"))
+        let mut theme = lenient::<ConsoleTheme>(value).ok_or_else(|| anyhow::anyhow!("not a console theme"))?;
+        // Same as `upgrade_software`, or a theme in use would differ from its
+        // own file. The editor switches a row off but never drops it, so a
+        // file without the row is from before it.
+        add_software(&mut theme);
+        Ok(theme.normalized())
     }
 
     pub fn to_json(&self) -> Result<String> {
@@ -925,12 +930,15 @@ impl ConsolePrefs {
         match lenient::<ConsolePrefs>(value) {
             Some(mut p) => {
                 p.theme = p.theme.normalized();
+                // Before `upgrade_cinema`: it compares with whole presets,
+                // which have today's menu and sounds.
+                upgrade_software(&mut p);
+                upgrade_sounds(&mut p);
                 upgrade_pulse(&mut p);
                 upgrade_minimal(&mut p);
                 upgrade_cinema(&mut p);
                 upgrade_arcade(&mut p);
                 upgrade_living_room(&mut p);
-                upgrade_sounds(&mut p);
                 if let Some(old) = old {
                     p.controller = old;
                 }
@@ -990,7 +998,7 @@ fn upgrade_cinema(p: &mut ConsolePrefs) {
 
 const MIGRATED: &str = "migrated";
 /// Once-only migrations: prefs that start from the defaults are already on today's presets.
-const MIGRATIONS: [&str; 4] = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds"];
+const MIGRATIONS: [&str; 5] = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds", "software-menu"];
 
 fn first_time(p: &mut ConsolePrefs, name: &str) -> bool {
     let done = p.extra.entry(MIGRATED).or_insert_with(|| Value::Array(Vec::new()));
@@ -1041,6 +1049,24 @@ fn upgrade_sounds(p: &mut ConsolePrefs) {
     }
     p.theme.controls.sounds = true;
     p.theme.controls.sound_style = SoundStyle::Classic;
+}
+
+fn upgrade_software(p: &mut ConsolePrefs) {
+    if first_time(p, "software-menu") {
+        add_software(&mut p.theme);
+    }
+}
+
+/// Puts Software after Emulators, its place in [`presets::default_menu`]. A
+/// menu without Emulators was written by hand and is left as it is.
+fn add_software(theme: &mut ConsoleTheme) {
+    let items = &mut theme.menu.items;
+    if items.iter().any(|m| m.item == "software") {
+        return;
+    }
+    if let Some(at) = items.iter().position(|m| m.item == "emulators") {
+        items.insert(at + 1, MenuItemSpec::new("software"));
+    }
 }
 
 fn lenient<T: DeserializeOwned>(value: Value) -> Option<T> {

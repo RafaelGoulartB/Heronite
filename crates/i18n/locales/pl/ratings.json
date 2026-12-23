@@ -1,0 +1,15 @@
+{
+  "Clear rating": "Usuń ocenę",
+  "Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.": "Pięć gwiazdek, także połówki, albo liczba. Gwiazdka to 20 punktów: po zmianie wystawione oceny pozostają takie same.",
+  "Group by your rating": "Grupuj według twojej oceny",
+  "Out of 100": "Na 100",
+  "Stars": "Gwiazdki",
+  "Rate {rating}": "Oceń na {rating}",
+  "{n} game rated {rating}": "{n} gra oceniona na {rating}",
+  "{n} games rated {rating}": "{n} gier ocenionych na {rating}",
+  "Rating cleared on {n} game": "Usunięto ocenę {n} gry",
+  "Rating cleared on {n} games": "Usunięto ocenę {n} gier",
+  "Type a rating": "Wpisz ocenę",
+  "Ratings": "Oceny",
+  "What the Collection shows: hidden games, ratings, favourites and recent games.": "Elementy widoczne w kolekcji: gry ukryte, oceny, ulubione i ostatnio uruchamiane."
+}

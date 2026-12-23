@@ -104,6 +104,7 @@ pub const FOCUS_WIDGETS: &[&str] = &[
     "game.overview",
     "game.details",
     "game.hltb",
+    "game.dlc",
     "game.achievements",
     "game.timeline",
     "game.related",
@@ -138,6 +139,7 @@ pub const DRAWER_WIDGETS: &[&str] = &[
     "game.rating",
     "game.details",
     "game.hltb",
+    "game.dlc",
     "game.open_page_button",
     "game.overview",
     "game.screenshots",
@@ -149,7 +151,8 @@ pub const DRAWER_WIDGETS: &[&str] = &[
 ];
 
 /// The app's own tab labels (`label="@overview"`).
-pub const TAB_LABELS: &[&str] = &["overview", "screenshots", "achievements", "timeline", "related", "details", "media", "links", "hltb"];
+pub const TAB_LABELS: &[&str] =
+    &["overview", "screenshots", "achievements", "timeline", "related", "details", "media", "links", "hltb", "dlc"];
 
 /// Where a picture comes from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -547,6 +550,13 @@ impl LayoutTree {
             Some(i) => sig & (1 << i) != 0,
             None => expr.eval(ctx),
         })
+    }
+
+    /// Whether this layout places the widget `id` somewhere.
+    pub fn has_widget(&self, id: &str) -> bool {
+        let mut found = false;
+        self.root.visit(&mut |node| found |= matches!(node, LayoutNode::Widget { id: placed, .. } if placed == id));
+        found
     }
 
     /// Whether this layout references `game.logo` or `game.has_logo`.

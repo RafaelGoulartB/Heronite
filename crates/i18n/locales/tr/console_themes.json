@@ -1,4 +1,5 @@
 {
+  "A shelf for each emulated system": "Öykünülen her sistem için bir raf",
   "A shelf for each status of the library": "Kütüphanedeki her durum için bir raf",
   "Classic": "Klasik",
   "Console mode as it shipped: shelves and a cover grid.": "Konsol modunun özgün görünümü: raflar ve kapak ızgarası.",
@@ -6,6 +7,7 @@
   "Dashboard": "Kontrol paneli",
   "Installed and forgotten": "Kurulmuş ve unutulmuş",
   "One per status": "Her durum için bir tane",
+  "One per system": "Her sistem için bir tane",
   "Only the covers: a carousel, no hints, no badges.": "Yalnızca kapaklar: ipucu ve rozet içermeyen bir karusel.",
   "Pick of the day": "Günün seçimi",
   "Recently added": "Son eklenenler",

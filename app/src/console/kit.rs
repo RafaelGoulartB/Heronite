@@ -734,9 +734,11 @@ pub fn accent_ink() -> Rgba {
 
 /// The fill of a card row (a settings row, a result): the theme's panel, a little see-through so the background shows.
 pub fn card_fill() -> Hsla {
-    let mut c = theme::console_sidebar();
-    c.a = if light() { 0.82 } else { 0.72 };
-    c.into()
+    if light() {
+        return Rgba { a: 0.82, ..theme::console_sidebar() }.into();
+    }
+    // A touch of the ink: a dark theme's panel is close to its page.
+    Rgba { a: 0.72, ..super::motion::mix(theme::console_sidebar(), theme::text_primary(), 0.06) }.into()
 }
 
 /// A thin bright ring around the focused card.
@@ -768,6 +770,12 @@ pub fn focus_ring(radius: f32) -> AnyElement {
         d.opacity(0.4 + 0.6 * t).top(inset).bottom(inset).left(inset).right(inset)
     })
     .into_any_element()
+}
+
+/// Room at the sides and the top of a scrolling list for the glow of
+/// [`focus_ring`], which it would cut.
+pub fn ring_room<E: Styled>(list: E) -> E {
+    list.mx(u(-12.)).px(u(12.)).pt(u(10.))
 }
 
 /// Base of a card row: a rounded panel, the thin [`focus_ring`] around it when focused (the text keeps its colour).
@@ -860,6 +868,16 @@ pub fn fade_bottom() -> Div {
     ))
 }
 
+/// The edge the rows that scrolled up go under.
+pub fn top_edge() -> Div {
+    div().absolute().left_0().right_0().top_0().h(px(1.)).bg(ink(0.14))
+}
+
+/// The mark over [`fade_bottom`] while the list goes on under it.
+pub fn more_below() -> Div {
+    div().absolute().left_0().right_0().bottom(u(-20.)).flex().justify_center().child(icon(Icon::ExpandMore, u(22.), theme::text_muted()))
+}
+
 /// A heading between card rows, in [`accent_ink`].
 pub fn card_heading(text: impl Into<SharedString>) -> Div {
     div().pt(u(22.)).pb(u(4.)).px(u(4.)).text_size(u(16.)).font_weight(theme::W_BOLD).text_color(accent_ink()).child(text.into())
@@ -938,6 +956,7 @@ pub fn tab_icon(source: &str, layout: Layout) -> Icon {
         "status" => Icon::Flag,
         "category" => Icon::Label,
         "store" => Icon::Storefront,
+        "genre" => Icon::Palette,
         _ => match layout {
             Layout::Grid => Icon::GridView,
             Layout::Dashboard => Icon::Home,

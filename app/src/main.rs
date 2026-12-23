@@ -13,6 +13,7 @@ mod language;
 mod overlay;
 mod pages;
 mod quick_launch;
+mod rating_scale;
 mod runtime;
 mod services;
 mod system;
@@ -58,7 +59,9 @@ fn main() {
     };
     // First, so even the migration's error is in the user's language (only reads a file).
     language::init(&heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect()));
-    time_format::init(&heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect()));
+    let app_paths = heronite_data::AppPaths::for_data(&heronite_data::DataPaths::detect());
+    time_format::init(&app_paths);
+    rating_scale::init(&app_paths);
     // Before anything (the logger included) creates the data folder.
     let migration = migrate_from_heroic();
     env_logger_init();

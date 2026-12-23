@@ -41,5 +41,5 @@
   "Emulators already downloaded stay where they are.": "Önceden indirilen emülatörler oldukları yerde kalır.",
   "Folder for emulator downloads": "Emülatör indirmeleri için klasör",
   "Downloads folder": "İndirmeler klasörü",
-  "Heronite downloaded it: its files in {folder} are deleted too.": "Heronite indirdi: {folder} içindeki dosyaları da silinir."
+  "Heronite downloaded it: the files it put in {folder} are deleted too. Anything else there, such as saves, stays.": "Heronite indirdi: {folder} içine koyduğu dosyalar da silinir. Oradaki diğer her şey, örneğin kayıtlar, kalır."
 }

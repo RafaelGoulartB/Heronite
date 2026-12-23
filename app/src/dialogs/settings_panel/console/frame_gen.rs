@@ -23,13 +23,10 @@ impl SettingsPanel {
         let blocked = self.fg_blocked();
         let generic = tr!("Generated frames between the game's own: smoother motion, a little more input lag.");
         let desc = blocked.clone().or_else(|| self.fg_conflict()).unwrap_or_else(|| generic.into());
-        let mut out = vec![
-            Self::c_header(tr!("Frame generation")),
-            item(
-                Row::toggle(SWITCH_ROW, tr!("Frame generation"), method != Method::Off).enabled(!disabled && blocked.is_none()).desc(desc),
-                Act::Do(Rc::new(|this, _, cx| this.toggle_fg(cx))),
-            ),
-        ];
+        let mut out = vec![item(
+            Row::toggle(SWITCH_ROW, tr!("Frame generation"), method != Method::Off).enabled(!disabled && blocked.is_none()).desc(desc),
+            Act::Do(Rc::new(|this, _, cx| this.toggle_fg(cx))),
+        )];
         if method == Method::Off {
             return out;
         }

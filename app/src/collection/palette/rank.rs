@@ -1,7 +1,7 @@
 use heronite_i18n::tr;
 
 use super::matching::{fold, score_entry, tokens, TIER_SUBSTR, TIER_WORD};
-use super::sources::{game_verbs, is_main_verb, is_status, Act, Entry, Kind};
+use super::sources::{clears_rating, game_verbs, is_main_verb, is_rating, is_status, Act, Entry, Kind};
 
 /// Tab cycles through these.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,6 +92,9 @@ const CONTEXT_BROWSE: usize = 4;
 /// Boost of the last item run (less for older ones).
 const RECENT_BOOST: i32 = 40;
 const DISABLED_PENALTY: i32 = 30;
+/// More than a word of the title is worth over a keyword: "rating" lists the ratings to give
+/// first, and Enter gives one instead of clearing it.
+const CLEARS_PENALTY: i32 = 300;
 
 fn boost(e: &Entry, recent: &[String]) -> i32 {
     let mut b = 0;
@@ -100,6 +103,9 @@ fn boost(e: &Entry, recent: &[String]) -> i32 {
     }
     if e.disabled.is_some() {
         b -= DISABLED_PENALTY;
+    }
+    if clears_rating(e) {
+        b -= CLEARS_PENALTY;
     }
     b
 }
@@ -342,7 +348,7 @@ fn browse(entries: &[Entry], filter: Filter, recent: &[String]) -> Results {
             let mut ctx: Vec<ItemRef> = entries
                 .iter()
                 .enumerate()
-                .filter(|(_, e)| e.context && !is_status(e) && !matches!(e.act, Act::GameActions(_)))
+                .filter(|(_, e)| e.context && !is_status(e) && !is_rating(e) && !matches!(e.act, Act::GameActions(_)))
                 .take(CONTEXT_BROWSE)
                 .map(|(i, _)| ItemRef::Entry(i))
                 .collect();
@@ -374,10 +380,10 @@ pub fn actions_list(entries: &[Entry], query: &str, recent: &[String], caption: 
     let toks = tokens(&folded);
     let mut out = Results::default();
     if toks.is_empty() {
-        let all =
-            |status: bool| entries.iter().enumerate().filter(|(_, e)| is_status(e) == status).map(|(i, _)| ItemRef::Entry(i)).collect();
-        out.push(caption, all(false));
-        out.push(tr!("Set status"), all(true));
+        let all = |of: &dyn Fn(&Entry) -> bool| entries.iter().enumerate().filter(|(_, e)| of(e)).map(|(i, _)| ItemRef::Entry(i)).collect();
+        out.push(caption, all(&|e| !is_status(e) && !is_rating(e)));
+        out.push(tr!("Set status"), all(&is_status));
+        out.push(tr!("Your rating"), all(&is_rating));
         return out;
     }
     let mut hits: Vec<(i32, usize)> =
@@ -458,6 +464,18 @@ mod tests {
         assert_eq!(captions(&r), ["Recently played", "Go to"]);
         assert_eq!(titles(&e, &r)[..4], ["Control", "Wine Quest", "Cyberpunk 2077", "Collection"]);
         assert_eq!(r.groups[1].items.len(), 16);
+    }
+
+    #[test]
+    fn a_rating_is_cleared_only_when_asked() {
+        let rate = |to, id: &str, label: &str| {
+            GameActionItem::new(GameAction::Rate(to), id, label, Icon::Star, "rate rating stars").palette_only()
+        };
+        let items =
+            [rate(None, "rate-clear", "Clear rating"), rate(Some(100), "rate-100", "Rate 5"), rate(Some(90), "rate-90", "Rate 4.5")];
+        let e = action_entries("s_control", "Control", &items, true);
+        assert_eq!(titles(&e, &search(&e, "rating", Filter::All, &[])), ["Rate 5", "Rate 4.5", "Clear rating"]);
+        assert_eq!(titles(&e, &search(&e, "clear", Filter::All, &[])), ["Clear rating"]);
     }
 
     #[test]

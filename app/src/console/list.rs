@@ -317,6 +317,17 @@ impl ListNav {
         self.reveal = true;
     }
 
+    /// Whether rows are left above and under what shows, as of the last layout.
+    pub fn more(&self) -> (bool, bool) {
+        let (at, max) = (-f32::from(self.glide.handle().offset().y), f32::from(self.glide.handle().max_offset().y));
+        (at > 1., max - at > 12.)
+    }
+
+    /// The place of the focused row.
+    pub fn at(&self) -> usize {
+        self.focus
+    }
+
     /// Makes `id` the focused row when the list has it (a search result picked), opening its group; the next render brings it into view.
     pub fn focus_id(&mut self, rows: &[Row], id: &str) -> bool {
         match rows.iter().position(|r| r.id.as_ref() == id && r.focusable()) {
@@ -640,7 +651,10 @@ impl ListNav {
             let summary = (place.group == Some(false)).then(|| group_summary(rows, i));
             match style {
                 RowStyle::Pill => render_row_in(r, focused, arrows, place, summary, chevrons[i].clone()).into_any_element(),
-                RowStyle::Card => render_card_in(r, focused, arrows, place, summary, chevrons[i].clone()).into_any_element(),
+                RowStyle::Card => render_card_in(r, focused, arrows, place, summary, chevrons[i].clone())
+                    // The first caption is under the page's title already.
+                    .when(i == 0 && r.value == Value::Header, |d| d.pt(u(2.)))
+                    .into_any_element(),
             }
         })
     }
@@ -668,7 +682,9 @@ impl ListNav {
         mut draw: impl FnMut(usize, &Row, bool) -> AnyElement,
     ) -> Stateful<Div> {
         // A little of the rows around the focus stays in sight.
-        let goal = Goal::Reveal { ix: self.focus, margin: 34. };
+        let first = !(0..self.focus.min(rows.len())).any(|i| self.can_focus(rows, i));
+        // The first row brings back what is above it (a caption).
+        let goal = if first { Goal::Offset(0.) } else { Goal::Reveal { ix: self.focus, margin: 34. } };
         if self.reveal && active {
             self.reveal = false;
             self.settle = 3;
@@ -839,17 +855,17 @@ fn render_row_full(
     } else {
         theme::text_primary().into()
     };
+    let min_w = if r.compact { 84. } else { 150. };
     let value: AnyElement = match &r.value {
         Value::Action => icon(Icon::ChevronRight, u(18.), if focused { label_color } else { theme::text_dim().into() }).into_any_element(),
         Value::Toggle(on) => kit::toggle_pill(*on, focused).into_any_element(),
         Value::Choice { options, index } => {
             let text = options.get(*index).cloned().unwrap_or_default();
-            let min_w = if r.compact { 84. } else { 150. };
             kit::choice_clickable(text, focused, *index > 0, index + 1 < options.len(), min_w, arrow(Pad::Left), arrow(Pad::Right))
                 .into_any_element()
         }
         Value::Number { value, min, max, suffix, .. } => {
-            kit::choice_clickable(format!("{value}{suffix}"), focused, value > min, value < max, 150., arrow(Pad::Left), arrow(Pad::Right))
+            kit::choice_clickable(format!("{value}{suffix}"), focused, value > min, value < max, min_w, arrow(Pad::Left), arrow(Pad::Right))
                 .into_any_element()
         }
         Value::Text(t) | Value::Info(t) => div()
@@ -996,7 +1012,8 @@ pub fn render_card_in(
     chevron_pads: Vec<Pad>,
 ) -> Div {
     if r.value == Value::Header {
-        return kit::card_heading(r.label.clone());
+        // No label: the space between two blocks.
+        return if r.label.is_empty() { div().h(u(10.)) } else { kit::card_heading(r.label.clone()) };
     }
     let usable = r.enabled && !place.off;
     let label_color: Hsla = if r.danger { theme::danger_text().into() } else { theme::text_primary().into() };

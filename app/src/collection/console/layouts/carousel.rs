@@ -434,7 +434,7 @@ impl CollectionView {
             .child(divider())
             .child(fact(tr!("Last played"), div().child(last)))
             .child(divider())
-            .child(fact(tr!("Platform"), div().child(g.source_label.to_string())));
+            .child(fact(tr!("Platform"), div().child(self.console_origin(g))));
         if let Some((name, colour)) = self.console_status(g) {
             let dot = div().flex_none().size(u(8.)).rounded_full().bg(kit::tint(colour));
             row = row.child(divider()).child(fact(tr!("Status"), div().child(dot).child(name)));
@@ -622,7 +622,7 @@ impl CollectionView {
             let floor = (reflect && (arc || near <= 3)).then(|| self.carousel_floor(&key, landscape, pw, ph, priority - 30)).flatten();
             // The arc marks the focus by its size and its plate.
             let ring = i == index && !pills_focus && !arc;
-            let store = case.then(|| g.source_label.to_uppercase());
+            let store = case.then(|| self.console_origin(&g).to_uppercase());
             let grey = grey && !g.installed;
             let title = g.title.clone();
             let categories = self.console_categories(&key);

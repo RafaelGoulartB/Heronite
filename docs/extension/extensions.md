@@ -335,7 +335,7 @@ when = "data.viewer"   # optional
 | Actions, hidden everywhere they are offered: the game page and the drawer, the bar on covers, a game's context menu, the command palette and the quick launcher, console mode's game page and menus | `action.play`, `action.install`, `action.uninstall` |
 | Pages: the ☰ menu's row, the page's entry in the palette, console mode's menu, the bumpers' page order | `nav.downloads`, `nav.stats`, `nav.wine`, `nav.emulators`, `nav.stores` (the Stores row and every store page), `nav.software` |
 | The header | `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills` |
-| The game page and the drawer | `game.status_picker`, `game.action_buttons` (favourite and settings), `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links` |
+| The game page and the drawer | `game.status_picker`, `game.action_buttons` (favourite and settings), `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links` |
 | Covers | `card.title`, `card.caption`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.copies_badge` |
 
 The ids of the last three groups are a theme layout's widget ids: they go
@@ -416,7 +416,8 @@ label = "Board"              # required for its own page
 - The strip starts with the Collection's tab, then the theme's
   (`[interface] tabs`), then the extensions' in the order the user gave;
   a page named twice shows once. The tab of the page on screen is marked; a
-  click opens the page as its ☰ menu row does. The strip is in the
+  click opens the page as its ☰ menu row does (the `software` tab opens a
+  menu with the user's tools and the way to their page). The strip is in the
   Collection's header, between the ☰ button and the search field, and in
   the top bar of every other page. In a narrow window the tabs that do not
   fit are left out from the end (the ☰ menu still lists every page). Console
@@ -977,8 +978,10 @@ running one included. Of a quick series only the last one comes. See
 
 A game, as `games.get` and `games.query` give it: `key`, `title`, `store`,
 `appName`, `steamAppId` (its own, or the one its metadata matched),
-`installed`, `favourite`, `status`, `categories`, `platforms`, `rating`, and
-what the read scopes add (`playtimeMins`, `lastPlayed`, `notes`, ...).
+`installed`, `favourite`, `status`, `categories`, `platforms`, `rating` (the
+user's stars, up to 5 and with decimals: one star is 20 points out of 100, so
+`4.5` is 90 and `4.35` is 87; `applyBatch` takes the same), and what the read
+scopes add (`playtimeMins`, `lastPlayed`, `notes`, ...).
 `installPath` (with `read = ["paths"]`) is where the game lives, as its page
 shows it: a remapped executable, else the install folder an import or a
 sideload gave, else the store's install folder, else its folder name.
@@ -1932,7 +1935,7 @@ otherwise works the same and the editor keeps it as it is.
 | `sessionLength` | as above | the average session, in minutes |
 | `lastPlayed`, `firstPlayed`, `dateAdded` | as above | days ago |
 | `releaseYear` | as above | the year |
-| `rating` | as above | the user's stars, 1 to 5 |
+| `rating` | as above | the user's stars, up to 5, with halves |
 | `criticScore` | as above | 0 to 100 |
 | `ageRating` | as above | the youngest age the game's rating is for |
 | `installSize` | as above | GB on disk, installed games |
@@ -2275,7 +2278,7 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   page's own sections, or switch it off, in Settings → Appearance → Game
   sections. Until they do, it follows the section its `default_anchor`
   names (`default_anchor = "after:game.related"`; `game.overview`,
-  `game.screenshots`, `game.details`, `game.achievements`,
+  `game.screenshots`, `game.details`, `game.dlc`, `game.achievements`,
   `game.timeline`, `game.related`, `game.media` or `game.links`), else
   Achievements. Heronite 2.1 and older place it after Achievements whatever
   it names; desktop themes read `default_anchor` in their own layouts, and

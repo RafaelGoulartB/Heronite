@@ -37,10 +37,11 @@ impl CollectionView {
 
     /// `vw`: the window's width (the layout's `window.width`).
     fn render_grid_drawer(&mut self, width: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let vm = self.with_folder_rows(self.focus.clone()?);
+        let layout = super::theme_layout::layout_of(LayoutTarget::Drawer);
+        let vm = self.with_late_rows(self.focus.clone()?, layout.as_ref().is_none_or(|(_, tree)| tree.has_widget("game.dlc")));
         // Shorter art on short windows, so the controls stay in sight.
         let hero_h = (vh * 0.22).clamp(150., 220.);
-        let content = match super::theme_layout::layout_of(LayoutTarget::Drawer) {
+        let content = match layout {
             Some((drawn, tree)) => vec![self.render_theme_drawer(&drawn, &tree, &vm, (width, vw), vh, hero_h, scale, cx)],
             None => self.drawer_content(vm, width, vh, hero_h, scale, cx),
         };
@@ -148,8 +149,10 @@ impl CollectionView {
         let mut extras = self.focus_extras(&vm.key, scale, cx);
         extras.media = self.store_media_section(inner_w, scale, cx);
         extras.links = self.links_section(&vm.key, cx);
+        extras.dlc = self.dlc_section(scale, cx);
         // The extensions' sections, among the details' as Settings orders them.
         extras.ext_sections = ext_panels.into_iter().map(|(id, part)| (id, super::focus::ext_section(part))).collect();
+        extras.arrangement = self.arrangement();
         let details = focus::stacked_details(
             focus::StackedProps {
                 vm,

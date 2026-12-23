@@ -189,12 +189,17 @@ pub(crate) fn pill_button(focused: bool, ic: Icon, label: Option<SharedString>, 
 }
 
 impl CollectionView {
-    /// "Steam · Installed · 3h 54m played".
-    pub(super) fn console_facts(g: &CollectionGame) -> String {
-        let mut facts = vec![g.source_label.to_string()];
+    /// "Steam · Installed · 3h 54m played"; the system in place of the store for a ROM.
+    pub(super) fn console_facts(&self, g: &CollectionGame) -> String {
+        let mut facts = vec![self.console_origin(g).to_string()];
         facts.push(if g.installed { tr!("Installed").into() } else { tr!("Not installed").into() });
         facts.extend(played_time(g).map(|time| tr!("{time} played", time = time)));
         facts.join(" \u{b7} ")
+    }
+
+    /// The emulated system, else the store.
+    pub(super) fn console_origin(&self, g: &CollectionGame) -> SharedString {
+        self.organize().origin(g).to_owned().into()
     }
 
     /// The game's status: its name and colour.
@@ -228,7 +233,7 @@ impl CollectionView {
             .items_center()
             .gap(u(10.))
             .text_size(u(16.))
-            .child(div().font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(g.source_label))
+            .child(div().font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(self.console_origin(g)))
             .children(release_year(g).map(|y| outlined(y.to_string(), 14.)))
             .children(score.map(|s| {
                 div()
@@ -325,7 +330,7 @@ impl CollectionView {
         } else {
             self.console_name(&g, size, window)
         };
-        let mut line = Self::console_facts(&g);
+        let mut line = self.console_facts(&g);
         if let Some(ago) = self.console_last_played(&g).as_deref().and_then(played_ago).filter(|_| how.last_played) {
             line = format!("{line} \u{b7} {}", tr!("Last played {when}", when = ago.to_lowercase()));
         }

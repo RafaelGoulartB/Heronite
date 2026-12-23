@@ -1,0 +1,15 @@
+{
+  "Clear rating": "Effacer la note",
+  "Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.": "Cinq étoiles, par demies, ou un nombre. Une étoile vaut 20 points : vos notes restent les mêmes quand vous changez.",
+  "Group by your rating": "Regrouper par votre note",
+  "Out of 100": "Sur 100",
+  "Stars": "Étoiles",
+  "Rate {rating}": "Noter {rating}",
+  "{n} game rated {rating}": "{n} jeu noté {rating}",
+  "{n} games rated {rating}": "{n} jeux notés {rating}",
+  "Rating cleared on {n} game": "Note effacée sur {n} jeu",
+  "Rating cleared on {n} games": "Note effacée sur {n} jeux",
+  "Type a rating": "Saisir une note",
+  "Ratings": "Notes",
+  "What the Collection shows: hidden games, ratings, favourites and recent games.": "Ce qu’affiche la Collection : jeux masqués, notes, favoris et jeux récents."
+}

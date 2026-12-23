@@ -6,6 +6,7 @@
 mod catalog;
 mod extras;
 mod install;
+mod keys;
 mod look;
 mod preview;
 mod shows;
@@ -20,7 +21,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_launch::mangohud::install::Install;
-use heronite_launch::mangohud::{conf, params, Conf};
+use heronite_launch::mangohud::{conf, Conf};
 
 use super::SettingsPage;
 use crate::ui::colour_picker::ColourPicker;
@@ -83,9 +84,6 @@ const SLIDERS: [(&str, f32, f32, f32); 5] = [
     ("offset_y", 0., 200., 5.),
 ];
 
-/// The text fields of the Keys tab.
-const INPUTS: [&str; 5] = ["toggle_hud", "toggle_hud_position", "toggle_logging", "reload_cfg", "output_folder"];
-
 pub struct State {
     path: PathBuf,
     conf: Option<Conf>,
@@ -98,9 +96,11 @@ pub struct State {
     /// The colour whose picker is open.
     picker: Option<(&'static str, Entity<ColourPicker>)>,
     sliders: Vec<(&'static str, Entity<SliderState>)>,
-    inputs: Vec<(&'static str, Entity<InputState>)>,
-    /// A key combination that was not written, and why.
-    key_error: Option<(&'static str, SharedString)>,
+    /// The fields that record MangoHud's keys.
+    keys: [(&'static str, FocusHandle); 4],
+    log_folder: Entity<InputState>,
+    /// Why the log folder was not written.
+    log_folder_error: Option<SharedString>,
     install: install::Progress,
     confirm_reset: bool,
     /// Bumped by every change: a save waits a moment and only the last one writes.
@@ -138,13 +138,8 @@ impl State {
             .detach();
             sliders.push((key, state));
         }
-        let mut inputs = Vec::new();
-        for key in INPUTS {
-            let placeholder = params::default_of(key).filter(|d| !d.is_empty()).unwrap_or("");
-            let input = crate::ui::fields::new_input(window, cx, "", placeholder);
-            crate::ui::fields::on_commit(&input, window, cx, move |d: &mut SettingsPage, text, _, cx| extras::key_typed(d, key, text, cx));
-            inputs.push((key, input));
-        }
+        let log_folder = crate::ui::fields::new_input(window, cx, "", "");
+        crate::ui::fields::on_commit(&log_folder, window, cx, |d: &mut SettingsPage, text, _, cx| extras::folder_typed(d, text, cx));
         // `HERONITE_DEBUG_PAGE=settings:mangohud:<tab>` (shows, look, graphics, keys).
         let debug = crate::env::value("HERONITE_DEBUG_PAGE").unwrap_or_default();
         let tab = debug.strip_prefix("settings:mangohud:").and_then(Tab::parse).unwrap_or(Tab::Shows);
@@ -158,8 +153,9 @@ impl State {
             open_select: None,
             picker: None,
             sliders,
-            inputs,
-            key_error: None,
+            keys: keys::KEYS.map(|key| (key, cx.focus_handle())),
+            log_folder,
+            log_folder_error: None,
             install: Default::default(),
             confirm_reset: false,
             save_gen: 0,
@@ -302,10 +298,8 @@ fn sync_controls(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
         let v = slider_value(key, &conf);
         state.update(cx, |s, cx| s.set_value(v, window, cx));
     }
-    for (key, input) in &d.mangohud.inputs {
-        let v = conf.value(key).unwrap_or_default().to_string();
-        input.update(cx, |s, cx| s.set_value(v, window, cx));
-    }
+    let folder = conf.value("output_folder").unwrap_or_default().to_string();
+    d.mangohud.log_folder.update(cx, |s, cx| s.set_value(folder, window, cx));
 }
 
 /// Changes the settings: the preview follows at once, the file a moment later.
@@ -525,7 +519,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         Tab::Shows => shows::render(d, &conf, cx),
         Tab::Look => look::render(d, &conf, window, cx),
         Tab::Graphics => extras::graphics(d, &conf, cx),
-        Tab::Keys => extras::keys(d, cx),
+        Tab::Keys => extras::keys(d, window, cx),
     };
     let error = d.mangohud.error.clone().map(|e| div().mt(px(10.)).text_size(px(12.5)).text_color(crate::theme::danger_text()).child(e));
     let notice = d.mangohud.notice.clone().map(|n| div().mt(px(10.)).text_size(px(12.5)).text_color(crate::theme::warning()).child(n));

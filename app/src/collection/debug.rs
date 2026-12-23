@@ -26,6 +26,8 @@ fn debug_flyout() -> Flyout {
         Flyout::Install
     } else if on("HERONITE_DEBUG_MENU_MANAGE") {
         Flyout::Manage
+    } else if on("HERONITE_DEBUG_MENU_RATING") {
+        Flyout::Rating
     } else if on("HERONITE_DEBUG_MENU_CATEGORIES") {
         Flyout::Categories
     } else if on("HERONITE_DEBUG_MENU_SAVES") {
@@ -46,7 +48,7 @@ impl CollectionView {
     /// status flyout; `HERONITE_DEBUG_MENU_CATEGORIES=1` for the categories
     /// one, `HERONITE_DEBUG_MENU_MANAGE=1` for Manage installation's,
     /// `HERONITE_DEBUG_MENU_SAVES=1` for the saves', `HERONITE_DEBUG_MENU_METADATA=1`
-    /// for a selection's Metadata one), `HERONITE_DEBUG_DROPDOWN=view|nav|downloads|update|display|display-covers` opens a header menu
+    /// for a selection's Metadata one), `HERONITE_DEBUG_DROPDOWN=view|nav|downloads|update|display|display-<tab>` opens a header menu
     /// (`facets`, `categories`, `stores` or `view:<text>`: the View menu with
     /// that search typed; `views`: its views in edit mode; `views-select`:
     /// their select open; `more-group` / `more-sort` / `more-filters`: the "More" list of
@@ -149,14 +151,20 @@ impl CollectionView {
                     self.nav_flyout_parts = 1;
                     Some(Menu::Nav)
                 }
+                // The tools under the Software tab, while it is pinned.
+                "software" => Some(Menu::Software),
                 "downloads" => Some(Menu::Downloads),
                 "update" => Some(Menu::Update),
                 "steam" => Some(Menu::Steam),
                 "ffmpeg" => Some(Menu::Ffmpeg),
                 "metadata" => Some(Menu::Metadata),
                 "display" => Some(Menu::Display),
-                "display-covers" => {
-                    self.view_look.open_covers();
+                // One of its tabs: `display-layout`, `display-sections`, `display-background`, `display-covers`, `display-colour`.
+                m if m.starts_with("display-") => {
+                    use super::view_options::LookTab;
+                    if let Some(tab) = LookTab::ALL.into_iter().find(|t| format!("{t:?}").eq_ignore_ascii_case(&m[8..])) {
+                        self.view_look.open_tab(tab);
+                    }
                     Some(Menu::Display)
                 }
                 m if m.starts_with("quick-") => quick_menu(&m[6..]).map(Menu::Quick),
@@ -328,6 +336,7 @@ impl CollectionView {
             "batchedit" => self.open_batch_edit(window, cx),
             "batchremove" => self.open_batch_remove(cx),
             "categories" => self.open_manage_categories(window, cx),
+            "merge-versions" => self.open_merge_versions(cx),
             // smartgroup (a new one), smartgroup:<id> (that one), smartgroup-filters (from the filters on screen)
             "smartgroup" => self.open_group_editor(None, None, window, cx),
             "smartgroup-filters" => self.save_filters_as_group(window, cx),
@@ -360,31 +369,22 @@ impl CollectionView {
             }
             "wine-missing" => self.report_launch_error(heronite_launch::wine::no_wine_message(""), cx),
             "gallery" | "viewer" | "viewer-zoom" | "viewer-fit" | "confirm" | "delete" => self.shots.debug = Some(which),
-            // Game settings tabs: gamesettings:wine|other|advanced|gamescope|gpu|saves|proton|backups|sandbox|actions
-            w @ ("gamesettings:wine"
-            | "gamesettings:gpu"
-            | "gamesettings:sandbox"
-            | "gamesettings:other"
-            | "gamesettings:advanced"
-            | "gamesettings:gamescope"
-            | "gamesettings:saves"
-            | "gamesettings:proton"
-            | "gamesettings:backups"
-            | "gamesettings:actions") => {
+            // gamesettings:<category>: the game settings on it.
+            w if w.starts_with("gamesettings:") && w != "gamesettings:details" => {
                 use crate::dialogs::game_settings::Tab;
-                let tab = match w {
-                    "gamesettings:wine" | "gamesettings:proton" => Tab::Compatibility,
-                    "gamesettings:advanced" => Tab::Launch,
-                    "gamesettings:saves" => Tab::CloudSaves,
-                    "gamesettings:backups" => Tab::Saves,
-                    "gamesettings:gpu" => Tab::Gpu,
-                    "gamesettings:sandbox" => Tab::Sandbox,
-                    "gamesettings:actions" => Tab::Actions,
-                    _ => Tab::Performance,
-                };
+                use crate::dialogs::settings_panel::Section as S;
+                let tab = Tab::Category(match &w["gamesettings:".len()..] {
+                    "compatibility" => S::Compatibility,
+                    "graphics" => S::Graphics,
+                    "performance" => S::Performance,
+                    "controller" => S::Controller,
+                    "saves" => S::Saves,
+                    "sandbox" => S::Sandbox,
+                    _ => S::Start,
+                });
                 self.open_game_settings_tab(tab, window, cx);
             }
-            "metadata" | "gamesettings" | "gamesettings:details" | "gamesettings:launch" | "webimage" | "wizard" | "review" | "covers" => {
+            "metadata" | "gamesettings" | "gamesettings:details" | "webimage" | "wizard" | "review" | "covers" => {
                 self.open_metadata_debug(which.as_str(), window, cx)
             }
             w if w.starts_with("wizard:")

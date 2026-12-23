@@ -260,7 +260,7 @@ const VSYNC_VARS: [(&str, &str, &str); 3] =
 
 impl Gpu {
     /// The settings that apply on a card of `vendor` (PCI id; `None`: unknown, everything applies):
-    /// the other makers' options are off, as the GPU tab hides them.
+    /// the other makers' options are off, as the settings hide them.
     pub fn for_card(&self, vendor: Option<u16>) -> Gpu {
         let mut g = self.clone();
         let Some(vendor) = vendor else { return g };

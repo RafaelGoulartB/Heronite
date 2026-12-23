@@ -21,8 +21,8 @@ pub(super) struct Coverage {
 
 impl Coverage {
     pub fn of(lib: &Library) -> Self {
-        let with_details = lib.games.iter().filter(|g| has_details(g.metadata.as_deref())).count();
-        Self { with_details, total: lib.games.len() }
+        let games = || lib.games.iter().filter(|g| !g.is_software());
+        Self { with_details: games().filter(|g| has_details(g.metadata.as_deref())).count(), total: games().count() }
     }
 }
 
@@ -43,16 +43,7 @@ fn has_details(m: Option<&CollectionGameMetadata>) -> bool {
 /// those that need attention (both off the UI thread).
 pub(super) fn count(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     let Some(lib) = d.storage.library() else { return };
-    let games: Vec<BulkItem> = lib
-        .games
-        .iter()
-        .map(|g| BulkItem {
-            app_name: g.app_name.clone(),
-            runner: if g.runner == "zoom" { "sideload".into() } else { g.runner.clone() },
-            title: g.title.clone(),
-            steam_app_id: g.steam_app_id.clone(),
-        })
-        .collect();
+    let games: Vec<BulkItem> = lib.games.iter().filter_map(|g| BulkItem::of(g)).collect();
     let attention = cx.has_global::<HubGlobal>().then(|| hub(cx).update(cx, |h, cx| h.attention(games, cx)));
     let service = cx.has_global::<HubGlobal>().then(|| hub(cx).read(cx).service.clone());
     let paths = d.ctx.data_paths.clone();

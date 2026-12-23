@@ -3,6 +3,7 @@
 pub mod account;
 mod check;
 pub mod client;
+pub mod dlc;
 pub mod files;
 pub mod hidden;
 pub mod library;

@@ -1,5 +1,6 @@
 //! A Steam game's launch options (`LaunchOptions` in `localconfig.vdf`) as the game settings the panel edits, and back.
 
+use heronite_data::game_config::NTSYNC_VARS;
 use heronite_launch::env::{gamescope_args, DXVK_FRAME_RATE};
 use heronite_launch::fps_limit::{self, FpsLimit, Hud, Method, Tools};
 use heronite_launch::gpu;
@@ -187,8 +188,10 @@ fn read_env(mut env: Vec<(String, String)>, gamescope_on: bool, mako_launcher: O
     frame_gen::read(&mut env, mako_launcher, s);
     gpu::read_launch_options(&mut env, s);
     let has = |k: &str, v: &str| env.iter().any(|(key, value)| key == k && value == v);
-    // Older Esync and Off lines had no NTSync switch. Only an explicit zero opts back in.
-    if !has("PROTON_NO_NTSYNC", "0") && (has("PROTON_NO_FSYNC", "1") || has("PROTON_NO_ESYNC", "1")) {
+    // Older Esync and Off lines had no NTSync switch. Only an explicit zero, or a variable that
+    // turns NTSync on, opts back in.
+    let ntsync = has("PROTON_NO_NTSYNC", "0") || NTSYNC_VARS.iter().any(|var| has(var, "1"));
+    if !ntsync && (has("PROTON_NO_FSYNC", "1") || has("PROTON_NO_ESYNC", "1")) {
         s.insert("enableNtsync".into(), Value::Bool(false));
     }
     let prime = PRIME.iter().all(|(k, v)| has(k, v));
@@ -553,6 +556,19 @@ mod tests {
         let nt = "PROTON_NO_ESYNC=1 PROTON_NO_FSYNC=1 PROTON_NO_NTSYNC=0 %command%";
         assert_eq!(parse(nt).settings["enableNtsync"], true);
         assert_eq!(roundtrip(nt), nt);
+    }
+
+    #[test]
+    fn a_variable_that_turns_ntsync_on_is_kept_unless_the_line_turns_it_off() {
+        for var in ["PROTON_USE_NTSYNC=1", "WINENTSYNC=1"] {
+            let p = parse(&format!("PROTON_NO_FSYNC=1 {var} %command%"));
+            assert_eq!(p.settings["enableNtsync"], true);
+            assert_eq!(build(&p.settings, WRAP), format!("PROTON_NO_FSYNC=1 PROTON_NO_NTSYNC=0 {var} %command%"));
+            let off = format!("PROTON_NO_FSYNC=1 PROTON_NO_NTSYNC=1 {var} %command%");
+            assert_eq!(parse(&off).settings["enableNtsync"], false);
+            assert_eq!(roundtrip(&off), off);
+        }
+        assert_eq!(parse("PROTON_NO_FSYNC=1 PROTON_USE_NTSYNC=0 %command%").settings["enableNtsync"], false);
     }
 
     #[test]

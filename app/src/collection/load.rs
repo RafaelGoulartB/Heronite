@@ -25,11 +25,17 @@ struct Loaded {
 
 fn load_all(data_paths: &DataPaths, cache: &std::path::Path, include_hidden: bool) -> anyhow::Result<Loaded> {
     let t = Instant::now();
-    let lib = Library::load_with(data_paths, include_hidden)?;
+    let mut lib = Library::load_with(data_paths, include_hidden)?;
     let wiki = WikiCache::load(data_paths);
     let categories = heronite_data::categories::Categories::load(data_paths);
     let smart_groups = heronite_data::smart_groups::SmartGroups::load(data_paths);
     let extras = super::organize::game_extras(&lib, data_paths, cache);
+    // An edited emulator profile can override the system recorded at import.
+    lib.copies.versions.retain(|keys| {
+        let system = |key: &String| extras.system_ids.get(key).zip(extras.systems.get(key));
+        let Some(first) = keys.first().and_then(system) else { return false };
+        keys.iter().all(|k| system(k) == Some(first))
+    });
     let actions = heronite_data::game_actions::load(data_paths);
     let ask_on_play = heronite_data::game_actions::load_ask_on_play(data_paths);
     let play_setups = heronite_data::game_actions::load_play(data_paths);
@@ -107,6 +113,7 @@ impl CollectionView {
 
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
         self.forget_meta_counts(cx);
+        self.reload_ratings(cx);
         if self.refreshing {
             // The running load may have read the files before this change.
             self.reload_again = true;
@@ -161,6 +168,7 @@ impl CollectionView {
         // Sunshine's list follows the installed games (when that is on).
         crate::services::sunshine::library_loaded(&lib, cx);
         self.lib = Some(lib);
+        self.settings_loaded();
         self.store_media_reloaded();
         self.ext_library_loaded(cx);
         self.relist_home_shots(cx);

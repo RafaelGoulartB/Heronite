@@ -61,7 +61,6 @@
   "Image URL must be http(s)": "La URL de la imagen debe ser http(s)",
   "Image not found: {path}": "Imagen no encontrada: {path}",
   "Image search timed out": "Se agotó el tiempo de búsqueda de imágenes",
-  "Images": "Imágenes",
   "Install folder not found: {install_path}": "Carpeta de instalación no encontrada: {install_path}",
   "Installing Redistributables (EPIC)": "Instalando redistribuibles (EPIC)",
   "Installing Redistributables (FIXES)": "Instalando redistribuibles (FIXES)",

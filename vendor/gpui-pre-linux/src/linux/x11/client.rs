@@ -52,7 +52,7 @@ use crate::linux::{
     DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state,
     is_within_click_distance, keystroke_from_xkb, keystroke_underlying_dead_key,
     log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context, open_uri_internal,
-    platform::{DOUBLE_CLICK_INTERVAL, SCROLL_LINES},
+    platform::{DOUBLE_CLICK_INTERVAL, HeldKeys, SCROLL_LINES},
     reveal_path_internal,
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
 };
@@ -216,6 +216,7 @@ pub struct X11ClientState {
     pub(crate) xim_handler: Option<XimHandler>,
     pub modifiers: Modifiers,
     pub capslock: Capslock,
+    held_keys: HeldKeys,
     // TODO: Can the other updates to `modifiers` be removed so that this is unnecessary?
     // capslock logic was done analog to modifiers
     pub last_modifiers_changed_event: Modifiers,
@@ -516,6 +517,7 @@ impl X11Connection {
                 },
                 modifiers: Modifiers::default(),
                 capslock: Capslock::default(),
+                held_keys: HeldKeys::default(),
                 last_modifiers_changed_event: Modifiers::default(),
                 last_capslock_changed_event: Capslock::default(),
                 loop_handle: handle.clone(),
@@ -1083,6 +1085,7 @@ impl X11Client {
                 // Set last scroll values to `None` so that a large delta isn't created if scrolling is done outside the window (the valuator is global)
                 reset_all_pointer_device_scroll_positions(&mut state.pointer_device_states);
                 state.keyboard_focused_window = None;
+                state.held_keys.clear();
                 if let Some(compose_state) = state.compose_state.as_mut() {
                     compose_state.reset();
                 }
@@ -1158,6 +1161,7 @@ impl X11Client {
                 state.modifiers = modifiers;
                 state.pre_key_char_down.take();
                 let key_event_state = xkb_state_for_key_event(&state.xkb, event.state);
+                state.held_keys.press(&key_event_state, event.detail.into());
 
                 let keystroke = {
                     let code = event.detail.into();
@@ -1220,6 +1224,7 @@ impl X11Client {
 
                 let modifiers = modifiers_from_state(event.state);
                 state.modifiers = modifiers;
+                state.held_keys.release(event.detail.into());
                 let key_event_state = xkb_state_for_key_event(&state.xkb, event.state);
 
                 let keystroke = {
@@ -1812,6 +1817,11 @@ impl X11Client {
     /// Heronite: the cursor back without waiting for the mouse to move.
     pub(crate) fn show_cursor(&self) {
         self.0.borrow_mut().restore_cursor_after_hide();
+    }
+
+    /// Heronite: see [`crate::pressed_chord`].
+    pub(crate) fn pressed_chord(&self) -> Vec<String> {
+        self.0.borrow().held_keys.chord()
     }
 
     /// Heronite: X11 has no xdg-activation; the window manager decides.

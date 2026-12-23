@@ -41,6 +41,8 @@ pub(crate) enum Act {
     ManageStatuses,
     /// The library fields manager (genres, companies...).
     ManageFields,
+    /// "Group ROM versions".
+    MergeVersions,
     /// "Update metadata" (the selection's games, else the games on screen).
     UpdateMetadata,
     /// "Review matches" on every game waiting for review.
@@ -240,7 +242,7 @@ fn section_help(s: Section) -> &'static str {
         Section::Advanced => tr!("Folders, cache, copy settings"),
         Section::GameDefaults => tr!("Values new games start with"),
         Section::Downloads => tr!("Store downloads and updates"),
-        Section::Library => tr!("Hidden games, favourites, recent games"),
+        Section::Library => tr!("Hidden games, ratings, favourites, recent games"),
         Section::Launchers if cfg!(windows) => tr!("Bring in games from Heroic and Playnite"),
         Section::Launchers => tr!("Bring in games from Heroic, Lutris, Bottles and Faugus"),
         Section::Integrations => tr!("Sunshine or Apollo, so Moonlight can start your games"),
@@ -471,6 +473,14 @@ pub(super) fn static_entries() -> Vec<Entry> {
         "fields names duplicates merge rename genres companies developers publishers series themes features platforms clean campos nomes duplicados mesclar renomear generos empresas plataformas limpar",
     ));
     v.push(action(
+        Act::MergeVersions,
+        "merge-versions",
+        tr!("Group ROM versions…"),
+        tr!("One card for a game's regions, hacks and translations"),
+        Icon::SportsEsports,
+        "merge rom versions regions revisions hacks translations duplicates copies group retro mesclar juntar versoes regioes traducoes duplicados copias agrupar",
+    ));
+    v.push(action(
         Act::UpdateMetadata,
         "update-metadata",
         tr!("Update metadata\u{2026}"),
@@ -699,6 +709,7 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         (GroupBy::Playtime, tr!("Group by playtime")),
         (GroupBy::InstallSize, tr!("Group by install size")),
         (GroupBy::Installed, tr!("Group by installation")),
+        (GroupBy::Rating, tr!("Group by your rating")),
         (GroupBy::None, tr!("Stop grouping")),
     ] {
         let mut e = cmd(
@@ -1027,6 +1038,14 @@ pub(super) fn action_entries(key: &str, game_title: &str, items: &[GameActionIte
 /// A status entry of a game's action list.
 pub(super) fn is_status(e: &Entry) -> bool {
     matches!(e.act, Act::Game(_, GameAction::Status(_)))
+}
+
+pub(super) fn is_rating(e: &Entry) -> bool {
+    matches!(e.act, Act::Game(_, GameAction::Rate(_)))
+}
+
+pub(super) fn clears_rating(e: &Entry) -> bool {
+    matches!(e.act, Act::Game(_, GameAction::Rate(None)))
 }
 
 #[cfg(test)]

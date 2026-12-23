@@ -22,5 +22,15 @@
   "Choose version": "选择版本",
   "This game has more than one version. Pick which one to play.": "此游戏有多个版本。请选择要游玩的那一个。",
   "It is a game of its own again": "它已重新成为独立游戏",
-  "Remove from the group": "从组中移除"
+  "Remove from the group": "从组中移除",
+  "Group ROM versions": "将 ROM 版本分组",
+  "Group ROM versions…": "将 ROM 版本分组…",
+  "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime.": "同一游戏的不同版本会显示在同一张卡片上。启动游戏时可选择版本。ROM 文件保持不变，每个版本各自保留存档和游戏时间。",
+  "No ROM versions to group.": "没有可分组的 ROM 版本。",
+  "One card for a game's regions, hacks and translations": "在同一张卡片上显示游戏的地区版、改版和翻译版",
+  "The copies have changed. Review the ROM versions again.": "副本已更改。请重新检查 ROM 版本。",
+  "Group versions for {n} game": "为 {n} 款游戏的版本分组",
+  "Group versions for {n} games": "为 {n} 款游戏的版本分组",
+  "Grouped versions for {n} game": "已为 {n} 款游戏的版本分组",
+  "Grouped versions for {n} games": "已为 {n} 款游戏的版本分组"
 }

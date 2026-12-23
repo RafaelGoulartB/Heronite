@@ -13,6 +13,7 @@ use heronite_data::models::{CollectionGameMetadata, MetadataFile};
 use serde_json::{json, Value};
 
 use super::MetadataService;
+use crate::sources::{is_field_on, is_on};
 use crate::steam_capsules::{self, BATCH};
 
 const GAP: Duration = Duration::from_secs(1);
@@ -25,12 +26,13 @@ fn asked(md: &CollectionGameMetadata, steam_id: &str) -> bool {
 impl MetadataService {
     /// Asks Steam for the portrait cover of each game linked to a Steam app
     /// whose metadata record does not say yet what the store lists for that
-    /// app (when the background fill and the Steam source are on), checking
+    /// app (when the background fill and the Steam source's covers are on), checking
     /// `should_stop` before each request. Gives way to a bulk job. Returns
     /// how many games got a cover.
     pub fn fill_steam_capsules_while(&self, should_stop: &dyn Fn() -> bool) -> Result<usize> {
         let settings = self.metadata_settings();
-        if !settings.auto_fill_missing || !crate::sources::is_on(&settings, "steam") || self.job_pending() {
+        let steam_covers = is_on(&settings, "steam") && is_field_on(&settings, "steam", "cover");
+        if !settings.auto_fill_missing || !steam_covers || self.job_pending() {
             return Ok(0);
         }
         let should_stop = &|| should_stop() || self.job_pending();

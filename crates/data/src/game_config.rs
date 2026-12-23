@@ -119,6 +119,23 @@ pub fn expand_tilde(s: &str, home: &str) -> String {
     }
 }
 
+/// Variables that turn NTSync on when set to `1`: how it was chosen before Sync had it.
+pub const NTSYNC_VARS: [&str; 2] = ["PROTON_USE_NTSYNC", "WINENTSYNC"];
+
+/// Whether the variables in `settings` turn NTSync on. It counts as the choice only while
+/// `enableNtsync` is not saved.
+pub fn ntsync_by_variable(settings: &Settings) -> bool {
+    let text = |e: &Value, key: &str| e.get(key).and_then(Value::as_str).unwrap_or_default().trim_matches('"').to_string();
+    let list = settings.get("enviromentOptions").and_then(Value::as_array);
+    list.is_some_and(|l| l.iter().any(|e| NTSYNC_VARS.contains(&text(e, "key").as_str()) && text(e, "value") == "1"))
+}
+
+/// Whether the game's own file has a saved NTSync choice, not one implied by older settings.
+pub fn has_saved_ntsync(paths: &DataPaths, app_name: &str) -> bool {
+    let doc = json_store::read_value(&paths.game_config(app_name)).unwrap_or(Value::Null);
+    doc.get(app_name).is_some_and(|section| section.get("enableNtsync").is_some())
+}
+
 /// `GlobalConfig.getSettings()`: factory defaults overlaid with the file's
 /// `defaultSettings` (what the UI shows).
 pub fn load_global(paths: &DataPaths, home: &str) -> Settings {
@@ -129,8 +146,8 @@ pub fn load_global(paths: &DataPaths, home: &str) -> Settings {
             out.insert(k.clone(), v.clone());
         }
         if !saved.contains_key("enableNtsync") {
-            let auto = out["enableFsync"] == true && out["enableEsync"] == true;
-            out.insert("enableNtsync".into(), Value::Bool(auto));
+            let on = ntsync_by_variable(&out) || (out["enableFsync"] == true && out["enableEsync"] == true);
+            out.insert("enableNtsync".into(), Value::Bool(on));
         }
     }
     // Old configs only have `defaultWinePrefix`.
@@ -280,7 +297,9 @@ fn read_game_section(paths: &DataPaths, app_name: &str) -> (bool, Settings) {
         _ => Settings::new(),
     };
     // Resolve the legacy choice before either the settings panel or launch merges global defaults.
-    if let Some(fsync) = section.get("enableFsync").and_then(Value::as_bool) {
+    if ntsync_by_variable(&section) {
+        section.entry("enableNtsync").or_insert(Value::Bool(true));
+    } else if let Some(fsync) = section.get("enableFsync").and_then(Value::as_bool) {
         let auto = fsync && section.get("enableEsync") != Some(&Value::Bool(false));
         section.entry("enableNtsync").or_insert(Value::Bool(auto));
     }
@@ -440,6 +459,31 @@ mod tests {
         assert_eq!(load_game(&paths, "g", "/home/u")["enableNtsync"], false);
         fs::write(paths.global_config(), json!({"defaultSettings": sync}).to_string()).unwrap();
         assert_eq!(load_global(&paths, "/home/u")["enableNtsync"], false);
+    }
+
+    #[test]
+    fn a_variable_that_turns_ntsync_on_is_the_choice_until_one_is_saved() {
+        let (_d, paths) = setup();
+        for (var, value, on) in [("PROTON_USE_NTSYNC", "1", true), ("WINENTSYNC", "1", true), ("WINENTSYNC", "0", false), ("A", "1", false)]
+        {
+            let env = json!([{"key": var, "value": value}]);
+            for esync in [true, false] {
+                let mut s = json!({"enableFsync": false, "enableEsync": esync, "enviromentOptions": env});
+                fs::write(paths.global_config(), json!({"defaultSettings": s}).to_string()).unwrap();
+                assert_eq!(load_global(&paths, "/home/u")["enableNtsync"], on, "{var}={value}");
+                fs::write(paths.global_config(), r#"{"defaultSettings": {"enableNtsync": false}}"#).unwrap();
+                fs::write(paths.game_config("g"), json!({"g": s}).to_string()).unwrap();
+                assert_eq!(load_game(&paths, "g", "/home/u")["enableNtsync"], on, "{var}={value}");
+                assert!(!has_saved_ntsync(&paths, "g"));
+
+                s["enableNtsync"] = json!(false);
+                fs::write(paths.global_config(), json!({"defaultSettings": s}).to_string()).unwrap();
+                assert_eq!(load_global(&paths, "/home/u")["enableNtsync"], false);
+                fs::write(paths.game_config("g"), json!({"g": s}).to_string()).unwrap();
+                assert_eq!(game_overrides(&paths, "g")["enableNtsync"], false);
+                assert!(has_saved_ntsync(&paths, "g"));
+            }
+        }
     }
 
     #[test]

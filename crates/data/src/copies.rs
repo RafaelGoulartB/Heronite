@@ -39,6 +39,34 @@ impl CopiesFile {
     fn is_apart(&self, a: &str, b: &str) -> bool {
         self.apart.iter().any(|[x, y]| (x == a && y == b) || (x == b && y == a))
     }
+
+    /// A batch row must describe the entire group it would create. Otherwise a
+    /// previous link could pull in unseen copies, or bridge two different rows.
+    fn blocked_versions(&self, groups: &[Vec<String>]) -> HashSet<usize> {
+        let mut rows = HashMap::new();
+        let mut blocked = HashSet::new();
+        for (i, group) in groups.iter().enumerate() {
+            for key in group {
+                if let Some(other) = rows.insert(key, i) {
+                    blocked.extend([i, other]);
+                }
+            }
+        }
+        for link in &self.links {
+            let mut members = link.iter().map(|key| rows.get(key));
+            let Some(first) = members.next() else { continue };
+            if members.any(|row| row != first) {
+                blocked.extend(link.iter().filter_map(|key| rows.get(key)));
+            }
+        }
+        for [a, b] in &self.apart {
+            let Some(&i) = rows.get(a) else { continue };
+            if rows.get(b) == Some(&i) {
+                blocked.insert(i);
+            }
+        }
+        blocked
+    }
 }
 
 /// Links `keys` as copies of one game (with the groups they are already in).
@@ -57,6 +85,37 @@ pub fn link(paths: &DataPaths, keys: &[String]) -> Result<()> {
             !touches
         });
         file.links.push(merged.into_iter().collect());
+        Ok(())
+    })
+}
+
+/// Save only the relationships shown in the dialog. Recheck under the write
+/// lock in case the user separated copies since opening it. Return the undo state.
+pub fn link_versions(paths: &DataPaths, groups: &[Vec<String>]) -> Result<CopiesFile> {
+    json_store::update::<CopiesFile, _>(&paths.copies(), |file| {
+        if !file.blocked_versions(groups).is_empty() {
+            anyhow::bail!(heronite_i18n::tr!("The copies have changed. Review the ROM versions again."));
+        }
+        let before = file.clone();
+        let selected: HashSet<_> = groups.iter().filter(|g| g.len() > 1).flatten().collect();
+        file.links.retain(|link| !link.iter().any(|key| selected.contains(key)));
+        file.links.extend(groups.iter().filter(|g| g.len() > 1).cloned());
+        Ok(before)
+    })
+}
+
+/// `keys` are different games: they are not suggested as copies of one another
+/// again. Those already linked stay so.
+pub fn keep_apart(paths: &DataPaths, keys: &[String]) -> Result<()> {
+    json_store::update::<CopiesFile, _>(&paths.copies(), |file| {
+        for (i, a) in keys.iter().enumerate() {
+            for b in &keys[i + 1..] {
+                let linked = file.links.iter().any(|group| group.contains(a) && group.contains(b));
+                if !linked && !file.is_apart(a, b) {
+                    file.apart.push([a.clone(), b.clone()]);
+                }
+            }
+        }
         Ok(())
     })
 }
@@ -193,6 +252,10 @@ pub struct CopyGroups {
     pub groups: Vec<CopyGroup>,
     by_key: HashMap<String, usize>,
     suggestions: HashMap<String, Vec<String>>,
+    /// The ROMs that look like versions of one game and are not all linked, a
+    /// list per game. One with a pair the user keeps apart is left out: linking
+    /// it whole would undo that.
+    pub versions: Vec<Vec<String>>,
 }
 
 impl CopyGroups {
@@ -359,7 +422,8 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
     }
 
     let preferred: HashSet<&str> = file.preferred.iter().map(String::as_str).collect();
-    let mut out = CopyGroups { suggestions: suggestions(games, &mut sets, file), ..Default::default() };
+    let (suggestions, versions) = suggestions(games, &mut sets, file);
+    let mut out = CopyGroups { suggestions, versions, ..Default::default() };
     for root in 0..games.len() {
         if sets.parent[root] != root || sets.members[root].len() < 2 {
             continue;
@@ -376,7 +440,8 @@ pub fn groups(games: &[Arc<CollectionGame>], file: &CopiesFile) -> CopyGroups {
     out
 }
 
-fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &CopiesFile) -> HashMap<String, Vec<String>> {
+/// The possible copies of each game, and [`CopyGroups::versions`].
+fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &CopiesFile) -> (HashMap<String, Vec<String>>, Vec<Vec<String>>) {
     let mut by_id: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, g) in games.iter().enumerate().filter(|(_, g)| joinable(g)) {
         for id in ids(g) {
@@ -406,21 +471,25 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
     }
     // Versions of one ROM. A dozen is plenty for one game's hacks and
     // regions; more share a title too vague to tell ("Tetris").
-    let mut versions: HashMap<(String, String), Vec<usize>> = HashMap::new();
-    for (i, g) in games.iter().enumerate().filter(|(_, g)| !g.hidden && !has_disc_tag(&g.title)) {
+    let mut versions = HashMap::<_, Vec<usize>>::new();
+    for (i, g) in games.iter().enumerate().filter(|(_, g)| !g.hidden) {
         if let Some(system) = rom_system(g) {
             let title = title_key(&rom_base_title(&g.title));
             if !title.is_empty() {
-                versions.entry((system.to_owned(), title)).or_default().push(i);
+                versions.entry((system, title)).or_default().push(i);
             }
         }
     }
-    for roms in versions.into_values() {
+    let mut by_game: Vec<Vec<usize>> = versions.into_values().collect();
+    by_game.sort();
+    let mut mergeable = Vec::new();
+    for roms in by_game {
         // Counted in groups: versions linked already are one.
-        let sets_in = roms.iter().map(|&i| sets.find(i)).collect::<HashSet<_>>().len();
-        if !(2..=12).contains(&sets_in) {
+        let roots: BTreeSet<usize> = roms.iter().map(|&i| sets.find(i)).collect();
+        if !(2..=12).contains(&roots.len()) {
             continue;
         }
+        mergeable.push(roms.iter().map(|&i| games[i].key.clone()).collect());
         for (n, &a) in roms.iter().enumerate() {
             for &b in &roms[n + 1..] {
                 let (ka, kb) = (&games[a].key, &games[b].key);
@@ -430,16 +499,37 @@ fn suggestions(games: &[Arc<CollectionGame>], sets: &mut Sets<'_>, file: &Copies
             }
         }
     }
-    out
+    let blocked = file.blocked_versions(&mergeable);
+    let versions = mergeable.into_iter().enumerate().filter_map(|(i, row)| (!blocked.contains(&i)).then_some(row)).collect();
+    (out, versions)
 }
 
-fn rom_system(game: &CollectionGame) -> Option<&str> {
+/// A multi-system emulator alone cannot identify a console. Older imports
+/// without a platform can still match within the same emulator profile.
+fn rom_system(game: &CollectionGame) -> Option<(&str, Option<&str>)> {
     let meta = game.meta.as_deref().filter(|m| m.launch_kind == "emulator")?;
-    let platform = meta.platform_id.as_deref().filter(|p| !p.is_empty() && *p != "other");
-    platform.or(meta.emulator_id.as_deref()).filter(|s| !s.is_empty())
+    // Scanning discs separately strips the disc tag from the displayed title.
+    let disc = |path: &str| has_disc_tag(path.rsplit(['/', '\\']).next().unwrap_or(path));
+    if has_disc_tag(&game.title)
+        || meta.selected_rom_path.as_deref().is_some_and(disc)
+        || meta
+            .roms
+            .iter()
+            .flatten()
+            .any(|r| disc(&r.path) || r.name.as_deref().is_some_and(|name| name != game.title && is_disc_label(name)))
+    {
+        return None;
+    }
+    if let Some(id) = meta.platform_id.as_deref().map(str::trim).filter(|p| !p.is_empty() && *p != "other") {
+        return Some((id, None));
+    }
+    let emulator = meta.emulator_id.as_deref()?.trim();
+    let profile = meta.emulator_profile_id.as_deref()?.trim();
+    (!emulator.is_empty() && !profile.is_empty()).then_some((emulator, Some(profile)))
 }
 
-fn rom_base_title(title: &str) -> String {
+/// A ROM's title without what tells its versions apart (`(Hack)`, `[T-En]`).
+pub fn rom_base_title(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
     let mut depth = 0usize;
     for c in title.chars() {
@@ -453,9 +543,15 @@ fn rom_base_title(title: &str) -> String {
     out
 }
 
+fn is_disc_label(label: &str) -> bool {
+    let lower = label.trim().to_ascii_lowercase();
+    ["disc", "disk", "side", "cd"].iter().any(|word| {
+        lower.strip_prefix(word).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit() || c.is_whitespace() || c == '-'))
+    })
+}
+
 fn has_disc_tag(title: &str) -> bool {
-    let lower = title.to_lowercase();
-    ["(disc ", "(disk ", "(side ", "[disc ", "[disk "].iter().any(|t| lower.contains(t))
+    title.split(['(', '[']).skip(1).any(|tag| tag.split([')', ']']).next().unwrap_or_default().split(',').any(is_disc_label))
 }
 
 fn play_order(a: &CollectionGame, b: &CollectionGame, preferred: &HashSet<&str>) -> Ordering {

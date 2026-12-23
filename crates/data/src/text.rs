@@ -300,6 +300,14 @@ pub fn sanitize_filename(input: &str) -> String {
     s
 }
 
+/// `value` with up to `digits` decimals, none that are zeros, and the interface language's
+/// separator.
+pub fn decimal(value: f64, digits: usize) -> String {
+    let text = format!("{value:.digits$}");
+    let text = if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { &text };
+    text.replace('.', heronite_i18n::current().decimal_separator().encode_utf8(&mut [0; 4]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

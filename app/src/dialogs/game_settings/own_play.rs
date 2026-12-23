@@ -1,5 +1,5 @@
-//! The game's own way to start (its store, launcher or program) in the Actions
-//! tab: its name in the menus, and, for a local game, its program.
+//! The game's own way to start (its store, launcher or program) in
+//! Start: its name in the menus, and, for a local game, its program.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;

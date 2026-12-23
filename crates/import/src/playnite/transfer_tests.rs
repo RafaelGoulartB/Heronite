@@ -205,7 +205,7 @@ fn its_games_come_with_how_they_start_and_what_they_carry() {
         })
     );
     assert!(witcher.favourite && witcher.hidden);
-    assert_eq!(by("The Witcher 3").stars, Some(5));
+    assert_eq!(by("The Witcher 3").rating, Some(90));
     assert_eq!(witcher.status, Some((BEATEN.to_string(), "Beaten".to_string())));
     assert_eq!((witcher.categories.as_slice(), witcher.notes.as_deref()), (&["Couch".to_string()][..], Some("Blood and Wine next")));
     assert_eq!(witcher.added.as_deref(), Some("2021-06-01"));

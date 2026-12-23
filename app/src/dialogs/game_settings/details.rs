@@ -198,7 +198,7 @@ impl GameSettingsDialog {
         self.read_form(cx) != self.initial || self.playtime(cx) != self.initial_playtime
     }
 
-    /// Saves the Details tab a moment after the last change (a new change
+    /// Saves the details a moment after the last change (a new change
     /// starts the wait again).
     pub(super) fn schedule_save(&mut self, cx: &mut Context<Self>) {
         self.save_timer = Some(cx.spawn(async move |this, cx| {
@@ -207,7 +207,7 @@ impl GameSettingsDialog {
         }));
     }
 
-    /// Closes the drawer once what the Details tab has pending is saved
+    /// Closes the drawer once what the details have pending is saved
     /// (Done, the X, Esc, a click outside).
     pub(super) fn close(&mut self, cx: &mut Context<Self>) {
         self.close_after_save = true;
@@ -228,7 +228,7 @@ impl GameSettingsDialog {
         self.save_details(cx);
     }
 
-    /// The Details tab differs from what the drawer opened with.
+    /// The details differ from what the drawer opened with.
     pub(super) fn changed_since_open(&self, cx: &App) -> bool {
         self.read_form(cx) != self.opened.0 || self.playtime(cx) != self.opened.1
     }

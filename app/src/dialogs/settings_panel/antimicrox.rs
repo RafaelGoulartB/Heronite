@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_launch::antimicrox::{parse, to_value, KEY};
 
 use super::companions::file_name;
-use super::parts::{column, help, rows};
+use super::parts::{help, rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -50,7 +50,7 @@ impl SettingsPanel {
         }
     }
 
-    pub(super) fn antimicrox_section(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn antimicrox_rows(&mut self, cx: &mut Context<Self>) -> (Rows, AnyElement) {
         let round = |id: String, ic: Icon| {
             div()
                 .id(SharedString::from(id))
@@ -110,9 +110,6 @@ impl SettingsPanel {
                 );
             },
         )));
-        column()
-            .child(self.marked_heading(tr!("AntiMicroX profiles"), "antimicrox", cx))
-            .child(list.card())
-            .child(help(tr!("A profile (.amgp) for each controller, loaded while the game runs: player 1's on the first controller, player 2's on the second. Needs AntiMicroX installed.")).px(px(6.)))
+        (list, help(tr!("A profile (.amgp) for each controller, loaded while the game runs: player 1's on the first controller, player 2's on the second. Needs AntiMicroX installed.")).px(px(6.)).into_any_element())
     }
 }

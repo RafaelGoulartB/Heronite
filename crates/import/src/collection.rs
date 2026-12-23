@@ -409,10 +409,10 @@ fn copy_ratings(paths: &DataPaths, metas: &LocalMetaFile, fresh: &[(GameInfo, &G
     let todo: Vec<(String, u8)> = fresh
         .iter()
         .filter(|(i, _)| metas.games.get(&i.app_name).is_none_or(|m| !m.extra.contains_key(RATED_KEY)))
-        .filter_map(|(i, g)| Some((i.app_name.clone(), g.stars?)))
+        .filter_map(|(i, g)| Some((i.app_name.clone(), g.rating?)))
         .collect();
     let keys: Vec<(String, u8)> =
-        todo.iter().map(|(app, stars)| (heronite_data::journal::collection_key("sideload", app), *stars)).collect();
+        todo.iter().map(|(app, rating)| (heronite_data::journal::collection_key("sideload", app), *rating)).collect();
     match heronite_data::ratings::set_unrated(paths, &keys) {
         Ok(()) => todo.into_iter().map(|(app, _)| app).collect(),
         Err(e) => {

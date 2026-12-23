@@ -2,7 +2,7 @@
 //!
 //! The client starts the game, in the client's prefix and with the client's Wine, and the game
 //! gets the environment the client was started with. So a game can only change how the client is
-//! started for it: variables, wrappers, the tools of the Performance and GPU tabs. A client that
+//! started for it: variables, wrappers, the tools of Performance and Graphics. A client that
 //! already runs with other settings is closed and started again (see `runtime::client`).
 
 use anyhow::Result;

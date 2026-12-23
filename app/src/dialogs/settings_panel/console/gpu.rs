@@ -3,17 +3,17 @@ use std::rc::Rc;
 use gpui_kit::*;
 
 use super::super::gpu::GpuRow;
-use super::{item, Act, Item, SettingsPanel};
+use super::super::layout::Setting;
+use super::{grouped, item, Act, Item, SettingsPanel};
 use crate::console::list::Row;
 
 impl SettingsPanel {
-    /// `steam`: a Steam game, whose rows follow the launch options' lock.
-    pub(super) fn c_gpu(&self, steam: bool) -> Vec<Item> {
-        let disabled = steam && !self.steam_fields_editable();
-        self.gpu_rows(disabled)
+    /// The rows of a setting about the graphics card.
+    pub(super) fn c_gpu(&self, setting: Setting, disabled: bool) -> Vec<Item> {
+        let rows = self
+            .gpu_rows(setting, disabled)
             .into_iter()
             .map(|r| match r {
-                GpuRow::Header(text) => Self::c_header(text),
                 GpuRow::Toggle { key, label, desc, enabled, tip } => {
                     self.c_toggle(key, false, label, Some(tip.as_deref().unwrap_or(&desc)), !enabled)
                 }
@@ -29,14 +29,7 @@ impl SettingsPanel {
                     )
                 }
             })
-            .collect()
-    }
-
-    pub(super) fn c_steam_gpu(&self) -> Vec<Item> {
-        let mut v = self.c_steam_status();
-        if self.steam.as_ref().is_some_and(|s| s.editable) {
-            v.extend(self.c_gpu(true));
-        }
-        v
+            .collect();
+        grouped(rows)
     }
 }

@@ -1,0 +1,188 @@
+//! The "Layout" tab: the list and the details of the active view.
+
+use std::rc::Rc;
+
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use heronite_data::appearance::{CoverLabel, Density};
+use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridGap, GridLabel};
+use heronite_i18n::tr;
+
+use super::sliders::LookField;
+use super::widgets::{kicker, option_row, segments, select_button, tile, Pick};
+use super::Dropdown;
+use crate::collection::CollectionView;
+use crate::pages::settings::appearance::label_items;
+use crate::theme;
+use crate::ui::controls::toggle;
+
+impl CollectionView {
+    pub(super) fn layout_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if self.ui.grid_view {
+            self.grid_layout_tab(window, cx)
+        } else {
+            self.focus_layout_tab(cx)
+        }
+    }
+
+    fn focus_layout_tab(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let rows = self.ui.focus_list;
+        let sizes = [(FocusCoverSize::Small, tr!("Small")), (FocusCoverSize::Medium, tr!("Medium")), (FocusCoverSize::Large, tr!("Large"))];
+        let kinds = div()
+            .flex()
+            .gap(px(8.))
+            .child(
+                list_option("list-covers", tr!("Covers"), false, !rows)
+                    .on_click(cx.listener(|this, _, _, cx| this.set_focus_list(false, cx))),
+            )
+            .child(list_option("list-rows", tr!("List"), true, rows).on_click(cx.listener(|this, _, _, cx| this.set_focus_list(true, cx))));
+        let mut out = vec![self.look_row("list-kicker", None, kicker(tr!("Game list"), None)), self.look_row("list-kinds", None, kinds)];
+        if !rows {
+            let size = segments("focus-size", &sizes, self.ui.focus_cover_size, false, cx, |this, size, cx| {
+                this.ui.focus_cover_size = size;
+                this.save_ui();
+                this.relayout_cards(cx);
+            });
+            out.push(self.look_row("list-size", None, option_row(tr!("Cover size"), size)));
+        }
+        out.push(self.density_row(cx));
+        out.push(self.cover_label_row(tr!("Under the cover"), cx));
+        out.push(self.group_copies_row(cx));
+        out
+    }
+
+    fn grid_layout_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let columns: [(Option<u8>, &'static str); 8] = [
+            (None, tr!("Auto")),
+            (Some(4), "4"),
+            (Some(5), "5"),
+            (Some(6), "6"),
+            (Some(7), "7"),
+            (Some(8), "8"),
+            (Some(10), "10"),
+            (Some(12), "12"),
+        ];
+        let gaps = [(GridGap::Tight, tr!("Tight")), (GridGap::Normal, tr!("Normal")), (GridGap::Loose, tr!("Loose"))];
+        let labels = [
+            (GridLabel::Nothing, tr!("Nothing")),
+            (GridLabel::Title, tr!("Title")),
+            (GridLabel::Info, tr!("Info")),
+            (GridLabel::TitleInfo, tr!("Title and info")),
+        ];
+        let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay"))];
+        let size = self.slider_row(LookField::GridCover, tr!("Cover size"), window, cx);
+        let columns = segments("grid-columns", &columns, self.ui.grid_columns, true, cx, |this, n, cx| {
+            this.ui.grid_columns = n;
+            this.save_ui();
+            this.relayout_cards(cx);
+        });
+        let gap = segments("grid-gap", &gaps, self.ui.grid_gap, false, cx, |this, gap, cx| {
+            this.ui.grid_gap = gap;
+            this.save_ui();
+            this.relayout_cards(cx);
+        });
+        let label = segments("grid-label", &labels, self.ui.grid_label, true, cx, |this, label, cx| {
+            this.ui.grid_label = label;
+            this.save_ui();
+            this.relayout_cards(cx);
+        });
+        let drawer = segments("grid-drawer", &drawers, self.ui.grid_drawer_mode, false, cx, |this, mode, cx| {
+            this.ui.grid_drawer_mode = mode;
+            this.save_ui();
+            this.relayout_cards(cx);
+        });
+        let open = option_row(tr!("Open details on select"), toggle("grid-open-sw", self.ui.grid_open_on_select, false))
+            .id("grid-open")
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.set_open_on_select(!this.ui.grid_open_on_select);
+                this.save_ui();
+                cx.notify();
+            }));
+        let mut out = vec![
+            size,
+            self.look_row("columns-kicker", None, kicker(tr!("Columns"), None)),
+            self.look_row("columns", None, columns),
+            self.look_row("gap", None, option_row(tr!("Spacing"), gap)),
+            self.density_row(cx),
+            self.look_row("label-kicker", None, kicker(tr!("Under the cover"), None)),
+            self.look_row("label", None, label),
+        ];
+        if self.ui.grid_label.info() {
+            out.push(self.cover_label_row(tr!("Info shows"), cx));
+        }
+        out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
+        out.push(self.look_row("open", None, open));
+        out.push(self.group_copies_row(cx));
+        out
+    }
+
+    fn density_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let density = [(Density::Comfortable, tr!("Comfortable")), (Density::Compact, tr!("Compact"))];
+        let control = segments("cover-density", &density, theme::appearance().density, false, cx, |this, v, cx| {
+            this.set_look(|a| a.density = v, cx);
+            this.relayout_cards(cx);
+        });
+        self.look_row("density", None, option_row(tr!("Density"), control))
+    }
+
+    /// The line under the covers. The grid says apart whether its titles show.
+    fn cover_label_row(&mut self, label: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let grid = self.ui.grid_view;
+        let mut current = theme::appearance().cover_label;
+        if grid && matches!(current, CoverLabel::Title | CoverLabel::Nothing) {
+            current = CoverLabel::Playtime;
+        }
+        let items = label_items().into_iter().filter(|(l, _)| !grid || !matches!(l, CoverLabel::Title | CoverLabel::Nothing));
+        let choices = items
+            .clone()
+            .map(|(l, name)| {
+                let pick: Pick = Rc::new(move |this, _, cx| {
+                    this.set_look(|a| a.cover_label = l, cx);
+                    this.relayout_cards(cx);
+                });
+                (SharedString::from(name), l == current, pick)
+            })
+            .collect();
+        let name = items.clone().find(|(l, _)| *l == current).map_or("", |(_, name)| name);
+        let control = self.look_select(Dropdown::CoverLabel, select_button("cover-label", name), choices, cx);
+        self.look_row("cover-label", None, option_row(label, control))
+    }
+
+    fn group_copies_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let row = option_row(tr!("Group copies of a game"), toggle("group-copies-sw", self.ui.group_copies, false))
+            .id("group-copies")
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| this.set_group_copies(!this.ui.group_copies, cx)));
+        self.look_row("group-copies", None, row)
+    }
+
+    pub(super) fn set_open_on_select(&mut self, on: bool) {
+        self.ui.grid_open_on_select = on;
+        self.grid.drawer_closed = !on;
+    }
+}
+
+fn list_option(id: &'static str, label: &'static str, rows: bool, active: bool) -> Stateful<Div> {
+    tile(id, active).when(!active, |d| d.text_color(theme::text_primary())).child(list_sketch(rows, active)).child(label)
+}
+
+fn list_sketch(rows: bool, active: bool) -> Div {
+    let mark: Hsla = if active { Hsla { a: 0.8, ..theme::accent().into() } } else { theme::ink_a(0.35) };
+    let cell = || div().flex_1().rounded(px(1.)).bg(mark);
+    let column = if rows {
+        div().flex().flex_col().gap(px(3.)).children((0..4).map(|_| div().h(px(3.)).rounded(px(1.)).bg(mark)))
+    } else {
+        div().flex().flex_col().gap(px(2.)).children((0..2).map(|_| div().flex().flex_1().gap(px(2.)).child(cell()).child(cell())))
+    };
+    div()
+        .flex()
+        .gap(px(3.))
+        .w(px(64.))
+        .h(px(38.))
+        .p(px(4.))
+        .rounded(px(5.))
+        .bg(theme::ink_a(0.06))
+        .child(column.w(px(20.)))
+        .child(div().flex_1().rounded(px(3.)).bg(theme::ink_a(0.12)))
+}

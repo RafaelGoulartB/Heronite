@@ -11,6 +11,7 @@ use crate::json_store;
 use crate::library::CollectionGame;
 use crate::organize::{release_year, Organize};
 use crate::paths::DataPaths;
+use crate::ratings;
 use crate::status::resolve_status_id;
 use crate::text::facet_key;
 use crate::ui_state::ViewFilters;
@@ -313,7 +314,11 @@ fn number(field: Field, g: &CollectionGame, facts: &Facts) -> Option<f64> {
         Field::LastPlayed => g.last_played.as_deref().and_then(|s| days_ago(s, facts.today)),
         Field::Added => o.added(g).and_then(|s| days_ago(s, facts.today)),
         Field::ReleaseYear => release_year(g).map(f64::from),
-        Field::Rating => o.rating(g).map(f64::from),
+        // In stars, whatever the scale: "exactly 4.5" means the 4.5 stars shown.
+        Field::Rating => o.rating(g).map(|r| match ratings::scale() {
+            ratings::Scale::Stars => f64::from(ratings::half_stars(r)) / 2.,
+            ratings::Scale::Hundred => ratings::stars(r),
+        }),
         Field::CriticScore => g.critic_score().filter(|s| *s > 0.),
         Field::InstallSize => o.size(g).filter(|_| g.installed).map(|b| b as f64 / (1024. * 1024. * 1024.)),
         Field::Hltb => facts.wiki?.main_story(&g.title, &g.game.title),
@@ -866,5 +871,18 @@ mod tests {
             assert!(!but.to_rule().matches(&installed, &facts), "any = {any}");
             assert_eq!(Simple::of(&but.to_rule()), Some(but), "the editor shows it as saved");
         }
+    }
+
+    #[test]
+    fn a_rating_rule_counts_the_stars_shown() {
+        let statuses = crate::status::default_statuses();
+        let g = game("a", "Alpha", |_| {});
+        let extras = GameExtras::default();
+        let matches = |points: u8, op: Op| {
+            let ratings = HashMap::from([(g.key.clone(), points)]);
+            Rule::Cond(Cond::new(Field::Rating, op)).matches(&g, &with(&extras, &ratings, &statuses))
+        };
+        assert!(matches(87, Op::Eq(4.5)) && matches(90, Op::Eq(4.5)) && !matches(80, Op::Eq(4.5)));
+        assert!(matches(70, Op::Gt(3.)) && !matches(60, Op::Gt(3.)));
     }
 }

@@ -10,8 +10,8 @@ use anyhow::Result;
 use heronite_data::json_store;
 use heronite_data::library::metadata_key;
 use heronite_data::models::{CollectionGameMetadata, LocalMetaFile, MetadataFile};
-use heronite_data::status::STATUS_ONLY_KEY;
 
+use super::families::is_looked_up;
 use super::fetch::{NoSourceAsked, SourceUnreachable};
 use super::job_run::result_of;
 use super::playnite_seed::{needs_playnite_fill, PLAYNITE_FILLED};
@@ -262,9 +262,7 @@ impl MetadataService {
             overlay
                 .games
                 .into_values()
-                .filter(|meta| meta.extra.get(STATUS_ONLY_KEY) != Some(&serde_json::Value::Bool(true)))
-                // A game may share the name of a software tool (Vortex): nothing is searched for it.
-                .filter(|meta| meta.launch_kind != heronite_data::software::LAUNCH_KIND)
+                .filter(is_looked_up)
                 .filter_map(|meta| {
                     let key = metadata_key(&meta.runner, &meta.app_name);
                     if queued.contains_key(&key) {

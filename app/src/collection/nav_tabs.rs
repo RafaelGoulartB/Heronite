@@ -9,6 +9,9 @@
 //! back. A click navigates as the ☰ menu's row does. The tabs that do not fit
 //! are left out from the end (the ☰ menu still lists every page); when not
 //! even the Collection's and one more fit, there is no strip.
+//!
+//! The Software tab opens a menu under it instead: the user's tools, and the
+//! way to their page.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -24,6 +27,8 @@ use heronite_ext::ExtSnapshot;
 use heronite_package::ui_parts::Route;
 use heronite_themes::{ExtThemeData, ResolvedTheme};
 
+use super::header::Menu;
+use super::view_mode::{drop_in, turning_caret, CARET, CARET_EXTRA, CARET_SLOT};
 use super::CollectionView;
 use crate::icons::Icon;
 use crate::pages::ext_page::ExtPage;
@@ -61,6 +66,14 @@ pub(super) struct Tab {
     /// What the tab does in place of opening `page`: one of the ☰ menu's
     /// actions the user pinned.
     pub action: Option<TabAction>,
+}
+
+impl Tab {
+    /// The tab opens a menu under it (the user's software tools) instead of
+    /// its page; not while an extension's page takes that one's place.
+    fn opens_menu(&self) -> bool {
+        self.action.is_none() && self.page == Page::Software && crate::ui::replaced_pages::page_for(self.page) == self.page
+    }
 }
 
 /// The ☰ menu's actions the user can pin to the header, with their pin
@@ -327,10 +340,11 @@ fn icons_only() -> bool {
 }
 
 fn tab_width(tab: &Tab, icons: bool, window: &Window) -> f32 {
+    let menu = tab.opens_menu();
     if icons {
-        ICON_TAB_W
+        ICON_TAB_W + if menu { CARET } else { 0. }
     } else {
-        SEG_PAD + ICON + ICON_GAP + super::toolbar::text_width(&tab.label, window) + SEG_PAD
+        SEG_PAD + ICON + ICON_GAP + super::toolbar::text_width(&tab.label, window) + SEG_PAD + if menu { CARET_EXTRA } else { 0. }
     }
 }
 
@@ -440,7 +454,8 @@ impl CollectionView {
             let current = tab.action.is_none() && (on_screen == tab.page || (tab.stores && crate::pages::stores::is_store_page(on_screen)));
             current_shown |= current;
             let fg: Hsla = if current { theme::on_solid_pill().into() } else { theme::ink_a(0.68) };
-            let (page, action) = (tab.page, tab.action);
+            let (page, action, menu) = (tab.page, tab.action, tab.opens_menu());
+            let open = menu && self.open_menu == Some(Menu::Software);
             let el = div()
                 .id(("nav-tab", i))
                 .flex()
@@ -451,12 +466,23 @@ impl CollectionView {
                 .rounded_full()
                 .when(current, |d| d.bg(theme::solid_pill()))
                 .when(!current, |d| d.cursor_pointer().hover(|s| s.bg(theme::ink_a(0.08))))
+                .when(open && !current, |d| d.bg(theme::ink_a(0.08)))
+                .when(menu, |d| {
+                    d.cursor_pointer().capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
+                        this.pages.software_tab_press = this.open_menu == Some(Menu::Software);
+                    }))
+                })
                 .on_click(cx.listener(move |this, _, window, cx| match action {
                     Some(action) => this.run_tab_action(action, window, cx),
+                    None if menu => this.toggle_software_menu(cx),
                     None => this.navigate(page, window, cx),
                 }));
-            track = track.child(if icons {
-                el.justify_center().tooltip(crate::ui::tooltip(tab.label.clone())).child(icon(tab.icon, px(ICON_ONLY), fg))
+            let caret = menu.then(|| turning_caret("nav-tab-caret", open, fg));
+            let el = if icons {
+                el.justify_center()
+                    .when(!open, |d| d.tooltip(crate::ui::tooltip(tab.label.clone())))
+                    .child(icon(tab.icon, px(ICON_ONLY), fg))
+                    .children(caret)
             } else {
                 el.px(px(SEG_PAD))
                     .text_size(px(12.5))
@@ -464,9 +490,36 @@ impl CollectionView {
                     .whitespace_nowrap()
                     .child(icon(tab.icon, px(ICON), fg))
                     .child(div().flex_none().ml(px(ICON_GAP)).child(tab.label.clone()))
+                    .children(caret.map(|c| div().flex().flex_none().justify_end().w(px(CARET_SLOT)).child(c)))
+            };
+            // The menu is beside the tab, not in it: its clicks are its own.
+            track = track.child(if open {
+                div().relative().flex_none().child(el).child(self.software_tab_menu(cx)).into_any_element()
+            } else {
+                el.into_any_element()
             });
         }
         Some(Strip { el: track.into_any_element(), width: strip_width(&widths[..n]), current_shown })
+    }
+
+    /// The Software tab was clicked: its menu opens, or closes when open.
+    fn toggle_software_menu(&mut self, cx: &mut Context<Self>) {
+        self.open_menu = if self.open_menu == Some(Menu::Software) { None } else { Some(Menu::Software) };
+        cx.notify();
+    }
+
+    /// The user's software tools, under the Software tab.
+    fn software_tab_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel = div().relative().occlude().child(self.software_panel(cx).on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            // A press on the tab itself: its click closes the menu.
+            if !std::mem::take(&mut this.pages.software_tab_press) && this.open_menu == Some(Menu::Software) {
+                this.open_menu = None;
+                cx.notify();
+            }
+        })));
+        let panel = drop_in("nav-software-in", panel);
+        let place = div().absolute().left_0().top(px(SEG_H + TRACK_PAD + 6.));
+        deferred(place.child(anchored().snap_to_window_with_margin(px(12.)).child(panel))).with_priority(10)
     }
 
     /// The Collection header's strip: its room is what the header leaves

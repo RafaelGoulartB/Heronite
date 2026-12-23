@@ -41,5 +41,5 @@
   "Emulators already downloaded stay where they are.": "Os emuladores já baixados ficam onde estão.",
   "Folder for emulator downloads": "Pasta para downloads de emuladores",
   "Downloads folder": "Pasta de downloads",
-  "Heronite downloaded it: its files in {folder} are deleted too.": "O Heronite o baixou: os arquivos dele em {folder} também serão apagados."
+  "Heronite downloaded it: the files it put in {folder} are deleted too. Anything else there, such as saves, stays.": "O Heronite o baixou: os arquivos que ele colocou em {folder} também serão apagados. O resto que estiver lá, como os saves, fica."
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 use heronite_data::clients::Client;
-use heronite_data::{CollectionGame, Library};
+use heronite_data::{CollectionGame, DataPaths, Library};
 use heronite_i18n::tr;
 
 use super::quit::maybe_exit_idle;
@@ -20,8 +20,10 @@ pub fn candidate_keys(req: &LaunchRequest) -> Vec<String> {
     }
 }
 
-fn find_game(lib: &Library, req: &LaunchRequest) -> Option<Arc<CollectionGame>> {
-    candidate_keys(req).iter().find_map(|k| lib.get(k)).cloned()
+/// The game `req` means, hidden ones too: a shortcut of a game the user hid still starts it. Reads the whole library: off the UI thread.
+pub fn find_game(paths: &DataPaths, req: &LaunchRequest) -> Result<Option<Arc<CollectionGame>>, String> {
+    let lib = Library::load_with(paths, true).map_err(|e| tr!("Could not read the library: {error}", error = format!("{e:#}")))?;
+    Ok(candidate_keys(req).iter().find_map(|k| lib.get(k)).cloned())
 }
 
 /// Launches `req`.
@@ -44,13 +46,7 @@ fn launch_headless(cx: &mut App, req: LaunchRequest) {
     let data_paths = hub(cx).0.borrow().data_paths.clone();
     cx.spawn(async move |cx| {
         let (h, r) = (data_paths, req.clone());
-        let found = cx
-            .background_spawn(async move {
-                Library::load(&h)
-                    .map(|lib| find_game(&lib, &r))
-                    .map_err(|e| tr!("Could not read the library: {error}", error = format!("{e:#}")))
-            })
-            .await;
+        let found = cx.background_spawn(async move { find_game(&h, &r) }).await;
         cx.update(|cx| on_headless_game(cx, req, found));
     })
     .detach();

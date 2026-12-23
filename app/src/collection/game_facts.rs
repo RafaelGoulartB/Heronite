@@ -7,7 +7,7 @@ use gpui_kit::*;
 use heronite_data::anticheat::{self, AntiCheatInfo};
 use heronite_data::models::LocalGameSession;
 use heronite_data::timeline::{build_timeline, TimelineDay};
-use heronite_data::{ratings, settings, CollectionGame};
+use heronite_data::{ratings, settings, CollectionGame, GroupBy, SortMode};
 use heronite_emulation::ludusavi::{last_backup, LudusaviGame};
 use heronite_metadata::{protondb, sources, Endpoints, Http};
 
@@ -43,6 +43,10 @@ impl Facts {
         self.key.as_ref()
     }
 
+    pub fn is_for(&self, key: &SharedString) -> bool {
+        self.key.as_ref() == Some(key)
+    }
+
     pub fn forget(&mut self) {
         self.key = None;
     }
@@ -60,16 +64,20 @@ pub(super) struct Facts {
     key: Option<SharedString>,
     pub backup: Option<Backup>,
     pub linux: Option<Linux>,
+    pub dlc: Option<super::dlc::Dlc>,
     /// Folders that exist here (install, or emulator + ROM), for Details.
     pub folders: Vec<(FolderKind, PathBuf)>,
     pub folder_size: Option<(FolderKind, String)>,
     /// Bumped when the focus moves, which stops a running measure.
     pub size_generation: super::folder_size::SizeGeneration,
-    /// Stars by game key; `None` until `ratings.json` was read.
+    /// The user's ratings by game key; `None` until `ratings.json` was read.
     ratings: Option<HashMap<String, u8>>,
+    /// The newest read of them, and whether it is still running.
+    ratings_load: u64,
     ratings_loading: bool,
-    /// Star under the pointer (preview of a new rating).
-    pub rating_hover: Option<u8>,
+    /// Given here and not in the file yet (`None`: cleared).
+    unsaved_ratings: HashMap<String, Option<u8>>,
+    ratings_saving: bool,
     /// The "Age rating" row is pointed at: its hide button shows.
     pub age_hovered: bool,
     /// The section whose title shows its chevron, and the title menu open.
@@ -103,27 +111,17 @@ impl Facts {
     }
 }
 
+fn set_or_remove(ratings: &mut HashMap<String, u8>, key: &str, rating: Option<u8>) {
+    match rating {
+        Some(r) => ratings.insert(key.to_owned(), r),
+        None => ratings.remove(key),
+    };
+}
+
 impl CollectionView {
     pub(super) fn sync_facts(&mut self, cx: &mut Context<Self>) {
-        if self.facts.ratings.is_none() && !self.facts.ratings_loading {
-            self.facts.ratings_loading = true;
-            let paths = self.data_paths.clone();
-            cx.spawn(async move |this, cx| {
-                let map = cx.background_spawn(async move { ratings::load(&paths) }).await;
-                this.update(cx, |this, cx| {
-                    // Ratings set while the file loaded win over the file.
-                    let have = this.facts.ratings.get_or_insert_with(HashMap::new);
-                    for (k, v) in map {
-                        have.entry(k).or_insert(v);
-                    }
-                    if this.ui.sort == heronite_data::SortMode::Rating {
-                        this.refresh_groups();
-                    }
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
+        if self.facts.ratings.is_none() && self.facts.ratings_load == 0 {
+            self.reload_ratings(cx);
         }
 
         let target = self.selected.clone();
@@ -133,10 +131,11 @@ impl CollectionView {
         self.facts.key = target.clone();
         self.facts.backup = None;
         self.facts.linux = None;
+        self.facts.dlc = None;
         self.facts.folders.clear();
         self.facts.folder_size = None;
         self.facts.size_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.facts.rating_hover = None;
+        self.rating.leave();
         // `HERONITE_DEBUG_FOCUS_STATUS=1` opens the status selector (screenshots).
         self.facts.status_open = crate::env::value("HERONITE_DEBUG_FOCUS_STATUS").is_some();
         // `HERONITE_DEBUG_INSTALL_MENU=1`: the other ways to install.
@@ -158,6 +157,7 @@ impl CollectionView {
         self.facts.titles = Default::default();
         let (Some(lib), Some(key)) = (self.lib.clone(), target) else { return };
         let Some(game) = lib.get(&key).cloned() else { return };
+        self.load_dlc(key.clone(), true, cx);
         self.load_facts(key, game, cx);
     }
 
@@ -253,23 +253,28 @@ impl CollectionView {
         .detach();
     }
 
-    pub(super) fn load_new_ratings(&mut self, cx: &mut Context<Self>) {
-        if self.facts.ratings.is_none() {
-            return;
-        }
+    /// Reads the ratings again: a sync, an import or an extension may have
+    /// written them. A rating given meanwhile wins over the file.
+    pub(super) fn reload_ratings(&mut self, cx: &mut Context<Self>) {
+        self.facts.ratings_load += 1;
+        self.facts.ratings_loading = true;
+        let load = self.facts.ratings_load;
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let map = cx.background_spawn(async move { ratings::load(&paths) }).await;
+            let mut ratings = cx.background_spawn(async move { ratings::load(&paths) }).await;
             this.update(cx, |this, cx| {
-                let Some(have) = this.facts.ratings.as_mut() else { return };
-                let before = have.len();
-                for (k, v) in map {
-                    have.entry(k).or_insert(v);
+                // A later load reads what this one may have missed.
+                if this.facts.ratings_load != load {
+                    return;
                 }
-                if have.len() != before {
-                    if this.ui.sort == heronite_data::SortMode::Rating {
-                        this.refresh_groups();
-                    }
+                this.facts.ratings_loading = false;
+                for (key, rating) in &this.facts.unsaved_ratings {
+                    set_or_remove(&mut ratings, key, *rating);
+                }
+                let changed = this.facts.ratings.as_ref() != Some(&ratings);
+                this.facts.ratings = Some(ratings);
+                if changed {
+                    this.ratings_changed();
                     cx.notify();
                 }
             })
@@ -278,31 +283,64 @@ impl CollectionView {
         .detach();
     }
 
-    pub(super) fn set_rating(&mut self, key: &str, stars: Option<u8>, cx: &mut Context<Self>) {
+    /// The list again, when ratings order it, split it or decide a smart category.
+    fn ratings_changed(&mut self) {
+        let in_rules = self.smart_groups.groups.iter().any(|g| g.rule.uses(heronite_data::smart_groups::Field::Rating));
+        if self.ui.sort == SortMode::Rating || self.ui.group_by == GroupBy::Rating || in_rules {
+            self.refresh_groups();
+        }
+    }
+
+    /// Rates a game (every copy of it while they are grouped); `None` clears its rating.
+    pub(super) fn set_rating(&mut self, key: &str, rating: Option<u8>, cx: &mut Context<Self>) {
         let mut keys: Vec<String> = self.with_copies(key).iter().map(|g| g.key.clone()).collect();
         if keys.is_empty() {
             keys.push(key.to_string());
         }
+        self.set_ratings(keys.into_iter().map(|k| (k, rating)).collect(), cx);
+    }
+
+    pub(super) fn set_ratings(&mut self, given: Vec<(String, Option<u8>)>, cx: &mut Context<Self>) {
         let map = self.facts.ratings.get_or_insert_with(HashMap::new);
-        for k in &keys {
-            match stars {
-                Some(s) => map.insert(k.clone(), s),
-                None => map.remove(k),
-            };
+        for (key, rating) in given {
+            set_or_remove(map, &key, rating);
+            self.facts.unsaved_ratings.insert(key, rating);
         }
-        if self.ui.sort == heronite_data::SortMode::Rating {
-            self.refresh_groups();
+        self.ratings_changed();
+        self.save_ratings(cx);
+        cx.notify();
+    }
+
+    /// Writes the ratings given, one write at a time so the last one given stays.
+    fn save_ratings(&mut self, cx: &mut Context<Self>) {
+        if self.facts.ratings_saving || self.facts.unsaved_ratings.is_empty() {
+            return;
         }
+        self.facts.ratings_saving = true;
+        let batch = self.facts.unsaved_ratings.clone();
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { keys.iter().try_for_each(|k| ratings::set_rating(&paths, k, stars)) }).await;
-            if let Err(err) = res {
-                this.update(cx, |this, cx| this.show_toast(tr!("Could not save the rating: {err}", err = format!("{err:#}")), true, cx))
-                    .ok();
-            }
+            let (res, batch) = cx
+                .background_spawn(async move {
+                    let res = ratings::set(&paths, batch.iter().map(|(k, r)| (k.as_str(), *r)));
+                    (res, batch)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.facts.ratings_saving = false;
+                this.facts.unsaved_ratings.retain(|key, rating| batch.get(key) != Some(rating));
+                if let Err(err) = res {
+                    this.show_toast(tr!("Could not save the rating: {err}", err = format!("{err:#}")), true, cx);
+                }
+                // The file may have been read before this write.
+                if this.facts.ratings_loading {
+                    this.reload_ratings(cx);
+                }
+                this.save_ratings(cx);
+            })
+            .ok();
         })
         .detach();
-        cx.notify();
     }
 
     pub(super) fn timeline_days(&mut self, key: &SharedString) -> Option<Arc<Vec<TimelineDay>>> {

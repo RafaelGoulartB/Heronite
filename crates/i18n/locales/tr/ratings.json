@@ -1,0 +1,15 @@
+{
+  "Clear rating": "Puanı temizle",
+  "Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.": "Yarımlarla beş yıldız ya da bir sayı. Bir yıldız 20 puandır: geçiş yaptığınızda verdiğiniz puanlar aynı kalır.",
+  "Group by your rating": "Puanınıza göre grupla",
+  "Out of 100": "100 üzerinden",
+  "Stars": "Yıldız",
+  "Rate {rating}": "{rating} puan ver",
+  "{n} game rated {rating}": "{n} oyuna {rating} verildi",
+  "{n} games rated {rating}": "{n} oyuna {rating} verildi",
+  "Rating cleared on {n} game": "{n} oyunun puanı temizlendi",
+  "Rating cleared on {n} games": "{n} oyunun puanı temizlendi",
+  "Type a rating": "Puan yaz",
+  "Ratings": "Puanlar",
+  "What the Collection shows: hidden games, ratings, favourites and recent games.": "Koleksiyonda gösterilenler: gizli oyunlar, puanlar, favoriler ve son oyunlar."
+}

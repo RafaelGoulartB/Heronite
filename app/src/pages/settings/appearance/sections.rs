@@ -2,7 +2,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::appearance::{Block, ExtSections, Section};
+use heronite_data::appearance::{Block, DlcView, ExtSections, Section};
 use heronite_i18n::tr;
 
 use super::set_look;
@@ -11,6 +11,7 @@ use crate::icons::Icon;
 use crate::pages::settings::metadata::DragGhost;
 use crate::theme;
 use crate::ui::controls::{icon_button, row, tabs, toggle, toggle_row, with_sub_rows};
+use crate::ui::dropdown::{menu_item, menu_panel};
 use crate::ui::icon;
 
 /// A section being dragged to another place.
@@ -20,7 +21,8 @@ struct SectionDrag {
     name: SharedString,
 }
 
-fn ext_section_labels() -> Vec<(String, String, String)> {
+/// The installed extensions' sections: id, name and whose it is.
+pub(crate) fn ext_section_labels() -> Vec<(String, String, String)> {
     use heronite_ext::manifest::WidgetTarget;
     let mut out: Vec<(String, String, String)> = Vec::new();
     for m in crate::ui::hui::cached_manifests() {
@@ -49,11 +51,12 @@ fn set_ext_sections(d: &mut SettingsPage, ext: ExtSections, cx: &mut Context<Set
     .detach();
 }
 
-fn section_label(s: Section) -> &'static str {
+pub(crate) fn section_label(s: Section) -> &'static str {
     match s {
         Section::Screenshots => tr!("Screenshots"),
         Section::Overview => tr!("Overview"),
         Section::Details => tr!("Details"),
+        Section::Dlc => tr!("DLC"),
         Section::Hltb => tr!("How Long To Beat"),
         Section::Achievements => tr!("Achievements"),
         Section::Timeline => tr!("Timeline"),
@@ -61,6 +64,66 @@ fn section_label(s: Section) -> &'static str {
         Section::Media => tr!("Store media"),
         Section::Links => tr!("Links"),
     }
+}
+
+/// How "DLC" shows, as a quiet word by the arrows that opens its two choices.
+fn dlc_view_picker(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
+    let now = d.appearance.ui.dlc_view;
+    let label = |view: DlcView| match view {
+        DlcView::Line => tr!("One line"),
+        DlcView::Card => tr!("Full card"),
+    };
+    let word = div()
+        .id("sec-dlc-view")
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .text_size(px(12.))
+        .text_color(theme::text_dim())
+        .cursor_pointer()
+        .hover(|s| s.text_color(theme::text_primary()))
+        .child(label(now))
+        .child(icon(Icon::ExpandMore, px(14.), theme::text_dim()))
+        .on_click(cx.listener(|d, _, _, cx| {
+            d.appearance.dlc_open = true;
+            cx.notify();
+        }));
+    let menu = d.appearance.dlc_open.then(|| {
+        let mut menu = menu_panel(130.);
+        for view in DlcView::ALL.iter().copied() {
+            menu = menu.child(
+                menu_item(SharedString::from(format!("sec-dlc-{}", view.as_str())), view == now)
+                    .text_size(px(13.))
+                    .child(label(view))
+                    .on_click(cx.listener(move |d, _, _, cx| {
+                        d.appearance.dlc_open = false;
+                        set_look(d, cx, |a| a.dlc_view = view);
+                    })),
+            );
+        }
+        let catcher = div().id("sec-dlc-catcher").w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|d, _, _, cx| {
+                d.appearance.dlc_open = false;
+                cx.notify();
+            }),
+        );
+        div()
+            .absolute()
+            .top(px(22.))
+            .right_0()
+            .child(deferred(anchored().position(point(px(0.), px(0.))).child(catcher)).with_priority(39))
+            .child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
+                )
+                .with_priority(40),
+            )
+    });
+    div().relative().flex_none().child(word).children(menu).into_any_element()
 }
 
 const VIDEO_CACHE_SIZES: [u32; 5] = [0, 25, 50, 100, 250];
@@ -179,7 +242,8 @@ pub(super) fn game_sections(d: &SettingsPage, cx: &mut Context<SettingsPage>) ->
                 extras.push(video_cache_row(d, cx));
             }
         }
-        let line = section_row(&block, i, count, &ids, key.clone(), label, from, shown, cx);
+        let picker = (block == Block::Own(Section::Dlc) && shown).then(|| dlc_view_picker(d, cx));
+        let line = section_row(&block, i, count, &ids, key.clone(), label, from, shown, picker, cx);
         let ids = ids.clone();
         rows.push(
             div()
@@ -210,7 +274,7 @@ pub(super) fn game_sections(d: &SettingsPage, cx: &mut Context<SettingsPage>) ->
     with_sub_rows(title, rows)
 }
 
-/// One section: its handle, name, arrows and switch.
+/// One section: its handle, name, what it adds (`extra`), arrows and switch.
 fn section_row(
     block: &Block,
     i: usize,
@@ -220,6 +284,7 @@ fn section_row(
     label: String,
     from: Option<String>,
     shown: bool,
+    extra: Option<AnyElement>,
     cx: &mut Context<SettingsPage>,
 ) -> Stateful<Div> {
     let arrow = |dir: &'static str, ic: Icon, delta: i32, enabled: bool| {
@@ -261,6 +326,7 @@ fn section_row(
         .on_drag(drag, |d, _, _, cx| cx.new(|_| DragGhost(d.name.clone())))
         .child(icon(Icon::DragIndicator, px(18.), theme::ink_a(0.3)))
         .child(name)
+        .children(extra)
         .child(up)
         .child(down)
         .child(
