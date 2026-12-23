@@ -266,9 +266,14 @@ impl CollectionView {
 
 #[cfg(test)]
 mod tests {
-    use heronite_data::appearance::{Accent, BackgroundSource, Corners, InterfaceMode, Section};
+    use std::sync::Arc;
 
-    use super::*;
+    use heronite_data::appearance::{Accent, Appearance, BackgroundSource, Corners, InterfaceMode, Section, Sections};
+    use heronite_data::models::BackgroundSettings;
+    use heronite_data::settings::CoverAspect;
+    use heronite_data::ui_state::UiState;
+
+    use super::{LookState, LookTab, Scrim};
 
     fn defaults() -> LookState {
         let (bg, ui) = (BackgroundSettings::default(), UiState::default());

@@ -132,7 +132,11 @@ impl Element for Flip {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::time::Instant;
+
+    use gpui_kit::{point, px, Point};
+
+    use super::{Slide, SLIDE};
 
     #[test]
     fn a_slide_starts_where_the_element_is_seen_and_ends_in_its_place() {

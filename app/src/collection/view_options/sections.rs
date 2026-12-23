@@ -377,7 +377,9 @@ fn out_of_sight(section: Bounds<Pixels>, view: Bounds<Pixels>) -> Pixels {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use gpui_kit::{point, px, size, Bounds, Pixels};
+
+    use super::{comes_before, out_of_sight};
 
     fn at(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
         Bounds { origin: point(px(x), px(y)), size: size(px(w), px(h)) }
