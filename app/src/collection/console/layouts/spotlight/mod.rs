@@ -38,7 +38,7 @@ use heronite_data::CollectionGame;
 use heronite_i18n::{tr, trn};
 
 pub(in crate::collection::console) use bar::{spotlight_clock, spotlight_tabs, spotlight_tabs_in};
-use page::{HltbCard, Link, Mid, Move, Shape, Zone, SIDE};
+use page::{HltbCard, Link, Mid, Move, Shape, Zone, GLASS_PAD, SIDE};
 
 use super::super::super::focus::{hltb_hours, hltb_marker, hltb_note_text, HLTB_COLOURS};
 use super::super::super::vm::{DetailField, DetailValue};
@@ -1022,14 +1022,17 @@ impl CollectionView {
         out.extend(self.spotlight_mid(g, shape, f, !shows(Zone::About), cx));
         if shape.cards > 0 && shows(Zone::Cards) {
             let cards = self.spotlight_cards(g);
-            let row =
-                div().absolute().top(u(geo.cards)).left(u(SIDE)).flex().gap(u(18.)).children(cards.iter().enumerate().map(|(i, c)| {
+            let w = shape.card_w();
+            let row = div().absolute().top(u(geo.cards)).left(u(SIDE)).flex().gap(u(parts::CARD_GAP)).children(
+                cards.iter().enumerate().map(|(i, c)| {
                     div().flex_none().on_mouse_down(MouseButton::Left, self.spot_click(Spot::Card(i))).child(card(
                         i,
+                        w,
                         f.zone == Zone::Cards && f.card == i,
                         c,
                     ))
-                }));
+                }),
+            );
             out.push(row.into_any_element());
         }
         if shape.shots > 0 && shows(Zone::Shots) {
@@ -1799,8 +1802,6 @@ fn reveal(id: SharedString, el: Div, hold: u64, fade: u64, slide: Option<(f32, u
     })
     .into_any_element()
 }
-
-const GLASS_PAD: f32 = 18.;
 
 fn glass_panel(el: Div, f: &Focus) -> Div {
     if !f.glass {
