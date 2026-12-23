@@ -70,6 +70,8 @@ pub struct UiState {
     /// Fixed grid column count (`2..=16`), or `None` to fit by cover width.
     pub grid_columns: Option<u8>,
     pub grid_gap: GridGap,
+    /// Where a row of the grid that has room left puts its covers.
+    pub grid_align: GridAlign,
     /// Whether opening the grid's game drawer reflows the grid or overlays it.
     pub grid_drawer_mode: DrawerMode,
     /// User ordering and visibility overrides for extension UI slots, by slot id.
@@ -158,6 +160,30 @@ impl GridGap {
     }
 }
 
+/// Where a row of the grid puts its covers when they do not fill it (a
+/// short last row, or a library smaller than one row).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridAlign {
+    #[default]
+    Start,
+    Centre,
+}
+
+impl GridAlign {
+    pub const ALL: [GridAlign; 2] = [Self::Start, Self::Centre];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Centre => "centre",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.as_str() == value)
+    }
+}
+
 /// How the grid's game drawer shares space with the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -165,15 +191,19 @@ pub enum DrawerMode {
     #[default]
     Reflow,
     Overlay,
+    /// No drawer: a slim bar under the grid with the game's Play, status,
+    /// favourite, settings and numbers.
+    Bar,
 }
 
 impl DrawerMode {
-    pub const ALL: [DrawerMode; 2] = [Self::Reflow, Self::Overlay];
+    pub const ALL: [DrawerMode; 3] = [Self::Reflow, Self::Overlay, Self::Bar];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Reflow => "reflow",
             Self::Overlay => "overlay",
+            Self::Bar => "bar",
         }
     }
 
@@ -361,6 +391,7 @@ impl Default for UiState {
             grid_open_on_select: true,
             grid_columns: None,
             grid_gap: GridGap::default(),
+            grid_align: GridAlign::default(),
             grid_drawer_mode: DrawerMode::default(),
             ext_slots: BTreeMap::new(),
             focus_list: false,
@@ -437,6 +468,7 @@ impl UiState {
         state.grid_open_on_select = value.get("gridOpenOnSelect").and_then(Value::as_bool).unwrap_or(true);
         state.grid_columns = value.get(GRID_COLUMNS_KEY).and_then(Value::as_u64).map(clamp_grid_columns_u64);
         state.grid_gap = value.get(GRID_GAP_KEY).and_then(Value::as_str).and_then(GridGap::parse).unwrap_or_default();
+        state.grid_align = value.get(GRID_ALIGN_KEY).and_then(Value::as_str).and_then(GridAlign::parse).unwrap_or_default();
         state.grid_drawer_mode = value.get(GRID_DRAWER_MODE_KEY).and_then(Value::as_str).and_then(DrawerMode::parse).unwrap_or_default();
         if let Some(slots) = value.get(EXT_SLOTS_KEY).and_then(Value::as_object) {
             state.ext_slots = slots
@@ -504,6 +536,9 @@ impl UiState {
         }
         if self.grid_gap != GridGap::default() {
             doc[GRID_GAP_KEY] = json!(self.grid_gap.as_str());
+        }
+        if self.grid_align != GridAlign::default() {
+            doc[GRID_ALIGN_KEY] = json!(self.grid_align.as_str());
         }
         if self.grid_drawer_mode != DrawerMode::default() {
             doc[GRID_DRAWER_MODE_KEY] = json!(self.grid_drawer_mode.as_str());
@@ -595,6 +630,7 @@ impl UiState {
                 CATEGORY_LOOKS,
                 GRID_COLUMNS_KEY,
                 GRID_GAP_KEY,
+                GRID_ALIGN_KEY,
                 GRID_DRAWER_MODE_KEY,
                 EXT_SLOTS_KEY,
                 EXT_SORT_BEFORE_LISTED_KEY,
@@ -1079,6 +1115,7 @@ pub const EXT_SORT_LISTED: &str = "listed";
 const CATEGORY_LOOKS: &str = "categoryLooks";
 const GRID_COLUMNS_KEY: &str = "gridColumns";
 const GRID_GAP_KEY: &str = "gridGap";
+const GRID_ALIGN_KEY: &str = "gridAlign";
 const GRID_DRAWER_MODE_KEY: &str = "gridDrawerMode";
 const EXT_SLOTS_KEY: &str = "extSlots";
 const PINNED_TABS_KEY: &str = "pinnedTabs";
@@ -1648,7 +1685,7 @@ mod tests {
         let default = UiState::default();
         default.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
             assert!(on_disk.get(key).is_none(), "{key} must be omitted when default");
         }
         assert_eq!(default.grid_policy(), GridPolicy::default());
@@ -1666,6 +1703,7 @@ mod tests {
         let mut state = UiState {
             grid_columns: Some(6),
             grid_gap: GridGap::Loose,
+            grid_align: GridAlign::Centre,
             grid_drawer_mode: DrawerMode::Overlay,
             ext_slots: BTreeMap::from([(
                 "focus_panels".into(),
@@ -1680,12 +1718,22 @@ mod tests {
 
         state.grid_columns = None;
         state.grid_gap = GridGap::Normal;
+        state.grid_align = GridAlign::Start;
         state.grid_drawer_mode = DrawerMode::Reflow;
         state.ext_slots.clear();
         state.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
             assert!(on_disk.get(key).is_none(), "{key} removed when reset to default");
         }
+    }
+
+    #[test]
+    fn every_drawer_mode_reads_back_by_its_name() {
+        for mode in DrawerMode::ALL {
+            assert_eq!(DrawerMode::parse(mode.as_str()), Some(mode));
+        }
+        let policy: GridPolicy = serde_json::from_str(r#"{"drawer":"bar"}"#).unwrap();
+        assert_eq!(policy.drawer, DrawerMode::Bar);
     }
 }

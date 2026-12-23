@@ -64,6 +64,11 @@ impl CollectionView {
         grid_policy::effective(&self.ui, theme.as_ref().map(|t| &t.grid), &self.ext_grid)
     }
 
+    /// The selected game shows in a bar under the grid instead of a drawer.
+    pub(super) fn drawer_is_bar(&self) -> bool {
+        self.grid_policy().drawer == DrawerMode::Bar
+    }
+
     /// The drawer floats over the grid instead of taking its room.
     pub(super) fn drawer_overlays(&self) -> bool {
         self.grid_policy().drawer == DrawerMode::Overlay

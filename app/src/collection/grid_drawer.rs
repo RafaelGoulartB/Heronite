@@ -26,6 +26,11 @@ impl CollectionView {
     /// The grid across the body, with the drawer over its right side.
     pub(super) fn render_grid_body(&mut self, grid_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
+        if self.drawer_is_bar() {
+            // The bar takes its height from the grid, the whole width left to the covers.
+            let bar = if self.drawer_open() { self.render_grid_bar(vw, scale, cx) } else { None };
+            return div().size_full().flex().flex_col().child(div().flex_1().min_h_0().flex().child(list)).children(bar).into_any_element();
+        }
         let (drawer, edge) = if self.drawer_open() {
             let drawer = self.render_grid_drawer(self.panel_width(Panel::Drawer, vw), vw, vh, scale, cx);
             (drawer, Some(self.resize_handle(Panel::Drawer, vw, cx)))

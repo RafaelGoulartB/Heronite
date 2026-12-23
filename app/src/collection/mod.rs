@@ -35,6 +35,7 @@ mod folder_size;
 pub(crate) mod game_actions;
 mod game_facts;
 mod grid;
+mod grid_bar;
 mod grid_drawer;
 mod grid_policy;
 mod header;
