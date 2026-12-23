@@ -74,7 +74,7 @@ impl EmulatorConfirmDialog {
             let home = crate::env::home().unwrap_or_default();
             message.push(' ');
             message.push_str(&tr!(
-                "Heronite downloaded it: its files in {folder} are deleted too.",
+                "Heronite downloaded it: the files it put in {folder} are deleted too. Anything else there, such as saves, stays.",
                 folder = crate::ui::tilde(&folder, &home)
             ));
             emulator
