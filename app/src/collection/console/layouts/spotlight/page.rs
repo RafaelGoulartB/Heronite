@@ -1,6 +1,6 @@
 use gpui_kit::SharedString;
 
-use super::parts::{BUTTON_H, CARD_H, CHIPS_H, FACTS_H, TITLE_H};
+use super::parts::{BUTTON_H, CARD_GAP, CARD_H, CARD_W, CHIPS_H, FACTS_H, TITLE_H};
 use crate::console::Pad;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -88,6 +88,8 @@ pub(super) const SHOT_H: f32 = 135.;
 pub(super) const COVER_W: f32 = 128.;
 pub(super) const COLUMN_W: f32 = 430.;
 pub(super) const COLUMN_GAP: f32 = 64.;
+/// How far a glass panel reaches out around its section, design px.
+pub(super) const GLASS_PAD: f32 = 18.;
 /// A page narrower than this (design px) puts the sidebar under the left column.
 pub(super) const STACK_BELOW: f32 = 1000.;
 pub(super) const ACH_H: f32 = 78.;
@@ -294,6 +296,13 @@ impl Shape {
         }
         g.end = left_end.max(sy) + 30.;
         self.geo = g;
+    }
+
+    /// How wide each card is: narrower where the row would go past the glass
+    /// panels above it, into the sidebar's (or off the page).
+    pub fn card_w(&self) -> f32 {
+        let room = self.geo.left + GLASS_PAD;
+        ((room + CARD_GAP) / self.cards.max(1) as f32 - CARD_GAP).min(CARD_W)
     }
 
     pub fn first_left(&self) -> Option<Zone> {
@@ -521,6 +530,26 @@ mod tests {
             assert!(g.details > g.ach && g.links > g.details);
             assert!(g.left + COLUMN_GAP + COLUMN_W <= g.width + 0.5);
         }
+    }
+
+    #[test]
+    fn the_cards_leave_room_for_the_sidebar() {
+        // Windows in design px (their height is 800): 16:9, 16:10, one that
+        // still has the sidebar beside the cards, and a stacked one.
+        for (view, full) in [(1422., true), (1280., false), (1100., false), (960., true), (800., false)] {
+            let width = page_width(view);
+            let mut s = Shape { cards: 3, ..shape() };
+            s.layout(172., 150., width, 192.);
+            let row = 3. * s.card_w() + 2. * CARD_GAP;
+            let end = s.geo.left + GLASS_PAD;
+            assert!(row <= end + 0.5, "{view}: {row} over {end}");
+            assert!(s.geo.stacked || end + CARD_GAP < s.geo.left + COLUMN_GAP - GLASS_PAD, "{view}");
+            assert_eq!(s.card_w() == CARD_W, full, "{view}: {}", s.card_w());
+        }
+        // Two cards fit as they are.
+        let mut s = Shape { cards: 2, ..shape() };
+        s.layout(172., 150., page_width(1280.), 192.);
+        assert_eq!(s.card_w(), CARD_W);
     }
 
     #[test]

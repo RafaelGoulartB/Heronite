@@ -17,7 +17,9 @@ pub(super) const BUTTON_H: f32 = 42.;
 /// The facts under the buttons and the genre chips, design px.
 pub(super) const FACTS_H: f32 = 40.;
 pub(super) const CHIPS_H: f32 = 22.;
+/// The widest a card is (less where the page has no room for all of them).
 pub(super) const CARD_W: f32 = 270.;
+pub(super) const CARD_GAP: f32 = 18.;
 pub(super) const CARD_H: f32 = 124.;
 const CARD_R: f32 = 16.;
 /// How far a focused button or card grows on each side, design px.
@@ -240,8 +242,8 @@ impl CollectionView {
     }
 }
 
-/// A card; focused, a ring of the focus colour a little way out.
-pub(super) fn card(i: usize, focused: bool, c: &Card) -> AnyElement {
+/// A card `w` design px wide; focused, a ring of the focus colour a little way out.
+pub(super) fn card(i: usize, w: f32, focused: bool, c: &Card) -> AnyElement {
     let progress = c.progress.map(|p| {
         div()
             .absolute()
@@ -273,7 +275,7 @@ pub(super) fn card(i: usize, focused: bool, c: &Card) -> AnyElement {
         .child(kit::title(c.value.clone(), 24.).mt(u(6.)).truncate())
         .child(div().mt(u(2.)).text_size(u(13.5)).text_color(theme::text_muted()).truncate().child(c.note.clone()))
         .children(progress);
-    let base = div().relative().flex_none().w(u(CARD_W)).h(u(CARD_H));
+    let base = div().relative().flex_none().w(u(w)).h(u(CARD_H));
     motion::spring(("spot-card", i), base, motion::SOFT, focused, move |d, k| {
         let t = k.clamp(0., 1.);
         let surface = div().absolute().inset_0().rounded(u(CARD_R)).bg(glass(0.48)).border_1().border_color(kit::ink(0.12 * (1. - t)));
