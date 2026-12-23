@@ -35,7 +35,11 @@ impl CollectionView {
     fn system_launch_now(&mut self, req: LaunchRequest, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let Some(game) = candidate_keys(&req).iter().find_map(|k| lib.get(k)).cloned() else {
-            self.show_toast(tr!("Could not find the game {name} in the library", name = req.app_name), true, cx);
+            if lib.hidden_left_out() {
+                self.launch_left_out(req, cx);
+            } else {
+                self.show_toast(tr!("Could not find the game {name} in the library", name = req.app_name), true, cx);
+            }
             return;
         };
         if self.page != crate::pages::Page::Collection {
@@ -61,6 +65,32 @@ impl CollectionView {
         if !self.play_main(&key, cx) {
             self.play_now(&key, cx);
         }
+    }
+
+    /// Starts a hidden game the Collection leaves out, as with no window open:
+    /// it may be behind a PIN, so nothing here selects or shows it.
+    fn launch_left_out(&mut self, req: LaunchRequest, cx: &mut Context<Self>) {
+        let paths = self.data_paths.clone();
+        cx.spawn(async move |this, cx| {
+            let name = req.app_name.clone();
+            let found = cx.background_spawn(async move { crate::system::find_game(&paths, &req) }).await;
+            let refused = match found {
+                Ok(Some(game)) if game.installed => {
+                    let running = this.update(cx, |this, _| this.playing.contains_key(&game.app_name)).unwrap_or(false);
+                    if !running {
+                        // Outside the view's update: a refusal is a toast of this view.
+                        cx.update(|cx| crate::system::play_game(cx, game));
+                        return;
+                    }
+                    (tr!("{title} is already running", title = game.title), false)
+                }
+                Ok(Some(_)) => (tr!("The game is not installed").to_string(), true),
+                Ok(None) => (tr!("Could not find the game {name} in the library", name), true),
+                Err(e) => (e, true),
+            };
+            this.update(cx, |this, cx| this.show_toast(refused.0, refused.1, cx)).ok();
+        })
+        .detach();
     }
 
     /// What the window-independent post-game service reports.
