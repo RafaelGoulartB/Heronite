@@ -519,6 +519,7 @@
   "Logos found": "Logos encontrados",
   "{n} from {sources}": "{n} de {sources}",
   "No pictures found. Try another search.": "No se encontraron imágenes. Prueba otra búsqueda.",
+  "SteamGridDB did not send all its pictures. Search again to get the rest.": "SteamGridDB no envió todas sus imágenes. Busca de nuevo para obtener el resto.",
   "Square covers are not kept": "Las portadas cuadradas no se conservan",
   "Wide covers are not kept": "Las portadas panorámicas no se conservan",
   "No view on this PC draws square covers, so updates do not download them. Keep the shape to give games a square picture anyway; a view that starts using it keeps it too.": "Ninguna vista de este PC muestra portadas cuadradas, así que las actualizaciones no las descargan. Conserva el formato para dar a los juegos una imagen cuadrada de todos modos; una vista que empiece a usarlo también lo conserva.",

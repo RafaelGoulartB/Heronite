@@ -42,7 +42,12 @@ impl Fake {
             .enumerate()
             .map(|(i, region)| RegionImage { region: region.to_string(), image: image(22 + i, true) })
             .collect();
-        ArtImages { launchbox, steamgrid: (0..4).map(|i| image(i, true)).collect(), web: (4..22).map(|i| image(i, i % 3 != 0)).collect() }
+        ArtImages {
+            launchbox,
+            steamgrid: (0..4).map(|i| image(i, true)).collect(),
+            web: (4..22).map(|i| image(i, i % 3 != 0)).collect(),
+            ..Default::default()
+        }
     }
 }
 

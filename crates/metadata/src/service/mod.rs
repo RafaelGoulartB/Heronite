@@ -294,21 +294,21 @@ impl MetadataService {
                 Some(key) if !title.is_empty() => covers::steamgrid_images(&self.http, key, &title, hint.as_ref(), kind, adult)
                     .unwrap_or_else(|e| {
                         log::warn!("SteamGridDB image search failed for \"{title}\": {e:#}");
-                        Vec::new()
+                        covers::SteamGridArt { partial: covers::is_passing(&e), ..Default::default() }
                     }),
-                _ => Vec::new(),
+                _ => covers::SteamGridArt::default(),
             });
             let web = self.search_web_images_shaped(query, transparent, kind.family());
             (sgdb.join().unwrap_or_default(), web)
         });
         let web = match web {
             Ok(list) => list,
-            Err(e) if sgdb.is_empty() => return Err(e),
+            Err(e) if sgdb.images.is_empty() && !sgdb.partial => return Err(e),
             Err(_) => Vec::new(),
         };
-        let mut seen: std::collections::HashSet<String> = sgdb.iter().map(|img| img.image_url.clone()).collect();
+        let mut seen: std::collections::HashSet<String> = sgdb.images.iter().map(|img| img.image_url.clone()).collect();
         let web = web.into_iter().filter(|img| seen.insert(img.image_url.clone())).collect();
-        Ok(ArtImages { steamgrid: sgdb, web, ..Default::default() })
+        Ok(ArtImages { steamgrid: sgdb.images, steamgrid_partial: sgdb.partial, web, ..Default::default() })
     }
 
     /// HowLongToBeat for a game (cache first; see [`hltb::get_or_fetch_hltb`]).

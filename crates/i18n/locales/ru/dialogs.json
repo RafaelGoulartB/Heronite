@@ -519,6 +519,7 @@
   "Logos found": "Найдены логотипы",
   "{n} from {sources}": "{n} из {sources}",
   "No pictures found. Try another search.": "Изображения не найдены. Попробуйте другой запрос.",
+  "SteamGridDB did not send all its pictures. Search again to get the rest.": "SteamGridDB прислал не все изображения. Повторите поиск, чтобы получить остальные.",
   "Square covers are not kept": "Квадратные обложки не сохраняются",
   "Wide covers are not kept": "Широкие обложки не сохраняются",
   "No view on this PC draws square covers, so updates do not download them. Keep the shape to give games a square picture anyway; a view that starts using it keeps it too.": "Ни один из активных режимов не использует квадратные обложки, поэтому они не загружаются. Включите сохранение формата, если хотите задавать их вручную.",

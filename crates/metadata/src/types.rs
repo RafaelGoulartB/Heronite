@@ -668,6 +668,8 @@ pub struct RegionImage {
 pub struct ArtImages {
     pub launchbox: Vec<RegionImage>,
     pub steamgrid: Vec<WebImage>,
+    /// SteamGridDB has more, which it did not send (it was busy, or did not answer).
+    pub steamgrid_partial: bool,
     pub web: Vec<WebImage>,
 }
 

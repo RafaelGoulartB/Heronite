@@ -153,7 +153,9 @@ impl WebImageDialog {
                 this.loading = false;
                 match res {
                     Ok(list) => {
-                        if list.steamgrid.is_empty() && list.web.is_empty() {
+                        if list.steamgrid_partial {
+                            this.error = tr!("SteamGridDB did not send all its pictures. Search again to get the rest.").into();
+                        } else if list.steamgrid.is_empty() && list.web.is_empty() {
                             this.error = tr!("No images found. Try another search.").into();
                         }
                         this.results = list;
