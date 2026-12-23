@@ -481,6 +481,23 @@ mod tests {
     }
 
     #[test]
+    fn an_ntsync_variable_keeps_ntsync_on_unless_a_choice_is_saved() {
+        let probe = FakeProbe::new("/h");
+        for kind in ["proton", "wine"] {
+            for var in ["PROTON_USE_NTSYNC", "WINENTSYNC"] {
+                let mut map = json!({
+                    "wineVersion": {"bin": "/ge/proton", "type": kind},
+                    "enableFsync": false, "enableEsync": true,
+                    "enviromentOptions": [{"key": var, "value": "1"}]
+                });
+                assert!(!setup_wine_env_vars(&settings(map.clone()), "0", "/r", &probe).contains_key("PROTON_NO_NTSYNC"), "{kind} {var}");
+                map["enableNtsync"] = json!(false);
+                assert_eq!(setup_wine_env_vars(&settings(map), "0", "/r", &probe)["PROTON_NO_NTSYNC"], "1", "{kind} {var}");
+            }
+        }
+    }
+
+    #[test]
     fn sync_backends_follow_the_selected_mode() {
         let probe = FakeProbe::new("/h");
         for (nt, f, e, disabled) in [
