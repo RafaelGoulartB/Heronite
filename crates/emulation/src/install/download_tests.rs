@@ -118,6 +118,29 @@ fn a_zip_is_unpacked_into_app_and_its_program_found_in_a_top_folder() {
 }
 
 #[test]
+fn the_users_saves_outlive_an_update_and_a_removal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("emu");
+    let get = |version: &str| {
+        let bytes = zip_of(&[(&format!("Emu-{version}/Emu.exe"), version.as_bytes()), (&format!("Emu-{version}/data/x.dat"), b"x")]);
+        let r = release("emu.zip", &bytes, None);
+        fetch_with(&FakeNet::online().with_file(&r.url, bytes), &dir, &ZIP, &r, false)
+    };
+    get("1").unwrap();
+    assert_eq!(read_record(&dir).unwrap().files.unwrap(), ["app/Emu-1/Emu.exe", "app/Emu-1/data/x.dat"]);
+    fs::create_dir_all(dir.join("app/Emu-1/memstick")).unwrap();
+    fs::write(dir.join("app/Emu-1/memstick/save.bin"), "save").unwrap();
+    let program = get("2").unwrap();
+    assert!(!dir.join("app/Emu-1").exists());
+    assert_eq!(fs::read_to_string(dir.join("app/Emu-2/memstick/save.bin")).unwrap(), "save");
+    files::remove_build(&dir, &program).unwrap();
+    assert_eq!(files::list(&dir).unwrap(), ["app/Emu-2/memstick/save.bin", RECORD]);
+    // The folder can be downloaded into again, and the saves are beside the program.
+    assert_eq!(get("3").unwrap(), dir.join("app/Emu-3/Emu.exe"));
+    assert_eq!(fs::read_to_string(dir.join("app/Emu-3/memstick/save.bin")).unwrap(), "save");
+}
+
+#[test]
 fn a_zip_entry_outside_the_folder_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("emu");

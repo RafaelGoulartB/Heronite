@@ -41,5 +41,5 @@
   "Emulators already downloaded stay where they are.": "已下载的模拟器保留在原位置。",
   "Folder for emulator downloads": "模拟器下载文件夹",
   "Downloads folder": "下载文件夹",
-  "Heronite downloaded it: its files in {folder} are deleted too.": "这是 Heronite 下载的：其在 {folder} 中的文件也会被删除。"
+  "Heronite downloaded it: the files it put in {folder} are deleted too. Anything else there, such as saves, stays.": "这是 Heronite 下载的：它放在 {folder} 中的文件也会被删除。其中的其他内容（例如存档）会保留。"
 }

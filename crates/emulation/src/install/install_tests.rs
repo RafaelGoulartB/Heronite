@@ -144,11 +144,15 @@ fn a_download_goes_to_the_folder_picked_and_only_its_own_files_are_removed() {
     assert_eq!(Path::new(&e.executable), picked.join("pcsx2/PCSX2.AppImage"));
     assert!(!prefs::default_downloads_dir(&paths).exists());
     assert_eq!(managed_folder(&e), Some(picked.join("pcsx2")));
-    // What the user keeps beside it stays, and so does the folder.
+    // What the user keeps beside it stays, and so does the folder: it can be installed again.
     std::fs::write(picked.join("pcsx2/memcard.ps2"), b"save").unwrap();
     assert!(remove_managed_files(&paths, &e).unwrap());
-    let left: Vec<_> = std::fs::read_dir(picked.join("pcsx2")).unwrap().flatten().map(|f| f.file_name()).collect();
-    assert_eq!(left, ["memcard.ps2"]);
+    let mut left: Vec<_> = std::fs::read_dir(picked.join("pcsx2")).unwrap().flatten().map(|f| f.file_name()).collect();
+    left.sort();
+    assert_eq!(left, ["install.json", "memcard.ps2"]);
+    assert!(!is_managed(&e));
+    assert!(is_managed(&install(&picked).unwrap().emulator.unwrap()));
+    assert_eq!(std::fs::read(picked.join("pcsx2/memcard.ps2")).unwrap(), b"save");
     // A folder that is someone else's is not downloaded into.
     let config = d.path().join("config");
     std::fs::create_dir_all(config.join("pcsx2")).unwrap();

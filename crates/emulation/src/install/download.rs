@@ -1,7 +1,7 @@
 //! Downloading a project's own build into the `<catalog id>` folder of the downloads folder
 //! (`prefs::downloads_dir`): streamed to a `.part` file, checked against GitHub's SHA-256,
 //! unpacked into a temporary folder and only then swapped into place, so a cancelled or failed
-//! update never breaks the install before it.
+//! update never breaks the install before it (see `files.rs`).
 //!
 //! The downloads folder is the user's to pick, so a build's folder is known by the record left in
 //! it ([`RECORD`]) and nothing is replaced or deleted in a folder without one.
@@ -19,6 +19,7 @@ use heronite_launch::probe::{Probe, SystemProbe};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::files;
 use super::release::Release;
 use super::sources::{Download, Package};
 use super::{InstallError, Progress};
@@ -28,9 +29,9 @@ pub(crate) const APP_DIR: &str = "app";
 /// What a download wrote, next to it: it marks the folder as a build Heronite downloaded, and
 /// names the version so a later one can offer updates.
 pub(crate) const RECORD: &str = "install.json";
-/// The unpacked archive before it is swapped in, and the build it replaces until then.
-const APP_NEW: &str = ".app-new";
-const APP_OLD: &str = ".app-old";
+/// The unpacked archive before it is swapped in, and the files of the build it replaces until then.
+pub(super) const APP_NEW: &str = ".app-new";
+pub(super) const APP_OLD: &str = ".app-old";
 
 /// What [`RECORD`] holds.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -40,6 +41,15 @@ pub(crate) struct Record {
     pub tag: String,
     pub asset: String,
     pub installed_at: String,
+    /// The files Heronite put in the folder, relative to it with `/` between folders. Empty: the
+    /// build was removed and what is left is the user's. `None`: a build from before they were
+    /// listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<String>>,
+    /// The program, named like `files`; it stays when the build is removed, so the next one knows
+    /// where the user's files were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
 }
 
 /// Removes a file or folder when dropped, unless [`kept`](Leftover::keep).
@@ -117,15 +127,18 @@ pub fn fetch(
             return Err(failed(tr!("The download is damaged (its size or checksum is not the published one). Try again.")));
         }
     }
-    let record = Record {
+    let mut record = Record {
         repo: release.repo.clone(),
         tag: release.tag.clone(),
         asset: release.asset.clone(),
         installed_at: chrono::Utc::now().to_rfc3339(),
+        files: Some(Vec::new()),
+        program: None,
     };
     // A program is never in the folder without its record: the folder would no longer be known
     // as Heronite's. (A build already there keeps its own record until the new one is in.)
-    if read_record(dir).is_none() {
+    let previous = read_record(dir);
+    if previous.is_none() {
         write_record(dir, &record)
             .map_err(|e| failed(tr!("Could not create {path}: {error}", path = dir.join(RECORD).display(), error = e)))?;
     }
@@ -133,9 +146,13 @@ pub fn fetch(
         Package::File => {
             let target = dir.join(file_name(download, release, name, windows_binary));
             heronite_platform::fs::make_executable(&part).map_err(failed)?;
-            heronite_platform::fs::rename_replacing(&part, &target)
+            files::put_program(dir, &part, &target)
                 .map_err(|e| failed(tr!("Could not replace {path}: {error}", path = target.display(), error = e)))?;
             part_guard.keep();
+            let program = files::recorded_name(dir, &target);
+            let mut placed = previous.and_then(|r| r.files).unwrap_or_default();
+            placed.extend(program.clone().filter(|p| !placed.contains(p)));
+            (record.files, record.program) = (Some(placed), program);
             target
         }
         Package::Archive { exe } => {
@@ -160,10 +177,17 @@ pub fn fetch(
             if stop() {
                 return Err(InstallError::Cancelled);
             }
-            swap_in(dir, &fresh)
+            let placed = files::list(&fresh).map_err(failed)?.into_iter().map(|f| format!("{APP_DIR}/{f}")).collect();
+            let program = dir.join(APP_DIR).join(relative);
+            let name = files::recorded_name(dir, &program).unwrap_or_default();
+            let old_program = previous
+                .and_then(|r| r.program)
+                .or_else(|| find_program(&dir.join(APP_DIR), exe).and_then(|old| files::recorded_name(dir, &old)));
+            files::swap_in(dir, &fresh, old_program.as_deref(), &name)
                 .map_err(|e| failed(tr!("Could not replace {path}: {error}", path = dir.join(APP_DIR).display(), error = e)))?;
             fresh_guard.keep();
-            dir.join(APP_DIR).join(relative)
+            (record.files, record.program) = (Some(placed), Some(name));
+            program
         }
     };
     if let Err(e) = write_record(dir, &record) {
@@ -177,7 +201,7 @@ pub(crate) fn read_record(dir: &Path) -> Option<Record> {
     serde_json::from_str(&fs::read_to_string(dir.join(RECORD)).ok()?).ok()
 }
 
-fn write_record(dir: &Path, record: &Record) -> std::io::Result<()> {
+pub(super) fn write_record(dir: &Path, record: &Record) -> std::io::Result<()> {
     fs::write(dir.join(RECORD), serde_json::to_string_pretty(record)?)
 }
 
@@ -185,7 +209,8 @@ fn write_record(dir: &Path, record: &Record) -> std::io::Result<()> {
 #[cfg(test)]
 pub(crate) fn mark_as_build(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
-    let record = Record { repo: "o/r".into(), tag: "v1".into(), asset: "a".into(), installed_at: String::new() };
+    let record =
+        Record { repo: "o/r".into(), tag: "v1".into(), asset: "a".into(), installed_at: String::new(), files: None, program: None };
     write_record(dir, &record).unwrap();
 }
 
@@ -199,36 +224,6 @@ fn is_leftover(name: &str) -> bool {
 fn is_foreign(dir: &Path) -> bool {
     read_record(dir).is_none()
         && fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| !is_leftover(&e.file_name().to_string_lossy())))
-}
-
-/// Deletes the build in `dir` that runs `program`: only what Heronite put there (the unpacked
-/// archive or the program, what an interrupted download left, the record). The folder goes too
-/// unless the user keeps something else in it.
-pub(crate) fn remove_build(dir: &Path, program: &Path) -> std::io::Result<()> {
-    let gone = |res: std::io::Result<()>| match res {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    };
-    for name in [APP_DIR, APP_NEW, APP_OLD] {
-        let unpacked = dir.join(name);
-        if unpacked.is_dir() {
-            gone(fs::remove_dir_all(&unpacked))?;
-        }
-    }
-    if program.parent() == Some(dir) {
-        gone(fs::remove_file(program))?;
-    }
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') && name.ends_with(".part") {
-            gone(fs::remove_file(entry.path()))?;
-        }
-    }
-    // Last: until then the folder is still known as Heronite's, and removing can be tried again.
-    gone(fs::remove_file(dir.join(RECORD)))?;
-    let _ = fs::remove_dir(dir);
-    Ok(())
 }
 
 fn sha256_of(path: &Path) -> std::io::Result<String> {
@@ -263,25 +258,6 @@ fn file_name(download: &Download, release: &Release, name: &str, windows_binary:
         Some(ext) => format!("{safe}.{ext}"),
         None => safe,
     }
-}
-
-/// Moves `fresh` in as `<dir>/app`; the previous one comes back when that fails.
-fn swap_in(dir: &Path, fresh: &Path) -> std::io::Result<()> {
-    let app = dir.join(APP_DIR);
-    let old = dir.join(APP_OLD);
-    let _ = fs::remove_dir_all(&old);
-    let had = app.exists();
-    if had {
-        heronite_platform::fs::rename_replacing(&app, &old)?;
-    }
-    if let Err(e) = heronite_platform::fs::rename_replacing(fresh, &app) {
-        if had {
-            let _ = heronite_platform::fs::rename_replacing(&old, &app);
-        }
-        return Err(e);
-    }
-    let _ = fs::remove_dir_all(&old);
-    Ok(())
 }
 
 /// The program in an unpacked folder: `pattern` is a file name or `*` and how the name ends,
