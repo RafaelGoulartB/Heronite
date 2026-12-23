@@ -29,6 +29,8 @@ pub const COPR_UPDATE: &str = n_!("Update with dnf: sudo dnf upgrade");
 pub const COPR_OSTREE_UPDATE: &str = n_!("Update with rpm-ostree: rpm-ostree upgrade");
 /// What the Nix flake's copy shows for a new version, instead of the Update button.
 pub const NIX_UPDATE: &str = n_!("Update through Nix, for example nix flake update");
+/// What a distro's own package shows for a new version, instead of the Update button.
+pub const DISTRO_UPDATE: &str = n_!("Update with your distro's package manager");
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
@@ -98,7 +100,7 @@ impl Method {
         }
     }
 
-    /// The release can be downloaded and installed this way (never the AUR's package, Scoop's, the COPR's nor Nix's: they have no release file).
+    /// The release can be downloaded and installed this way (never the AUR's package, Scoop's, the COPR's, Nix's nor a distro's: they have no release file).
     fn can_install(&self, release: &Release) -> bool {
         match self {
             Method::AppImage(_) => release.installable(),
@@ -324,7 +326,7 @@ impl Updater {
         }
     }
 
-    /// How to update a copy whose own package manager installs updates (the AUR, Scoop, the COPR, Nix), shown instead of the Update button; `None` when Heronite installs them or sends people to the release page.
+    /// How to update a copy whose own package manager installs updates (the AUR, Scoop, the COPR, Nix, a distro), shown instead of the Update button; `None` when Heronite installs them or sends people to the release page.
     pub fn manager_update(&self) -> Option<&'static str> {
         match self.package()? {
             Package::Aur => Some(AUR_UPDATE),
@@ -332,6 +334,7 @@ impl Updater {
             Package::Copr if heronite_update::package::ostree_booted() => Some(COPR_OSTREE_UPDATE),
             Package::Copr => Some(COPR_UPDATE),
             Package::Nix => Some(NIX_UPDATE),
+            Package::Distro => Some(DISTRO_UPDATE),
             _ => None,
         }
     }
@@ -823,6 +826,7 @@ mod tests {
         assert!(!package(Package::Scoop).can_install(&r), "Scoop owns its copy's files");
         assert!(!package(Package::Copr).can_install(&r), "dnf updates it from the COPR, not from the release's .rpm");
         assert!(!package(Package::Nix).can_install(&r), "Nix builds it into its read-only store");
+        assert!(!package(Package::Distro).can_install(&r), "the distro's package manager owns its files");
     }
 
     #[test]

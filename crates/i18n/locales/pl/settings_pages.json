@@ -24,6 +24,7 @@
   "A star on the covers of your favourites.": "Gwiazdka na okładkach ulubionych gier.",
   "API keys are left out": "Klucze API są pomijane",
   "AUR packages are updated by your AUR helper, not by Heronite.": "Pakiety AUR aktualizuje Twoje narzędzie do obsługi AUR, a nie Heronite.",
+  "Distro packages are updated by your package manager, not by Heronite.": "Pakiety dystrybucji aktualizuje Twój menedżer pakietów, a nie Heronite.",
   "Accent": "Kolor akcentu",
   "Accent colour": "Kolor akcentu",
   "Add a key": "Dodaj klucz",
