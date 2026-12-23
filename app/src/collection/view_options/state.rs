@@ -211,7 +211,7 @@ impl CollectionView {
         self.view_look.saved.as_deref().or_else(|| self.lib.as_ref().map(|l| &l.settings))
     }
 
-    pub(super) fn settings_saved(&mut self, saved: anyhow::Result<EffectiveSettings>) {
+    pub(in crate::collection) fn settings_saved(&mut self, saved: anyhow::Result<EffectiveSettings>) {
         match saved {
             Ok(s) => self.view_look.saved = Some(Box::new(s)),
             Err(err) => log::warn!("saving the Collection's settings: {err:#}"),
