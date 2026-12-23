@@ -46,6 +46,12 @@ impl Arrangement {
                 frame.into_any_element()
             }
         });
-        flip(key, self.epoch, &self.places, div().relative().flex().flex_col().min_w_0().child(section).children(frame))
+        // Only the section with a frame is wrapped: one more column left to
+        // stretch has everything in the section measured again on every frame.
+        let section = match frame {
+            Some(frame) => div().relative().flex().flex_col().min_w_0().child(section).child(frame).into_any_element(),
+            None => section,
+        };
+        flip(key, self.epoch, &self.places, section)
     }
 }
