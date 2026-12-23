@@ -1,11 +1,13 @@
 //! Per-field merge of provider candidates: exact port of `metadata/merge.ts`.
 
 use heronite_data::age_rating::{self, AgeRating};
+use heronite_data::art::STEAM_CAPSULE_KEY;
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
 use heronite_data::settings::{ALL_FIELDS, METADATA_FIELDS};
 use indexmap::IndexMap;
 
+use crate::record;
 use crate::util::{blank_metadata, now_iso};
 
 /// [`METADATA_FIELDS`] entry of `ageRatings`.
@@ -206,6 +208,15 @@ fn drop_stale(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &st
     next.field_sources.shift_remove(field);
 }
 
+/// The same for the Steam store's portrait ([`STEAM_CAPSULE_KEY`]), a cover from Steam kept beside
+/// the record's own: it goes with those, unless the cover was chosen by hand.
+fn drop_stale_capsule(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &str) -> bool>) {
+    let by_hand = next.field_sources.get("cover").is_some_and(|s| s == "manual") || record::is_locked(next, "cover");
+    if !by_hand && next.extra.contains_key(STEAM_CAPSULE_KEY) && stale.is_some_and(|stale| stale("cover", record::STEAM)) {
+        next.extra.remove(STEAM_CAPSULE_KEY);
+    }
+}
+
 /// `mergeMetadata`.
 pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
     let mut next = args.current.cloned().unwrap_or_else(|| blank_metadata(args.app_name, args.runner));
@@ -277,6 +288,9 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
         }
         if !filled {
             drop_stale(&mut next, args.stale, field);
+        }
+        if field == "cover" {
+            drop_stale_capsule(&mut next, args.stale);
         }
     }
 

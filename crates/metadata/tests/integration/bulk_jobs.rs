@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::{fixture, png, Req, Resp, Server};
+use heronite_data::art::{steam_library_cover, STEAM_CAPSULE_KEY};
 use heronite_data::json_store;
 use heronite_data::models::{CollectionGameMetadata, MetadataFile};
 use heronite_data::paths::DataPaths;
@@ -231,6 +232,44 @@ fn replace_empties_only_what_came_from_a_source_that_is_off_or_of_another_game()
     s.svc.set_source_enabled("launchbox", true).unwrap();
     let launchbox = ["manual", "", "steam", "steam", "launchbox"];
     assert_eq!(job(UpdateMode::Replace, launchbox, &|_| {}).0, ["logo"], "its option for PC games is off");
+}
+
+/// The Steam store's portrait of a game goes with the covers Steam gave: the tile would show it
+/// while the results say the cover is gone.
+#[test]
+fn replace_takes_the_steam_portrait_away_as_it_does_the_covers_from_steam() {
+    let s = setup();
+    s.svc.set_source_enabled("store", false).unwrap();
+    for source in ["igdb", "lutris"] {
+        s.svc.set_source_field_enabled(source, "cover", false).unwrap();
+    }
+    let portrait = json!({ "appId": "620", "url": "https://shared.example/library_capsule_2x.jpg" });
+    let job = |mode: UpdateMode, edit: &dyn Fn(&mut CollectionGameMetadata)| {
+        let mut md = mixed_portal();
+        md.cover_url = Some(steam_library_cover("620"));
+        md.field_sources.insert("cover".into(), "steam".into());
+        md.extra.insert(STEAM_CAPSULE_KEY.into(), portrait.clone());
+        edit(&mut md);
+        put(&s.paths, &md);
+        let done = run(&s.svc, BulkArgs::update(vec![portal()], mode, None, None));
+        let emptied = done.results[0].changes.iter().any(|c| c.field == "cover" && c.emptied);
+        (emptied, get(&s.svc, "steam_620").unwrap().extra.get(STEAM_CAPSULE_KEY).cloned())
+    };
+    let kept = (false, Some(portrait.clone()));
+    assert_eq!(job(UpdateMode::Replace, &|_| {}), kept, "Steam is on");
+
+    s.svc.set_source_enabled("steam", false).unwrap();
+    assert_eq!(job(UpdateMode::Refresh, &|_| {}), kept);
+    assert_eq!(job(UpdateMode::Replace, &|md| record::set_locked(md, "cover", true)), kept);
+    assert_eq!(job(UpdateMode::Replace, &|_| {}), (true, None));
+    s.svc.undo_bulk_metadata().unwrap().unwrap();
+    assert_eq!(get(&s.svc, "steam_620").unwrap().extra.get(STEAM_CAPSULE_KEY), Some(&portrait));
+
+    s.svc.set_source_enabled("steam", true).unwrap();
+    s.svc.set_source_field_enabled("steam", "cover", false).unwrap();
+    assert_eq!(job(UpdateMode::Replace, &|_| {}), (true, None), "Steam's covers alone are off");
+    assert_eq!(s.svc.fill_steam_capsules_while(&|| false).unwrap(), 0);
+    assert_eq!(get(&s.svc, "steam_620").unwrap().extra.get(STEAM_CAPSULE_KEY), None, "not asked for again");
 }
 
 /// A tool listed with the games may share the name of a game (Vortex).
