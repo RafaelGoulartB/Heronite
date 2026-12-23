@@ -41,7 +41,7 @@ pub(crate) enum Act {
     ManageStatuses,
     /// The library fields manager (genres, companies...).
     ManageFields,
-    /// "Merge ROM versions".
+    /// "Group ROM versions".
     MergeVersions,
     /// "Update metadata" (the selection's games, else the games on screen).
     UpdateMetadata,
@@ -475,7 +475,7 @@ pub(super) fn static_entries() -> Vec<Entry> {
     v.push(action(
         Act::MergeVersions,
         "merge-versions",
-        tr!("Merge ROM versions…"),
+        tr!("Group ROM versions…"),
         tr!("One card for a game's regions, hacks and translations"),
         Icon::SportsEsports,
         "merge rom versions regions revisions hacks translations duplicates copies group retro mesclar juntar versoes regioes traducoes duplicados copias agrupar",

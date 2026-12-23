@@ -1,5 +1,5 @@
-//! "Merge ROM versions": every game whose ROMs look like versions of one
-//! another (`CopyGroups::versions`), to review and merge in one go.
+//! "Group ROM versions": every game whose ROMs look like versions of one
+//! another (`CopyGroups::versions`), to review and group in one go.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -108,7 +108,7 @@ impl MergeVersionsDialog {
 impl Render for MergeVersionsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows: Vec<AnyElement> = self.rows.iter().enumerate().map(|(i, (row, on))| self.render_row(i, row, *on, cx)).collect();
-        let list = if rows.is_empty() { empty_row(tr!("Nothing to merge: no ROM looks like a version of another.")) } else { card(rows) };
+        let list = if rows.is_empty() { empty_row(tr!("No ROM versions to group.")) } else { card(rows) };
         let n = self.picked();
         let all = n == self.rows.len();
         let body = div()
@@ -116,7 +116,7 @@ impl Render for MergeVersionsDialog {
             .flex_col()
             .gap(px(14.))
             .child(help_text(tr!(
-                "Regions, revisions, hacks and translations of a game become one card, and Play asks which one to start. Each keeps its own playtime and saves."
+                "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime."
             )))
             .when(self.rows.len() > 1, |body| {
                 let label = if all { tr!("Select none") } else { tr!("Select all") };
@@ -138,7 +138,7 @@ impl Render for MergeVersionsDialog {
             .child(action_button(
                 "versions-merge",
                 ButtonKind::Primary,
-                trn!(n, "Merge {n} game", "Merge {n} games"),
+                trn!(n, "Group versions for {n} game", "Group versions for {n} games"),
                 n > 0,
                 cx.listener(|this, _, _, cx| this.merge(cx)),
             ));
@@ -150,7 +150,7 @@ impl Render for MergeVersionsDialog {
         }
         let entity = cx.entity().downgrade();
         dialog_scrolled(
-            DialogProps { id: "merge-versions".into(), title: tr!("Merge ROM versions").into(), width: 640., height: None },
+            DialogProps { id: "merge-versions".into(), title: tr!("Group ROM versions").into(), width: 640., height: None },
             &self.scroll,
             body.into_any_element(),
             Some(footer.into_any_element()),

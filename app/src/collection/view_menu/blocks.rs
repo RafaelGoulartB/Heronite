@@ -378,7 +378,7 @@ impl CollectionView {
                 list = list.child(
                     menu_item("vm-manage-versions", false)
                         .child(icon(Icon::SportsEsports, px(16.), theme::text_muted()))
-                        .child(div().flex_1().child(tr!("Merge ROM versions…")))
+                        .child(div().flex_1().child(tr!("Group ROM versions…")))
                         .child(count_label(versions))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             close(this);

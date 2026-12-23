@@ -423,20 +423,20 @@
       "Konflikty plików: pierwszeństwo innych modów (liczba: {n})"
     ]
   },
-  "Merge {n} game": {
-    "Merge {n} games": [
-      "Scal {n} grę",
-      "Scal {n} gry",
-      "Scal {n} gier",
-      "Scal {n} gry"
+  "Group versions for {n} game": {
+    "Group versions for {n} games": [
+      "Grupuj wersje {n} gry",
+      "Grupuj wersje {n} gier",
+      "Grupuj wersje {n} gier",
+      "Grupuj wersje {n} gry"
     ]
   },
-  "Merged the versions of {n} game": {
-    "Merged the versions of {n} games": [
-      "Scalono wersje {n} gry",
-      "Scalono wersje {n} gier",
-      "Scalono wersje {n} gier",
-      "Scalono wersje {n} gry"
+  "Grouped versions for {n} game": {
+    "Grouped versions for {n} games": [
+      "Pogrupowano wersje {n} gry",
+      "Pogrupowano wersje {n} gier",
+      "Pogrupowano wersje {n} gier",
+      "Pogrupowano wersje {n} gry"
     ]
   },
   "Put back what this update changed in {n} game? Changes made since stay.": {

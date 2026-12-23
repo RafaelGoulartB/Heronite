@@ -186,7 +186,7 @@ impl CollectionView {
         }
     }
 
-    /// "Merge ROM versions": the games whose ROMs look like versions of one another.
+    /// "Group ROM versions": the games whose ROMs look like versions of one another.
     pub(super) fn open_merge_versions(&mut self, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else { return };
         let rows = lib.copies.versions.iter().filter_map(|keys| {
@@ -218,7 +218,7 @@ impl CollectionView {
         match copies::link_versions(&self.data_paths, groups) {
             Ok(before) => {
                 let n = groups.len();
-                let done = trn!(n, "Merged the versions of {n} game", "Merged the versions of {n} games");
+                let done = trn!(n, "Grouped versions for {n} game", "Grouped versions for {n} games");
                 self.after_copies_change(Ok(()), Some(done), cx);
                 self.toast_action = Some(super::ToastAction::UndoCopies(Arc::new(before)));
             }
