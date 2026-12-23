@@ -37,6 +37,7 @@ pub struct StreamSpec {
     pub filter: Option<String>,
     /// Decode (and, where it can, resize) on the graphics card; in software
     /// when none can. For small files known to be of a codec every card has.
+    /// Its frames come as fast as they are taken, not in the video's time.
     pub gpu: bool,
 }
 
@@ -249,7 +250,10 @@ fn args(spec: &StreamSpec, sound: Sound, decode: &Decode) -> Vec<String> {
     }
     // A local playlist names files and web addresses side by side.
     let input = |a: &mut Vec<String>, src: &str| {
-        a.extend(["-threads", "2", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-re"].map(String::from));
+        a.extend(["-threads", "2", "-protocol_whitelist", "file,http,https,tcp,tls,crypto"].map(String::from));
+        if !spec.gpu {
+            a.push("-re".into());
+        }
         if short_burst {
             a.extend(["-readrate_initial_burst".into(), INITIAL_BURST.into()]);
         }
@@ -523,7 +527,9 @@ mod tests {
 
     #[test]
     fn the_graphics_card_decodes_resizes_and_hands_back_only_the_small_frame() {
+        let spec = || StreamSpec { gpu: true, ..spec() };
         let a = args(&StreamSpec { fill: true, looped: true, ..spec() }, Sound::Off, &Decode::Vaapi("/dev/dri/renderD128".into()));
+        assert!(!a.contains(&"-re".to_string()), "as fast as its frames are taken");
         let at = |x: &str| a.iter().position(|y| y == x).unwrap();
         assert_eq!(a[at("-hwaccel_device") + 1], "/dev/dri/renderD128");
         assert!(at("-hwaccel") < at("-i"), "an input option");

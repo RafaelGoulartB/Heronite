@@ -15,7 +15,7 @@ use std::process::{Child, ChildStdin, Stdio};
 use std::time::Duration;
 
 use heronite_data::ffmpeg::{command, Tool};
-use heronite_data::proc::{guard, spawn};
+use heronite_data::proc::{guard, spawn, Run};
 use heronite_images::animation::{frames, Motion};
 use sha2::{Digest, Sha256};
 
@@ -36,14 +36,25 @@ const ENCODERS: [&[&str]; 2] = [
     &["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-row-mt", "1", "-crf", "26", "-b:v", "0", "-threads", "4"],
 ];
 
+/// A cover ready to play.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Converted {
+    pub video: PathBuf,
+    /// How many frames it has, [`FPS`] a second.
+    pub frames: u32,
+}
+
 /// The video that plays for the animated file `source`, converted into `dir`
 /// unless it already is. Blocking: a few seconds the first time.
-pub fn prepare(source: &Path, motion: Motion, dir: &Path) -> Result<PathBuf, String> {
+pub fn prepare(source: &Path, motion: Motion, dir: &Path) -> Result<Converted, String> {
     let dest = dir.join(file_name(source)?);
     if let Ok(f) = std::fs::File::options().append(true).open(&dest) {
         // Its age is when it was last used (`evict`).
         let _ = f.set_modified(std::time::SystemTime::now());
-        return Ok(dest);
+        // One that cannot be read is made again.
+        if let Ok(frames) = count_frames(&dest) {
+            return Ok(Converted { video: dest, frames });
+        }
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     // `.tmp-`: left behind by a crash, `evict` deletes it.
@@ -56,13 +67,25 @@ pub fn prepare(source: &Path, motion: Motion, dir: &Path) -> Result<PathBuf, Str
             break;
         }
     }
-    let result = result.and_then(|()| std::fs::rename(&tmp, &dest).map_err(|e| e.to_string()));
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
+    let result = result.and_then(|()| count_frames(&tmp)).and_then(|n| std::fs::rename(&tmp, &dest).map(|()| n).map_err(|e| e.to_string()));
+    let frames = match result {
+        Ok(frames) => frames,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    };
     log::info!("animated cover {} converted in {:?}", source.display(), started.elapsed());
-    Ok(dest)
+    Ok(Converted { video: dest, frames })
+}
+
+/// Counted without decoding them.
+fn count_frames(video: &Path) -> Result<u32, String> {
+    let mut cmd = command(Tool::Ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-i"]).arg(video).args(["-map", "0:v:0", "-c", "copy", "-progress", "pipe:1"]);
+    let out = Run::new().timeout(Duration::from_secs(20)).run(cmd.args(["-f", "null", "-"])).map_err(|e| format!("ffmpeg: {e}"))?;
+    let frames = out.stdout_text().lines().rev().find_map(|l| l.strip_prefix("frame=")?.trim().parse().ok());
+    frames.filter(|n| *n > 0).ok_or_else(|| "the converted cover has no frames".into())
 }
 
 /// Deletes the converted covers least recently used until they take at most
@@ -216,9 +239,11 @@ mod tests {
         }
         drop(gif);
         let cache = dir.path().join("cache");
-        let Ok(video) = prepare(&source, Motion::Gif, &cache) else { return };
+        let Ok(converted) = prepare(&source, Motion::Gif, &cache) else { return };
+        assert_eq!(converted.frames, 2 * FPS / 5, "two frames of 0.2 s");
+        let video = converted.video.clone();
         let made = std::fs::metadata(&video).unwrap().len();
-        assert_eq!(prepare(&source, Motion::Gif, &cache).unwrap(), video);
+        assert_eq!(prepare(&source, Motion::Gif, &cache).unwrap(), converted);
         assert_eq!(std::fs::metadata(&video).unwrap().len(), made);
         assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1, "nothing left behind");
 

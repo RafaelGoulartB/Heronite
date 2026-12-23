@@ -3,29 +3,29 @@
 //! and console mode draw a cover large enough. What to play is found and
 //! converted off the UI thread (`heronite_media::live_cover`), one cover at a
 //! time; each then has an ffmpeg of its own that decodes it on the graphics
-//! card. Its still picture shows until the first frame.
+//! card (`cover_player.rs`). It sets off gently from its still picture.
 //!
 //! One clock serves them all: whatever number of covers move, the window is
 //! drawn once per [`TICK`]. A cover that leaves the screen ends; while a game
 //! runs, GameMode is on, a trailer plays or the window is not to be seen (on
-//! another workspace, minimized), all of them stop on their last frame. A
-//! window in view without the focus plays on.
+//! another workspace, minimized), all of them slow down to a stop, end their
+//! ffmpeg, and later go on from there. A window in view without the focus
+//! plays on.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt;
 use gpui_kit::*;
 use heronite_images::animation::Motion;
-use heronite_images::{Decoded, ImageRef};
-use heronite_media::live_cover::{self, FPS};
-use heronite_media::stream::{Stream, StreamEvent, StreamSpec};
-use smallvec::smallvec;
+use heronite_images::ImageRef;
+use heronite_media::live_cover::{self, Converted};
 
+use super::cover_player::{CoverPlayer, Slot, Start, TICK};
 use super::CollectionView;
 use crate::images::ArtChains;
 
@@ -35,7 +35,6 @@ const MAX_PLAYING: usize = 12;
 const STARTS: usize = 2;
 /// The smallest cover that plays, px² (about 104×156): not the thumbnails.
 const MIN_AREA: u32 = 16_000;
-const TICK: Duration = Duration::from_millis(1000 / FPS as u64);
 /// How long a cover is on screen before it plays: not while scrolling past.
 const SETTLE: Duration = Duration::from_millis(200);
 /// A draw asked for this long ago that never came: the window is not shown.
@@ -59,18 +58,37 @@ enum Known {
     Raw(PathBuf, Motion),
     Converting,
     /// The video that plays.
-    Ready(PathBuf),
+    Ready(Converted),
 }
 
 struct Cover {
     since: Instant,
     /// The last draw it was in.
     draw: u64,
-    stream: Option<Stream>,
+    player: Option<CoverPlayer>,
     /// The newest frame, waiting for the next draw.
-    slot: Arc<Mutex<Option<Decoded>>>,
+    slot: Slot,
     ended: Arc<AtomicBool>,
     frame: Option<Arc<RenderImage>>,
+    still: Arc<RenderImage>,
+    /// The frame of the video it stopped on.
+    at: u32,
+}
+
+impl Cover {
+    fn play(&mut self, key: &Key, converted: &Converted) {
+        let waiting = self.slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let shown = waiting.or_else(|| self.frame.clone()).unwrap_or_else(|| self.still.clone());
+        let start = Start { video: &converted.video, frames: converted.frames, size: (key.w, key.h), shown, at: self.at };
+        let ended = self.ended.clone();
+        self.player = Some(CoverPlayer::start(start, self.slot.clone(), move || ended.store(true, Ordering::SeqCst)));
+    }
+
+    fn take_player(&mut self) -> Option<CoverPlayer> {
+        let player = self.player.take()?;
+        self.at = player.at();
+        Some(player)
+    }
 }
 
 #[derive(Default)]
@@ -128,10 +146,10 @@ fn watch_gamemode(cx: &mut Context<CollectionView>) {
     .detach();
 }
 
-/// Ends streams off the UI thread: each waits for its ffmpeg to exit.
-fn end(streams: Vec<Stream>, cx: &mut Context<CollectionView>) {
-    if !streams.is_empty() {
-        cx.background_spawn(async move { drop(streams) }).detach();
+/// Ends players off the UI thread: each waits for its ffmpeg to exit.
+fn end(players: Vec<CoverPlayer>, cx: &mut Context<CollectionView>) {
+    if !players.is_empty() {
+        cx.background_spawn(async move { drop(players) }).detach();
     }
 }
 
@@ -164,18 +182,17 @@ impl CollectionView {
             }
         } else if !live.covers.is_empty() || live.wants_ffmpeg {
             live.wants_ffmpeg = false;
-            let mut streams = Vec::new();
+            let mut players = Vec::new();
             for (_, c) in live.covers.drain() {
                 live.old_frames.extend(c.frame);
-                streams.extend(c.stream);
+                players.extend(c.player);
             }
-            end(streams, cx);
+            end(players, cx);
         }
         let live = &mut self.live_covers;
         for c in live.covers.values_mut() {
             let newest = c.slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(f) = newest {
-                let image = Arc::new(RenderImage::new(smallvec![image::Frame::new(f.into_image_buffer())]));
+            if let Some(image) = newest {
                 live.old_frames.extend(c.frame.replace(image));
             }
         }
@@ -209,13 +226,15 @@ impl CollectionView {
         let cover = live.covers.entry(Key { source, w, h }).or_insert_with(|| Cover {
             since: Instant::now(),
             draw,
-            stream: None,
-            slot: Arc::default(),
+            player: None,
+            slot: Slot::default(),
             ended: Arc::default(),
             frame: None,
+            still: still.clone(),
+            at: 0,
         });
         cover.draw = draw;
-        if !live.ticking && (to_look_at || (may_play && cover.stream.is_none())) {
+        if !live.ticking && (to_look_at || (may_play && cover.player.is_none())) {
             if let Some(wake) = &live.wake {
                 live.ticking = wake.unbounded_send(()).is_ok();
             }
@@ -247,14 +266,14 @@ impl CollectionView {
         let ffmpeg = self.live.ffmpeg.map(|f| f && !super::ffmpeg_pill::debug_no_ffmpeg());
         let quiet = self.playing.is_empty() && !self.media_playing();
         let live = &mut self.live_covers;
-        let mut streams = Vec::new();
+        let mut players = Vec::new();
 
         // What left the screen, and what could not be played.
         let (draw, old_frames, known) = (live.draw, &mut live.old_frames, &mut live.known);
         live.covers.retain(|key, c| {
             if c.ended.swap(false, Ordering::SeqCst) {
-                streams.extend(c.stream.take());
-                let gone = matches!(known.get(&key.source), Some(Known::Ready(p)) if !p.exists());
+                players.extend(c.player.take());
+                let gone = matches!(known.get(&key.source), Some(Known::Ready(c)) if !c.video.exists());
                 if gone {
                     // The cache was cleared: from the start again.
                     known.remove(&key.source);
@@ -266,7 +285,7 @@ impl CollectionView {
             }
             if c.draw != draw {
                 old_frames.extend(c.frame.take());
-                streams.extend(c.stream.take());
+                players.extend(c.player.take());
             }
             c.draw == draw
         });
@@ -295,19 +314,22 @@ impl CollectionView {
         let play = on() && live.may_play() && !unseen && quiet && ffmpeg == Some(true);
         let mut convert = None;
         if play {
+            for player in live.covers.values().filter_map(|c| c.player.as_ref()) {
+                player.set_moving(true);
+            }
             // Those on screen longest first.
             let mut waiting: Vec<(Instant, Key)> =
-                live.covers.iter().filter(|(_, c)| c.stream.is_none() && c.since.elapsed() >= SETTLE).map(|(k, c)| (c.since, *k)).collect();
+                live.covers.iter().filter(|(_, c)| c.player.is_none() && c.since.elapsed() >= SETTLE).map(|(k, c)| (c.since, *k)).collect();
             waiting.sort_by_key(|(since, _)| *since);
-            let room = MAX_PLAYING.saturating_sub(live.covers.values().filter(|c| c.stream.is_some()).count());
+            let room = MAX_PLAYING.saturating_sub(live.covers.values().filter(|c| c.player.is_some()).count());
             let mut starts = room.min(STARTS);
             let converting = live.known.values().any(|k| matches!(k, Known::Converting));
             for (_, key) in waiting {
                 match live.known.get_mut(&key.source) {
-                    Some(Known::Ready(path)) if starts > 0 => {
+                    Some(Known::Ready(converted)) if starts > 0 => {
                         starts -= 1;
                         if let Some(c) = live.covers.get_mut(&key) {
-                            c.stream = Some(play_cover(path, key, c.slot.clone(), c.ended.clone()));
+                            c.play(&key, converted);
                         }
                     }
                     Some(k @ Known::Raw(..)) if !converting && convert.is_none() => {
@@ -319,15 +341,24 @@ impl CollectionView {
                 }
             }
         } else {
-            // Each keeps its last frame.
-            streams.extend(live.covers.values_mut().filter_map(|c| c.stream.take()));
+            // Each keeps its last frame. Out of view, nobody sees it slow down.
+            let seen = live.visible && !unseen;
+            for c in live.covers.values_mut() {
+                let stopped = c.player.as_ref().is_some_and(|p| {
+                    p.set_moving(false);
+                    p.resting()
+                });
+                if stopped || !seen {
+                    players.extend(c.take_player());
+                }
+            }
         }
 
         if live.covers.values().any(|c| c.slot.lock().unwrap_or_else(|e| e.into_inner()).is_some()) {
             live.draw_asked.get_or_insert_with(Instant::now);
             cx.notify();
         }
-        let playing = live.covers.values().filter(|c| c.stream.is_some()).count();
+        let playing = live.covers.values().filter(|c| c.player.is_some()).count();
         let on_the_way = live.known.values().any(|k| matches!(k, Known::Asking | Known::Converting));
         let to_start = play
             && playing < MAX_PLAYING
@@ -335,7 +366,7 @@ impl CollectionView {
         live.ticking = playing > 0 || on_the_way || to_start;
         let ticking = live.ticking;
 
-        end(streams, cx);
+        end(players, cx);
         if !asked.is_empty() {
             self.look_at_covers(asked, cx);
         }
@@ -387,28 +418,4 @@ impl CollectionView {
         })
         .detach();
     }
-}
-
-fn play_cover(path: &std::path::Path, key: Key, slot: Arc<Mutex<Option<Decoded>>>, ended: Arc<AtomicBool>) -> Stream {
-    let spec = StreamSpec {
-        video: path.to_string_lossy().into_owned(),
-        audio: None,
-        start: 0.,
-        width: key.w,
-        height: key.h,
-        fps: FPS,
-        sound: false,
-        volume: 0.,
-        fill: true,
-        looped: true,
-        filter: None,
-        gpu: true,
-    };
-    Stream::start(spec, move |ev| match ev {
-        StreamEvent::Frame(f) => {
-            slot.lock().unwrap_or_else(|e| e.into_inner()).replace(f);
-        }
-        // A looped cover never ends: it could not be played.
-        StreamEvent::Ended | StreamEvent::Failed(_) => ended.store(true, Ordering::SeqCst),
-    })
 }

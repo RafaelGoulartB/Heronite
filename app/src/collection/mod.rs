@@ -11,6 +11,7 @@ mod clients;
 mod console;
 mod context_menu;
 mod copies;
+mod cover_player;
 mod data;
 mod debug;
 mod desktop_pad;
