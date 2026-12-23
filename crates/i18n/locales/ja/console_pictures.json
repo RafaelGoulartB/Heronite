@@ -1,0 +1,19 @@
+{
+  "All sources": "すべてのソース",
+  "Back to what the sources gave": "ソースが返した結果に戻る",
+  "No picture of its own, not even the sources'": "自前の画像はなく、ソースの画像すらない",
+  "COVERS": "カバー",
+  "Change logo…": "ロゴを変更…",
+  "Change pictures…": "画像を変更…",
+  "Covers, backgrounds and logos, from the web or a file": "カバー、背景、ロゴをウェブまたはファイルから",
+  "Looking for pictures on the web.": "ウェブで画像を検索しています。",
+  "No pictures found": "画像が見つかりません",
+  "Options": "オプション",
+  "Press Y to type another search.": "Y を押して別の検索を入力します。",
+  "Search pictures": "画像を検索",
+  "Search: {query}": "検索: {query}",
+  "Show pictures from": "画像の表示元",
+  "Use picture": "画像を使用",
+  "{n} picture": "{n} 枚の画像",
+  "{n} pictures": "{n} 枚の画像"
+}

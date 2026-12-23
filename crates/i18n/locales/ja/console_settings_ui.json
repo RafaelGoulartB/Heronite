@@ -1,0 +1,13 @@
+{
+  "Every field follows the list order": "すべてのフィールドはリストの順序に従います",
+  "Groups": "グループ",
+  "No settings match.": "一致する設定はありません。",
+  "Sections and settings, by their names and descriptions.": "名前や説明からセクションと設定を検索。",
+  "Turn on “{parent}” first": "まず「{parent}」をオンにしてしてください",
+  "{n} field set by you": "{n} 件の設定済みフィールド",
+  "{n} fields set by you": "{n} 件の設定済みフィールド",
+  "{n} item": "{n} 件のアイテム",
+  "{n} items": "{n} 件のアイテム",
+  "{n} more setting": "さらに {n} 件の設定",
+  "{n} more settings": "さらに {n} 件の設定"
+}

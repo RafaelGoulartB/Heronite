@@ -1,0 +1,10 @@
+{
+  "A program, or a .bat, .cmd or .ps1 script": "プログラム、または .bat、.cmd、.ps1 スクリプト",
+  "Adds its variables and arguments to this game": "その変数と引数をこのゲームに追加します",
+  "Adds its variables and arguments to this game, without duplicates.": "その変数と引数を重複なしでこのゲームに追加します。",
+  "Nothing to save: add environment variables or game arguments first.": "保存するものがありません: 先に環境変数またはゲーム引数を追加してください。",
+  "Saves this game's variables and arguments under a name, to reuse in other games.": "このゲームの変数と引数を名前で保存し、他のゲームで再利用できるようにします。",
+  "Steam starts the game itself, as from its library. Heronite runs these when you play from Heronite.": "Steam は、ライブラリから起動するのと同じようにゲームそのものを起動します。Heronite からプレイするときは、Heronite がこれを実行します。",
+  "This game's variables and arguments, for other games": "このゲームの変数と引数(他のゲーム用)",
+  "Trainers and tools started with the game and closed with it.": "ゲームと同時に起動し、ゲームと同時に終了するトレーナーやツール。"
+}

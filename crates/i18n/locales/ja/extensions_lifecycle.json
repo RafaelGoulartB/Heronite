@@ -1,0 +1,12 @@
+{
+  "Allow": "許可",
+  "It would like to:": "次のことを希望しています：",
+  "Its list revoked this version: {reason}": "そのリストがこのバージョンを取り消しました：{reason}",
+  "Left out of {list}": "{list}から除外されました",
+  "Not now": "今はしない",
+  "Revoked": "取り消し済み",
+  "You can take this permission back in the extension's settings.": "拡張機能の設定でこの権限を取り消すことができます。",
+  "withdrawn by its list": "そのリストにより取り下げられました",
+  "{extension} asks for a permission": "{extension}が権限を要求しています",
+  "{extension} stopped the launch: {reason}": "{extension}が起動を停止しました：{reason}"
+}

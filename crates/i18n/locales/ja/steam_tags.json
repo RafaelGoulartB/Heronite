@@ -1,0 +1,7 @@
+{
+  "Asks Steam for the tags of your games now and then.": "ときどき Steam に、あなたのゲームのタグを問い合わせます。",
+  "Steam tag": "Steam タグ",
+  "Steam tags": "Steam タグ",
+  "Steam tags per game": "ゲームごとの Steam タグ",
+  "The tags Steam players voted for, for games on Steam (other stores' games too, once their metadata found them on Steam). Filter by them in the View menu; rename or remove one in Library fields. From the Steam Web API; Heronite is not affiliated with Valve.": "Steam 内のゲームについて、Steam プレイヤーが投票したタグです（メタデータが Steam で見つかった他ストアのゲームも対象）。表示メニューでタグを使って絞り込んだり、ライブラリのフィールドでタグの名前を変更または削除したりできます。Steam Web API から取得。Heronite は Valve と関係はありません。"
+}

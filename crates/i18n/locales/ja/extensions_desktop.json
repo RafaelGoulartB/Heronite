@@ -1,0 +1,12 @@
+{
+  "Allowed": "許可済み",
+  "Allowing…": "許可中…",
+  "Game not in the library": "ゲームがライブラリにありません",
+  "Must be a multiple of {step}.": "{step}の倍数である必要があります。",
+  "Not allowed": "不許可",
+  "Pick a file, not a folder.": "フォルダーではなく、ファイルを選択してください。",
+  "Pick a folder, not a file.": "ファイルではなく、フォルダーを選択してください。",
+  "This option is no longer available.": "このオプションは現在利用できません。",
+  "This page is not available.": "このページは利用できません。",
+  "{extension} asks to download \"{title}\". It goes in the download queue.": "{extension} が「{title}」のダウンロードを要求しています。ダウンロードキューに追加されます。"
+}

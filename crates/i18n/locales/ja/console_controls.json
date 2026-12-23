@@ -1,0 +1,15 @@
+{
+  "Ask shows a notice in the corner of the screen, even with Heronite in the tray.": "Heronite をトレイに入れていても、Ask が画面の隅に通知を表示します。",
+  "Button to enter console mode": "コンソールモードに入るボタン",
+  "Controller connected": "コントローラーが接続されました",
+  "Heronite comes to the front": "Heronite が前面に表示されます",
+  "Hold Back + Start": "Back + Start を長押し",
+  "Hold Guide": "Guide を長押し",
+  "Hold LB + RB": "LB + RB を長押し",
+  "Hold it for a second, from any app. Not while a game runs.": "どのアプリからでも 1 秒間長押しします。ゲーム実行中は除きます。",
+  "Hold to enter console mode": "長押ししてコンソールモードに入る",
+  "Hold {button} to enter console mode": "{button} を長押ししてコンソールモードに入る",
+  "Keep holding…": "押し続けてください…",
+  "Opening console mode…": "コンソールモードを開いています…",
+  "Release to cancel": "離すとキャンセル"
+}

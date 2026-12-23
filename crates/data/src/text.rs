@@ -190,6 +190,8 @@ pub enum DateLocale {
     Es,
     Fr,
     De,
+    /// `YYYY/M/D`
+    Ja,
     Pl,
 }
 
@@ -202,6 +204,7 @@ impl DateLocale {
             "fr" => Self::Fr,
             "es" | "it" => Self::Es,
             "de" | "cs" | "fi" | "hu" => Self::De,
+            "ja" => Self::Ja,
             "pl" => Self::Pl,
             _ => Self::En,
         }
@@ -213,6 +216,7 @@ impl DateLocale {
             Self::Pt | Self::Fr => format!("{d:02}/{m:02}/{y}"),
             Self::Es => format!("{d}/{m}/{y}"),
             Self::De => format!("{d}.{m}.{y}"),
+            Self::Ja => format!("{y}/{m:02}/{d:02}"),
             Self::Pl => format!("{d:02}.{m:02}.{y:04}"),
         }
     }
@@ -357,5 +361,15 @@ mod polish_date_tests {
         assert_eq!(DateLocale::Pt.format(2026, 1, 5), "05/01/2026");
         assert_eq!(DateLocale::Fr.format(2026, 1, 5), "05/01/2026");
         assert_eq!(DateLocale::Es.format(2026, 1, 5), "5/1/2026");
+    }
+
+    #[test]
+    fn japanese_locale_mapping_and_numeric_dates() {
+        for code in ["ja", "ja-JP", "ja_JP", "JA"] {
+            assert!(matches!(DateLocale::from_language(code), DateLocale::Ja));
+        }
+        assert_eq!(DateLocale::Ja.format(2025, 12, 1), "2025/12/01");
+        assert_eq!(DateLocale::Ja.format(2026, 1, 5), "2026/01/05");
+        assert_eq!(format_timestamp("2026-02-09", DateLocale::Ja), "2026/02/09");
     }
 }
