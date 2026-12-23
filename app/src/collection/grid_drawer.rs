@@ -152,6 +152,7 @@ impl CollectionView {
         extras.dlc = self.dlc_section(scale, cx);
         // The extensions' sections, among the details' as Settings orders them.
         extras.ext_sections = ext_panels.into_iter().map(|(id, part)| (id, super::focus::ext_section(part))).collect();
+        extras.arrangement = self.arrangement();
         let details = focus::stacked_details(
             focus::StackedProps {
                 vm,

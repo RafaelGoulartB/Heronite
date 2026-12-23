@@ -6,6 +6,7 @@ pub mod dlc;
 pub mod dropdown;
 pub mod fields;
 pub mod find;
+pub mod flip;
 pub mod game_actions;
 pub mod glass;
 pub mod hidden_parts;

@@ -21,7 +21,8 @@ struct SectionDrag {
     name: SharedString,
 }
 
-fn ext_section_labels() -> Vec<(String, String, String)> {
+/// The installed extensions' sections: id, name and whose it is.
+pub(crate) fn ext_section_labels() -> Vec<(String, String, String)> {
     use heronite_ext::manifest::WidgetTarget;
     let mut out: Vec<(String, String, String)> = Vec::new();
     for m in crate::ui::hui::cached_manifests() {
@@ -50,7 +51,7 @@ fn set_ext_sections(d: &mut SettingsPage, ext: ExtSections, cx: &mut Context<Set
     .detach();
 }
 
-fn section_label(s: Section) -> &'static str {
+pub(crate) fn section_label(s: Section) -> &'static str {
     match s {
         Section::Screenshots => tr!("Screenshots"),
         Section::Overview => tr!("Overview"),

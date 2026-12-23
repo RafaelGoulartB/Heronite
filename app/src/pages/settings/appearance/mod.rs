@@ -19,6 +19,8 @@ pub(crate) mod scheme;
 mod sections;
 
 pub(super) use look::set_look;
+pub(crate) use look::{accent_label, category_style_items, label_items, pick_picture_into, picture_items};
+pub(crate) use sections::{ext_section_labels, section_label};
 
 use gpui_kit::component::input::InputState;
 use heronite_data::appearance::Profile;

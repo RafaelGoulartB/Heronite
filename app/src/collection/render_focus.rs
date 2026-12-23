@@ -363,6 +363,7 @@ impl CollectionView {
         let covers = self.focus_covers(&vm, scale);
         let html_images = self.focus_html_images(&vm, focus::main_column_width(vw - list_w), scale);
         let lay = focus::layout(vw - list_w);
+        self.note_section_columns(!lay.stacked, cx);
         // The store's progress and Update of the copy Play acts on (`vm.installed` is its).
         let epic_focus = self.epic_focus(&self.acting_key(&vm.key), vm.installed, cx);
         let left = self.focus_left(&vm, &lay, epic_focus, scale, vh, cx);
@@ -382,6 +383,7 @@ impl CollectionView {
         focus_extras.links = links;
         focus_extras.dlc = self.dlc_section(scale, cx);
         focus_extras.ext_sections = ext_sections;
+        focus_extras.arrangement = self.arrangement();
         focus::focus_panel(
             focus::FocusProps {
                 vm,

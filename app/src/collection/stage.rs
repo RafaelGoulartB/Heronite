@@ -1,6 +1,8 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
+use super::backdrop::{StageArt, CROSS_FADE};
+
 /// `--collection-bg-dim` / `--collection-bg-scrim` (fractions, not %).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scrim {
@@ -56,24 +58,28 @@ pub fn solid(s: Scrim) -> AnyElement {
 }
 
 /// The stage.
-pub fn stage(art: Option<ImageSource>, art_id: SharedString, s: Scrim, opacity: f32) -> AnyElement {
+pub(super) fn stage(art: Option<StageArt>, s: Scrim, opacity: f32) -> AnyElement {
     let opacity = opacity.clamp(0., 1.);
-    let Some(art) = art else {
+    let Some(StageArt { picture, image, before }) = art else {
         return div().absolute().inset_0().into_any_element();
     };
+    let layer = |src: ImageSource| img(src).absolute().inset_0().size_full().object_fit(ObjectFit::Cover).opacity(opacity);
+    let fade = || Animation::new(CROSS_FADE).with_max_fps(60.);
     div()
         .absolute()
         .inset_0()
+        // The picture before it stays under the new one until that covers it.
+        .children(before.map(|src| {
+            layer(src).with_animation(ElementId::Name(format!("stage-before-{picture}").into()), fade(), move |el, t| {
+                el.opacity((1. - t * t * t) * opacity)
+            })
+        }))
         .child({
-            let el = img(art).absolute().inset_0().size_full().object_fit(ObjectFit::Cover).opacity(opacity);
+            let el = layer(image);
             // `img.loaded { transition: opacity 500ms }`
             if crate::theme::fades() {
-                el.with_animation(
-                    ElementId::Name(format!("stage-{art_id}").into()),
-                    Animation::new(std::time::Duration::from_millis(500)).with_max_fps(60.),
-                    move |el, t| el.opacity(t * opacity),
-                )
-                .into_any_element()
+                el.with_animation(ElementId::Name(format!("stage-{picture}").into()), fade(), move |el, t| el.opacity(t * opacity))
+                    .into_any_element()
             } else {
                 el.into_any_element()
             }
