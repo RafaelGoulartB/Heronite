@@ -129,15 +129,6 @@ impl CollectionView {
         wheel_pick(&games, want)
     }
 
-    /// The small tag at the end of a row: the emulated system, else the store.
-    fn wheel_tag(&self, g: &CollectionGame) -> String {
-        if self.game_extras.systems.contains_key(&g.key) {
-            self.organize().platform(g)
-        } else {
-            g.source_label.to_string()
-        }
-    }
-
     pub(super) fn render_wheel(&mut self, tab: usize, spec: &TabSpec, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let want = self.tab_nav(tab).wheel.filter;
         let data = self.wheel_data(tab, spec, want);
@@ -213,7 +204,7 @@ impl CollectionView {
             return None;
         }
         let g = self.lib.as_ref()?.get(key)?.clone();
-        let tag = self.wheel_tag(&g);
+        let tag = self.console_origin(&g);
         let logo =
             (look::theme().layouts.wheel_items == WheelItems::Logo).then(|| self.console_logo(key, 200., 34., focused, window)).flatten();
         let what = match logo {

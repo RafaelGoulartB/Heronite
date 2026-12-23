@@ -185,7 +185,7 @@ impl CollectionView {
         let last = self.console_last_played(g).as_deref().and_then(played_ago).unwrap_or_else(|| tr!("Never").to_string());
         let icon = store_badges::game_icons(&self.with_copies(&g.key)).first().copied();
         let platform =
-            div().gap(u(7.)).children(icon.map(|i| crate::ui::icon(i, u(17.), theme::text_primary()))).child(g.source_label.to_string());
+            div().gap(u(7.)).children(icon.map(|i| crate::ui::icon(i, u(17.), theme::text_primary()))).child(self.console_origin(g));
         let mut row = div()
             .flex()
             .items_center()

@@ -955,6 +955,7 @@ pub fn tab_icon(source: &str, layout: Layout) -> Icon {
         "status" => Icon::Flag,
         "category" => Icon::Label,
         "store" => Icon::Storefront,
+        "genre" => Icon::Palette,
         _ => match layout {
             Layout::Grid => Icon::GridView,
             Layout::Dashboard => Icon::Home,

@@ -363,6 +363,8 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
             _ => None,
         }),
         library: library_label(g).into(),
+        system: None,
+        emulator: None,
         install_size: d.install_size.clone().filter(|s| s != "0").map(Into::into),
         installed: g.installed,
         playing,

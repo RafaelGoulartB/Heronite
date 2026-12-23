@@ -91,8 +91,8 @@ in **All options** and export.
 
 | Key | What it sets |
 | --- | --- |
-| `tabs` | 1 to 6 tabs: `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`...) |
-| `shelves`, `shelfLimit`, `dimOthers` | the rows of covers of the Shelves, Cinema, Spotlight and Series X layouts |
+| `tabs` | 1 to 6 tabs: `name`, `layout`, `source` (`all`, `installed`, `favourites`, `status:<id>`, `category:<name>`, `platform:<system>`, `genre:<name>`...) |
+| `shelves`, `shelfLimit`, `dimOthers` | the rows of covers of the Shelves, Cinema, Spotlight and Series X layouts (`statuses` and `systems` stand for one row per status and per emulated system) |
 | `hero` | the focused game's name or logo, facts and overview |
 | `tiles` | the covers: `shape`, `size`, `titles`, `badges`, `corners`, `focus` |
 | `background` | `source` (`art`, `cover`, `screenshots`, `game-colour`, `solid`, `image`), `dim`, `blur`, `motion`, `image`, `silhouette` |

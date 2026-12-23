@@ -189,7 +189,7 @@ impl CollectionView {
             // Like the desktop's card badges: from the published data, drawn with the theme's badges.
             ext_badges: if theme.tiles.badges == Badges::Off { Vec::new() } else { cached_snapshot().card_badges(key) },
         };
-        let store = has_header.then(|| game.as_ref().map_or(String::new(), |g| g.source_label.to_uppercase()));
+        let store = has_header.then(|| game.as_ref().map_or(String::new(), |g| self.console_origin(g).to_uppercase()));
         let name_under = match theme.tiles.titles {
             TileTitles::Always => true,
             TileTitles::Focused => focused,
