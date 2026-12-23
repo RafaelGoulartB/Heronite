@@ -242,6 +242,18 @@ impl ImageStore {
         None
     }
 
+    /// The texture if it is loaded (and marks it recently used); asks for nothing.
+    pub fn loaded(&mut self, id: &SharedString) -> Option<Arc<RenderImage>> {
+        let (img, _) = self.ready.get(id)?;
+        self.used.insert(id.clone(), Instant::now());
+        Some(img.clone())
+    }
+
+    /// Frees a texture made outside the store with the next evicted ones.
+    pub fn retire(&mut self, img: Arc<RenderImage>) {
+        self.evicted.push(img);
+    }
+
     pub fn on_loaded(&mut self, (id, generation, res): Loaded) {
         log::debug!("image loaded {id}: {}", if res.is_ok() { "ok" } else { "err" });
         if self.pending.get(&id).map(|(g, _)| *g) != Some(generation) {

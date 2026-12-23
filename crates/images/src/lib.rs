@@ -6,6 +6,7 @@ mod fetch;
 pub mod fx;
 pub mod geometry;
 mod loader;
+mod look;
 pub mod palette;
 pub mod public;
 pub mod render;
@@ -17,6 +18,7 @@ pub use decode::{fits_source_pixels, source_size, MAX_SOURCE_PIXELS};
 pub use error::{ImageError, Result};
 pub use fetch::{cache_path, url_digest};
 pub use loader::{LoadResult, Loader, LoaderConfig, Request, RequestKey};
+pub use look::BackdropSource;
 pub use resize::Filter;
 pub use thumbs::{evict_downloads, evict_lru, EvictStats};
 

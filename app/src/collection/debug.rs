@@ -48,7 +48,7 @@ impl CollectionView {
     /// status flyout; `HERONITE_DEBUG_MENU_CATEGORIES=1` for the categories
     /// one, `HERONITE_DEBUG_MENU_MANAGE=1` for Manage installation's,
     /// `HERONITE_DEBUG_MENU_SAVES=1` for the saves', `HERONITE_DEBUG_MENU_METADATA=1`
-    /// for a selection's Metadata one), `HERONITE_DEBUG_DROPDOWN=view|nav|downloads|update|display|display-covers` opens a header menu
+    /// for a selection's Metadata one), `HERONITE_DEBUG_DROPDOWN=view|nav|downloads|update|display|display-<tab>` opens a header menu
     /// (`facets`, `categories`, `stores` or `view:<text>`: the View menu with
     /// that search typed; `views`: its views in edit mode; `views-select`:
     /// their select open; `more-group` / `more-sort` / `more-filters`: the "More" list of
@@ -159,8 +159,12 @@ impl CollectionView {
                 "ffmpeg" => Some(Menu::Ffmpeg),
                 "metadata" => Some(Menu::Metadata),
                 "display" => Some(Menu::Display),
-                "display-covers" => {
-                    self.view_look.open_covers();
+                // One of its tabs: `display-layout`, `display-sections`, `display-background`, `display-covers`, `display-colour`.
+                m if m.starts_with("display-") => {
+                    use super::view_options::LookTab;
+                    if let Some(tab) = LookTab::ALL.into_iter().find(|t| format!("{t:?}").eq_ignore_ascii_case(&m[8..])) {
+                        self.view_look.open_tab(tab);
+                    }
                     Some(Menu::Display)
                 }
                 m if m.starts_with("quick-") => quick_menu(&m[6..]).map(Menu::Quick),

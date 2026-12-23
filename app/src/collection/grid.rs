@@ -1,4 +1,3 @@
-use gpui_kit::component::slider::SliderState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridPolicy, GRID_COVER_W};
@@ -19,8 +18,6 @@ pub(super) const DRAWER_INSET: f32 = 10.;
 #[derive(Default)]
 pub(super) struct GridUi {
     pub drawer_closed: bool,
-    /// The cover size slider of the view options, created the first time it shows.
-    pub size: Option<Entity<SliderState>>,
     pub menu_press: bool,
     /// Scroll the selected card into view once the new columns are laid out.
     pub reveal: bool,

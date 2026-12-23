@@ -1,7 +1,9 @@
+mod arrangement;
 mod description;
 mod panels;
 mod section_title;
 
+pub(super) use arrangement::{block_key, Arrangement};
 pub(super) use section_title::{section_title, MenuEntry, OnTitle, TitleAction, TitleMenu, TitleState};
 
 pub use description::html_image_size;
@@ -29,7 +31,7 @@ pub(in crate::collection) fn bare_panels() -> bool {
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::appearance::{Block, Section};
+use heronite_data::appearance::{Block, ExtSections, Section};
 
 use self::description::render_html;
 use self::panels::{details_panel, hltb_missing_panel, hltb_panel, related_panel};
@@ -137,6 +139,7 @@ pub(super) struct FocusExtras {
     /// "Links": the store pages and sites, as icons.
     pub links: Option<AnyElement>,
     pub ext_sections: Vec<(String, AnyElement)>,
+    pub arrangement: Arrangement,
 }
 
 pub(super) struct FocusActions {
@@ -375,6 +378,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
         media: extras.media,
         links: extras.links,
         ext_sections: extras.ext_sections,
+        arrangement: extras.arrangement,
         details: details_section(details, details_ui.titles, &actions.on_title),
         hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
     };
@@ -495,6 +499,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
             media: extras.media,
             links: extras.links,
             ext_sections: extras.ext_sections,
+            arrangement: extras.arrangement,
             details: details_section(details, details_ui.titles, &actions.on_title),
             hltb: hltb_section(&vm, details_ui.titles, &actions.on_hltb, &actions.on_title),
         },
@@ -608,6 +613,7 @@ struct Sections {
     media: Option<AnyElement>,
     links: Option<AnyElement>,
     ext_sections: Vec<(String, AnyElement)>,
+    arrangement: Arrangement,
     details: Div,
     hltb: Option<Div>,
 }
@@ -625,8 +631,23 @@ fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
     })
 }
 
+/// The page's own sections of the side column.
+fn is_side(s: Section) -> bool {
+    matches!(s, Section::Details | Section::Dlc | Section::Hltb | Section::Achievements | Section::Links)
+}
+
+/// Whether `block` goes to the side column when the page has two: an
+/// extension's section keeps to the column of the section it follows.
+pub(super) fn in_side_column(block: &Block, places: &ExtSections) -> bool {
+    match block {
+        Block::Own(s) => is_side(*s),
+        Block::Ext(id) => places.after(id).is_some_and(is_side),
+    }
+}
+
 fn body(lay: &Layout, s: Sections) -> Div {
-    let Sections { screenshots, overview, timeline, related, achievements, dlc, media, links, ext_sections, details, hltb } = s;
+    let Sections { screenshots, overview, timeline, related, achievements, dlc, media, links, ext_sections, arrangement, details, hltb } =
+        s;
     let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let mut main_parts = [
         (Section::Screenshots, screenshots),
@@ -649,35 +670,38 @@ fn body(lay: &Layout, s: Sections) -> Div {
         Section::Links => links.take(),
         _ => None,
     };
-    let is_side = |s: &Section| matches!(s, Section::Details | Section::Dlc | Section::Hltb | Section::Achievements | Section::Links);
-    // The extensions' sections among the page's own, in Settings' order;
-    // each keeps to the column of the section it follows.
+    // The extensions' sections among the page's own, in Settings' order.
     let places = theme::ext_sections();
     let ids: Vec<String> = ext_sections.iter().map(|(id, _)| id.clone()).collect();
     let blocks = places.blocks(&look, &ids);
     let mut ext: std::collections::HashMap<String, AnyElement> = ext_sections.into_iter().filter(|(id, _)| !places.hidden(id)).collect();
-    let in_side = |id: &str| places.after(id).is_some_and(|s| is_side(&s));
     if lay.stacked {
         let mut col = div().flex().flex_col().gap(px(24.)).min_w_0();
         for block in &blocks {
-            col = match block {
-                Block::Own(section) if is_side(section) => col.children(side_part(*section)),
-                Block::Own(section) if look.shown(*section) => col.children(take(*section)),
-                Block::Own(_) => col,
-                Block::Ext(id) => col.children(ext.remove(id)),
+            let el = match block {
+                Block::Own(section) if is_side(*section) => side_part(*section),
+                Block::Own(section) if look.shown(*section) => take(*section),
+                Block::Own(_) => None,
+                Block::Ext(id) => ext.remove(id),
             };
+            col = col.children(el.map(|el| arrangement.place(block, el)));
         }
         return col;
     }
     let mut main = div().flex().flex_col().gap(px(24.)).min_w_0();
     let mut side = div().flex().flex_col().gap(px(24.)).min_w_0();
     for block in &blocks {
-        match block {
-            Block::Own(section) if is_side(section) => side = side.children(side_part(*section)),
-            Block::Own(section) if look.shown(*section) => main = main.children(take(*section)),
-            Block::Own(_) => {}
-            Block::Ext(id) if in_side(id) => side = side.children(ext.remove(id)),
-            Block::Ext(id) => main = main.children(ext.remove(id)),
+        let el = match block {
+            Block::Own(section) if is_side(*section) => side_part(*section),
+            Block::Own(section) if look.shown(*section) => take(*section),
+            Block::Own(_) => None,
+            Block::Ext(id) => ext.remove(id),
+        };
+        let el = el.map(|el| arrangement.place(block, el));
+        if in_side_column(block, &places) {
+            side = side.children(el);
+        } else {
+            main = main.children(el);
         }
     }
     // Both columns in px: a column left to stretch has everything in it

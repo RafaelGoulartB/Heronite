@@ -37,7 +37,7 @@ fn choice<T: Copy + PartialEq + 'static>(
     tabs(id, items, active, move |v, _, cx| this.update(cx, |d, cx| set_look(d, cx, |a| apply(a, v))))
 }
 
-pub(super) fn accent_label(a: Accent) -> &'static str {
+pub(crate) fn accent_label(a: Accent) -> &'static str {
     match a {
         Accent::Ice => tr!("Ice"),
         Accent::Sky => tr!("Sky"),
@@ -93,7 +93,7 @@ pub(super) fn start_items() -> [(StartView, &'static str); 3] {
     [(StartView::Last, tr!("Last used")), (StartView::Focus, tr!("Focus")), (StartView::Grid, tr!("Grid"))]
 }
 
-pub(super) fn label_items() -> [(CoverLabel, &'static str); 6] {
+pub(crate) fn label_items() -> [(CoverLabel, &'static str); 6] {
     [
         (CoverLabel::Auto, tr!("Playtime or the sort value")),
         (CoverLabel::Playtime, tr!("Playtime")),
@@ -104,7 +104,7 @@ pub(super) fn label_items() -> [(CoverLabel, &'static str); 6] {
     ]
 }
 
-pub(super) fn picture_items() -> [(BackgroundSource, &'static str); 6] {
+pub(crate) fn picture_items() -> [(BackgroundSource, &'static str); 6] {
     [
         (BackgroundSource::GameArt, tr!("The game's artwork")),
         (BackgroundSource::Screenshot, tr!("One of your screenshots")),
@@ -408,7 +408,7 @@ pub(super) fn cover_rows(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Ve
 }
 
 /// The styles of the categories on the covers, in the picker's order.
-pub(super) fn category_style_items() -> [(CategoryStyle, &'static str); 6] {
+pub(crate) fn category_style_items() -> [(CategoryStyle, &'static str); 6] {
     [
         (CategoryStyle::Corner, tr!("Folded corner")),
         (CategoryStyle::Tags, tr!("Tags")),
@@ -690,17 +690,38 @@ enum PictureFor {
 
 /// Asks for a picture, copies it into the settings and shows it.
 fn pick_picture(target: PictureFor, cx: &mut Context<SettingsPage>) {
+    let app = &cx.entity().read(cx).ctx.app;
+    let dest = match target {
+        PictureFor::Background => app.custom_background(),
+        PictureFor::Home => app.home_background(),
+    };
+    pick_picture_into(dest, cx, move |d, copied, cx| match copied {
+        Ok(()) => {
+            theme::bump_custom_background();
+            set_look(d, cx, |a| match target {
+                PictureFor::Background => a.background = BackgroundSource::Custom,
+                PictureFor::Home => a.home_background = HomeBackground::Custom,
+            });
+        }
+        Err(err) => {
+            d.error = Some(tr!("Could not copy the picture: {err}", err = err).into());
+            cx.notify();
+        }
+    });
+}
+
+/// Asks for a picture and copies it to `dest`; `done` is not called when
+/// none is picked.
+pub(crate) fn pick_picture_into<V: 'static>(
+    dest: std::path::PathBuf,
+    cx: &mut Context<V>,
+    done: impl FnOnce(&mut V, std::io::Result<()>, &mut Context<V>) + 'static,
+) {
     let rx =
         cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
     cx.spawn(async move |this, cx| {
         let Ok(Ok(Some(paths))) = rx.await else { return };
         let Some(src) = paths.into_iter().next() else { return };
-        let Ok(dest) = this.read_with(cx, |d, _| match target {
-            PictureFor::Background => d.ctx.app.custom_background(),
-            PictureFor::Home => d.ctx.app.home_background(),
-        }) else {
-            return;
-        };
         let copied = cx
             .background_spawn(async move {
                 if let Some(dir) = dest.parent() {
@@ -709,20 +730,7 @@ fn pick_picture(target: PictureFor, cx: &mut Context<SettingsPage>) {
                 std::fs::copy(&src, &dest).map(|_| ())
             })
             .await;
-        this.update(cx, |d, cx| match copied {
-            Ok(()) => {
-                theme::bump_custom_background();
-                set_look(d, cx, |a| match target {
-                    PictureFor::Background => a.background = BackgroundSource::Custom,
-                    PictureFor::Home => a.home_background = HomeBackground::Custom,
-                });
-            }
-            Err(err) => {
-                d.error = Some(tr!("Could not copy the picture: {err}", err = err).into());
-                cx.notify();
-            }
-        })
-        .ok();
+        this.update(cx, |this, cx| done(this, copied, cx)).ok();
     })
     .detach();
 }
