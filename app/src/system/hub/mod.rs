@@ -25,7 +25,7 @@ use crate::runtime::GameRuntime;
 #[cfg(windows)]
 pub use events::on_tray_cmd as run_tray_cmd;
 pub use events::{hide_after_cover, stop_running};
-pub use launch::{candidate_keys, play_game};
+pub use launch::{candidate_keys, find_game, play_game};
 pub use quit::{
     keep_in_tray, post_game_idle, quit_anyway, relaunch_if_requested, request_quit, restart_blocker, restart_into, restart_now,
 };
