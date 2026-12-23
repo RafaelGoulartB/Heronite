@@ -348,10 +348,11 @@ impl SettingsPage {
                 console_mode::library_changed(self);
             }
         }
+        // Before the section shows: Library then has no first read to do.
+        self.library.reload(&self.ctx, cx);
         if let Some(section) = take_requested_section(cx) {
             self.select(section, window, cx);
         }
-        self.library.reload(&self.ctx, cx);
         self.logs.refresh(cx);
         let data_paths = self.ctx.data_paths.clone();
         cx.spawn(async move |this, cx| {
@@ -441,6 +442,7 @@ impl SettingsPage {
             console_mode::hidden(self, window);
         }
         match self.section {
+            Section::Library => self.library.shown(&self.ctx, cx),
             Section::Advanced => self.advanced.measure(&self.ctx, cx),
             Section::About => self.about.load(&self.ctx, cx),
             Section::Hooks => hooks::shown(cx),

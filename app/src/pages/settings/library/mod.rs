@@ -98,6 +98,8 @@ pub(super) fn debug_ask(p: &mut SettingsPage, which: &str) -> bool {
 
 pub(super) struct State {
     snap: Snapshot,
+    /// The lists were read, or are being read, once.
+    asked: bool,
     hidden_pg: Pager,
     fav_pg: Pager,
     open_select: bool,
@@ -113,7 +115,8 @@ fn home() -> String {
 impl State {
     pub(super) fn new(ctx: &PageCtx) -> Self {
         // Debug captures only keep the first frames: read in place there.
-        let snap = if crate::env::value("HERONITE_DEBUG_PAGE").is_some() {
+        let asked = crate::env::value("HERONITE_DEBUG_PAGE").is_some();
+        let snap = if asked {
             read_snapshot(&ctx.data_paths, &ctx.app, &home())
         } else {
             Snapshot { max_recent: DEFAULT_MAX_RECENT, ..Default::default() }
@@ -130,7 +133,7 @@ impl State {
                 }
             }
         }
-        Self { snap, hidden_pg, fav_pg, open_select: false, busy: false, notice: None, confirm: None }
+        Self { snap, asked, hidden_pg, fav_pg, open_select: false, busy: false, notice: None, confirm: None }
     }
 
     /// Drops the question about clearing a list; true when there was one.
@@ -138,8 +141,17 @@ impl State {
         self.confirm.take().is_some()
     }
 
+    /// The section is on screen: its lists are read the first time (after
+    /// that, by [`State::reload`] when they may have changed).
+    pub(super) fn shown(&mut self, ctx: &PageCtx, cx: &mut Context<SettingsPage>) {
+        if !self.asked {
+            self.reload(ctx, cx);
+        }
+    }
+
     /// Re-reads the lists off the UI thread.
     pub(super) fn reload(&mut self, ctx: &PageCtx, cx: &mut Context<SettingsPage>) {
+        self.asked = true;
         let (data_paths, app) = (ctx.data_paths.clone(), ctx.app.clone());
         cx.spawn(async move |this, cx| {
             let snap = cx.background_spawn(async move { read_snapshot(&data_paths, &app, &home()) }).await;
