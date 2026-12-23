@@ -591,9 +591,15 @@ impl UiState {
                 }
             }
             // Likewise: optional keys return to absent when reset to default.
-            for optional in
-                [CATEGORY_LOOKS, GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY, EXT_SORT_BEFORE_LISTED_KEY]
-            {
+            for optional in [
+                CATEGORY_LOOKS,
+                GRID_COLUMNS_KEY,
+                GRID_GAP_KEY,
+                GRID_DRAWER_MODE_KEY,
+                EXT_SLOTS_KEY,
+                EXT_SORT_BEFORE_LISTED_KEY,
+                PINNED_TABS_KEY,
+            ] {
                 if !known.contains_key(optional) {
                     obj.remove(optional);
                 }
@@ -1587,6 +1593,20 @@ mod tests {
         assert_eq!(on_disk["facetFilters"]["gameMode"], json!([]));
         assert_eq!(on_disk["groupBy"], "genre");
         assert_eq!(on_disk["savedViews"][0]["groupBy"], "developer");
+        assert_eq!(UiState::load(&paths), state);
+    }
+
+    #[test]
+    fn the_last_pinned_tab_stays_unpinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState::default();
+        assert!(state.toggle_pinned_tab("downloads"));
+        state.save(&paths).unwrap();
+        let mut state = UiState::load(&paths);
+        assert_eq!(state.pinned_tabs, ["downloads"]);
+        assert!(!state.toggle_pinned_tab("downloads"));
+        state.save(&paths).unwrap();
         assert_eq!(UiState::load(&paths), state);
     }
 
