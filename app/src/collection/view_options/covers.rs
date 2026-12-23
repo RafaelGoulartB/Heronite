@@ -90,8 +90,10 @@ impl CollectionView {
             } else {
                 theme::ink_a(0.3)
             });
-            // Its size is given in full: an image left to a share of its box takes its own shape.
-            let sample = sample.children(cover.clone().map(|src| img(src).w(w).h(h).rounded(px(3.)).object_fit(ObjectFit::Cover)));
+            // With no shape given, an image is as tall as its file asks for.
+            let sample = sample.children(
+                cover.clone().map(|src| img(src).size_full().aspect_ratio(1. / aspect).rounded(px(3.)).object_fit(ObjectFit::Cover)),
+            );
             row = row.child(
                 tile(("view-shape", i), on)
                     .px(px(2.))

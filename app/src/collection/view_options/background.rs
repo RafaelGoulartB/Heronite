@@ -93,7 +93,10 @@ impl CollectionView {
                 continue;
             }
             let shown = match self.background_thumb(source, scale) {
-                Some(src) => div().size_full().child(img(src).size_full().rounded(px(6.)).object_fit(ObjectFit::Cover)),
+                Some(src) => div()
+                    .relative()
+                    .size_full()
+                    .child(img(src).absolute().inset_0().size_full().rounded(px(6.)).object_fit(ObjectFit::Cover)),
                 None => {
                     let (r, g, b) = theme::panel_rgb();
                     let fill = if source == BackgroundSource::Solid { theme::rgb_a(r, g, b, 1.).into() } else { theme::ink_a(0.06) };
