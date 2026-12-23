@@ -12,7 +12,7 @@
   "The trailer could not be loaded.": "トレーラーを読み込めませんでした。",
   "The trailer could not be played.": "トレーラーを再生できませんでした。",
   "Video cache": "動画キャッシュ",
-  "The first seconds of the trailers of the installed games you visit, so they start at once. Trailers are never downloaded whole: the rest streams while they play.": "表示したインストール済みゲームのトレーラーの最初の数秒だけocache しておき、すぐに再生できるようにします。トレーラーが丸ごとダウンロードされることはありません。残りは再生しながらストリーミングされます。",
+  "The first seconds of the trailers of the installed games you visit, so they start at once. Trailers are never downloaded whole: the rest streams while they play.": "表示したインストール済みゲームのトレーラーの最初の数秒だけキャッシュしておき、すぐに再生できるようにします。トレーラーが丸ごとダウンロードされることはありません。残りは再生しながらストリーミングされます。",
   "Add links…": "リンクを追加…",
   "No links yet. Add the game's sites from its title.": "リンクはまだありません。ゲームのタイトルから、そのゲームのサイトを追加できます。",
   "Both": "両方",

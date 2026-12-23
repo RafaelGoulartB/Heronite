@@ -494,11 +494,7 @@ mod tests {
     fn japanese_auto_prefers_cero_and_shows_its_codes() {
         let ja = board_order(AUTO, Lang::Ja);
         assert_eq!(ja[0], RatingSystem::Cero);
-        let ratings = vec![
-            r(RatingSystem::Esrb, "T"),
-            r(RatingSystem::Pegi, "12"),
-            r(RatingSystem::Cero, "C"),
-        ];
+        let ratings = vec![r(RatingSystem::Esrb, "T"), r(RatingSystem::Pegi, "12"), r(RatingSystem::Cero, "C")];
         let shown = shown(&ratings, &ja).unwrap();
         assert_eq!(shown.system, "cero");
         assert_eq!(shown.rating, "C");
