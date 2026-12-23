@@ -22,5 +22,15 @@
   "Choose version": "Sürüm seç",
   "This game has more than one version. Pick which one to play.": "Bu oyunun birden fazla sürümü var. Oynamak istediğinizi seçin.",
   "It is a game of its own again": "Yeniden bağımsız bir oyun",
-  "Remove from the group": "Gruptan çıkar"
+  "Remove from the group": "Gruptan çıkar",
+  "Group ROM versions": "ROM sürümlerini grupla",
+  "Group ROM versions…": "ROM sürümlerini grupla…",
+  "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime.": "Aynı oyunun sürümleri tek kartta gösterilir. Oyunu başlatırken bir sürüm seçin. ROM dosyalarınız değişmez. Her sürüm kendi kayıtlarını ve oynama süresini korur.",
+  "No ROM versions to group.": "Gruplanacak ROM sürümü yok.",
+  "One card for a game's regions, hacks and translations": "Bir oyunun bölgeleri, hack'leri ve çevirileri için tek kart",
+  "The copies have changed. Review the ROM versions again.": "Kopyalar değişti. ROM sürümlerini yeniden gözden geçirin.",
+  "Group versions for {n} game": "{n} oyunun sürümlerini grupla",
+  "Group versions for {n} games": "{n} oyunun sürümlerini grupla",
+  "Grouped versions for {n} game": "{n} oyunun sürümleri gruplandı",
+  "Grouped versions for {n} games": "{n} oyunun sürümleri gruplandı"
 }

@@ -27,7 +27,7 @@ pub(super) fn field_label(field: Field) -> &'static str {
     }
 }
 
-fn select_mark(on: bool) -> Div {
+pub(in crate::dialogs) fn select_mark(on: bool) -> Div {
     div()
         .flex()
         .flex_none()

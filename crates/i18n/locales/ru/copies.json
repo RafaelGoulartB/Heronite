@@ -22,5 +22,15 @@
   "Choose version": "Выберите версию",
   "This game has more than one version. Pick which one to play.": "У этой игры несколько версий. Выберите, какую запустить.",
   "It is a game of its own again": "Игра снова отображается отдельно",
-  "Remove from the group": "Убрать из группы"
+  "Remove from the group": "Убрать из группы",
+  "Group ROM versions": "Сгруппировать версии ROM",
+  "Group ROM versions…": "Сгруппировать версии ROM…",
+  "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime.": "Все версии одной игры будут на одной карточке. При запуске выберите версию. Файлы ROM останутся без изменений. У каждой версии останутся свои сохранения и время игры.",
+  "No ROM versions to group.": "Нет версий ROM для группировки.",
+  "One card for a game's regions, hacks and translations": "Одна карточка для регионов, хаков и переводов игры",
+  "The copies have changed. Review the ROM versions again.": "Копии изменились. Проверьте версии ROM ещё раз.",
+  "Group versions for {n} game": "Сгруппировать версии игр ({n})",
+  "Group versions for {n} games": "Сгруппировать версии игр ({n})",
+  "Grouped versions for {n} game": "Версии игр сгруппированы ({n})",
+  "Grouped versions for {n} games": "Версии игр сгруппированы ({n})"
 }

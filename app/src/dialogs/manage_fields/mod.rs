@@ -1,6 +1,8 @@
 mod actions;
 mod render;
 
+pub(super) use render::select_mark;
+
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};

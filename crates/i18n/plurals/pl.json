@@ -423,6 +423,22 @@
       "Konflikty plików: pierwszeństwo innych modów (liczba: {n})"
     ]
   },
+  "Group versions for {n} game": {
+    "Group versions for {n} games": [
+      "Grupuj wersje {n} gry",
+      "Grupuj wersje {n} gier",
+      "Grupuj wersje {n} gier",
+      "Grupuj wersje {n} gry"
+    ]
+  },
+  "Grouped versions for {n} game": {
+    "Grouped versions for {n} games": [
+      "Pogrupowano wersje {n} gry",
+      "Pogrupowano wersje {n} gier",
+      "Pogrupowano wersje {n} gier",
+      "Pogrupowano wersje {n} gry"
+    ]
+  },
   "Put back what this update changed in {n} game? Changes made since stay.": {
     "Put back what this update changed in {n} games? Changes made since stay.": [
       "Cofnąć zmiany wprowadzone przez tę aktualizację w {n} grze? Późniejsze zmiany zostaną zachowane.",

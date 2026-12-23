@@ -22,5 +22,15 @@
   "Ungroup copies": "Rozgrupuj kopie",
   "{n} copies are games of their own again": "Kopie znowu widoczne jako osobne gry: {n}",
   "{n} copy is a game of its own again": "Kopie znowu widoczne jako osobne gry: {n}",
-  "{time} in all": "Łącznie: {time}"
+  "{time} in all": "Łącznie: {time}",
+  "Group ROM versions": "Grupuj wersje ROM-ów",
+  "Group ROM versions…": "Grupuj wersje ROM-ów…",
+  "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime.": "Wersje tej samej gry będą widoczne na jednej karcie. Wybierz wersję przy uruchamianiu gry. Pliki ROM pozostaną bez zmian, a każda wersja zachowa swoje zapisy i czas gry.",
+  "No ROM versions to group.": "Brak wersji ROM-ów do pogrupowania.",
+  "One card for a game's regions, hacks and translations": "Jedna karta dla regionów, hacków i tłumaczeń gry",
+  "The copies have changed. Review the ROM versions again.": "Kopie uległy zmianie. Sprawdź ponownie wersje ROM-ów.",
+  "Group versions for {n} game": "Grupuj wersje gier ({n})",
+  "Group versions for {n} games": "Grupuj wersje gier ({n})",
+  "Grouped versions for {n} game": "Pogrupowano wersje gier ({n})",
+  "Grouped versions for {n} games": "Pogrupowano wersje gier ({n})"
 }
