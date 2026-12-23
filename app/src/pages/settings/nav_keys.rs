@@ -189,7 +189,7 @@ pub(super) fn item_layer(bounds: &ItemBounds, ix: usize, cursor: bool, radius: P
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{row_of, Pick, Section, DEFAULT_SECTIONS};
 
     #[test]
     fn the_cursor_stays_on_its_row_when_the_categories_above_it_fold() {
