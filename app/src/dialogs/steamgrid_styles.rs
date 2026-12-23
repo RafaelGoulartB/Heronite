@@ -7,9 +7,13 @@ use crate::theme;
 
 const ORDER: [&str; 9] = ["alternate", "blurred", "white_logo", "material", "no_logo", "official", "white", "black", "custom"];
 
+/// Listed among the styles, first: the pictures that move, whatever their style.
+const ANIMATED: &str = "animated";
+
 /// The name of a SteamGridDB style; one not known is shown as SteamGridDB names it.
 pub fn label(style: &str) -> SharedString {
     match style {
+        ANIMATED => tr!("Animated").into(),
         "alternate" => tr!("Alternate").into(),
         "blurred" => tr!("Blurred").into(),
         "white_logo" => tr!("White logo").into(),
@@ -23,7 +27,7 @@ pub fn label(style: &str) -> SharedString {
     }
 }
 
-/// The styles `images` have and how many of each, in [`ORDER`].
+/// The styles `images` have and how many of each: [`ANIMATED`], then in [`ORDER`].
 pub fn counts(images: &[WebImage]) -> Vec<(String, usize)> {
     let mut out: Vec<(String, usize)> = Vec::new();
     for img in images.iter().filter(|i| !i.style.is_empty()) {
@@ -34,17 +38,21 @@ pub fn counts(images: &[WebImage]) -> Vec<(String, usize)> {
     }
     let rank = |s: &str| ORDER.iter().position(|o| *o == s).unwrap_or(ORDER.len());
     out.sort_by_key(|(s, _)| rank(s));
+    let animated = images.iter().filter(|i| i.animated).count();
+    if animated > 0 {
+        out.insert(0, (ANIMATED.into(), animated));
+    }
     out
 }
 
 /// `picked` while some of `images` have it (`None`: every style).
 pub fn shown<'a>(images: &[WebImage], picked: Option<&'a str>) -> Option<&'a str> {
-    picked.filter(|p| images.iter().any(|i| i.style == *p))
+    picked.filter(|p| images.iter().any(|i| keeps(i, Some(p))))
 }
 
 /// Whether `image` is listed with `shown` ([`shown`]) picked.
 pub fn keeps(image: &WebImage, shown: Option<&str>) -> bool {
-    shown.is_none_or(|s| image.style == s)
+    shown.is_none_or(|s| if s == ANIMATED { image.animated } else { image.style == s })
 }
 
 /// A pill of a filter row: lit when `on`.
@@ -143,6 +151,12 @@ mod tests {
         assert_eq!(shown(&images, Some("blurred")), None);
         assert!(keeps(&images[0], None));
         assert!(!keeps(&images[0], Some("material")));
+        assert!(shown(&images, Some("animated")).is_none(), "none moves");
+        let images = [img("alternate"), WebImage { animated: true, ..img("material") }];
+        assert_eq!(super::counts(&images)[0], ("animated".to_string(), 1));
+        assert_eq!(shown(&images, Some("animated")), Some("animated"));
+        assert!(!keeps(&images[0], Some("animated")) && keeps(&images[1], Some("animated")));
+        assert!(keeps(&images[1], Some("material")), "still of its own style");
         assert_eq!(label("some_new"), SharedString::from("some new"));
     }
 }

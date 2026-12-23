@@ -20,7 +20,7 @@ pub use fetch::{cache_path, url_digest};
 pub use loader::{LoadResult, Loader, LoaderConfig, Request, RequestKey};
 pub use look::BackdropSource;
 pub use resize::Filter;
-pub use thumbs::{evict_downloads, evict_lru, EvictStats};
+pub use thumbs::{evict_downloads, evict_lru, evict_oldest, EvictStats};
 
 use std::path::PathBuf;
 use std::time::Duration;

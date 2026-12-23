@@ -187,7 +187,20 @@ impl CoversDialog {
         let rx =
             cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let paths = match rx.await {
+                Ok(Ok(Some(paths))) => paths,
+                // No file dialog could open: said, or the button seems dead.
+                Ok(Err(e)) => {
+                    log::warn!("file dialog: {e:#}");
+                    this.update(cx, |this, cx| {
+                        this.error = format!("{e:#}");
+                        cx.notify();
+                    })
+                    .ok();
+                    return;
+                }
+                _ => return,
+            };
             let Some(path) = paths.into_iter().next() else { return };
             this.update(cx, |this, cx| this.use_file(path.to_string_lossy().into_owned(), cx)).ok();
         })

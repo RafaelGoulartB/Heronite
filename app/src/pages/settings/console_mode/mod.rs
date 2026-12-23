@@ -276,7 +276,7 @@ impl Host for SettingsPage {
 /// Runs an outcome of a row (a click on the desktop, a press on the TV) and
 /// shows an error the way the other sections do.
 pub(super) fn send(d: &mut SettingsPage, outcome: Outcome, window: &mut Window, cx: &mut Context<SettingsPage>) {
-    if matches!(&outcome, Outcome::Changed(id, _) if id.as_ref() == "bg-animated") {
+    if matches!(&outcome, Outcome::Changed(id, _) if matches!(id.as_ref(), "bg-animated" | "covers-animated")) {
         super::appearance::console_apply(d, outcome, window, cx);
         cx.notify();
         return;
@@ -409,10 +409,11 @@ pub(super) fn console_rows(d: &SettingsPage) -> Vec<Row> {
     match d.console_mode.as_ref() {
         Some(s) => {
             let mut rows = theme_rows::all_rows(&s.theme.ctx());
-            // Appearance is the desktop's; its one switch that plays here too
-            // goes with the theme's background.
+            // Appearance is the desktop's; its switches that play here too go
+            // with the theme's background.
             let at = rows.iter().position(|r| r.id.as_ref() == "background.motion").map_or(rows.len(), |i| i + 1);
             rows.insert(at, super::appearance::console_animated_row(d));
+            rows.insert(at + 1, super::appearance::console_animated_covers_row(d));
             group_tabs(rows)
         }
         None => Vec::new(),

@@ -1,7 +1,7 @@
 //! The ffmpeg pill of the Collection's header, next to the Steam pill: with
-//! Settings → Appearance → "Animated backgrounds" on, a background that
-//! moves is shown and ffmpeg, which plays it, is missing (it then stays
-//! still). A faint wash of the warning colour, as the Steam pill; hovering
+//! Settings → Appearance → "Animated backgrounds" (or "Animated covers") on, a
+//! background (or a cover) that moves is shown and ffmpeg, which plays it, is
+//! missing (it then stays still). A faint wash of the warning colour, as the Steam pill; hovering
 //! it says the setting is why, and how to fix it: install ffmpeg (Windows:
 //! downloaded here, `heronite_launch::ffmpeg_install`, a ring while it
 //! comes; elsewhere from the system's packages, then "Check again") or turn
@@ -36,9 +36,14 @@ pub(super) fn debug_no_ffmpeg() -> bool {
 }
 
 impl CollectionView {
+    /// Something that moves is shown, and ffmpeg, which plays it, is missing.
+    pub(super) fn wants_ffmpeg(&self) -> bool {
+        self.live.wants_ffmpeg || self.live_covers.wants_ffmpeg
+    }
+
     pub(super) fn ffmpeg_pill(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let getting = self.live.getting_ffmpeg;
-        if !self.live.wants_ffmpeg && !getting {
+        if !self.wants_ffmpeg() && !getting {
             return None;
         }
         let open = self.open_menu == Some(Menu::Ffmpeg);
@@ -98,11 +103,22 @@ impl CollectionView {
         };
         let error =
             self.live.ffmpeg_error.clone().map(|e| div().text_size(px(12.)).line_height(px(16.)).text_color(theme::danger_text()).child(e));
+        let (needs, why) = if self.live.wants_ffmpeg {
+            (
+                tr!("Animated backgrounds need ffmpeg"),
+                tr!(
+                    "This shows because Animated backgrounds is on (Settings → Appearance). ffmpeg plays them; without it, backgrounds stay still."
+                ),
+            )
+        } else {
+            (
+                tr!("Animated covers need ffmpeg"),
+                tr!("This shows because Animated covers is on (Settings → Appearance). ffmpeg plays them; without it, covers stay still."),
+            )
+        };
         panel
-            .child(title(tr!("Animated backgrounds need ffmpeg")))
-            .child(detail(tr!(
-                "This shows because Animated backgrounds is on (Settings → Appearance). ffmpeg plays them; without it, backgrounds stay still."
-            )))
+            .child(title(needs))
+            .child(detail(why))
             .child(detail(how))
             .children(error)
             .child(
@@ -178,7 +194,7 @@ impl CollectionView {
     }
 
     fn reopen_ffmpeg_pill(&mut self) {
-        let shown = self.live.wants_ffmpeg
+        let shown = self.wants_ffmpeg()
             && self.page == crate::pages::Page::Collection
             && !crate::console::active()
             && self.dialog.is_none()
@@ -188,9 +204,13 @@ impl CollectionView {
         }
     }
 
-    /// Turns "Animated backgrounds" off: nothing needs ffmpeg any more.
+    /// Turns off what needs ffmpeg: "Animated backgrounds", "Animated covers".
     fn live_turn_off(&mut self, cx: &mut Context<Self>) {
         self.live.ffmpeg_error = None;
-        crate::dialogs::animated_art::set(&self.app_paths, false, cx);
+        use crate::dialogs::animated_art::{set, Moving};
+        let wants = [(Moving::Background, self.live.wants_ffmpeg), (Moving::Cover, self.live_covers.wants_ffmpeg)];
+        for (what, _) in wants.into_iter().filter(|(_, wants)| *wants) {
+            set(&self.app_paths, what, false, cx);
+        }
     }
 }

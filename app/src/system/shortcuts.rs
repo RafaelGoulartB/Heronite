@@ -194,7 +194,11 @@ fn game_id(game: &CollectionGame) -> GameId {
 }
 
 pub(crate) fn image_opts(data_paths: &DataPaths) -> heronite_images::Opts {
-    heronite_images::Opts::new(data_paths.images_cache_dir(), Some(AppPaths::for_data(data_paths).thumbs_dir()))
+    heronite_images::Opts {
+        // A cover may be a video (an animated one).
+        video_still: Some(heronite_media::stills::video_still),
+        ..heronite_images::Opts::new(data_paths.images_cache_dir(), Some(AppPaths::for_data(data_paths).thumbs_dir()))
+    }
 }
 
 /// Writes the first loadable image of `chain` as a `w`x`h` file (`cover` crop).

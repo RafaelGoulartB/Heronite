@@ -118,7 +118,8 @@ impl Upkeep {
             let limit = u64::from(limit_mb) * 1024 * 1024;
             let thumbs = heronite_images::evict_lru(&app.thumbs_dir(), limit / 4);
             let downloads = heronite_images::evict_downloads(&data.images_cache_dir(), limit - limit / 4);
-            for (name, st) in [("resized images", thumbs), ("downloaded images", downloads)] {
+            let covers = heronite_media::live_cover::evict(&app.live_covers_dir(), limit / 4);
+            for (name, st) in [("resized images", thumbs), ("downloaded images", downloads), ("converted covers", covers)] {
                 match st {
                     Ok(st) if st.files_removed > 0 => {
                         log::info!("image cache cap: removed {} {name} ({} KB)", st.files_removed, st.bytes_removed / 1024)

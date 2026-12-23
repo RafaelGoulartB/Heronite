@@ -9,7 +9,7 @@ use heronite_images::ImageRef;
 use heronite_metadata::ArtKind;
 
 use super::{Busy, GameSettingsDialog, Nested};
-use crate::dialogs::animated_art;
+use crate::dialogs::animated_art::{self, Moving};
 use crate::dialogs::art_images::{chain_for_url, logo_picture, picture};
 use crate::dialogs::covers::{words, CoversDialog};
 use crate::dialogs::screenshot_art::ScreenshotArtDialog;
@@ -155,7 +155,20 @@ impl GameSettingsDialog {
         let rx =
             cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let paths = match rx.await {
+                Ok(Ok(Some(paths))) => paths,
+                // No file dialog could open: said, or the button seems dead.
+                Ok(Err(e)) => {
+                    log::warn!("file dialog: {e:#}");
+                    this.update(cx, |this, cx| {
+                        this.error = format!("{e:#}");
+                        cx.notify();
+                    })
+                    .ok();
+                    return;
+                }
+                _ => return,
+            };
             let Some(path) = paths.into_iter().next() else { return };
             this.update(cx, |this, cx| this.set_image_file(kind, path.to_string_lossy().into_owned(), cx)).ok();
         })
@@ -395,10 +408,12 @@ impl GameSettingsDialog {
         // A background of its own that moves while they are off: it shows still.
         let moves = kind == ArtKind::Hero && custom_url.is_some() && {
             let chain = self.art_chain(ArtKind::Hero).0;
-            self.hero_moves.of(&chain, cx, |d: &mut Self| &mut d.hero_moves)
+            self.hero_moves.of(Moving::Background, &chain, &self.ctx.data_paths, cx, |d: &mut Self| &mut d.hero_moves)
         };
-        let still = animated_art::hint("gs-hero-animated", moves, cx, |this: &mut Self, cx| animated_art::turn_on(&this.ctx.app, cx))
-            .map(|h| h.mt(px(10.)));
+        let still = animated_art::hint("gs-hero-animated", Moving::Background, moves, cx, |this: &mut Self, cx| {
+            animated_art::turn_on(&this.ctx.app, Moving::Background, cx)
+        })
+        .map(|h| h.mt(px(10.)));
         let copy = div()
             .flex()
             .flex_col()

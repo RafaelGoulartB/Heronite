@@ -96,7 +96,8 @@ impl CollectionView {
         let id = cover_id(key, w, h, scale, whole);
         let variant = whole_cover::variant(whole).0;
         let art = &self.art;
-        self.images.get_or_request(&id, || art.cover(key), pw, ph, variant, priority).map(ImageSource::Render)
+        let still = self.images.get_or_request(&id, || art.cover(key), pw, ph, variant, priority)?;
+        Some(ImageSource::Render(self.live_cover(&id, still, |art| art.cover(key))))
     }
 
     fn render_item(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
