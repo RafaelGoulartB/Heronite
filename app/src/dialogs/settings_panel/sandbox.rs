@@ -6,6 +6,7 @@ use heronite_launch::sandbox::{self, Exception, Owner, Sandbox};
 use heronite_launch::settings::GameSettings;
 use serde_json::Value;
 
+use super::desktop::more_options_card;
 use super::logic::RunKind;
 use super::parts::{column, heading, help, hint, rows};
 use super::SettingsPanel;
@@ -241,16 +242,10 @@ impl SettingsPanel {
     }
 
     fn sandbox_advanced_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id("sandbox-advanced-toggle")
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(6.))
-            .py(px(8.))
-            .cursor_pointer()
-            .child(icon(if self.sandbox_advanced_open { Icon::FaChevronDown } else { Icon::ChevronRight }, px(12.), theme::text_dim()))
-            .child(heading(tr!("Advanced sandbox settings")))
+        let summary = tr!("Advanced sandbox settings");
+        more_options_card("sandbox-advanced-toggle", self.sandbox_advanced_open, summary, None)
+            .relative()
+            .children(crate::ui::find::flash(summary, 6.))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.sandbox_advanced_open = !this.sandbox_advanced_open;
                 this.sandbox_path_open = None;
