@@ -1,0 +1,16 @@
+{
+  "The game's files belong to the Amazon Games app and were left in {folder}. Uninstall it there to delete them.": "このゲームのファイルは Amazon Games アプリに属しており、{folder} に残されています。そちらからアンインストールすると削除されます。",
+  "The game's files belong to the Amazon Games app: move the game there": "このゲームのファイルは Amazon Games アプリに属しています: ゲームをそちらへ移動する",
+  "The Amazon Games app was not found on this PC": "この PC で Amazon Games アプリが見つかりませんでした",
+  "{n} game of the Amazon Games app could not be added ({title}: {error})": "Amazon Games アプリの {n} 個のゲームを追加できませんでした({title}: {error})",
+  "{n} games of the Amazon Games app could not be added ({title}: {error})": "Amazon Games アプリの {n} 個のゲームを追加できませんでした({title}: {error})",
+  "Added {n} game from the Amazon Games app": "Amazon Games アプリから {n} 個のゲームを追加しました",
+  "Added {n} games from the Amazon Games app": "Amazon Games アプリから {n} 個のゲームを追加しました",
+  "The Amazon Games app has no other games to add": "Amazon Games アプリには追加できる他のゲームがありません",
+  "Could not add the games of the Amazon Games app: {error}": "Amazon Games アプリのゲームを追加できませんでした: {error}",
+  "Games of the Amazon Games app": "Amazon Games アプリのゲーム",
+  "Add the games the Amazon Games app installed on this PC, without downloading them again.": "Amazon Games アプリがこの PC にインストールしたゲームを、再ダウンロードせずに追加します。",
+  "Adding...": "追加中...",
+  "Add games": "ゲームを追加",
+  "Add the games of the Amazon Games app": "Amazon Games アプリのゲームを追加"
+}

@@ -1,0 +1,9 @@
+{
+  "Version:": "バージョン:",
+  "{version} (latest)": "{version} (最新)",
+  "Build {id}": "ビルド {id}",
+  "An older version is not updated automatically. To get the newest one later, choose \"Update to the latest version\" in the game's menu.": "古いバージョンは自動的に更新されません。後で最新のものを使うには、ゲームのメニューから「最新バージョンに更新」を選択してください。",
+  "Not updated automatically": "自動的に更新されません",
+  "Update to the latest version": "最新バージョンに更新",
+  "This game is kept on an older version": "このゲームは古いバージョンのままです"
+}

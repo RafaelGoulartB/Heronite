@@ -1,0 +1,5 @@
+{
+  "Leave it empty to use the one in the data folder ({path}).": "空欄のままにすると、データフォルダー ({path}) のものを使用します。",
+  "Windows programs do not run on {system} without Wine": "Wine がなければ Windows プログラムは {system} で動作しません",
+  "{platform} programs do not run on {system}": "{platform} プログラムは {system} では動作しません"
+}

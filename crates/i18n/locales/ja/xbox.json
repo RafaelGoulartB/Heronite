@@ -1,0 +1,18 @@
+{
+  "Add the Microsoft Store and PC Game Pass games installed on this PC": "この PC にインストールされている Microsoft Store と PC Game Pass のゲームを追加する",
+  "Could not open the Xbox app: {error}": "Xbox アプリを開けませんでした: {error}",
+  "Get the Xbox app": "Xbox アプリを入手する",
+  "Install PC Game Pass and Microsoft Store games": "PC Game Pass と Microsoft Store のゲームをインストールする",
+  "Microsoft Store and PC Game Pass games": "Microsoft Store と PC Game Pass のゲーム",
+  "Microsoft Store games run on Windows only": "Microsoft Store のゲームは Windows でのみ動作します",
+  "No games yet. Install them in the Xbox app or the Microsoft Store: they come into your Collection by themselves.": "ゲームはまだありません。Xbox アプリまたは Microsoft Store でインストールしてください。すると自動的にコレクションに追加されます。",
+  "Open the Xbox app": "Xbox アプリを開く",
+  "Read games now": "ゲームを今すぐ読む",
+  "Read the Xbox games": "Xbox のゲームを読む",
+  "The Collection already has every game installed from the Xbox app.": "コレクションには、Xbox アプリからインストールされたすべてのゲームがすでに追加されています。",
+  "The Xbox app was not found on this PC. Get it from the Microsoft Store to install PC Game Pass games; the games you installed from the Microsoft Store show up here anyway.": "この PC で Xbox アプリが見つかりませんでした。PC Game Pass のゲームをインストールするには、Microsoft Store から入手してください。なお、Microsoft Store からインストールしたゲームはここに表示されます。",
+  "Xbox app found": "Xbox アプリが見つかりました",
+  "Xbox app not found": "Xbox アプリが見つかりません",
+  "{n} game installed": "インストール済みゲーム {n} 本",
+  "{n} games installed": "インストール済みゲーム {n} 本"
+}

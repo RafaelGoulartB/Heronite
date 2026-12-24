@@ -1,0 +1,19 @@
+{
+  "An update of Heronite is using {path}": "Heronite のアップデートが {path} を使用しています",
+  "Could not move {path} to the Recycle Bin: {error}": "{path} をゴミ箱に移動できませんでした: {error}",
+  "Deleted. Heronite downloads them again when needed.": "削除しました。Heronite は必要になったときに再度ダウンロードします。",
+  "Disk space of games, store tools, caches": "ゲーム、ストアツール、キャッシュのディスク容量",
+  "GOG redistributables": "GOG 再配布ファイル",
+  "Heronite updates": "Heronite のアップデート",
+  "Leftover folders go to the Recycle Bin, where they can be restored; the rest is deleted.": "残ったフォルダーはゴミ箱に移動され、復元できます。それ以外は削除されます。",
+  "Move to the Recycle Bin": "ゴミ箱に移動",
+  "No game points to these folders any more. They go to the Recycle Bin, where they can be restored.": "これらのフォルダーを参照しているゲームはもうありません。ゴミ箱に移動され、復元できます。",
+  "Old downloads": "古いダウンロード",
+  "Press A again to move it to the Recycle Bin": "もう一度 A を押すとゴミ箱に移動します",
+  "Store tools": "ストアツール",
+  "To the Recycle Bin": "ゴミ箱へ",
+  "Unfinished download of {name}": "{name} の未完了ダウンロード",
+  "{freed} freed, {trashed} moved to the Recycle Bin": "{freed} 確保、{trashed} をゴミ箱に移動",
+  "{path} is on a removable drive, which has no Recycle Bin": "{path} はリムーバブルドライブにあり、ゴミ箱がありません",
+  "{size} moved to the Recycle Bin": "{size} をゴミ箱に移動しました"
+}

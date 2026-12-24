@@ -1,0 +1,11 @@
+{
+  "AntiMicroX profiles": "AntiMicroX プロファイル",
+  "Player {number}": "プレイヤー {number}",
+  "Add player": "プレイヤーを追加",
+  "Add a player…": "プレイヤーを追加…",
+  "Remove a player…": "プレイヤーを削除…",
+  "Remove a player": "プレイヤーを削除",
+  "Choose the AntiMicroX profile of {player}": "{player} の AntiMicroX プロファイルを選択",
+  "AntiMicroX profile of {player}": "{player} の AntiMicroX プロファイル",
+  "A profile (.amgp) for each controller, loaded while the game runs: player 1's on the first controller, player 2's on the second. Needs AntiMicroX installed.": "各コントローラー用のプロファイル (.amgp)。ゲーム実行中に読み込まれます: プレイヤー 1 のプロファイルを最初のコントローラーに、プレイヤー 2 のプロファイルを2番目のコントローラーに。AntiMicroX のインストールが必要です。"
+}
