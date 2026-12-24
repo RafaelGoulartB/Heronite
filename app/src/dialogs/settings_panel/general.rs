@@ -64,11 +64,12 @@ impl SettingsPanel {
     }
 
     fn downloads_view(&mut self, cx: &mut Context<Self>) -> Div {
-        let mut fields = rows().field_help(
+        let workers = rows().field_help(
             self.max_workers_field(cx),
             vec![help(tr!("More workers download faster but use more CPU, memory and disk. \"Max\" uses every core."))],
         );
-        // The tool of each store this system has.
+        // Keep binary overrides after the common download and update controls.
+        let mut fields = rows();
         if supported(Feature::EpicStore) {
             fields = fields.field_help(
                 self.path_row("altLegendaryBin", Some(tr!("Legendary binary")), false, tr!("Choose the Legendary binary"), true, cx),
@@ -115,7 +116,12 @@ impl SettingsPanel {
                 false,
                 cx,
             ));
-        column().child(heading(tr!("Downloads"))).child(fields.card()).child(heading(tr!("Updates"))).child(toggles.card())
+        column()
+            .child(heading(tr!("Download settings")))
+            .child(workers.card())
+            .child(heading(tr!("Updates")))
+            .child(toggles.card())
+            .when(!fields.is_empty(), |d| d.child(heading(tr!("Store tools"))).child(fields.card()))
     }
 
     fn advanced_view(&mut self, cx: &mut Context<Self>) -> Div {

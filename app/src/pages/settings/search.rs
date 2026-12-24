@@ -108,7 +108,9 @@ const INDEX: &[(Section, &[&str])] = &[
     (
         Section::Downloads,
         &[
+            "Download settings",
             "Download workers",
+            "Store tools",
             "Legendary binary",
             "gogdl binary",
             "nile binary",
