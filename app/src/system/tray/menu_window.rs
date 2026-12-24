@@ -171,7 +171,7 @@ pub fn open(cx: &mut App, menu: &TrayMenu, native: Rc<dyn Fn(&mut App)>) -> anyh
     let scale = area.scale.max(0.5);
     let (width, height) = (physical(WIDTH, scale), physical(height(&rows), scale).min(work.height()));
     let rect = placement::menu_at(menu.x, menu.y, width, height, work);
-    let display = display_at(cx, rect, scale);
+    let display = Some(display_at(cx, rect).ok_or_else(|| anyhow::anyhow!("tray monitor not found in GPUI"))?);
     let model = cx.new(|_| Menu {
         rows,
         open_sub: None,
@@ -221,20 +221,13 @@ fn physical(logical: f32, scale: f32) -> i32 {
     (logical * scale).round() as i32
 }
 
-/// The screen `rect` (physical px, on a screen of `scale`) is on, as GPUI names it: GPUI's coordinates are each screen's physical ones divided by its scale.
-fn display_at(cx: &App, rect: Rect, scale: f32) -> Option<DisplayId> {
-    let x = (rect.left + rect.right) as f32 / 2. / scale;
-    let y = (rect.top + rect.bottom) as f32 / 2. / scale;
-    let centre = point(px(x), px(y));
-    let displays = cx.displays();
-    if let Some(d) = displays.iter().find(|d| d.bounds().contains(&centre)) {
-        return Some(d.id());
-    }
-    let distance = |b: Bounds<Pixels>| {
-        let c = b.center();
-        (f32::from(c.x) - x).powi(2) + (f32::from(c.y) - y).powi(2)
-    };
-    displays.iter().min_by(|a, b| distance(a.bounds()).total_cmp(&distance(b.bounds()))).map(|d| d.id())
+/// The screen `rect` (physical px) is on, as GPUI names it. Windows is asked
+/// about the physical point: the GPUI bounds of screens at different scales
+/// overlap once each is divided by its own scale, so the display holding the
+/// point cannot be told from them.
+fn display_at(cx: &App, rect: Rect) -> Option<DisplayId> {
+    let id = DisplayId::new(heronite_platform::overlay_window::monitor_at((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
+    cx.displays().iter().find(|d| d.id() == id).map(|d| d.id())
 }
 
 fn open_window(cx: &mut App, menu: Entity<Menu>, level: Level, rect: Rect, focus: bool) -> anyhow::Result<AnyWindowHandle> {
