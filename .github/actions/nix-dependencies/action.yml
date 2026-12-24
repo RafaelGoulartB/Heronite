@@ -1,0 +1,76 @@
+name: Nix dependencies
+description: >-
+  Brings a package's compiled crates (packaging/nix/dependencies.nix) and their
+  sources from GitHub's cache to the Nix store. When they are not there, builds
+  them, and on main saves them.
+
+inputs:
+  package:
+    description: The package, by its name in the flake's `checks`.
+    required: true
+  test:
+    description: Its NixOS test, by its name there too.
+    required: true
+
+# Building these evaluates nothing again, as `.#name` would.
+outputs:
+  package:
+    description: The derivation of the package.
+    value: ${{ steps.evaluate.outputs.package }}
+  test:
+    description: The derivation of the test.
+    value: ${{ steps.evaluate.outputs.test }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate
+      id: evaluate
+      shell: bash
+      env:
+        EXPRESSION: |
+          checks: with checks.${{ inputs.package }}; ''
+            package=${drvPath}
+            test=${checks.${{ inputs.test }}.drvPath}
+            dependencies=${dependencies.drvPath}
+            sources=${dependencies.cargoDeps.drvPath}
+            key=nix-${baseNameOf dependencies.outPath}
+          ''
+      run: nix eval --raw .#checks.x86_64-linux --apply "$EXPRESSION" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v6
+      id: cache
+      with:
+        path: dependencies.nar
+        key: ${{ steps.evaluate.outputs.key }}
+    # As root, whom Nix trusts with a path that has no signature. Nix refuses a
+    # damaged file, and the next step builds what is not in the store.
+    - name: Import
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        sudo "$(command -v nix-store)" --import < dependencies.nar > /dev/null ||
+          echo "::warning::Could not import the cached dependencies: delete the cache ${{ steps.evaluate.outputs.key }}"
+        rm dependencies.nar
+    - name: Build
+      id: build
+      shell: bash
+      env:
+        DEPENDENCIES: ${{ steps.evaluate.outputs.dependencies }}
+        SOURCES: ${{ steps.evaluate.outputs.sources }}
+      run: |
+        paths=$(nix build "$DEPENDENCIES^out" "$SOURCES^out" --no-link --print-build-logs --print-out-paths)
+        echo "paths=${paths//$'\n'/ }" >> "$GITHUB_OUTPUT"
+    # The sources are one store path for each crate, slow to unpack one by one.
+    - name: Export
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        PATHS: ${{ steps.build.outputs.paths }}
+      run: |
+        closure=$(nix-store --query --requisites $PATHS)
+        nix-store --export $closure > dependencies.nar
+    - uses: actions/cache/save@v6
+      if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      with:
+        path: dependencies.nar
+        key: ${{ steps.evaluate.outputs.key }}

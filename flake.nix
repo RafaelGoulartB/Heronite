@@ -4,7 +4,7 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  # The binary cache that .github/workflows/nix.yml pushes the package to.
+  # The binary cache that .github/workflows/nix.yml pushes each release to.
   # Nix asks before using it, and only a trusted user may say yes: see
   # "Binary cache" in packaging/nix/README.md.
   nixConfig = {
@@ -18,15 +18,44 @@
       inherit (nixpkgs) lib;
       # The app is built and released for x86_64 Linux only.
       forAllSystems = f: lib.genAttrs [ "x86_64-linux" ] (system: f nixpkgs.legacyPackages.${system});
+      # With the compiler as Rust distributes it, optimised for its own work: it
+      # takes a third less time than nixpkgs' build of it. Not when nixpkgs has
+      # an older one, which the app may be too new for.
+      build =
+        pkgs:
+        let
+          inherit (pkgs.rust.packages.prebuilt) rustc cargo;
+        in
+        pkgs.callPackage ./packaging/nix/package.nix (
+          lib.optionalAttrs (lib.versionAtLeast rustc.version pkgs.rustc.version) {
+            rustPlatform = pkgs.makeRustPlatform { inherit rustc cargo; };
+          }
+        );
+      # What the flake offers: the last release, which the binary cache has. The
+      # code of main changes several times a day, and would be compiled at every
+      # update. nix.yml writes release.json once the cache has a new release; a
+      # release's own commit has no such file (release.yml) and offers itself.
+      pin = ./packaging/nix/release.json;
+      release =
+        if lib.pathExists pin then
+          let
+            inherit (lib.importJSON pin) rev narHash;
+          in
+          builtins.getFlake "github:RafaelGoulartB/Heronite/${rev}?narHash=${lib.escapeURL narHash}"
+        else
+          self;
     in
     {
       packages = forAllSystems (
         pkgs:
         let
-          heronite = pkgs.callPackage ./packaging/nix/package.nix { };
+          # In every release, `checks` has the package of its own code.
+          inherit (release.checks.${pkgs.stdenv.hostPlatform.system}) heronite;
         in
         {
           inherit heronite;
+          # The code of this commit, compiled.
+          heronite-git = build pkgs;
           # No login window (no WebKitGTK), no store tools on PATH and nothing
           # to run prebuilt games with.
           heronite-minimal = heronite.override {
@@ -53,7 +82,7 @@
       checks = forAllSystems (
         pkgs:
         let
-          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) heronite;
+          heronite = self.packages.${pkgs.stdenv.hostPlatform.system}.heronite-git;
           ci-fast = heronite.override { fastBuild = true; };
           gogLinuxGame =
             package:
@@ -75,7 +104,7 @@
       # `cargo run` (see "Run from source" in README.md).
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
-          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.heronite ];
+          inputsFrom = [ (pkgs.callPackage ./packaging/nix/package.nix { }) ];
           packages = with pkgs; [
             rustc
             cargo
@@ -118,7 +147,7 @@
       });
 
       overlays.default = final: _prev: {
-        heronite = final.callPackage ./packaging/nix/package.nix { };
+        heronite = final.callPackage (release + "/packaging/nix/package.nix") { };
       };
 
       nixosModules = {

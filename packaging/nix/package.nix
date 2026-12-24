@@ -10,6 +10,7 @@
   wrapGAppsHook3,
   desktop-file-utils,
   appstream-glib,
+  zstd,
 
   # Linked by the app.
   udev,
@@ -202,6 +203,79 @@ let
     "HERONITE_NATIVE_RUN"
     (lib.getExe nativeRun)
   ];
+
+  # How Cargo compiles, for the app and for dependencies.nix.
+  buildArgs = {
+    # Cargo.toml uses fat LTO with 1 codegen unit (~20 min and ~8.5 GiB RAM for
+    # 6 MB less binary, same startup time). Thin LTO keeps Nix builds practical
+    # on user machines and CI runners without a binary cache.
+    env =
+      if fastBuild then
+        {
+          CARGO_PROFILE_RELEASE_OPT_LEVEL = "0";
+          CARGO_PROFILE_RELEASE_LTO = "false";
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "256";
+          CARGO_PROFILE_RELEASE_STRIP = "false";
+        }
+      else
+        {
+          CARGO_PROFILE_RELEASE_LTO = "thin";
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
+        };
+
+    # Rust's own build of the compiler links with its lld, which has the same
+    # problem as the one of .cargo/config.toml (see postPatch).
+    RUSTFLAGS = "-Clinker-features=-lld";
+
+    cargoBuildFlags = [
+      "-p"
+      "heronite"
+      "-p"
+      "heronite-ext-host"
+    ]
+    ++ lib.optionals withEpicLogin [
+      "-p"
+      "heronite-epic-login"
+    ];
+
+    nativeBuildInputs = [
+      pkg-config
+      rustPlatform.bindgenHook
+      makeBinaryWrapper
+    ]
+    ++ lib.optionals withEpicLogin [
+      wrapGAppsHook3
+    ];
+
+    buildInputs = [
+      udev
+      libxcb
+      libx11
+      libxkbcommon
+      wayland
+      fontconfig
+      freetype
+      # nixpkgs links rusqlite to the system SQLite (LIBSQLITE3_SYS_USE_PKG_CONFIG).
+      sqlite
+      vulkan-loader
+    ]
+    ++ lib.optionals withEpicLogin [
+      gtk3
+      webkitgtk_4_1
+      libsoup_3
+      # TLS for WebKitGTK (GIO_EXTRA_MODULES, set by wrapGAppsHook3).
+      glib-networking
+    ];
+  };
+
+  dependencies = import ./dependencies.nix {
+    inherit
+      lib
+      rustPlatform
+      zstd
+      buildArgs
+      ;
+  };
 in
 rustPlatform.buildRustPackage {
   pname = "heronite";
@@ -227,6 +301,14 @@ rustPlatform.buildRustPackage {
     ];
   };
 
+  inherit (buildArgs)
+    env
+    RUSTFLAGS
+    cargoBuildFlags
+    nativeBuildInputs
+    buildInputs
+    ;
+
   # Every dependency comes from crates.io (no git sources).
   cargoLock.lockFile = ../../Cargo.lock;
 
@@ -238,66 +320,16 @@ rustPlatform.buildRustPackage {
       --replace-fail /usr/share/hwdata/pci.ids ${hwdata}/share/hwdata/pci.ids
   '';
 
-  # Cargo.toml uses fat LTO with 1 codegen unit (~20 min and ~8.5 GiB RAM for
-  # 6 MB less binary, same startup time). Thin LTO keeps Nix builds practical
-  # on user machines and CI runners without a binary cache.
-  env =
-    if fastBuild then
-      {
-        CARGO_PROFILE_RELEASE_OPT_LEVEL = "0";
-        CARGO_PROFILE_RELEASE_LTO = "false";
-        CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "256";
-        CARGO_PROFILE_RELEASE_STRIP = "false";
-      }
-    else
-      {
-        CARGO_PROFILE_RELEASE_LTO = "thin";
-        CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16";
-      };
-
-  cargoBuildFlags = [
-    "-p"
-    "heronite"
-    "-p"
-    "heronite-ext-host"
-  ]
-  ++ lib.optionals withEpicLogin [
-    "-p"
-    "heronite-epic-login"
-  ];
-
-  nativeBuildInputs = [
-    pkg-config
-    rustPlatform.bindgenHook
-    makeBinaryWrapper
-  ]
-  ++ lib.optionals withEpicLogin [
-    wrapGAppsHook3
-  ];
-
-  buildInputs = [
-    udev
-    libxcb
-    libx11
-    libxkbcommon
-    wayland
-    fontconfig
-    freetype
-    # nixpkgs links rusqlite to the system SQLite (LIBSQLITE3_SYS_USE_PKG_CONFIG).
-    sqlite
-    vulkan-loader
-  ]
-  ++ lib.optionals withEpicLogin [
-    gtk3
-    webkitgtk_4_1
-    libsoup_3
-    # TLS for WebKitGTK (GIO_EXTRA_MODULES, set by wrapGAppsHook3).
-    glib-networking
-  ];
-
   # The GTK environment is for the login window only: heronite-rs passes its
   # environment to every game, and heronite-ext-host runs with an empty one.
   dontWrapGApps = true;
+
+  # Cargo compares modification times: everything it finds built must be of the
+  # same moment, after the sources of the crates.
+  preBuild = ''
+    tar --use-compress-program=${lib.getExe zstd} -xf ${dependencies}/target.tar.zst
+    find target -exec touch -h -d "@$(date +%s)" {} +
+  '';
 
   # The unit tests run in CI (.github/workflows/ci.yml) and some need a
   # display, the network or bubblewrap.
@@ -356,6 +388,8 @@ rustPlatform.buildRustPackage {
 
     runHook postInstallCheck
   '';
+
+  passthru = { inherit dependencies; };
 
   meta = {
     description = "Fast native game launcher for Steam, Epic, GOG, emulators and more";

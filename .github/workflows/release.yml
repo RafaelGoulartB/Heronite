@@ -6,7 +6,8 @@ name: Release
 #   main and tagged;
 # - "Run workflow" in the Actions tab, picking the bump (for work pushed
 #   straight to main);
-# - pushing a `vX.Y.Z` tag by hand (Cargo.toml must already have X.Y.Z).
+# - pushing a `vX.Y.Z` tag by hand (Cargo.toml must already have X.Y.Z, and the
+#   commit no packaging/nix/release.json: see the bump below).
 # Then, from the tag and side by side, the AppImage and the .deb / .rpm / Arch
 # packages are built and checked on clean containers (job appimage), the
 # Flatpak bundle is built (job flatpak), and the Windows installer and
@@ -16,9 +17,8 @@ name: Release
 # Flatpak bundle is not published until Heronite is on Flathub (a bundle
 # gets no updates): it stays an artifact of the run, and a release whose
 # Flatpak does not build fails.
-# The nix job starts nix.yml on the tag, which builds the Nix package and
-# pushes it to the binary cache; the release does not wait for it.
-# Last, the copr job starts the Fedora COPR build, and the winget job opens the
+# Last, the nix job starts nix.yml on the tag, which builds the Nix package,
+# pushes it to the binary cache and then offers it to Nix users, the copr job starts the Fedora COPR build, and the winget job opens the
 # new version's pull request on microsoft/winget-pkgs. Scoop's bucket
 # (packaging/scoop) needs nothing from here: its Excavator finds the release
 # by itself.
@@ -86,9 +86,15 @@ jobs:
           VERSION=$(scripts/bump-version.py "$BUMP")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The release's own commit has no release.json, so that its flake
+          # offers itself. The next one brings it back: main goes on offering
+          # the last release until the binary cache has this one (nix.yml).
+          git rm -q packaging/nix/release.json
           git commit -am "chore(release): v$VERSION"
           git tag "v$VERSION"
-          git push origin HEAD:main "v$VERSION"
+          git checkout HEAD~1 -- packaging/nix/release.json
+          git commit -m "chore(nix): offer the last release until v$VERSION is built"
+          git push --atomic origin HEAD:main "v$VERSION"
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"
       - name: Check the pushed tag
         if: github.event_name == 'push'
@@ -98,25 +104,12 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match Cargo.toml version $CARGO"
             exit 1
           fi
+          if [[ -e packaging/nix/release.json ]]; then
+            echo "::warning::The tag has packaging/nix/release.json, so the flake at $GITHUB_REF_NAME offers the release before it (see the bump above)"
+          fi
           echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
       - id: out
         run: echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-  # The tag's Nix package, for the binary cache (heronite.cachix.org): nix.yml
-  # builds it and pushes it there. Started here because the tag is pushed with
-  # GITHUB_TOKEN, which starts no workflow. The release does not wait for it.
-  nix:
-    name: Nix binary cache
-    needs: version
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    steps:
-      - name: Start the Nix workflow on the tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
-        run: gh workflow run nix.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
 
   appimage:
     name: AppImage and packages (x86_64)
@@ -349,6 +342,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: gh release create "$TAG" dist/* --title "Heronite $TAG" --notes-file notes.md
+
+  # The tag's Nix package: nix.yml builds it, pushes it to the binary cache
+  # (heronite.cachix.org) and offers it to Nix users, who get no release that
+  # was not published. Started here because the tag is pushed with GITHUB_TOKEN,
+  # which starts no workflow. Its own job: the release is out either way.
+  nix:
+    name: Nix binary cache
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Start the Nix workflow on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh workflow run nix.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
 
   # Starts the build of the new version on Fedora COPR (packaging/copr/README.md),
   # which builds the spec on main. Its own job: the release is out either way,

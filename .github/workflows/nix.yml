@@ -3,15 +3,18 @@ name: Nix
 # Evaluates the flake and builds the Nix package (packaging/nix), whose
 # install check starts the binaries and validates the desktop file and the
 # AppStream metadata. Then tries it on NixOS, in a virtual machine.
-# - Pull requests: only when the Nix files, the lock files or the build
-#   settings change (a full release build takes about 20 minutes).
-# - main: also when the app's sources change, as that build goes to the
-#   binary cache (heronite.cachix.org, see packaging/nix/README.md), so that
-#   Nix users download the package instead of compiling it.
-# - A release: release.yml starts this workflow on the new tag ("Run
-#   workflow" does the same for any branch or tag).
-# The cache needs the secret CACHIX_AUTH_TOKEN (a token of the cache with
-# write access); without it the package is built and not pushed.
+# - Pull requests, when the Nix files, the lock files or the build settings
+#   change, and main, when the app's sources change too: an unoptimised build,
+#   which goes nowhere.
+# - A release: release.yml starts this workflow on the new tag. The optimised
+#   package goes to the binary cache (heronite.cachix.org, see
+#   packaging/nix/README.md), and then main's flake offers it: Nix users get
+#   releases, already built. "Run workflow" on a branch does the same, but for
+#   the last step.
+# The crates of Cargo.lock are compiled apart (packaging/nix/dependencies.nix)
+# and kept in GitHub's cache: the runs of main save them, for pull requests too.
+# The binary cache needs the secret CACHIX_AUTH_TOKEN (a token of the cache
+# with write access); without it the package is built and not pushed.
 on:
   push:
     branches: [main]
@@ -26,6 +29,7 @@ on:
       - "vendor/**"
       - "data/**"
       - ".github/workflows/nix.yml"
+      - ".github/actions/nix-dependencies/**"
       # The rest of the package's source (`src` in packaging/nix/package.nix).
       - "app/**"
       - "crates/**"
@@ -44,6 +48,10 @@ on:
       - "vendor/**"
       - "data/**"
       - ".github/workflows/nix.yml"
+      - ".github/actions/nix-dependencies/**"
+      # What packaging/nix/dependencies.nix reads of the app.
+      - "app/Cargo.toml"
+      - "crates/*/Cargo.toml"
   workflow_dispatch:
 
 permissions:
@@ -58,18 +66,20 @@ jobs:
     name: Nix flake (x86_64-linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      pushed: ${{ steps.push.outcome == 'success' }}
+      hash: ${{ steps.source.outputs.hash }}
     env:
-      # Empty in a pull request: its build is the unoptimised one, and its
-      # code does not get the token.
-      CACHIX_AUTH_TOKEN: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
+      # Only for a release and "Run workflow": the other builds are the
+      # unoptimised ones, and a pull request's code does not get the token.
+      CACHIX_AUTH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && secrets.CACHIX_AUTH_TOKEN || '' }}
+      # ci-fast is the package unoptimised: same install, fixup and install
+      # check.
+      PACKAGE: ${{ github.event_name == 'workflow_dispatch' && 'heronite' || 'ci-fast' }}
+      TEST: ${{ github.event_name == 'workflow_dispatch' && 'gog-linux-game' || 'ci-fast-gog-linux-game' }}
     steps:
       - uses: actions/checkout@v7
-      # The Rust build and WebKitGTK's closure need more than the runner's
-      # free space.
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: DeterminateSystems/nix-installer-action@v23
-      - uses: DeterminateSystems/magic-nix-cache-action@v15
       # Installs cachix and signs in. The push is its own step below, of the
       # package alone, so skipPush: the action would push every path built.
       - uses: cachix/cachix-action@v18
@@ -80,33 +90,75 @@ jobs:
           skipPush: true
       - name: Evaluate
         run: nix flake check --no-build --print-build-logs
-      # Pull requests build the package unoptimised (checks.ci-fast: same
-      # install, fixup and install check); main and manual runs build the
-      # release package.
+      - name: Dependencies
+        id: dependencies
+        uses: ./.github/actions/nix-dependencies
+        with:
+          package: ${{ env.PACKAGE }}
+          test: ${{ env.TEST }}
       - name: Build
-        run: |
-          if [[ "$EVENT" == pull_request ]]; then
-            nix build .#checks.x86_64-linux.ci-fast --print-build-logs
-          else
-            nix build .#heronite --print-build-logs
-          fi
         env:
-          EVENT: ${{ github.event_name }}
+          PACKAGE: ${{ steps.dependencies.outputs.package }}
+        run: nix build "$PACKAGE^out" --print-build-logs
       # The package and what it runs with that cache.nixos.org does not have.
       - name: Push to the binary cache
+        id: push
         if: env.CACHIX_AUTH_TOKEN != ''
         run: cachix push heronite "$(readlink -f result)"
       # NixOS in a virtual machine: the app installs a native Linux game from a
       # stand-in for GOG and starts it (packaging/nix/tests).
       - name: Test on NixOS
-        run: |
-          if [[ "$EVENT" == pull_request ]]; then
-            nix build .#checks.x86_64-linux.ci-fast-gog-linux-game --no-link --print-build-logs
-          else
-            nix build .#checks.x86_64-linux.gog-linux-game --no-link --print-build-logs
-          fi
         env:
-          EVENT: ${{ github.event_name }}
+          TEST: ${{ steps.dependencies.outputs.test }}
+        run: nix build "$TEST^out" --no-link --print-build-logs
+      # What release.json needs, for Nix to check what it downloads.
+      - name: Hash of the source
+        id: source
+        if: github.ref_type == 'tag'
+        run: |
+          hash=$(nix flake prefetch --json "github:$GITHUB_REPOSITORY/$GITHUB_SHA" | jq -er .hash)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: No token
-        if: github.event_name != 'pull_request' && env.CACHIX_AUTH_TOKEN == ''
+        if: github.event_name == 'workflow_dispatch' && env.CACHIX_AUTH_TOKEN == ''
         run: echo "::notice::CACHIX_AUTH_TOKEN is not set, so the package was not pushed to the binary cache"
+
+  # Nix users get the release from here on: main's flake offers the commit that
+  # release.json names. Never an older one, when a past tag is built again.
+  offer:
+    name: Offer the release to Nix users
+    needs: build
+    if: github.ref_type == 'tag' && needs.build.outputs.pushed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Commit release.json
+        env:
+          HASH: ${{ needs.build.outputs.hash }}
+        run: |
+          file=packaging/nix/release.json
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          version=$(git show FETCH_HEAD:Cargo.toml | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::$GITHUB_REF_NAME is not the tag of a release (Cargo.toml has $version)"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Again when main moves in between.
+          for _ in 1 2 3 4 5; do
+            git fetch origin main && git reset --hard origin/main
+            offered=$(jq -r .version "$file")
+            if [[ $(printf '%s\n' "$offered" "$version" | sort -V | tail -1) == "$offered" ]]; then
+              echo "main offers v$offered already"
+              exit 0
+            fi
+            jq -n --arg version "$version" --arg rev "$GITHUB_SHA" --arg narHash "$HASH" \
+              '{$version, $rev, $narHash}' > "$file"
+            git commit -am "chore(nix): offer v$version"
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1
