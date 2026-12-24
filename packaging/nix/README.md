@@ -1,10 +1,10 @@
 # Nix and NixOS
 
-The flake at the root of the repository (`flake.nix`) builds Heronite from
-source with `package.nix`, and `module.nix` is an optional NixOS module.
-The package comes built from Heronite's [binary cache](#binary-cache) once
-you add it; without it the first build compiles the app from source (a few
-minutes with thin LTO). The libraries and tools come from `cache.nixos.org`.
+The flake at the root of the repository (`flake.nix`) offers the last release
+of Heronite, and `module.nix` is an optional NixOS module. The package comes
+built from Heronite's [binary cache](#binary-cache) once you add it; without it,
+each release is compiled from source. The libraries and tools come from
+`cache.nixos.org`.
 
 ```bash
 nix run github:RafaelGoulartB/Heronite
@@ -13,6 +13,11 @@ nix run github:RafaelGoulartB/Heronite
 The package's `share/heronite/package-format` says `nix`, so the app tells
 that a new version is out but never downloads nor installs one: Nix updates
 it (`nix flake update`, then rebuild).
+
+`nix flake update` brings a new release about 20 minutes after it is published,
+once the binary cache has it. Until then, and for every other commit of `main`, the
+package stays the same. `packages.x86_64-linux.heronite-git` is the code of
+`main` itself, always compiled from source.
 
 ## Installing it
 
@@ -23,8 +28,6 @@ it (`nix flake update`, then rebuild).
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # With its own nixpkgs (no `inputs.nixpkgs.follows`), so that the package
-    # is the one in the binary cache.
     heronite.url = "github:RafaelGoulartB/Heronite";
   };
 
@@ -37,7 +40,7 @@ it (`nix flake update`, then rebuild).
         ({ pkgs, ... }: {
           programs.heronite.enable = true;
           # Optional: more programs for the games it starts.
-          environment.systemPackages = with pkgs; [ gamescope mangohud gamemode ];
+          programs.heronite.extraPackages = with pkgs; [ gamescope mangohud gamemode ];
           # The binary cache: see "Binary cache" below.
           nix.settings = {
             substituters = [ "https://heronite.cachix.org" ];
@@ -79,8 +82,7 @@ nix profile install github:RafaelGoulartB/Heronite
 
 ## Binary cache
 
-`https://heronite.cachix.org` has the package built: of every change to the
-app on `main` and of every release, pushed by
+`https://heronite.cachix.org` has the releases built, pushed by
 [`.github/workflows/nix.yml`](../../.github/workflows/nix.yml). Its key:
 
 ```
@@ -98,14 +100,14 @@ heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=
   for any other, set it up as above.
 
 The cache has `packages.x86_64-linux.heronite` as the flake builds it, with
-the nixpkgs of its `flake.lock`. Anything else builds from source:
+the nixpkgs of the release's `flake.lock`: `inputs.nixpkgs.follows` does not
+change it. What differs builds from source:
 
-- the flake with another nixpkgs (`inputs.nixpkgs.follows`), or the overlay,
-  which builds with yours;
-- `heronite-minimal`, and any `override` of the package, which includes the
-  module's `programs.heronite.extraPackages`. Programs in
-  `environment.systemPackages` (or `home.packages`) do the same without a
-  rebuild: the app looks in the system's `PATH` first.
+- the overlay, which builds with your nixpkgs;
+- `heronite-git`, `heronite-minimal`, and an `override` that changes the
+  package. For more programs on the app's `PATH`,
+  `programs.heronite.extraPackages`, `environment.systemPackages` and
+  `home.packages` need none.
 
 ## Options of the package
 
@@ -134,7 +136,12 @@ heronite.packages.x86_64-linux.heronite.override {
   (all from crates.io) and Nix's own linker wrapper (so every linked library
   gets its Nix store RUNPATH). Thin LTO with 16 codegen units keeps local and
   CI builds fast without changing startup time. SQLite is the system's, as
-  nixpkgs does for every Rust package.
+  nixpkgs does for every Rust package. The flake compiles with Rust's own build
+  of the compiler, which nixpkgs has too and which is faster than nixpkgs' own.
+- **Dependencies:** the crates of `Cargo.lock` are a derivation of their own
+  (`dependencies.nix`), so a change to the app compiles only the app. A
+  `Cargo.toml`, `Cargo.lock`, `vendor/` or `flake.lock` that changes compiles
+  them again; a new version of the app does not.
 - **Libraries:** Vulkan, Wayland and fontconfig are loaded at run time, so they
   go in `heronite-rs`'s RUNPATH. Never in `LD_LIBRARY_PATH`: every game the app
   starts would inherit it.
@@ -166,8 +173,7 @@ the rights they need), and on a system set up for prebuilt games
 `programs.appimage.binfmt`), what that runs. The rules are in
 `crates/launch/src/nixos.rs`.
 
-For a game that misses a library (this builds the app from source, as any
-`override`):
+For a game that misses a library (this builds the app from source):
 
 ```nix
 heronite.packages.x86_64-linux.heronite.override {
@@ -200,7 +206,7 @@ git ls-files -co --exclude-standard -z | tar --null -T - -cf - | tar -xf - -C "$
 docker run --rm -it -v "$src":/src:ro nixos/nix sh -c '
   export NIX_CONFIG="experimental-features = nix-command flakes"
   cp -r /src /work && cd /work &&
-  nix flake check --no-build && nix build .#heronite --print-build-logs'
+  nix flake check --no-build && nix build .#heronite-git --print-build-logs'
 ```
 
 `checks.x86_64-linux.gog-linux-game` ([`tests/`](tests)) goes further: it starts
@@ -215,12 +221,15 @@ nix build .#checks.x86_64-linux.ci-fast-gog-linux-game --print-build-logs \
   --option system-features "kvm nixos-test big-parallel benchmark"
 ```
 
-`.github/workflows/nix.yml` runs the same on changes to the Nix files, the
-lock files or the build settings, and on `main` on changes to the app too,
-where it pushes the package to the binary cache.
+`.github/workflows/nix.yml` runs the same, with the unoptimised build, on
+changes to the Nix files, the lock files or the build settings, and on `main` on
+changes to the app too. On a release's tag it builds the optimised package,
+pushes it to the binary cache and writes the release's commit in
+`release.json`, which is what the flake offers from then on.
 
 ## Going to nixpkgs
 
 `package.nix` is written for it: in nixpkgs, `src` becomes a
 `fetchFromGitHub` of the tag `v<version>`, `version` a string, and
-`cargoLock` a `cargoHash`; it also needs a maintainer.
+`cargoLock` a `cargoHash`, without `dependencies.nix` (its `preBuild` goes too);
+it also needs a maintainer.
