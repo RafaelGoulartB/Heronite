@@ -98,6 +98,12 @@ pub fn set_hidden(paths: &DataPaths, games: &[(String, String, bool)]) -> Result
     set_many(paths, "hidden", games)
 }
 
+/// Puts games back in the recent list after it was emptied, after the ones
+/// played since.
+pub fn restore_recent(paths: &DataPaths, games: &[(String, String, bool)]) -> Result<()> {
+    set_many(paths, "recent", games)
+}
+
 fn set_many(paths: &DataPaths, key: &str, games: &[(String, String, bool)]) -> Result<()> {
     if games.is_empty() {
         return Ok(());

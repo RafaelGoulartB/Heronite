@@ -162,11 +162,6 @@ pub(super) fn folder_to_open(st: &ClientState) -> Option<&Path> {
     }
 }
 
-/// The Collection's key of a game the client installed (a sideload entry).
-pub(super) fn collection_key(client: Client, game_id: &str) -> String {
-    format!("sideload_{}", heronite_clients::collection::app_name(client, game_id))
-}
-
 pub(super) fn shows_shortcuts(st: &ClientState) -> bool {
     !heronite_clients::native() && (st.installed() || st.shortcuts.desktop || st.shortcuts.menu)
 }

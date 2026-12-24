@@ -171,7 +171,7 @@
   "Syncing saves": "Synchronizowanie zapisów gier",
   "The Wine prefix of this game does not exist yet; start the game once first": "Prefiks Wine dla tej gry jeszcze nie istnieje. Najpierw uruchom grę raz",
   "The game is running: close it first": "Gra jest uruchomiona. Najpierw ją zamknij",
-  "The game to merge into is no longer in your Collection. Look again in Settings → Other launchers.": "Gry, do której miały zostać dołączone dane, nie ma już w kolekcji. Sprawdź ponownie w sekcji Ustawienia → Inne launchery.",
+  "The game to merge into is no longer in your Collection. Look again in Settings → Connected apps.": "Gry, do której miały zostać dołączone dane, nie ma już w kolekcji. Sprawdź ponownie w sekcji Ustawienia → Połączone aplikacje.",
   "The games you added by hand there start here, with their settings. The Epic, GOG and Amazon games it installed show in your Collection right away; log in to a store here for the rest of its library, updates and cloud saves.": "Gry dodane ręcznie w tym programie możesz uruchamiać stąd z ich ustawieniami. Zainstalowane w nim gry z Epic, GOG i Amazon od razu pojawią się w kolekcji. Zaloguj się tutaj do sklepu, aby uzyskać dostęp do reszty jego biblioteki, aktualizacji i zapisów w chmurze.",
   "The install folder of {title} is missing": "Brakuje folderu instalacji gry {title}",
   "The interrupted move was already finished": "Przerwane przenoszenie zostało już ukończone",

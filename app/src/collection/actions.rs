@@ -5,6 +5,7 @@ use heronite_data::FacetKind;
 use heronite_i18n::tr;
 use heronite_launch::LaunchEvent;
 
+use super::grid::Opening;
 use super::vm::{self, GroupVm, ListItem};
 use super::{data, CollectionView, ToastAction};
 use crate::services::launch_blocker::{launch_blocker, Blocker};
@@ -430,16 +431,44 @@ impl CollectionView {
         self.list_state.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) });
     }
 
-    pub(super) fn reveal_selected(&mut self) {
-        let Some(sel) = self.selected.clone() else { return };
-        let ix = self.items.iter().position(|it| match *it {
+    /// The row of the list with the selected game's card.
+    fn row_of_selected(&self) -> Option<usize> {
+        let sel = self.selected.as_ref()?;
+        self.items.iter().position(|it| match *it {
             ListItem::Row { group, start } => {
                 let g = &self.groups[group];
-                g.cards[start..(start + self.columns).min(g.cards.len())].iter().any(|c| c.key == sel)
+                g.cards[start..(start + self.columns).min(g.cards.len())].iter().any(|c| c.key == *sel)
             }
             _ => false,
-        });
-        if let Some(ix) = ix {
+        })
+    }
+
+    /// A step of opening the list at the selected game ([`Opening`]), on each
+    /// frame until its row is in place: the columns may be new ones, and how
+    /// tall a row is shows once one was drawn.
+    pub(super) fn open_at_selected(&mut self, window: &mut Window) {
+        match std::mem::take(&mut self.grid.opening) {
+            Opening::Done => {}
+            Opening::Row => {
+                let Some(ix) = self.row_of_selected() else { return };
+                self.list_state.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+                self.grid.opening = Opening::Room(8);
+                window.request_animation_frame();
+            }
+            Opening::Room(left) => {
+                let Some(ix) = self.row_of_selected() else { return };
+                if let Some(at) = self.room_above(ix) {
+                    self.list_state.scroll_to(at);
+                } else if left > 0 {
+                    self.grid.opening = Opening::Room(left - 1);
+                    window.request_animation_frame();
+                }
+            }
+        }
+    }
+
+    pub(super) fn reveal_selected(&mut self) {
+        if let Some(ix) = self.row_of_selected() {
             // Expanding the bar shrinks the grid before the next layout. The
             // old viewport may still report this row as entirely visible.
             if self.grid.bar_expanded {

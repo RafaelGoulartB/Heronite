@@ -18,6 +18,7 @@ use heronite_emulation::manager::{data_stamp, overview, EmulatorSummary};
 use heronite_emulation::{AutoScanReport, SystemEnv};
 use heronite_i18n::{tr, trn};
 
+use super::shelf::{Of, Shelf};
 use super::{PageCtx, PageEvent};
 
 #[derive(Clone)]
@@ -49,6 +50,8 @@ pub struct EmulatorsPage {
     palette_pending: Option<String>,
     watch: Option<Task<()>>,
     selected: Option<String>,
+    /// The games of the emulator shown, or of all of them.
+    shelf: Shelf,
     menu: Option<Menu>,
     search: Entity<InputState>,
     query: String,
@@ -82,6 +85,7 @@ impl EmulatorsPage {
         let installs = crate::services::emulator_installs::get(cx);
         cx.observe(&installs, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&installs, |this, _, ev, cx| this.install_finished(ev, cx)).detach();
+        let shelf = Shelf::new(Of::Emulated, &ctx.data_paths, &ctx.app, cx);
         let this = Self {
             ctx,
             summaries: vec![],
@@ -98,6 +102,7 @@ impl EmulatorsPage {
             palette_pending: None,
             watch: None,
             selected: None,
+            shelf,
             menu: None,
             search,
             query: String::new(),
@@ -165,8 +170,9 @@ impl EmulatorsPage {
         self.summaries.iter().map(|s| s.scanners.len()).sum()
     }
 
-    /// Shows `id`'s emulator, or "All emulators" for `None`.
+    /// Shows `id`'s emulator, or the overview for `None`.
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        crate::ui::scroll_of("page-emulators", cx).set_offset(Point::default());
         self.selected = id;
         self.menu = None;
         cx.notify();

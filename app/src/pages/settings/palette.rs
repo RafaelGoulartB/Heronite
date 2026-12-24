@@ -17,6 +17,14 @@ impl PaletteCommands for SettingsPage {
             return;
         }
         self.select(Section::Appearance, window, cx);
+        self.choose_topic(
+            match id {
+                "bg" => super::Topic::Art,
+                "grey" => super::Topic::Covers,
+                _ => super::Topic::Theme,
+            },
+            cx,
+        );
         appearance::run_palette(self, id, cx);
         cx.notify();
     }

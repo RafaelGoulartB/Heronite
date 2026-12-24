@@ -4,15 +4,38 @@ use gpui_kit::*;
 use super::{Page, PageEvent};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{close_button, help_text, page_heading};
+use crate::ui::controls::{close_button, help_text, section_title};
 use crate::ui::{glass, icon, scroll_of, with_scrollbar, SHEET_BAR_INSET};
 
-pub const NAV_W: f32 = 250.;
+const NAV_W: f32 = 264.;
+const RAIL_W: f32 = 68.;
+/// Widest the content of a page beside a list gets (Settings' sections too).
+pub const BODY_MAX: f32 = 1000.;
+
+pub fn compact(window: &Window) -> bool {
+    crate::ui::content_size(window).width < px(940.)
+}
+
+fn padding(window: &Window) -> f32 {
+    if compact(window) {
+        16.
+    } else {
+        32.
+    }
+}
 
 /// Horizontal room for the page beside the list: [`super::content_width`]
 /// minus the list.
 pub fn content_width(window: &Window) -> f32 {
-    super::content_width(window) - NAV_W - 8.
+    let side = if compact(window) { RAIL_W } else { NAV_W };
+    (f32::from(crate::ui::content_size(window).width) - 24. - 2. * padding(window) - side - 2.).min(BODY_MAX)
+}
+
+/// Room beside a column `max` wide, on each side of it.
+fn margin(window: &Window, max: f32) -> f32 {
+    let side = if compact(window) { RAIL_W } else { NAV_W };
+    let room = f32::from(crate::ui::content_size(window).width) - 24. - side - 2.;
+    ((room - max) / 2.).max(padding(window))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,63 +60,91 @@ fn dot(d: Dot) -> Div {
 
 /// The colour of the line under an item: the dot's when it asks for
 /// something, else muted.
-fn line_color(d: Dot) -> Rgba {
+fn line_color(d: Option<Dot>) -> Rgba {
     match d {
-        Dot::Attention => theme::warning(),
-        Dot::Broken => theme::danger_text(),
+        Some(Dot::Attention) => theme::warning(),
+        Some(Dot::Broken) => theme::danger_text(),
         _ => theme::text_muted(),
     }
 }
 
-/// The 30px square an item's icon sits in.
+/// A consistent frame for logos of different shapes.
 fn icon_box(ic: Icon, tint: impl Into<Hsla>) -> Div {
-    div().flex().flex_none().items_center().justify_center().size(px(30.)).rounded(px(9.)).bg(theme::ink_a(0.08)).child(icon(
+    div().flex().flex_none().items_center().justify_center().size(px(32.)).rounded(px(9.)).bg(theme::ink_a(0.06)).child(icon(
         ic,
-        px(16.),
+        px(18.),
         tint,
     ))
 }
 
-fn item_base(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).flex().items_center().gap(px(10.)).px(px(10.)).py(px(7.)).mb(px(2.)).rounded(px(12.)).cursor_pointer()
+fn item_base(id: impl Into<ElementId>, rail: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .px(px(if rail { 6. } else { 10. }))
+        .py(px(6.))
+        .mb(px(2.))
+        .rounded(px(10.))
+        .cursor_pointer()
 }
 
 /// An item of the list: its icon, `title`, `line` (when not empty) and
-/// its dot.
+/// its dot (none for an item that has no state, as an overview).
 pub fn item(
+    rail: bool,
     id: impl Into<ElementId>,
     ic: Icon,
     title: impl Into<SharedString>,
     line: impl Into<SharedString>,
-    d: Dot,
+    d: impl Into<Option<Dot>>,
     active: bool,
 ) -> Stateful<Div> {
+    let d: Option<Dot> = d.into();
     let line: SharedString = line.into();
-    item_base(id)
-        .when(active, |el| el.bg(theme::accent_tint()))
+    let title = title.into();
+    let row = item_base(id, rail)
+        .when(active, |el| {
+            el.bg(theme::accent_tint())
+                .child(div().absolute().left_0().top(px(10.)).bottom(px(10.)).w(px(3.)).rounded_full().bg(theme::accent()))
+        })
         .when(!active, |el| el.hover(|s| s.bg(theme::ink_a(0.05))))
-        .child(icon_box(ic, if active { theme::accent() } else { theme::nav_text() }))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .truncate()
-                        .text_color(if active { theme::text_bright() } else { theme::nav_text().into() })
-                        .child(title.into()),
-                )
-                .when(!line.is_empty(), |el| el.child(div().text_size(px(11.5)).truncate().text_color(line_color(d)).child(line))),
-        )
-        .child(dot(d))
+        .child(icon_box(ic, if active { theme::accent() } else { theme::nav_text() }));
+    if rail {
+        let tip = if line.is_empty() { title.to_string() } else { format!("{title} · {line}") };
+        return row
+            .tooltip(crate::ui::tooltip(tip))
+            .children(d.filter(|d| *d != Dot::Off).map(|d| dot(d).absolute().bottom(px(4.)).right(px(4.))));
+    }
+    row.child(
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .truncate()
+                    .text_color(if active { theme::text_bright() } else { theme::nav_text().into() })
+                    .when(active, |d| d.font_weight(theme::W_BOLD))
+                    .child(title),
+            )
+            .when(!line.is_empty(), |el| el.child(div().text_size(px(12.)).truncate().text_color(line_color(d)).child(line))),
+    )
+    .children(d.map(dot))
 }
 
 /// The item that adds one more to the list: a dashed "+" in the accent.
-pub fn add_item(id: impl Into<ElementId>, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Stateful<Div> {
-    item_base(id)
+pub fn add_item(rail: bool, id: impl Into<ElementId>, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Stateful<Div> {
+    let title = title.into();
+    if rail {
+        return item_base(id, true).child(icon_box(Icon::Add, theme::accent())).tooltip(crate::ui::tooltip(title));
+    }
+    item_base(id, false)
         .hover(|s| s.bg(theme::ink_a(0.05)))
         .child(
             div()
@@ -114,8 +165,8 @@ pub fn add_item(id: impl Into<ElementId>, title: impl Into<SharedString>, line: 
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(14.)).truncate().text_color(theme::accent()).child(title.into()))
-                .child(div().text_size(px(11.5)).truncate().text_color(theme::text_muted()).child(line.into())),
+                .child(div().text_size(px(14.)).truncate().text_color(theme::accent()).child(title))
+                .child(div().text_size(px(12.)).truncate().text_color(theme::text_muted()).child(line.into())),
         )
 }
 
@@ -141,23 +192,39 @@ pub fn heading(ic: Icon, title: impl Into<SharedString>, trailing: Option<AnyEle
 }
 
 /// A group's caption in the list, with how many it holds on the right.
-pub fn group(label: impl Into<SharedString>, count: Option<usize>) -> Div {
+pub fn group(label: &'static str, count: Option<usize>) -> Div {
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .justify_between()
-        .px(px(12.))
+        .gap(px(9.))
+        .px(px(10.))
         .pt(px(12.))
-        .pb(px(5.))
-        .text_size(px(12.))
+        .pb(px(6.))
+        .text_size(px(11.))
+        .font_weight(theme::W_BOLD)
         .text_color(theme::text_muted())
-        .child(label.into())
-        .children(count.map(|n| div().text_size(px(11.)).text_color(theme::text_dim()).child(n.to_string())))
+        .child(label.to_uppercase())
+        .child(div().flex_1().h(px(1.)).bg(theme::row_separator()))
+        .children(count.map(|n| div().child(n.to_string())))
 }
 
 /// A dashed link under the list to another page: an icon, its name, a line
 /// on what is there, and the "opens elsewhere" arrow.
-pub fn link(id: impl Into<ElementId>, ic: Icon, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Stateful<Div> {
+pub fn link(
+    rail: bool,
+    id: impl Into<ElementId>,
+    ic: Icon,
+    title: impl Into<SharedString>,
+    line: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let title = title.into();
+    if rail {
+        return item_base(id, true)
+            .hover(|s| s.bg(theme::ink_a(0.08)))
+            .child(icon_box(ic, theme::nav_text()))
+            .tooltip(crate::ui::tooltip(title));
+    }
     div()
         .id(id)
         .flex()
@@ -178,8 +245,8 @@ pub fn link(id: impl Into<ElementId>, ic: Icon, title: impl Into<SharedString>, 
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(13.5)).text_color(theme::nav_text()).child(title.into()))
-                .child(div().text_size(px(11.5)).truncate().text_color(theme::text_dim()).child(line.into())),
+                .child(div().text_size(px(13.5)).text_color(theme::nav_text()).child(title))
+                .child(div().text_size(px(12.)).truncate().text_color(theme::text_dim()).child(line.into())),
         )
         .child(icon(Icon::OpenInNew, px(14.), theme::text_dim()))
 }
@@ -189,11 +256,27 @@ pub fn link(id: impl Into<ElementId>, ic: Icon, title: impl Into<SharedString>, 
 pub fn nav<V: 'static>(
     key: &'static str,
     heading: Div,
-    items: impl IntoIterator<Item = AnyElement>,
+    items: Vec<AnyElement>,
+    active: Option<usize>,
     footer: Option<AnyElement>,
+    window: &mut Window,
     cx: &mut Context<V>,
 ) -> Div {
+    let rail = compact(window);
     let scroll = scroll_of(key, cx);
+    // Reveal a newly selected destination once, without fighting manual scrolling.
+    let last = window.use_keyed_state(key, cx, |_, _| None);
+    let current = Some((active, rail, crate::ui::content_size(window).height));
+    if *last.read(cx) != current {
+        last.update(cx, |v, _| *v = current);
+        if let Some(index) = active {
+            let handle = scroll.clone();
+            window.on_next_frame(move |_, cx| {
+                handle.scroll_to_item(index);
+                cx.refresh_windows();
+            });
+        }
+    }
     let list = div()
         .id(key)
         .size_full()
@@ -202,73 +285,95 @@ pub fn nav<V: 'static>(
         .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
         .flex()
         .flex_col()
-        .child(heading)
         .children(items);
     div()
         .flex()
         .flex_col()
         .flex_none()
-        .w(px(NAV_W))
+        .w(px(if rail { RAIL_W } else { NAV_W }))
         .h_full()
-        .px(px(12.))
-        .pt(px(26.))
-        .pb(px(14.))
+        .px(px(if rail { 11. } else { 12. }))
+        .pt(px(if rail { 12. } else { 22. }))
+        .pb(px(12.))
+        .rounded_l(px(theme::r_sheet()))
+        .bg(if theme::is_light() { theme::white_a(0.38) } else { theme::black_a(0.16) })
         .border_r_1()
         .border_color(theme::row_separator())
-        .child(with_scrollbar(div().flex_1().min_h_0().child(list), "side-nav-scrollbar", &scroll, -11., 0.))
-        .children(footer.map(|f| div().pt(px(12.)).child(f)))
+        .when(!rail, |d| d.child(heading.flex_none()))
+        .child(with_scrollbar(div().flex_1().min_h_0().child(list), "side-nav-scrollbar", &scroll, -10., 0.))
+        .children(footer.map(|f| div().flex_none().pt(px(9.)).border_t_1().border_color(theme::row_separator()).child(f)))
 }
 
 pub fn header(
+    mark: Icon,
     title: impl Into<SharedString>,
     tags: impl IntoIterator<Item = AnyElement>,
     lead: impl Into<SharedString>,
     actions: Option<AnyElement>,
 ) -> Div {
-    let lead: SharedString = lead.into();
+    let lead = lead.into();
+    let label = div()
+        .flex()
+        .items_center()
+        .min_h(px(32.))
+        .gap(px(10.))
+        .child(icon(mark, px(20.), theme::accent()))
+        .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(10.)).child(section_title(title)).children(tags));
     div()
         .flex()
-        .items_start()
-        .gap(px(16.))
-        .pr(px(48.))
-        .pb(px(18.))
+        .flex_col()
+        .gap(px(4.))
         .child(
             div()
                 .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(px(4.))
-                .child(div().flex().flex_wrap().items_center().gap(px(10.)).child(page_heading(title)).children(tags))
-                .when(!lead.is_empty(), |d| d.child(help_text(lead))),
+                .flex_wrap()
+                .items_center()
+                .gap(px(10.))
+                .child(label.flex_grow(1.).flex_basis(px(270.)).min_w_0())
+                .children(actions),
         )
-        .children(actions.map(|a| div().flex().flex_none().items_center().gap(px(8.)).child(a)))
+        .when(!lead.is_empty(), |d| d.child(help_text(lead)))
 }
 
-/// The page: `nav` on the left; `header` and `body` (at most 1320px wide)
-/// on the right, scrolling (kept under `key`).
+/// Keep the page identity and actions visible while reading a long list.
+/// On short windows scroll the header so it never crowds out the form.
 pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     key: impl Into<SharedString>,
-    nav: Div,
+    nav: Option<Div>,
     header: Div,
+    window: &Window,
     cx: &mut Context<V>,
     body: impl IntoElement,
 ) -> Div {
     let key: SharedString = key.into();
     let scroll = scroll_of(key.clone(), cx);
+    let max = if nav.is_some() { BODY_MAX } else { 920. };
+    let pad = px(padding(window));
+    let header = div()
+        .flex_none()
+        .w_full()
+        .max_w(px(max))
+        .mx_auto()
+        .pt(px(14.))
+        .pb(px(14.))
+        .border_b_1()
+        .border_color(theme::row_separator())
+        // Clear of the close button, where the column reaches under it.
+        .child(div().when(margin(window, max) < 48., |d| d.pr(px(44.))).child(header));
+    let (pinned, inline) = if crate::ui::content_size(window).height < px(620.) { (None, Some(header)) } else { (Some(header), None) };
     let content = div()
         .id(ElementId::Name(key))
         .size_full()
         .overflow_y_scroll()
         .track_scroll(&scroll)
         .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-        .px(px(32.))
-        .pt(px(26.))
+        .px(pad)
         .pb(px(28.))
-        .child(div().flex().flex_col().w_full().max_w(px(1320.)).mx_auto().child(header).child(body));
+        .children(inline)
+        .child(div().flex().flex_col().w_full().max_w(px(max)).mx_auto().pt(px(6.)).child(body));
     let close = close_button("page-close")
         .absolute()
-        .top(px(20.))
+        .top(px(14.))
         .right(px(20.))
         .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Navigate(Page::Collection))));
     div().size_full().p(px(12.)).pt(px(2.)).child(
@@ -278,22 +383,47 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
             .flex()
             .text_color(theme::text_primary())
             .font_family(theme::font_body())
-            .child(nav)
-            .child(with_scrollbar(div().flex_1().min_w_0().h_full().child(content), "side-page-scrollbar", &scroll, 4., SHEET_BAR_INSET))
+            .children(nav)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .children(pinned.map(|h| div().flex_none().px(pad).child(h)))
+                    .child(with_scrollbar(div().flex_1().min_h_0().child(content), "side-page-scrollbar", &scroll, 4., SHEET_BAR_INSET)),
+            )
             .child(close),
     )
 }
 
+/// Where a [`popover`] opens from the button it belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// Under it, their right edges in line.
+    Under,
+    /// Beside it, to the right.
+    Beside,
+}
+
+/// `menu` over the page, next to the button it is a child of the frame of. A
+/// press outside closes it, but for the second one of a double click.
 pub fn popover(
     id: &'static str,
     menu: impl IntoElement,
-    top: f32,
-    right: bool,
+    opens: Opens,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let anchor = if right { Anchor::TopRight } else { Anchor::TopLeft };
-    let spot = div().absolute().top(px(top));
-    let spot = if right { spot.right_0() } else { spot.left_0() };
+    let (anchor, spot) = match opens {
+        Opens::Under => (Anchor::TopRight, div().absolute().top(px(38.)).right_0()),
+        Opens::Beside => (Anchor::TopLeft, div().absolute().top_0().left_full().ml(px(10.))),
+    };
+    let close = move |ev: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+        if ev.click_count < 2 {
+            close(ev, window, cx);
+        }
+    };
     div()
         .absolute()
         .top_0()

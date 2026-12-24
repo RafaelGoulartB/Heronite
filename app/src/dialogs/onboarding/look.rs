@@ -42,6 +42,7 @@ fn preset_note(id: &str) -> &'static str {
 
 pub(super) fn accent_name(a: Accent) -> &'static str {
     match a {
+        Accent::Ocean => tr!("Ocean"),
         Accent::Ice => tr!("Ice"),
         Accent::Sky => tr!("Sky"),
         Accent::Mint => tr!("Mint"),

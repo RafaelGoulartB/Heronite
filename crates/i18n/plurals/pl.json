@@ -1535,14 +1535,6 @@
       "{n} gry · Importuj"
     ]
   },
-  "{n} game · {size}": {
-    "{n} games · {size}": [
-      "{n} gra · {size}",
-      "{n} gry · {size}",
-      "{n} gier · {size}",
-      "{n} gry · {size}"
-    ]
-  },
   "{n} hour": {
     "{n} hours": [
       "{n} godz.",

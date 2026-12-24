@@ -610,7 +610,7 @@ impl ReplayService {
     pub fn save(&mut self, app_name: &str, extra: Duration, cx: &mut Context<Self>) -> Task<Result<Saved, String>> {
         let (Some(running), Some(opts)) = (&self.running, &self.target) else {
             let why = match &self.status {
-                Status::Off => tr!("Replay is off (Settings → Replay)").to_string(),
+                Status::Off => tr!("Replay is off ({place})", place = crate::pages::settings::Section::Replay.place()),
                 Status::OffForGame => tr!("Replay is off for this game (Game settings → Performance)").to_string(),
                 Status::OffForSession => tr!("Replay is off until the game ends: turn it on in the overlay").to_string(),
                 Status::Unavailable(why) => why.clone(),
@@ -701,7 +701,10 @@ fn launch(
     let settings = heronite_data::settings::load(data_paths).map_err(|e| e.to_string())?;
     let folder = settings.screenshots.folder.trim().to_string();
     if folder.is_empty() {
-        return Err(tr!("Choose a screenshots folder in Settings → Screenshots: replays are saved there").into());
+        return Err(tr!(
+            "Choose a screenshots folder in {place}: replays are saved there",
+            place = crate::pages::settings::Section::Screenshots.place()
+        ));
     }
     let root = resolve_path(Path::new(&folder));
     let (program, info) = match cached {

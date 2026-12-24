@@ -1,7 +1,7 @@
 {
   "A portable build, winget or Scoop": "Uma versão portátil, winget ou Scoop",
   "Adding it…": "Adicionando…",
-  "AppImage, Flatpak or your system's packages": "AppImage, Flatpak ou os pacotes do seu sistema",
+  "AppImage, Flatpak or your system's packages": "Escolha no catálogo uma versão em AppImage, Flatpak ou pacote do sistema.",
   "Asks for the administrator password": "Pede a senha de administrador",
   "Could not install {name}.": "Não foi possível instalar {name}.",
   "Downloading… {size}": "Baixando… {size}",
@@ -27,7 +27,7 @@
   "Looking for the latest version…": "Procurando a versão mais recente…",
   "No automatic install here": "Sem instalação automática aqui",
   "No emulator or system matches this search.": "Nenhum emulador ou sistema corresponde a esta busca.",
-  "No emulators configured yet. Detect the ones already on this PC or let Heronite install one; you can also add one from the catalog or as a custom program.": "Nenhum emulador configurado ainda. Detecte os que já estão neste PC ou deixe o Heronite instalar um; você também pode adicionar um do catálogo ou como programa personalizado.",
+  "No emulators configured yet. Detect the ones already on this PC or let Heronite install one; you can also add one from the catalog or as a custom program.": "Escolha um emulador para começar. Depois, adicione uma pasta de ROMs para ver seus jogos na Coleção.",
   "On this PC": "Neste PC",
   "Open website": "Abrir site",
   "Opens your terminal": "Abre o seu terminal",

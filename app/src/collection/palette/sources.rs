@@ -356,10 +356,10 @@ pub(super) fn static_entries() -> Vec<Entry> {
             Kind::Page,
             Act::Section(s),
             format!("section:{s:?}"),
-            &tr!("Settings \u{203a} {section}", section = s.label()),
+            &tr!("Settings \u{203a} {section}", section = s.full_name()),
             section_help(s),
             Page::Settings.icon(),
-            &format!("preferences options config preferencias opcoes configuracoes {}", s.keywords()),
+            &format!("preferences options config preferencias opcoes configuracoes {} {}", s.label(), s.keywords()),
         );
         e.secondary = true;
         v.push(e);

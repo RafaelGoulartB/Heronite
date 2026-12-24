@@ -43,9 +43,10 @@ impl DesktopEntry {
                 Some((base, lang)) => (base, Some(lang.trim_end_matches(']'))),
                 None => (key, None),
             };
+            // `en@shaw` is English in another script: not what `en` asks for.
             let rank = match lang {
                 None => Some(langs.len()),
-                Some(l) => langs.iter().position(|w| w == l.split(['.', '@']).next().unwrap_or(l)),
+                Some(l) => langs.iter().position(|w| w == l.split('.').next().unwrap_or(l)),
             };
             match base {
                 "Name" if rank.is_some_and(|r| r < name_rank) => {
@@ -304,6 +305,9 @@ mod tests {
         assert!(!e.terminal && !e.hidden);
         let english = DesktopEntry::parse(Path::new("/x.desktop"), OBS, &[]).unwrap();
         assert_eq!(english.name, "OBS Studio");
+        let shavian = "[Desktop Entry]\nType=Application\nName=Disks\nName[en@shaw]=\u{10465}\nExec=disks\n";
+        let disks = DesktopEntry::parse(Path::new("/x.desktop"), shavian, &languages_of("en_US.UTF-8")).unwrap();
+        assert_eq!(disks.name, "Disks", "another script of the language");
     }
 
     #[test]

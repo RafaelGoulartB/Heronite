@@ -1030,7 +1030,7 @@ pub(super) fn tab_of(label: &str) -> Option<Show> {
                 "Scroll",
             ],
         ),
-        (Show::Overlay, &["Select", "Back · close", "Mark a moment in Notes", "Close the overlay"]),
+        (Show::Overlay, &["Overlay open", "Select", "Back · close", "Mark a moment in Notes", "Close the overlay"]),
         (Show::Console, &["Search and filters", "Jump by letter", "Open the game page", "Play", "Back · sidebar"]),
     ];
     TABS.iter().find(|(_, labels)| labels.iter().any(|l| translate(l) == label)).map(|(s, _)| *s)

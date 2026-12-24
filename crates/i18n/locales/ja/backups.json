@@ -15,7 +15,7 @@
   "Each backup is a dated folder you can open and browse. Files that did not change are shared with the previous backup, so a new one only takes the space of what changed. Scheduled backups run while Heronite is open, never during a game.": "各バックアップは、開いて閲覧できる日付付きのフォルダーです。変更されていないファイルは前回のバックアップと共有されるため、新しいバックアップは変更された分の容量しか消費しません。定期バックアップは Heronite が開いている間に実行され、ゲーム中は実行されません。",
   "Epic, GOG and Amazon Games sign-ins. Only your user can open the backups.": "Epic、GOG、Amazon Games のサインイン。バックアップを開けるのはあなたのユーザーだけです。",
   "From {path}": "{path} から",
-  "Game saves are backed up by Ludusavi (Settings → Saves). Installed games are not backed up.": "ゲームのセーブデータは Ludusavi がバックアップします(設定 → セーブ)。インストール済みのゲームはバックアップされません。",
+  "Game saves are backed up by Ludusavi, in the Game saves tab. Installed games are not backed up.": "ゲームのセーブデータは「ゲームのセーブデータ」タブで Ludusavi がバックアップします。インストール済みのゲームはバックアップされません。",
   "Games, statuses, play sessions, journal, ratings, game settings and the GOG, Amazon and Steam libraries.": "ゲーム、ステータス、プレイセッション、ジャーナル、評価、ゲーム設定、および GOG、Amazon、Steam のライブラリ。",
   "Heronite backs up what you have now, then restarts and puts back {parts} as they were on {when}. Anything of those added since then goes.": "Heronite は現在のデータをバックアップしてから再起動し、{when} 当時の {parts} を復元します。その後追加されたものは削除されます。",
   "Heronite has to restart to restore, and cannot now: {why}.": "復元するには Heronite を再起動する必要がありますが、今はできません: {why}。",

@@ -915,6 +915,7 @@ impl CollectionView {
         }
         if let Some(left) = self.pages.shown.replace(self.page) {
             self.page_hidden(left, window, cx);
+            pages::shelf::GameArt::release(window, cx);
         }
         self.page_shown(self.page, cx);
     }
@@ -1321,6 +1322,9 @@ impl CollectionView {
 
     pub(super) fn nav_library_loaded(&mut self, cx: &mut Context<Self>) {
         self.pages.meta.loaded_at = None;
+        if let Some(lib) = &self.lib {
+            pages::shelf::GameArt::share(lib, &self.app_paths, cx);
+        }
         self.sync_nav_meta(cx);
         self.offer_stats_library(cx);
         self.offer_settings_library(cx);
@@ -1397,10 +1401,53 @@ impl CollectionView {
     /// Back on the Collection with `key` selected (when it is in the library).
     pub(super) fn show_game(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(Page::Collection, window, cx);
-        if self.lib.as_ref().is_some_and(|l| l.get(key).is_some()) {
-            self.select(key.to_string().into(), true);
-            self.reveal_selected();
+        let Some(lib) = self.lib.clone().filter(|l| l.get(key).is_some()) else { return };
+        let mut keys: Vec<SharedString> = vec![key.to_string().into()];
+        if self.ui.group_copies {
+            keys.extend(lib.copies_of(key).into_iter().map(|g| g.key.clone().into()));
         }
+        if super::vm::card_of(&self.groups, &keys).is_none() {
+            // A search or a filter leaves it out: nothing would show what was selected.
+            self.search_input.update(cx, |s, cx| s.set_value("", window, cx));
+            self.search.clear();
+            self.ui.clear_filters();
+            self.save_ui();
+            self.refresh_groups();
+        }
+        let mut shown = keys[0].clone();
+        if let Some((group, card)) = super::vm::card_of(&self.groups, &keys) {
+            let g = &self.groups[group];
+            if g.collapsed && g.show_header {
+                let id = g.id.clone();
+                self.toggle_group_fold(&id, cx);
+            }
+            shown = card;
+        }
+        self.select(shown, true);
+        self.grid.opening = super::grid::Opening::Row;
+    }
+
+    /// Back on the Collection with the games of a page's shelf: the search and
+    /// the filters it had would hide some of them.
+    fn show_games(&mut self, of: &pages::shelf::Of, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(Page::Collection, window, cx);
+        let Some(lib) = self.lib.clone() else { return };
+        self.search_input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.search.clear();
+        of.filter(&lib, &self.game_extras.emulators, &mut self.ui);
+        self.save_ui();
+        self.refresh_groups();
+        // Every group folded away would leave "See all" with nothing to see.
+        if self.groups.iter().all(|g| g.collapsed && g.show_header) {
+            for g in &mut self.groups {
+                g.collapsed = false;
+                self.ui.toggle_group(&g.id);
+            }
+            self.save_ui();
+            self.rebuild_items();
+        }
+        self.scroll_list_to_top();
+        cx.notify();
     }
 
     fn on_page_event<E>(&mut self, _: &Entity<E>, ev: &PageEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1421,6 +1468,7 @@ impl CollectionView {
             PageEvent::HiddenPin(mode) => self.open_hidden_pin(*mode, cx),
             PageEvent::RestoreRemoved => self.open_restore_removed(cx),
             PageEvent::ShowGame(key) => self.show_game(key, window, cx),
+            PageEvent::ShowGames(of) => self.show_games(of, window, cx),
             PageEvent::Play(key) => {
                 if self.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| g.installed) {
                     self.primary_action(key, cx);
@@ -1483,8 +1531,7 @@ impl CollectionView {
             Page::Ext(p) => self.pages.ext.get(&p).cloned(),
         }?;
         // The header's tabs (`nav_tabs`) are here too, so the way back is
-        // on every page they lead to; the title stays while the page on
-        // screen has no tab among them.
+        // on every page they lead to.
         let bar = self.page_bar_tabs(window, cx);
         let squeezed = bar.strip.is_some();
         let header = div()
@@ -1499,6 +1546,8 @@ impl CollectionView {
             // 6px between the ☰ button and the tabs, as in the Collection's
             // header, so they stay in place from page to page.
             .child(div().flex().flex_none().items_center().gap(px(6.)).child(self.nav_dropdown(cx)).children(bar.strip.map(|t| t.el)))
+            // Heronite's pages name themselves in their sheet; an extension's
+            // page may not, so its title stays here.
             .when(bar.title, |d| {
                 d.child(
                     div()
@@ -1507,7 +1556,7 @@ impl CollectionView {
                         .text_size(px(17.6))
                         .font_weight(theme::W_BOLD)
                         .text_color(theme::page_title())
-                        .child(if pages::stores::is_store_page(self.page) { pages::stores::title() } else { self.page.title() }),
+                        .child(self.page.title()),
                 )
             })
             .child(window_controls::drag_area(div().id("page-drag").flex_1().h_full(), window))

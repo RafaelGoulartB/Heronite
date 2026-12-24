@@ -2,16 +2,15 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_i18n::{tr, trn};
+use heronite_i18n::tr;
 
-use super::{installed_count, StoreKind, StorePage, Then};
+use super::{StoreKind, StorePage, Then};
 use crate::icons::Icon;
-use crate::pages::{columns, status_pill, stores};
+use crate::pages::shelf::{covers_width, games_card};
+use crate::pages::{columns, stores};
 use crate::services::downloads::{Store, StoreState};
-use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, row, toggle_row, ButtonKind};
-use crate::ui::fields::{input_box, meta_text};
-use crate::ui::icon;
+use crate::ui::controls::{action_button, button, button_sm, caption, card, icon_button_sm, row, toggle_row, ButtonKind};
+use crate::ui::fields::input_box;
 
 impl<K: StoreKind> StorePage<K> {
     /// Id of an element, unique per store.
@@ -21,37 +20,12 @@ impl<K: StoreKind> StorePage<K> {
 
     fn render_account(&mut self, state: &StoreState, cx: &mut Context<Self>) -> Div {
         let store = self.store();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        rows.push(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(14.))
-                .py(px(14.))
-                .child(icon(Icon::AccountCircle, px(44.), theme::accent()))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .font_family(theme::font_heading())
-                                .text_size(px(20.))
-                                .font_weight(theme::W_BOLD)
-                                .text_color(theme::text_primary())
-                                .child(state.account.name.clone()),
-                        )
-                        .child(div().flex().child(status_pill(tr!("Logged in to {store}", store = store.name()), theme::success()))),
-                )
-                .child(button(self.id("logout"), ButtonKind::Glass, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
-                    this.confirm_logout = !this.confirm_logout;
-                    cx.notify();
-                })))
-                .into_any_element(),
-        );
+        let log_out = button(self.id("logout"), ButtonKind::Glass, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
+            this.confirm_logout = !this.confirm_logout;
+            cx.notify();
+        }));
+        let status = tr!("Logged in to {store}", store = store.name());
+        let mut rows: Vec<AnyElement> = vec![stores::account_row(state.account.name.clone(), status, log_out).into_any_element()];
         if self.confirm_logout {
             rows.push(
                 div()
@@ -80,36 +54,14 @@ impl<K: StoreKind> StorePage<K> {
                     .into_any_element(),
             );
         }
-        let account = div().child(caption(tr!("Account"))).child(card(rows));
+        div().child(caption(tr!("Account"))).child(card(rows))
+    }
+
+    /// The store's library: its counts and covers, and the ways to bring in
+    /// games already on this PC.
+    fn render_library(&mut self, state: &StoreState, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let store = self.store();
         let mut rows: Vec<AnyElement> = Vec::new();
-        let updates = self.svc.read(cx).store_updates_count(store);
-        let line = format!(
-            "{}  \u{b7}  {}  \u{b7}  {}",
-            trn!(state.owned, "{n} game in your library", "{n} games in your library"),
-            installed_count(state.installed),
-            trn!(updates, "{n} update available", "{n} updates available"),
-        );
-        let mut lib_actions = div().flex().items_center().gap(px(8.));
-        if updates > 0 {
-            lib_actions =
-                lib_actions.child(button(self.id("update-all"), ButtonKind::Glass, tr!("Update all ({updates})", updates)).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        let store = this.store();
-                        this.svc.update(cx, |s, cx| s.store_update_all(store, cx));
-                    }),
-                ));
-        }
-        lib_actions = lib_actions.child(action_button(
-            self.id("refresh"),
-            ButtonKind::Primary,
-            if state.refreshing { tr!("Refreshing...") } else { tr!("Refresh library") },
-            !state.refreshing,
-            cx.listener(|this, _, _, cx| {
-                let store = this.store();
-                this.svc.update(cx, |s, cx| s.store_refresh(store, false, false, cx));
-            }),
-        ));
-        rows.push(row(tr!("Your games"), Some(&line), lib_actions).into_any_element());
         if store != Store::Itch {
             rows.push(
                 row(
@@ -160,7 +112,33 @@ impl<K: StoreKind> StorePage<K> {
                     .into_any_element(),
             );
         }
-        account.child(caption(tr!("Library"))).child(card(rows))
+        let updates = self.svc.read(cx).store_updates_count(store);
+        let actions = div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(icon_button_sm(
+                self.id("refresh"),
+                ButtonKind::Glass,
+                Icon::Refresh,
+                if state.refreshing { tr!("Refreshing...") } else { tr!("Refresh library") },
+                !state.refreshing,
+                cx.listener(|this, _, _, cx| {
+                    let store = this.store();
+                    this.svc.update(cx, |s, cx| s.store_refresh(store, false, false, cx));
+                }),
+            ))
+            .when(updates > 0, |d| {
+                d.child(button_sm(self.id("update-all"), ButtonKind::Primary, tr!("Update all ({updates})", updates)).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        let store = this.store();
+                        this.svc.update(cx, |s, cx| s.store_update_all(store, cx));
+                    }),
+                ))
+            });
+        let line = stores::library_line(state.owned, state.installed, self.shelf.count(cx), updates);
+        let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx);
+        games_card(tr!("Your games"), line, actions, covers, rows)
     }
 
     fn render_login(&mut self, state: &StoreState, cx: &mut Context<Self>) -> Div {
@@ -188,17 +166,23 @@ impl<K: StoreKind> StorePage<K> {
         let mut column = div();
         if store != Store::Itch {
             column = column.child(caption(tr!("Account"))).child(card([login.into_any_element()]));
+            column = column.child(stores::browser_toggle(self.browser_login).on_click(cx.listener(|d, _, _, cx| {
+                d.browser_login = !d.browser_login;
+                cx.notify();
+            })));
+            if !self.browser_login {
+                return column;
+            }
         }
-
         let hint = match store {
             Store::Gog => tr!("Sign in to GOG, then copy the address of the page you land on (it contains code=...)."),
             Store::Amazon => tr!("Sign in to Amazon, then copy the address of the amazon.com page you land on."),
             Store::Itch => tr!("On itch.io's API keys page, generate a new key (any name), then copy it."),
         };
         let itch = store == Store::Itch;
-        let step1 = row(
+        let step1 = stores::browser_step(
             if itch { tr!("1. Make an API key") } else { tr!("1. Open the login page") },
-            Some(hint),
+            hint,
             div()
                 .flex()
                 .items_center()
@@ -231,19 +215,22 @@ impl<K: StoreKind> StorePage<K> {
                 ),
             ),
         );
-        let browser = if itch { tr!("Log in with an API key") } else { tr!("Or log in with your browser") };
-        column = column.child(caption(browser)).child(card([step1.into_any_element(), step2.into_any_element()]));
+        let browser = if itch { caption(tr!("Log in with an API key")) } else { div().h(px(8.)) };
+        column = column.child(browser).child(card([step1.into_any_element(), step2.into_any_element()]));
         let shown = match store {
             Store::Gog => Some(heronite_gog::user::LOGIN_URL.to_string()),
             Store::Amazon => self.login_url.clone(),
             Store::Itch => Some(heronite_itch::user::KEYS_URL.to_string()),
         };
-        column.children(shown.map(|url| div().mt(px(8.)).mx(px(6.)).child(meta_text(url))))
+        column.children(shown.map(stores::browser_url))
     }
 
-    /// The "About" card of the right column.
-    fn render_about(&self) -> Div {
-        let text = match self.store() {
+    /// Under the title: before the login, how the store works here.
+    fn lead(&self, logged_in: bool) -> &'static str {
+        if logged_in {
+            return tr!("Your account and library.");
+        }
+        match self.store() {
             Store::Gog => {
                 tr!("Games are downloaded and verified with gogdl. After you log in, your whole GOG library shows in your Collection, and you install games from there.")
             }
@@ -253,14 +240,7 @@ impl<K: StoreKind> StorePage<K> {
             Store::Itch => {
                 tr!("Games are downloaded and installed with butler, itch.io's own tool. After you log in, the games your itch.io account bought or claimed show in your Collection, and you install them from there. Web games, which only play in the browser, are left out.")
             }
-        };
-        div().child(caption(tr!("About"))).child(card([div()
-            .py(px(12.))
-            .text_size(px(13.))
-            .line_height(px(19.))
-            .text_color(theme::text_muted())
-            .child(text)
-            .into_any_element()]))
+        }
     }
 
     /// GOG: the switch for Comet beside GOG games (the same as Settings →
@@ -313,40 +293,26 @@ impl<K: StoreKind> Render for StorePage<K> {
             return self.render_console(window, cx);
         }
         let state = self.svc.read(cx).store(self.store()).clone();
-        let mut column = if state.account.logged_in { self.render_account(&state, cx) } else { self.render_login(&state, cx) };
-        if let Some((text, error)) = self.notice.clone() {
-            column = column.child(
-                div()
-                    .mt(px(14.))
-                    .mx(px(6.))
-                    .text_size(px(13.))
-                    .text_color(if error { theme::danger_text() } else { theme::text_primary() })
-                    .child(text),
-            );
-        }
-        if let Some(err) = state.last_error {
-            column = column.child(
-                div()
-                    .mt(px(10.))
-                    .mx(px(6.))
-                    .text_size(px(12.))
-                    .text_color(theme::danger_text())
-                    .child(err.lines().next().unwrap_or("").to_string()),
-            );
-        }
-        // Wide: the account and library on the left; where games go,
-        // achievements and how it works on the right.
-        let wide = stores::content_width(window) >= 1000.;
-        let side = div()
-            .child(self.folder.clone())
-            .children(self.render_comet(cx))
-            .children(self.render_playtime_sync(cx))
-            .child(self.render_about());
-        let body = columns(wide, [column, side]);
+        let logged_in = state.account.logged_in;
+        let games = logged_in.then(|| self.render_library(&state, window, cx));
+        let column = if logged_in { self.render_account(&state, cx) } else { self.render_login(&state, cx) };
+        // Wide: the account and where the games go beside what the store
+        // does while they run, under the library.
+        let wide = stores::content_width(window) >= 910.;
+        let folder = self.folder.clone();
+        let extras: Vec<Div> =
+            if logged_in { self.render_comet(cx).into_iter().chain(self.render_playtime_sync(cx)).collect() } else { Vec::new() };
+        let (column, side) = if extras.is_empty() { (column, div().child(folder)) } else { (column.child(folder), div().children(extras)) };
+        let body = div()
+            .flex()
+            .flex_col()
+            .children(stores::notes(self.notice.clone(), state.last_error.as_deref()))
+            .children(games)
+            .child(columns(wide, [column, side]));
         div()
             .size_full()
             .relative()
-            .child(stores::sheet(self.id("page"), self.page(), tr!("Your account and library."), cx, body))
+            .child(stores::sheet(self.id("page"), self.page(), self.lead(logged_in), window, cx, body))
             .children(self.dialog.clone())
             .into_any_element()
     }

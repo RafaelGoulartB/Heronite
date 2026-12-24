@@ -39,6 +39,7 @@ fn choice<T: Copy + PartialEq + 'static>(
 
 pub(crate) fn accent_label(a: Accent) -> &'static str {
     match a {
+        Accent::Ocean => tr!("Ocean"),
         Accent::Ice => tr!("Ice"),
         Accent::Sky => tr!("Sky"),
         Accent::Mint => tr!("Mint"),

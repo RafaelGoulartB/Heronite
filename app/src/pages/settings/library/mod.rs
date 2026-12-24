@@ -1,6 +1,9 @@
-mod pager;
+mod lists;
 mod render;
 
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::ratings::{self, Scale};
@@ -9,10 +12,10 @@ use heronite_data::{config_games, game_config, AppPaths, DataPaths};
 use heronite_i18n::{tr, trn};
 use serde_json::json;
 
-use super::SettingsPage;
+use super::{Section, SettingsPage, Topic};
 use crate::pages::{PageCtx, PageEvent};
 use crate::services::hidden_lock as lock;
-use pager::Pager;
+use lists::{Known, Listed};
 
 pub(super) use render::notice_line;
 
@@ -26,6 +29,8 @@ struct Snapshot {
     hidden: Entries,
     favourites: Entries,
     recent: Entries,
+    /// The recent games the tray may list: a hidden one is not in it.
+    tray: Entries,
     max_recent: i64,
     removed: usize,
 }
@@ -36,14 +41,17 @@ fn read_snapshot(data_paths: &DataPaths, app: &AppPaths, home: &str) -> Snapshot
     let settings = game_config::load_global(data_paths, home);
     let max_recent = settings.get("maxRecentGames").and_then(|v| v.as_i64()).filter(|n| *n >= 1).unwrap_or(DEFAULT_MAX_RECENT).min(10);
     let locked = !lock::open(app);
+    let show_hidden = lock::shown(UiState::load(app).show_hidden, app);
     let hidden = config_games::list_entries(data_paths, "hidden");
+    let recent = config_games::list_entries(data_paths, "recent");
     Snapshot {
-        show_hidden: lock::shown(UiState::load(app).show_hidden, app),
+        show_hidden,
         pin: lock::pin_set(app),
         locked,
-        favourites: listed_favourites(config_games::list_entries(data_paths, "favourites"), &hidden, locked),
+        favourites: listed_favourites(config_games::list_entries(data_paths, "favourites"), &hidden, show_hidden),
+        tray: recent.iter().filter(|(app, _)| !hidden.iter().any(|(h, _)| h == app)).cloned().collect(),
+        recent,
         hidden: if locked { Vec::new() } else { hidden },
-        recent: config_games::list_entries(data_paths, "recent"),
         max_recent,
         removed: heronite_data::removed_games::list(data_paths).len(),
     }
@@ -61,29 +69,30 @@ fn scale_help() -> &'static str {
     tr!("Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.")
 }
 
-/// The favourites the page lists: behind the PIN a hidden game is in no list,
-/// not even as a favourite.
-fn listed_favourites(mut favourites: Entries, hidden: &Entries, locked: bool) -> Entries {
-    if locked {
+/// The favourites the page lists: as in the Collection, a hidden game is not
+/// among them until hidden games show.
+fn listed_favourites(mut favourites: Entries, hidden: &Entries, show_hidden: bool) -> Entries {
+    if !show_hidden {
         favourites.retain(|(app, _)| !hidden.iter().any(|(h, _)| h == app));
     }
     favourites
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Clear {
+/// A list of games the section shows and can empty.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+enum List {
     Hidden,
     Favourites,
     Recent,
 }
 
-impl Clear {
+impl List {
     /// The `games.*` list of `store/config.json`.
     fn key(self) -> &'static str {
         match self {
-            Clear::Hidden => "hidden",
-            Clear::Favourites => "favourites",
-            Clear::Recent => "recent",
+            List::Hidden => "hidden",
+            List::Favourites => "favourites",
+            List::Recent => "recent",
         }
     }
 }
@@ -91,7 +100,7 @@ impl Clear {
 /// `ask:<hidden|favourites|recent>` of `HERONITE_DEBUG_SETTINGS_ACTION`: the
 /// list's question opens, nothing is cleared.
 pub(super) fn debug_ask(p: &mut SettingsPage, which: &str) -> bool {
-    let ask = [Clear::Hidden, Clear::Favourites, Clear::Recent].into_iter().find(|c| c.key() == which);
+    let ask = [List::Hidden, List::Favourites, List::Recent].into_iter().find(|c| c.key() == which);
     p.library.confirm = ask;
     ask.is_some()
 }
@@ -100,12 +109,28 @@ pub(super) struct State {
     snap: Snapshot,
     /// The lists were read, or are being read, once.
     asked: bool,
-    hidden_pg: Pager,
-    fav_pg: Pager,
     open_select: bool,
     busy: bool,
+    /// The writes waiting for the one that runs.
+    queue: VecDeque<Job>,
     notice: Option<(SharedString, bool)>,
-    confirm: Option<Clear>,
+    /// The list just emptied, for "Undo".
+    undo: Option<(List, Entries)>,
+    confirm: Option<List>,
+    /// What the library says of the listed games, by app name.
+    known: HashMap<String, Known>,
+    looked_up: HashSet<String>,
+    /// The games taken out of a list since its tab opened: they stay in
+    /// place, faded, so the same button puts them back.
+    taken_out: Vec<(List, String, String)>,
+    favourites: Vec<Listed>,
+    hidden: Vec<Listed>,
+    /// The hidden game under the pointer.
+    peek: Option<String>,
+    search: Option<(Entity<InputState>, Subscription)>,
+    query: String,
+    /// How many covers of a long list are drawn ("Show more" adds some).
+    limit: usize,
 }
 
 fn home() -> String {
@@ -121,19 +146,27 @@ impl State {
         } else {
             Snapshot { max_recent: DEFAULT_MAX_RECENT, ..Default::default() }
         };
-        // Debug: `HERONITE_DEBUG_LIBRARY_PAGER=<hidden|fav>:<page index>` opens that list expanded.
-        let (mut hidden_pg, mut fav_pg) = (Pager::default(), Pager::default());
-        if let Some(v) = crate::env::value("HERONITE_DEBUG_LIBRARY_PAGER") {
-            if let Some((which, page)) = v.split_once(':') {
-                let pg = Pager::expanded_at(page.parse().unwrap_or(0));
-                if which == "hidden" {
-                    hidden_pg = pg
-                } else {
-                    fav_pg = pg
-                }
-            }
-        }
-        Self { snap, asked, hidden_pg, fav_pg, open_select: false, busy: false, notice: None, confirm: None }
+        let mut state = Self {
+            snap,
+            asked,
+            open_select: false,
+            busy: false,
+            queue: VecDeque::new(),
+            notice: None,
+            undo: None,
+            confirm: None,
+            known: HashMap::new(),
+            looked_up: HashSet::new(),
+            taken_out: Vec::new(),
+            favourites: Vec::new(),
+            hidden: Vec::new(),
+            peek: None,
+            search: None,
+            query: String::new(),
+            limit: lists::FIRST,
+        };
+        state.relist();
+        state
     }
 
     /// Drops the question about clearing a list; true when there was one.
@@ -141,10 +174,44 @@ impl State {
         self.confirm.take().is_some()
     }
 
+    /// The name of a list's tab with how many games it has.
+    pub(super) fn tab_label(&self, topic: Topic) -> Option<SharedString> {
+        match topic {
+            Topic::Favourites if !self.snap.favourites.is_empty() => {
+                Some(tr!("Favourites \u{b7} {count}", count = self.snap.favourites.len()).into())
+            }
+            Topic::Hidden if !self.snap.hidden.is_empty() => {
+                Some(tr!("Hidden games \u{b7} {count}", count = self.snap.hidden.len()).into())
+            }
+            _ => None,
+        }
+    }
+
+    /// Another tab or section opens: what was taken out here leaves for good.
+    pub(super) fn tab_left(&mut self) {
+        self.taken_out.clear();
+        self.search = None;
+        self.query.clear();
+        self.limit = lists::FIRST;
+        self.notice = None;
+        self.undo = None;
+        self.confirm = None;
+        self.relist();
+    }
+
+    /// The page went out of sight: the pictures may change until it is back.
+    pub(super) fn page_hidden(&mut self) {
+        self.known.clear();
+        self.looked_up.clear();
+        self.tab_left();
+    }
+
     /// The section is on screen: its lists are read the first time (after
     /// that, by [`State::reload`] when they may have changed).
     pub(super) fn shown(&mut self, ctx: &PageCtx, cx: &mut Context<SettingsPage>) {
-        if !self.asked {
+        if self.asked {
+            self.look_up(ctx, cx);
+        } else {
             self.reload(ctx, cx);
         }
     }
@@ -156,9 +223,16 @@ impl State {
         cx.spawn(async move |this, cx| {
             let snap = cx.background_spawn(async move { read_snapshot(&data_paths, &app, &home()) }).await;
             this.update(cx, |this, cx| {
+                // A write that still runs reads them again when it ends.
+                if this.library.busy {
+                    return;
+                }
                 this.library.snap = snap;
-                this.library.hidden_pg.clamp(this.library.snap.hidden.len());
-                this.library.fav_pg.clamp(this.library.snap.favourites.len());
+                this.library.relist();
+                if this.section == Section::Library {
+                    let ctx = this.ctx.clone();
+                    this.library.look_up(&ctx, cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -167,6 +241,7 @@ impl State {
     }
 }
 
+/// A write of the section; its text, when it has one, is shown above the lists.
 type Job = Box<dyn FnOnce(&DataPaths, &str) -> anyhow::Result<String> + Send>;
 
 impl SettingsPage {
@@ -180,24 +255,33 @@ impl SettingsPage {
         cx.notify();
     }
 
-    /// Runs a write off the UI thread; on success shows its message, reloads
-    /// the lists and tells the Collection.
+    /// Runs a write off the UI thread, after the ones asked before it. Once
+    /// all ran, the lists are read again and the Collection is told.
     fn library_job(&mut self, job: Job, cx: &mut Context<Self>) {
-        if self.library.busy {
+        self.library.queue.push_back(job);
+        if std::mem::replace(&mut self.library.busy, true) {
             return;
         }
-        self.library.busy = true;
         let data_paths = self.ctx.data_paths.clone();
         cx.spawn(async move |this, cx| {
-            let res = cx.background_spawn(async move { job(&data_paths, &home()) }).await;
+            let mut changed = false;
+            while let Ok(Some(job)) = this.update(cx, |this, _| this.library.queue.pop_front()) {
+                let paths = data_paths.clone();
+                let res = cx.background_spawn(async move { job(&paths, &home()) }).await;
+                changed |= res.is_ok();
+                this.update(cx, |this, cx| {
+                    this.library.notice = match res {
+                        Ok(text) => (!text.is_empty()).then(|| (text.into(), false)),
+                        Err(err) => Some((format!("{err:#}").into(), true)),
+                    };
+                    cx.notify();
+                })
+                .ok();
+            }
             this.update(cx, |this, cx| {
                 this.library.busy = false;
-                match res {
-                    Ok(text) => {
-                        this.library.notice = (!text.is_empty()).then(|| (text.into(), false));
-                        cx.emit(PageEvent::LibraryChanged);
-                    }
-                    Err(err) => this.library.notice = Some((format!("{err:#}").into(), true)),
+                if changed {
+                    cx.emit(PageEvent::LibraryChanged);
                 }
                 let ctx = this.ctx.clone();
                 this.library.reload(&ctx, cx);
@@ -210,8 +294,14 @@ impl SettingsPage {
 
     pub(super) fn library_clear(&mut self, key: &'static str, cx: &mut Context<Self>) {
         self.library.confirm = None;
-        // Behind the PIN only the favourites listed go: the hidden ones stay.
-        let listed = (key == "favourites" && self.library.snap.locked).then(|| self.library.snap.favourites.clone());
+        self.library.taken_out.clear();
+        self.library.undo = match key {
+            "hidden" => Some((List::Hidden, self.library.snap.hidden.clone())),
+            "favourites" => Some((List::Favourites, self.library.snap.favourites.clone())),
+            _ => Some((List::Recent, self.library.snap.recent.clone())),
+        };
+        // Only the favourites listed go: a hidden one stays.
+        let listed = (key == "favourites").then(|| self.library.snap.favourites.clone());
         self.library_job(
             Box::new(move |data_paths, _| {
                 let n = match listed {
@@ -233,13 +323,30 @@ impl SettingsPage {
     }
 
     /// Console: the first press of A asks, the second (`asked` is this list) clears.
-    fn console_clear(&mut self, which: Clear, asked: Option<Clear>, cx: &mut Context<Self>) {
+    fn console_clear(&mut self, which: List, asked: Option<List>, cx: &mut Context<Self>) {
         if asked == Some(which) {
             self.library_clear(which.key(), cx);
         } else {
             self.library.confirm = Some(which);
             cx.notify();
         }
+    }
+
+    /// Puts the games of the list just emptied back in it.
+    fn library_undo(&mut self, cx: &mut Context<Self>) {
+        let Some((which, games)) = self.library.undo.take() else { return };
+        let games: Vec<(String, String, bool)> = games.into_iter().map(|(app, title)| (app, title, true)).collect();
+        self.library_job(
+            Box::new(move |data_paths, _| {
+                match which {
+                    List::Hidden => config_games::set_hidden(data_paths, &games)?,
+                    List::Favourites => config_games::set_favourites(data_paths, &games)?,
+                    List::Recent => config_games::restore_recent(data_paths, &games)?,
+                }
+                Ok(String::new())
+            }),
+            cx,
+        );
     }
 
     pub(super) fn library_unhide(&mut self, app: String, cx: &mut Context<Self>) {
@@ -350,7 +457,7 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     }
     if !s.hidden.is_empty() {
         let mut row = Row::action("unhide-all", tr!("Show all hidden games")).enabled(!p.library.busy);
-        if p.library.confirm == Some(Clear::Hidden) {
+        if p.library.confirm == Some(List::Hidden) {
             row = row.danger().desc(trn!(
                 s.hidden.len(),
                 "A again shows {n} hidden game in the Collection again.",
@@ -365,7 +472,7 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     }
     if !s.favourites.is_empty() {
         let mut row = Row::action("fav-clear", tr!("Clear favourites")).danger().enabled(!p.library.busy);
-        if p.library.confirm == Some(Clear::Favourites) {
+        if p.library.confirm == Some(List::Favourites) {
             row = row.desc(trn!(
                 s.favourites.len(),
                 "A again removes {n} game from your favourites.",
@@ -377,7 +484,7 @@ pub(super) fn console_rows(p: &SettingsPage) -> Vec<crate::console::list::Row> {
     rows.push(Row::header(tr!("Recent \u{b7} {count}", count = s.recent.len())));
     if !s.recent.is_empty() {
         let mut row = Row::action("recent-clear", tr!("Clear recent games")).danger().enabled(!p.library.busy);
-        if p.library.confirm == Some(Clear::Recent) {
+        if p.library.confirm == Some(List::Recent) {
             row = row.desc(trn!(
                 s.recent.len(),
                 "A again clears {n} game from the recent list.",
@@ -415,9 +522,9 @@ pub(super) fn console_apply(p: &mut SettingsPage, outcome: crate::console::list:
         Outcome::Changed(id, Value::Toggle(_)) if id.as_ref() == "hidden-pin" => p.toggle_hidden_pin(cx),
         Outcome::Changed(id, Value::Number { value, .. }) if id.as_ref() == "max-recent" => p.set_max_recent(value, cx),
         Outcome::Activate(id) => match id.as_ref() {
-            "unhide-all" => p.console_clear(Clear::Hidden, asked, cx),
-            "fav-clear" => p.console_clear(Clear::Favourites, asked, cx),
-            "recent-clear" => p.console_clear(Clear::Recent, asked, cx),
+            "unhide-all" => p.console_clear(List::Hidden, asked, cx),
+            "fav-clear" => p.console_clear(List::Favourites, asked, cx),
+            "recent-clear" => p.console_clear(List::Recent, asked, cx),
             "hidden-pin-change" => p.change_hidden_pin(cx),
             "restore-removed" => p.open_restore_removed(cx),
             id => {
@@ -443,13 +550,14 @@ mod tests {
         std::fs::create_dir_all(data_paths.store_config().parent().unwrap()).unwrap();
         std::fs::write(
             data_paths.store_config(),
-            r#"{"games":{"hidden":[{"appName":"h","title":"H"}],"favourites":[{"appName":"f","title":"F"}],"recent":[]}}"#,
+            r#"{"games":{"hidden":[{"appName":"h","title":"H"}],"favourites":[{"appName":"f","title":"F"}],"recent":[{"appName":"h","title":"H"},{"appName":"f","title":"F"}]}}"#,
         )
         .unwrap();
         let snap = read_snapshot(&data_paths, &app, "/home/u");
         assert_eq!(snap.hidden, [("h".to_string(), "H".to_string())]);
         assert_eq!(snap.favourites.len(), 1);
-        assert!(snap.recent.is_empty());
+        assert_eq!(snap.recent.len(), 2);
+        assert_eq!(snap.tray, [("f".to_string(), "F".to_string())], "a hidden game's cover shows on no other tab");
         assert_eq!(snap.max_recent, 5);
         assert!(!snap.show_hidden);
 

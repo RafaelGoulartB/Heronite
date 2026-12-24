@@ -15,8 +15,22 @@ const DRAWER_W: f32 = 480.;
 /// Space around the drawer (and between it and the grid).
 pub(super) const DRAWER_INSET: f32 = 10.;
 
+/// Bringing the list to the selected game, coming from another page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Opening {
+    #[default]
+    Done,
+    /// Its row goes to the top.
+    Row,
+    /// Then down a little, once it was drawn: the group's name over the list
+    /// covers its top. How many frames it may still wait (the rows are laid
+    /// out again while their height settles).
+    Room(u8),
+}
+
 #[derive(Default)]
 pub(super) struct GridUi {
+    pub opening: Opening,
     pub drawer_closed: bool,
     /// Transient: closing the bar or leaving its layout returns it to compact mode.
     pub bar_expanded: bool,

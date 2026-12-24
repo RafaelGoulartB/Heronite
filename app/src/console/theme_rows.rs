@@ -493,6 +493,7 @@ fn accent_rows(cx: &Ctx) -> Vec<Row> {
         tr!("Amber").into(),
         tr!("Pink").into(),
         tr!("Violet").into(),
+        tr!("Ocean").into(),
         tr!("Custom").into(),
     ];
     let mut v = vec![Row::choice("interface.accent", tr!("Focus colour"), names, accent_index(accent)).compact()];
@@ -507,7 +508,7 @@ pub fn menu_item_name(item: &str) -> &'static str {
         "collection" => tr!("Collection"),
         "downloads" => tr!("Downloads"),
         "wine-manager" => tr!("Wine Manager"),
-        "stores" => tr!("Stores"),
+        "stores" => crate::pages::stores::title(),
         "emulators" => tr!("Emulators"),
         "software" => tr!("Software"),
         "statistics" => tr!("Statistics"),

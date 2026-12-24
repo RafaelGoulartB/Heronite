@@ -122,6 +122,11 @@ fn fact_row(f: Fact) -> Div {
         .child(div().flex_1().min_w_0().child(f.text))
 }
 
+/// What a method brings and needs, one under the other.
+pub fn facts(facts: impl IntoIterator<Item = Fact>) -> Div {
+    div().flex().flex_col().gap(px(8.)).children(facts.into_iter().map(fact_row))
+}
+
 /// A method's card.
 pub fn method_card(m: Method) -> Div {
     let header = div()
@@ -177,7 +182,7 @@ pub fn method_card(m: Method) -> Div {
         .border_1()
         .border_color(theme::card_border())
         .child(header)
-        .child(div().flex().flex_col().gap(px(8.)).children(m.facts.into_iter().map(fact_row)))
+        .child(facts(m.facts))
         .children(m.notice.map(|(text, tone)| notice(text, tone)))
         .children(m.body)
         // The buttons sit at the bottom, so those of both cards line up.
@@ -185,36 +190,6 @@ pub fn method_card(m: Method) -> Div {
         .when(!m.actions.is_empty(), |d| d.child(div().flex().flex_wrap().gap(px(10.)).children(m.actions)))
         .children(message)
         .children(m.footer)
-}
-
-/// The strip above the cards: what the library holds, the outcome of the
-/// last read asked for, and a read button.
-pub fn library_strip(summary: impl Into<SharedString>, message: Option<(String, bool)>, action: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(14.))
-        .px(px(18.))
-        .py(px(12.))
-        .rounded(px(14.))
-        .bg(theme::card_fill())
-        .border_1()
-        .border_color(theme::card_border())
-        .child(icon(Icon::Collections, px(22.), theme::accent()))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(px(2.))
-                .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(tr!("Your library")))
-                .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(summary.into()))
-                .children(message.map(|(text, error)| {
-                    div().text_size(px(13.)).text_color(if error { theme::danger_text() } else { theme::text_primary() }).child(text)
-                })),
-        )
-        .child(div().flex_none().child(action))
 }
 
 /// The two cards: side by side and as tall as each other when `wide`,
@@ -236,7 +211,7 @@ pub fn footnote(text: impl Into<SharedString>) -> Div {
     div().mx(px(6.)).text_size(px(12.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.into())
 }
 
-/// The page: the strip, the cards and what follows them.
-pub fn page(strip: Div, cards: Div, rest: impl IntoIterator<Item = AnyElement>) -> Div {
-    div().flex().flex_col().gap(px(20.)).w_full().child(strip).child(cards).children(rest)
+/// The page: the card of its games, the methods' and what follows them.
+pub fn page(games: Div, cards: Div, rest: impl IntoIterator<Item = AnyElement>) -> Div {
+    div().flex().flex_col().gap(px(20.)).w_full().child(games).child(cards).children(rest)
 }

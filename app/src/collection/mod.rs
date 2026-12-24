@@ -892,6 +892,7 @@ impl CollectionView {
 
         if !on_page {
             self.sync_row_heights(list_w, window);
+            self.open_at_selected(window);
         }
         let stage_el = match self.stage_image(window, cx) {
             Some(art) => stage::stage(Some(art), self.scrim, crate::theme::appearance().collection_opacity / 100.),

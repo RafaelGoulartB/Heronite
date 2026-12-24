@@ -327,7 +327,13 @@ fn backups_row(d: &SettingsPage, p: &SyncPrefs, cx: &mut Context<SettingsPage>) 
     let mut subs = Vec::new();
     if d.settings.backup.folder.trim().is_empty() {
         subs.push(
-            div().py(px(10.)).child(meta_text(tr!("Backups are off: choose a backup folder in Settings → Backups."))).into_any_element(),
+            div()
+                .py(px(10.))
+                .child(meta_text(tr!(
+                    "Backups are off: choose a backup folder in {place}.",
+                    place = crate::pages::settings::Section::Backups.place()
+                )))
+                .into_any_element(),
         );
     }
     with_sub_rows(parent, subs)

@@ -1,5 +1,5 @@
 {
-  "A panel {open} or a keyboard shortcut opens over a game launched by Heronite: screenshots, volume, music, quitting the game.": "Um painel que {open} ou um atalho de teclado abre sobre um jogo iniciado pelo Heronite: capturas de tela, volume, música e encerrar o jogo.",
+  "A panel {open} or a keyboard shortcut opens over a game launched by Heronite: screenshots, volume, music, quitting the game.": "Em jogos iniciados pelo Heronite, use {open} ou o atalho de teclado para capturar a tela, controlar o áudio ou sair.",
   "{held} + {button}: take a screenshot": "{held} + {button}: tirar uma captura de tela",
   "{held} + Y: mark a moment": "{held} + Y: marcar um momento",
   "{held} + Y marks a moment without opening the panel.": "{held} + Y marca um momento sem abrir o painel.",

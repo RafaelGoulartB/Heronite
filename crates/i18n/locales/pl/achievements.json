@@ -62,7 +62,7 @@
   "Notify new achievements": "Powiadamiaj o nowych osiągnięciach",
   "On one line, cut when it is long.": "W jednym wierszu, z obcięciem zbyt długiego tekstu.",
   "One achievement": "Jedno osiągnięcie",
-  "Only for the achievements of games never played on this PC: it does not bring games in. Your whole Steam library comes in from Stores → Steam. Get a key at steamcommunity.com/dev/apikey; your Steam profile's game details must be public.": "Tylko dla osiągnięć gier, których nigdy nie uruchomiono na tym komputerze: nie dodaje samych gier. Cała Biblioteka Steam pobierana jest ze Sklepów → Steam. Klucz uzyskasz na steamcommunity.com/dev/apikey; szczegóły gier w Twoim profilu Steam muszą być publiczne.",
+  "Only for the achievements of games never played on this PC: it does not bring games in. Your whole Steam library comes in from Stores and apps → Steam. Get a key at steamcommunity.com/dev/apikey; your Steam profile's game details must be public.": "Tylko dla osiągnięć gier, których nigdy nie uruchomiono na tym komputerze: nie dodaje samych gier. Cała Biblioteka Steam pobierana jest z sekcji Sklepy i aplikacje → Steam. Klucz uzyskasz na steamcommunity.com/dev/apikey; szczegóły gier w Twoim profilu Steam muszą być publiczne.",
   "Open every chest in the old harbour.": "Otwórz każdą skrzynię w starym porcie.",
   "Open it once to set it up": "Otwórz go raz, żeby to ustawić",
   "Open now: it is signed in once it closes": "Emulator jest uruchomiony: logowanie nastąpi po jego zamknięciu",

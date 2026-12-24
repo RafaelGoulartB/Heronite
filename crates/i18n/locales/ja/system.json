@@ -231,7 +231,7 @@
   "{n} game is in your Collection twice": "ゲームが {n} 本、コレクションに重複してあります",
   "{n} games are in your Collection twice": "ゲームが {n} 本、コレクションに重複してあります",
   "The programs you added to its bottles, with the covers of its Library. Bottles keeps starting them, in their bottle and with its settings.": "そのボトルに追加したプログラムと、ライブラリのカバー。Bottles がそれらを、それぞれのボトルと Bottles の設定のまま起動し続けます。",
-  "The game to merge into is no longer in your Collection. Look again in Settings → Other launchers.": "マージ先のゲームはもうコレクションにありません。設定 → 他のランチャー で再度確認してください。",
+  "The game to merge into is no longer in your Collection. Look again in Settings → Connected apps.": "マージ先のゲームはもうコレクションにありません。設定 → 連携アプリ で再度確認してください。",
   "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.": "{launcher} のゲーム {n} 本が、ステータスとメモごとコレクションから外れます。再度取り込めば、プレイ時間とジャーナルが戻ります。{launcher} の中は何も変わりません。",
   "{n} games from {launcher} leave your Collection, with their status and notes. Their play time and journal come back if you bring them in again. Nothing changes in {launcher}.": "{launcher} のゲーム {n} 本が、ステータスとメモごとコレクションから外れます。再度取り込めば、プレイ時間とジャーナルが戻ります。{launcher} の中は何も変わりません。",
   "Close {launcher} to bring its games in.": "{launcher} を閉じると、そのゲームを取り込めます。",
