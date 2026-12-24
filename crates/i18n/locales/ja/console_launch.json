@@ -1,0 +1,10 @@
+{
+  "<1m": "<1m",
+  "Back to console": "コンソールに戻る",
+  "Progress the game has not saved is lost. Heronite saves the playtime so far.": "ゲームで保存されていない進行状況は失われます。Heroniteはこれまでのプレイ時間を保存します。",
+  "Session ended": "セッション終了",
+  "Stop game": "ゲームを停止",
+  "this session": "今回のセッション",
+  "total": "合計",
+  "{total} total": "合計 {total}"
+}

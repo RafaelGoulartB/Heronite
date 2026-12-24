@@ -511,7 +511,7 @@ pub(super) static OPTS: &[Opt] = &[
         "layouts.dashboard.shortcuts",
         Layouts,
         n_!("Dashboard: shortcuts"),
-        n_!("Emulators and Stores."),
+        n_!("Open Emulators or Stores and apps."),
         &[Layout::Dashboard],
         theme.layouts.dashboard.shortcuts
     ),

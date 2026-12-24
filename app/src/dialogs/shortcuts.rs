@@ -25,10 +25,10 @@ fn groups() -> [(&'static str, Vec<Line>); 5] {
                 line(tr!("Settings"), &["Ctrl ,"]),
                 line(tr!("Add a game"), &["Ctrl N"]),
                 if heronite_platform::supported(heronite_platform::Feature::Wine) {
-                    line(tr!("Collection, Downloads, Wine Manager, Stores, Emulators, Statistics"), &["Ctrl 1…6"])
+                    line(tr!("Collection, Downloads, Wine Manager, Stores and apps, Emulators, Statistics"), &["Ctrl 1…6"])
                 } else {
                     // No Wine Manager (Windows): Ctrl 3 does nothing.
-                    line(tr!("Collection, Downloads, Stores, Emulators, Statistics"), &["Ctrl 1", "Ctrl 2", "Ctrl 4…6"])
+                    line(tr!("Collection, Downloads, Stores and apps, Emulators, Statistics"), &["Ctrl 1", "Ctrl 2", "Ctrl 4…6"])
                 },
                 line(tr!("Refresh the libraries"), &["F5"]),
                 line(tr!("Fullscreen"), &["F11"]),

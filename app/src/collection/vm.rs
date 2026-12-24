@@ -77,6 +77,15 @@ pub(super) fn build_items(groups: &[GroupVm], columns: usize) -> Vec<ListItem> {
     items
 }
 
+/// The group and the card that show one of `keys`: a game, then the copies
+/// it may be grouped with (they have one card between them).
+pub(super) fn card_of(groups: &[GroupVm], keys: &[SharedString]) -> Option<(usize, SharedString)> {
+    keys.iter().find_map(|key| {
+        let group = groups.iter().position(|g| g.cards.iter().any(|c| c.key == *key))?;
+        Some((group, key.clone()))
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ScrollAnchor {
     group: SharedString,
@@ -361,6 +370,15 @@ mod tests {
 
     fn at(groups: &[GroupVm], columns: usize, ix: usize, offset: f32) -> Option<ScrollAnchor> {
         scroll_anchor(&build_items(groups, columns), groups, ix, px(offset))
+    }
+
+    #[test]
+    fn a_grouped_copy_is_shown_by_the_card_of_its_group() {
+        let groups = [group("a", &["epic_1"], false), group("b", &["steam_2"], true)];
+        let shown = |keys: &[&str]| card_of(&groups, &keys.iter().map(|k| k.to_string().into()).collect::<Vec<_>>());
+        assert_eq!(shown(&["epic_2", "steam_2"]), Some((1, "steam_2".into())));
+        assert_eq!(shown(&["epic_1", "steam_2"]), Some((0, "epic_1".into())), "its own card first");
+        assert_eq!(shown(&["gog_3"]), None);
     }
 
     #[test]

@@ -261,7 +261,10 @@ fn take_screenshot(cx: &mut App) {
             // The service shows what it saved and why a capture failed.
             CaptureOutcome::Saved(_) | CaptureOutcome::Failed(_) | CaptureOutcome::Skipped(SkipReason::Busy) => {}
             CaptureOutcome::Skipped(SkipReason::FolderNotConfigured) => {
-                crate::system::notify::send("Heronite", tr!("Choose a screenshots folder in Settings → Screenshots"));
+                crate::system::notify::send(
+                    "Heronite",
+                    tr!("Choose a screenshots folder in {place}", place = crate::pages::settings::Section::Screenshots.place()),
+                );
             }
             CaptureOutcome::Skipped(_) => crate::system::notify::send("Heronite", tr!("No game to capture")),
         }

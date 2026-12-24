@@ -181,6 +181,20 @@ impl Covers {
         self.store.drop_evicted(window);
     }
 
+    /// [`Self::release`] that also gives up what still loads and what failed:
+    /// all of it is asked for again.
+    pub fn forget(&mut self, window: &mut Window) {
+        self.store.invalidate(&[String::new()]);
+        self.store.drop_evicted(window);
+    }
+
+    /// The library was loaded again: a cover whose picture changed, or that
+    /// had none to show, is loaded again.
+    pub fn library_changed(&mut self) {
+        self.store.recheck_sources();
+        self.store.clear_failed();
+    }
+
     /// Texture of the cover at `url`, sized `w`x`h` logical px (requested on demand; `None` while it loads or when there is no cover).
     pub fn get(&mut self, url: Option<&str>, w: f32, h: f32, scale: f32) -> Option<ImageSource> {
         let url = url.filter(|u| !u.is_empty())?;

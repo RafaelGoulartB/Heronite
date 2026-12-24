@@ -7,6 +7,7 @@ use gpui_kit::*;
 use heronite_data::collection::collect_tag_options;
 use heronite_data::models::{CollectionGameMetadata, LocalGameMeta};
 use heronite_data::playtime::{clamp_number, promote_after_edit, set_playtime_minutes, split_minutes};
+use heronite_data::text::{format_timestamp, DateLocale};
 use heronite_i18n::{n_, tr};
 use heronite_metadata::{DetailsPatch, DetailsResult};
 
@@ -74,6 +75,15 @@ fn changes_anything(p: &DetailsPatch) -> bool {
 
 const SAVE_DELAY: Duration = Duration::from_millis(700);
 
+// The field also accepts a bare year or store-specific text. Editing another
+// field must not rewrite the source value or drop an instant's time zone.
+fn release_value(input: &str, original: &str, locale: DateLocale) -> String {
+    if input == format_timestamp(original, locale) {
+        return original.to_owned();
+    }
+    heronite_data::sessions::parse_date(input, locale).map_or_else(|| input.to_owned(), |date| date.to_string())
+}
+
 fn split_list(value: &str) -> Vec<String> {
     value.split([',', ';', '\n']).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
@@ -94,6 +104,8 @@ pub(super) struct Details {
     pub(super) sort_name: Entity<InputState>,
     pub(super) description: Entity<TextareaState>,
     pub(super) release: Entity<InputState>,
+    release_locale: DateLocale,
+    original_release: String,
     pub(super) score: Entity<InputState>,
     pub(super) websites: Entity<InputState>,
     pub(super) notes: Entity<TextareaState>,
@@ -130,11 +142,14 @@ impl GameSettingsDialog {
                 field
             })
             .collect();
+        let release_locale = DateLocale::current();
         let details = Details {
             name: new_input(window, cx, &initial.title, ""),
             sort_name: new_input(window, cx, &initial.sort_name, tr!("Same as the name")),
             description: new_textarea(window, cx, &initial.description, 6),
-            release: new_input(window, cx, &initial.release_date, ""),
+            release: new_input(window, cx, &format_timestamp(&initial.release_date, release_locale), ""),
+            release_locale,
+            original_release: initial.release_date.clone(),
             score: new_input(window, cx, &initial.score, ""),
             websites: new_input(window, cx, &initial.websites, ""),
             notes: new_textarea(window, cx, &initial.notes, 4),
@@ -172,7 +187,7 @@ impl GameSettingsDialog {
             title: d.name.read(cx).value().to_string(),
             sort_name: d.sort_name.read(cx).value().to_string(),
             description: d.description.read(cx).value().to_string(),
-            release_date: d.release.read(cx).value().to_string(),
+            release_date: release_value(&d.release.read(cx).value(), &d.original_release, d.release_locale),
             series: d.tags[0].read(cx).value(),
             developers: tag(1),
             publishers: tag(2),
@@ -446,5 +461,22 @@ impl GameSettingsDialog {
             .child(tags)
             .child(caption(tr!("Links and notes")))
             .child(more)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_timestamp, release_value, DateLocale};
+
+    #[test]
+    fn release_edits_preserve_source_text_and_store_new_dates_in_iso_order() {
+        let locale = DateLocale::DayFirst('.');
+        for raw in ["", "2024", "Q2 2024", "2024-04-27", "Apr 27, 2024", "2024-04-27T21:40:00Z"] {
+            assert_eq!(release_value(&format_timestamp(raw, locale), raw, locale), raw);
+        }
+        assert_eq!(release_value("03.02.2025", "2024", locale), "2025-02-03");
+        assert_eq!(release_value("3/2/2025", "", DateLocale::MonthFirst), "2025-03-02");
+        assert_eq!(release_value("2025", "2024", locale), "2025");
+        assert_eq!(release_value("", "2024-04-27", locale), "");
     }
 }

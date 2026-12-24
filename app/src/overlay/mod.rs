@@ -735,9 +735,11 @@ impl OverlayService {
             let outcome = cx.background_spawn(async move { capture.capture_quiet() }).await;
             let notice = match outcome {
                 CaptureOutcome::Saved(_) => Notice::text(Icon::PhotoCamera, tr!("Screenshot saved"), false).sub(title),
-                CaptureOutcome::Skipped(SkipReason::FolderNotConfigured) => {
-                    Notice::text(Icon::PhotoCamera, tr!("Choose a screenshots folder in Settings → Screenshots"), true)
-                }
+                CaptureOutcome::Skipped(SkipReason::FolderNotConfigured) => Notice::text(
+                    Icon::PhotoCamera,
+                    tr!("Choose a screenshots folder in {place}", place = crate::pages::settings::Section::Screenshots.place()),
+                    true,
+                ),
                 CaptureOutcome::Skipped(SkipReason::Busy) => return,
                 CaptureOutcome::Skipped(_) => Notice::text(Icon::PhotoCamera, tr!("No game to capture"), true),
                 CaptureOutcome::Failed(e) => Notice::text(Icon::PhotoCamera, tr!("Screenshot failed"), true).sub(e),

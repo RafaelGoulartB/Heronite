@@ -147,7 +147,7 @@ struct Menu {
     sub_gen: u64,
     work: Rect,
     scale: f32,
-    display: Option<DisplayId>,
+    display: DisplayId,
     rect: Rect,
     main: Option<AnyWindowHandle>,
     sub: Option<AnyWindowHandle>,
@@ -171,7 +171,8 @@ pub fn open(cx: &mut App, menu: &TrayMenu, native: Rc<dyn Fn(&mut App)>) -> anyh
     let scale = area.scale.max(0.5);
     let (width, height) = (physical(WIDTH, scale), physical(height(&rows), scale).min(work.height()));
     let rect = placement::menu_at(menu.x, menu.y, width, height, work);
-    let display = display_at(cx, rect, scale);
+    let display = display_at(rect, cx.displays().into_iter().map(|d| d.id()), heronite_platform::overlay_window::monitor_at)
+        .ok_or_else(|| anyhow::anyhow!("tray monitor not found in GPUI"))?;
     let model = cx.new(|_| Menu {
         rows,
         open_sub: None,
@@ -221,20 +222,13 @@ fn physical(logical: f32, scale: f32) -> i32 {
     (logical * scale).round() as i32
 }
 
-/// The screen `rect` (physical px, on a screen of `scale`) is on, as GPUI names it: GPUI's coordinates are each screen's physical ones divided by its scale.
-fn display_at(cx: &App, rect: Rect, scale: f32) -> Option<DisplayId> {
-    let x = (rect.left + rect.right) as f32 / 2. / scale;
-    let y = (rect.top + rect.bottom) as f32 / 2. / scale;
-    let centre = point(px(x), px(y));
-    let displays = cx.displays();
-    if let Some(d) = displays.iter().find(|d| d.bounds().contains(&centre)) {
-        return Some(d.id());
-    }
-    let distance = |b: Bounds<Pixels>| {
-        let c = b.center();
-        (f32::from(c.x) - x).powi(2) + (f32::from(c.y) - y).powi(2)
-    };
-    displays.iter().min_by(|a, b| distance(a.bounds()).total_cmp(&distance(b.bounds()))).map(|d| d.id())
+/// The screen `rect` (physical px) is on, as GPUI names it. Windows is asked
+/// about the physical point: the GPUI bounds of screens at different scales
+/// overlap once each is divided by its own scale, so the display holding the
+/// point cannot be told from them.
+fn display_at(rect: Rect, displays: impl IntoIterator<Item = DisplayId>, monitor_at: impl FnOnce(i32, i32) -> u64) -> Option<DisplayId> {
+    let id = DisplayId::new(monitor_at((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
+    displays.into_iter().find(|d| *d == id)
 }
 
 fn open_window(cx: &mut App, menu: Entity<Menu>, level: Level, rect: Rect, focus: bool) -> anyhow::Result<AnyWindowHandle> {
@@ -247,7 +241,7 @@ fn open_window(cx: &mut App, menu: Entity<Menu>, level: Level, rect: Rect, focus
     let options = WindowOptions {
         titlebar: None,
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        display_id: display,
+        display_id: Some(display),
         window_decorations: Some(WindowDecorations::Client),
         app_id: Some("app.heronite.Heronite".into()),
         // The corners are the menu's own, rounded.
@@ -654,5 +648,39 @@ impl Render for Pane {
             .rounded(px(theme::radius(theme::R_MENU)))
             .p(px(PAD))
             .child(div().id("tray-menu-rows").size_full().flex().flex_col().overflow_y_scroll().children(children))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{display_at, DisplayId, Rect};
+
+    #[test]
+    fn selects_the_monitor_at_the_physical_centre() {
+        // A 3440 px primary at 100% and a 3840 px secondary at 225%:
+        // the secondary's centre at (6900, 1900) lies in the primary's
+        // logical bounds when divided by 2.25.
+        let primary = DisplayId::new(1);
+        let secondary = DisplayId::new(2);
+        let rect = Rect::at(6600, 1600, 600, 600);
+        assert_eq!(
+            display_at(rect, [primary, secondary], |x, y| {
+                assert_eq!((x, y), (6900, 1900));
+                2
+            }),
+            Some(secondary)
+        );
+    }
+
+    #[test]
+    fn returns_none_for_a_monitor_not_known_to_gpui() {
+        let rect = Rect::at(-600, -400, 400, 300);
+        assert_eq!(
+            display_at(rect, [DisplayId::new(1)], |x, y| {
+                assert_eq!((x, y), (-400, -250));
+                2
+            }),
+            None
+        );
     }
 }

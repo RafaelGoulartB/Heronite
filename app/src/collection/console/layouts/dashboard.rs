@@ -590,7 +590,7 @@ impl CollectionView {
             }
             Shortcut::Stats => (Icon::BarChart, tr!("Statistics"), None),
             Shortcut::Emulators => (Icon::SportsEsports, tr!("Emulators"), None),
-            Shortcut::Stores => (Icon::Storefront, tr!("Stores"), None),
+            Shortcut::Stores => (Icon::Storefront, crate::pages::stores::title(), None),
         };
         panel()
             .items_center()

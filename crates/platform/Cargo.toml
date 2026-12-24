@@ -18,6 +18,8 @@ libc.workspace = true
 ashpd = { workspace = true, features = ["async-io", "notification"] }
 oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
 pollster.workspace = true
+# Feral GameMode (`gamemode`). Already in the tree through ashpd.
+zbus.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

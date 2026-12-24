@@ -64,7 +64,7 @@
   "This game is not linked to a game on Nexus Mods yet": "Este jogo ainda não está ligado a um jogo do Nexus Mods",
   "This is not a link to a mod": "Isto não é um link de mod",
   "This mod has no main file to install: pick a file on its page": "Este mod não tem arquivo principal para instalar: escolha um arquivo na página dele",
-  "Your Nexus Mods account, the download buttons of the mod sites, and what Heronite needs to apply mods when a game starts. Each game's mods are managed from its own Mods.": "Sua conta do Nexus Mods, os botões de download dos sites de mods e o que o Heronite precisa para aplicar os mods quando um jogo inicia. Os mods de cada jogo são gerenciados em Mods, no próprio jogo.",
+  "Your Nexus Mods account, the download buttons of the mod sites, and what Heronite needs to apply mods when a game starts. Each game's mods are managed from its own Mods.": "Configure o Nexus Mods, os downloads e a aplicação de mods. Gerencie os mods de cada jogo na aba Mods.",
   "fuse-overlayfs is ready: mods can be applied": "O fuse-overlayfs está pronto: os mods podem ser aplicados",
   "xdg-mime could not set Heronite for the mod links (it exited with {status})": "O xdg-mime não conseguiu definir o Heronite para os links de mods (terminou com {status})",
   "xdg-mime is needed to set Heronite for the mod links: {error}": "O xdg-mime é necessário para definir o Heronite nos links de mods: {error}",

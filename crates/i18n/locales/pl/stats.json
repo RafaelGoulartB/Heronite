@@ -344,7 +344,7 @@
   "and": "i",
   "and {n} more game": "i inne gry ({n})",
   "and {n} more games": "i inne gry ({n})",
-  "around {h}:00": "około {h}:00",
+  "around {time}": "około {time}",
   "at your pace, around {month} {year}": "W Twoim tempie: {month} {year} (szacunkowo)",
   "at your pace, in ~{n} day": "W Twoim tempie: za ~{n} dzień",
   "at your pace, in ~{n} days": "W Twoim tempie: za ok. {n} dni",

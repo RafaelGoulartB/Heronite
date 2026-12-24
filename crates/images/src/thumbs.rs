@@ -192,7 +192,9 @@ pub fn evict_downloads(dir: &Path, max_bytes: u64) -> std::io::Result<EvictStats
     evict_oldest(dir, max_bytes, |name| name.len() == 64 && name.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-fn evict_oldest(dir: &Path, max_bytes: u64, is_entry: impl Fn(&str) -> bool) -> std::io::Result<EvictStats> {
+/// Deletes the least recently used files of `dir` that `is_entry` names, until
+/// the rest take at most `max_bytes`, and stale temporary ones.
+pub fn evict_oldest(dir: &Path, max_bytes: u64, is_entry: impl Fn(&str) -> bool) -> std::io::Result<EvictStats> {
     let mut st = EvictStats::default();
     let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
     let now = SystemTime::now();

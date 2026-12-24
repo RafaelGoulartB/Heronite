@@ -34,6 +34,7 @@ macro_rules! choice {
 choice! {
     /// Colour of the selection, links, active controls and sliders.
     Accent {
+        Ocean = "ocean",
         Ice = "ice",
         Sky = "sky",
         Mint = "mint",
@@ -51,6 +52,7 @@ impl Accent {
     /// [`Accent::Desktop`].
     pub fn rgb(self) -> Option<(u8, u8, u8)> {
         Some(match self {
+            Self::Ocean => (0x84, 0xb5, 0xc5),
             Self::Ice => (0xa5, 0xdc, 0xeb),
             Self::Sky => (0x8f, 0xb8, 0xff),
             Self::Mint => (0x7e, 0xe0, 0xb5),
@@ -74,6 +76,7 @@ impl Accent {
     /// [`Accent::Desktop`].
     pub fn rgb_light(self) -> Option<(u8, u8, u8)> {
         Some(match self {
+            Self::Ocean => (0x35, 0x62, 0x71),
             Self::Ice => (0x19, 0x64, 0x79),
             Self::Sky => (0x1f, 0x55, 0xc4),
             Self::Mint => (0x12, 0x6a, 0x44),

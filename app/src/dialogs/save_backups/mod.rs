@@ -15,7 +15,7 @@ use heronite_emulation::ludusavi::restore::{
 };
 use heronite_emulation::ludusavi::{backup_for_game, game_wine_prefix, BackupReason, LudusaviEnv, LudusaviGame, SystemRunner};
 use heronite_emulation::settings_ext::set_auto_backup_override;
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trc};
 use heronite_launch::settings::GlobalSettings;
 use heronite_launch::steam::SteamLocator;
 use heronite_launch::SystemProbe;
@@ -220,12 +220,13 @@ impl SaveBackupsView {
         }
     }
 
-    pub(super) fn auto_backup_summary(&self) -> &'static str {
+    pub(super) fn auto_backup_summary(&self) -> String {
+        let place = crate::pages::settings::Section::Saves.place();
         match (self.auto_backup, self.auto_backup_global) {
-            (None, true) => tr!("On, as in Settings → Saves."),
-            (None, false) => tr!("Off, as in Settings → Saves."),
-            (Some(true), _) => tr!("On for this game, whatever Settings → Saves says."),
-            (Some(false), _) => tr!("Off for this game, whatever Settings → Saves says."),
+            (None, true) => trc!("saves", "On, as in {place}.", place),
+            (None, false) => trc!("saves", "Off, as in {place}.", place),
+            (Some(true), _) => trc!("saves", "On for this game, whatever {place} says.", place),
+            (Some(false), _) => trc!("saves", "Off for this game, whatever {place} says.", place),
         }
     }
 

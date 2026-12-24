@@ -390,6 +390,12 @@ impl ImageStore {
         self.recheck = self.sources.keys().cloned().collect();
     }
 
+    /// The hash of the chain the texture `id` was loaded from: the same for the
+    /// same pictures, another one once they change.
+    pub fn source(&self, id: &SharedString) -> Option<u64> {
+        self.sources.get(id).copied()
+    }
+
     /// Every source of `id` failed: there is no image to wait for.
     pub fn is_failed(&self, id: &SharedString) -> bool {
         self.failed.contains(id)

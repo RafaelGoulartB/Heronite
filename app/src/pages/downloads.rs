@@ -101,13 +101,7 @@ fn failure_reason(error: &str) -> String {
 }
 
 fn date_text(ms: u64) -> String {
-    let date = match heronite_i18n::current() {
-        heronite_i18n::Lang::PtBr | heronite_i18n::Lang::Es | heronite_i18n::Lang::Fr => "%d/%m/%Y",
-        heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr | heronite_i18n::Lang::Pl => "%d.%m.%Y",
-        heronite_i18n::Lang::En | heronite_i18n::Lang::ZhCn => "%Y-%m-%d",
-    };
-    let format = format!("{date} {}", heronite_i18n::time_pattern());
-    Local.timestamp_millis_opt(ms as i64).single().map(|d| d.format(&format).to_string()).unwrap_or_default()
+    Local.timestamp_millis_opt(ms as i64).single().map(|d| heronite_data::text::DateLocale::current().date_time(d)).unwrap_or_default()
 }
 
 fn progress_text(p: &Progress) -> String {
@@ -396,7 +390,7 @@ impl Render for DownloadsPage {
             .into_any_element()
         });
         let _ = &self.ctx;
-        sheet("page-downloads", "", Some(lead.into()), actions, MAX_W, window, page_close(cx), column).into_any_element()
+        sheet("page-downloads", tr!("Downloads"), Some(lead.into()), actions, MAX_W, window, page_close(cx), column).into_any_element()
     }
 }
 

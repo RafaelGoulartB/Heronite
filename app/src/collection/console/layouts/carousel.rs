@@ -617,7 +617,12 @@ impl CollectionView {
             let Some(g) = self.lib.as_ref().and_then(|l| l.get(&key)).cloned() else { continue };
             let near = i.abs_diff(index);
             let priority = if near == 0 { 200 } else { 90 - 10 * near as i32 };
-            let src = self.console_shaped_art(&key, theme.tiles.shape, cw, ch, priority, window).0;
+            let d = i as f32 - index as f32;
+            let p = pose(d, style);
+            let x = centre + p.offset * cwp * fan_k;
+            let half = p.width * cwp / 2.;
+            let art = |this: &mut Self| this.console_shaped_art(&key, theme.tiles.shape, cw, ch, priority, window).0;
+            let src = if p.opacity > 0. && x + half > 0. && x - half < vw { art(self) } else { self.preload_cover(art) };
             // The arc's floor shows every cover; the flat row only the near ones.
             let floor = (reflect && (arc || near <= 3)).then(|| self.carousel_floor(&key, landscape, pw, ph, priority - 30)).flatten();
             // The arc marks the focus by its size and its plate.
@@ -627,7 +632,6 @@ impl CollectionView {
             let title = g.title.clone();
             let categories = self.console_categories(&key);
             let copies = self.console_copies_corner(&key);
-            let d = i as f32 - index as f32;
             // A click: ↓ from the pills, ← → to the cover; A on the focused one.
             let mut pads = if pills_focus { vec![Pad::Down] } else { Vec::new() };
             pads.extend(pointer::along(index, i, Pad::Left, Pad::Right));

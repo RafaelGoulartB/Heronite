@@ -92,8 +92,10 @@ fn tile(id: SharedString, look: &Appearance, name: SharedString, note: SharedStr
         .id(id)
         .flex()
         .flex_col()
-        .w(px(150.))
-        .flex_none()
+        .flex_basis(px(138.))
+        .flex_grow(1.)
+        .min_w_0()
+        .max_w(px(220.))
         .rounded(px(theme::R_ITEM))
         .overflow_hidden()
         .border_1()
@@ -101,9 +103,18 @@ fn tile(id: SharedString, look: &Appearance, name: SharedString, note: SharedStr
         .bg(theme::ink_a(0.03))
         .cursor_pointer()
         .hover(|s| s.bg(theme::ink_a(0.06)))
-        .child(band)
+        .child(band.relative().when(active, |d| d.child(selected_mark().left(px(7.)))))
         .child(div().px(px(10.)).pt(px(7.)).text_size(px(13.)).text_color(theme::text_primary()).truncate().child(name))
-        .child(div().px(px(10.)).pb(px(8.)).text_size(px(11.5)).text_color(theme::text_dim()).truncate().child(note))
+        .child(div().px(px(10.)).pb(px(8.)).text_size(px(12.)).text_color(theme::text_muted()).truncate().child(note))
+}
+
+/// The tick of the tile in use, at the top; the caller says on which side.
+pub(super) fn selected_mark() -> Div {
+    div().absolute().top(px(7.)).size(px(21.)).flex().items_center().justify_center().rounded_full().bg(theme::accent()).child(icon(
+        Icon::Check,
+        px(15.),
+        theme::on_accent(),
+    ))
 }
 
 pub(super) fn profiles_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
@@ -127,6 +138,11 @@ pub(super) fn profiles_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage
         tiles = tiles.child(
             div()
                 .relative()
+                .flex()
+                .flex_basis(px(138.))
+                .flex_grow(1.)
+                .min_w_0()
+                .max_w(px(220.))
                 .child(
                     tile(format!("profile-{i}").into(), &p.look, p.name.clone().into(), tr!("Yours").into(), active)
                         .on_click(cx.listener(move |d, _, window, cx| apply_look(d, look, window, cx))),
@@ -184,6 +200,7 @@ pub(super) fn profiles_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage
             .into_any_element(),
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(8.))
             .py(px(12.))

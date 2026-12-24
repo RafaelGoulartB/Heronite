@@ -302,7 +302,7 @@
   "{n} days played": "{n} Tage gespielt",
   "Average session": "Ø Sitzung",
   "Usually starts": "Startet meist",
-  "around {h}:00": "gegen {h}:00 Uhr",
+  "around {time}": "gegen {time}",
   "On weekends": "Am Wochenende",
   "of its time": "seiner Zeit",
   "Last session": "Letzte Sitzung",

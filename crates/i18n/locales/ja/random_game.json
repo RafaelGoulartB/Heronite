@@ -1,0 +1,23 @@
+{
+  "Pick a random game": "ランダムにゲームを1つ選ぶ",
+  "Pick a random installed game": "インストール済みのゲームをランダムに選ぶ",
+  "Pick a random game you have not played": "プレイしていないゲームをランダムに選ぶ",
+  "Pick a random favourite": "ランダムにお気に入りを選ぶ",
+  "Pick a random game from the whole Collection": "コレクション全体からランダムにゲームを選ぶ",
+  "Pick a random game: {category}": "ランダムにゲームを選ぶ: {category}",
+  "Pick another": "もう1つ選ぶ",
+  "No game to pick from": "選べるゲームがありません",
+  "It is the only game to pick from": "選べるゲームはこれだけです",
+  "From the {n} game on screen": "画面内の {n} 個のゲームから",
+  "From the {n} games on screen": "画面内の {n} 個のゲームから",
+  "From the whole Collection: {n} game": "コレクション全体: {n} 個のゲームから",
+  "From the whole Collection: {n} games": "コレクション全体: {n} 個のゲームから",
+  "From your {n} installed game": "インストール済みの {n} 個のゲームから",
+  "From your {n} installed games": "インストール済みの {n} 個のゲームから",
+  "From the {n} game you have not played": "プレイしていない {n} 個のゲームから",
+  "From the {n} games you have not played": "プレイしていない {n} 個のゲームから",
+  "From your {n} favourite": "お気に入りの {n} 件から",
+  "From your {n} favourites": "お気に入りの {n} 件から",
+  "From {name}: {n} game": "{name}: {n} 個のゲームから",
+  "From {name}: {n} games": "{name}: {n} 個のゲームから"
+}

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,8 @@ pub enum XboxLibraryEvent {
 pub struct Found {
     pub xbox_app: bool,
     pub games: Vec<XboxGame>,
+    /// App names of its games the user took out of the Collection.
+    pub removed: BTreeSet<String>,
     pub last: Option<LastSync>,
 }
 
@@ -68,7 +71,8 @@ impl EventEmitter<XboxLibraryEvent> for XboxLibrary {}
 fn sync_blocking(paths: &DataPaths) -> Result<(Report, Found), String> {
     let scan = heronite_xbox::scan();
     let report = collection::sync(paths, &scan.games).map_err(|e| format!("{e:#}"))?;
-    let found = Found { xbox_app: scan.xbox_app, games: scan.games, last: XboxPrefs::load(paths).last };
+    let prefs = XboxPrefs::load(paths);
+    let found = Found { xbox_app: scan.xbox_app, games: scan.games, removed: prefs.removed, last: prefs.last };
     Ok((report, found))
 }
 

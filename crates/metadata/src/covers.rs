@@ -550,13 +550,14 @@ fn steamgrid_page_count(body: &Value) -> u64 {
 }
 
 fn steamgrid_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind) -> Result<Vec<WebImage>> {
-    Ok(parse_steamgrid_images(&steamgrid_page(http, api_key, game_id, kind, (false, false), 0)?))
+    Ok(parse_steamgrid_images(&steamgrid_page(http, api_key, game_id, kind, (false, false), 0)?, kind))
 }
 
 fn steamgrid_all_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, adult: bool) -> Result<Vec<WebImage>> {
-    let asked = (adult, kind == ArtKind::Hero);
+    // A logo does not move.
+    let asked = (adult, kind != ArtKind::Logo);
     let first = steamgrid_page(http, api_key, game_id, kind, asked, 0)?;
-    let mut images = parse_steamgrid_images(&first);
+    let mut images = parse_steamgrid_images(&first, kind);
     let pages = steamgrid_page_count(&first);
     let later: Vec<u64> = (1..pages).collect();
     let mut rest: Vec<(u64, Result<Value>)> = Vec::new();
@@ -569,7 +570,7 @@ fn steamgrid_all_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, ad
     }
     for (page, body) in rest {
         match body {
-            Ok(body) => images.extend(parse_steamgrid_images(&body)),
+            Ok(body) => images.extend(parse_steamgrid_images(&body, kind)),
             Err(e) => log::warn!("SteamGridDB {} of game {game_id}, page {page}: {e}", kind.as_str()),
         }
     }
@@ -703,7 +704,11 @@ pub fn steamgrid_pictures(http: &Http, api_key: &str, game_id: i64, kinds: &[Art
     }
 }
 
-fn parse_steamgrid_images(body: &Value) -> Vec<WebImage> {
+/// The pictures of a SteamGridDB answer. One that moves has a WebM as its
+/// preview: a background is that light WebM; a cover is the picture itself (a
+/// WebP or PNG at its full size, whose first frame everything can show), with
+/// the WebM to fall back on.
+fn parse_steamgrid_images(body: &Value, kind: ArtKind) -> Vec<WebImage> {
     let size = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64).map_or(0, |n| n.min(u32::MAX as u64) as u32);
     body.get("data")
         .and_then(Value::as_array)
@@ -713,10 +718,11 @@ fn parse_steamgrid_images(body: &Value) -> Vec<WebImage> {
             let image_url = img.get("url").and_then(Value::as_str).filter(|u| u.starts_with("http"))?.to_owned();
             let thumb_url = img.get("thumb").and_then(Value::as_str).filter(|u| u.starts_with("http")).unwrap_or(&image_url).to_owned();
             let style = img.get("style").and_then(Value::as_str).unwrap_or_default().to_owned();
-            if thumb_url.to_ascii_lowercase().ends_with(".webm") {
+            let animated = thumb_url.to_ascii_lowercase().ends_with(".webm");
+            if animated && kind == ArtKind::Hero {
                 return Some(WebImage { image_url: thumb_url.clone(), thumb_url, width: 0, height: 0, style, animated: true });
             }
-            Some(WebImage { image_url, thumb_url, width: size(img, "width"), height: size(img, "height"), style, animated: false })
+            Some(WebImage { image_url, thumb_url, width: size(img, "width"), height: size(img, "height"), style, animated })
         })
         .collect()
 }
@@ -897,18 +903,24 @@ mod tests {
     }
 
     #[test]
-    fn an_animated_steamgriddb_picture_is_its_webm() {
+    fn an_animated_steamgriddb_background_is_its_webm_and_a_cover_the_picture() {
         let body = serde_json::json!({"data": [
             {"url": "https://cdn2.steamgriddb.com/hero/a.webp", "thumb": "https://cdn2.steamgriddb.com/hero_thumb/a.webm",
              "width": 1920, "height": 620, "style": "alternate"},
             {"url": "https://cdn2.steamgriddb.com/hero/b.png", "thumb": "https://cdn2.steamgriddb.com/hero_thumb/b.jpg",
              "width": 1920, "height": 620, "style": "blurred"}
         ]});
-        let images = parse_steamgrid_images(&body);
+        let images = parse_steamgrid_images(&body, ArtKind::Hero);
         assert!(images[0].animated && !images[1].animated);
         assert_eq!(images[0].image_url, "https://cdn2.steamgriddb.com/hero_thumb/a.webm", "the light WebM, not the big WebP");
         assert_eq!((images[0].width, images[0].height), (0, 0), "the WebM's size is not the WebP's");
         assert_eq!(images[1].image_url, "https://cdn2.steamgriddb.com/hero/b.png");
+
+        let cover = &parse_steamgrid_images(&body, ArtKind::Cover)[0];
+        assert!(cover.animated);
+        assert_eq!(cover.image_url, "https://cdn2.steamgriddb.com/hero/a.webp", "a cover is the picture itself");
+        assert_eq!(cover.thumb_url, "https://cdn2.steamgriddb.com/hero_thumb/a.webm");
+        assert_eq!((cover.width, cover.height), (1920, 620));
     }
 
     /// #527: a search by title takes the hit that is the game, not the first one, and none when

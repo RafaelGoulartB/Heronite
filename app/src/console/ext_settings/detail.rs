@@ -121,8 +121,7 @@ fn status_text(s: &ExtStatus) -> SharedString {
 }
 
 fn time_text(at: SystemTime) -> String {
-    let dt: chrono::DateTime<chrono::Local> = at.into();
-    dt.format("%Y-%m-%d %H:%M:%S").to_string()
+    heronite_data::text::DateLocale::current().date_time_seconds(at.into())
 }
 
 impl Detail {

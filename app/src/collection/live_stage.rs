@@ -198,6 +198,7 @@ impl CollectionView {
             fill: true,
             looped: true,
             filter: Some(look_filter(&look)),
+            gpu: false,
         };
         let frames = slot.clone();
         let mut count = 0u64;

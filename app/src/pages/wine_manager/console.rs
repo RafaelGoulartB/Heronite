@@ -182,7 +182,7 @@ impl WineManagerPage {
                 Some(_) => size_text(job.as_ref(), &r).to_string(),
                 None if r.installed() && r.has_update() => tr!("Update available \u{b7} {size}", size = size_text(None, &r)),
                 None if r.installed() => tr!("Installed \u{b7} {size}", size = size_text(None, &r)),
-                None => format!("{} \u{b7} {}", r.date, size_text(None, &r)),
+                None => format!("{} \u{b7} {}", super::release_date(&r), size_text(None, &r)),
             };
             let row = Row::info(SharedString::from(format!("v:{}", r.version)), r.version.clone(), state);
             rows.push(if r.installed() { row.icon(Icon::Check) } else { row.icon(Icon::CloudDownload) });

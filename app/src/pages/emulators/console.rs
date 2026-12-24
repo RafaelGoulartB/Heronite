@@ -54,8 +54,7 @@ impl EmulatorsPage {
         let busy = self.busy.is_some();
         let folders = self.total_folders();
         let mut rows = vec![
-            Row::action("install", tr!("Install emulators")).desc(super::install::install_hint()).icon(Icon::Download),
-            Row::action("add", tr!("Add emulator\u{2026}")).desc(tr!("Pick one from the catalog or describe any program")).icon(Icon::Add),
+            Row::header(tr!("Add emulator")),
             Row::action("detect", tr!("Detect emulators on this PC"))
                 .desc(if cfg!(windows) {
                     tr!("Looks in PATH and the usual folders")
@@ -63,12 +62,15 @@ impl EmulatorsPage {
                     tr!("Looks in PATH, Flatpak and the usual folders")
                 })
                 .icon(Icon::TravelExplore),
+            Row::action("install", tr!("Install emulators")).desc(super::install::install_hint()).icon(Icon::Download),
+            Row::action("add", tr!("Add emulator\u{2026}")).desc(tr!("Pick one from the catalog or describe any program")).icon(Icon::Add),
             Row::action("scan-folder", tr!("Scan a folder for emulators\u{2026}"))
                 .desc(tr!("Searches a folder you pick, for example your Emulation folder"))
                 .icon(Icon::FolderOpen),
             Row::action("srm-import", tr!("Import from Steam ROM Manager\u{2026}"))
                 .desc(tr!("Bring over emulators, ROM folders and globs"))
                 .icon(Icon::Inbox),
+            Row::header(tr!("ROM folders")),
             Row::action("add-folder", tr!("Add ROM folder")).desc(tr!("Games found in it are added to the Collection")).icon(Icon::Folder),
             Row::action("scan-all", if busy { tr!("Scanning\u{2026}") } else { tr!("Scan all ROM folders") })
                 .desc(tr!("Adds the games not imported yet from every saved folder"))

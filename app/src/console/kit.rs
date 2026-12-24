@@ -749,8 +749,6 @@ pub fn focus_ring(radius: f32) -> AnyElement {
         n
     });
     let edge = -1.;
-    let mut glow: Hsla = theme::console_focus().into();
-    glow.a = 0.16;
     let ring = div()
         .absolute()
         .top(px(edge))
@@ -759,8 +757,7 @@ pub fn focus_ring(radius: f32) -> AnyElement {
         .right(px(edge))
         .rounded(u(radius))
         .border_2()
-        .border_color(theme::console_focus())
-        .shadow(vec![BoxShadow { color: glow, offset: point(px(0.), px(0.)), blur_radius: u(14.), spread_radius: px(0.), inset: false }]);
+        .border_color(theme::console_focus());
     if !motion::on() {
         return ring.into_any_element();
     }
@@ -772,8 +769,7 @@ pub fn focus_ring(radius: f32) -> AnyElement {
     .into_any_element()
 }
 
-/// Room at the sides and the top of a scrolling list for the glow of
-/// [`focus_ring`], which it would cut.
+/// Keep the animated focus outline clear of the scrolling viewport.
 pub fn ring_room<E: Styled>(list: E) -> E {
     list.mx(u(-12.)).px(u(12.)).pt(u(10.))
 }

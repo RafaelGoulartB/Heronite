@@ -189,12 +189,19 @@ impl CoversDialog {
             Look::Cropped(_) => tr!("Cropped \u{b7} now").to_string(),
             _ => from.map(|f| tr!("{from} \u{b7} now", from = f)).unwrap_or_else(|| tr!("Now").to_string()),
         };
+        let moves = animated_art::Moving::of(self.kind())
+            .is_some_and(|what| self.moves.of(what, &chain, &self.ctx.data_paths, cx, |d: &mut Self| &mut d.moves));
         let address = first_address(&chain);
         if self.fake.is_none() {
             self.sizes.update(cx, |s, cx| s.ask(address.clone(), cx));
         }
         let resolution = address.and_then(|url| self.sizes.read(cx).caption_of(&url));
-        Some(Self::tile_frame("cv-now".into(), false).w(px(w + 12.)).child(pic).child(self.tile_label(None, text, resolution)))
+        Some(
+            Self::tile_frame("cv-now".into(), false)
+                .w(px(w + 12.))
+                .child(animated_art::marked(pic, moves))
+                .child(self.tile_label(None, text, resolution)),
+        )
     }
 
     fn found_picture(&mut self, url: &str, w: f32, h: f32, cx: &mut Context<Self>) -> Div {
@@ -339,7 +346,7 @@ impl CoversDialog {
         let total = found.len();
         // What a source gave no size of is read from the picture itself.
         if !self.loading && self.fake.is_none() {
-            // An animated one is a WebM: no size in its first bytes.
+            // An animated background is a WebM: no size in its first bytes.
             let unsized_ =
                 found.iter().take(self.visible).filter(|(_, (_, _, im))| !im.animated && resolution_label(im.width, im.height).is_none());
             let urls: Vec<String> = unsized_.map(|(_, (_, _, im))| im.image_url.clone()).collect();
@@ -382,17 +389,18 @@ impl CoversDialog {
         });
         let pills = self.source_pills(cx);
         let style_pills = self.style_pills(cx);
-        // An animated background picked while they are off: it will show still.
-        let picked_animated =
-            self.slot == Slot::Background && self.selected.and_then(|i| self.found().get(i).map(|f| f.image.animated)) == Some(true);
-        // Nothing picked: the background picked before (a video of your own) says it too.
-        let now_moves = self.slot == Slot::Background && self.selected.is_none() && {
-            let chain = self.info(Slot::Background).map(|i| i.chain.clone()).unwrap_or_default();
-            !chain.is_empty() && self.bg_moves.of(&chain, cx, |d: &mut Self| &mut d.bg_moves)
-        };
-        let picked_animated = picked_animated || now_moves;
-        let animated =
-            animated_art::hint("cv-animated", picked_animated, cx, |this: &mut Self, cx| animated_art::turn_on(&this.ctx.app, cx));
+        // An animated picture picked while they are off: it will show still.
+        let animated = animated_art::Moving::of(self.kind()).and_then(|what| {
+            let picked = self.selected.and_then(|i| self.found().get(i).map(|f| f.image.animated)) == Some(true);
+            // Nothing picked: the one picked before (a video of your own) says it too.
+            let now = self.selected.is_none() && !what.on() && {
+                let chain = self.info(self.slot).map(|i| i.chain.clone()).unwrap_or_default();
+                !chain.is_empty() && self.moves.of(what, &chain, &self.ctx.data_paths, cx, |d: &mut Self| &mut d.moves)
+            };
+            animated_art::hint("cv-animated", what, picked || now, cx, move |this: &mut Self, cx| {
+                animated_art::turn_on(&this.ctx.app, what, cx)
+            })
+        });
         // Under the pictures: it never moves the one being clicked.
         col.child(head).children(pills).children(style_pills).child(grid).children(animated).children(error)
     }

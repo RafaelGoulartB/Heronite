@@ -21,6 +21,7 @@ const GUIDE: &str = "https://github.com/flightlessmango/MangoHud#installation";
 /// An installation started from the section.
 #[derive(Default)]
 pub(super) struct Progress {
+    expanded: bool,
     running: bool,
     /// The last line the package manager printed.
     line: Option<String>,
@@ -38,7 +39,7 @@ pub(super) fn start(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
     if install.run.is_none() && fake.is_none() {
         return;
     }
-    d.mangohud.install = Progress { running: true, line: None, result: None };
+    d.mangohud.install = Progress { expanded: true, running: true, line: None, result: None };
     cx.notify();
     let last: Arc<Mutex<Option<String>>> = Arc::default();
     let task = cx.background_spawn({
@@ -71,6 +72,7 @@ pub(super) fn start(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
         this.update(cx, |d, cx| {
             let ok = res.is_ok();
             d.mangohud.install.running = false;
+            d.mangohud.install.expanded = true;
             d.mangohud.install.result = Some(res);
             if ok {
                 if crate::env::value("HERONITE_DEBUG_MANGOHUD_INSTALL").is_some() {
@@ -164,9 +166,32 @@ fn command_box(command: String) -> Div {
 fn missing(d: &SettingsPage, install: &Install, cx: &mut Context<SettingsPage>) -> Div {
     let p = &d.mangohud.install;
     let can_run = install.run.is_some() || crate::env::value("HERONITE_DEBUG_MANGOHUD_INSTALL").is_some();
-    let title = div().flex().items_center().gap(px(10.)).child(icon(Icon::Warning, px(20.), theme::warning())).child(
-        div().text_size(px(15.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(tr!("MangoHud is not installed")),
-    );
+    let title = div()
+        .id("mh-install-details")
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .px(px(14.))
+        .py(px(10.))
+        .rounded(px(theme::r_item()))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::ink_a(0.06)))
+        .child(icon(Icon::Warning, px(17.), theme::warning()))
+        .child(div().flex_1().min_w_0().text_size(px(14.)).child(tr!("MangoHud is not installed")))
+        .child(div().text_size(px(13.)).text_color(theme::accent()).child(if p.running {
+            tr!("Installing…")
+        } else {
+            tr!("Installation")
+        }))
+        .child(icon(if p.expanded { Icon::ExpandLess } else { Icon::ExpandMore }, px(18.), theme::nav_text()))
+        .on_click(cx.listener(|d, _, _, cx| {
+            d.mangohud.install.expanded = !d.mangohud.install.expanded;
+            cx.notify();
+        }));
+    let card = card_box().p_0().child(title);
+    if !p.expanded {
+        return card;
+    }
     let lead =
         meta_text(tr!("Everything below can be set already: games show the HUD once MangoHud is installed and their settings turn it on."));
     let on = div().text_size(px(13.)).text_color(theme::text_muted()).child(match (&install.system, can_run) {
@@ -175,7 +200,7 @@ fn missing(d: &SettingsPage, install: &Install, cx: &mut Context<SettingsPage>) 
         (None, true) => tr!("The command is:").to_string(),
         (None, false) => tr!("Run in a terminal:").to_string(),
     });
-    let mut body = div().flex().flex_col().gap(px(10.)).child(title).child(lead);
+    let mut body = div().flex().flex_col().px(px(16.)).pb(px(14.)).gap(px(10.)).child(lead);
     match install.command.clone() {
         Some(command) => body = body.child(on).child(command_box(command)),
         None => body = body.child(meta_text(tr!("Heronite does not know this system's package manager."))),
@@ -190,7 +215,7 @@ fn missing(d: &SettingsPage, install: &Install, cx: &mut Context<SettingsPage>) 
             .text_color(theme::success())
             .child(icon(Icon::Check, px(16.), theme::success()))
             .child(tr!("Installed. Restart Heronite so the games it starts can use it."));
-        return card_box().py(px(16.)).gap(px(4.)).child(body.child(done));
+        return card.child(body.child(done));
     }
     let mut actions = div().flex().flex_wrap().items_center().gap(px(10.)).pt(px(2.));
     if can_run {
@@ -226,7 +251,7 @@ fn missing(d: &SettingsPage, install: &Install, cx: &mut Context<SettingsPage>) 
     if let Some(Err(e)) = &p.result {
         body = body.child(div().text_size(px(12.5)).text_color(theme::danger_text()).child(e.clone()));
     }
-    card_box().py(px(16.)).gap(px(4.)).border_color(theme::warning()).child(body)
+    card.child(body)
 }
 
 fn installed(d: &SettingsPage, path: &str, cx: &mut Context<SettingsPage>) -> Div {

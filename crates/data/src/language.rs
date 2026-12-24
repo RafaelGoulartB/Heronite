@@ -1,3 +1,6 @@
+//! The interface language picked in Settings (`language` in
+//! `AppPaths::appearance()`): `"system"` (the default), `"en"`, `"pt-BR"`, `"es"`, `"de"`, `"fr"`, `"zh-CN"`, `"ru"`, `"tr"` or `"ja"`.
+
 use anyhow::Result;
 use heronite_i18n::Preference;
 use serde_json::Value;

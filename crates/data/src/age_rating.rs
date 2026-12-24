@@ -404,6 +404,7 @@ pub fn board_order(preference: &str, lang: Lang) -> Vec<RatingSystem> {
         Lang::PtBr => RatingSystem::ClassInd,
         Lang::Es | Lang::Fr | Lang::ZhCn | Lang::Ru | Lang::Tr | Lang::Pl => RatingSystem::Pegi,
         Lang::De => RatingSystem::Usk,
+        Lang::Ja => RatingSystem::Cero,
     });
     let mut order = vec![first];
     order.extend(RatingSystem::BOARDS.into_iter().chain([RatingSystem::Steam]).filter(|s| *s != first));
@@ -487,6 +488,23 @@ mod tests {
         let pending = vec![r(RatingSystem::Esrb, "RP")];
         assert_eq!(shown(&pending, &en).unwrap().rating, "RP");
         assert!(shown(&[], &en).is_none());
+    }
+
+    #[test]
+    fn japanese_auto_prefers_cero_and_shows_its_codes() {
+        let ja = board_order(AUTO, Lang::Ja);
+        assert_eq!(ja[0], RatingSystem::Cero);
+        let ratings = vec![r(RatingSystem::Esrb, "T"), r(RatingSystem::Pegi, "12"), r(RatingSystem::Cero, "C")];
+        let shown = shown(&ratings, &ja).unwrap();
+        assert_eq!(shown.system, "cero");
+        assert_eq!(shown.rating, "C");
+        assert_eq!(shown.min_age(), Some(15));
+        assert_eq!(shown.title(), "Ages 15 and up");
+        for (code, age) in [("A", 0u8), ("B", 12), ("C", 15), ("D", 17), ("Z", 18)] {
+            let rating = r(RatingSystem::Cero, code);
+            assert_eq!(rating.rating, code);
+            assert_eq!(rating.min_age(), Some(age));
+        }
     }
 
     #[test]

@@ -5,21 +5,24 @@ use heronite_i18n::{tr, trn};
 use heronite_steam::ClientApiFlag;
 
 use super::commands::{CommandCtx, PageCommand, PaletteCommands};
-use super::methods::{self, Method, Tone};
-use super::{stores, Page, PageCtx, PageEvent};
+use super::methods::{self, Tone};
+use super::shelf::{covers_width, games_card, Of, Shelf};
+use super::{columns, stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, Value};
 use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::services::steam_library::{SteamLibrary, SteamLibraryEvent, SteamState};
-use crate::ui::controls::{action_button, button, icon_button_sm, toggle_row, ButtonKind};
+use crate::theme;
+use crate::ui::controls::{action_button, button, caption, card, icon_badge, icon_button_sm, row, toggle_row, ButtonKind};
 
 pub struct SteamPage {
     svc: Entity<SteamLibrary>,
     console_list: crate::console::list::ListNav,
     confirm_remove: bool,
     layer: crate::console::Layer,
+    shelf: Shelf,
     _subs: Vec<Subscription>,
 }
 
@@ -30,7 +33,7 @@ const KEYWORDS: &str = "steam valve library import games biblioteca importar jog
 /// "Read on 13 Oct, 14:02" for an RFC 3339 date.
 fn read_at(updated_at: &str) -> Option<String> {
     let t = chrono::DateTime::parse_from_rfc3339(updated_at).ok()?.with_timezone(&chrono::Local);
-    Some(tr!("Last read {when}", when = t.format(&format!("%Y-%m-%d {}", heronite_i18n::time_pattern()))))
+    Some(tr!("Last read {when}", when = heronite_data::text::DateLocale::current().date_time(t)))
 }
 
 /// The confirmation of "Remove Steam games": `n` games, and whether
@@ -49,7 +52,7 @@ fn remove_message(n: usize, reading: bool) -> String {
 }
 
 impl SteamPage {
-    pub fn new(_ctx: PageCtx, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(ctx: PageCtx, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         let svc = crate::services::steam_library(cx);
         stores::watch(cx);
         let subs = vec![
@@ -64,7 +67,8 @@ impl SteamPage {
             s.check(cx);
             s.reload(cx);
         });
-        let mut this = Self { svc, console_list: Default::default(), confirm_remove: false, layer: Default::default(), _subs: subs };
+        let shelf = Shelf::new(Of::Store("Steam"), &ctx.data_paths, &ctx.app, cx);
+        let mut this = Self { svc, console_list: Default::default(), confirm_remove: false, layer: Default::default(), shelf, _subs: subs };
         // `HERONITE_DEBUG_STEAM_REMOVE=busy` shows "Removing…" without removing anything (for screenshots).
         if crate::env::value("HERONITE_DEBUG_STEAM_REMOVE").as_deref() == Some("busy") {
             this.svc.update(cx, |s, _| s.removing = true);
@@ -289,11 +293,15 @@ impl SteamPage {
         }
     }
 
-    /// The Steam client on this PC.
+    /// The Steam client on this PC: its state and what to do about it,
+    /// whether its library is read, and taking its games out.
     fn render_local(&mut self, cx: &mut Context<Self>) -> Div {
-        let state = self.svc.read(cx).state();
-        let stuck = self.svc.read(cx).client_stuck();
+        let (state, stuck, reading, removing) = {
+            let s = self.svc.read(cx);
+            (s.state(), s.client_stuck(), s.enabled(), s.removing)
+        };
         let (action, label, enabled) = self.main_action(cx);
+        let (status, tone) = self.status(cx);
         let button = (action != "read").then(|| {
             action_button(
                 SharedString::from(format!("steam-{action}")),
@@ -302,56 +310,78 @@ impl SteamPage {
                 enabled,
                 cx.listener(move |this, _, _, cx| this.run_action(action, cx)),
             )
-            .into_any_element()
         });
-        let notice =
-            self.explanation(cx).map(|text| (text, if stuck || state == SteamState::Failed { Tone::Warning } else { Tone::Neutral }));
-        let reading = self.svc.read(cx).enabled();
-        let mut actions: Vec<AnyElement> = button.into_iter().collect();
-        let removing = self.svc.read(cx).removing;
-        if removing || (self.can_remove(cx) && !self.confirm_remove) {
-            actions.push(
-                action_button(
-                    "steam-remove",
-                    ButtonKind::Glass,
-                    if removing { tr!("Removing\u{2026}") } else { tr!("Remove Steam games") },
-                    !removing,
-                    cx.listener(|this, _, _, cx| {
-                        this.confirm_remove = true;
-                        cx.notify();
-                    }),
-                )
-                .into_any_element(),
-            );
-        }
-        let mut body = vec![toggle_row(
+        let client = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(12.))
+            .py(px(14.))
+            .child(icon_badge(Icon::Computer))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(180.))
+                    .gap(px(5.))
+                    .child(div().text_size(px(15.)).font_weight(theme::W_BOLD).child(tr!("From Steam on this PC")))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(methods::pill(status, tone))
+                            .child(methods::pill(methods::no_login().0, Tone::Neutral)),
+                    ),
+            )
+            .children(button);
+        let why = self.explanation(cx).map(|text| {
+            let tone = if stuck || state == SteamState::Failed { Tone::Warning } else { Tone::Neutral };
+            div().py(px(12.)).child(methods::notice(text, tone)).into_any_element()
+        });
+        let read = toggle_row(
             "steam-reading",
             tr!("Read my Steam library"),
             Some(tr!("Heronite adds your Steam games to the Collection. Turn it off to add only the games you choose yourself.")),
             reading,
         )
-        .on_click(cx.listener(move |this, _, _, cx| this.set_reading(!reading, cx)))
-        .into_any_element()];
-        if self.confirm_remove && self.can_remove(cx) {
-            body.push(self.render_confirm(cx));
-        }
-        methods::method_card(Method {
-            eyebrow: tr!("Local"),
-            icon: Icon::Computer,
-            title: tr!("From Steam on this PC").into(),
-            badge: methods::no_login(),
-            status: Some(self.status(cx)).map(|(text, tone)| (text.into(), tone)),
-            facts: vec![
-                methods::brings(tr!("Reads the Steam app already open and signed in here")),
-                methods::brings(tr!("Brings the games you hid in Steam, hidden here too, and Family Sharing games")),
-                methods::needs(tr!("Needs Steam running on this PC")),
-            ],
-            notice,
-            body,
-            footer: Vec::new(),
-            actions,
-            message: None,
-        })
+        .on_click(cx.listener(move |this, _, _, cx| this.set_reading(!reading, cx)));
+        let remove = if self.confirm_remove && self.can_remove(cx) {
+            Some(self.render_confirm(cx))
+        } else if removing || self.can_remove(cx) {
+            let button = action_button(
+                "steam-remove",
+                ButtonKind::Glass,
+                if removing { tr!("Removing\u{2026}") } else { tr!("Remove\u{2026}") },
+                !removing,
+                cx.listener(|this, _, _, cx| {
+                    this.confirm_remove = true;
+                    cx.notify();
+                }),
+            );
+            let what = tr!("Take them out of the Collection. Nothing is uninstalled and Steam is not touched.");
+            Some(row(tr!("Remove Steam games"), Some(what), button).into_any_element())
+        } else {
+            None
+        };
+        let rows = [Some(client.into_any_element()), why, Some(read.into_any_element()), remove];
+        div().child(caption(tr!("Client"))).child(card(rows.into_iter().flatten()))
+    }
+
+    /// What reading Steam brings into the Collection, and what it leaves out.
+    fn render_about(&self) -> Div {
+        let facts = [
+            methods::brings(tr!("Reads the Steam app already open and signed in here")),
+            methods::brings(tr!("Brings the games you hid in Steam, hidden here too, and Family Sharing games")),
+            methods::needs(tr!("Needs Steam running on this PC")),
+        ];
+        let note = methods::footnote(tr!(
+            "Only games come in: no tools, soundtracks or demos. A game you already have from another store or added yourself is not added twice: it gets Steam's install instead. Steam keeps installing, updating and launching its games."
+        ));
+        div()
+            .child(caption(tr!("About")))
+            .child(card([methods::facts(facts).py(px(14.)).into_any_element(), note.mx_0().py(px(12.)).into_any_element()]))
     }
 
     /// The question under "Remove Steam games": text, Cancel, and the danger button.
@@ -362,6 +392,7 @@ impl SteamPage {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
+            .py(px(12.))
             .child(div().w_full().text_size(px(13.)).line_height(px(19.)).child(self.remove_message(cx)))
             .child(div().flex_1())
             .child(button("steam-remove-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
@@ -462,7 +493,6 @@ impl Render for SteamPage {
         if crate::console::active() {
             return self.render_console(cx);
         }
-        let wide = stores::content_width(window) >= 1000.;
         let (syncing, reading) = {
             let s = self.svc.read(cx);
             (s.syncing, s.enabled())
@@ -475,15 +505,22 @@ impl Render for SteamPage {
             !syncing && reading,
             cx.listener(|this, _, _, cx| this.run_action("read", cx)),
         );
-        let strip = methods::library_strip(self.summary_line(cx), self.result_line(cx), read);
-        let card = self.render_local(cx);
-        let cards = div().w_full().when(wide, |d| d.max_w(px(640.))).child(card);
-        let note = methods::footnote(tr!(
-            "Only games come in: no tools, soundtracks or demos. A game you already have from another store or added yourself is not added twice: it gets Steam's install instead. Steam keeps installing, updating and launching its games."
-        ));
-        let body = methods::page(strip, cards, [note.into_any_element()]);
+        let width = stores::content_width(window);
+        let covers = self.shelf.render(covers_width(width), window, cx);
+        let result = self.result_line(cx).map(|(text, error)| {
+            let color: Hsla = if error { theme::danger_text().into() } else { theme::text_primary().into() };
+            div().py(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(color).child(text).into_any_element()
+        });
+        let mut line = self.summary_line(cx);
+        // Zero until the library was read once: nothing to compare with.
+        let owned = self.svc.read(cx).summary.games;
+        if let Some(shown) = stores::shown_line(owned, self.shelf.count(cx)) {
+            line = format!("{line}  \u{b7}  {shown}");
+        }
+        let games = games_card(tr!("Your games"), line, read, covers, result);
+        let body = div().flex().flex_col().child(games).child(columns(width >= 910., [self.render_local(cx), self.render_about()]));
         let lead = tr!("Heronite reads your Steam library from the Steam app on this PC. It never asks you to sign in to Steam.");
-        div().size_full().relative().child(stores::sheet("steam-page", Page::Steam, lead, cx, body)).into_any_element()
+        div().size_full().relative().child(stores::sheet("steam-page", Page::Steam, lead, window, cx, body)).into_any_element()
     }
 }
 

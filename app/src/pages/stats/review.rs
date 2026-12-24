@@ -955,10 +955,10 @@ impl StatsPage {
                 z,
             ));
         }
-        let hx =
-            div().flex().mt(z.p(7.)).children((0..24).map(|h| {
-                div().flex_1().text_size(z.p(11.)).text_color(theme::text_dim()).children((h % 6 == 0).then(|| format!("{h:02}")))
-            }));
+        let hx = div()
+            .flex()
+            .mt(z.p(7.))
+            .children((0..4).map(|q| div().flex_1().text_size(z.p(11.)).text_color(theme::text_dim()).child(super::hour_tick(q))));
         let day_card = glass_card(z)
             .px(z.p(28.))
             .pt(z.p(24.))

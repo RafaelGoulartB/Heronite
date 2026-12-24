@@ -725,6 +725,7 @@ impl CollectionView {
             fill: false,
             looped: false,
             filter: None,
+            gpu: false,
         };
         p.stream = Some(Stream::start(spec, move |ev| match ev {
             StreamEvent::Frame(f) => {

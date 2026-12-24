@@ -235,7 +235,7 @@
   "{n} game is in your Collection twice": "你的合集中有 {n} 个游戏重复",
   "{n} games are in your Collection twice": "你的合集中有 {n} 个游戏重复",
   "The programs you added to its bottles, with the covers of its Library. Bottles keeps starting them, in their bottle and with its settings.": "你添加到其 bottles 的程序，以及其库中的封面。Bottles 仍会启动它们，在各自的 bottle 中并使用其设置。",
-  "The game to merge into is no longer in your Collection. Look again in Settings → Other launchers.": "要合并到的游戏已不在你的合集中。请在“设置 → 其他启动器”中重新查找。",
+  "The game to merge into is no longer in your Collection. Look again in Settings → Connected apps.": "要合并到的游戏已不在你的合集中。请在“设置 → 已连接的应用”中重新查找。",
   "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.": "来自 {launcher} 的 {n} 个游戏将离开你的合集，包括其状态和备注。若再次导入，其游玩时长和日记会恢复。{launcher} 中不会有任何变化。",
   "{n} games from {launcher} leave your Collection, with their status and notes. Their play time and journal come back if you bring them in again. Nothing changes in {launcher}.": "来自 {launcher} 的 {n} 个游戏将离开你的合集，包括其状态和备注。若再次导入，其游玩时长和日记会恢复。{launcher} 中不会有任何变化。",
   "Close {launcher} to bring its games in.": "请关闭 {launcher} 以导入其游戏。",

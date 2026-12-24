@@ -20,6 +20,7 @@ const CACHE_FILES: [&str; 4] = ["wikigameinfo", "legendary_library", "legendary_
 pub fn cache_targets(data_paths: &DataPaths, app: &AppPaths) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = CACHE_FILES.iter().map(|f| data_paths.store_cache(f)).collect();
     out.push(app.thumbs_dir());
+    out.push(app.live_covers_dir());
     out
 }
 

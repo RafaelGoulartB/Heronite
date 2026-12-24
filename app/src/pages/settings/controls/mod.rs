@@ -15,7 +15,7 @@ use crate::console::kit::Face;
 use crate::console::look;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{button_sm, tabs, ButtonKind};
+use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::icon;
 use table::Edit;
 
@@ -80,7 +80,7 @@ fn debug_start() -> (Option<Show>, Option<table::Edit>) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Show {
+pub(super) enum Show {
     InGame,
     Outside,
     Desktop,
@@ -363,7 +363,8 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
         .flex_col()
         .gap(px(12.))
         .child(device_bar(d, cx))
-        .child(show_bar(d, cx))
+        .child(tabs(d).render(cx))
+        .child(show_hint(d, cx))
         // Narrower, the callouts get too short for their text: the table says it all.
         .when(super::room(window) >= pad::MIN_W, |c| c.child(pad::map(d, cx)))
         .child(table::render(d, window, cx))
@@ -552,28 +553,29 @@ fn confirm_menu(cx: &mut Context<SettingsPage>) -> Div {
     table::popover(tr!("Confirm button"), Some(tr!("The other one goes back.").to_string())).child(list)
 }
 
-/// The tabs, and a line on how the tab's shortcuts work.
-fn show_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
+pub(super) fn tabs(d: &SettingsPage) -> super::topics::Tabs<Show> {
     let mut items = Vec::new();
     if supported(Feature::Overlay) {
-        items.push((Show::InGame, tr!("In a game")));
+        items.push((Show::InGame, tr!("In a game").into(), Icon::SportsEsports));
     }
-    items.push((Show::Outside, tr!("Outside games")));
-    items.push((Show::Desktop, tr!("On the desktop")));
+    items.push((Show::Outside, tr!("Outside games").into(), Icon::Home));
+    items.push((Show::Desktop, tr!("On the desktop").into(), Icon::Computer));
     if supported(Feature::Overlay) {
-        items.push((Show::Overlay, tr!("Overlay open")));
+        items.push((Show::Overlay, tr!("Overlay open").into(), Icon::ViewSidebar));
     }
-    items.push((Show::Console, tr!("Console mode")));
-    let page = cx.entity().downgrade();
-    let seg = tabs("controls-show", &items, d.controls.show, move |v, _, cx| {
-        page.update(cx, |d, cx| {
+    items.push((Show::Console, tr!("Console mode").into(), Icon::Tv));
+    super::topics::Tabs {
+        items,
+        active: d.controls.show,
+        select: |d, v, _, _| {
             d.controls.show = v;
             d.controls.selected = None;
             d.controls.edit = None;
-            cx.notify();
-        })
-        .ok();
-    });
+        },
+    }
+}
+
+fn show_hint(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let hint = match d.controls.show {
         Show::InGame if cfg!(windows) => {
             tr!("Hold {held} and press a button for a shortcut. Click a shortcut to change it.", held = crate::overlay::labels::held_text())
@@ -599,7 +601,7 @@ fn show_bar(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         button_sm("controls-console-look", ButtonKind::Glass, tr!("Change in Console mode"))
             .on_click(cx.listener(|d, _, window, cx| d.select(Section::ConsoleMode, window, cx)))
     });
-    div().flex().flex_col().gap(px(10.)).pt(px(4.)).child(div().child(seg)).child(
+    div().child(
         // As tall on every tab (Console mode's has a button): the drawing
         // does not jump.
         div()

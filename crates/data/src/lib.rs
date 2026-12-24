@@ -1,5 +1,8 @@
 //! Data layer: the files of the data folder (`~/.local/share/heronite`).
 
+// `Appearance` saves its settings with one long `json!`.
+#![recursion_limit = "256"]
+
 pub mod ffmpeg;
 pub mod json_store;
 pub mod models;

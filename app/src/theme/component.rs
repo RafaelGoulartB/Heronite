@@ -1,6 +1,6 @@
 use gpui_kit::{hsla, rgb};
 
-use super::{accent, background, custom_palette, ink_a, is_light, navbar_background, text_primary};
+use super::{accent, background, ink_a, is_light, navbar_background, text_primary};
 
 /// Colours of the gpui-component widgets we reuse (inputs, sliders, popovers) so they look like Heroic's controls on nord-dark, or like the light theme's, or like the desktop theme's while one is active.
 pub fn apply_component_theme(cx: &mut gpui_kit::App) {
@@ -13,7 +13,7 @@ pub fn apply_component_theme(cx: &mut gpui_kit::App) {
     // The controls' highlight: the desktop theme's accent, else the app's blue.
     let highlight: gpui_kit::Hsla = if themed { accent().into() } else { rgb(0x1976d2).into() };
     let c = &mut t.colors;
-    let foreground = if light || themed || custom_palette().is_some() { text_primary().into() } else { rgb(0xcaf3fd).into() };
+    let foreground = text_primary().into();
     c.background = background().into();
     c.foreground = foreground;
     c.input = ink_a(0.18);
