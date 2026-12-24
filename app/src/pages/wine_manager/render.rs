@@ -427,7 +427,7 @@ impl WineManagerPage {
                     .items_center()
                     .min_h(px(52.))
                     .child(version_cell(r, recommended.then(|| self.recommended_note(r))))
-                    .child(div().w(px(110.)).flex_none().text_size(px(13.)).text_color(theme::text_dim()).child(r.date.clone()))
+                    .child(div().w(px(110.)).flex_none().text_size(px(13.)).text_color(theme::text_dim()).child(super::release_date(r)))
                     .child(div().w(px(260.)).flex_none().text_size(px(13.)).text_color(size_color).child(size_text(job.as_ref(), r)))
                     .child(self.render_row_actions(r, job.as_ref(), recommended, cx)),
             )
