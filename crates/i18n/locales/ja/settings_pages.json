@@ -625,5 +625,13 @@
   "Icon and name": "アイコンと名前",
   "Icons only": "アイコンのみ",
   "Distro packages are updated by your package manager, not by Heronite.": "ディストリビューションのパッケージは Heronite ではなく、パッケージマネージャーで更新されます。",
-  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "ゲームページとグリッドのパネルにあるブロックの並び順や表示を設定します。ドラッグして並べ替えてください。"
+  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "ゲームページとグリッドのパネルにあるブロックの並び順や表示を設定します。ドラッグして並べ替えてください。",
+  "Animated covers": "アニメーションカバー",
+  "Plays a cover that is a video or an animated picture, such as those marked Animated in Covers. Each is converted once, then decoded by the graphics card. Off, it shows its first frame. Pauses while a game runs, GameMode is on or Heronite is not in view.": "動画やアニメーション画像のカバー（「カバー」で「アニメーション」と表示されるものなど）を再生します。各カバーは初回のみ変換され、その後はグラフィックカードでデコードされます。オフにすると最初のフレームが表示されます。ゲームの実行中、GameMode がオンのとき、または Heronite が画面に表示されていないときは再生を一時停止します。",
+  "Animations are off (Text and motion), so covers stay still.": "「テキストとアニメーション」で「アニメーション」がオフになっているため、カバーは静止画で表示されます。",
+  "ffmpeg, which plays them, was not found, so covers stay still.": "再生に必要な ffmpeg が見つからないため、カバーは静止画で表示されます。",
+  "This cover moves, but Animated covers is off: it will show still.": "このカバーは動きますが、「アニメーションカバー」がオフのため、静止画で表示されます。",
+  "A cover that is a video or an animated picture plays; off, it stays still": "動画やアニメーション画像のカバーを再生します。オフにすると静止画で表示されます。",
+  "Animated covers need ffmpeg": "アニメーションカバーには ffmpeg が必要です",
+  "This shows because Animated covers is on (Settings → Appearance). ffmpeg plays them; without it, covers stay still.": "「設定」→「外観」で「アニメーションカバー」がオンになっているため、このメッセージが表示されています。再生には ffmpeg が必要です。ffmpeg がない場合、カバーは静止画で表示されます。"
 }
