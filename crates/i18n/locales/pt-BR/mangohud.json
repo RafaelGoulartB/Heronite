@@ -156,7 +156,7 @@
   "Reset MangoHud's settings?": "Redefinir as configurações do MangoHud?",
   "Back to MangoHud's own settings": "Voltar às configurações do próprio MangoHud",
   "Its default rows and look. A file of your own is kept beside it first.": "As linhas e a aparência padrão dele. Antes disso, um arquivo seu é guardado ao lado.",
-  "What MangoHud's HUD shows over every game (frame rate, temperatures, load) and how it looks. Each game turns it on in its own settings.": "O que o HUD do MangoHud mostra sobre todos os jogos (taxa de quadros, temperaturas, uso) e a aparência dele. Cada jogo o liga nas próprias configurações.",
+  "What MangoHud's HUD shows over every game (frame rate, temperatures, load) and how it looks. Each game turns it on in its own settings.": "Escolha as métricas que aparecem na tela e como exibi-las. Ative o MangoHud nas configurações de cada jogo.",
   "What the HUD shows over games and how it looks": "O que o HUD mostra sobre os jogos e a aparência dele",
   "Heronite cannot install it here: run the command in a terminal.": "O Heronite não consegue instalá-lo aqui: execute o comando num terminal.",
   "The password was not given: nothing was installed.": "A senha não foi informada: nada foi instalado.",

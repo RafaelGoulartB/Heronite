@@ -92,7 +92,7 @@
   "The graphics card encodes the video with a part of its own, and the whole monitor is captured straight from the display. The game still shares the card's memory with it: that is the video memory above.": "A placa de vídeo codifica o vídeo com uma parte própria, e o monitor inteiro é capturado direto da saída de vídeo. O jogo ainda divide a memória da placa com ele: é a memória de vídeo acima.",
   "The graphics card has no video encoder gpu-screen-recorder can use": "A placa de vídeo não tem um codificador que o gpu-screen-recorder possa usar",
   "The graphics libraries could not be loaded": "As bibliotecas gráficas não puderam ser carregadas",
-  "The last seconds of a game kept in memory and saved as a moment with Guide + X, and the memory that takes.": "Os últimos segundos de um jogo guardados na memória e salvos como um momento com Guide + X, e quanta memória isso ocupa.",
+  "The last seconds of a game kept in memory and saved as a moment with Guide + X, and the memory that takes.": "Escolha quantos segundos de jogo manter na memória. Pressione Guide + X para salvar o trecho.",
   "The last seconds stay in memory; save them when something good happens.": "Os últimos segundos ficam na memória; salve-os quando algo bom acontecer.",
   "The last {n} s of the game, marked as a moment.": "Os últimos {n} s do jogo, marcados como um momento.",
   "The last {n} s, in its replays folder.": "Os últimos {n} s, na pasta replays.",

@@ -28,7 +28,7 @@
   "Shortcut that opens the launcher from anywhere": "Atalho que abre o lançador de qualquer lugar",
   "show in Heronite": "mostrar no Heronite",
   "Show {title} in Heronite": "Mostrar {title} no Heronite",
-  "The command palette in a small window of its own: open it from anywhere with a key, type a few letters and press Enter to play, without opening Heronite.": "A paleta de comandos numa janelinha própria: abra de qualquer lugar com uma tecla, digite algumas letras e aperte Enter para jogar, sem abrir o Heronite.",
+  "The command palette in a small window of its own: open it from anywhere with a key, type a few letters and press Enter to play, without opening Heronite.": "Use um atalho em qualquer aplicativo, digite parte do nome de um jogo e pressione Enter para jogar.",
   "Where the desktop takes no shortcut from Heronite, bind a key to this command in its keyboard settings. It also starts Heronite when it is not running: {command}": "Onde o desktop não aceita atalhos do Heronite, associe uma tecla a este comando nas configurações de teclado dele. Ele também inicia o Heronite quando não está rodando: {command}",
   "{key} already opens the command palette in Heronite.": "{key} já abre a paleta de comandos no Heronite.",
   "{key} already opens the quick launcher.": "{key} já abre o lançador rápido.",
