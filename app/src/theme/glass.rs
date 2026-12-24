@@ -162,7 +162,7 @@ pub fn accent_rgb() -> (u8, u8, u8) {
                 dark
             }
         }
-        None => accent_shade(Accent::Ice).expect("a preset"),
+        None => accent_shade(Accent::DEFAULT).expect("a preset"),
     }
 }
 

@@ -52,7 +52,7 @@ fn switch_box(id: impl Into<ElementId>, on: bool, disabled: bool, fill: Hsla, w:
 
 /// Toggle switch (40x24 pill, 18px knob): off ink at .16, on = accent. The caller adds `.on_click(..)`. Disabled is drawn at 40% opacity.
 pub fn toggle(id: impl Into<ElementId>, on: bool, disabled: bool) -> Stateful<Div> {
-    switch_box(id, on, disabled, theme::accent().into(), theme::TOGGLE_W, theme::TOGGLE_H, theme::TOGGLE_KNOB, 3.)
+    switch_box(id, on, disabled, theme::accent_fill().into(), theme::TOGGLE_W, theme::TOGGLE_H, theme::TOGGLE_KNOB, 3.)
 }
 
 /// A [`toggle`] that is on but has no effect yet (something it needs is missing): grey instead of the accent, still clickable.
@@ -62,7 +62,7 @@ pub fn toggle_inactive(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
 
 /// Compact switch (30x18) for dense lists (ROM / emulator pickers): the caller adds the click handler and the label next to it.
 pub fn mini_checkbox(id: impl Into<ElementId>, checked: bool, disabled: bool) -> Stateful<Div> {
-    switch_box(id, checked, disabled, theme::accent().into(), 30., 18., 12., 3.).mt(px(2.))
+    switch_box(id, checked, disabled, theme::accent_fill().into(), 30., 18., 12., 3.).mt(px(2.))
 }
 
 /// A settings row (see [`row`]) whose control is a toggle; the whole row is clickable (the caller adds `.on_click(..)`).
@@ -370,7 +370,7 @@ fn button_base(
         .child(label);
     let b = match kind {
         ButtonKind::Glass => b.bg(theme::button_fill()).border_1().border_color(theme::button_border()).text_color(theme::button_text()),
-        ButtonKind::Primary => b.bg(theme::accent()).text_color(theme::on_accent()).font_weight(theme::W_BOLD),
+        ButtonKind::Primary => b.bg(theme::accent_fill()).text_color(theme::on_accent()).font_weight(theme::W_BOLD),
         ButtonKind::Ghost => b.text_color(theme::text_muted()),
         ButtonKind::Danger => b.bg(theme::danger_fill()).text_color(theme::danger_text()),
     };
@@ -380,7 +380,9 @@ fn button_base(
     let b = b.cursor_pointer();
     match kind {
         ButtonKind::Glass => b.hover(|s| s.bg(theme::button_fill_hover())),
-        ButtonKind::Primary => b.hover(|s| s.bg(theme::accent_overlay())),
+        ButtonKind::Primary => {
+            b.hover(|s| s.bg(if theme::accent_fill() == theme::accent() { theme::accent_overlay() } else { theme::accent() }))
+        }
         ButtonKind::Ghost => b.hover(|s| s.bg(theme::ink_a(0.06)).text_color(theme::text_primary())),
         ButtonKind::Danger => b.hover(|s| s.bg(theme::danger_fill_hover())),
     }

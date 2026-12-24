@@ -397,7 +397,7 @@ impl CollectionView {
                 crate::pages::settings::launcher_icon(launcher),
                 launcher.name(),
                 action,
-                (165, 220, 235),
+                crate::theme::accent_rgb(),
             )
             .when(!busy, |t| t.on_click(move |_, _, cx| svc.update(cx, |s, cx| s.set_enabled(launcher, true, cx))))
         });
