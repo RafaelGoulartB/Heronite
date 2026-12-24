@@ -778,7 +778,7 @@ impl StatsPage {
             facts = facts.child(fact(tr!("Average session").into(), fmt_secs(sh.secs / sh.sessions as f64)));
         }
         if let Some(hh) = sh.usual_hour {
-            facts = facts.child(fact(tr!("Usually starts").into(), tr!("around {h}:00", h = hh)));
+            facts = facts.child(fact(tr!("Usually starts").into(), super::usual_start(hh)));
         }
         facts = facts.child(fact(tr!("On weekends").into(), format!("{:.0}%", sh.weekend * 100.)));
         if let Some(f) = lane.first_ever {

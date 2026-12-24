@@ -5,9 +5,10 @@ use heronite_data::collection::format_playtime_minutes;
 use heronite_data::models::LocalGameSession;
 use heronite_data::playtime::{clamp_number, split_minutes};
 use heronite_data::sessions::{
-    date_text, edit_session, format_session_date, local_instant, parse_date, parse_time, session_from, session_source_label,
-    session_start_local, sessions_total_minutes, sorted_newest_first, time_text, MANUAL_SOURCE,
+    date_text, edit_session, local_instant, parse_date, parse_time, session_from, session_source_label, session_start_local,
+    sessions_total_minutes, sorted_newest_first, time_text, MANUAL_SOURCE,
 };
+use heronite_data::text::DateLocale;
 use heronite_i18n::{tr, trn};
 
 use super::GameSettingsDialog;
@@ -31,6 +32,8 @@ pub(super) struct SessionsState {
 
 struct SessionEditor {
     original: Option<LocalGameSession>,
+    // A language switch must not reinterpret a date already being edited.
+    locale: DateLocale,
     date: Entity<InputState>,
     time: Entity<InputState>,
     hours: Entity<InputState>,
@@ -56,7 +59,7 @@ impl SessionsState {
 
 impl GameSettingsDialog {
     fn edit_session(&mut self, index: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let locale = self.ctx.lib.date_locale;
+        let locale = DateLocale::current();
         let original = index.and_then(|i| self.sessions.list.get(i)).cloned();
         let (start, seconds) = match &original {
             Some(s) => (session_start_local(s).unwrap_or_else(chrono::Local::now), s.elapsed_seconds.get().max(0.0) as u64),
@@ -66,6 +69,7 @@ impl GameSettingsDialog {
         let minutes = seconds / 60;
         let (h, m) = split_minutes(minutes);
         let editor = SessionEditor {
+            locale,
             date: new_input(window, cx, &date, &date),
             time: new_input(window, cx, &time, &time),
             hours: new_input(window, cx, &h.to_string(), "0"),
@@ -121,7 +125,7 @@ impl GameSettingsDialog {
 
     fn session_draft(&self, cx: &App) -> Option<Draft> {
         let e = self.sessions.editor.as_ref()?;
-        let locale = self.ctx.lib.date_locale;
+        let locale = e.locale;
         let text = |i: &Entity<InputState>| i.read(cx).value().trim().to_string();
         let (date, time) = (text(&e.date), text(&e.time));
         let minutes = clamp_number(&text(&e.hours), None) * 60 + clamp_number(&text(&e.minutes), Some(59));
@@ -351,7 +355,7 @@ impl GameSettingsDialog {
 
     fn session_row(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.sessions.list[i];
-        let when = format_session_date(&s.started_at, self.ctx.lib.date_locale);
+        let when = DateLocale::current().format_instant(&s.started_at);
         let base = || div().flex().items_center().gap(px(8.)).min_h(px(36.)).pl(px(10.)).pr(px(4.)).rounded(px(9.));
         if self.sessions.deleting == Some(i) {
             let old = s.clone();
@@ -411,7 +415,7 @@ impl GameSettingsDialog {
         let note = match (&draft, ends) {
             (Some(Draft::Invalid(why)), _) => div().text_color(theme::danger_text()).child(why.clone()),
             (_, Some(end)) if !end.is_empty() => {
-                div().text_color(theme::text_dim()).child(tr!("Ends {when}.", when = format_session_date(end, self.ctx.lib.date_locale)))
+                div().text_color(theme::text_dim()).child(tr!("Ends {when}.", when = DateLocale::current().format_instant(end)))
             }
             _ => div(),
         };

@@ -1,5 +1,4 @@
 {
-  "%m/%d": "%d.%m",
   "A panel the controller's Guide button or a keyboard shortcut opens over a game launched by Heronite: screenshots, volume, music, quitting the game.": "Heronite’ın başlattığı oyunun üzerinde kontrolcünün Guide düğmesiyle veya klavye kısayoluyla açılan panel; ekran görüntüsü, ses düzeyi, müzik ve oyundan çıkma seçenekleri sunar.",
   "Adds the time and a screenshot to the game's journal, to write about later in the overlay's Notes tab or the game's Journal.": "Daha sonra overlay’in Notlar sekmesinden veya oyunun Günlüğü’nden not almak için zamanı ve bir ekran görüntüsünü oyun günlüğüne ekler.",
   "Adjust": "Ayarla",

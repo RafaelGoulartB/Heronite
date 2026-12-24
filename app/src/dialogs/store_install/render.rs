@@ -146,7 +146,12 @@ impl StoreInstallDialog {
             .map(|(i, b)| SelectOption {
                 label: b.label().into(),
                 selected: i == picked,
-                note: Some(if i == 0 { tr!("Latest") } else { b.date.as_str() }.into()).filter(|n: &SharedString| !n.is_empty()),
+                note: if i == 0 {
+                    Some(tr!("Latest").into())
+                } else {
+                    (!b.date.is_empty())
+                        .then(|| heronite_data::text::format_timestamp(&b.date, heronite_data::text::DateLocale::current()).into())
+                },
                 ..Default::default()
             })
             .collect();

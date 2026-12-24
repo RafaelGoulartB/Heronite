@@ -62,7 +62,7 @@ pub(super) fn relative_date(ms: u64) -> String {
     match days {
         0 => tr!("today, {time}", time),
         1 => tr!("yesterday, {time}", time),
-        _ => super::date_text(ms),
+        _ => heronite_data::text::DateLocale::current().date_time(at),
     }
 }
 

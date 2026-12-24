@@ -97,9 +97,8 @@ fn sync_line(s: &LauncherImports, launcher: Launcher) -> Option<String> {
     let n = s.in_collection.get(&launcher).copied().unwrap_or(0);
     let mut line = trn!(n, "{n} game in your Collection", "{n} games in your Collection");
     if let Some(at) = s.prefs.last.get(&launcher).and_then(|l| chrono::DateTime::parse_from_rfc3339(&l.at).ok()) {
-        let pattern = format!("%Y-%m-%d {}", heronite_i18n::time_pattern());
-        let at = at.with_timezone(&chrono::Local).format(&pattern);
-        line = format!("{line}  \u{b7}  {}", tr!("brought in {when}", when = at.to_string()));
+        let at = heronite_data::text::DateLocale::current().date_time(at.with_timezone(&chrono::Local));
+        line = format!("{line}  \u{b7}  {}", tr!("brought in {when}", when = at));
     }
     Some(line)
 }

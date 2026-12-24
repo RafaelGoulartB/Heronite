@@ -4,7 +4,6 @@ mod restore;
 pub(super) use console::{console_apply, console_rows};
 pub(super) use restore::open_and_ask;
 
-use chrono::{DateTime, Datelike, Local, Utc};
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -89,28 +88,9 @@ pub(super) fn debug_action(d: &mut SettingsPage, action: &str, n: usize, cx: &mu
     cx.notify();
 }
 
-/// Local, medium date + short time (`Intl.DateTimeFormat` default look).
+/// Local backup or sync timestamp, preserving unreadable values.
 pub fn format_time(iso: &str) -> String {
-    match DateTime::parse_from_rfc3339(iso) {
-        Ok(dt) => {
-            let local = dt.with_timezone(&Utc).with_timezone(&Local);
-            let time = local.format(heronite_i18n::time_pattern());
-            match heronite_i18n::current() {
-                heronite_i18n::Lang::En => format!("{}, {time}", local.format("%b %-d, %Y")),
-                heronite_i18n::Lang::PtBr | heronite_i18n::Lang::Es | heronite_i18n::Lang::Fr => {
-                    format!("{} {} {}, {time}", local.day(), heronite_i18n::month_short(local.month()).to_lowercase(), local.year())
-                }
-                heronite_i18n::Lang::De | heronite_i18n::Lang::Ru | heronite_i18n::Lang::Tr | heronite_i18n::Lang::Pl => {
-                    format!("{}, {time}", local.format("%d.%m.%Y"))
-                }
-                heronite_i18n::Lang::Ja => {
-                    format!("{}年{}月{}日, {time}", local.year(), local.month(), local.day())
-                }
-                heronite_i18n::Lang::ZhCn => format!("{}年{}月{}日, {time}", local.year(), local.month(), local.day()),
-            }
-        }
-        Err(_) => iso.to_string(),
-    }
+    heronite_data::text::DateLocale::current().format_instant(iso)
 }
 
 fn interval_label(value: &str) -> &'static str {

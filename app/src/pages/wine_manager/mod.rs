@@ -50,6 +50,10 @@ pub struct WineManagerPage {
     palette_pending: Option<String>,
 }
 
+fn release_date(release: &WineVersionInfo) -> String {
+    heronite_data::text::format_timestamp(&release.date, heronite_data::text::DateLocale::current())
+}
+
 impl EventEmitter<PageEvent> for WineManagerPage {}
 
 /// "21:04" for a Unix time in seconds.

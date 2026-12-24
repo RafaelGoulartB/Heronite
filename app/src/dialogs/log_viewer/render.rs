@@ -14,7 +14,7 @@ use crate::ui::controls::{action_button, ButtonKind};
 use crate::ui::fields::meta_text;
 
 fn when(t: SystemTime) -> String {
-    chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string()
+    heronite_data::text::DateLocale::current().date_time(t.into())
 }
 
 fn line_color(line: &str) -> Hsla {

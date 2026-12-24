@@ -134,7 +134,7 @@ pub(super) fn synced_text(at: &str, now: chrono::DateTime<chrono::Local>) -> Opt
     } else if minutes < 60 {
         tr!("{n} min ago", n = minutes)
     } else {
-        t.format(&format!("%Y-%m-%d {}", heronite_i18n::time_pattern())).to_string()
+        heronite_data::text::DateLocale::current().date_time(t)
     };
     Some(tr!("Last synced {when}", when = when))
 }
@@ -264,7 +264,7 @@ mod tests {
         let at = |minutes: i64| (now - chrono::Duration::minutes(minutes)).to_rfc3339();
         assert!(synced_text(&at(0), now).unwrap().contains(tr!("just now")));
         assert!(synced_text(&at(5), now).unwrap().contains('5'));
-        assert!(synced_text(&at(120), now).unwrap().contains("2026-10-26 10:00"));
+        assert!(synced_text(&at(120), now).unwrap().contains("10/26/2026, 10:00 AM"));
         assert_eq!(synced_text("yesterday", now), None);
     }
 
