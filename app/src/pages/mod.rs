@@ -25,7 +25,7 @@ use heronite_i18n::tr;
 
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{close_button, help_text, page_heading, CAPTION_H};
+use crate::ui::controls::{close_button, help_text, page_heading};
 use crate::ui::{glass, icon};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -391,10 +391,9 @@ pub fn caption_with(text: impl Into<SharedString>, action: impl IntoElement) -> 
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .h(px(CAPTION_H))
         .mt(px(14.))
-        .mb(px(6.))
-        .child(div().mx(px(6.)).text_size(px(12.)).line_height(px(CAPTION_H)).text_color(theme::text_muted()).child(text.into()))
+        .mb(px(8.))
+        .child(crate::ui::controls::caption(text).mt_0().mb_0())
         .child(action)
 }
 

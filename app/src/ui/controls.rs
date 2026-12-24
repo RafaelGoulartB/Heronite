@@ -91,7 +91,7 @@ pub fn info_tip(id: impl Into<ElementId>, text: &str) -> Stateful<Div> {
     div().id(id).flex_none().tooltip(super::tooltip(text.to_string())).child(icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
 }
 
-/// Label (14px) with an optional description (12px) on the left, `control` on the right.
+/// Label (14px) with an optional description (13px) on the left, `control` on the right.
 pub fn row(label: impl Into<SharedString>, description: Option<&str>, control: impl IntoElement) -> Div {
     row_with(label.into(), description, None, control)
 }
@@ -126,7 +126,7 @@ fn row_with(label: SharedString, description: Option<&str>, after_label: Option<
         .justify_between()
         .gap_x(px(16.))
         .gap_y(px(8.))
-        .py(px(11.))
+        .py(px(12.))
         .child(
             div()
                 .flex()
@@ -134,7 +134,7 @@ fn row_with(label: SharedString, description: Option<&str>, after_label: Option<
                 .flex_grow(1.)
                 .flex_basis(px(ROW_LABEL_MIN_W))
                 .min_w_0()
-                .gap(px(1.))
+                .gap(px(3.))
                 .child(
                     div()
                         .flex()
@@ -146,7 +146,7 @@ fn row_with(label: SharedString, description: Option<&str>, after_label: Option<
                         .children(after_label),
                 )
                 .children(description.map(|d| {
-                    div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(SharedString::from(d.to_string()))
+                    div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(SharedString::from(d.to_string()))
                 })),
         )
         .child(div().flex_none().max_w_full().child(control))
@@ -188,7 +188,7 @@ pub fn with_sub_rows(parent: AnyElement, rows: Vec<AnyElement>) -> AnyElement {
 
 /// The indented group of [`with_sub_rows`], for a parent laid out by hand.
 pub fn sub_rows(rows: Vec<AnyElement>) -> Div {
-    let mut group = div().flex().flex_col().ml(px(4.)).mb(px(10.)).pl(px(16.)).border_l_2().border_color(theme::ink_a(0.1));
+    let mut group = div().flex().flex_col().ml(px(4.)).mb(px(10.)).pl(px(16.)).border_l_2().border_color(theme::accent_tint_border());
     for (i, r) in rows.into_iter().enumerate() {
         if i > 0 {
             group = group.child(div().h(px(1.)).w_full().bg(theme::row_separator()));
@@ -199,20 +199,22 @@ pub fn sub_rows(rows: Vec<AnyElement>) -> Div {
 }
 
 /// Line height of a [`caption`].
-pub const CAPTION_H: f32 = 16.;
+pub const CAPTION_H: f32 = 20.;
 
-/// Section caption above a card: 12px muted, sentence case.
+/// Group heading above a form card.
 pub fn caption(text: impl Into<SharedString>) -> Div {
     let text: SharedString = text.into();
     div()
         .relative()
         .children(super::find::flash(&text, 8.))
         .mt(px(14.))
-        .mx(px(6.))
-        .mb(px(6.))
-        .text_size(px(12.))
+        .mx(px(4.))
+        .mb(px(8.))
+        .font_family(theme::font_heading())
+        .font_weight(theme::W_BOLD)
+        .text_size(px(15.))
         .line_height(px(CAPTION_H))
-        .text_color(theme::text_muted())
+        .text_color(theme::text_primary())
         .child(text)
 }
 
