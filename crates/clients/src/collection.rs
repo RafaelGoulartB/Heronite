@@ -73,14 +73,20 @@ fn refresh(entry: &mut Map<String, Value>, fresh: &GameInfo) {
     install["executable"] = json!("");
 }
 
-pub fn sync(paths: &DataPaths, client: Client, games: &[ClientGame]) -> Result<Report> {
-    let mut prefs = ClientPrefs::load(paths);
-    let removed = prefs.removed.remove(&client).unwrap_or_default();
-    // Only once the account's library was read: without it, the games are
-    // named as they always were.
-    let account_read = prefs.owned.contains_key(&client);
-    let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
-    let own: HashSet<String> = games.iter().map(|g| app_name(client, &g.id)).collect();
+fn own_names(client: Client, games: &[ClientGame]) -> HashSet<String> {
+    games.iter().map(|g| app_name(client, &g.id)).collect()
+}
+
+/// The entry of the Collection (its app name) of each of the client's
+/// `games`, once each: there already, or to be made.
+fn names<'a>(
+    client: Client,
+    games: &'a [ClientGame],
+    metas: &LocalMetaFile,
+    removed: &BTreeSet<String>,
+    account_read: bool,
+) -> Vec<(String, &'a ClientGame)> {
+    let own = own_names(client, games);
     let mut names: Vec<(String, &ClientGame)> = Vec::new();
     for game in games.iter().filter(|g| !g.id.trim().is_empty()) {
         let mut app = app_name(client, &game.id);
@@ -106,6 +112,18 @@ pub fn sync(paths: &DataPaths, client: Client, games: &[ClientGame]) -> Result<R
             names.push((app, game));
         }
     }
+    names
+}
+
+pub fn sync(paths: &DataPaths, client: Client, games: &[ClientGame]) -> Result<Report> {
+    let mut prefs = ClientPrefs::load(paths);
+    let removed = prefs.removed.remove(&client).unwrap_or_default();
+    // Only once the account's library was read: without it, the games are
+    // named as they always were.
+    let account_read = prefs.owned.contains_key(&client);
+    let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
+    let own = own_names(client, games);
+    let names = names(client, games, &metas, &removed, account_read);
     let present: BTreeSet<String> = names.iter().map(|(a, _)| a.clone()).collect();
     // An installed EA game the user took out stays out of the account's
     // import under every id its copy lists, not only the one it had.
@@ -257,6 +275,18 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// The Collection's entry (its app name) of each of the client's `games` that
+/// is in it, by the game's id, as [`sync`] names them.
+pub fn entries(paths: &DataPaths, client: Client, games: &[ClientGame], prefs: &ClientPrefs) -> BTreeMap<String, String> {
+    if games.is_empty() {
+        return BTreeMap::new();
+    }
+    let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
+    let none = BTreeSet::new();
+    let names = names(client, games, &metas, prefs.removed.get(&client).unwrap_or(&none), prefs.owned.contains_key(&client));
+    names.into_iter().filter(|(app, _)| metas.games.contains_key(app)).map(|(app, g)| (g.id.clone(), app)).collect()
+}
+
 /// How many Collection entries came from each client (one read of the Collection's file).
 pub fn counts(paths: &DataPaths) -> BTreeMap<Client, usize> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta()).unwrap_or_default();
@@ -332,6 +362,22 @@ mod tests {
 
     fn pause() {
         std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    #[test]
+    fn a_game_the_account_brought_in_under_another_id_is_that_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let ea = |id: &str| app_name(Client::Ea, id);
+        // The account brought in 1 and 2.
+        sync(&paths, Client::Ea, &[game("1", "First"), game("2", "Second")]).unwrap();
+        let mut prefs = ClientPrefs::load(&paths);
+        prefs.owned.insert(Client::Ea, LastSync { at: "2026-12-24T10:00:00Z".into(), games: 2 });
+        let linked = |id: &str, ids: &str| ClientGame { launch: format!("origin2://game/launch?offerIds={ids}"), ..game(id, id) };
+        // 9 lists 1 too, but 1 is another installed game's own.
+        let games = [game("1", "First"), linked("9", "9,1,2"), linked("7", "7")];
+        let found = entries(&paths, Client::Ea, &games, &prefs);
+        assert_eq!(found, BTreeMap::from([("1".to_string(), ea("1")), ("9".to_string(), ea("2"))]), "7 is not in the Collection");
     }
 
     #[test]
