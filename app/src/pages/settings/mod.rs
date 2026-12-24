@@ -63,7 +63,7 @@ use crate::ui::{with_scrollbar, SHEET_BAR_INSET};
 
 const FIND_FRAMES: u8 = 30;
 
-const NAV_W: f32 = 230.;
+const NAV_W: f32 = 264.;
 /// Width of the column of icons a narrow window shows instead of the list.
 const RAIL_W: f32 = 60.;
 const COMPACT_BELOW: f32 = 1000.;
@@ -139,6 +139,7 @@ pub struct SettingsPage {
     saves_restore: saves_restore::State,
     cloud: cloud::State,
     section: Section,
+    reveal_section: bool,
     global: Option<Entity<SettingsPanel>>,
     defaults: Option<Entity<SettingsPanel>>,
     /// The section list shows the categories under Game defaults.
@@ -272,6 +273,7 @@ impl SettingsPage {
             find_task: None,
             ctx,
             section,
+            reveal_section: true,
             global: None,
             defaults: None,
             defaults_open: true,
@@ -422,6 +424,7 @@ impl SettingsPage {
             return;
         }
         self.section = section;
+        self.reveal_section = true;
         self.content_scroll.set_offset(Point::default());
         self.error = None;
         self.dismiss_confirms();
@@ -502,10 +505,8 @@ impl SettingsPage {
             .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
             .flex()
             .flex_col()
-            .px(px(14.))
-            .pt(px(26.))
-            .pb(px(16.))
-            .child(self.nav_search_box(cx));
+            .px(px(12.))
+            .pb(px(18.));
         // Items are numbered in `nav_items` order: the keyboard cursor is one of them.
         let cursor = self.nav_cursor_shown(window);
         let mut ix = 0;
@@ -518,9 +519,16 @@ impl SettingsPage {
         let pill = |s: Section, ix: usize, cx: &mut Context<Self>| {
             // Open over its categories, the one shown has the tint.
             let active = self.section == s && !(s == Section::GameDefaults && listed);
-            nav_pill(SharedString::from(format!("settings-nav-{s:?}")), nav_icon(s), s.label(), active)
+            nav_pill(SharedString::from(format!("settings-nav-{s:?}")), s.icon(), s.label(), active)
                 .relative()
-                .child(layer(ix, 999.))
+                .rounded(px(10.))
+                .py(px(8.))
+                .line_height(px(19.))
+                .when(active, |d| {
+                    d.font_weight(theme::W_BOLD)
+                        .child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded_full().bg(theme::accent()))
+                })
+                .child(layer(ix, 10.))
                 .when(s == Section::GameDefaults && self.section == s && self.nav_query.is_empty(), |d| {
                     let mark = if listed { Icon::ExpandLess } else { Icon::ExpandMore };
                     d.child(div().flex_1()).child(crate::ui::icon(mark, px(16.), theme::text_muted()))
@@ -528,16 +536,22 @@ impl SettingsPage {
                 .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(search::Pick::Section(s), window, cx)))
         };
         if self.nav_query.is_empty() {
+            let mut child = 0;
             for (group, sections) in Section::GROUPS {
                 if !sections.iter().any(|s| s.available()) {
                     continue;
                 }
-                col =
-                    col.child(div().px(px(12.)).pt(px(12.)).pb(px(5.)).text_size(px(12.)).text_color(theme::text_muted()).child(tr(group)));
+                col = col.child(group_heading(tr(group)));
+                child += 1;
                 for s in sections.iter().copied().filter(|s| s.available()) {
+                    if self.reveal_section && self.section == s {
+                        self.nav_scroll.scroll_to_item(child);
+                    }
                     col = col.child(pill(s, next(), cx));
+                    child += 1;
                     if s == Section::GameDefaults && listed {
-                        let lines = self.defaults_lines(|| layer(next(), 999.), cx);
+                        let lines = self.defaults_lines(|| layer(next(), 9.), cx);
+                        child += 1;
                         col = col.child(lines);
                     }
                 }
@@ -546,9 +560,23 @@ impl SettingsPage {
             // The matches, best first, without the group captions: each
             // section with the settings found in it. Enter opens the first.
             let hits = search::search(&self.nav_query);
-            if hits.is_empty() {
-                col = col
-                    .child(div().px(px(12.)).pt(px(8.)).text_size(px(13.)).text_color(theme::text_muted()).child(tr!("No settings match")));
+            if !hits.is_empty() {
+                col = col.child(group_heading(tr!("Sections")));
+            } else {
+                col = col.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .text_center()
+                        .gap(px(10.))
+                        .px(px(12.))
+                        .pt(px(32.))
+                        .text_size(px(14.))
+                        .child(crate::ui::icon(Icon::FaSearch, px(22.), theme::text_dim()))
+                        .child(tr!("No settings match"))
+                        .child(help_text(tr!("Try another word: the search looks in every category."))),
+                );
             }
             // What Enter opens: the cursor's item, else the best match.
             let best = hits.first().map(search::Hit::pick);
@@ -591,8 +619,8 @@ impl SettingsPage {
                 col = col.child(sub);
             }
         }
-        let list = div().flex_none().w(px(NAV_W)).h_full().border_r_1().border_color(theme::row_separator()).child(col);
-        with_scrollbar(list, "settings-nav-scrollbar", &self.nav_scroll, 2., 0.)
+        let list = with_scrollbar(div().flex_1().min_h_0().child(col), "settings-nav-scrollbar", &self.nav_scroll, 2., 0.);
+        sidebar(NAV_W).child(div().flex_none().px(px(16.)).pt(px(24.)).pb(px(8.)).child(self.nav_search_box(cx))).child(list)
     }
 
     /// The section list of a narrow window: the search's button, then an
@@ -626,19 +654,23 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .items_center()
-            .pt(px(26.))
-            .pb(px(16.))
-            .child(search);
+            .pb(px(16.));
         let mut ix = 0;
         let mut first = true;
+        let mut child = 0;
         for (_, sections) in Section::GROUPS {
             if !sections.iter().any(|s| s.available()) {
                 continue;
             }
             col = col.child(div().flex_none().w(px(24.)).h(px(1.)).my(px(10.)).when(!first, |d| d.bg(theme::row_separator())));
             first = false;
+            child += 1;
             for s in sections.iter().copied().filter(|s| s.available()) {
                 let active = self.section == s;
+                if self.reveal_section && active {
+                    self.rail_scroll.scroll_to_item(child);
+                }
+                child += 1;
                 let at = ix;
                 ix += 1;
                 col = col.child(
@@ -656,14 +688,14 @@ impl SettingsPage {
                         .when(active, |d| d.bg(theme::accent_tint()))
                         .when(!active, |d| d.hover(|s| s.bg(theme::ink_a(0.05))))
                         .tooltip(crate::ui::tooltip(s.label()))
-                        .child(crate::ui::icon(nav_icon(s), px(18.), if active { theme::accent() } else { theme::nav_text() }))
+                        .child(crate::ui::icon(s.icon(), px(18.), if active { theme::accent() } else { theme::nav_text() }))
                         .when(!self.nav_open, |d| d.child(nav_keys::item_layer(&self.nav_bounds, at, cursor == Some(at), px(12.))))
                         .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(search::Pick::Section(s), window, cx))),
                 );
             }
         }
-        let list = div().flex_none().w(px(RAIL_W)).h_full().border_r_1().border_color(theme::row_separator()).child(col);
-        with_scrollbar(list, "settings-rail-scrollbar", &self.rail_scroll, 0., 0.)
+        let list = with_scrollbar(div().flex_1().min_h_0().w_full().child(col), "settings-rail-scrollbar", &self.rail_scroll, 0., 0.);
+        sidebar(RAIL_W).items_center().pt(px(18.)).child(search).child(list)
     }
 
     /// The whole section list over the page of a narrow window, while the
@@ -696,9 +728,8 @@ impl SettingsPage {
                 .into_any_element()
         });
         div()
-            .pb(px(6.))
             .on_action(cx.listener(|this, _: &MoveDown, window, cx| this.nav_enter_list(window, cx)))
-            .child(search_box_with(&self.nav_search, clear.unwrap_or_else(|| div().into_any_element())))
+            .child(search_box_with(&self.nav_search, clear.unwrap_or_else(|| kbd("Ctrl F").into_any_element())))
     }
 
     /// Opens what the search found: a section, or a setting (its section and
@@ -718,6 +749,8 @@ impl SettingsPage {
         };
         if self.nav_open {
             self.nav_open = false;
+            self.clear_nav_search(window, cx);
+            self.nav_cursor = Some(search::Pick::Section(section));
             window.focus(&self.nav_focus, cx);
         }
         self.select(section, window, cx);
@@ -795,6 +828,7 @@ impl SettingsPage {
     fn clear_nav_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.nav_search.update(cx, |s, cx| s.set_value("", window, cx));
         self.nav_query.clear();
+        self.reveal_section = true;
         self.nav_cursor = None;
         cx.notify();
     }
@@ -879,20 +913,44 @@ impl Render for SettingsPage {
             self.nav_search.update(cx, |s, cx| s.set_placeholder(tr!("Search settings"), window, cx));
         }
         let section = self.section;
-        self.compact = compact(window);
+        if self.compact != compact(window) {
+            self.compact = compact(window);
+            self.reveal_section = true;
+        }
         // The console theme editor fills the height and scrolls its parts itself.
         let studio = section == Section::ConsoleMode && console_mode::is_studio(self);
         let body = self.render_body(window, cx);
+        let group = Section::GROUPS.iter().find(|(_, sections)| sections.contains(&section)).map(|(g, _)| tr(g)).unwrap_or_default();
         let title = div()
             .flex()
-            .flex_col()
-            .gap(px(4.))
-            .pr(px(48.))
-            .child(match section {
-                Section::GameDefaults => self.defaults_title(window, cx),
-                _ => page_heading(section.label()),
-            })
-            .when(!studio, |d| d.child(help_text(section.blurb())));
+            .items_center()
+            .gap(px(14.))
+            .pr(px(44.))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(48.))
+                    .rounded(px(14.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme::accent_tint())
+                    .border_1()
+                    .border_color(theme::accent_wash_border())
+                    .child(crate::ui::icon(section.icon(), px(24.), theme::accent())),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(crate::ui::controls::kicker(group).font_weight(theme::W_BOLD).line_height(px(16.)))
+                    .child(match section {
+                        Section::GameDefaults => self.defaults_title(window, cx),
+                        _ => page_heading(section.label()),
+                    }),
+            );
         // The log viewer and the theme editor want the width; the forms read better narrow.
         let max_w = match section {
             Section::Logs => px(1400.),
@@ -902,18 +960,19 @@ impl Render for SettingsPage {
             Section::ConsoleMode if studio => px(console_mode::STUDIO_MAX_W),
             _ => px(880.),
         };
-        let column = div().flex().flex_col().w_full().max_w(max_w).mx_auto().gap(px(14.)).child(title).child(body);
+        let short = crate::ui::content_size(window).height < px(640.);
+        let description = (!studio).then(|| help_text(section.blurb()).text_size(px(14.)).line_height(px(20.)));
+        let (pinned, inline) = if short { (None, description) } else { (description, None) };
+        let header = div()
+            .flex_none()
+            .w_full()
+            .px(px(pad_x(window)))
+            .pt(px(20.))
+            .pb(px(12.))
+            .child(div().w_full().max_w(max_w).mx_auto().flex().flex_col().gap(px(10.)).child(title).children(pinned));
+        let column = div().flex().flex_col().w_full().max_w(max_w).mx_auto().children(inline.map(|d| d.pb(px(8.)))).child(body);
         let content = if studio {
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .flex_col()
-                .px(px(pad_x(window)))
-                .pt(px(26.))
-                .pb(px(18.))
-                .child(column.flex_1().min_h_0())
+            div().flex_1().min_w_0().h_full().flex().flex_col().px(px(pad_x(window))).pb(px(18.)).child(column.flex_1().min_h_0())
         } else {
             let page = div()
                 .id("page-settings")
@@ -921,10 +980,9 @@ impl Render for SettingsPage {
                 .overflow_y_scroll()
                 .track_scroll(&self.content_scroll)
                 .px(px(pad_x(window)))
-                .pt(px(26.))
                 .pb(px(32.))
                 .child(column);
-            with_scrollbar(div().flex_1().min_w_0().h_full().child(page), "settings-scrollbar", &self.content_scroll, 4., SHEET_BAR_INSET)
+            with_scrollbar(div().flex_1().min_h_0().w_full().child(page), "settings-scrollbar", &self.content_scroll, 4., SHEET_BAR_INSET)
         };
         let close = close_button("settings-close")
             .absolute()
@@ -938,24 +996,53 @@ impl Render for SettingsPage {
             self.nav_open = false;
             (self.nav(window, cx), None)
         };
+        // GPUI needs the previous viewport bounds to reveal an item. On first
+        // open (and the first switch to the rail), wait for that layout.
+        if self.reveal_section {
+            let scroll = if self.compact { &self.rail_scroll } else { &self.nav_scroll };
+            self.reveal_section = scroll.bounds().size.height == px(0.);
+            if self.reveal_section {
+                window.request_animation_frame();
+            }
+        }
         let sheet = glass_panel(theme::R_SHEET)
             .flex()
             .size_full()
             .text_color(theme::text_primary())
             .font_family(theme::font_body())
             .child(nav)
-            .child(content)
+            .child(div().flex_1().min_w_0().h_full().flex().flex_col().child(header).child(content))
             .child(close)
             .children(overlay);
         div().size_full().p(px(12.)).pt(px(2.)).child(sheet).into_any_element()
     }
 }
 
-/// A section's icon in the left list: [`Section::icon`] (which console mode
-/// draws too), except Mods, a puzzle piece here.
-fn nav_icon(section: Section) -> Icon {
-    match section {
-        Section::Mods => Icon::Extension,
-        s => s.icon(),
-    }
+fn sidebar(width: f32) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .w(px(width))
+        .h_full()
+        .rounded_l(px(theme::r_sheet()))
+        .bg(if theme::is_light() { theme::white_a(0.38) } else { theme::black_a(0.16) })
+        .border_r_1()
+        .border_color(theme::row_separator())
+}
+
+fn group_heading(label: &str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .pt(px(14.))
+        .pb(px(6.))
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .font_weight(theme::W_BOLD)
+        .text_color(theme::text_muted())
+        .child(label.to_uppercase())
+        .child(div().flex_1().h(px(1.)).bg(theme::row_separator()))
 }

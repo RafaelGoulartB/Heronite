@@ -136,9 +136,10 @@ impl SettingsPage {
     /// Scrolls the list so item `ix` is in view (its bounds from the last frame).
     pub(super) fn nav_reveal(&self, ix: usize) {
         let Some(item) = self.nav_bounds.borrow().get(ix).copied().flatten() else { return };
-        let view = self.nav_scroll.bounds();
-        let offset = f32::from(self.nav_scroll.offset().y);
-        let max = f32::from(self.nav_scroll.max_offset().y).max(0.);
+        let scroll = if self.compact && !self.nav_open { &self.rail_scroll } else { &self.nav_scroll };
+        let view = scroll.bounds();
+        let offset = f32::from(scroll.offset().y);
+        let max = f32::from(scroll.max_offset().y).max(0.);
         let above = f32::from(view.top() - item.top()) + MARGIN;
         let below = f32::from(item.bottom() - view.bottom()) + MARGIN;
         let y = if above > 0. {
@@ -148,7 +149,7 @@ impl SettingsPage {
         } else {
             return;
         };
-        self.nav_scroll.set_offset(point(px(0.), px(y.clamp(-max, 0.))));
+        scroll.set_offset(point(px(0.), px(y.clamp(-max, 0.))));
     }
 }
 

@@ -81,7 +81,7 @@ impl SettingsPage {
                     .gap(px(9.))
                     .px(px(10.))
                     .py(px(7.))
-                    .rounded_full()
+                    .rounded(px(9.))
                     .text_size(px(13.5))
                     .line_height(px(18.))
                     .cursor_pointer()

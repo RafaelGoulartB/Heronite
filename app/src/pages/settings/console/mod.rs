@@ -256,6 +256,7 @@ impl SettingsPage {
                 }
                 if let Some(s) = sec.section() {
                     self.section = s;
+                    self.reveal_section = true;
                     self.on_section_shown(window, cx);
                 }
             }
