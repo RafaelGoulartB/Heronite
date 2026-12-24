@@ -557,7 +557,7 @@ impl StatsPage {
             .flex()
             .mt(px(4.))
             .child(div().flex_none().w(px(32.)))
-            .children((0..4).map(|q| div().flex_1().text_size(px(11.)).text_color(theme::text_dim()).child(format!("{:02}", q * 6))));
+            .children((0..4).map(|q| div().flex_1().text_size(px(11.)).text_color(theme::text_dim()).child(super::hour_tick(q))));
         let scale = div()
             .flex()
             .items_center()

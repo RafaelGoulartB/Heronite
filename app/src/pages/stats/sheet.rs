@@ -286,7 +286,7 @@ impl StatsPage {
             cells.push(cell(tr!("Longest session").into(), fmt_secs(b.secs), Some(day_label(b.start.date()))));
         }
         if let Some(h) = sh.usual_hour {
-            cells.push(cell(tr!("Usually starts").into(), tr!("around {h}:00", h), None));
+            cells.push(cell(tr!("Usually starts").into(), super::usual_start(h), None));
         }
         if sh.secs > 0. {
             cells.push(cell(tr!("On weekends").into(), format!("{:.0}%", sh.weekend * 100.), Some(tr!("of its time").into())));

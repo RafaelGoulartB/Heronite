@@ -302,7 +302,7 @@
   "{n} days played": "{n}日プレイ",
   "Average session": "平均プレイ時間",
   "Usually starts": "よく開始する時刻",
-  "around {h}:00": "だいたい{h}:00頃",
+  "around {time}": "だいたい{time}頃",
   "On weekends": "週末",
   "of its time": "その時間のうち",
   "Last session": "前回のプレイ",

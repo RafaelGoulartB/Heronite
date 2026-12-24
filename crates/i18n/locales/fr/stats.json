@@ -302,7 +302,7 @@
   "{n} days played": "{n} jours de jeu",
   "Average session": "Session moyenne",
   "Usually starts": "Début habituel",
-  "around {h}:00": "vers {h}:00",
+  "around {time}": "vers {time}",
   "On weekends": "Le week-end",
   "of its time": "de son temps",
   "Last session": "Dernière session",
