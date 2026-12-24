@@ -53,6 +53,9 @@ pub(super) struct RunningEntry {
     /// `totalPlayed` before the session (see [`Checkpointer::resume`]).
     #[serde(default)]
     pub(super) base_total: Option<f64>,
+    /// `totalPlayed` as the session last left it (see [`Checkpointer::left_at`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) left_at: Option<f64>,
     /// `awaySeconds` before the session, like `base_total`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_away: Option<f64>,
@@ -168,6 +171,7 @@ pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, 
         started_at: iso(started_at),
         mono_start_ms: monotonic_ms().saturating_sub(control.times().0.as_millis() as u64),
         base_total: ledger.cp.base_total(),
+        left_at: ledger.cp.left_at(),
         base_away: ledger.cp.base_away(),
         away_ms: control.times().1.as_millis() as u64,
         written: ledger.cp.has_written(),
@@ -211,6 +215,7 @@ pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
     let mut running = control.running.lock().unwrap();
     let Some(entry) = running.as_mut() else { return };
     entry.base_total = ledger.cp.base_total();
+    entry.left_at = ledger.cp.left_at();
     entry.base_away = ledger.cp.base_away();
     entry.away_ms = control.times().1.as_millis() as u64;
     entry.written = ledger.cp.has_written();
@@ -337,7 +342,10 @@ fn adopted_control(entry: &RunningEntry, focus: crate::focus::FocusConfig) -> Co
         ended: Default::default(),
         since_ticks: entry.since_ticks,
         playing: AtomicBool::new(true),
-        ledger: Mutex::new(Ledger { cp: Checkpointer::resume(entry.base_total, entry.base_away, entry.written), finished: false }),
+        ledger: Mutex::new(Ledger {
+            cp: Checkpointer::resume(entry.base_total, entry.base_away, entry.left_at, entry.written),
+            finished: false,
+        }),
         wake: Default::default(),
         running: Mutex::new(Some(entry.clone())),
         live_fps: Mutex::new(entry.live_fps.clone().map(crate::live_fps::LiveFps::current)),

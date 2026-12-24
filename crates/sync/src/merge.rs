@@ -126,6 +126,7 @@ pub fn merge(local: &LocalLibrary, mut ledger: Ledger, remotes: &[DeviceFile], m
             || merged.last_played != g.playtime.last_played
         {
             changes.playtime.insert(g.app_name.clone(), merged.clone());
+            changes.playtime_read.insert(g.app_name.clone(), g.playtime.minutes);
         }
         lg.published_minutes = Some(merged.minutes);
         playtimes.insert(key.clone(), merged);

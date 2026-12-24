@@ -300,3 +300,43 @@ fn categories_added_on_two_pcs_both_stay() {
         assert_eq!(categories(pc, ELDEN), ["Open world", "RPG"]);
     }
 }
+
+/// The time of another PC arrives while a game runs here: the session's next save must not lower the
+/// total, which would read as an edit by hand and lower it on every PC.
+#[test]
+fn a_sync_during_a_session_loses_no_time() {
+    use heronite_launch::record::{Checkpointer, PlayRecord};
+    let dir = tempfile::tempdir().unwrap();
+    let paths = heronite_data::DataPaths::at(dir.path());
+    let stored = |pc: &mut Pc| {
+        std::fs::create_dir_all(paths.timestamps().parent().unwrap()).unwrap();
+        let entry = json!({ "steam_1245620": { "totalPlayed": pc.game(ELDEN).playtime.minutes } });
+        std::fs::write(paths.timestamps(), entry.to_string()).unwrap();
+    };
+    let (mut deck, mut desk) = (Pc::new("deck"), Pc::new("desk"));
+    deck.add(ELDEN);
+    desk.add(ELDEN);
+    deck.play(ELDEN, "2026-10-01T20:00:00.000Z", 100);
+    deck.sync(&[&desk], "2026-10-01T22:00:00.000Z");
+    desk.sync(&[&deck], "2026-10-01T22:10:00.000Z");
+    stored(&mut desk);
+
+    let mut session = Checkpointer::default();
+    session.begin(&paths, "steam_1245620").unwrap();
+    deck.play(ELDEN, "2026-10-02T20:00:00.000Z", 200);
+    deck.sync(&[&desk], "2026-10-02T23:30:00.000Z");
+    desk.sync(&[&deck], "2026-10-02T23:40:00.000Z");
+    stored(&mut desk);
+    let at = |s: &str| s.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+    let record = PlayRecord {
+        app_name: "steam_1245620".into(),
+        title: "Elden Ring".into(),
+        runner: "sideload".into(),
+        started_at: at("2026-10-02T23:38:00Z"),
+        ended_at: at("2026-10-02T23:42:00Z"),
+    };
+    desk.game(ELDEN).playtime.minutes = session.write(&paths, &record, 5).unwrap().total_played_minutes as u64;
+    desk.sync(&[&deck], "2026-10-02T23:50:00.000Z");
+    deck.sync(&[&desk], "2026-10-02T23:55:00.000Z");
+    assert_eq!((deck.game(ELDEN).playtime.minutes, desk.game(ELDEN).playtime.minutes), (300, 300));
+}
