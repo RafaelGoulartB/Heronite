@@ -66,7 +66,7 @@ impl SettingsPage {
 
     fn topic_changed(&mut self, cx: &mut Context<Self>) {
         // Inline tabs should stay under the pointer when the user switches views.
-        if self.section != Section::Controls {
+        if !matches!(self.section, Section::Controls | Section::MangoHud) {
             self.content_scroll.set_offset(Point::default());
         }
         crate::ui::find::clear();
@@ -88,10 +88,8 @@ impl SettingsPage {
     }
 
     pub(super) fn topic_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        Some(match self.section {
-            Section::MangoHud => super::mangohud::tabs(self).render(cx),
-            _ => self.topics()?.render(cx),
-        })
+        // Controller and MangoHud render their tabs below the shared settings.
+        Some(self.topics()?.render(cx))
     }
 
     fn topics(&self) -> Option<Tabs<Topic>> {

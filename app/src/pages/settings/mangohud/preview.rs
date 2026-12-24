@@ -9,7 +9,6 @@ use heronite_launch::mangohud::{params, Conf};
 use super::catalog::PRESETS;
 use super::{shows, SettingsPage};
 use crate::theme;
-use crate::ui::controls::card_box;
 use crate::ui::fields::meta_text;
 
 /// The game screen the sketch stands for: MangoHud sizes are pixels of the game's picture.
@@ -365,9 +364,9 @@ fn frame(d: &SettingsPage, conf: &Conf, w: f32) -> Stateful<Div> {
 }
 
 /// The preview card: the sketch, and the presets beside it (under it in a narrow window).
-pub(super) fn card(d: &SettingsPage, conf: &Conf, room: f32, cx: &mut Context<SettingsPage>) -> Div {
+pub(super) fn content(d: &SettingsPage, conf: &Conf, room: f32, cx: &mut Context<SettingsPage>) -> Div {
     let wide = room >= 700.;
-    let inner = room - 32.;
+    let inner = room - 34.;
     let frame_w = if wide { (inner - PRESETS_W - 18.).min(FRAME_MAX_W) } else { inner.min(FRAME_MAX_W) };
     let current = shows::current_preset(conf);
     let mut presets = div().flex().flex_col().gap(px(6.)).when(wide, |d| d.flex_1().min_w(px(PRESETS_W)));
@@ -408,5 +407,5 @@ pub(super) fn card(d: &SettingsPage, conf: &Conf, room: f32, cx: &mut Context<Se
     } else {
         div().flex().flex_col().gap(px(14.)).child(sketch).child(presets)
     };
-    card_box().py(px(16.)).child(body)
+    body.px(px(16.)).pb(px(14.))
 }
