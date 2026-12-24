@@ -363,6 +363,7 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
         .flex_col()
         .gap(px(12.))
         .child(device_bar(d, cx))
+        .child(tabs(d).render(cx))
         .child(show_hint(d, cx))
         // Narrower, the callouts get too short for their text: the table says it all.
         .when(super::room(window) >= pad::MIN_W, |c| c.child(pad::map(d, cx)))

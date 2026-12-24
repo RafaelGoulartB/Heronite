@@ -65,7 +65,10 @@ impl SettingsPage {
     }
 
     fn topic_changed(&mut self, cx: &mut Context<Self>) {
-        self.content_scroll.set_offset(Point::default());
+        // Inline tabs should stay under the pointer when the user switches views.
+        if self.section != Section::Controls {
+            self.content_scroll.set_offset(Point::default());
+        }
         crate::ui::find::clear();
         self.find_frames = 0;
         cx.notify();
@@ -86,7 +89,6 @@ impl SettingsPage {
 
     pub(super) fn topic_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         Some(match self.section {
-            Section::Controls => super::controls::tabs(self).render(cx),
             Section::MangoHud => super::mangohud::tabs(self).render(cx),
             _ => self.topics()?.render(cx),
         })
@@ -122,7 +124,7 @@ impl<T: Copy + PartialEq + 'static> Tabs<T> {
         d.topic_changed(cx);
     }
 
-    fn render(self, cx: &mut Context<SettingsPage>) -> Div {
+    pub(super) fn render(self, cx: &mut Context<SettingsPage>) -> Div {
         let Self { items, active, select } = self;
         let mut bar = div().flex().flex_wrap().gap_x(px(6.)).gap_y(px(4.)).border_b_1().border_color(theme::row_separator());
         for (ix, &(topic, title, mark)) in items.iter().enumerate() {
