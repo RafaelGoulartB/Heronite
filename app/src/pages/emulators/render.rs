@@ -309,17 +309,10 @@ impl EmulatorsPage {
 
     fn render_overview_header(&self, cx: &mut Context<Self>) -> Div {
         let folders = self.total_folders();
-        let games: usize = self.summaries.iter().map(|s| s.games).sum();
         let lead = if self.loaded {
-            format!(
-                "{} \u{b7} {} \u{b7} {}. {}",
-                trn!(self.summaries.len(), "{n} emulator", "{n} emulators"),
-                trn!(folders, "{n} ROM folder", "{n} ROM folders"),
-                trn!(games, "{n} game", "{n} games"),
-                tr!("Folders set to scan on refresh add new games whenever the Collection refreshes.")
-            )
+            tr!("Folders set to scan on refresh add new games whenever the Collection refreshes.")
         } else {
-            tr!("Loading\u{2026}").to_string()
+            tr!("Loading…")
         };
         let scan = action_button(
             "emus-scan-all",
@@ -328,25 +321,65 @@ impl EmulatorsPage {
             self.busy.is_none() && folders > 0,
             cx.listener(|this, _, _, cx| this.scan_all(cx)),
         );
-        side_nav::header(Icon::GridView, tr!("All emulators"), [], lead, Some(scan.into_any_element()))
+        side_nav::header(Icon::GridView, tr!("All emulators"), [], lead, (folders > 0).then(|| scan.into_any_element()))
     }
 
     /// "All emulators": what needs attention, and every ROM folder.
     fn render_overview(&mut self, wide: bool, cx: &mut Context<Self>) -> Div {
-        let summaries = self.summaries.clone();
+        if !self.loaded {
+            return div().children(self.render_notice(cx));
+        }
+        let summaries = &self.summaries;
+        let counts = [
+            (Icon::SportsEsports, tr!("Emulators"), summaries.len()),
+            (Icon::Folder, tr!("ROM folders"), self.total_folders()),
+            (Icon::GridView, tr!("Games"), summaries.iter().map(|s| s.games).sum()),
+        ];
+        let totals = div().flex().flex_wrap().gap(px(12.)).mt(px(10.)).children(counts.into_iter().map(|(ic, label, count)| {
+            div()
+                .flex()
+                .flex_grow(1.)
+                .flex_basis(px(145.))
+                .items_center()
+                .gap(px(12.))
+                .p(px(16.))
+                .bg(theme::card_fill())
+                .rounded(px(theme::r_card()))
+                .border_1()
+                .border_color(theme::card_border())
+                .child(icon(ic, px(23.), theme::accent()))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div().font_family(theme::font_heading()).text_size(px(23.)).font_weight(theme::W_BOLD).child(count.to_string()),
+                        )
+                        .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(label)),
+                )
+        }));
         let mut attention: Vec<AnyElement> = vec![];
-        for s in summaries.iter().filter(|s| glance(s).0 != Dot::On) {
+        for s in summaries {
             let (dot, line) = glance(s);
+            if dot == Dot::On {
+                continue;
+            }
             let id = s.emulator.id.clone();
             let fix = match dot {
                 Dot::Broken => Some(button_sm(SharedString::from(format!("emus-fix-{id}")), ButtonKind::Glass, tr!("Edit")).on_click({
                     let id = id.clone();
-                    cx.listener(move |this, _, window, cx| this.open_edit_emulator(&id, window, cx))
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_edit_emulator(&id, window, cx)
+                    })
                 })),
                 _ if s.scanners.is_empty() => {
                     Some(button_sm(SharedString::from(format!("emus-fix-{id}")), ButtonKind::Glass, tr!("Add ROM folder")).on_click({
                         let id = id.clone();
-                        cx.listener(move |this, _, window, cx| this.open_folder_dialog(Some(id.clone()), None, window, cx))
+                        cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_folder_dialog(Some(id.clone()), None, window, cx)
+                        })
                     }))
                 }
                 _ => None,
@@ -380,7 +413,7 @@ impl EmulatorsPage {
             attention.push(div().py(px(12.)).child(meta_text(tr!("Everything is ready."))).into_any_element());
         }
         let mut folders: Vec<AnyElement> = vec![];
-        for s in &summaries {
+        for s in summaries {
             for sc in &s.scanners {
                 folders.push(self.render_folder_row(s, sc, true, cx).into_any_element());
             }
@@ -395,15 +428,16 @@ impl EmulatorsPage {
         }
         let add_folder = caption_action("emus-add-folder-all", Icon::Add, tr!("Add ROM folder"))
             .on_click(cx.listener(|this, _, window, cx| this.open_folder_dialog(None, None, window, cx)));
-        let left = div().child(caption(tr!("Needs attention"))).child(card(attention));
-        let right = div().child(caption_with(tr!("ROM folders"), add_folder)).child(card(folders));
+        let issues = div().child(caption(tr!("Needs attention"))).child(card(attention));
+        let sources = div().child(caption_with(tr!("ROM folders"), add_folder)).child(card(folders));
         div()
             .flex()
             .flex_col()
             .children(self.render_installing(cx))
             .children(self.render_busy())
             .children(self.render_notice(cx))
-            .child(columns(wide, [left, right]))
+            .child(totals)
+            .child(columns(wide, [sources, issues]))
     }
 
     /// An emulator's name, kind and health, where it starts from, and Open,
@@ -487,10 +521,11 @@ impl EmulatorsPage {
             folders.push(
                 div()
                     .flex()
-                    .items_center()
+                    .flex_col()
+                    .items_start()
                     .gap(px(12.))
                     .py(px(12.))
-                    .child(div().flex_1().child(meta_text(tr!("No ROM folders yet. Add one and its games are added to the Collection."))))
+                    .child(meta_text(tr!("No ROM folders yet. Add one and its games are added to the Collection.")))
                     .child(
                         button(SharedString::from(format!("emu-addfolder-first-{id}")), ButtonKind::Primary, tr!("Add ROM folder"))
                             .on_click(cx.listener(move |this, _, window, cx| this.open_folder_dialog(Some(id.clone()), None, window, cx))),
@@ -498,7 +533,9 @@ impl EmulatorsPage {
                     .into_any_element(),
             );
         }
-        let left = div().child(caption_with(tr!("ROM folders"), add_folder)).child(card(folders));
+        let left = div()
+            .child(if s.scanners.is_empty() { caption(tr!("ROM folders")) } else { caption_with(tr!("ROM folders"), add_folder) })
+            .child(card(folders));
 
         let platforms = div().flex().flex_wrap().gap(px(6.)).children(platforms(s).into_iter().map(tag_pill));
         let about = card([
@@ -587,39 +624,37 @@ impl EmulatorsPage {
                 ));
             side_nav::popover("scan-menu", panel, 38., true, self.close_menu(cx))
         });
+        let path = div()
+            .id(SharedString::from(format!("rom-path-{sid}")))
+            .min_w_0()
+            .truncate()
+            .text_size(px(14.))
+            .font_weight(theme::W_BOLD)
+            .child(sc.directory.clone())
+            .tooltip(crate::ui::tooltip(sc.directory.clone()));
         div()
             .flex()
-            .items_center()
-            .gap(px(12.))
-            .py(px(11.))
-            .child(icon(Icon::Folder, px(18.), theme::text_muted()))
+            .flex_col()
+            .gap(px(9.))
+            .py(px(14.))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div().min_w_0().text_size(px(14.)).text_color(theme::text_primary()).truncate().child(sc.directory.clone()),
-                            )
-                            .children(missing.then(|| status_pill(tr!("Folder not found"), theme::danger_text()))),
-                    )
-                    .child(meta_text(format!("{what}  \u{b7}  {}", folder_flags(sc, profile_glob)))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(10.))
+                    .child(icon(Icon::Folder, px(18.), theme::accent()))
+                    .child(path)
+                    .children(missing.then(|| status_pill(tr!("Folder not found"), theme::danger_text()))),
+            )
+            .child(meta_text(format!("{what} · {}", folder_flags(sc, profile_glob))))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
                     .child(scan)
                     .child(review)
+                    .child(div().flex_1())
                     .child(div().relative().child(more).children(menu)),
             )
     }
