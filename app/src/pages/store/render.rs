@@ -10,7 +10,7 @@ use crate::pages::{columns, status_pill, stores};
 use crate::services::downloads::{Store, StoreState};
 use crate::theme;
 use crate::ui::controls::{action_button, button, caption, card, row, toggle_row, ButtonKind};
-use crate::ui::fields::{input_box, meta_text};
+use crate::ui::fields::input_box;
 use crate::ui::icon;
 
 impl<K: StoreKind> StorePage<K> {
@@ -188,17 +188,23 @@ impl<K: StoreKind> StorePage<K> {
         let mut column = div();
         if store != Store::Itch {
             column = column.child(caption(tr!("Account"))).child(card([login.into_any_element()]));
+            column = column.child(stores::browser_toggle(self.browser_login).on_click(cx.listener(|d, _, _, cx| {
+                d.browser_login = !d.browser_login;
+                cx.notify();
+            })));
+            if !self.browser_login {
+                return column;
+            }
         }
-
         let hint = match store {
             Store::Gog => tr!("Sign in to GOG, then copy the address of the page you land on (it contains code=...)."),
             Store::Amazon => tr!("Sign in to Amazon, then copy the address of the amazon.com page you land on."),
             Store::Itch => tr!("On itch.io's API keys page, generate a new key (any name), then copy it."),
         };
         let itch = store == Store::Itch;
-        let step1 = row(
+        let step1 = stores::browser_step(
             if itch { tr!("1. Make an API key") } else { tr!("1. Open the login page") },
-            Some(hint),
+            hint,
             div()
                 .flex()
                 .items_center()
@@ -231,14 +237,14 @@ impl<K: StoreKind> StorePage<K> {
                 ),
             ),
         );
-        let browser = if itch { tr!("Log in with an API key") } else { tr!("Or log in with your browser") };
-        column = column.child(caption(browser)).child(card([step1.into_any_element(), step2.into_any_element()]));
+        let browser = if itch { caption(tr!("Log in with an API key")) } else { div().h(px(8.)) };
+        column = column.child(browser).child(card([step1.into_any_element(), step2.into_any_element()]));
         let shown = match store {
             Store::Gog => Some(heronite_gog::user::LOGIN_URL.to_string()),
             Store::Amazon => self.login_url.clone(),
             Store::Itch => Some(heronite_itch::user::KEYS_URL.to_string()),
         };
-        column.children(shown.map(|url| div().mt(px(8.)).mx(px(6.)).child(meta_text(url))))
+        column.children(shown.map(stores::browser_url))
     }
 
     /// The "About" card of the right column.
@@ -315,14 +321,16 @@ impl<K: StoreKind> Render for StorePage<K> {
         let state = self.svc.read(cx).store(self.store()).clone();
         let mut column = if state.account.logged_in { self.render_account(&state, cx) } else { self.render_login(&state, cx) };
         if let Some((text, error)) = self.notice.clone() {
-            column = column.child(
-                div()
-                    .mt(px(14.))
-                    .mx(px(6.))
-                    .text_size(px(13.))
-                    .text_color(if error { theme::danger_text() } else { theme::text_primary() })
-                    .child(text),
-            );
+            column = div()
+                .child(
+                    div()
+                        .mt(px(14.))
+                        .mx(px(6.))
+                        .text_size(px(13.))
+                        .text_color(if error { theme::danger_text() } else { theme::text_primary() })
+                        .child(text),
+                )
+                .child(column);
         }
         if let Some(err) = state.last_error {
             column = column.child(

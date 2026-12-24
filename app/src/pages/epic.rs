@@ -29,6 +29,7 @@ pub struct EpicPage {
     code: Entity<InputState>,
     confirm_logout: bool,
     confirm_eos_remove: bool,
+    browser_login: bool,
     window_open: bool,
     launcher: bool,
     notice: Option<(SharedString, bool)>,
@@ -59,6 +60,7 @@ impl EpicPage {
             code,
             confirm_logout: false,
             confirm_eos_remove: debug.as_deref() == Some("eos-remove"),
+            browser_login: false,
             window_open: false,
             launcher: heronite_epic::egl::manifests_dir().is_some(),
             notice: None,
@@ -206,6 +208,7 @@ impl EpicPage {
 
     fn start_window_login(&mut self, cx: &mut Context<Self>) {
         let Some(helper) = crate::pages::store::login_helper() else {
+            self.browser_login = true;
             self.notice = Some((
                 tr!("The login window (heronite-epic-login) was not found next to the app. Use the browser method below.").into(),
                 true,
@@ -227,6 +230,10 @@ impl EpicPage {
                 .await;
             this.update(cx, |this, cx| {
                 this.window_open = false;
+                // A missing or failed webview leaves the browser as the way in.
+                if !matches!(&out, Ok(o) if o.status.success() || o.status.code() == Some(4)) {
+                    this.browser_login = true;
+                }
                 match out {
                     Ok(o) if o.status.success() => {
                         let code = String::from_utf8_lossy(&o.stdout).trim().to_string();
@@ -441,48 +448,56 @@ impl Render for EpicPage {
             );
             column = column.child(caption(tr!("Account"))).child(card([login.into_any_element()]));
 
-            let can_submit = !logging_in && !self.code.read(cx).value().trim().is_empty();
-            let step1 = row(
-                tr!("1. Open the login page"),
-                Some(tr!("Sign in to Epic Games and copy the authorization code it shows (the value of \"authorizationCode\", or select all and copy the whole page).")),
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(button("epic-open-browser", ButtonKind::Glass, tr!("Open in browser")).on_click(cx.listener(|this, _, _, cx| this.open_browser(cx))))
-                    .child(button("epic-copy-link", ButtonKind::Ghost, tr!("Copy link")).on_click(cx.listener(|_, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(BROWSER_LOGIN_URL.to_string()));
-                    }))),
-            );
-            let step2 =
-                div().flex().flex_col().gap(px(10.)).py(px(12.)).child(div().text_size(px(14.)).child(tr!("2. Paste the code"))).child(
+            column = column.child(stores::browser_toggle(self.browser_login).on_click(cx.listener(|d, _, _, cx| {
+                d.browser_login = !d.browser_login;
+                cx.notify();
+            })));
+            if self.browser_login {
+                let can_submit = !logging_in && !self.code.read(cx).value().trim().is_empty();
+                let step1 = stores::browser_step(
+                    tr!("1. Open the login page"),
+                    tr!("Sign in to Epic Games and copy the authorization code it shows (the value of \"authorizationCode\", or select all and copy the whole page)."),
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(10.))
-                        .child(div().flex_1().min_w_0().child(crate::ui::fields::input_box(&self.code, false)))
-                        .child(action_button(
-                            "epic-login-code",
-                            ButtonKind::Primary,
-                            if logging_in { tr!("Logging in...") } else { tr!("Log in") },
-                            can_submit,
-                            cx.listener(|this, _, _, cx| this.submit_code(cx)),
-                        )),
+                        .gap(px(8.))
+                        .child(button("epic-open-browser", ButtonKind::Glass, tr!("Open in browser")).on_click(cx.listener(|this, _, _, cx| this.open_browser(cx))))
+                        .child(button("epic-copy-link", ButtonKind::Ghost, tr!("Copy link")).on_click(cx.listener(|_, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(BROWSER_LOGIN_URL.to_string()));
+                        }))),
                 );
-            column = column
-                .child(caption(tr!("Or log in with your browser")))
-                .child(card([step1.into_any_element(), step2.into_any_element()]))
-                .child(div().mt(px(8.)).mx(px(6.)).child(meta_text(BROWSER_LOGIN_URL)));
+                let step2 =
+                    div().flex().flex_col().gap(px(10.)).py(px(12.)).child(div().text_size(px(14.)).child(tr!("2. Paste the code"))).child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(div().flex_1().min_w_0().child(crate::ui::fields::input_box(&self.code, false)))
+                            .child(action_button(
+                                "epic-login-code",
+                                ButtonKind::Primary,
+                                if logging_in { tr!("Logging in...") } else { tr!("Log in") },
+                                can_submit,
+                                cx.listener(|this, _, _, cx| this.submit_code(cx)),
+                            )),
+                    );
+                column = column
+                    .child(div().h(px(8.)))
+                    .child(card([step1.into_any_element(), step2.into_any_element()]))
+                    .child(stores::browser_url(BROWSER_LOGIN_URL));
+            }
         }
         if let Some((text, error)) = self.notice.clone() {
-            column = column.child(
-                div()
-                    .mt(px(14.))
-                    .mx(px(6.))
-                    .text_size(px(13.))
-                    .text_color(if error { theme::danger_text() } else { theme::text_primary() })
-                    .child(text),
-            );
+            column = div()
+                .child(
+                    div()
+                        .mt(px(14.))
+                        .mx(px(6.))
+                        .text_size(px(13.))
+                        .text_color(if error { theme::danger_text() } else { theme::text_primary() })
+                        .child(text),
+                )
+                .child(column);
         }
         if let Some(err) = last_error {
             column = column.child(

@@ -281,6 +281,51 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     side_nav::sheet(id, Some(nav), header, window, cx, body)
 }
 
+/// Optional browser sign-in stays next to the account it belongs to.
+pub fn browser_toggle(expanded: bool) -> Stateful<Div> {
+    use crate::theme;
+    div()
+        .id("browser-method")
+        .mt(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(14.))
+        .py(px(12.))
+        .rounded(px(theme::R_ITEM))
+        .bg(theme::ink_a(0.04))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::ink_a(0.08)))
+        .child(crate::ui::icon(Icon::OpenInNew, px(17.), theme::text_muted()))
+        .child(div().text_size(px(14.)).flex_1().child(tr!("Or log in with your browser")))
+        .child(crate::ui::icon(if expanded { Icon::ExpandLess } else { Icon::ExpandMore }, px(18.), theme::text_muted()))
+}
+
+/// Keep instructions above the buttons so longer translations have a full line.
+pub fn browser_step(label: &'static str, hint: &'static str, buttons: Div) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .py(px(12.))
+        .child(div().text_size(px(14.)).child(label))
+        .child(crate::ui::controls::help_text(hint))
+        .child(buttons.flex_wrap())
+}
+
+pub fn browser_url(url: impl Into<SharedString>) -> Stateful<Div> {
+    let url = url.into();
+    div()
+        .id("login-page-address")
+        .mt(px(8.))
+        .mx(px(6.))
+        .text_size(px(12.))
+        .text_color(crate::theme::text_muted())
+        .truncate()
+        .child(url.clone())
+        .tooltip(crate::ui::tooltip(url))
+}
+
 /// The console top bar's tabs (switched with LB / RB, see [`switch`]).
 pub fn console_tabs(active: Page) -> Div {
     let pages = shown();

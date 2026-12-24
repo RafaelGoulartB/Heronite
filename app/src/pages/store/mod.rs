@@ -55,6 +55,7 @@ pub struct StorePage<K: StoreKind> {
     svc: Entity<Downloads>,
     code: Entity<InputState>,
     confirm_logout: bool,
+    browser_login: bool,
     window_open: bool,
     fetching_url: bool,
     login_url: Option<String>,
@@ -149,6 +150,7 @@ impl<K: StoreKind> StorePage<K> {
             svc,
             code,
             confirm_logout: false,
+            browser_login: false,
             window_open: false,
             fetching_url: false,
             login_url: None,
@@ -262,6 +264,7 @@ impl<K: StoreKind> StorePage<K> {
     fn helper_or_notice(&mut self, cx: &mut Context<Self>) -> Option<std::path::PathBuf> {
         let helper = login_helper();
         if helper.is_none() {
+            self.browser_login = true;
             self.notice = Some((
                 tr!("The login window (heronite-epic-login) was not found next to the app. Use the browser method below.").into(),
                 true,
@@ -362,6 +365,10 @@ impl<K: StoreKind> StorePage<K> {
                 .await;
             this.update(cx, |this, cx| {
                 this.window_open = false;
+                // A missing or failed webview leaves the browser as the way in.
+                if !matches!(&out, Ok(o) if o.status.success() || o.status.code() == Some(4)) {
+                    this.browser_login = true;
+                }
                 match out {
                     Ok(o) if o.status.success() => {
                         let code = String::from_utf8_lossy(&o.stdout).trim().to_string();
