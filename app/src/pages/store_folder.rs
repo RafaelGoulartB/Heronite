@@ -10,7 +10,6 @@ use crate::console::browser::PickKind;
 use crate::console::layers::{open_browser, HasLayer};
 use crate::console::list::Row;
 use crate::icons::Icon;
-use crate::pages::list_item;
 use crate::theme;
 use crate::ui::controls::{button_sm, caption, card, icon_button_sm, row, ButtonKind};
 use crate::ui::fields::{choose_path, meta_text};
@@ -315,7 +314,16 @@ impl Render for StoreFolder {
         }
         let lead =
             icon(if own { Icon::FolderOpen } else { Icon::Folder }, px(26.), if own { theme::accent() } else { theme::text_muted() });
-        let mut rows = vec![list_item(Some(lead.into_any_element()), content, actions).into_any_element()];
+        let mut rows = vec![div()
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .py(px(12.))
+            .items_center()
+            .child(lead)
+            .child(content.flex_grow(1.).flex_basis(px(210.)))
+            .child(actions.flex_wrap())
+            .into_any_element()];
         if let Some(win) = self.folder.as_ref().filter(|_| own).and_then(|f| f.windows.clone()) {
             let copied = win.clone();
             let copy = icon_button_sm(
