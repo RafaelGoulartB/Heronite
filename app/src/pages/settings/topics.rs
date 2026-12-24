@@ -74,6 +74,7 @@ impl SettingsPage {
     /// Left/right when the sidebar has focus. Search results still use up/down.
     pub(super) fn step_topic(&mut self, right: bool, cx: &mut Context<Self>) -> bool {
         match self.section {
+            Section::Controls => super::controls::tabs(self).step(self, right, cx),
             _ => match self.topics() {
                 Some(tabs) => tabs.step(self, right, cx),
                 None => return false,
@@ -84,6 +85,7 @@ impl SettingsPage {
 
     pub(super) fn topic_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         Some(match self.section {
+            Section::Controls => super::controls::tabs(self).render(cx),
             _ => self.topics()?.render(cx),
         })
     }
