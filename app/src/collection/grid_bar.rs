@@ -120,7 +120,7 @@ impl CollectionView {
 
     fn bar_controls(&self, cx: &mut Context<Self>) -> Div {
         let expanded = self.grid.bar_expanded;
-        let (arrow, label) = if expanded { (Icon::ArrowDownward, tr!("Collapse")) } else { (Icon::ArrowUpward, tr!("Expand")) };
+        let (arrow, label) = if expanded { (Icon::FaChevronDown, tr!("Collapse")) } else { (Icon::FaChevronUp, tr!("Expand")) };
         let toggle = panel_button("grid-bar-expand-button", arrow)
             .when(expanded, |d| d.bg(theme::art_button_fill()))
             .tooltip(crate::ui::tooltip(label))
