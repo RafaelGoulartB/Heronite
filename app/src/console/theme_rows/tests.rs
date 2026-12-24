@@ -252,3 +252,16 @@ fn colour_sets_read_and_apply_whole() {
         assert!(is_accent(set.accent), "{}", set.id);
     }
 }
+
+#[test]
+fn a_tab_and_a_shelf_can_show_a_system_or_a_genre() {
+    let facts = Facts { platforms: vec!["Super Nintendo".into()], genres: vec!["Fighting".into()], ..Default::default() };
+    let sources: Vec<String> = source_options(&facts, "all").into_iter().map(|(source, _)| source).collect();
+    let (prefs, data) = (ConsolePrefs::default(), Data { facts, ..Default::default() });
+    let kinds: Vec<String> = addable_kinds(&Ctx { prefs: &prefs, data: &data }).into_iter().map(|(_, kind, _)| kind).collect();
+    for value in ["platform:Super Nintendo", "genre:Fighting"] {
+        assert!(sources.iter().any(|s| s == value), "tab {value}");
+        assert!(kinds.iter().any(|k| k == value), "shelf {value}");
+    }
+    assert!(kinds.iter().any(|k| k == "systems"));
+}

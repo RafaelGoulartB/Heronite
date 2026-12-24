@@ -102,17 +102,19 @@ enum After {
     },
     Favourite(bool),
     Hidden(bool),
+    Rating(Option<u8>),
     Details(BatchDetails),
 }
 
 impl After {
     /// Whether `g` (game `i` of the change) still is as the change left it.
-    fn holds(&self, i: usize, g: &CollectionGame, categories: &heronite_data::categories::Categories) -> bool {
+    fn holds(&self, i: usize, g: &CollectionGame, categories: &heronite_data::categories::Categories, rating: Option<u8>) -> bool {
         match self {
             Self::Status(id) => g.status_id == *id,
             Self::Categories { name, on } => on.get(i).is_none_or(|on| categories.contains(name, &g.runner, &g.app_name) == *on),
             Self::Favourite(on) => g.favourite == *on,
             Self::Hidden(on) => g.hidden == *on,
+            Self::Rating(given) => rating == *given,
             Self::Details(edit) => {
                 let Some(md) = g.metadata.as_deref() else { return true };
                 let has = |list: &[String], name: &str| list.iter().any(|n| n.eq_ignore_ascii_case(name));
@@ -138,6 +140,7 @@ struct Snap {
     favourite: bool,
     hidden: bool,
     categories: Vec<String>,
+    rating: Option<u8>,
 }
 
 struct Undo {
@@ -359,6 +362,7 @@ impl CollectionView {
                 favourite: g.favourite,
                 hidden: g.hidden,
                 categories: self.categories.of_game(&g.runner, &g.app_name).into_iter().map(str::to_owned).collect(),
+                rating: self.facts.rating(&g.key),
             })
             .collect();
         Undo { after, keys: self.sel.keys.clone(), games, details: None, message: String::new() }
@@ -412,6 +416,32 @@ impl CollectionView {
         let message = trn!(games.len(), "Status set to {status} on {n} game", "Status set to {status} on {n} games", status = name);
         self.run_batch(undo, message, move |p| heronite_data::status::set_games_status(p, &writes).map(|_| None), cx);
         self.mark_onboarding(crate::dialogs::onboarding::Step::Statuses);
+    }
+
+    /// The rating `games` all have.
+    pub(super) fn common_rating(&self, games: &[Arc<CollectionGame>]) -> Option<u8> {
+        let first = self.facts.rating(&games.first()?.key)?;
+        games.iter().all(|g| self.facts.rating(&g.key) == Some(first)).then_some(first)
+    }
+
+    pub(super) fn batch_rating(&mut self, rating: Option<u8>, cx: &mut Context<Self>) {
+        let games = self.selected_with_copies();
+        if games.is_empty() {
+            return;
+        }
+        self.sel.pop = None;
+        self.context_menu = None;
+        let undo = self.snapshot(After::Rating(rating), &games);
+        let message = match rating {
+            Some(r) => {
+                let rating = heronite_data::ratings::scale().label(r);
+                trn!(games.len(), "{n} game rated {rating}", "{n} games rated {rating}", rating = rating)
+            }
+            None => trn!(games.len(), "Rating cleared on {n} game", "Rating cleared on {n} games"),
+        };
+        let keys: Vec<String> = games.iter().map(|g| g.key.clone()).collect();
+        let work = move |p: &DataPaths| heronite_data::ratings::set(p, keys.iter().map(|k| (k.as_str(), rating))).map(|_| None);
+        self.run_batch(undo, message, work, cx);
     }
 
     pub(super) fn batch_category(&mut self, name: String, cx: &mut Context<Self>) {
@@ -572,7 +602,9 @@ impl CollectionView {
         let holds: Vec<bool> = games
             .iter()
             .enumerate()
-            .map(|(i, s)| lib.as_ref().and_then(|l| l.get(&s.key)).is_none_or(|g| after.holds(i, g, &self.categories)))
+            .map(|(i, s)| {
+                lib.as_ref().and_then(|l| l.get(&s.key)).is_none_or(|g| after.holds(i, g, &self.categories, self.facts.rating(&g.key)))
+            })
             .collect();
         let skipped = holds.iter().filter(|h| !**h).count();
         let games: Vec<Snap> = games.into_iter().zip(&holds).filter(|(_, h)| **h).map(|(s, _)| s).collect();
@@ -613,6 +645,7 @@ impl CollectionView {
                             let w: Vec<_> = games.into_iter().map(|s| (s.app_name, s.title, s.hidden)).collect();
                             heronite_data::config_games::set_hidden(&paths, &w)
                         }
+                        After::Rating(_) => heronite_data::ratings::set(&paths, games.iter().map(|s| (s.key.as_ref(), s.rating))),
                         After::Details(_) => heronite_metadata::edit::restore_details(&paths, &details),
                     }
                 })

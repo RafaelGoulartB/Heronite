@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_launch::shared_folders::{parse, KEY};
 use serde_json::Value;
 
-use super::parts::{column, heading, help, rows};
+use super::parts::{help, rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -12,7 +12,7 @@ use crate::ui::icon;
 use heronite_i18n::tr;
 
 impl SettingsPanel {
-    pub(super) fn shared_folders_section(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn shared_folders_rows(&mut self, cx: &mut Context<Self>) -> (Rows, AnyElement) {
         let folders = parse(self.settings.get(KEY));
         let mut list = rows();
         for (i, folder) in folders.iter().enumerate() {
@@ -45,22 +45,18 @@ impl SettingsPanel {
                     this.add_shared_folder(path, cx)
                 });
             })));
-        column()
-            .child(heading(tr!("Folders visible to Proton")))
-            .child(help(
-                tr!("Proton (umu) only sees your home, /mnt, /media and /run/media. Add other drives here; each one gets a drive letter in the prefix."),
-            ).px(px(6.)))
-            .child(list.card())
+        let note = tr!("Proton (umu) only sees your home, /mnt, /media and /run/media. Add other drives here; each one gets a drive letter in the prefix.");
+        (list, help(note).px(px(6.)).into_any_element())
     }
 
-    fn add_shared_folder(&mut self, path: String, cx: &mut Context<Self>) {
+    pub(super) fn add_shared_folder(&mut self, path: String, cx: &mut Context<Self>) {
         let mut folders = parse(self.settings.get(KEY));
         folders.push(path);
         let folders = parse(Some(&Value::from(folders)));
         self.set(KEY, Value::from(folders), cx);
     }
 
-    fn remove_shared_folder(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn remove_shared_folder(&mut self, index: usize, cx: &mut Context<Self>) {
         let mut folders = parse(self.settings.get(KEY));
         if index < folders.len() {
             folders.remove(index);

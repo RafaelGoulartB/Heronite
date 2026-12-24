@@ -65,6 +65,7 @@ impl GameSettingsDialog {
         let main = id.is_some() && self.main_id() == id;
         self.actions.editor = Some(Editor { id, name, kind, target, args, plays: current.counts_as_playing, main });
         self.actions.deleting = None;
+        self.reset_console_rows(cx);
         self.close_own(window, cx);
         cx.notify();
     }

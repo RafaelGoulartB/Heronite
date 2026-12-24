@@ -46,6 +46,25 @@ On <https://copr.fedorainfracloud.org> (a Fedora account logs in):
 3. **Rebuild** the package for the first build. A failed build's logs are on
    its page (`builder-live.log` for the build itself).
 
+## New versions
+
+The release workflow starts the build (job `copr` in
+[`release.yml`](../../.github/workflows/release.yml)) once the release is
+published, through the project's custom webhook. It needs the repository secret
+`COPR_WEBHOOK_URL`:
+
+```
+https://copr.fedorainfracloud.org/webhooks/custom/<ID>/<UUID>/heronite/
+```
+
+The ID and the UUID are on the COPR project's **Settings → Integrations**.
+Whoever has this URL can start builds, so keep it out of the repository.
+Unlike an API token it does not expire; if it is regenerated there, update the
+secret. The package's auto-rebuild stays off: it is for builds on every push.
+
+The job only starts the build and links to it. If the build itself fails, fix
+it and use **Rebuild** on the package's page.
+
 ## Testing it locally
 
 In a container, as COPR does it (Docker or Podman; nothing on the host):

@@ -228,7 +228,10 @@ impl GameSettings {
             enable_esync: b("enableEsync"),
             enable_fsync: b("enableFsync"),
             // Older profiles enabled both backends by default.
-            enable_ntsync: if m.contains_key("enableNtsync") { b("enableNtsync") } else { b("enableFsync") && b("enableEsync") },
+            enable_ntsync: match m.contains_key("enableNtsync") {
+                true => b("enableNtsync"),
+                false => heronite_data::game_config::ntsync_by_variable(m) || (b("enableFsync") && b("enableEsync")),
+            },
             enable_wine_wayland: b("enableWineWayland"),
             enable_hdr: b("enableHDR"),
             enable_wow64: b("enableWoW64"),

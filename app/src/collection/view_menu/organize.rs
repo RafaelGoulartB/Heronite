@@ -121,6 +121,7 @@ pub(in crate::collection) fn group_label(by: GroupBy) -> &'static str {
         GroupBy::InstallSize => tr!("Install size"),
         GroupBy::Installed => tr!("Installation"),
         GroupBy::Activity => tr!("Recent activity"),
+        GroupBy::Rating => tr!("Your rating"),
     }
 }
 
@@ -129,6 +130,7 @@ fn group_short(by: GroupBy) -> &'static str {
         GroupBy::Year => tr!("Year"),
         GroupBy::InstallSize => tr!("Size"),
         GroupBy::Activity => tr!("Activity"),
+        GroupBy::Rating => tr!("Rating"),
         other => group_label(other),
     }
 }
@@ -182,6 +184,7 @@ impl CollectionView {
         self.view_menu.select_open = false;
         self.view_menu.more_hovered = false;
         self.view_menu.more_fits.set(None);
+        self.view_menu.more_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
     }
 

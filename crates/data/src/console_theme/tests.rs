@@ -54,6 +54,71 @@ fn the_built_in_classic_and_first_cinema_become_cinema_unless_changed() {
     }
 }
 
+/// `theme` as an app from before Software wrote it.
+fn without_software(mut theme: ConsoleTheme) -> Value {
+    theme.menu.items.retain(|m| m.item != "software");
+    serde_json::to_value(theme).unwrap()
+}
+
+/// Writes a console.json of 2.3.0 with `theme` in use.
+fn write_prefs_2_3_0(paths: &AppPaths, theme: &Value, based_on: &str) {
+    let migrated = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds"];
+    let prefs = json!({ "theme": theme, "basedOn": based_on, "migrated": migrated });
+    json_store::write_indented(&paths.console_prefs(), &prefs, b"  ").unwrap();
+}
+
+#[test]
+fn software_joins_the_menu_of_2_3_0_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    for preset in presets::all() {
+        write_prefs_2_3_0(&paths, &without_software(preset.clone()), &preset.id);
+        assert_eq!(ConsolePrefs::load(&paths).theme, preset, "an untouched preset is still that preset");
+    }
+    let mut p = ConsolePrefs::load(&paths);
+    p.theme.menu.items.iter_mut().filter(|m| m.item == "software").for_each(|m| m.on = false);
+    p.save(&paths).unwrap();
+    assert_eq!(ConsolePrefs::load(&paths).theme, p.theme, "hidden stays hidden");
+    p.theme.menu.items.retain(|m| m.item != "software");
+    p.save(&paths).unwrap();
+    assert_eq!(ConsolePrefs::load(&paths).theme, p.theme, "removed stays removed");
+}
+
+#[test]
+fn a_theme_file_of_2_3_0_gets_software_like_the_theme_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    let mut mine = ConsoleTheme { id: "mine".into(), name: "Mine".into(), ..presets::hub() };
+    mine.menu.items.iter_mut().filter(|m| m.item == "emulators").for_each(|m| m.on = false);
+    mine.menu.items.swap(0, 4);
+    let old = without_software(mine);
+    write_prefs_2_3_0(&paths, &old, "mine");
+    json_store::write_indented(&paths.console_themes_dir().join("mine.json"), &old, b"  ").unwrap();
+    let theme = ConsolePrefs::load(&paths).theme;
+    let items: Vec<&str> = theme.menu.items.iter().map(|m| m.item.as_str()).collect();
+    assert_eq!(items[..3], ["emulators", "software", "downloads"]);
+    assert_eq!(store::list(&paths), std::slice::from_ref(&theme));
+
+    let mut hidden = theme;
+    hidden.menu.items[1].on = false;
+    store::save(&paths, &hidden).unwrap();
+    assert_eq!(store::list(&paths), [hidden]);
+}
+
+#[test]
+fn the_classic_and_first_cinema_of_1_7_0_become_cinema() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    for old in [presets::classic(), presets::first_cinema()] {
+        let mut theme = without_software(old.clone());
+        theme["controls"]["sounds"] = false.into();
+        theme["controls"]["soundStyle"] = "soft".into();
+        json_store::write_indented(&paths.console_prefs(), &json!({ "theme": theme, "basedOn": old.id }), b"  ").unwrap();
+        let p = ConsolePrefs::load(&paths);
+        assert_eq!((p.theme, p.based_on.as_str()), (presets::cinema(), "cinema"), "{}", old.id);
+    }
+}
+
 #[test]
 fn prefs_and_store_on_disk() {
     let dir = tempfile::tempdir().unwrap();

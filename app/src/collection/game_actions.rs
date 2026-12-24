@@ -23,12 +23,14 @@ pub(crate) enum GameAction {
     PlayOwn,
     /// Opens the store client that starts the game (Battle.net, the EA app...).
     OpenClient,
-    /// The game settings on the Actions tab, where the actions are edited.
+    /// The game settings on Start, where the actions are edited.
     EditActions,
     /// One of the other ways to install (the Install flyout).
     InstallWay(WayKind),
     /// Sets this status (`CompletionStatus::id`).
     Status(String),
+    /// Gives this rating (`1..=100`; `None` clears it).
+    Rate(Option<u8>),
     /// Puts the game in this custom category, or takes it out.
     Category {
         name: String,
@@ -371,6 +373,21 @@ impl CollectionView {
                 );
             }
         }
+        let rating = self.facts.rating(&game.key);
+        let scale = heronite_data::ratings::scale();
+        let steps = (1..=10u8).rev().map(|n| Some(n * 10)).chain(rating.is_some().then_some(None));
+        for step in steps.filter(|r| r.is_none() || r.map(|r| scale.text(r)) != rating.map(|r| scale.text(r))) {
+            v.push(
+                GameActionItem::new(
+                    A::Rate(step),
+                    step.map_or("rate-clear".into(), |r| format!("rate-{r}")),
+                    step.map_or(tr!("Clear rating").into(), |r| tr!("Rate {rating}", rating = scale.label(r))),
+                    if step.is_some() { Icon::Star } else { Icon::StarBorder },
+                    "rate rating stars score grade avaliar avaliacao nota estrelas pontuacao",
+                )
+                .palette_only(),
+            );
+        }
         for name in self.categories.names() {
             let on = self.categories.contains(name, &game.runner, &game.app_name);
             let label = if on { tr!("Remove from category: {name}", name) } else { tr!("Add to category: {name}", name) };
@@ -425,6 +442,7 @@ impl CollectionView {
             A::EditActions => self.open_actions_editor(key, window, cx),
             A::InstallWay(kind) => self.run_way(key, *kind, window, cx),
             A::Status(id) => self.set_status(key, id.clone(), cx),
+            A::Rate(rating) => self.set_rating(key, *rating, cx),
             A::Category { name, on } => self.set_game_category(key, name, *on, cx),
             A::Favourite => self.toggle_favourite_of(key, cx),
             A::Hide => self.toggle_hidden_of(key, cx),

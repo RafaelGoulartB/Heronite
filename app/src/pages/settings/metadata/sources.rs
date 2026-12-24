@@ -21,7 +21,8 @@ pub(super) struct SourceDrag {
     name: SharedString,
 }
 
-pub(super) struct DragGhost(pub SharedString);
+/// What follows the pointer while a row is dragged: its name.
+pub(in crate::pages::settings) struct DragGhost(pub SharedString);
 
 impl Render for DragGhost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

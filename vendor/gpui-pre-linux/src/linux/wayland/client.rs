@@ -86,6 +86,7 @@ use super::{
 };
 
 use crate::linux::{
+    platform::HeldKeys,
     DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
     capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
     keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
@@ -384,6 +385,7 @@ pub(crate) struct WaylandClientState {
     repeat: KeyRepeat,
     pub modifiers: Modifiers,
     pub capslock: Capslock,
+    held_keys: HeldKeys,
     axis_source: AxisSource,
     pub mouse_location: Option<Point<Pixels>>,
     continuous_scroll_delta: Option<Point<Pixels>>,
@@ -1116,6 +1118,7 @@ impl WaylandConnection {
                 platform: false,
             },
             capslock: Capslock { on: false },
+            held_keys: HeldKeys::default(),
             scroll_event_received: false,
             axis_source: AxisSource::Wheel,
             mouse_location: None,
@@ -1390,6 +1393,11 @@ impl WaylandConnection {
     /// Heronite: the cursor back without waiting for the mouse to move.
     pub(crate) fn show_cursor(&self) {
         self.0.borrow_mut().restore_cursor_after_hide();
+    }
+
+    /// Heronite: see [`crate::pressed_chord`].
+    pub(crate) fn pressed_chord(&self) -> Vec<String> {
+        self.0.borrow().held_keys.chord()
     }
 
     /// Heronite: the next toplevel activates itself with `token`, as the
@@ -2102,6 +2110,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 let keyboard_focused_window = get_window(&mut state, &surface.id());
                 state.keyboard_focused_window = None;
                 state.enter_token.take();
+                state.held_keys.clear();
                 // Prevent keyboard events from repeating after opening e.g. a file chooser and closing it quickly
                 state.repeat.current_id += 1;
                 state.restore_cursor_after_hide();
@@ -2162,8 +2171,17 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     return;
                 };
 
-                let keymap_state = state.keymap_state.as_ref().unwrap();
                 let keycode = Keycode::from(key + MIN_KEYCODE);
+                let held = &mut *state;
+                match key_state {
+                    wl_keyboard::KeyState::Pressed => held
+                        .held_keys
+                        .press(held.keymap_state.as_ref().unwrap(), keycode),
+                    wl_keyboard::KeyState::Released => held.held_keys.release(keycode),
+                    _ => {}
+                }
+
+                let keymap_state = state.keymap_state.as_ref().unwrap();
                 let keysym = keymap_state.key_get_one_sym(keycode);
 
                 match key_state {

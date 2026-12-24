@@ -176,7 +176,7 @@ impl AppLibraryHost {
             },
             platforms: g.metadata.as_ref().map(|m| m.platforms.clone()).unwrap_or_default(),
             favourite: g.favourite,
-            rating: ratings.get(&g.key).map(|s| f32::from(*s)),
+            rating: ratings.get(&g.key).map(|r| heronite_data::ratings::stars(*r)),
             hidden: g.hidden,
             installed: g.installed,
             playtime_mins: Some(g.playtime_minutes),

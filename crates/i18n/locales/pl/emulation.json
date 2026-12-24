@@ -55,7 +55,7 @@
   "Backup path is not a folder": "Ścieżka kopii zapasowej nie jest folderem",
   "Bring over emulators, ROM folders and globs": "Przenieś emulatory, foldery ROM i wzorce glob",
   "Browser": "Przeglądarka",
-  "BrowserURL": "BrowserURL",
+  "BrowserURL": "Adres URL",
   "Choose an image file": "Wybierz plik grafiki",
   "Choose disc": "Wybierz dysk",
   "Choose the ROM folder": "Wybierz folder z ROM-ami",

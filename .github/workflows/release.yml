@@ -18,9 +18,10 @@ name: Release
 # Flatpak does not build fails.
 # The nix job starts nix.yml on the tag, which builds the Nix package and
 # pushes it to the binary cache; the release does not wait for it.
-# Last, the winget job opens the new version's pull request on
-# microsoft/winget-pkgs. Scoop's bucket (packaging/scoop) needs nothing from
-# here: its Excavator finds the release by itself.
+# Last, the copr job starts the Fedora COPR build, and the winget job opens the
+# new version's pull request on microsoft/winget-pkgs. Scoop's bucket
+# (packaging/scoop) needs nothing from here: its Excavator finds the release
+# by itself.
 on:
   pull_request_target:
     types: [closed]
@@ -348,6 +349,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: gh release create "$TAG" dist/* --title "Heronite $TAG" --notes-file notes.md
+
+  # Starts the build of the new version on Fedora COPR (packaging/copr/README.md),
+  # which builds the spec on main. Its own job: the release is out either way,
+  # and "Re-run failed jobs" starts it again. It does not wait for the build,
+  # which takes hours when COPR's queue is long: the notice links to it.
+  # Needs the secret COPR_WEBHOOK_URL; without it the job only warns.
+  copr:
+    name: Fedora COPR
+    runs-on: ubuntu-latest
+    needs: publish
+    permissions: {}
+    env:
+      COPR_WEBHOOK_URL: ${{ secrets.COPR_WEBHOOK_URL }}
+    steps:
+      - name: Start the build
+        run: |
+          if [[ -z $COPR_WEBHOOK_URL ]]; then
+            echo "::warning::COPR_WEBHOOK_URL is not set: start the COPR build by hand"
+            exit 0
+          fi
+          # Answers with the build's number, or with the error's name.
+          if ! BUILD=$(curl -sS --fail-with-body --max-time 60 --retry 3 -d '' "$COPR_WEBHOOK_URL") ||
+            [[ ! $BUILD =~ ^[0-9]+$ ]]; then
+            echo "::error::COPR did not start the build: ${BUILD:0:200}"
+            exit 1
+          fi
+          echo "::notice::COPR build started: https://copr.fedorainfracloud.org/coprs/build/$BUILD"
 
   # Opens the pull request of the new version on microsoft/winget-pkgs
   # (packaging/winget/README.md). Its own job: the release is out either way.

@@ -33,7 +33,7 @@ pub(super) struct LaunchState {
     pub(super) initial_by_command: bool,
     pub(super) initial_folder: String,
     pub(super) initial_command: String,
-    /// Its editor is open in the Actions tab.
+    /// Its editor is open in Start.
     pub(super) open: bool,
 }
 

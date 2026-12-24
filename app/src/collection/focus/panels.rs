@@ -74,6 +74,7 @@ pub(super) fn details_panel(
     on_facet: Rc<dyn Fn(&'static str, SharedString, &mut Window, &mut App)>,
     on_open_folder: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
     on_expand: Rc<dyn Fn(SharedString, &mut Window, &mut App)>,
+    on_dlc: Rc<dyn Fn(&mut Window, &mut App)>,
 ) -> Div {
     let (label_w, value_w) = details_geometry(column_w);
     let mut p = panel(true);
@@ -99,7 +100,9 @@ pub(super) fn details_panel(
             row_box
                 .py(px(6.08))
                 .text_size(px(13.))
-                .when(row.split, |d| d.mt(px(6.4)).pt(px(11.2)).border_t_1().border_color(theme::ink_a(0.12)))
+                .when(row.split && !matches!(row.value, DetailValue::Dlc(_)), |d| {
+                    d.mt(px(6.4)).pt(px(11.2)).border_t_1().border_color(theme::ink_a(0.12))
+                })
                 .child(label.child(label_text))
                 .child(div().flex_1().min_w_0().overflow_hidden().text_color(theme::ink_a(0.94)).child(value))
         };
@@ -154,6 +157,25 @@ pub(super) fn details_panel(
                 }
                 wrap.into_any_element()
             }
+            DetailValue::Dlc(names) => {
+                let line =
+                    with_cells(div().min_w_0().truncate().child(row.label.clone()), dlc_names(names, value_w, ui).into_any_element());
+                // The separator stays out of what lights up and opens the drawer.
+                let open = on_dlc.clone();
+                let reach = if super::bare_panels() { 0. } else { 8. };
+                p = p.child(
+                    div().when(row.split, |d| d.mt(px(6.4)).pt(px(5.1)).border_t_1().border_color(theme::ink_a(0.12))).child(
+                        line.id("focus-dlc-row")
+                            .mx(px(-reach))
+                            .px(px(reach))
+                            .rounded(px(8.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::ink_a(0.07)))
+                            .on_click(move |_, w, cx| open(w, cx)),
+                    ),
+                );
+                continue;
+            }
             DetailValue::Folder { path, size } => div()
                 .flex()
                 .flex_col()
@@ -180,6 +202,23 @@ pub(super) fn details_panel(
         p = p.child(with_cells(div().min_w_0().truncate().child(row.label.clone()), value));
     }
     p
+}
+
+/// The names that fit one line, "+N" for the others, and the arrow that says the row opens.
+fn dlc_names(names: &[SharedString], room: f32, ui: &DetailsUi) -> Div {
+    const ARROW: f32 = 16.;
+    let measure = &ui.measure;
+    let widths: Vec<f32> = names.iter().map(|n| measure(n)).collect();
+    let shown = chips_on_one_line(&widths, room - ARROW - CHIP_GAP, |n| measure(&format!("+{n}")));
+    let line = names[..shown]
+        .iter()
+        .fold(div().flex().flex_1().min_w_0().gap(px(CHIP_GAP)), |line, name| line.child(chip(name.clone()).min_w_0().truncate()));
+    let more = (shown < names.len()).then(|| chip(format!("+{}", names.len() - shown)).flex_none().text_color(theme::ink_a(0.6)));
+    div().flex().items_center().gap(px(CHIP_GAP)).min_w_0().child(line.children(more)).child(icon(
+        Icon::ChevronRight,
+        px(ARROW),
+        theme::ink_a(0.45),
+    ))
 }
 
 /// "12h 30m" for a HowLongToBeat time, "—" without one.

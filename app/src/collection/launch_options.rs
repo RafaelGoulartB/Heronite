@@ -182,7 +182,7 @@ impl CollectionView {
         let renamed = !setup.name.trim().is_empty();
         let mut menu = crate::ui::dropdown::menu_panel(300.);
         menu = menu.child(heading(if self.facts.launch_options.is_empty() && !more_ways { tr!("Play") } else { tr!("Play with") }));
-        // The game's own way and the actions that play, in the Actions tab's order.
+        // The game's own way and the actions that play, in the order Start lists them.
         for way in setup.ordered(&actions) {
             match way {
                 None if self.facts.launch_options.is_empty() => {

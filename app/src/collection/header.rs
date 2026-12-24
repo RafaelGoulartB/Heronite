@@ -30,6 +30,8 @@ pub(super) enum Menu {
     Metadata,
     /// The active view mode's options (`view_mode.rs`); opens on click only.
     Display,
+    /// The Software tab's tools (`nav_tabs.rs`); opens on click only.
+    Software,
     /// Space-dependent Collection shortcuts (`toolbar`).
     Quick(super::toolbar::QuickMenu),
     /// Overflow menu for `shell.header.actions` beyond the 2 visible buttons.
@@ -94,6 +96,7 @@ impl CollectionView {
             self.menu_parts = PART_BUTTON;
             self.nav_flyout_parts = 0;
             self.nav_flyout_close = None;
+            self.nav_flyout_pending = None;
             // A menu closed under the pointer saw no hover end.
             self.pages.nav_hovered = None;
         }
@@ -659,7 +662,9 @@ impl CollectionView {
     pub(super) fn offer_settings_data(&self, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.as_ref() else { return };
         let chain = self.selected.as_ref().map(|k| self.art.stage(k)).unwrap_or_default();
-        crate::pages::settings::offer(lib.settings.clone(), chain, self.library_offer(), cx);
+        // The view options may have saved some since the library was loaded.
+        let settings = self.settings_now().unwrap_or(&lib.settings).clone();
+        crate::pages::settings::offer(settings, chain, self.library_offer(), cx);
     }
 
     /// The library and its art, for the Settings page's Storage section.

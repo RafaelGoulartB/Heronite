@@ -223,6 +223,7 @@ pub fn added_entries(metas: &LocalMetaFile) -> Vec<String> {
 /// Empties the cached library, as if it was never read: no game of the
 /// Collection joins a Steam copy any more.
 pub fn forget(paths: &DataPaths) -> anyhow::Result<()> {
+    crate::steam_dlc::forget(paths)?;
     json_store::update::<SteamOwnedFile, _>(&paths.steam_owned(), |f| {
         f.games.clear();
         f.family.clear();

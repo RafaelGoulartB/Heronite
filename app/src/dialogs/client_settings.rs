@@ -13,7 +13,7 @@ use crate::theme;
 use crate::ui::controls::{action_button, button, close_button, dialog_title, kicker, tabs, ButtonKind};
 use crate::ui::dialog::{drawer, DrawerProps};
 
-const SECTIONS: [Section; 3] = [Section::Compatibility, Section::Launch, Section::Gpu];
+const SECTIONS: [Section; 5] = [Section::Compatibility, Section::Start, Section::Graphics, Section::Performance, Section::Controller];
 
 const DRAWER_W: f32 = 580.;
 
@@ -40,6 +40,7 @@ impl ClientSettingsDialog {
         };
         let panel = cx.new(|cx| {
             let mut p = SettingsPanel::new(data_paths, Target::Game(facts), SECTIONS[0], window, cx);
+            p.set_sections(SECTIONS.to_vec());
             // Console mode draws its rows as settings cards.
             p.set_console_style(crate::console::list::RowStyle::Card);
             p
@@ -49,7 +50,7 @@ impl ClientSettingsDialog {
     }
 
     /// Esc, offered by the host before it closes the drawer: answers the
-    /// question about resetting the tab.
+    /// question about resetting the category.
     pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
         self.panel.update(cx, |p, cx| p.cancel_reset(cx))
     }
@@ -157,7 +158,7 @@ impl Render for ClientSettingsDialog {
                 .items_center()
                 .justify_end()
                 .gap(px(8.))
-                .child(action_button("cs-reset-tab", ButtonKind::Ghost, tr!("Reset this tab"), changed, move |_, _, cx| {
+                .child(action_button("cs-reset-tab", ButtonKind::Ghost, tr!("Reset this category"), changed, move |_, _, cx| {
                     panel.update(cx, |p, cx| p.ask_reset(cx))
                 }))
                 .child(

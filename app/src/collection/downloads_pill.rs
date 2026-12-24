@@ -113,6 +113,11 @@ impl CollectionView {
 
     /// What last finished, until the Downloads page is opened: a click opens it.
     fn downloads_notice(&mut self, el: DmElement, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        // Uninstalled since. A DLC is never in the library: nothing tells there.
+        let installed = || self.lib.as_ref().and_then(|l| l.get(&key_of(&el))).is_some_and(|g| g.installed);
+        if el.status == Some(DmStatus::Done) && !el.params.is_dlc() && !installed() {
+            return None;
+        }
         let title = el.params.title();
         let (color, glyph, detail) = match el.status? {
             DmStatus::Done if el.kind == ElementKind::Install => (theme::success(), Icon::Check, tr!("ready to play")),

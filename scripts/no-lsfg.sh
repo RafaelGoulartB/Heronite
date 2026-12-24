@@ -85,7 +85,7 @@ echo "Throwaway data folder: $T/data"
 
 ENV=(HERONITE_DATA_DIR="$T/data")
 if [ -n "$GAME" ]; then
-  ENV+=(HERONITE_DEBUG_SELECT="$GAME" HERONITE_DEBUG_DIALOG=gamesettings:other)
+  ENV+=(HERONITE_DEBUG_SELECT="$GAME" HERONITE_DEBUG_DIALOG=gamesettings:performance)
 fi
 env "${ENV[@]}" \
   unshare -rm bash -c '

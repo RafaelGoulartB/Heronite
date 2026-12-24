@@ -662,10 +662,8 @@ pub(super) fn caption_line(vm: &CardVm) -> Div {
         ))
         .when(c.muted, |d| d.text_color(theme::ink_a(theme::contrast_a(0.4))))
         .when(vm.playing, |d| d.child(live_dot(vm)))
-        .map(|d| match c.stars {
-            Some(n) => d.child(div().flex().items_center().children((1..=5u8).map(|i| {
-                icon(Icon::Star, px(13.), if i <= n { theme::readable(theme::rgb_a(244, 211, 94, 1.)) } else { theme::ink_a(0.2) })
-            }))),
+        .map(|d| match c.rating {
+            Some(rating) => d.child(super::rating::mark(rating)),
             None => d.child(div().min_w_0().truncate().child(c.text.clone())),
         })
 }

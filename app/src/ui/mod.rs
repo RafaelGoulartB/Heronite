@@ -2,9 +2,11 @@ pub mod achievements;
 pub mod colour_picker;
 pub mod controls;
 pub mod dialog;
+pub mod dlc;
 pub mod dropdown;
 pub mod fields;
 pub mod find;
+pub mod flip;
 pub mod game_actions;
 pub mod glass;
 pub mod hidden_parts;
@@ -18,7 +20,7 @@ pub mod video;
 mod window_area;
 pub mod window_controls;
 
-pub use scrollbar::{scrollbar_draggable, NoDragView};
+pub use scrollbar::{scroll_of, scrollbar_draggable, with_scrollbar, NoDragView, SHEET_BAR_INSET};
 pub use window_area::{content_bounds, content_size};
 
 use gpui_kit::prelude::*;

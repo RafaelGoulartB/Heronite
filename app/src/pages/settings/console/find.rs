@@ -93,7 +93,7 @@ impl SettingsPage {
                     panel.read(cx).console_rows_of(HSection::General, view, cx)
                 }
                 CSec::Defaults(h) => {
-                    let panel = self.defaults_panel(h, window, cx);
+                    let panel = self.defaults_panel(window, cx);
                     panel.read(cx).console_rows_of(h, GlobalView::General, cx)
                 }
                 CSec::Rows(Section::Logs) => Vec::new(),

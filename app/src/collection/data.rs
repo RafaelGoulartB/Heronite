@@ -38,7 +38,8 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
                 collection::playtime_label(g.playtime_minutes).into()
             },
             muted: false,
-            stars: None,
+            rating: None,
+
             tint: None,
         }),
         installed: g.installed || copies.iter().any(|c| c.installed),
@@ -51,8 +52,8 @@ fn card_vm_with(g: &CollectionGame, playing: bool, caption: Option<Caption>, cop
 }
 
 fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale) -> Option<Caption> {
-    let shown = |icon, text: String| Caption { icon, text: text.into(), muted: false, stars: None, tint: None };
-    let missing = |icon, text: &'static str| Caption { icon, text: SharedString::new_static(text), muted: true, stars: None, tint: None };
+    let shown = |icon, text: String| Caption { icon, text: text.into(), muted: false, rating: None, tint: None };
+    let missing = |icon, text: &'static str| Caption { icon, text: SharedString::new_static(text), muted: true, rating: None, tint: None };
     Some(match sort {
         SortMode::Title | SortMode::LastPlayed | SortMode::Playtime => return None,
         SortMode::DateAdded => match o.added(g) {
@@ -73,7 +74,7 @@ fn caption(g: &CollectionGame, sort: SortMode, o: &Organize, locale: DateLocale)
             None => missing(Icon::Event, tr!("Unknown")),
         },
         SortMode::Rating => match o.rating(g) {
-            Some(stars) => Caption { icon: Icon::Star, text: SharedString::default(), muted: false, stars: Some(stars), tint: None },
+            Some(rating) => Caption { icon: Icon::Star, text: SharedString::default(), muted: false, rating: Some(rating), tint: None },
             None => missing(Icon::StarBorder, tr!("Not rated")),
         },
         SortMode::CriticScore => match g.critic_score().filter(|s| *s > 0.) {
@@ -92,14 +93,15 @@ fn chosen_caption(g: &CollectionGame, lib: &Library, ui: &UiState, o: &Organize)
         CoverLabel::Auto => caption(g, ui.sort, o, lib.date_locale),
         CoverLabel::Playtime | CoverLabel::Title | CoverLabel::Nothing => None,
         CoverLabel::LastPlayed => Some(match g.last_played.as_deref().and_then(days_since) {
-            Some(days) => Caption { icon: Icon::History, text: days_ago(days).into(), muted: false, stars: None, tint: None },
-            None => Caption { icon: Icon::History, text: tr!("Never played").into(), muted: true, stars: None, tint: None },
+            Some(days) => Caption { icon: Icon::History, text: days_ago(days).into(), muted: false, rating: None, tint: None },
+            None => Caption { icon: Icon::History, text: tr!("Never played").into(), muted: true, rating: None, tint: None },
         }),
         CoverLabel::Status => display_status(g.status_raw.as_deref(), &lib.statuses).map(|st| Caption {
             icon: Icon::Flag,
             text: heronite_data::status::status_label(&st.name).to_string().into(),
             muted: false,
-            stars: None,
+            rating: None,
+
             tint: Some(theme::status_color(&st.slug).into()),
         }),
     }
@@ -122,6 +124,7 @@ pub(super) fn group_icon(by: GroupBy) -> Option<Icon> {
         GroupBy::InstallSize => Icon::FaHardDrive,
         GroupBy::Installed => Icon::Download,
         GroupBy::Activity => Icon::Update,
+        GroupBy::Rating => Icon::Star,
     })
 }
 
@@ -160,7 +163,7 @@ pub(super) fn build_groups(
     let copies = |g: &Game| if ui.group_copies && lib.copies.get(&g.key).is_some() { lib.copies_of(&g.key) } else { Vec::new() };
     let card = |g: &Game| {
         // A launch that is preparing says its step under the cover.
-        let step = launch_step(&g.key).map(|text| Caption { icon: Icon::Refresh, text, muted: false, stars: None, tint: None });
+        let step = launch_step(&g.key).map(|text| Caption { icon: Icon::Refresh, text, muted: false, rating: None, tint: None });
         card_vm_with(g, is_playing(&g.key), step.or_else(|| chosen_caption(g, lib, ui, organize)), &copies(g))
     };
     let icon = group_icon(ui.group_by);
@@ -360,6 +363,8 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
             _ => None,
         }),
         library: library_label(g).into(),
+        system: None,
+        emulator: None,
         install_size: d.install_size.clone().filter(|s| s != "0").map(Into::into),
         installed: g.installed,
         playing,

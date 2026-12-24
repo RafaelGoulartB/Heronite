@@ -238,6 +238,10 @@ impl DataPaths {
     pub fn steam_owned(&self) -> PathBuf {
         self.j("store_cache/steam_library.json")
     }
+    /// The DLC of the account's Steam games (`steam_dlc`).
+    pub fn steam_dlc(&self) -> PathBuf {
+        self.j("store_cache/steam_dlc.json")
+    }
     pub fn timestamps(&self) -> PathBuf {
         self.j("store/timestamp.json")
     }

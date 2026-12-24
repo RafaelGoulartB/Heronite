@@ -1,4 +1,5 @@
 {
+  "A shelf for each emulated system": "Uma prateleira para cada sistema emulado",
   "A shelf for each status of the library": "Uma prateleira para cada status da biblioteca",
   "Classic": "Clássico",
   "Console mode as it shipped: shelves and a cover grid.": "O console mode de sempre: prateleiras e uma grade de capas.",
@@ -6,6 +7,7 @@
   "Dashboard": "Painel",
   "Installed and forgotten": "Instalados e esquecidos",
   "One per status": "Uma por status",
+  "One per system": "Uma por sistema",
   "Only the covers: a carousel, no hints, no badges.": "Só as capas: um carrossel, sem dicas, sem selos.",
   "Pick of the day": "Sorteio do dia",
   "Recently added": "Adicionados recentemente",

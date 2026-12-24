@@ -11,11 +11,13 @@ use heronite_launch::wine_tools::{build_tool_command, WineTool};
 use heronite_launch::{PlanContext, SystemProbe};
 use serde_json::Value;
 
+use super::layout::Setting;
 use super::logic::{self, RunKind};
-use super::parts::{column, danger_text, heading, help, rows};
+use super::parts::{column, danger_text, help, rows, Rows};
 use super::protondb::{best_ge, ProtonDb, Recommendation};
 use super::{Notice, SettingsPanel, Target};
 use crate::theme;
+use crate::ui::controls::with_sub_rows;
 use crate::ui::fields::SelectOption;
 use heronite_wine::WineInstallation;
 
@@ -29,16 +31,8 @@ impl SettingsPanel {
         matches!(&self.target, Target::Game(f) if f.run_kind == RunKind::SteamDirect)
     }
 
-    pub(super) fn compat_tab(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let wine = self.wine_version();
-        let mut col = column();
-        if wine.kind == "crossover" {
-            let top =
-                rows().field(self.wine_version_field(cx)).field(self.text_row("crossoverBottle", Some(tr!("CrossOver bottle")), None, cx));
-            return col.child(top.card());
-        }
-        // The same sections as a Steam game's Proton tab: the build, then the prefix.
-        col = col.child(heading(tr!("Wine / Proton"))).child(rows().field(self.wine_version_field(cx)).card());
+    /// The game's own Windows drive: which one, its folder and its tools.
+    pub(super) fn prefix_rows(&mut self, cx: &mut Context<Self>) -> Rows {
         let mut prefix = rows();
         let folder_label = if self.is_game() {
             prefix = prefix.field(self.prefix_menu(cx));
@@ -53,103 +47,65 @@ impl SettingsPanel {
         if self.is_game() {
             prefix = prefix.child(self.tools_row(cx));
         }
-        col = col.child(heading(tr!("Prefix"))).child(prefix.card());
-        if self.shows_game_fixes() {
-            col = col.child(self.game_fixes_section(cx));
-        }
+        prefix
+    }
 
-        let dxvk = logic::offers_dxvk(&wine);
-        let dxvk_on = self.flag("autoInstallDxvk", false);
-        // Heroic dims the switches ("Please wait...") while a tool is being installed.
-        let tools_busy = self.tool_toggle.is_some();
-        let mut graphics = rows();
-        if dxvk {
-            graphics = graphics.child(self.toggle_row(
-                "auto-dxvk",
-                "autoInstallDxvk",
-                false,
-                "DXVK",
-                Some(tr!("DirectX 9 to 11 through Vulkan, installed and kept up to date in the prefix")),
-                self.flag("autoInstallDxvkNvapi", false) || self.flag("autoInstallVkd3d", false) || tools_busy,
-                cx,
-            ));
-        }
-        if wine.kind != "proton" {
-            graphics = graphics.child(self.toggle_row(
+    /// The switches of DXVK and what needs it. Heroic dims them ("Please
+    /// wait...") while a tool is being installed.
+    pub(super) fn dxvk_row(&self, setting: Setting, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.flag("autoInstallDxvk", false);
+        let busy = self.tool_toggle.is_some();
+        match setting {
+            Setting::Dxvk => {
+                let (about, needed) = self.dxvk_help();
+                self.toggle_row("auto-dxvk", "autoInstallDxvk", false, "DXVK", Some(about), needed || busy, cx)
+            }
+            Setting::Vkd3d => self.toggle_row(
                 "auto-vkd3d",
                 "autoInstallVkd3d",
                 false,
                 "VKD3D",
                 Some(tr!("DirectX 12 through Vulkan (needs DXVK)")),
-                !dxvk_on || tools_busy,
+                !on || busy,
                 cx,
-            ));
-        }
-        graphics = graphics.child(self.toggle_row(
-            "auto-dxvk-nvapi",
-            "autoInstallDxvkNvapi",
-            false,
-            "DXVK-NVAPI",
-            Some(tr!("DLSS and other NVIDIA features (needs DXVK)")),
-            !dxvk_on || tools_busy,
-            cx,
-        ));
-        if self.is_game() && !self.native() && logic::offers_system_libs(&wine) {
-            graphics = graphics.child(self.toggle_row(
-                "system-libs",
-                "preferSystemLibs",
+            ),
+            _ => self.toggle_row(
+                "auto-dxvk-nvapi",
+                "autoInstallDxvkNvapi",
                 false,
-                tr!("Prefer system libraries"),
-                Some(tr!("Uses this computer's libraries instead of the ones shipped with this Wine build")),
-                false,
+                "DXVK-NVAPI",
+                Some(tr!("DLSS and other NVIDIA features (needs DXVK)")),
+                !on || busy,
                 cx,
-            ));
+            ),
         }
-        col = col.child(heading(tr!("Graphics and libraries"))).child(graphics.card());
+    }
 
-        let sync = rows().field_help(
-            self.sync_select(false, cx),
-            vec![help(tr!("Auto lets the runner choose. NTSync needs kernel and runner support."))],
-        );
-        col = col.child(self.marked_heading(tr!("Sync"), "sync", cx)).child(sync.card());
+    /// What DXVK's row says, and whether it has to stay on. While it is off it
+    /// can always go on: a reset may bring DXVK-NVAPI back without it.
+    pub(super) fn dxvk_help(&self) -> (&'static str, bool) {
+        if self.flag("autoInstallDxvk", false) && (self.flag("autoInstallDxvkNvapi", false) || self.flag("autoInstallVkd3d", false)) {
+            // DXVK-NVAPI is in another category.
+            return (tr!("VKD3D and DXVK-NVAPI need it: to turn it off, turn off VKD3D here and DXVK-NVAPI in Graphics"), true);
+        }
+        (tr!("DirectX 9 to 11 through Vulkan, installed and kept up to date in the prefix"), false)
+    }
 
-        let mut experimental = rows().child(self.toggle_row(
-            "wayland",
-            "enableWineWayland",
-            false,
-            tr!("Wayland driver"),
-            Some(tr!("Runs the game on Wayland instead of X11; needs a Wine build that has it")),
-            false,
-            cx,
-        ));
-        if self.flag("enableWineWayland", false) {
-            experimental = experimental.child(self.toggle_row(
-                "hdr",
-                "enableHDR",
-                false,
-                "HDR",
-                Some(tr!("The screen and the game must support it")),
-                false,
-                cx,
-            ));
-        }
-        experimental = experimental.child(self.toggle_row(
-            "wow64",
-            "enableWoW64",
-            false,
-            "WoW64",
-            Some(tr!("32-bit games on 64-bit Wine; can break older games")),
-            false,
-            cx,
-        ));
-        col = col.child(heading(tr!("Experimental"))).child(experimental.card());
-        if self.is_game() && !self.native() {
-            col = col.child(self.anticheat_section(cx));
-        }
-        if !self.is_game() {
-            col = col.child(self.shared_folders_section(cx));
-        }
-        col
+    /// The Wayland driver and, under it, the HDR it makes possible.
+    /// `disabled`: a Steam game whose launch options cannot change now.
+    pub(super) fn wayland_row(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.flag("enableWineWayland", false);
+        let about = if self.is_steam() {
+            tr!("Proton 10 or newer, or GE-Proton")
+        } else {
+            tr!("Runs the game on Wayland instead of X11; needs a Wine build that has it")
+        };
+        let wayland = self.toggle_row("wayland", "enableWineWayland", false, tr!("Wayland driver"), Some(about), disabled, cx);
+        // On without the driver (typed by hand): it can still be turned off.
+        let usable = on || self.flag("enableHDR", false);
+        let about = if usable { tr!("The screen and the game must support it") } else { tr!("Needs the Wayland driver") };
+        let hdr = self.toggle_row("hdr", "enableHDR", false, "HDR", Some(about), disabled || !usable, cx);
+        with_sub_rows(wayland, vec![hdr])
     }
 
     pub(super) fn sync_options(&self) -> ([&'static str; 5], usize) {
@@ -185,11 +141,11 @@ impl SettingsPanel {
         })
     }
 
-    fn anticheat_section(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn anticheat_rows(&self, cx: &mut Context<Self>) -> Rows {
         let note = |on: bool, installed: bool| (on && !installed).then(|| tr!("Downloaded before the next launch"));
         let be = note(self.flag("battlEyeRuntime", false), self.runtimes.0);
         let eac = note(self.flag("eacRuntime", false), self.runtimes.1);
-        let anti = rows().child(self.toggle_row("battleye", "battlEyeRuntime", false, "BattlEye", be, false, cx)).child(self.toggle_row(
+        rows().child(self.toggle_row("battleye", "battlEyeRuntime", false, "BattlEye", be, false, cx)).child(self.toggle_row(
             "eac",
             "eacRuntime",
             false,
@@ -197,11 +153,10 @@ impl SettingsPanel {
             eac,
             false,
             cx,
-        ));
-        column().child(heading(tr!("Anti-cheat runtimes"))).child(anti.card())
+        ))
     }
 
-    fn wine_version_field(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn wine_version_field(&self, cx: &mut Context<Self>) -> Div {
         let current = self.wine_version();
         let loading = self.wine_list.is_none();
         let list = self.wine_list.clone().unwrap_or_default();

@@ -79,15 +79,17 @@ impl CollectionView {
 
     /// Settings → Metadata → "Show age ratings", saved at once.
     pub(super) fn set_age_ratings_shown(&mut self, on: bool, cx: &mut Context<Self>) {
-        let Some(lib) = &self.lib else { return };
-        if lib.settings.metadata.show_age_ratings == on {
+        let Some(mut patch) = self.settings_now().map(|s| s.metadata.clone()) else { return };
+        if patch.show_age_ratings == on {
             return;
         }
-        let mut patch = lib.settings.metadata.clone();
         patch.show_age_ratings = on;
-        if let Err(err) = settings::save_metadata(&self.data_paths, &patch) {
-            self.show_toast(tr!("Could not save the setting: {err}", err = format!("{err:#}")), true, cx);
-            return;
+        match settings::save_metadata(&self.data_paths, &patch) {
+            Ok(saved) => self.settings_saved(Ok(saved)),
+            Err(err) => {
+                self.show_toast(tr!("Could not save the setting: {err}", err = format!("{err:#}")), true, cx);
+                return;
+            }
         }
         // The row goes away under the pointer: no leave event comes.
         self.facts.age_hovered = false;

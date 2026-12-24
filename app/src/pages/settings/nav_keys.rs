@@ -6,17 +6,24 @@ use gpui_kit::*;
 
 use super::search::{self, Pick};
 use super::{Section, SettingsPage};
+use crate::dialogs::settings_panel::logic::DEFAULT_SECTIONS;
 
 pub(super) type ItemBounds = Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
 
 const MARGIN: f32 = 12.;
 
 impl SettingsPage {
-    /// The list's items in drawing order: every section, or the results
+    /// The list's items in drawing order: every section (under Game defaults,
+    /// while it is shown, its categories), or the results
     /// (each section, then the settings found in it).
     pub(super) fn nav_items(&self) -> Vec<Pick> {
         if self.nav_query.is_empty() {
-            return Section::ALL.iter().filter(|s| s.available()).map(|&s| Pick::Section(s)).collect();
+            let categories = |s: Section| {
+                let open = s == Section::GameDefaults && self.defaults_listed();
+                open.then_some(DEFAULT_SECTIONS).into_iter().flatten().map(Pick::Defaults)
+            };
+            let sections = Section::ALL.iter().copied().filter(|s| s.available());
+            return sections.flat_map(|s| std::iter::once(Pick::Section(s)).chain(categories(s))).collect();
         }
         search::search(&self.nav_query)
             .into_iter()
@@ -31,7 +38,7 @@ impl SettingsPage {
 
     /// The item the cursor is on while the list has the keyboard.
     pub(super) fn nav_cursor_shown(&self, window: &Window) -> Option<usize> {
-        self.nav_cursor.filter(|_| self.nav_focus.is_focused(window))
+        self.nav_cursor.filter(|_| self.nav_focus.is_focused(window)).and_then(|c| row_of(&self.nav_items(), c))
     }
 
     /// ↓ in the search: the keyboard on the list, on the current section (or
@@ -41,16 +48,16 @@ impl SettingsPage {
         if items.is_empty() {
             return;
         }
-        let ix = if self.nav_query.is_empty() { items.iter().position(|p| *p == Pick::Section(self.section)).unwrap_or(0) } else { 0 };
-        self.nav_cursor = Some(ix);
+        let ix = if self.nav_query.is_empty() { items.iter().position(|p| *p == self.shown_pick()).unwrap_or(0) } else { 0 };
+        self.nav_cursor = Some(items[ix]);
         window.focus(&self.nav_focus, cx);
         self.nav_reveal(ix);
         cx.notify();
     }
 
     /// A click on an item: the cursor (and the keyboard) on it.
-    pub(super) fn nav_clicked(&mut self, ix: usize, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
-        self.nav_cursor = Some(ix);
+    pub(super) fn nav_clicked(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        self.nav_cursor = Some(pick);
         window.focus(&self.nav_focus, cx);
         self.pick(pick, window, cx);
     }
@@ -85,7 +92,7 @@ impl SettingsPage {
         }
         let items = self.nav_items();
         let last = items.len().saturating_sub(1);
-        let cursor = self.nav_cursor.filter(|&c| c <= last);
+        let cursor = self.nav_cursor.and_then(|c| row_of(&items, c));
         let to = match ks.key.as_str() {
             "down" => Some(cursor.map_or(0, |c| (c + 1).min(last))),
             "up" => match cursor {
@@ -121,7 +128,7 @@ impl SettingsPage {
         };
         let Some(to) = to.filter(|_| !items.is_empty()) else { return };
         cx.stop_propagation();
-        self.nav_cursor = Some(to);
+        self.nav_cursor = Some(items[to]);
         self.nav_reveal(to);
         cx.notify();
     }
@@ -143,6 +150,16 @@ impl SettingsPage {
         };
         self.nav_scroll.set_offset(point(px(0.), px(y.clamp(-max, 0.))));
     }
+}
+
+/// The row `cursor` is in now; a category of Game defaults folded away has
+/// its section's.
+fn row_of(items: &[Pick], cursor: Pick) -> Option<usize> {
+    let row = |pick: Pick| items.iter().position(|p| *p == pick);
+    row(cursor).or_else(|| match cursor {
+        Pick::Defaults(_) => row(Pick::Section(Section::GameDefaults)),
+        _ => None,
+    })
 }
 
 /// An invisible layer over item `ix` that records where it is drawn, with
@@ -168,4 +185,26 @@ pub(super) fn item_layer(bounds: &ItemBounds, ix: usize, cursor: bool, radius: P
             .size_full(),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{row_of, Pick, Section, DEFAULT_SECTIONS};
+
+    #[test]
+    fn the_cursor_stays_on_its_row_when_the_categories_above_it_fold() {
+        let categories = DEFAULT_SECTIONS.map(Pick::Defaults);
+        let sections = [Section::General, Section::GameDefaults, Section::Integrations, Section::Achievements].map(Pick::Section);
+        let folded = sections.to_vec();
+        let mut open = folded.clone();
+        open.splice(2..2, categories);
+
+        let clicked = Pick::Section(Section::Integrations);
+        assert_eq!(row_of(&open, clicked), Some(2 + categories.len()));
+        assert_eq!(row_of(&folded, clicked), Some(2));
+        // On a category: its own row, then the section it folded into.
+        assert_eq!(row_of(&open, categories[1]), Some(3));
+        assert_eq!(row_of(&folded, categories[1]), Some(1));
+        assert_eq!(row_of(&folded, Pick::Section(Section::Storage)), None);
+    }
 }

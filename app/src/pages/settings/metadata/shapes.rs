@@ -34,7 +34,9 @@ impl Shapes {
         let shots = lib.settings.screenshots_folder();
         let ctx = ArtContext::new(paths, shots);
         let mut real = [0; 3];
-        for g in &lib.games {
+        let mut total = 0;
+        for g in lib.games.iter().filter(|g| !g.is_software()) {
+            total += 1;
             if art::card_cover(&ctx, g).iter().any(|r| *r != ImageRef::Fallback) {
                 real[0] += 1;
             }
@@ -45,7 +47,7 @@ impl Shapes {
             }
         }
         let ready = CoverFamily::ALL.map(|f| f != CoverFamily::Tall && service.can_download_family(f));
-        Self { families: service.cover_families(), real, ready, total: lib.games.len() }
+        Self { families: service.cover_families(), real, ready, total }
     }
 }
 

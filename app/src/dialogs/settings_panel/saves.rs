@@ -4,8 +4,9 @@ use heronite_epic::saves::{self, SyncMode};
 use heronite_gog::saves::{self as gog_saves, SaveLocation};
 use serde_json::Value;
 
+use super::layout::Setting;
 use super::parts::{column, danger_text, heading, help, hint, rows};
-use super::{Notice, Section, SettingsPanel};
+use super::{Notice, SettingsPanel};
 use crate::theme;
 use crate::ui::fields::field_label;
 use heronite_i18n::{n_, tr};
@@ -23,9 +24,9 @@ pub const GOG_MODES: [(&str, gog_saves::SyncMode); 3] = [
 ];
 
 impl SettingsPanel {
-    /// Heroic guesses the saves folder when the tab opens with none set.
+    /// Heroic guesses the saves folder when they are shown with none set.
     pub(super) fn maybe_detect_saves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.section != Section::Saves || self.saves.detect_tried || !self.is_game() {
+        if self.saves.detect_tried || !self.is_game() || !self.has(Setting::CloudSaves) || !self.shows_cloud_saves() {
             return;
         }
         self.saves.detect_tried = true;
@@ -102,7 +103,7 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    pub(super) fn saves_tab(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn saves_tab(&mut self, cx: &mut Context<Self>) -> Div {
         if self.is_gog() {
             return self.gog_saves_tab(cx);
         }

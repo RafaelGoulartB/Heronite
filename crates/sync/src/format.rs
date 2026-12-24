@@ -104,12 +104,16 @@ pub enum Field {
     Status,
     Favourite,
     Hidden,
+    /// The whole stars of [`Field::Score`], which is all older versions know.
     Rating,
+    /// The rating, `1..=100`. It is written together with [`Field::Rating`]:
+    /// one with a newer stamp was changed by an older version.
+    Score,
     Notes,
 }
 
 impl Field {
-    pub const ALL: [Field; 5] = [Field::Status, Field::Favourite, Field::Hidden, Field::Rating, Field::Notes];
+    pub const ALL: [Field; 6] = [Field::Status, Field::Favourite, Field::Hidden, Field::Rating, Field::Score, Field::Notes];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -117,6 +121,7 @@ impl Field {
             Field::Favourite => "favourite",
             Field::Hidden => "hidden",
             Field::Rating => "rating",
+            Field::Score => "score",
             Field::Notes => "notes",
         }
     }

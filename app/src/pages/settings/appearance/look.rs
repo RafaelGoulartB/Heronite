@@ -2,8 +2,8 @@ use gpui_kit::component::slider::Slider;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{
-    Accent, Appearance, BackgroundSource, Block, CategoryStyle, Corners, CoverFit, CoverHover, CoverLabel, Density, ExtSections,
-    FontChoice, HomeBackground, Motion, Section, StartView, TabStyle, Theme,
+    Accent, Appearance, BackgroundSource, CategoryStyle, Corners, CoverFit, CoverHover, CoverLabel, Density, FontChoice, HomeBackground,
+    Motion, StartView, TabStyle, Theme,
 };
 use heronite_i18n::tr;
 
@@ -15,37 +15,8 @@ use crate::pages::PageEvent;
 use crate::system::ui_scale;
 use crate::theme;
 use crate::ui::colour_picker::{ColourPicker, PickerEvent};
-use crate::ui::controls::{button, card, icon_button, row, tabs, toggle, toggle_row, with_sub_rows, ButtonKind};
+use crate::ui::controls::{button, card, row, tabs, toggle_row, with_sub_rows, ButtonKind};
 use crate::ui::fields::select_field;
-
-fn ext_section_labels() -> Vec<(String, String, String)> {
-    use heronite_ext::manifest::WidgetTarget;
-    let mut out: Vec<(String, String, String)> = Vec::new();
-    for m in crate::ui::hui::cached_manifests() {
-        for w in m.contributes.widgets.iter().filter(|w| w.targets.iter().any(|t| matches!(t, WidgetTarget::Focus | WidgetTarget::Drawer)))
-        {
-            let (_, id) = crate::ui::hui::contribution_slot(crate::ui::hui::Contribution::Widget(WidgetTarget::Focus), &m.id, &w.id);
-            if !out.iter().any(|(x, _, _)| *x == id) {
-                out.push((id, w.label.clone().unwrap_or_else(|| m.name.clone()), m.name.clone()));
-            }
-        }
-    }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
-}
-
-/// Places the extensions' sections, applies it and saves it (its own key of
-/// `appearance.json`).
-fn set_ext_sections(d: &mut SettingsPage, ext: ExtSections, cx: &mut Context<SettingsPage>) {
-    theme::set_ext_sections(ext.clone());
-    let app = d.ctx.app.clone();
-    cx.background_spawn(async move {
-        if let Err(err) = ext.save(&app) {
-            log::warn!("saving appearance.json: {err:#}");
-        }
-    })
-    .detach();
-}
 
 /// Changes the look, applies it and saves it.
 pub(in crate::pages::settings) fn set_look(d: &mut SettingsPage, cx: &mut Context<SettingsPage>, edit: impl FnOnce(&mut Appearance)) {
@@ -66,7 +37,7 @@ fn choice<T: Copy + PartialEq + 'static>(
     tabs(id, items, active, move |v, _, cx| this.update(cx, |d, cx| set_look(d, cx, |a| apply(a, v))))
 }
 
-pub(super) fn accent_label(a: Accent) -> &'static str {
+pub(crate) fn accent_label(a: Accent) -> &'static str {
     match a {
         Accent::Ice => tr!("Ice"),
         Accent::Sky => tr!("Sky"),
@@ -122,7 +93,7 @@ pub(super) fn start_items() -> [(StartView, &'static str); 3] {
     [(StartView::Last, tr!("Last used")), (StartView::Focus, tr!("Focus")), (StartView::Grid, tr!("Grid"))]
 }
 
-pub(super) fn label_items() -> [(CoverLabel, &'static str); 6] {
+pub(crate) fn label_items() -> [(CoverLabel, &'static str); 6] {
     [
         (CoverLabel::Auto, tr!("Playtime or the sort value")),
         (CoverLabel::Playtime, tr!("Playtime")),
@@ -133,7 +104,7 @@ pub(super) fn label_items() -> [(CoverLabel, &'static str); 6] {
     ]
 }
 
-pub(super) fn picture_items() -> [(BackgroundSource, &'static str); 6] {
+pub(crate) fn picture_items() -> [(BackgroundSource, &'static str); 6] {
     [
         (BackgroundSource::GameArt, tr!("The game's artwork")),
         (BackgroundSource::Screenshot, tr!("One of your screenshots")),
@@ -186,86 +157,6 @@ fn theme_picture_note(home: bool) -> Option<AnyElement> {
             .child(text)
             .into_any_element(),
     )
-}
-
-pub(super) fn section_label(s: Section) -> &'static str {
-    match s {
-        Section::Screenshots => tr!("Screenshots"),
-        Section::Overview => tr!("Overview"),
-        Section::Details => tr!("Details"),
-        Section::Hltb => tr!("How Long To Beat"),
-        Section::Achievements => tr!("Achievements"),
-        Section::Timeline => tr!("Timeline"),
-        Section::Related => tr!("Related games"),
-        Section::Media => tr!("Store media"),
-        Section::Links => tr!("Links"),
-    }
-}
-
-const VIDEO_CACHE_SIZES: [u32; 5] = [0, 25, 50, 100, 250];
-
-/// Under "Store media": videos, screenshots or both.
-fn media_kinds_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
-    use heronite_data::settings::StoreMediaKinds;
-    let items = [
-        (StoreMediaKinds::Both, tr!("Both")),
-        (StoreMediaKinds::Videos, tr!("Videos")),
-        (StoreMediaKinds::Screenshots, tr!("Screenshots")),
-    ];
-    let this = cx.entity();
-    let pick = tabs("store-media-kinds", &items, d.settings.store_media_kinds, move |kinds, _, cx| {
-        this.update(cx, |d, cx| {
-            let res = heronite_data::settings::save_store_media_kinds(&d.ctx.data_paths, kinds);
-            d.saved(res, cx);
-        })
-    });
-    div().pl(px(20.)).child(row(tr!("Show"), Some(tr!("The store's trailers, its screenshots, or both.")), pick)).into_any_element()
-}
-
-/// Under "Store media": whether the first trailer plays by itself.
-fn autoplay_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
-    let on = d.settings.video_autoplay;
-    div()
-        .pl(px(20.))
-        .child(
-            toggle_row(
-                "video-autoplay",
-                tr!("Autoplay trailers"),
-                Some(tr!("The selected game's first trailer starts on its own, muted. Trailers always start muted: turn the sound on from their controls.")),
-                on,
-            )
-            .on_click(cx.listener(move |d, _, _, cx| {
-                let res = heronite_data::settings::save_video_autoplay(&d.ctx.data_paths, !on);
-                d.saved(res, cx);
-            })),
-        )
-        .into_any_element()
-}
-
-/// Under "Store media": how much of the trailers stays on this PC.
-fn video_cache_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
-    let now = d.settings.video_cache_limit_mb;
-    let labels: Vec<(u32, String)> =
-        VIDEO_CACHE_SIZES.iter().map(|mb| (*mb, if *mb == 0 { tr!("None").to_string() } else { format!("{mb} MB") })).collect();
-    let this = cx.entity();
-    let pick = tabs("video-cache", &labels, now, move |mb, _, cx| {
-        this.update(cx, |d, cx| {
-            let res = heronite_data::settings::save_video_cache_limit(&d.ctx.data_paths, mb);
-            d.saved(res, cx);
-            let app = d.ctx.app.clone();
-            cx.background_spawn(async move { crate::collection::store_media::trim_kept(&app, mb) }).detach();
-        })
-    });
-    div()
-        .pl(px(20.))
-        .child(row(
-            tr!("Video cache"),
-            Some(tr!(
-                "The first seconds of the trailers of the installed games you visit, so they start at once. Trailers are never downloaded whole: the rest streams while they play."
-            )),
-            pick,
-        ))
-        .into_any_element()
 }
 
 pub(super) fn colour_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
@@ -517,7 +408,7 @@ pub(super) fn cover_rows(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Ve
 }
 
 /// The styles of the categories on the covers, in the picker's order.
-pub(super) fn category_style_items() -> [(CategoryStyle, &'static str); 6] {
+pub(crate) fn category_style_items() -> [(CategoryStyle, &'static str); 6] {
     [
         (CategoryStyle::Corner, tr!("Folded corner")),
         (CategoryStyle::Tags, tr!("Tags")),
@@ -799,17 +690,38 @@ enum PictureFor {
 
 /// Asks for a picture, copies it into the settings and shows it.
 fn pick_picture(target: PictureFor, cx: &mut Context<SettingsPage>) {
+    let app = &cx.entity().read(cx).ctx.app;
+    let dest = match target {
+        PictureFor::Background => app.custom_background(),
+        PictureFor::Home => app.home_background(),
+    };
+    pick_picture_into(dest, cx, move |d, copied, cx| match copied {
+        Ok(()) => {
+            theme::bump_custom_background();
+            set_look(d, cx, |a| match target {
+                PictureFor::Background => a.background = BackgroundSource::Custom,
+                PictureFor::Home => a.home_background = HomeBackground::Custom,
+            });
+        }
+        Err(err) => {
+            d.error = Some(tr!("Could not copy the picture: {err}", err = err).into());
+            cx.notify();
+        }
+    });
+}
+
+/// Asks for a picture and copies it to `dest`; `done` is not called when
+/// none is picked.
+pub(crate) fn pick_picture_into<V: 'static>(
+    dest: std::path::PathBuf,
+    cx: &mut Context<V>,
+    done: impl FnOnce(&mut V, std::io::Result<()>, &mut Context<V>) + 'static,
+) {
     let rx =
         cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Select").into()) });
     cx.spawn(async move |this, cx| {
         let Ok(Ok(Some(paths))) = rx.await else { return };
         let Some(src) = paths.into_iter().next() else { return };
-        let Ok(dest) = this.read_with(cx, |d, _| match target {
-            PictureFor::Background => d.ctx.app.custom_background(),
-            PictureFor::Home => d.ctx.app.home_background(),
-        }) else {
-            return;
-        };
         let copied = cx
             .background_spawn(async move {
                 if let Some(dir) = dest.parent() {
@@ -818,20 +730,7 @@ fn pick_picture(target: PictureFor, cx: &mut Context<SettingsPage>) {
                 std::fs::copy(&src, &dest).map(|_| ())
             })
             .await;
-        this.update(cx, |d, cx| match copied {
-            Ok(()) => {
-                theme::bump_custom_background();
-                set_look(d, cx, |a| match target {
-                    PictureFor::Background => a.background = BackgroundSource::Custom,
-                    PictureFor::Home => a.home_background = HomeBackground::Custom,
-                });
-            }
-            Err(err) => {
-                d.error = Some(tr!("Could not copy the picture: {err}", err = err).into());
-                cx.notify();
-            }
-        })
-        .ok();
+        this.update(cx, |this, cx| done(this, copied, cx)).ok();
     })
     .detach();
 }
@@ -894,89 +793,5 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::ResetPanelWidths))),
     )
     .into_any_element();
-    let sections_row =
-        row(tr!("Game sections"), Some(tr!("Order and visibility of the blocks of a game's page and of the grid's panel.")), div())
-            .into_any_element();
-    let mut rows = Vec::new();
-    let sections = a.sections;
-    // The page's own sections and the installed extensions' (their widgets
-    // on a game's page), in one order.
-    let ext_ids: Vec<(String, String, String)> = ext_section_labels();
-    let ids: Vec<String> = ext_ids.iter().map(|(id, _, _)| id.clone()).collect();
-    let places = theme::ext_sections();
-    let blocks = places.blocks(&sections, &ids);
-    let last = blocks.len().saturating_sub(1);
-    for (i, block) in blocks.iter().enumerate() {
-        let (key, label, from, shown) = match block {
-            Block::Own(section) => (section.as_str().to_owned(), section_label(*section).to_owned(), None, sections.shown(*section)),
-            Block::Ext(id) => {
-                let (_, label, ext_name) = ext_ids.iter().find(|(x, _, _)| x == id).cloned().unwrap_or_default();
-                (id.clone(), label, Some(ext_name), !places.hidden(id))
-            }
-        };
-        let arrow = |dir: &'static str, ic: Icon, delta: i32, enabled: bool| {
-            let (block, ids) = (block.clone(), ids.clone());
-            icon_button(SharedString::from(format!("sec-{key}-{dir}")), ic, 18., enabled).when(enabled, |b| {
-                b.on_click(cx.listener(move |d, _, _, cx| {
-                    let (own, ext) = theme::ext_sections().moved(&theme::appearance().sections, &ids, &block, delta);
-                    set_ext_sections(d, ext, cx);
-                    set_look(d, cx, |a| a.sections = own);
-                }))
-            })
-        };
-        let toggle_block = block.clone();
-        rows.push(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .py(px(6.))
-                .pl(px(4.))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .text_size(px(14.))
-                        .text_color(if shown { theme::text_primary().into() } else { theme::ink_a(0.4) })
-                        .child(label)
-                        .children(from.map(|name| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .text_size(px(12.))
-                                .text_color(theme::text_dim())
-                                .child(crate::ui::icon(Icon::Extension, px(13.), theme::text_dim()))
-                                .child(name)
-                        })),
-                )
-                .child(arrow("up", Icon::ArrowUpward, -1, i > 0))
-                .child(arrow("down", Icon::ArrowDownward, 1, i < last))
-                .child(toggle(SharedString::from(format!("sec-{key}-shown")), shown, false).on_click(cx.listener(move |d, _, _, cx| {
-                    match &toggle_block {
-                        Block::Own(section) => {
-                            let section = *section;
-                            set_look(d, cx, |a| a.sections = a.sections.toggled(section));
-                        }
-                        Block::Ext(id) => {
-                            let ext = theme::ext_sections().toggled(id);
-                            set_ext_sections(d, ext, cx);
-                            set_look(d, cx, |_| {});
-                        }
-                    }
-                })))
-                .into_any_element(),
-        );
-        if *block == Block::Own(Section::Media) && shown {
-            rows.push(media_kinds_row(d, cx));
-            if d.settings.store_media_kinds.videos() {
-                rows.push(autoplay_row(d, cx));
-                rows.push(video_cache_row(d, cx));
-            }
-        }
-    }
-    card([toolbar, tab_style, start, with_game, with_sub_rows(switch, width), widths, with_sub_rows(sections_row, rows)])
+    card([toolbar, tab_style, start, with_game, with_sub_rows(switch, width), widths, super::sections::game_sections(d, cx)])
 }

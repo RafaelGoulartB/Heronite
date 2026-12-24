@@ -591,9 +591,15 @@ impl UiState {
                 }
             }
             // Likewise: optional keys return to absent when reset to default.
-            for optional in
-                [CATEGORY_LOOKS, GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY, EXT_SORT_BEFORE_LISTED_KEY]
-            {
+            for optional in [
+                CATEGORY_LOOKS,
+                GRID_COLUMNS_KEY,
+                GRID_GAP_KEY,
+                GRID_DRAWER_MODE_KEY,
+                EXT_SLOTS_KEY,
+                EXT_SORT_BEFORE_LISTED_KEY,
+                PINNED_TABS_KEY,
+            ] {
                 if !known.contains_key(optional) {
                     obj.remove(optional);
                 }
@@ -1263,6 +1269,20 @@ pub fn dismiss_note(paths: &AppPaths, id: &str) -> Result<()> {
     })
 }
 
+/// Key of the width the user dragged the game settings to.
+const GAME_SETTINGS_WIDTH: &str = "gameSettingsWidth";
+
+/// The width of the game settings, when not the default. Kept outside
+/// [`UiState`] like [`DISMISSED_NOTES`].
+pub fn game_settings_width(paths: &AppPaths) -> Option<f32> {
+    let width = json_store::read_value(&paths.ui_state()).ok()?.get(GAME_SETTINGS_WIDTH)?.as_f64()? as f32;
+    (width.is_finite() && width > 0.).then_some(width)
+}
+
+pub fn set_game_settings_width(paths: &AppPaths, width: Option<f32>) -> Result<()> {
+    set_mirror(paths, GAME_SETTINGS_WIDTH, width.map(|w| w.round().into()))
+}
+
 /// Key of the main window's last placement ([`WindowPlacement`]).
 pub const WINDOW: &str = "window";
 
@@ -1573,6 +1593,20 @@ mod tests {
         assert_eq!(on_disk["facetFilters"]["gameMode"], json!([]));
         assert_eq!(on_disk["groupBy"], "genre");
         assert_eq!(on_disk["savedViews"][0]["groupBy"], "developer");
+        assert_eq!(UiState::load(&paths), state);
+    }
+
+    #[test]
+    fn the_last_pinned_tab_stays_unpinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState::default();
+        assert!(state.toggle_pinned_tab("downloads"));
+        state.save(&paths).unwrap();
+        let mut state = UiState::load(&paths);
+        assert_eq!(state.pinned_tabs, ["downloads"]);
+        assert!(!state.toggle_pinned_tab("downloads"));
+        state.save(&paths).unwrap();
         assert_eq!(UiState::load(&paths), state);
     }
 

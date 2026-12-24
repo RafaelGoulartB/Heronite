@@ -1,4 +1,5 @@
 {
+  "A shelf for each emulated system": "Отдельная полка для каждой эмулируемой системы",
   "A shelf for each status of the library": "Отдельная полка для каждого статуса библиотеки",
   "Classic": "Классика",
   "Console mode as it shipped: shelves and a cover grid.": "Стандартный консольный режим: полки и сетка обложек.",
@@ -6,6 +7,7 @@
   "Dashboard": "Сводка",
   "Installed and forgotten": "Установленные и забытые",
   "One per status": "По статусам",
+  "One per system": "По системам",
   "Only the covers: a carousel, no hints, no badges.": "Только обложки: карусель без подсказок и значков.",
   "Pick of the day": "Выбор дня",
   "Recently added": "Недавно добавленные",

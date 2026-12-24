@@ -61,7 +61,6 @@
   "Image URL must be http(s)": "Görsel URL’si http(s) kullanmalıdır",
   "Image not found: {path}": "Görsel bulunamadı: {path}",
   "Image search timed out": "Görsel araması zaman aşımına uğradı",
-  "Images": "Görüntüler",
   "Install folder not found: {install_path}": "Kurulum klasörü bulunamadı: {install_path}",
   "Installing Redistributables (EPIC)": "Yeniden dağıtılabilir bileşenler yükleniyor (EPIC)",
   "Installing Redistributables (FIXES)": "Yeniden dağıtılabilir bileşenler kuruluyor (DÜZELTMELER)",

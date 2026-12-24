@@ -2,7 +2,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::logic::{self, launcher_args_error, pairs, pairs_to_value};
-use super::parts::{column, danger_text, heading, help, rows};
+use super::parts::{column, danger_text, field_help, help, rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -46,128 +46,21 @@ pub(super) const WRAPPERS: PairTable = PairTable {
 };
 
 impl SettingsPanel {
-    /// The game's launch settings (Heroic's Advanced tab); the Launch tab of
-    /// the game settings shows them under Play and the actions.
-    pub(super) fn launch_opts_tab(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
-        if self.steam_direct() {
-            return self.steam_direct_tab(cx);
+    pub(super) fn args_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let err = launcher_args_error(&self.input_text("launcherArgs", cx));
+        let mut notes = Vec::new();
+        if !err.is_empty() {
+            notes.push(danger_text(err));
         }
-        let sideload = self.facts().is_some_and(|f| f.is_sideload());
-        let legendary = self.facts().is_some_and(|f| f.runner == "legendary");
-        let game = self.is_game();
-        let native = self.native();
-        // Its client starts it: the game's arguments are the client's to give.
-        let client = self.client().is_some();
-        let mut col = column();
-
-        let mut start = rows();
-        if game && !self.launch_options.is_empty() {
-            start = start.field_help(self.launch_option_select(cx), vec![help(tr!("A mode the game offers, or a playable DLC"))]);
-        }
-        if game && !client {
-            let err = launcher_args_error(&self.input_text("launcherArgs", cx));
-            let mut notes = Vec::new();
-            if !err.is_empty() {
-                notes.push(danger_text(err));
-            }
-            notes.push(help(tr!("Added after the game's command, like -nolauncher")));
-            start = start.field_help(self.text_row("launcherArgs", Some(tr!("Game arguments")), None, cx), notes);
-        }
-        if game && legendary {
-            start = start.child(self.toggle_row(
-                "offline",
-                "offlineMode",
-                false,
-                tr!("Play offline"),
-                Some(tr!("Starts without signing in to Epic")),
-                false,
-                cx,
-            ));
-        }
-        if game && !sideload {
-            start = start.child(self.toggle_row(
-                "ignore-updates",
-                "ignoreGameUpdates",
-                false,
-                tr!("Ignore updates"),
-                Some(tr!("Play even when an update is waiting")),
-                false,
-                cx,
-            ));
-        }
-        if !sideload {
-            start = start.field_help(
-                self.text_row("language", Some(tr!("Game language")), None, cx),
-                vec![help(tr!("A code like en or pt-BR; empty: the app's language. Not every game reads it."))],
-            );
-        }
-        if !client {
-            col = col.child(heading(tr!("Starting"))).child(start.card());
-        }
-        let (extras, wrappers) = (logic::extras(), logic::wrappers());
-        if extras {
-            col = col.child(self.scripts_section(false, cx));
-        }
-        if game && extras {
-            col = col.child(self.companions_section(cx)).child(self.antimicrox_section(cx));
-        }
-
-        let mut advanced = rows();
-        if game && !sideload {
-            advanced = advanced.field(self.path_row("targetExe", Some(tr!("Alternative executable")), false, tr!("Select EXE"), true, cx));
-        }
-        advanced = advanced.child(self.toggle_row(
-            "verbose",
-            "verboseLogs",
-            true,
-            tr!("Detailed logs"),
-            Some(tr!("More detail in the game's log, for troubleshooting")),
-            false,
-            cx,
-        ));
-        if native && wrappers {
-            advanced = advanced.field_help(
-                self.steam_runtime_field(cx),
-                vec![help(tr!("Steam's libraries for Linux games; can help a game that misses some"))],
-            );
-        }
-        if game && !native && !client && self.wine_version().kind == "proton" {
-            advanced = advanced.child(self.toggle_row(
-                "disable-umu",
-                "disableUMU",
-                false,
-                tr!("Disable umu"),
-                Some(tr!("Runs Proton directly, without umu and its game fixes")),
-                false,
-                cx,
-            ));
-        }
-        col.child(heading(tr!("Advanced")))
-            .child(advanced.card())
-            .when(extras, |c| c.child(self.presets_section(false, cx)))
-            .when(wrappers, |c| c.child(self.pair_table(WRAPPERS, cx)))
-            .child(self.pair_table(ENV, cx))
-            .when(self.has_preview(), |c| c.child(self.preview_section(cx)))
+        notes.push(help(tr!("Added after the game's command, like -nolauncher")));
+        field_help(self.text_row("launcherArgs", Some(tr!("Game arguments")), None, cx), notes)
     }
 
-    fn steam_direct_tab(&mut self, cx: &mut Context<Self>) -> Div {
-        let mut col = column();
-        if heronite_launch::steam_extras::supported() {
-            col = col.child(self.scripts_section(false, cx)).child(self.companions_section(cx)).child(self.antimicrox_section(cx)).child(
-                help(tr!("Steam starts the game itself, as from its library. Heronite runs these when you play from Heronite.")).px(px(6.)),
-            );
-        }
-        if self.steam_line_only() {
-            col = col.child(self.steam_line_section(cx));
-        }
-        col
-    }
-
-    /// The user's scripts before the game starts and after it exits.
-    /// `steam`: Steam runs them through Heronite's wrapper script.
-    pub(super) fn scripts_section(&mut self, steam: bool, cx: &mut Context<Self>) -> Div {
+    /// The user's scripts before the game starts and after it exits. A Steam
+    /// game's run through Heronite's wrapper script.
+    pub(super) fn scripts_rows(&self, cx: &mut Context<Self>) -> Rows {
         let problem = |key: &str| self.steam_script_problem(key).iter().map(|why| danger_text(why)).collect();
-        let mut r = rows()
+        let r = rows()
             .field_help(
                 self.path_row("beforeScript", Some(tr!("Before the game starts")), false, tr!("Select script ..."), true, cx),
                 problem("beforeLaunchScriptPath"),
@@ -176,15 +69,20 @@ impl SettingsPanel {
                 self.path_row("afterScript", Some(tr!("After the game exits")), false, tr!("Select script ..."), true, cx),
                 problem("afterLaunchScriptPath"),
             );
-        if steam {
-            r = r.child(help(tr!("Steam runs them through a small Heronite script, however the game starts.")).pb(px(12.)));
+        let note = if self.is_steam() {
+            tr!("Steam runs them through a small Heronite script, however the game starts.")
+        } else if self.steam_direct() {
+            tr!("Steam starts the game itself, as from its library. Heronite runs these when you play from Heronite.")
         } else if cfg!(windows) {
-            r = r.child(help(tr!("A program, or a .bat, .cmd or .ps1 script")).pb(px(12.)));
-        }
-        column().child(heading(tr!("Scripts"))).child(r.card())
+            tr!("A program, or a .bat, .cmd or .ps1 script")
+        } else {
+            return r;
+        };
+        r.child(help(note).pb(px(12.)))
     }
 
-    pub(super) fn pair_table(&mut self, t: PairTable, cx: &mut Context<Self>) -> Div {
+    /// The rows of a two-column table and what goes under its card.
+    pub(super) fn pair_rows(&mut self, t: PairTable, cx: &mut Context<Self>) -> (Rows, AnyElement) {
         if t.env {
             if let Some(text) = self.env_text.clone() {
                 return self.env_text_editor(&text, cx);
@@ -242,30 +140,28 @@ impl SettingsPanel {
                 cx.listener(move |this, _, window, cx| this.pair_add(t, window, cx)),
             ));
         card_rows = card_rows.child(add);
-        let mut title_row =
-            div().flex().items_end().justify_between().child(self.marked_heading(tr(t.title).trim_end_matches(':'), t.setting, cx));
-        if t.env {
-            title_row = title_row.child(
-                action_button(
-                    "env-as-text",
-                    ButtonKind::Ghost,
-                    tr!("Edit as text"),
-                    true,
-                    cx.listener(|this, _, window, cx| this.open_env_text(window, cx)),
-                )
-                .mb(px(4.)),
-            );
-        }
-        let mut col = column().child(title_row).child(card_rows.card());
+        let mut below = column();
         if t.env && !self.env_error.is_empty() {
-            col = col.child(danger_text(&self.env_error).px(px(6.)));
+            below = below.child(danger_text(&self.env_error).px(px(6.)));
         }
         let note = if t.env {
             tr!("Set environment variables to append to the command. Do NOT include the \"=\" sign, e.g: for a setting like \"MY_FLAG=123\", set MY_FLAG in NAME and 123 in VALUE.")
         } else {
             tr!("Quote arguments with spaces, like \"my folder/game.ini\"")
         };
-        col.child(help(note).px(px(6.)))
+        (card_rows, below.child(help(note).px(px(6.))).into_any_element())
+    }
+
+    /// "Edit as text", beside the caption of the variables.
+    pub(super) fn env_as_text_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let edit = action_button(
+            "env-as-text",
+            ButtonKind::Ghost,
+            tr!("Edit as text"),
+            true,
+            cx.listener(|this, _, window, cx| this.open_env_text(window, cx)),
+        );
+        self.env_text.is_none().then(|| edit.into_any_element())
     }
 
     /// Opens the variables as text, one `NAME=value` per line.
@@ -293,7 +189,7 @@ impl SettingsPanel {
         }
     }
 
-    fn env_text_editor(&mut self, text: &Entity<gpui_kit::component::input::TextareaState>, cx: &mut Context<Self>) -> Div {
+    fn env_text_editor(&mut self, text: &Entity<gpui_kit::component::input::TextareaState>, cx: &mut Context<Self>) -> (Rows, AnyElement) {
         let box_ = div().flex().flex_col().gap(px(10.)).py(px(12.)).child(crate::ui::fields::textarea_box(text, 8)).child(
             div()
                 .flex()
@@ -325,13 +221,14 @@ impl SettingsPanel {
                     }),
                 )),
         );
-        let mut col = column().child(self.marked_heading(tr(ENV.title), ENV.setting, cx)).child(rows().child(box_).card());
+        let mut below = column();
         if !self.env_error.is_empty() {
-            col = col.child(danger_text(&self.env_error).px(px(6.)));
+            below = below.child(danger_text(&self.env_error).px(px(6.)));
         }
-        col.child(help(tr!(
+        let note = tr!(
             "One NAME=value per line. A line copied from ProtonDB like PROTON_NO_ESYNC=1 DXVK_ASYNC=1 %command% works too. Applying replaces the list."
-        )).px(px(6.)))
+        );
+        (rows().child(box_), below.child(help(note).px(px(6.))).into_any_element())
     }
 
     pub(super) fn pair_remove(&mut self, t: PairTable, index: usize, cx: &mut Context<Self>) {
@@ -397,7 +294,7 @@ impl SettingsPanel {
         self.set(heronite_launch::launch_option::KEY, value, cx);
     }
 
-    fn launch_option_select(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn launch_option_select(&self, cx: &mut Context<Self>) -> Div {
         let (names, index) = self.launch_option_choices();
         let options = names.iter().enumerate().map(|(i, n)| (n.clone(), i == index)).collect();
         self.select_row("launch-option", Some(tr!("Start with")), names[index].to_string(), options, false, cx, |this, i, _, cx| {

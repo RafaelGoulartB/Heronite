@@ -246,13 +246,24 @@ choice! {
         /// The store's trailers and screenshots (off until turned on).
         Media = "media",
         Links = "links",
+        /// The Steam DLC the account owns ([`DlcView`]).
+        Dlc = "dlc",
     } default Overview
 }
 
+choice! {
+    /// How the "DLC" section shows on a game's page.
+    DlcView {
+        /// A row of "Details".
+        Line = "line",
+        /// A section of its own.
+        Card = "card",
+    } default Line
+}
+
 /// Order and visibility of the [`Section`]s. In the Focus panel's two
-/// columns "Details", "How Long To Beat", "Achievements" and "Links" stay in
-/// the side column; the
-/// others keep this order.
+/// columns "Details", "DLC", "How Long To Beat", "Achievements" and "Links"
+/// stay in the side column; the others keep this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sections {
     order: [Section; SECTION_COUNT],
@@ -260,13 +271,14 @@ pub struct Sections {
     hidden: u16,
 }
 
-const SECTION_COUNT: usize = 9;
+const SECTION_COUNT: usize = 10;
 
-const NEWER: [(Section, Section); 4] = [
+const NEWER: [(Section, Section); 5] = [
     (Section::Achievements, Section::Details),
     (Section::Media, Section::Overview),
     (Section::Links, Section::Details),
     (Section::Hltb, Section::Details),
+    (Section::Dlc, Section::Details),
 ];
 
 const OFF_BY_DEFAULT: [Section; 2] = [Section::Media, Section::Links];
@@ -278,6 +290,7 @@ impl Sections {
             Section::Overview,
             Section::Media,
             Section::Details,
+            Section::Dlc,
             Section::Hltb,
             Section::Links,
             Section::Achievements,
@@ -383,6 +396,7 @@ mod tests {
                 Section::Media,
                 Section::Screenshots,
                 Section::Details,
+                Section::Dlc,
                 Section::Hltb,
                 Section::Links,
                 Section::Achievements,
@@ -402,6 +416,7 @@ mod tests {
             [
                 Section::Timeline,
                 Section::Details,
+                Section::Dlc,
                 Section::Hltb,
                 Section::Links,
                 Section::Achievements,
@@ -413,6 +428,7 @@ mod tests {
         );
         assert!(s.shown(Section::Achievements), "Achievements was on before it was stored");
         assert!(s.shown(Section::Hltb), "How Long To Beat was on before it was stored");
+        assert!(s.shown(Section::Dlc));
         assert!(!s.shown(Section::Links) && !s.shown(Section::Media));
         let kept = Sections::from_names(["achievements", "screenshots"], ["achievements"]);
         assert_eq!(kept.order()[0], Section::Achievements);

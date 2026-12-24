@@ -30,7 +30,7 @@ fn line_color(line: &str) -> Hsla {
 }
 
 impl LogViewer {
-    pub(super) fn render_list(&self, height: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn render_list(&self, height: f32, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap(px(2.)).p(px(6.));
         let mut last_group = None;
         if self.entries.is_empty() {
@@ -91,20 +91,20 @@ impl LogViewer {
                     ),
             );
         }
-        div()
-            .id("log-entries")
+        let scroll = crate::ui::scroll_of("log-entries", cx);
+        let list = div()
             // Narrower in a narrow window, so the log keeps most of the width.
             .w(relative(0.3))
             .min_w(px(170.))
             .max_w(px(240.))
             .flex_none()
             .h(px(height))
-            .overflow_y_scroll()
             .rounded(px(theme::R_CARD))
             .bg(theme::card_fill())
             .border_1()
             .border_color(theme::card_border())
-            .child(col)
+            .child(div().id("log-entries").size_full().overflow_y_scroll().track_scroll(&scroll).child(col));
+        crate::ui::with_scrollbar(list, "log-entries-scrollbar", &scroll, 0., 10.)
     }
 
     pub(super) fn render_pane(&self, cx: &mut Context<Self>) -> Div {

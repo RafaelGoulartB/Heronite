@@ -61,7 +61,6 @@
   "Image URL must be http(s)": "图片 URL 必须是 http(s)",
   "Image not found: {path}": "未找到图片：{path}",
   "Image search timed out": "图片搜索超时",
-  "Images": "图片",
   "Install folder not found: {install_path}": "未找到安装文件夹：{install_path}",
   "Installing Redistributables (EPIC)": "正在安装运行库（EPIC）",
   "Installing Redistributables (FIXES)": "正在安装运行库（FIXES）",

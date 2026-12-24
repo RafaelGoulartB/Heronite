@@ -338,7 +338,7 @@ impl Prep<'_> {
         }
     }
 
-    /// Whether `verb` was installed.
+    /// Whether `verb` is in the prefix afterwards.
     fn winetricks_install(&self, ctx: &PlanContext, settings: &GameSettings, verb: &str, incomplete: &Cell<bool>) -> bool {
         // Heroic downloads the script the first time it is needed.
         if !self.probe.exists(&winetricks_path(ctx)) {
@@ -352,7 +352,9 @@ impl Prep<'_> {
                 for note in &tool.notes {
                     log::warn!("winetricks: {note}");
                 }
-                let ok = run_wait(self.spawner, &tool.command, INSTALLER_TIMEOUT, self.cancel);
+                // umu-run exits with an error for a verb the prefix already has.
+                let ok = run_wait(self.spawner, &tool.command, INSTALLER_TIMEOUT, self.cancel)
+                    || crate::winetricks::installed(&settings.wine_prefix).iter().any(|v| v == verb);
                 if !ok && !self.cancelled() {
                     self.notice(Notice::warn(
                         format!("Winetricks could not install {verb}"),
@@ -700,6 +702,27 @@ mod tests {
         assert!(notices.iter().any(|n| n.warning && n.log == "Winetricks could not install d3dcompiler_47"), "{notices:?}");
         assert!(caches.iter().all(|f| f.exists()));
         assert!(!is_recorded(&fx.prefix, "battlenet_s2"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_verb_the_prefix_already_has_counts_as_installed() {
+        let mut fx = Fx::new();
+        fx.spawner.exit_code = 1;
+        let (caches, _) = starcraft_files(&fx);
+        let log = join(&fx.prefix, "winetricks.log");
+        let spec = fx.spec(crate::client_fixes::first_launch("battlenet_s2", "/games/sc2").unwrap());
+
+        std::fs::write(&log, "d3dcompiler_42\nd3dcompiler_43\n").unwrap();
+        let (_, notices) = fx.run(&spec, None, &probe(&fx));
+        let warnings: Vec<&str> = notices.iter().filter(|n| n.warning).map(|n| n.log.as_str()).collect();
+        assert_eq!(warnings, ["Winetricks could not install d3dcompiler_47"], "only the missing one failed");
+        assert!(caches.iter().all(|f| f.exists()) && !is_recorded(&fx.prefix, "battlenet_s2"));
+
+        std::fs::write(&log, "d3dcompiler_42\nd3dcompiler_43\nd3dcompiler_47\n").unwrap();
+        let (_, notices) = fx.run(&spec, None, &probe(&fx));
+        assert!(!notices.iter().any(|n| n.warning), "{notices:?}");
+        assert!(caches.iter().all(|f| !f.exists()) && is_recorded(&fx.prefix, "battlenet_s2"));
     }
 
     #[cfg(unix)]

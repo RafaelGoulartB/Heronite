@@ -32,7 +32,7 @@ const MARGIN: f32 = 18.;
 const RADIUS: f32 = 26.;
 
 fn sheet_rows(all: Vec<Row>, shots: usize) -> Vec<Row> {
-    let mut rows: Vec<Row> = ["primary", "copy-default", "status", "favourite", "settings", "x:pictures", "achievements"]
+    let mut rows: Vec<Row> = ["primary", "copy-default", "status", "rating", "favourite", "settings", "x:pictures", "achievements"]
         .into_iter()
         .filter_map(|id| all.iter().find(|r| r.id.as_ref() == id).cloned())
         .collect();
@@ -161,7 +161,7 @@ impl CollectionView {
                     .gap(u(6.))
                     .min_w_0()
                     .child(name)
-                    .child(div().text_size(u(13.5)).text_color(theme::text_muted()).child(Self::console_facts(&g)))
+                    .child(div().text_size(u(13.5)).text_color(theme::text_muted()).child(self.console_facts(&g)))
                     .children(self.console_status_badge(&g).map(|b| div().flex().child(b))),
             );
         let body = div()

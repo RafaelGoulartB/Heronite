@@ -29,12 +29,14 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 - Reserve `white()` / `white_a` / `black_a` for elements sitting directly over images (cover badges, art overlays) or permanently dark screens.
 - Pass dynamic data colours (status, scores, category colours) used for text or icons through `theme::readable(c)` (dots and bars may use the raw colour).
 - Permanently dark screens (Console mode, Statistics, screenshot viewer) are driven by the root view calling `theme::set_dark_only(cond)`; the in-game overlay calls `theme::set_dark_only(true)`. Previews of an alternate theme build inside `theme::drawn_as(light, ..)`.
+- Items that change places slide there with `ui::flip` (a key each, one `epoch` for the list): it needs no fixed sizes and follows the Motion preference by itself.
 - Respect the user's Motion preference through `theme::animations()` and `theme::fades()` (`HERONITE_NO_ANIMATIONS` forces animations off).
 
 ### Surfaces, menus, dialogs, and pages
 - **Surfaces (`ui::glass`):** `glass_panel(radius)` (popovers 20, drawers 24, sheets/modals 26) and `glass_menu_surface(radius)` (menus/dropdowns 14). Children are not automatically clipped to rounded corners: give edge-to-edge children matching radii.
+- **View options (`collection/view_options/`):** the menu of the Focus / Grid switch, one file per tab. What it changes shows on the Collection behind at once, so every row goes through `look_row`: while a slider or a section is held, the other rows and the menu's surface fade out. A new choice also goes in `state.rs` (`LookState`), which "Hold to compare", the resets and their Undo read.
 - **Menus (`ui::dropdown`):** `menu_panel(min_w)`, `menu_item(id, active)`, `menu_separator()`, `dropdown(..)`. Context menu rows must use `collection/context_menu.rs::item` and fit into the grouped action layout (`menu_place`).
-- **Dialogs & drawers (`ui::dialog`):** `dialog(DialogProps, body, footer, on_close)` (or `dialog_scrolled` for long content) for modals; `drawer(DrawerProps, header, body, footer, on_close)` for right-hand sheets with fixed header/footer slots (e.g. Game settings, Mods).
+- **Dialogs & drawers (`ui::dialog`):** `dialog(DialogProps, body, footer, on_close)` (or `dialog_scrolled` for long content) for modals; `drawer(DrawerProps, header, body, footer, on_close)` for right-hand sheets with fixed header/footer slots (e.g. Mods); `drawer_with_menu` adds a menu column beside the body (Game settings).
 - **Pages (`pages/mod.rs`):** build `☰` pages with `sheet(id, title, lead, actions, max_w, window, close, column)` so content stays centred up to `max_w`. Use `content_width(window)` to adapt columns for narrow (~640–780px), standard (~1000px), and ultrawide windows. Keep confirmations inside pages as inline card rows (text + Cancel + Danger button), not nested modals.
 
 ### Controls and forms
@@ -49,11 +51,14 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 
 ### Settings, command palette, and console mode
 - **Settings (`pages/settings/`):** each section is a title, lead (`Section::blurb`), and captioned cards of rows. Start process/disk work in `SettingsPage::on_section_shown`, never at page creation. Register new settings in `pages/settings/search.rs` (`INDEX`) so `Ctrl F` finds and highlights them. Check layouts at 640px, ~780px, and 1000px.
+- **Scrolling areas:** give each one a visible bar with `ui::with_scrollbar` (`ui::scroll_of` keeps the scroll when the view has no field for it); GPUI draws none by itself.
+- **Per-game settings and Game defaults (`dialogs/settings_panel/`):** a new setting is a `Setting` in `layout.rs` (its block, name, search words, whether it folds under "More options"), says which games have it in `available.rs`, and is drawn in `desktop.rs` and `console/settings.rs`. The search, "Changed" and the counts follow.
 - **Command palette (`collection/palette/`):** discovers actions automatically. Add game actions in `collection/game_actions.rs` (`GameAction`) and page actions in the page's `PaletteCommands`. Keep unavailable actions visible with `disabled(Some(reason))` instead of hiding them silently.
 - **Console mode (`app/src/console/`):**
   - Keep desktop `render` unchanged: when `console::active()` is true, delegate to `render_console` and implement `console::PadTarget` (`on_pad` + `hints`).
   - Register console-capable dialogs in `console::registry::hook_for`, and page hooks in `nav.rs`.
   - Build console screens from `console::kit` (scale sizes through `u()`), `console::list` / `ListNav`, and `console::sheet`.
+  - A screen with several sections has them in the column of `console::nav_column`.
   - Never place desktop text inputs or OS file pickers in console layouts: use `console::osk::Osk` and `console::browser::Browser` so everything works with a controller.
 
 ## Implementation rules

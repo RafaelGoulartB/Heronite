@@ -277,9 +277,9 @@ pub(crate) fn seed(paths: &DataPaths, games: &[(String, &Game, &Transfer)]) {
     Failures(Vec::new()).note("details", service.seed_playnite_games(&details));
 }
 
-/// Playnite's 0–100 score as `1..=5` stars (`None` when it has none).
-pub fn stars(score: i64) -> Option<u8> {
-    (score > 0).then(|| ((score.clamp(1, 100) as f64 / 20.0).round() as u8).clamp(1, 5))
+/// Playnite's 0–100 score, as it is (`None` when it has none).
+pub fn rating(score: i64) -> Option<u8> {
+    (score > 0).then(|| score.min(100) as u8)
 }
 
 /// The ids of `actions`, each new among them.

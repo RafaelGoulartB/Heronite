@@ -364,6 +364,7 @@ impl CollectionView {
             Act::Shortcuts => self.open_shortcuts(cx),
             Act::ManageStatuses => self.open_manage_statuses(window, cx),
             Act::ManageFields => self.open_manage_fields(None, window, cx),
+            Act::MergeVersions => self.open_merge_versions(cx),
             Act::UpdateMetadata => {
                 self.open_metadata_update(true, window, cx);
             }

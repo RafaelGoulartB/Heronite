@@ -11,7 +11,7 @@ use crate::ui::colour_picker::{ColourPicker, PickerEvent};
 use crate::ui::controls::row;
 use crate::ui::fields::meta_text;
 
-pub(super) fn theme_items() -> [(Theme, &'static str); 4] {
+pub(crate) fn theme_items() -> [(Theme, &'static str); 4] {
     [
         (Theme::Dark, trc!("theme", "Dark")),
         (Theme::Light, trc!("theme", "Light")),
@@ -46,17 +46,22 @@ fn system_picture() -> Div {
     div().flex().size_full().child(half(false)).child(half(true))
 }
 
+/// A small window in the look of `t`.
+pub(crate) fn theme_picture(t: Theme) -> Div {
+    match t {
+        Theme::Dark => window_picture(Scheme::Dark),
+        Theme::Light => window_picture(Scheme::Light),
+        Theme::System => system_picture(),
+        Theme::Custom => window_picture(Scheme::Custom),
+    }
+}
+
 /// The Theme row: a card per choice, System saying what the desktop uses now.
 pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let current = d.appearance.ui.theme;
     let mut cards = div().flex().flex_wrap().gap(px(10.));
     for (t, label) in theme_items() {
-        let picture = match t {
-            Theme::Dark => window_picture(Scheme::Dark),
-            Theme::Light => window_picture(Scheme::Light),
-            Theme::System => system_picture(),
-            Theme::Custom => window_picture(Scheme::Custom),
-        };
+        let picture = theme_picture(t);
         let note = match t {
             Theme::System => Some(if theme::system_is_light() { tr!("Light now") } else { tr!("Dark now") }),
             Theme::Custom => Some(tr!("Your colours")),

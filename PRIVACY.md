@@ -46,7 +46,7 @@ Heronite's own features connect to the services below. Each one sees your IP add
 | Service | When | What it receives |
 |---|---|---|
 | The stores you sign in to (Epic Games, GOG, Amazon, itch.io, Xbox, EA) | Listing, installing and updating your games, cloud saves, achievements | Your session for that store |
-| Steam store and Steam Community | Game details and achievement lists | The game's Steam ID, plus your Steam ID and key if you added a Steam Web API key |
+| Steam store and Steam Community | Game details, achievement lists and the pictures of your DLC | The Steam ID of the game or DLC, plus your Steam ID and key if you added a Steam Web API key |
 | Game details and art: SteamGridDB, IGDB, LaunchBox, HowLongToBeat, ProtonDB and the others in **Settings → Metadata** | Filling in covers and details | A game's name or store ID, and your key where the service needs one. Without a SteamGridDB key, art searches go through Bottles' proxy at `steamgrid.usebottles.com` |
 | DuckDuckGo, Bing or Google | Only when you search for art in the art picker | Your search text |
 | RetroAchievements | Only if you connect your account | Your username, your token and the games you look up |

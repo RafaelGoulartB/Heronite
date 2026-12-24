@@ -15,6 +15,7 @@ mod data;
 mod debug;
 mod desktop_pad;
 mod desktop_script;
+mod dlc;
 mod dock;
 mod downloads_pill;
 mod emulation;
@@ -67,6 +68,7 @@ mod open_links;
 pub(crate) mod organize;
 pub(crate) mod palette;
 mod pumps;
+mod rating;
 mod render_focus;
 mod replays;
 mod reshade_menu;
@@ -106,6 +108,7 @@ pub use load::{discard_preload, preload_library};
 pub(crate) use open_links::open_install_folder_of;
 pub use screenshots::screenshots_global;
 pub mod stage;
+mod stage_preview;
 mod vm;
 
 use std::collections::HashMap;
@@ -144,6 +147,8 @@ enum ToastAction {
     LaunchProblem(std::sync::Arc<crate::diagnosis::Report>),
     ShowAgeRatings,
     UndoMetadata,
+    /// Puts back the look a reset of the view options changed.
+    UndoLook(Box<view_options::LookState>),
     /// Puts back the copies as they were before a link (Merge).
     UndoCopies(std::sync::Arc<heronite_data::copies::CopiesFile>),
     /// Opens the Extensions window (they are off for this run).
@@ -211,6 +216,8 @@ pub struct CollectionView {
     /// What of it is pointed at; 0 while it is closed.
     nav_flyout_parts: u8,
     nav_flyout_close: Option<Task<()>>,
+    /// The flyout whose row the pointer just reached, open once it rests there.
+    nav_flyout_pending: Option<(nav::NavFlyout, Task<()>)>,
     /// Pending hover-intent open of a header menu.
     menu_open: Option<Task<()>>,
     menu_close: Option<Task<()>>,
@@ -247,6 +254,8 @@ pub struct CollectionView {
     onboarding: onboarding::OnboardingGlue,
     /// Rating, save backup, Linux facts and timeline of the focused game.
     facts: game_facts::Facts,
+    /// The rating control's pointer and typing (`rating.rs`).
+    rating: rating::RatingUi,
     journal: journal::JournalUi,
     focus_scroll: ScrollHandle,
     /// The Mods manager, FOMOD wizard and game picker (`mods.rs`).
@@ -260,6 +269,10 @@ pub struct CollectionView {
     art: crate::images::ArtChains,
     /// Last stage texture shown, kept while the next one loads.
     shown_stage: Option<(SharedString, Arc<RenderImage>)>,
+    /// The picture the one behind the Collection is fading in over, and since when.
+    stage_before: Option<(Arc<RenderImage>, Instant)>,
+    /// The background as a slider moves (`stage_preview.rs`).
+    stage_preview: stage_preview::StagePreview,
     /// The background playing, when it moves (`live_stage.rs`).
     live: live_stage::LiveStage,
     shown_glass: Option<(SharedString, Arc<RenderImage>)>,
@@ -470,6 +483,7 @@ impl CollectionView {
             nav_flyout: Default::default(),
             nav_flyout_parts: 0,
             nav_flyout_close: None,
+            nav_flyout_pending: None,
             toolbar: toolbar::State::default(),
             nav_tab_room: nav_tabs::Room::default(),
             menu_open: None,
@@ -496,6 +510,7 @@ impl CollectionView {
             welcome: Default::default(),
             onboarding,
             facts: Default::default(),
+            rating: Default::default(),
             journal: Default::default(),
             focus_scroll: ScrollHandle::new(),
             mods: Default::default(),
@@ -504,6 +519,8 @@ impl CollectionView {
             images,
             art: Default::default(),
             shown_stage: None,
+            stage_before: None,
+            stage_preview: Default::default(),
             live: Default::default(),
             shown_glass: None,
             groups: Vec::new(),
@@ -626,6 +643,7 @@ impl CollectionView {
                                     | ToastAction::RestoreLeftOff(..)
                                     | ToastAction::ShowAgeRatings
                                     | ToastAction::UndoMetadata
+                                    | ToastAction::UndoLook(_)
                                     | ToastAction::UndoCopies(_) => {
                                         heronite_i18n::tr!("Undo")
                                     }
@@ -682,6 +700,10 @@ impl CollectionView {
                                     ToastAction::UndoCopies(before) => {
                                         this.toast = None;
                                         this.undo_copies(before, cx);
+                                    }
+                                    ToastAction::UndoLook(before) => {
+                                        this.toast = None;
+                                        this.undo_look(before, cx);
                                     }
                                     ToastAction::UndoMetadata => {
                                         this.toast = None;
@@ -756,7 +778,9 @@ impl CollectionView {
             } else if self.context_menu.is_some() {
                 self.context_menu = None;
             } else if self.open_menu.is_some() {
-                self.open_menu = None;
+                if !self.display_menu_escape(window, cx) {
+                    self.open_menu = None;
+                }
             } else if self.palette_open() {
                 // The palette answers Esc itself.
             } else if self.page != crate::pages::Page::Collection {
@@ -815,6 +839,7 @@ impl CollectionView {
         self.sync_view_menu(window, cx);
         self.sync_onboarding(window, cx);
         self.sync_language(window, cx);
+        self.sync_display_menu(cx);
         self.sync_look(cx);
         self.sync_facts(cx);
         self.sync_journal(window, cx);
@@ -859,9 +884,9 @@ impl CollectionView {
             self.sync_row_heights(list_w, window);
         }
         let stage_el = match self.stage_image(window, cx) {
-            Some((key, src)) => stage::stage(Some(src), key, self.scrim, crate::theme::appearance().collection_opacity / 100.),
+            Some(art) => stage::stage(Some(art), self.scrim, crate::theme::appearance().collection_opacity / 100.),
             None if self.stage_enabled && self.stage_is_solid() => stage::solid(self.scrim),
-            None => stage::stage(None, SharedString::default(), self.scrim, 1.),
+            None => stage::stage(None, self.scrim, 1.),
         };
         let vh = f32::from(area.height);
         // Under a page only the stage shows: the library side is not built
@@ -915,6 +940,7 @@ impl CollectionView {
             .children(stage::vignette())
             .children(page_el)
             .children(library)
+            .children(self.compare_badge())
             .children(dock)
             .children(toast)
             .children(self.render_context_menu(window, cx))

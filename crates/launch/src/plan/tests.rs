@@ -399,6 +399,46 @@ fn a_retroarch_profile_needs_its_core_to_launch() {
     assert_eq!(process.command.args, ["/roms/x5.bin"]);
 }
 
+// RetroArch gets the core as it is written: only a file that is certainly not there stops the launch.
+#[test]
+fn a_retroarch_core_is_looked_for_where_retroarch_would() {
+    let in_folder = std::path::Path::new("/emu").join("cores/snes9x.so").to_string_lossy().into_owned();
+    let probe = FakeProbe::new("/h")
+        .with_path("/emu/retroarch")
+        .with_path("/roms/x5.bin")
+        .with_path(&in_folder)
+        .with_path("/emu/cores/snes9x.so")
+        .with_path("/h/cores/snes9x.so");
+    let m = LocalGameMeta { emulator_profile_id: Some("ps1".into()), ..emu_meta(&["/roms/x5.bin"]) };
+    let game = sideload("g", "/emu/retroarch", "linux");
+    let plan_with = |core: &str| {
+        let emu = UserEmulator {
+            id: "e1".into(),
+            definition_id: "retroarch".into(),
+            executable: "/emu/retroarch".into(),
+            launch_kind: "native".into(),
+            profiles: vec![UserEmulatorProfile { core_path: Some(core.into()), ..profile("ps1", "-L {CorePath} {ImagePath}") }],
+            ..Default::default()
+        };
+        build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&m), &settings(json!({})), &Default::default())
+    };
+    for (core, passed) in [
+        ("cores/snes9x.so", "cores/snes9x.so"),
+        ("{InstallDir}/cores/snes9x.so", "/emu/cores/snes9x.so"),
+        ("~/cores/snes9x.so", "~/cores/snes9x.so"),
+        ("snes9x_libretro", "snes9x_libretro"),
+        (":/cores/snes9x.so", ":/cores/snes9x.so"),
+    ] {
+        let plan = plan_with(core);
+        let LaunchPlan::Emulator { process, .. } = plan else { panic!("{core}: {plan:?}") };
+        assert_eq!(process.command.args, ["-L", passed, "/roms/x5.bin"]);
+    }
+    for gone in ["cores/gone.so", "{InstallDir}/cores/gone.so", "~/cores/gone.so", "/emu/cores/gone.so"] {
+        let plan = plan_with(gone);
+        assert!(matches!(&plan, LaunchPlan::Unavailable(why) if why.contains(gone)), "{gone}: {plan:?}");
+    }
+}
+
 // A Flatpak RetroArch's core path may be one only its sandbox sees.
 #[cfg(unix)]
 #[test]

@@ -97,7 +97,7 @@ impl CollectionView {
     }
 
     /// "Choose how to start the game" for `game` (under `key`): its own way and
-    /// those of `actions` that play, in the Actions tab's order.
+    /// those of `actions` that play, in the order Start lists them.
     pub(super) fn open_play_choice(&mut self, key: &str, game: &heronite_data::CollectionGame, actions: &[Action], cx: &mut Context<Self>) {
         self.facts.launch_menu_open = false;
         self.context_menu = None;
@@ -128,12 +128,12 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    /// The game settings on the Actions tab, where the actions are edited.
+    /// The game settings on Start, where the actions are edited.
     pub(super) fn open_actions_editor(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.facts.launch_menu_open = false;
         self.context_menu = None;
         let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.game_for(key)) else { return };
-        let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, Tab::Actions, window, cx));
+        let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, Tab::START, window, cx));
         self.open_dialog(view, cx);
     }
 
@@ -204,7 +204,7 @@ fn own_label(setup: &PlaySetup) -> String {
 }
 
 /// The game's own way (`store`: what starts it) and the actions that play, in
-/// the Actions tab's order.
+/// the order Start lists them.
 fn play_choices(store: String, setup: &PlaySetup, actions: &[Action]) -> Vec<Choice> {
     let main = setup.main_action(actions).map(|a| a.id.as_str());
     setup

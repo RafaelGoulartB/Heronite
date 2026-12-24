@@ -4,6 +4,7 @@
 //! Everything here blocks: run it off the UI thread.
 
 pub mod download;
+mod files;
 mod plan;
 pub mod prefs;
 mod register;
@@ -187,7 +188,7 @@ pub fn is_managed(emulator: &UserEmulator) -> bool {
 
 /// Deletes the downloaded build `emulator` runs from when it is managed and no other configured
 /// emulator runs from the same folder: `true` when it was deleted. Only what Heronite put there
-/// goes; the folder itself stays when the user keeps something else in it. For the "Remove
+/// goes; the folder stays with what else is in it (saves, settings). For the "Remove
 /// emulator" confirmation; works the same before or after the emulator is removed from the list.
 pub fn remove_managed_files(paths: &DataPaths, emulator: &UserEmulator) -> Result<bool> {
     let Some(folder) = managed_folder(emulator) else {
@@ -198,7 +199,7 @@ pub fn remove_managed_files(paths: &DataPaths, emulator: &UserEmulator) -> Resul
     if in_use {
         return Ok(false);
     }
-    download::remove_build(&folder, Path::new(&emulator.executable))?;
+    files::remove_build(&folder, Path::new(&emulator.executable))?;
     Ok(true)
 }
 

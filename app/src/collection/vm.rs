@@ -13,8 +13,8 @@ pub(super) struct Caption {
     pub text: SharedString,
     /// The game has no value for the sort ("Never played", "Not rated").
     pub muted: bool,
-    /// Star rating, drawn instead of the text.
-    pub stars: Option<u8>,
+    /// The user's rating, drawn instead of the text.
+    pub rating: Option<u8>,
     /// Colour of the icon (a status's), else the text's.
     pub tint: Option<Hsla>,
 }
@@ -125,6 +125,8 @@ pub(super) enum DetailValue {
         path: SharedString,
         size: Option<SharedString>,
     },
+    /// The names of the game's DLC; the row opens all of them.
+    Dlc(Vec<SharedString>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +145,8 @@ pub(super) enum DetailField {
     SteamTags,
     AgeRating,
     Notes,
+    /// Switched in Settings → Game sections, outside `ALL`.
+    Dlc,
     /// Each has its own switch in Extensions → UI & Activity, outside `ALL`.
     Extension,
 }
@@ -183,6 +187,7 @@ impl DetailField {
             Self::SteamTags => "steamTags",
             Self::AgeRating => "ageRating",
             Self::Notes => "notes",
+            Self::Dlc => "dlc",
             Self::Extension => "extensions",
         }
     }
@@ -203,6 +208,7 @@ impl DetailField {
             Self::SteamTags => tr!("Steam tags"),
             Self::AgeRating => tr!("Age rating"),
             Self::Notes => tr!("Notes"),
+            Self::Dlc => tr!("DLC"),
             Self::Extension => tr!("Extensions"),
         }
     }
@@ -302,6 +308,10 @@ pub(super) struct FocusVm {
     pub score_source: Option<SharedString>,
     /// "Library" of the facts card: Steam, Epic, GOG...
     pub library: SharedString,
+    /// The console or computer an emulated game runs on.
+    pub system: Option<SharedString>,
+    /// The emulator that starts it.
+    pub emulator: Option<SharedString>,
     pub install_size: Option<SharedString>,
     pub installed: bool,
     pub playing: bool,
@@ -328,7 +338,7 @@ mod tests {
             Arc::new(CardVm {
                 key: key.to_string().into(),
                 title: key.to_string().into(),
-                caption: Caption { icon: Icon::Add, text: "".into(), muted: false, stars: None, tint: None },
+                caption: Caption { icon: Icon::Add, text: "".into(), muted: false, rating: None, tint: None },
                 installed: true,
                 playing: false,
                 hidden: false,

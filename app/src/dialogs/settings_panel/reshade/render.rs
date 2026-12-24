@@ -6,9 +6,10 @@ use heronite_i18n::tr;
 use heronite_launch::reshade::detect::{Api, Target};
 use heronite_launch::reshade::{Overview, Source, State};
 
+use super::super::folds::RESHADE;
 use super::actions::file_name;
 use super::{Confirm, SettingsPanel};
-use crate::dialogs::settings_panel::parts::{heading, help, rows, Rows};
+use crate::dialogs::settings_panel::parts::{help, rows, Rows};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, checkbox, row, ButtonKind};
@@ -47,7 +48,7 @@ pub(super) fn api_label(t: Option<&Target>, api: Option<Api>) -> String {
 
 impl SettingsPanel {
     pub(in crate::dialogs::settings_panel) fn reshade_section(&mut self, cx: &mut Context<Self>) -> Div {
-        let mut col = div().flex().flex_col().gap(px(6.)).child(heading("ReShade"));
+        let mut col = div().flex().flex_col().gap(px(6.));
         if !self.reshade_applies() || self.reshade.linux_build {
             let text = tr!("ReShade needs a Windows game. On Linux, vkBasalt applies ReShade effects to Vulkan and OpenGL games.");
             return col.child(rows().child(row("ReShade", Some(text), div())).card());
@@ -60,6 +61,7 @@ impl SettingsPanel {
         if super::take_focus() {
             crate::ui::find::set_target("ReShade");
             self.reshade.reveal_section.set(true);
+            self.set_open(RESHADE, true);
             cx.spawn(async move |_, cx| {
                 cx.background_executor().timer(crate::ui::find::FLASH).await;
                 crate::ui::find::clear();

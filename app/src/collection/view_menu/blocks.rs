@@ -18,6 +18,8 @@ use crate::ui::icon;
 
 /// Kinds with a pill of their own in "Filter by"; the others are in its "More" list.
 const FILTER_BY: [Kind; 3] = [Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
+/// The same in a library with emulated games.
+const FILTER_BY_EMULATED: [Kind; 4] = [Kind::System, Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
 
 pub(super) const CATEGORY_ROWS: usize = 5;
 const CHIP_GAP: f32 = 6.;
@@ -223,9 +225,17 @@ impl CollectionView {
             .child(div().flex().flex_wrap().gap(px(6.)).children(pills))
     }
 
+    fn filter_by_kinds(&self) -> &'static [Kind] {
+        if self.game_extras.systems.is_empty() {
+            &FILTER_BY
+        } else {
+            &FILTER_BY_EMULATED
+        }
+    }
+
     pub(super) fn vm_filter_by(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
-        let pills = FILTER_BY.into_iter().enumerate().map(|(i, kind)| {
+        let pills = self.filter_by_kinds().iter().copied().enumerate().map(|(i, kind)| {
             pill(("vm-filter-by", i), d).child(icon(kind.icon(), px(14.), theme::text_muted())).child(kind.label()).on_click(cx.listener(
                 move |this, _, window, cx| {
                     let text = choices::scoped_query(kind, "");
@@ -253,8 +263,9 @@ impl CollectionView {
     }
 
     fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Div {
+        let pills = self.filter_by_kinds();
         let kinds =
-            Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !FILTER_BY.contains(k));
+            Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Only | Kind::Group | Kind::Category | Kind::Ext) && !pills.contains(k));
         let mut list = div().flex().flex_col().gap(px(2.));
         for (i, kind) in kinds.enumerate() {
             list = list.child(
@@ -290,6 +301,9 @@ impl CollectionView {
     pub(super) fn hung_list(&self, id: &'static str, items: Div, below: f32, right: bool, cx: &mut Context<Self>) -> Div {
         let fits = self.view_menu.more_fits.clone();
         let cap = fits.get().unwrap_or(self.view_menu.room).min(self.view_menu.room).max(MORE_MIN_H);
+        let scroll = &self.view_menu.more_scroll;
+        let items = items.id((id, 0usize)).max_h(px(cap - MORE_PANEL_EDGES)).overflow_y_scroll().track_scroll(scroll);
+        let items = crate::ui::with_scrollbar(div().child(items), "vm-more-scrollbar", scroll, 0., 0.);
         let panel = div()
             .id(id)
             // The gap to the element, on whichever side the list opens.
@@ -297,7 +311,7 @@ impl CollectionView {
             .occlude()
             .on_hover(cx.listener(|this, hovered: &bool, _, _| this.view_menu.more_hovered = *hovered))
             // The rows scroll inside the panel, whose glass layers stay put.
-            .child(menu_panel(MORE_W).w(px(MORE_W)).child(items.id((id, 0usize)).max_h(px(cap - MORE_PANEL_EDGES)).overflow_y_scroll()));
+            .child(menu_panel(MORE_W).w(px(MORE_W)).child(items));
         let (corner, spot) = if right { (Anchor::TopRight, div().right_0()) } else { (Anchor::TopLeft, div().left_0()) };
         // `anchored` flips the list to end at the spot (the element's top)
         // when it does not fit below the element.
@@ -370,6 +384,19 @@ impl CollectionView {
                         this.open_manage_fields(None, window, cx);
                     })),
             );
+            let versions = self.lib.as_ref().map_or(0, |l| l.copies.versions.len());
+            if versions > 0 && self.ui.group_copies {
+                list = list.child(
+                    menu_item("vm-manage-versions", false)
+                        .child(icon(Icon::SportsEsports, px(16.), theme::text_muted()))
+                        .child(div().flex_1().child(tr!("Group ROM versions…")))
+                        .child(count_label(versions))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            close(this);
+                            this.open_merge_versions(cx);
+                        })),
+                );
+            }
             if !self.ui.saved_views.is_empty() {
                 list = list.child(
                     menu_item("vm-manage-presets", false)

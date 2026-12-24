@@ -4,8 +4,9 @@ use heronite_i18n::tr;
 use heronite_launch::frame_gen::Method;
 use heronite_launch::mako;
 
-use super::logic::Section;
-use super::parts::{heading, rows};
+use super::folds::FRAME_GEN;
+use super::mako::quality_label;
+use super::parts::{rows, Rows};
 use super::SettingsPanel;
 use crate::icons::Icon;
 use crate::theme;
@@ -58,7 +59,10 @@ impl SettingsPanel {
     /// The switch: off keeps the method for turning it on again.
     pub(super) fn toggle_fg(&mut self, cx: &mut Context<Self>) {
         match self.fg_method() {
-            Method::Off => self.pick_fg_method(method_to_turn_on(self.fg_last, mako::supported().is_ok()), cx),
+            Method::Off => {
+                self.set_open(FRAME_GEN, true);
+                self.pick_fg_method(method_to_turn_on(self.fg_last, mako::supported().is_ok()), cx)
+            }
             on => {
                 self.fg_last = Some(on);
                 self.pick_fg_method(Method::Off, cx);
@@ -69,21 +73,14 @@ impl SettingsPanel {
     /// Why the switch cannot turn on: Smooth Motion is on.
     pub(super) fn fg_blocked(&self) -> Option<String> {
         (self.fg_method() == Method::Off && self.smooth_motion_on()).then(|| {
-            tr!(
-                "NVIDIA Smooth Motion is on ({tab} tab). Two frame generators cannot run together: turn it off there to use frame generation here.",
-                tab = Section::Gpu.label()
-            )
+            tr!("NVIDIA Smooth Motion is on. Two frame generators cannot run together: turn it off to use frame generation.").into()
         })
     }
 
     /// Why Smooth Motion cannot be turned on: a method is on.
     pub(super) fn smooth_motion_blocked(&self) -> Option<String> {
-        (self.fg_method() != Method::Off && !self.gpu_settings().smooth_motion).then(|| {
-            tr!(
-                "Frame generation is on ({tab} tab). Two frame generators cannot run together: turn it off there to use Smooth Motion.",
-                tab = Section::Performance.label()
-            )
-        })
+        (self.fg_method() != Method::Off && !self.gpu_settings().smooth_motion)
+            .then(|| tr!("Frame generation is on. Two frame generators cannot run together: turn it off to use Smooth Motion.").into())
     }
 
     /// What the chosen method needs (or why it cannot run here); with none,
@@ -102,41 +99,74 @@ impl SettingsPanel {
         if self.fg_method() == Method::Mako && self.steam_cannot_see(&self.text(mako::KEY_DIR)) {
             return Some(tr!("Steam is a Flatpak and cannot see MAKO: the game does not start while it is on.").into());
         }
-        (self.fg_method() != Method::Off && self.smooth_motion_on())
-            .then(|| tr!("NVIDIA Smooth Motion is on too ({tab} tab): use one of them.", tab = Section::Gpu.label()))
+        (self.fg_method() != Method::Off && self.smooth_motion_on()).then(|| tr!("NVIDIA Smooth Motion is on too: use one of them.").into())
     }
 
-    /// Caption and card: the switch, then the method and its rows.
-    /// `disabled`: a Steam game whose launch options cannot change now.
-    pub(super) fn frame_gen_section(&mut self, disabled: bool, cx: &mut Context<Self>) -> Div {
+    /// The switch and, opened, the method and its rows; under the card, what
+    /// the method is missing. `disabled`: a Steam game whose launch options
+    /// cannot change now.
+    pub(super) fn frame_gen_piece(&mut self, disabled: bool, cx: &mut Context<Self>) -> (Rows, Option<AnyElement>) {
         let method = self.fg_method();
         let missing = (method == Method::Lsfg).then(|| self.lsfg_missing()).flatten();
         let problem = missing.map(Missing::status).map(str::to_string).or_else(|| self.fg_conflict());
-        // One method offered: no choice to show, its problem goes on the switch.
-        let choice = method != Method::Off && self.fg_methods().len() > 1;
-        let mut card = rows().child(self.fg_switch_row(disabled, problem.clone().filter(|_| !choice), cx));
+        let open = method != Method::Off && self.is_open(FRAME_GEN);
+        // One method offered, or closed: no choice to show, its problem goes on the switch.
+        let choice = open && self.fg_methods().len() > 1;
+        let main = self.fg_switch_row(open, disabled, problem.clone().filter(|_| !choice), cx);
+        let mut under = rows();
         if choice {
-            card = card.child(self.fg_method_row(disabled, problem, cx));
+            under = under.child(self.fg_method_row(disabled, problem, cx));
         }
         match method {
-            Method::Lsfg if missing.is_none() && self.lsfg.is_some() => card = self.lsfg_rows(card, &self.lsfg_settings(), disabled, cx),
-            Method::Mako if mako::supported().is_ok() => card = self.mako_rows(card, disabled, cx),
+            _ if !open => {}
+            Method::Lsfg if missing.is_none() && self.lsfg.is_some() => under = self.lsfg_rows(under, &self.lsfg_settings(), disabled, cx),
+            Method::Mako if mako::supported().is_ok() => under = self.mako_rows(under, disabled, cx),
             _ => {}
         }
-        let mut col = div().flex().flex_col().gap(px(6.)).child(heading(tr!("Frame generation"))).child(card.card());
-        if let Some(m) = missing {
-            col = col.child(missing_card("lsfg", m, cx.listener(|this, _, _, cx| this.load_lsfg(cx))));
-        }
-        col
+        let below = missing.map(|m| missing_card("lsfg", m, cx.listener(|this, _, _, cx| this.load_lsfg(cx))).into_any_element());
+        (rows().child(under.under(main)), below)
     }
 
-    fn fg_switch_row(&self, disabled: bool, problem: Option<String>, cx: &mut Context<Self>) -> AnyElement {
+    /// The method and its main values in a line, while they are closed.
+    fn fg_summary(&self) -> String {
+        let method = self.fg_method();
+        let mut parts = vec![method_short(method).to_string()];
+        match method {
+            Method::Lsfg => {
+                let s = self.lsfg_settings();
+                if self.lsfg.as_ref().is_some_and(|i| i.uses_profile(&s.profile)) {
+                    parts.push(s.profile);
+                } else {
+                    parts.extend([format!("{}\u{d7}", s.multiplier), format!("{}%", s.flow_scale)]);
+                }
+            }
+            // Not there yet: what is happening with it.
+            Method::Mako if !self.mako_installed() => return self.mako_status(false).title,
+            Method::Mako => {
+                let s = self.mako_settings();
+                parts.push(if s.adaptive { format!("{} FPS", s.target_fps) } else { format!("{}\u{d7}", s.multiplier) });
+                parts.push(quality_label(s.quality).into());
+            }
+            Method::Off => {}
+        }
+        parts.join(" \u{b7} ")
+    }
+
+    fn fg_switch_row(&self, open: bool, disabled: bool, problem: Option<String>, cx: &mut Context<Self>) -> AnyElement {
         let on = self.fg_method() != Method::Off;
         let blocked = self.fg_blocked();
-        let control =
-            div().flex().items_center().gap(px(10.)).children(self.reset_button("frame-gen", cx)).child(toggle("frame-gen-sw", on, false));
-        let about = tr!("Generated frames between the game's own: smoother motion, a little more input lag.");
-        let text = text_column(tr!("Frame generation"), about.into(), problem, false);
+        let control = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .children(self.reset_button("frame-gen", cx))
+            .children(on.then(|| self.fold_button(FRAME_GEN, cx)))
+            .child(toggle("frame-gen-sw", on, false));
+        let about = match on && !open {
+            true => self.fg_summary(),
+            false => tr!("Generated frames between the game's own: smoother motion, a little more input lag.").into(),
+        };
+        let text = text_column(tr!("Frame generation"), about, problem, false);
         let row = div()
             .id("frame-gen")
             .flex()

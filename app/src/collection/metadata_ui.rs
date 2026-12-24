@@ -171,7 +171,7 @@ impl CollectionView {
 
     /// Focus footer: "Game settings".
     pub(super) fn open_game_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_game_settings_tab(GameTab::Game, window, cx);
+        self.open_game_settings_tab(GameTab::Details, window, cx);
     }
 
     /// The list's search and filters as words ("Platform: PlayStation 2").
@@ -189,12 +189,12 @@ impl CollectionView {
 
     fn update_games(&self, selection: bool) -> Option<UpdateGames> {
         let lib = self.lib.clone()?;
-        let shown = self.groups.iter().flat_map(|g| g.cards.iter()).filter_map(|c| lib.get(&c.key)).map(|g| bulk_item(g)).collect();
-        let selected: Vec<BulkItem> = if selection { self.selected_games().iter().map(|g| bulk_item(g)).collect() } else { Vec::new() };
+        let shown = self.groups.iter().flat_map(|g| g.cards.iter()).filter_map(|c| BulkItem::of(lib.get(&c.key)?)).collect();
+        let selected = if selection { self.selected_games() } else { Vec::new() };
         Some(UpdateGames {
-            selected: (!selected.is_empty()).then_some(selected),
+            selected: (!selected.is_empty()).then(|| selected.iter().filter_map(|g| BulkItem::of(g)).collect()),
             shown,
-            all: lib.games.iter().map(|g| bulk_item(g)).collect(),
+            all: lib.games.iter().filter_map(|g| BulkItem::of(g)).collect(),
             filters: self.filters_in_words(),
             art: self.art.clone(),
         })
@@ -243,14 +243,13 @@ impl CollectionView {
             w if w.starts_with("metadata:") => self.open_metadata_fake(&w["metadata:".len()..], window, cx),
             w if w == "review" || w.starts_with("review:") => self.open_review_debug(w, window, cx),
             w if w == "covers" || w.starts_with("covers:") => self.open_covers_debug(w.strip_prefix("covers:").unwrap_or(""), window, cx),
-            "gamesettings" => self.open_game_settings_tab(GameTab::Game, window, cx),
-            "gamesettings:details" => self.open_game_settings_tab(GameTab::Game, window, cx),
-            "gamesettings:launch" => self.open_game_settings_tab(GameTab::Actions, window, cx),
+            "gamesettings" => self.open_game_settings(window, cx),
+            "gamesettings:details" => self.open_game_settings_tab(GameTab::Details, window, cx),
             w if w == "webimage" || w.starts_with("webimage:") => {
                 let kind = w.strip_prefix("webimage:").and_then(heronite_metadata::ArtKind::from_field);
                 let Some(key) = self.selected.clone() else { return };
                 let (Some(ctx), Some(game)) = (self.dialog_ctx(), self.game_for(&key)) else { return };
-                let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, GameTab::Game, window, cx));
+                let view = cx.new(|cx| GameSettingsDialog::new(ctx, game, GameTab::Details, window, cx));
                 view.update(cx, |v, cx| v.debug_open_web(kind, window, cx));
                 self.open_dialog(view, cx);
             }
@@ -304,16 +303,6 @@ impl CollectionView {
             }
         });
         true
-    }
-}
-
-/// A game as a bulk job takes it.
-pub(super) fn bulk_item(g: &heronite_data::CollectionGame) -> BulkItem {
-    BulkItem {
-        app_name: g.app_name.clone(),
-        runner: if g.runner == "zoom" { "sideload".into() } else { g.runner.clone() },
-        title: g.title.clone(),
-        steam_app_id: g.steam_app_id.clone(),
     }
 }
 
