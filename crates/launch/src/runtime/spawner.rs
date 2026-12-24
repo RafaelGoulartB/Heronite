@@ -22,6 +22,10 @@ pub trait ProcessHandle: Send {
     fn pid(&self) -> u32;
     /// `None` while running.
     fn poll(&mut self) -> io::Result<Option<ExitInfo>>;
+    /// How the process itself exited, while others of its group still run (see [`Self::poll`]).
+    fn leader_exit(&self) -> Option<ExitInfo> {
+        None
+    }
     /// SIGTERM to the process tree.
     fn terminate(&mut self);
     /// SIGKILL to the process tree.
@@ -148,6 +152,10 @@ impl ProcessHandle for SystemHandle {
             Some(info) if !group_alive(self.pid) => Ok(Some(info)),
             _ => Ok(None),
         }
+    }
+
+    fn leader_exit(&self) -> Option<ExitInfo> {
+        self.exit
     }
 
     fn terminate(&mut self) {

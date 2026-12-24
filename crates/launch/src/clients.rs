@@ -61,6 +61,14 @@ fn handoff(client: Client, folder: Option<String>, join: Command) -> Handoff {
     Handoff { folder, client: Some(client), ..Default::default() }
 }
 
+/// How Windows opens the link `uri`, with which `client` starts a game of `folder` (an Epic game that
+/// the store manages), and how the game is followed.
+pub(crate) fn linked(client: Client, uri: &str, folder: String) -> (Command, Handoff) {
+    let args = vec!["url.dll,FileProtocolHandler".to_string(), uri.to_string()];
+    let command = Command { program: "rundll32.exe".into(), args, ..Default::default() };
+    (command.clone(), handoff(client, Some(folder), command))
+}
+
 fn native_plan(probe: &dyn Probe, game: &GameInfo, client: Client, args: Vec<String>) -> LaunchPlan {
     let Some(exe) = native_exe(probe, client) else { return not_set_up(client) };
     let Some(folder) = game_folder(probe, game) else {

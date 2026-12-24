@@ -6,30 +6,9 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::procs::{program_matches, Procs};
+use crate::bystanders::is_bystander;
+use crate::procs::Procs;
 use crate::trail::started_by;
-
-/// Programs a game leaves open that are never its launcher: browsers (Stop would close the user's),
-/// crash reporters and Windows' own.
-const NEVER_A_LAUNCHER: &[&str] = &[
-    "chrome",
-    "msedge",
-    "firefox",
-    "opera",
-    "brave",
-    "vivaldi",
-    "zen",
-    "crashreportclient",
-    "crashpad_handler",
-    "crashreporter",
-    "crashsender",
-    "unitycrashhandler32",
-    "unitycrashhandler64",
-    "werfault",
-    "explorer",
-    "notepad",
-    "conhost",
-];
 
 /// The launcher's programs, each with when it started ([`Procs::start_ticks`]).
 #[derive(Debug, Default)]
@@ -76,15 +55,10 @@ impl OwnLauncher {
                 let born = *ended.get(&parent)?;
                 let ticks = procs.start_ticks(pid)?;
                 let ours = started_by(ticks, born, procs.start_ticks(parent));
-                (ours && !ignored(pid) && !never_a_launcher(pid, procs)).then_some((pid, ticks))
+                (ours && !ignored(pid) && !is_bystander(procs, pid)).then_some((pid, ticks))
             })
             .collect();
     }
-}
-
-/// Whether `pid` runs one of the programs a game leaves open: neither its launcher nor the game.
-pub(crate) fn never_a_launcher(pid: u32, procs: &dyn Procs) -> bool {
-    procs.comm(pid).is_some_and(|name| NEVER_A_LAUNCHER.iter().any(|b| program_matches(&name, b)))
 }
 
 #[cfg(test)]

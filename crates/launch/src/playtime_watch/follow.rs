@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use super::own_launcher::{never_a_launcher, OwnLauncher};
+use super::own_launcher::OwnLauncher;
 use super::{LogTail, SteamWaitConfig, SteamWaitOutcome, SteamWatch};
+use crate::bystanders::{is_bystander, is_one_of};
 use crate::procs::Procs;
 use crate::wake::Wake;
 
@@ -31,16 +32,14 @@ pub struct HandOn {
 
 impl HandOn {
     fn is_foreign(&self, pid: u32, since: u64, procs: &dyn Procs) -> bool {
-        procs.started_here(pid)
-            || procs.start_ticks(pid).is_some_and(|t| t < since)
-            || procs.comm(pid).is_some_and(|name| self.companions.contains(&name.to_lowercase()))
+        procs.started_here(pid) || procs.start_ticks(pid).is_some_and(|t| t < since) || is_one_of(procs, pid, &self.companions)
     }
 
     /// The programs running from the game's folder that can be the game, started since `since`.
     pub fn find_game(&self, since: u64, procs: &dyn Procs) -> Vec<u32> {
         let Some(folder) = &self.folder else { return Vec::new() };
         let mut pids = procs.game_pids(None, Some(&folder.to_string_lossy()));
-        pids.retain(|pid| !self.is_foreign(*pid, since, procs) && !never_a_launcher(*pid, procs));
+        pids.retain(|pid| !self.is_foreign(*pid, since, procs) && !is_bystander(procs, *pid));
         pids
     }
 

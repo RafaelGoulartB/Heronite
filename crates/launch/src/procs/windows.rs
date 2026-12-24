@@ -106,16 +106,20 @@ impl Procs for SystemProcs {
         }
     }
 
-    fn windows_programs(&self, _prefix: &str) -> Vec<String> {
-        Vec::new()
-    }
-
     fn start_ticks(&self, pid: u32) -> Option<u64> {
         os::start_time(pid)
     }
 
     fn group_alive(&self, pgid: u32) -> bool {
         os::group_alive(pgid)
+    }
+
+    fn group_pids(&self, pgid: u32) -> Vec<u32> {
+        os::group_pids(pgid)
+    }
+
+    fn program_path(&self, pid: u32) -> Option<String> {
+        os::exe_path(pid).map(|p| p.to_string_lossy().into_owned())
     }
 
     fn signal_group(&self, pgid: u32, s: Sig) {

@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use heronite_data::clients::Client;
 use heronite_i18n::tr;
 use serde_json::Value;
 
@@ -125,12 +126,12 @@ pub fn parse(stdout: &str, env: &Env) -> Result<Resolved, String> {
     })
 }
 
-/// The store app a link of [`Resolved::Link`] opens, for messages.
-pub fn link_client(uri: &str) -> &'static str {
+/// The store app a link of [`Resolved::Link`] opens.
+pub fn link_client(uri: &str) -> Client {
     if uri.starts_with("uplay:") {
-        "Ubisoft Connect"
+        Client::Ubisoft
     } else {
-        "EA app"
+        Client::Ea
     }
 }
 

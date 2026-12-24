@@ -11,7 +11,8 @@ use heronite_data::{json_store, DataPaths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::process::{run_script, run_to_completion};
+use super::process::{run_script, wait_for_the_prefix};
+use super::reopened::{self, Followed, Rules, Wanted};
 use super::session::{finish, release_mods, spawn_checkpointer, spawn_focus_watch, SessionEnd};
 use super::state::{Control, Ledger, Shared};
 use super::{LaunchEvent, LaunchRequest, Launcher};
@@ -106,6 +107,11 @@ pub(super) enum Tracked {
         hold_awake: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gpu_exe: Option<String>,
+        /// How the game is found once that group is gone, and what of it was running.
+        #[serde(default)]
+        rules: Rules,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        found: Vec<(u32, u64)>,
     },
     /// A Steam game: the pids Steam's logs named, with their start ticks.
     #[serde(rename_all = "camelCase")]
@@ -208,7 +214,13 @@ pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, 
 }
 
 /// What a process plan's session writes down (see [`remember`]).
-pub(super) fn process_entry(shared: &Shared, pid: u32, plan: &crate::plan::ProcessPlan, gpu_exe: Option<String>) -> Option<Tracked> {
+pub(super) fn process_entry(
+    shared: &Shared,
+    pid: u32,
+    plan: &crate::plan::ProcessPlan,
+    gpu_exe: Option<String>,
+    rules: Rules,
+) -> Option<Tracked> {
     Some(Tracked::Process {
         pid,
         start_ticks: shared.procs.start_ticks(pid)?,
@@ -219,6 +231,8 @@ pub(super) fn process_entry(shared: &Shared, pid: u32, plan: &crate::plan::Proce
         keep_awake: plan.keep_awake.is_some(),
         hold_awake: plan.hold_awake,
         gpu_exe,
+        rules,
+        found: Vec::new(),
     })
 }
 
@@ -277,6 +291,18 @@ pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
             }
         }
     }
+    if let Tracked::Process { pid, found, .. } = &mut entry.tracked {
+        let mut now = steam_pids(&*shared.procs, &control.found_pids.lock().unwrap());
+        if now.is_empty() && cfg!(windows) {
+            // The job that holds them ends with this run of the app.
+            let mut left = shared.procs.group_pids(*pid);
+            left.retain(|pid| !crate::bystanders::is_bystander(&*shared.procs, *pid));
+            now = steam_pids(&*shared.procs, &left.into_iter().collect());
+        }
+        if !now.is_empty() {
+            *found = now;
+        }
+    }
     save(&shared.paths, entry);
 }
 
@@ -307,7 +333,10 @@ fn still_running(procs: &dyn Procs, launcher_wait: Duration, boot_id: Option<&st
         return false;
     }
     match &entry.tracked {
-        Tracked::Process { pid, start_ticks, .. } => group_running(procs, *pid, *start_ticks),
+        Tracked::Process { pid, start_ticks, found, .. } => {
+            let game_left = || procs.start_ticks(*pid).is_some() || !reopened::only_bystanders_left(procs, *pid);
+            (group_running(procs, *pid, *start_ticks) && game_left()) || !alive(procs, found).is_empty()
+        }
         Tracked::Steam { pids, hand_on, .. } => {
             // A launcher open for longer than the game is waited for says nothing.
             let waits = |h: &&SavedHandOn| h.gone_ms.is_none_or(|ms| since_ms(ms) < launcher_wait);
@@ -506,7 +535,19 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
     log.info("The app was restarted; following the game again");
     spawn_focus_watch(shared.clone(), entry.app_name.clone(), control.clone(), log.clone());
     match &entry.tracked {
-        Tracked::Process { pid, start_ticks, wait_after_exit, after_script, cloud_saves, keep_awake, hold_awake, gpu_exe, .. } => {
+        Tracked::Process {
+            pid,
+            start_ticks,
+            wait_after_exit,
+            after_script,
+            cloud_saves,
+            keep_awake,
+            hold_awake,
+            gpu_exe,
+            rules,
+            found,
+            ..
+        } => {
             let services = shared.services.lock().unwrap().clone();
             let status = |n: Notice| {
                 if n.warning {
@@ -522,7 +563,20 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 .flatten()
                 .and_then(|cmd| shared.spawner.spawn(&cmd, None).ok());
             let held = hold_awake.then(|| super::process::hold_awake(&log, &entry.title)).flatten();
-            let aborted = follow_group(&shared, &control, *pid, *start_ticks);
+            let mut aborted = follow_group(&shared, &control, *pid, *start_ticks);
+            let known = alive(&*shared.procs, found);
+            if !aborted && !control.kill.load(Ordering::SeqCst) && (!known.is_empty() || rules.tell_the_game()) {
+                // Another launcher's game is only followed when it was seen before.
+                let wanted = Wanted {
+                    app_name: &entry.app_name,
+                    rules,
+                    asked: !known.is_empty(),
+                    wait: Duration::ZERO,
+                    known,
+                    first: Some((*pid, *start_ticks)),
+                };
+                aborted = reopened::follow(&shared, &control, &log, wanted) == Followed::Aborted;
+            }
             if let Some(h) = awake.as_mut() {
                 h.terminate();
             }
@@ -534,9 +588,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             }
             let stopped = control.kill.load(Ordering::SeqCst);
             if !aborted && !stopped {
-                if let Some(cmd) = wait_after_exit {
-                    run_to_completion(&shared, &control, cmd, Some(&log));
-                }
+                wait_for_the_prefix(&shared, &control, wait_after_exit.as_ref(), &log);
             }
             let elapsed = control.stop_clock();
             if !aborted {
@@ -614,9 +666,17 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
 fn follow_group(shared: &Shared, control: &Control, pid: u32, start_ticks: u64) -> bool {
     let procs = &*shared.procs;
     let mut terminated_at: Option<Instant> = None;
+    let mut left_looked = Instant::now();
     loop {
         if !group_running(procs, pid, start_ticks) {
             return false;
+        }
+        // Its first process is gone, and the rest of the group is no game.
+        if procs.start_ticks(pid).is_none() && left_looked.elapsed() >= shared.cfg.handoff.left_look {
+            left_looked = Instant::now();
+            if reopened::only_bystanders_left(procs, pid) {
+                return false;
+            }
         }
         if control.abort.load(Ordering::SeqCst) {
             return true;

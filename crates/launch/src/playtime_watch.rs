@@ -22,7 +22,6 @@ mod follow;
 mod own_launcher;
 
 pub use follow::{follow_steam_session, HandOn, SteamTick};
-pub(crate) use own_launcher::never_a_launcher;
 
 pub const LOG_TAIL_BYTES: u64 = 64 * 1024;
 
