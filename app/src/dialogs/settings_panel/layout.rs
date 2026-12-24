@@ -216,7 +216,7 @@ impl Setting {
             Sdl => tr!("Read controllers through SDL"),
             AntiMicroX => tr!("AntiMicroX profiles"),
             CloudSaves => tr!("Cloud saves"),
-            Sandbox => tr!("Run in a sandbox"),
+            Sandbox => tr!("Sandbox game launches"),
         }
     }
 
@@ -267,7 +267,16 @@ impl Setting {
             Sdl => &["gamepad"],
             AntiMicroX => &["gamepad"],
             CloudSaves => &["Saves folder", "Sync now", "Sync automatically", "Quick sync menu on the game page"],
-            Sandbox => &["Internet and local network", "Write to the game's folder", "Every device", "bubblewrap"],
+            Sandbox => &[
+                "Advanced sandbox settings",
+                "Use system home directory",
+                "Internet and local network",
+                "Write to the game's folder",
+                "Every device",
+                "Folders visible to Proton",
+                "Additional paths",
+                "bubblewrap",
+            ],
             _ => &[],
         }
     }

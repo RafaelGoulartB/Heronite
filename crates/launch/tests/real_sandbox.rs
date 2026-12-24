@@ -26,7 +26,7 @@ fn windows_pid(prefix: &str, name: &str) -> Option<u32> {
     std::fs::read_dir("/proc").ok()?.flatten().find_map(|e| {
         let pid: u32 = e.file_name().to_str()?.parse().ok()?;
         let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-        let argv0 = String::from_utf8_lossy(cmd.split(|b| *b == 0).next()?).to_lowercase();
+        let argv0 = String::from_utf8_lossy(cmd.split(|b| *b == 0).next()?).to_lowercase().replace('/', "\\");
         let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
         let in_prefix = env.split(|b| *b == 0).any(|kv| kv.starts_with(format!("WINEPREFIX={prefix}").as_bytes()));
         (argv0.ends_with(&format!("\\{name}")) && in_prefix).then_some(pid)
@@ -65,14 +65,15 @@ fn sees(pid: u32, path: &std::path::Path) -> bool {
 }
 
 fn run(proton: &str, umu: bool) {
-    let cache = home().join(".cache");
-    std::fs::create_dir_all(&cache).unwrap();
-    let dir = tempfile::Builder::new().prefix("heronite-sandbox-test").tempdir_in(&cache).unwrap();
+    // Keep the manual test self-contained. Writing under the user's real
+    // home can be forbidden by a managed development environment and would
+    // weaken the very host-home isolation this test checks.
+    let dir = tempfile::Builder::new().prefix("heronite-sandbox-test").tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
     let paths = DataPaths::at(dir.path().join("data"));
     let umu_dir = paths.tools_dir().join("runtimes");
     std::fs::create_dir_all(&umu_dir).unwrap();
     std::os::unix::fs::symlink(home().join(".local/share/heronite/tools/runtimes/umu"), umu_dir.join("umu")).unwrap();
-    let secret = home().join(".cache/heronite-sandbox-test-secret");
+    let secret = dir.path().join("heronite-sandbox-test-secret");
     std::fs::write(&secret, "secret").unwrap();
 
     let prefix = dir.path().join("pfx").to_string_lossy().into_owned();
@@ -124,6 +125,23 @@ fn run(proton: &str, umu: bool) {
     let net = std::fs::read_to_string(format!("/proc/{game_pid}/net/dev")).unwrap();
     let interfaces: Vec<&str> = net.lines().skip(2).filter_map(|l| l.split(':').next()).map(str::trim).collect();
     assert_eq!(interfaces, ["lo"], "no network");
+
+    // Some hosts can run the game but not short-lived GUI companions (for
+    // example, with no usable graphics device). Keep the core namespace and
+    // filesystem checks independently runnable on those machines.
+    if std::env::var_os("HERONITE_SKIP_PROTON_AUXILIARY").is_some() {
+        assert!(launcher.stop("notepad"));
+        loop {
+            match rx.recv_timeout(Duration::from_secs(60)).expect("an event") {
+                LaunchEvent::Exited { .. } => break,
+                LaunchEvent::Error { message, .. } => panic!("{message}"),
+                _ => {}
+            }
+        }
+        wait_for("the sandbox to be empty", 20, &log_file, || in_prefix(&prefix) == 0);
+        let _ = std::fs::remove_file(&secret);
+        return;
+    }
 
     wait_for("the program alongside", 60, &log_file, || windows_pid(&prefix, "taskmgr.exe").is_some());
     eprintln!("[umu={umu}] program alongside up after {:?}", started.elapsed());
@@ -177,6 +195,95 @@ fn run_tool(ctx: &PlanContext, settings: &GameSettings, prefix: &str) -> std::pr
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_linux_game_checks_allowed_and_denied_paths() {
+    use heronite_launch::{build_plan_with_settings, LaunchOptions, PlanContext, SystemProbe};
+
+    let dir = tempfile::Builder::new().prefix("heronite-native-sandbox-test").tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let game_dir = dir.path().join("game");
+    let ro = dir.path().join("custom-ro");
+    let rw = dir.path().join("custom-rw");
+    let denied = dir.path().join("custom-denied");
+    let data = dir.path().join("data");
+    for path in [&game_dir, &ro, &rw, &denied] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    std::fs::write(game_dir.join("readable.txt"), "game-readable").unwrap();
+    std::fs::write(ro.join("readable.txt"), "custom-ro-readable").unwrap();
+    std::fs::write(denied.join("secret.txt"), "denied").unwrap();
+    let host_secret = dir.path().join("host-secret.txt");
+    std::fs::write(&host_secret, "host-secret").unwrap();
+
+    let script = game_dir.join("check-sandbox.sh");
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+set -eu
+[ "$(cat readable.txt)" = game-readable ]
+if touch should-not-write.txt 2>/dev/null; then exit 11; fi
+[ "$(cat "$TEST_RO/readable.txt")" = custom-ro-readable ]
+if touch "$TEST_RO/should-not-write.txt" 2>/dev/null; then exit 12; fi
+touch "$TEST_RW/write-allowed.txt"
+[ ! -e "$TEST_DENIED/secret.txt" ]
+[ ! -e "$TEST_HOST_PATH" ]
+mkdir -p "$HOME/state-test"
+touch "$HOME/state-test/write-allowed.txt"
+[ -z "${TEST_API_TOKEN-}" ]
+echo SANDBOX_MATRIX_OK
+"#,
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let game: GameInfo = serde_json::from_value(json!({
+        "runner": "sideload", "app_name": "native-sandbox-matrix", "title": "Sandbox matrix", "is_installed": true,
+        "install": { "executable": script, "install_path": game_dir, "platform": "Linux" }
+    }))
+    .unwrap();
+    let settings = json!({
+        "heroniteSandbox": { "enabled": true },
+        "heroniteSandboxFilesystem": {
+            "defaults": { "gameInstallation": "readOnly" },
+            "additionalPaths": [
+                { "path": ro, "access": "readOnly" },
+                { "path": rw, "access": "readWrite" },
+                { "path": denied, "access": "denied" }
+            ]
+        },
+        "enviromentOptions": [
+            { "key": "TEST_RO", "value": ro },
+            { "key": "TEST_RW", "value": rw },
+            { "key": "TEST_DENIED", "value": denied },
+            { "key": "TEST_HOST_PATH", "value": host_secret },
+            { "key": "TEST_API_TOKEN", "value": "sensitive-test-value" }
+        ]
+    });
+    let settings = GameSettings::from_map(settings.as_object().unwrap(), &home().to_string_lossy());
+    let context = PlanContext::load(&DataPaths::at(data));
+    let plan = build_plan_with_settings(&context, &SystemProbe, &game, None, &settings, &LaunchOptions::default());
+    let process = plan.process().unwrap_or_else(|| panic!("{plan:?}"));
+    assert!(process.sandboxed, "{plan:?}");
+    let command = &process.command;
+    let output = std::process::Command::new(&command.program)
+        .args(&command.args)
+        .envs(&command.env)
+        .current_dir(command.cwd.as_deref().unwrap())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("SANDBOX_MATRIX_OK"));
+    assert!(rw.join("write-allowed.txt").is_file());
+    assert!(!game_dir.join("should-not-write.txt").exists());
+    assert!(!ro.join("should-not-write.txt").exists());
 }
 
 #[test]

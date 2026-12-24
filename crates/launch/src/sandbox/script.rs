@@ -54,6 +54,12 @@ pub(super) fn starts_with_prelude(program: &str, args: &[String]) -> bool {
 
 fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
     let mut s = String::new();
+    for b in &m.binds {
+        if let Some((fd, dev, ino)) = b.pinned {
+            let source = q(b.source.as_deref().unwrap_or(&b.path));
+            s += &format!("exec {fd}<{source} || exit 126; [ \"$(stat -Lc '%d:%i' /proc/$$/fd/{fd})\" = '{dev}:{ino}' ] || exit 126; ");
+        }
+    }
     if !m.make.is_empty() {
         let dirs: Vec<String> = m.make.iter().map(|d| q(d)).collect();
         s += &format!("for d in {}; do mkdir -p -- \"$d\" || exit 126; done; ", dirs.join(" "));
@@ -66,7 +72,7 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
     if sandbox.network {
         s += RESOLVER;
     }
-    if !m.home.is_empty() {
+    if !m.home.is_empty() && m.home_access != Access::Denied {
         for (i, (var, dir)) in SHADER_CACHES.iter().enumerate() {
             s += &format!("k{i}=${{{var}:-{}}}; ", q(&format!("{}/{dir}", m.home)));
         }
@@ -89,7 +95,13 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
     } else {
         a.extend(["--dev".into(), "/dev".into(), "--dev-bind-try".into(), "/dev/dri".into(), "/dev/dri".into(), "$v".into()]);
     }
-    a.extend(["--tmpfs".into(), "/tmp".into(), "--ro-bind-try".into(), "/tmp/.X11-unix".into(), "/tmp/.X11-unix".into()]);
+    if m.temporary != Access::Denied {
+        a.extend(["--tmpfs".into(), "/tmp".into()]);
+        a.extend(["--ro-bind-try".into(), "/tmp/.X11-unix".into(), "/tmp/.X11-unix".into()]);
+        if m.temporary == Access::ReadOnly {
+            a.extend(["--remount-ro".into(), "/tmp".into()]);
+        }
+    }
     a.extend(["--tmpfs".into(), "/run".into()]);
     // NixOS keeps its graphics drivers (32-bit ones for Wine and DXVK too) and the system's
     // programs (`sleep` and `env` of the commands here) under `/run`.
@@ -104,8 +116,14 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
         a.extend(["--ro-bind-try".into(), sock.into(), sock.into()]);
     }
     a.extend(["--setenv".into(), "XDG_RUNTIME_DIR".into(), "\"$r\"".into()]);
-    if !m.home.is_empty() {
-        a.extend(["--bind".into(), q(&m.private_home), q(&m.home)]);
+    if !m.home.is_empty() && m.home_access != Access::Denied {
+        match m.home_access {
+            Access::Denied => {}
+            Access::ReadOnly => a.extend(["--ro-bind".into(), q(&m.private_home), q(&m.home)]),
+            Access::ReadWrite => a.extend(["--bind".into(), q(&m.private_home), q(&m.home)]),
+            Access::Throwaway => unreachable!("home cannot use a throwaway mount"),
+        }
+        a.extend(["--setenv".into(), "HOME".into(), q(&m.home)]);
         // `k<n>`: the user's own path, else the folder in the home (looked
         // at when the program runs, see below).
         for (i, (var, _)) in SHADER_CACHES.iter().enumerate() {
@@ -116,14 +134,27 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
     a.extend(["--ro-bind-try".into(), "\"$x\"".into(), "\"$x\"".into()]);
     for b in &m.binds {
         let (src, dest) = (q(b.source.as_deref().unwrap_or(&b.path)), q(&b.path));
+        if let Some((fd, _, _)) = b.pinned {
+            match b.access {
+                Access::Denied if b.directory => a.extend(["--tmpfs".into(), dest]),
+                Access::Denied => a.extend(["--ro-bind".into(), "/dev/null".into(), dest]),
+                Access::ReadOnly => a.extend(["--ro-bind-fd".into(), fd.to_string(), dest]),
+                Access::ReadWrite => a.extend(["--bind-fd".into(), fd.to_string(), dest]),
+                Access::Throwaway => unreachable!("custom paths cannot use throwaway mounts"),
+            }
+            continue;
+        }
         match (b.access, b.required) {
+            (Access::Denied, _) if b.directory => a.extend(["--tmpfs".into(), dest]),
+            (Access::Denied, _) => a.extend(["--ro-bind".into(), "/dev/null".into(), dest]),
             (Access::Throwaway, _) => a.extend(["--overlay-src".into(), src, "--tmp-overlay".into(), dest]),
             (Access::ReadWrite, true) => a.extend(["--bind".into(), src, dest]),
             (Access::ReadWrite, false) => a.extend(["--bind-try".into(), src, dest]),
             (Access::ReadOnly, _) => a.extend(["--ro-bind-try".into(), src, dest]),
         }
     }
-    for var in UNSET {
+    let unset: std::collections::BTreeSet<&str> = UNSET.into_iter().chain(m.unset_env.iter().map(String::as_str)).collect();
+    for var in unset {
         a.extend(["--unsetenv".into(), var.into()]);
     }
     a.extend(["--setenv".into(), super::ENV_INSIDE.into(), "1".into()]);
@@ -142,10 +173,34 @@ mod tests {
         Mounts {
             home: "/home/u".into(),
             private_home: "/home/u/.local/share/heronite/sandbox/prefix-My Game-0000abcd".into(),
+            home_access: Access::ReadWrite,
+            temporary: Access::ReadWrite,
+            unset_env: vec!["MY_API_TOKEN".into()],
             binds: vec![
-                Bind { path: "/home/u/.cache/winetricks".into(), access: Access::Throwaway, required: false, source: None },
-                Bind { path: "/home/u/Games/My Game".into(), access: Access::ReadOnly, required: false, source: None },
-                Bind { path: "/home/u/Games/My Game/pfx".into(), access: Access::ReadWrite, required: true, source: None },
+                Bind {
+                    path: "/home/u/.cache/winetricks".into(),
+                    access: Access::Throwaway,
+                    required: false,
+                    source: None,
+                    directory: true,
+                    pinned: None,
+                },
+                Bind {
+                    path: "/home/u/Games/My Game".into(),
+                    access: Access::ReadOnly,
+                    required: false,
+                    source: None,
+                    directory: true,
+                    pinned: None,
+                },
+                Bind {
+                    path: "/home/u/Games/My Game/pfx".into(),
+                    access: Access::ReadWrite,
+                    required: true,
+                    source: None,
+                    directory: true,
+                    pinned: None,
+                },
             ],
             make: vec!["/home/u/.local/share/heronite/sandbox/prefix-My Game-0000abcd".into(), "/home/u/Games/My Game/pfx".into()],
         }
@@ -172,6 +227,7 @@ mod tests {
         assert!(s.contains("--ro-bind-try '/home/u/Games/My Game' '/home/u/Games/My Game'"));
         assert!(s.contains("--bind '/home/u/Games/My Game/pfx' '/home/u/Games/My Game/pfx'"));
         assert!(s.contains("--unsetenv DBUS_SESSION_BUS_ADDRESS"));
+        assert!(s.contains("--unsetenv MY_API_TOKEN"));
         assert!(s.contains("--dev /dev --dev-bind-try /dev/dri /dev/dri $v"));
         assert!(s.contains("--tmpfs /run --ro-bind-try /run/udev /run/udev --ro-bind-try /run/opengl-driver /run/opengl-driver --ro-bind-try /run/opengl-driver-32 /run/opengl-driver-32 --ro-bind-try /run/current-system/sw /run/current-system/sw"));
         assert!(s.ends_with(r#"sh "$@""#));
@@ -187,5 +243,36 @@ mod tests {
             let out = std::process::Command::new("/bin/sh").arg("-n").arg("-c").arg(&p[2]).output().unwrap();
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn additional_paths_are_opened_and_identity_checked_before_bubblewrap_mounts_them() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custom folder");
+        std::fs::create_dir(&path).unwrap();
+        let metadata = std::fs::metadata(&path).unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let m = Mounts {
+            binds: vec![Bind {
+                path: path.clone(),
+                access: Access::ReadOnly,
+                required: true,
+                source: Some(path.clone()),
+                directory: true,
+                pinned: Some((120, metadata.dev(), metadata.ino())),
+            }],
+            ..Default::default()
+        };
+        let p = prelude(&bwrap(), &Sandbox { enabled: true, ..Default::default() }, &m);
+        let program = &p[2];
+        assert!(program.contains(&format!("exec 120<'{path}' || exit 126")));
+        assert!(program.contains("stat -Lc '%d:%i' /proc/$$/fd/120"));
+        assert!(program.contains(&format!("'{:}:{:}'", metadata.dev(), metadata.ino())));
+        assert!(program.contains(&format!("--ro-bind-fd 120 '{path}'")));
+        let out = std::process::Command::new("/bin/sh").arg("-n").arg("-c").arg(program).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 }

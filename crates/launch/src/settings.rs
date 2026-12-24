@@ -114,6 +114,11 @@ pub struct GameSettings {
     pub umu_id: String,
     /// `heroniteSandbox` (see [`crate::sandbox`]).
     pub sandbox: crate::sandbox::Sandbox,
+    /// Whether a sandbox setting is present in the effective settings map. Special launch modes
+    /// such as emulators can choose a safe default without overriding an explicit user choice.
+    pub sandbox_configured: bool,
+    /// Logical filesystem permissions (`heroniteSandboxFilesystem`), resolved against each game at launch.
+    pub filesystem: crate::sandbox::filesystem::FilesystemPolicy,
 }
 
 fn truthy(v: Option<&Value>) -> bool {
@@ -199,6 +204,7 @@ impl GameSettings {
             wine_prefix = heronite_data::game_config::expand_tilde(&wine_prefix, home);
         }
         let sandbox = crate::sandbox::Sandbox::from_map(m);
+        let filesystem = crate::sandbox::filesystem::FilesystemPolicy::from_value(m.get(crate::sandbox::filesystem::KEY));
         // In the sandbox the shared folders are an exception: hidden, they
         // are not mounted in the runtime's container nor given drive letters.
         let shared_folders = match sandbox.enabled && !sandbox.shared_folders {
@@ -212,6 +218,7 @@ impl GameSettings {
         Self {
             wine_version: parse_wine_version(m.get("wineVersion")),
             wine_prefix,
+            filesystem,
             env_options,
             shared_folders,
             companions: crate::companions::parse_enabled(m.get(crate::companions::KEY)),
@@ -265,6 +272,7 @@ impl GameSettings {
             launch_option: m.get(crate::launch_option::KEY).and_then(crate::launch_option::LaunchOption::from_value),
             umu_id: text(m.get(crate::umu_ids::KEY)).trim().to_string(),
             sandbox,
+            sandbox_configured: m.contains_key(crate::sandbox::KEY),
         }
     }
 }
@@ -336,7 +344,12 @@ pub fn load_game_settings(paths: &DataPaths, app_name: &str, global: &GlobalSett
 /// The map [`load_game_settings`] reads: the global defaults under the game's own section.
 pub fn game_map(paths: &DataPaths, app_name: &str, global: &GlobalSettings) -> JsonMap {
     let mut merged = global.defaults.clone();
-    merged.extend(heronite_data::game_config::game_overrides(paths, app_name));
+    let local = heronite_data::game_config::game_overrides(paths, app_name);
+    let sandbox = heronite_data::game_config::merge_sandbox(merged.get(crate::sandbox::KEY), local.get(crate::sandbox::KEY));
+    merged.extend(local);
+    if let Some(sandbox) = sandbox {
+        merged.insert(crate::sandbox::KEY.into(), sandbox);
+    }
     merged
 }
 
@@ -385,4 +398,34 @@ mod tests {
         let other = load_game_settings(&paths, "nope", &global, &probe);
         assert!(other.use_game_mode);
     }
+
+    #[test]
+    fn sandbox_options_inherit_individually() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        std::fs::create_dir_all(paths.games_config_dir()).unwrap();
+        std::fs::write(
+            paths.root.join("config.json"),
+            r#"{"defaultSettings":{"heroniteSandbox":{"enabled":true,"network":true,"systemHome":false}}}"#,
+        )
+        .unwrap();
+        std::fs::write(paths.game_config("g1"), r#"{"g1":{"heroniteSandbox":{"systemHome":true}}}"#).unwrap();
+        let global = GlobalSettings::load(&paths);
+        let probe = crate::probe::FakeProbe::new("/home/u");
+        let game = load_game_settings(&paths, "g1", &global, &probe);
+        assert!(game.sandbox.system_home);
+        assert!(game.sandbox.network);
+        let other = load_game_settings(&paths, "g2", &global, &probe);
+        assert!(!other.sandbox.system_home);
+        assert!(other.sandbox.network);
+        let ui = heronite_data::game_config::load_game(&paths, "g1", "/home/u");
+        assert_eq!(crate::sandbox::Sandbox::from_map(&ui), game.sandbox);
+    }
+}
+
+/// Legacy launch tests exercise command construction without a host sandbox.
+#[cfg(test)]
+pub(crate) fn legacy_test_settings(mut map: JsonMap, home: &str) -> GameSettings {
+    map.entry("heroniteSandbox").or_insert_with(|| serde_json::json!({"enabled": false}));
+    GameSettings::from_map(&map, home)
 }

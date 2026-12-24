@@ -16,7 +16,7 @@ fn ctx(global: Value) -> PlanContext {
 }
 
 fn settings(v: Value) -> GameSettings {
-    GameSettings::from_map(v.as_object().unwrap(), "/home/u")
+    crate::settings::legacy_test_settings(v.as_object().unwrap().clone(), "/home/u")
 }
 
 fn sideload(name: &str, exe: &str, platform: &str) -> GameInfo {
@@ -356,6 +356,7 @@ fn native_emulator_gets_its_rom_and_stop_pattern() {
     assert_eq!(process.command.args, ["/roms/b.iso"]);
     assert_eq!(process.command.cwd.as_deref(), Some("/emu"));
     assert!(process.command.env.is_empty());
+    assert!(!process.sandboxed, "emulator processes remain outside the sandbox by default");
     assert_eq!(process.stop.kill_patterns, ["pcsx2.AppImage"]);
 }
 
@@ -461,6 +462,25 @@ fn a_flatpak_retroarch_core_is_not_looked_for_on_the_host() {
     let plan = build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&m), &settings(json!({})), &Default::default());
     let LaunchPlan::Emulator { process, .. } = plan else { panic!("{plan:?}") };
     assert_eq!(process.command.args, ["run", "org.libretro.RetroArch", "-L", "/app/lib/libretro/swanstation_libretro.so", "/roms/x5.bin"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_emulator_with_an_explicit_sandbox_request_fails_closed() {
+    let emu = UserEmulator {
+        id: "e1".into(),
+        definition_id: "custom".into(),
+        name: "PCSX2".into(),
+        executable: "/emu/pcsx2.AppImage".into(),
+        launch_kind: "native".into(),
+        profiles: vec![profile("custom", "{ImagePath}")],
+        ..Default::default()
+    };
+    let probe = FakeProbe::new("/h").with_path("/emu/pcsx2.AppImage").with_path("/roms/a.iso");
+    let game = sideload("g", "/emu/pcsx2.AppImage", "linux");
+    let settings = settings(json!({ "heroniteSandbox": { "enabled": true } }));
+    let plan = build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&emu_meta(&["/roms/a.iso"])), &settings, &Default::default());
+    assert!(matches!(plan, LaunchPlan::Unavailable(ref reason) if reason.contains("sandbox does not run emulators")), "{plan:?}");
 }
 
 #[cfg(unix)]

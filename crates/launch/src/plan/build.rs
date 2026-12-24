@@ -33,6 +33,19 @@ pub fn build_plan_with_settings(
     if let Some(m) = meta.filter(|m| game.runner == "sideload" && m.launch_kind == heronite_data::software::LAUNCH_KIND) {
         return crate::software::plan(m);
     }
+    let mut effective_settings = settings.clone();
+    if meta.is_some_and(|m| m.launch_kind == "emulator") && !settings.sandbox_configured {
+        // Emulator processes are user-installed and not launched through a runtime that can join
+        // Heronite's sandbox. Keep them usable by default while still refusing explicit requests.
+        effective_settings.sandbox.enabled = false;
+    }
+    if meta.is_some_and(|m| m.launch_kind == "steam-uri") {
+        // Steam starts these games itself, outside Heronite's process tree.
+        // Its sandbox setting cannot constrain them, so don't reject the
+        // launch or imply that Heronite isolated the game.
+        effective_settings.sandbox.enabled = false;
+    }
+    let settings = &effective_settings;
     // A store client starts these games, with the client's settings (its
     // sandbox and Wine) under what the game sets of the client's start
     // (`client_game`). Their umu id stays `umu-0`.

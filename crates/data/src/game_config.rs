@@ -6,6 +6,16 @@ use crate::paths::DataPaths;
 
 pub type Settings = Map<String, Value>;
 
+/// Sandbox options inherit individually. Older complete objects remain
+/// explicit overrides, while an empty object inherits every option.
+pub fn merge_sandbox(base: Option<&Value>, local: Option<&Value>) -> Option<Value> {
+    let mut result = base.and_then(Value::as_object).cloned().unwrap_or_default();
+    if let Some(local) = local.and_then(Value::as_object) {
+        result.extend(local.clone());
+    }
+    (!result.is_empty()).then_some(Value::Object(result))
+}
+
 /// Default install folder of a new setup (`~/Games/Heronite`). On Windows
 /// `<home>\Games\Heronite`, and the user's folder when `home` is empty
 /// (Windows sets no `HOME` of its own).
@@ -207,7 +217,7 @@ const INHERITED_KEYS_2: [&str; 5] = ["useGameMode", "battlEyeRuntime", "eacRunti
 // settings, `heronite_launch::gpu`), `heronitePreferSdl` and
 // `heroniteKeepAwake` are Heronite's. A game's `heroniteUmuId` is its own and
 // never inherited.
-const INHERITED_KEYS_3: [&str; 43] = [
+const INHERITED_KEYS_3: [&str; 45] = [
     "gamescope",
     "verboseLogs",
     "advertiseAvxForRosetta",
@@ -235,6 +245,8 @@ const INHERITED_KEYS_3: [&str; 43] = [
     "heroniteMakoOverlay",
     "heronitePreferSdl",
     "heroniteKeepAwake",
+    "heroniteSandbox",
+    "heroniteSandboxFilesystem",
     "heroniteGpuDevice",
     "heroniteGpuSmoothMotion",
     "heroniteGpuReflex",
@@ -312,8 +324,12 @@ pub fn load_game(paths: &DataPaths, app_name: &str, home: &str) -> Settings {
     let global = load_global(paths, home);
     let (existed, section) = read_game_section(paths, app_name);
     let mut out = default_game_settings(&global, !existed, home);
+    let sandbox = merge_sandbox(global.get("heroniteSandbox"), section.get("heroniteSandbox"));
     for (k, v) in section {
         out.insert(k, v);
+    }
+    if let Some(sandbox) = sandbox {
+        out.insert("heroniteSandbox".into(), sandbox);
     }
     if let Some(Value::String(p)) = out.get("winePrefix") {
         let fixed = expand_tilde(p, home);
@@ -333,7 +349,14 @@ pub fn set_game_settings(paths: &DataPaths, app_name: &str, home: &str, changes:
         return Ok(());
     }
     let path = paths.game_config(app_name);
-    let new_file_defaults = if path.exists() { None } else { Some(default_game_settings(&load_global(paths, home), true, home)) };
+    let new_file_defaults = if path.exists() {
+        None
+    } else {
+        let mut defaults = default_game_settings(&load_global(paths, home), true, home);
+        defaults.remove("heroniteSandbox");
+        defaults.remove("heroniteSandboxFilesystem");
+        Some(defaults)
+    };
     json_store::update_value_indented(&path, INDENT_2, |doc| {
         let obj = doc.as_object_mut().expect("update_value gives an object or replaces it");
         if obj.is_empty() {

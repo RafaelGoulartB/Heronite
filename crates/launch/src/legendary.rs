@@ -364,7 +364,7 @@ mod tests {
         for (k, v) in extra.as_object().unwrap() {
             base[k] = v.clone();
         }
-        GameSettings::from_map(base.as_object().unwrap(), "/home/u")
+        crate::settings::legacy_test_settings(base.as_object().unwrap().clone(), "/home/u")
     }
 
     #[test]

@@ -485,6 +485,7 @@ mod tests {
         fn spec(&self, fl: FirstLaunch) -> PrepSpec {
             PrepSpec {
                 wine: Some(GameSettings {
+                    sandbox: crate::sandbox::Sandbox { enabled: false, ..Default::default() },
                     wine_prefix: self.prefix.clone(),
                     wine_version: WineVersion {
                         bin: "/w/bin/wine".into(),

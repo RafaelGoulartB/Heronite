@@ -215,7 +215,7 @@ mod tests {
     fn links_open_and_commands_run_in_the_game_folder() {
         let (_d, ctx) = ctx();
         let probe = FakeProbe::new("/home/u").with_path("/games/control");
-        let s = GameSettings::default();
+        let s = crate::settings::legacy_test_settings(Default::default(), "/home/u");
         let open = build(&ctx, &probe, &game(), &s, &action(ActionKind::Open, " https://wiki.example "));
         assert_eq!(open, Ok(ActionRun::Open("https://wiki.example".into())));
         if cfg!(windows) {
@@ -244,16 +244,21 @@ mod tests {
         let probe = FakeProbe::new("/h").with_path("/tools/mods.sh");
         let a = Action { args: "--profile 'My mods'".into(), ..action(ActionKind::Program, "/tools/mods.sh") };
         if cfg!(windows) {
-            let err = build(&ctx, &probe, &game(), &GameSettings::default(), &a).unwrap_err();
+            let err = build(&ctx, &probe, &game(), &crate::settings::legacy_test_settings(Default::default(), "/home/u"), &a).unwrap_err();
             assert_eq!(err, unavailable_reason(Os::Linux));
             return;
         }
-        let Ok(ActionRun::Spawn(c)) = build(&ctx, &probe, &game(), &GameSettings::default(), &a) else { panic!() };
+        let Ok(ActionRun::Spawn(c)) =
+            build(&ctx, &probe, &game(), &crate::settings::legacy_test_settings(Default::default(), "/home/u"), &a)
+        else {
+            panic!()
+        };
         assert_eq!(
             (c.program.as_str(), c.args.clone(), c.cwd.as_deref()),
             ("/tools/mods.sh", vec!["--profile".to_string(), "My mods".into()], Some("/tools"))
         );
-        let missing = build(&ctx, &FakeProbe::new("/h"), &game(), &GameSettings::default(), &a);
+        let missing =
+            build(&ctx, &FakeProbe::new("/h"), &game(), &crate::settings::legacy_test_settings(Default::default(), "/home/u"), &a);
         assert!(missing.unwrap_err().contains("/tools/mods.sh"));
     }
 
@@ -264,7 +269,7 @@ mod tests {
         let (_d, ctx) = ctx();
         let (lnk, msi, sh, ps1) = (r"C:\Users\u\Desktop\Mods.lnk", r"C:\Setup\Patch.MSI", r"C:\Tools\patch.sh", r"C:\Tools\fix.ps1");
         let probe = FakeProbe::new(r"C:\Users\u").with_path(lnk).with_path(msi).with_path(sh).with_path(ps1);
-        let s = GameSettings::default();
+        let s = crate::settings::legacy_test_settings(Default::default(), "/home/u");
         let run = |target: &str, args: &str| {
             build_on(WINDOWS, &ctx, &probe, &game(), &s, &Action { args: args.into(), ..action(ActionKind::Program, target) })
         };

@@ -283,7 +283,7 @@ mod tests {
         let app = Client::BattleNet.config_app();
         std::fs::write(paths.game_config(app), json!({ app: client_settings, "version": "v0" }).to_string()).unwrap();
         let mut ctx = PlanContext::load(&paths);
-        ctx.global = GlobalSettings::from_defaults(Default::default());
+        ctx.global = GlobalSettings::from_defaults(json!({"heroniteSandbox": {"enabled": false}}).as_object().unwrap().clone());
         Rig { _dir: dir, ctx }
     }
 
@@ -386,13 +386,13 @@ mod tests {
     }
 
     fn game_settings(v: Value) -> GameSettings {
-        GameSettings::from_map(v.as_object().unwrap(), "/home/u")
+        crate::settings::legacy_test_settings(v.as_object().unwrap().clone(), "/home/u")
     }
 
     #[test]
     fn the_client_runs_in_its_prefix_with_its_args_and_leaves_the_prefix_alone() {
         let r = rig(set_up());
-        let own = game_settings(json!({"heroniteSandbox": {"enabled": true}, "heroniteKeepAwake": false}));
+        let own = game_settings(json!({"heroniteSandbox": {"enabled": false}, "heroniteKeepAwake": false}));
         let LaunchPlan::Wine { process, runtime, prefix } = plan_of(&r, &r.probe(), &own) else { panic!() };
         assert_eq!((runtime, prefix.as_str()), (WineRuntime::Umu, "/pfx/bnet"));
         let c = &process.command;

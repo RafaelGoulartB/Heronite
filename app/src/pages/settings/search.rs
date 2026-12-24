@@ -551,6 +551,19 @@ const DEFAULTS_INDEX: &[(Tab, &[&str])] = &[
             "Bigger shader cache",
         ],
     ),
+    (
+        Tab::Sandbox,
+        &[
+            "Sandbox",
+            "Sandbox game launches",
+            "Advanced sandbox settings",
+            "Use system home directory",
+            "Internet and local network",
+            "Write to the game's folder",
+            "Every device",
+            "Additional paths",
+        ],
+    ),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -710,6 +723,14 @@ mod tests {
         assert_eq!(labels("mako", Section::GameDefaults)[0], "MAKO FG");
         assert!(sections("geração de quadros").contains(&Section::GameDefaults));
         assert!(search("a").iter().all(|h| h.settings.len() <= SHOWN));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn finds_sandbox_defaults_by_section_and_control() {
+        for (query, label) in [("sandbox", "Sandbox"), ("system home", "Use system home directory")] {
+            assert_eq!(search(query)[0].pick(), Pick::Setting(Section::GameDefaults, Setting { label, tab: Some(Tab::Sandbox) }));
+        }
     }
 
     #[test]
