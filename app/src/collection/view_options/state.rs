@@ -7,7 +7,7 @@ use gpui_kit::*;
 use heronite_data::appearance::{Appearance, ExtSections, Sections};
 use heronite_data::models::BackgroundSettings;
 use heronite_data::settings::{self, CoverAspect, EffectiveSettings, PartialBackground, StoreMediaKinds};
-use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridGap, GridLabel, UiState};
+use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridGap, GridLabel, UiState};
 use heronite_i18n::tr;
 
 use super::{Held, LookTab};
@@ -33,7 +33,8 @@ pub(in crate::collection) struct LookState {
     grid_label: GridLabel,
     grid_columns: Option<u8>,
     grid_gap: GridGap,
-    grid_drawer_mode: DrawerMode,
+    grid_align: GridAlign,
+    grid_drawer_mode: Option<DrawerMode>,
     grid_open_on_select: bool,
 }
 
@@ -49,6 +50,7 @@ impl LookState {
                     self.grid_label = ui.grid_label;
                     self.grid_columns = ui.grid_columns;
                     self.grid_gap = ui.grid_gap;
+                    self.grid_align = ui.grid_align;
                     self.grid_drawer_mode = ui.grid_drawer_mode;
                     self.grid_open_on_select = ui.grid_open_on_select;
                 } else {
@@ -108,6 +110,7 @@ impl CollectionView {
             grid_label: self.ui.grid_label,
             grid_columns: self.ui.grid_columns,
             grid_gap: self.ui.grid_gap,
+            grid_align: self.ui.grid_align,
             grid_drawer_mode: self.ui.grid_drawer_mode,
             grid_open_on_select: self.ui.grid_open_on_select,
         }
@@ -140,7 +143,7 @@ impl CollectionView {
         let ui = &mut self.ui;
         (ui.group_copies, ui.focus_list, ui.focus_cover_size) = (s.group_copies, s.focus_list, s.focus_cover_size);
         (ui.grid_cover_w, ui.grid_label, ui.grid_columns) = (s.grid_cover_w, s.grid_label, s.grid_columns);
-        (ui.grid_gap, ui.grid_drawer_mode) = (s.grid_gap, s.grid_drawer_mode);
+        (ui.grid_gap, ui.grid_align, ui.grid_drawer_mode) = (s.grid_gap, s.grid_align, s.grid_drawer_mode);
         if before.grid_open_on_select != s.grid_open_on_select {
             self.set_open_on_select(s.grid_open_on_select);
         }
@@ -271,7 +274,7 @@ mod tests {
     use heronite_data::appearance::{Accent, Appearance, BackgroundSource, Corners, InterfaceMode, Section, Sections};
     use heronite_data::models::BackgroundSettings;
     use heronite_data::settings::CoverAspect;
-    use heronite_data::ui_state::UiState;
+    use heronite_data::ui_state::{DrawerMode, GridAlign, UiState};
 
     use super::{LookState, LookTab, Scrim};
 
@@ -294,6 +297,7 @@ mod tests {
             grid_label: ui.grid_label,
             grid_columns: ui.grid_columns,
             grid_gap: ui.grid_gap,
+            grid_align: ui.grid_align,
             grid_drawer_mode: ui.grid_drawer_mode,
             grid_open_on_select: ui.grid_open_on_select,
         }
@@ -302,7 +306,8 @@ mod tests {
     #[test]
     fn a_reset_touches_its_tab_only() {
         let mut s = defaults();
-        (s.focus_list, s.grid_columns) = (true, Some(6));
+        (s.focus_list, s.grid_columns, s.grid_align) = (true, Some(6), GridAlign::Centre);
+        s.grid_drawer_mode = Some(DrawerMode::Reflow);
         s.look.sections = Sections::DEFAULT.moved(Section::Related, -5).toggled(Section::Links);
         (s.blur, s.look.background) = (31., BackgroundSource::Cover);
         (s.grey, s.look.cover_corners) = (true, Corners::Round);
@@ -314,8 +319,10 @@ mod tests {
 
         // The layout of the view that is not on screen stays.
         s.reset(LookTab::Layout, false);
-        assert_eq!((s.focus_list, s.grid_columns), (false, Some(6)));
+        assert_eq!((s.focus_list, s.grid_columns, s.grid_align), (false, Some(6), GridAlign::Centre));
+        assert_eq!(s.grid_drawer_mode, Some(DrawerMode::Reflow));
         s.reset(LookTab::Layout, true);
+        assert_eq!(s.grid_drawer_mode, None);
 
         for tab in [LookTab::Background, LookTab::Covers, LookTab::Colour] {
             assert!(s != defaults(), "{tab:?} was changed too");

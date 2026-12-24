@@ -131,6 +131,7 @@ fn popular(down: impl Fn(usize, usize) -> bool + Send + Sync + 'static) -> Serve
         "/sgdb/api/v2/search/autocomplete/UNI" => Resp::json(json!({"success": true, "data": [{"id": 7, "name": "UNI"}]})),
         "/sgdb/api/v2/grids/game/7" => {
             assert_eq!((req.query("humor").as_deref(), req.query("nsfw").as_deref()), (Some("any"), Some("false")));
+            assert_eq!(req.query("types").as_deref(), Some("static,animated"));
             let page: usize = req.query("page").map_or(0, |p| p.parse().unwrap());
             let mut asked = asked.lock().unwrap();
             let times = asked.entry(page).or_default();

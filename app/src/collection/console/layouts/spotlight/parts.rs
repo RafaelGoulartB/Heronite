@@ -214,7 +214,7 @@ impl CollectionView {
         let hltb = tr!("How Long To Beat");
         cards.push(match main {
             Some(hours) => {
-                let done = (g.playtime_minutes > 0).then(|| (g.playtime_minutes as f64 / 60. / hours) as f32);
+                let done = (g.playtime_minutes > 0).then_some((g.playtime_minutes as f64 / 60. / hours) as f32);
                 let note = match done {
                     Some(d) => {
                         let percent = (d * 100.).round().min(99.) as u32;

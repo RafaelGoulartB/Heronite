@@ -43,7 +43,7 @@ fn build_as(
 }
 
 fn not_set_up(client: Client) -> LaunchPlan {
-    LaunchPlan::Unavailable(tr!("{client} is not set up. Set it up in Stores → {client}.", client = client.name()))
+    LaunchPlan::Unavailable(tr!("{client} is not set up. Set it up in Stores and apps → {client}.", client = client.name()))
 }
 
 fn game_folder(probe: &dyn Probe, game: &GameInfo) -> Option<String> {
@@ -65,7 +65,7 @@ fn native_plan(probe: &dyn Probe, game: &GameInfo, client: Client, args: Vec<Str
     let Some(exe) = native_exe(probe, client) else { return not_set_up(client) };
     let Some(folder) = game_folder(probe, game) else {
         return LaunchPlan::Unavailable(tr!(
-            "The folder of this game was not found. Refresh the games of {client} in Stores → {client}.",
+            "The folder of this game was not found. Refresh the games of {client} in Stores and apps → {client}.",
             client = client.name()
         ));
     };
@@ -146,7 +146,7 @@ fn wine_plan(
     crate::shared_folders::add_store_folder(&mut settings, &ctx.global.defaults, client.id(), &probe.home(), &|f| probe.exists(f));
     if settings.sandbox.enabled {
         return LaunchPlan::Unavailable(tr!(
-            "The sandbox does not run {client}. Turn it off in Stores → {client}.",
+            "The sandbox does not run {client}. Turn it off in Stores and apps → {client}.",
             client = client.name()
         ));
     }
@@ -495,7 +495,7 @@ mod tests {
     fn a_client_that_is_not_set_up_cannot_start_games() {
         let (game, meta) = wow();
         let own = game_settings(json!({}));
-        let msg = "Battle.net is not set up. Set it up in Stores → Battle.net.";
+        let msg = "Battle.net is not set up. Set it up in Stores and apps → Battle.net.";
         let none = rig(json!({}));
         let plan = plan_as(RunMode::Wine, &none.ctx, &none.probe(), &game, &meta, &own);
         assert_eq!(plan, LaunchPlan::Unavailable(msg.into()));
@@ -515,7 +515,10 @@ mod tests {
         let r = rig(json!({"winePrefix": "/pfx/bnet", "wineVersion": {"bin": PROTON, "name": "GE", "type": "proton"},
             "heroniteSandbox": {"enabled": true}}));
         let plan = plan_of(&r, &r.probe(), &game_settings(json!({"heroniteSandbox": {"enabled": false}})));
-        assert_eq!(plan, LaunchPlan::Unavailable("The sandbox does not run Battle.net. Turn it off in Stores → Battle.net.".into()));
+        assert_eq!(
+            plan,
+            LaunchPlan::Unavailable("The sandbox does not run Battle.net. Turn it off in Stores and apps → Battle.net.".into())
+        );
     }
 
     #[test]

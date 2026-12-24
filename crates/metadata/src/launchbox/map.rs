@@ -45,6 +45,7 @@ fn region_of(lang: Lang) -> &'static str {
         Lang::Fr => "France",
         Lang::ZhCn => "World",
         Lang::Ru => "Russia",
+        Lang::Ja => "Japan",
         Lang::Tr | Lang::Pl => "Europe",
     }
 }

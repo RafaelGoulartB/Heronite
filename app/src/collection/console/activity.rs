@@ -325,7 +325,7 @@ impl CollectionView {
                     _ => None,
                 }
             }
-            Kind::Ffmpeg => Some(if self.live.wants_ffmpeg {
+            Kind::Ffmpeg => Some(if self.wants_ffmpeg() {
                 (Tone::Failed, tr!("Could not install ffmpeg").into(), None)
             } else {
                 (Tone::Done, tr!("ffmpeg installed").into(), None)

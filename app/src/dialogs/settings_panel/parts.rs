@@ -27,19 +27,24 @@ pub fn hint(text: &str) -> Div {
 
 /// Small muted explanation (Heroic's `InfoIcon` tooltip / `InfoBox`).
 pub fn help(text: &str) -> Div {
-    div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_dim()).child(text.to_string())
+    div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.to_string())
 }
 
 pub fn danger_text(text: &str) -> Div {
     div().text_size(px(13.)).text_color(theme::danger_text()).child(text.to_string())
 }
 
-/// Caption above a card (sentence case, muted).
+/// Group heading above a card.
 pub fn heading(text: &str) -> Div {
     caption(text.to_string())
 }
 
-/// Vertical stack of captions and cards.
+/// Captions, each right over its card: the caption brings the room around it.
+pub fn captioned() -> Div {
+    div().flex().flex_col()
+}
+
+/// Vertical stack of cards and what goes under them.
 pub fn column() -> Div {
     div().flex().flex_col().gap(px(6.))
 }

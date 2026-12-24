@@ -11,6 +11,7 @@ mod clients;
 mod console;
 mod context_menu;
 mod copies;
+mod cover_player;
 mod data;
 mod debug;
 mod desktop_pad;
@@ -34,6 +35,7 @@ mod folder_size;
 pub(crate) mod game_actions;
 mod game_facts;
 mod grid;
+mod grid_bar;
 mod grid_drawer;
 mod grid_policy;
 mod header;
@@ -53,6 +55,7 @@ mod list;
 mod list_heights;
 mod list_row;
 mod list_view;
+mod live_covers;
 mod live_stage;
 mod load;
 mod look;
@@ -275,6 +278,7 @@ pub struct CollectionView {
     stage_preview: stage_preview::StagePreview,
     /// The background playing, when it moves (`live_stage.rs`).
     live: live_stage::LiveStage,
+    live_covers: live_covers::LiveCovers,
     shown_glass: Option<(SharedString, Arc<RenderImage>)>,
     groups: Vec<GroupVm>,
     items: Vec<ListItem>,
@@ -320,6 +324,7 @@ pub struct CollectionView {
     /// The controller outside console mode (`desktop_pad.rs`).
     desktop_pad: desktop_pad::DesktopPad,
     lang: heronite_i18n::Lang,
+    date_locale: heronite_data::text::DateLocale,
     theme_tabs: HashMap<String, String>,
     theme_logo: Option<theme_layout::LogoChain>,
     /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
@@ -522,6 +527,7 @@ impl CollectionView {
             stage_before: None,
             stage_preview: Default::default(),
             live: Default::default(),
+            live_covers: Default::default(),
             shown_glass: None,
             groups: Vec::new(),
             items: Vec::new(),
@@ -558,6 +564,7 @@ impl CollectionView {
             console: Default::default(),
             desktop_pad: Default::default(),
             lang: heronite_i18n::current(),
+            date_locale: heronite_data::text::DateLocale::current(),
             theme_tabs: HashMap::new(),
             theme_logo: None,
             theme_card_cache: Default::default(),
@@ -732,10 +739,12 @@ impl CollectionView {
     /// Rebuilds what was precomputed in another language after a switch.
     fn sync_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lang = heronite_i18n::current();
-        if self.lang == lang {
+        let date_locale = heronite_data::text::DateLocale::current();
+        if self.lang == lang && self.date_locale == date_locale {
             return;
         }
         self.lang = lang;
+        self.date_locale = date_locale;
         self.refresh_groups();
         self.pages.language_changed();
         self.search_input.update(cx, |s, cx| s.set_placeholder(heronite_i18n::tr!("Search games"), window, cx));
@@ -846,6 +855,7 @@ impl CollectionView {
         self.sync_shots(window, cx);
         self.sync_store_media(window, cx);
         self.sync_live_stage(window, cx);
+        self.sync_live_covers(window, cx);
         self.drive_palette(window, cx);
         crate::ui::glass::set_backdrop(self.glass_image(window));
         self.sync_nav_meta(cx);
@@ -882,6 +892,7 @@ impl CollectionView {
 
         if !on_page {
             self.sync_row_heights(list_w, window);
+            self.open_at_selected(window);
         }
         let stage_el = match self.stage_image(window, cx) {
             Some(art) => stage::stage(Some(art), self.scrim, crate::theme::appearance().collection_opacity / 100.),

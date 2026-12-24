@@ -502,14 +502,9 @@ pub(super) fn pad_shot_card(d: &SettingsPage, cx: &mut Context<SettingsPage>) ->
         },
     );
     card([with_sub_rows(
-        toggle_row(
-            "overlay-shot",
-            shot_title(p),
-            Some(tr!("Saved in the game's folder of Settings → Screenshots, with a notice in the corner.")),
-            p.screenshot_shortcut,
-        )
-        .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.screenshot_shortcut = !p.screenshot_shortcut)))
-        .into_any_element(),
+        toggle_row("overlay-shot", shot_title(p), Some(&shot_desc(d)), p.screenshot_shortcut)
+            .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.screenshot_shortcut = !p.screenshot_shortcut)))
+            .into_any_element(),
         vec![row(
             labels::button_held(),
             Some(if screenshot_button(p) != p.screenshot_button { reserved_note(p) } else { labels::screenshot_button_desc() }.as_str()),
@@ -528,20 +523,32 @@ fn moment_desc(p: &OverlayPrefs) -> String {
     }
 }
 
-fn replay_desc(p: &OverlayPrefs) -> String {
+/// Where Guide + RB puts the screenshot: said without its settings on their page.
+fn shot_desc(d: &SettingsPage) -> String {
+    let own = super::Section::Screenshots;
+    if d.section == own {
+        return tr!("Saved in the game's folder, with a notice in the corner.").into();
+    }
+    tr!("Saved in the game's folder of {place}, with a notice in the corner.", place = own.place())
+}
+
+fn replay_desc(d: &SettingsPage) -> String {
+    let (p, own) = (&d.overlay.prefs, super::Section::Replay);
     if p.screenshot_shortcut && p.screenshot_button == ChordButton::X {
         tr!("Off while Guide + X takes the screenshot: pick another button for it.").into()
     } else if !p.enabled {
         tr!("Needs the overlay: turn it on in Settings → Overlay.").into()
+    } else if d.section == own {
+        tr!("Saves the replay and marks it as a moment in the game's journal.").into()
     } else {
-        tr!("Saves the replay (Settings → Replay) and marks it as a moment in the game's journal.").into()
+        tr!("Saves the replay ({place}) and marks it as a moment in the game's journal.", place = own.place())
     }
 }
 
 /// The Guide + X toggle, here and in Settings → Replay.
 pub(super) fn replay_shortcut_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
     let p = &d.overlay.prefs;
-    toggle_row("overlay-replay", labels::replay(), Some(replay_desc(p).as_str()), p.replay_shortcut)
+    toggle_row("overlay-replay", labels::replay(), Some(replay_desc(d).as_str()), p.replay_shortcut)
         .on_click(cx.listener(|d, _, _, cx| update(d, cx, |p| p.replay_shortcut = !p.replay_shortcut)))
         .into_any_element()
 }
@@ -557,7 +564,7 @@ pub(super) fn console_replay_rows(d: &SettingsPage) -> Vec<crate::console::list:
         return Vec::new();
     }
     let p = &d.overlay.prefs;
-    vec![crate::console::list::Row::toggle("pad-replay", labels::replay(), p.replay_shortcut).desc(replay_desc(p))]
+    vec![crate::console::list::Row::toggle("pad-replay", labels::replay(), p.replay_shortcut).desc(replay_desc(d))]
 }
 
 /// Applies a change of [`console_replay_rows`]; `false` when it is not one.

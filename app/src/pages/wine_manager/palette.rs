@@ -80,7 +80,7 @@ impl PaletteCommands for WineManagerPage {
                 match p.latest(src) {
                     Some(r) if r.installed() => c = c.disabled(Some(tr!("{version} is installed", version = r.version))),
                     Some(r) if p.job(&r.version).is_some() => c = c.disabled(Some(tr!("Installing {version}", version = r.version))),
-                    Some(r) => c.subtitle = format!("{} \u{b7} {}", r.version, r.date),
+                    Some(r) => c.subtitle = format!("{} \u{b7} {}", r.version, super::release_date(r)),
                     None => {}
                 }
             }

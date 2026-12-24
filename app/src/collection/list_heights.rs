@@ -53,6 +53,8 @@ fn core_of(l: RowLayout, item: ListItem, groups: &[GroupVm], measured: f32) -> O
     Some(measured - top - bottom)
 }
 
+/// Space between the group's name over the list and the row the list opens at.
+const ROOM: f32 = 6.;
 const MAX_TRIES: u8 = 4;
 /// Items from the top of the list looked at for a drawn row.
 const LOOKAHEAD: usize = 12;
@@ -91,6 +93,16 @@ impl CollectionView {
     /// Padding above and below the row of `group` that starts at its game `start`.
     pub(super) fn row_padding(&self, group: usize, start: usize) -> (f32, f32) {
         row_padding(self.row_layout(), start, self.groups.get(group).map_or(0, |g| g.cards.len()))
+    }
+
+    /// Where the list stands so that the row `ix`, drawn at its top, has room
+    /// above it for the group's name.
+    pub(super) fn room_above(&self, ix: usize) -> Option<ListOffset> {
+        let before = *self.items.get(ix.checked_sub(1)?)?;
+        let drawn = f32::from(self.list_state.bounds_for_item(ix)?.size.height);
+        let core = core_of(self.row_layout(), *self.items.get(ix)?, &self.groups, drawn)?;
+        let height = item_height(self.row_layout(), before, &self.groups, core);
+        Some(ListOffset { item_ix: ix - 1, offset_in_item: px((height - list::GROUP_HEADER_H - ROOM).max(0.)) })
     }
 
     /// The height an item not drawn yet counts as (see the module).

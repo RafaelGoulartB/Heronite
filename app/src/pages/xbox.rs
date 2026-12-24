@@ -8,6 +8,7 @@ use heronite_xbox::XboxGame;
 
 use super::commands::{CommandCtx, PageCommand, PaletteCommands};
 use super::methods::{self, Method, Tone};
+use super::shelf::{covers_width, games_card, Of, Shelf};
 use super::{empty_row, list_item, stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row};
@@ -26,6 +27,7 @@ pub struct XboxPage {
     code: Entity<InputState>,
     window_open: bool,
     notice: Option<String>,
+    shelf: Shelf,
     _subs: Vec<Subscription>,
 }
 
@@ -36,11 +38,11 @@ const KEYWORDS: &str = "xbox microsoft store game pass gamepass pc windows loja 
 /// "Last read 2026-11-03 14:02" for an RFC 3339 date.
 fn read_at(at: &str) -> Option<String> {
     let t = chrono::DateTime::parse_from_rfc3339(at).ok()?.with_timezone(&chrono::Local);
-    Some(tr!("Last read {when}", when = t.format(&format!("%Y-%m-%d {}", heronite_i18n::time_pattern()))))
+    Some(tr!("Last read {when}", when = heronite_data::text::DateLocale::current().date_time(t)))
 }
 
 impl XboxPage {
-    pub fn new(_ctx: PageCtx, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(ctx: PageCtx, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let svc = crate::services::xbox_library(cx);
         stores::watch(cx);
         let subs = vec![
@@ -54,7 +56,8 @@ impl XboxPage {
         ];
         svc.update(cx, |s, cx| s.sync_quietly(cx));
         let code = new_input(window, cx, "", tr!("Paste the address of the page you land on"));
-        Self { svc, console_list: Default::default(), error: None, code, window_open: false, notice: None, _subs: subs }
+        let shelf = Shelf::new(Of::Store("Xbox"), &ctx.data_paths, &ctx.app, cx);
+        Self { svc, console_list: Default::default(), error: None, code, window_open: false, notice: None, shelf, _subs: subs }
     }
 
     /// Reads the games again (the page was shown again).
@@ -81,8 +84,11 @@ impl XboxPage {
         cx.notify();
     }
 
-    fn show_game(&mut self, game: &XboxGame, cx: &mut Context<Self>) {
-        cx.emit(PageEvent::ShowGame(format!("sideload_{}", heronite_xbox::collection::app_name(&game.family))));
+    /// The game's key in the Collection, while it is there.
+    fn collection_key(&self, game: &XboxGame, cx: &App) -> Option<String> {
+        let app = heronite_xbox::collection::app_name(&game.family);
+        let removed = self.svc.read(cx).found.as_ref().is_some_and(|f| f.removed.contains(&app));
+        (!removed).then(|| format!("sideload_{app}"))
     }
 
     /// The status of the Xbox app.
@@ -372,14 +378,23 @@ impl XboxPage {
             .min_w_0()
             .child(div().text_size(px(14.)).text_color(theme::text_primary()).truncate().child(game.title.clone()))
             .child(div().text_size(px(12.)).text_color(theme::text_dim()).truncate().child(game.folder.to_string_lossy().into_owned()));
-        let shown = game.clone();
-        let show = button_sm(SharedString::from(format!("xbox-show-{}", game.family)), ButtonKind::Glass, tr!("Show"))
-            .on_click(cx.listener(move |this, _, _, cx| this.show_game(&shown, cx)));
-        list_item(Some(icon(Icon::SportsEsports, px(26.), theme::text_muted()).into_any_element()), content, show).into_any_element()
+        let show = self.collection_key(game, cx).map(|key| {
+            button_sm(SharedString::from(format!("xbox-show-{}", game.family)), ButtonKind::Glass, tr!("Show"))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(PageEvent::ShowGame(key.clone()))))
+        });
+        let mark = icon(Icon::SportsEsports, px(26.), theme::text_muted()).into_any_element();
+        list_item(Some(mark), content, div().children(show)).into_any_element()
     }
 
-    fn render_games(&mut self, cx: &mut Context<Self>) -> Div {
-        let games = self.svc.read(cx).found.as_ref().map(|f| f.games.clone()).unwrap_or_default();
+    /// The installed games; nothing when all of them are hidden in the Collection.
+    fn render_games(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let mut games = self.svc.read(cx).found.as_ref().map(|f| f.games.clone()).unwrap_or_default();
+        let some = !games.is_empty();
+        // A game hidden in the Collection is not named here either.
+        games.retain(|g| self.collection_key(g, cx).is_none_or(|key| self.shelf.in_sight(&key, cx)));
+        if games.is_empty() && some {
+            return None;
+        }
         let rows: Vec<AnyElement> = if games.is_empty() {
             vec![empty_row(tr!(
                 "No games yet. Install them in the Xbox app or the Microsoft Store: they come into your Collection by themselves."
@@ -388,7 +403,7 @@ impl XboxPage {
         } else {
             games.iter().map(|g| self.render_game(g, cx)).collect()
         };
-        div().child(caption(tr!("Installed games"))).child(card(rows))
+        Some(div().child(caption(tr!("Installed games"))).child(card(rows)))
     }
 
     fn console_rows(&self, cx: &App) -> Vec<Row> {
@@ -460,7 +475,7 @@ impl Render for XboxPage {
         if crate::console::active() {
             return self.render_console(cx);
         }
-        let wide = stores::content_width(window) >= 1000.;
+        let wide = stores::content_width(window) >= 910.;
         let syncing = self.svc.read(cx).syncing;
         let read = icon_button_sm(
             "xbox-read",
@@ -471,10 +486,16 @@ impl Render for XboxPage {
             cx.listener(|this, _, _, cx| this.run_action("read", cx)),
         );
         let result = self.result_line(cx).filter(|_| self.error.is_none());
-        let strip = methods::library_strip(self.summary_line(cx), result, read);
+        let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx);
+        let result = result.map(|(text, error)| {
+            let color: Hsla = if error { theme::danger_text().into() } else { theme::text_primary().into() };
+            div().py(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(color).child(text).into_any_element()
+        });
+        let games = games_card(tr!("Your games"), self.summary_line(cx), read, covers, result);
         let cards = methods::methods(wide, self.render_local(cx), self.render_account(cx));
         let note = methods::footnote(tr!("A game is found when it is made for Xbox on PC, as almost every game of the Xbox app is."));
-        let body = methods::page(strip, cards, [self.render_games(cx).into_any_element(), note.into_any_element()]);
+        let installed = self.render_games(cx).map(|d| d.into_any_element());
+        let body = methods::page(games, cards, installed.into_iter().chain([note.into_any_element()]));
         div()
             .size_full()
             .relative()
@@ -482,6 +503,7 @@ impl Render for XboxPage {
                 "xbox-page",
                 Page::Xbox,
                 tr!("Two ways to bring your Microsoft Store and PC Game Pass games in. Your account is optional."),
+                window,
                 cx,
                 body,
             ))

@@ -1,0 +1,22 @@
+{
+  "A game or another program is in front, or the window closed to the tray.": "ゲームや別のプログラムが前面にあるか、ウィンドウがトレイに閉じられました。",
+  "Besides the script in the game's own settings.": "ゲーム自身の設定にあるスクリプトのほか。",
+  "Besides the script in the game's own settings. The game does not wait for it.": "ゲーム自身の設定にあるスクリプトのほか。ゲームはその完了を待ちません。",
+  "Hooks": "フック",
+  "Its window gets the focus, also when it opens.": "ウィンドウがフォーカスを獲得します。開くときも同様です。",
+  "Makes a script that does nothing yet and opens it for you to edit.": "まだ何もしないスクリプトを作成し、編集できるように開きます。",
+  "New script": "新しいスクリプト",
+  "Not when only its window closes and it stays in the tray.": "ウィンドウだけが閉じてトレイに残る場合を除きます。",
+  "Once per start, in the tray too.": "開始ごとに1回、トレイにあっても実行します。",
+  "Scripts folder": "スクリプトのフォルダー",
+  "Stop running it. The file stays.": "実行を停止します。ファイルは残ります。",
+  "The scripts made here. What a hook prints goes to hooks.log, beside this app's own logs.": "ここで作成したスクリプトです。フックが出力する内容は、このアプリのログの横にある hooks.log に記録されます。",
+  "When Heronite closes": "Heronite を閉じるとき",
+  "When Heronite comes to the front": "Heronite が前面になるとき",
+  "When Heronite leaves the front": "Heronite が前面を離れるとき",
+  "When Heronite opens": "Heronite を開くとき",
+  "When any game ends": "いずれかのゲームが終了するとき",
+  "When any game starts": "いずれかのゲームが開始するとき",
+  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "Heronite を開く・閉じるとき、前面に来る・離れるとき、いずれかのゲームが開始・終了するときに実行する、あなた自身のプログラムまたはスクリプトです。Heronite は開始し、完了を待ちません。",
+  "Your scripts when Heronite or a game opens or closes": "Heronite またはゲームを開く・閉じるときのスクリプト"
+}

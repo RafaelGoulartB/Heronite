@@ -365,8 +365,7 @@ impl Render for WebImageDialog {
             }
         }
 
-        let picked_animated =
-            self.kind == ArtKind::Hero && self.selected.and_then(|(from, i)| self.images(from).get(i).map(|im| im.animated)) == Some(true);
+        let picked_animated = self.selected.and_then(|(from, i)| self.images(from).get(i).map(|im| im.animated)) == Some(true);
         let mut body = div()
             .flex()
             .flex_col()
@@ -377,11 +376,13 @@ impl Render for WebImageDialog {
             )))
             .child(toolbar)
             .child(grid);
-        // An animated background picked while they are off: it will show
+        // An animated picture picked while they are off: it will show
         // still. In the footer, whose height does not change, so the dialog
         // never moves the picture being clicked.
-        let hint = super::animated_art::hint("wi-animated", picked_animated, cx, |this: &mut Self, cx| {
-            super::animated_art::turn_on(&this.app, cx)
+        let hint = super::animated_art::Moving::of(self.kind).and_then(|what| {
+            super::animated_art::hint("wi-animated", what, picked_animated, cx, move |this: &mut Self, cx| {
+                super::animated_art::turn_on(&this.app, what, cx)
+            })
         });
         if !self.error.is_empty() {
             body = body.child(

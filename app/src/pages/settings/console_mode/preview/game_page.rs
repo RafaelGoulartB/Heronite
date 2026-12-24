@@ -300,7 +300,7 @@ fn hero(p: &mut Pic, layer: Div) -> Div {
 /// shows the big cover and the actions.
 fn tabs(p: &mut Pic, layer: Div) -> Div {
     let small = p.picture_box(0, false, 15., 22., 3.);
-    let clock = (p.t.interface.clock == Clock::On).then(|| if heronite_i18n::clock_24h() { "21:30" } else { "9:30" });
+    let clock = (p.t.interface.clock == Clock::On).then(|| heronite_data::sessions::time_text(21, 30));
     let bar = div()
         .absolute()
         .top_0()

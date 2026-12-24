@@ -1,0 +1,8 @@
+{
+  "Another program on this PC uses port {port}, which Steam needs to let Heronite read your library. Close the program that uses it (a torrent client or a development server, for example) or change its port, then restart Steam.": "このPCの別のプログラムが、Heroniteにライブラリを読み取ってもらうためにSteamが必要とするポート {port} を使用しています。そのプログラム(例:トレントクライアントや開発サーバー)を閉じるか、ポートを変更してから、Steamを再起動してください。",
+  "Another program on this PC uses the port Steam needs to let Heronite in. The Steam page says which.": "このPCの別のプログラムが、Heroniteを受け入れるためにSteamが必要とするポートを使用しています。どのポートかはSteamのページに記載されています。",
+  "Another program on this PC, {program}, uses port {port}, which Steam needs to let Heronite read your library. Close {program} or change its port, then restart Steam.": "このPCの別のプログラム {program} が、Heroniteにライブラリを読み取ってもらうためにSteamが必要とするポート {port} を使用しています。{program} を閉じるか、ポートを変更してから、Steamを再起動してください。",
+  "From your Steam account": "Steamアカウントから",
+  "Port in use": "ポートが使用中",
+  "Take them out of the Collection. Nothing is uninstalled and Steam is not touched.": "これらをコレクションから外します。アンインストールは行われず、Steamにも影響しません。"
+}

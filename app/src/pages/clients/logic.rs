@@ -134,7 +134,7 @@ pub(super) fn synced_text(at: &str, now: chrono::DateTime<chrono::Local>) -> Opt
     } else if minutes < 60 {
         tr!("{n} min ago", n = minutes)
     } else {
-        t.format(&format!("%Y-%m-%d {}", heronite_i18n::time_pattern())).to_string()
+        heronite_data::text::DateLocale::current().date_time(t)
     };
     Some(tr!("Last synced {when}", when = when))
 }
@@ -160,11 +160,6 @@ pub(super) fn folder_to_open(st: &ClientState) -> Option<&Path> {
     } else {
         st.prefix()
     }
-}
-
-/// The Collection's key of a game the client installed (a sideload entry).
-pub(super) fn collection_key(client: Client, game_id: &str) -> String {
-    format!("sideload_{}", heronite_clients::collection::app_name(client, game_id))
 }
 
 pub(super) fn shows_shortcuts(st: &ClientState) -> bool {
@@ -264,7 +259,7 @@ mod tests {
         let at = |minutes: i64| (now - chrono::Duration::minutes(minutes)).to_rfc3339();
         assert!(synced_text(&at(0), now).unwrap().contains(tr!("just now")));
         assert!(synced_text(&at(5), now).unwrap().contains('5'));
-        assert!(synced_text(&at(120), now).unwrap().contains("2026-10-26 10:00"));
+        assert!(synced_text(&at(120), now).unwrap().contains("10/26/2026, 10:00 AM"));
         assert_eq!(synced_text("yesterday", now), None);
     }
 

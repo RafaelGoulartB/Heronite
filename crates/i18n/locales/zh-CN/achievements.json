@@ -24,7 +24,7 @@
   "Find them by itself again": "重新自动查找",
   "First Steps": "第一步",
   "For DRM-free and offline copies that keep their Steam achievements next to the game, as the open-source Steam API emulators do. Heronite only reads them; names and icons may come from Steam's public pages.": "适用于无 DRM 和离线副本，它们像开源 Steam API 模拟器那样将 Steam 成就保存在游戏旁边。Heronite 只读取它们；名称和图标可能来自 Steam 的公开页面。",
-  "Only for the achievements of games never played on this PC: it does not bring games in. Your whole Steam library comes in from Stores → Steam. Get a key at steamcommunity.com/dev/apikey; your Steam profile's game details must be public.": "仅用于从未在本机游玩过的游戏成就：它不会导入游戏。你的整个 Steam 库来自“商店 → Steam”。可在 steamcommunity.com/dev/apikey 获取密钥；你的 Steam 个人资料的游戏详情必须公开。",
+  "Only for the achievements of games never played on this PC: it does not bring games in. Your whole Steam library comes in from Stores and apps → Steam. Get a key at steamcommunity.com/dev/apikey; your Steam profile's game details must be public.": "仅用于从未在本机游玩过的游戏成就：它不会导入游戏。你的整个 Steam 库来自“商店和应用 → Steam”。可在 steamcommunity.com/dev/apikey 获取密钥；你的 Steam 个人资料的游戏详情必须公开。",
   "Forget these achievements": "忘记这些成就",
   "From the game's files in {folder} · Steam app id {id}": "来自 {folder} 中的游戏文件 · Steam 应用 ID {id}",
   "From the game's files · Steam app id {id}": "来自游戏文件 · Steam 应用 ID {id}",

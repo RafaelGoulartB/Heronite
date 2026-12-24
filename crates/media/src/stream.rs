@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -35,7 +35,55 @@ pub struct StreamSpec {
     /// ffmpeg video filters run on each frame once it has its size (a
     /// background's blur and colour: faster there than on the frames).
     pub filter: Option<String>,
+    /// Decode (and, where it can, resize) on the graphics card; in software
+    /// when none can. For small files known to be of a codec every card has.
+    /// Its frames come as fast as they are taken, not in the video's time.
+    pub gpu: bool,
 }
+
+/// Where a stream is decoded.
+#[derive(Clone, Debug, PartialEq)]
+enum Decode {
+    Software,
+    /// VA-API on this render node (Linux: AMD, Intel): decoded, resized and
+    /// made BGRA on the card, so only the small frame is copied back.
+    Vaapi(String),
+    /// Another of ffmpeg's `-hwaccel`s: decoded on the card, resized here.
+    /// ffmpeg goes on in software by itself when the card cannot.
+    Hwaccel(&'static str),
+}
+
+/// The ways to decode on this computer's graphics cards, best first, ending
+/// with software. Looked for once.
+fn gpu_decoders() -> &'static [Decode] {
+    static FOUND: OnceLock<Vec<Decode>> = OnceLock::new();
+    FOUND.get_or_init(|| {
+        let mut out = Vec::new();
+        if cfg!(windows) {
+            out.push(Decode::Hwaccel("d3d11va"));
+        } else if cfg!(target_os = "linux") {
+            let mut nodes: Vec<String> = std::fs::read_dir("/dev/dri")
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+                .map(|e| e.path().to_string_lossy().into_owned())
+                .collect();
+            nodes.sort();
+            out.extend(nodes.into_iter().map(Decode::Vaapi));
+            // NVIDIA's own driver has no VA-API of its own.
+            if std::path::Path::new("/proc/driver/nvidia").exists() {
+                out.push(Decode::Hwaccel("cuda"));
+            }
+        }
+        out.push(Decode::Software);
+        out
+    })
+}
+
+/// The first of [`gpu_decoders`] known to work: those before it gave no frame
+/// of a file it played.
+static GPU_FROM: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug)]
 pub enum StreamEvent {
@@ -188,7 +236,7 @@ enum Sound<'a> {
 /// still fills the pipe and the output's buffer at once.
 const INITIAL_BURST: &str = "0.15";
 
-fn args(spec: &StreamSpec, sound: Sound) -> Vec<String> {
+fn args(spec: &StreamSpec, sound: Sound, decode: &Decode) -> Vec<String> {
     // Two decoder threads and one for the filters are plenty for 480p; by
     // default ffmpeg starts dozens and holds about 40 MB more.
     let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-filter_threads", "1"].map(String::from).to_vec();
@@ -202,7 +250,11 @@ fn args(spec: &StreamSpec, sound: Sound) -> Vec<String> {
     }
     // A local playlist names files and web addresses side by side.
     let input = |a: &mut Vec<String>, src: &str| {
-        a.extend(["-threads", "2", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-re"].map(String::from));
+        let threads = if spec.gpu { "1" } else { "2" };
+        a.extend(["-threads", threads, "-protocol_whitelist", "file,http,https,tcp,tls,crypto"].map(String::from));
+        if !spec.gpu {
+            a.push("-re".into());
+        }
         if short_burst {
             a.extend(["-readrate_initial_burst".into(), INITIAL_BURST.into()]);
         }
@@ -214,6 +266,13 @@ fn args(spec: &StreamSpec, sound: Sound) -> Vec<String> {
         }
         a.extend(["-i".into(), src.to_owned()]);
     };
+    match decode {
+        Decode::Software => {}
+        Decode::Vaapi(node) => {
+            a.extend(["-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-hwaccel_device", node].map(String::from));
+        }
+        Decode::Hwaccel(name) => a.extend(["-hwaccel", name].map(String::from)),
+    }
     input(&mut a, &spec.video);
     let audio_input = match (&spec.audio, sound != Sound::Off) {
         (Some(audio), true) => {
@@ -224,11 +283,23 @@ fn args(spec: &StreamSpec, sound: Sound) -> Vec<String> {
         _ => None,
     };
     let (w, h) = (spec.width, spec.height);
+    if spec.gpu {
+        // One small raw frame per tick. Otherwise ffmpeg can allocate an
+        // output thread (and a frame buffer) per CPU for every cover.
+        a.extend(["-threads:v".into(), "1".into()]);
+    }
     a.extend(["-map".into(), "0:v:0".into(), "-an".into(), "-sn".into()]);
     a.extend([
         "-vf".into(),
         {
-            let size = if spec.fill {
+            let fit = if spec.fill { "increase" } else { "decrease" };
+            let size = if let Decode::Vaapi(_) = decode {
+                let place = if spec.fill { format!("crop={w}:{h}") } else { format!("pad={w}:{h}:-1:-1:black") };
+                format!(
+                    "fps={},scale_vaapi=w={w}:h={h}:force_original_aspect_ratio={fit}:format=bgra:out_range=pc,hwdownload,format=bgra,{place}",
+                    spec.fps.max(1)
+                )
+            } else if spec.fill {
                 format!("fps={},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", spec.fps.max(1))
             } else {
                 format!("fps={},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:-1:-1:black", spec.fps.max(1))
@@ -286,12 +357,49 @@ fn run(spec: &StreamSpec, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> S
         return StreamEvent::Failed("ffmpeg is not installed".into());
     }
     let sound = spec.sound && sound_supported();
+    if spec.gpu && !sound {
+        if spec.looped && spec.start > 0. {
+            // With -ss and -stream_loop together, ffmpeg can repeat just
+            // the tail. Seek once, then loop the complete file from zero.
+            let tail = StreamSpec { looped: false, ..spec.clone() };
+            let end = run_on_gpu(&tail, shared, on);
+            if shared.stopped.load(Ordering::SeqCst) || matches!(end, StreamEvent::Failed(_)) {
+                return end;
+            }
+            return run_on_gpu(&StreamSpec { start: 0., ..spec.clone() }, shared, on);
+        }
+        return run_on_gpu(spec, shared, on);
+    }
     let (end, frames) = play(spec, sound, shared, on);
     if !retry_without_sound(sound, &end, frames, shared.stopped.load(Ordering::SeqCst)) {
         return end;
     }
     log::info!("video stream of {}: {end:?} with sound; playing it without", spec.video);
     play(spec, false, shared, on).0
+}
+
+/// Plays `spec` with the first of [`gpu_decoders`] that gives a frame, which
+/// the next streams then start with.
+fn run_on_gpu(spec: &StreamSpec, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> StreamEvent {
+    let from = GPU_FROM.load(Ordering::Relaxed);
+    let mut end = StreamEvent::Failed("nothing to decode with".into());
+    for (i, decode) in gpu_decoders().iter().enumerate().skip(from) {
+        let mut first = true;
+        let (ended, frames) = play_with(spec, Sound::Off, decode, shared, &mut |ev| {
+            if std::mem::take(&mut first) {
+                log::debug!("{} plays with {decode:?}", spec.video);
+                if i > from {
+                    GPU_FROM.fetch_max(i, Ordering::Relaxed);
+                }
+            }
+            on(ev);
+        });
+        end = ended;
+        if frames > 0 || shared.stopped.load(Ordering::SeqCst) {
+            break;
+        }
+    }
+    end
 }
 
 /// Whether this ffmpeg has `-readrate_initial_burst`, asked once (it runs
@@ -316,7 +424,7 @@ fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(Stre
     // Where `stop` finds it, before ffmpeg starts.
     *shared.pcm.lock().unwrap_or_else(|e| e.into_inner()) = sink;
     let sound = path.as_deref().map_or(Sound::Off, |path| Sound::Pcm { path, short_burst: burst_option() });
-    let ended = play_with(spec, sound, shared, on);
+    let ended = play_with(spec, sound, &Decode::Software, shared, on);
     if let Some(sink) = shared.pcm.lock().unwrap_or_else(|e| e.into_inner()).take() {
         // ffmpeg has exited: its sound plays to the end, unless stopped
         // (dropped, it is cut). The `Stream`, often dropped as soon as it
@@ -331,13 +439,13 @@ fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(Stre
 /// Plays `spec` once; the end and the number of frames.
 #[cfg(not(windows))]
 fn play(spec: &StreamSpec, sound: bool, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
-    play_with(spec, if sound { Sound::Pulse } else { Sound::Off }, shared, on)
+    play_with(spec, if sound { Sound::Pulse } else { Sound::Off }, &Decode::Software, shared, on)
 }
 
-fn play_with(spec: &StreamSpec, sound: Sound, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
+fn play_with(spec: &StreamSpec, sound: Sound, decode: &Decode, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> (StreamEvent, u64) {
     let (slot, keys, stop) = (&shared.child, &shared.stdin, &shared.stopped);
     let mut cmd = command(Tool::Ffmpeg);
-    cmd.args(args(spec, sound))
+    cmd.args(args(spec, sound, decode))
         .stdin(if sound == Sound::Pulse { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -418,17 +526,40 @@ mod tests {
             fill: false,
             looped: false,
             filter: None,
+            gpu: false,
         }
     }
 
     #[test]
     fn a_background_fills_its_frame_and_loops() {
-        let a = args(&StreamSpec { fill: true, looped: true, filter: Some("gblur=sigma=2".into()), ..spec() }, Sound::Off);
+        let a =
+            args(&StreamSpec { fill: true, looped: true, filter: Some("gblur=sigma=2".into()), ..spec() }, Sound::Off, &Decode::Software);
         assert!(a.iter().any(|x| x == "fps=30,scale=854:480:force_original_aspect_ratio=increase,crop=854:480,gblur=sigma=2"));
         let looped = a.iter().position(|x| x == "-stream_loop").unwrap();
         assert_eq!(a[looped + 1], "-1");
         assert!(looped < a.iter().position(|x| x == "-i").unwrap(), "an input option");
-        assert!(!args(&spec(), Sound::Off).contains(&"-stream_loop".to_string()));
+        assert!(!args(&spec(), Sound::Off, &Decode::Software).contains(&"-stream_loop".to_string()));
+    }
+
+    #[test]
+    fn the_graphics_card_decodes_resizes_and_hands_back_only_the_small_frame() {
+        let spec = || StreamSpec { gpu: true, ..spec() };
+        let a = args(&StreamSpec { fill: true, looped: true, ..spec() }, Sound::Off, &Decode::Vaapi("/dev/dri/renderD128".into()));
+        assert!(!a.contains(&"-re".to_string()), "as fast as its frames are taken");
+        let at = |x: &str| a.iter().position(|y| y == x).unwrap();
+        assert_eq!(a[at("-threads") + 1], "1");
+        assert_eq!(a[at("-threads:v") + 1], "1");
+        assert!(at("-threads:v") > at("-i"));
+        assert_eq!(a[at("-hwaccel_device") + 1], "/dev/dri/renderD128");
+        assert!(at("-hwaccel") < at("-i"), "an input option");
+        assert_eq!(
+            a[at("-vf") + 1],
+            "fps=30,scale_vaapi=w=854:h=480:force_original_aspect_ratio=increase:format=bgra:out_range=pc,hwdownload,format=bgra,crop=854:480"
+        );
+        // Any other card hands its frames to the software filters.
+        let a = args(&StreamSpec { fill: true, ..spec() }, Sound::Off, &Decode::Hwaccel("cuda"));
+        assert!(a.iter().any(|x| x == "fps=30,scale=854:480:force_original_aspect_ratio=increase,crop=854:480"));
+        assert_eq!(gpu_decoders().last(), Some(&Decode::Software), "there is always a way");
     }
 
     const INPUT: [&str; 5] = ["-threads", "2", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-re"];
@@ -448,7 +579,7 @@ mod tests {
 
     #[test]
     fn the_pulse_output_reads_its_volume_from_stdin() {
-        let a = args(&StreamSpec { sound: true, ..spec() }, Sound::Pulse);
+        let a = args(&StreamSpec { sound: true, ..spec() }, Sound::Pulse, &Decode::Software);
         let mut want = vec!["-hide_banner", "-loglevel", "error", "-filter_threads", "1"];
         want.extend(INPUT);
         want.extend(["-i", "/v/video.m3u8"]);
@@ -463,7 +594,7 @@ mod tests {
     fn the_pcm_output_writes_raw_stereo_into_the_pipe() {
         let path = r"\\.\pipe\heronite-pcm-1-0";
         let pipe = Sound::Pcm { path, short_burst: false };
-        let a = args(&StreamSpec { sound: true, ..spec() }, pipe);
+        let a = args(&StreamSpec { sound: true, ..spec() }, pipe, &Decode::Software);
         let mut want = vec!["-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-filter_threads", "1"];
         want.extend(INPUT);
         want.extend(["-i", "/v/video.m3u8"]);
@@ -474,7 +605,7 @@ mod tests {
         assert_eq!(a, want, "no volume filter: the sink applies it");
 
         // The picture's own sound, if it has any, and a loop of both.
-        let a = args(&StreamSpec { audio: None, looped: true, ..spec() }, pipe);
+        let a = args(&StreamSpec { audio: None, looped: true, ..spec() }, pipe, &Decode::Software);
         let map = a.iter().rposition(|x| x == "-map").unwrap();
         assert_eq!(a[map + 1], "0:a:0?");
         assert_eq!(a.iter().filter(|x| *x == "-stream_loop").count(), 1);
@@ -484,7 +615,7 @@ mod tests {
 
     #[test]
     fn an_ffmpeg_that_can_reads_less_at_once_for_the_pcm_output() {
-        let a = args(&StreamSpec { sound: true, ..spec() }, Sound::Pcm { path: "pipe", short_burst: true });
+        let a = args(&StreamSpec { sound: true, ..spec() }, Sound::Pcm { path: "pipe", short_burst: true }, &Decode::Software);
         // After each input's `-re`, before its `-i`.
         let at: Vec<usize> = a.iter().enumerate().filter(|(_, x)| *x == "-readrate_initial_burst").map(|(i, _)| i).collect();
         assert_eq!(at.len(), 2, "the picture's input and the sound's");
@@ -496,7 +627,7 @@ mod tests {
 
     #[test]
     fn without_sound_there_is_no_second_output() {
-        let a = args(&spec(), Sound::Off);
+        let a = args(&spec(), Sound::Off, &Decode::Software);
         assert_eq!(a[0], "-nostdin");
         assert!(!a.contains(&"-y".to_string()));
         assert_eq!(a.iter().filter(|x| *x == "-map").count(), 1);

@@ -8,13 +8,34 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::icon;
 
-/// Whether backgrounds that move play (else they show their first frame).
-pub fn on() -> bool {
-    theme::appearance().animated_backgrounds
+/// The pictures that can move, each with its switch in Settings → Appearance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moving {
+    Background,
+    Cover,
 }
 
-/// Whether a background picture moves (a video, an animated GIF or PNG),
-/// looked at off the UI thread once per picture: the background picked
+impl Moving {
+    /// What a picture of `kind` moves as; `None` for one that never does.
+    pub fn of(kind: heronite_metadata::ArtKind) -> Option<Self> {
+        match kind {
+            heronite_metadata::ArtKind::Hero => Some(Self::Background),
+            _ => kind.family().map(|_| Self::Cover),
+        }
+    }
+
+    /// Whether those that move play (else they show their first frame).
+    pub fn on(self) -> bool {
+        let a = theme::appearance();
+        match self {
+            Self::Background => a.animated_backgrounds,
+            Self::Cover => a.animated_covers,
+        }
+    }
+}
+
+/// Whether a picture moves (a video, an animated GIF or PNG, a WebP for a
+/// cover), looked at off the UI thread once per picture: the one picked
 /// before, shown in a picker, says it will show still too.
 #[derive(Default)]
 pub struct Moves {
@@ -25,8 +46,15 @@ pub struct Moves {
 impl Moves {
     /// Whether the picture of `chain` moves; `false` until known (the view
     /// is drawn again then). `field` is where the view keeps this.
-    pub fn of<V: 'static>(&mut self, chain: &[ImageRef], cx: &mut Context<V>, field: fn(&mut V) -> &mut Moves) -> bool {
-        let id = format!("{:?}", chain.first());
+    pub fn of<V: 'static>(
+        &mut self,
+        what: Moving,
+        chain: &[ImageRef],
+        paths: &heronite_data::DataPaths,
+        cx: &mut Context<V>,
+        field: fn(&mut V) -> &mut Moves,
+    ) -> bool {
+        let id = format!("{what:?} {:?}", chain.first());
         if let Some((known, moves)) = &self.known {
             if *known == id {
                 return *moves;
@@ -34,9 +62,15 @@ impl Moves {
         }
         if self.asking.as_deref() != Some(id.as_str()) {
             self.asking = Some(id.clone());
-            let chain = chain.to_vec();
+            let (chain, cache) = (chain.to_vec(), paths.images_cache_dir());
             cx.spawn(async move |this, cx| {
-                let moves = cx.background_spawn(async move { heronite_images::animation::moving_file(&chain).is_some() }).await;
+                let look = async move {
+                    match what {
+                        Moving::Background => heronite_images::animation::moving_file(&chain).is_some(),
+                        Moving::Cover => heronite_images::animation::moving_cover(&chain, &cache).is_some(),
+                    }
+                };
+                let moves = cx.background_spawn(look).await;
                 this.update(cx, |this, cx| {
                     let m = field(this);
                     m.asking = None;
@@ -51,16 +85,20 @@ impl Moves {
     }
 }
 
-/// Turns "Animated backgrounds" on, as its switch in Settings does.
-pub fn turn_on(app: &AppPaths, cx: &mut App) {
-    set(app, true, cx);
+/// Turns "Animated backgrounds" or "Animated covers" on, as its switch in
+/// Settings does.
+pub fn turn_on(app: &AppPaths, what: Moving, cx: &mut App) {
+    set(app, what, true, cx);
 }
 
-/// Turns "Animated backgrounds" on or off and saves it, as its switch in
-/// Settings does.
-pub fn set(app: &AppPaths, on: bool, cx: &mut App) {
+/// Turns "Animated backgrounds" or "Animated covers" on or off and saves it,
+/// as its switch in Settings does.
+pub fn set(app: &AppPaths, what: Moving, on: bool, cx: &mut App) {
     let mut a = theme::appearance();
-    a.animated_backgrounds = on;
+    match what {
+        Moving::Background => a.animated_backgrounds = on,
+        Moving::Cover => a.animated_covers = on,
+    }
     theme::set_appearance(a);
     let (a, app) = (theme::appearance(), app.clone());
     cx.background_spawn(async move {
@@ -96,17 +134,18 @@ pub fn marked(picture: impl IntoElement, animated: bool) -> Div {
     div().relative().child(picture).when(animated, |d| d.child(badge()))
 }
 
-/// The line under a background picker's pictures while the picture picked
-/// moves (`picked_animated`) and Animated backgrounds is off: it will show
+/// The line under a picker's pictures while the picture picked moves
+/// (`picked_animated`) and the setting that plays it is off: it will show
 /// still, with "Turn on". `None` otherwise: the marks on the pictures say
 /// enough.
 pub fn hint<V: 'static>(
     id: &str,
+    what: Moving,
     picked_animated: bool,
     cx: &mut Context<V>,
     turn_on: impl Fn(&mut V, &mut Context<V>) + 'static,
 ) -> Option<Div> {
-    if !picked_animated || on() {
+    if !picked_animated || what.on() {
         return None;
     }
     Some(
@@ -119,15 +158,10 @@ pub fn hint<V: 'static>(
             .rounded(px(theme::R_INPUT))
             .bg(theme::ink_a(0.04))
             .child(icon(Icon::Animation, px(16.), theme::accent()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(theme::text_muted())
-                    .child(tr!("This background moves, but Animated backgrounds is off: it will show still.")),
-            )
+            .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_muted()).child(match what {
+                Moving::Background => tr!("This background moves, but Animated backgrounds is off: it will show still."),
+                Moving::Cover => tr!("This cover moves, but Animated covers is off: it will show still."),
+            }))
             .child(
                 div()
                     .id(SharedString::from(format!("{id}-turn-on")))

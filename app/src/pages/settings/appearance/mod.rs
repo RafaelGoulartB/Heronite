@@ -405,6 +405,42 @@ fn reset_theme(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Setti
 }
 
 pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
+    use super::Topic;
+    let col = div().flex().flex_col();
+    match d.topic {
+        Some(Topic::Art) => background_view(d, cx),
+        Some(Topic::Covers) => covers_view(d, window, cx),
+        Some(Topic::Reading) => col.child(caption(tr!("Text and motion"))).child(look::reading_group(d, cx)),
+        Some(Topic::Layout) => {
+            col.child(caption(tr!("Layout"))).child(look::layout_group(d, f32::from(crate::ui::content_size(window).width), cx))
+        }
+        _ => {
+            let profiles = profiles::profiles_group(d, cx);
+            let colour = look::colour_group(d, cx);
+            let reset_theme = button("ui-reset", ButtonKind::Glass, tr!("Reset theme"))
+                .on_click(cx.listener(|d, _, window, cx| reset_theme(d, window, cx)));
+            col.child(caption(tr!("Profiles"))).child(profiles).child(caption(tr!("Colour"))).child(colour).child(footer(
+                tr!("Back to Heronite's own look: the Dark theme, glass panels and the Ice accent. Your custom theme's colours are kept.")
+                    .into(),
+                reset_theme,
+            ))
+        }
+    }
+    .into_any_element()
+}
+
+fn footer(note: SharedString, reset: Stateful<Div>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.))
+        .mt(px(10.))
+        .child(div().flex_1().pl(px(6.)).child(meta_text(note)))
+        .child(reset)
+}
+
+fn background_view(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     if (d.appearance.preview.is_none() && d.appearance.preview_task.is_none()) || d.appearance.preview_light != theme::is_light() {
         schedule_preview(d, cx);
     }
@@ -512,6 +548,43 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     }
     let background = card(rows);
 
+    let reset = button("bg-reset", ButtonKind::Glass, tr!("Reset background")).on_click(cx.listener(|d, _, window, cx| {
+        let defaults = heronite_data::models::BackgroundSettings::default();
+        let a = &mut d.appearance;
+        a.enabled = defaults.enabled;
+        a.blur = defaults.blur.get() as f32;
+        a.dimming = defaults.dimming.get() as f32;
+        a.saturation = defaults.saturation.get() as f32;
+        a.scrim = defaults.scrim.get() as f32;
+        a.ui.collection_opacity = Appearance::default().collection_opacity;
+        set_sliders(
+            a,
+            &[
+                (Field::CollectionOpacity, a.ui.collection_opacity),
+                (Field::Blur, a.blur),
+                (Field::Dimming, a.dimming),
+                (Field::Saturation, a.saturation),
+                (Field::Scrim, a.scrim),
+            ],
+            window,
+            cx,
+        );
+        schedule_preview(d, cx);
+        apply_interface(d, true, cx);
+        save_background(d, cx);
+    }));
+    let show_preview = d.appearance.enabled && d.appearance.preview.is_some();
+    div()
+        .flex()
+        .flex_col()
+        .child(caption(tr!("Behind the Collection")))
+        .when(show_preview, |d| d.child(preview).child(div().h(px(10.))))
+        .child(background)
+        .child(footer(tr!("The game's art, a screenshot or a picture of your own, and how much of it shows.").into(), reset))
+}
+
+fn covers_view(d: &mut SettingsPage, window: &Window, cx: &mut Context<SettingsPage>) -> Div {
+    let a = &d.appearance;
     let aspect = CoverAspect::parse(&d.settings.metadata.cover_aspect);
     let aspect_label = ASPECTS.iter().find(|(a, _)| *a == aspect).map(|(_, l)| tr(l)).unwrap_or("Steam (2:3)");
     let aspect_options: Vec<(SharedString, bool)> = ASPECTS.iter().map(|(a, l)| (tr(l).into(), *a == aspect)).collect();
@@ -540,33 +613,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let aspect_notice = crate::dialogs::metadata_update::family_notice::notice("ap-notice", cx);
 
     let grey = d.settings.grey_uninstalled_games;
-    let reset = button("bg-reset", ButtonKind::Glass, tr!("Reset background")).on_click(cx.listener(|d, _, window, cx| {
-        let defaults = heronite_data::models::BackgroundSettings::default();
-        let a = &mut d.appearance;
-        a.enabled = defaults.enabled;
-        a.blur = defaults.blur.get() as f32;
-        a.dimming = defaults.dimming.get() as f32;
-        a.saturation = defaults.saturation.get() as f32;
-        a.scrim = defaults.scrim.get() as f32;
-        a.ui.collection_opacity = Appearance::default().collection_opacity;
-        set_sliders(
-            a,
-            &[
-                (Field::CollectionOpacity, a.ui.collection_opacity),
-                (Field::Blur, a.blur),
-                (Field::Dimming, a.dimming),
-                (Field::Saturation, a.saturation),
-                (Field::Scrim, a.scrim),
-            ],
-            window,
-            cx,
-        );
-        schedule_preview(d, cx);
-        apply_interface(d, true, cx);
-        save_background(d, cx);
-    }));
-    let reset_theme =
-        button("ui-reset", ButtonKind::Glass, tr!("Reset theme")).on_click(cx.listener(|d, _, window, cx| reset_theme(d, window, cx)));
     let cover_rows = look::cover_rows(d, cx);
     let covers = card(
         [
@@ -581,6 +627,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
                 .children(aspect_notice.map(|n| n.mb(px(12.))))
                 .into_any_element(),
             look::fit_row(d, cx),
+            look::animated_covers_row(d, cx),
             toggle_row("grey-uninstalled", tr!("Show uninstalled games in grey"), None, grey)
                 .on_click(cx.listener(move |d, _, _, cx| {
                     let res = settings::save_grey_uninstalled(&d.ctx.data_paths, !grey);
@@ -592,49 +639,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .chain(cover_rows),
     );
     let categories = look::categories_group(d, window.scale_factor(), cx);
-    let profiles = profiles::profiles_group(d, cx);
-    let colour = look::colour_group(d, cx);
-    let reading = look::reading_group(d, cx);
-    let layout = look::layout_group(d, f32::from(crate::ui::content_size(window).width), cx);
-    let enabled = d.appearance.enabled;
-    // A caption, then a card, then (optionally) a note and a reset button.
-    let footer = |note: SharedString, reset: Stateful<Div>| {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .mt(px(10.))
-            .child(div().flex_1().pl(px(6.)).child(meta_text(note)))
-            .child(reset)
-    };
-    // From the colours of everything, to the picture behind the Collection,
-    // to the covers, the text and the layout.
-    div()
-        .flex()
-        .flex_col()
-        .child(caption(tr!("Profiles")))
-        .child(profiles)
-        .child(caption(tr!("Colour")))
-        .child(colour)
-        .child(footer(
-            tr!("Back to Heronite's own look: the Dark theme, glass panels and the Ice accent. Your custom theme's colours are kept.")
-                .into(),
-            reset_theme,
-        ))
-        .child(caption(tr!("Behind the Collection")))
-        .when(enabled, |d| d.child(preview).child(div().h(px(10.))))
-        .child(background)
-        .child(footer(tr!("The game's art, a screenshot or a picture of your own, and how much of it shows.").into(), reset))
-        .child(caption(tr!("Covers")))
-        .child(covers)
-        .child(caption(tr!("Categories on covers")))
-        .child(categories)
-        .child(caption(tr!("Text and motion")))
-        .child(reading)
-        .child(caption(tr!("Layout")))
-        .child(layout)
-        .into_any_element()
+    div().flex().flex_col().child(caption(tr!("Covers"))).child(covers).child(caption(tr!("Categories on covers"))).child(categories)
 }
 
 fn img_el(img: Arc<RenderImage>) -> Img {
@@ -668,6 +673,19 @@ pub(super) fn console_animated_row(d: &SettingsPage) -> crate::console::list::Ro
             tr!("A background that is a video or an animated picture plays; off, it stays still")
         },
     )
+}
+
+/// "Animated covers", as [`console_animated_row`].
+pub(super) fn console_animated_covers_row(d: &SettingsPage) -> crate::console::list::Row {
+    use crate::console::list::Row;
+    let a = d.appearance.ui;
+    Row::toggle("covers-animated", tr!("Animated covers"), a.animated_covers).desc(if a.animated_covers && !d.appearance.ffmpeg {
+        tr!("ffmpeg, which plays them, was not found, so covers stay still.")
+    } else if a.animated_covers && a.motion == heronite_data::appearance::Motion::Off {
+        tr!("Animations are off (Text and motion), so covers stay still.")
+    } else {
+        tr!("A cover that is a video or an animated picture plays; off, it stays still")
+    })
 }
 
 /// The console's "Categories on covers" choices: off, then each style.
@@ -773,6 +791,7 @@ fn console_apply_look(
         ("cover-badges", _, Some(on)) => look::set_look(d, cx, |a| a.cover_badges = on),
         ("bg-slideshow", _, Some(on)) => look::set_look(d, cx, |a| a.background_slideshow = on),
         ("bg-animated", _, Some(on)) => look::set_look(d, cx, |a| a.animated_backgrounds = on),
+        ("covers-animated", _, Some(on)) => look::set_look(d, cx, |a| a.animated_covers = on),
         ("open-with-game", _, Some(on)) => look::set_look(d, cx, |a| a.open_with_game = on),
         ("high-contrast", _, Some(on)) => look::set_look(d, cx, |a| a.high_contrast = on),
         ("ui-scale-system", _, Some(on)) => {

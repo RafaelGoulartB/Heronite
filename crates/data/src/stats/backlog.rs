@@ -30,7 +30,7 @@ pub fn goal(target: u32, done: u32, year: i32, today: NaiveDate) -> Goal {
     let projected = if elapsed > 0. { done as f64 / elapsed * len } else { 0. };
     let days_left = (len - elapsed).max(0.);
     let left = target.saturating_sub(done);
-    let every_days = (left > 0 && days_left > 0.).then(|| days_left / left as f64);
+    let every_days = if left > 0 && days_left > 0. { Some(days_left / left as f64) } else { None };
     Goal { target, done, expected, projected, every_days }
 }
 

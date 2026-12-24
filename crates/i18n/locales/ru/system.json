@@ -235,7 +235,7 @@
   "{n} game is in your Collection twice": "{n} игра продублирована в коллекции",
   "{n} games are in your Collection twice": "{n} игр продублированы в коллекции",
   "The programs you added to its bottles, with the covers of its Library. Bottles keeps starting them, in their bottle and with its settings.": "Программы, добавленные в бутылки, с обложками из библиотеки (запускаются через Bottles с их настройками).",
-  "The game to merge into is no longer in your Collection. Look again in Settings → Other launchers.": "Целевая игра для объединения больше не найдена в коллекции. Повторите поиск в «Настройки → Другие лаунчеры».",
+  "The game to merge into is no longer in your Collection. Look again in Settings → Connected apps.": "Целевая игра для объединения больше не найдена в коллекции. Повторите поиск в «Настройки → Связанные приложения».",
   "{n} game from {launcher} leaves your Collection, with its status and notes. Its play time and journal come back if you bring it in again. Nothing changes in {launcher}.": "{n} игра из {launcher} будет убрана из коллекции вместе со статусом и заметками (время и дневник вернутся при повторном импорте). В {launcher} ничего не изменится.",
   "{n} games from {launcher} leave your Collection, with their status and notes. Their play time and journal come back if you bring them in again. Nothing changes in {launcher}.": "{n} игры из {launcher} оставляют свою Коллекцию, с их статусом и примечаниями. Их игровое время и журнал возвращаются, если вы привезете их снова. Ничего не меняется в {launcher}.",
   "Close {launcher} to bring its games in.": "Закройте {launcher}, чтобы импортировать его игры.",

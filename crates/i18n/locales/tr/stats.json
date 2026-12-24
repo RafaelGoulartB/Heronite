@@ -302,7 +302,7 @@
   "{n} days played": "{n} gün oynandı",
   "Average session": "Ortalama oturum",
   "Usually starts": "Genellikle başlar",
-  "around {h}:00": "{h}:00 civarı",
+  "around {time}": "{time} civarı",
   "On weekends": "Hafta sonları",
   "of its time": "süresinin",
   "Last session": "Son oturum",

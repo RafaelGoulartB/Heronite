@@ -333,7 +333,7 @@ pub struct ThemeGridConfig {
     pub columns: Option<u8>,
     /// `"tight"`, `"normal"`, or `"loose"`.
     pub gap: Option<String>,
-    /// `"reflow"` or `"overlay"`.
+    /// `"reflow"`, `"overlay"` or `"bar"`.
     pub drawer: Option<String>,
 }
 

@@ -9,7 +9,7 @@ use super::advanced::{ENV, WRAPPERS};
 use super::available::Shown;
 use super::layout::Setting;
 use super::logic::Section;
-use super::parts::{column, field_help, heading, help, rows, Rows};
+use super::parts::{captioned, column, field_help, heading, help, rows, Rows};
 use super::{PanelEvent, SettingsPanel, View};
 use crate::icons::Icon;
 use crate::theme;
@@ -126,7 +126,8 @@ impl SettingsPanel {
                 Piece::Cards(c) => after.push(c),
             }
         }
-        column().child(caption).when(!card.is_empty(), |d| d.child(card.card())).children(after)
+        let main = captioned().child(caption).when(!card.is_empty(), |d| d.child(card.card()));
+        column().child(main).children(after)
     }
 
     /// "Graphics › Screen", its category a link.

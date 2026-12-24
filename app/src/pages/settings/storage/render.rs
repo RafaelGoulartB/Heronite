@@ -17,8 +17,6 @@ use crate::theme;
 use crate::ui::controls::{action_button, button_sm, caption, card_box, mini_checkbox, tabs, ButtonKind};
 use crate::ui::icon;
 
-pub(in crate::pages::settings) const MAX_W: f32 = 1080.;
-
 const ROWS: usize = 6;
 
 const TILES: usize = 12;
@@ -76,8 +74,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
             .child(busy_bar("storage-loading", 4.))
             .into_any_element();
     }
-    // The column: the window minus the sheet's inset, the nav and the padding.
-    let column = super::super::room(window).min(MAX_W);
+    let column = super::super::column_w(window);
     let mut col =
         div().flex().flex_col().child(overview(&d.storage, cx)).child(free_up(&d.storage, cx)).child(games(d, column, window, cx));
     for group in Group::ALL.into_iter().filter(|g| *g != Group::Games) {
@@ -467,7 +464,7 @@ fn games(d: &mut SettingsPage, column: f32, window: &mut Window, cx: &mut Contex
         .gap(px(12.))
         .mt(px(14.))
         .mb(px(8.))
-        .child(div().mx(px(6.)).text_size(px(12.)).text_color(theme::text_muted()).truncate().child(title))
+        .child(caption(title).mt_0().mb_0().truncate())
         .child(bar);
     div().child(header).child(tree).child(div().h(px(10.))).child(list).into_any_element()
 }
@@ -494,7 +491,8 @@ fn treemap(d: &mut SettingsPage, games: &[Item], width: f32, window: &mut Window
         Some(item) => {
             format!("{} \u{b7} {} \u{b7} {}", item.title, size_text(item.size), played_text(days_since(item.last_played.as_deref())))
         }
-        None => trn!(sized.len(), "{n} game \u{b7} {size}", "{n} games \u{b7} {size}", size = human_size(total)),
+        // The heading over the card says how many there are and what they take.
+        None => tr!("Point at a game for its size and when you last played it.").to_string(),
     };
     let mut area = div().relative().w(px(width)).h(px(height));
     for t in &tiles {

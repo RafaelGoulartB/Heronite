@@ -49,6 +49,13 @@ pub fn screen_at(x: i32, y: i32) -> io::Result<Screen> {
     screen_of(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTOPRIMARY) })
 }
 
+/// The monitor holding a desktop point (physical pixels), else the nearest
+/// one, as an `HMONITOR` value (`DisplayId` is this number).
+pub fn monitor_at(x: i32, y: i32) -> u64 {
+    // SAFETY: no preconditions; the nearest monitor always exists.
+    unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) as u64 }
+}
+
 /// The part of a monitor windows may cover (the taskbar left out), in
 /// physical pixels, and the monitor's logical-to-physical scale.
 #[derive(Clone, Copy, Debug, PartialEq)]

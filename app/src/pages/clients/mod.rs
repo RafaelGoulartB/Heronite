@@ -9,13 +9,15 @@ use std::path::PathBuf;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_clients::ClientGame;
 use heronite_data::clients::Client;
 
+use super::shelf::{Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
 use super::{Page, PageCtx, PageEvent};
 use crate::dialogs::client_settings::ClientSettingsDialog;
 use crate::dialogs::DialogEvent;
-use crate::services::clients::{debug_client, Clients};
+use crate::services::clients::{debug_client, ClientState, Clients};
 
 pub trait ClientKind: 'static {
     const CLIENT: Client;
@@ -63,6 +65,7 @@ pub struct ClientPage<K: ClientKind> {
     ea_window: bool,
     ea_notice: Option<String>,
     folder: Entity<StoreFolder>,
+    shelf: Shelf,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
     kind: PhantomData<K>,
@@ -85,6 +88,7 @@ impl<K: ClientKind> ClientPage<K> {
         let paths = ctx.data_paths.clone();
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Client(K::CLIENT), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
+        let shelf = Shelf::new(Of::Store(K::PAGE.title()), &ctx.data_paths, &ctx.app, cx);
         let mut this = Self {
             ctx,
             svc,
@@ -96,6 +100,7 @@ impl<K: ClientKind> ClientPage<K> {
             ea_window: false,
             ea_notice: None,
             folder,
+            shelf,
             console_list: Default::default(),
             layer: Default::default(),
             kind: PhantomData,
@@ -222,9 +227,18 @@ impl<K: ClientKind> ClientPage<K> {
         cx.notify();
     }
 
+    /// The games the client installed, but the ones hidden in the Collection:
+    /// their names are not said here either.
+    fn installed_games(&self, st: &ClientState, cx: &App) -> Vec<ClientGame> {
+        let games = st.status.as_ref().map(|s| s.games.as_slice()).unwrap_or_default();
+        let hidden = |g: &ClientGame| st.collection_key(&g.id).is_some_and(|key| !self.shelf.in_sight(&key, cx));
+        games.iter().filter(|g| !hidden(g)).cloned().collect()
+    }
+
     /// Selects `game_id` of this client on the Collection.
     fn show_game(&mut self, game_id: &str, cx: &mut Context<Self>) {
-        let key = logic::collection_key(K::CLIENT, game_id);
-        cx.emit(PageEvent::ShowGame(key));
+        if let Some(key) = self.svc.read(cx).state(K::CLIENT).collection_key(game_id) {
+            cx.emit(PageEvent::ShowGame(key));
+        }
     }
 }

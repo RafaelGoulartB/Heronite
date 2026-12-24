@@ -51,8 +51,20 @@ const WEEKDAYS_ON: [&str; 7] = [
     n_!("on Saturdays"),
     n_!("on Sundays"),
 ];
-const DAY_PARTS: [(&str, &str); 4] =
-    [(n_!("Night"), "0–6h"), (n_!("Morning"), "6–12h"), (n_!("Afternoon"), "12–18h"), (n_!("Evening"), "18–24h")];
+const DAY_PARTS: [&str; 4] = [n_!("Night"), n_!("Morning"), n_!("Afternoon"), n_!("Evening")];
+
+/// Short labels for the six-hour ticks on the activity charts.
+fn hour_tick(quarter: usize) -> &'static str {
+    if heronite_i18n::clock_24h() {
+        ["00", "06", "12", "18"][quarter]
+    } else {
+        ["12 AM", "6 AM", "12 PM", "6 PM"][quarter]
+    }
+}
+
+fn usual_start(hour: u32) -> String {
+    tr!("around {time}", time = heronite_data::sessions::time_text(hour, 0))
+}
 
 /// "Mon" (Monday = 0).
 fn weekday(d: usize) -> &'static str {
@@ -76,8 +88,12 @@ fn weekday_on(d: usize) -> &'static str {
 
 /// Name and hours of part of the day (0 = night).
 fn day_part(i: usize) -> (&'static str, &'static str) {
-    let (name, range) = DAY_PARTS[i];
-    (heronite_i18n::tr(name), range)
+    let ranges = if heronite_i18n::clock_24h() {
+        ["0–6h", "6–12h", "12–18h", "18–24h"]
+    } else {
+        ["12 AM–6 AM", "6 AM–12 PM", "12 PM–6 PM", "6 PM–12 AM"]
+    };
+    (heronite_i18n::tr(DAY_PARTS[i]), ranges[i])
 }
 
 /// A name in the middle of a sentence (Portuguese and Spanish write weekdays

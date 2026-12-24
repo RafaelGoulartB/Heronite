@@ -44,7 +44,7 @@ pub fn is_valid_ext_ref(s: &str) -> bool {
 }
 
 /// The named focus colours (`interface.accent`); anything else is `#rrggbb`.
-pub const ACCENT_NAMES: [&str; 7] = ["white", "game", "ice", "green", "amber", "pink", "violet"];
+pub const ACCENT_NAMES: [&str; 8] = ["white", "game", "ice", "green", "amber", "pink", "violet", "ocean"];
 
 macro_rules! str_enum {
     ($(#[$m:meta])* pub enum $name:ident { $($(#[$vm:meta])* $var:ident = $s:literal),+ $(,)? } default $def:ident) => {

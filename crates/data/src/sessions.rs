@@ -1,7 +1,5 @@
 use anyhow::{bail, Result};
-use chrono::{
-    DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Timelike, Utc,
-};
+use chrono::{DateTime, Datelike, Duration, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
 use heronite_i18n::tr;
 
 use crate::json_store;
@@ -81,8 +79,9 @@ pub fn parse_date(text: &str, locale: DateLocale) -> Option<NaiveDate> {
         (parts[0], num(1)?, num(2)?)
     } else {
         match locale {
-            DateLocale::En => (parts[2], num(0)?, num(1)?),
-            _ => (parts[2], num(1)?, num(0)?),
+            DateLocale::MonthFirst => (parts[2], num(0)?, num(1)?),
+            DateLocale::DayFirst(_) => (parts[2], num(1)?, num(0)?),
+            DateLocale::YearFirst(_) => return None,
         }
     };
     if y.len() != 4 {
@@ -188,24 +187,6 @@ pub fn edit_session(
     })
 }
 
-/// `Intl.DateTimeFormat(undefined, { year, month, day, hour, minute: 'numeric' })`
-/// in local time, with the clock chosen in Settings → General.
-pub fn format_session_date(value: &str, locale: DateLocale) -> String {
-    match DateTime::parse_from_rfc3339(value) {
-        Ok(instant) => format_local(instant.with_timezone(&Local), locale),
-        Err(_) => value.to_string(),
-    }
-}
-
-fn format_local<Tz: chrono::TimeZone>(dt: DateTime<Tz>, locale: DateLocale) -> String {
-    let date = locale.format(dt.year(), dt.month(), dt.day());
-    let time = time_text(dt.hour(), dt.minute());
-    match locale {
-        DateLocale::En => format!("{date}, {time}"),
-        _ => format!("{date} {time}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,14 +206,14 @@ mod tests {
     #[test]
     fn dates_follow_the_locale_or_iso() {
         let d = |y, m, dd| NaiveDate::from_ymd_opt(y, m, dd);
-        assert_eq!(parse_date("10/17/2026", DateLocale::En), d(2026, 10, 17));
-        assert_eq!(parse_date("17/10/2026", DateLocale::Pt), d(2026, 10, 17));
-        assert_eq!(parse_date("17.10.2026", DateLocale::De), d(2026, 10, 17));
-        assert_eq!(parse_date(" 2026-10-17 ", DateLocale::Pt), d(2026, 10, 17));
-        assert_eq!(parse_date("17/10/2026", DateLocale::En), None);
-        assert_eq!(parse_date("17/10/26", DateLocale::Pt), None);
-        assert_eq!(parse_date("31/02/2026", DateLocale::Pt), None);
-        assert_eq!(parse_date("today", DateLocale::Pt), None);
+        assert_eq!(parse_date("10/17/2026", DateLocale::MonthFirst), d(2026, 10, 17));
+        assert_eq!(parse_date("17/10/2026", DateLocale::DayFirst('/')), d(2026, 10, 17));
+        assert_eq!(parse_date("17.10.2026", DateLocale::DayFirst('.')), d(2026, 10, 17));
+        assert_eq!(parse_date(" 2026-10-17 ", DateLocale::DayFirst('/')), d(2026, 10, 17));
+        assert_eq!(parse_date("17/10/2026", DateLocale::MonthFirst), None);
+        assert_eq!(parse_date("17/10/26", DateLocale::DayFirst('/')), None);
+        assert_eq!(parse_date("31/02/2026", DateLocale::DayFirst('/')), None);
+        assert_eq!(parse_date("today", DateLocale::DayFirst('/')), None);
     }
 
     #[test]
@@ -273,9 +254,18 @@ mod tests {
 
     #[test]
     fn times_follow_the_clock_chosen_in_settings() {
+        let at = Local.with_ymd_and_hms(2025, 2, 2, 22, 25, 0).unwrap().to_rfc3339();
+        let ru = DateLocale::DayFirst('.');
+        let local = Local.with_ymd_and_hms(2025, 2, 3, 0, 5, 8).unwrap();
+        assert_eq!(ru.short(local.date_naive()), "03.02");
+        assert_eq!(DateLocale::YearFirst('/').short(local.date_naive()), "02/03");
         heronite_i18n::set_clock_24h(Some(true));
+        assert_eq!(ru.format_instant(&at), "02.02.2025, 22:25");
+        assert_eq!(ru.date_time_seconds(local), "03.02.2025, 00:05:08");
         assert_eq!(time_text(21, 30), "21:30");
         heronite_i18n::set_clock_24h(Some(false));
+        assert_eq!(ru.format_instant(&at), "02.02.2025, 10:25 PM");
+        assert_eq!(ru.date_time_seconds(local), "03.02.2025, 12:05:08 AM");
         assert_eq!((time_text(21, 30).as_str(), time_text(0, 5).as_str()), ("9:30 PM", "12:05 AM"));
         heronite_i18n::set_clock_24h(None);
     }
