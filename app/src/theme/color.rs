@@ -584,7 +584,8 @@ pub fn danger_fill_hover() -> Hsla {
     rgba_hsla(191, 97, 106, 0.30)
 }
 pub fn danger_text() -> Rgba {
-    status(0xf2a5ad, 0xb51a2b)
+    // Dark enough on a light card tinted by `danger_fill`.
+    status(0xf2a5ad, 0xa01424)
 }
 
 // Segmented tabs.
