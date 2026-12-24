@@ -1,7 +1,7 @@
 //! Per-field merge of provider candidates: exact port of `metadata/merge.ts`.
 
 use heronite_data::age_rating::{self, AgeRating};
-use heronite_data::art::STEAM_CAPSULE_KEY;
+use heronite_data::art::{STEAM_CAPSULE_KEY, STEAM_LISTED_FIELDS};
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
 use heronite_data::settings::{ALL_FIELDS, METADATA_FIELDS};
@@ -208,11 +208,16 @@ fn drop_stale(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &st
     next.field_sources.shift_remove(field);
 }
 
-/// The same for the Steam store's portrait ([`STEAM_CAPSULE_KEY`]), a cover from Steam kept beside
-/// the record's own: it goes with those, unless the cover was chosen by hand.
-fn drop_stale_capsule(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &str) -> bool>) {
-    let by_hand = next.field_sources.get("cover").is_some_and(|s| s == "manual") || record::is_locked(next, "cover");
-    if !by_hand && next.extra.contains_key(STEAM_CAPSULE_KEY) && stale.is_some_and(|stale| stale("cover", record::STEAM)) {
+/// The same for the Steam store's cover and background ([`STEAM_CAPSULE_KEY`]), pictures from Steam
+/// kept beside the record's own: each goes with those, unless the field was chosen by hand.
+fn drop_stale_listed(next: &mut CollectionGameMetadata, stale: Option<&dyn Fn(&str, &str) -> bool>, field: &str) {
+    let Some((_, key)) = STEAM_LISTED_FIELDS.into_iter().find(|(f, _)| *f == field) else { return };
+    if record::is_by_hand(next, field) || !stale.is_some_and(|stale| stale(field, record::STEAM)) {
+        return;
+    }
+    let Some(entry) = next.extra.get_mut(STEAM_CAPSULE_KEY).and_then(|e| e.as_object_mut()) else { return };
+    entry.remove(key);
+    if STEAM_LISTED_FIELDS.into_iter().all(|(_, key)| !entry.contains_key(key)) {
         next.extra.remove(STEAM_CAPSULE_KEY);
     }
 }
@@ -289,9 +294,7 @@ pub fn merge_metadata(args: MergeArgs<'_>) -> CollectionGameMetadata {
         if !filled {
             drop_stale(&mut next, args.stale, field);
         }
-        if field == "cover" {
-            drop_stale_capsule(&mut next, args.stale);
-        }
+        drop_stale_listed(&mut next, args.stale, field);
     }
 
     for candidate in args.candidates {

@@ -1,5 +1,6 @@
 //! Covers for games that have none.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{anyhow, Result};
@@ -11,6 +12,7 @@ use serde_json::Value;
 
 use crate::confidence::YEAR_SLACK;
 use crate::http::Http;
+use crate::steam_capsules::{self, Listed, Picture};
 use crate::types::{ArtKind, Lookup, MatchedBy, SourceHit, WebImage};
 use crate::util::{encode_uri_component, normalize_title, pick_best_match, re, MIN_MATCH_SCORE};
 
@@ -373,6 +375,15 @@ pub fn search_steam(http: &Http, query: &str) -> Lookup<Vec<SourceHit>> {
             }
         }
     };
+    // Newer apps have no cover at the plain path.
+    let ids: Vec<String> = apps.iter().map(|(id, _)| id.clone()).take(steam_capsules::BATCH).collect();
+    let listed: HashMap<String, Listed> =
+        if ids.is_empty() { HashMap::new() } else { steam_capsules::fetch(http, &ids).unwrap_or_default().into_iter().collect() };
+    let cover = |id: &str| match listed.get(id).map(|l| &l.cover) {
+        Some(Picture::At(url)) => Some(url.clone()),
+        Some(Picture::Missing) => None,
+        _ => crate::steam::steam_cdn_cover(Some(id)),
+    };
     let mut hits: Vec<SourceHit> = Vec::new();
     for (id, name) in apps {
         if is_likely_addon(&name, query) || hits.iter().any(|h| h.id.as_deref() == Some(id.as_str())) {
@@ -380,7 +391,7 @@ pub fn search_steam(http: &Http, query: &str) -> Lookup<Vec<SourceHit>> {
         }
         hits.push(SourceHit {
             source: "steam".into(),
-            thumb_url: crate::steam::steam_cdn_cover(Some(&id)),
+            thumb_url: cover(&id),
             id: Some(id),
             title: Some(name),
             year: None,

@@ -242,6 +242,11 @@ pub fn is_locked(md: &CollectionGameMetadata, field: &str) -> bool {
     md.extra.get(LOCKED_FIELDS).and_then(Value::as_array).is_some_and(|list| list.iter().any(|f| f.as_str() == Some(field)))
 }
 
+/// The user chose the value of `field`: set by hand, or locked.
+pub fn is_by_hand(md: &CollectionGameMetadata, field: &str) -> bool {
+    md.field_sources.get(field).is_some_and(|s| s == "manual") || is_locked(md, field)
+}
+
 /// Locks or unlocks `field`. The key goes away with the last lock.
 pub fn set_locked(md: &mut CollectionGameMetadata, field: &str, locked: bool) {
     let mut list = locked_fields(md);
