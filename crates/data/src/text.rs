@@ -181,43 +181,35 @@ pub fn remove_special_characters(text: &str) -> String {
     text.chars().filter(|c| !REMOVED.contains(*c)).collect()
 }
 
-/// Which `toLocaleDateString(undefined, numeric)` layout to use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Numeric dates shared by the library and session editor. Keep the order
+/// explicit so the editor can read back the same day it displayed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DateLocale {
-    #[default]
-    En,
-    Pt,
-    Es,
-    Fr,
-    De,
-    /// `YYYY/M/D`
-    Ja,
-    Pl,
+    MonthFirst,
+    DayFirst(char),
+    YearFirst(char),
 }
 
 impl DateLocale {
-    /// From Heroic's `language` setting (`en`, `pt`, `pt-BR`...).
-    pub fn from_language(language: &str) -> Self {
-        let short = language.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
-        match short.as_str() {
-            "pt" => Self::Pt,
-            "fr" => Self::Fr,
-            "es" | "it" => Self::Es,
-            "de" | "cs" | "fi" | "hu" => Self::De,
-            "ja" => Self::Ja,
-            "pl" => Self::Pl,
-            _ => Self::En,
+    pub fn current() -> Self {
+        Self::for_language(heronite_i18n::current())
+    }
+
+    fn for_language(lang: heronite_i18n::Lang) -> Self {
+        use heronite_i18n::Lang;
+        match lang {
+            Lang::En => Self::MonthFirst,
+            Lang::PtBr | Lang::Es | Lang::Fr => Self::DayFirst('/'),
+            Lang::De | Lang::Ru | Lang::Tr | Lang::Pl => Self::DayFirst('.'),
+            Lang::Ja | Lang::ZhCn => Self::YearFirst('/'),
         }
     }
 
     pub fn format(self, y: i32, m: u32, d: u32) -> String {
         match self {
-            Self::En => format!("{m}/{d}/{y}"),
-            Self::Pt | Self::Fr => format!("{d:02}/{m:02}/{y}"),
-            Self::Es => format!("{d}/{m}/{y}"),
-            Self::De => format!("{d}.{m}.{y}"),
-            Self::Ja => format!("{y}/{m:02}/{d:02}"),
-            Self::Pl => format!("{d:02}.{m:02}.{y:04}"),
+            Self::MonthFirst => format!("{m}/{d}/{y:04}"),
+            Self::DayFirst(s) => format!("{d:02}{s}{m:02}{s}{y:04}"),
+            Self::YearFirst(s) => format!("{y:04}{s}{m:02}{s}{d:02}"),
         }
     }
 }
@@ -345,39 +337,32 @@ mod tests {
 }
 
 #[cfg(test)]
-mod polish_date_tests {
+mod date_tests {
     use super::*;
+    use heronite_i18n::Lang;
 
     #[test]
-    fn polish_locale_mapping() {
-        for code in ["pl", "pl-PL", "pl_PL", "PL"] {
-            assert!(matches!(DateLocale::from_language(code), DateLocale::Pl));
+    fn dates_round_trip_in_every_interface_language() {
+        let cases = [
+            ("en_US", "4/27/2024", "2/3/2025"),
+            ("pt-BR", "27/04/2024", "03/02/2025"),
+            ("es", "27/04/2024", "03/02/2025"),
+            ("fr", "27/04/2024", "03/02/2025"),
+            ("de", "27.04.2024", "03.02.2025"),
+            ("ru_RU.UTF-8", "27.04.2024", "03.02.2025"),
+            ("tr-TR", "27.04.2024", "03.02.2025"),
+            ("pl-PL", "27.04.2024", "03.02.2025"),
+            ("ja-JP", "2024/04/27", "2025/02/03"),
+            ("zh-CN", "2024/04/27", "2025/02/03"),
+        ];
+        assert_eq!(cases.len(), Lang::ALL.len());
+        for (code, played, session) in cases {
+            let locale = DateLocale::for_language(Lang::parse(code).unwrap());
+            assert_eq!(format_timestamp("2024-04-27", locale), played, "{code}");
+            assert_eq!(locale.format(2025, 2, 3), session, "{code}");
+            assert_eq!(crate::sessions::parse_date(session, locale), NaiveDate::from_ymd_opt(2025, 2, 3), "{code}");
+            assert_eq!(format_timestamp("2024", locale), "2024");
+            assert_eq!(format_timestamp("TBA", locale), "TBA");
         }
-    }
-
-    #[test]
-    fn polish_numeric_dates() {
-        assert_eq!(DateLocale::Pl.format(2025, 12, 1), "01.12.2025");
-        assert_eq!(DateLocale::Pl.format(2026, 1, 5), "05.01.2026");
-        assert_eq!(format_timestamp("2026-02-09", DateLocale::Pl), "09.02.2026");
-    }
-
-    #[test]
-    fn existing_date_formats_unchanged() {
-        assert_eq!(DateLocale::En.format(2026, 1, 5), "1/5/2026");
-        assert_eq!(DateLocale::De.format(2026, 1, 5), "5.1.2026");
-        assert_eq!(DateLocale::Pt.format(2026, 1, 5), "05/01/2026");
-        assert_eq!(DateLocale::Fr.format(2026, 1, 5), "05/01/2026");
-        assert_eq!(DateLocale::Es.format(2026, 1, 5), "5/1/2026");
-    }
-
-    #[test]
-    fn japanese_locale_mapping_and_numeric_dates() {
-        for code in ["ja", "ja-JP", "ja_JP", "JA"] {
-            assert!(matches!(DateLocale::from_language(code), DateLocale::Ja));
-        }
-        assert_eq!(DateLocale::Ja.format(2025, 12, 1), "2025/12/01");
-        assert_eq!(DateLocale::Ja.format(2026, 1, 5), "2026/01/05");
-        assert_eq!(format_timestamp("2026-02-09", DateLocale::Ja), "2026/02/09");
     }
 }

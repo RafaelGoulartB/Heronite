@@ -81,8 +81,9 @@ pub fn parse_date(text: &str, locale: DateLocale) -> Option<NaiveDate> {
         (parts[0], num(1)?, num(2)?)
     } else {
         match locale {
-            DateLocale::En => (parts[2], num(0)?, num(1)?),
-            _ => (parts[2], num(1)?, num(0)?),
+            DateLocale::MonthFirst => (parts[2], num(0)?, num(1)?),
+            DateLocale::DayFirst(_) => (parts[2], num(1)?, num(0)?),
+            DateLocale::YearFirst(_) => return None,
         }
     };
     if y.len() != 4 {
@@ -200,10 +201,7 @@ pub fn format_session_date(value: &str, locale: DateLocale) -> String {
 fn format_local<Tz: chrono::TimeZone>(dt: DateTime<Tz>, locale: DateLocale) -> String {
     let date = locale.format(dt.year(), dt.month(), dt.day());
     let time = time_text(dt.hour(), dt.minute());
-    match locale {
-        DateLocale::En => format!("{date}, {time}"),
-        _ => format!("{date} {time}"),
-    }
+    format!("{date}, {time}")
 }
 
 #[cfg(test)]
@@ -225,14 +223,14 @@ mod tests {
     #[test]
     fn dates_follow_the_locale_or_iso() {
         let d = |y, m, dd| NaiveDate::from_ymd_opt(y, m, dd);
-        assert_eq!(parse_date("10/17/2026", DateLocale::En), d(2026, 10, 17));
-        assert_eq!(parse_date("17/10/2026", DateLocale::Pt), d(2026, 10, 17));
-        assert_eq!(parse_date("17.10.2026", DateLocale::De), d(2026, 10, 17));
-        assert_eq!(parse_date(" 2026-10-17 ", DateLocale::Pt), d(2026, 10, 17));
-        assert_eq!(parse_date("17/10/2026", DateLocale::En), None);
-        assert_eq!(parse_date("17/10/26", DateLocale::Pt), None);
-        assert_eq!(parse_date("31/02/2026", DateLocale::Pt), None);
-        assert_eq!(parse_date("today", DateLocale::Pt), None);
+        assert_eq!(parse_date("10/17/2026", DateLocale::MonthFirst), d(2026, 10, 17));
+        assert_eq!(parse_date("17/10/2026", DateLocale::DayFirst('/')), d(2026, 10, 17));
+        assert_eq!(parse_date("17.10.2026", DateLocale::DayFirst('.')), d(2026, 10, 17));
+        assert_eq!(parse_date(" 2026-10-17 ", DateLocale::DayFirst('/')), d(2026, 10, 17));
+        assert_eq!(parse_date("17/10/2026", DateLocale::MonthFirst), None);
+        assert_eq!(parse_date("17/10/26", DateLocale::DayFirst('/')), None);
+        assert_eq!(parse_date("31/02/2026", DateLocale::DayFirst('/')), None);
+        assert_eq!(parse_date("today", DateLocale::DayFirst('/')), None);
     }
 
     #[test]
@@ -273,9 +271,13 @@ mod tests {
 
     #[test]
     fn times_follow_the_clock_chosen_in_settings() {
+        let at = Local.with_ymd_and_hms(2025, 2, 2, 22, 25, 0).unwrap().to_rfc3339();
+        let ru = DateLocale::DayFirst('.');
         heronite_i18n::set_clock_24h(Some(true));
+        assert_eq!(format_session_date(&at, ru), "02.02.2025, 22:25");
         assert_eq!(time_text(21, 30), "21:30");
         heronite_i18n::set_clock_24h(Some(false));
+        assert_eq!(format_session_date(&at, ru), "02.02.2025, 10:25 PM");
         assert_eq!((time_text(21, 30).as_str(), time_text(0, 5).as_str()), ("9:30 PM", "12:05 AM"));
         heronite_i18n::set_clock_24h(None);
     }

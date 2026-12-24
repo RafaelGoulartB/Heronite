@@ -285,7 +285,7 @@ pub struct FocusData {
 pub fn focus_data(library: &Library, game: &CollectionGame, wiki: &WikiCache) -> FocusData {
     let entry = wiki.lookup(&game.title, &game.game.title);
     let details = focus_details(&library.paths, game, &library.settings.language, entry.as_ref());
-    let locale = library.date_locale;
+    let locale = DateLocale::current();
     FocusData {
         meta_line: details.meta_line(locale),
         last_played: game.last_played.as_deref().map(|v| format_timestamp(v, locale)).filter(|v| !v.is_empty()),

@@ -20,7 +20,6 @@ use crate::settings::EffectiveSettings;
 use crate::status::{resolve_status_id, sorted_or_default};
 use crate::steam_owned::{self, Candidate, FamilyShare, SteamOwnedFile};
 use crate::steam_tags::SteamTags;
-use crate::text::DateLocale;
 
 /// Everything the UI needs about one game. Cheap to share: keep it in an
 /// `Arc` ([`Game`](crate::collection::Game)).
@@ -625,7 +624,6 @@ pub struct Library {
     pub games: Vec<Arc<CollectionGame>>,
     pub statuses: Vec<CompletionStatus>,
     pub settings: EffectiveSettings,
-    pub date_locale: DateLocale,
     pub copies: CopyGroups,
     pub age_order: Vec<RatingSystem>,
     index: HashMap<String, usize>,
@@ -941,7 +939,6 @@ impl Library {
             hidden_left_out: !left_out.is_empty(),
             copies,
             paths: paths.clone(),
-            date_locale: DateLocale::from_language(&settings.language),
             games,
             statuses,
             settings,
