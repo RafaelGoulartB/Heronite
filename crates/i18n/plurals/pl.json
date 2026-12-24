@@ -447,14 +447,6 @@
       "Cofnąć zmiany wprowadzone przez tę aktualizację (liczba gier: {n})? Późniejsze zmiany zostaną zachowane."
     ]
   },
-  "Put it in the queue.": {
-    "Put them all in the queue, one after the other.": [
-      "Dodaj ją do kolejki.",
-      "Dodaj je wszystkie do kolejki, jedną po drugiej.",
-      "Dodaj je wszystkie do kolejki, jedną po drugiej.",
-      "Dodaj je wszystkie do kolejki, jedną po drugiej."
-    ]
-  },
   "Read {n} game from your EA account.": {
     "Read {n} games from your EA account.": [
       "Odczytano {n} grę z Twojego konta EA.",
@@ -1709,14 +1701,6 @@
       "Jeszcze {n} gry",
       "Jeszcze {n} gier",
       "Jeszcze {n} gry"
-    ]
-  },
-  "{n} more in the queue": {
-    "{n} more in the queue": [
-      "W kolejce jeszcze: {n}",
-      "W kolejce jeszcze: {n}",
-      "W kolejce jeszcze: {n}",
-      "W kolejce jeszcze: {n}"
     ]
   },
   "{n} more setting": {

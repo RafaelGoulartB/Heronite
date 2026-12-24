@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use crate::cmd::Cancel;
 use crate::ops::remove_partial_download;
 use crate::progress::Progress;
-use crate::queue::{self, now_ms, DmElement, DmStatus, ElementKind};
+use crate::queue::{self, now_ms, DmElement, DmFile, DmStatus, ElementKind};
 
 /// What a job returns.
 #[derive(Debug, Clone)]
@@ -104,9 +104,9 @@ impl DownloadManager {
         Self::with_state(data_paths, job, notify, file.queue, file.finished, file.user_paused, false)
     }
 
-    /// A queue that lives only in memory (screenshots / debug fakes): it neither loads nor saves `store/download-manager.json`.
-    pub fn new_ephemeral(data_paths: DataPaths, job: Arc<dyn Job>, notify: impl Fn(Event) + Send + Sync + 'static) -> Self {
-        Self::with_state(data_paths, job, notify, Vec::new(), Vec::new(), false, true)
+    /// A queue that lives only in memory (screenshots / debug fakes), starting with what `file` has: it never saves `store/download-manager.json` and deletes no files.
+    pub fn new_ephemeral(data_paths: DataPaths, job: Arc<dyn Job>, notify: impl Fn(Event) + Send + Sync + 'static, file: DmFile) -> Self {
+        Self::with_state(data_paths, job, notify, file.queue, file.finished, false, true)
     }
 
     fn with_state(
@@ -162,6 +162,10 @@ impl DownloadManager {
 
     /// Deletes a cancelled download's folder; tells when it is still there.
     fn remove_partial(&self, title: String, path: &str, folder: &str) {
+        // A pretend download has nothing of its own there: the folder may be a real game's.
+        if self.shared.ephemeral {
+            return;
+        }
         remove_partial_download(path, folder);
         let left = std::path::Path::new(path.trim_matches('\'')).join(folder);
         if left.exists() {
@@ -381,11 +385,12 @@ impl DownloadManager {
 
     /// `cancelCurrentDownload`: stops the first element and removes it (and
     /// the DLCs queued with it); optionally deletes what was downloaded.
-    pub fn cancel_current(&self, remove_downloaded: bool) {
+    pub fn cancel_current(&self, app_name: &str, remove_downloaded: bool) {
         let mut stale = None;
         {
             let mut g = self.shared.inner.lock();
-            let Some(first) = g.queue.first().cloned() else { return };
+            // It may have ended since it was asked about: the next one goes on.
+            let Some(first) = g.queue.first().filter(|e| e.params.app_name == app_name).cloned() else { return };
             let dlcs = first.params.install_dlcs.clone();
             g.queue.retain(|e| !dlcs.contains(&e.params.app_name));
             let remove = remove_downloaded.then(|| first.partial_folder()).flatten();
@@ -628,7 +633,10 @@ mod tests {
         m.add(el("dlc1"));
         m.add(el("z"));
         wait_until(&m, "a running", |_| job.started.load(Ordering::SeqCst) == 1);
-        m.cancel_current(false);
+        // Asked about a game that is not the running one (any more).
+        m.cancel_current("z", true);
+        assert_eq!(m.snapshot().queue.len(), 3);
+        m.cancel_current("a", false);
         wait_until(&m, "z done", |s| s.finished.iter().any(|e| e.params.app_name == "z"));
         let s = m.snapshot();
         assert!(!s.finished.iter().any(|e| e.params.app_name == "dlc1"));
@@ -668,7 +676,7 @@ mod tests {
         m.add(newer);
         assert_eq!(m.snapshot().queue[2].params.path, "/other");
         m.pause();
-        m.cancel_current(false);
+        m.cancel_current("a", false);
         wait_until(&m, "a cancelled", |s| s.state != DmState::Running && s.finished.iter().any(|e| e.params.app_name == "a"));
         m.clear_finished_item("a");
         m.clear_finished();

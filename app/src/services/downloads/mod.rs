@@ -36,6 +36,7 @@ pub use eos::global as eos_global;
 pub use launch_setup::EpicLaunchSetup;
 pub use library_file::library_entry;
 pub use ops::LAUNCHER_IMPORT;
+pub use queue::{left_bytes, starts_over};
 pub use stores::{gog_sync_saves_flag, GogGalaxyAccount, StoreLaunchSetup};
 pub use types::*;
 
@@ -107,7 +108,9 @@ impl Downloads {
         };
         // The fake queue must never reach download-manager.json.
         let manager = if fake.is_some() {
-            DownloadManager::new_ephemeral(data_paths.clone(), job, notify)
+            let file =
+                if fake.as_deref() == Some(debug::SAVED_QUEUE) { heronite_epic::queue::load(&data_paths) } else { Default::default() };
+            DownloadManager::new_ephemeral(data_paths.clone(), job, notify, file)
         } else {
             DownloadManager::new(data_paths.clone(), job, notify)
         };
@@ -228,12 +231,16 @@ impl Downloads {
         self.has_real_update(app_name) || self.fake_update.as_deref() == Some(app_name)
     }
 
-    pub fn updates_count(&self) -> usize {
-        self.healthy_epic_updates().count()
-            + self.store_updates_count(Store::Gog)
-            + self.store_updates_count(Store::Amazon)
-            + self.store_updates_count(Store::Itch)
-            + usize::from(self.fake_update.as_ref().is_some_and(|a| !self.has_real_update(a)))
+    /// The Collection's keys (`runner_appName`) of the games whose update is not in the queue, in a fixed order.
+    pub fn updates_to_queue(&self) -> Vec<String> {
+        let of = |runner: &'static str, app: &String| self.queued(app).is_none().then(|| format!("{runner}_{app}"));
+        let mut keys: Vec<String> = self.healthy_epic_updates().filter_map(|a| of("legendary", a)).collect();
+        for store in Store::ALL {
+            keys.extend(self.healthy_store_updates(store).filter_map(|a| of(store.runner(), a)));
+        }
+        keys.extend(self.fake_update.iter().filter(|a| !self.has_real_update(a)).filter_map(|a| of("legendary", a)));
+        keys.sort();
+        keys
     }
 
     /// App names of every game with an update waiting (any store).

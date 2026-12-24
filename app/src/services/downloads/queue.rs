@@ -7,12 +7,11 @@ use heronite_amazon::cmd::Nile;
 use heronite_amazon::ops::NileJob;
 use heronite_data::DataPaths;
 use heronite_epic::cmd::{Cancel, Legendary};
-use heronite_epic::info;
 use heronite_epic::manager::{DmState, DownloadManager, Event as DmEvent, Job, JobResult};
 use heronite_epic::ops::{self, LegendaryJob};
 use heronite_epic::progress::Progress;
 use heronite_epic::queue::{DmElement, DmStatus, ElementKind, InstallParams};
-use heronite_epic::util::{file_size, parse_size};
+use heronite_epic::util::parse_size;
 use heronite_gog::cmd::Gogdl;
 use heronite_gog::ops::GogJob;
 use heronite_i18n::tr;
@@ -24,6 +23,20 @@ use super::{library_entry, Downloads, DownloadsEvent, InstallRequest, QueueState
 
 /// Reports kept for the speed chart (legendary, gogdl and nile report about once a second: about a minute and a half).
 const SPEED_SAMPLES: usize = 90;
+
+/// What an element still has to download, in bytes, when its size is known.
+pub fn left_bytes(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
+    let size = el.params.size.as_deref().and_then(parse_size)?;
+    // Not `downloaded_mib`: it leaves out what earlier runs brought.
+    let done = progress.map_or(0., |p| p.percent.clamp(0., 100.) / 100.);
+    Some(size * (1. - done))
+}
+
+/// Whether the download of `el` keeps nothing of a run that was cut short, by
+/// a pause too: butler's and the ones of extensions.
+pub fn starts_over(el: &DmElement) -> bool {
+    matches!(el.params.runner.as_str(), "itch" | crate::services::extensions::STORE_RUNNER)
+}
 
 impl Downloads {
     pub fn queue_state(&self, app_name: &str) -> Option<QueueState> {
@@ -41,11 +54,7 @@ impl Downloads {
             .queue
             .iter()
             .filter(|e| e.params.app_name != except)
-            .filter_map(|e| {
-                let size = e.params.size.as_deref().and_then(parse_size)?;
-                let done = self.progress.get(&e.params.app_name).map_or(0., |p| p.downloaded_mib * 1024. * 1024.);
-                Some((e.params.path.clone(), (size - done).max(0.)))
-            })
+            .filter_map(|e| Some((e.params.path.clone(), left_bytes(e, self.progress.get(&e.params.app_name))?)))
             .collect()
     }
 
@@ -84,6 +93,10 @@ impl Downloads {
                 self.snapshot = self.manager.snapshot();
                 let alive: HashSet<&str> = self.snapshot.queue.iter().map(|e| e.params.app_name.as_str()).collect();
                 self.progress.retain(|app, _| alive.contains(app.as_str()));
+                // How far it was is gone with its files.
+                if let Some(cur) = self.snapshot.queue.first().filter(|e| self.snapshot.state != DmState::Running && starts_over(e)) {
+                    self.progress.remove(&cur.params.app_name);
+                }
                 if !alive.contains(self.speed.0.as_str()) {
                     self.speed = Default::default();
                 }
@@ -234,7 +247,6 @@ impl Downloads {
     /// `updateGame`: queues an update of an installed game (any store).
     pub fn queue_update(&mut self, game_info: Value, cx: &mut Context<Self>) {
         let manager = self.manager.clone();
-        let data_paths = self.data_paths.clone();
         let app = game_info.get("app_name").and_then(Value::as_str).unwrap_or_default().to_string();
         // Patching the files of a running game, or while a verify or move works on them.
         if self.playing.contains(&app) {
@@ -249,15 +261,10 @@ impl Downloads {
         let path = game_info.pointer("/install/install_path").and_then(Value::as_str).unwrap_or_default().to_string();
         let platform = game_info.pointer("/install/platform").and_then(Value::as_str).unwrap_or("Windows").to_string();
         cx.background_spawn(async move {
-            // GOG and Amazon only know the size of a full download, not of the update.
-            let size = (runner == "legendary")
-                .then(|| Legendary::locate(&data_paths).ok())
-                .flatten()
-                .and_then(|lg| info::install_info(&data_paths, &lg, &app, &platform).ok())
-                .map(|i| file_size(i.download_size()));
+            // No size: the stores only tell the whole game's, and an update brings the changed files.
             manager.add(DmElement::new(
                 ElementKind::Update,
-                InstallParams { app_name: app, path, runner, platform_to_install: platform, game_info, size, ..Default::default() },
+                InstallParams { app_name: app, path, runner, platform_to_install: platform, game_info, ..Default::default() },
             ));
         })
         .detach();
@@ -381,8 +388,9 @@ impl Downloads {
         .detach();
     }
 
-    pub fn cancel_current(&mut self, remove_downloaded: bool) {
-        self.manager.cancel_current(remove_downloaded);
+    /// Stops `app_name`, while it is the one at the head of the queue.
+    pub fn cancel_current(&mut self, app_name: &str, remove_downloaded: bool) {
+        self.manager.cancel_current(app_name, remove_downloaded);
     }
 
     pub fn remove_from_queue(&mut self, app_name: &str) {

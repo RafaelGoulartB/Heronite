@@ -4,6 +4,7 @@ use heronite_epic::queue::DmElement;
 use heronite_epic::util::{file_size_local, parse_size};
 use heronite_i18n::tr;
 
+use crate::services::downloads::left_bytes;
 use crate::services::widgets::eta_secs;
 
 /// Wall clock `secs` from now: `14:28`.
@@ -14,13 +15,6 @@ pub(super) fn clock_in(secs: u64) -> String {
 /// Download size of an element in bytes (the queue keeps it as text).
 pub(super) fn size_bytes(el: &DmElement) -> Option<f64> {
     el.params.size.as_deref().and_then(parse_size)
-}
-
-/// What the running element still has to download, in bytes.
-pub(super) fn left_bytes(el: &DmElement, progress: Option<&Progress>) -> Option<f64> {
-    let size = size_bytes(el)?;
-    let done = progress.map_or(0., |p| p.percent.clamp(0., 100.) / 100.);
-    Some(size * (1. - done))
 }
 
 /// Seconds until the running element ends: its tool's ETA, else what is
@@ -78,7 +72,9 @@ mod tests {
     #[test]
     fn the_current_eta_falls_back_to_the_speed() {
         let e = el("1 GiB");
-        let half = Progress { percent: 50., eta: String::new(), ..Default::default() };
+        // Most of the half came in an earlier run.
+        let half = Progress { percent: 50., downloaded_mib: 1., eta: String::new(), ..Default::default() };
+        assert_eq!(left_bytes(&e, Some(&half)), Some(512. * 1024. * 1024.));
         assert_eq!(current_eta(&e, Some(&half), 512.), Some(1));
         let told = Progress { eta: "00:01:40".into(), ..half.clone() };
         assert_eq!(current_eta(&e, Some(&told), 512.), Some(100));
