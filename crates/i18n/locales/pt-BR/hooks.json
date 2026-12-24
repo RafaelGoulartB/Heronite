@@ -17,6 +17,6 @@
   "When Heronite opens": "Quando o Heronite abre",
   "When any game ends": "Quando qualquer jogo termina",
   "When any game starts": "Quando qualquer jogo começa",
-  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "Execute programas ou scripts ao abrir ou fechar o Heronite, mudar o foco da janela ou iniciar e encerrar jogos. O Heronite continua funcionando enquanto eles rodam.",
+  "Your own programs or scripts, run when Heronite opens or closes, when it comes to the front or leaves it, and when any game starts or ends. Heronite starts them and does not wait for them.": "Execute scripts e programas em segundo plano ao abrir, fechar ou alternar o foco do Heronite e ao iniciar ou encerrar jogos.",
   "Your scripts when Heronite or a game opens or closes": "Seus scripts quando o Heronite ou um jogo abre ou fecha"
 }
