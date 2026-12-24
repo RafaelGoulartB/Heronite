@@ -127,13 +127,18 @@ fn profile_line(p: &UserEmulatorProfile) -> String {
 impl EmulatorsPage {
     /// The desktop page.
     pub(super) fn render_desktop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let nav = Some(self.render_nav(window, cx));
+        let empty = self.loaded && self.summaries.is_empty();
+        let nav = (self.loaded && !empty).then(|| self.render_nav(window, cx));
         let wide = side_nav::content_width(window) >= 910.;
         let selected = self.selected_summary();
         let (header, body) = match selected {
             Some(s) => (self.render_emulator_header(&s, cx), self.render_emulator(&s, wide, cx)),
-            None if self.loaded && self.summaries.is_empty() => {
-                (side_nav::header(Icon::SportsEsports, tr!("Emulators"), [], "", None), self.render_empty(cx))
+            None if empty => {
+                let lead = tr!(
+                    "No emulators configured yet. Detect the ones already on this PC or let Heronite install one; you can also add one from the catalog or as a custom program."
+                );
+                let header = side_nav::header(Icon::SportsEsports, tr!("Add emulator"), [], lead, None);
+                (header, self.render_empty(cx))
             }
             None => (self.render_overview_header(cx), self.render_overview(wide, cx)),
         };
