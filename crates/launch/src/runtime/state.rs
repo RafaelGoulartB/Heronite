@@ -13,7 +13,9 @@ use super::{GameMods, LaunchEvent, LauncherConfig, PrepServices, Spawner, System
 use crate::first_launch::{EpicSetup, StoreSetup};
 use crate::focus::{AwayClock, FocusProbe, GameProcs};
 use crate::galaxy::GalaxyAccount;
+use crate::log_writer::GameLog;
 use crate::plan::StopSpec;
+use crate::playtime_watch::SteamTick;
 use crate::procs::Procs;
 use crate::record::{Checkpointer, PlayRecord};
 use crate::steam::SteamLocator;
@@ -89,6 +91,32 @@ impl Control {
         started_at
     }
 
+    /// Takes in what a poll of a Steam game found; true when what the next run of the app needs to
+    /// know of it changed.
+    fn take_steam_tick(&self, tick: &SteamTick, log: &GameLog) -> bool {
+        if let Some(note) = &tick.note {
+            log.info(note);
+        }
+        let turned = self.away_clock().set_gone(tick.gone_since);
+        if tick.changed && tick.gone_since.is_none() {
+            // The process the session began with may be gone.
+            let pids = self.steam_pids.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pid) = pids.first().filter(|_| !pids.contains(&self.pid.load(Ordering::SeqCst))) {
+                self.pid.store(*pid, Ordering::SeqCst);
+            }
+        }
+        turned || tick.changed
+    }
+
+    pub(super) fn away_clock(&self) -> std::sync::MutexGuard<'_, AwayClock> {
+        self.away.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Since when the game's tracking waits for it with none of its processes left.
+    pub(super) fn gone_since(&self) -> Option<Instant> {
+        self.away_clock().gone_since()
+    }
+
     pub(super) fn started_at(&self) -> Option<chrono::DateTime<Utc>> {
         self.clock.get().map(|(at, _)| *at)
     }
@@ -108,10 +136,7 @@ impl Control {
 
     fn times_running(&self) -> (Duration, Duration) {
         let Some((_, t0)) = self.clock.get() else { return (Duration::ZERO, Duration::ZERO) };
-        let now = Instant::now();
-        let ran = now.saturating_duration_since(*t0);
-        let away = self.away.lock().unwrap_or_else(|e| e.into_inner()).away(now);
-        (ran, away.min(ran))
+        self.away_clock().times(*t0)
     }
 
     /// What tells this session's processes from the others.
@@ -195,6 +220,14 @@ impl Shared {
             log::warn!("saving the playtime of {app_name}: {e:#}");
         }
         super::adopt::refresh(self, control, &ledger);
+    }
+
+    /// Takes in what a poll of a running Steam game found.
+    pub(super) fn steam_tick(&self, control: &Control, tick: &SteamTick, log: &GameLog) {
+        if control.take_steam_tick(tick, log) {
+            // The next run of the app follows what is open now.
+            super::adopt::refresh(self, control, &control.ledger.lock().unwrap());
+        }
     }
 
     pub(super) fn send(&self, ev: LaunchEvent) {

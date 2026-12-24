@@ -144,11 +144,11 @@ pub(super) fn spawn_focus_watch(shared: Arc<Shared>, app_name: String, control: 
             }
             looks = looks.wrapping_add(1);
             // Turned off while the game is in the background: its time counts again from here.
-            let focus = match enabled {
+            let focus = match enabled && control.gone_since().is_none() {
                 true => game_focus(&*probe, &*shared.procs, &control.game_procs(&control.known_pids())),
                 false => Focus::Unknown,
             };
-            let change = control.away.lock().unwrap_or_else(|e| e.into_inner()).observe(Instant::now(), focus);
+            let change = control.away_clock().observe(Instant::now(), focus);
             match change {
                 Some(Change::Paused) => log.info("Play time paused: another window has the focus"),
                 Some(Change::Resumed(stay)) => {

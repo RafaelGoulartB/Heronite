@@ -15,7 +15,14 @@ use heronite_data::steam_roots::{kind_of_root, SteamKind};
 use regex::Regex;
 
 use crate::procs::Procs;
+use crate::trail::Trail;
 use crate::wake::Wake;
+
+mod follow;
+mod own_launcher;
+
+pub use follow::{follow_steam_session, HandOn, SteamTick};
+pub(crate) use own_launcher::never_a_launcher;
 
 pub const LOG_TAIL_BYTES: u64 = 64 * 1024;
 
@@ -96,6 +103,17 @@ pub fn parse_steam_log_pids(chunk: &str, steam_app_id: &str) -> (Vec<u32>, Vec<u
     (added, removed)
 }
 
+/// The pids that `chunk` names last to say they ended.
+fn ended_in(chunk: &str, steam_app_id: &str) -> HashSet<u32> {
+    let mut ended = HashSet::new();
+    for line in chunk.lines() {
+        let (added, removed) = parse_steam_log_pids(line, steam_app_id);
+        ended.retain(|pid| !added.contains(pid));
+        ended.extend(removed);
+    }
+    ended
+}
+
 /// Pids tracked for one Steam game.
 #[derive(Debug, Clone)]
 pub struct SteamWatch {
@@ -104,6 +122,18 @@ pub struct SteamWatch {
     pids: BTreeSet<u32>,
     /// The tracked pids a Flatpak Steam's log names, by the pid it names them by.
     sandboxed: HashMap<u32, u32>,
+    /// When each process tracked since [`Self::take_born`] started ([`Procs::start_ticks`]).
+    born: HashMap<u32, u64>,
+    /// When each tracked process started: its pid may go to another program.
+    ticks: HashMap<u32, u64>,
+    /// Every process tracked so far.
+    trail: Trail,
+    /// When the first of them started.
+    first: Option<u64>,
+    /// Processes Steam named that were gone before they were seen.
+    missed: BTreeSet<u32>,
+    /// The game may be handed on (see [`HandOn`]), so more is asked of its processes.
+    handed_on: bool,
     started: bool,
 }
 
@@ -116,18 +146,64 @@ fn is_steam_helper(comm: &str) -> bool {
     matches!(comm.to_lowercase().as_str(), "steam" | "steamwebhelper" | "steam-runtime")
 }
 
+/// The same among programs found another way than Steam's log, on Windows.
+fn is_steam_program(comm: &str) -> bool {
+    let name = comm.to_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    is_steam_helper(name)
+        || matches!(name, "steamservice" | "steamerrorreporter" | "steamerrorreporter64" | "gameoverlayui" | "gameoverlayui64")
+}
+
 impl SteamWatch {
-    pub fn new(app_id: &str) -> Self {
-        Self { app_id: app_id.to_string(), self_pid: std::process::id(), pids: BTreeSet::new(), sandboxed: HashMap::new(), started: false }
+    pub fn new(app_id: &str, handed_on: bool) -> Self {
+        Self {
+            app_id: app_id.to_string(),
+            self_pid: std::process::id(),
+            pids: BTreeSet::new(),
+            sandboxed: HashMap::new(),
+            born: HashMap::new(),
+            ticks: HashMap::new(),
+            trail: Trail::default(),
+            first: None,
+            missed: BTreeSet::new(),
+            handed_on,
+            started: false,
+        }
     }
 
-    /// A game already seen running with these pids (a session picked up again).
-    pub fn resume(app_id: &str, pids: BTreeSet<u32>) -> Self {
-        Self { pids, started: true, ..Self::new(app_id) }
+    /// A game already seen running with these pids, the first one since `first` (a session picked up
+    /// again).
+    pub fn resume(app_id: &str, pids: BTreeSet<u32>, first: Option<u64>, procs: &dyn Procs) -> Self {
+        let mut watch = Self { started: true, first: first.filter(|t| *t > 0), ..Self::new(app_id, first.is_some()) };
+        for pid in pids {
+            watch.track(pid, procs);
+        }
+        watch
+    }
+
+    /// Tracks `pid`; false when it already was.
+    fn track(&mut self, pid: u32, procs: &dyn Procs) -> bool {
+        let new = self.pids.insert(pid);
+        if new {
+            self.started = true;
+            if let Some(ticks) = procs.start_ticks(pid) {
+                self.born.insert(pid, ticks);
+                self.ticks.insert(pid, ticks);
+                self.trail.add(pid, ticks);
+                self.first.get_or_insert(ticks);
+            }
+        }
+        new
+    }
+
+    /// The processes tracked since the last call, also those that ended, with when each started.
+    fn take_born(&mut self) -> HashMap<u32, u64> {
+        std::mem::take(&mut self.born)
     }
 
     fn ignorable(&self, pid: u32, procs: &dyn Procs) -> bool {
-        pid == self.self_pid || !procs.is_alive(pid) || procs.comm(pid).map(|c| is_steam_helper(&c)).unwrap_or(false)
+        let of_steam = if self.handed_on { is_steam_program } else { is_steam_helper };
+        pid == self.self_pid || !procs.is_alive(pid) || procs.comm(pid).map(|c| of_steam(&c)).unwrap_or(false)
     }
 
     /// Applies new text of the Steam log `log`.
@@ -136,11 +212,13 @@ impl SteamWatch {
         if added.is_empty() && removed.is_empty() {
             return Vec::new();
         }
+        // One that ended by the end of the text is not the game, whatever has its pid now.
+        let ended = if added.is_empty() || removed.is_empty() { HashSet::new() } else { ended_in(chunk, &self.app_id) };
         // A pid of the sandbox is another process here: it is looked up, never taken as it is.
         let in_sandbox = sandboxed_log(log);
         let host = if in_sandbox && !added.is_empty() { procs.sandboxed_steam_pids() } else { HashMap::new() };
         let mut new = Vec::new();
-        for logged in added {
+        for logged in added.into_iter().filter(|pid| !ended.contains(pid)) {
             let Some(pid) = (if in_sandbox { host.get(&logged).copied() } else { Some(logged) }) else { continue };
             if self.ignorable(pid, procs) {
                 continue;
@@ -148,10 +226,9 @@ impl SteamWatch {
             if in_sandbox {
                 self.sandboxed.insert(logged, pid);
             }
-            if self.pids.insert(pid) {
+            if self.track(pid, procs) {
                 new.push(pid);
             }
-            self.started = true;
         }
         for logged in removed {
             let pid = if in_sandbox { self.sandboxed.remove(&logged) } else { Some(logged) };
@@ -162,8 +239,23 @@ impl SteamWatch {
         new
     }
 
+    /// Notes the processes that `chunk`, written since the launch, names and that are gone already:
+    /// a program that opens the game's launcher can end between two looks.
+    fn note_missed(&mut self, chunk: &str, procs: &dyn Procs) {
+        if self.handed_on {
+            self.missed.extend(parse_steam_log_pids(chunk, &self.app_id).0.into_iter().filter(|pid| !procs.is_alive(*pid)));
+        }
+    }
+
+    /// Follows `pids` too (programs found another way than Steam's log); returns the new ones.
+    pub fn adopt(&mut self, pids: &[u32], procs: &dyn Procs) -> Vec<u32> {
+        pids.iter().copied().filter(|p| !self.ignorable(*p, procs) && self.track(*p, procs)).collect()
+    }
+
     pub fn prune_dead(&mut self, procs: &dyn Procs) {
-        self.pids.retain(|p| procs.is_alive(*p));
+        let same = |pid: &u32| !self.handed_on || self.ticks.get(pid).is_none_or(|t| procs.start_ticks(*pid) == Some(*t));
+        self.pids.retain(|p| procs.is_alive(*p) && same(p));
+        self.ticks.retain(|p, _| self.pids.contains(p));
         self.sandboxed.retain(|_, p| self.pids.contains(p));
     }
 
@@ -174,11 +266,6 @@ impl SteamWatch {
     /// A game process was seen at some point.
     pub fn started(&self) -> bool {
         self.started
-    }
-
-    /// Seen and all its processes are gone.
-    pub fn finished(&self) -> bool {
-        self.started && self.pids.is_empty()
     }
 }
 
@@ -592,6 +679,23 @@ pub struct SteamWaitConfig {
     /// Added to `start_timeout` when the launch opens Steam: it may update and sign in before it
     /// starts the game.
     pub cold_start_grace: Duration,
+    /// Whether a game's own launcher may hand it on after the process Steam named is gone (see
+    /// [`HandOn`]): on Windows. Without it the game is over then.
+    pub handed_on: bool,
+    /// Once every process of the game is gone, how long another one may still show up (a launcher
+    /// that hands the game on and ends) before the session ends.
+    pub gone: Duration,
+    /// The game's processes all gone within this long of the first one may have been the start of
+    /// a launcher that runs outside the game's folder, which is then looked for among the programs
+    /// they left running. Past it they were the game: a program it leaves open must not keep the
+    /// session.
+    pub pre_launcher: Duration,
+    /// The same for a program of the game's folder that a launcher started: one that ends sooner
+    /// set something up, and the launcher is still waited for.
+    pub helper: Duration,
+    /// How long the game may take to start while such a launcher is open. The user can take
+    /// minutes there, but it may also stay open for hours, or not be a launcher at all.
+    pub launcher_wait: Duration,
 }
 
 impl Default for SteamWaitConfig {
@@ -602,6 +706,11 @@ impl Default for SteamWaitConfig {
             resolve_interval: Duration::from_secs(2),
             delivery_check: Duration::from_secs(10),
             cold_start_grace: Duration::from_secs(120),
+            handed_on: cfg!(windows),
+            gone: Duration::from_secs(5),
+            pre_launcher: Duration::from_secs(120),
+            helper: Duration::from_secs(30),
+            launcher_wait: Duration::from_secs(600),
         }
     }
 }
@@ -630,6 +739,8 @@ pub struct SteamWaitSources<'a> {
     pub manifest_updating: &'a dyn Fn() -> bool,
     /// Whether the Steam client process is currently running.
     pub client_running: &'a dyn Fn() -> bool,
+    /// How the game is found once the processes Steam names are gone (`None`: it is over then).
+    pub hand_on: Option<&'a HandOn>,
 }
 
 /// Blocks until the Steam game started via `steam://rungameid/<id>` exits.
@@ -639,10 +750,12 @@ pub struct SteamWaitSources<'a> {
 /// shaders, or runtimes, running install scripts, syncing cloud saves, or
 /// waiting on a Steam launch dialog), the start timeout waits; only when Steam
 /// is idle, fails, or exits without starting the game does `cfg.start_timeout`
-/// elapse. `shared` mirrors the tracked pids (so a caller can kill them);
+/// elapse. `shared` mirrors the tracked pids, or those of the game's own launcher while only that
+/// is open (so a caller can kill them);
 /// `on_first_pid` fires once when the game process is first seen; `on_waiting`
 /// fires on every poll until then with whether Steam is actively preparing;
-/// `on_tick` fires on every poll while the game runs.
+/// `on_tick` fires on every poll once the game runs, with since when none of its processes does
+/// (its own launcher may be open): not play time, unless one shows up again.
 #[allow(clippy::too_many_arguments)]
 pub fn wait_for_steam_session(
     app_id: &str,
@@ -654,9 +767,9 @@ pub fn wait_for_steam_session(
     shared: &Mutex<BTreeSet<u32>>,
     on_first_pid: &mut dyn FnMut(u32),
     on_waiting: &mut dyn FnMut(bool),
-    on_tick: &mut dyn FnMut(),
+    on_tick: &mut dyn FnMut(SteamTick),
 ) -> SteamWaitOutcome {
-    let mut watch = SteamWatch::new(app_id);
+    let mut watch = SteamWatch::new(app_id, sources.hand_on.is_some());
     let mut progress = SteamLaunchProgress::new(app_id);
     let mut tails: HashMap<PathBuf, LogTail> = HashMap::new();
     let mut content_tails: HashMap<PathBuf, LogTail> = HashMap::new();
@@ -677,6 +790,7 @@ pub fn wait_for_steam_session(
             }
             let (tail, pid_initial, progress_initial) = LogTail::open_with_mark(&f, sources.console_marks.offset(&f));
             new.extend(watch.apply_chunk(&pid_initial, &f, procs));
+            watch.note_missed(&progress_initial, procs);
             progressed |= progress.apply_console_chunk(&progress_initial);
             tails.insert(f, tail);
         }
@@ -697,7 +811,8 @@ pub fn wait_for_steam_session(
     let sync = |watch: &SteamWatch, new: &[u32], announced: &mut bool, on_first_pid: &mut dyn FnMut(u32)| {
         *shared.lock().unwrap() = watch.pids().clone();
         if !*announced {
-            if let Some(pid) = new.first().or_else(|| watch.pids().iter().next()) {
+            let left = new.iter().find(|pid| watch.pids().contains(pid));
+            if let Some(pid) = left.or(new.first()).or_else(|| watch.pids().iter().next()) {
                 *announced = true;
                 on_first_pid(*pid);
             }
@@ -725,7 +840,11 @@ pub fn wait_for_steam_session(
     let mut cached_manifest_updating = check_manifest(&progress, cached_running, false);
     let mut deadline = Instant::now() + cfg.start_timeout;
     let mut last_resolve = Instant::now();
-    while !watch.started() {
+    // The game's own launcher, when what opened it was gone before it was seen.
+    let mut handed_on: Option<HandOn> = None;
+    let mut missed_since: Option<Instant> = None;
+    let mut last_missed_look: Option<Instant> = None;
+    while !watch.started() && handed_on.is_none() {
         if abort.load(Ordering::SeqCst) {
             return SteamWaitOutcome::Aborted;
         }
@@ -738,6 +857,7 @@ pub fn wait_for_steam_session(
         for (f, t) in tails.iter_mut() {
             if let Some(chunk) = t.read_new() {
                 new.extend(watch.apply_chunk(&chunk, f, procs));
+                watch.note_missed(&chunk, procs);
                 progressed |= progress.apply_console_chunk(&chunk);
             }
         }
@@ -759,6 +879,23 @@ pub fn wait_for_steam_session(
             let exited = saw_client && !cached_running;
             cached_manifest_updating = check_manifest(&progress, cached_running, exited);
         }
+        let due = last_missed_look.is_none_or(|t| t.elapsed() >= cfg.resolve_interval);
+        if let Some(rules) = sources.hand_on.filter(|_| !watch.started() && !watch.missed.is_empty() && due) {
+            last_missed_look = Some(Instant::now());
+            let since = *missed_since.get_or_insert_with(Instant::now);
+            new.extend(watch.adopt(&rules.find_game(rules.since, procs), procs));
+            let launcher = if watch.started() { BTreeSet::new() } else { rules.find_launcher(&watch, procs) };
+            if let Some(pid) = launcher.first() {
+                *shared.lock().unwrap() = launcher.clone();
+                announced = true;
+                on_first_pid(*pid);
+                handed_on = Some(HandOn { launcher, gone_since: Some(Instant::now()), ..rules.clone() });
+                continue;
+            }
+            // A launcher that was open before: only Steam tells that the game is still to come.
+            let steam_waits = procs.steam_running_app().is_some_and(|id| id.to_string() == app_id);
+            progressed |= steam_waits && since.elapsed() < cfg.launcher_wait;
+        }
         sync(&watch, &new, &mut announced, on_first_pid);
         if !watch.started() {
             let exited = saw_client && !cached_running;
@@ -770,55 +907,8 @@ pub fn wait_for_steam_session(
         }
     }
 
-    follow(&mut watch, &mut tails, procs, cfg, abort, wake, shared, on_tick)
-}
-
-/// Follows a Steam game seen running with `pids` until it exits, as [`wait_for_steam_session`] does
-/// once the game started (a session picked up again after the app restarted).
-pub fn follow_steam_session(
-    app_id: &str,
-    procs: &dyn Procs,
-    log_files: &dyn Fn() -> Vec<PathBuf>,
-    cfg: &SteamWaitConfig,
-    abort: &AtomicBool,
-    wake: &Wake,
-    shared: &Mutex<BTreeSet<u32>>,
-    pids: BTreeSet<u32>,
-) -> SteamWaitOutcome {
-    let mut watch = SteamWatch::resume(app_id, pids);
-    let mut tails: HashMap<PathBuf, LogTail> = log_files().into_iter().map(|f| (f.clone(), LogTail::open(&f).0)).collect();
-    follow(&mut watch, &mut tails, procs, cfg, abort, wake, shared, &mut || {})
-}
-
-/// Until every tracked pid is gone (or tracking is aborted).
-#[allow(clippy::too_many_arguments)]
-fn follow(
-    watch: &mut SteamWatch,
-    tails: &mut HashMap<PathBuf, LogTail>,
-    procs: &dyn Procs,
-    cfg: &SteamWaitConfig,
-    abort: &AtomicBool,
-    wake: &Wake,
-    shared: &Mutex<BTreeSet<u32>>,
-    on_tick: &mut dyn FnMut(),
-) -> SteamWaitOutcome {
-    loop {
-        if abort.load(Ordering::SeqCst) {
-            return SteamWaitOutcome::Aborted;
-        }
-        watch.prune_dead(procs);
-        *shared.lock().unwrap() = watch.pids().clone();
-        if watch.finished() {
-            return SteamWaitOutcome::Finished;
-        }
-        on_tick();
-        wake.wait_while(cfg.poll_interval, || !abort.load(Ordering::SeqCst));
-        for (f, t) in tails.iter_mut() {
-            if let Some(chunk) = t.read_new() {
-                watch.apply_chunk(&chunk, f, procs);
-            }
-        }
-    }
+    let hand_on = handed_on.as_ref().or(sources.hand_on);
+    follow::follow(&mut watch, &mut tails, procs, cfg, hand_on, Duration::ZERO, abort, wake, shared, on_tick)
 }
 
 #[cfg(test)]
@@ -858,15 +948,15 @@ mod tests {
         procs.start(81234, "reaper", None);
         procs.set_sandboxed_steam_pid(57, 81234);
 
-        let mut watch = SteamWatch::new("400");
+        let mut watch = SteamWatch::new("400", false);
         assert!(watch.apply_chunk(&added(58), &flatpak_log, &procs).is_empty(), "no process of the sandbox has it");
         assert!(!watch.started());
         assert_eq!(watch.apply_chunk(&added(57), &flatpak_log, &procs), vec![81234]);
         assert!(watch.started());
         watch.apply_chunk("Game process removed: AppID 400 x ProcID 57\n", &flatpak_log, &procs);
-        assert!(watch.finished(), "the removal names the sandbox's pid too");
+        assert!(watch.pids().is_empty(), "the removal names the sandbox's pid too");
 
-        let mut watch = SteamWatch::new("400");
+        let mut watch = SteamWatch::new("400", false);
         assert_eq!(watch.apply_chunk(&added(57), &native_log, &procs), vec![57], "a native Steam names ours");
     }
 
@@ -890,13 +980,18 @@ mod tests {
         assert!(none.is_empty());
     }
 
-    fn fast_cfg() -> SteamWaitConfig {
+    pub(super) fn fast_cfg() -> SteamWaitConfig {
         SteamWaitConfig {
             start_timeout: Duration::from_secs(3),
             poll_interval: Duration::from_millis(10),
             resolve_interval: Duration::from_millis(20),
             delivery_check: Duration::from_millis(50),
             cold_start_grace: Duration::ZERO,
+            handed_on: true,
+            gone: Duration::from_millis(50),
+            pre_launcher: Duration::from_secs(10),
+            helper: Duration::from_millis(30),
+            launcher_wait: Duration::from_secs(10),
         }
     }
 
@@ -923,6 +1018,7 @@ mod tests {
                 content_marks: &content_marks,
                 manifest_updating: &|| false,
                 client_running: &|| false,
+                hand_on: None,
             };
             let out = wait_for_steam_session(
                 "400",
@@ -934,7 +1030,7 @@ mod tests {
                 &s2,
                 &mut |pid| first = Some(pid),
                 &mut |_| {},
-                &mut || ticks += 1,
+                &mut |_| ticks += 1,
             );
             assert!(ticks > 0, "polled while the game ran");
             (out, first)

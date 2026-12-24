@@ -26,7 +26,8 @@ use heronite_data::DataPaths;
 use crate::first_launch::{EpicSetup, StoreSetup};
 use crate::galaxy::GalaxyAccount;
 use crate::plan::LaunchPlan;
-use crate::procs::{signal_tree, Procs, Sig, SystemProcs};
+use crate::playtime_watch::never_a_launcher;
+use crate::procs::{signal_tree_but, Procs, Sig, SystemProcs};
 use crate::record::Checkpointer;
 use crate::steam::SteamLocator;
 use session::run_session;
@@ -220,12 +221,16 @@ impl Launcher {
         let Some(control) = self.shared.sessions.lock().unwrap().get(app_name).cloned() else {
             return false;
         };
-        let steam_pids: Vec<u32> = control.steam_pids.lock().unwrap().iter().copied().collect();
+        let mut steam_pids: Vec<u32> = control.steam_pids.lock().unwrap().iter().copied().collect();
         if opts.kill_steam_processes {
             let procs = &*self.shared.procs;
+            steam_pids.retain(|pid| !adopt::is_reused(&control, procs, *pid));
             let apart = control.steam_app.as_deref().map(|app| steam::flatpak_game_pids(procs, &steam_pids, app)).unwrap_or_default();
+            // While only the game's own launcher is open, a browser it opened is the user's.
+            let in_launcher = control.gone_since().is_some();
+            let left_open = |pid: u32| in_launcher && never_a_launcher(pid, procs);
             for pid in steam_pids.iter().chain(&apart) {
-                signal_tree(procs, *pid, Sig::Term);
+                signal_tree_but(procs, *pid, Sig::Term, &left_open);
             }
         }
         if control.steam {

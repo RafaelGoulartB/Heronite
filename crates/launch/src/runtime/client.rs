@@ -117,12 +117,7 @@ impl Session<'_> {
         let (shared, log, control, plan) = (self.shared, self.log, self.control, self.plan);
         let cfg = shared.cfg.handoff;
         let name = client.name.as_str();
-        let ours = plan
-            .companions
-            .iter()
-            .filter_map(|c| std::path::Path::new(&c.path).file_name())
-            .map(|n| n.to_string_lossy().to_lowercase())
-            .collect();
+        let ours = plan.companions.iter().filter_map(|c| c.file_name()).collect();
         let watch = Watch { handoff, client, ours };
         if control.stopped() {
             return finish_aborted(shared, log, self.req);

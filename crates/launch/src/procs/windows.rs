@@ -16,6 +16,11 @@ pub fn boot_ticks_now() -> u64 {
     (since_1970 + EPOCH_1601_MS).saturating_sub(1000)
 }
 
+/// How long ago a process with this [`Procs::start_ticks`] started.
+pub fn ticks_age(ticks: u64) -> std::time::Duration {
+    std::time::Duration::from_millis((boot_ticks_now() + 1000).saturating_sub(ticks))
+}
+
 /// Our processes started at or after `since` (see [`boot_ticks_now`]) whose program
 /// [`program_matches`] `pattern`.
 pub fn processes_matching(pattern: &str, since: u64) -> Vec<u32> {
@@ -67,6 +72,11 @@ impl Procs for SystemProcs {
             || os::snapshot().iter().any(|p| p.name.eq_ignore_ascii_case("steam.exe"))
     }
 
+    fn steam_running_app(&self) -> Option<u32> {
+        use heronite_platform::registry::{dword, Hive};
+        dword(Hive::CurrentUser, r"Software\Valve\Steam", "RunningAppID").filter(|id| *id != 0)
+    }
+
     fn is_alive(&self, pid: u32) -> bool {
         pid > 1 && os::is_alive(pid)
     }
@@ -114,6 +124,10 @@ impl Procs for SystemProcs {
 
     fn pgid(&self, pid: u32) -> Option<u32> {
         os::group_of(pid)
+    }
+
+    fn started_here(&self, pid: u32) -> bool {
+        os::in_tracked_group(pid)
     }
 
     fn boot_id(&self) -> Option<String> {
@@ -196,6 +210,28 @@ mod tests {
         assert!(found, "found from the link's folder");
         assert!(from_folder);
         assert!(!packaged);
+    }
+
+    #[test]
+    fn a_program_still_names_its_parent_after_that_one_ended() {
+        let mut parent = std::process::Command::new("cmd")
+            .args(["/C", "start", "/B", "ping", "-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let id = parent.id();
+        let born = SystemProcs.start_ticks(id);
+        parent.wait().unwrap();
+        let parent_alive = SystemProcs.is_alive(id);
+        let mut left: Vec<u32> = SystemProcs.parents().into_iter().filter(|(_, p)| *p == id).map(|(pid, _)| pid).collect();
+        left.retain(|pid| SystemProcs.comm(*pid).is_some_and(|name| name.eq_ignore_ascii_case("ping.exe")));
+        let started: Vec<Option<u64>> = left.iter().map(|pid| SystemProcs.start_ticks(*pid)).collect();
+        for pid in &left {
+            SystemProcs.signal(*pid, Sig::Kill);
+        }
+        assert!(!parent_alive);
+        assert_eq!(left.len(), 1, "ping is found by its parent's id");
+        assert!(born.is_some() && started[0] >= born, "{started:?} after {born:?}");
     }
 
     #[test]

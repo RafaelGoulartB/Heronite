@@ -156,6 +156,13 @@ pub struct CompanionPlan {
     pub on_host: bool,
 }
 
+impl CompanionPlan {
+    /// The program's file name, lowercase: what tells it from the game's processes.
+    pub fn file_name(&self) -> Option<String> {
+        self.path.rsplit(['/', '\\']).next().filter(|n| !n.is_empty()).map(str::to_lowercase)
+    }
+}
+
 /// What Heronite runs around a Steam game it opens, on Windows (see [`crate::steam_extras`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SteamExtras {

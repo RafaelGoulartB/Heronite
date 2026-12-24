@@ -125,6 +125,7 @@ pub(crate) struct AwayClock {
     total: Duration,
     stay: Option<(Instant, Instant)>,
     paused: bool,
+    gone_since: Option<Instant>,
 }
 
 impl AwayClock {
@@ -134,7 +135,7 @@ impl AwayClock {
 
     /// A session that already spent `total` in the background.
     pub(crate) fn resume(grace: Duration, total: Duration) -> Self {
-        Self { grace, total, stay: None, paused: false }
+        Self { grace, total, stay: None, paused: false, gone_since: None }
     }
 
     /// Takes a look at the focus in.
@@ -157,6 +158,28 @@ impl AwayClock {
         let stay = latest.saturating_duration_since(since);
         self.total += stay;
         Some(Change::Resumed(stay))
+    }
+
+    /// Since when none of the game's processes runs while its tracking waits for one; the clock
+    /// stands still from there. That time is left out when the game is back (`None`). True when it
+    /// went or came back.
+    pub(crate) fn set_gone(&mut self, since: Option<Instant>) -> bool {
+        let was = std::mem::replace(&mut self.gone_since, since);
+        if let (Some(gone), None) = (was, since) {
+            self.total += gone.elapsed();
+        }
+        was.is_some() != since.is_some()
+    }
+
+    pub(crate) fn gone_since(&self) -> Option<Instant> {
+        self.gone_since
+    }
+
+    /// How long a session that began at `t0` ran, and how much of that is not play time.
+    pub(crate) fn times(&self, t0: Instant) -> (Duration, Duration) {
+        let now = self.gone_since.unwrap_or_else(Instant::now);
+        let ran = now.saturating_duration_since(t0);
+        (ran, self.away(now).min(ran))
     }
 
     /// The time in the background so far, a stay that still lasts included once it is longer than

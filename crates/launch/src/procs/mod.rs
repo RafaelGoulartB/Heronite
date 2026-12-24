@@ -9,12 +9,12 @@ use heronite_data::steam_roots::SteamKind;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{boot_ticks_now, processes_matching, SystemProcs};
+pub use linux::{boot_ticks_now, processes_matching, ticks_age, SystemProcs};
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{boot_ticks_now, processes_matching, SystemProcs};
+pub use windows::{boot_ticks_now, processes_matching, ticks_age, SystemProcs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sig {
@@ -32,6 +32,11 @@ pub trait Procs: Send + Sync {
     fn steam_kind_running(&self, kind: SteamKind) -> bool {
         let _ = kind;
         self.steam_client_running()
+    }
+    /// The Steam app Steam says is running (Windows; one, though several may run). It can still name
+    /// one that crashed.
+    fn steam_running_app(&self) -> Option<u32> {
+        None
     }
     /// Alive and not a zombie.
     fn is_alive(&self, pid: u32) -> bool;
@@ -57,6 +62,11 @@ pub trait Procs: Send + Sync {
     fn pgid(&self, pid: u32) -> Option<u32> {
         let _ = pid;
         None
+    }
+    /// Whether Heronite started `pid`, or a program it started did (Windows: it is in the job of one).
+    fn started_here(&self, pid: u32) -> bool {
+        let _ = pid;
+        false
     }
     /// The Steam app `pid` runs, when it is the `reaper` Steam starts a game under (Linux): the
     /// game's processes descend from it.
@@ -179,15 +189,15 @@ pub fn monotonic_ms() -> u64 {
     heronite_platform::process::monotonic_ms()
 }
 
-/// All descendants of `root` (children before parents), `root` excluded.
-pub fn descendants(procs: &dyn Procs, root: u32) -> Vec<u32> {
+/// All descendants of `root` (children before parents), `root` excluded, but `left_open` and theirs.
+fn descendants(procs: &dyn Procs, root: u32, left_open: &dyn Fn(u32) -> bool) -> Vec<u32> {
     let mut order = Vec::new();
     let mut seen = HashSet::new();
     seen.insert(root);
     let mut stack = vec![root];
     while let Some(p) = stack.pop() {
         for c in procs.children(p) {
-            if seen.insert(c) {
+            if !left_open(c) && seen.insert(c) {
                 order.push(c);
                 stack.push(c);
             }
@@ -199,8 +209,13 @@ pub fn descendants(procs: &dyn Procs, root: u32) -> Vec<u32> {
 
 /// Signals `root` and everything below it.
 pub fn signal_tree(procs: &dyn Procs, root: u32, sig: Sig) {
+    signal_tree_but(procs, root, sig, &|_| false);
+}
+
+/// [`signal_tree`] without the processes `left_open` names, nor anything below them.
+pub fn signal_tree_but(procs: &dyn Procs, root: u32, sig: Sig, left_open: &dyn Fn(u32) -> bool) {
     let me = std::process::id();
-    let mut all = descendants(procs, root);
+    let mut all = descendants(procs, root, left_open);
     all.push(root);
     for pid in all {
         if pid > 1 && pid != me {
@@ -227,7 +242,9 @@ struct FakeState {
     ticks: HashMap<u32, u64>,
     groups: HashMap<u32, u32>,
     boot: Option<String>,
-    game: Vec<u32>,
+    game: Vec<(u32, Option<String>)>,
+    running_app: Option<u32>,
+    scans: usize,
     packages: HashMap<String, Vec<u32>>,
     user_ns: HashMap<u32, String>,
     programs: Vec<WinProgram>,
@@ -256,14 +273,26 @@ impl FakeProcs {
     pub fn signals(&self) -> Vec<(u32, Sig)> {
         self.inner.lock().unwrap().signals.clone()
     }
-    /// The processes [`Procs::game_pids`] finds (while alive).
+    /// The processes [`Procs::game_pids`] finds (while alive), whatever it is asked for.
     pub fn set_game_pids(&self, pids: &[u32]) {
-        self.inner.lock().unwrap().game = pids.to_vec();
+        self.inner.lock().unwrap().game = pids.iter().map(|pid| (*pid, None)).collect();
+    }
+    /// One more process [`Procs::game_pids`] finds, only when asked for `folder` or one around it.
+    pub fn add_game_pid_in(&self, folder: &str, pid: u32) {
+        self.inner.lock().unwrap().game.push((pid, Some(folder.to_string())));
+    }
+    /// What [`Procs::steam_running_app`] answers.
+    pub fn set_steam_running_app(&self, app: Option<u32>) {
+        self.inner.lock().unwrap().running_app = app;
     }
     /// How many times [`Procs::windows_programs`] was asked: a test can wait for a look at a prefix
     /// before it changes.
     pub fn windows_asked(&self) -> usize {
         self.inner.lock().unwrap().windows_asked
+    }
+    /// How many times every process was looked through ([`Procs::parents`], [`Procs::game_pids`]).
+    pub fn scans(&self) -> usize {
+        self.inner.lock().unwrap().scans
     }
     pub fn set_start_ticks(&self, pid: u32, ticks: u64) {
         self.inner.lock().unwrap().ticks.insert(pid, ticks);
@@ -332,7 +361,8 @@ impl Procs for FakeProcs {
         v
     }
     fn parents(&self) -> HashMap<u32, u32> {
-        let s = self.inner.lock().unwrap();
+        let mut s = self.inner.lock().unwrap();
+        s.scans += 1;
         s.parents.iter().filter(|(c, _)| s.alive.contains(c)).map(|(c, p)| (*c, *p)).collect()
     }
     fn signal(&self, pid: u32, sig: Sig) {
@@ -368,9 +398,16 @@ impl Procs for FakeProcs {
         Some(self.inner.lock().unwrap().boot.clone().unwrap_or_else(|| "fake-boot".into()))
     }
 
-    fn game_pids(&self, _prefix: Option<&str>, _folder: Option<&str>) -> Vec<u32> {
-        let s = self.inner.lock().unwrap();
-        s.game.iter().copied().filter(|p| s.alive.contains(p)).collect()
+    fn game_pids(&self, _prefix: Option<&str>, folder: Option<&str>) -> Vec<u32> {
+        let mut s = self.inner.lock().unwrap();
+        s.scans += 1;
+        let within = |runs_from: &str| folder.is_some_and(|f| std::path::Path::new(runs_from).starts_with(f));
+        let found = s.game.iter().filter(|(pid, runs_from)| s.alive.contains(pid) && runs_from.as_deref().is_none_or(within));
+        found.map(|(pid, _)| *pid).collect()
+    }
+
+    fn steam_running_app(&self) -> Option<u32> {
+        self.inner.lock().unwrap().running_app
     }
 
     fn package_pids(&self, family: &str) -> Vec<u32> {

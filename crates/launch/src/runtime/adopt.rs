@@ -17,9 +17,11 @@ use super::state::{Control, Ledger, Shared};
 use super::{LaunchEvent, LaunchRequest, Launcher};
 use crate::log_writer::{self, GameLog, GameLogType, LogPaths};
 use crate::plan::{CloudSaves, Command, LaunchPlan, PrepSpec, StopSpec};
+use crate::playtime_watch::HandOn;
 use crate::prepare::{Notice, Prep};
-use crate::procs::{monotonic_ms, signal_tree, Procs, Sig};
+use crate::procs::{monotonic_ms, signal_tree, ticks_age, Procs, Sig};
 use crate::record::{iso, Checkpointer};
+use crate::trail::Trail;
 
 /// A session picked up again; what the app needs to show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,7 +117,28 @@ pub(super) enum Tracked {
         opened_steam: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_script: Option<Command>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hand_on: Option<SavedHandOn>,
     },
+}
+
+/// How a Steam game is found when a launcher of its own takes over ([`HandOn`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SavedHandOn {
+    #[serde(default)]
+    since: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    companions: Vec<String>,
+    /// The launcher's processes, while only that is open: `pids` is empty then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    launcher: Vec<(u32, u64)>,
+    /// [`monotonic_ms`] when the last of the game's processes ended, while it is waited for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gone_ms: Option<u64>,
+    /// [`monotonic_ms`] when this was written: until then nothing of it was missed.
+    #[serde(default)]
+    seen_ms: u64,
 }
 
 fn file_path(paths: &DataPaths) -> PathBuf {
@@ -200,9 +223,22 @@ pub(super) fn process_entry(shared: &Shared, pid: u32, plan: &crate::plan::Proce
 }
 
 /// What a Steam session writes down (see [`remember`]).
-pub(super) fn steam_entry(shared: &Shared, control: &Control, app_id: &str, opened_steam: bool, after_script: Option<Command>) -> Tracked {
+pub(super) fn steam_entry(
+    shared: &Shared,
+    control: &Control,
+    app_id: &str,
+    opened_steam: bool,
+    after_script: Option<Command>,
+    hand_on: Option<&HandOn>,
+) -> Tracked {
     let pids = steam_pids(&*shared.procs, &control.steam_pids.lock().unwrap());
-    Tracked::Steam { app_id: app_id.to_string(), pids, opened_steam, after_script }
+    let hand_on = hand_on.map(|h| SavedHandOn {
+        since: pids.iter().map(|(_, ticks)| *ticks).min().unwrap_or(h.since),
+        companions: h.companions.clone(),
+        seen_ms: monotonic_ms(),
+        ..Default::default()
+    });
+    Tracked::Steam { app_id: app_id.to_string(), pids, opened_steam, after_script, hand_on }
 }
 
 fn steam_pids(procs: &dyn Procs, pids: &BTreeSet<u32>) -> Vec<(u32, u64)> {
@@ -219,15 +255,37 @@ pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
     entry.base_away = ledger.cp.base_away();
     entry.away_ms = control.times().1.as_millis() as u64;
     entry.written = ledger.cp.has_written();
-    if let Tracked::Steam { pids, .. } = &mut entry.tracked {
-        let now = steam_pids(&*shared.procs, &control.steam_pids.lock().unwrap());
+    if let Tracked::Steam { pids, hand_on, .. } = &mut entry.tracked {
+        let mut now = steam_pids(&*shared.procs, &control.steam_pids.lock().unwrap());
+        // An id written down before that is another program's now is not the game's any more.
+        let launcher = hand_on.iter().flat_map(|h| &h.launcher);
+        let known: Vec<(u32, u64)> = pids.iter().chain(launcher).copied().collect();
+        now.retain(|(pid, ticks)| known.iter().all(|(p, t)| p != pid || t == ticks));
+        let gone_since = control.gone_since();
         // A moment without any pid (the launcher handing over to the game)
         // keeps the last ones known.
-        if !now.is_empty() {
-            *pids = now;
+        match hand_on {
+            Some(h) if gone_since.is_some() && !now.is_empty() => (h.launcher, *pids) = (now, Vec::new()),
+            _ if !now.is_empty() => *pids = now,
+            _ => {}
+        }
+        if let Some(h) = hand_on {
+            h.seen_ms = monotonic_ms();
+            h.gone_ms = gone_since.map(|t| monotonic_ms().saturating_sub(t.elapsed().as_millis() as u64));
+            if gone_since.is_none() {
+                h.launcher.clear();
+            }
         }
     }
     save(&shared.paths, entry);
+}
+
+/// Whether `pid`, one of the session's as it was last written down, is another program's by now.
+pub(super) fn is_reused(control: &Control, procs: &dyn Procs, pid: u32) -> bool {
+    let running = control.running.lock().unwrap();
+    let Some(Tracked::Steam { pids, hand_on: Some(saved), .. }) = running.as_ref().map(|e| &e.tracked) else { return false };
+    let known = pids.iter().chain(&saved.launcher).find(|(p, _)| *p == pid);
+    known.is_some_and(|(_, ticks)| procs.start_ticks(pid) != Some(*ticks))
 }
 
 /// The session ended: nothing to pick up any more.
@@ -244,14 +302,86 @@ fn group_running(procs: &dyn Procs, pid: u32, start_ticks: u64) -> bool {
     }
 }
 
-fn still_running(procs: &dyn Procs, boot_id: Option<&str>, entry: &RunningEntry) -> bool {
+fn still_running(procs: &dyn Procs, launcher_wait: Duration, boot_id: Option<&str>, entry: &RunningEntry) -> bool {
     if boot_id != Some(entry.boot_id.as_str()) {
         return false;
     }
     match &entry.tracked {
         Tracked::Process { pid, start_ticks, .. } => group_running(procs, *pid, *start_ticks),
-        Tracked::Steam { pids, .. } => pids.iter().any(|(p, t)| procs.start_ticks(*p) == Some(*t)),
+        Tracked::Steam { pids, hand_on, .. } => {
+            // A launcher open for longer than the game is waited for says nothing.
+            let waits = |h: &&SavedHandOn| h.gone_ms.is_none_or(|ms| since_ms(ms) < launcher_wait);
+            let launcher = hand_on.iter().filter(waits).flat_map(|h| &h.launcher);
+            pids.iter().chain(launcher).any(|(p, t)| procs.start_ticks(*p) == Some(*t))
+        }
     }
+}
+
+/// The time since the [`monotonic_ms`] `ms`.
+fn since_ms(ms: u64) -> Duration {
+    Duration::from_millis(monotonic_ms().saturating_sub(ms))
+}
+
+/// Whether the computer did not start again since the session began. Windows' boot id says nothing.
+fn same_boot(entry: &RunningEntry) -> bool {
+    let Ok(started_at) = DateTime::parse_from_rfc3339(&entry.started_at) else { return false };
+    let since = (Utc::now() - started_at.with_timezone(&Utc)).num_milliseconds();
+    let ran = monotonic_ms() as i64 - entry.mono_start_ms as i64;
+    (since - ran).abs() < 120_000
+}
+
+/// Whether a Steam game whose own launcher was open when the app closed, or was about to open, can
+/// still be followed: the game started from it since (`entry` then names it), or it is still to come:
+/// Steam says so, or the launcher is open.
+fn still_waited_for(shared: &Shared, boot_id: Option<&str>, entry: &mut RunningEntry) -> bool {
+    if boot_id != Some(entry.boot_id.as_str()) || !same_boot(entry) {
+        return false;
+    }
+    let Tracked::Steam { app_id, pids, hand_on: Some(saved), .. } = &mut entry.tracked else { return false };
+    if saved.gone_ms.is_none() && !alive(&*shared.procs, pids).is_empty() {
+        return false;
+    }
+    // Its processes may have ended any time after the app last saw them.
+    let gone_ms = saved.gone_ms.unwrap_or(saved.seen_ms.max(entry.mono_start_ms));
+    let gone_for = since_ms(gone_ms);
+    let cfg = &shared.cfg.steam;
+    let Some(rules) = super::steam::hand_on(shared, app_id, saved.companions.clone(), saved.since) else { return false };
+    // What ran for longer than a program that opens a launcher was the game.
+    let was_the_game = gone_ms.saturating_sub(entry.mono_start_ms + entry.away_ms) >= cfg.pre_launcher.as_millis() as u64;
+    let mut found = rules.find_game(saved.since, &*shared.procs);
+    if was_the_game {
+        found = Trail::of(pids.iter().copied()).going_on(found, None, &*shared.procs);
+    }
+    let found = steam_pids(&*shared.procs, &found.into_iter().collect());
+    if let Some(runs_for) = found.iter().map(|(_, ticks)| ticks_age(*ticks)).max() {
+        let waited = gone_for.saturating_sub(runs_for);
+        if waited <= cfg.launcher_wait {
+            *pids = found;
+            saved.launcher.clear();
+            saved.gone_ms = None;
+            entry.away_ms += waited.as_millis() as u64;
+            return true;
+        }
+    }
+    if gone_for >= cfg.launcher_wait || was_the_game {
+        return false;
+    }
+    let ended = pids.iter().chain(&saved.launcher).copied().collect();
+    let launcher = match alive(&*shared.procs, &saved.launcher) {
+        open if !open.is_empty() => open,
+        _ => steam_pids(&*shared.procs, &rules.find_launcher_left_by(app_id, ended, &*shared.procs)),
+    };
+    let waits = !launcher.is_empty() || shared.procs.steam_running_app().is_some_and(|id| id.to_string() == *app_id);
+    if waits {
+        saved.launcher = launcher;
+        saved.gone_ms = Some(gone_ms);
+    }
+    waits
+}
+
+/// Those of `pids` that still run: an id can be another program's by now.
+fn alive(procs: &dyn Procs, pids: &[(u32, u64)]) -> Vec<(u32, u64)> {
+    pids.iter().copied().filter(|(p, t)| procs.is_alive(*p) && procs.start_ticks(*p) == Some(*t)).collect()
 }
 
 impl Launcher {
@@ -276,18 +406,20 @@ impl Launcher {
         }
         let boot_id = shared.procs.boot_id();
         let mut adopted = 0;
-        for (app_name, entry) in file.sessions {
+        for (app_name, mut entry) in file.sessions {
             if shared.sessions.lock().unwrap().contains_key(&app_name) {
                 gpu_exes.extend(gpu_exe_of(&entry));
                 continue;
             }
-            if !still_running(&*shared.procs, boot_id.as_deref(), &entry) {
+            // First: its launcher may still run beside the game it started meanwhile.
+            let waited_for = still_waited_for(shared, boot_id.as_deref(), &mut entry);
+            if !waited_for && !still_running(&*shared.procs, shared.cfg.steam.launcher_wait, boot_id.as_deref(), &entry) {
                 log::info!("{} ended while the app was closed; its playtime is kept up to the last checkpoint", entry.title);
                 remove(&shared.paths, &app_name);
                 continue;
             }
             gpu_exes.extend(gpu_exe_of(&entry));
-            let control = Arc::new(adopted_control(&entry, shared.cfg.focus));
+            let control = Arc::new(adopted_control(&entry, &*shared.procs, shared.cfg.focus));
             shared.sessions.lock().unwrap().insert(app_name.clone(), control.clone());
             on_adopt(&AdoptedGame { app_name: app_name.clone(), runner: entry.runner.clone(), title: entry.title.clone() });
             log::info!("{} is still running: following it again", entry.title);
@@ -312,19 +444,24 @@ fn gpu_exe_of(entry: &RunningEntry) -> Option<String> {
     }
 }
 
-fn adopted_control(entry: &RunningEntry, focus: crate::focus::FocusConfig) -> Control {
+fn adopted_control(entry: &RunningEntry, procs: &dyn Procs, focus: crate::focus::FocusConfig) -> Control {
     let started_at = DateTime::parse_from_rfc3339(&entry.started_at).map(|d| d.with_timezone(&Utc)).unwrap_or_else(|_| Utc::now());
     let played = Duration::from_millis(monotonic_ms().saturating_sub(entry.mono_start_ms));
     let t0 = Instant::now().checked_sub(played).unwrap_or_else(Instant::now);
-    let (pid, stop, steam_pids, steam_app) = match &entry.tracked {
-        Tracked::Process { pid, stop, .. } => (*pid, stop.clone(), BTreeSet::new(), None),
-        Tracked::Steam { pids, app_id, .. } => {
-            let set: BTreeSet<u32> = pids.iter().map(|(p, _)| *p).collect();
-            (set.iter().next().copied().unwrap_or(0), StopSpec::default(), set, Some(app_id.clone()))
+    let (pid, stop, steam_pids, steam_app, gone_ms) = match &entry.tracked {
+        Tracked::Process { pid, stop, .. } => (*pid, stop.clone(), BTreeSet::new(), None, None),
+        Tracked::Steam { pids, app_id, hand_on, .. } => {
+            let launcher = hand_on.iter().flat_map(|h| &h.launcher);
+            let all: Vec<(u32, u64)> = pids.iter().chain(launcher).copied().collect();
+            let set: BTreeSet<u32> = alive(procs, &all).into_iter().map(|(p, _)| p).collect();
+            let gone_ms = hand_on.as_ref().and_then(|h| h.gone_ms);
+            (set.iter().next().copied().unwrap_or(0), StopSpec::default(), set, Some(app_id.clone()), gone_ms)
         }
     };
+    let gone_since = gone_ms.and_then(|ms| Instant::now().checked_sub(Duration::from_millis(monotonic_ms().saturating_sub(ms))));
     // The time the app was closed counts as play: nothing watched the focus.
-    let away = crate::focus::AwayClock::resume(focus.grace, Duration::from_millis(entry.away_ms));
+    let mut away = crate::focus::AwayClock::resume(focus.grace, Duration::from_millis(entry.away_ms));
+    away.set_gone(gone_since);
     Control {
         abort: AtomicBool::new(false),
         kill: AtomicBool::new(false),
@@ -423,18 +560,29 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             }
             finish(&shared, &log, &req, &control, elapsed, None);
         }
-        Tracked::Steam { app_id, opened_steam, after_script, .. } => {
+        Tracked::Steam { app_id, opened_steam, after_script, hand_on, .. } => {
             let locator = shared.steam.clone();
-            let seeded: BTreeSet<u32> = control.steam_pids.lock().unwrap().clone();
+            let mut launcher: BTreeSet<u32> = hand_on.iter().flat_map(|h| &h.launcher).map(|(p, _)| *p).collect();
+            launcher.retain(|p| control.steam_pids.lock().unwrap().contains(p));
+            let seeded: BTreeSet<u32> = control.steam_pids.lock().unwrap().difference(&launcher).copied().collect();
+            let saved = hand_on.clone().unwrap_or_default();
+            let hand_on = super::steam::hand_on(&shared, app_id, saved.companions, saved.since).map(|h| HandOn {
+                launcher,
+                gone_since: control.gone_since(),
+                ..h
+            });
             let outcome = crate::playtime_watch::follow_steam_session(
                 app_id,
                 &*shared.procs,
                 &move || locator.log_files(),
+                hand_on.as_ref(),
                 &shared.cfg.steam,
                 &control.abort,
                 &control.wake,
                 &control.steam_pids,
                 seeded,
+                control.times().0,
+                &mut |tick| shared.steam_tick(&control, &tick, &log),
             );
             log.info("Steam game finished");
             let finished = matches!(outcome, crate::playtime_watch::SteamWaitOutcome::Finished);
