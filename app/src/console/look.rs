@@ -150,7 +150,7 @@ fn confirms_east(confirm: ConfirmButton, pad: Glyphs) -> bool {
     }
 }
 
-pub const ACCENTS: [(&str, u32); 7] = [
+pub const ACCENTS: [(&str, u32); 8] = [
     ("white", 0xeef2f7),
     ("game", 0xeef2f7),
     ("ice", 0xa5dceb),
@@ -158,6 +158,7 @@ pub const ACCENTS: [(&str, u32); 7] = [
     ("amber", 0xf7c46c),
     ("pink", 0xf49ac1),
     ("violet", 0xb9a4fb),
+    ("ocean", 0x84b5c5),
 ];
 
 /// The console's dark ink: the text of a light console theme, and what the surfaces' faint fills, tints and inked logos use there.

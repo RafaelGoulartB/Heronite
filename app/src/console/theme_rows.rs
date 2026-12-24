@@ -493,6 +493,7 @@ fn accent_rows(cx: &Ctx) -> Vec<Row> {
         tr!("Amber").into(),
         tr!("Pink").into(),
         tr!("Violet").into(),
+        tr!("Ocean").into(),
         tr!("Custom").into(),
     ];
     let mut v = vec![Row::choice("interface.accent", tr!("Focus colour"), names, accent_index(accent)).compact()];
