@@ -50,8 +50,8 @@ impl CollectionView {
         let still = self.images.get_or_request(&id, || chain(art_chains), pw, ph, variant, priority);
         let src = match still {
             // A background standing in for a cover stays still.
-            Some(still) if origin != CoverOrigin::Background => Some(self.live_cover(&id, still, chain)),
-            still => still,
+            still if origin == CoverOrigin::Background => still,
+            still => self.live_cover(&id, still, chain),
         }
         .map(ImageSource::Render);
         let failed = src.is_none() && self.images.is_failed(&id);

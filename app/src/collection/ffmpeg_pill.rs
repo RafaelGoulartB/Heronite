@@ -155,7 +155,12 @@ impl CollectionView {
             this.update(cx, |this, cx| {
                 this.live.getting_ffmpeg = false;
                 match got {
-                    Ok(()) => this.live.ffmpeg = Some(true),
+                    Ok(()) => {
+                        this.live.ffmpeg = Some(true);
+                        if this.live_covers.wants_ffmpeg {
+                            this.images.clear_failed();
+                        }
+                    }
                     Err(e) => {
                         log::warn!("ffmpeg download: {e}");
                         this.live.ffmpeg_error = Some(tr!("Could not install it: {error}", error = e));
@@ -181,6 +186,9 @@ impl CollectionView {
                 .await;
             this.update(cx, |this, cx| {
                 this.live.ffmpeg = Some(found);
+                if found && this.live_covers.wants_ffmpeg {
+                    this.images.clear_failed();
+                }
                 this.live.ffmpeg_error = (!found).then(|| tr!("ffmpeg is still not found.").to_string());
                 // The answer, where it was asked for.
                 if !found {
