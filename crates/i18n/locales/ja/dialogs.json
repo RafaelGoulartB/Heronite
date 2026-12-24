@@ -59,7 +59,6 @@
   "Image URL must be http(s)": "画像 URL は http(s) である必要があります",
   "Image not found: {path}": "画像が見つかりません: {path}",
   "Image search timed out": "画像検索がタイムアウトしました",
-  "Images": "画像",
   "Install folder not found: {install_path}": "インストールフォルダーが見つかりません: {install_path}",
   "Installing Redistributables (EPIC)": "再配布ライブラリをインストール中 (EPIC)",
   "Installing Redistributables (FIXES)": "再配布ライブラリをインストール中 (FIXES)",

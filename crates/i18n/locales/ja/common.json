@@ -182,8 +182,6 @@
   "Prefix": "プリフィックス",
   "Prefer system libraries": "システムライブラリを優先する",
   "BattlEye runtime": "BattlEye ランタイム",
-  "Ignore game updates": "ゲームのアップデートを無視する",
-  "Launch": "起動",
   "Disable umu": "umu を無効にする",
   "Cloud saves": "クラウドセーブ",
   "Saves folder": "セーブフォルダー",
@@ -241,5 +239,6 @@
   "24-hour ({example})": "24時間制（{example}）",
   "Language and region": "言語と地域",
   "System default ({example})": "システム既定（{example}）",
-  "Time format": "時刻形式"
+  "Time format": "時刻形式",
+  "Update with your distro's package manager": "ディストリビューションのパッケージマネージャーで更新"
 }

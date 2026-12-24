@@ -132,7 +132,6 @@
   "Pick the theme to start from and give yours a name. Then change anything in it: tabs, layouts, covers, background, colours and controls.": "元にするテーマを選んで、自分のテーマに名前を付けます。その後、タブ、レイアウト、カバー、背景、色、コントロールなど、中のものはすべて変更できます。",
   "Pink": "ピンク",
   "Plan to play, up to 15 hours": "プレイ予定、最大15時間",
-  "Platform: {name}": "プラットフォーム: {name}",
   "Plays": "プレイ中",
   "PlayStation": "PlayStation",
   "Portrait": "縦長",
@@ -244,5 +243,7 @@
   "Start after": "開始まで",
   "Time per picture": "1枚あたりの時間",
   "When nothing is pressed for a while. The slideshow keeps OLED screens from showing the same picture for hours.": "一定時間操作がないとき。スライドショーはOLED画面に同じ画像が長時間表示されるのを防ぎます。",
-  "Controller, Bluetooth, network and battery.": "コントローラー、Bluetooth、ネットワークとバッテリー。"
+  "Controller, Bluetooth, network and battery.": "コントローラー、Bluetooth、ネットワークとバッテリー。",
+  "Genre: {name}": "ジャンル: {name}",
+  "System: {name}": "システム: {name}"
 }

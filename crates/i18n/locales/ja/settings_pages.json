@@ -317,7 +317,6 @@
   "Width: {value} px": "幅:{value} px",
   "Grid while the window is narrower than the width below, Focus once it is wider. The Focus / Grid switch in the header still works until the window crosses it again.": "ウィンドウが下記の幅より狭いときはグリッド、広いときはフォーカスになります。ヘッダーのフォーカス/グリッド切り替えは、ウィンドウがその幅を越えるまで有効です。",
   "Switch with the window's width": "ウィンドウの幅で切り替える",
-  "Order and visibility of the blocks of a game's page and of the grid's panel.": "ゲームページとグリッドのパネルにあるブロックの並び順と表示の設定。",
   "Panel widths": "パネルの幅",
   "Picture": "画像",
   "Playtime or the sort value": "プレイ時間または並び替えの値",
@@ -400,7 +399,6 @@
   "Darkens the left column and the top and bottom edges, where the game list and the toolbars sit.": "ゲーム一覧とツールバーがある左側のカラムと上下の端を暗くします。",
   "Fades the left column and the top and bottom edges, where the game list and the toolbars sit.": "ゲーム一覧とツールバーがある左側のカラムと上下の端を薄くします。",
   "Fewer adjustments": "詳細調整を閉じる",
-  "More adjustments": "詳細調整",
   "More adjustments: blur, colour intensity, edge shading": "詳細調整（ぼかし・彩度・周辺の陰影）",
   "Text and motion": "テキストとアニメーション",
   "The game's art, a screenshot or a picture of your own, and how much of it shows.": "ゲームのアートワーク、スクリーンショット、自分の画像、そして表示する範囲。",
@@ -625,5 +623,7 @@
   "Top bar tabs": "トップバーのタブ",
   "The pages you pin in the ☰ menu, beside its button.": "☰ メニューで固定したページ。ボタン横に表示されます。",
   "Icon and name": "アイコンと名前",
-  "Icons only": "アイコンのみ"
+  "Icons only": "アイコンのみ",
+  "Distro packages are updated by your package manager, not by Heronite.": "ディストリビューションのパッケージは Heronite ではなく、パッケージマネージャーで更新されます。",
+  "Order and visibility of the blocks of a game's page and of the grid's panel. Drag to change the order.": "ゲームページとグリッドのパネルにあるブロックの並び順や表示を設定します。ドラッグして並べ替えてください。"
 }

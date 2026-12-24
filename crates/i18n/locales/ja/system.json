@@ -48,7 +48,6 @@
   "Game {name} was not found in the library": "ゲーム{name}がライブラリに見つかりませんでした",
   "Global settings": "グローバル設定",
   "Go to": "移動",
-  "Hidden games, favourites, recent games": "非表示のゲーム、お気に入り、最近のゲーム",
   "Hide {title}": "{title}を非表示にする",
   "Importing": "インポート中",
   "Install folder in the file manager": "ファイルマネージャーでインストールフォルダーを開く",
@@ -137,7 +136,6 @@
   "Values new games start with": "新しいゲームが開始する時の値",
   "Verifying": "検証中",
   "Version, data folders, system": "バージョン、データフォルダー、システム",
-  "What the Collection shows: hidden games, favourites and recent games.": "コレクションに表示される内容:非表示のゲーム、お気に入り、最近のゲーム。",
   "Where your captures live, the in-game shortcut and the preview cache of the gallery.": "キャプチャの保存先、ゲーム内のショートカット、およびギャラリーのプレビューキャッシュ。",
   "Wine, launch options, art…": "Wine、起動オプション、アート…",
   "Your games": "あなたのゲーム",
@@ -254,5 +252,6 @@
   "They show as not installed, with their details, covers, status, play time and rating.": "未インストールとして表示され、詳細、カバー、ステータス、プレイ時間、評価も保持します。",
   "Their store's app starts them, or {launcher} when it is the only way. A game you also have from its store here shows twice.": "ストアのアプリで起動するか、それが唯一の方法なら {launcher} で起動します。このPCのライブラリに同じストアのゲームがある場合は、2件表示されます。",
   "What new games start with. To change a game you already have, open its own settings. Steam games start with their launch options in Steam, which their own settings change.": "新しいゲームが開始するときの既定値です。すでにあるゲームを変更するには、そのゲーム自身の設定を開いてください。Steam ゲームは Steam 内の起動オプションで開始し、ゲーム自身の設定で変更できます。",
-  "{title} was added to Steam, but Steam is a Flatpak and is not allowed to start Heronite. To let Steam start programs outside its sandbox, run this and restart Steam: {command}": "{title} は Steam に追加されましたが、Steam は Flatpak で Heronite を起動できません。Steam にサンドボックス外のプログラムを開始させるには、以下を実行して Steam を再起動してください: {command}"
+  "{title} was added to Steam, but Steam is a Flatpak and is not allowed to start Heronite. To let Steam start programs outside its sandbox, run this and restart Steam: {command}": "{title} は Steam に追加されましたが、Steam は Flatpak で Heronite を起動できません。Steam にサンドボックス外のプログラムを開始させるには、以下を実行して Steam を再起動してください: {command}",
+  "Hidden games, ratings, favourites, recent games": "非表示のゲーム、評価、お気に入り、最近のゲーム"
 }

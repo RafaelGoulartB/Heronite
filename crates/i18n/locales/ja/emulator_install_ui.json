@@ -41,5 +41,5 @@
   "Emulators already downloaded stay where they are.": "すでにダウンロード済みのエミュレーターはそのままの場所に残ります。",
   "Folder for emulator downloads": "エミュレーターのダウンロード用フォルダー",
   "Downloads folder": "ダウンロード用フォルダー",
-  "Heronite downloaded it: its files in {folder} are deleted too.": "Heronite がダウンロードしたものです。{folder} 内のファイルも削除されます。"
+  "Heronite downloaded it: the files it put in {folder} are deleted too. Anything else there, such as saves, stays.": "Heronite がダウンロードしたものです。{folder} に配置したファイルも削除されます。セーブデータなど、それ以外のファイルは残ります。"
 }

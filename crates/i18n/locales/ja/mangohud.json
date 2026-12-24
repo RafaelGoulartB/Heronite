@@ -117,7 +117,6 @@
   "Sharper textures seen at an angle": "斜めに見たときにテクスチャが鮮明になります",
   "These apply to every game MangoHud runs in. A game's FPS limit is set in its own settings: Performance → FPS limit.": "これらは MangoHud が実行されるすべてのゲームに適用されます。ゲームの FPS 制限は、そのゲーム自身の設定で設定します: パフォーマンス → FPS 制限。",
   "MangoHud cannot read a folder with # in its name.": "名前中に # を含むフォルダーは MangoHud で読み取れません。",
-  "Key names joined with +, like Shift_R+F12.": "Shift_R+F12 のように、+ でつなげたキー名。",
   "Show or hide the HUD": "HUD を表示または非表示にする",
   "Move the HUD": "HUD を移動する",
   "Start or stop a log": "ログを開始または停止する",
@@ -126,7 +125,6 @@
   "Log folder": "ログ用フォルダー",
   "MangoHud logs only when it has a folder: a CSV of frame times, load and temperatures per log.": "MangoHud はフォルダーを設定した場合にのみログを記録します。1つのログにつき、フレーム時間、負荷、温度の CSV です。",
   "Until you stop it": "停止するまで",
-  "Key names joined with +: Shift_L and Shift_R are the left and right Shift, Control_L, Alt_L, F1 to F12. An empty field keeps MangoHud's own key, shown in grey.": "キー名は + でつなげます。Shift_L と Shift_R は左と右の Shift、Control_L、Alt_L、F1 から F12 です。空欄のままにすると、グレーで表示される MangoHud 自身のキーが維持されます。",
   "Benchmark logs": "ベンチマークログ",
   "Log length": "ログの長さ",
   "The installation failed ({status}): {output}": "インストールに失敗しました ({status}): {output}",
@@ -193,5 +191,6 @@
   "{n} game has a MangoHud of its own and keeps it: {names}.": "{n} 件のゲームは独自の MangoHud を持ち、それを維持します: {names}。",
   "{n} games have a MangoHud of their own and keep it: {names}.": "{n} 件のゲームは独自の MangoHud を持ち、それを維持します: {names}。",
   "MangoHud is not installed where Steam runs, and Steam cannot start a game whose launch options run it while it is missing. Settings → MangoHud installs it.": "Steam が実行される場所に MangoHud がインストールされておらず、Steam は起動オプションで MangoHud を実行するゲームを開始できません。設定 → MangoHud からインストールしてください。",
-  "Steam games start with their launch options in Steam: Game defaults → Performance → MangoHud → Also in Steam games puts it in them.": "Steam ゲームは Steam 内の起動オプションで開始します。ゲームの既定値 → パフォーマンス → MangoHud → Steam ゲームにも適用で追加されます。"
+  "Steam games start with their launch options in Steam: Game defaults → Performance → MangoHud → Also in Steam games puts it in them.": "Steam ゲームは Steam 内の起動オプションで開始します。ゲームの既定値 → パフォーマンス → MangoHud → Steam ゲームにも適用で追加されます。",
+  "Click a field and press the keys together. Backspace goes back to MangoHud's own keys, shown in grey. MangoHud tells the left Shift (Shift_L) from the right one (Shift_R).": "入力欄をクリックしてキーを同時に押してください。Backspace で、グレー表示の MangoHud の既定キーに戻ります。MangoHud は左 Shift (Shift_L) と右 Shift (Shift_R) を区別します。"
 }
