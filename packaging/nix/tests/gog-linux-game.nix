@@ -64,6 +64,7 @@ in
     programs.heronite = {
       enable = true;
       inherit package;
+      extraPackages = [ pkgs.hello ];
     };
     users.users.alice = {
       isNormalUser = true;
@@ -110,6 +111,11 @@ in
         done = json.loads(machine.succeed(f"cat {DATA}/store/download-manager.json"))["finished"][0]
         assert done["status"] == "done", done.get("error")
         machine.succeed("test -x \"/home/alice/Games/Native Game/start.sh\"")
+        # The module's extraPackages reach the app, which is the package's own.
+        app = machine.succeed("pgrep -f '^heronite-rs --no-gui'").strip()
+        machine.succeed(f"grep -qF ${pkgs.hello}/bin /proc/{app}/environ")
+        exe = machine.succeed(f"readlink /proc/{app}/exe").strip()
+        assert exe == "${package}/bin/.heronite-rs-wrapped", exe
         machine.succeed("pkill -f [h]eronite-rs")
         machine.wait_until_fails("pgrep -f [h]eronite-rs", timeout=30)
 

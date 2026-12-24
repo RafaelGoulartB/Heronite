@@ -10,11 +10,21 @@
 
 let
   cfg = config.programs.heronite;
+  # A wrapper around the package, not an `override` of it: that is another
+  # package for Nix, which would compile the app instead of downloading it.
   package =
     if cfg.extraPackages == [ ] then
       cfg.package
     else
-      cfg.package.override { inherit (cfg) extraPackages; };
+      pkgs.symlinkJoin {
+        inherit (cfg.package) name meta;
+        paths = [ cfg.package ];
+        nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
+        postBuild = ''
+          wrapProgram "$out/bin/heronite-rs" \
+            --suffix PATH : "${lib.makeBinPath cfg.extraPackages}"
+        '';
+      };
 in
 {
   options.programs.heronite = {
@@ -28,8 +38,7 @@ in
       example = lib.literalExpression "with pkgs; [ gamescope mangohud gamemode ]";
       description = ''
         More programs on Heronite's PATH, for the games it starts (gamescope,
-        MangoHud, GameMode...). The package must take `extraPackages` in
-        `override`, as Heronite's own does.
+        MangoHud, GameMode...). The package stays the one of the binary cache.
       '';
     };
 
