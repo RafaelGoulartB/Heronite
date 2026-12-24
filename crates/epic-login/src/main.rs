@@ -19,8 +19,13 @@ const CLOSED: i32 = 4;
 
 const EPIC_LOGIN_URL: &str = "https://www.epicgames.com/id/login?responseType=code";
 const EPIC_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) EpicGamesLauncher";
-/// The sign-in of EA's own site.
-const EA_LOGIN_URL: &str = "https://www.ea.com/login";
+/// EA's account page, which sends a window that is not signed in to EA's sign-in.
+macro_rules! ea_login_url {
+    () => {
+        "https://myaccount.ea.com/"
+    };
+}
+const EA_LOGIN_URL: &str = ea_login_url!();
 const EA_TOKEN_URL: &str =
     "https://accounts.ea.com/connect/auth?client_id=ORIGIN_JS_SDK&response_type=token&redirect_uri=nucleus:rest&prompt=none";
 /// The address whose cookies are the session (the app sends them there).
@@ -300,7 +305,7 @@ enum EaPage {
     Token,
     /// Another page of EA's site (not its sign-in): the window goes to [`EA_TOKEN_URL`], which answers at once for a signed-in session.
     Elsewhere,
-    /// The sign-in (EA's, and the pages of `www.ea.com` it passes through), or a page of another site.
+    /// EA's sign-in, or a page of another site.
     Other,
 }
 
@@ -317,8 +322,6 @@ fn ea_page(url: &str) -> EaPage {
             _ => EaPage::Token,
         },
         "accounts.ea.com" | "signin.ea.com" => EaPage::Other,
-        // `/login`, then `/login_check` once EA signed the user in.
-        "www.ea.com" | "ea.com" if url.path_segments().is_some_and(|mut s| s.any(|s| s == "login" || s == "login_check")) => EaPage::Other,
         _ => EaPage::Elsewhere,
     }
 }
@@ -329,7 +332,9 @@ const EA_READ_SCRIPT: &str = concat!(
     "var t=p?p.innerText:(document.body?document.body.innerText:'');",
     "try{var d=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));",
     "if((d.error==='login_required'||d.error_code==='login_required')&&!d.access_token&&!window.__heroniteBack)",
-    "{window.__heroniteBack=1;location.replace('https://www.ea.com/login');}}catch(e){}",
+    "{window.__heroniteBack=1;location.replace('",
+    ea_login_url!(),
+    "');}}catch(e){}",
     "return t;})()"
 );
 
@@ -398,6 +403,7 @@ fn main() {
 
     use gtk::glib;
     use gtk::prelude::*;
+    use webkit2gtk::WebViewExt as _;
     use wry::{PageLoadEvent, WebContext, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -573,7 +579,11 @@ fn main() {
                         }
                     });
                 }
-                EaPage::Elsewhere if *ea_left_from.borrow() != url && ea_returns.get() < EA_MAX_RETURNS => {
+                // Not while it loads: the account page the window starts on
+                // is only a redirect to the sign-in until the user is in.
+                EaPage::Elsewhere
+                    if *ea_left_from.borrow() != url && ea_returns.get() < EA_MAX_RETURNS && !page_check.webview().is_loading() =>
+                {
                     ea_returns.set(ea_returns.get() + 1);
                     *ea_left_from.borrow_mut() = url;
                     let _ = page_check.load_url(EA_TOKEN_URL);
@@ -741,6 +751,17 @@ mod tests {
         assert_eq!(epic.code_from_url("https://www.epicgames.com/id/login?code=nope"), None);
         assert_eq!(epic.code_from_url("https://localhost/launcher/authorized"), None);
         assert_eq!(epic.code_from_url("not a url"), None);
+    }
+
+    #[test]
+    fn the_ea_sign_in_is_left_alone_and_the_page_it_ends_on_asks_for_the_token() {
+        assert_eq!(ea_page("https://signin.ea.com/p/juno/login?fid=abc"), EaPage::Other);
+        let account_client = "https://accounts.ea.com/connect/auth?client_id=AM_SERVER_WEB_APP&response_type=code";
+        assert_eq!(ea_page(account_client), EaPage::Other, "the account page's own client");
+        assert_eq!(ea_page(EA_LOGIN_URL), EaPage::Elsewhere);
+        assert_eq!(ea_page("https://myaccount.ea.com/am/ui/account-information"), EaPage::Elsewhere, "where the sign-in ends");
+        assert_eq!(ea_page(EA_TOKEN_URL), EaPage::Token);
+        assert!(EA_READ_SCRIPT.contains(&format!("location.replace('{EA_LOGIN_URL}')")), "back to the sign-in");
     }
 
     #[test]
