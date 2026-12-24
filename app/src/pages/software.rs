@@ -10,7 +10,7 @@ use heronite_i18n::tr;
 use heronite_software::Program;
 
 use super::commands::{close_dialog, CommandCtx, PageCommand, PaletteCommands};
-use super::{empty_row, icon_action, list_item, stores, Page, PageCtx, PageEvent};
+use super::{columns, empty_row, icon_action, list_item, stores, Page, PageCtx, PageEvent};
 use crate::console::kit::{self, u};
 use crate::console::list::{ListNav, Outcome, Row};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
@@ -52,15 +52,16 @@ pub fn icon_of(svc: &Software, id: &str, size: Pixels) -> AnyElement {
 
 /// A caption with a button at its end: as tall as the button, and clear of
 /// the card under it (`pages::caption_with` is for a line of text).
-fn heading(text: &'static str, button: impl IntoElement) -> Div {
+fn heading(text: impl Into<SharedString>, button: impl IntoElement) -> Div {
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
         .gap(px(12.))
         .mt(px(14.))
         .mb(px(10.))
-        .child(div().mx(px(6.)).text_size(px(12.)).text_color(theme::text_muted()).child(text))
+        .child(caption(text).mt_0().mb_0())
         .child(button)
 }
 
@@ -144,7 +145,7 @@ impl SoftwarePage {
         let tools = self.svc.read(cx).tools().to_vec();
         let add = icon_button_sm(
             "software-add",
-            ButtonKind::Glass,
+            ButtonKind::Primary,
             Icon::Add,
             tr!("Add a program\u{2026}"),
             true,
@@ -156,7 +157,7 @@ impl SoftwarePage {
         } else {
             tools.iter().map(|t| self.render_tool(t, cx)).collect()
         };
-        div().child(heading(tr!("Your software"), add)).child(card(rows))
+        div().child(heading(format!("{} ({})", tr!("Your software"), tools.len()), add)).child(card(rows))
     }
 
     fn render_options(&self, cx: &mut Context<Self>) -> Div {
@@ -164,7 +165,7 @@ impl SoftwarePage {
         let text = tr!("Your software is listed and filtered like your games. When off, it opens from the menu (\u{2630}) only.");
         let row = toggle_row("software-in-library", tr!("Show in the library too"), Some(text), on)
             .on_click(cx.listener(move |this, _, _, cx| this.svc.update(cx, |s, cx| s.set_in_library(!on, cx))));
-        div().child(caption(tr!("Where it shows"))).child(card([row.into_any_element()]))
+        div().child(caption(tr!("Where it shows")).mt(px(20.)).mb(px(14.))).child(card([row.into_any_element()]))
     }
 
     /// A program of this computer: a click adds it.
@@ -178,28 +179,46 @@ impl SoftwarePage {
             .items_center()
             .gap(px(12.))
             .min_w_0()
-            .h(px(56.))
+            .h(px(64.))
             .px(px(12.))
             .rounded(px(theme::r_card()))
             .border_1()
             .border_color(theme::card_border())
             .bg(theme::card_fill())
-            .child(icon_of(svc, &program.id, px(28.)))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .size(px(36.))
+                    .rounded(px(10.))
+                    .bg(theme::ink_a(0.05))
+                    .items_center()
+                    .justify_center()
+                    .child(icon_of(svc, &program.id, px(22.))),
+            )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_size(px(13.5)).text_color(theme::text_primary()).truncate().child(program.name.clone()))
-                    .child(div().text_size(px(11.5)).text_color(theme::text_dim()).truncate().child(program.detail.clone())),
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(theme::W_BOLD)
+                            .text_color(theme::text_primary())
+                            .truncate()
+                            .child(program.name.clone()),
+                    )
+                    .child(div().text_size(px(12.)).text_color(theme::text_muted()).truncate().child(program.detail.clone())),
             )
             .child(div().flex_none().child(trailing));
         if added {
             return tile.tooltip(tooltip(tr!("Already added"))).into_any_element();
         }
         let (name, launch) = (program.name.clone(), program.launch.clone());
-        tile.cursor_pointer()
+        tile.tooltip(tooltip(format!("{} · {}", program.name, program.detail)))
+            .cursor_pointer()
             .hover(|s| s.bg(theme::button_fill_hover()))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let (name, launch) = (name.clone(), launch.clone());
@@ -242,7 +261,9 @@ impl SoftwarePage {
                 continue;
             }
             let tiles: Vec<AnyElement> = programs.iter().map(|p| self.render_program(p, cx)).collect();
-            out = out.child(caption(title)).child(div().grid().grid_cols(columns).gap(px(TILE_GAP)).children(tiles));
+            out = out
+                .child(caption(format!("{title} ({})", programs.len())))
+                .child(div().grid().grid_cols(columns).gap(px(TILE_GAP)).children(tiles));
         }
         out
     }
@@ -329,8 +350,7 @@ impl Render for SoftwarePage {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(self.render_tools(cx))
-            .child(self.render_options(cx))
+            .child(columns(stores::content_width(window) >= 910., [self.render_tools(cx), self.render_options(cx)]))
             .child(self.render_found(window, cx));
         div()
             .size_full()
