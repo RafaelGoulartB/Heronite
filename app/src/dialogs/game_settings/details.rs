@@ -466,7 +466,7 @@ impl GameSettingsDialog {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{format_timestamp, release_value, DateLocale};
 
     #[test]
     fn release_edits_preserve_source_text_and_store_new_dates_in_iso_order() {
