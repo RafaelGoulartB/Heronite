@@ -440,6 +440,12 @@ impl CollectionView {
             _ => false,
         });
         if let Some(ix) = ix {
+            // Expanding the bar shrinks the grid before the next layout. The
+            // old viewport may still report this row as entirely visible.
+            if self.grid.bar_expanded {
+                self.list_state.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+                return;
+            }
             let viewport = self.list_state.viewport_bounds();
             if viewport.size.height > px(0.) && self.list_state.bounds_for_item(ix).is_some() {
                 self.list_state.scroll_to_reveal_item(ix);

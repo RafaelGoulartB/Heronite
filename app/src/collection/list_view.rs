@@ -8,7 +8,7 @@ use heronite_data::cover_family::CoverFamily;
 use heronite_data::settings::CoverAspect;
 
 use super::vm::{CardVm, ListItem};
-use super::{card, list, list_row, whole_cover, CollectionView};
+use super::{card, grid_policy, list, list_row, whole_cover, CollectionView};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
@@ -139,6 +139,9 @@ impl CollectionView {
                 let (pt, pb) = self.row_padding(group, start);
                 let m = self.list_metrics();
                 let mut row = div().flex().pl(px(m.pad_l)).pr(px(m.pad_r)).gap(px(m.gap_x)).pt(px(pt)).pb(px(pb));
+                if grid_policy::centred(&self.ui) {
+                    row = row.w_full().justify_center();
+                }
                 let scale = window.scale_factor();
                 let arts: Vec<_> = cards.iter().map(|c| self.card_cover_art(c, scale)).collect();
                 // "Whole cover": the row's covers of a family share a height.

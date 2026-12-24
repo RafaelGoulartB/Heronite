@@ -18,6 +18,8 @@ pub(super) const DRAWER_INSET: f32 = 10.;
 #[derive(Default)]
 pub(super) struct GridUi {
     pub drawer_closed: bool,
+    /// Transient: closing the bar or leaving its layout returns it to compact mode.
+    pub bar_expanded: bool,
     pub menu_press: bool,
     /// Scroll the selected card into view once the new columns are laid out.
     pub reveal: bool,
@@ -62,6 +64,11 @@ impl CollectionView {
     pub(super) fn grid_policy(&self) -> GridPolicy {
         let theme = theme::pack::active();
         grid_policy::effective(&self.ui, theme.as_ref().map(|t| &t.grid), &self.ext_grid)
+    }
+
+    /// The selected game shows in a bar under the grid instead of a drawer.
+    pub(super) fn drawer_is_bar(&self) -> bool {
+        self.grid_policy().drawer == DrawerMode::Bar
     }
 
     /// The drawer floats over the grid instead of taking its room.
@@ -134,6 +141,7 @@ impl CollectionView {
         }
         self.ui.grid_view = on;
         self.grid.drawer_closed = !self.ui.grid_open_on_select;
+        self.grid.bar_expanded = false;
         self.grid.reveal = true;
         self.focus_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
@@ -258,7 +266,7 @@ impl CollectionView {
                 return None;
             }
             let next = next as usize;
-            (next, col.min(len(next) - 1))
+            (next, grid_policy::vertical_column(&self.ui, col, len(ri), len(next)))
         };
         Some(card(ri, col))
     }
