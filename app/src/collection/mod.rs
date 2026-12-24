@@ -11,6 +11,7 @@ mod clients;
 mod console;
 mod context_menu;
 mod copies;
+mod cover_player;
 mod data;
 mod debug;
 mod desktop_pad;
@@ -53,6 +54,7 @@ mod list;
 mod list_heights;
 mod list_row;
 mod list_view;
+mod live_covers;
 mod live_stage;
 mod load;
 mod look;
@@ -275,6 +277,7 @@ pub struct CollectionView {
     stage_preview: stage_preview::StagePreview,
     /// The background playing, when it moves (`live_stage.rs`).
     live: live_stage::LiveStage,
+    live_covers: live_covers::LiveCovers,
     shown_glass: Option<(SharedString, Arc<RenderImage>)>,
     groups: Vec<GroupVm>,
     items: Vec<ListItem>,
@@ -522,6 +525,7 @@ impl CollectionView {
             stage_before: None,
             stage_preview: Default::default(),
             live: Default::default(),
+            live_covers: Default::default(),
             shown_glass: None,
             groups: Vec::new(),
             items: Vec::new(),
@@ -846,6 +850,7 @@ impl CollectionView {
         self.sync_shots(window, cx);
         self.sync_store_media(window, cx);
         self.sync_live_stage(window, cx);
+        self.sync_live_covers(window, cx);
         self.drive_palette(window, cx);
         crate::ui::glass::set_backdrop(self.glass_image(window));
         self.sync_nav_meta(cx);

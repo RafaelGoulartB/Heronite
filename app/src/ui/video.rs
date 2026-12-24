@@ -92,6 +92,7 @@ impl VideoPlayer {
             fill: opts.fill,
             looped: opts.looped,
             filter: None,
+            gpu: false,
         };
         let (tx, mut rx) = unbounded::<Option<StreamEvent>>();
         let slot = self.slot.clone();

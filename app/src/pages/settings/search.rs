@@ -62,6 +62,7 @@ const INDEX: &[(Section, &[&str])] = &[
             "Covers",
             "Cover aspect",
             "Cover fit",
+            "Animated covers",
             "Show uninstalled games in grey",
             "Corners",
             "Under the cover",

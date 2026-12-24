@@ -581,6 +581,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
                 .children(aspect_notice.map(|n| n.mb(px(12.))))
                 .into_any_element(),
             look::fit_row(d, cx),
+            look::animated_covers_row(d, cx),
             toggle_row("grey-uninstalled", tr!("Show uninstalled games in grey"), None, grey)
                 .on_click(cx.listener(move |d, _, _, cx| {
                     let res = settings::save_grey_uninstalled(&d.ctx.data_paths, !grey);
@@ -668,6 +669,19 @@ pub(super) fn console_animated_row(d: &SettingsPage) -> crate::console::list::Ro
             tr!("A background that is a video or an animated picture plays; off, it stays still")
         },
     )
+}
+
+/// "Animated covers", as [`console_animated_row`].
+pub(super) fn console_animated_covers_row(d: &SettingsPage) -> crate::console::list::Row {
+    use crate::console::list::Row;
+    let a = d.appearance.ui;
+    Row::toggle("covers-animated", tr!("Animated covers"), a.animated_covers).desc(if a.animated_covers && !d.appearance.ffmpeg {
+        tr!("ffmpeg, which plays them, was not found, so covers stay still.")
+    } else if a.animated_covers && a.motion == heronite_data::appearance::Motion::Off {
+        tr!("Animations are off (Text and motion), so covers stay still.")
+    } else {
+        tr!("A cover that is a video or an animated picture plays; off, it stays still")
+    })
 }
 
 /// The console's "Categories on covers" choices: off, then each style.
@@ -773,6 +787,7 @@ fn console_apply_look(
         ("cover-badges", _, Some(on)) => look::set_look(d, cx, |a| a.cover_badges = on),
         ("bg-slideshow", _, Some(on)) => look::set_look(d, cx, |a| a.background_slideshow = on),
         ("bg-animated", _, Some(on)) => look::set_look(d, cx, |a| a.animated_backgrounds = on),
+        ("covers-animated", _, Some(on)) => look::set_look(d, cx, |a| a.animated_covers = on),
         ("open-with-game", _, Some(on)) => look::set_look(d, cx, |a| a.open_with_game = on),
         ("high-contrast", _, Some(on)) => look::set_look(d, cx, |a| a.high_contrast = on),
         ("ui-scale-system", _, Some(on)) => {

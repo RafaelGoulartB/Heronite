@@ -611,8 +611,36 @@ pub(super) fn animated_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> 
     if on && !d.appearance.ffmpeg {
         why_still.push(tr!("ffmpeg, which plays them, was not found, so backgrounds stay still."));
     }
-    let notes = why_still
-        .into_iter()
+    with_sub_rows(switch, still_notes(why_still))
+}
+
+/// "Animated covers" (off by default), as [`animated_row`].
+pub(super) fn animated_covers_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> AnyElement {
+    let a = d.appearance.ui;
+    let on = a.animated_covers;
+    let switch = toggle_row(
+        "covers-animated",
+        tr!("Animated covers"),
+        Some(tr!(
+            "Plays a cover that is a video or an animated picture, such as those marked Animated in Covers. Each is converted once, then decoded by the graphics card. Off, it shows its first frame. Pauses while a game runs, GameMode is on or Heronite is not in view."
+        )),
+        on,
+    )
+    .on_click(cx.listener(move |d, _, _, cx| set_look(d, cx, |a| a.animated_covers = !on)))
+    .into_any_element();
+    let mut why_still = Vec::new();
+    if on && a.motion == Motion::Off {
+        why_still.push(tr!("Animations are off (Text and motion), so covers stay still."));
+    }
+    if on && !d.appearance.ffmpeg {
+        why_still.push(tr!("ffmpeg, which plays them, was not found, so covers stay still."));
+    }
+    with_sub_rows(switch, still_notes(why_still))
+}
+
+/// Why what should move stays still, a line each.
+fn still_notes(why: Vec<&'static str>) -> Vec<AnyElement> {
+    why.into_iter()
         .map(|text| {
             div()
                 .flex()
@@ -626,8 +654,7 @@ pub(super) fn animated_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> 
                 .child(text)
                 .into_any_element()
         })
-        .collect();
-    with_sub_rows(switch, notes)
+        .collect()
 }
 
 /// The Collection background picture row's "With no game selected" choice,

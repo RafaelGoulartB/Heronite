@@ -31,7 +31,8 @@ impl CollectionView {
     ) -> FamilyPick {
         let has_own = self.art.has_family_own(family, cover_key);
         let has_stage = family == CoverFamily::Wide && self.art.has_stage(key);
-        let id = match (art::family_origin(family, has_own, has_stage), family) {
+        let origin = art::family_origin(family, has_own, has_stage);
+        let id = match (origin, family) {
             (CoverOrigin::Own, CoverFamily::Square) => format!("q:{cover_key}:{pw}x{ph}"),
             (CoverOrigin::Own, CoverFamily::Wide) => format!("w:{cover_key}:{pw}x{ph}"),
             (CoverOrigin::Background, _) => format!("{background}:{key}:{pw}x{ph}"),
@@ -39,23 +40,20 @@ impl CollectionView {
         };
         let (variant, suffix) = super::whole_cover::variant(whole);
         let id: SharedString = format!("{id}{suffix}").into();
+        let chain = |art_chains: &crate::images::ArtChains| {
+            let own = art_chains.family_own(family, cover_key);
+            let stage = if family == CoverFamily::Wide { art_chains.stage(key) } else { Vec::new() };
+            let tall = art_chains.cover(cover_key);
+            art::pick_family(family, &own, &stage, &tall).0
+        };
         let art_chains = &self.art;
-        let src = self
-            .images
-            .get_or_request(
-                &id,
-                || {
-                    let own = art_chains.family_own(family, cover_key);
-                    let stage = if family == CoverFamily::Wide { art_chains.stage(key) } else { Vec::new() };
-                    let tall = art_chains.cover(cover_key);
-                    art::pick_family(family, &own, &stage, &tall).0
-                },
-                pw,
-                ph,
-                variant,
-                priority,
-            )
-            .map(ImageSource::Render);
+        let still = self.images.get_or_request(&id, || chain(art_chains), pw, ph, variant, priority);
+        let src = match still {
+            // A background standing in for a cover stays still.
+            still if origin == CoverOrigin::Background => still,
+            still => self.live_cover(&id, still, chain),
+        }
+        .map(ImageSource::Render);
         let failed = src.is_none() && self.images.is_failed(&id);
         FamilyPick { src, failed }
     }

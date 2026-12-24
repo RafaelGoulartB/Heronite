@@ -41,6 +41,7 @@ fn spec(video: &Path) -> StreamSpec {
         fill: false,
         looped: false,
         filter: None,
+        gpu: false,
     }
 }
 

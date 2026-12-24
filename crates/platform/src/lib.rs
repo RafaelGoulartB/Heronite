@@ -17,6 +17,9 @@ pub mod secret;
 pub mod shell;
 pub mod system_status;
 
+#[cfg(target_os = "linux")]
+pub mod gamemode;
+
 #[cfg(windows)]
 pub mod apps_folder;
 #[cfg(windows)]
