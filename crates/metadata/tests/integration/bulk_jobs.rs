@@ -269,7 +269,8 @@ fn replace_takes_the_steam_portrait_away_as_it_does_the_covers_from_steam() {
     s.svc.set_source_field_enabled("steam", "cover", false).unwrap();
     assert_eq!(job(UpdateMode::Replace, &|_| {}), (true, None), "Steam's covers alone are off");
     assert_eq!(s.svc.fill_steam_capsules_while(&|| false).unwrap(), 0);
-    assert_eq!(get(&s.svc, "steam_620").unwrap().extra.get(STEAM_CAPSULE_KEY), None, "not asked for again");
+    let entry = get(&s.svc, "steam_620").unwrap().extra.get(STEAM_CAPSULE_KEY).cloned();
+    assert_eq!(entry.as_ref().and_then(|e| e.get("url")), None, "the cover is not asked for again");
 }
 
 /// A tool listed with the games may share the name of a game (Vortex).

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use heronite_data::age_rating::{self, AgeRating, RatingSystem};
-use heronite_data::art::{steam_hero_download_urls, steam_library_cover, steam_library_hero};
+use heronite_data::art::{steam_header_image, steam_hero_download_urls, steam_library_cover, steam_library_hero};
 use heronite_data::focus::steam_language;
 use heronite_data::models::CollectionGameMetadata;
 use heronite_data::num::JsNum;
@@ -19,11 +19,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::http::Http;
+use crate::steam_capsules::{self, Listed, Picture};
 use crate::types::{Lookup, SteamHeroCacheResult};
 use crate::util::{blank_metadata, clip, local_art_url, now_ms, strip_html, unique_names, unique_names12};
 
 const CACHE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MISSING_FOR: Duration = Duration::from_secs(30 * 60);
+/// The key of [`SteamState::missing_until`] for [`listed_pictures`].
+const PICTURES: &str = "pictures";
+/// The same for [`cdn_has`].
+const CDN: &str = "cdn";
+const PICTURES_RETRY: Duration = Duration::from_secs(5 * 60);
 
 /// `CollectionSteamDetails` + `fetchedAt`, exactly the file Heronite writes
 /// (compact JSON, same key order).
@@ -75,6 +81,8 @@ pub struct SteamState {
     missing_until: Mutex<HashMap<String, Instant>>,
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     missing_heroes: Mutex<HashSet<String>>,
+    /// What the store lists for the apps asked in this run.
+    pictures: Mutex<HashMap<String, Listed>>,
 }
 
 impl SteamState {
@@ -337,7 +345,87 @@ pub fn fetch_steam_metadata(
     language: Option<&str>,
 ) -> Lookup<CollectionGameMetadata> {
     let Some(id) = steam_app_id.filter(|s| !s.is_empty()) else { return Lookup::Skipped };
-    lookup_steam_app_details(paths, http, state, id, language).map(|details| metadata_from_details(app_name, runner, id, &details))
+    lookup_steam_app_details(paths, http, state, id, language).map(|details| {
+        let mut md = metadata_from_details(app_name, runner, id, &details);
+        settle_pictures(http, state, &mut md, id);
+        md
+    })
+}
+
+/// Puts the real address in each picture `md` has at a plain CDN path of app
+/// `steam_app_id`, which is a guess: the one the store lists, or none when
+/// there is no such picture (or nobody could say), so that another source's is used.
+pub(crate) fn settle_pictures(http: &Http, state: &SteamState, md: &mut CollectionGameMetadata, steam_app_id: &str) {
+    let plain = [steam_library_cover(steam_app_id), steam_library_hero(steam_app_id), steam_header_image(steam_app_id)];
+    let guess = |value: &Option<String>| plain.iter().position(|p| value.as_deref() == Some(p));
+    let values = [&mut md.cover_url, &mut md.hero_url, &mut md.cover_wide_url];
+    if values.iter().all(|v| guess(v).is_none()) {
+        return;
+    }
+    let listed = listed_pictures(http, state, steam_app_id);
+    let pictures = [&listed.cover, &listed.hero, &listed.header];
+    for value in values {
+        if let Some(i) = guess(value) {
+            *value = address(http, state, pictures[i], &plain[i]).flatten();
+        }
+    }
+}
+
+/// The address of `picture`, `plain` being the app's plain CDN path, which the CDN is asked for
+/// when the store did not say. `Some(None)`: there is no picture; `None`: nobody could say.
+pub(crate) fn address(http: &Http, state: &SteamState, picture: &Picture, plain: &str) -> Option<Option<String>> {
+    match picture {
+        Picture::At(url) => Some(Some(url.clone())),
+        Picture::Plain => Some(Some(plain.to_owned())),
+        Picture::Missing => Some(None),
+        Picture::Unknown => cdn_has(http, state, plain).map(|there| there.then(|| plain.to_owned())),
+    }
+}
+
+/// Whether Steam's CDN has a picture at `url`; `None` when it does not say.
+fn cdn_has(http: &Http, state: &SteamState, url: &str) -> Option<bool> {
+    // Not waited for once per picture.
+    if state.missing_until.lock().get(CDN).is_some_and(|t| *t > Instant::now()) {
+        return None;
+    }
+    let status = http.get(http.route(url).0).timeout_secs(5).send_head(0, |_| true).map(|r| r.status);
+    match status {
+        Ok(200..=299) => Some(true),
+        Ok(403 | 404 | 410) => Some(false),
+        other => {
+            log::warn!("Steam's CDN did not say whether it has {url}: {other:?}");
+            state.missing_until.lock().insert(CDN.to_owned(), Instant::now() + PICTURES_RETRY);
+            None
+        }
+    }
+}
+
+/// Where the store lists the pictures of an app (all unknown when it could not say).
+fn listed_pictures(http: &Http, state: &SteamState, steam_app_id: &str) -> Listed {
+    if let Some(known) = state.pictures.lock().get(steam_app_id) {
+        return known.clone();
+    }
+    // A server that does not answer is not waited for once per game.
+    if state.missing_until.lock().get(PICTURES).is_some_and(|t| *t > Instant::now()) {
+        return Listed::default();
+    }
+    match steam_capsules::fetch(http, &[steam_app_id.to_owned()]) {
+        Ok(answer) => {
+            let listed = answer.into_iter().find(|(id, _)| id == steam_app_id).map(|(_, l)| l).unwrap_or_default();
+            state.pictures.lock().insert(steam_app_id.to_owned(), listed.clone());
+            listed
+        }
+        Err(e) => {
+            log::warn!("Steam pictures of {steam_app_id}: GetItems failed: {e:#}");
+            state.missing_until.lock().insert(PICTURES.to_owned(), Instant::now() + PICTURES_RETRY);
+            Listed::default()
+        }
+    }
+}
+
+/// The portrait cover of an app, for a search result.
+pub(crate) fn listed_cover(http: &Http, state: &SteamState, steam_app_id: &str) -> Option<String> {
+    address(http, state, &listed_pictures(http, state, steam_app_id).cover, &steam_library_cover(steam_app_id)).flatten()
 }
 
 fn download_hero(http: &Http, url: &str, dest: &Path) -> bool {
