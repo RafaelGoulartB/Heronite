@@ -11,7 +11,8 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use heronite_data::ffmpeg::{command, Tool};
@@ -46,7 +47,11 @@ pub struct Converted {
 
 /// The video that plays for the animated file `source`, converted into `dir`
 /// unless it already is. Blocking: a few seconds the first time.
-pub fn prepare(source: &Path, motion: Motion, dir: &Path) -> Result<Converted, String> {
+/// A cancelled conversion is discarded, never published as a partial loop.
+pub fn prepare(source: &Path, motion: Motion, dir: &Path, cancelled: &dyn Fn() -> bool) -> Result<Converted, String> {
+    if cancelled() {
+        return Err("cancelled".into());
+    }
     let dest = dir.join(file_name(source)?);
     if let Ok(f) = std::fs::File::options().append(true).open(&dest) {
         // Its age is when it was last used (`evict`).
@@ -58,11 +63,18 @@ pub fn prepare(source: &Path, motion: Motion, dir: &Path) -> Result<Converted, S
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     // `.tmp-`: left behind by a crash, `evict` deletes it.
-    let tmp = dir.join(format!(".tmp-{}-{}", std::process::id(), dest.file_name().unwrap_or_default().to_string_lossy()));
+    // A cancelled encoder may still be exiting when this file is requested again.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".tmp-{}-{id}-{}", std::process::id(), dest.file_name().unwrap_or_default().to_string_lossy()));
     let started = std::time::Instant::now();
     let mut result = Err(String::new());
     for encoder in ENCODERS {
-        result = convert(source, motion, encoder, &tmp);
+        result = convert(source, motion, encoder, &tmp, cancelled);
+        if cancelled() {
+            result = Err("cancelled".into());
+            break;
+        }
         if result.is_ok() {
             break;
         }
@@ -105,9 +117,11 @@ fn file_name(source: &Path) -> Result<String, String> {
     Ok(format!("{hex}.{EXT}"))
 }
 
-fn convert(source: &Path, motion: Motion, encoder: &[&str], dest: &Path) -> Result<(), String> {
+fn convert(source: &Path, motion: Motion, encoder: &[&str], dest: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     if motion == Motion::Video {
-        return finish(encode(&["-t", &MAX_SECONDS.to_string(), "-i", &source.to_string_lossy()], encoder, dest, false)?);
+        let mut cmd = encode(&["-t", &MAX_SECONDS.to_string(), "-i", &source.to_string_lossy()], encoder, dest);
+        let out = Run::new().poll(cancelled).run(&mut cmd).map_err(|e| format!("ffmpeg: {e}"))?;
+        return finish(out.success(), &out.stderr);
     }
     let mut frames = frames(source, motion).map_err(|e| e.to_string())?.map_while(|f| match f {
         Ok(f) => Some(f),
@@ -122,16 +136,27 @@ fn convert(source: &Path, motion: Motion, encoder: &[&str], dest: &Path) -> Resu
     let size = format!("{w}x{h}");
     let rate = FPS.to_string();
     let input = ["-f", "rawvideo", "-pixel_format", "rgba", "-video_size", &size, "-framerate", &rate, "-i", "pipe:0"];
-    let mut child = encode(&input, encoder, dest, true)?;
+    let mut cmd = encode(&input, encoder, dest);
+    cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut child = spawn(guard(&mut cmd)).map_err(|e| format!("ffmpeg: {e}"))?;
     let sent = child.stdin.take().ok_or_else(|| "ffmpeg: no input".to_string()).map(|pipe| {
         // ffmpeg ending early closes the pipe; `finish` says why it did.
-        let _ = send(pipe, std::iter::once(first).chain(frames), (w, h));
+        let _ = send(pipe, std::iter::once(first).chain(frames), (w, h), cancelled);
     });
-    finish(child).and(sent)
+    if cancelled() {
+        let _ = child.kill();
+    }
+    let out = child.wait_with_output().map_err(|e| format!("ffmpeg: {e}"))?;
+    finish(out.status.success(), &out.stderr).and(sent)
 }
 
 /// Writes `frames` at [`FPS`], each as often as its delay asks for.
-fn send(mut pipe: ChildStdin, frames: impl Iterator<Item = image::Frame>, size: (u32, u32)) -> std::io::Result<()> {
+fn send(
+    mut pipe: ChildStdin,
+    frames: impl Iterator<Item = image::Frame>,
+    size: (u32, u32),
+    cancelled: &dyn Fn() -> bool,
+) -> std::io::Result<()> {
     let mut until = Duration::ZERO;
     let mut written = 0u32;
     for frame in frames {
@@ -142,6 +167,9 @@ fn send(mut pipe: ChildStdin, frames: impl Iterator<Item = image::Frame>, size: 
         }
         over_black(&mut px);
         while written < MAX_SECONDS * FPS && Duration::from_secs(1) * written / FPS < until {
+            if cancelled() {
+                return Ok(());
+            }
             pipe.write_all(&px)?;
             written += 1;
         }
@@ -175,7 +203,7 @@ fn over_black(px: &mut image::RgbaImage) {
     }
 }
 
-fn encode(input: &[&str], encoder: &[&str], dest: &Path, piped: bool) -> Result<Child, String> {
+fn encode(input: &[&str], encoder: &[&str], dest: &Path) -> Command {
     let size = format!(
         "fps={FPS},scale=w='min({MAX_SIDE},iw)':h='min({MAX_SIDE},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2\
          :out_color_matrix=bt709:out_range=tv,format=yuv420p"
@@ -187,20 +215,15 @@ fn encode(input: &[&str], encoder: &[&str], dest: &Path, piped: bool) -> Result<
         .args(encoder)
         .args(["-g", "60", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"])
         .args(["-f", "matroska"])
-        .arg(dest)
-        .stdin(if piped { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    guard(&mut cmd);
-    spawn(&mut cmd).map_err(|e| format!("ffmpeg: {e}"))
+        .arg(dest);
+    cmd
 }
 
-fn finish(child: Child) -> Result<(), String> {
-    let out = child.wait_with_output().map_err(|e| format!("ffmpeg: {e}"))?;
-    if out.status.success() {
+fn finish(success: bool, stderr: &[u8]) -> Result<(), String> {
+    if success {
         return Ok(());
     }
-    let errors = String::from_utf8_lossy(&out.stderr);
+    let errors = String::from_utf8_lossy(stderr);
     Err(errors.lines().find(|l| !l.trim().is_empty()).unwrap_or("ffmpeg could not convert it").trim().to_owned())
 }
 
@@ -244,11 +267,18 @@ mod tests {
         if !ENCODERS.iter().any(|encoder| available.split_whitespace().any(|s| s == encoder[1])) {
             return;
         }
-        let converted = prepare(&source, Motion::Gif, &cache).expect("convert with an available encoder");
+        let polls = std::cell::Cell::new(0);
+        let stop = || {
+            polls.set(polls.get() + 1);
+            polls.get() >= 4
+        };
+        assert_eq!(prepare(&source, Motion::Gif, &cache, &stop).unwrap_err(), "cancelled");
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0, "no partial files after cancellation");
+        let converted = prepare(&source, Motion::Gif, &cache, &|| false).expect("convert with an available encoder");
         assert_eq!(converted.frames, 2 * FPS / 5, "two frames of 0.2 s");
         let video = converted.video.clone();
         let made = std::fs::metadata(&video).unwrap().len();
-        assert_eq!(prepare(&source, Motion::Gif, &cache).unwrap(), converted);
+        assert_eq!(prepare(&source, Motion::Gif, &cache, &|| false).unwrap(), converted);
         assert_eq!(std::fs::metadata(&video).unwrap().len(), made);
         assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1, "nothing left behind");
 

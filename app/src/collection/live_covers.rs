@@ -65,7 +65,6 @@ enum Known {
     Still,
     /// It moves, and is to be converted.
     Raw(PathBuf, Motion),
-    Converting,
     /// The video that plays.
     Ready(Converted),
 }
@@ -111,7 +110,9 @@ pub(super) struct LiveCovers {
     // Only scan current requests on a tick, never the entire library.
     asked: Vec<(u64, Vec<ImageRef>)>,
     failed: HashSet<u64>,
-    converting: bool,
+    /// The worker holds only a weak reference. Removing this request also
+    /// cancels a conversion in progress and leaves the source ready to retry.
+    converting: Option<(u64, Arc<()>)>,
     preloading: bool,
     #[cfg(target_os = "linux")]
     watch: Option<Task<()>>,
@@ -174,7 +175,13 @@ fn watch_gamemode(cx: &mut Context<CollectionView>) -> Task<()> {
 /// Ends players off the UI thread: each waits for its ffmpeg to exit.
 fn end(players: Vec<CoverPlayer>, cx: &mut Context<CollectionView>) {
     if !players.is_empty() {
-        cx.background_spawn(async move { drop(players) }).detach();
+        cx.background_spawn(async move {
+            drop(players);
+            // Small frames can leave freed pages in glibc's arenas for
+            // the lifetime of a minimized window. Coalesce bursts of frees.
+            crate::trim_heap_later();
+        })
+        .detach();
     }
 }
 
@@ -371,8 +378,8 @@ impl CollectionView {
 
         let asked = std::mem::take(&mut live.asked);
         let sources = || live.covers.keys().map(|k| &k.source).chain(&live.failed);
-        let wants = ffmpeg == Some(false)
-            && sources().any(|source| matches!(live.known.get(source), Some(Known::Raw(..) | Known::Converting | Known::Ready(_))));
+        let wants =
+            ffmpeg == Some(false) && sources().any(|source| matches!(live.known.get(source), Some(Known::Raw(..) | Known::Ready(_))));
         let asking = sources().any(|source| matches!(live.known.get(source), Some(Known::Asking)));
         if std::mem::replace(&mut live.wants_ffmpeg, wants) != wants {
             cx.notify();
@@ -380,6 +387,11 @@ impl CollectionView {
 
         let unseen = live.draw_asked.is_some_and(|t| t.elapsed() > UNSEEN);
         let play = on() && live.may_play() && !unseen && quiet && ffmpeg == Some(true);
+        if let Some((source, _)) = &live.converting {
+            if !play || !live.covers.keys().any(|key| key.source == *source) {
+                live.converting = None;
+            }
+        }
         let mut convert = None;
         if play {
             for player in live.covers.values().filter_map(|c| c.player.as_ref()) {
@@ -392,7 +404,7 @@ impl CollectionView {
                 .filter(|(k, c)| {
                     c.player.is_none()
                         && c.since.elapsed() >= SETTLE
-                        && matches!(live.known.get(&k.source), Some(Known::Ready(_) | Known::Converting | Known::Raw(..)))
+                        && matches!(live.known.get(&k.source), Some(Known::Ready(_) | Known::Raw(..)))
                 })
                 .map(|(k, c)| (c.since, *k))
                 .collect();
@@ -407,11 +419,8 @@ impl CollectionView {
                             c.play(converted);
                         }
                     }
-                    Some(k @ Known::Raw(..)) if !live.converting => {
-                        if let Known::Raw(path, motion) = std::mem::replace(k, Known::Converting) {
-                            live.converting = true;
-                            convert = Some((key.source, path, motion));
-                        }
+                    Some(Known::Raw(path, motion)) if live.converting.is_none() && convert.is_none() => {
+                        convert = Some((key.source, path.clone(), *motion));
                     }
                     _ => {}
                 }
@@ -435,7 +444,7 @@ impl CollectionView {
             cx.notify();
         }
         let playing = live.covers.values().filter(|c| c.player.is_some()).count();
-        let on_the_way = asking || live.converting;
+        let on_the_way = asking || live.converting.is_some() || convert.is_some();
         let to_start = play
             && playing < MAX_PLAYING
             && live.covers.keys().any(|k| matches!(live.known.get(&k.source), Some(Known::Raw(..) | Known::Ready(_))));
@@ -484,17 +493,26 @@ impl CollectionView {
 
     fn convert_cover(&mut self, source: u64, path: PathBuf, motion: Motion, cx: &mut Context<Self>) {
         let dir = self.app_paths.live_covers_dir();
+        let job = Arc::new(());
+        let request = Arc::downgrade(&job);
+        self.live_covers.converting = Some((source, job));
         cx.spawn(async move |this, cx| {
+            let worker = request.clone();
             let made = cx
                 .background_spawn(async move {
-                    live_cover::prepare(&path, motion, &dir).map_err(|e| log::warn!("animated cover {}: {e}", path.display()))
+                    let cancelled = || worker.strong_count() == 0;
+                    live_cover::prepare(&path, motion, &dir, &cancelled).map_err(|e| {
+                        if !cancelled() {
+                            log::warn!("animated cover {}: {e}", path.display());
+                        }
+                    })
                 })
                 .await;
             this.update(cx, |this, _| {
-                if !matches!(this.live_covers.known.get(&source), Some(Known::Converting)) {
+                if request.strong_count() == 0 {
                     return;
                 }
-                this.live_covers.converting = false;
+                this.live_covers.converting = None;
                 this.live_covers.known.insert(source, made.map_or(Known::Still, Known::Ready));
             })
             .ok();
