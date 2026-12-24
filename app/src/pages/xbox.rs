@@ -460,7 +460,7 @@ impl Render for XboxPage {
         if crate::console::active() {
             return self.render_console(cx);
         }
-        let wide = stores::content_width(window) >= 1000.;
+        let wide = stores::content_width(window) >= 910.;
         let syncing = self.svc.read(cx).syncing;
         let read = icon_button_sm(
             "xbox-read",
@@ -482,6 +482,7 @@ impl Render for XboxPage {
                 "xbox-page",
                 Page::Xbox,
                 tr!("Two ways to bring your Microsoft Store and PC Game Pass games in. Your account is optional."),
+                window,
                 cx,
                 body,
             ))

@@ -204,55 +204,81 @@ pub fn content_width(window: &Window) -> f32 {
 
 /// Settings → Other launchers, under the stores: the games of Heroic,
 /// Lutris, Bottles and Faugus (Heroic and Playnite on Windows) come in from there.
-fn other_launchers<V: EventEmitter<PageEvent> + 'static>(cx: &mut Context<V>) -> Stateful<Div> {
+fn other_launchers<V: EventEmitter<PageEvent> + 'static>(rail: bool, cx: &mut Context<V>) -> Stateful<Div> {
     let names = heronite_data::launchers::Launcher::here().iter().map(|l| l.name()).collect::<Vec<_>>().join(", ");
-    side_nav::link("stores-nav-launchers", Icon::CallMerge, tr!("Other launchers"), names).on_click(cx.listener(|_, _, _, cx| {
+    side_nav::link(rail, "stores-nav-launchers", Icon::CallMerge, tr!("Other launchers"), names).on_click(cx.listener(|_, _, _, cx| {
         super::settings::request_section(Section::Launchers, cx);
         cx.emit(PageEvent::Navigate(Page::Settings));
     }))
 }
 
-/// The list on the left of a store page: "Stores", the stores in their
-/// groups, and Other launchers at the bottom.
-fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, cx: &mut Context<V>) -> Div {
-    let page = cx.entity().downgrade();
-    let mut items: Vec<AnyElement> = vec![];
+/// Keep programs and imported launchers accessible even on a short window.
+fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, window: &mut Window, cx: &mut Context<V>) -> Div {
+    let rail = side_nav::compact(window);
+    let item = |p: Page| {
+        let g = glance_of(p, cx);
+        let page = cx.entity().downgrade();
+        side_nav::item(rail, SharedString::from(format!("stores-nav-{p:?}")), p.icon(), p.title(), g.line, g.dot, p == active).on_click(
+            move |_, _, cx| {
+                if p != active {
+                    page.update(cx, |_, cx| cx.emit(PageEvent::Navigate(p))).ok();
+                }
+            },
+        )
+    };
+    let mut items = Vec::new();
+    let mut selected = None;
     for (group, pages) in GROUPS {
-        if !pages.iter().any(|p| p.available()) {
+        let visible = pages.iter().copied().filter(|p| is_store_page(*p) && p.available()).collect::<Vec<_>>();
+        if visible.is_empty() {
             continue;
         }
-        items.push(side_nav::group(heronite_i18n::tr(group), None).into_any_element());
-        for p in pages.iter().copied().filter(|p| p.available()) {
-            let (page, g) = (page.clone(), glance_of(p, cx));
-            let id = SharedString::from(format!("stores-nav-{p:?}"));
-            items.push(
-                side_nav::item(id, p.icon(), p.title(), g.line, g.dot, p == active)
-                    .on_click(move |_, _, cx| {
-                        if p != active {
-                            page.update(cx, |_, cx| cx.emit(PageEvent::Navigate(p))).ok();
-                        }
-                    })
-                    .into_any_element(),
-            );
+        if !rail {
+            items.push(side_nav::group(heronite_i18n::tr(group), Some(visible.len())).into_any_element());
+        } else if !items.is_empty() {
+            items.push(div().flex_none().h(px(1.)).my(px(6.)).bg(crate::theme::row_separator()).into_any_element());
+        }
+        for p in visible {
+            if p == active {
+                selected = Some(items.len());
+            }
+            items.push(item(p).into_any_element());
         }
     }
-    let heading = side_nav::heading(Icon::Storefront, title(), None);
-    let footer = heronite_platform::supported(heronite_platform::Feature::LauncherImports).then(|| other_launchers(cx).into_any_element());
-    side_nav::nav("stores-nav", heading, items, footer, cx)
+    let footer = div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .child(item(Page::Software))
+        .when(heronite_platform::supported(heronite_platform::Feature::LauncherImports), |d| d.child(other_launchers(rail, cx)));
+    let heading = side_nav::heading(Icon::GridView, title(), None);
+    side_nav::nav("stores-nav", heading, items, selected, Some(footer.into_any_element()), window, cx)
 }
 
-/// A store page: the list of stores on the left; the store's name, `lead`
-/// and `body` on the right (see [`side_nav::sheet`]).
+/// The same section title and status on desktop and on the narrow icon rail.
 pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     id: impl Into<SharedString>,
     active: Page,
     lead: impl Into<SharedString>,
+    window: &mut Window,
     cx: &mut Context<V>,
     body: impl IntoElement,
 ) -> Div {
-    let header = side_nav::header(active.title(), [], lead, None);
-    let nav = nav(active, cx);
-    side_nav::sheet(id, nav, header, cx, body)
+    let status = glance_of(active, cx);
+    let tags = (!status.line.is_empty() && matches!(active, Page::Steam | Page::Epic | Page::Gog | Page::Amazon | Page::Itch | Page::Xbox))
+        .then(|| {
+            let color = match status.dot {
+                Dot::On => crate::theme::success(),
+                Dot::Busy => crate::theme::accent(),
+                Dot::Attention => crate::theme::warning(),
+                Dot::Broken => crate::theme::danger_text(),
+                Dot::Off => crate::theme::text_muted(),
+            };
+            super::status_pill(status.line, color).into_any_element()
+        });
+    let header = side_nav::header(active.icon(), active.title(), tags, lead, None);
+    let nav = nav(active, window, cx);
+    side_nav::sheet(id, Some(nav), header, window, cx, body)
 }
 
 /// The console top bar's tabs (switched with LB / RB, see [`switch`]).

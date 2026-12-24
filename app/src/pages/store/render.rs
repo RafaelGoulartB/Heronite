@@ -336,7 +336,7 @@ impl<K: StoreKind> Render for StorePage<K> {
         }
         // Wide: the account and library on the left; where games go,
         // achievements and how it works on the right.
-        let wide = stores::content_width(window) >= 1000.;
+        let wide = stores::content_width(window) >= 910.;
         let side = div()
             .child(self.folder.clone())
             .children(self.render_comet(cx))
@@ -346,7 +346,7 @@ impl<K: StoreKind> Render for StorePage<K> {
         div()
             .size_full()
             .relative()
-            .child(stores::sheet(self.id("page"), self.page(), tr!("Your account and library."), cx, body))
+            .child(stores::sheet(self.id("page"), self.page(), tr!("Your account and library."), window, cx, body))
             .children(self.dialog.clone())
             .into_any_element()
     }

@@ -36,32 +36,17 @@ impl<K: ClientKind> ClientPage<K> {
 
     fn render_client(&mut self, st: &ClientState, cx: &mut Context<Self>) -> Div {
         let client = K::CLIENT;
-        let pill = logic::pill(st);
         let main = logic::main_action(client, st);
         let main_kind = if main.id == "cancel" { ButtonKind::Glass } else { ButtonKind::Primary };
+        let pill = logic::pill(st);
         let mut rows: Vec<AnyElement> = vec![div()
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(14.))
+            .justify_between()
+            .gap(px(8.))
             .py(px(14.))
-            .child(icon(K::PAGE.icon(), px(44.), theme::accent()))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .font_family(theme::font_heading())
-                            .text_size(px(20.))
-                            .font_weight(theme::W_BOLD)
-                            .text_color(theme::text_primary())
-                            .child(client.name()),
-                    )
-                    .child(div().flex().child(status_pill(pill.text(), pill.color()))),
-            )
+            .child(status_pill(pill.text(), pill.color()))
             .child(action_button(self.id("main"), main_kind, main.label.clone(), main.enabled, act!(cx, main.id)))
             .into_any_element()];
         if let Some(why) = main.why {
@@ -342,12 +327,12 @@ impl<K: ClientKind> Render for ClientPage<K> {
             left = left.child(self.render_shortcuts(&st, cx));
         }
         right = right.child(self.render_about());
-        let wide = stores::content_width(window) >= 1000.;
+        let wide = stores::content_width(window) >= 910.;
         let body = columns(wide, [left, right]);
         div()
             .size_full()
             .relative()
-            .child(stores::sheet(self.id("page"), K::PAGE, tr!("Your account and library."), cx, body))
+            .child(stores::sheet(self.id("page"), K::PAGE, tr!("Your account and library."), window, cx, body))
             .children(self.dialog.clone())
             .into_any_element()
     }

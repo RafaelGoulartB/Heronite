@@ -509,12 +509,12 @@ impl Render for EpicPage {
             .child(about);
         // Wide: the account and library on the left; where games go, the
         // EOS Overlay and how it works on the right.
-        let wide = stores::content_width(window) >= 1000.;
+        let wide = stores::content_width(window) >= 910.;
         let body = columns(wide, [column, side]);
         div()
             .size_full()
             .relative()
-            .child(stores::sheet("page-epic", Page::Epic, tr!("Your account, library and the EOS Overlay."), cx, body))
+            .child(stores::sheet("page-epic", Page::Epic, tr!("Your account, library and the EOS Overlay."), window, cx, body))
             .children(self.dialog.clone())
             .into_any_element()
     }

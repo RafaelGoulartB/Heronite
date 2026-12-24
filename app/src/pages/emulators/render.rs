@@ -17,7 +17,7 @@ use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
 use crate::ui::fields::{meta_text, search_box};
 use crate::ui::icon;
 
-const SEARCH_FROM: usize = 8;
+const SEARCH_FROM: usize = 4;
 
 pub(super) fn launch_label(kind: &str) -> &'static str {
     match kind {
@@ -127,51 +127,56 @@ fn profile_line(p: &UserEmulatorProfile) -> String {
 impl EmulatorsPage {
     /// The desktop page.
     pub(super) fn render_desktop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let nav = self.render_nav(cx);
-        let wide = side_nav::content_width(window) >= 1000.;
+        let nav = Some(self.render_nav(window, cx));
+        let wide = side_nav::content_width(window) >= 910.;
         let selected = self.selected_summary();
         let (header, body) = match selected {
             Some(s) => (self.render_emulator_header(&s, cx), self.render_emulator(&s, wide, cx)),
-            None if self.loaded && self.summaries.is_empty() => (side_nav::header(tr!("Emulators"), [], "", None), self.render_empty(cx)),
+            None if self.loaded && self.summaries.is_empty() => {
+                (side_nav::header(Icon::SportsEsports, tr!("Emulators"), [], "", None), self.render_empty(cx))
+            }
             None => (self.render_overview_header(cx), self.render_overview(wide, cx)),
         };
-        side_nav::sheet("page-emulators", nav, header, cx, body)
+        side_nav::sheet("page-emulators", nav, header, window, cx, body)
     }
 
     /// The list: "All emulators", each emulator, "Add emulator", and the
     /// link to the stores.
-    fn render_nav(&mut self, cx: &mut Context<Self>) -> Div {
-        let folders = self.total_folders();
-        let busy = self.busy.is_some();
-        let scan = (folders > 0).then(|| {
-            icon_action("emus-nav-scan", Icon::Refresh, !busy)
-                .when(!busy, |b| b.on_click(cx.listener(|this, _, _, cx| this.scan_all(cx))))
-                .into_any_element()
-        });
-        let heading = side_nav::heading(Icon::SportsEsports, tr!("Emulators"), scan);
-        let mut items: Vec<AnyElement> = vec![];
+    fn render_nav(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let rail = side_nav::compact(window);
         let n = self.summaries.len();
-        items.push(side_nav::group(tr!("Emulators"), (n > 0).then_some(n)).into_any_element());
-        if n >= SEARCH_FROM {
+        let filter = !rail && n >= SEARCH_FROM;
+        let heading = side_nav::heading(Icon::SportsEsports, tr!("Emulators"), None);
+        let all = side_nav::item(
+            rail,
+            "emus-nav-all",
+            Icon::GridView,
+            tr!("Overview"),
+            trn!(n, "{n} emulator", "{n} emulators"),
+            Dot::Off,
+            self.selected.is_none(),
+        )
+        .on_click(cx.listener(|d, _, _, cx| d.select(None, cx)));
+        let mut items = vec![all.into_any_element()];
+        if !rail {
+            items.push(side_nav::group(tr!("Emulators"), Some(n)).into_any_element());
+        }
+        let query = if filter { heronite_data::fuzzy::fold(&self.query) } else { String::new() };
+        if filter {
             items.push(div().px(px(2.)).pb(px(6.)).child(search_box(&self.search)).into_any_element());
         }
-        if n > 0 {
-            let attention = self.summaries.iter().any(|s| glance(s).0 != Dot::On);
-            let line =
-                format!("{} \u{b7} {}", trn!(n, "{n} emulator", "{n} emulators"), trn!(folders, "{n} ROM folder", "{n} ROM folders"));
-            let dot = if attention { Dot::Attention } else { Dot::On };
-            items.push(
-                side_nav::item("emus-nav-all", Icon::GridView, tr!("All emulators"), line, dot, self.selected.is_none())
-                    .on_click(cx.listener(|this, _, _, cx| this.select(None, cx)))
-                    .into_any_element(),
-            );
-        }
-        for s in self.summaries.iter().filter(|s| self.query.is_empty() || s.emulator.name.to_lowercase().contains(&self.query)) {
+        let start = items.len();
+        let mut selected = self.selected.is_none().then_some(0);
+        for s in self.summaries.iter().filter(|s| query.is_empty() || heronite_data::fuzzy::fold(&s.emulator.name).contains(&query)) {
             let (dot, line) = glance(s);
             let id = s.emulator.id.clone();
             let active = self.selected.as_deref() == Some(id.as_str());
+            if active {
+                selected = Some(items.len());
+            }
             items.push(
                 side_nav::item(
+                    rail,
                     SharedString::from(format!("emus-nav-{id}")),
                     super::icon::of(&s.emulator),
                     s.emulator.name.clone(),
@@ -179,21 +184,20 @@ impl EmulatorsPage {
                     dot,
                     active,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.select(Some(id.clone()), cx)))
+                .on_click(cx.listener(move |d, _, _, cx| d.select(Some(id.clone()), cx)))
                 .into_any_element(),
             );
         }
-        let add = side_nav::add_item("emus-nav-add", tr!("Add emulator"), tr!("From the catalog or this PC"))
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Add, cx)));
-        items.push(div().relative().child(add).children(self.add_menu(cx)).into_any_element());
-        let stores = side_nav::link(
-            "emus-nav-stores",
-            Icon::Storefront,
-            crate::pages::stores::title(),
-            "Epic Games, GOG, Steam, Battle.net\u{2026}",
-        )
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::OpenStores)));
-        side_nav::nav("emus-nav", heading, items, Some(stores.into_any_element()), cx)
+        if !query.is_empty() && items.len() == start {
+            items.push(div().p(px(12.)).child(meta_text(tr!("No matches"))).into_any_element());
+        }
+        let add = side_nav::add_item(rail, "emus-nav-add", tr!("Add emulator"), tr!("From the catalog or this PC"))
+            .on_click(cx.listener(|d, _, _, cx| d.toggle_menu(Menu::Add, cx)));
+        let stores =
+            side_nav::link(rail, "emus-nav-stores", Icon::GridView, crate::pages::stores::title(), "Steam, Epic Games, GOG, Battle.net…")
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::OpenStores)));
+        let footer = div().flex().flex_col().gap(px(6.)).child(div().relative().child(add).children(self.add_menu(cx))).child(stores);
+        side_nav::nav("emus-nav", heading, items, selected, Some(footer.into_any_element()), window, cx)
     }
 
     /// The ways to add an emulator, under "Add emulator".
@@ -319,7 +323,7 @@ impl EmulatorsPage {
             self.busy.is_none() && folders > 0,
             cx.listener(|this, _, _, cx| this.scan_all(cx)),
         );
-        side_nav::header(tr!("All emulators"), [], lead, Some(scan.into_any_element()))
+        side_nav::header(Icon::GridView, tr!("All emulators"), [], lead, Some(scan.into_any_element()))
     }
 
     /// "All emulators": what needs attention, and every ROM folder.
@@ -438,7 +442,7 @@ impl EmulatorsPage {
             side_nav::popover("emu-menu", panel, 38., true, self.close_menu(cx))
         });
         let actions = div().flex().items_center().gap(px(8.)).child(open).child(edit).child(div().relative().child(more).children(menu));
-        side_nav::header(s.emulator.name.clone(), tags, location(s), Some(actions.into_any_element()))
+        side_nav::header(super::icon::of(&s.emulator), s.emulator.name.clone(), tags, location(s), Some(actions.into_any_element()))
     }
 
     /// An emulator: why it does not start (when it does not), its ROM

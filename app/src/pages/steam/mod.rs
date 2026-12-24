@@ -462,7 +462,6 @@ impl Render for SteamPage {
         if crate::console::active() {
             return self.render_console(cx);
         }
-        let wide = stores::content_width(window) >= 1000.;
         let (syncing, reading) = {
             let s = self.svc.read(cx);
             (s.syncing, s.enabled())
@@ -477,13 +476,13 @@ impl Render for SteamPage {
         );
         let strip = methods::library_strip(self.summary_line(cx), self.result_line(cx), read);
         let card = self.render_local(cx);
-        let cards = div().w_full().when(wide, |d| d.max_w(px(640.))).child(card);
+        let cards = div().w_full().child(card);
         let note = methods::footnote(tr!(
             "Only games come in: no tools, soundtracks or demos. A game you already have from another store or added yourself is not added twice: it gets Steam's install instead. Steam keeps installing, updating and launching its games."
         ));
         let body = methods::page(strip, cards, [note.into_any_element()]);
         let lead = tr!("Heronite reads your Steam library from the Steam app on this PC. It never asks you to sign in to Steam.");
-        div().size_full().relative().child(stores::sheet("steam-page", Page::Steam, lead, cx, body)).into_any_element()
+        div().size_full().relative().child(stores::sheet("steam-page", Page::Steam, lead, window, cx, body)).into_any_element()
     }
 }
 

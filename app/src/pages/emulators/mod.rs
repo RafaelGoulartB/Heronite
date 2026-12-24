@@ -167,6 +167,7 @@ impl EmulatorsPage {
 
     /// Shows `id`'s emulator, or "All emulators" for `None`.
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        crate::ui::scroll_of("page-emulators", cx).set_offset(Point::default());
         self.selected = id;
         self.menu = None;
         cx.notify();

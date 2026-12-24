@@ -339,6 +339,7 @@ impl Render for SoftwarePage {
                 "software-page",
                 Page::Software,
                 tr!("Recorders, mod managers, controller mappers: the programs you use beside your games, one click away in the menu (\u{2630})."),
+                window,
                 cx,
                 body,
             ))
