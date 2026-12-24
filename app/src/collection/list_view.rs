@@ -6,10 +6,9 @@ use gpui_kit::*;
 use heronite_data::appearance::CoverLabel;
 use heronite_data::cover_family::CoverFamily;
 use heronite_data::settings::CoverAspect;
-use heronite_data::ui_state::{DrawerMode, GridAlign};
 
 use super::vm::{CardVm, ListItem};
-use super::{card, list, list_row, whole_cover, CollectionView};
+use super::{card, grid_policy, list, list_row, whole_cover, CollectionView};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
@@ -140,13 +139,8 @@ impl CollectionView {
                 let (pt, pb) = self.row_padding(group, start);
                 let m = self.list_metrics();
                 let mut row = div().flex().pl(px(m.pad_l)).pr(px(m.pad_r)).gap(px(m.gap_x)).pt(px(pt)).pb(px(pb));
-                // A row with room left (the last, or a small library) puts its covers where the grid's are.
-                // With the game bar only: a drawer at the side leaves the covers where they were.
-                if self.ui.grid_view && self.grid_policy().drawer == DrawerMode::Bar {
-                    row = match self.ui.grid_align {
-                        GridAlign::Start => row,
-                        GridAlign::Centre => row.w_full().justify_center(),
-                    };
+                if grid_policy::centred(&self.ui) {
+                    row = row.w_full().justify_center();
                 }
                 let scale = window.scale_factor();
                 let arts: Vec<_> = cards.iter().map(|c| self.card_cover_art(c, scale)).collect();

@@ -10,7 +10,7 @@ use heronite_package::ui_parts::UiPart;
 
 use super::grid::DRAWER_INSET;
 use super::vm::FocusVm;
-use super::CollectionView;
+use super::{whole_cover, CollectionView};
 use crate::theme;
 use crate::ui::controls::close_button;
 use crate::ui::hidden_parts::hidden;
@@ -81,7 +81,9 @@ impl CollectionView {
     /// The selected game's cover, as tall as the title and the buttons.
     fn bar_thumb(&mut self, vm: &FocusVm, scale: f32) -> Div {
         let h = (THUMB_W * self.cover_aspect).round();
-        let cover = self.tall_cover(&vm.cover_key, THUMB_W, h, scale, 200, false);
+        let whole = whole_cover::on();
+        let cover = self.tall_cover(&vm.cover_key, THUMB_W, h, scale, 200, whole);
+        let fit = if whole { ObjectFit::Contain } else { ObjectFit::Cover };
         let r = theme::r_tile().min(6.);
         div()
             .flex_none()
@@ -89,7 +91,7 @@ impl CollectionView {
             .h(px(h))
             .rounded(px(r))
             .bg(theme::ink_a(0.06))
-            .children(cover.map(|src| img(src).size_full().rounded(px(r)).object_fit(ObjectFit::Cover)))
+            .children(cover.map(|src| img(src).size_full().rounded(px(r)).object_fit(fit)))
     }
 
     /// Played, last played and sessions, a label over each value: the

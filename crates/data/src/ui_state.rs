@@ -72,8 +72,8 @@ pub struct UiState {
     pub grid_gap: GridGap,
     /// Where a row of the grid that has room left puts its covers.
     pub grid_align: GridAlign,
-    /// Whether opening the grid's game drawer reflows the grid or overlays it.
-    pub grid_drawer_mode: DrawerMode,
+    /// None inherits the theme or extension. An explicit Push overrides both.
+    pub grid_drawer_mode: Option<DrawerMode>,
     /// User ordering and visibility overrides for extension UI slots, by slot id.
     pub ext_slots: BTreeMap<String, ExtSlotPrefs>,
     pub focus_list: bool,
@@ -191,8 +191,7 @@ pub enum DrawerMode {
     #[default]
     Reflow,
     Overlay,
-    /// No drawer: a slim bar under the grid with the game's Play, status,
-    /// favourite, settings and numbers.
+    /// A compact card under the grid with the game's actions and play history.
     Bar,
 }
 
@@ -392,7 +391,7 @@ impl Default for UiState {
             grid_columns: None,
             grid_gap: GridGap::default(),
             grid_align: GridAlign::default(),
-            grid_drawer_mode: DrawerMode::default(),
+            grid_drawer_mode: None,
             ext_slots: BTreeMap::new(),
             focus_list: false,
             focus_cover_size: FocusCoverSize::default(),
@@ -469,7 +468,7 @@ impl UiState {
         state.grid_columns = value.get(GRID_COLUMNS_KEY).and_then(Value::as_u64).map(clamp_grid_columns_u64);
         state.grid_gap = value.get(GRID_GAP_KEY).and_then(Value::as_str).and_then(GridGap::parse).unwrap_or_default();
         state.grid_align = value.get(GRID_ALIGN_KEY).and_then(Value::as_str).and_then(GridAlign::parse).unwrap_or_default();
-        state.grid_drawer_mode = value.get(GRID_DRAWER_MODE_KEY).and_then(Value::as_str).and_then(DrawerMode::parse).unwrap_or_default();
+        state.grid_drawer_mode = value.get(GRID_DRAWER_MODE_KEY).and_then(Value::as_str).and_then(DrawerMode::parse);
         if let Some(slots) = value.get(EXT_SLOTS_KEY).and_then(Value::as_object) {
             state.ext_slots = slots
                 .iter()
@@ -540,8 +539,8 @@ impl UiState {
         if self.grid_align != GridAlign::default() {
             doc[GRID_ALIGN_KEY] = json!(self.grid_align.as_str());
         }
-        if self.grid_drawer_mode != DrawerMode::default() {
-            doc[GRID_DRAWER_MODE_KEY] = json!(self.grid_drawer_mode.as_str());
+        if let Some(mode) = self.grid_drawer_mode {
+            doc[GRID_DRAWER_MODE_KEY] = json!(mode.as_str());
         }
         let ext_slots: Map<String, Value> = self
             .ext_slots
@@ -575,7 +574,7 @@ impl UiState {
 
     /// Grid layout policy derived from this state's grid preferences.
     pub fn grid_policy(&self) -> GridPolicy {
-        GridPolicy::new(self.grid_columns, self.grid_gap, self.grid_drawer_mode)
+        GridPolicy::new(self.grid_columns, self.grid_gap, self.grid_drawer_mode.unwrap_or_default())
     }
 
     /// A desktop theme was turned on, with the views of its `[start]`
@@ -1704,7 +1703,7 @@ mod tests {
             grid_columns: Some(6),
             grid_gap: GridGap::Loose,
             grid_align: GridAlign::Centre,
-            grid_drawer_mode: DrawerMode::Overlay,
+            grid_drawer_mode: Some(DrawerMode::Overlay),
             ext_slots: BTreeMap::from([(
                 "focus_panels".into(),
                 ExtSlotPrefs { order: vec!["ext:aniki.stats".into(), "ext:hltb.extra".into()], hidden: vec!["ext:noise.card".into()] },
@@ -1719,13 +1718,29 @@ mod tests {
         state.grid_columns = None;
         state.grid_gap = GridGap::Normal;
         state.grid_align = GridAlign::Start;
-        state.grid_drawer_mode = DrawerMode::Reflow;
+        state.grid_drawer_mode = None;
         state.ext_slots.clear();
         state.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
         for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
             assert!(on_disk.get(key).is_none(), "{key} removed when reset to default");
         }
+    }
+
+    #[test]
+    fn explicit_push_survives_reload_until_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = app_paths(dir.path());
+        let mut state = UiState::from_value(&json!({"gridDrawerMode": "unknown"}));
+        assert_eq!(state.grid_drawer_mode, None);
+        for mode in DrawerMode::ALL {
+            state.grid_drawer_mode = Some(mode);
+            state.save(&paths).unwrap();
+            assert_eq!(UiState::load(&paths).grid_drawer_mode, Some(mode));
+        }
+        state.grid_drawer_mode = None;
+        state.save(&paths).unwrap();
+        assert_eq!(UiState::load(&paths).grid_drawer_mode, None);
     }
 
     #[test]

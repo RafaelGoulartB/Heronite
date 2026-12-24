@@ -92,8 +92,8 @@ impl CollectionView {
             this.save_ui();
             this.relayout_cards(cx);
         });
-        let drawer = segments("grid-drawer", &drawers, self.ui.grid_drawer_mode, false, cx, |this, mode, cx| {
-            this.ui.grid_drawer_mode = mode;
+        let drawer = segments("grid-drawer", &drawers, self.grid_policy().drawer, false, cx, |this, mode, cx| {
+            this.ui.grid_drawer_mode = Some(mode);
             this.save_ui();
             this.relayout_cards(cx);
         });
@@ -118,10 +118,7 @@ impl CollectionView {
             out.push(self.cover_label_row(tr!("Info shows"), cx));
         }
         out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
-        // With the game bar only (see `render_item`).
-        if self.grid_policy().drawer == DrawerMode::Bar {
-            out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
-        }
+        out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
         out.push(self.look_row("open", None, open));
         out.push(self.group_copies_row(cx));
         out

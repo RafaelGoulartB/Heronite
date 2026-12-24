@@ -263,7 +263,7 @@ impl CollectionView {
                 return None;
             }
             let next = next as usize;
-            (next, col.min(len(next) - 1))
+            (next, grid_policy::vertical_column(&self.ui, col, len(ri), len(next)))
         };
         Some(card(ri, col))
     }
