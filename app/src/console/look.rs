@@ -317,5 +317,5 @@ pub fn clock_text(now: chrono::DateTime<chrono::Local>) -> Option<String> {
         return None;
     }
     let time = now.format(heronite_i18n::time_pattern()).to_string();
-    Some(if t.interface.date { format!("{}  {time}", now.format("%d/%m")) } else { time })
+    Some(if t.interface.date { format!("{}  {time}", heronite_data::text::DateLocale::current().short(now.date_naive())) } else { time })
 }

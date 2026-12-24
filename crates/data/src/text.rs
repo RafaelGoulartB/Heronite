@@ -231,6 +231,37 @@ impl DateLocale {
         }
     }
 
+    /// Date without the year for compact clocks and overlay labels.
+    pub fn short(self, date: NaiveDate) -> String {
+        let (m, d) = (date.month(), date.day());
+        match self {
+            Self::MonthFirst => format!("{m:02}/{d:02}"),
+            Self::DayFirst(s) => format!("{d:02}{s}{m:02}"),
+            Self::YearFirst(s) => format!("{m:02}{s}{d:02}"),
+        }
+    }
+
+    /// A stored instant in local time. Leave unrecognized values intact.
+    pub fn format_instant(self, value: &str) -> String {
+        match DateTime::parse_from_rfc3339(value) {
+            Ok(at) => self.date_time(at.with_timezone(&Local)),
+            Err(_) => value.to_owned(),
+        }
+    }
+
+    pub fn date_time(self, at: DateTime<Local>) -> String {
+        self.with_time(at, heronite_i18n::time_pattern())
+    }
+
+    pub fn date_time_seconds(self, at: DateTime<Local>) -> String {
+        self.with_time(at, if heronite_i18n::clock_24h() { "%H:%M:%S" } else { "%-I:%M:%S %p" })
+    }
+
+    fn with_time(self, at: DateTime<Local>, pattern: &str) -> String {
+        let date = self.format(at.year(), at.month(), at.day());
+        format!("{date}, {}", at.format(pattern))
+    }
+
     pub fn format(self, y: i32, m: u32, d: u32) -> String {
         match self {
             Self::MonthFirst => format!("{m}/{d}/{y:04}"),

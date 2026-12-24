@@ -5,8 +5,8 @@ use heronite_data::collection::format_playtime_minutes;
 use heronite_data::models::LocalGameSession;
 use heronite_data::playtime::{clamp_number, split_minutes};
 use heronite_data::sessions::{
-    date_text, edit_session, format_session_date, local_instant, parse_date, parse_time, session_from, session_source_label,
-    session_start_local, sessions_total_minutes, sorted_newest_first, time_text, MANUAL_SOURCE,
+    date_text, edit_session, local_instant, parse_date, parse_time, session_from, session_source_label, session_start_local,
+    sessions_total_minutes, sorted_newest_first, time_text, MANUAL_SOURCE,
 };
 use heronite_data::text::DateLocale;
 use heronite_i18n::{tr, trn};
@@ -355,7 +355,7 @@ impl GameSettingsDialog {
 
     fn session_row(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
         let s = &self.sessions.list[i];
-        let when = format_session_date(&s.started_at, DateLocale::current());
+        let when = DateLocale::current().format_instant(&s.started_at);
         let base = || div().flex().items_center().gap(px(8.)).min_h(px(36.)).pl(px(10.)).pr(px(4.)).rounded(px(9.));
         if self.sessions.deleting == Some(i) {
             let old = s.clone();
@@ -415,7 +415,7 @@ impl GameSettingsDialog {
         let note = match (&draft, ends) {
             (Some(Draft::Invalid(why)), _) => div().text_color(theme::danger_text()).child(why.clone()),
             (_, Some(end)) if !end.is_empty() => {
-                div().text_color(theme::text_dim()).child(tr!("Ends {when}.", when = format_session_date(end, DateLocale::current())))
+                div().text_color(theme::text_dim()).child(tr!("Ends {when}.", when = DateLocale::current().format_instant(end)))
             }
             _ => div(),
         };

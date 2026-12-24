@@ -36,7 +36,7 @@ const KEYWORDS: &str = "xbox microsoft store game pass gamepass pc windows loja 
 /// "Last read 2026-11-03 14:02" for an RFC 3339 date.
 fn read_at(at: &str) -> Option<String> {
     let t = chrono::DateTime::parse_from_rfc3339(at).ok()?.with_timezone(&chrono::Local);
-    Some(tr!("Last read {when}", when = t.format(&format!("%Y-%m-%d {}", heronite_i18n::time_pattern()))))
+    Some(tr!("Last read {when}", when = heronite_data::text::DateLocale::current().date_time(t)))
 }
 
 impl XboxPage {

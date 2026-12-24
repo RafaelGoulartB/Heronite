@@ -85,11 +85,8 @@ impl OverlayPanel {
         // The last day with notes before this session.
         let before: Vec<&Entry> = j.entries.iter().rev().filter(|e| e.at_ms().is_some_and(|ms| ms < start)).collect();
         if let Some(day) = before.first().and_then(|e| entry_local(e)).map(|d| d.date_naive()) {
-            let label = Local
-                .from_local_datetime(&day.and_hms_opt(12, 0, 0).unwrap_or_default())
-                .single()
-                .map(|d| d.format(tr!("%m/%d")).to_string());
-            rows.push(Row::header(tr!("Last time · {day}", day = label.unwrap_or_default())));
+            let label = heronite_data::text::DateLocale::current().short(day);
+            rows.push(Row::header(tr!("Last time · {day}", day = label)));
             rows.extend(
                 before
                     .into_iter()

@@ -1,5 +1,4 @@
 {
-  "%m/%d": "%d/%m",
   "A panel the controller's Guide button or a keyboard shortcut opens over a game launched by Heronite: screenshots, volume, music, quitting the game.": "Panel wyświetlany nad grą uruchomioną z Heronite. Otworzysz go przyciskiem Guide na kontrolerze lub skrótem klawiaturowym. Umożliwia robienie zrzutów ekranu, zmianę głośności, sterowanie muzyką i wyjście z gry.",
   "Adds the time and a screenshot to the game's journal, to write about later in the overlay's Notes tab or the game's Journal.": "Dodaje godzinę i zrzut ekranu do dziennika gry. Później możesz dodać opis na karcie Notatki w nakładce lub w dzienniku gry.",
   "Adjust": "Dostosuj",

@@ -40,8 +40,7 @@ fn body_height(notes: &str) -> f32 {
 
 impl Render for WhatsNewDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // `2026-10-11T12:00:00Z` → `2026-10-11`.
-        let date = self.release.published_at.get(..10).unwrap_or_default().to_string();
+        let date = heronite_data::text::format_timestamp(&self.release.published_at, heronite_data::text::DateLocale::current());
         let updated = div()
             .flex()
             .items_center()
