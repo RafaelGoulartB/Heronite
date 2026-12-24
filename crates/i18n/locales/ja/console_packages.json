@@ -1,0 +1,20 @@
+{
+  "A console theme to install": "インストールするコンソールテーマ",
+  "An installed theme. Change it here, or make a copy of your own.": "インストール済みのテーマです。ここで変更するか、自分のコピーを作成できます。",
+  "Console themes others made, to install.": "他の人が作成した、インストール用のコンソールテーマ。",
+  "From a file": "ファイルから",
+  "Get more console themes": "もっとコンソールテーマを入手する",
+  "Installed ({n})": "インストール済み ({n})",
+  "It is in use: console mode goes back to Heronite's own look.": "これは使用中です。コンソールモードは Heronite 本来の外観に戻ります。",
+  "It replaces version {installed}.": "バージョン {installed} を置き換えます。",
+  "Its console-theme.json has a mistake, so it cannot be used.": "console-theme.json に誤りがあるため、使用できません。",
+  "Made one? How to share it here": "テーマを作りましたか？ここでの共有方法",
+  "Reading the list…": "リストを読み込み中…",
+  "The theme is uninstalled.": "テーマはアンインストールされました。",
+  "Themes others made for console mode. A theme only changes how console mode looks: nothing in it runs.": "他の人が作成したコンソールモード用のテーマ。テーマはコンソールモードの外観だけを変更するもので、中のものは何も実行されません。",
+  "There are no console themes in the list yet.": "リストにはまだコンソールテーマがありません。",
+  "This is not a console theme. Choose its .heronite-console-theme file, or the console-theme.json in its folder.": "これはコンソールテーマではありません。.heronite-console-theme ファイル、またはフォルダー内の console-theme.json を選択してください。",
+  "Uninstall “{name}”?": "「{name}」をアンインストールしますか？",
+  "{error} The copy read before is shown.": "{error} 以前に読み込まれたコピーが表示されています。",
+  "“{name}” is installed.": "「{name}」をインストールしました。"
+}

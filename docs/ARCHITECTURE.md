@@ -51,7 +51,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 |---|---|
 | `heronite-metadata` | Built-in metadata/art source registry (IGDB, Steam, Lutris, LaunchBox, SteamGridDB, HLTB, ProtonDB, web images), field-level merge, match review, and store trailers/screenshots. |
 | `heronite-achievements` | Unified achievement store across Steam, GOG/Comet, Epic, RetroAchievements (vendored `rcheevos`), and emulator trophies (RPCS3, shadPS4, Xenia). |
-| `heronite-media` | Screenshot discovery/capture, thumbnails, lossless PNG → WebP compression, replay posters, and ffmpeg video streaming for trailers and intro videos (sound through PulseAudio on Linux, WASAPI on Windows). |
+| `heronite-media` | Screenshot discovery/capture, thumbnails, lossless PNG → WebP compression, replay posters, ffmpeg video streaming for trailers and intro videos (sound through PulseAudio on Linux, WASAPI on Windows), and animated covers (converted once, hardware decoding with software fallback, bounded replay of short loops). |
 | `heronite-overlay` | GPUI-free in-game overlay backend: controller input (`evdev` on Linux, XInput on Windows), system audio, media controls (MPRIS / SMTC), controller battery, replay buffer (`gpu-screen-recorder`). |
 | `heronite-mods` | Per-game mod manager: Nexus Mods, Thunderstore, FOMOD installers, load order, and `fuse-overlayfs` mounts. |
 | `heronite-storage` | Disk usage inventory across games, prefixes, Proton builds, Steam leftovers, and caches, plus cleanup. |

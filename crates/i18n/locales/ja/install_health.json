@@ -1,0 +1,22 @@
+{
+  "Drive unavailable": "ドライブが利用できません",
+  "Game files missing": "ゲームファイルが見つかりません",
+  "INCOMPLETE": "未完了",
+  "Locate folder…": "フォルダーを検索…",
+  "Locate the moved folder or remove it from installed games.": "移動したフォルダーを検索するか、インストール済みゲームから削除してください。",
+  "Locate…": "検索…",
+  "MISSING": "未検出",
+  "OFFLINE": "オフライン",
+  "ROM file not found": "ROMファイルが見つかりません",
+  "Reconnect the drive where this game is installed.": "このゲームがインストールされているドライブを再接続してください。",
+  "Reconnect {path} to play this game.": "このゲームをプレイするには {path} を再接続してください。",
+  "The ROM file for this game could not be found.": "このゲームのROMファイルが見つかりませんでした。",
+  "The drive holding {title} is not connected": "{title} があるドライブは接続されていません",
+  "The folder exists, but the game's files were not found.": "フォルダーは存在しますが、ゲームのファイルが見つかりませんでした。",
+  "The game files could not be found on disk.": "ディスク上でゲームのファイルが見つかりませんでした。",
+  "The game files of {title} are missing": "{title} のゲームファイルが見つかりません",
+  "The game's files were not found": "ゲームのファイルが見つかりませんでした",
+  "The install folder for {title} still exists at {path}, but the game's files were not found.\nIt may have been uninstalled outside Heronite with leftover files, or moved elsewhere.": "{title} のインストールフォルダーは {path} にまだ存在しますが、ゲームのファイルが見つかりませんでした。\nHeronite の外でアンインストールされてファイルが残っているか、別の場所に移動された可能性があります。",
+  "{title} is installed on a drive that is not currently connected ({path}).\nReconnect the drive and check again to play.": "{title} は現在接続されていないドライブにインストールされています({path})。\nドライブを再接続してもう一度確認し、プレイしてください。",
+  "{title} is installed on a drive that is not currently connected.\nReconnect the drive and check again to play.": "{title} は現在接続されていないドライブにインストールされています。\nドライブを再接続してもう一度確認し、プレイしてください。"
+}

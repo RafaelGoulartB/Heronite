@@ -1,0 +1,19 @@
+{
+  "A Windows program or a browser game.": "Windowsのプログラム、またはブラウザゲーム。",
+  "Automatic never sends during a game. Installed games, game settings and store sign-ins always stay on each PC.": "自動モードはゲーム中に送信しません。インストール済みのゲーム、ゲーム設定、ストアのサインインは常に各PCのまま残ります。",
+  "Collection, Downloads, Stores and apps, Emulators, Statistics": "コレクション、ダウンロード、ストアとアプリ、エミュレーター、統計",
+  "Commands run in a Linux terminal, which Windows does not have: make this action a program instead.": "WindowsにはないLinuxターミナルで実行されるコマンドです。代わりに、この動作をプログラムにしてください。",
+  "Folders, tray and shortcuts": "フォルダー、トレイ、ショートカット",
+  "Install this game without its store: run its setup program, then select the installed game's executable. Or select the executable of a copy you already have.": "ストアなしでこのゲームをインストールするには、セットアッププログラムを実行してから、インストール済みゲームの実行ファイルを選択してください。または、所有しているコピーの実行ファイルを選択してください。",
+  "Language, folders, the tray and shortcuts.": "言語、フォルダー、トレイ、ショートカット。",
+  "Launch options, art…": "起動オプション、アート…",
+  "Library, settings, logins and logs": "ライブラリ、設定、ログイン、ログ",
+  "Library, settings, logins and logs.": "ライブラリ、設定、ログイン、ログ。",
+  "Linux programs do not run on Windows": "LinuxプログラムはWindowsでは実行できません",
+  "Maximize": "最大化",
+  "Minimize": "最小化",
+  "This shortcut does not start a program. Choose the program it opens instead.": "このショートカットはプログラムを起動しません。代わりに、それが開くプログラムを選択してください。",
+  "What Steam adds to the game's command, however the game starts (Properties → General in Steam), like -novid or -dx11.": "ゲームの起動方法にかかわらず、Steamがゲームのコマンドに追加する引数(Steamのプロパティ → 一般)。-novid や -dx11 など。",
+  "Windows or browser": "Windowsまたはブラウザ",
+  "Windows, web": "Windows、Web"
+}

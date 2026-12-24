@@ -339,7 +339,7 @@ impl SettingsPanel {
 
     fn c_global(&self, view: GlobalView, cx: &App) -> Vec<Item> {
         match view {
-            GlobalView::General => self.c_general(cx),
+            GlobalView::General | GlobalView::Folders | GlobalView::GameBehaviour | GlobalView::Wine => self.c_general(cx),
             GlobalView::Downloads => self.c_downloads(cx),
             GlobalView::Advanced => vec![self.c_toggle(
                 "disableLogs",

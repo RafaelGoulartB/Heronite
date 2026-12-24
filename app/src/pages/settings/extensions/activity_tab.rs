@@ -217,13 +217,12 @@ fn collect_contributions(ext_id: &str, c: &Contributes) -> Vec<UiContribItem> {
 }
 
 fn format_timestamp(at: SystemTime) -> String {
-    let dt: chrono::DateTime<chrono::Local> = at.into();
-    dt.format("%Y-%m-%d %H:%M:%S").to_string()
+    heronite_data::text::DateLocale::current().date_time_seconds(at.into())
 }
 
 fn format_unix_secs(secs: u64) -> String {
     chrono::DateTime::<chrono::Utc>::from_timestamp(secs as i64, 0)
-        .map(|dt| dt.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string())
+        .map(|dt| heronite_data::text::DateLocale::current().date_time_seconds(dt.with_timezone(&chrono::Local)))
         .unwrap_or_else(|| secs.to_string())
 }
 

@@ -1,0 +1,20 @@
+{
+  "Add the games of GOG Galaxy": "GOG Galaxy のゲームを追加",
+  "Added {n} game from GOG Galaxy": "GOG Galaxy から {n} 件のゲームを追加しました",
+  "Added {n} games from GOG Galaxy": "GOG Galaxy から {n} 件のゲームを追加しました",
+  "Could not add the games of GOG Galaxy: {error}": "GOG Galaxy のゲームを追加できませんでした: {error}",
+  "Could not move the game: {error}": "ゲームを移動できませんでした: {error}",
+  "Could not run {program}: {error}": "{program} を実行できませんでした: {error}",
+  "GOG Galaxy has no other games of your library": "GOG Galaxy には、ライブラリの他のゲームがありません",
+  "GOG Galaxy installed this game: move it in GOG Galaxy": "GOG Galaxy がこのゲームをインストールしました: GOG Galaxy で移動してください",
+  "GOG Galaxy installed this game: repair it in GOG Galaxy": "GOG Galaxy がこのゲームをインストールしました: GOG Galaxy で修復してください",
+  "GOG Galaxy installed this game: update it in GOG Galaxy": "GOG Galaxy がこのゲームをインストールしました: GOG Galaxy で更新してください",
+  "Games of GOG Galaxy": "GOG Galaxy のゲーム",
+  "Installing the game's requirements...": "ゲームの要件をインストールしています...",
+  "Its files stay where GOG Galaxy put them: uninstall it in GOG Galaxy to delete them.": "そのファイルは GOG Galaxy が置いた場所にそのままあります: 削除するには GOG Galaxy でアンインストールしてください。",
+  "Show the games GOG Galaxy installed on this PC as installed, without downloading them again. GOG Galaxy keeps updating them.": "GOG Galaxy がこの PC にインストールしたゲームを、再ダウンロードせずにインストール済みとして表示します。GOG Galaxy が更新を続けます。",
+  "{program} needs administrator rights: answer the Windows prompt": "{program} には管理者権限が必要です: Windows のプロンプトに回答してください",
+  "{program} was not installed: the administrator prompt was declined. It is asked again at the next launch.": "{program} はインストールされませんでした: 管理者プロンプトが拒否されました。次の起動時にも再度求められます。",
+  "Start with GOG Galaxy": "GOG Galaxyで起動",
+  "The games GOG Galaxy installed start through GOG Galaxy, as with its own Play button: some games start only this way. Off, Heronite starts them itself.": "GOG Galaxyがインストールしたゲームを、GOG GalaxyのPlayボタンと同様にGOG Galaxy経由で起動します。この方法でしか起動できないゲームもあります。オフの場合はHeroniteが直接起動します。"
+}

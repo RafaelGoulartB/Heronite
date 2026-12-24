@@ -3,5 +3,6 @@
   "Another program on this PC uses the port Steam needs to let Heronite in. The Steam page says which.": "Inny program na tym komputerze używa portu, którego Steam potrzebuje, aby udzielić dostępu aplikacji Heronite. Sprawdź numer portu na stronie Steam.",
   "Another program on this PC, {program}, uses port {port}, which Steam needs to let Heronite read your library. Close {program} or change its port, then restart Steam.": "Inny program na tym komputerze, {program}, zajmuje port {port}, którego Steam potrzebuje, aby Heronite mógł odczytać Twoją bibliotekę. Zamknij {program} lub zmień jego port, a następnie uruchom ponownie Steam.",
   "From your Steam account": "Z Twojego konta Steam",
-  "Port in use": "Port zajęty"
+  "Port in use": "Port zajęty",
+  "Take them out of the Collection. Nothing is uninstalled and Steam is not touched.": "Usuwa je z Kolekcji. Żadna gra nie zostanie odinstalowana, a Steam pozostanie bez zmian."
 }

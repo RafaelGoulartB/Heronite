@@ -1,12 +1,12 @@
 //! Data for the emulator manager page: every configured emulator with its
 //! health, the games that use it and its ROM folders.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
 use heronite_data::models::LocalMetaFile;
-use heronite_data::{json_store, DataPaths};
+use heronite_data::{config_games, json_store, DataPaths};
 use heronite_i18n::tr;
 use heronite_launch::emulators::UserEmulator;
 
@@ -75,12 +75,15 @@ pub fn emulator_health(env: &dyn DetectEnv, emulator: &UserEmulator) -> Health {
     }
 }
 
-/// Games per emulator id (`local_library/library.json` metas).
-pub fn count_games_by_emulator(paths: &DataPaths) -> Result<HashMap<String, usize>> {
+/// Games per emulator id, as the Collection shows them: the ones an emulator
+/// starts (`local_library/library.json` metas) and that are not hidden.
+fn count_games_by_emulator(paths: &DataPaths) -> Result<HashMap<String, usize>> {
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
+    let hidden: HashSet<String> = config_games::list_entries(paths, "hidden").into_iter().map(|(app, _)| app).collect();
     let mut counts: HashMap<String, usize> = HashMap::new();
-    for meta in metas.games.values() {
-        if let Some(id) = meta.emulator_id.as_deref().filter(|s| !s.is_empty()) {
+    for (app, meta) in &metas.games {
+        let started = meta.launch_kind == "emulator" && !hidden.contains(app);
+        if let Some(id) = meta.emulator_id.as_deref().filter(|id| started && !id.is_empty()) {
             *counts.entry(id.to_owned()).or_default() += 1;
         }
     }
@@ -131,7 +134,8 @@ pub fn scanners_using_profile(scanners: &[RomScanner], emulator_id: &str, profil
 
 /// Modification stamps of the files the manager shows (cheap change check).
 pub fn data_stamp(paths: &DataPaths) -> Vec<Option<std::time::SystemTime>> {
-    [paths.emulators(), paths.rom_scanners(), paths.local_meta()]
+    // The last one has the hidden games, which are not counted.
+    [paths.emulators(), paths.rom_scanners(), paths.local_meta(), paths.store_config()]
         .iter()
         .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
         .collect()
@@ -210,12 +214,23 @@ mod tests {
             .unwrap();
         }
         json_store::update::<LocalMetaFile, _>(&paths.local_meta(), |f| {
-            for (k, e) in [("g1", Some(&a.id)), ("g2", Some(&a.id)), ("g3", None)] {
-                f.games.insert(k.into(), LocalGameMeta { app_name: k.into(), emulator_id: e.cloned(), ..Default::default() });
+            // g3 has no emulator, g4 starts its own program now, g5 is hidden.
+            let id = || Some(a.id.clone());
+            let games = [
+                ("g1", id(), "emulator"),
+                ("g2", id(), "emulator"),
+                ("g3", None, "executable"),
+                ("g4", id(), "executable"),
+                ("g5", id(), "emulator"),
+            ];
+            for (k, emulator_id, kind) in games {
+                let meta = LocalGameMeta { app_name: k.into(), emulator_id, launch_kind: kind.into(), ..Default::default() };
+                f.games.insert(k.into(), meta);
             }
             Ok(())
         })
         .unwrap();
+        config_games::hide_game(&paths, "g5", "Hidden").unwrap();
         let o = overview(&paths, &Env { flatpaks: Default::default(), program: exe }).unwrap();
         assert_eq!(o.len(), 2);
         assert_eq!((o[0].games, o[0].scanners.len(), o[0].health), (2, 2, Health::Ok));

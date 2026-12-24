@@ -1,5 +1,5 @@
 {
-  "A store can have a folder of its own: choose it on the store's page, in Stores.": "У каждого магазина может быть своя папка установки: выберите её на странице магазина в разделе «Магазины».",
+  "A store can have a folder of its own: choose it on the store's page, in Stores and apps.": "У каждого магазина может быть своя папка установки: выберите её на странице магазина в разделе «Магазины и приложения».",
   "Choose a folder to keep the games of {client} out of its Wine prefix.": "Выберите папку, чтобы хранить игры {client} за пределами его префикса Wine.",
   "Choose the install folder of {store}": "Выберите папку установки для {store}",
   "Default install folder, from Settings → General": "Папка установки по умолчанию (из «Настройки → Общие»)",

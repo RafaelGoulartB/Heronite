@@ -206,12 +206,35 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         cx.notify();
     }))
     .into_any_element()]);
-    let rest = div()
-        .flex()
-        .flex_col()
-        .when(!on, |d| d.opacity(0.5))
-        .child(caption("RetroAchievements"))
-        .child(retro::card_view(d, super::room(window), cx))
+    use super::Topic;
+    let details = match d.topic {
+        Some(Topic::Emulators) => {
+            div().flex().flex_col().child(caption("RetroAchievements")).child(retro::card_view(d, super::room(window), cx))
+        }
+        Some(Topic::Files) => files(&prefs, cx),
+        Some(Topic::Alerts) => notifications(&prefs, cx),
+        _ => stores(d, &prefs, cx),
+    };
+    let rest = div().flex().flex_col().when(!on, |d| d.opacity(0.5)).child(details);
+    let rest = rest.child(caption(tr!("Update"))).child(card([row(
+        tr!("Update every game now"),
+        Some(&if bulk.running {
+            tr!("Reading {done} of {total} games…", done = bulk.done, total = bulk.total)
+        } else {
+            tr!("Games update by themselves when you open them and after you play.").to_string()
+        }),
+        button_sm("ach-update-all", ButtonKind::Glass, if bulk.running { tr!("Updating…") } else { tr!("Update now") }).on_click(
+            cx.listener(|_, _, _, cx| {
+                service::get(cx).update(cx, |s, cx| s.refresh_all(cx));
+            }),
+        ),
+    )
+    .into_any_element()]));
+    div().flex().flex_col().child(main).child(rest).into_any_element()
+}
+
+fn stores(d: &SettingsPage, prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
+    div().flex().flex_col()
         .child(caption("Steam"))
         .child(card([
             row(
@@ -227,7 +250,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
                 .gap(px(6.))
                 .child(labeled(tr!("Steam Web API key (optional)"), input_box(&d.achievements.steam_key, false)))
                 .child(meta_text(tr!(
-                    "Only for the achievements of games never played on this PC: it does not bring games in. Your whole Steam library comes in from Stores \u{2192} Steam. Get a key at steamcommunity.com/dev/apikey; your Steam profile's game details must be public."
+                    "Only for the achievements of games never played on this PC: it does not bring games in. Your whole Steam library comes in from Stores and apps \u{2192} Steam. Get a key at steamcommunity.com/dev/apikey; your Steam profile's game details must be public."
                 )))
                 .into_any_element(),
             toggle_row(
@@ -242,7 +265,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
             .into_any_element(),
         ]))
         .child(caption("GOG"))
-        .child(card(gog_rows(d, &prefs, cx)))
+        .child(card(gog_rows(d, prefs, cx)))
         .child(caption("Epic Games"))
         .child(card([toggle_row(
             "ach-live-epic",
@@ -254,6 +277,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         )
         .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.live_epic = !p.live_epic)))
         .into_any_element()]))
+}
+
+fn files(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
+    div().flex().flex_col()
         .child(caption(tr!("Game files")))
         .child(card([toggle_row(
             "ach-game-files",
@@ -276,6 +303,10 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         )
         .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.emulator_trophies = !p.emulator_trophies)))
         .into_any_element()]))
+}
+
+fn notifications(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
+    div().flex().flex_col()
         .child(caption(tr!("How they show")))
         .child(card([
             with_sub_rows(
@@ -289,7 +320,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
                 )
                 .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.overlay_notices = !p.overlay_notices)))
                 .into_any_element(),
-                notice_rows(&prefs, cx),
+                notice_rows(prefs, cx),
             ),
             with_sub_rows(
                 toggle_row(
@@ -342,21 +373,4 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
             .on_click(cx.listener(|_, _, _, cx| set_prefs(cx, |p| p.hide_secrets = !p.hide_secrets)))
             .into_any_element(),
         ]))
-        .child(caption(tr!("Update")))
-        .child(card([row(
-            tr!("Update every game now"),
-            Some(&if bulk.running {
-                tr!("Reading {done} of {total} games…", done = bulk.done, total = bulk.total)
-            } else {
-                tr!("Games update by themselves when you open them and after you play.").to_string()
-            }),
-            button_sm("ach-update-all", ButtonKind::Glass, if bulk.running { tr!("Updating…") } else { tr!("Update now") }).on_click(
-                cx.listener(|_, _, _, cx| {
-                    service::get(cx).update(cx, |s, cx| s.refresh_all(cx));
-                }),
-            ),
-        )
-        .into_any_element()]))
-        ;
-    div().flex().flex_col().child(main).child(rest).into_any_element()
 }

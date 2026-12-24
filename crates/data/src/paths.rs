@@ -569,6 +569,11 @@ impl AppPaths {
     pub fn thumbs_dir(&self) -> PathBuf {
         self.cache.join("thumbs")
     }
+    /// Animated covers converted to small videos the graphics card decodes
+    /// (`heronite_media::live_cover`); made again when missing.
+    pub fn live_covers_dir(&self) -> PathBuf {
+        self.cache.join("live-covers")
+    }
     /// The stores' trailers and screenshots lists, and the start of some
     /// trailers (`heronite_metadata::store_media`): deleted when the "Store
     /// media" section is turned off.

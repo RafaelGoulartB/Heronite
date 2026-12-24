@@ -1,0 +1,13 @@
+{
+  "An optional Windows feature. Not used yet.": "オプションの Windows 機能です。まだ使用されていません。",
+  "Could not put {file} into the game folder: {error}": "{file} をゲームフォルダーに入れられませんでした: {error}",
+  "Could not set Heronite for the {scheme} links: {error}": "{scheme} リンクの Heronite を設定できませんでした: {error}",
+  "Hard links and copies": "ハードリンクとコピー",
+  "Mods apply only when the game is started from Heronite. Their files are put into the game's folder while it runs and taken out when it ends; what the game writes there goes to the mods' overwrite folder.": "MOD は Heronite からゲームを起動した場合にのみ適用されます。MOD のファイルはゲームの実行中にゲームのフォルダーへ置かれ、終了時に取り除かれます。ゲームがそこに書き込んだ内容は MOD の上書きフォルダーに送られます。",
+  "Need Developer Mode or an administrator. Not used.": "開発者モードまたは管理者権限が必要です。使用されていません。",
+  "Projected File System": "投影ファイルシステム",
+  "Symbolic links": "シンボリック リンク",
+  "The game folder {path} is not there (an unplugged drive?)": "ゲームフォルダー {path} が存在しません(ドライブが取り外された？)",
+  "The mods of an earlier run could not be taken out of the game folder: {error}": "前回の実行時の MOD をゲームフォルダーから取り除けませんでした: {error}",
+  "While the game runs, the mods' files are in its folder: linked when they are on the same drive as the mods, copied otherwise. The game's own files a mod replaces are set aside and put back when it ends, or at the next start after a crash.": "ゲームの実行中は、MOD のファイルがそのフォルダー内にあります。MOD と同じドライブ上にある場合はリンクされ、そうでない場合はコピーされます。MOD が置き換えるゲーム本来のファイルは退避され、ゲーム終了時、またはクラッシュ後の次回起動時に戻されます。"
+}

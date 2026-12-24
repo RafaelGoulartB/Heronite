@@ -1,6 +1,8 @@
 //! Covers for games that have none.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use heronite_data::json_store;
@@ -11,6 +13,7 @@ use serde_json::Value;
 
 use crate::confidence::YEAR_SLACK;
 use crate::http::Http;
+use crate::steam_capsules::{self, Listed, Picture};
 use crate::types::{ArtKind, Lookup, MatchedBy, SourceHit, WebImage};
 use crate::util::{encode_uri_component, normalize_title, pick_best_match, re, MIN_MATCH_SCORE};
 
@@ -373,6 +376,15 @@ pub fn search_steam(http: &Http, query: &str) -> Lookup<Vec<SourceHit>> {
             }
         }
     };
+    // Newer apps have no cover at the plain path.
+    let ids: Vec<String> = apps.iter().map(|(id, _)| id.clone()).take(steam_capsules::BATCH).collect();
+    let listed: HashMap<String, Listed> =
+        if ids.is_empty() { HashMap::new() } else { steam_capsules::fetch(http, &ids).unwrap_or_default().into_iter().collect() };
+    let cover = |id: &str| match listed.get(id).map(|l| &l.cover) {
+        Some(Picture::At(url)) => Some(url.clone()),
+        Some(Picture::Missing) => None,
+        _ => crate::steam::steam_cdn_cover(Some(id)),
+    };
     let mut hits: Vec<SourceHit> = Vec::new();
     for (id, name) in apps {
         if is_likely_addon(&name, query) || hits.iter().any(|h| h.id.as_deref() == Some(id.as_str())) {
@@ -380,7 +392,7 @@ pub fn search_steam(http: &Http, query: &str) -> Lookup<Vec<SourceHit>> {
         }
         hits.push(SourceHit {
             source: "steam".into(),
-            thumb_url: crate::steam::steam_cdn_cover(Some(&id)),
+            thumb_url: cover(&id),
             id: Some(id),
             title: Some(name),
             year: None,
@@ -516,13 +528,28 @@ fn steamgrid_query(kind: ArtKind) -> (&'static str, &'static str) {
     }
 }
 
-const STEAMGRID_MAX_PAGES: u64 = 10;
+/// Pages of 50 pictures read of one kind: 2000. The most popular games have
+/// about 800 tall covers.
+const STEAMGRID_MAX_PAGES: u64 = 40;
 const STEAMGRID_PAGES_AT_ONCE: usize = 5;
+const STEAMGRID_RETRY_AFTER: Duration = Duration::from_secs(2);
+/// The longest wait SteamGridDB may ask for that the user is made to wait.
+const STEAMGRID_LONGEST_WAIT: Duration = Duration::from_secs(10);
 
-fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, (adult, animated): (bool, bool), page: u64) -> Result<Value> {
+/// The pictures asked for besides the plain ones, which SteamGridDB leaves out unless asked.
+#[derive(Clone, Copy, Default)]
+struct Extras {
+    adult: bool,
+    animated: bool,
+    humor: bool,
+}
+
+fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, extras: Extras, page: u64) -> Result<Value> {
     let (path, dimensions) = steamgrid_query(kind);
     let page = page.to_string();
-    let mut params = vec![("nsfw", if adult { "any" } else { "false" }), ("types", if animated { "static,animated" } else { "static" })];
+    let any = |on: bool| if on { "any" } else { "false" };
+    let types = if extras.animated { "static,animated" } else { "static" };
+    let mut params = vec![("nsfw", any(extras.adult)), ("humor", any(extras.humor)), ("types", types)];
     if !dimensions.is_empty() {
         params.push(("dimensions", dimensions));
     }
@@ -532,6 +559,18 @@ fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, (adul
     sgdb_get(http, api_key, &format!("/{path}/game/{game_id}"), &params)
 }
 
+/// SteamGridDB did not answer, or was too busy to: asking again may work.
+pub(crate) fn is_passing(e: &anyhow::Error) -> bool {
+    crate::http::is_unreachable(e) || crate::http::busy_for(e).is_some()
+}
+
+/// When to ask again after `e`: as SteamGridDB says, else after a moment. `None`: not worth it, or too long a wait.
+fn retry_after(e: &anyhow::Error) -> Option<Duration> {
+    let asked = e.downcast_ref::<crate::http::Refused>().and_then(|r| r.retry_after).map(Duration::from_secs);
+    let wait = asked.map_or(STEAMGRID_RETRY_AFTER, |asked| asked.max(STEAMGRID_RETRY_AFTER));
+    (is_passing(e) && wait <= STEAMGRID_LONGEST_WAIT).then_some(wait)
+}
+
 fn steamgrid_page_count(body: &Value) -> u64 {
     let total = body.get("total").and_then(Value::as_u64).unwrap_or(0);
     let limit = body.get("limit").and_then(Value::as_u64).filter(|l| *l > 0).unwrap_or(50);
@@ -539,32 +578,53 @@ fn steamgrid_page_count(body: &Value) -> u64 {
 }
 
 fn steamgrid_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind) -> Result<Vec<WebImage>> {
-    Ok(parse_steamgrid_images(&steamgrid_page(http, api_key, game_id, kind, (false, false), 0)?))
+    Ok(parse_steamgrid_images(&steamgrid_page(http, api_key, game_id, kind, Extras::default(), 0)?, kind))
 }
 
-fn steamgrid_all_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, adult: bool) -> Result<Vec<WebImage>> {
-    let asked = (adult, kind == ArtKind::Hero);
-    let first = steamgrid_page(http, api_key, game_id, kind, asked, 0)?;
-    let mut images = parse_steamgrid_images(&first);
-    let pages = steamgrid_page_count(&first);
-    let later: Vec<u64> = (1..pages).collect();
-    let mut rest: Vec<(u64, Result<Value>)> = Vec::new();
+/// SteamGridDB's pictures for the image search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SteamGridArt {
+    pub images: Vec<WebImage>,
+    /// It has more, which it did not send.
+    pub partial: bool,
+}
+
+fn steamgrid_all_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, adult: bool) -> Result<SteamGridArt> {
+    // A logo does not move.
+    let extras = Extras { adult, animated: kind != ArtKind::Logo, humor: true };
+    let ask = |page: u64| {
+        let answer = steamgrid_page(http, api_key, game_id, kind, extras, page);
+        let Some(wait) = answer.as_ref().err().and_then(retry_after) else { return answer };
+        std::thread::sleep(wait);
+        steamgrid_page(http, api_key, game_id, kind, extras, page)
+    };
+    let first = ask(0)?;
+    let mut images = parse_steamgrid_images(&first, kind);
+    let later: Vec<u64> = (1..steamgrid_page_count(&first)).collect();
+    let mut partial = false;
     for batch in later.chunks(STEAMGRID_PAGES_AT_ONCE) {
-        std::thread::scope(|s| {
-            let handles: Vec<_> =
-                batch.iter().map(|&p| (p, s.spawn(move || steamgrid_page(http, api_key, game_id, kind, asked, p)))).collect();
-            rest.extend(handles.into_iter().map(|(p, h)| (p, h.join().unwrap_or_else(|_| Err(anyhow!("SteamGridDB page panicked"))))));
+        let answers: Vec<(u64, Result<Value>)> = std::thread::scope(|s| {
+            let handles: Vec<_> = batch.iter().map(|&p| (p, s.spawn(move || ask(p)))).collect();
+            handles.into_iter().map(|(p, h)| (p, h.join().unwrap_or_else(|_| Err(anyhow!("SteamGridDB page panicked"))))).collect()
         });
-    }
-    for (page, body) in rest {
-        match body {
-            Ok(body) => images.extend(parse_steamgrid_images(&body)),
-            Err(e) => log::warn!("SteamGridDB {} of game {game_id}, page {page}: {e}", kind.as_str()),
+        let silent = answers.iter().all(|(_, body)| body.is_err());
+        for (page, body) in answers {
+            match body {
+                Ok(body) => images.extend(parse_steamgrid_images(&body, kind)),
+                Err(e) => {
+                    partial = true;
+                    log::warn!("SteamGridDB {} of game {game_id}, page {page}: {e}", kind.as_str());
+                }
+            }
+        }
+        // It stopped answering: the rest would only make the user wait.
+        if silent {
+            break;
         }
     }
     let mut seen = std::collections::HashSet::new();
     images.retain(|img| seen.insert(img.image_url.clone()));
-    Ok(images)
+    Ok(SteamGridArt { images, partial })
 }
 
 /// What the image search knows of the game it looks for: its title, its
@@ -599,7 +659,8 @@ fn steamgrid_game_for(http: &Http, api_key: &str, title: &str, hint: Option<&Ste
 /// SteamGridDB's art of the game `title` is ([`steamgrid_game_for`]), for
 /// the image search: the grids of a cover family ([`ArtKind::cover`]),
 /// heroes for a background, logos for a logo, in the order SteamGridDB ranks
-/// them, every page of it. `adult`: pictures flagged adult too.
+/// them, every page of it, the ones flagged as humor too. `adult`: pictures
+/// flagged adult too. The ones that may trigger epilepsy are always left out.
 pub fn steamgrid_images(
     http: &Http,
     api_key: &str,
@@ -607,8 +668,8 @@ pub fn steamgrid_images(
     hint: Option<&SteamGridHint>,
     kind: ArtKind,
     adult: bool,
-) -> Result<Vec<WebImage>> {
-    let Some(game_id) = steamgrid_game_for(http, api_key, title, hint)? else { return Ok(Vec::new()) };
+) -> Result<SteamGridArt> {
+    let Some(game_id) = steamgrid_game_for(http, api_key, title, hint)? else { return Ok(SteamGridArt::default()) };
     steamgrid_all_art(http, api_key, game_id, kind, adult)
 }
 
@@ -692,7 +753,11 @@ pub fn steamgrid_pictures(http: &Http, api_key: &str, game_id: i64, kinds: &[Art
     }
 }
 
-fn parse_steamgrid_images(body: &Value) -> Vec<WebImage> {
+/// The pictures of a SteamGridDB answer. One that moves has a WebM as its
+/// preview: a background is that light WebM; a cover is the picture itself (a
+/// WebP or PNG at its full size, whose first frame everything can show), with
+/// the WebM to fall back on.
+fn parse_steamgrid_images(body: &Value, kind: ArtKind) -> Vec<WebImage> {
     let size = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64).map_or(0, |n| n.min(u32::MAX as u64) as u32);
     body.get("data")
         .and_then(Value::as_array)
@@ -702,10 +767,11 @@ fn parse_steamgrid_images(body: &Value) -> Vec<WebImage> {
             let image_url = img.get("url").and_then(Value::as_str).filter(|u| u.starts_with("http"))?.to_owned();
             let thumb_url = img.get("thumb").and_then(Value::as_str).filter(|u| u.starts_with("http")).unwrap_or(&image_url).to_owned();
             let style = img.get("style").and_then(Value::as_str).unwrap_or_default().to_owned();
-            if thumb_url.to_ascii_lowercase().ends_with(".webm") {
+            let animated = thumb_url.to_ascii_lowercase().ends_with(".webm");
+            if animated && kind == ArtKind::Hero {
                 return Some(WebImage { image_url: thumb_url.clone(), thumb_url, width: 0, height: 0, style, animated: true });
             }
-            Some(WebImage { image_url, thumb_url, width: size(img, "width"), height: size(img, "height"), style, animated: false })
+            Some(WebImage { image_url, thumb_url, width: size(img, "width"), height: size(img, "height"), style, animated })
         })
         .collect()
 }
@@ -886,18 +952,24 @@ mod tests {
     }
 
     #[test]
-    fn an_animated_steamgriddb_picture_is_its_webm() {
+    fn an_animated_steamgriddb_background_is_its_webm_and_a_cover_the_picture() {
         let body = serde_json::json!({"data": [
             {"url": "https://cdn2.steamgriddb.com/hero/a.webp", "thumb": "https://cdn2.steamgriddb.com/hero_thumb/a.webm",
              "width": 1920, "height": 620, "style": "alternate"},
             {"url": "https://cdn2.steamgriddb.com/hero/b.png", "thumb": "https://cdn2.steamgriddb.com/hero_thumb/b.jpg",
              "width": 1920, "height": 620, "style": "blurred"}
         ]});
-        let images = parse_steamgrid_images(&body);
+        let images = parse_steamgrid_images(&body, ArtKind::Hero);
         assert!(images[0].animated && !images[1].animated);
         assert_eq!(images[0].image_url, "https://cdn2.steamgriddb.com/hero_thumb/a.webm", "the light WebM, not the big WebP");
         assert_eq!((images[0].width, images[0].height), (0, 0), "the WebM's size is not the WebP's");
         assert_eq!(images[1].image_url, "https://cdn2.steamgriddb.com/hero/b.png");
+
+        let cover = &parse_steamgrid_images(&body, ArtKind::Cover)[0];
+        assert!(cover.animated);
+        assert_eq!(cover.image_url, "https://cdn2.steamgriddb.com/hero/a.webp", "a cover is the picture itself");
+        assert_eq!(cover.thumb_url, "https://cdn2.steamgriddb.com/hero_thumb/a.webm");
+        assert_eq!((cover.width, cover.height), (1920, 620));
     }
 
     /// #527: a search by title takes the hit that is the game, not the first one, and none when

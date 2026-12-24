@@ -183,7 +183,7 @@ impl CollectionView {
             SteamState::Off => status(
                 tr!("Off"),
                 theme::text_dim(),
-                tr!("Reading your Steam library is off. Turn it on in the Stores, on the Steam page."),
+                tr!("Reading your Steam library is off. Turn it on in Stores and apps, on the Steam page."),
             ),
             SteamState::Checking => status(tr!("Checking"), busy, tr!("Looking for Steam on this PC\u{2026}")),
             SteamState::NotInstalled => status(
@@ -397,7 +397,7 @@ impl CollectionView {
                 crate::pages::settings::launcher_icon(launcher),
                 launcher.name(),
                 action,
-                (165, 220, 235),
+                crate::theme::accent_rgb(),
             )
             .when(!busy, |t| t.on_click(move |_, _, cx| svc.update(cx, |s, cx| s.set_enabled(launcher, true, cx))))
         });

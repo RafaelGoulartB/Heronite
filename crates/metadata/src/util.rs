@@ -308,14 +308,15 @@ pub fn sniff_image_ext(bytes: &[u8], extended: bool) -> Option<&'static str> {
 
 pub const ALLOWED_EXT: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "avif"];
 
-/// Videos a game's background may be (an animated background): it plays
-/// with "Animated backgrounds" on, else shows its first frame.
+/// Videos a game's background or cover may be (an animated one): it plays
+/// with "Animated backgrounds" or "Animated covers" on, else shows its first
+/// frame.
 pub const VIDEO_EXT: [&str; 5] = ["webm", "mp4", "mkv", "mov", "m4v"];
 
 /// Whether a file of extension `ext` (normalized) can be the art of `kind`:
-/// a picture, or a video for the background.
+/// a picture, or a video for the background and the covers.
 pub fn art_ext_allowed(kind: crate::types::ArtKind, ext: &str) -> bool {
-    ALLOWED_EXT.contains(&ext) || (kind == crate::types::ArtKind::Hero && VIDEO_EXT.contains(&ext))
+    ALLOWED_EXT.contains(&ext) || (kind != crate::types::ArtKind::Logo && VIDEO_EXT.contains(&ext))
 }
 
 /// Lowercase extension without the dot; the JPEG ones (`jpeg`, `jfif`,

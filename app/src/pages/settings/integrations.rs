@@ -197,8 +197,7 @@ pub fn render(d: &mut SettingsPage, _window: &mut Window, cx: &mut Context<Setti
         .flex()
         .flex_col()
         .gap(px(12.))
-        .child(caption(host.clone()))
-        .child(account_card(d, cx))
+        .child(div().child(caption(host.clone())).child(account_card(d, cx)))
         .child(options_card(&host, cx))
         .child(help_text(tr!(
             "Heronite only changes the applications it added to {host}; your own stay as they are. Turning this off removes Heronite's applications.",

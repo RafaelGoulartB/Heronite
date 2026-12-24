@@ -129,14 +129,26 @@ pub fn accent() -> Rgba {
     let (r, g, b) = accent_rgb();
     rgb_a(r, g, b, 1.)
 }
-/// The accent under the pointer: lighter on the dark theme (`#cbeef8` for the default), darker on the light one.
+/// Quiet large fills on dark surfaces without dimming text or small icons.
+/// Preserve authored palettes and the label contrast on primary buttons.
+pub fn accent_fill() -> Rgba {
+    if is_light() || high_contrast() || custom_palette().is_some() || super::active_theme_is_light().is_some() {
+        return accent();
+    }
+    let accent = accent_rgb();
+    let ink = to_rgb8(on_accent());
+    let fill = mix(accent, (30, 37, 46), 0.20);
+    solid(if contrast_of(fill, ink) >= 4.5 { fill } else { accent })
+}
+
+/// A small change on hover keeps the original hue visible.
 pub fn accent_overlay() -> Rgba {
     let (r, g, b) = accent_rgb();
     if is_light() {
         let sink = |c: u8| (c as f32 * 0.82).round() as u8;
         return rgb_a(sink(r), sink(g), sink(b), 1.);
     }
-    let lift = |c: u8| (c as f32 + (255. - c as f32) * 0.45).round() as u8;
+    let lift = |c: u8| (c as f32 + (255. - c as f32) * 0.14).round() as u8;
     rgb_a(lift(r), lift(g), lift(b), 1.)
 }
 
@@ -651,13 +663,13 @@ pub fn accent_tint() -> Hsla {
     if let Some(c) = token(TokenId::AccentTint) {
         return c;
     }
-    accent_a(0.16)
+    accent_a(if high_contrast() { 0.16 } else { 0.085 })
 }
 pub fn accent_tint_border() -> Hsla {
     if let Some(c) = token(TokenId::AccentTintBorder) {
         return c;
     }
-    accent_a(0.40)
+    accent_a(if high_contrast() { 0.40 } else { 0.28 })
 }
 /// Fill and border of the journal's "Where I left off" card.
 pub fn accent_wash() -> Hsla {
@@ -788,7 +800,7 @@ pub fn page_title() -> Rgba {
     if let Some(c) = token_rgba(TokenId::PageTitle) {
         return c;
     }
-    cpick(0xcaf3fd, 0x20262f, |p| p.text)
+    text_primary()
 }
 
 /// What the grid drawer's art fades into (its glass, nearly opaque).
@@ -964,8 +976,8 @@ mod tests {
             ("input_border", input_border(), white_a(0.08)),
             ("input_border_focus", input_border_focus(), h(rgb_a(ice.0, ice.1, ice.2, 0.6))),
             ("nav_text", h(nav_text()), h(rgb(0xc3cbd8))),
-            ("accent_tint", accent_tint(), h(rgb_a(ice.0, ice.1, ice.2, 0.16))),
-            ("accent_tint_border", accent_tint_border(), h(rgb_a(ice.0, ice.1, ice.2, 0.40))),
+            ("accent_tint", accent_tint(), h(rgb_a(ice.0, ice.1, ice.2, 0.085))),
+            ("accent_tint_border", accent_tint_border(), h(rgb_a(ice.0, ice.1, ice.2, 0.28))),
             ("accent_wash", accent_wash(), h(rgb_a(ice.0, ice.1, ice.2, 0.06))),
             ("accent_wash_border", accent_wash_border(), h(rgb_a(ice.0, ice.1, ice.2, 0.2))),
             ("menu_item_hover", menu_item_hover(), white_a(0.07)),
@@ -976,7 +988,7 @@ mod tests {
             ("solid_pill", solid_pill(), white_a(0.9)),
             ("on_solid_pill", h(on_solid_pill()), h(rgb(0x0b0e13))),
             ("toast_fill", toast_fill(), rgba_hsla(18, 22, 28, 0.94)),
-            ("page_title", h(page_title()), h(rgb(0xcaf3fd))),
+            ("page_title", h(page_title()), h(rgb(0xe8edf4))),
             ("drawer_fade", drawer_fade(0.5), rgba_hsla(16, 20, 27, 0.5)),
             ("art_button_fill", art_button_fill(), black_a(0.45)),
             ("round_fill", round_fill(0.4), rgba_hsla(16, 18, 22, 0.4)),
@@ -1020,6 +1032,23 @@ mod tests {
             assert_eq!(got, want, "light {name}");
         }
         set_appearance(Appearance::default());
+    }
+
+    #[test]
+    fn large_fills_keep_their_label_readable() {
+        let _lock = crate::theme::test_lock();
+        set_dark_only(false);
+        for accent in [None, Accent::Ocean.rgb(), Some((122, 162, 202)), Some((145, 164, 185))] {
+            set_appearance(Appearance { accent_own: accent, ..Appearance::default() });
+            let fill = to_rgb8(accent_fill());
+            assert!(contrast_of(fill, to_rgb8(on_accent())) >= 4.5);
+            assert!(luminance(fill) <= luminance(accent_rgb()));
+        }
+        set_appearance(Appearance::default());
+        assert_eq!(accent_rgb(), (0xa5, 0xdc, 0xeb));
+        assert_eq!(to_rgb8(accent_fill()), (138, 183, 197));
+        assert_eq!(Accent::Ice.rgb_light(), Some((25, 100, 121)));
+        assert_ne!(accent_fill(), accent());
     }
 
     #[test]

@@ -519,6 +519,7 @@
   "Logos found": "Logolar bulundu",
   "{n} from {sources}": "{sources} kaynağından {n}",
   "No pictures found. Try another search.": "Görsel bulunamadı. Başka bir arama deneyin.",
+  "SteamGridDB did not send all its pictures. Search again to get the rest.": "SteamGridDB görsellerinin tümünü göndermedi. Geri kalanını almak için yeniden arayın.",
   "Square covers are not kept": "Kare kapaklar saklanmaz",
   "Wide covers are not kept": "Geniş kapaklar saklanmaz",
   "No view on this PC draws square covers, so updates do not download them. Keep the shape to give games a square picture anyway; a view that starts using it keeps it too.": "Bu bilgisayarda hiçbir görünüm kare kapak çizmiyor, dolayısıyla güncellemeler bunları indirmez. Yine de oyunlara kare görsel vermek için bu şekli tutabilirsiniz; kare kapak kullanan bir görünüm de görseli korur.",

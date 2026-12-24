@@ -15,6 +15,9 @@ use crate::types::ArtKind;
 use crate::util::{art_ext_allowed, folder_name, local_art_url, normalize_ext, now_ms, sniff_image_ext};
 
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+/// A cover may be one of SteamGridDB's animated WebPs or PNGs: often 10 to
+/// 40 MB, and slower to come.
+const MAX_COVER_BYTES: u64 = 64 * 1024 * 1024;
 const DOWNLOAD_UA: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0";
 
 /// `collectionArtKey`.
@@ -129,7 +132,11 @@ pub fn set_collection_game_art(
         Some(PathBuf::from(source_path))
     }
     .ok_or_else(|| anyhow!(tr!("Image not found: {path}", path = source_path)))?;
-    let ext = normalize_ext(&resolved.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default());
+    let mut ext = normalize_ext(&resolved.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default());
+    if !art_ext_allowed(kind, &ext) {
+        // `.apng`, or no extension at all: what the file is.
+        ext = ext_of_content(&resolved).map_or(ext, str::to_owned);
+    }
     if !art_ext_allowed(kind, &ext) {
         bail!(tr!("Unsupported image type: {kind}", kind = if ext.is_empty() { tr!("unknown") } else { &ext }));
     }
@@ -139,6 +146,17 @@ pub fn set_collection_game_art(
     let dest = dest_file(paths, runner, app_name, kind, &ext)?;
     fs::copy(&resolved, &dest)?;
     apply_art_file(paths, runner, app_name, kind, &dest)
+}
+
+fn video_ext(head: &[u8]) -> Option<&'static str> {
+    heronite_images::animation::is_video(head).then(|| if head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) { "webm" } else { "mp4" })
+}
+
+fn ext_of_content(path: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    fs::File::open(path).ok()?.take(64).read_to_end(&mut head).ok()?;
+    video_ext(&head).or_else(|| sniff_image_ext(&head, true))
 }
 
 fn ext_from_url(url: &str, content_type: &str) -> String {
@@ -161,24 +179,19 @@ fn download_image_bytes(http: &Http, url: &str, kind: ArtKind) -> Result<(Vec<u8
     if !(url.starts_with("http://") || url.starts_with("https://") || url.to_lowercase().starts_with("http")) {
         bail!(tr!("Image URL must be http(s)"));
     }
+    let cover = kind.family().is_some();
     let resp = http
         .get(url)
         .header("User-Agent", DOWNLOAD_UA)
         .header("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,video/webm,video/mp4,*/*;q=0.8")
         .header("Referer", "https://duckduckgo.com/")
-        .timeout_secs(25)
-        .max_bytes(MAX_IMAGE_BYTES)
+        .timeout_secs(if cover { 90 } else { 25 })
+        .max_bytes(if cover { MAX_COVER_BYTES } else { MAX_IMAGE_BYTES })
         .send()?;
     if resp.status != 200 {
         bail!("HTTP {}", resp.status);
     }
-    let video = heronite_images::animation::is_video(&resp.body).then(|| {
-        if resp.body.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
-            "webm"
-        } else {
-            "mp4"
-        }
-    });
+    let video = video_ext(&resp.body);
     let ext =
         video.or_else(|| sniff_image_ext(&resp.body, true)).map(str::to_owned).unwrap_or_else(|| ext_from_url(url, &resp.content_type));
     if ext.is_empty() || !art_ext_allowed(kind, &ext) {
@@ -262,6 +275,12 @@ mod tests {
         let file = paths.resolve_localart(&url, None).unwrap();
         assert!(file.exists());
         assert_eq!(fs::read(&file).unwrap(), png());
+
+        let apng = dir.path().join("moves.apng");
+        fs::write(&apng, png()).unwrap();
+        let other = set_collection_game_art(&paths, "sideload", "apng", ArtKind::Cover, apng.to_str().unwrap()).unwrap();
+        assert!(other.cover_url.unwrap().ends_with(".png"), "by what it is");
+        clear_collection_game_art(&paths, "sideload", "apng", ArtKind::Cover).unwrap();
 
         let raw = json_store::read_value(&paths.art()).unwrap();
         assert_eq!(raw["games"]["sideload:steam_9"]["coverUrl"], url);

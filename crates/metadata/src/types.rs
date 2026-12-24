@@ -648,8 +648,8 @@ pub struct WebImage {
     /// `official`...), which its image search filters by; empty elsewhere.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub style: String,
-    /// A moving picture (SteamGridDB's animated backgrounds, a WebM): it
-    /// plays as the background with "Animated backgrounds" on.
+    /// A moving picture of SteamGridDB: it plays with "Animated backgrounds"
+    /// (a background, a WebM) or "Animated covers" on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub animated: bool,
 }
@@ -668,6 +668,8 @@ pub struct RegionImage {
 pub struct ArtImages {
     pub launchbox: Vec<RegionImage>,
     pub steamgrid: Vec<WebImage>,
+    /// SteamGridDB has more, which it did not send (it was busy, or did not answer).
+    pub steamgrid_partial: bool,
     pub web: Vec<WebImage>,
 }
 

@@ -118,24 +118,31 @@ fn store_cover(game: &CollectionGame) -> Option<&str> {
 }
 
 /// The key of a game's metadata record (`metadata.json`, kept in `extra`)
-/// for the portrait cover the Steam store lists for the game's app:
-/// `{"appId": "…", "url": "…"}`, `url` empty when the store lists none of
-/// its own (the plain one, or none).
-/// Newer apps keep it only under a hashed address: their plain CDN path
-/// ([`steam_library_cover`]) is 404, or a grey placeholder.
+/// for the pictures the Steam store lists for the game's app:
+/// `{"appId": "…", "url": "…", "hero": "…"}`, the portrait cover and the
+/// background, each empty when the store lists none of its own (the plain
+/// one, or none).
+/// Newer apps keep them only under a hashed address: their plain CDN paths
+/// ([`steam_library_cover`], [`steam_library_hero`]) are 404, or a grey
+/// placeholder.
 pub const STEAM_CAPSULE_KEY: &str = "steamCapsule";
+/// The metadata fields [`STEAM_CAPSULE_KEY`] has a picture for, and its key there.
+pub const STEAM_LISTED_FIELDS: [(&str, &str); 2] = [("cover", "url"), ("hero", "hero")];
 
-/// The Steam store's portrait cover of `game` ([`STEAM_CAPSULE_KEY`]) and
-/// the plain CDN path it stands in for, while the game is still linked to
-/// the app it is of.
-fn steam_capsule(game: &CollectionGame) -> Option<(String, &str)> {
+/// The picture `key` the Steam store lists for `game` ([`STEAM_CAPSULE_KEY`])
+/// and its app, while the game is still linked to that app.
+fn steam_listed<'a>(game: &'a CollectionGame, key: &str) -> Option<(&'a str, &'a str)> {
     let entry = game.metadata.as_deref()?.extra.get(STEAM_CAPSULE_KEY)?;
     let app = entry.get("appId")?.as_str()?;
     if game.tag_steam_id() != Some(app) {
         return None;
     }
-    let url = entry.get("url")?.as_str().filter(|u| !u.is_empty())?;
-    Some((steam_library_cover(app), url))
+    Some((app, entry.get(key)?.as_str().filter(|u| !u.is_empty())?))
+}
+
+/// The Steam store's portrait cover of `game` and the plain CDN path it stands in for.
+fn steam_capsule(game: &CollectionGame) -> Option<(String, &str)> {
+    steam_listed(game, "url").map(|(app, url)| (steam_library_cover(app), url))
 }
 
 /// Whether the metadata's cover was chosen by hand (typed, or its field locked).
@@ -219,7 +226,9 @@ pub fn stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> Vec<ImageRef> {
         }
     }
 
-    let background = [present(info.art_background.as_deref())];
+    // The address the store lists, before the plain ones a newer app does not have.
+    let listed_hero = steam_listed(game, "hero").map(|(_, url)| url);
+    let background = [present(info.art_background.as_deref()), listed_hero];
     // The hero URLs; the last download URL is Steam's generated page
     // background, which is darkened and blurred: not a hero.
     let steam_id = game.steam_app_id.as_deref().filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
@@ -257,6 +266,7 @@ pub fn has_stage_art(ctx: &ArtContext<'_>, game: &CollectionGame) -> bool {
         }
     }
     let fallbacks = [
+        steam_listed(game, "hero").map(|(_, url)| url),
         present(info.art_background.as_deref()),
         present(game.overrides.as_ref().and_then(|o| o.art_cover.as_deref())),
         present(info.art_cover.as_deref()),
@@ -516,5 +526,11 @@ mod tests {
         );
         let bare = game_with("y", "sideload", |_, _, _, _, _| {});
         assert!(stage_art(&ctx, &bare).is_empty());
+        let hashed = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/43/18dc125/library_hero_2x.jpg";
+        let listed = game_with("z", "sideload", |_, _, metadata, meta, _| {
+            meta.steam_app_id = Some("43".into());
+            metadata.extra.insert(STEAM_CAPSULE_KEY.into(), serde_json::json!({ "appId": "43", "url": "", "hero": hashed }));
+        });
+        assert_eq!(stage_art(&ctx, &listed)[0], ImageRef::Url(hashed.into()), "the plain Steam paths may be 404");
     }
 }

@@ -519,6 +519,7 @@
   "Logos found": "找到的徽标",
   "{n} from {sources}": "来自 {sources} 的 {n} 张",
   "No pictures found. Try another search.": "未找到图片。请尝试其他搜索。",
+  "SteamGridDB did not send all its pictures. Search again to get the rest.": "SteamGridDB 未返回全部图片。请重新搜索以获取其余图片。",
   "Square covers are not kept": "方形封面不会保留",
   "Wide covers are not kept": "宽幅封面不会保留",
   "No view on this PC draws square covers, so updates do not download them. Keep the shape to give games a square picture anyway; a view that starts using it keeps it too.": "本机没有视图绘制方形封面，因此更新不会下载它们。保留此形状仍可为游戏提供方形图片；开始使用它的视图也会保留它。",

@@ -194,6 +194,6 @@ fn taken_label(ms: f64) -> Option<String> {
         Some(t.format(heronite_i18n::time_pattern()).to_string())
     } else {
         // The day in the language's order ("10/18" / "18/10").
-        Some(t.format(tr!("%m/%d")).to_string())
+        Some(heronite_data::text::DateLocale::current().short(t.date_naive()))
     }
 }

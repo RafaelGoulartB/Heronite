@@ -1,0 +1,15 @@
+{
+  "Clear rating": "評価をクリア",
+  "Five stars, in halves, or a number. A star is 20 points: the ratings you gave stay the same when you switch.": "0.5刻みの5つ星評価、または数値で評価します。星1つは20点に相当し、表示方式を切り替えても評価は変わりません。",
+  "Group by your rating": "自分の評価でグループ化",
+  "Out of 100": "100点満点",
+  "Rate {rating}": "{rating} と評価",
+  "Rating cleared on {n} game": "{n} 件のゲームの評価をクリアしました",
+  "Rating cleared on {n} games": "{n} 件のゲームの評価をクリアしました",
+  "Ratings": "評価",
+  "Stars": "星",
+  "Type a rating": "評価を入力",
+  "What the Collection shows: hidden games, ratings, favourites and recent games.": "ライブラリに表示する内容：非表示のゲーム、評価、お気に入り、最近のゲーム。",
+  "{n} game rated {rating}": "{n} 件のゲームを {rating} と評価しました",
+  "{n} games rated {rating}": "{n} 件のゲームを {rating} と評価しました"
+}

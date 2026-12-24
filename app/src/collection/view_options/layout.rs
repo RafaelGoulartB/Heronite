@@ -5,8 +5,8 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{CoverLabel, Density};
-use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridGap, GridLabel};
-use heronite_i18n::tr;
+use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridGap, GridLabel};
+use heronite_i18n::{tr, trc};
 
 use super::sliders::LookField;
 use super::widgets::{kicker, option_row, segments, select_button, tile, Pick};
@@ -63,13 +63,14 @@ impl CollectionView {
             (Some(12), "12"),
         ];
         let gaps = [(GridGap::Tight, tr!("Tight")), (GridGap::Normal, tr!("Normal")), (GridGap::Loose, tr!("Loose"))];
+        let aligns = [(GridAlign::Start, trc!("alignment", "Start")), (GridAlign::Centre, tr!("Centre"))];
         let labels = [
             (GridLabel::Nothing, tr!("Nothing")),
             (GridLabel::Title, tr!("Title")),
             (GridLabel::Info, tr!("Info")),
             (GridLabel::TitleInfo, tr!("Title and info")),
         ];
-        let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay"))];
+        let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay")), (DrawerMode::Bar, tr!("Bar"))];
         let size = self.slider_row(LookField::GridCover, tr!("Cover size"), window, cx);
         let columns = segments("grid-columns", &columns, self.ui.grid_columns, true, cx, |this, n, cx| {
             this.ui.grid_columns = n;
@@ -81,13 +82,18 @@ impl CollectionView {
             this.save_ui();
             this.relayout_cards(cx);
         });
+        let align = segments("grid-align", &aligns, self.ui.grid_align, false, cx, |this, align, cx| {
+            this.ui.grid_align = align;
+            this.save_ui();
+            cx.notify();
+        });
         let label = segments("grid-label", &labels, self.ui.grid_label, true, cx, |this, label, cx| {
             this.ui.grid_label = label;
             this.save_ui();
             this.relayout_cards(cx);
         });
-        let drawer = segments("grid-drawer", &drawers, self.ui.grid_drawer_mode, false, cx, |this, mode, cx| {
-            this.ui.grid_drawer_mode = mode;
+        let drawer = segments("grid-drawer", &drawers, self.grid_policy().drawer, false, cx, |this, mode, cx| {
+            this.ui.grid_drawer_mode = Some(mode);
             this.save_ui();
             this.relayout_cards(cx);
         });
@@ -112,6 +118,7 @@ impl CollectionView {
             out.push(self.cover_label_row(tr!("Info shows"), cx));
         }
         out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
+        out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
         out.push(self.look_row("open", None, open));
         out.push(self.group_copies_row(cx));
         out

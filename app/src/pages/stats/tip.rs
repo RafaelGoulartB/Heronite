@@ -62,7 +62,12 @@ impl StatsPage {
                 Body { title: bucket_label(st.period.span, b.start, b.end), rows, note: None }
             }
             Hover::Heat(d, hr) => Body {
-                title: format!("{}, {hr:02}:00\u{2013}{:02}:00", weekday_plural(d), (hr + 1) % 24),
+                title: format!(
+                    "{}, {}–{}",
+                    weekday_plural(d),
+                    heronite_data::sessions::time_text(hr as u32, 0),
+                    heronite_data::sessions::time_text(((hr + 1) % 24) as u32, 0)
+                ),
                 rows: vec![row(None, tr!("Played"), fmt_secs(st.heat[d][hr]))],
                 note: None,
             },

@@ -1,0 +1,6 @@
+{
+  "Shortcut registered with Windows and ready. The game's monitor is captured with DXGI Desktop Duplication.": "Windows にショートカットを登録し、使用できる状態です。ゲームのモニターは DXGI Desktop Duplication でキャプチャされます。",
+  "The shortcut {accelerator} could not be registered: {error}": "ショートカット {accelerator} を登録できませんでした: {error}",
+  "The shortcut {accelerator} is already used by another program": "ショートカット {accelerator} は別のプログラムですでに使用されています",
+  "While a game runs, Windows hands this shortcut to Heronite alone: the game does not receive it, so pick keys the game does not use.": "ゲーム実行中は、Windows はこのショートカットを Heronite のみに渡します: ゲームはそれを受け取らないので、ゲームで使用していないキーを選んでください。"
+}

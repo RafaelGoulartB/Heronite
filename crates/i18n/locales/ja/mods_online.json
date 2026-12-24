@@ -1,0 +1,21 @@
+{
+  "Could not reach {host}: {error}": "{host} に接続できませんでした: {error}",
+  "Free Nexus Mods accounts download with the \"Mod manager download\" button on the mod's page": "Nexus Mods の無料アカウントでは、Mod のページの「Mod manager download」ボタンからダウンロードできます",
+  "Nexus Mods asks to wait: the hourly limit of requests was reached": "Nexus Mods が待機を要求しています: 1時間あたりのリクエスト数の上限に達しました",
+  "Nexus Mods collections are not supported yet: install their mods one by one": "Nexus Mods のコレクションはまだサポートされていません: 含まれる Mod を1つずつインストールしてください",
+  "Nexus Mods could not search: {error}": "Nexus Mods で検索できませんでした: {error}",
+  "Nexus Mods gave no download link": "Nexus Mods がダウンロードリンクを返しませんでした",
+  "Nexus Mods refused the API key. Paste it again in Settings → Mods.": "Nexus Mods が API キーを拒否しました。設定 → Mods で再度貼り付けてください。",
+  "Not found on {host}": "{host} に見つかりませんでした",
+  "The download link from Nexus Mods expired or is not valid: use the \"Mod manager download\" button on the mod's page again": "Nexus Mods のダウンロードリンクの有効期限が切れているか、無効です: Mod のページの「Mod manager download」ボタンをもう一度使用してください",
+  "The download stopped before the end": "ダウンロードが最後まで完了前に停止しました",
+  "The download stopped: {error}": "ダウンロードが停止しました: {error}",
+  "The download was cancelled": "ダウンロードはキャンセルされました",
+  "This is not a Nexus Mods download link": "これは Nexus Mods のダウンロードリンクではありません",
+  "This is not a Thunderstore install link": "これは Thunderstore のインストールリンクではありません",
+  "Thunderstore has no version of {name}": "Thunderstore に {name} のバージョンがありません",
+  "{host} answered with HTTP {status}": "{host} が HTTP {status} で応答しました",
+  "{host} asks to wait: too many requests": "{host} が待機を要求しています: リクエストが多すぎます",
+  "{host} refused the request (HTTP {status})": "{host} がリクエストを拒否しました (HTTP {status})",
+  "{host} sent an answer Heronite does not understand: {error}": "{host} が Heronite に理解できない応答を送信しました: {error}"
+}

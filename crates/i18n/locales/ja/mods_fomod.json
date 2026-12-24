@@ -1,0 +1,11 @@
+{
+  "ModuleConfig.xml is not valid: {error}": "ModuleConfig.xml が無効です: {error}",
+  "The option {flag} is not set to {value}": "オプション {flag} が {value} に設定されていません",
+  "This mod has no FOMOD installer": "このMODにはFOMODインストーラーがありません",
+  "This mod uses a scripted installer (script.cs), which Heronite cannot run": "このMODはスクリプトインストーラー (script.cs) を使用しており、Heroniteでは実行できません",
+  "could not read ModuleConfig.xml: {error}": "ModuleConfig.xml を読み取れませんでした: {error}",
+  "{file} is installed but not enabled": "{file} はインストールされていますが、有効になっていません",
+  "{file} is not installed": "{file} はインストールされていません",
+  "{file} must be installed and not enabled": "{file} はインストールされており、かつ有効になっていない必要があります",
+  "{file} must not be installed": "{file} はインストールされていない必要があります"
+}

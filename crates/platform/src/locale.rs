@@ -1,5 +1,10 @@
 //! The system's regional settings.
 
+/// Short date in the user's regional settings (strftime or Windows syntax).
+pub fn date_pattern() -> Option<String> {
+    imp::date_pattern()
+}
+
 /// Whether the system writes times of day with a 24-hour clock; `None` when
 /// it does not say (a `C` locale, a locale that is not installed).
 pub fn clock_24h() -> Option<bool> {
@@ -31,9 +36,16 @@ fn pattern_is_24h(pattern: &str) -> Option<bool> {
 mod imp {
     use std::ffi::CStr;
 
-    /// `T_FMT` of the locale that `LC_ALL`, `LC_TIME` or `LANG` names, read
-    /// without changing the process's own locale.
     pub(super) fn time_pattern() -> Option<String> {
+        pattern(libc::T_FMT)
+    }
+
+    pub(super) fn date_pattern() -> Option<String> {
+        pattern(libc::D_FMT)
+    }
+
+    /// Read LC_TIME without changing the process's own locale.
+    fn pattern(item: libc::nl_item) -> Option<String> {
         let name = ["LC_ALL", "LC_TIME", "LANG"].into_iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty()))?;
         if matches!(name.split('.').next(), Some("C" | "POSIX")) {
             return None;
@@ -47,7 +59,7 @@ mod imp {
         // SAFETY: `loc` is valid until freed; the returned text belongs to it
         // and is copied before it is freed.
         let pattern = unsafe {
-            let p = libc::nl_langinfo_l(libc::T_FMT, loc);
+            let p = libc::nl_langinfo_l(item, loc);
             let text = (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned());
             libc::freelocale(loc);
             text
@@ -60,6 +72,10 @@ mod imp {
 mod imp {
     use crate::registry::{self, Hive};
 
+    pub(super) fn date_pattern() -> Option<String> {
+        registry::string(Hive::CurrentUser, r"Control Panel\International", "sShortDate")
+    }
+
     /// The short time of Region settings (what the taskbar clock shows),
     /// with the user's own changes to it.
     pub(super) fn time_pattern() -> Option<String> {
@@ -69,6 +85,10 @@ mod imp {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 mod imp {
+    pub(super) fn date_pattern() -> Option<String> {
+        None
+    }
+
     pub(super) fn time_pattern() -> Option<String> {
         None
     }

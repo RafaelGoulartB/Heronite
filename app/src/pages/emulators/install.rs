@@ -11,8 +11,7 @@ use crate::dialogs::emulator_install::{activity, EmulatorInstallDialog};
 use crate::icons::Icon;
 use crate::services::emulator_installs::{self, Finished, JobState};
 use crate::theme;
-use crate::ui::controls::button_sm;
-use crate::ui::fields::paragraph;
+use crate::ui::controls::{button_sm, caption, icon_badge};
 use crate::ui::icon;
 
 /// What "Install an emulator" offers on this system.
@@ -101,24 +100,45 @@ impl EmulatorsPage {
 
     /// No emulator yet: the two main ways to get one first, the other three under them.
     pub(super) fn render_empty(&self, cx: &mut Context<Self>) -> Div {
-        let way = |id: &'static str, ic: Icon, title: &'static str, line: &'static str, primary: bool, big: bool| {
+        let way = |id: &'static str, ic: Icon, title: &'static str, line: &'static str, big: bool| {
+            let text = div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap(px(5.))
+                .child(
+                    div()
+                        .font_family(theme::font_heading())
+                        .text_size(px(if big { 18. } else { 15. }))
+                        .font_weight(theme::W_BOLD)
+                        .child(title),
+                )
+                .child(div().text_size(px(13.5)).line_height(px(19.)).text_color(theme::text_muted()).child(line));
+            let arrow = icon(Icon::ChevronRight, px(20.), theme::text_muted());
             div()
                 .id(id)
                 .flex()
-                .flex_col()
-                .gap(px(if big { 6. } else { 4. }))
-                .flex_1()
-                .min_w(px(if big { 220. } else { 150. }))
-                .p(px(if big { 18. } else { 14. }))
-                .rounded(px(theme::R_CARD))
-                .bg(if primary { theme::accent_tint() } else { theme::card_fill() })
+                .gap(px(14.))
+                .p(px(if big { 22. } else { 16. }))
+                .rounded(px(theme::r_card()))
+                .bg(theme::card_fill())
                 .border_1()
-                .border_color(if primary { theme::accent_tint_border() } else { theme::ink_a(0.08) })
+                .border_color(theme::card_border())
                 .cursor_pointer()
-                .hover(|s| s.bg(theme::ink_a(0.08)))
-                .child(icon(ic, px(if big { 22. } else { 18. }), theme::accent()))
-                .child(div().mt(px(4.)).text_size(px(if big { 15. } else { 13.5 })).font_weight(theme::W_BOLD).child(title))
-                .child(div().text_size(px(12.5)).line_height(px(18.)).text_color(theme::text_muted()).child(line))
+                .hover(|s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
+                .when(big, |d| d.flex_col().flex_basis(px(260.)).flex_grow(1.))
+                .when(!big, |d| d.items_center())
+                .child(if big {
+                    div().flex().items_center().justify_between().child(icon_badge(ic)).child(icon(
+                        Icon::ArrowForward,
+                        px(22.),
+                        theme::accent(),
+                    ))
+                } else {
+                    div().w(px(36.)).flex().justify_center().child(icon(ic, px(21.), theme::text_muted()))
+                })
+                .child(text.when(!big, |t| t.flex_1()))
+                .when(!big, |d| d.child(arrow))
         };
         let main = div()
             .flex()
@@ -131,24 +151,23 @@ impl EmulatorsPage {
                     tr!("Detect emulators\u{2026}"),
                     tr!("Find the emulators installed on this computer"),
                     true,
-                    true,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_detect(window, cx))),
             )
             .child(
-                way("emus-empty-install", Icon::Download, tr!("Install an emulator\u{2026}"), install_hint(), true, true)
+                way("emus-empty-install", Icon::Download, tr!("Install an emulator\u{2026}"), install_hint(), true)
                     .on_click(cx.listener(|this, _, window, cx| this.open_install(window, cx))),
             );
         let more = div()
             .flex()
-            .flex_wrap()
-            .gap(px(12.))
+            .flex_col()
+            .gap(px(8.))
             .child(
-                way("emus-empty-add", Icon::Add, tr!("Add emulator\u{2026}"), tr!("From the catalog, or any program"), false, false)
+                way("emus-empty-add", Icon::Add, tr!("Add emulator\u{2026}"), tr!("From the catalog, or any program"), false)
                     .on_click(cx.listener(|this, _, window, cx| this.open_add_emulator(window, cx))),
             )
             .child(
-                way("emus-empty-folder", Icon::FolderOpen, tr!("Scan a folder for emulators\u{2026}"), folder_hint(), false, false)
+                way("emus-empty-folder", Icon::FolderOpen, tr!("Scan a folder for emulators\u{2026}"), folder_hint(), false)
                     .on_click(cx.listener(|this, _, window, cx| this.open_scan_folder_for_emulators(window, cx))),
             )
             .child(
@@ -158,21 +177,26 @@ impl EmulatorsPage {
                     tr!("Import from Steam ROM Manager\u{2026}"),
                     tr!("Bring over emulators, ROM folders and globs"),
                     false,
-                    false,
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.open_srm_import(None, window, cx))),
             );
+        let stores = crate::pages::side_nav::link(
+            false,
+            "emus-nav-stores",
+            Icon::Storefront,
+            crate::pages::stores::title(),
+            "Steam, Epic Games, GOG, Battle.net…",
+        )
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(crate::pages::PageEvent::OpenStores)));
         div()
             .flex()
             .flex_col()
-            .max_w(px(720.))
-            .gap(px(18.))
+            .pt(px(14.))
             .children(self.render_installing(cx))
             .children(self.render_notice(cx))
-            .child(paragraph(tr!(
-                "No emulators configured yet. Detect the ones already on this PC or let Heronite install one; you can also add one from the catalog or as a custom program."
-            )))
             .child(main)
+            .child(caption(tr!("More options")).mt(px(24.)))
             .child(more)
+            .child(div().mt(px(20.)).child(stores))
     }
 }

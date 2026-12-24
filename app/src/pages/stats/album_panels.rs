@@ -124,7 +124,7 @@ impl StatsPage {
         let ticks = div()
             .flex()
             .mt(px(6.))
-            .children((0..4).map(|q| div().flex_1().text_size(px(11.)).text_color(theme::text_dim()).child(format!("{:02}h", q * 6))));
+            .children((0..4).map(|q| div().flex_1().text_size(px(11.)).text_color(theme::text_dim()).child(super::hour_tick(q))));
         let legend = div()
             .flex()
             .gap(px(14.))

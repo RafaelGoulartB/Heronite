@@ -94,6 +94,9 @@ pub struct ClientState {
     pub in_collection: usize,
     /// App names of its games the user took out of the Collection.
     pub removed: BTreeSet<String>,
+    /// The Collection's entries of its installed games, by the client's id
+    /// ([`collection::entries`]).
+    pub entries: BTreeMap<String, String>,
     /// Its shortcuts on the Desktop and in the application menu (Linux).
     pub shortcuts: shortcuts::Shortcuts,
     pub shortcut_busy: bool,
@@ -133,9 +136,9 @@ impl ClientState {
         matches!(self.activity, Activity::SettingUp(_)) && self.cancel.as_ref().is_some_and(|c| c.is_requested())
     }
 
-    /// The client's own game, by the Collection's app name, is in the Collection (it was synced and the user did not take it out).
-    pub fn in_collection_game(&self, app_name: &str) -> bool {
-        self.last.is_some() && !self.removed.contains(app_name)
+    /// The key in the Collection of the client's game `id`, while it is there.
+    pub fn collection_key(&self, id: &str) -> Option<String> {
+        self.entries.get(id).filter(|app| !self.removed.contains(*app)).map(|app| format!("sideload_{app}"))
     }
 }
 
@@ -167,6 +170,7 @@ struct Read {
     owned: Option<LastSync>,
     in_collection: usize,
     removed: BTreeSet<String>,
+    entries: BTreeMap<String, String>,
     shortcuts: shortcuts::Shortcuts,
 }
 
@@ -243,6 +247,7 @@ fn read(paths: &DataPaths, clients: &[Client], sync: bool) -> Vec<(Client, Read)
             let shortcuts = if heronite_clients::native() { Default::default() } else { shortcuts::placed(client) };
             let read = Read {
                 shortcuts,
+                entries: collection::entries(paths, client, &status.games, &prefs),
                 last: prefs.last.get(&client).cloned(),
                 owned: prefs.owned.get(&client).cloned(),
                 removed: prefs.removed.get(&client).cloned().unwrap_or_default(),
@@ -420,6 +425,7 @@ impl Clients {
             st.syncing = false;
             st.in_collection = read.in_collection;
             st.removed = read.removed;
+            st.entries = read.entries;
             st.last = read.last;
             st.owned = read.owned;
             if !st.shortcut_busy && st.shortcuts_read_at == st.shortcuts_changes {
@@ -552,19 +558,18 @@ impl Clients {
 #[cfg(test)]
 mod tests {
     use heronite_clients::setup::Step;
-    use heronite_data::clients::LastSync;
     use heronite_data::proc::Cancel;
 
     use super::{Activity, ClientState, Progress};
 
     #[test]
-    fn a_game_is_in_the_collection_once_synced_and_not_taken_out() {
+    fn a_game_taken_out_has_no_key_before_the_next_read() {
         let mut st = ClientState::default();
-        assert!(!st.in_collection_game("ea_a"));
-        st.last = Some(LastSync { at: "2026-10-26T10:00:00Z".into(), games: 1 });
-        st.removed.insert("ea_b".into());
-        assert!(st.in_collection_game("ea_a"));
-        assert!(!st.in_collection_game("ea_b"));
+        assert_eq!(st.collection_key("1"), None);
+        st.entries.insert("1".into(), "ea_1".into());
+        assert_eq!(st.collection_key("1").as_deref(), Some("sideload_ea_1"));
+        st.removed.insert("ea_1".into());
+        assert_eq!(st.collection_key("1"), None);
     }
 
     #[test]

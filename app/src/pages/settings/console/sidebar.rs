@@ -68,13 +68,14 @@ fn header() -> Div {
 fn heading(text: &str) -> Div {
     div()
         .flex_none()
-        .pl(u(16.))
+        .flex()
+        .items_center()
+        .gap(u(10.))
+        .px(u(16.))
         .pt(u(14.))
-        .pb(u(3.))
-        .text_size(u(13.))
-        .font_weight(theme::W_BOLD)
-        .text_color(theme::text_dim())
-        .child(text.to_string())
+        .pb(u(4.))
+        .child(kit::kicker(text))
+        .child(div().flex_1().h(u(1.)).bg(kit::ink(0.12)))
 }
 
 pub(super) fn render(p: &mut SettingsPage) -> Div {

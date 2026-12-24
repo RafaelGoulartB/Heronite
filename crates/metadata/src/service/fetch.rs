@@ -325,7 +325,7 @@ impl MetadataService {
         self.preview(args).map(|(preview, _)| preview)
     }
 
-    fn preview(&self, args: &MetadataApplyArgs) -> Result<(MetadataPreview, Asked)> {
+    pub(super) fn preview(&self, args: &MetadataApplyArgs) -> Result<(MetadataPreview, Asked)> {
         let runner = as_runner(&args.runner).to_owned();
         let current = get_game_metadata(&self.paths, &runner, &args.app_name)?;
         let mut args = args.clone();

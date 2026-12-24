@@ -68,7 +68,11 @@ impl SaveBackupsView {
                 }
                 rows.push(Row::header(tr!("Backups")));
                 match l.sources.get(self.source) {
-                    None => rows.push(Row::info("sb-none", tr!("No backup folder yet. Set one in Settings → Saves."), "")),
+                    None => rows.push(Row::info(
+                        "sb-none",
+                        tr!("No backup folder yet. Set one in {place}.", place = crate::pages::settings::Section::Saves.place()),
+                        "",
+                    )),
                     Some(s) if s.backups.is_empty() => {
                         let text = s.error.clone().unwrap_or_else(|| tr!("No backup of this game in this folder.").into());
                         rows.push(Row::info("sb-none", text, ""));

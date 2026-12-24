@@ -1,0 +1,23 @@
+{
+  "Connect EA account": "EAアカウントを接続",
+  "Connected to your EA account": "EAアカウントに接続済み",
+  "Could not keep the EA sign-in: {error}": "EAのサインインを維持できませんでした: {error}",
+  "Could not read your EA library: {error}. Your installed EA games are not affected.": "EAライブラリを読み取れませんでした: {error}。インストール済みのEAゲームには影響しません。",
+  "Could not sign in to EA: {error}": "EAにサインインできませんでした: {error}",
+  "Disconnected. The games your EA account brought stay in your Collection.": "接続を解除しました。EAアカウントから取り込まれたゲームはコレクションに残ります。",
+  "EA account connected: {name}": "EAアカウントを接続しました: {name}",
+  "EA account not connected": "EAアカウントは未接続",
+  "EA changed how its service answers, so your EA library cannot be read for now; a Heronite update may be needed. Your installed EA games are not affected.": "EAのサービス側の応答方法が変更されたため、現在はEAライブラリを読み取れません。Heroniteのアップデートが必要になるかもしれません。インストール済みのEAゲームには影響しません。",
+  "EA did not finish the sign-in. Try again.": "EAでのサインインが完了しませんでした。もう一度お試しください。",
+  "EA ended the connection. Connect your EA account again to see the games you own that are not installed.": "EAが接続を終了しました。所有しているがインストールされていないゲームを表示するには、EAアカウントを再度接続してください。",
+  "Heronite signs in on EA's own page and only reads the list of your games: it never sees your password, and never buys, installs or changes anything in your account. If EA changes its service, your installed games keep showing as they do now.": "HeroniteはEA自身のページでサインインし、ゲームの一覧のみを読み取ります。パスワードを見ることはなく、アカウント内の何かを買ったり、インストールしたり、変更したりすることはありません。EAがサービスを変更しても、インストール済みのゲームは今の表示のまま残ります。",
+  "Optional, apart from the EA app's own sign-in above. Connect your EA account to also see the games you own that are not installed; they install through the EA app.": "任意です。上記のEAアプリ自身のサインインとは別に、EAアカウントを接続すると所有しているがインストールされていないゲームも表示できます。それらはEAアプリ経由でインストールされます。",
+  "Read {n} game from your EA account.": "EAアカウントから {n} 件のゲームを読み取りました。",
+  "Read {n} games from your EA account.": "EAアカウントから {n} 件のゲームを読み取りました。",
+  "The login window (heronite-epic-login) was not found next to the app.": "ログインウィンドウ (heronite-epic-login) がアプリの隣に見つかりませんでした。",
+  "The login window stopped unexpectedly. Try again.": "ログインウィンドウが予期せず停止しました。もう一度お試しください。",
+  "Wait for your EA account to finish, then try again.": "EAアカウントの処理が完了するのを待ってから、もう一度お試しください。",
+  "Your EA library": "EAライブラリ",
+  "{n} game on the account": "アカウント内の {n} 件のゲーム",
+  "{n} games on the account": "アカウント内の {n} 件のゲーム"
+}

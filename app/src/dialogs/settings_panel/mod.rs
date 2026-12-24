@@ -574,7 +574,7 @@ impl SettingsPanel {
     pub(super) fn client_note(&self) -> Option<String> {
         let client = self.client()?.name();
         Some(tr!(
-            "{client} starts this game with what is set here. When {client} is open with other settings, Heronite restarts it first. The Wine version and the prefix are set in Stores → {client}.",
+            "{client} starts this game with what is set here. When {client} is open with other settings, Heronite restarts it first. The Wine version and the prefix are set in Stores and apps → {client}.",
             client
         ))
     }

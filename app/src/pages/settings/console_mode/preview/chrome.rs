@@ -145,7 +145,7 @@ impl Pic<'_, '_> {
         let spot = self.spotlight_tab() && i.tab_bar == TabBar::Top;
         let clock = if spot { 12. } else { 10. };
         if i.clock == Clock::On {
-            right = right.child(self.label(if heronite_i18n::clock_24h() { "21:30" } else { "9:30" }, clock, self.text));
+            right = right.child(self.label(heronite_data::sessions::time_text(21, 30), clock, self.text));
         }
         let title = (i.tab_bar == TabBar::Title).then(|| {
             div()

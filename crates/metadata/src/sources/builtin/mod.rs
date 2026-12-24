@@ -35,7 +35,7 @@ use libretro_source::LibretroSource;
 
 const IGDB: &str = "igdb";
 const STEAM: &str = "steam";
-const STORE: &str = "store";
+pub(crate) const STORE: &str = "store";
 const LUTRIS: &str = "lutris";
 const PLAYNITE: &str = "playnite";
 const LAUNCHBOX: &str = launchbox::SOURCE;
@@ -503,7 +503,7 @@ impl SteamSource {
         let details = steam::get_steam_app_details(ctx.paths, ctx.http, &self.state, id, None)?;
         Some(SourceHit {
             source: STEAM.into(),
-            thumb_url: steam::steam_cdn_cover(Some(id)),
+            thumb_url: steam::listed_cover(ctx.http, &self.state, id),
             id: Some(id.to_owned()),
             title: Some(details.name.clone()).filter(|n| !n.is_empty()),
             year: release_year(details.release_date.as_deref()),

@@ -1,0 +1,8 @@
+{
+  "High performance": "高性能",
+  "Power saving": "省電力",
+  "Set for the game's program in Windows while it runs, then put back. Games Steam or another launcher starts keep Windows' choice.": "ゲームの実行中はWindowsでゲームのプログラムを設定し、終了後に元に戻します。Steamや他のランチャーが起動するゲームはWindowsの設定のままにします。",
+  "Windows sees one graphics card here: every choice draws on it.": "ここではWindowsは1つのグラフィックカードしか見ていません。すべての選択はそのカードに使われます。",
+  "Windows' choice": "Windowsの設定",
+  "as in Windows' graphics settings": "Windowsのグラフィック設定と同じ"
+}

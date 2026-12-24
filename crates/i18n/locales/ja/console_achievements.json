@@ -1,0 +1,8 @@
+{
+  "Default order": "デフォルトの並び順",
+  "Not unlocked": "未解放",
+  "Unlocked": "解放済み",
+  "{percent} of players": "プレイヤーの {percent}",
+  "{unlocked} of {total} unlocked": "{total} 件中 {unlocked} 件を解放",
+  "{unlocked} of {total} unlocked · last on {date}": "{total} 件中 {unlocked} 件を解放 · 最終解放 {date}"
+}

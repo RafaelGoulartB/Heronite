@@ -52,7 +52,7 @@ pub struct CoversDialog {
     selected: Option<usize>,
     source: Option<&'static str>,
     style: Option<String>,
-    bg_moves: crate::dialogs::animated_art::Moves,
+    moves: crate::dialogs::animated_art::Moves,
     loading: bool,
     busy: Option<Busy>,
     error: String,
@@ -133,7 +133,7 @@ impl CoversDialog {
             source: None,
             // `HERONITE_DEBUG_SGDB_STYLE=<style>`: opens on that SteamGridDB style (captures).
             style: crate::env::value("HERONITE_DEBUG_SGDB_STYLE"),
-            bg_moves: Default::default(),
+            moves: Default::default(),
             loading: false,
             busy: None,
             error: String::new(),
@@ -210,8 +210,8 @@ impl CoversDialog {
                 "cv-file",
                 ButtonKind::Ghost,
                 Icon::FolderOpen,
-                // A background may be a video (an animated one).
-                if self.slot == Slot::Background { tr!("Image or video\u{2026}") } else { tr!("Choose a file\u{2026}") },
+                // A background or a cover may be a video (an animated one).
+                if self.slot != Slot::Logo { tr!("Image or video\u{2026}") } else { tr!("Choose a file\u{2026}") },
                 idle && kept,
                 cx.listener(|this, _, _, cx| this.pick_file(cx)),
             ))

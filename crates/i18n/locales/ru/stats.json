@@ -302,7 +302,7 @@
   "{n} days played": "{n} дн. в игре",
   "Average session": "Средний сеанс",
   "Usually starts": "Обычно запускается",
-  "around {h}:00": "около {h}:00",
+  "around {time}": "около {time}",
   "On weekends": "По выходным",
   "of its time": "её времени",
   "Last session": "Последний сеанс",

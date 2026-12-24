@@ -135,7 +135,7 @@ impl<K: ClientKind> ClientPage<K> {
         if name.is_none() {
             rows.push(
                 div()
-                    .pb(px(12.))
+                    .py(px(12.))
                     .text_size(px(12.))
                     .line_height(px(17.))
                     .text_color(theme::text_dim())
@@ -149,7 +149,7 @@ impl<K: ClientKind> ClientPage<K> {
         if let Some((text, error)) = message {
             rows.push(
                 div()
-                    .pb(px(12.))
+                    .py(px(12.))
                     .text_size(px(13.))
                     .text_color(if error { theme::danger_text() } else { theme::text_primary() })
                     .child(text)

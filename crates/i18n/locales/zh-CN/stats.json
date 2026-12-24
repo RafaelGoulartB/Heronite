@@ -302,7 +302,7 @@
   "{n} days played": "游玩 {n} 天",
   "Average session": "平均会话",
   "Usually starts": "通常开始于",
-  "around {h}:00": "约 {h}:00",
+  "around {time}": "约 {time}",
   "On weekends": "周末",
   "of its time": "占其时间",
   "Last session": "上次会话",

@@ -14,7 +14,10 @@ use super::fetch::{asks_details, is_picture_source};
 use super::MetadataService;
 use crate::confidence::YEAR_SLACK;
 use crate::record;
-use crate::sources::{is_on, GameKind, MetadataSource, Needs, SourceContext, SourceDescriptor, SourceGame, SourceKind, SourceRegistry};
+use crate::sources::{
+    is_on, GameKind, MetadataSource, Needs, SourceContext, SourceDescriptor, SourceGame, SourceKind, SourceRegistry, STORE,
+};
+use crate::steam;
 use crate::store::{as_runner, get_game_metadata};
 use crate::types::*;
 
@@ -365,7 +368,11 @@ impl MetadataService {
         let mut states = Vec::new();
         for (d, why, lookup) in lookups_done {
             let answer = match lookup {
-                Lookup::Found(c) => {
+                Lookup::Found(mut c) => {
+                    // The library entry of a Steam game has its pictures by guess.
+                    if let Some(id) = game_view.steam_app_id.as_deref().filter(|_| d.id == STORE) {
+                        steam::settle_pictures(&self.http, &self.steam, &mut c.metadata, id);
+                    }
                     let answer = SourceAnswer::Found { hit: c.hit(), pinned: pins.contains_key(&d.id) && d.searchable, used: false };
                     candidates.push(c);
                     answer

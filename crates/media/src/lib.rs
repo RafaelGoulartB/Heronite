@@ -1,6 +1,7 @@
 pub mod capture;
 pub mod compress;
 pub mod list;
+pub mod live_cover;
 pub mod matching;
 pub mod posters;
 pub mod stills;

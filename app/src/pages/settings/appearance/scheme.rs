@@ -73,7 +73,10 @@ pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Any
                 .id(SharedString::from(format!("theme-{}", t.as_str())))
                 .flex()
                 .flex_col()
-                .w(px(132.))
+                .flex_basis(px(138.))
+                .flex_grow(1.)
+                .min_w_0()
+                .max_w(px(220.))
                 .p(px(6.))
                 .rounded(px(theme::R_ITEM + 2.))
                 .border_2()
@@ -82,7 +85,17 @@ pub(super) fn theme_row(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Any
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::ink_a(0.06)))
                 .on_click(cx.listener(move |d, _, _, cx| set_look(d, cx, |a| a.theme = t)))
-                .child(div().h(px(62.)).rounded(px(7.)).overflow_hidden().border_1().border_color(theme::ink_a(0.08)).child(picture))
+                .child(
+                    div()
+                        .h(px(62.))
+                        .rounded(px(7.))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(theme::ink_a(0.08))
+                        .relative()
+                        .child(picture)
+                        .when(on, |d| d.child(super::profiles::selected_mark().right(px(7.)))),
+                )
                 .child(div().mt(px(7.)).px(px(2.)).text_size(px(13.)).text_color(theme::text_primary()).child(label))
                 .child(div().px(px(2.)).h(px(15.)).text_size(px(11.)).text_color(theme::text_dim()).children(note)),
         );

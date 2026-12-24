@@ -1,0 +1,22 @@
+{
+  "Cannot use {path}: it is not a folder": "{path} は使用できません: フォルダーではありません",
+  "Could not download fuse-overlayfs: {error}": "fuse-overlayfs をダウンロードできませんでした: {error}",
+  "Heronite needs FUSE (fusermount3) to apply mods. Install the fuse3 package.": "Heronite は Mod を適用するために FUSE (fusermount3) が必要です。fuse3 パッケージをインストールしてください。",
+  "Heronite needs FUSE to apply mods, but /dev/fuse is missing. Load the fuse kernel module.": "Heronite は Mod を適用するために FUSE が必要ですが、/dev/fuse がありません。fuse カーネルモジュールを読み込んでください。",
+  "Mods cannot be applied over {path}": "{path} には Mod を適用できません",
+  "Mods could not be applied: {error}": "Mod を適用できませんでした: {error}",
+  "Not a valid game key: {key}": "有効なゲームキーではありません: {key}",
+  "The archive has no files to install": "アーカイブにインストールするファイルがありません",
+  "The fuse-overlayfs download is corrupt (its checksum does not match)": "fuse-overlayfs のダウンロードが破損しています(チェックサムが一致しません)",
+  "The game is running with mods; close it first": "ゲームが Mod 付きで実行中です。先に閉じてください",
+  "The mods folder and the game folder cannot be inside each other": "Mod フォルダーとゲームフォルダーを互いに含めることはできません",
+  "The overwrite folder is empty": "上書きフォルダーが空です",
+  "The path {path} is not allowed": "パス {path} は許可されていません",
+  "fuse-overlayfs did not mount {path}: {error}": "fuse-overlayfs が {path} をマウントしませんでした: {error}",
+  "fuse-overlayfs failed: {error}": "fuse-overlayfs が失敗しました: {error}",
+  "fuse-overlayfs is needed to apply mods and could not be found. Install the fuse-overlayfs package.": "Mod を適用するには fuse-overlayfs が必要ですが、見つかりませんでした。fuse-overlayfs パッケージをインストールしてください。",
+  "fuse-overlayfs is not available for {arch}; install it with your package manager": "fuse-overlayfs は {arch} では利用できません。パッケージマネージャーでインストールしてください",
+  "{n} enabled mod is missing its files: {names}. Reinstall or remove it in Mods.": "有効な Mod {n} 個のファイルが見つかりません: {names}。Mods で再インストールするか削除してください。",
+  "{n} enabled mods are missing their files: {names}. Reinstall or remove them in Mods.": "有効な Mod {n} 個のファイルが見つかりません: {names}。Mods で再インストールするか削除してください。",
+  "{path} is still mounted from an earlier run and could not be unmounted": "{path} は以前の実行でマウントされたままのため、アンマウントできませんでした"
+}
