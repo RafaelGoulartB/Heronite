@@ -40,6 +40,17 @@ fn cover_h(w: f32) -> f32 {
     (w * 4. / 3.).round()
 }
 
+/// Where the cover of each game asked for is looked for, by its key; empty for
+/// one the library does not have or has no picture of.
+pub type Chains = Arc<HashMap<String, Vec<ImageRef>>>;
+
+/// The keys asked for last, and the library ([`GameArt::seen`]) `chains` is of.
+struct Asked {
+    seen: u64,
+    keys: BTreeSet<String>,
+    chains: Chains,
+}
+
 /// The library on screen in the Collection, for the pages' covers.
 pub struct GameArt {
     /// Weak: a reload in the Collection must not leave the old library in memory.
@@ -47,6 +58,7 @@ pub struct GameArt {
     /// Grows with each library handed over.
     seen: u64,
     rows: HashMap<Of, Read>,
+    asked: Option<Asked>,
     paths: (DataPaths, AppPaths),
     /// Made for the first cover: a window that shows none starts no loader.
     covers: Option<Covers>,
@@ -60,8 +72,14 @@ impl GameArt {
         if let Some(g) = cx.try_global::<GameArtGlobal>() {
             return g.0.clone();
         }
-        let entity =
-            cx.new(|_| Self { lib: Weak::new(), seen: 0, rows: HashMap::new(), paths: (data_paths.clone(), app.clone()), covers: None });
+        let entity = cx.new(|_| Self {
+            lib: Weak::new(),
+            seen: 0,
+            rows: HashMap::new(),
+            asked: None,
+            paths: (data_paths.clone(), app.clone()),
+            covers: None,
+        });
         cx.set_global(GameArtGlobal(entity.clone()));
         entity
     }
@@ -106,6 +124,45 @@ impl GameArt {
             }
         }
         self.rows.get(of)?.row.clone()
+    }
+
+    /// The library on screen in the Collection; `None` while it loads.
+    pub fn library(cx: &App) -> Option<Arc<Library>> {
+        cx.try_global::<GameArtGlobal>()?.0.read(cx).lib.upgrade()
+    }
+
+    /// Where to look for the covers of `keys` (`runner_appName`), read off the
+    /// UI thread: a key that is not there yet was not looked for so far.
+    pub fn chains(&mut self, keys: BTreeSet<String>, cx: &mut Context<Self>) -> Chains {
+        if self.asked.as_ref().is_none_or(|a| a.seen != self.seen || a.keys != keys) {
+            if let Some(lib) = self.lib.upgrade() {
+                let chains = self.asked.take().map(|a| a.chains).unwrap_or_default();
+                self.asked = Some(Asked { seen: self.seen, keys: keys.clone(), chains });
+                let seen = self.seen;
+                cx.spawn(async move |this, cx| {
+                    let (keys, chains) = cx
+                        .background_spawn(async move {
+                            let art = ArtChains::new(lib);
+                            let chains: HashMap<_, _> = keys.iter().map(|key| (key.clone(), art.cover(key))).collect();
+                            (keys, chains)
+                        })
+                        .await;
+                    this.update(cx, |this, cx| {
+                        if let Some(asked) = this.asked.as_mut().filter(|a| a.seen == seen && a.keys == keys) {
+                            asked.chains = Arc::new(chains);
+                            // The games had their old sources meanwhile (as in `row`).
+                            if let Some(covers) = &mut this.covers {
+                                covers.library_changed();
+                            }
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        }
+        self.asked.as_ref().map(|a| a.chains.clone()).unwrap_or_default()
     }
 
     /// The cover found through `chain` (`key` names its game), `w` wide;

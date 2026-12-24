@@ -400,6 +400,21 @@ pub fn caption_with(text: impl Into<SharedString>, action: impl IntoElement) -> 
         .child(action)
 }
 
+/// A caption with a button at its end: as tall as the button, and clear of
+/// the card under it ([`caption_with`] is for a line of text).
+pub fn caption_button(text: impl Into<SharedString>, button: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(px(12.))
+        .mt(px(14.))
+        .mb(px(10.))
+        .child(crate::ui::controls::caption(text).mt_0().mb_0())
+        .child(button)
+}
+
 /// Empty / info row inside a card.
 pub fn empty_row(text: impl Into<SharedString>) -> Div {
     div().py(px(14.)).text_size(px(13.)).text_color(theme::text_dim()).child(text.into())

@@ -925,7 +925,7 @@ impl CollectionView {
         match page {
             Page::Downloads => {
                 if let Some(v) = p.downloads.clone().and_then(|v| v.downcast::<pages::downloads::DownloadsPage>().ok()) {
-                    v.update(cx, |p, _| p.hidden(window));
+                    v.update(cx, |p, _| p.hidden());
                 }
             }
             Page::Statistics => {

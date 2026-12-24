@@ -488,6 +488,8 @@ struct RawGame {
     #[serde(default)]
     install: RawInstall,
     folder_name: Option<String>,
+    /// Epic: a game and its DLCs have the same one.
+    namespace: Option<String>,
     is_linux_native: Option<bool>,
     description: Option<String>,
     extra: Option<Value>,
@@ -632,6 +634,17 @@ pub struct Library {
     /// Games hidden in Heroic were left out of [`Self::games`] (loaded
     /// without them, and there are some).
     hidden_left_out: bool,
+    /// The `app_name`s no list may show because of it: the hidden games, also
+    /// the ones no store has now, and their DLCs.
+    left_out: HashSet<String>,
+}
+
+/// `hidden` and the DLCs of its Epic games, which share their namespace.
+fn with_dlcs(hidden: &HashSet<&str>, epic: &[RawGame]) -> HashSet<String> {
+    let of = |g: &RawGame| g.namespace.clone().filter(|n| !n.is_empty());
+    let spaces: HashSet<String> = epic.iter().filter(|g| hidden.contains(g.app_name.as_str())).filter_map(of).collect();
+    let dlcs = epic.iter().filter(|g| g.install.is_dlc == Some(true) && of(g).is_some_and(|n| spaces.contains(&n)));
+    hidden.iter().map(|app| app.to_string()).chain(dlcs.map(|g| g.app_name.clone())).collect()
 }
 
 fn js_truthy(value: &Value) -> bool {
@@ -836,6 +849,7 @@ impl Library {
 
         let config_games = config.games.unwrap_or_default();
         let hidden: HashSet<&str> = config_games.hidden.iter().map(|g| g.app_name.as_str()).collect();
+        let names_left_out = if include_hidden { HashSet::new() } else { with_dlcs(&hidden, &legendary.library) };
         let favourites: HashSet<&str> = config_games.favourites.iter().map(|g| g.app_name.as_str()).collect();
         let recent: HashSet<&str> = config_games.recent.iter().map(|g| g.app_name.as_str()).collect();
 
@@ -937,6 +951,7 @@ impl Library {
         let copies = crate::copies::groups(&games, &CopiesFile::read(paths));
         Ok(Library {
             hidden_left_out: !left_out.is_empty(),
+            left_out: names_left_out,
             copies,
             paths: paths.clone(),
             games,
@@ -953,6 +968,11 @@ impl Library {
     /// a reader that must see every game loads it again with them.
     pub fn hidden_left_out(&self) -> bool {
         self.hidden_left_out
+    }
+
+    /// Whether `app_name` is hidden here, or a DLC of a game that is.
+    pub fn leaves_out(&self, app_name: &str) -> bool {
+        self.left_out.contains(app_name)
     }
 
     /// A game by its `runner_appName` key.
@@ -1259,13 +1279,19 @@ mod tests {
         );
         w(
             paths.legendary_library(),
-            r#"{"library":[{"runner":"legendary","app_name":"a","title":"Epic A","install":{}}],
+            r#"{"library":[{"runner":"legendary","app_name":"a","title":"Epic A","namespace":"na","install":{}},
+              {"runner":"legendary","app_name":"a-dlc","title":"A DLC","namespace":"na","install":{"is_dlc":true}},
+              {"runner":"legendary","app_name":"eh","title":"Epic hidden","namespace":"nh","install":{}},
+              {"runner":"legendary","app_name":"eh-dlc","title":"Its DLC","namespace":"nh","install":{"is_dlc":true}}],
                 "__timestamp":{"library":"Fri Sep 18 2026"}}"#,
         );
         w(paths.nile_library(), r#"{"library":[{"runner":"nile","app_name":"n","title":"N","install":{}}]}"#);
         w(paths.gog_library(), r#"{"games":[{"runner":"gog","app_name":"g","title":"G","install":{}}],"__timestamp":{"games":"x"}}"#);
         w(paths.gog_installed(), r#"{"installed":[{"appName":"g","install_path":"/games/g","platform":"linux"}]}"#);
-        w(paths.store_config(), r#"{"games":{"hidden":[{"appName":"h","title":"Hidden"}],"favourites":[{"appName":"a","title":"A"}]}}"#);
+        w(
+            paths.store_config(),
+            r#"{"games":{"hidden":[{"appName":"h","title":"Hidden"},{"appName":"eh","title":"Epic hidden"},{"appName":"gone","title":"Of no store now"}],"favourites":[{"appName":"a","title":"A"}]}}"#,
+        );
         w(paths.game_overrides(), r#"{"overrides":{"a":{"title":"Custom A"}}}"#);
         let lib = Library::load(&paths).unwrap();
         let keys: Vec<_> = lib.games.iter().map(|g| g.key.as_str()).collect();
@@ -1282,9 +1308,10 @@ mod tests {
         assert!(lib.games.iter().all(|g| !g.hidden));
         let with_hidden = Library::load_with(&paths, true).unwrap();
         let keys: Vec<_> = with_hidden.games.iter().map(|g| (g.key.as_str(), g.hidden)).collect();
-        assert_eq!(keys, [("sideload_a", false), ("sideload_h", true), ("legendary_a", false), ("gog_g", false)]);
-        assert!(lib.hidden_left_out(), "the hidden game was left out");
-        assert!(!with_hidden.hidden_left_out());
+        assert_eq!(keys, [("sideload_a", false), ("sideload_h", true), ("legendary_a", false), ("legendary_eh", true), ("gog_g", false)]);
+        assert!(lib.hidden_left_out(), "the hidden games were left out");
+        assert!(["h", "eh", "eh-dlc", "gone"].iter().all(|app| lib.leaves_out(app)) && !lib.leaves_out("a") && !lib.leaves_out("a-dlc"));
+        assert!(!with_hidden.hidden_left_out() && !with_hidden.leaves_out("h"));
         assert!(!lib.changed_on_disk());
         let stamp = lib.stamp();
         drop(with_hidden);

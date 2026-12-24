@@ -137,14 +137,6 @@ impl Downloads {
         .detach();
     }
 
-    /// Queues an update for every installed game of every store that has one.
-    pub fn update_all(&mut self, cx: &mut Context<Self>) {
-        self.update_all_epic(cx);
-        for store in Store::ALL {
-            self.store_update_all(store, cx);
-        }
-    }
-
     /// Queues an update for every installed Epic game that has one.
     pub fn update_all_epic(&mut self, cx: &mut Context<Self>) {
         let apps: Vec<String> = self.healthy_epic_updates().cloned().collect();

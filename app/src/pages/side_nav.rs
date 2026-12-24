@@ -31,9 +31,13 @@ pub fn content_width(window: &Window) -> f32 {
     (f32::from(crate::ui::content_size(window).width) - 24. - 2. * padding(window) - side - 2.).min(BODY_MAX)
 }
 
-/// Room beside a column `max` wide, on each side of it.
-fn margin(window: &Window, max: f32) -> f32 {
-    let side = if compact(window) { RAIL_W } else { NAV_W };
+/// Room beside a column `max` wide, on each side of it; `list`: there is one.
+fn margin(window: &Window, max: f32, list: bool) -> f32 {
+    let side = match list {
+        false => 0.,
+        true if compact(window) => RAIL_W,
+        true => NAV_W,
+    };
     let room = f32::from(crate::ui::content_size(window).width) - 24. - side - 2.;
     ((room - max) / 2.).max(padding(window))
 }
@@ -359,7 +363,7 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
         .border_b_1()
         .border_color(theme::row_separator())
         // Clear of the close button, where the column reaches under it.
-        .child(div().when(margin(window, max) < 48., |d| d.pr(px(44.))).child(header));
+        .child(div().when(margin(window, max, nav.is_some()) < 48., |d| d.pr(px(44.))).child(header));
     let (pinned, inline) = if crate::ui::content_size(window).height < px(620.) { (None, Some(header)) } else { (Some(header), None) };
     let content = div()
         .id(ElementId::Name(key))

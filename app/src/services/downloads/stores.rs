@@ -387,7 +387,7 @@ impl Downloads {
     }
 
     /// Queues updates for `apps` (any store) that are not queued yet.
-    pub(super) fn queue_updates_of(&mut self, apps: Vec<String>, cx: &mut Context<Self>) {
+    pub fn queue_updates_of(&mut self, apps: Vec<String>, cx: &mut Context<Self>) {
         let apps = self.updatable(apps, cx);
         if apps.is_empty() {
             return;

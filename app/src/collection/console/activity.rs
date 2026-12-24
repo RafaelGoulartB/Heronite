@@ -484,9 +484,12 @@ impl CollectionView {
 
     /// The pill (`None` while nothing runs).
     fn activity_pill(&self, floating: bool) -> Option<AnyElement> {
-        let tasks = &self.console.activity.tasks;
+        // Downloads says how its games go itself.
+        let there = self.page == Page::Downloads;
+        let tasks: Vec<Task> =
+            self.console.activity.tasks.iter().filter(|t| !(there && matches!(t.kind, Kind::Game { .. }))).cloned().collect();
         let first = tasks.first()?;
-        let (label, detail) = pill_text(tasks);
+        let (label, detail) = pill_text(&tasks);
         let many = tasks.len() > 1;
         let game = tasks.iter().any(|t| matches!(t.kind, Kind::Game { .. }));
         let progress = first.progress;

@@ -2,18 +2,25 @@
 
 use gpui_kit::*;
 use heronite_epic::manager::DmState;
+use heronite_epic::queue::DmElement;
 use heronite_i18n::{tr, trn};
 
 use super::DownloadsPage;
 use crate::icons::Icon;
 use crate::pages::commands::{CommandCtx, PageCommand, PaletteCommands};
+use crate::pages::shelf::GameArt;
 
 impl PaletteCommands for DownloadsPage {
     fn palette_commands(_page: Option<&Self>, _ctx: &CommandCtx, cx: &App) -> Vec<PageCommand> {
         let Some(svc) = crate::services::downloads_started(cx) else { return Vec::new() };
         let s = svc.read(cx);
         let snap = s.snapshot();
-        let current = snap.queue.first().map(|e| e.params.title());
+        let lib = GameArt::library(cx);
+        let title = |e: &DmElement| {
+            let own = lib.as_ref().and_then(|lib| lib.get(&super::play_key(e))).map(|g| g.title.clone());
+            own.unwrap_or_else(|| e.params.title())
+        };
+        let current = snap.queue.first().map(title);
         let idle = current.is_none().then_some(tr!("Nothing is downloading"));
         let what = current.clone().unwrap_or_default();
         let mut v = Vec::new();
@@ -32,7 +39,7 @@ impl PaletteCommands for DownloadsPage {
                 .keywords(tr!("cancel abort queue epic"))
                 .disabled(idle),
         );
-        let updates = s.updates_count();
+        let updates = super::shown_updates(s, lib.as_deref()).len();
         v.push(
             PageCommand::new(
                 "check-updates",
@@ -76,7 +83,11 @@ impl PaletteCommands for DownloadsPage {
             "resume" => self.svc.update(cx, |s, _| s.resume()),
             "stop" => self.confirm_stop = self.svc.read(cx).snapshot().queue.first().map(|e| e.params.app_name.clone()),
             "check-updates" => self.svc.update(cx, |s, cx| s.refresh_all_stores(cx)),
-            "update-all" => self.svc.update(cx, |s, cx| s.update_all(cx)),
+            "update-all" => {
+                let lib = GameArt::library(cx);
+                let apps = super::shown_updates(self.svc.read(cx), lib.as_deref()).iter().map(|key| super::app_of(key)).collect();
+                self.svc.update(cx, |s, cx| s.queue_updates_of(apps, cx));
+            }
             "clear" => self.svc.update(cx, |s, _| s.clear_finished()),
             _ => {}
         }

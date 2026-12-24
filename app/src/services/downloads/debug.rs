@@ -3,13 +3,17 @@ use std::time::Duration;
 use gpui_kit::*;
 use heronite_data::json_store;
 use heronite_epic::cmd::Cancel;
-use heronite_epic::manager::{Job, JobResult};
+use heronite_epic::manager::{DownloadManager, Job, JobResult};
 use heronite_epic::progress::Progress;
 use heronite_epic::queue::{DmElement, DmStatus, ElementKind, InstallParams};
+use heronite_epic::util::parse_size;
 use serde_json::Value;
 
 use super::eos::EosEntry;
 use super::{library_entry, Downloads, EosGame, InstallRequest};
+
+/// See [`Downloads::seed_fake`].
+pub(super) const SAVED_QUEUE: &str = "saved";
 
 impl Downloads {
     /// `HERONITE_DEBUG_EPIC_OP=verify:<app>|uninstall:<app>[:prefix][:settings]|move:<app>:<dir>|import:<app>:<dir>|sync:<app>|install-dlc:<dlc>:<dir>|eos-install|eos-remove|eos-enable:<app>|eos-disable:<app>`: runs one operation at startup (for end-to-end checks with a fake legendary).
@@ -75,8 +79,14 @@ impl Downloads {
         );
     }
 
-    /// `HERONITE_DEBUG_FAKE_DOWNLOAD=<appName>`: a queue with a fake running install (no legendary), one waiting and one finished, for screenshots.
+    /// `HERONITE_DEBUG_FAKE_DOWNLOAD=<appName>`: a queue with a fake running install (no legendary) and two waiting, for screenshots;
+    /// `=saved`: the data folder's own queue and history instead, which it runs the same way and never saves.
     pub(super) fn seed_fake(&mut self, app_name: &str) {
+        let manager = self.manager.clone();
+        if app_name == SAVED_QUEUE {
+            manager.start();
+            return self.debug_pause(&manager);
+        }
         let games = json_store::read_value(&self.data_paths.legendary_library()).unwrap_or(Value::Null);
         let list: Vec<Value> = games.get("library").and_then(Value::as_array).cloned().unwrap_or_default();
         let find = |app: &str| list.iter().find(|g| g.get("app_name").and_then(Value::as_str) == Some(app)).cloned();
@@ -101,16 +111,24 @@ impl Downloads {
                 },
             )
         };
-        let manager = self.manager.clone();
         if let Some(g) = chosen.first() {
             manager.add(mk(g, ElementKind::Install, "25.87 GiB"));
         }
         for (g, size) in chosen.iter().skip(1).take(2).zip(["4.2 GiB", "812.5 MiB"]) {
             manager.add(mk(g, ElementKind::Update, size));
         }
-        // `HERONITE_DEBUG_FAKE_PAUSED=1`: the fake queue paused, as by the user.
-        if crate::env::flag("HERONITE_DEBUG_FAKE_PAUSED") {
-            manager.pause_by_user();
+        self.debug_pause(&manager);
+    }
+
+    /// `HERONITE_DEBUG_FAKE_PAUSED=1`: the fake queue paused, as by the user; `=offline`: as by a lost connection.
+    fn debug_pause(&mut self, manager: &DownloadManager) {
+        match crate::env::value("HERONITE_DEBUG_FAKE_PAUSED").as_deref() {
+            None => {}
+            Some("offline") => {
+                manager.pause();
+                self.offline.did_pause();
+            }
+            Some(_) => manager.pause_by_user(),
         }
     }
 }
@@ -119,12 +137,20 @@ impl Downloads {
 pub(super) struct FakeJob;
 
 impl Job for FakeJob {
-    fn run(&self, _element: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
-        let mut percent = 37.4;
+    fn run(&self, element: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> JobResult {
+        let mut percent: f64 = 37.4;
+        // `HERONITE_DEBUG_FAKE_TICK=<ms>`: how often it reports (a full chart sooner).
+        let tick = crate::env::parse("HERONITE_DEBUG_FAKE_TICK").unwrap_or(1000);
+        let size = element.params.size.as_deref().and_then(parse_size).unwrap_or(4e9) / (1024. * 1024.);
         while !cancel.is_requested() {
-            on_progress(Progress { percent, downloaded_mib: percent * 120., eta: "00:08:20".into(), down_speed: 5.43, disk_speed: 5.12 });
+            // A speed that moves like a real one's, for the chart.
+            let down_speed = 41. + (percent * 9.).sin() * 6. + (percent * 23.).cos() * 4.;
+            let downloaded_mib = size * percent / 100.;
+            let left = ((size - downloaded_mib) / 41.) as u64;
+            let eta = format!("{:02}:{:02}:{:02}", left / 3600, left / 60 % 60, left % 60);
+            on_progress(Progress { percent, downloaded_mib, eta, down_speed, disk_speed: down_speed * 1.08 });
             percent = (percent + 0.1).min(99.);
-            std::thread::sleep(Duration::from_millis(1000));
+            std::thread::sleep(Duration::from_millis(tick));
         }
         JobResult { status: DmStatus::Abort, error: None }
     }

@@ -193,7 +193,7 @@ impl EpicModifyDialog {
         self.svc.update(cx, |s, _| {
             let first = s.queued(&app).is_some_and(|(index, _)| index == 0);
             if first && s.queue_state(&app) == Some(QueueState::Downloading) {
-                s.cancel_current(false);
+                s.cancel_current(&app, false);
             } else {
                 s.remove_from_queue(&app);
             }
