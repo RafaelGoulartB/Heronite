@@ -288,14 +288,6 @@ impl SettingsPage {
         self.console_rows(sec, cx)
     }
 
-    /// The breadcrumb and the line under it.
-    fn console_heading(&self, entry: Entry) -> (String, String) {
-        match entry {
-            Entry::Search => (tr!("Search").into(), tr!("Sections and settings, by their names and descriptions.").into()),
-            Entry::Sec(sec) => (format!("{} \u{b7} {}", sec.group(), sec.label()), sec.blurb().to_string()),
-        }
-    }
-
     pub(super) fn render_console(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.console_start(window, cx);
         self.console.list.set_style(RowStyle::Card);
@@ -327,7 +319,10 @@ impl SettingsPage {
                 }
             },
         };
-        let (crumb, blurb) = self.console_heading(entry);
+        let (group, title, blurb) = match entry {
+            Entry::Search => (tr!("Settings"), tr!("Search").to_string(), tr!("Sections and settings, by their names and descriptions.")),
+            Entry::Sec(sec) => (sec.group(), sec.label(), sec.blurb()),
+        };
         let error = self.error.clone().map(|e| kit::body_text(e).text_color(theme::danger_text()));
         let side = sidebar::render(self);
         let content = div()
@@ -336,18 +331,19 @@ impl SettingsPage {
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(div().pl(u(4.)).text_size(u(14.)).font_weight(theme::W_BOLD).text_color(theme::text_muted()).child(crumb))
+            .child(kit::kicker(group).pl(u(4.)).text_color(theme::accent()))
+            .child(kit::title(title, 25.).pl(u(4.)).pt(u(3.)))
             .child(
                 div()
                     .pl(u(4.))
                     .pt(u(4.))
                     .pb(u(10.))
                     .max_w(u(760.))
-                    .text_size(u(13.))
-                    .line_height(u(19.))
-                    .line_clamp(2)
+                    .text_size(u(15.))
+                    .line_height(u(21.))
+                    .line_clamp(3)
                     .text_ellipsis()
-                    .text_color(theme::text_dim())
+                    .text_color(theme::text_muted())
                     .child(blurb),
             )
             .child(
