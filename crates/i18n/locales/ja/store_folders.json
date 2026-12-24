@@ -1,5 +1,5 @@
 {
-  "A store can have a folder of its own: choose it on the store's page, in Stores.": "ストアごとに独自のフォルダーを設定できます。「ストア」でそのストアのページを開いて選択してください。",
+  "A store can have a folder of its own: choose it on the store's page, in Stores and apps.": "ストアごとに独自のフォルダーを設定できます。「ストアとアプリ」でそのストアのページを開いて選択してください。",
   "Choose a folder to keep the games of {client} out of its Wine prefix.": "{client} のゲームを Wine プレフィックスの外に置くためのフォルダーを選択してください。",
   "Choose the install folder of {store}": "{store} のインストールフォルダーを選択",
   "Default install folder, from Settings → General": "デフォルトのインストールフォルダー(設定 → 一般)",

@@ -1,8 +1,8 @@
 {
-  "{client} is not installed on this PC. Set it up in Stores → {client}.": "{client} はこの PC にインストールされていません。Stores → {client} でセットアップしてください。",
+  "{client} is not installed on this PC. Set it up in Stores and apps → {client}.": "{client} はこの PC にインストールされていません。ストアとアプリ → {client} でセットアップしてください。",
   "{client} was not installed: the administrator prompt was declined.": "{client} はインストールされませんでした:管理者権限の要求が拒否されました。",
   "The installer of {client} closed before {client} was installed.": "{client} のインストーラーが、{client} のインストールが完了する前に閉じられました。",
-  "The folder of this game was not found. Refresh the games of {client} in Stores → {client}.": "このゲームのフォルダーが見つかりません。Stores → {client} で {client} のゲームを再読み込みしてください。",
+  "The folder of this game was not found. Refresh the games of {client} in Stores and apps → {client}.": "このゲームのフォルダーが見つかりません。ストアとアプリ → {client} で {client} のゲームを再読み込みしてください。",
   "Heronite downloads the official installer of {client} and runs it. Windows may ask you to allow it.": "Heronite は {client} の公式インストーラーをダウンロードして実行します。Windows が許可を求める場合があります。",
   "Installed in": "インストール先",
   "You sign in, install and update games in {client}; Heronite starts them through it and counts the play time for the game, not for {client}.": "ゲームのサインイン、インストール、更新は {client} で行います。Heronite はそれ経由でゲームを起動し、{client} ではなくゲームごとにプレイ時間を計測します。",
