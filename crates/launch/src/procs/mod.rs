@@ -93,6 +93,8 @@ pub trait Procs: Send + Sync {
     /// Processes of a game started by another program: running a file under `folder`, or a Windows
     /// program (not Wine's own) in `prefix` or from `folder`.
     fn game_pids(&self, prefix: Option<&str>, folder: Option<&str>) -> Vec<u32>;
+    /// Processes of the program `target` (a path), or running from it when it is a folder.
+    fn chosen_pids(&self, target: &std::path::Path) -> Vec<u32>;
     /// Processes running from the Microsoft Store package of family `family` (`<name>_<publisher
     /// id>`), wherever its folder is.
     fn package_pids(&self, family: &str) -> Vec<u32> {
@@ -421,6 +423,11 @@ impl Procs for FakeProcs {
         let within = |runs_from: &str| folder.is_some_and(|f| std::path::Path::new(runs_from).starts_with(f));
         let found = s.game.iter().filter(|(pid, runs_from)| s.alive.contains(pid) && runs_from.as_deref().is_none_or(within));
         found.map(|(pid, _)| *pid).collect()
+    }
+
+    fn chosen_pids(&self, target: &std::path::Path) -> Vec<u32> {
+        let s = self.inner.lock().unwrap();
+        s.alive.iter().copied().filter(|pid| s.paths.get(pid).is_some_and(|p| std::path::Path::new(p).starts_with(target))).collect()
     }
 
     fn steam_running_app(&self) -> Option<u32> {

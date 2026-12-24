@@ -19,6 +19,22 @@ fn windows_file_name(argv0: &str) -> Option<String> {
     argv0.rsplit('\\').next().filter(|n| !n.is_empty()).map(str::to_lowercase)
 }
 
+/// Whether `argv0` runs scripts: an editor with one open does not.
+fn is_interpreter(argv0: &str) -> bool {
+    let name = argv0.rsplit('/').next().unwrap_or_default().trim_start_matches('-');
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    ["sh", "bash", "dash", "zsh", "ksh", "fish", "python", "perl", "ruby", "lua", "node", "java", "mono"].contains(&name)
+}
+
+/// Whether `argv0`, the path of a Windows program, can be `path`: whichever folder its drive is.
+fn is_windows_path_of(argv0: &str, path: &std::path::Path) -> bool {
+    if windows_file_name(argv0).is_none() {
+        return false;
+    }
+    let below_drive = argv0[2..].replace('\\', "/").to_lowercase();
+    path.to_string_lossy().to_lowercase().ends_with(&below_drive)
+}
+
 /// What Wine, umu and the containers run beside a game, and Heronite's own wrappers.
 const BESIDE_A_GAME: &[&str] = &[
     "wineserver",
@@ -331,6 +347,31 @@ impl Procs for SystemProcs {
             }
         }
         out
+    }
+
+    fn chosen_pids(&self, target: &std::path::Path) -> Vec<u32> {
+        if target.is_dir() {
+            return self.game_pids(None, Some(&target.to_string_lossy()));
+        }
+        let real = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+        let me = std::process::id();
+        let Ok(rd) = std::fs::read_dir("/proc") else { return Vec::new() };
+        let is_it = |pid: &u32| {
+            if std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe == real) {
+                return true;
+            }
+            let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            let mut words = cmdline.split(|b| *b == 0).map(String::from_utf8_lossy);
+            let is_target = |word: &str| [target, &real].contains(&std::path::Path::new(word));
+            let Some(program) = words.next() else { return false };
+            // Its own name (a Windows program), or the script an interpreter runs.
+            is_target(&program)
+                || is_windows_path_of(&program, target)
+                || is_windows_path_of(&program, &real)
+                || (is_interpreter(&program) && words.find(|w| !w.starts_with('-')).is_some_and(|script| is_target(&script)))
+        };
+        let pids = rd.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+        pids.filter(|pid| *pid != me && is_it(pid) && self.is_alive(*pid)).collect()
     }
 
     fn user_ns(&self, pid: u32) -> Option<String> {

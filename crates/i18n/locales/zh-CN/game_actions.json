@@ -42,5 +42,13 @@
   "Start with {name} again": "重新使用 {name} 启动",
   "The Play button starts this instead of the game's usual way.": "“开始游戏”按钮将启动此项，而不是游戏的常规方式。",
   "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "要用其他方式启动（例如另一个 Steam 客户端），请添加一个动作并打开“主要动作”。",
-  "What it opens": "打开的内容"
+  "What it opens": "打开的内容",
+  "How to tell the game is running": "如何判断游戏正在运行",
+  "Only the program Steam starts": "仅 Steam 启动的程序",
+  "Only the program Heronite starts": "仅 Heronite 启动的程序",
+  "A program or folder I choose": "我选择的程序或文件夹",
+  "Change this if Play comes back while the game is still open, or if the time played is wrong.": "如果游戏仍在运行时“开始游戏”按钮又出现，或者游戏时长不正确，请更改此项。",
+  "The session ends when that program closes, even if it left something else open.": "该程序关闭时会话即结束，即使它留下了其他打开的程序。",
+  "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "它运行时会计时。如果游戏有自己的启动器，请选择游戏的程序，而不是启动器的程序。",
+  "Program or folder": "程序或文件夹"
 }

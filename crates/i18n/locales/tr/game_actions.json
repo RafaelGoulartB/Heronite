@@ -42,5 +42,13 @@
   "Start with {name} again": "Yeniden {name} ile başlat",
   "The Play button starts this instead of the game's usual way.": "Oyna düğmesi oyunun olağan yolu yerine bunu başlatır.",
   "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "Başka bir yolla, örneğin başka bir Steam istemcisiyle başlatmak için bir eylem ekleyip “Ana eylem”i açın.",
-  "What it opens": "Açtığı öğe"
+  "What it opens": "Açtığı öğe",
+  "How to tell the game is running": "Oyunun çalıştığı nasıl anlaşılsın",
+  "Only the program Steam starts": "Yalnızca Steam'in başlattığı program",
+  "Only the program Heronite starts": "Yalnızca Heronite'ın başlattığı program",
+  "A program or folder I choose": "Benim seçtiğim bir program veya klasör",
+  "Change this if Play comes back while the game is still open, or if the time played is wrong.": "Oyun hâlâ açıkken Oyna geri geliyorsa veya oynama süresi yanlışsa bunu değiştirin.",
+  "The session ends when that program closes, even if it left something else open.": "Oturum, başka bir şeyi açık bırakmış olsa bile o program kapanınca biter.",
+  "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "Çalıştığı sürece süre sayılır. Oyunun kendi başlatıcısı varsa başlatıcıyı değil, oyunun programını seçin.",
+  "Program or folder": "Program veya klasör"
 }

@@ -8,7 +8,7 @@ use heronite_i18n::tr;
 
 use super::companions::Companions;
 use super::epic::Asked;
-use super::reopened::{self, Followed, Rules, Wanted};
+use super::reopened::{self, Chosen, Followed, Rules, Wanted};
 use super::sandboxed::Sandboxed;
 use super::session::{add_env, apply_mods, fail, finish};
 use super::spawner::ProcessHandle;
@@ -21,6 +21,7 @@ use crate::log_writer::{self, GameLog};
 use crate::plan::{Command, ProcessPlan};
 use crate::prepare::{Flow, Notice, Prep};
 use crate::probe::Probe;
+use crate::procs::Sig;
 use crate::record;
 
 /// Waits until the game's Wine prefix is closed (`wineserver --wait`), unless only a store's client
@@ -207,7 +208,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     // An Epic game on Windows: legendary names the program to start.
     let mut gpu_target: Option<String> = None;
     if plan.ask_legendary {
-        match super::epic::ask_legendary(shared, log, req, control, &command, &status) {
+        match super::epic::ask_legendary(shared, log, req, control, &command, plan.tracking.chosen(), &status) {
             Asked::Game(game, target_exe) => {
                 command = game;
                 gpu_target = Some(target_exe);
@@ -270,9 +271,8 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     };
     control.pid.store(handle.pid(), Ordering::SeqCst);
     let spawned = Instant::now();
-    // The sandbox ends with everything it runs.
     let since = shared.procs.start_ticks(handle.pid()).unwrap_or(control.since_ticks);
-    let rules = if plan.sandboxed { Rules::default() } else { Rules::new(plan, mark, since) };
+    let rules = Rules::new(plan, mark, since);
     // The session clock starts here, not at the launch request.
     let started_at = control.set_playing();
     let _ = record::mark_started(&shared.paths, &req.app_name, started_at);
@@ -297,7 +297,17 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let mut exit: Option<ExitInfo> = None;
     let mut aborted = false;
     let mut left_looked = Instant::now();
+    let mut chosen = Chosen::new(&req.app_name, &rules);
     loop {
+        if terminated_at.is_none() && chosen.as_mut().is_some_and(|c| c.poll(shared, control, log)) {
+            // Whatever the launcher does.
+            log.info("The program chosen in the game's settings is gone");
+            break;
+        }
+        if let Some(info) = handle.leader_exit().filter(|_| rules.only_started()) {
+            exit = Some(info);
+            break;
+        }
         match handle.poll() {
             Ok(Some(info)) => {
                 exit = Some(info);
@@ -325,13 +335,17 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
             break;
         }
         if control.kill.load(Ordering::SeqCst) {
+            // The program the user chose may be outside what the launch started.
+            let apart = control.known_pids();
             match terminated_at {
                 None => {
                     handle.terminate();
+                    apart.iter().for_each(|pid| shared.procs.signal(*pid, Sig::Term));
                     terminated_at = Some(Instant::now());
                 }
                 Some(t) if t.elapsed() > shared.cfg.kill_grace => {
                     handle.kill();
+                    apart.iter().filter(|pid| shared.procs.is_alive(**pid)).for_each(|pid| shared.procs.signal(*pid, Sig::Kill));
                     // Give the kernel a moment, then stop waiting for stragglers.
                     if t.elapsed() > shared.cfg.kill_grace + Duration::from_secs(2) {
                         break;
@@ -365,7 +379,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     if plan.handoff.as_ref().is_some_and(|h| h.exit_ignored) {
         exit = exit.map(|e| ExitInfo { code: Some(0), ..e });
     }
-    if !aborted && !control.kill.load(Ordering::SeqCst) {
+    if !aborted && !rules.by_user() && !control.kill.load(Ordering::SeqCst) {
         if let Some(prefix) = prefix.filter(|_| companions.active()) {
             aborted = follow_the_prefix(shared, control, &mut companions, &prefix, &*services.probe, log, &status);
         }
@@ -375,35 +389,43 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let handed_on = exit.is_some_and(|e| e.code == Some(0));
     let soon = spawned.elapsed() < shared.cfg.handoff.soon;
     let asked = plan.handoff.as_ref().filter(|_| handed_on && soon);
-    if exit.is_some() && !aborted && !control.kill.load(Ordering::SeqCst) && (asked.is_some() || rules.tell_the_game()) {
+    if exit.is_some()
+        && !aborted
+        && !control.kill.load(Ordering::SeqCst)
+        && (asked.is_some() || rules.tell_the_game())
+        && !rules.only_started()
+    {
         let cfg = shared.cfg.handoff;
+        let seen = chosen.as_ref().is_some_and(|c| c.seen);
         let wait = match asked {
+            // A launcher that failed starts nothing.
+            _ if rules.chosen().is_some() => {
+                if handed_on || !soon {
+                    cfg.store_wait
+                } else {
+                    Duration::ZERO
+                }
+            }
             _ if plan.reopened_by_store && soon => cfg.store_wait,
             Some(h) if h.package.is_some() => cfg.package_wait,
             Some(_) => cfg.wait,
             None if handed_on && soon => cfg.reopened,
             None => Duration::ZERO,
         };
-        let wanted = Wanted {
-            app_name: &req.app_name,
-            rules: &rules,
-            asked: asked.is_some(),
-            wait,
-            known: Vec::new(),
-            first: Some((handle.pid(), since)),
-        };
+        let known = chosen.take().map(Chosen::into_known).unwrap_or_default();
+        let first = Some((handle.pid(), since));
+        let wanted = Wanted { app_name: &req.app_name, rules: &rules, asked: asked.is_some(), wait, known, first, seen, group: None };
         match reopened::follow(shared, control, log, wanted) {
             Followed::Aborted => aborted = true,
             // How the launcher exited says nothing about the game.
             Followed::Ended => exit = exit.filter(|e| e.code == Some(0)),
             Followed::Unseen(waited) => {
                 // A stop while waiting is the user's doing, not a game Heronite lost.
-                let expected = asked.is_some_and(|h| h.exit_ignored || h.package.is_some());
+                let expected =
+                    asked.is_some_and(|h| h.exit_ignored || h.package.is_some()) || (rules.chosen().is_some() && !waited.is_zero());
                 if expected && !control.kill.load(Ordering::SeqCst) {
-                    status(Notice::warn(
-                        format!("The game did not show up within {} s: this session's play time is not counted", waited.as_secs()),
-                        tr!("Heronite could not find {title} running, so this session's play time was not counted", title = req.title),
-                    ));
+                    log.info(&format!("The game did not show up within {} s", waited.as_secs()));
+                    status(not_seen(&req.title));
                 }
             }
         }
@@ -426,7 +448,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     if let Some(exe) = &gpu_exe {
         put_back_gpu_preference(shared, &*services.gpu_registry, log, exe);
     }
-    if !aborted && !control.kill.load(Ordering::SeqCst) {
+    if !aborted && !rules.by_user() && !control.kill.load(Ordering::SeqCst) {
         wait_for_the_prefix(shared, control, plan.wait_after_exit.as_ref(), log);
     }
     // The session ends here; saving to the cloud is not playtime.
@@ -438,6 +460,14 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         prep.after_exit(&req.app_name, &plan.prep);
     }
     finish(shared, log, req, control, elapsed, exit);
+}
+
+/// The game never showed up where it was looked for.
+pub(super) fn not_seen(title: &str) -> Notice {
+    Notice::warn(
+        "The game was not seen running: this session's play time is not counted".to_string(),
+        tr!("Heronite could not find {title} running, so this session's play time was not counted", title),
+    )
 }
 
 /// Holds the computer awake for `title`'s game until the guard is dropped (Windows); a refusal goes

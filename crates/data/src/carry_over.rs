@@ -30,6 +30,7 @@ pub fn carry_over(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     by_key(&paths.journal(), "leftOff", &from_key, &to_key, Merge::Latest("at"))?;
     by_key(&paths.added(), "added", &from_key, &to_key, Merge::Earliest)?;
     by_key(&paths.game_actions(), "games", &from_key, &to_key, Merge::Concat(""))?;
+    by_key(&paths.game_actions(), "tracking", &from_key, &to_key, Merge::KeepTheirs)?;
     store_lists(paths, from, to)?;
     images(&paths.art(), &paths.art_dir(), "art", from, to)?;
     images(&paths.metadata(), &paths.metadata_art_dir(), "metadata-art", from, to)?;

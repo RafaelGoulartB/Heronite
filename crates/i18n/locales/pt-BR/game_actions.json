@@ -42,5 +42,13 @@
   "Start with {name} again": "Iniciar com {name} de novo",
   "The Play button starts this instead of the game's usual way.": "O botão Jogar inicia esta ação no lugar do jeito normal do jogo.",
   "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "Para iniciar de outro jeito, como com outro cliente da Steam, adicione uma ação e ligue “Ação principal”.",
-  "What it opens": "O que abre"
+  "What it opens": "O que abre",
+  "How to tell the game is running": "Como saber que o jogo está aberto",
+  "Only the program Steam starts": "Só o programa que a Steam inicia",
+  "Only the program Heronite starts": "Só o programa que o Heronite inicia",
+  "A program or folder I choose": "Um programa ou pasta que eu escolher",
+  "Change this if Play comes back while the game is still open, or if the time played is wrong.": "Mude isto se o botão Jogar voltar com o jogo ainda aberto ou se o tempo jogado estiver errado.",
+  "The session ends when that program closes, even if it left something else open.": "A sessão termina quando esse programa fecha, mesmo que ele tenha deixado outra coisa aberta.",
+  "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "O tempo conta enquanto ele estiver aberto. Se o jogo tem um launcher próprio, escolha o programa do jogo, não o do launcher.",
+  "Program or folder": "Programa ou pasta"
 }

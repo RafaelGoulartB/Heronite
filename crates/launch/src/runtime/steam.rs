@@ -1,20 +1,22 @@
 //! Steam games: open the `steam://` URI and follow the game through Steam's logs.
 
+use heronite_data::game_actions::{TrackBy, Tracking};
 use heronite_i18n::tr;
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::companions::Companions;
 use super::process::{finish_aborted, run_script};
+use super::reopened::OtherGames;
 use super::session::{apply_mods, fail, finish};
 use super::state::{Control, Shared};
 use super::{LaunchEvent, LaunchRequest};
 use crate::log_writer::GameLog;
 use crate::plan::SteamExtras;
-use crate::playtime_watch::{wait_for_steam_session, HandOn, LogMarks, SteamWaitOutcome, SteamWaitSources};
+use crate::playtime_watch::{wait_for_steam_session, HandOn, LogMarks, Others, SteamWaitOutcome, SteamWaitSources};
 use crate::prepare::Notice;
 use crate::procs::{processes_matching, Procs};
 use crate::record;
@@ -98,7 +100,7 @@ pub(super) fn run_steam(
     let manifest_updating = || shared.steam.is_app_updating(app_id);
     let client_running = || shared.steam.client_running(&*shared.procs);
     let names = extras.companions.iter().filter_map(|c| c.file_name()).collect();
-    let hand_on = hand_on(shared, app_id, names, control.since_ticks);
+    let hand_on = hand_on(shared, app_id, names, control.since_ticks, &extras.tracking);
     let sources = SteamWaitSources {
         console_logs: &console_logs,
         content_logs: &content_logs,
@@ -173,9 +175,9 @@ pub(super) fn run_steam(
             );
             fail(shared, log, req, notice)
         }
-        SteamWaitOutcome::Finished | SteamWaitOutcome::Aborted => {
+        SteamWaitOutcome::Finished | SteamWaitOutcome::Unseen | SteamWaitOutcome::Aborted => {
             log.info("Steam game finished");
-            let finished = matches!(outcome, SteamWaitOutcome::Finished);
+            let finished = outcome != SteamWaitOutcome::Aborted;
             if let Some(c) = companions.as_mut() {
                 if finished || game_gone(shared, control) {
                     c.stop(shared, log);
@@ -183,6 +185,9 @@ pub(super) fn run_steam(
             }
             // The session ends here; the script after it is not playtime.
             let elapsed = control.stop_clock();
+            if outcome == SteamWaitOutcome::Unseen {
+                status(super::process::not_seen(&req.title));
+            }
             if finished {
                 if let Some(script) = &extras.after_script {
                     run_script(shared, control, &*probe, script, log, &status);
@@ -190,7 +195,7 @@ pub(super) fn run_steam(
             }
             finish(shared, log, req, control, elapsed, None);
             // Stopping only ends the tracking: the game may still run.
-            if opened_steam && matches!(outcome, SteamWaitOutcome::Finished) {
+            if opened_steam && finished {
                 close_steam(shared, &req.title, install.as_deref());
             }
         }
@@ -199,8 +204,19 @@ pub(super) fn run_steam(
 
 /// How the game `app_id` is found again when a launcher of its own takes over from the process Steam
 /// names, among the programs started since `since`.
-pub(super) fn hand_on(shared: &Shared, app_id: &str, companions: Vec<String>, since: u64) -> Option<HandOn> {
-    shared.cfg.steam.handed_on.then(|| HandOn { folder: shared.steam.install_dir(app_id), companions, since, ..Default::default() })
+pub(super) fn hand_on(shared: &Shared, app_id: &str, companions: Vec<String>, since: u64, tracking: &Tracking) -> Option<HandOn> {
+    if let Some(chosen) = tracking.chosen().map(PathBuf::from) {
+        let (sessions, app) = (shared.sessions.clone(), app_id.to_string());
+        let others = Others::new(move |pid, procs| {
+            OtherGames::but(&sessions, |_, control| control.steam_app.as_deref() == Some(app.as_str())).have(pid, procs)
+        });
+        return Some(HandOn { companions, since, chosen: Some(chosen), others, ..Default::default() });
+    }
+    // Where nothing hands a game on, Steam's own process lasts as long as everything it started.
+    shared.cfg.steam.handed_on.then(|| match tracking.by {
+        TrackBy::Started => HandOn { only_first: true, ..Default::default() },
+        _ => HandOn { folder: shared.steam.install_dir(app_id), companions, since, ..Default::default() },
+    })
 }
 
 fn steam_got_uri(shared: &Shared, marks: &LogMarks, uri: &str, opened_steam: bool) -> bool {

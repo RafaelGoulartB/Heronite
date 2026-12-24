@@ -16,7 +16,7 @@ mod state;
 mod steam;
 mod types;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -75,7 +75,7 @@ impl Launcher {
                 cfg,
                 checkpoint_ms: AtomicU64::new(CHECKPOINT_INTERVAL.as_millis() as u64),
                 tx: Mutex::new(events),
-                sessions: Mutex::new(HashMap::new()),
+                sessions: Default::default(),
             }),
         }
     }

@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
+use heronite_data::game_actions::TrackBy;
 use heronite_i18n::tr;
 
 use super::companions::Companions;
@@ -60,6 +61,8 @@ struct Watch<'a> {
     ours: Vec<String>,
     /// Programs of the game's folder that ran before the client was asked: not the game.
     before: Vec<u32>,
+    /// The program or folder the user chose.
+    chosen: Option<&'a str>,
 }
 
 impl Watch<'_> {
@@ -86,6 +89,9 @@ impl Watch<'_> {
             }
         }
         seen.game.retain(|pid| !self.before.contains(pid));
+        if let Some(chosen) = self.chosen {
+            seen.game = crate::bystanders::chosen_pids(procs, std::path::Path::new(chosen), &self.ours);
+        }
         seen.game.sort_unstable();
         seen
     }
@@ -113,6 +119,8 @@ impl Watch<'_> {
 }
 
 struct Play<'a> {
+    /// The first of the game's programs, and when it started.
+    first: (u32, Option<u64>),
     since: Instant,
     companions: Companions<'a>,
     awake: Option<Box<dyn ProcessHandle>>,
@@ -125,9 +133,11 @@ impl Session<'_> {
         let cfg = shared.cfg.handoff;
         let name = client.name.as_str();
         let ours = plan.companions.iter().filter_map(|c| c.file_name()).collect();
-        let mut watch = Watch { handoff, client, ours, before: Vec::new() };
-        // An entry of the client's own may be a game that runs already, asked for its window.
-        if plan.ask_legendary {
+        let chosen = plan.tracking.chosen();
+        let mut watch = Watch { handoff, client, ours, before: Vec::new(), chosen };
+        // An entry of the client's own may be a game that runs already, asked for its window; so may
+        // what the user chose.
+        if plan.ask_legendary && chosen.is_none() {
             watch.before = watch.look(&*shared.procs).game;
         }
         if control.stopped() {
@@ -171,6 +181,8 @@ impl Session<'_> {
         let mut stopping: Option<Instant> = None;
         let mut termed = BTreeSet::new();
         let mut trail = Trail::default();
+        // The client starts it, not Heronite: its first program is what is followed then.
+        let only_started = plan.tracking.by == TrackBy::Started;
         let end = loop {
             if control.abort.load(Ordering::SeqCst) {
                 break End::Aborted;
@@ -189,6 +201,14 @@ impl Session<'_> {
                 }
             }
             let mut seen = watch.look(&*shared.procs);
+            if watch.chosen.is_some() && !seen.game.is_empty() {
+                let others = reopened::OtherGames::of(&shared.sessions, &self.req.app_name);
+                seen.game.retain(|pid| !others.have(*pid, &*shared.procs));
+            }
+            if only_started {
+                let first = play.as_ref().map(|p| p.first).or_else(|| Some((*seen.game.first()?, None)));
+                seen.game.retain(|pid| first.is_some_and(|(p, t)| p == *pid && (t.is_none() || t == shared.procs.start_ticks(*pid))));
+            }
             // Nor is a mod editor the user opens from the folder of a linked game, once that was played.
             if plan.ask_legendary {
                 let runs = seen.game.iter().any(|pid| shared.procs.start_ticks(*pid).is_some_and(|t| trail.has(*pid, t)));
@@ -226,7 +246,7 @@ impl Session<'_> {
                     let gone_since = control.gone_since().unwrap_or_else(Instant::now);
                     control.away_clock().set_gone(Some(gone_since));
                     // A game its store starts again may take it a while.
-                    let reopens = plan.ask_legendary && gone_since.duration_since(play.since) < cfg.soon;
+                    let reopens = plan.ask_legendary && !only_started && gone_since.duration_since(play.since) < cfg.soon;
                     if gone_since.elapsed() >= if reopens { cfg.store_wait } else { cfg.client_gone } {
                         log.info("The game closed");
                         break End::Closed;
@@ -338,13 +358,15 @@ impl Session<'_> {
         });
         let held = plan.hold_awake.then(|| hold_awake(log, &self.req.title)).flatten();
         let since = Instant::now();
-        Play { since, companions: Companions::new(&plan.companions, since, None), awake, held }
+        let first = (pid, shared.procs.start_ticks(pid));
+        Play { first, since, companions: Companions::new(&plan.companions, since, None), awake, held }
     }
 
     /// How the next run of the app finds the game's other programs: from its folder.
     fn rules(&self, pid: u32) -> Rules {
         let folder = self.plan.handoff.as_ref().and_then(|h| h.folder.clone());
-        let plan = ProcessPlan { game_folder: folder, companions: self.plan.companions.clone(), ..Default::default() };
+        let (companions, tracking) = (self.plan.companions.clone(), self.plan.tracking.clone());
+        let plan = ProcessPlan { game_folder: folder, companions, tracking, ..Default::default() };
         Rules::new(&plan, None, self.shared.procs.start_ticks(pid).unwrap_or(self.control.since_ticks))
     }
 

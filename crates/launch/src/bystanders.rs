@@ -1,5 +1,7 @@
 //! Programs a game leaves running that are neither the game nor its launcher.
 
+use std::path::Path;
+
 use heronite_data::clients::Client;
 
 use crate::procs::Procs;
@@ -100,6 +102,19 @@ pub(crate) fn stays_after_a_game(procs: &dyn Procs, pid: u32) -> bool {
     is_bystander(procs, pid) || is_helper(procs, pid)
 }
 
+/// The processes of `target`, the program or folder the user chose. In a folder, what is never the
+/// game and the `companions` Heronite runs with it do not count.
+pub(crate) fn chosen_pids(procs: &dyn Procs, target: &Path, companions: &[String]) -> Vec<u32> {
+    let mut pids = procs.chosen_pids(target);
+    let chosen = file_name(&target.to_string_lossy()).to_lowercase();
+    let chosen = chosen.strip_suffix(".exe").unwrap_or(&chosen);
+    pids.retain(|pid| {
+        let itself = || name_of(procs, *pid, procs.program_path(*pid).as_deref()).is_some_and(|name| name == chosen);
+        !(stays_after_a_game(procs, *pid) || is_one_of(procs, *pid, companions)) || itself()
+    });
+    pids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +139,19 @@ mod tests {
         let companions = ["gamemodmanager.exe".to_string(), "trainer.exe".to_string()];
         assert!(is_one_of(&procs, 5, &companions) && is_one_of(&procs, 6, &companions));
         assert!(!is_one_of(&procs, 5, &companions[1..]));
+    }
+
+    #[test]
+    fn a_chosen_folder_leaves_out_what_is_no_game_and_a_chosen_program_does_not() {
+        let procs = FakeProcs::new();
+        let programs = ["game.exe", "UnityCrashHandler64.exe", "update-service.exe", "trainer.exe"];
+        for (pid, path) in (5..).zip(programs.map(|name| format!("/games/G/{name}"))) {
+            procs.start(pid, path.rsplit('/').next().unwrap(), None);
+            procs.set_program_path(pid, &path);
+        }
+        let trainer = ["trainer.exe".to_string()];
+        assert_eq!(chosen_pids(&procs, Path::new("/games/G"), &trainer), [5]);
+        assert_eq!(chosen_pids(&procs, Path::new("/games/G/update-service.exe"), &trainer), [7]);
     }
 
     #[test]

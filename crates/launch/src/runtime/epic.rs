@@ -33,6 +33,7 @@ pub(super) fn ask_legendary(
     req: &LaunchRequest,
     control: &Control,
     command: &Command,
+    chosen: Option<&str>,
     status: &dyn Fn(Notice),
 ) -> Asked {
     status(Notice::info("Logging in to Epic Games...", tr!("Logging in to Epic Games...")));
@@ -52,7 +53,9 @@ pub(super) fn ask_legendary(
                 return Asked::Ended;
             }
             let epic = shared.epic.lock().unwrap().clone();
-            if let Some(folder) = epic.and_then(|e| e.managed_folder(&req.title, &uri)) {
+            // What the user chose says where the game is too.
+            let folder = epic.and_then(|e| e.managed_folder(&req.title, &uri)).or_else(|| chosen.map(str::to_string));
+            if let Some(folder) = folder {
                 log.info(&format!("{client} starts the game, in {folder}"));
                 let (command, handoff) = crate::clients::linked(store, &uri, folder);
                 return Asked::Client(command, Box::new(handoff));

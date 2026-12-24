@@ -3,10 +3,11 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use heronite_data::game_actions::{TrackBy, Tracking};
 use heronite_data::{json_store, DataPaths};
 use heronite_launch::plan::{ClientHandoff, Handoff};
 use heronite_launch::playtime_watch::SteamWaitConfig;
-use heronite_launch::procs::{FakeProcs, Sig};
+use heronite_launch::procs::{FakeProcs, Procs, Sig};
 use heronite_launch::runtime::FakeSpawner;
 use heronite_launch::steam::SteamLocator;
 use heronite_launch::{Command, HandoffConfig, LaunchEvent, LaunchPlan, LaunchRequest, Launcher, LauncherConfig, ProcessPlan};
@@ -234,6 +235,22 @@ fn a_linked_game_its_store_starts_again_is_one_session_without_the_wait() {
     r.procs.exit(901);
     let LaunchEvent::Exited { elapsed, .. } = next(&r.rx) else { panic!() };
     assert!(elapsed >= Duration::from_millis(300) && elapsed + Duration::from_millis(400) < began.elapsed(), "{elapsed:?}");
+}
+
+/// "Only the program Heronite starts", for a game a client starts: the first program of the game.
+#[test]
+fn only_the_first_program_a_client_starts_is_the_game_when_the_user_says_so() {
+    let r = rig();
+    let mut plan = client_plan();
+    plan.tracking = Tracking { by: TrackBy::Started, target: String::new() };
+    launch(&r, plan);
+    running(&r, &[(900, "wow.exe")]);
+    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
+    running(&r, &[(900, "wow.exe"), (901, "wowvoice.exe")]);
+    std::thread::sleep(Duration::from_millis(100));
+    r.procs.exit(900);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
+    assert!(r.procs.is_alive(901));
 }
 
 /// Nor is a mod editor opened from its folder while it was played.

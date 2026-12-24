@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
+use heronite_data::game_actions::{TrackBy, Tracking};
 use heronite_data::{json_store, DataPaths};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -112,6 +113,9 @@ pub(super) enum Tracked {
         rules: Rules,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         found: Vec<(u32, u64)>,
+        /// [`monotonic_ms`] since when the program the user chose is waited for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gone_ms: Option<u64>,
     },
     /// A Steam game: the pids Steam's logs named, with their start ticks.
     #[serde(rename_all = "camelCase")]
@@ -139,12 +143,29 @@ pub(super) struct SavedHandOn {
     /// The launcher's processes, while only that is open: `pids` is empty then.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     launcher: Vec<(u32, u64)>,
+    /// The program or folder the user chose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chosen: Option<String>,
     /// [`monotonic_ms`] when the last of the game's processes ended, while it is waited for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gone_ms: Option<u64>,
     /// [`monotonic_ms`] when this was written: until then nothing of it was missed.
     #[serde(default)]
     seen_ms: u64,
+    /// Only the first program Steam started is the game, by the user's choice.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    only_first: bool,
+}
+
+impl SavedHandOn {
+    fn tracking(&self) -> Tracking {
+        let by = match self.chosen {
+            Some(_) => TrackBy::Chosen,
+            None if self.only_first => TrackBy::Started,
+            None => TrackBy::Automatic,
+        };
+        Tracking { by, target: self.chosen.clone().unwrap_or_default() }
+    }
 }
 
 fn file_path(paths: &DataPaths) -> PathBuf {
@@ -225,7 +246,7 @@ pub(super) fn process_entry(
         pid,
         start_ticks: shared.procs.start_ticks(pid)?,
         stop: plan.stop.clone(),
-        wait_after_exit: plan.wait_after_exit.clone(),
+        wait_after_exit: plan.wait_after_exit.clone().filter(|_| !rules.by_user()),
         after_script: plan.after_script.clone(),
         cloud_saves: plan.prep.cloud_saves.clone(),
         keep_awake: plan.keep_awake.is_some(),
@@ -233,6 +254,7 @@ pub(super) fn process_entry(
         gpu_exe,
         rules,
         found: Vec::new(),
+        gone_ms: None,
     })
 }
 
@@ -250,6 +272,8 @@ pub(super) fn steam_entry(
         since: pids.iter().map(|(_, ticks)| *ticks).min().unwrap_or(h.since),
         companions: h.companions.clone(),
         seen_ms: monotonic_ms(),
+        chosen: h.chosen.as_ref().map(|c| c.to_string_lossy().into_owned()),
+        only_first: h.only_first,
         ..Default::default()
     });
     Tracked::Steam { app_id: app_id.to_string(), pids, opened_steam, after_script, hand_on }
@@ -285,15 +309,17 @@ pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
         }
         if let Some(h) = hand_on {
             h.seen_ms = monotonic_ms();
-            h.gone_ms = gone_since.map(|t| monotonic_ms().saturating_sub(t.elapsed().as_millis() as u64));
+            h.gone_ms = gone_since.map(ms_of);
             if gone_since.is_none() {
                 h.launcher.clear();
             }
         }
     }
-    if let Tracked::Process { pid, found, .. } = &mut entry.tracked {
+    if let Tracked::Process { pid, found, rules, gone_ms, .. } = &mut entry.tracked {
+        *gone_ms = control.gone_since().filter(|_| rules.chosen().is_some()).map(ms_of);
         let mut now = steam_pids(&*shared.procs, &control.found_pids.lock().unwrap());
-        if now.is_empty() && cfg!(windows) {
+        // What else the job holds is not the game when the user says what is.
+        if now.is_empty() && cfg!(windows) && !rules.by_user() {
             // The job that holds them ends with this run of the app.
             let mut left = shared.procs.group_pids(*pid);
             left.retain(|pid| !crate::bystanders::is_bystander(&*shared.procs, *pid));
@@ -321,7 +347,7 @@ pub(super) fn forget(shared: &Shared, control: &Control, app_name: &str) {
     }
 }
 
-fn group_running(procs: &dyn Procs, pid: u32, start_ticks: u64) -> bool {
+pub(super) fn group_running(procs: &dyn Procs, pid: u32, start_ticks: u64) -> bool {
     match procs.start_ticks(pid) {
         Some(t) => t == start_ticks,
         None => procs.group_alive(pid),
@@ -333,6 +359,9 @@ fn still_running(procs: &dyn Procs, launcher_wait: Duration, boot_id: Option<&st
         return false;
     }
     match &entry.tracked {
+        Tracked::Process { pid, start_ticks, rules, .. } if rules.only_started() => procs.start_ticks(*pid) == Some(*start_ticks),
+        // The program the user chose ran and is gone, whatever its launcher does.
+        Tracked::Process { rules, found, .. } if rules.chosen().is_some() && !found.is_empty() => !alive(procs, found).is_empty(),
         Tracked::Process { pid, start_ticks, found, .. } => {
             let game_left = || procs.start_ticks(*pid).is_some() || !reopened::only_bystanders_left(procs, *pid);
             (group_running(procs, *pid, *start_ticks) && game_left()) || !alive(procs, found).is_empty()
@@ -344,6 +373,21 @@ fn still_running(procs: &dyn Procs, launcher_wait: Duration, boot_id: Option<&st
             pids.iter().chain(launcher).any(|(p, t)| procs.start_ticks(*p) == Some(*t))
         }
     }
+}
+
+/// The [`monotonic_ms`] of `t`.
+fn ms_of(t: Instant) -> u64 {
+    monotonic_ms().saturating_sub(t.elapsed().as_millis() as u64)
+}
+
+/// The program the user chose may have started while the app was closed: the wait ended then.
+fn chosen_started_since(shared: &Shared, entry: &mut RunningEntry) {
+    let Tracked::Process { rules, found, gone_ms, .. } = &mut entry.tracked else { return };
+    let Some(gone) = *gone_ms else { return };
+    let now = steam_pids(&*shared.procs, &rules.chosen_pids(&*shared.procs).into_iter().collect());
+    let Some(runs_for) = now.iter().map(|(_, ticks)| ticks_age(*ticks)).max() else { return };
+    entry.away_ms += since_ms(gone).saturating_sub(runs_for).as_millis() as u64;
+    (*found, *gone_ms) = (now, None);
 }
 
 /// The time since the [`monotonic_ms`] `ms`.
@@ -374,11 +418,14 @@ fn still_waited_for(shared: &Shared, boot_id: Option<&str>, entry: &mut RunningE
     let gone_ms = saved.gone_ms.unwrap_or(saved.seen_ms.max(entry.mono_start_ms));
     let gone_for = since_ms(gone_ms);
     let cfg = &shared.cfg.steam;
-    let Some(rules) = super::steam::hand_on(shared, app_id, saved.companions.clone(), saved.since) else { return false };
+    let Some(rules) = super::steam::hand_on(shared, app_id, saved.companions.clone(), saved.since, &saved.tracking()) else {
+        return false;
+    };
     // What ran for longer than a program that opens a launcher was the game.
     let was_the_game = gone_ms.saturating_sub(entry.mono_start_ms + entry.away_ms) >= cfg.pre_launcher.as_millis() as u64;
     let mut found = rules.find_game(saved.since, &*shared.procs);
-    if was_the_game {
+    // The program the user chose is the game whoever started it.
+    if was_the_game && saved.chosen.is_none() {
         found = Trail::of(pids.iter().copied()).going_on(found, None, &*shared.procs);
     }
     let found = steam_pids(&*shared.procs, &found.into_iter().collect());
@@ -440,6 +487,7 @@ impl Launcher {
                 gpu_exes.extend(gpu_exe_of(&entry));
                 continue;
             }
+            chosen_started_since(shared, &mut entry);
             // First: its launcher may still run beside the game it started meanwhile.
             let waited_for = still_waited_for(shared, boot_id.as_deref(), &mut entry);
             if !waited_for && !still_running(&*shared.procs, shared.cfg.steam.launcher_wait, boot_id.as_deref(), &entry) {
@@ -478,7 +526,7 @@ fn adopted_control(entry: &RunningEntry, procs: &dyn Procs, focus: crate::focus:
     let played = Duration::from_millis(monotonic_ms().saturating_sub(entry.mono_start_ms));
     let t0 = Instant::now().checked_sub(played).unwrap_or_else(Instant::now);
     let (pid, stop, steam_pids, steam_app, gone_ms) = match &entry.tracked {
-        Tracked::Process { pid, stop, .. } => (*pid, stop.clone(), BTreeSet::new(), None, None),
+        Tracked::Process { pid, stop, gone_ms, .. } => (*pid, stop.clone(), BTreeSet::new(), None, *gone_ms),
         Tracked::Steam { pids, app_id, hand_on, .. } => {
             let launcher = hand_on.iter().flat_map(|h| &h.launcher);
             let all: Vec<(u32, u64)> = pids.iter().chain(launcher).copied().collect();
@@ -563,18 +611,18 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 .flatten()
                 .and_then(|cmd| shared.spawner.spawn(&cmd, None).ok());
             let held = hold_awake.then(|| super::process::hold_awake(&log, &entry.title)).flatten();
-            let mut aborted = follow_group(&shared, &control, *pid, *start_ticks);
-            let known = alive(&*shared.procs, found);
+            // The user's program is followed beside what the launch started, not after it.
+            let mut aborted = rules.chosen().is_none() && follow_group(&shared, &control, *pid, *start_ticks, rules.only_started());
+            let mut known = alive(&*shared.procs, found);
+            if rules.chosen().is_some() {
+                let chosen = rules.chosen_pids(&*shared.procs);
+                known.retain(|(pid, _)| chosen.contains(pid));
+            }
             if !aborted && !control.kill.load(Ordering::SeqCst) && (!known.is_empty() || rules.tell_the_game()) {
                 // Another launcher's game is only followed when it was seen before.
-                let wanted = Wanted {
-                    app_name: &entry.app_name,
-                    rules,
-                    asked: !known.is_empty(),
-                    wait: Duration::ZERO,
-                    known,
-                    first: Some((*pid, *start_ticks)),
-                };
+                let group = rules.chosen().map(|_| (*pid, *start_ticks));
+                let (asked, seen, first) = (!known.is_empty(), !found.is_empty(), Some((*pid, *start_ticks)));
+                let wanted = Wanted { app_name: &entry.app_name, rules, asked, wait: Duration::ZERO, known, first, seen, group };
                 aborted = reopened::follow(&shared, &control, &log, wanted) == Followed::Aborted;
             }
             if let Some(h) = awake.as_mut() {
@@ -617,12 +665,10 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             let mut launcher: BTreeSet<u32> = hand_on.iter().flat_map(|h| &h.launcher).map(|(p, _)| *p).collect();
             launcher.retain(|p| control.steam_pids.lock().unwrap().contains(p));
             let seeded: BTreeSet<u32> = control.steam_pids.lock().unwrap().difference(&launcher).copied().collect();
-            let saved = hand_on.clone().unwrap_or_default();
-            let hand_on = super::steam::hand_on(&shared, app_id, saved.companions, saved.since).map(|h| HandOn {
-                launcher,
-                gone_since: control.gone_since(),
-                ..h
-            });
+            let hand_on = hand_on
+                .as_ref()
+                .and_then(|saved| super::steam::hand_on(&shared, app_id, saved.companions.clone(), saved.since, &saved.tracking()))
+                .map(|h| HandOn { launcher, gone_since: control.gone_since(), ..h });
             let outcome = crate::playtime_watch::follow_steam_session(
                 app_id,
                 &*shared.procs,
@@ -637,7 +683,7 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
                 &mut |tick| shared.steam_tick(&control, &tick, &log),
             );
             log.info("Steam game finished");
-            let finished = matches!(outcome, crate::playtime_watch::SteamWaitOutcome::Finished);
+            let finished = outcome != crate::playtime_watch::SteamWaitOutcome::Aborted;
             let elapsed = control.stop_clock();
             if finished {
                 release_mods(&shared, &log, &entry.app_name, &entry.runner);
@@ -663,12 +709,12 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
     }
 }
 
-fn follow_group(shared: &Shared, control: &Control, pid: u32, start_ticks: u64) -> bool {
+fn follow_group(shared: &Shared, control: &Control, pid: u32, start_ticks: u64, alone: bool) -> bool {
     let procs = &*shared.procs;
     let mut terminated_at: Option<Instant> = None;
     let mut left_looked = Instant::now();
     loop {
-        if !group_running(procs, pid, start_ticks) {
+        if !group_running(procs, pid, start_ticks) || (alone && procs.start_ticks(pid).is_none()) {
             return false;
         }
         // Its first process is gone, and the rest of the group is no game.

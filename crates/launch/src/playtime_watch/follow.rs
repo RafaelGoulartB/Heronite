@@ -2,9 +2,9 @@
 //! own may hand it on after the process Steam named is gone (see [`HandOn`]).
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::own_launcher::OwnLauncher;
@@ -28,6 +28,34 @@ pub struct HandOn {
     pub launcher: BTreeSet<u32>,
     /// Since when that session waits for the game, if it did when the app closed.
     pub gone_since: Option<Instant>,
+    /// The program or folder the user chose: that alone is the game, on Linux too.
+    pub chosen: Option<PathBuf>,
+    /// The processes of the other games that run, where the user chose what is this one's.
+    pub others: Others,
+    /// The user's choice too: the first program Steam started, and nothing after it.
+    pub only_first: bool,
+}
+
+/// Tells the processes of the other games that run.
+#[derive(Clone, Default)]
+pub struct Others(Option<Arc<IsAnothers>>);
+
+type IsAnothers = dyn Fn(u32, &dyn Procs) -> bool + Send + Sync;
+
+impl Others {
+    pub fn new(is_anothers: impl Fn(u32, &dyn Procs) -> bool + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(is_anothers)))
+    }
+
+    fn have(&self, pid: u32, procs: &dyn Procs) -> bool {
+        self.0.as_ref().is_some_and(|is_anothers| is_anothers(pid, procs))
+    }
+}
+
+impl std::fmt::Debug for Others {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Others({})", self.0.is_some())
+    }
 }
 
 impl HandOn {
@@ -37,6 +65,11 @@ impl HandOn {
 
     /// The programs running from the game's folder that can be the game, started since `since`.
     pub fn find_game(&self, since: u64, procs: &dyn Procs) -> Vec<u32> {
+        if let Some(chosen) = &self.chosen {
+            let mut pids = crate::bystanders::chosen_pids(procs, chosen, &self.companions);
+            pids.retain(|pid| !self.others.have(*pid, procs));
+            return pids;
+        }
         let Some(folder) = &self.folder else { return Vec::new() };
         let mut pids = procs.game_pids(None, Some(&folder.to_string_lossy()));
         pids.retain(|pid| !self.is_foreign(*pid, since, procs) && !is_bystander(procs, *pid));
@@ -225,6 +258,13 @@ pub(super) fn follow(
     shared: &Mutex<BTreeSet<u32>>,
     on_tick: &mut dyn FnMut(SteamTick),
 ) -> SteamWaitOutcome {
+    if let Some((rules, chosen)) = hand_on.and_then(|h| Some((h, h.chosen.as_deref()?))) {
+        let since = rules.gone_since;
+        return follow_chosen(watch, tails, rules, chosen, since, procs, cfg, abort, wake, shared, on_tick);
+    }
+    if hand_on.is_some_and(|h| h.only_first) {
+        return follow_first(watch, procs, cfg, abort, wake, shared, on_tick);
+    }
     let mut hand = hand_on.map(|rules| Hand::new(rules, ran, procs));
     loop {
         if abort.load(Ordering::SeqCst) {
@@ -254,10 +294,115 @@ pub(super) fn follow(
             return SteamWaitOutcome::Finished;
         }
         wake.wait_while(cfg.poll_interval, || !abort.load(Ordering::SeqCst));
-        for (f, t) in tails.iter_mut() {
-            if let Some(chunk) = t.read_new() {
-                watch.apply_chunk(&chunk, f, procs);
+        read_on(tails, watch, procs);
+    }
+}
+
+/// Follows the first program Steam started until it is gone, whatever Steam names after it.
+fn follow_first(
+    watch: &SteamWatch,
+    procs: &dyn Procs,
+    cfg: &SteamWaitConfig,
+    abort: &AtomicBool,
+    wake: &Wake,
+    shared: &Mutex<BTreeSet<u32>>,
+    on_tick: &mut dyn FnMut(SteamTick),
+) -> SteamWaitOutcome {
+    let first = watch.pids().iter().filter_map(|pid| Some((procs.start_ticks(*pid)?, *pid))).min();
+    let Some((ticks, pid)) = first else { return SteamWaitOutcome::Finished };
+    let changed = std::mem::replace(&mut *shared.lock().unwrap(), BTreeSet::from([pid])).len() > 1;
+    let mut tick = SteamTick { changed, ..Default::default() };
+    loop {
+        if abort.load(Ordering::SeqCst) {
+            return SteamWaitOutcome::Aborted;
+        }
+        if procs.start_ticks(pid) != Some(ticks) {
+            return SteamWaitOutcome::Finished;
+        }
+        on_tick(std::mem::take(&mut tick));
+        wake.wait_while(cfg.poll_interval, || !abort.load(Ordering::SeqCst));
+    }
+}
+
+/// Follows the program or folder the user chose until it ran and is gone, whatever else of the game
+/// stays open. It is waited for while the processes Steam named run and [`SteamWaitConfig::chosen`]
+/// after them.
+#[allow(clippy::too_many_arguments)]
+fn follow_chosen(
+    watch: &mut SteamWatch,
+    tails: &mut HashMap<PathBuf, LogTail>,
+    rules: &HandOn,
+    chosen: &Path,
+    waiting_since: Option<Instant>,
+    procs: &dyn Procs,
+    cfg: &SteamWaitConfig,
+    abort: &AtomicBool,
+    wake: &Wake,
+    shared: &Mutex<BTreeSet<u32>>,
+    on_tick: &mut dyn FnMut(SteamTick),
+) -> SteamWaitOutcome {
+    // The launcher that was open when the app closed is waited in like what Steam starts.
+    watch.adopt(&rules.launcher.iter().copied().collect::<Vec<_>>(), procs);
+    let mut running: Vec<(u32, u64)> = Vec::new();
+    let mut last_look: Option<Instant> = None;
+    let mut seen = false;
+    let mut gone_since = waiting_since;
+    let mut steam_gone: Option<Instant> = None;
+    loop {
+        if abort.load(Ordering::SeqCst) {
+            return SteamWaitOutcome::Aborted;
+        }
+        watch.prune_dead(procs);
+        running.retain(|(pid, ticks)| procs.is_alive(*pid) && procs.start_ticks(*pid) == Some(*ticks));
+        let every = if running.is_empty() { cfg.poll_interval * 2 } else { cfg.poll_interval * 10 };
+        if last_look.is_none_or(|t| t.elapsed() >= every) {
+            last_look = Some(Instant::now());
+            for pid in rules.find_game(0, procs) {
+                if let Some(ticks) = procs.start_ticks(pid).filter(|t| !running.contains(&(pid, *t))) {
+                    running.push((pid, ticks));
+                }
             }
+        }
+        let mut tick = SteamTick::default();
+        let mut over = false;
+        if let Some((first, _)) = running.first() {
+            if !std::mem::replace(&mut seen, true) {
+                tick.note = Some(format!("Following {}, chosen in the game's settings", named(&[*first], procs)));
+            }
+            gone_since = None;
+        } else {
+            let since = *gone_since.get_or_insert_with(Instant::now);
+            if seen {
+                over = since.elapsed() >= cfg.gone;
+            } else if watch.pids().is_empty() {
+                over = steam_gone.get_or_insert_with(Instant::now).elapsed() >= cfg.chosen;
+                if over {
+                    tick.note = Some(format!("{} did not run", chosen.display()));
+                }
+            } else {
+                steam_gone = None;
+            }
+        }
+        tick.gone_since = gone_since;
+        // Stop closes the launcher too while only that is open.
+        let followed = if running.is_empty() { watch.pids().clone() } else { running.iter().map(|(pid, _)| *pid).collect() };
+        tick.changed = std::mem::replace(&mut *shared.lock().unwrap(), followed.clone()) != followed;
+        if !over || tick.note.is_some() {
+            on_tick(tick);
+        }
+        if over {
+            return if seen { SteamWaitOutcome::Finished } else { SteamWaitOutcome::Unseen };
+        }
+        wake.wait_while(cfg.poll_interval, || !abort.load(Ordering::SeqCst));
+        // What Steam starts next may be the launcher the program is waited for in.
+        read_on(tails, watch, procs);
+    }
+}
+
+fn read_on(tails: &mut HashMap<PathBuf, LogTail>, watch: &mut SteamWatch, procs: &dyn Procs) {
+    for (log, tail) in tails.iter_mut() {
+        if let Some(chunk) = tail.read_new() {
+            watch.apply_chunk(&chunk, log, procs);
         }
     }
 }
@@ -267,7 +412,6 @@ pub(super) mod tests {
     use super::*;
     use crate::playtime_watch::tests::fast_cfg;
     use crate::procs::FakeProcs;
-    use std::sync::Arc;
 
     pub(crate) type Session = (std::thread::JoinHandle<SteamWaitOutcome>, Arc<Mutex<BTreeSet<u32>>>, Arc<Mutex<Option<Instant>>>);
 
@@ -413,6 +557,87 @@ pub(super) mod tests {
         // What Steam says is not waited for after the game ran: it can be left over from a crash.
         procs.exit(4400);
         assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+    }
+
+    #[test]
+    fn the_program_the_user_chose_is_the_session_whatever_the_launcher_does() {
+        let procs = Arc::new(FakeProcs::new());
+        procs.start(4242, "launcher.exe", None);
+        let chosen = Some(PathBuf::from("/games/w3/bin/witcher3.exe"));
+        let (handle, shared, gone_since) =
+            follow_with(&procs, Some(HandOn { chosen, ..Default::default() }), fast_cfg(), 4242, Duration::ZERO);
+        wait_for("the wait for it", || gone_since.lock().unwrap().is_some());
+        assert_eq!(*shared.lock().unwrap(), BTreeSet::from([4242]), "Stop closes the launcher meanwhile");
+        procs.start(4400, "witcher3.exe", None);
+        procs.set_program_path(4400, "/games/w3/bin/witcher3.exe");
+        wait_for("the game", || *shared.lock().unwrap() == BTreeSet::from([4400]));
+        assert_eq!(*gone_since.lock().unwrap(), None);
+        procs.exit(4400);
+        assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+        assert!(procs.is_alive(4242), "the launcher stays open");
+    }
+
+    #[test]
+    fn a_launcher_open_since_before_a_restart_is_waited_in_for_the_chosen_program() {
+        let procs = Arc::new(FakeProcs::new());
+        procs.start(4300, "launcher.exe", None);
+        let chosen = Some(PathBuf::from("/games/w3/witcher3.exe"));
+        let hand_on = HandOn { chosen, launcher: [4300].into(), gone_since: Some(Instant::now()), ..Default::default() };
+        let cfg = SteamWaitConfig { chosen: Duration::from_millis(100), ..fast_cfg() };
+        // 4242, which Steam started, is gone.
+        let (handle, shared, _) = follow_with(&procs, Some(hand_on), cfg, 4242, Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(!handle.is_finished(), "the user is in the launcher");
+        assert_eq!(*shared.lock().unwrap(), BTreeSet::from([4300]), "Stop closes it meanwhile");
+        procs.start(4400, "witcher3.exe", None);
+        procs.set_program_path(4400, "/games/w3/witcher3.exe");
+        wait_for("the game", || *shared.lock().unwrap() == BTreeSet::from([4400]));
+        procs.exit(4400);
+        assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+    }
+
+    #[test]
+    fn another_games_program_in_the_chosen_folder_is_not_this_game() {
+        let procs = Arc::new(FakeProcs::new());
+        procs.start(4242, "steam-game.exe", None);
+        for (pid, path) in [(10, "/games/a/a.exe"), (11, "/games/b/b.exe")] {
+            procs.start(pid, "x", None);
+            procs.set_program_path(pid, path);
+        }
+        let others = Others::new(|pid, _| pid == 10);
+        let hand_on = HandOn { chosen: Some("/games".into()), others, ..Default::default() };
+        let (handle, shared, _) = follow_with(&procs, Some(hand_on), fast_cfg(), 4242, Duration::ZERO);
+        wait_for("its own program alone", || *shared.lock().unwrap() == BTreeSet::from([11]));
+        procs.exit(11);
+        assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+    }
+
+    #[test]
+    fn only_the_first_program_steam_starts_is_the_game_when_the_user_says_so() {
+        let procs = Arc::new(FakeProcs::new());
+        procs.start(4242, "game.exe", None);
+        let hand_on = HandOn { only_first: true, ..Default::default() };
+        let (handle, shared, _) = follow_with(&procs, Some(hand_on), fast_cfg(), 4242, Duration::ZERO);
+        wait_for("it", || *shared.lock().unwrap() == BTreeSet::from([4242]));
+        procs.start(4300, "launcher.exe", Some(4242));
+        std::thread::sleep(Duration::from_millis(100));
+        procs.exit(4242);
+        assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+        assert_eq!(*shared.lock().unwrap(), BTreeSet::from([4242]), "the launcher it left open was never followed");
+    }
+
+    #[test]
+    fn a_chosen_program_that_never_runs_is_not_waited_for_without_end() {
+        let procs = Arc::new(FakeProcs::new());
+        procs.start(4242, "game.exe", None);
+        let hand_on = HandOn { chosen: Some("/games/other.exe".into()), ..Default::default() };
+        let cfg = SteamWaitConfig { chosen: Duration::from_millis(150), ..fast_cfg() };
+        let (handle, _, gone_since) = follow_with(&procs, Some(hand_on), cfg, 4242, Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(!handle.is_finished(), "while what Steam started runs, it may still start it");
+        procs.exit(4242);
+        assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Unseen);
+        assert!(gone_since.lock().unwrap().is_some_and(|t| t.elapsed() >= Duration::from_millis(500)), "none of it is play time");
     }
 
     #[test]
