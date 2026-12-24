@@ -22,6 +22,8 @@ use std::collections::BTreeMap;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Item {
     Go(Page),
+    /// The emulated systems, while there are emulated games.
+    Systems,
     /// Epic Games, GOG and Amazon Games: the store page shown last.
     Stores,
     AddGame,
@@ -48,6 +50,7 @@ impl Item {
     fn label(&self) -> SharedString {
         match self {
             Item::Go(p) => p.title().into(),
+            Item::Systems => tr!("Systems").into(),
             Item::Stores => crate::pages::stores::title().into(),
             Item::AddGame => tr!("Add game").into(),
             Item::Customize => tr!("Customize").into(),
@@ -62,6 +65,7 @@ impl Item {
     fn icon(&self) -> Icon {
         match self {
             Item::Go(p) => p.icon(),
+            Item::Systems => Icon::Tv,
             Item::Stores => Icon::Storefront,
             Item::AddGame => Icon::Add,
             Item::Customize => Icon::Tune,
@@ -82,6 +86,7 @@ impl Item {
             "downloads" => Item::Go(Page::Downloads),
             "wine-manager" => Item::Go(Page::WineManager),
             "stores" => Item::Stores,
+            "systems" => Item::Systems,
             "emulators" => Item::Go(Page::Emulators),
             "software" => Item::Go(Page::Software),
             "statistics" => Item::Go(Page::Statistics),
@@ -106,7 +111,7 @@ fn ext_hidden(prefs: &BTreeMap<String, ExtSlotPrefs>, entry: &ExtMenuEntry) -> b
     prefs.get(slot).is_some_and(|p| p.hidden.contains(&key))
 }
 
-pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions: bool) -> Vec<Item> {
+pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions: bool, show_systems: bool) -> Vec<Item> {
     let theme = crate::console::look::theme();
     let mut out: Vec<Item> = Vec::new();
     // Every extension entry the theme names, shown or not: the others are added.
@@ -115,6 +120,7 @@ pub(super) fn items(ext_slots: &BTreeMap<String, ExtSlotPrefs>, show_extensions:
         let Some(item) = Item::parse(&spec.item) else { continue };
         // A page hidden by `nav.<route>` (the stores by `nav.stores`) leaves the menu.
         let available = match &item {
+            Item::Systems => show_systems,
             Item::Go(page) => page.available() && !crate::ui::hidden_parts::page_hidden(*page),
             Item::Stores => {
                 crate::pages::stores::PAGES.iter().any(|p| crate::pages::stores::is_store_page(*p) && p.available())
@@ -236,7 +242,7 @@ impl CollectionView {
                 !s.installed().is_empty()
             }
         });
-        items(&self.ui.ext_slots, show)
+        items(&self.ui.ext_slots, show, !self.game_extras.systems.is_empty())
     }
 
     /// The menu item of the page shown (where the menu opens).
@@ -263,6 +269,14 @@ impl CollectionView {
                     if matches!(self.console.screen, Screen::Game(_)) {
                         self.console.screen = Screen::Tabs;
                     }
+                    if std::mem::take(&mut self.console.systems) {
+                        self.console.results = false;
+                    }
+                }
+                Item::Systems => {
+                    self.navigate(Page::Collection, window, cx);
+                    self.console.screen = Screen::Tabs;
+                    self.open_console_systems();
                 }
                 Item::Go(page) => self.navigate(page, window, cx),
                 Item::Stores => {
@@ -620,7 +634,7 @@ mod tests {
 
     #[test]
     fn steps_skip_separators_and_wrap_at_the_ends() {
-        let items = items(&Default::default(), false);
+        let items = items(&Default::default(), false, false);
         let add = items.iter().position(|i| *i == Item::AddGame).unwrap();
         let last = items.len() - 1;
         assert_eq!(items[0], Item::Go(crate::pages::Page::Collection));

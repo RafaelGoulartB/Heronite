@@ -75,6 +75,8 @@ pub(super) struct ConsoleUi {
     pub kept_filters: KeptFilters,
     filters: Option<filters::FiltersNav>,
     results: bool,
+    /// The Systems screen opened from the menu, over the tab.
+    systems: bool,
     /// Connected controller name.
     pub controller: Option<String>,
     art_key: Option<SharedString>,
@@ -135,7 +137,7 @@ impl CollectionView {
     pub(super) fn console_init(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // `HERONITE_DEBUG_CONSOLE=1`, `=game:<key>` to open that game's page,
         // `=menu` for the menu, `=customize` for the Customize panel,
-        // `=filters` for the Filters panel,
+        // `=filters` for the Filters panel, `=systems` for the Systems screen,
         // `=power` for the Power menu or `=power:reboot|poweroff|logout` for its question.
         let debug = crate::env::value("HERONITE_DEBUG_CONSOLE");
         let reopened = console::active();
@@ -160,6 +162,9 @@ impl CollectionView {
         }
         if debug.as_deref() == Some("filters") {
             self.open_console_filters(window, cx);
+        }
+        if debug.as_deref() == Some("systems") {
+            self.open_console_systems();
         }
         if let Some(which) = debug.as_deref().and_then(|d| d.strip_prefix("power")) {
             self.debug_power(which, cx);
@@ -480,9 +485,12 @@ impl CollectionView {
         cx.notify();
     }
 
-    /// The theme's tab `i` (clamped).
+    /// The theme's current tab, or the Systems screen over it.
     pub(super) fn console_tab_spec(&self) -> (usize, TabSpec) {
         let theme = look::theme();
+        if self.console.systems {
+            return (theme.tabs.len() + 2, TabSpec::new("", Layout::Systems, "all"));
+        }
         let i = self.console.tab.min(theme.tabs.len().saturating_sub(1));
         (i, theme.tabs.get(i).cloned().unwrap_or_default())
     }
@@ -499,6 +507,7 @@ impl CollectionView {
     fn switch_tab(&mut self, delta: isize) {
         let n = look::theme().tabs.len();
         self.console.results = false;
+        self.console.systems = false;
         if n < 2 {
             return;
         }
@@ -603,6 +612,7 @@ impl CollectionView {
                 Pad::LB => self.switch_tab(-1),
                 Pad::RB => self.switch_tab(1),
                 Pad::B if self.console.results => self.console.results = false,
+                Pad::B if self.console.systems => self.console.systems = false,
                 Pad::B => self.open_sidebar(cx),
                 _ => {}
             }

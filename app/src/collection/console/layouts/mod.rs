@@ -4,6 +4,7 @@ mod dashboard;
 mod grid;
 mod shelves;
 mod spotlight;
+mod systems;
 mod wheel;
 mod xbox;
 
@@ -18,6 +19,7 @@ use heronite_i18n::tr;
 
 pub(super) use grid::{category_options, status_options, Filters, SHOW, SORT};
 pub(super) use spotlight::{Host as SpotHost, Nav as SpotNav};
+pub(super) use systems::games_source as systems_source;
 
 use super::super::CollectionView;
 use super::backdrop::Scrim;
@@ -39,6 +41,7 @@ pub(crate) struct TabNav {
     pub wheel: wheel::Nav,
     pub carousel: carousel::Nav,
     pub xbox: xbox::Nav,
+    pub systems: systems::Nav,
 }
 
 /// The background shading a layout wants under it.
@@ -49,7 +52,7 @@ pub(super) fn scrim(layout: Layout) -> Scrim {
         Layout::Xbox => Scrim::Spot,
         Layout::Cinema => Scrim::Cinema,
         Layout::Carousel => Scrim::Carousel,
-        Layout::Dashboard | Layout::Wheel => Scrim::Full,
+        Layout::Dashboard | Layout::Wheel | Layout::Systems => Scrim::Full,
         // The game panel sits over the art: evenly dark, like the lists.
         Layout::Grid if look::theme().layouts.grid_panel == GridPanel::Right => Scrim::Full,
         Layout::Grid => Scrim::Library,
@@ -138,6 +141,7 @@ impl CollectionView {
             Layout::Wheel => self.render_wheel(tab, spec, window, cx),
             Layout::Carousel => self.render_carousel(tab, spec, window, cx),
             Layout::Xbox => self.render_xbox(tab, spec, window, cx),
+            Layout::Systems => self.render_systems(tab, spec, window, cx),
         }
     }
 
@@ -152,6 +156,7 @@ impl CollectionView {
             Layout::Wheel => self.wheel_pad(tab, spec, pad, window, cx),
             Layout::Carousel => self.carousel_pad(tab, spec, pad, window, cx),
             Layout::Xbox => self.xbox_pad(tab, spec, pad, window, cx),
+            Layout::Systems => self.systems_pad(tab, spec, pad, window, cx),
         }
     }
 
@@ -229,6 +234,7 @@ impl CollectionView {
             Layout::Wheel => self.wheel_hints(tab, spec),
             Layout::Carousel => self.carousel_hints(tab, spec),
             Layout::Xbox => self.xbox_hints(tab, spec),
+            Layout::Systems => self.systems_hints(),
         }
     }
 }

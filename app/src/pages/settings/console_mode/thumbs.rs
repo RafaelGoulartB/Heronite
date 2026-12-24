@@ -37,6 +37,7 @@ fn blocks(layout: Layout) -> Vec<(f32, f32, f32, f32, f32)> {
             (59., 32., 20., 13., 0.3),
         ],
         Layout::Grid => (0..12).map(|i| (6. + (i % 4) as f32 * 19., 5. + (i / 4) as f32 * 15., 16., 12., 0.35)).collect(),
+        Layout::Systems => (0..6).map(|i| (6. + (i % 3) as f32 * 25., 8. + (i / 3) as f32 * 18., 22., 14., 0.4)).collect(),
         Layout::Wheel => {
             let mut v: Vec<_> =
                 (0..6).map(|i| (6., 6. + i as f32 * 7., if i == 3 { 30. } else { 22. }, 3., if i == 3 { 0.95 } else { 0.35 })).collect();

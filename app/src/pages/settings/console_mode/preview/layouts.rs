@@ -28,6 +28,7 @@ pub(super) fn content(p: &mut Pic) -> Div {
         Layout::Wheel => wheel(p, layer),
         Layout::Carousel => carousel(p, layer),
         Layout::Xbox => xbox(p, layer),
+        Layout::Systems => systems(p, layer),
     }
 }
 
@@ -487,6 +488,27 @@ fn carousel(p: &mut Pic, layer: Div) -> Div {
                 .child(div().absolute().left(p.u(30.)).top(p.u(-1.)).w(p.u(14.)).h(p.u(3.5)).rounded(p.u(2.)).bg(p.text)),
         );
     out.child(under)
+}
+
+/// Wide tiles, each with a name and a count.
+fn systems(p: &mut Pic, layer: Div) -> Div {
+    let (cols, gap) = (3, 10.);
+    let w = (p.width() - 52. - gap * (cols - 1) as f32) / cols as f32;
+    let h = w * 0.5;
+    let top = p.top() + 8.;
+    let mut rows = div().flex().flex_col().gap(p.u(gap));
+    for r in 0..3 {
+        let mut row = div().flex().gap(p.u(gap));
+        for c in 0..cols {
+            let i = r * cols + c;
+            let label = div().absolute().left(p.u(8.)).bottom(p.u(7.)).flex().flex_col().gap(p.u(4.));
+            let label = label.child(p.line(w * 0.5, 5., 1.)).child(p.line(w * 0.28, 3.5, 0.6));
+            let face = div().relative().child(p.picture_box(i, true, w, h, 8.)).child(label);
+            row = row.child(face.when(i == 0, |d| d.border(p.u(1.5)).border_color(p.accent).rounded(p.u(9.))));
+        }
+        rows = rows.child(row);
+    }
+    layer.child(p.cover_all().bg(p.shade(0.45))).child(p.at(26., top, rows))
 }
 
 fn grid(p: &mut Pic, layer: Div) -> Div {
