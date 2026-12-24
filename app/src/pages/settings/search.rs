@@ -331,6 +331,7 @@ const INDEX: &[(Section, &[&str])] = &[
         &[
             "Install MangoHud",
             "Try it",
+            "Preview",
             "Presets",
             "What it shows",
             "Frames per second",

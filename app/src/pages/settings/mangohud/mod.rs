@@ -24,11 +24,13 @@ use heronite_launch::mangohud::install::Install;
 use heronite_launch::mangohud::{conf, Conf};
 
 use super::SettingsPage;
+use crate::icons::Icon;
+use crate::theme;
 use crate::ui::colour_picker::ColourPicker;
-use crate::ui::controls::{caption, tabs};
+use crate::ui::controls::caption;
 use crate::ui::fields::meta_text;
 
-/// The tabs under the preview.
+/// The settings tabs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Tab {
     Shows,
@@ -91,6 +93,7 @@ pub struct State {
     looking: bool,
     error: Option<SharedString>,
     tab: Tab,
+    preview_open: bool,
     /// The open menu of a select field.
     open_select: Option<&'static str>,
     /// The colour whose picker is open.
@@ -150,6 +153,7 @@ impl State {
             looking: false,
             error: None,
             tab,
+            preview_open: false,
             open_select: None,
             picker: None,
             sliders,
@@ -444,6 +448,9 @@ pub fn reveal(d: &mut SettingsPage, label: &str) {
     } else {
         Tab::Shows
     };
+    if matches!(label, "Presets" | "Preview") {
+        d.mangohud.preview_open = true;
+    }
     d.mangohud.tab = tab;
     d.mangohud.picker = None;
     d.mangohud.open_select = None;
@@ -502,19 +509,26 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         return div().flex().flex_col().child(status).child(div().mt(px(14.)).child(meta_text(text))).into_any_element();
     };
     let room = super::room(window).min(880.);
-    let top = preview::card(d, &conf, room, cx);
-    let items: Vec<(Tab, &'static str)> = [Tab::Shows, Tab::Look, Tab::Graphics, Tab::Keys].into_iter().map(|t| (t, t.label())).collect();
-    let entity = cx.entity().downgrade();
-    let bar = tabs("mangohud-tabs", &items, d.mangohud.tab, move |t, _, cx| {
-        entity
-            .update(cx, |d, cx| {
-                d.mangohud.tab = t;
-                d.mangohud.picker = None;
-                d.mangohud.open_select = None;
-                cx.notify();
-            })
-            .ok();
-    });
+    let open = d.mangohud.preview_open;
+    let preview = div()
+        .id("mangohud-preview-toggle")
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .mt(px(12.))
+        .p(px(12.))
+        .rounded(px(theme::r_item()))
+        .bg(theme::card_fill())
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::ink_a(0.09)))
+        .child(crate::ui::icon(Icon::Visibility, px(17.), theme::accent()))
+        .child(div().flex_1().text_size(px(14.)).child(format!("{} · {}", tr!("Preview"), tr!("Presets"))))
+        .child(crate::ui::icon(if open { Icon::ExpandLess } else { Icon::ExpandMore }, px(18.), theme::nav_text()))
+        .on_click(cx.listener(|d, _, _, cx| {
+            d.mangohud.preview_open = !d.mangohud.preview_open;
+            cx.notify();
+        }));
+    let top = open.then(|| preview::card(d, &conf, room, cx).mt(px(8.)));
     let body = match d.mangohud.tab {
         Tab::Shows => shows::render(d, &conf, cx),
         Tab::Look => look::render(d, &conf, window, cx),
@@ -527,13 +541,26 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .flex()
         .flex_col()
         .child(status)
-        .child(caption(tr!("Preview")))
-        .child(top)
+        .child(preview)
+        .children(top)
         .children(error)
         .children(notice)
-        .child(div().mt(px(18.)).child(bar))
         .child(body)
         .child(caption(tr!("Settings file")))
         .child(install::file_card(d, cx))
         .into_any_element()
+}
+
+pub(super) fn tabs(d: &SettingsPage) -> super::topics::Tabs<Tab> {
+    let items = [(Tab::Shows, Icon::BarChart), (Tab::Look, Icon::Palette), (Tab::Graphics, Icon::Memory), (Tab::Keys, Icon::Description)]
+        .map(|(t, ic)| (t, t.label(), ic));
+    super::topics::Tabs {
+        items: items.into(),
+        active: d.mangohud.tab,
+        select: |d, t| {
+            d.mangohud.tab = t;
+            d.mangohud.picker = None;
+            d.mangohud.open_select = None;
+        },
+    }
 }
