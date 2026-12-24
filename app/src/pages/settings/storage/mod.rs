@@ -13,7 +13,7 @@ use heronite_i18n::{tr, trn};
 use heronite_storage::{Ctx, Group, Inventory, Item, Kind, Removed, State as Use, Sweep};
 
 pub(super) use console::{console_apply, console_rows};
-pub(super) use render::{render, MAX_W};
+pub(super) use render::render;
 
 use super::SettingsPage;
 use crate::images::ArtChains;

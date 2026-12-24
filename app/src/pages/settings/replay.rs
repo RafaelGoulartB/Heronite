@@ -22,8 +22,6 @@ use crate::ui::icon;
 const SIDE_W: f32 = 250.;
 const MAIN_MIN_W: f32 = 520.;
 
-pub const MAX_W: f32 = 1080.;
-
 const ASSUMED_SCREEN: (u32, u32) = (1920, 1080);
 
 pub struct State {
@@ -723,7 +721,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     let saved_in = if has_folder {
         tr!("{folder}/<game>/replays", folder = d.settings.screenshots.folder.trim().trim_end_matches('/'))
     } else {
-        tr!("Choose a screenshots folder in Settings → Screenshots").into()
+        tr!("Choose a screenshots folder in {place}", place = super::Section::Screenshots.place())
     };
     let status = status.child(status_item(has_folder, tr!("Saved in"), saved_in, None)).child(status_item(now_ok, tr!("Now"), now, None));
     let beside = super::room(window) >= MAIN_MIN_W + SIDE_W + 18.;

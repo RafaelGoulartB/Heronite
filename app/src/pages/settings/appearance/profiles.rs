@@ -103,23 +103,18 @@ fn tile(id: SharedString, look: &Appearance, name: SharedString, note: SharedStr
         .bg(theme::ink_a(0.03))
         .cursor_pointer()
         .hover(|s| s.bg(theme::ink_a(0.06)))
-        .child(band.relative().when(active, |d| d.child(selected_mark())))
+        .child(band.relative().when(active, |d| d.child(selected_mark().left(px(7.)))))
         .child(div().px(px(10.)).pt(px(7.)).text_size(px(13.)).text_color(theme::text_primary()).truncate().child(name))
         .child(div().px(px(10.)).pb(px(8.)).text_size(px(12.)).text_color(theme::text_muted()).truncate().child(note))
 }
 
+/// The tick of the tile in use, at the top; the caller says on which side.
 pub(super) fn selected_mark() -> Div {
-    div()
-        .absolute()
-        .left(px(7.))
-        .top(px(7.))
-        .size(px(21.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(theme::accent())
-        .child(icon(Icon::Check, px(15.), theme::on_accent()))
+    div().absolute().top(px(7.)).size(px(21.)).flex().items_center().justify_center().rounded_full().bg(theme::accent()).child(icon(
+        Icon::Check,
+        px(15.),
+        theme::on_accent(),
+    ))
 }
 
 pub(super) fn profiles_group(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {

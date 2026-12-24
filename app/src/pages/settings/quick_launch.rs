@@ -203,7 +203,6 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
         .child(caption(tr!("How it works")))
         .child(how)
         .child(caption(tr!("Opening it")))

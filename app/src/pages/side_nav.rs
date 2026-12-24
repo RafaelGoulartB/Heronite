@@ -9,7 +9,8 @@ use crate::ui::{glass, icon, scroll_of, with_scrollbar, SHEET_BAR_INSET};
 
 const NAV_W: f32 = 264.;
 const RAIL_W: f32 = 68.;
-const BODY_MAX: f32 = 1120.;
+/// Widest the content of a page beside a list gets (Settings' sections too).
+pub const BODY_MAX: f32 = 1000.;
 
 pub fn compact(window: &Window) -> bool {
     crate::ui::content_size(window).width < px(940.)
@@ -28,6 +29,13 @@ fn padding(window: &Window) -> f32 {
 pub fn content_width(window: &Window) -> f32 {
     let side = if compact(window) { RAIL_W } else { NAV_W };
     (f32::from(crate::ui::content_size(window).width) - 24. - 2. * padding(window) - side - 2.).min(BODY_MAX)
+}
+
+/// Room beside a column `max` wide, on each side of it.
+fn margin(window: &Window, max: f32) -> f32 {
+    let side = if compact(window) { RAIL_W } else { NAV_W };
+    let room = f32::from(crate::ui::content_size(window).width) - 24. - side - 2.;
+    ((room - max) / 2.).max(padding(window))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,10 +60,10 @@ fn dot(d: Dot) -> Div {
 
 /// The colour of the line under an item: the dot's when it asks for
 /// something, else muted.
-fn line_color(d: Dot) -> Rgba {
+fn line_color(d: Option<Dot>) -> Rgba {
     match d {
-        Dot::Attention => theme::warning(),
-        Dot::Broken => theme::danger_text(),
+        Some(Dot::Attention) => theme::warning(),
+        Some(Dot::Broken) => theme::danger_text(),
         _ => theme::text_muted(),
     }
 }
@@ -85,16 +93,17 @@ fn item_base(id: impl Into<ElementId>, rail: bool) -> Stateful<Div> {
 }
 
 /// An item of the list: its icon, `title`, `line` (when not empty) and
-/// its dot.
+/// its dot (none for an item that has no state, as an overview).
 pub fn item(
     rail: bool,
     id: impl Into<ElementId>,
     ic: Icon,
     title: impl Into<SharedString>,
     line: impl Into<SharedString>,
-    d: Dot,
+    d: impl Into<Option<Dot>>,
     active: bool,
 ) -> Stateful<Div> {
+    let d: Option<Dot> = d.into();
     let line: SharedString = line.into();
     let title = title.into();
     let row = item_base(id, rail)
@@ -106,7 +115,9 @@ pub fn item(
         .child(icon_box(ic, if active { theme::accent() } else { theme::nav_text() }));
     if rail {
         let tip = if line.is_empty() { title.to_string() } else { format!("{title} · {line}") };
-        return row.tooltip(crate::ui::tooltip(tip)).when(d != Dot::Off, |r| r.child(dot(d).absolute().bottom(px(4.)).right(px(4.))));
+        return row
+            .tooltip(crate::ui::tooltip(tip))
+            .children(d.filter(|d| *d != Dot::Off).map(|d| dot(d).absolute().bottom(px(4.)).right(px(4.))));
     }
     row.child(
         div()
@@ -124,7 +135,7 @@ pub fn item(
             )
             .when(!line.is_empty(), |el| el.child(div().text_size(px(12.)).truncate().text_color(line_color(d)).child(line))),
     )
-    .child(dot(d))
+    .children(d.map(dot))
 }
 
 /// The item that adds one more to the list: a dashed "+" in the accent.
@@ -318,7 +329,6 @@ pub fn header(
                 .flex_wrap()
                 .items_center()
                 .gap(px(10.))
-                .pr(px(44.))
                 .child(label.flex_grow(1.).flex_basis(px(270.)).min_w_0())
                 .children(actions),
         )
@@ -348,7 +358,8 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
         .pb(px(14.))
         .border_b_1()
         .border_color(theme::row_separator())
-        .child(header);
+        // Clear of the close button, where the column reaches under it.
+        .child(div().when(margin(window, max) < 48., |d| d.pr(px(44.))).child(header));
     let (pinned, inline) = if crate::ui::content_size(window).height < px(620.) { (None, Some(header)) } else { (Some(header), None) };
     let content = div()
         .id(ElementId::Name(key))
@@ -387,16 +398,32 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     )
 }
 
+/// Where a [`popover`] opens from the button it belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// Under it, their right edges in line.
+    Under,
+    /// Beside it, to the right.
+    Beside,
+}
+
+/// `menu` over the page, next to the button it is a child of the frame of. A
+/// press outside closes it, but for the second one of a double click.
 pub fn popover(
     id: &'static str,
     menu: impl IntoElement,
-    top: f32,
-    right: bool,
+    opens: Opens,
     close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let anchor = if right { Anchor::TopRight } else { Anchor::TopLeft };
-    let spot = div().absolute().top(px(top));
-    let spot = if right { spot.right_0() } else { spot.left_0() };
+    let (anchor, spot) = match opens {
+        Opens::Under => (Anchor::TopRight, div().absolute().top(px(38.)).right_0()),
+        Opens::Beside => (Anchor::TopLeft, div().absolute().top_0().left_full().ml(px(10.))),
+    };
+    let close = move |ev: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+        if ev.click_count < 2 {
+            close(ev, window, cx);
+        }
+    };
     div()
         .absolute()
         .top_0()

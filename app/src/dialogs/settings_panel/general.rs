@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use std::sync::OnceLock;
 
-use super::parts::{column, heading, help, rows, Rows};
+use super::parts::{captioned, heading, help, rows, Rows};
 use super::{Section, SettingsPanel, Target};
 use crate::icons::Icon;
 use crate::system::screens;
@@ -119,7 +119,7 @@ impl SettingsPanel {
                 false,
                 cx,
             ));
-        column()
+        captioned()
             .child(heading(tr!("Download settings")))
             .child(workers.card())
             .child(heading(tr!("Updates")))
@@ -137,7 +137,7 @@ impl SettingsPanel {
             false,
             cx,
         ));
-        column().child(heading(tr!("Logging"))).child(r.card())
+        captioned().child(heading(tr!("Logging"))).child(r.card())
     }
 
     fn general_view(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -151,7 +151,7 @@ impl SettingsPanel {
                 .py(px(14.))
                 .child(div().min_w_0().flex_grow(1.).flex_basis(px(236.)).child(self.language_field(cx)))
                 .child(div().min_w_0().flex_grow(1.).flex_basis(px(200.)).child(self.time_format_field(cx)));
-            return column()
+            return captioned()
                 .child(heading(tr!("Language and region")))
                 .child(rows().child(regional).card())
                 .when(supported(Feature::Autostart), |c| c.child(heading(tr!("Startup"))).child(self.startup_rows(cx).card()))
@@ -165,7 +165,7 @@ impl SettingsPanel {
                 });
         }
         if self.global_view == GlobalView::GameBehaviour {
-            return column()
+            return captioned()
                 .child(heading(tr!("When a game starts and ends")))
                 .child(self.game_rows(cx).card())
                 .when(supported(Feature::DesktopShortcuts), |c| {
@@ -211,7 +211,7 @@ impl SettingsPanel {
                     vec![help(tr!("Where Heronite reads which Proton Steam uses, to add games to Steam."))],
                 );
         }
-        column().child(heading(tr!("Folders"))).child(folders.card())
+        captioned().child(heading(tr!("Folders"))).child(folders.card())
     }
 
     fn wine_options(&mut self, cx: &mut Context<Self>) -> Div {
@@ -245,7 +245,7 @@ impl SettingsPanel {
                 false,
                 cx,
             ));
-        column()
+        captioned()
             .child(heading(tr!("Wine and Proton")))
             .child(wine_rows.card())
             .child(heading(tr!("Other Wine and Proton builds")))

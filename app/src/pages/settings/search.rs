@@ -145,6 +145,21 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Update every game now",
         ],
     ),
+    (
+        Section::Library,
+        Topic::Options,
+        &[
+            "Recent games",
+            "Recent games to show",
+            "Clear recent games",
+            "Ratings",
+            "Your rating",
+            "Removed games",
+            "Games removed from the Collection",
+        ],
+    ),
+    (Section::Library, Topic::Favourites, &["Favourites", "Clear favourites"]),
+    (Section::Library, Topic::Hidden, &["Hidden games", "Show hidden games", "Ask for a PIN to show hidden games", "Unhide all"]),
 ];
 
 const INDEX: &[(Section, &[&str])] = &[
@@ -186,18 +201,6 @@ const INDEX: &[(Section, &[&str])] = &[
             "Games to stream",
             "Quitting in Moonlight closes the game",
             "Add Heronite console mode",
-        ],
-    ),
-    (
-        Section::Library,
-        &[
-            "Show hidden games",
-            "Ratings",
-            "Your rating",
-            "Recent games",
-            "Recent games to show",
-            "Clear recent games",
-            "Games removed from the Collection",
         ],
     ),
     (
@@ -611,10 +614,10 @@ fn settings_of(section: Section) -> Vec<Setting> {
 
 /// How well `section` itself matches.
 fn section_score(tokens: &[&str], s: Section) -> Option<i32> {
-    let group = Section::GROUPS.iter().find(|(_, list)| list.contains(&s)).map_or("", |(g, _)| tr(g));
+    let group = Section::GROUPS.iter().find(|(_, list)| list.contains(&s.home())).map_or("", |(g, _)| tr(g));
     let title = fuzzy::fold(s.label());
     let group = fuzzy::fold(group);
-    let keywords = fuzzy::fold(&format!("{} {}", s.keywords(), s.blurb()));
+    let keywords = fuzzy::fold(&format!("{} {} {}", s.full_name(), s.keywords(), s.blurb()));
     fuzzy::score_entry(tokens, &fuzzy::Haystack { title: &title, alt: &group, keywords: &keywords })
 }
 

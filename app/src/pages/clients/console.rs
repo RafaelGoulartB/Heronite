@@ -77,8 +77,9 @@ impl<K: ClientKind> ClientPage<K> {
         }
         if st.installed() {
             rows.push(Row::header(tr!("Installed games")));
-            let games = st.status.as_ref().map(|s| s.games.as_slice()).unwrap_or(&[]);
-            if games.is_empty() && st.owned.is_some() {
+            let games = self.installed_games(st, cx);
+            let some = st.status.as_ref().is_some_and(|s| !s.games.is_empty());
+            if games.is_empty() && (some || st.owned.is_some()) {
                 rows.push(Row::info("none", tr!("Nothing installed"), ""));
             } else if games.is_empty() {
                 rows.push(Row::info(
@@ -87,8 +88,8 @@ impl<K: ClientKind> ClientPage<K> {
                     "",
                 ));
             }
-            for game in games {
-                let shown = st.in_collection_game(&heronite_clients::collection::app_name(client, &game.id));
+            for game in &games {
+                let shown = st.collection_key(&game.id).is_some();
                 let folder = game.folder.as_ref().map(|f| logic::tilde(f, &home())).unwrap_or_default();
                 rows.push(
                     Row::action(format!("game:{}", game.id), game.title.clone()).desc(folder).icon(Icon::SportsEsports).enabled(shown),

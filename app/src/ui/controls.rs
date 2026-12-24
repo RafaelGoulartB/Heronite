@@ -462,10 +462,32 @@ pub fn tabs<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
     segmented(id, items, active, true, on_select)
 }
 
+/// [`tabs`] with an icon before each label: the views a page's header switches between.
+pub fn icon_tabs<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
+    id: &str,
+    items: &[(T, L, Icon)],
+    active: T,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Div {
+    let items = items.iter().map(|(value, label, ic)| (*value, label.clone(), Some(*ic)));
+    segments(id, items, active, true, on_select)
+}
+
 /// [`tabs`] that can be switched off (`enabled` false: dimmed, nothing happens on a click).
 pub fn segmented<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
     id: &str,
     items: &[(T, L)],
+    active: T,
+    enabled: bool,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Div {
+    let items = items.iter().map(|(value, label)| (*value, label.clone(), None));
+    segments(id, items, active, enabled, on_select)
+}
+
+fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
+    id: &str,
+    items: impl Iterator<Item = (T, L, Option<Icon>)>,
     active: T,
     enabled: bool,
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
@@ -482,14 +504,16 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
         .rounded(px(18.))
         .bg(theme::seg_track())
         .when(!enabled, |d| d.opacity(0.45));
-    for (i, (value, label)) in items.iter().enumerate() {
-        let is_active = *value == active;
-        let v = *value;
+    for (i, (v, label, ic)) in items.enumerate() {
+        let is_active = v == active;
         let cb = on_select.clone();
         track = track.child(
             div()
                 .id(SharedString::from(format!("{id}-tab-{i}")))
+                .flex()
                 .flex_none()
+                .items_center()
+                .gap(px(7.))
                 .px(px(12.))
                 .py(px(6.))
                 .rounded_full()
@@ -499,7 +523,8 @@ pub fn segmented<T: Copy + PartialEq + 'static, L: Clone + Into<SharedString>>(
                 .when(is_active, |d| d.bg(theme::seg_active()))
                 .when(enabled, |d| d.cursor_pointer().on_click(move |_, w, cx| cb(v, w, cx)))
                 .when(enabled && !is_active, |d| d.hover(|s| s.text_color(theme::text_bright())))
-                .child(label.clone().into()),
+                .children(ic.map(|ic| icon(ic, px(15.), if is_active { theme::accent() } else { theme::seg_text() })))
+                .child(label.into()),
         );
     }
     div().flex().min_w_0().child(track)

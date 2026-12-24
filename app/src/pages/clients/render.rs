@@ -5,6 +5,7 @@ use heronite_i18n::{tr, trn};
 
 use super::{logic, ClientKind, ClientPage};
 use crate::icons::Icon;
+use crate::pages::shelf::{covers_width, games_card};
 use crate::pages::{caption_with, columns, empty_row, list_item, status_pill, stores};
 use crate::services::clients::{Activity, ClientState};
 use crate::services::widgets::{busy_bar, progress_bar};
@@ -21,6 +22,12 @@ macro_rules! act {
         let action: &'static str = $action;
         $cx.listener(move |this, _, window, cx| this.run_action(action, window, cx))
     }};
+}
+
+/// The caption a column starts with, as tall with a button as without one:
+/// the cards of both columns line up.
+fn top_caption(text: &'static str, action: impl IntoElement) -> Div {
+    caption_with(text, action).min_h(px(32.))
 }
 
 /// A paragraph of a card.
@@ -138,7 +145,7 @@ impl<K: ClientKind> ClientPage<K> {
 
     /// The client's card, and the notice under it.
     fn client_column(&self, st: &ClientState, rows: Vec<AnyElement>) -> Div {
-        let mut column = div().child(caption(tr!("Client"))).child(card(rows));
+        let mut column = div().child(top_caption(tr!("Client"), div())).child(card(rows));
         if let Some(notice) = &st.notice {
             column = column.child(
                 div()
@@ -236,7 +243,7 @@ impl<K: ClientKind> ClientPage<K> {
     }
 
     fn render_game(&self, st: &ClientState, game: &ClientGame, cx: &mut Context<Self>) -> AnyElement {
-        let in_collection = st.in_collection_game(&heronite_clients::collection::app_name(K::CLIENT, &game.id));
+        let in_collection = st.collection_key(&game.id).is_some();
         let folder = game.folder.as_ref().map(|f| logic::tilde(f, &home()));
         let content = div()
             .flex()
@@ -254,19 +261,37 @@ impl<K: ClientKind> ClientPage<K> {
             .into_any_element()
     }
 
-    fn render_games(&mut self, st: &ClientState, cx: &mut Context<Self>) -> Div {
-        let client = K::CLIENT;
-        let games = st.status.as_ref().map(|s| s.games.clone()).unwrap_or_default();
-        let refresh = icon_button_sm(
+    fn refresh_button(&self, st: &ClientState, cx: &mut Context<Self>) -> Div {
+        div().child(icon_button_sm(
             self.id("sync"),
-            ButtonKind::Ghost,
+            ButtonKind::Glass,
             Icon::Refresh,
             if st.syncing { tr!("Refreshing\u{2026}") } else { tr!("Refresh") },
             !st.syncing && !st.busy(),
             act!(cx, "sync"),
-        );
+        ))
+    }
+
+    /// The client's games in the Collection, over a row of their covers.
+    fn render_library(&mut self, st: &ClientState, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx)?;
+        let mut line = vec![stores::client_games(st)];
+        line.extend(stores::shown_line(st.in_collection, self.shelf.count(cx)));
+        line.extend(st.last.as_ref().and_then(|l| logic::synced_text(&l.at, chrono::Local::now())));
+        Some(games_card(tr!("Your games"), line.join("  \u{b7}  "), self.refresh_button(st, cx), Some(covers), None))
+    }
+
+    /// The games the client installed. `shown`: the page's first card has
+    /// their covers, the refresh button and when they were read.
+    fn render_installed(&mut self, st: &ClientState, shown: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let client = K::CLIENT;
+        let games = self.installed_games(st, cx);
+        if games.is_empty() && shown {
+            return None;
+        }
+        let some = st.status.as_ref().is_some_and(|s| !s.games.is_empty());
         let mut rows: Vec<AnyElement> = Vec::new();
-        if games.is_empty() && st.owned.is_some() {
+        if games.is_empty() && (some || st.owned.is_some()) {
             rows.push(empty_row(tr!("Nothing installed")).into_any_element());
         } else if games.is_empty() {
             rows.push(
@@ -279,10 +304,13 @@ impl<K: ClientKind> ClientPage<K> {
         } else {
             rows.extend(games.iter().map(|g| self.render_game(st, g, cx)));
         }
+        if shown {
+            return Some(div().child(top_caption(tr!("Installed games"), div())).child(card(rows)));
+        }
         if let Some(text) = st.last.as_ref().and_then(|l| logic::synced_text(&l.at, chrono::Local::now())) {
             rows.push(div().py(px(10.)).text_size(px(12.)).text_color(theme::text_dim()).child(text).into_any_element());
         }
-        div().child(caption_with(tr!("Installed games"), refresh)).child(card(rows))
+        Some(div().child(top_caption(tr!("Installed games"), self.refresh_button(st, cx))).child(card(rows)))
     }
 
     fn render_about(&self) -> Div {
@@ -311,6 +339,7 @@ impl<K: ClientKind> Render for ClientPage<K> {
         let st = self.svc.read(cx).state(K::CLIENT).clone();
         // The client and its account on the left, what it installed and how
         // it works on the right.
+        let games = if st.installed() { self.render_library(&st, window, cx) } else { None };
         let mut left = self.render_client(&st, cx);
         let mut right = div();
         if st.installed() {
@@ -318,7 +347,7 @@ impl<K: ClientKind> Render for ClientPage<K> {
             if K::CLIENT == heronite_data::clients::Client::Ea {
                 left = left.child(self.render_ea_library(cx));
             }
-            right = right.child(self.render_games(&st, cx));
+            right = right.children(self.render_installed(&st, games.is_some(), cx));
         }
         if logic::shows_games_folder(&st) {
             right = right.child(self.folder.clone());
@@ -328,7 +357,7 @@ impl<K: ClientKind> Render for ClientPage<K> {
         }
         right = right.child(self.render_about());
         let wide = stores::content_width(window) >= 910.;
-        let body = columns(wide, [left, right]);
+        let body = div().flex().flex_col().children(games).child(columns(wide, [left, right]));
         div()
             .size_full()
             .relative()

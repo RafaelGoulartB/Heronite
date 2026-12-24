@@ -183,7 +183,7 @@ impl EmulatorsPage {
         let stores = crate::pages::side_nav::link(
             false,
             "emus-nav-stores",
-            Icon::GridView,
+            Icon::Storefront,
             crate::pages::stores::title(),
             "Steam, Epic Games, GOG, Battle.net…",
         )

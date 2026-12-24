@@ -498,17 +498,23 @@ fn debug_actions(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Set
     cx.notify();
 }
 
-pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
-    debug_actions(d, window, cx);
-    if std::mem::take(&mut d.mangohud.resync) {
-        sync_controls(d, window, cx);
-    }
-    let status = install::status(d, cx);
-    let Some(conf) = d.mangohud.conf.clone() else {
-        let text = d.mangohud.error.clone().unwrap_or_else(|| tr!("Reading MangoHud's settings\u{2026}").into());
-        return div().flex().flex_col().child(status).child(div().mt(px(14.)).child(meta_text(text))).into_any_element();
-    };
-    let room = super::room(window).min(880.);
+/// Window height from which the preview stays in view while the settings under it scroll.
+const PIN_PREVIEW_FROM: f32 = 960.;
+
+/// Whether there is room for it: not with the presets under the sketch.
+fn preview_pinned(window: &Window) -> bool {
+    f32::from(crate::ui::content_size(window).height) >= PIN_PREVIEW_FROM && preview::beside(super::column_w(window))
+}
+
+/// Under the section's title, above what scrolls: the preview (when the window has room for it) and the tabs.
+pub fn header(d: &SettingsPage, window: &Window, cx: &mut Context<SettingsPage>) -> Option<Div> {
+    let conf = d.mangohud.conf.as_ref()?;
+    let preview = preview_pinned(window).then(|| preview_card(d, conf, window, cx));
+    Some(div().flex().flex_col().gap(px(12.)).children(preview).child(tabs(d).render(cx)))
+}
+
+/// The sketch of the HUD and the presets, under a line that folds them.
+fn preview_card(d: &SettingsPage, conf: &Conf, window: &Window, cx: &mut Context<SettingsPage>) -> Div {
     let open = d.mangohud.preview_open;
     let toggle = div()
         .id("mangohud-preview-toggle")
@@ -527,8 +533,21 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
             d.mangohud.preview_open = !d.mangohud.preview_open;
             cx.notify();
         }));
-    let preview =
-        crate::ui::controls::card_box().p_0().mt(px(10.)).child(toggle).when(open, |c| c.child(preview::content(d, &conf, room, cx)));
+    let content = open.then(|| preview::content(d, conf, super::column_w(window), cx));
+    crate::ui::controls::card_box().p_0().child(toggle).children(content)
+}
+
+pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
+    debug_actions(d, window, cx);
+    if std::mem::take(&mut d.mangohud.resync) {
+        sync_controls(d, window, cx);
+    }
+    let status = install::status(d, cx);
+    let Some(conf) = d.mangohud.conf.clone() else {
+        let text = d.mangohud.error.clone().unwrap_or_else(|| tr!("Reading MangoHud's settings\u{2026}").into());
+        return div().flex().flex_col().child(status).child(div().mt(px(14.)).child(meta_text(text))).into_any_element();
+    };
+    let preview = (!preview_pinned(window)).then(|| preview_card(d, &conf, window, cx).mt(px(10.)));
     let body = match d.mangohud.tab {
         Tab::Shows => shows::render(d, &conf, cx),
         Tab::Look => look::render(d, &conf, window, cx),
@@ -541,8 +560,7 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
         .flex()
         .flex_col()
         .child(status)
-        .child(preview)
-        .child(tabs(d).render(cx).mt(px(10.)))
+        .children(preview)
         .children(error)
         .children(notice)
         .child(body)
@@ -553,11 +571,11 @@ pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<Settin
 
 pub(super) fn tabs(d: &SettingsPage) -> super::topics::Tabs<Tab> {
     let items = [(Tab::Shows, Icon::BarChart), (Tab::Look, Icon::Palette), (Tab::Graphics, Icon::Memory), (Tab::Keys, Icon::Description)]
-        .map(|(t, ic)| (t, t.label(), ic));
+        .map(|(t, ic)| (t, t.label().into(), ic));
     super::topics::Tabs {
         items: items.into(),
         active: d.mangohud.tab,
-        select: |d, t| {
+        select: |d, t, _, _| {
             d.mangohud.tab = t;
             d.mangohud.picker = None;
             d.mangohud.open_select = None;

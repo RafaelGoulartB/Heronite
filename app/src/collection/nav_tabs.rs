@@ -51,7 +51,7 @@ const ICON_ONLY: f32 = 16.;
 /// The least room the header's middle lane (and a page bar's drag area)
 /// keeps beside the tabs.
 const MIN_LANE: f32 = 48.;
-/// The least room a page's title keeps when its page has no tab shown.
+/// The least room an extension page's title keeps when the page has no tab shown.
 const MIN_TITLE: f32 = 140.;
 
 /// One tab of the strip.
@@ -371,7 +371,7 @@ pub(super) struct Strip {
 }
 
 /// A page's top bar: its strip, the window's controls (measured when there
-/// are tabs), whether the page's title is still wanted, and what measures
+/// are tabs), whether an extension page's title is wanted, and what measures
 /// the bar (an absolute child of it).
 pub(super) struct PageBar {
     pub strip: Option<Strip>,
@@ -562,7 +562,8 @@ impl CollectionView {
         let tabs = self.nav_tabs();
         let controls = crate::ui::window_controls::controls(window, cx);
         if tabs.is_empty() {
-            return PageBar { strip: None, controls: controls.map(IntoElement::into_any_element), title: true, watch: None };
+            let title = matches!(self.page, Page::Ext(_));
+            return PageBar { strip: None, controls: controls.map(IntoElement::into_any_element), title, watch: None };
         }
         let controls = controls.map(|c| {
             div().relative().flex().flex_none().child(watch(self.nav_tab_room.controls.clone(), cx.entity_id())).child(c).into_any_element()
@@ -574,14 +575,15 @@ impl CollectionView {
         // Padding, the ☰ button and its 6px to the tabs, then the gaps to
         // the drag area and to the window's controls.
         let base = bar - 24. - f32::from(theme::TOOL_BTN) - 6. - 10. - MIN_LANE - 10. - self.nav_tab_room.controls.get();
-        // The page keeps its title when its tab is not among those shown,
-        // and beside icons alone, which do not name it.
+        // An extension's page keeps its title when its tab is not among those
+        // shown, and beside icons alone, which do not name it.
         let icons = icons_only();
+        let named = !matches!(self.page, Page::Ext(_));
         let strip = match self.nav_tabs_strip(&tabs, base, window, cx) {
-            Some(s) if !s.current_shown || icons => self.nav_tabs_strip(&tabs, base - MIN_TITLE - 10., window, cx),
+            Some(s) if !named && (!s.current_shown || icons) => self.nav_tabs_strip(&tabs, base - MIN_TITLE - 10., window, cx),
             s => s,
         };
-        let title = icons || strip.as_ref().is_none_or(|s| !s.current_shown);
+        let title = !named && (icons || strip.as_ref().is_none_or(|s| !s.current_shown));
         PageBar { strip, controls, title, watch: Some(watch(self.nav_tab_room.bar.clone(), cx.entity_id()).into_any_element()) }
     }
 }

@@ -15,7 +15,7 @@ use crate::ui::fields::meta_text;
 const SCREEN_W: f32 = 1280.;
 const PRESETS_W: f32 = 220.;
 /// The sketch stays this wide at most, so the options under it are in sight.
-const FRAME_MAX_W: f32 = 520.;
+const FRAME_MAX_W: f32 = 460.;
 /// MangoHud's own colours of a load or frame rate coloured by how it goes (`gpu_load_color`,
 /// `fps_color`): data drawn over the game, as MangoHud draws it.
 const GOOD: (u8, u8, u8) = (0x39, 0xF9, 0x00);
@@ -267,7 +267,7 @@ fn hud(conf: &Conf, s: f32, frame_w: f32) -> Div {
     let pad = if conf.is_on("hud_compact") { 3. * s } else { 6. * s };
     let columns = (number(conf, "table_columns") as usize).clamp(1, 6);
     let label_w = fs * 4.;
-    let cell_w = fs * 3.2;
+    let cell_w = fs * 4.8;
     let value = |c: &Cell| {
         div()
             .flex()
@@ -363,9 +363,14 @@ fn frame(d: &SettingsPage, conf: &Conf, w: f32) -> Stateful<Div> {
         .child(place)
 }
 
+/// Whether the presets go beside the sketch in a column `room` wide.
+pub(super) fn beside(room: f32) -> bool {
+    room >= 700.
+}
+
 /// The preview card: the sketch, and the presets beside it (under it in a narrow window).
 pub(super) fn content(d: &SettingsPage, conf: &Conf, room: f32, cx: &mut Context<SettingsPage>) -> Div {
-    let wide = room >= 700.;
+    let wide = beside(room);
     let inner = room - 34.;
     let frame_w = if wide { (inner - PRESETS_W - 18.).min(FRAME_MAX_W) } else { inner.min(FRAME_MAX_W) };
     let current = shows::current_preset(conf);

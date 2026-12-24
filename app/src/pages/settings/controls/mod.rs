@@ -556,18 +556,18 @@ fn confirm_menu(cx: &mut Context<SettingsPage>) -> Div {
 pub(super) fn tabs(d: &SettingsPage) -> super::topics::Tabs<Show> {
     let mut items = Vec::new();
     if supported(Feature::Overlay) {
-        items.push((Show::InGame, tr!("In a game"), Icon::SportsEsports));
+        items.push((Show::InGame, tr!("In a game").into(), Icon::SportsEsports));
     }
-    items.push((Show::Outside, tr!("Outside games"), Icon::Home));
-    items.push((Show::Desktop, tr!("On the desktop"), Icon::Computer));
+    items.push((Show::Outside, tr!("Outside games").into(), Icon::Home));
+    items.push((Show::Desktop, tr!("On the desktop").into(), Icon::Computer));
     if supported(Feature::Overlay) {
-        items.push((Show::Overlay, tr!("Overlay open"), Icon::ViewSidebar));
+        items.push((Show::Overlay, tr!("Overlay open").into(), Icon::ViewSidebar));
     }
-    items.push((Show::Console, tr!("Console mode"), Icon::Tv));
+    items.push((Show::Console, tr!("Console mode").into(), Icon::Tv));
     super::topics::Tabs {
         items,
         active: d.controls.show,
-        select: |d, v| {
+        select: |d, v, _, _| {
             d.controls.show = v;
             d.controls.selected = None;
             d.controls.edit = None;

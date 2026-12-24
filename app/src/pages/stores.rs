@@ -56,12 +56,16 @@ pub fn title() -> &'static str {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Glance {
-    dot: Dot,
+    /// None while nothing is known of the store.
+    dot: Option<Dot>,
     line: String,
 }
 
+/// Nothing was read of it yet.
+const UNKNOWN: Glance = Glance { dot: None, line: String::new() };
+
 fn glance(dot: Dot, line: impl Into<String>) -> Glance {
-    Glance { dot, line: line.into() }
+    Glance { dot: Some(dot), line: line.into() }
 }
 
 /// "80 games · 1 installed".
@@ -102,7 +106,7 @@ fn steam_glance(state: SteamState, summary: &Summary) -> Glance {
 fn xbox_glance(found: Option<&Found>, syncing: bool) -> Glance {
     match found {
         None if syncing => glance(Dot::Busy, tr!("Checking")),
-        None => glance(Dot::Off, ""),
+        None => UNKNOWN,
         Some(f) if f.games.is_empty() && !f.xbox_app => glance(Dot::Off, tr!("Xbox app not found")),
         Some(f) if f.games.is_empty() => glance(Dot::On, tr!("No games yet")),
         Some(f) => glance(Dot::On, trn!(f.games.len(), "{n} game", "{n} games")),
@@ -110,29 +114,38 @@ fn xbox_glance(found: Option<&Found>, syncing: bool) -> Glance {
 }
 
 /// A store whose own program runs (under Wine on Linux).
-fn client_glance(client: Client, st: &ClientState) -> Glance {
+fn client_glance(st: &ClientState) -> Glance {
     if matches!(st.activity, Activity::SettingUp(_)) {
         return glance(Dot::Busy, tr!("Setting up\u{2026}"));
+    }
+    if st.status.is_none() {
+        return UNKNOWN;
     }
     if !st.installed() {
         return glance(Dot::Off, tr!("Not set up"));
     }
     match st.account() {
         Account::SignedOut => glance(Dot::Attention, tr!("Not signed in")),
-        _ if st.owned.is_some() => {
-            let games = st.status.as_ref().map(|s| s.games.as_slice()).unwrap_or_default();
-            let installed = games.iter().filter(|g| st.in_collection_game(&heronite_clients::collection::app_name(client, &g.id))).count();
-            glance(Dot::On, counts(st.in_collection, installed))
-        }
-        _ if st.in_collection > 0 => glance(Dot::On, trn!(st.in_collection, "{n} game", "{n} games")),
+        _ if st.owned.is_some() || st.in_collection > 0 => glance(Dot::On, client_games(st)),
         _ => glance(Dot::On, tr!("Ready")),
     }
+}
+
+/// The games of a client in the Collection, and how many are installed when
+/// the account's whole library is known.
+pub fn client_games(st: &ClientState) -> String {
+    if st.owned.is_none() {
+        return trn!(st.in_collection, "{n} game", "{n} games");
+    }
+    let games = st.status.as_ref().map(|s| s.games.as_slice()).unwrap_or_default();
+    let installed = games.iter().filter(|g| st.collection_key(&g.id).is_some()).count();
+    counts(st.in_collection, installed)
 }
 
 /// What the list says of `page`, from the services already running (a
 /// store whose service has not started says nothing yet).
 fn glance_of(page: Page, cx: &App) -> Glance {
-    let unknown = || glance(Dot::Off, "");
+    let unknown = || UNKNOWN;
     let downloads = crate::services::downloads_started(cx);
     let store = |store: Store| {
         downloads.as_ref().map_or_else(unknown, |d| {
@@ -141,7 +154,7 @@ fn glance_of(page: Page, cx: &App) -> Glance {
         })
     };
     let client =
-        |client: Client| crate::services::clients_started(cx).map_or_else(unknown, |svc| client_glance(client, svc.read(cx).state(client)));
+        |client: Client| crate::services::clients_started(cx).map_or_else(unknown, |svc| client_glance(svc.read(cx).state(client)));
     match page {
         Page::Epic => downloads.as_ref().map_or_else(unknown, |d| {
             let d = d.read(cx);
@@ -175,7 +188,16 @@ fn glances(cx: &App) -> Vec<Glance> {
     PAGES.iter().map(|p| glance_of(*p, cx)).collect()
 }
 
+/// Follows what the list says of every store, for a page that shows it.
 pub fn watch<V: 'static>(cx: &mut Context<V>) {
+    crate::services::software(cx);
+    if heronite_platform::supported(heronite_platform::Feature::StoreClients) {
+        crate::services::clients(cx).update(cx, |s, cx| {
+            if Client::ALL.into_iter().any(|c| s.status(c).is_none()) {
+                s.look(cx);
+            }
+        });
+    }
     let shown = Rc::new(RefCell::new(glances(cx)));
     observe(crate::services::downloads_started(cx), &shown, cx);
     observe(crate::services::steam_library_started(cx), &shown, cx);
@@ -212,7 +234,7 @@ fn other_launchers<V: EventEmitter<PageEvent> + 'static>(rail: bool, cx: &mut Co
     }))
 }
 
-/// Keep programs and imported launchers accessible even on a short window.
+/// The list of the stores and what goes with them.
 fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, window: &mut Window, cx: &mut Context<V>) -> Div {
     let rail = side_nav::compact(window);
     let item = |p: Page| {
@@ -229,12 +251,12 @@ fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, window: &mut Window, 
     let mut items = Vec::new();
     let mut selected = None;
     for (group, pages) in GROUPS {
-        let visible = pages.iter().copied().filter(|p| is_store_page(*p) && p.available()).collect::<Vec<_>>();
+        let visible = pages.iter().copied().filter(|p| p.available()).collect::<Vec<_>>();
         if visible.is_empty() {
             continue;
         }
         if !rail {
-            items.push(side_nav::group(heronite_i18n::tr(group), Some(visible.len())).into_any_element());
+            items.push(side_nav::group(heronite_i18n::tr(group), None).into_any_element());
         } else if !items.is_empty() {
             items.push(div().flex_none().h(px(1.)).my(px(6.)).bg(crate::theme::row_separator()).into_any_element());
         }
@@ -245,14 +267,10 @@ fn nav<V: EventEmitter<PageEvent> + 'static>(active: Page, window: &mut Window, 
             items.push(item(p).into_any_element());
         }
     }
-    let footer = div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .child(item(Page::Software))
-        .when(heronite_platform::supported(heronite_platform::Feature::LauncherImports), |d| d.child(other_launchers(rail, cx)));
-    let heading = side_nav::heading(Icon::GridView, title(), None);
-    side_nav::nav("stores-nav", heading, items, selected, Some(footer.into_any_element()), window, cx)
+    let footer =
+        heronite_platform::supported(heronite_platform::Feature::LauncherImports).then(|| other_launchers(rail, cx).into_any_element());
+    let heading = side_nav::heading(Icon::Storefront, title(), None);
+    side_nav::nav("stores-nav", heading, items, selected, footer, window, cx)
 }
 
 /// The same section title and status on desktop and on the narrow icon rail.
@@ -264,21 +282,79 @@ pub fn sheet<V: EventEmitter<PageEvent> + 'static>(
     cx: &mut Context<V>,
     body: impl IntoElement,
 ) -> Div {
+    // How many games there are is said by the page's first card.
     let status = glance_of(active, cx);
-    let tags = (!status.line.is_empty() && matches!(active, Page::Steam | Page::Epic | Page::Gog | Page::Amazon | Page::Itch | Page::Xbox))
-        .then(|| {
-            let color = match status.dot {
-                Dot::On => crate::theme::success(),
-                Dot::Busy => crate::theme::accent(),
-                Dot::Attention => crate::theme::warning(),
-                Dot::Broken => crate::theme::danger_text(),
-                Dot::Off => crate::theme::text_muted(),
-            };
-            super::status_pill(status.line, color).into_any_element()
-        });
+    let told = status.dot == Some(Dot::On) || status.line.is_empty();
+    let tags = (!told && matches!(active, Page::Steam | Page::Epic | Page::Gog | Page::Amazon | Page::Itch | Page::Xbox)).then(|| {
+        let color = match status.dot {
+            Some(Dot::Busy) => crate::theme::accent(),
+            Some(Dot::Attention) => crate::theme::warning(),
+            Some(Dot::Broken) => crate::theme::danger_text(),
+            _ => crate::theme::text_muted(),
+        };
+        super::status_pill(status.line, color).into_any_element()
+    });
     let header = side_nav::header(active.icon(), active.title(), tags, lead, None);
     let nav = nav(active, window, cx);
     side_nav::sheet(id, Some(nav), header, window, cx, body)
+}
+
+/// The account a store is signed in to, and its "Log out".
+pub fn account_row(name: String, status: String, log_out: impl IntoElement) -> Div {
+    use crate::theme;
+    div()
+        .flex()
+        .items_center()
+        .gap(px(14.))
+        .py(px(14.))
+        .child(crate::ui::icon(Icon::AccountCircle, px(40.), theme::accent()))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .truncate()
+                        .font_family(theme::font_heading())
+                        .text_size(px(17.))
+                        .font_weight(theme::W_BOLD)
+                        .text_color(theme::text_primary())
+                        .child(name),
+                )
+                .child(div().flex().child(super::status_pill(status, theme::success()))),
+        )
+        .child(div().flex_none().child(log_out))
+}
+
+/// Above a store's cards: what the last action did, and what went wrong.
+pub fn notes(notice: Option<(SharedString, bool)>, failed: Option<&str>) -> Vec<Div> {
+    use crate::theme;
+    let line = |text: SharedString, error: bool| {
+        let color: Hsla = if error { theme::danger_text().into() } else { theme::text_primary().into() };
+        div().mt(px(12.)).mx(px(6.)).text_size(px(13.)).text_color(color).child(text)
+    };
+    let failed = failed.and_then(|e| e.lines().next()).filter(|e| !e.is_empty()).map(|e| line(e.to_string().into(), true));
+    notice.map(|(text, error)| line(text, error)).into_iter().chain(failed).collect()
+}
+
+/// "3 games in your Collection", when that is fewer than the store's `owned`.
+pub fn shown_line(owned: usize, shown: Option<usize>) -> Option<String> {
+    let n = shown.filter(|n| *n < owned)?;
+    Some(trn!(n, "{n} game in your Collection", "{n} games in your Collection"))
+}
+
+/// "80 games in your library · 1 installed", how many of them the Collection
+/// shows when it is fewer (hidden or removed ones), and the updates.
+pub fn library_line(owned: usize, installed: usize, shown: Option<usize>, updates: usize) -> String {
+    let mut parts = vec![trn!(owned, "{n} game in your library", "{n} games in your library"), super::store::installed_count(installed)];
+    parts.extend(shown_line(owned, shown));
+    if updates > 0 {
+        parts.push(trn!(updates, "{n} update available", "{n} updates available"));
+    }
+    parts.join("  \u{b7}  ")
 }
 
 /// Optional browser sign-in stays next to the account it belongs to.
@@ -371,12 +447,12 @@ mod tests {
     fn steam_says_what_is_missing_before_its_library() {
         use super::{steam_glance, Dot, SteamState, Summary};
         let read = Summary { games: 36, installed: 8, ..Default::default() };
-        assert_eq!(steam_glance(SteamState::Connected, &read).dot, Dot::On);
-        assert_eq!(steam_glance(SteamState::Closed, &read).dot, Dot::On);
-        assert_eq!(steam_glance(SteamState::Closed, &Summary::default()).dot, Dot::Off);
-        assert_eq!(steam_glance(SteamState::NeedsRestart, &read).dot, Dot::Attention);
-        assert_eq!(steam_glance(SteamState::Reading, &read).dot, Dot::Busy);
-        assert_eq!(steam_glance(SteamState::Off, &read).dot, Dot::Off);
+        assert_eq!(steam_glance(SteamState::Connected, &read).dot, Some(Dot::On));
+        assert_eq!(steam_glance(SteamState::Closed, &read).dot, Some(Dot::On));
+        assert_eq!(steam_glance(SteamState::Closed, &Summary::default()).dot, Some(Dot::Off));
+        assert_eq!(steam_glance(SteamState::NeedsRestart, &read).dot, Some(Dot::Attention));
+        assert_eq!(steam_glance(SteamState::Reading, &read).dot, Some(Dot::Busy));
+        assert_eq!(steam_glance(SteamState::Off, &read).dot, Some(Dot::Off));
     }
 
     #[test]
@@ -385,7 +461,7 @@ mod tests {
         use crate::services::clients::{Activity, ClientState, Progress};
         use heronite_clients::setup::Step;
         use heronite_clients::{Account, ClientGame, Status};
-        use heronite_data::clients::{Client, LastSync};
+        use heronite_data::clients::LastSync;
         use heronite_i18n::tr;
 
         let game = |id: &str| ClientGame { id: id.into(), title: id.into(), folder: None, launch: String::new() };
@@ -400,15 +476,16 @@ mod tests {
         };
         let signed_in = || Account::SignedIn(None);
         let ubisoft = state(signed_in(), Vec::new(), 36, true);
-        assert_eq!(client_glance(Client::Ubisoft, &ubisoft), glance(Dot::On, counts(36, 0)));
+        assert_eq!(client_glance(&ubisoft), glance(Dot::On, counts(36, 0)));
         let mut two = state(signed_in(), vec![game("46"), game("54")], 37, true);
+        two.entries = ["46", "54"].map(|id| (id.to_string(), format!("ubisoft_{id}"))).into();
         two.removed.insert("ubisoft_54".into());
-        assert_eq!(client_glance(Client::Ubisoft, &two), glance(Dot::On, counts(37, 1)));
-        assert_eq!(client_glance(Client::BattleNet, &state(signed_in(), vec![game("wow")], 1, false)).line, "1 game");
-        assert_eq!(client_glance(Client::Ubisoft, &state(Account::SignedOut, Vec::new(), 36, true)).line, tr!("Not signed in"));
+        assert_eq!(client_glance(&two), glance(Dot::On, counts(37, 1)));
+        assert_eq!(client_glance(&state(signed_in(), vec![game("wow")], 1, false)).line, "1 game");
+        assert_eq!(client_glance(&state(Account::SignedOut, Vec::new(), 36, true)).line, tr!("Not signed in"));
         let mut setting_up = ubisoft;
         setting_up.activity = Activity::SettingUp(Progress::Step(Step::Installing));
-        assert_eq!(client_glance(Client::Ubisoft, &setting_up).line, tr!("Setting up\u{2026}"));
+        assert_eq!(client_glance(&setting_up).line, tr!("Setting up\u{2026}"));
     }
 
     #[test]

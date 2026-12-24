@@ -1,7 +1,7 @@
 mod console;
 mod palette;
 
-use heronite_i18n::{tr, trc, trn};
+use heronite_i18n::{tr, trc};
 use std::process::{Command, Stdio};
 
 use gpui_kit::component::input::InputState;
@@ -10,8 +10,9 @@ use gpui_kit::*;
 use heronite_epic::eos_overlay;
 use heronite_epic::user::BROWSER_LOGIN_URL;
 
+use super::shelf::{covers_width, games_card, Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
-use super::{columns, status_pill, stores, Page, PageCtx, PageEvent};
+use super::{columns, stores, Page, PageCtx, PageEvent};
 use crate::dialogs::epic_import::EpicImportPicker;
 use crate::dialogs::epic_install::{EpicInstallDialog, Mode};
 use crate::dialogs::DialogEvent;
@@ -19,9 +20,8 @@ use crate::icons::Icon;
 use crate::services::widgets::{fmt_percent, progress_bar};
 use crate::services::{self, Downloads};
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, row, ButtonKind};
+use crate::ui::controls::{action_button, button, button_sm, caption, card, icon_button_sm, row, ButtonKind};
 use crate::ui::fields::{meta_text, new_input};
-use crate::ui::icon;
 
 pub struct EpicPage {
     ctx: PageCtx,
@@ -36,6 +36,7 @@ pub struct EpicPage {
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
     folder: Entity<StoreFolder>,
+    shelf: Shelf,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
 }
@@ -54,6 +55,7 @@ impl EpicPage {
         let paths = ctx.data_paths.clone();
         let folder = cx.new(|cx| StoreFolder::new(paths, Owner::Store(heronite_data::store_folders::EPIC, "Epic Games"), cx));
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
+        let shelf = Shelf::new(Of::Store("Epic Games"), &ctx.data_paths, &ctx.app, cx);
         let mut this = Self {
             ctx,
             svc,
@@ -67,6 +69,7 @@ impl EpicPage {
             dialog: None,
             dialog_sub: None,
             folder,
+            shelf,
             console_list: Default::default(),
             layer: Default::default(),
         };
@@ -314,38 +317,14 @@ impl Render for EpicPage {
         };
 
         let mut column = div().flex().flex_col().w_full();
+        let mut games = None;
         if account.logged_in {
-            let mut rows: Vec<AnyElement> = Vec::new();
-            rows.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
-                    .py(px(14.))
-                    .child(icon(Icon::AccountCircle, px(44.), theme::accent()))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .font_family(theme::font_heading())
-                                    .text_size(px(20.))
-                                    .font_weight(theme::W_BOLD)
-                                    .text_color(theme::text_primary())
-                                    .child(account.name.clone()),
-                            )
-                            .child(div().flex().child(status_pill(tr!("Logged in to Epic Games"), theme::success()))),
-                    )
-                    .child(button("epic-logout", ButtonKind::Glass, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
-                        this.confirm_logout = !this.confirm_logout;
-                        cx.notify();
-                    })))
-                    .into_any_element(),
-            );
+            let log_out = button("epic-logout", ButtonKind::Glass, tr!("Log out")).on_click(cx.listener(|this, _, _, cx| {
+                this.confirm_logout = !this.confirm_logout;
+                cx.notify();
+            }));
+            let mut rows: Vec<AnyElement> =
+                vec![stores::account_row(account.name.clone(), tr!("Logged in to Epic Games").into(), log_out).into_any_element()];
             if self.confirm_logout {
                 rows.push(
                     div()
@@ -375,27 +354,6 @@ impl Render for EpicPage {
             }
             column = column.child(caption(tr!("Account"))).child(card(rows));
             let mut rows: Vec<AnyElement> = Vec::new();
-            let line = format!(
-                "{}  \u{b7}  {}  \u{b7}  {}",
-                trn!(stats.owned, "{n} game in your library", "{n} games in your library"),
-                installed_count(stats.installed),
-                trn!(updates, "{n} update available", "{n} updates available"),
-            );
-            let mut lib_actions = div().flex().items_center().gap(px(8.));
-            if updates > 0 {
-                lib_actions = lib_actions.child(
-                    button("epic-update-all", ButtonKind::Glass, tr!("Update all ({updates})", updates))
-                        .on_click(cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.update_all_epic(cx)))),
-                );
-            }
-            lib_actions = lib_actions.child(action_button(
-                "epic-refresh",
-                ButtonKind::Primary,
-                if refreshing { tr!("Refreshing...") } else { tr!("Refresh library") },
-                !refreshing,
-                cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.refresh_library(cx))),
-            ));
-            rows.push(row(tr!("Your games"), Some(&line), lib_actions).into_any_element());
             rows.push(
                 row(
                     tr!("Import an installed game"),
@@ -425,7 +383,27 @@ impl Render for EpicPage {
                     .into_any_element(),
                 );
             }
-            column = column.child(caption(tr!("Library"))).child(card(rows));
+            let actions = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(icon_button_sm(
+                    "epic-refresh",
+                    ButtonKind::Glass,
+                    Icon::Refresh,
+                    if refreshing { tr!("Refreshing...") } else { tr!("Refresh library") },
+                    !refreshing,
+                    cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.refresh_library(cx))),
+                ))
+                .when(updates > 0, |d| {
+                    d.child(
+                        button_sm("epic-update-all", ButtonKind::Primary, tr!("Update all ({updates})", updates))
+                            .on_click(cx.listener(|this, _, _, cx| this.svc.update(cx, |s, cx| s.update_all_epic(cx)))),
+                    )
+                });
+            let line = stores::library_line(stats.owned, stats.installed, self.shelf.count(cx), updates);
+            let covers = self.shelf.render(covers_width(stores::content_width(window)), window, cx);
+            games = Some(games_card(tr!("Your games"), line, actions, covers, rows));
         } else {
             let login = row(
                 tr!("Log in with Epic Games"),
@@ -487,49 +465,24 @@ impl Render for EpicPage {
                     .child(stores::browser_url(BROWSER_LOGIN_URL));
             }
         }
-        if let Some((text, error)) = self.notice.clone() {
-            column = div()
-                .child(
-                    div()
-                        .mt(px(14.))
-                        .mx(px(6.))
-                        .text_size(px(13.))
-                        .text_color(if error { theme::danger_text() } else { theme::text_primary() })
-                        .child(text),
-                )
-                .child(column);
+        let notes = stores::notes(self.notice.clone(), last_error.as_deref());
+        let mut side = div().child(caption("EOS Overlay")).child(self.eos_panel(cx));
+        if account.logged_in {
+            column = column.child(self.folder.clone());
+        } else {
+            side = div().child(self.folder.clone()).child(side);
         }
-        if let Some(err) = last_error {
-            column = column.child(
-                div()
-                    .mt(px(10.))
-                    .mx(px(6.))
-                    .text_size(px(12.))
-                    .text_color(theme::danger_text())
-                    .child(err.lines().next().unwrap_or("").to_string()),
-            );
-        }
-        let about = card([div()
-            .py(px(12.))
-            .text_size(px(13.))
-            .line_height(px(19.))
-            .text_color(theme::text_muted())
-            .child(tr!("Games are installed, updated and verified with legendary."))
-            .into_any_element()]);
-        let side = div()
-            .child(self.folder.clone())
-            .child(caption("EOS Overlay"))
-            .child(self.eos_panel(cx))
-            .child(caption(tr!("About")))
-            .child(about);
-        // Wide: the account and library on the left; where games go, the
-        // EOS Overlay and how it works on the right.
         let wide = stores::content_width(window) >= 910.;
-        let body = columns(wide, [column, side]);
+        let body = div().flex().flex_col().children(notes).children(games).child(columns(wide, [column, side]));
+        let lead = if account.logged_in {
+            tr!("Your account, library and the EOS Overlay.")
+        } else {
+            tr!("Games are installed, updated and verified with legendary.")
+        };
         div()
             .size_full()
             .relative()
-            .child(stores::sheet("page-epic", Page::Epic, tr!("Your account, library and the EOS Overlay."), window, cx, body))
+            .child(stores::sheet("page-epic", Page::Epic, lead, window, cx, body))
             .children(self.dialog.clone())
             .into_any_element()
     }

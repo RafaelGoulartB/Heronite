@@ -29,15 +29,16 @@ impl SettingsPanel {
         self.facts().map(|f| collection_key(&f.runner, &f.app_name))
     }
 
-    fn replay_switch(&self, cx: &App) -> Option<(Option<bool>, &'static str)> {
+    fn replay_switch(&self, cx: &App) -> Option<(Option<bool>, String)> {
         let key = self.replay_key()?;
         let prefs = crate::services::replay::prefs(cx, &AppPaths::for_data(&self.paths));
         let on = prefs.game(&key);
+        let place = crate::pages::settings::Section::Replay.place();
         let summary = match (on, prefs.enabled) {
-            (None, true) => tr!("On, as in Settings → Replay."),
-            (None, false) => tr!("Off, as in Settings → Replay."),
-            (Some(true), _) => tr!("On for this game, whatever Settings → Replay says."),
-            (Some(false), _) => tr!("Off for this game: no memory taken while it runs."),
+            (None, true) => tr!("On, as in {place}.", place),
+            (None, false) => tr!("Off, as in {place}.", place),
+            (Some(true), _) => tr!("On for this game, whatever {place} says.", place),
+            (Some(false), _) => tr!("Off for this game: no memory taken while it runs.").into(),
         };
         Some((on, summary))
     }
@@ -60,7 +61,7 @@ impl SettingsPanel {
         let control = tabs("replay-switch", &items, on, move |c, _, cx| {
             panel.update(cx, |this, cx| this.set_replay_switch(c, cx)).ok();
         });
-        Some(row(tr!("Keep a replay of this game"), Some(summary), control).into_any_element())
+        Some(row(tr!("Keep a replay of this game"), Some(&summary), control).into_any_element())
     }
 
     pub(super) fn c_replay(&self, cx: &App) -> Vec<Item> {

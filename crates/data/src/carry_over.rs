@@ -19,7 +19,7 @@ pub fn carry_over(paths: &DataPaths, from: &str, to: &str) -> Result<()> {
     // A pair found earlier may be stale: never carry onto a game that is gone.
     let metas: LocalMetaFile = json_store::read(&paths.local_meta())?;
     if !metas.games.contains_key(to) {
-        anyhow::bail!(tr!("The game to merge into is no longer in your Collection. Look again in Settings → Other launchers."));
+        anyhow::bail!(tr!("The game to merge into is no longer in your Collection. Look again in Settings → Connected apps."));
     }
     let (from_key, to_key) = (format!("{RUNNER}_{from}"), format!("{RUNNER}_{to}"));
     meta(paths, from, to)?;

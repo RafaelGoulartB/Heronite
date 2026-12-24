@@ -35,7 +35,7 @@ pub mod sysinfo;
 mod topics;
 mod updates;
 
-use topics::Topic;
+use topics::{Place, Topic};
 
 pub use advanced::open_folder;
 pub use backup::format_time;
@@ -43,6 +43,7 @@ pub use launchers::launcher_icon;
 pub(crate) use metadata::labels as metadata_labels;
 pub use section::Section;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState, MoveDown};
@@ -67,6 +68,9 @@ use crate::ui::{with_scrollbar, SHEET_BAR_INSET};
 const FIND_FRAMES: u8 = 30;
 
 const NAV_W: f32 = 264.;
+/// Widest the header and the content of a section get, the same for all of
+/// them so nothing moves sideways from one to the next.
+const COLUMN_W: f32 = super::side_nav::BODY_MAX;
 /// Width of the column of icons a narrow window shows instead of the list.
 const RAIL_W: f32 = 60.;
 const COMPACT_BELOW: f32 = 1000.;
@@ -89,9 +93,16 @@ fn pad_x(window: &Window) -> f32 {
     }
 }
 
+/// The room beside the section list: the window without the sheet's inset
+/// and its 1px borders, and the content's padding.
 pub(crate) fn room(window: &Window) -> f32 {
     let nav = if compact(window) { RAIL_W } else { NAV_W };
-    (window_w(window) - 24. - nav - 2. * pad_x(window)).max(0.)
+    (window_w(window) - 26. - nav - 2. * pad_x(window)).max(0.)
+}
+
+/// The width of a section's content.
+fn column_w(window: &Window) -> f32 {
+    room(window).min(COLUMN_W)
 }
 
 struct PendingSection(Section);
@@ -143,6 +154,8 @@ pub struct SettingsPage {
     cloud: cloud::State,
     section: Section,
     topic: Option<Topic>,
+    /// The tab each item of the list was left on, for the next visit.
+    left_on: HashMap<Section, Place>,
     reveal_section: bool,
     global: Option<Entity<SettingsPanel>>,
     defaults: Option<Entity<SettingsPanel>>,
@@ -278,6 +291,7 @@ impl SettingsPage {
             ctx,
             section,
             topic: None,
+            left_on: HashMap::new(),
             reveal_section: true,
             global: None,
             defaults: None,
@@ -383,6 +397,7 @@ impl SettingsPage {
     /// needs (`refresh` brings it back when the page is shown).
     pub fn hidden(&mut self, window: &mut Window) {
         controls::hidden(self);
+        self.library.page_hidden();
         self.storage.page_hidden(window);
         console_mode::hidden(self, window);
         self.logs.release();
@@ -428,12 +443,14 @@ impl SettingsPage {
         if !section.available() || self.section == section {
             return;
         }
+        self.left_on.insert(self.section.home(), Place { section: self.section, topic: self.topic });
         self.section = section;
         self.topic = None;
         self.reveal_section = true;
         self.content_scroll.set_offset(Point::default());
         self.error = None;
         self.dismiss_confirms();
+        self.library.tab_left();
         self.on_section_shown(window, cx);
         cx.notify();
     }
@@ -521,8 +538,10 @@ impl SettingsPage {
         let listed = self.nav_query.is_empty() && self.defaults_listed();
         let pill = |s: Section, ix: usize, cx: &mut Context<Self>| {
             // Open over its categories, the one shown has the tint.
-            let active = self.section == s && !(s == Section::GameDefaults && listed);
-            nav_pill(SharedString::from(format!("settings-nav-{s:?}")), s.icon(), s.label(), active)
+            let on = if self.nav_query.is_empty() { self.section.home() } else { self.section };
+            let active = on == s && !(s == Section::GameDefaults && listed);
+            let (label, mark) = if self.nav_query.is_empty() { s.item() } else { s.found_as() };
+            nav_pill(SharedString::from(format!("settings-nav-{s:?}")), mark, label, active)
                 .relative()
                 .rounded(px(10.))
                 .py(px(8.))
@@ -540,14 +559,11 @@ impl SettingsPage {
         };
         if self.nav_query.is_empty() {
             let mut child = 0;
-            for (group, sections) in Section::GROUPS {
-                if !sections.iter().any(|s| s.available()) {
-                    continue;
-                }
+            for (group, sections) in Section::listed() {
                 col = col.child(group_heading(tr(group)));
                 child += 1;
-                for s in sections.iter().copied().filter(|s| s.available()) {
-                    if self.reveal_section && self.section == s {
+                for s in sections {
+                    if self.reveal_section && self.section.home() == s {
                         self.nav_scroll.scroll_to_item(child);
                     }
                     col = col.child(pill(s, next(), cx));
@@ -661,15 +677,13 @@ impl SettingsPage {
         let mut ix = 0;
         let mut first = true;
         let mut child = 0;
-        for (_, sections) in Section::GROUPS {
-            if !sections.iter().any(|s| s.available()) {
-                continue;
-            }
+        for (_, sections) in Section::listed() {
             col = col.child(div().flex_none().w(px(24.)).h(px(1.)).my(px(10.)).when(!first, |d| d.bg(theme::row_separator())));
             first = false;
             child += 1;
-            for s in sections.iter().copied().filter(|s| s.available()) {
-                let active = self.section == s;
+            for s in sections {
+                let active = self.section.home() == s;
+                let (label, mark) = s.item();
                 if self.reveal_section && active {
                     self.rail_scroll.scroll_to_item(child);
                 }
@@ -690,8 +704,8 @@ impl SettingsPage {
                         .cursor_pointer()
                         .when(active, |d| d.bg(theme::accent_tint()))
                         .when(!active, |d| d.hover(|s| s.bg(theme::ink_a(0.05))))
-                        .tooltip(crate::ui::tooltip(s.label()))
-                        .child(crate::ui::icon(s.icon(), px(18.), if active { theme::accent() } else { theme::nav_text() }))
+                        .tooltip(crate::ui::tooltip(label))
+                        .child(crate::ui::icon(mark, px(18.), if active { theme::accent() } else { theme::nav_text() }))
                         .when(!self.nav_open, |d| d.child(nav_keys::item_layer(&self.nav_bounds, at, cursor == Some(at), px(12.))))
                         .on_click(cx.listener(move |this, _, window, cx| this.nav_clicked(search::Pick::Section(s), window, cx))),
                 );
@@ -743,6 +757,15 @@ impl SettingsPage {
             search::Pick::Section(Section::GameDefaults) if self.section == Section::GameDefaults && self.nav_query.is_empty() => {
                 return self.toggle_defaults_list(cx);
             }
+            // An item of the list: the tab it was left on, else its first.
+            search::Pick::Section(item) if self.nav_query.is_empty() => {
+                if self.section.home() != item {
+                    let first = item.family().next().unwrap_or(item);
+                    let place = self.left_on.get(&item).copied().unwrap_or(Place { section: first, topic: None });
+                    self.open_place(place, window, cx);
+                }
+                (self.section, None)
+            }
             search::Pick::Section(section) => (section, None),
             search::Pick::Defaults(tab) => {
                 self.show_defaults(tab, window, cx);
@@ -753,7 +776,7 @@ impl SettingsPage {
         if self.nav_open {
             self.nav_open = false;
             self.clear_nav_search(window, cx);
-            self.nav_cursor = Some(search::Pick::Section(section));
+            self.nav_cursor = Some(search::Pick::Section(section.home()));
             window.focus(&self.nav_focus, cx);
         }
         self.select(section, window, cx);
@@ -862,14 +885,14 @@ impl SettingsPage {
                 };
                 let panel = self.panel_for(view, window, cx);
                 panel.update(cx, |p, cx| p.set_global_view(view, cx));
-                let mut col = div().flex().flex_col().gap(px(16.)).child(panel);
+                let mut col = div().flex().flex_col().child(panel);
                 if section == Section::Advanced {
                     col = col.child(self.advanced_extras(cx));
                 }
                 col.into_any_element()
             }
             Section::GameDefaults => self.defaults_view(window, cx),
-            Section::Library => self.library_section(cx).into_any_element(),
+            Section::Library => self.library_section(window, cx).into_any_element(),
             Section::Storage => storage::render(self, window, cx),
             Section::Mods => mods::render(self, window, cx),
             Section::Controls => controls::render(self, window, cx),
@@ -932,9 +955,10 @@ impl Render for SettingsPage {
         // The console theme editor fills the height and scrolls its parts itself.
         let studio = section == Section::ConsoleMode && console_mode::is_studio(self);
         let body = self.render_body(window, cx);
+        let (name, mark) = section.item();
         let heading = match section {
             Section::GameDefaults => self.defaults_title(window, cx),
-            _ => section_title(section.label()),
+            _ => section_title(name),
         };
         let title = div()
             .flex()
@@ -942,24 +966,41 @@ impl Render for SettingsPage {
             .min_h(px(32.))
             .gap(px(10.))
             .pr(px(44.))
-            .child(crate::ui::icon(section.icon(), px(20.), theme::accent()))
+            .child(crate::ui::icon(mark, px(20.), theme::accent()))
             .child(heading.flex_1().min_w_0());
         // The log viewer and the theme editor want the width; the forms read better narrow.
         let max_w = match section {
             Section::Logs => px(1400.),
-            Section::Storage => px(storage::MAX_W),
-            Section::Replay => px(replay::MAX_W),
-            Section::Extensions => px(1020.),
             Section::ConsoleMode if studio => px(console_mode::STUDIO_MAX_W),
-            _ => px(880.),
+            _ => px(COLUMN_W),
         };
-        let short = crate::ui::content_size(window).height < px(640.);
+        // On a short window the header leaves the room to the form.
+        let height = crate::ui::content_size(window).height;
         let description = (!studio).then(|| help_text(section.blurb()));
-        let (pinned, inline) = if short { (None, description) } else { (description, None) };
-        let header = div().flex_none().w_full().px(px(pad_x(window))).pt(px(14.)).pb(px(12.)).child(
-            div().w_full().max_w(max_w).mx_auto().flex().flex_col().gap(px(4.)).child(title).children(pinned).children(self.topic_bar(cx)),
+        let (pinned, inline) = if height < px(640.) { (None, description) } else { (description, None) };
+        let tabs = match section {
+            Section::MangoHud => mangohud::header(self, window, cx),
+            _ => self.topic_bar(cx),
+        };
+        let header = div().flex_none().w_full().px(px(pad_x(window))).child(
+            div()
+                .w_full()
+                .max_w(max_w)
+                .mx_auto()
+                .pt(px(14.))
+                .pb(px(14.))
+                .border_b_1()
+                .border_color(theme::row_separator())
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(title)
+                .children(pinned)
+                .children(tabs.map(|t| t.mt(px(8.)))),
         );
-        let column = div().flex().flex_col().w_full().max_w(max_w).mx_auto().children(inline.map(|d| d.pb(px(8.)))).child(body);
+        let above = if section.starts_with_card() { 18. } else { 6. };
+        let column =
+            div().flex().flex_col().w_full().max_w(max_w).mx_auto().pt(px(above)).children(inline.map(|d| d.py(px(6.)))).child(body);
         let content = if studio {
             div().flex_1().min_w_0().h_full().flex().flex_col().px(px(pad_x(window))).pb(px(18.)).child(column.flex_1().min_h_0())
         } else {

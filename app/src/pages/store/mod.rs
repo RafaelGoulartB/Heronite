@@ -10,6 +10,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trc};
 
+use super::shelf::{Of, Shelf};
 use super::store_folder::{Owner, StoreFolder};
 use super::{PageCtx, PageEvent};
 use crate::dialogs::store_import::StoreImportPicker;
@@ -68,6 +69,7 @@ pub struct StorePage<K: StoreKind> {
     dialog: Option<AnyView>,
     dialog_sub: Option<Subscription>,
     folder: Entity<StoreFolder>,
+    shelf: Shelf,
     console_list: crate::console::list::ListNav,
     layer: crate::console::Layer,
     kind: PhantomData<K>,
@@ -145,6 +147,12 @@ impl<K: StoreKind> StorePage<K> {
         cx.observe(&folder, |_, _, cx| cx.notify()).detach();
         let gog_playtime_sync = K::STORE == Store::Gog && heronite_gog::playtime::sync_enabled(&ctx.data_paths);
         let galaxy_launch = K::STORE == Store::Gog && galaxy_launch_enabled(&ctx.data_paths);
+        let games = match K::STORE {
+            Store::Gog => "GOG",
+            Store::Amazon => "Amazon Games",
+            Store::Itch => "itch.io",
+        };
+        let shelf = Shelf::new(Of::Store(games), &ctx.data_paths, &ctx.app, cx);
         let mut this = Self {
             ctx,
             svc,
@@ -162,6 +170,7 @@ impl<K: StoreKind> StorePage<K> {
             dialog: None,
             dialog_sub: None,
             folder,
+            shelf,
             console_list: Default::default(),
             layer: Default::default(),
             kind: PhantomData,

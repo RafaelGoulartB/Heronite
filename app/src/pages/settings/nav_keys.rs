@@ -22,7 +22,7 @@ impl SettingsPage {
                 let open = s == Section::GameDefaults && self.defaults_listed();
                 open.then_some(DEFAULT_SECTIONS).into_iter().flatten().map(Pick::Defaults)
             };
-            let sections = Section::ALL.iter().copied().filter(|s| s.available());
+            let sections = Section::listed().flat_map(|(_, items)| items);
             return sections.flat_map(|s| std::iter::once(Pick::Section(s)).chain(categories(s))).collect();
         }
         search::search(&self.nav_query)
@@ -36,9 +36,11 @@ impl SettingsPage {
         self.nav_focus.is_focused(window)
     }
 
-    /// The item the cursor is on while the list has the keyboard.
+    /// The item the cursor is on while the list has the keyboard, and it is
+    /// what is used: a click needs no ring around what it picked.
     pub(super) fn nav_cursor_shown(&self, window: &Window) -> Option<usize> {
-        self.nav_cursor.filter(|_| self.nav_focus.is_focused(window)).and_then(|c| row_of(&self.nav_items(), c))
+        let keyboard = self.nav_focus.is_focused(window) && window.last_input_was_keyboard();
+        self.nav_cursor.filter(|_| keyboard).and_then(|c| row_of(&self.nav_items(), c))
     }
 
     /// ↓ in the search: the keyboard on the list, on the current section (or
@@ -95,7 +97,7 @@ impl SettingsPage {
         let cursor = self.nav_cursor.and_then(|c| row_of(&items, c));
         let to = match ks.key.as_str() {
             "left" | "right" if self.nav_query.is_empty() && self.nav_cursor == Some(self.shown_pick()) => {
-                if self.step_topic(ks.key == "right", cx) {
+                if self.step_topic(ks.key == "right", window, cx) {
                     cx.stop_propagation();
                 }
                 return;
@@ -159,12 +161,14 @@ impl SettingsPage {
     }
 }
 
-/// The row `cursor` is in now; a category of Game defaults folded away has
-/// its section's.
+/// The row `cursor` is in now; a category of Game defaults folded away, and a
+/// section without an item of its own, have the one they are under.
 fn row_of(items: &[Pick], cursor: Pick) -> Option<usize> {
     let row = |pick: Pick| items.iter().position(|p| *p == pick);
     row(cursor).or_else(|| match cursor {
         Pick::Defaults(_) => row(Pick::Section(Section::GameDefaults)),
+        // One of the sections that share an item of the list.
+        Pick::Section(s) => row(Pick::Section(s.home())),
         _ => None,
     })
 }
@@ -213,5 +217,6 @@ mod tests {
         assert_eq!(row_of(&open, categories[1]), Some(3));
         assert_eq!(row_of(&folded, categories[1]), Some(1));
         assert_eq!(row_of(&folded, Pick::Section(Section::Storage)), None);
+        assert_eq!(row_of(&folded, Pick::Section(Section::QuickLauncher)), Some(0));
     }
 }

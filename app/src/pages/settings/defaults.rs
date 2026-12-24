@@ -48,7 +48,7 @@ impl SettingsPage {
         if self.defaults_listed() {
             Pick::Defaults(self.defaults_section)
         } else {
-            Pick::Section(self.section)
+            Pick::Section(self.section.home())
         }
     }
 

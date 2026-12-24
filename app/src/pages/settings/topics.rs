@@ -6,8 +6,7 @@ use heronite_platform::{supported, Feature};
 
 use super::{search::TOPICS, Section, SettingsPage};
 use crate::icons::Icon;
-use crate::theme;
-use crate::ui::icon;
+use crate::ui::controls::icon_tabs;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Topic {
@@ -24,6 +23,9 @@ pub(super) enum Topic {
     Emulators,
     Files,
     Alerts,
+    Options,
+    Favourites,
+    Hidden,
 }
 
 impl Topic {
@@ -42,6 +44,9 @@ impl Topic {
             Self::Emulators => (tr!("Emulators"), Icon::SportsEsports),
             Self::Files => (tr!("Game files"), Icon::Folder),
             Self::Alerts => (tr!("How they show"), Icon::Visibility),
+            Self::Options => (tr!("Options"), Icon::Tune),
+            Self::Favourites => (tr!("Favourites"), Icon::Star),
+            Self::Hidden => (tr!("Hidden games"), Icon::VisibilityOff),
         }
     }
 
@@ -58,6 +63,13 @@ impl Topic {
     }
 }
 
+/// A tab of the header: a section of the item on screen, or one of its topics.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Place {
+    pub section: Section,
+    pub topic: Option<Topic>,
+}
+
 impl SettingsPage {
     pub(super) fn choose_topic(&mut self, topic: Topic, cx: &mut Context<Self>) {
         self.topic = Some(topic);
@@ -65,94 +77,93 @@ impl SettingsPage {
     }
 
     fn topic_changed(&mut self, cx: &mut Context<Self>) {
-        // Inline tabs should stay under the pointer when the user switches views.
-        if !matches!(self.section, Section::Controls | Section::MangoHud) {
+        // The controller's tabs are in the page: they stay under the pointer.
+        if self.section != Section::Controls {
             self.content_scroll.set_offset(Point::default());
         }
+        self.library.tab_left();
         crate::ui::find::clear();
         self.find_frames = 0;
         cx.notify();
     }
 
     /// Left/right when the sidebar has focus. Search results still use up/down.
-    pub(super) fn step_topic(&mut self, right: bool, cx: &mut Context<Self>) -> bool {
+    pub(super) fn step_topic(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         match self.section {
-            Section::Controls => super::controls::tabs(self).step(self, right, cx),
-            Section::MangoHud => super::mangohud::tabs(self).step(self, right, cx),
-            _ => match self.topics() {
-                Some(tabs) => tabs.step(self, right, cx),
+            Section::Controls => super::controls::tabs(self).step(self, right, window, cx),
+            Section::MangoHud => super::mangohud::tabs(self).step(self, right, window, cx),
+            _ => match self.places() {
+                Some(tabs) => tabs.step(self, right, window, cx),
                 None => return false,
             },
         }
         true
     }
 
+    /// The header's tabs, when the item on screen has more than one place.
     pub(super) fn topic_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
-        // Controller and MangoHud render their tabs below the shared settings.
-        Some(self.topics()?.render(cx))
+        Some(self.places()?.render(cx))
     }
 
-    fn topics(&self) -> Option<Tabs<Topic>> {
-        let items = TOPICS
-            .iter()
-            .filter(|(s, t, _)| *s == self.section && t.available())
-            .map(|&(_, t, _)| {
+    /// Opens `place`, as a click on its tab does.
+    pub(super) fn open_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.select(place.section, window, cx);
+        self.topic = place.topic;
+    }
+
+    fn places(&self) -> Option<Tabs<Place>> {
+        let mut items = Vec::new();
+        for section in self.section.family() {
+            let topics = TOPICS.iter().filter(|(s, t, _)| *s == section && t.available()).map(|&(_, t, _)| t);
+            let before = items.len();
+            items.extend(topics.map(|t| {
                 let (title, icon) = t.title();
-                (t, title, icon)
-            })
-            .collect::<Vec<_>>();
-        let active = self.topic.unwrap_or(items.first()?.0);
-        Some(Tabs { items, active, select: |d, t| d.topic = Some(t) })
+                let title = self.library.tab_label(t).unwrap_or_else(|| title.into());
+                (Place { section, topic: Some(t) }, title, icon)
+            }));
+            if items.len() == before {
+                let (title, icon) = section.tab();
+                items.push((Place { section, topic: None }, title.into(), icon));
+            }
+        }
+        if items.len() < 2 {
+            return None;
+        }
+        // Without a topic chosen, the section's first one is on screen.
+        let active = items.iter().map(|i| i.0).find(|p| p.section == self.section && (self.topic.is_none() || p.topic == self.topic))?;
+        Some(Tabs { items, active, select: |d, p, window, cx| d.open_place(p, window, cx) })
     }
 }
 
 /// Mouse and keyboard navigation share the same list of visible tabs and selection logic.
 pub(super) struct Tabs<T> {
-    pub items: Vec<(T, &'static str, Icon)>,
+    pub items: Vec<(T, SharedString, Icon)>,
     pub active: T,
-    pub select: fn(&mut SettingsPage, T),
+    pub select: fn(&mut SettingsPage, T, &mut Window, &mut Context<SettingsPage>),
 }
 
 impl<T: Copy + PartialEq + 'static> Tabs<T> {
-    fn step(self, d: &mut SettingsPage, right: bool, cx: &mut Context<SettingsPage>) {
+    fn step(self, d: &mut SettingsPage, right: bool, window: &mut Window, cx: &mut Context<SettingsPage>) {
         let Some(i) = self.items.iter().position(|t| t.0 == self.active) else { return };
         let len = self.items.len();
         let next = if right { (i + 1) % len } else { (i + len - 1) % len };
-        (self.select)(d, self.items[next].0);
+        (self.select)(d, self.items[next].0, window, cx);
         d.topic_changed(cx);
     }
 
     pub(super) fn render(self, cx: &mut Context<SettingsPage>) -> Div {
         let Self { items, active, select } = self;
-        let mut bar = div().flex().flex_wrap().gap_x(px(6.)).gap_y(px(4.)).border_b_1().border_color(theme::row_separator());
-        for (ix, &(topic, title, mark)) in items.iter().enumerate() {
-            let selected = active == topic;
-            let ink = if selected { theme::accent() } else { theme::nav_text() };
-            bar = bar.child(
-                div()
-                    .id(("settings-topic", ix))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(6.))
-                    .px(px(9.))
-                    .py(px(10.))
-                    .border_b_2()
-                    .border_color(if selected { theme::accent() } else { theme::accent_alpha(0.) })
-                    .text_size(px(14.))
-                    .text_color(ink)
-                    .cursor_pointer()
-                    .when(selected, |d| d.font_weight(theme::W_BOLD))
-                    .when(!selected, |d| d.hover(|s| s.bg(theme::ink_a(0.05))))
-                    .child(icon(mark, px(16.), ink))
-                    .child(title)
-                    .on_click(cx.listener(move |d, _, _, cx| {
-                        select(d, topic);
-                        d.topic_changed(cx);
-                    })),
-            );
-        }
-        bar
+        let page = cx.entity().downgrade();
+        icon_tabs("settings-topic", &items, active, move |place, window, cx| {
+            if place == active {
+                return;
+            }
+            page.update(cx, |d, cx| {
+                select(d, place, window, cx);
+                d.topic_changed(cx);
+            })
+            .ok();
+        })
     }
 }
 

@@ -390,7 +390,7 @@ impl Render for DownloadsPage {
             .into_any_element()
         });
         let _ = &self.ctx;
-        sheet("page-downloads", "", Some(lead.into()), actions, MAX_W, window, page_close(cx), column).into_any_element()
+        sheet("page-downloads", tr!("Downloads"), Some(lead.into()), actions, MAX_W, window, page_close(cx), column).into_any_element()
     }
 }
 

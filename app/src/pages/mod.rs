@@ -8,6 +8,7 @@ pub mod epic;
 pub mod ext_page;
 pub mod methods;
 pub mod settings;
+pub mod shelf;
 pub mod side_nav;
 pub mod software;
 pub mod stats;
@@ -232,6 +233,8 @@ pub enum PageEvent {
     RestoreRemoved,
     OpenStores,
     ShowGame(String),
+    /// The Collection with only the games of a page's shelf.
+    ShowGames(shelf::Of),
     Play(String),
     Uninstall(String),
     ResetPanelWidths,

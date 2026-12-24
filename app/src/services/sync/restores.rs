@@ -230,7 +230,7 @@ fn run(
 fn backup(data: &DataPaths, app: &AppPaths, b: &CloudBackup, cancel: &Cancel) -> Result<PathBuf, String> {
     let folder = settings::load(data).map(|s| s.backup.folder).unwrap_or_default();
     if folder.trim().is_empty() {
-        return Err(tr!("Choose a backup folder in Settings → Backups first.").into());
+        return Err(tr!("Choose a backup folder in {place} first.", place = crate::pages::settings::Section::Backups.place()));
     }
     cloud::download_backup(data, app, b, Path::new(folder.trim()), cancel).map_err(|e| e.localized())
 }
@@ -245,7 +245,10 @@ fn saves_folder(data: &DataPaths) -> Result<PathBuf, String> {
         detect_ludusavi(&SystemRunner::default(), &SystemProbe, preferred).and_then(|d| d.backup_path).map(PathBuf::from)
     };
     let last = || l.last_backup_path.as_deref().and_then(|p| Path::new(p).parent()).map(Path::to_path_buf);
-    configured.or_else(found).or_else(last).ok_or_else(|| tr!("Set Ludusavi's backup folder in Settings → Saves first.").to_string())
+    configured
+        .or_else(found)
+        .or_else(last)
+        .ok_or_else(|| tr!("Set Ludusavi's backup folder in {place} first.", place = crate::pages::settings::Section::Saves.place()))
 }
 
 fn captures_folder(data: &DataPaths) -> Result<PathBuf, String> {
@@ -253,5 +256,5 @@ fn captures_folder(data: &DataPaths) -> Result<PathBuf, String> {
     s.screenshots_folder()
         .map(Path::to_path_buf)
         .or_else(|| data.default_screenshots())
-        .ok_or_else(|| tr!("Choose a screenshots folder in Settings → Screenshots first.").to_string())
+        .ok_or_else(|| tr!("Choose a screenshots folder in {place} first.", place = crate::pages::settings::Section::Screenshots.place()))
 }
