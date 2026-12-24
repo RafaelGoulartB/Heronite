@@ -324,6 +324,7 @@ pub struct CollectionView {
     /// The controller outside console mode (`desktop_pad.rs`).
     desktop_pad: desktop_pad::DesktopPad,
     lang: heronite_i18n::Lang,
+    date_locale: heronite_data::text::DateLocale,
     theme_tabs: HashMap<String, String>,
     theme_logo: Option<theme_layout::LogoChain>,
     /// Cached evaluated/measured `layouts/card.xml` plans for the active theme.
@@ -563,6 +564,7 @@ impl CollectionView {
             console: Default::default(),
             desktop_pad: Default::default(),
             lang: heronite_i18n::current(),
+            date_locale: heronite_data::text::DateLocale::current(),
             theme_tabs: HashMap::new(),
             theme_logo: None,
             theme_card_cache: Default::default(),
@@ -737,10 +739,12 @@ impl CollectionView {
     /// Rebuilds what was precomputed in another language after a switch.
     fn sync_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let lang = heronite_i18n::current();
-        if self.lang == lang {
+        let date_locale = heronite_data::text::DateLocale::current();
+        if self.lang == lang && self.date_locale == date_locale {
             return;
         }
         self.lang = lang;
+        self.date_locale = date_locale;
         self.refresh_groups();
         self.pages.language_changed();
         self.search_input.update(cx, |s, cx| s.set_placeholder(heronite_i18n::tr!("Search games"), window, cx));

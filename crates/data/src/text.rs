@@ -190,9 +190,35 @@ pub enum DateLocale {
     YearFirst(char),
 }
 
+// Read the system once per preference change, never while drawing a frame.
+static SYSTEM_DATE: std::sync::RwLock<Option<DateLocale>> = std::sync::RwLock::new(None);
+
 impl DateLocale {
     pub fn current() -> Self {
-        Self::for_language(heronite_i18n::current())
+        SYSTEM_DATE.read().unwrap().unwrap_or_else(|| Self::for_language(heronite_i18n::current()))
+    }
+
+    pub fn follow_system(enabled: bool) {
+        let pattern = enabled.then(heronite_platform::locale::date_pattern).flatten();
+        *SYSTEM_DATE.write().unwrap() = pattern.as_deref().and_then(Self::from_pattern);
+    }
+
+    // Only accept numeric layouts the session editor can read back. Always
+    // show four year digits, even when the system asks for a two-digit year.
+    fn from_pattern(pattern: &str) -> Option<Self> {
+        let sep = pattern.chars().find(|c| matches!(c, '/' | '-' | '.'))?;
+        let mut fields = pattern.split(sep).map(|field| match field.trim() {
+            "%d" | "%e" | "d" | "dd" => 'd',
+            "%m" | "M" | "MM" => 'm',
+            "%Y" | "%y" | "yy" | "yyyy" => 'y',
+            _ => '?',
+        });
+        match (fields.next()?, fields.next()?, fields.next()?, fields.next()) {
+            ('m', 'd', 'y', None) if sep == '/' => Some(Self::MonthFirst),
+            ('d', 'm', 'y', None) => Some(Self::DayFirst(sep)),
+            ('y', 'm', 'd', None) => Some(Self::YearFirst(sep)),
+            _ => None,
+        }
     }
 
     fn for_language(lang: heronite_i18n::Lang) -> Self {
@@ -340,6 +366,26 @@ mod tests {
 mod date_tests {
     use super::*;
     use heronite_i18n::Lang;
+
+    #[test]
+    fn reads_numeric_short_dates_from_windows_and_linux() {
+        for (pattern, expected) in [
+            ("dd.MM.yyyy", "03.02.2025"),
+            ("%d.%m.%Y", "03.02.2025"),
+            ("M/d/yyyy", "2/3/2025"),
+            ("%m/%d/%y", "2/3/2025"),
+            ("%d/%m/%Y", "03/02/2025"),
+            ("yyyy-MM-dd", "2025-02-03"),
+            ("%Y/%m/%d", "2025/02/03"),
+        ] {
+            let locale = DateLocale::from_pattern(pattern).unwrap();
+            assert_eq!(locale.format(2025, 2, 3), expected);
+            assert_eq!(crate::sessions::parse_date(expected, locale), NaiveDate::from_ymd_opt(2025, 2, 3));
+        }
+        for pattern in ["", "dd MMM yyyy", "dd/mm", "d/d/d", "%x", "%Y-%m-%d %H:%M"] {
+            assert_eq!(DateLocale::from_pattern(pattern), None);
+        }
+    }
 
     #[test]
     fn dates_round_trip_in_every_interface_language() {
