@@ -341,6 +341,28 @@ mod tests {
     }
 
     #[test]
+    fn replay_wraps_from_the_last_picture_and_exits_on_close() {
+        let pictures = [grey(0), grey(10), grey(20)];
+        let start = Start { video: Path::new(""), frames: 3, size: (2, 2), shown: pictures[2].clone(), at: 2 };
+        let (control, slot) = (Arc::new(Control::default()), Slot::default());
+        control.lock().moving = true;
+        let mut reader = Reader::new(&start, control.clone(), slot.clone(), Duration::ZERO);
+        reader.pace.phase = EASE;
+        for frame in &pictures {
+            assert!(reader.take(frame.clone()));
+        }
+        assert!(slot.lock().unwrap().is_none(), "skip through the frame already on screen");
+        for frame in pictures.iter().cycle().take(7) {
+            assert!(reader.take(frame.clone()));
+            let displayed = slot.lock().unwrap().take().unwrap();
+            assert!(Arc::ptr_eq(frame, &displayed), "reuse the original pixels");
+        }
+        control.lock().closed = true;
+        assert!(!reader.take(pictures[1].clone()));
+        assert!(slot.lock().unwrap().is_none());
+    }
+
+    #[test]
     fn a_blend_lies_between_its_pictures() {
         let [a, b] = [0, 200].map(grey);
         assert_eq!([0., 0.5, 1.].map(|t| value(&blend(&a, &b, t))), [0, 100, 200]);
