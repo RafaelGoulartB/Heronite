@@ -5,7 +5,6 @@
   "Add games from a folder…": "从文件夹添加游戏…",
   "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "选择存放游戏的文件夹。Heronite 会查找启动游戏的程序，由你选择要添加的游戏。",
   "Could not add the games: {error}": "无法添加游戏：{error}",
-  "Find many games at once": "一次查找多个游戏",
   "Find the games in a folder and add them at once": "在文件夹中查找游戏并一次性添加",
   "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "游戏通过启动它们的程序（.exe）识别。可以试试单个游戏的文件夹，或存放多个游戏的文件夹。",
   "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "游戏通过启动它们的程序识别：Windows 程序（.exe）、AppImage、启动脚本和 Linux 程序。可以试试单个游戏的文件夹，或存放多个游戏的文件夹。",

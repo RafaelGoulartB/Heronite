@@ -5,7 +5,6 @@
   "Add games from a folder…": "フォルダーからゲームを追加…",
   "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "ゲームが入っているフォルダーを選択してください。Heronite はそれらを起動するプログラムを探し、追加するゲームはあなたが選びます。",
   "Could not add the games: {error}": "ゲームを追加できませんでした:{error}",
-  "Find many games at once": "複数のゲームを一度に見つける",
   "Find the games in a folder and add them at once": "フォルダー内のゲームを見つけ、一度に追加する",
   "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "ゲームはそれらを起動するプログラム(.exe)によって見つかります。1つのゲームのフォルダー、またはゲームをすべて含むフォルダーを試してください。",
   "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "ゲームはそれらを起動するプログラム、つまり Windows プログラム(.exe)、AppImage、起動スクリプト、Linux プログラムによって見つかります。1つのゲームのフォルダー、またはゲームをすべて含むフォルダーを試してください。",
