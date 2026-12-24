@@ -250,7 +250,8 @@ fn args(spec: &StreamSpec, sound: Sound, decode: &Decode) -> Vec<String> {
     }
     // A local playlist names files and web addresses side by side.
     let input = |a: &mut Vec<String>, src: &str| {
-        a.extend(["-threads", "2", "-protocol_whitelist", "file,http,https,tcp,tls,crypto"].map(String::from));
+        let threads = if spec.gpu { "1" } else { "2" };
+        a.extend(["-threads", threads, "-protocol_whitelist", "file,http,https,tcp,tls,crypto"].map(String::from));
         if !spec.gpu {
             a.push("-re".into());
         }
@@ -282,6 +283,11 @@ fn args(spec: &StreamSpec, sound: Sound, decode: &Decode) -> Vec<String> {
         _ => None,
     };
     let (w, h) = (spec.width, spec.height);
+    if spec.gpu {
+        // One small raw frame per tick. Otherwise ffmpeg can allocate an
+        // output thread (and a frame buffer) per CPU for every cover.
+        a.extend(["-threads:v".into(), "1".into()]);
+    }
     a.extend(["-map".into(), "0:v:0".into(), "-an".into(), "-sn".into()]);
     a.extend([
         "-vf".into(),
@@ -352,6 +358,16 @@ fn run(spec: &StreamSpec, shared: &Shared, on: &mut dyn FnMut(StreamEvent)) -> S
     }
     let sound = spec.sound && sound_supported();
     if spec.gpu && !sound {
+        if spec.looped && spec.start > 0. {
+            // With -ss and -stream_loop together, ffmpeg can repeat just
+            // the tail. Seek once, then loop the complete file from zero.
+            let tail = StreamSpec { looped: false, ..spec.clone() };
+            let end = run_on_gpu(&tail, shared, on);
+            if shared.stopped.load(Ordering::SeqCst) || matches!(end, StreamEvent::Failed(_)) {
+                return end;
+            }
+            return run_on_gpu(&StreamSpec { start: 0., ..spec.clone() }, shared, on);
+        }
         return run_on_gpu(spec, shared, on);
     }
     let (end, frames) = play(spec, sound, shared, on);
@@ -531,6 +547,9 @@ mod tests {
         let a = args(&StreamSpec { fill: true, looped: true, ..spec() }, Sound::Off, &Decode::Vaapi("/dev/dri/renderD128".into()));
         assert!(!a.contains(&"-re".to_string()), "as fast as its frames are taken");
         let at = |x: &str| a.iter().position(|y| y == x).unwrap();
+        assert_eq!(a[at("-threads") + 1], "1");
+        assert_eq!(a[at("-threads:v") + 1], "1");
+        assert!(at("-threads:v") > at("-i"));
         assert_eq!(a[at("-hwaccel_device") + 1], "/dev/dri/renderD128");
         assert!(at("-hwaccel") < at("-i"), "an input option");
         assert_eq!(

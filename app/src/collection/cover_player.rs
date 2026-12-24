@@ -3,14 +3,14 @@
 //! frame, where the next player picks it up. Between two frames the cover shows
 //! a blend of both, so the slow part does not stutter.
 //!
-//! ffmpeg decodes as fast as its frames are taken, and waits while none is.
+//! Small loops keep their already scaled frames and release ffmpeg after
+//! one pass. Larger ones stream at the rate their frames are taken.
 
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use gpui_kit::RenderImage;
-use heronite_images::Decoded;
 use heronite_media::live_cover::FPS;
 use heronite_media::stream::{Stream, StreamEvent, StreamSpec};
 use smallvec::smallvec;
@@ -21,6 +21,15 @@ const EASE: u32 = FPS * 4 / 5;
 /// The least speed while slowing down, frames per tick: it gets to a whole
 /// frame instead of creeping towards it.
 const CREEP: f32 = 0.12;
+
+/// At most 12 MiB of pixels per playing cover, 144 MiB across the grid.
+/// A three-second 144×216 loop fits, a large console tile usually streams.
+const LOOP_BYTES: u64 = 12 * 1024 * 1024;
+
+fn fits_loop((w, h): (u32, u32), frames: u32) -> bool {
+    let pixels = u64::from(w) * u64::from(h);
+    frames > 0 && pixels > 0 && pixels <= LOOP_BYTES / 4 / u64::from(frames)
+}
 
 /// Where a cover takes its frames from; the newest waits here for a draw.
 pub(super) type Slot = Arc<Mutex<Option<Arc<RenderImage>>>>;
@@ -70,24 +79,43 @@ impl CoverPlayer {
         let control = Arc::new(Control::default());
         *control.lock() = State { moving: true, at: start.at, ..State::default() };
         let mut reader = Reader::new(&start, control.clone(), slot, TICK);
+        let cache = fits_loop(start.size, start.frames);
+        let seek = if cache { 0 } else { reader.at };
+        reader.skip -= seek;
+        let mut pictures = Vec::new();
         let spec = StreamSpec {
             video: start.video.to_string_lossy().into_owned(),
             audio: None,
-            start: 0.,
+            start: f64::from(seek) / f64::from(FPS),
             width,
             height,
             fps: FPS,
             sound: false,
             volume: 0.,
             fill: true,
-            looped: true,
+            looped: !cache,
             filter: None,
             gpu: true,
         };
         let mut ended = Some(ended);
         let stream = Stream::start(spec, move |ev| match ev {
-            StreamEvent::Frame(f) => reader.take(f),
-            // A looped cover never ends: it could not be played.
+            StreamEvent::Frame(f) => {
+                let frame = picture(f.into_image_buffer());
+                if cache && pictures.len() < reader.frames as usize {
+                    pictures.push(frame.clone());
+                }
+                reader.take(frame);
+            }
+            StreamEvent::Ended if cache && pictures.len() == reader.frames as usize => {
+                // ffmpeg has exited. Reuse this worker, clock and slot. A
+                // drop wakes the reader even when it is at rest.
+                for frame in pictures.iter().cycle() {
+                    if !reader.take(frame.clone()) {
+                        break;
+                    }
+                }
+            }
+            // A streaming cover never ends, a cached one needs a full pass.
             StreamEvent::Ended | StreamEvent::Failed(_) => {
                 if let Some(ended) = ended.take() {
                     ended();
@@ -182,15 +210,14 @@ impl Reader {
     }
 
     /// Shows the way from the last frame to `next`; returns once it is there.
-    fn take(&mut self, next: Decoded) {
+    fn take(&mut self, next: Arc<RenderImage>) -> bool {
         if self.skip > 0 {
             self.skip -= 1;
-            return;
+            return true;
         }
-        let next = picture(next.into_image_buffer());
         loop {
             if !std::mem::take(&mut self.owed) {
-                let Some(moving) = self.wait() else { return };
+                let Some(moving) = self.wait() else { return false };
                 self.pace.step(moving);
             }
             if self.pace.pos >= 1. {
@@ -203,7 +230,7 @@ impl Reader {
                 } else {
                     self.show(self.shown.clone());
                 }
-                return;
+                return true;
             }
             if self.pace.pos > 0. {
                 self.show(blend(&self.shown, &next, self.pace.pos));
@@ -263,8 +290,17 @@ fn blend(a: &Arc<RenderImage>, b: &Arc<RenderImage>, t: f32) -> Arc<RenderImage>
 mod tests {
     use super::*;
 
-    fn grey(v: u8) -> Decoded {
-        Decoded { width: 2, height: 2, bgra: vec![v; 16] }
+    fn grey(v: u8) -> Arc<RenderImage> {
+        picture(image::RgbaImage::from_raw(2, 2, vec![v; 16]).unwrap())
+    }
+
+    #[test]
+    fn replay_is_bounded_even_for_invalid_sizes() {
+        assert!(fits_loop((144, 216), 90));
+        assert!(!fits_loop((324, 486), 90));
+        assert!(!fits_loop((144, 216), 1800));
+        assert!(!fits_loop((144, 216), 0));
+        assert!(!fits_loop((u32::MAX, u32::MAX), u32::MAX));
     }
 
     fn value(p: &RenderImage) -> u8 {
@@ -306,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_blend_lies_between_its_pictures() {
-        let [a, b] = [0, 200].map(|v| picture(grey(v).into_image_buffer()));
+        let [a, b] = [0, 200].map(grey);
         assert_eq!([0., 0.5, 1.].map(|t| value(&blend(&a, &b, t))), [0, 100, 200]);
         let other = picture(image::RgbaImage::new(1, 1));
         assert_eq!(value(&blend(&other, &b, 0.5)), 200, "another size: the new one");
@@ -316,7 +352,7 @@ mod tests {
     #[test]
     fn it_goes_on_from_the_picture_shown_and_stops_where_the_next_goes_on() {
         const FRAMES: u32 = 25;
-        let shown = picture(grey(10).into_image_buffer());
+        let shown = grey(10);
         let start = Start { video: Path::new(""), frames: FRAMES, size: (2, 2), shown, at: 1 };
         let (control, slot) = (Arc::new(Control::default()), Slot::default());
         control.lock().moving = true;

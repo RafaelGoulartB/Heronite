@@ -239,7 +239,12 @@ mod tests {
         }
         drop(gif);
         let cache = dir.path().join("cache");
-        let Ok(converted) = prepare(&source, Motion::Gif, &cache) else { return };
+        let encoders = command(Tool::Ffmpeg).args(["-hide_banner", "-encoders"]).output().unwrap();
+        let available = String::from_utf8_lossy(&encoders.stdout);
+        if !ENCODERS.iter().any(|encoder| available.split_whitespace().any(|s| s == encoder[1])) {
+            return;
+        }
+        let converted = prepare(&source, Motion::Gif, &cache).expect("convert with an available encoder");
         assert_eq!(converted.frames, 2 * FPS / 5, "two frames of 0.2 s");
         let video = converted.video.clone();
         let made = std::fs::metadata(&video).unwrap().len();
@@ -262,7 +267,7 @@ mod tests {
             filter: None,
             gpu: true,
         };
-        let stream = Stream::start(spec, move |ev| {
+        let stream = Stream::start(spec.clone(), move |ev| {
             let _ = tx.send(ev);
         });
         // Red, blue, and red again: it went round.
@@ -289,5 +294,17 @@ mod tests {
             }
         }
         stream.stop();
+
+        // Start in the blue half. The first complete pass must start
+        // from red and be followed by blue again.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let resumed = Stream::start(StreamSpec { start: 0.3, ..spec }, move |ev| {
+            let _ = tx.send(ev);
+        });
+        for i in 0..16 {
+            let StreamEvent::Frame(frame) = rx.recv_timeout(Duration::from_secs(10)).unwrap() else { panic!("expected a frame") };
+            assert_eq!(frame.bgra[0] > frame.bgra[2], !(3..9).contains(&i) && i < 15, "blue at frame {i}");
+        }
+        resumed.stop();
     }
 }
