@@ -18,12 +18,25 @@
       inherit (nixpkgs) lib;
       # The app is built and released for x86_64 Linux only.
       forAllSystems = f: lib.genAttrs [ "x86_64-linux" ] (system: f nixpkgs.legacyPackages.${system});
+      # With the compiler as Rust distributes it, optimised for its own work: it
+      # takes a third less time than nixpkgs' build of it. Not when nixpkgs has
+      # an older one, which the app may be too new for.
+      build =
+        pkgs:
+        let
+          inherit (pkgs.rust.packages.prebuilt) rustc cargo;
+        in
+        pkgs.callPackage ./packaging/nix/package.nix (
+          lib.optionalAttrs (lib.versionAtLeast rustc.version pkgs.rustc.version) {
+            rustPlatform = pkgs.makeRustPlatform { inherit rustc cargo; };
+          }
+        );
     in
     {
       packages = forAllSystems (
         pkgs:
         let
-          heronite = pkgs.callPackage ./packaging/nix/package.nix { };
+          heronite = build pkgs;
         in
         {
           inherit heronite;
@@ -75,7 +88,7 @@
       # `cargo run` (see "Run from source" in README.md).
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
-          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.heronite ];
+          inputsFrom = [ (pkgs.callPackage ./packaging/nix/package.nix { }) ];
           packages = with pkgs; [
             rustc
             cargo
@@ -118,7 +131,7 @@
       });
 
       overlays.default = final: _prev: {
-        heronite = final.callPackage ./packaging/nix/package.nix { };
+        heronite = build final;
       };
 
       nixosModules = {
