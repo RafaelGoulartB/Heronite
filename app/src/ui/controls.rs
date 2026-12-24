@@ -229,6 +229,11 @@ pub fn page_heading(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// Compact heading for sections reached from a sidebar.
+pub fn section_title(text: impl Into<SharedString>) -> Div {
+    page_heading(text).text_size(px(20.)).line_height(px(26.))
+}
+
 /// Drawer / dialog title: Rubik 600, 22px.
 pub fn dialog_title(text: impl Into<SharedString>) -> Div {
     div()

@@ -59,7 +59,7 @@ use crate::dialogs::settings_panel::logic::Section as HSection;
 use crate::dialogs::settings_panel::{GlobalView, SettingsPanel};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{close_button, help_text, icon_button, kbd, nav_pill, page_heading};
+use crate::ui::controls::{close_button, help_text, icon_button, kbd, nav_pill, section_title};
 use crate::ui::fields::search_box_with;
 use crate::ui::glass::glass_panel;
 use crate::ui::{with_scrollbar, SHEET_BAR_INSET};
@@ -932,37 +932,18 @@ impl Render for SettingsPage {
         // The console theme editor fills the height and scrolls its parts itself.
         let studio = section == Section::ConsoleMode && console_mode::is_studio(self);
         let body = self.render_body(window, cx);
-        let group = Section::GROUPS.iter().find(|(_, sections)| sections.contains(&section)).map(|(g, _)| tr(g)).unwrap_or_default();
+        let heading = match section {
+            Section::GameDefaults => self.defaults_title(window, cx),
+            _ => section_title(section.label()),
+        };
         let title = div()
             .flex()
             .items_center()
-            .gap(px(14.))
+            .min_h(px(32.))
+            .gap(px(10.))
             .pr(px(44.))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(48.))
-                    .rounded(px(14.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(theme::accent_tint())
-                    .border_1()
-                    .border_color(theme::accent_wash_border())
-                    .child(crate::ui::icon(section.icon(), px(24.), theme::accent())),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(crate::ui::controls::kicker(group).font_weight(theme::W_BOLD).line_height(px(16.)))
-                    .child(match section {
-                        Section::GameDefaults => self.defaults_title(window, cx),
-                        _ => page_heading(section.label()),
-                    }),
-            );
+            .child(crate::ui::icon(section.icon(), px(20.), theme::accent()))
+            .child(heading.flex_1().min_w_0());
         // The log viewer and the theme editor want the width; the forms read better narrow.
         let max_w = match section {
             Section::Logs => px(1400.),
@@ -973,10 +954,10 @@ impl Render for SettingsPage {
             _ => px(880.),
         };
         let short = crate::ui::content_size(window).height < px(640.);
-        let description = (!studio).then(|| help_text(section.blurb()).text_size(px(14.)).line_height(px(20.)));
+        let description = (!studio).then(|| help_text(section.blurb()));
         let (pinned, inline) = if short { (None, description) } else { (description, None) };
-        let header = div().flex_none().w_full().px(px(pad_x(window))).pt(px(20.)).pb(px(12.)).child(
-            div().w_full().max_w(max_w).mx_auto().flex().flex_col().gap(px(10.)).child(title).children(pinned).children(self.topic_bar(cx)),
+        let header = div().flex_none().w_full().px(px(pad_x(window))).pt(px(14.)).pb(px(12.)).child(
+            div().w_full().max_w(max_w).mx_auto().flex().flex_col().gap(px(4.)).child(title).children(pinned).children(self.topic_bar(cx)),
         );
         let column = div().flex().flex_col().w_full().max_w(max_w).mx_auto().children(inline.map(|d| d.pb(px(8.)))).child(body);
         let content = if studio {
@@ -994,7 +975,7 @@ impl Render for SettingsPage {
         };
         let close = close_button("settings-close")
             .absolute()
-            .top(px(20.))
+            .top(px(14.))
             .right(px(20.))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Navigate(Page::Collection))));
         // The sheet floats over the blurred art, inset from the window edges.

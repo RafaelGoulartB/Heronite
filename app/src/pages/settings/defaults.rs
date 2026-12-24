@@ -12,7 +12,7 @@ use crate::dialogs::settings_panel::logic::{Section as Category, DEFAULT_SECTION
 use crate::dialogs::settings_panel::{PanelEvent, SettingsPanel, Target, View};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, count_badge, page_heading, tabs, ButtonKind};
+use crate::ui::controls::{action_button, button_sm, count_badge, section_title, tabs, ButtonKind};
 use crate::ui::icon;
 
 impl SettingsPage {
@@ -124,11 +124,11 @@ impl SettingsPage {
                     .items_center()
                     .min_w_0()
                     .gap_x(px(6.))
-                    .child(page_heading(Section::GameDefaults.label()))
+                    .child(section_title(Section::GameDefaults.label()))
                     // The tabs of a narrow window say it already.
                     .when(!self.compact, |d| {
                         d.child(icon(Icon::ChevronRight, px(20.), theme::text_dim()))
-                            .child(page_heading(place).text_color(theme::text_muted()))
+                            .child(section_title(place).text_color(theme::text_muted()))
                     }),
             )
             .children((total > 0 || changed).then_some(button))
