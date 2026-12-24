@@ -4,13 +4,14 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_wine::{CustomSource, ProbeResult, Source};
 
-use super::WineManagerPage;
+use super::{View, WineManagerPage};
+use crate::icons::Icon;
+use crate::pages::side_nav;
 use crate::theme;
-use crate::ui::controls::{button_sm, card_box, close_button, ButtonKind};
+use crate::ui::controls::{button_sm, card_box, ButtonKind};
 use crate::ui::fields;
 
 pub(super) struct AddSourceState {
-    pub(super) open: bool,
     pub(super) url: Entity<InputState>,
     pub(super) name: Entity<InputState>,
     pub(super) probing: bool,
@@ -26,7 +27,6 @@ pub(super) struct AddSourceState {
 impl AddSourceState {
     pub(super) fn new(window: &mut Window, cx: &mut App) -> Self {
         Self {
-            open: false,
             url: fields::new_input(window, cx, "", "https://github.com/owner/repo"),
             name: fields::new_input(window, cx, "", tr!("Source name")),
             probing: false,
@@ -48,20 +48,6 @@ impl AddSourceState {
         self.error = None;
         self.pending_name = None;
     }
-
-    /// Esc: closes a pending removal confirmation or the Add Source panel.
-    pub(super) fn close_modal(&mut self) -> bool {
-        if self.confirm_remove.take().is_some() {
-            return true;
-        }
-        if self.open {
-            self.open = false;
-            self.saving = false;
-            self.invalidate_probe();
-            return true;
-        }
-        false
-    }
 }
 
 fn now_secs() -> u64 {
@@ -70,19 +56,19 @@ fn now_secs() -> u64 {
 
 impl WineManagerPage {
     pub(super) fn open_add_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.add_source.open = true;
+        self.show(View::AddSource);
         self.add_source.saving = false;
         self.add_source.invalidate_probe();
         self.add_source.variant = 0;
-        self.add_source.confirm_remove = None;
-        self.show_prefixes = false;
         self.add_source.url.update(cx, |s, cx| s.set_value("", window, cx));
         self.add_source.name.update(cx, |s, cx| s.set_value("", window, cx));
+        self.add_source.url.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }
 
+    /// Back to the overview, dropping the form.
     pub(super) fn close_add_source(&mut self, cx: &mut Context<Self>) {
-        self.add_source.open = false;
+        self.show(View::Overview);
         self.add_source.saving = false;
         self.add_source.invalidate_probe();
         cx.notify();
@@ -119,7 +105,7 @@ impl WineManagerPage {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if this.add_source.probe_seq != seq || !this.add_source.open {
+                if this.add_source.probe_seq != seq || this.view != View::AddSource {
                     return;
                 }
                 this.add_source.probing = false;
@@ -173,8 +159,7 @@ impl WineManagerPage {
                         this.sources = sources;
                         this.releases = releases;
                         this.source = Source::Custom(added);
-                        this.show_prefixes = false;
-                        this.add_source.open = false;
+                        this.show(View::Source);
                         this.add_source.invalidate_probe();
                         this.toast(tr!("{name} added", name), false, cx);
                     }
@@ -215,7 +200,8 @@ impl WineManagerPage {
                         this.sources = sources;
                         this.releases = releases;
                         this.source = Source::Custom(added);
-                        this.show_prefixes = false;
+                        this.show(View::Source);
+                        this.leave_console_tab();
                         this.toast(tr!("{name} added", name), false, cx);
                     }
                     Err(e) => this.toast(format!("{e:#}"), true, cx),
@@ -249,6 +235,10 @@ impl WineManagerPage {
                         this.limited.remove(&kind);
                         if this.source.kind() == kind {
                             this.source = this.sources[0].clone();
+                            this.leave_console_tab();
+                            if this.view == View::Source && !crate::console::active() {
+                                this.show(View::Overview);
+                            }
                         }
                         this.toast(tr!("{name} removed", name = kind), false, cx);
                     }
@@ -261,6 +251,11 @@ impl WineManagerPage {
         .detach();
     }
 
+    pub(super) fn render_add_source_header() -> Div {
+        let lead = tr!("Paste a GitHub repository URL or owner/repo. Only add sources you trust.");
+        side_nav::header(Icon::Add, tr!("Add GitHub Proton source"), [], lead, None)
+    }
+
     pub(super) fn render_add_source(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if let Some(suggested) = self.add_source.pending_name.take() {
             self.add_source.name.update(cx, |s, cx| s.set_value(suggested, window, cx));
@@ -268,20 +263,6 @@ impl WineManagerPage {
         let st = &self.add_source;
         let probing = st.probing;
         let check_label = if probing { tr!("Checking\u{2026}") } else { tr!("Check") };
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(8.))
-            .child(
-                div()
-                    .text_size(px(15.))
-                    .font_weight(theme::W_BOLD)
-                    .text_color(theme::text_primary())
-                    .child(tr!("Add GitHub Proton source")),
-            )
-            .child(close_button("wine-add-source-close").on_click(cx.listener(|this, _, _, cx| this.close_add_source(cx))));
-
         let url_row =
             div().flex().items_center().gap(px(10.)).child(div().flex_1().min_w_0().child(fields::input_box(&st.url, probing))).child(
                 button_sm("wine-add-source-check", if st.probe.is_some() { ButtonKind::Glass } else { ButtonKind::Primary }, check_label)
@@ -289,18 +270,7 @@ impl WineManagerPage {
                     .when(!probing, |b| b.on_click(cx.listener(|this, _, _, cx| this.probe_custom_source(cx)))),
             );
 
-        let mut panel = card_box()
-            .py(px(14.))
-            .gap(px(10.))
-            .child(header)
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .line_height(px(17.))
-                    .text_color(theme::text_muted())
-                    .child(tr!("Paste a GitHub repository URL or owner/repo. Only add sources you trust.")),
-            )
-            .child(url_row);
+        let mut panel = card_box().mt(px(14.)).py(px(16.)).gap(px(12.)).child(url_row);
 
         if let Some(err) = &st.error {
             panel = panel.child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::danger_text()).child(err.clone()));
@@ -375,6 +345,10 @@ impl WineManagerPage {
                     .items_center()
                     .gap(px(8.))
                     .pt(px(2.))
+                    .justify_end()
+                    .child(button_sm("wine-add-source-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                        this.close_add_source(cx);
+                    })))
                     .child(
                         button_sm("wine-add-source-save", ButtonKind::Primary, tr!("Add source"))
                             .when(saving, |b| b.opacity(0.6).cursor_not_allowed())
@@ -383,12 +357,7 @@ impl WineManagerPage {
                                     this.save_custom_source(cx);
                                 }))
                             }),
-                    )
-                    .child(button_sm("wine-add-source-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.close_add_source(cx);
-                        },
-                    ))),
+                    ),
             );
         }
 

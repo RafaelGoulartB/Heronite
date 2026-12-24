@@ -193,6 +193,8 @@ impl WineManager {
                 let version = info.version.clone();
                 let event = match install::remove_version(&this.inner.data_paths, &info) {
                     Ok(()) => {
+                        // Without the default, the best of the others takes its place.
+                        crate::default::ensure_default(&this.inner.data_paths);
                         crate::steam_link::sync(&this.inner.data_paths);
                         JobEvent::Removed { version: version.clone() }
                     }

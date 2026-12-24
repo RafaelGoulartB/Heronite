@@ -546,6 +546,11 @@ impl CollectionView {
             pages::shelf::GameArt::share(lib, &self.app_paths, cx);
         }
         self.sync_nav_meta(cx);
+        if self.page == Page::WineManager {
+            if let Some(v) = self.pages.wine.clone().and_then(|v| v.downcast::<pages::wine_manager::WineManagerPage>().ok()) {
+                v.update(cx, |p, cx| p.library_changed(cx));
+            }
+        }
         self.offer_stats_library(cx);
         self.offer_settings_library(cx);
         self.mods_library_loaded(cx);

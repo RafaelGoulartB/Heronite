@@ -14,7 +14,7 @@ pub(crate) fn items(ctx: &Ctx, lib: &Library, walked: &SizeCache) -> Vec<Item> {
     let managed = managed_paths(&ctx.data_paths, &ctx.home_str());
     prefixes::list(&ctx.data_paths, &ctx.home_str())
         .into_iter()
-        .filter(|p| p.kind != PrefixKind::NotCreated)
+        .filter(|p| matches!(p.kind, PrefixKind::Proton | PrefixKind::Wine))
         .map(|p| {
             let mut installed: Vec<String> = p
                 .games
