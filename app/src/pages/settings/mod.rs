@@ -32,7 +32,10 @@ mod section;
 mod shortcuts;
 mod storage;
 pub mod sysinfo;
+mod topics;
 mod updates;
+
+use topics::Topic;
 
 pub use advanced::open_folder;
 pub use backup::format_time;
@@ -139,6 +142,7 @@ pub struct SettingsPage {
     saves_restore: saves_restore::State,
     cloud: cloud::State,
     section: Section,
+    topic: Option<Topic>,
     reveal_section: bool,
     global: Option<Entity<SettingsPanel>>,
     defaults: Option<Entity<SettingsPanel>>,
@@ -273,6 +277,7 @@ impl SettingsPage {
             find_task: None,
             ctx,
             section,
+            topic: None,
             reveal_section: true,
             global: None,
             defaults: None,
@@ -424,13 +429,11 @@ impl SettingsPage {
             return;
         }
         self.section = section;
+        self.topic = None;
         self.reveal_section = true;
         self.content_scroll.set_offset(Point::default());
         self.error = None;
         self.dismiss_confirms();
-        if let (Some(view), Some(panel)) = (section.global_view(), self.global.clone()) {
-            panel.update(cx, |p, cx| p.set_global_view(view, cx));
-        }
         self.on_section_shown(window, cx);
         cx.notify();
     }
@@ -759,6 +762,9 @@ impl SettingsPage {
             self.find_frames = 0;
             return;
         };
+        if let Some(topic) = Topic::for_setting(section, setting.label) {
+            self.choose_topic(topic, cx);
+        }
         if let Some(tab) = setting.tab {
             self.show_defaults(tab, window, cx);
             self.defaults_panel(window, cx).update(cx, |p, _| p.uncover(setting.label));
@@ -848,8 +854,14 @@ impl SettingsPage {
         let section = self.section;
         match section {
             Section::General | Section::Downloads | Section::Advanced => {
-                let view = section.global_view().expect("global view");
+                let view = match self.topic {
+                    Some(Topic::Paths) => GlobalView::Folders,
+                    Some(Topic::Games) => GlobalView::GameBehaviour,
+                    Some(Topic::Wine) => GlobalView::Wine,
+                    _ => section.global_view().expect("global view"),
+                };
                 let panel = self.panel_for(view, window, cx);
+                panel.update(cx, |p, cx| p.set_global_view(view, cx));
                 let mut col = div().flex().flex_col().gap(px(16.)).child(panel);
                 if section == Section::Advanced {
                     col = col.child(self.advanced_extras(cx));
@@ -963,13 +975,9 @@ impl Render for SettingsPage {
         let short = crate::ui::content_size(window).height < px(640.);
         let description = (!studio).then(|| help_text(section.blurb()).text_size(px(14.)).line_height(px(20.)));
         let (pinned, inline) = if short { (None, description) } else { (description, None) };
-        let header = div()
-            .flex_none()
-            .w_full()
-            .px(px(pad_x(window)))
-            .pt(px(20.))
-            .pb(px(12.))
-            .child(div().w_full().max_w(max_w).mx_auto().flex().flex_col().gap(px(10.)).child(title).children(pinned));
+        let header = div().flex_none().w_full().px(px(pad_x(window))).pt(px(20.)).pb(px(12.)).child(
+            div().w_full().max_w(max_w).mx_auto().flex().flex_col().gap(px(10.)).child(title).children(pinned).children(self.topic_bar(cx)),
+        );
         let column = div().flex().flex_col().w_full().max_w(max_w).mx_auto().children(inline.map(|d| d.pb(px(8.)))).child(body);
         let content = if studio {
             div().flex_1().min_w_0().h_full().flex().flex_col().px(px(pad_x(window))).pb(px(18.)).child(column.flex_1().min_h_0())

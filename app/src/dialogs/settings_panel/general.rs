@@ -33,6 +33,9 @@ fn tool_help(name: &str, linux: &'static str) -> String {
 pub enum GlobalView {
     #[default]
     General,
+    Folders,
+    GameBehaviour,
+    Wine,
     Downloads,
     Advanced,
 }
@@ -57,7 +60,7 @@ impl SettingsPanel {
 
     pub(super) fn general_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         match self.global_view {
-            GlobalView::General => self.general_view(window, cx),
+            GlobalView::General | GlobalView::Folders | GlobalView::GameBehaviour | GlobalView::Wine => self.general_view(window, cx),
             GlobalView::Downloads => self.downloads_view(cx),
             GlobalView::Advanced => self.advanced_view(cx),
         }
@@ -140,6 +143,38 @@ impl SettingsPanel {
     fn general_view(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         // What this system has (`heronite_platform::features`): the folders,
         // switches and builds of the parts it does not have are left out.
+        if self.global_view == GlobalView::General {
+            let regional = div()
+                .flex()
+                .flex_wrap()
+                .gap(px(16.))
+                .py(px(14.))
+                .child(div().min_w_0().flex_grow(1.).flex_basis(px(236.)).child(self.language_field(cx)))
+                .child(div().min_w_0().flex_grow(1.).flex_basis(px(200.)).child(self.time_format_field(cx)));
+            return column()
+                .child(heading(tr!("Language and region")))
+                .child(rows().child(regional).card())
+                .when(supported(Feature::Autostart), |c| c.child(heading(tr!("Startup"))).child(self.startup_rows(cx).card()))
+                .when(supported(Feature::Tray), |c| c.child(heading(tr!("System tray"))).child(self.tray_rows(cx).card()))
+                .when_some(self.screen_field(cx), |c, field| {
+                    c.child(heading(tr!("Window"))).child(
+                        rows()
+                            .field_help(field, vec![help(tr!("Applies the next time the window opens. Screens are numbered from left to right. If the screen is not connected, the window opens where it was left."))])
+                            .card(),
+                    )
+                });
+        }
+        if self.global_view == GlobalView::GameBehaviour {
+            return column()
+                .child(heading(tr!("When a game starts and ends")))
+                .child(self.game_rows(cx).card())
+                .when(supported(Feature::DesktopShortcuts), |c| {
+                    c.child(heading(tr!("Game shortcuts"))).child(self.shortcut_rows(cx).card())
+                });
+        }
+        if self.global_view == GlobalView::Wine {
+            return self.wine_options(cx);
+        }
         let wine = supported(Feature::Wine);
         let stores = heronite_platform::features::any_store();
         let mut folders = rows();
@@ -173,6 +208,10 @@ impl SettingsPanel {
                     vec![help(tr!("Where Heronite reads which Proton Steam uses, to add games to Steam."))],
                 );
         }
+        column().child(heading(tr!("Folders"))).child(folders.card())
+    }
+
+    fn wine_options(&mut self, cx: &mut Context<Self>) -> Div {
         let wine_rows = rows()
             .child(self.toggle_row(
                 "valve-proton",
@@ -204,27 +243,10 @@ impl SettingsPanel {
                 cx,
             ));
         column()
-            .child(heading(tr!("Language and region")))
-            .child(rows().field(self.language_field(cx)).field(self.time_format_field(cx)).card())
-            .when(stores || wine, |c| c.child(heading(tr!("Folders"))).child(folders.card()))
-            .when(supported(Feature::Autostart), |c| c.child(heading(tr!("Startup"))).child(self.startup_rows(cx).card()))
-            .when(supported(Feature::Tray), |c| c.child(heading(tr!("System tray"))).child(self.tray_rows(cx).card()))
-            .when_some(self.screen_field(cx), |c, field| {
-                c.child(heading(tr!("Window"))).child(
-                    rows()
-                        .field_help(field, vec![help(tr!("Applies the next time the window opens. Screens are numbered from left to right. If the screen is not connected, the window opens where it was left."))])
-                        .card(),
-                )
-            })
-            .child(heading(tr!("When a game starts and ends")))
-            .child(self.game_rows(cx).card())
-            .when(supported(Feature::DesktopShortcuts), |c| c.child(heading(tr!("Game shortcuts"))).child(self.shortcut_rows(cx).card()))
-            .when(wine, |c| {
-                c.child(heading(tr!("Wine and Proton")))
-                    .child(wine_rows.card())
-                    .child(heading(tr!("Other Wine and Proton builds")))
-                    .child(self.custom_wine_paths(cx))
-            })
+            .child(heading(tr!("Wine and Proton")))
+            .child(wine_rows.card())
+            .child(heading(tr!("Other Wine and Proton builds")))
+            .child(self.custom_wine_paths(cx))
     }
 
     fn startup_rows(&self, cx: &mut Context<Self>) -> Rows {

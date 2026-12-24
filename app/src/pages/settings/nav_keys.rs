@@ -94,6 +94,12 @@ impl SettingsPage {
         let last = items.len().saturating_sub(1);
         let cursor = self.nav_cursor.and_then(|c| row_of(&items, c));
         let to = match ks.key.as_str() {
+            "left" | "right" if self.nav_query.is_empty() && self.nav_cursor == Some(self.shown_pick()) => {
+                if self.step_topic(ks.key == "right", cx) {
+                    cx.stop_propagation();
+                }
+                return;
+            }
             "down" => Some(cursor.map_or(0, |c| (c + 1).min(last))),
             "up" => match cursor {
                 None | Some(0) => {
