@@ -1,8 +1,10 @@
 //! #527: SteamGridDB takes a game's pictures only from the game of its title, and like the
 //! sources of details it can be searched, pinned and unlinked in the Metadata dialog.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 
 use crate::common::{Req, Resp, Server};
 use heronite_data::json_store;
@@ -119,4 +121,65 @@ fn steamgriddb_takes_no_other_games_pictures_and_can_be_searched_pinned_and_unli
     assert_eq!(answer(&preview), SourceAnswer::NotAsked { why: NotAsked::NotLinked });
     svc.apply_game_metadata(&args()).unwrap();
     assert_eq!(server.count(|r| r.path().starts_with("/sgdb/")), asked);
+}
+
+/// A SteamGridDB with [`TOTAL`] tall covers of the game "UNI"; `down(page, times)` says whether it
+/// is too busy for that page, asked `times` times before.
+fn popular(down: impl Fn(usize, usize) -> bool + Send + Sync + 'static) -> Server {
+    let asked: Mutex<HashMap<usize, usize>> = Mutex::default();
+    Server::start(move |req| match req.path() {
+        "/sgdb/api/v2/search/autocomplete/UNI" => Resp::json(json!({"success": true, "data": [{"id": 7, "name": "UNI"}]})),
+        "/sgdb/api/v2/grids/game/7" => {
+            assert_eq!((req.query("humor").as_deref(), req.query("nsfw").as_deref()), (Some("any"), Some("false")));
+            assert_eq!(req.query("types").as_deref(), Some("static,animated"));
+            let page: usize = req.query("page").map_or(0, |p| p.parse().unwrap());
+            let mut asked = asked.lock().unwrap();
+            let times = asked.entry(page).or_default();
+            *times += 1;
+            if down(page, *times - 1) {
+                return if page == BUSY { Resp::status(429).with_header("Retry-After", "60") } else { Resp::status(503) };
+            }
+            let data: Vec<Value> = (page * 50..TOTAL.min((page + 1) * 50))
+                .map(|i| json!({"url": format!("https://cdn2.steamgriddb.com/grid/{i}.png"), "width": 600, "height": 900}))
+                .collect();
+            Resp::json(json!({"success": true, "page": page, "total": TOTAL, "limit": 50, "data": data}))
+        }
+        _ => Resp::status(404),
+    })
+}
+
+const TOTAL: usize = 640;
+/// The page SteamGridDB asks to wait a minute for.
+const BUSY: usize = 12;
+
+fn covers_of(server: &Server) -> (usize, bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let svc = MetadataService::with_endpoints(make_root(dir.path()), server.endpoints());
+    let found = svc.search_game_images(&args(), "UNI", ArtKind::Cover, false).unwrap();
+    (found.steamgrid.len(), found.steamgrid_partial)
+}
+
+/// #549: a popular game has more than 500 covers of one shape, and each can be picked.
+#[test]
+fn the_picture_search_lists_every_cover_steamgriddb_has() {
+    // Busy once for two of the pages: they are asked again.
+    let server = popular(|page, times| [0, 7].contains(&page) && times == 0);
+    assert_eq!(covers_of(&server), (TOTAL, false));
+}
+
+#[test]
+fn covers_steamgriddb_does_not_send_are_said_to_be_missing() {
+    let one_page = popular(|page, _| page == 4);
+    assert_eq!(covers_of(&one_page), (TOTAL - 50, true));
+
+    let gone = popular(|page, _| page > 5);
+    assert_eq!(covers_of(&gone), (300, true));
+    assert!(gone.count(|r| r.query("page").as_deref() == Some("11")) == 0, "a server that stopped answering is not waited for");
+
+    let busy = popular(|page, _| page == BUSY);
+    assert_eq!(covers_of(&busy), (600, true));
+    assert_eq!(busy.count(|r| r.query("page").as_deref() == Some("12")), 1, "not asked again before the minute it wants");
+
+    // Not even the first page, and the web search is down too: still said.
+    assert_eq!(covers_of(&popular(|_, _| true)), (0, true));
 }

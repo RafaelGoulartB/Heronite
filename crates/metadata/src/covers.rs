@@ -1,6 +1,7 @@
 //! Covers for games that have none.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use heronite_data::json_store;
@@ -516,13 +517,28 @@ fn steamgrid_query(kind: ArtKind) -> (&'static str, &'static str) {
     }
 }
 
-const STEAMGRID_MAX_PAGES: u64 = 10;
+/// Pages of 50 pictures read of one kind: 2000. The most popular games have
+/// about 800 tall covers.
+const STEAMGRID_MAX_PAGES: u64 = 40;
 const STEAMGRID_PAGES_AT_ONCE: usize = 5;
+const STEAMGRID_RETRY_AFTER: Duration = Duration::from_secs(2);
+/// The longest wait SteamGridDB may ask for that the user is made to wait.
+const STEAMGRID_LONGEST_WAIT: Duration = Duration::from_secs(10);
 
-fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, (adult, animated): (bool, bool), page: u64) -> Result<Value> {
+/// The pictures asked for besides the plain ones, which SteamGridDB leaves out unless asked.
+#[derive(Clone, Copy, Default)]
+struct Extras {
+    adult: bool,
+    animated: bool,
+    humor: bool,
+}
+
+fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, extras: Extras, page: u64) -> Result<Value> {
     let (path, dimensions) = steamgrid_query(kind);
     let page = page.to_string();
-    let mut params = vec![("nsfw", if adult { "any" } else { "false" }), ("types", if animated { "static,animated" } else { "static" })];
+    let any = |on: bool| if on { "any" } else { "false" };
+    let types = if extras.animated { "static,animated" } else { "static" };
+    let mut params = vec![("nsfw", any(extras.adult)), ("humor", any(extras.humor)), ("types", types)];
     if !dimensions.is_empty() {
         params.push(("dimensions", dimensions));
     }
@@ -532,6 +548,18 @@ fn steamgrid_page(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, (adul
     sgdb_get(http, api_key, &format!("/{path}/game/{game_id}"), &params)
 }
 
+/// SteamGridDB did not answer, or was too busy to: asking again may work.
+pub(crate) fn is_passing(e: &anyhow::Error) -> bool {
+    crate::http::is_unreachable(e) || crate::http::busy_for(e).is_some()
+}
+
+/// When to ask again after `e`: as SteamGridDB says, else after a moment. `None`: not worth it, or too long a wait.
+fn retry_after(e: &anyhow::Error) -> Option<Duration> {
+    let asked = e.downcast_ref::<crate::http::Refused>().and_then(|r| r.retry_after).map(Duration::from_secs);
+    let wait = asked.map_or(STEAMGRID_RETRY_AFTER, |asked| asked.max(STEAMGRID_RETRY_AFTER));
+    (is_passing(e) && wait <= STEAMGRID_LONGEST_WAIT).then_some(wait)
+}
+
 fn steamgrid_page_count(body: &Value) -> u64 {
     let total = body.get("total").and_then(Value::as_u64).unwrap_or(0);
     let limit = body.get("limit").and_then(Value::as_u64).filter(|l| *l > 0).unwrap_or(50);
@@ -539,33 +567,53 @@ fn steamgrid_page_count(body: &Value) -> u64 {
 }
 
 fn steamgrid_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind) -> Result<Vec<WebImage>> {
-    Ok(parse_steamgrid_images(&steamgrid_page(http, api_key, game_id, kind, (false, false), 0)?, kind))
+    Ok(parse_steamgrid_images(&steamgrid_page(http, api_key, game_id, kind, Extras::default(), 0)?, kind))
 }
 
-fn steamgrid_all_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, adult: bool) -> Result<Vec<WebImage>> {
+/// SteamGridDB's pictures for the image search.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SteamGridArt {
+    pub images: Vec<WebImage>,
+    /// It has more, which it did not send.
+    pub partial: bool,
+}
+
+fn steamgrid_all_art(http: &Http, api_key: &str, game_id: i64, kind: ArtKind, adult: bool) -> Result<SteamGridArt> {
     // A logo does not move.
-    let asked = (adult, kind != ArtKind::Logo);
-    let first = steamgrid_page(http, api_key, game_id, kind, asked, 0)?;
+    let extras = Extras { adult, animated: kind != ArtKind::Logo, humor: true };
+    let ask = |page: u64| {
+        let answer = steamgrid_page(http, api_key, game_id, kind, extras, page);
+        let Some(wait) = answer.as_ref().err().and_then(retry_after) else { return answer };
+        std::thread::sleep(wait);
+        steamgrid_page(http, api_key, game_id, kind, extras, page)
+    };
+    let first = ask(0)?;
     let mut images = parse_steamgrid_images(&first, kind);
-    let pages = steamgrid_page_count(&first);
-    let later: Vec<u64> = (1..pages).collect();
-    let mut rest: Vec<(u64, Result<Value>)> = Vec::new();
+    let later: Vec<u64> = (1..steamgrid_page_count(&first)).collect();
+    let mut partial = false;
     for batch in later.chunks(STEAMGRID_PAGES_AT_ONCE) {
-        std::thread::scope(|s| {
-            let handles: Vec<_> =
-                batch.iter().map(|&p| (p, s.spawn(move || steamgrid_page(http, api_key, game_id, kind, asked, p)))).collect();
-            rest.extend(handles.into_iter().map(|(p, h)| (p, h.join().unwrap_or_else(|_| Err(anyhow!("SteamGridDB page panicked"))))));
+        let answers: Vec<(u64, Result<Value>)> = std::thread::scope(|s| {
+            let handles: Vec<_> = batch.iter().map(|&p| (p, s.spawn(move || ask(p)))).collect();
+            handles.into_iter().map(|(p, h)| (p, h.join().unwrap_or_else(|_| Err(anyhow!("SteamGridDB page panicked"))))).collect()
         });
-    }
-    for (page, body) in rest {
-        match body {
-            Ok(body) => images.extend(parse_steamgrid_images(&body, kind)),
-            Err(e) => log::warn!("SteamGridDB {} of game {game_id}, page {page}: {e}", kind.as_str()),
+        let silent = answers.iter().all(|(_, body)| body.is_err());
+        for (page, body) in answers {
+            match body {
+                Ok(body) => images.extend(parse_steamgrid_images(&body, kind)),
+                Err(e) => {
+                    partial = true;
+                    log::warn!("SteamGridDB {} of game {game_id}, page {page}: {e}", kind.as_str());
+                }
+            }
+        }
+        // It stopped answering: the rest would only make the user wait.
+        if silent {
+            break;
         }
     }
     let mut seen = std::collections::HashSet::new();
     images.retain(|img| seen.insert(img.image_url.clone()));
-    Ok(images)
+    Ok(SteamGridArt { images, partial })
 }
 
 /// What the image search knows of the game it looks for: its title, its
@@ -600,7 +648,8 @@ fn steamgrid_game_for(http: &Http, api_key: &str, title: &str, hint: Option<&Ste
 /// SteamGridDB's art of the game `title` is ([`steamgrid_game_for`]), for
 /// the image search: the grids of a cover family ([`ArtKind::cover`]),
 /// heroes for a background, logos for a logo, in the order SteamGridDB ranks
-/// them, every page of it. `adult`: pictures flagged adult too.
+/// them, every page of it, the ones flagged as humor too. `adult`: pictures
+/// flagged adult too. The ones that may trigger epilepsy are always left out.
 pub fn steamgrid_images(
     http: &Http,
     api_key: &str,
@@ -608,8 +657,8 @@ pub fn steamgrid_images(
     hint: Option<&SteamGridHint>,
     kind: ArtKind,
     adult: bool,
-) -> Result<Vec<WebImage>> {
-    let Some(game_id) = steamgrid_game_for(http, api_key, title, hint)? else { return Ok(Vec::new()) };
+) -> Result<SteamGridArt> {
+    let Some(game_id) = steamgrid_game_for(http, api_key, title, hint)? else { return Ok(SteamGridArt::default()) };
     steamgrid_all_art(http, api_key, game_id, kind, adult)
 }
 

@@ -509,6 +509,7 @@
   "Logos found": "ロゴが見つかりました",
   "{n} from {sources}": "{sources}から{n}件",
   "No pictures found. Try another search.": "画像が見つかりません。別の検索を試してください。",
+  "SteamGridDB did not send all its pictures. Search again to get the rest.": "SteamGridDBからすべての画像が送られませんでした。もう一度検索すると、残りを取得できます。",
   "Square covers are not kept": "正方形カバーは保存されていません",
   "Wide covers are not kept": "横長カバーは保存されていません",
   "No view on this PC draws square covers, so updates do not download them. Keep the shape to give games a square picture anyway; a view that starts using it keeps it too.": "このPCのどのビューも正方形カバーを描画しないため、更新ではダウンロードされません。それでもゲームに正方形の画像を持たせたい場合は、形を保持してください。その形を使うビューが現れれば、そのビューでも保持されます。",

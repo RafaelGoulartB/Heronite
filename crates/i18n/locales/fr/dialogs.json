@@ -519,6 +519,7 @@
   "Logos found": "Logos trouvés",
   "{n} from {sources}": "{n} depuis {sources}",
   "No pictures found. Try another search.": "Aucune image trouvée. Essayez une autre recherche.",
+  "SteamGridDB did not send all its pictures. Search again to get the rest.": "SteamGridDB n'a pas envoyé toutes ses images. Relancez la recherche pour obtenir le reste.",
   "Square covers are not kept": "Les jaquettes carrées ne sont pas conservées",
   "Wide covers are not kept": "Les jaquettes larges ne sont pas conservées",
   "No view on this PC draws square covers, so updates do not download them. Keep the shape to give games a square picture anyway; a view that starts using it keeps it too.": "Aucune vue sur ce PC n’affiche de jaquettes carrées ; les mises à jour ne les téléchargent donc pas. Conservez ce format pour donner malgré tout une image carrée aux jeux ; une vue qui commence à l’utiliser le conserve également.",

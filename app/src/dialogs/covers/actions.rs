@@ -108,7 +108,11 @@ impl CoversDialog {
         self.loading = false;
         match res {
             Ok(list) => {
-                self.searched.insert((slot, typed), list.clone());
+                if list.steamgrid_partial {
+                    self.error = tr!("SteamGridDB did not send all its pictures. Search again to get the rest.").into();
+                } else {
+                    self.searched.insert((slot, typed), list.clone());
+                }
                 if self.slot == slot {
                     self.results = list;
                     self.selected = None;
