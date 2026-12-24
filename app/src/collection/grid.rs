@@ -18,6 +18,8 @@ pub(super) const DRAWER_INSET: f32 = 10.;
 #[derive(Default)]
 pub(super) struct GridUi {
     pub drawer_closed: bool,
+    /// Transient: closing the bar or leaving its layout returns it to compact mode.
+    pub bar_expanded: bool,
     pub menu_press: bool,
     /// Scroll the selected card into view once the new columns are laid out.
     pub reveal: bool,
@@ -139,6 +141,7 @@ impl CollectionView {
         }
         self.ui.grid_view = on;
         self.grid.drawer_closed = !self.ui.grid_open_on_select;
+        self.grid.bar_expanded = false;
         self.grid.reveal = true;
         self.focus_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();

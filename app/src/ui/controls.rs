@@ -272,6 +272,11 @@ pub fn kbd(text: impl Into<SharedString>) -> Div {
 
 /// Round 32px close button (X icon); the caller adds `.on_click(..)`.
 pub fn close_button(id: impl Into<ElementId>) -> Stateful<Div> {
+    panel_button(id, Icon::Close)
+}
+
+/// A control next to a panel's close button, with the same hit area and hover.
+pub fn panel_button(id: impl Into<ElementId>, ic: Icon) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -283,7 +288,7 @@ pub fn close_button(id: impl Into<ElementId>) -> Stateful<Div> {
         .bg(theme::ink_a(0.08))
         .cursor_pointer()
         .hover(|s| s.bg(theme::ink_a(0.14)))
-        .child(icon(Icon::Close, px(16.), theme::text_primary()))
+        .child(icon(ic, px(16.), theme::text_primary()))
 }
 
 /// Side navigation item (settings sections): pill, icon + label; the active one gets the accent tint.

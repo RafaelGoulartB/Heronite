@@ -26,9 +26,13 @@ impl CollectionView {
     /// The grid across the body, with the drawer over its right side.
     pub(super) fn render_grid_body(&mut self, grid_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
-        if self.drawer_is_bar() {
+        let bar_mode = self.drawer_is_bar();
+        if !bar_mode || !self.drawer_open() {
+            self.grid.bar_expanded = false;
+        }
+        if bar_mode {
             // The bar takes its height from the grid, the whole width left to the covers.
-            let bar = if self.drawer_open() { self.render_grid_bar(vw, scale, cx) } else { None };
+            let bar = if self.drawer_open() { self.render_grid_bar(vw, vh, scale, cx) } else { None };
             return div().size_full().flex().flex_col().child(div().flex_1().min_h_0().flex().child(list)).children(bar).into_any_element();
         }
         let (drawer, edge) = if self.drawer_open() {
@@ -42,14 +46,7 @@ impl CollectionView {
 
     /// `vw`: the window's width (the layout's `window.width`).
     fn render_grid_drawer(&mut self, width: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let layout = super::theme_layout::layout_of(LayoutTarget::Drawer);
-        let vm = self.with_late_rows(self.focus.clone()?, layout.as_ref().is_none_or(|(_, tree)| tree.has_widget("game.dlc")));
-        // Shorter art on short windows, so the controls stay in sight.
-        let hero_h = (vh * 0.22).clamp(150., 220.);
-        let content = match layout {
-            Some((drawn, tree)) => vec![self.render_theme_drawer(&drawn, &tree, &vm, (width, vw), vh, hero_h, scale, cx)],
-            None => self.drawer_content(vm, width, vh, hero_h, scale, cx),
-        };
+        let content = self.grid_drawer_content(width, vw, vh, scale, cx)?;
         // Floating over the cards (`DrawerMode::Overlay`), a shadow sets it apart from them.
         let overlay = self.drawer_overlays();
         let panel = crate::ui::glass::glass_panel(theme::R_DRAWER)
@@ -75,6 +72,25 @@ impl CollectionView {
                 .into_any_element()
         } else {
             panel.into_any_element()
+        })
+    }
+
+    /// Shared by the side drawer and the expanded bottom bar, including themed layouts.
+    pub(super) fn grid_drawer_content(
+        &mut self,
+        width: f32,
+        vw: f32,
+        vh: f32,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<AnyElement>> {
+        let layout = super::theme_layout::layout_of(LayoutTarget::Drawer);
+        let vm = self.with_late_rows(self.focus.clone()?, layout.as_ref().is_none_or(|(_, tree)| tree.has_widget("game.dlc")));
+        // Shorter art on short windows, so the controls stay in sight.
+        let hero_h = (vh * 0.22).clamp(if self.grid.bar_expanded { 124. } else { 150. }, 220.);
+        Some(match layout {
+            Some((drawn, tree)) => vec![self.render_theme_drawer(&drawn, &tree, &vm, (width, vw), vh, hero_h, scale, cx)],
+            None => self.drawer_content(vm, width, vh, hero_h, scale, cx),
         })
     }
 
@@ -124,7 +140,16 @@ impl CollectionView {
         r.id_prefix = "drawer".into();
         r.available_widgets = Some(avail);
         let el = r.render(&root);
-        div().relative().flex().flex_col().flex_1().min_h_0().child(el).into_any_element()
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            // Without the art header, leave space for the bar controls above the theme's widgets.
+            .when(self.grid.bar_expanded && !contents.has("drawer.head"), |d| d.pt(px(52.)))
+            .child(el)
+            .into_any_element()
     }
 
     fn drawer_content(&mut self, vm: FocusVm, width: f32, vh: f32, hero_h: f32, scale: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -256,18 +281,21 @@ impl CollectionView {
                         linear_color_stop(fade, 1.),
                     ))),
             )
-            .child(
-                close_button("grid-drawer-close")
-                    .absolute()
-                    .top(px(12.))
-                    .right(px(12.))
-                    .bg(theme::art_button_fill())
-                    .tooltip(crate::ui::tooltip(tr!("Close")))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.grid.drawer_closed = true;
-                        cx.notify();
-                    })),
-            )
+            // The expanded bar puts its own pair of controls above even a headless layout.
+            .when(!self.grid.bar_expanded, |d| {
+                d.child(
+                    close_button("grid-drawer-close")
+                        .absolute()
+                        .top(px(12.))
+                        .right(px(12.))
+                        .bg(theme::art_button_fill())
+                        .tooltip(crate::ui::tooltip(tr!("Close")))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.grid.drawer_closed = true;
+                            cx.notify();
+                        })),
+                )
+            })
             .child(
                 div()
                     .absolute()
@@ -335,16 +363,21 @@ impl CollectionView {
         self.images.get_or_request(&id, || art.stage(key), pw, ph, Variant::Cover, 300).map(ImageSource::Render)
     }
 
+    pub(super) fn drawer_sessions(&mut self, key: &SharedString) -> SharedString {
+        let sessions = self.timeline_days(key).map(|days| days.iter().map(|d| d.sessions).sum::<usize>()).filter(|n| *n > 0);
+        sessions.map_or_else(|| "—".into(), |n| SharedString::from(n.to_string()))
+    }
+
     /// Played, last played and sessions, as three tiles.
     fn drawer_numbers(&mut self, vm: &FocusVm) -> Div {
-        let sessions = self.timeline_days(&vm.key).map(|days| days.iter().map(|d| d.sessions).sum::<usize>().to_string());
+        let sessions = self.drawer_sessions(&vm.key);
         let last = vm.last_played.clone().unwrap_or_else(|| tr!("Never").into());
         div()
             .flex()
             .gap(px(8.))
             .child(number_tile(tr!("Played"), vm.playtime.clone()))
             .child(number_tile(tr!("Last played"), last))
-            .child(number_tile(tr!("Sessions"), sessions.unwrap_or_else(|| "—".into()).into()))
+            .child(number_tile(tr!("Sessions"), sessions))
     }
 }
 
