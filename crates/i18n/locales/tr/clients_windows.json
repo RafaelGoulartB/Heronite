@@ -1,8 +1,8 @@
 {
-  "{client} is not installed on this PC. Set it up in Stores → {client}.": "{client} bu bilgisayarda kurulu değil. Mağazalar → {client} bölümünden kurun.",
+  "{client} is not installed on this PC. Set it up in Stores and apps → {client}.": "{client} bu bilgisayarda kurulu değil. Mağazalar ve uygulamalar → {client} bölümünden kurun.",
   "{client} was not installed: the administrator prompt was declined.": "{client} yüklenmedi: yönetici izni isteği reddedildi.",
   "The installer of {client} closed before {client} was installed.": "{client} kurulum programı, {client} kurulmadan kapandı.",
-  "The folder of this game was not found. Refresh the games of {client} in Stores → {client}.": "Bu oyunun klasörü bulunamadı. Mağazalar → {client} bölümünde {client} oyunlarını yenileyin.",
+  "The folder of this game was not found. Refresh the games of {client} in Stores and apps → {client}.": "Bu oyunun klasörü bulunamadı. Mağazalar ve uygulamalar → {client} bölümünde {client} oyunlarını yenileyin.",
   "Heronite downloads the official installer of {client} and runs it. Windows may ask you to allow it.": "Heronite, {client} uygulamasının resmî kurulum dosyasını indirip çalıştırır. Windows izin isteyebilir.",
   "Installed in": "Kurulum konumu",
   "You sign in, install and update games in {client}; Heronite starts them through it and counts the play time for the game, not for {client}.": "{client} üzerinden oturum açar, oyun yükler ve güncellersiniz. Heronite oyunları onun üzerinden başlatır ve oynama süresini {client} için değil, oyun için sayar.",

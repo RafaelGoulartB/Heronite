@@ -51,7 +51,7 @@ pub fn shown() -> Vec<Page> {
 
 /// Title of the store pages' list.
 pub fn title() -> &'static str {
-    tr!("Stores")
+    tr!("Stores and apps")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

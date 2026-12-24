@@ -1,8 +1,8 @@
 {
-  "{client} is not installed on this PC. Set it up in Stores → {client}.": "{client} no está instalado en este PC. Instálalo en Tiendas → {client}.",
+  "{client} is not installed on this PC. Set it up in Stores and apps → {client}.": "{client} no está instalado en este PC. Instálalo en Tiendas y apps → {client}.",
   "{client} was not installed: the administrator prompt was declined.": "{client} no se instaló: se rechazó el permiso de administrador.",
   "The installer of {client} closed before {client} was installed.": "El instalador de {client} se cerró antes de que {client} quedara instalado.",
-  "The folder of this game was not found. Refresh the games of {client} in Stores → {client}.": "No se encontró la carpeta de este juego. Actualiza los juegos de {client} en Tiendas → {client}.",
+  "The folder of this game was not found. Refresh the games of {client} in Stores and apps → {client}.": "No se encontró la carpeta de este juego. Actualiza los juegos de {client} en Tiendas y apps → {client}.",
   "Heronite downloads the official installer of {client} and runs it. Windows may ask you to allow it.": "Heronite descarga el instalador oficial de {client} y lo ejecuta. Windows puede pedirte permiso.",
   "Installed in": "Instalado en",
   "You sign in, install and update games in {client}; Heronite starts them through it and counts the play time for the game, not for {client}.": "Inicias sesión, instalas y actualizas juegos en {client}; Heronite los inicia a través de él y cuenta el tiempo de juego para el juego, no para {client}.",

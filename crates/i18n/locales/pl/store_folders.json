@@ -1,5 +1,5 @@
 {
-  "A store can have a folder of its own: choose it on the store's page, in Stores.": "Sklep może mieć osobny folder. Wybierz go na stronie tego sklepu w sekcji Sklepy.",
+  "A store can have a folder of its own: choose it on the store's page, in Stores and apps.": "Sklep może mieć osobny folder. Wybierz go na stronie tego sklepu w sekcji Sklepy i aplikacje.",
   "Choose a folder to keep the games of {client} out of its Wine prefix.": "Wybierz folder na gry klienta {client} poza jego prefiksem Wine.",
   "Choose the install folder of {store}": "Wybierz folder instalacji dla {store}",
   "Default install folder, from Settings → General": "Domyślny folder instalacji z sekcji Ustawienia → Ogólne",

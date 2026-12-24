@@ -186,8 +186,13 @@ impl EmulatorsPage {
         let add = side_nav::add_item("emus-nav-add", tr!("Add emulator"), tr!("From the catalog or this PC"))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Add, cx)));
         items.push(div().relative().child(add).children(self.add_menu(cx)).into_any_element());
-        let stores = side_nav::link("emus-nav-stores", Icon::Storefront, tr!("Stores"), "Epic Games, GOG, Steam, Battle.net\u{2026}")
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::OpenStores)));
+        let stores = side_nav::link(
+            "emus-nav-stores",
+            Icon::Storefront,
+            crate::pages::stores::title(),
+            "Epic Games, GOG, Steam, Battle.net\u{2026}",
+        )
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::OpenStores)));
         side_nav::nav("emus-nav", heading, items, Some(stores.into_any_element()), cx)
     }
 

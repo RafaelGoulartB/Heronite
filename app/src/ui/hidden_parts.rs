@@ -190,7 +190,7 @@ pub fn label(part: UiPart) -> &'static str {
         UiPart::NavStats => tr!("Statistics"),
         UiPart::NavWine => tr!("Wine Manager"),
         UiPart::NavEmulators => tr!("Emulators"),
-        UiPart::NavStores => tr!("Stores"),
+        UiPart::NavStores => crate::pages::stores::title(),
         UiPart::NavSoftware => tr!("Software"),
         UiPart::FilterButton => tr!("Filter button"),
         UiPart::QuickToolbar => tr!("Quick toolbar"),

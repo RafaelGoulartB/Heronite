@@ -188,7 +188,10 @@ impl SettingsPanel {
                 cx,
             );
             folders = if stores {
-                folders.field_help(row, vec![help(tr!("A store can have a folder of its own: choose it on the store's page, in Stores."))])
+                folders.field_help(
+                    row,
+                    vec![help(tr!("A store can have a folder of its own: choose it on the store's page, in Stores and apps."))],
+                )
             } else {
                 folders.field(row)
             };

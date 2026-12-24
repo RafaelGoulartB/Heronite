@@ -184,7 +184,7 @@ fn wait(
 }
 
 fn not_installed(client: Client) -> String {
-    tr!("{client} is not installed on this PC. Set it up in Stores → {client}.", client = client.name())
+    tr!("{client} is not installed on this PC. Set it up in Stores and apps → {client}.", client = client.name())
 }
 
 /// Starts the client's program on its own: it outlives the app, and a client already open takes it as a request to show its window.

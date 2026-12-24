@@ -35,7 +35,7 @@ fn setup_of(paths: &DataPaths, client: Client, home: &str, probe: &dyn Probe) ->
 }
 
 fn not_set_up(client: Client) -> String {
-    tr!("{client} is not set up. Set it up in Stores → {client}.", client = client.name())
+    tr!("{client} is not set up. Set it up in Stores and apps → {client}.", client = client.name())
 }
 
 #[cfg(test)]
@@ -52,10 +52,11 @@ fn prepare_open(
     net: Option<&dyn Net>,
 ) -> Result<Command, String> {
     let (prefix, ctx, settings) = setup_of(paths, client, home, probe)?;
-    let exe = find_exe(client, &Place::Prefix(prefix.clone()))
-        .ok_or_else(|| tr!("{client} is not installed in its prefix yet. Set it up in Stores → {client}.", client = client.name()))?;
+    let exe = find_exe(client, &Place::Prefix(prefix.clone())).ok_or_else(|| {
+        tr!("{client} is not installed in its prefix yet. Set it up in Stores and apps → {client}.", client = client.name())
+    })?;
     if settings.sandbox.enabled {
-        return Err(tr!("The sandbox does not run {client}. Turn it off in Stores → {client}.", client = client.name()));
+        return Err(tr!("The sandbox does not run {client}. Turn it off in Stores and apps → {client}.", client = client.name()));
     }
     let exe = exe.to_string_lossy().into_owned();
     if running_in(procs, client, &prefix).0 {
