@@ -288,8 +288,6 @@ impl WineManagerPage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heronite_data::DataPaths;
-    use serde_json::json;
 
     fn users(names: &[&str], hidden: usize) -> Users {
         Users { names: names.iter().map(|n| n.to_string()).collect(), hidden, ..Default::default() }
@@ -299,6 +297,9 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn hidden_games_are_counted_and_never_named() {
+        use heronite_data::DataPaths;
+        use serde_json::json;
+
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
         let write = |p: std::path::PathBuf, v: serde_json::Value| {
