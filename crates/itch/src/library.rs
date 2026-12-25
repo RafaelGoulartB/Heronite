@@ -1,9 +1,9 @@
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use heronite_data::models::OTHER_INSTALLS;
-use heronite_data::DataPaths;
+use heronite_data::{json_store, DataPaths};
 use heronite_epic::cache_store::CacheStore;
 use heronite_epic::session::SessionExpired;
 use heronite_epic::util::{file_size, remove_special_characters};
@@ -31,13 +31,99 @@ pub(crate) fn signed_in(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, A
     Ok((daemon, account))
 }
 
-/// Asks itch.io for the games the account owns, then rebuilds the library
-/// file.
+/// Refreshes owned games and collections before rebuilding the library.
 pub fn refresh(paths: &DataPaths, butler: &Butler) -> Result<usize> {
     let (mut daemon, account) = signed_in(paths, butler)?;
-    daemon.call("Fetch.ProfileOwnedKeys", json!({ "profileId": account.profile_id, "fresh": true, "limit": 1 }))?;
+    let mut call = |method: &str, params| daemon.call(method, params);
+    // Butler fetches all owned-key pages into SQLite even when the RPC
+    // only returns one item. The library reads the saved rows below.
+    call("Fetch.ProfileOwnedKeys", json!({ "profileId": account.profile_id, "fresh": true, "limit": 1 }))?;
+    let snapshot = fetch_collections(&mut call, account.profile_id);
     drop(daemon);
-    write_library(paths)
+    // A failed collection sync leaves its previous complete snapshot intact.
+    // Owned games and installed files are still reconciled from Butler.
+    if !db::account(paths).is_some_and(|current| current.profile_id == account.profile_id && current.user_id == account.user_id) {
+        return write_library(paths);
+    }
+    if let Ok(collections) = &snapshot {
+        json_store::write(&paths.itch_collections(), &json!({ "userId": account.user_id, "collections": collections }))?;
+    }
+    let count = write_library(paths)?;
+    snapshot.map(|_| count)
+}
+
+fn fetch_collections(call: &mut impl FnMut(&str, Value) -> Result<Value>, profile_id: i64) -> Result<Vec<Value>> {
+    let collections = fetch_all_pages_with(call, "Fetch.ProfileCollections", profile_id, None)?;
+    let mut snapshot = Vec::new();
+    for collection in collections {
+        let id = collection.get("id").and_then(Value::as_i64).context("Butler returned an itch.io collection without an ID")?;
+        let title = collection.get("title").and_then(Value::as_str).unwrap_or_default().trim();
+        let games = fetch_all_pages_with(call, "Fetch.Collection.Games", profile_id, Some(id))
+            .with_context(|| format!("Fetching games in itch.io collection {id}. A scoped credential needs collection:view permission."))?;
+        // Butler caps its own upstream fetch at 2,000 entries. The
+        // count in the collection listing can tell us when it truncated.
+        let expected = collection.get("gamesCount").or_else(|| collection.get("games_count")).and_then(Value::as_u64);
+        anyhow::ensure!(
+            games.len() < 2_000 || !expected.is_some_and(|count| count > games.len() as u64),
+            "Butler truncated itch.io collection {id}"
+        );
+        let games: Vec<_> = games.into_iter().filter_map(|entry| entry.get("game").map(|game| json!({"game": game}))).collect();
+        snapshot.push(json!({ "title": title, "games": games }));
+    }
+    Ok(snapshot)
+}
+
+fn cached_collections(paths: &DataPaths, user_id: i64) -> Vec<Value> {
+    let cache = json_store::read_value(&paths.itch_collections()).unwrap_or(Value::Null);
+    if cache.get("userId").and_then(Value::as_i64) != Some(user_id) {
+        return Vec::new();
+    }
+    cache.get("collections").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Refreshes the listing once, then walks the saved cursor pages.
+fn fetch_all_pages_with(
+    call: &mut impl FnMut(&str, Value) -> Result<Value>,
+    method: &str,
+    profile_id: i64,
+    collection_id: Option<i64>,
+) -> Result<Vec<Value>> {
+    const PAGE_LIMIT: usize = 100;
+    const ITEM_LIMIT: usize = 100;
+    collect_pages(|params| call(method, params), profile_id, collection_id, ITEM_LIMIT, PAGE_LIMIT)
+}
+
+fn collect_pages(
+    mut call: impl FnMut(Value) -> Result<Value>,
+    profile_id: i64,
+    collection_id: Option<i64>,
+    item_limit: usize,
+    page_limit: usize,
+) -> Result<Vec<Value>> {
+    let mut items = Vec::new();
+    let mut cursor: Option<Value> = None;
+    let mut seen_cursors = HashSet::new();
+    for _ in 0..page_limit {
+        let mut params = json!({ "profileId": profile_id, "limit": item_limit });
+        if let Some(id) = collection_id {
+            params["collectionId"] = json!(id);
+        }
+        if let Some(value) = &cursor {
+            params["cursor"] = value.clone();
+        }
+        params["fresh"] = json!(cursor.is_none());
+        let page = call(params)?;
+        anyhow::ensure!(page.get("stale").and_then(Value::as_bool) != Some(true), "Butler returned a stale collection page");
+        match page.get("items") {
+            Some(Value::Array(entries)) => items.extend(entries.iter().cloned()),
+            Some(Value::Null) => {}
+            _ => anyhow::bail!("butler returned an invalid listing"),
+        }
+        cursor = page.get("nextCursor").filter(|v| !v.is_null()).cloned();
+        let Some(next) = &cursor else { return Ok(items) };
+        anyhow::ensure!(seen_cursors.insert(next.to_string()), "Butler repeated a collection page cursor");
+    }
+    anyhow::bail!("butler did not finish paging after {page_limit} pages")
 }
 
 /// Rebuilds `store_cache/itch_library.json` from butler's database, without the network.
@@ -79,6 +165,7 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
         Some(account) => db::owned(&conn, account.user_id)?,
         None => Vec::new(),
     };
+    let owned: HashSet<_> = games.iter().map(|game| game.id).collect();
     let acquired = match &account {
         Some(account) => db::acquired(&conn, account.user_id)?,
         None => HashMap::new(),
@@ -88,6 +175,26 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             games.push(game);
         }
     }
+    // Collection membership describes discovery. Only the owned-key
+    // records above contribute purchase metadata.
+    let mut known: HashSet<_> = games.iter().map(|game| game.id).collect();
+    let collections = account.as_ref().map(|a| cached_collections(paths, a.user_id)).unwrap_or_default();
+    let mut members: HashMap<i64, Vec<String>> = HashMap::new();
+    for collection in collections {
+        let Some(title) = collection.get("title").and_then(Value::as_str).filter(|title| !title.is_empty()) else { continue };
+        let Some(entries) = collection.get("games").and_then(Value::as_array) else { continue };
+        for entry in entries {
+            let Some(game) = entry.get("game").and_then(collection_game) else { continue };
+            let names = members.entry(game.id).or_default();
+            if !names.iter().any(|name| name.eq_ignore_ascii_case(title)) {
+                names.push(title.to_owned());
+            }
+            if known.insert(game.id) {
+                games.push(game);
+            }
+        }
+    }
+
     games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
     Ok(games
         .iter()
@@ -99,6 +206,12 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
             }
             if let Some(folders) = others.get(&g.id) {
                 info[OTHER_INSTALLS] = json!(folders);
+            }
+            if let Some(collections) = members.get(&g.id) {
+                info["extra"]["itchCollections"] = json!(collections);
+                if !owned.contains(&g.id) {
+                    info["extra"]["itchAccess"] = json!("collection_only");
+                }
             }
             info
         })
@@ -166,6 +279,41 @@ pub(crate) fn to_game_info(game: &Owned, cave: Option<&Cave>) -> Value {
     })
 }
 
+fn collection_game(game: &Value) -> Option<Owned> {
+    let id = game.get("id")?.as_i64()?;
+    let text = |camel: &str, snake: &str| {
+        game.get(camel).or_else(|| game.get(snake)).and_then(Value::as_str).unwrap_or_default().trim().to_string()
+    };
+    let classification = game.get("classification").and_then(Value::as_str).unwrap_or("game");
+    if !matches!(classification, "game" | "tool") {
+        return None;
+    }
+    // butlerd serializes API game fields as camelCase. Platform support is in
+    // `platforms` and `scannedPlatforms`, not the itch HTTP API's `traits`.
+    let has_platform = |platform: &str| {
+        let declared = game.get("platforms").and_then(|platforms| platforms.get(platform)).is_some_and(|value| match value {
+            Value::String(s) => !s.trim().is_empty(),
+            Value::Bool(enabled) => *enabled,
+            Value::Null => false,
+            _ => true,
+        });
+        let scanned = game.get("scannedPlatforms").or_else(|| game.get("scanned_platforms")).and_then(Value::as_array);
+        declared
+            || scanned.is_some_and(|items| {
+                items.iter().filter_map(Value::as_str).any(|item| item == platform || item.starts_with(&format!("{platform}-")))
+            })
+    };
+    Some(Owned {
+        id,
+        title: text("title", "title"),
+        url: text("url", "url"),
+        cover: text("coverUrl", "cover_url"),
+        short_text: text("shortText", "short_text"),
+        windows: has_platform("windows"),
+        linux: has_platform("linux"),
+    })
+}
+
 fn cached(paths: &DataPaths) -> Vec<Value> {
     match store(paths).get(KEY) {
         Some(Value::Array(list)) => list,
@@ -185,6 +333,7 @@ pub struct Stats {
 
 pub fn stats(paths: &DataPaths) -> Stats {
     let games = cached(paths);
+    // The store page shows the total number of visible library games.
     Stats { owned: games.len(), installed: games.iter().filter(|g| g.get("is_installed").and_then(Value::as_bool) == Some(true)).count() }
 }
 
@@ -193,6 +342,68 @@ mod tests {
     use super::*;
     use crate::db::tests::{cave, library, verdict};
     use heronite_data::json_store;
+
+    #[test]
+    fn collection_sync_uses_the_read_only_rpc_and_walks_pages() {
+        let mut calls = Vec::new();
+        let snapshot = fetch_collections(
+            &mut |method, params| {
+                calls.push((method.to_owned(), params.clone()));
+                match (method, params.get("cursor")) {
+                    ("Fetch.ProfileCollections", _) => Ok(json!({ "items": [{ "id": 12, "title": "Favorites" }] })),
+                    ("Fetch.Collection.Games", None) => Ok(json!({ "items": [{ "game": {"id": 1} }], "nextCursor": "next" })),
+                    ("Fetch.Collection.Games", Some(_)) => Ok(json!({ "items": [{ "game": {"id": 2} }] })),
+                    _ => anyhow::bail!("unexpected request"),
+                }
+            },
+            7,
+        )
+        .unwrap();
+        assert_eq!(snapshot[0]["games"].as_array().unwrap().len(), 2);
+        assert_eq!(calls[1].1["profileId"], 7);
+        assert_eq!(calls[1].1["collectionId"], 12);
+        assert_eq!(calls[1].1["fresh"], true);
+        assert_eq!(calls[2].1["fresh"], false);
+    }
+
+    #[test]
+    fn incomplete_collection_pages_are_rejected() {
+        let stale = collect_pages(|_| Ok(json!({"items": [], "stale": true})), 7, None, 100, 2);
+        assert!(stale.unwrap_err().to_string().contains("stale"));
+
+        let repeated = collect_pages(|_| Ok(json!({"items": [], "nextCursor": "same"})), 7, None, 100, 3);
+        assert!(repeated.unwrap_err().to_string().contains("repeated"));
+
+        let empty = collect_pages(|_| Ok(json!({"items": null})), 7, None, 100, 2);
+        assert!(empty.unwrap().is_empty());
+    }
+
+    #[test]
+    fn collections_are_deduplicated_and_only_visible_to_the_signed_in_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let conn = library(&paths);
+        conn.execute_batch("INSERT INTO profiles (id, api_key, user_id) VALUES (7, 'fixture', 7);").unwrap();
+        let game = json!({ "id": 50, "title": "Example", "platforms": {"windows": "all"} });
+        json_store::write(
+            &paths.itch_collections(),
+            &json!({
+                "userId": 7,
+                "collections": [
+                    { "title": "Favorites", "games": [{"game": game}] },
+                    { "title": "Backlog", "games": [{"game": game}] }
+                ]
+            }),
+        )
+        .unwrap();
+        let games = build(&paths).unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0]["extra"]["itchCollections"], json!(["Favorites", "Backlog"]));
+        assert!(games[0].get("acquired").is_none());
+        assert_eq!(games[0]["extra"]["itchAccess"], "collection_only");
+        conn.execute_batch("UPDATE profiles SET user_id = 8 WHERE id = 7").unwrap();
+        assert!(build(&paths).unwrap().is_empty());
+    }
 
     #[test]
     fn owned_games_with_their_installs_become_the_library() {

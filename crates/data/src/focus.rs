@@ -98,6 +98,8 @@ pub struct Details {
     pub features: Vec<String>,
     pub themes: Vec<String>,
     pub game_modes: Vec<String>,
+    /// itch.io user collections containing this game, when known.
+    pub itch_collections: Vec<String>,
     pub series: Option<String>,
     pub critic_score: Option<f64>,
     pub description: String,
@@ -217,6 +219,13 @@ impl Details {
             .map(str::to_owned);
         let install_path = effective_install_path(game, meta).map(str::to_owned);
         let install_size = non_empty(game.install.install_size.as_deref()).filter(|s| *s != "0").map(str::to_owned);
+        let itch_collections = if game.runner == "itch" {
+            extra_strings(extra, "itchCollections")
+                .map(|values| crate::text::unique_names(values.iter().map(String::as_str)))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
 
         Details {
             release_date,
@@ -228,6 +237,7 @@ impl Details {
             features,
             themes: metadata.map(|m| m.themes.clone()).unwrap_or_default(),
             game_modes: metadata.map(|m| m.game_modes.clone()).unwrap_or_default(),
+            itch_collections,
             series,
             critic_score: metadata.and_then(|m| m.critic_score).map(|n| n.get()),
             description,
