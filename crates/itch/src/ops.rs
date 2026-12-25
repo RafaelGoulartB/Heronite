@@ -265,8 +265,8 @@ pub struct InstallInfo {
     pub external: bool,
 }
 
-/// The files of a game and what installing one of them takes (`file`, else the suggested one).
-pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>) -> Result<InstallInfo> {
+/// An upload listing, optionally with the estimated download and install size.
+pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>, estimate_download: bool) -> Result<InstallInfo> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let butler = Butler::locate_or_install(paths)?;
     let profile = user::profile_lock(paths)?;
@@ -277,7 +277,7 @@ pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>) -> Res
     let id = files::id_of(upload).context("itch.io gave a file without an id")?;
     let external = cfg!(target_os = "linux")
         && upload.get("storage").and_then(Value::as_str).is_some_and(|storage| storage.eq_ignore_ascii_case("external"));
-    let plan = if external { Ok(Value::Null) } else { daemon.call("Install.PlanUpload", json!({ "uploadId": id })) };
+    let plan = if external || !estimate_download { Ok(Value::Null) } else { daemon.call("Install.PlanUpload", json!({ "uploadId": id })) };
     let mut info = plan_info(files::game_files(&uploads), id, plan);
     info.profile_id = account.profile_id;
     info.external = external;

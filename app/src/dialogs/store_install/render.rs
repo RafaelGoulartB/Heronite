@@ -368,7 +368,7 @@ impl StoreInstallDialog {
         let weak = cx.entity().downgrade();
         labeled(
             tr!("Platform"),
-            tabs("itch-platform", &itch_platform_items(), self.itch_platform(), move |platform, _, cx| {
+            tabs("itch-platform", &itch_platform_items(), self.itch_system(), move |platform, _, cx| {
                 weak.update(cx, |this, cx| this.set_itch_platform(platform, cx)).ok();
             }),
         )
@@ -378,7 +378,6 @@ impl StoreInstallDialog {
         if !self.itch_platform_options() {
             return None;
         }
-        let Some(super::Loaded::Itch(info)) = &self.info else { return None };
         let download = tr!("Download via itch.io API");
         let archive = tr!("Use a downloaded ZIP");
         let local = self.use_local_zip();
@@ -392,19 +391,14 @@ impl StoreInstallDialog {
             cx,
             |this: &mut Self, _, cx| {
                 this.source_open = !this.source_open;
+                this.zip_program_open = false;
+                this.zip_upload_open = false;
                 cx.notify();
             },
             |this: &mut Self, index, _, cx| this.set_local_source(index, cx),
         ));
         if !local {
-            if info.external {
-                rows = rows.child(meta_text(tr!("This file is hosted outside itch.io. Download the ZIP and select it here.")));
-            } else if !self.itch_upload_matches_platform() {
-                rows = rows.child(meta_text(tr!("No itch.io download is available for this platform.")));
-            } else if let Some(problem) = &info.problem {
-                rows = rows.child(meta_text(problem.clone()));
-            }
-            return Some(rows);
+            return Some(rows.children(self.itch_download_notice().map(meta_text)));
         }
         let path = self.zip_path.as_deref().and_then(std::path::Path::file_name).map(|p| p.to_string_lossy().into_owned());
         rows = rows.child(
@@ -421,41 +415,98 @@ impl StoreInstallDialog {
         if let Some(status) = self.zip_status() {
             rows = rows.child(meta_text(status));
         }
-        if let Some(programs) = self.zip_programs().filter(|p| p.len() > 1) {
-            let options = programs.iter().enumerate().map(|(i, name)| (name.clone().into(), self.zip_program == Some(i))).collect();
-            rows = rows.child(select_field(
-                "itch-zip-program",
-                Some(tr!("Launch program")),
-                self.zip_program.and_then(|i| programs.get(i)).map_or(tr!("Choose a program"), String::as_str),
-                false,
-                self.zip_program_open,
-                options,
-                cx,
-                |this: &mut Self, _, cx| {
-                    this.zip_program_open = !this.zip_program_open;
-                    cx.notify();
-                },
-                |this: &mut Self, index, _, cx| {
-                    this.zip_program = Some(index);
-                    this.zip_program_open = false;
-                    cx.notify();
-                },
-            ));
+        if let Some(error) = self.zip_upload_notice() {
+            rows = rows.child(meta_text(error));
+        }
+        if self.zip_options_available() {
+            rows = rows.child(
+                card_box()
+                    .id("itch-zip-more-options")
+                    .py(px(8.))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .border_dashed()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::ink_a(0.08)))
+                    .child(icon(Icon::Tune, px(16.), theme::accent()))
+                    .child(div().flex_1().child(tr!("More options")))
+                    .child(icon(if self.zip_options_open { Icon::ExpandLess } else { Icon::ExpandMore }, px(16.), theme::text_muted()))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_zip_options();
+                        cx.notify();
+                    })),
+            );
+            if self.zip_options_open {
+                rows = rows.children(self.zip_upload_row(cx)).children(self.zip_program_row(cx));
+            }
         }
         Some(rows)
+    }
+
+    fn zip_upload_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let names = self.zip_upload_options()?;
+        let picked = self.zip_upload_index();
+        let label = names.get(picked)?.clone();
+        let options = names.into_iter().enumerate().map(|(index, name)| (name, index == picked)).collect();
+        Some(select_field(
+            "itch-zip-upload",
+            Some(tr!("itch.io upload")),
+            label,
+            false,
+            self.zip_upload_open,
+            options,
+            cx,
+            |this: &mut Self, _, cx| {
+                this.zip_upload_open = !this.zip_upload_open;
+                this.zip_program_open = false;
+                this.source_open = false;
+                cx.notify();
+            },
+            |this: &mut Self, index, _, cx| {
+                this.set_zip_upload(index);
+                cx.notify();
+            },
+        ))
+    }
+
+    fn zip_program_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let names = self.zip_program_options()?;
+        let picked = self.zip_program.map_or(0, |index| index + 1);
+        let label = names.get(picked)?.clone();
+        let options = names.into_iter().enumerate().map(|(index, name)| (name, index == picked)).collect();
+        Some(select_field(
+            "itch-zip-program",
+            Some(tr!("Launch program")),
+            label,
+            false,
+            self.zip_program_open,
+            options,
+            cx,
+            |this: &mut Self, _, cx| {
+                this.zip_program_open = !this.zip_program_open;
+                this.zip_upload_open = false;
+                this.source_open = false;
+                cx.notify();
+            },
+            |this: &mut Self, index, _, cx| {
+                this.zip_program = index.checked_sub(1);
+                this.zip_program_open = false;
+                cx.notify();
+            },
+        ))
     }
 
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
         let mut form = card_box().py(px(16.)).gap(px(14.));
         if self.itch_platform_options() {
             form = form.child(self.itch_platform_row(cx));
-            if self.itch_web() {
-                return form;
-            }
         }
         form = form.children(self.choice_row(cx));
         form = form.children(self.version_row(cx));
-        form = form.children(self.file_row(cx));
+        if !self.use_local_zip() {
+            form = form.children(self.file_row(cx));
+        }
         form = form.children(self.itch_source(cx));
         if !self.itch_platform_options() || self.info.is_none() || self.use_local_zip() || self.itch_upload_matches_platform() {
             form = form.child(self.size_row());
@@ -519,14 +570,6 @@ impl Render for StoreInstallDialog {
                 tr!("Import"),
                 !text_of(&self.import_path, cx).is_empty(),
                 cx.listener(|this, _, _, cx| this.import(cx)),
-            )
-        } else if self.itch_web() {
-            action_button(
-                "store-open-itch-web",
-                ButtonKind::Primary,
-                tr!("Open in browser"),
-                self.itch_web_url().is_some(),
-                cx.listener(|this, _, _, cx| this.open_itch_web(cx)),
             )
         } else {
             action_button(

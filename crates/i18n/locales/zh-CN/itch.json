@@ -47,7 +47,8 @@
   "This file is hosted outside itch.io. Download the ZIP and select it here.": "此文件托管在 itch.io 之外。请下载 ZIP 文件并在此处选择。",
   "Choose ZIP file": "选择 ZIP 文件",
   "Launch program": "启动程序",
-  "Choose a program": "选择程序",
+  "itch.io upload": "itch.io 上传文件",
+  "Choose the itch.io upload that matches your ZIP in More options.": "在“更多选项”中选择与 ZIP 文件匹配的 itch.io 上传文件。",
   "Could not read the ZIP file: {error}": "无法读取 ZIP 文件：{error}",
   "Reading the ZIP file…": "正在读取 ZIP 文件…",
   "ZIP file": "ZIP 文件",
@@ -55,6 +56,5 @@
   "The selected program is missing from the ZIP": "ZIP 文件中没有所选程序",
   "The extracted files are at {path}": "解压后的文件位于 {path}",
   "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "请使用可信的 ZIP 文件。Heronite 无法验证它与所选的 itch.io 文件是否一致。",
-  "Web": "网页",
   "No itch.io download is available for this platform.": "此平台没有可用的 itch.io 下载。"
 }

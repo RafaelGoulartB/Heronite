@@ -47,7 +47,8 @@
   "This file is hosted outside itch.io. Download the ZIP and select it here.": "Este arquivo está hospedado fora do itch.io. Baixe o ZIP e selecione-o aqui.",
   "Choose ZIP file": "Escolher arquivo ZIP",
   "Launch program": "Programa de inicialização",
-  "Choose a program": "Escolher um programa",
+  "itch.io upload": "Arquivo do itch.io",
+  "Choose the itch.io upload that matches your ZIP in More options.": "Em Mais opções, escolha o arquivo do itch.io que corresponde ao seu ZIP.",
   "Could not read the ZIP file: {error}": "Não foi possível ler o arquivo ZIP: {error}",
   "Reading the ZIP file…": "Lendo o arquivo ZIP…",
   "ZIP file": "Arquivo ZIP",
@@ -55,6 +56,5 @@
   "The selected program is missing from the ZIP": "O programa selecionado não está no ZIP",
   "The extracted files are at {path}": "Os arquivos extraídos estão em {path}",
   "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "Use um ZIP confiável. O Heronite não pode verificar se ele corresponde ao arquivo selecionado no itch.io.",
-  "Web": "Web",
   "No itch.io download is available for this platform.": "Não há download do itch.io disponível para esta plataforma."
 }

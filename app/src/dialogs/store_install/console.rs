@@ -15,14 +15,51 @@ use crate::services::downloads::Store;
 use crate::theme;
 
 impl StoreInstallDialog {
+    fn itch_source_rows(&self, rows: &mut Vec<Row>) {
+        let local = self.use_local_zip();
+        rows.push(Row::choice(
+            "itch-source",
+            tr!("Install source"),
+            vec![tr!("Download via itch.io API").into(), tr!("Use a downloaded ZIP").into()],
+            usize::from(local),
+        ));
+        if !local {
+            if let Some(message) = self.itch_download_notice() {
+                rows.push(Row::info("itch-download-notice", tr!("Install source"), message));
+            }
+            return;
+        }
+
+        let name = self.zip_path.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+        rows.push(
+            Row::text("itch-zip", tr!("Choose ZIP file"), name)
+                .icon(Icon::FolderOpen)
+                .desc(tr!("Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.")),
+        );
+        if let Some(status) = self.zip_status() {
+            rows.push(Row::info("itch-zip-status", tr!("ZIP file"), status));
+        }
+        if let Some(notice) = self.zip_upload_notice() {
+            rows.push(Row::info("itch-zip-upload-notice", tr!("itch.io upload"), notice));
+        }
+        if self.zip_options_available() {
+            rows.push(Row::action("zip-more-options", tr!("More options")).icon(Icon::Tune));
+            if self.zip_options_open {
+                if let Some(names) = self.zip_upload_options() {
+                    rows.push(Row::choice("itch-zip-upload", tr!("itch.io upload"), names, self.zip_upload_index()));
+                }
+                if let Some(names) = self.zip_program_options() {
+                    rows.push(Row::choice("itch-zip-program", tr!("Launch program"), names, self.zip_program.map_or(0, |i| i + 1)));
+                }
+            }
+        }
+    }
+
     fn install_rows(&self, rows: &mut Vec<Row>, cx: &App) {
         if self.itch_platform_options() {
             let items = itch_platform_items();
-            let index = items.iter().position(|(platform, _)| *platform == self.itch_platform()).unwrap_or(0);
+            let index = items.iter().position(|(platform, _)| *platform == self.itch_system()).unwrap_or(0);
             rows.push(Row::choice("itch-platform", tr!("Platform"), items.iter().map(|(_, label)| (*label).into()).collect(), index));
-            if self.itch_web() {
-                return;
-            }
         }
         let sizes = match (&self.info, &self.info_error) {
             (Some(_), _) => tr!(
@@ -66,7 +103,7 @@ impl StoreInstallDialog {
                 rows.push(Row::choice("language", tr!("Language"), names, index).icon(Icon::Language));
             }
         }
-        if self.files.len() > 1 {
+        if !self.use_local_zip() && self.files.len() > 1 {
             let names = self.files.iter().map(|f| SharedString::from(f.name.clone())).collect();
             let note = if self.file_is_foreign() {
                 tr!("This file is for ARM processors: it does not run on this PC.").to_string()
@@ -75,40 +112,8 @@ impl StoreInstallDialog {
             };
             rows.push(Row::choice("file", tr!("File"), names, self.file_index()).icon(Icon::Update).desc(note));
         }
-        if let Some(super::Loaded::Itch(info)) = self.info.as_ref().filter(|_| cfg!(target_os = "linux")) {
-            let local = self.use_local_zip();
-            rows.push(Row::choice(
-                "itch-source",
-                tr!("Install source"),
-                vec![tr!("Download via itch.io API").into(), tr!("Use a downloaded ZIP").into()],
-                usize::from(local),
-            ));
-            if local {
-                let name = self.zip_path.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
-                rows.push(
-                    Row::text("itch-zip", tr!("Choose ZIP file"), name)
-                        .icon(Icon::FolderOpen)
-                        .desc(tr!("Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.")),
-                );
-                if let Some(status) = self.zip_status() {
-                    rows.push(Row::info("itch-zip-status", tr!("ZIP file"), status));
-                }
-                if let Some(programs) = self.zip_programs().filter(|programs| programs.len() > 1) {
-                    let names = std::iter::once(tr!("Choose a program").into()).chain(programs.iter().cloned().map(Into::into)).collect();
-                    rows.push(Row::choice("itch-zip-program", tr!("Launch program"), names, self.zip_program.map_or(0, |i| i + 1)));
-                }
-            } else {
-                let message = if info.external {
-                    Some(tr!("This file is hosted outside itch.io. Download the ZIP and select it here."))
-                } else if !self.itch_upload_matches_platform() {
-                    Some(tr!("No itch.io download is available for this platform."))
-                } else {
-                    info.problem.as_deref()
-                };
-                if let Some(message) = message {
-                    rows.push(Row::info("itch-zip-status", tr!("Install source"), message));
-                }
-            }
+        if self.itch_platform_options() {
+            self.itch_source_rows(rows);
         }
         rows.push(
             Row::text("path", tr!("Install folder"), text_of(&self.path, cx)).icon(Icon::FolderOpen).desc(
@@ -169,8 +174,6 @@ impl StoreInstallDialog {
         if importing {
             rows.push(Row::action("import", tr!("Import")).icon(Icon::Check).enabled(!text_of(&self.import_path, cx).is_empty()));
             rows.push(Row::action("mode", tr!("Download and install instead")).icon(Icon::Download));
-        } else if self.itch_web() {
-            rows.push(Row::action("itch-web", tr!("Open in browser")).icon(Icon::OpenInNew).enabled(self.itch_web_url().is_some()));
         } else {
             rows.push(Row::action("install", tr!("Install")).icon(Icon::Download).enabled(self.can_install(cx)));
             if self.can_import() {
@@ -251,6 +254,7 @@ impl PadTarget for StoreInstallDialog {
                         self.set_itch_platform(*platform, cx);
                     }
                 }
+                ("itch-zip-upload", Value::Choice { index, .. }) => self.set_zip_upload(index),
                 ("itch-zip-program", Value::Choice { index, .. }) => self.zip_program = index.checked_sub(1),
                 ("language", Value::Choice { index, .. }) => {
                     if let Some(l) = self.languages().get(index).cloned() {
@@ -268,6 +272,7 @@ impl PadTarget for StoreInstallDialog {
                 _ => {}
             },
             Outcome::Activate(id) => match id.as_ref() {
+                "zip-more-options" => self.toggle_zip_options(),
                 "itch-zip" => {
                     let browser = cx.new(|cx| {
                         Browser::new(tr!("Choose ZIP file").to_string(), PickKind::File(vec!["zip".into()]), self.zip_path.as_deref(), cx)
@@ -285,7 +290,6 @@ impl PadTarget for StoreInstallDialog {
                 "import-path" => self.pick_folder(self.import_path.clone(), tr!("Game folder"), window, cx),
                 "prefix" => self.pick_folder(self.prefix.clone(), tr!("Wine prefix"), window, cx),
                 "install" => self.install(cx),
-                "itch-web" => self.open_itch_web(cx),
                 "import" => self.import(cx),
                 "mode" => {
                     self.toggle_mode(cx);

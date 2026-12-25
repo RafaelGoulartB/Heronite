@@ -28,6 +28,7 @@ pub struct GameFile {
     pub id: i64,
     /// The developer's name for it, else its file name.
     pub name: String,
+    filename: String,
     /// The version of its latest build, when the developer gives one.
     pub version: Option<String>,
     /// Bytes.
@@ -41,10 +42,35 @@ pub struct GameFile {
 }
 
 impl GameFile {
+    /// Show the original filename when the developer supplied a different label.
+    pub fn upload_label(&self) -> String {
+        if self.filename.is_empty() || self.name == self.filename {
+            self.name.clone()
+        } else {
+            format!("{} ({})", self.name, self.filename)
+        }
+    }
+
     /// Untagged uploads leave the platform choice to the player.
     pub fn supports(&self, system: System) -> bool {
         self.supports_both || self.system.is_none_or(|tagged| tagged == system)
     }
+}
+
+/// Associates a local archive with an upload when its name matches uniquely
+/// or when the selected platform has just one compatible upload.
+pub fn match_zip_upload(files: &[GameFile], system: System, archive: &Path) -> Option<i64> {
+    let archive_name = archive.file_name().and_then(|name| name.to_str());
+    let mut compatible = files.iter().filter(|file| file.supports(system) && !file.foreign);
+    let mut matching = compatible.clone().filter(|file| {
+        archive_name
+            .is_some_and(|name| file.filename.rsplit(['/', '\\']).next().is_some_and(|filename| filename.eq_ignore_ascii_case(name)))
+    });
+    if let Some(file) = matching.next() {
+        return matching.next().is_none().then_some(file.id);
+    }
+    let first = compatible.next()?;
+    compatible.next().is_none().then_some(first.id)
 }
 
 /// An installed file of a game.
@@ -125,7 +151,11 @@ fn is_package(upload: &Value) -> bool {
 /// (Heronite has its own) it leaves the Windows files out.
 pub(crate) fn candidates(found: &Value, windows: bool) -> Vec<Value> {
     let list = |key: &str| found.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
-    let compatible = list("uploads");
+    let mut compatible = list("uploads");
+    if !windows {
+        // HTML uploads can be marked compatible by Butler for its browser player.
+        compatible.retain(|upload| text(upload, "type") != "html");
+    }
     let playable = |u: &Value| {
         let kind = text(u, "type");
         let other_system = system_of(u, windows).is_none() && (tagged(u, "linux") || tagged(u, "osx"));
@@ -151,6 +181,7 @@ fn game_file(upload: &Value, windows: bool) -> Option<GameFile> {
     Some(GameFile {
         id: id_of(upload)?,
         name: name.to_string(),
+        filename: text(upload, "filename").to_string(),
         version: version.map(str::to_string),
         size: upload.get("size").and_then(Value::as_f64).filter(|v| *v > 0.).unwrap_or(0.) as u64,
         system: system_of(upload, windows),
@@ -384,6 +415,32 @@ mod tests {
             tagged_windows: None,
             size: 0,
         }
+    }
+
+    #[test]
+    fn browser_uploads_are_not_offered_as_linux_installs() {
+        let browser = json!({"id": 1, "type": "html", "filename": "browser.zip"});
+        let native = json!({"id": 2, "type": "default", "filename": "native.zip", "platforms": {"windows": "all"}});
+        assert!(candidates(&json!({"uploads": [browser.clone()]}), false).is_empty());
+        assert_eq!(candidates(&json!({"uploads": [browser], "incompatibleUploads": [native.clone()]}), false), [native]);
+    }
+
+    #[test]
+    fn a_zip_matches_by_filename_or_by_the_only_compatible_upload() {
+        let fixture = |id, filename, platform| game_file(&json!({"id": id, "filename": filename, "platforms": platform}), false).unwrap();
+        let linux = fixture(1, "Linux.zip", json!({"linux": "all"}));
+        let demo = fixture(2, "Demo.zip", json!({"linux": "all"}));
+        let win = fixture(3, "Windows.zip", json!({"windows": "all"}));
+        let arm = fixture(4, "game-arm64.zip", json!({"linux": "all"}));
+        let files = [linux.clone(), demo, win.clone(), arm.clone()];
+        assert_eq!(match_zip_upload(&files, System::Linux, Path::new("demo.ZIP")), Some(2));
+        assert_eq!(match_zip_upload(&files, System::Windows, Path::new("renamed.zip")), Some(3));
+        assert_eq!(match_zip_upload(&files, System::Linux, Path::new("renamed.zip")), None);
+        assert_eq!(match_zip_upload(&[linux.clone(), win, arm], System::Linux, Path::new("renamed.zip")), Some(1));
+        assert_eq!(
+            match_zip_upload(&[linux, fixture(5, "Linux.zip", json!({"linux":"all"}))], System::Linux, Path::new("Linux.zip")),
+            None
+        );
     }
 
     #[test]
