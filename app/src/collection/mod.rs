@@ -65,6 +65,7 @@ mod metadata_review;
 mod metadata_ui;
 mod mods;
 mod nav;
+mod nav_menu;
 mod nav_tabs;
 mod onboarding;
 mod open_links;
@@ -215,12 +216,12 @@ pub struct CollectionView {
     search: String,
     search_input: Entity<InputState>,
     open_menu: Option<Menu>,
-    nav_flyout: nav::NavFlyout,
+    nav_flyout: nav_menu::NavFlyout,
     /// What of it is pointed at; 0 while it is closed.
     nav_flyout_parts: u8,
     nav_flyout_close: Option<Task<()>>,
     /// The flyout whose row the pointer just reached, open once it rests there.
-    nav_flyout_pending: Option<(nav::NavFlyout, Task<()>)>,
+    nav_flyout_pending: Option<(nav_menu::NavFlyout, Task<()>)>,
     /// Pending hover-intent open of a header menu.
     menu_open: Option<Task<()>>,
     menu_close: Option<Task<()>>,

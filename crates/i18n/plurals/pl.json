@@ -2350,5 +2350,37 @@
       "Usunięto oceny {n} gier",
       "Usunięto ocenę {n} gry"
     ]
+  },
+  "{n} build": {
+    "{n} builds": [
+      "{n} kompilacja",
+      "{n} kompilacje",
+      "{n} kompilacji",
+      "{n} kompilacji"
+    ]
+  },
+  "{n} prefix": {
+    "{n} prefixes": [
+      "{n} prefiks",
+      "{n} prefiksy",
+      "{n} prefiksów",
+      "{n} prefiksu"
+    ]
+  },
+  "Used by {n} game": {
+    "Used by {n} games": [
+      "Korzysta {n} gra",
+      "Korzystają {n} gry",
+      "Korzysta {n} gier",
+      "Korzysta {n} gry"
+    ]
+  },
+  "The game that uses it gets a new, empty prefix the next time it starts. Its saves stored in this one go with it.": {
+    "The {n} games that use it get a new, empty prefix the next time they start. Their saves stored in this one go with it.": [
+      "Gra, która z niego korzysta, dostanie nowy, pusty prefiks przy następnym uruchomieniu. Jej zapisy z tego prefiksu trafią do kosza razem z nim.",
+      "{n} gry, które z niego korzystają, dostaną nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim.",
+      "{n} gier, które z niego korzystają, dostanie nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim.",
+      "Gry, które z niego korzystają ({n}), dostaną nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim."
+    ]
   }
 }

@@ -147,7 +147,7 @@ impl CollectionView {
                 }
                 // The ☰ menu with its Software flyout open.
                 "nav-software" => {
-                    self.nav_flyout = super::nav::NavFlyout::Software;
+                    self.nav_flyout = super::nav_menu::NavFlyout::Software;
                     self.nav_flyout_parts = 1;
                     Some(Menu::Nav)
                 }

@@ -1,38 +1,72 @@
 mod add_source;
 mod console;
+mod overview;
 mod palette;
 mod prefixes;
 mod render;
+mod source;
+mod usage;
 
 use heronite_i18n::tr;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Weak;
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::Library;
 use heronite_wine::{
     CheckMode, CheckOutcome, Job, JobEvent, JobKind, JobPhase, Repository, Source, WineConfig, WineManager, WineVersionInfo,
 };
 
-use super::{content_width, page_close, sheet, PageCtx, PageEvent};
+use super::{PageCtx, PageEvent};
 use crate::ui::fields;
+
+/// What the page shows beside its list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    /// Every installed build, whatever its source.
+    Overview,
+    Prefixes,
+    /// The builds of `WineManagerPage::source` (what console mode shows
+    /// instead of the overview).
+    Source,
+    AddSource,
+}
+
+/// "Check for updates": the sources that still have to answer.
+#[derive(Default)]
+struct Round {
+    waiting: HashSet<String>,
+    /// One could not be read: nothing is said to be up to date.
+    failed: bool,
+}
 
 pub struct WineManagerPage {
     ctx: PageCtx,
     manager: WineManager,
     sources: Vec<Source>,
     source: Source,
-    /// The Prefixes view is shown instead of the builds of `source`.
-    show_prefixes: bool,
+    view: View,
     prefixes: prefixes::PrefixesState,
+    usage: usage::Usage,
+    usage_seq: u64,
+    /// The library `usage` and the prefixes were read with.
+    usage_lib: Weak<Library>,
+    /// The menu of the default build is open.
+    default_open: bool,
+    round: Option<Round>,
     add_source: add_source::AddSourceState,
     releases: Vec<WineVersionInfo>,
     loaded: bool,
     search: Entity<InputState>,
+    /// What was on screen last, on the desktop: the view and its source.
+    drawn: Option<(View, Source)>,
     query: String,
     confirm_remove: Option<String>,
-    show_other: bool,
+    /// Every version of the source is listed, not only the first ones.
+    show_all: bool,
     download_to_steam: bool,
     /// Steam is a Flatpak: only new builds reach it.
     steam_flatpak: bool,
@@ -85,10 +119,16 @@ impl WineManagerPage {
             .and_then(Repository::from_kind)
             .or(debug_has("ge").then_some(Repository::ProtonGe))
             .unwrap_or(Repository::offered()[0]);
-        let mut add_source = add_source::AddSourceState::new(window, cx);
-        if debug_has("add-source") {
-            add_source.open = true;
-        }
+        let add_source = add_source::AddSourceState::new(window, cx);
+        let view = if debug_has("prefixes") {
+            View::Prefixes
+        } else if debug_has("add-source") {
+            View::AddSource
+        } else if debug_has("ge") || debug_source.is_some() {
+            View::Source
+        } else {
+            View::Overview
+        };
         let url_input = add_source.url.clone();
         cx.subscribe_in(&url_input, window, |this, _, ev: &InputEvent, window, cx| match ev {
             InputEvent::Change => {
@@ -103,21 +143,35 @@ impl WineManagerPage {
         })
         .detach();
 
+        let prefixes = prefixes::PrefixesState::new(window, cx);
+        cx.subscribe_in(&prefixes.new_name, window, |this, _, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                this.submit_new_prefix(window, cx);
+            }
+        })
+        .detach();
+
         let mut this = Self {
             ctx,
             manager,
             sources,
             source: Source::Builtin(initial_repo),
-            show_prefixes: debug_has("prefixes"),
-            prefixes: prefixes::PrefixesState::new(window, cx),
+            view,
+            prefixes,
+            usage: Default::default(),
+            usage_seq: 0,
+            usage_lib: Weak::new(),
+            default_open: debug_has("default"),
+            round: None,
             add_source,
             releases: Vec::new(),
             loaded: false,
             search,
+            drawn: None,
             query: String::new(),
             confirm_remove: None,
-            // `HERONITE_DEBUG_WINE=...,other`: the other versions start unfolded.
-            show_other: debug_has("other"),
+            // `HERONITE_DEBUG_WINE=...,other`: every version is listed.
+            show_all: debug_has("other"),
             download_to_steam: false,
             steam_flatpak: false,
             auto_update_latest: true,
@@ -134,10 +188,6 @@ impl WineManagerPage {
         };
         let auto_install = debug.split(',').find_map(|t| t.strip_prefix("install=")).map(str::to_owned);
         this.init(debug_has("progress"), debug_has("confirm"), debug_source, auto_install, cx);
-        if this.show_prefixes {
-            this.load_prefixes(cx);
-        }
-
         this.start_poll(cx);
         this
     }
@@ -149,6 +199,13 @@ impl WineManagerPage {
         }
         self.shown = shown;
         if shown {
+            // Games were installed, set up and hidden between visits, and
+            // Settings → Storage removes builds too.
+            self.shown_library(cx);
+            if self.loaded {
+                self.reload(cx);
+            }
+            self.check_console_source();
             self.poll(cx);
             self.start_poll(cx);
         }
@@ -213,8 +270,15 @@ impl WineManagerPage {
                         this.manager.start_install(r.clone());
                     }
                 }
-                let active = this.source.clone();
-                this.check(&active, CheckMode::Auto);
+                match this.view {
+                    View::Source => {
+                        let active = this.source.clone();
+                        this.check(&active, CheckMode::Auto);
+                    }
+                    _ => this.check_installed(CheckMode::Auto, cx),
+                }
+                this.check_console_source();
+                this.load_usage(cx);
                 this.run_palette_pending(cx);
                 cx.notify();
             })
@@ -226,18 +290,56 @@ impl WineManagerPage {
     /// Shows `source` and checks it for new releases.
     fn select_source(&mut self, source: Source) {
         self.source = source.clone();
-        self.show_prefixes = false;
-        self.confirm_remove = None;
-        self.add_source.confirm_remove = None;
+        self.show(View::Source);
         self.check(&source, CheckMode::Auto);
     }
 
     /// Shows the prefixes, read again from disk.
     fn select_prefixes(&mut self, cx: &mut Context<Self>) {
-        self.show_prefixes = true;
+        self.show(View::Prefixes);
+        self.load_usage(cx);
+    }
+
+    /// Console mode has no overview: it shows the builds of `source` from the
+    /// start.
+    fn check_console_source(&mut self) {
+        if crate::console::active() {
+            let source = self.source.clone();
+            self.check(&source, CheckMode::Auto);
+        }
+    }
+
+    /// Changes the view, dropping what was asked on the one before.
+    fn show(&mut self, view: View) {
+        self.view = view;
         self.confirm_remove = None;
-        self.add_source.open = false;
-        self.load_prefixes(cx);
+        self.default_open = false;
+        self.add_source.confirm_remove = None;
+        self.prefixes.close_questions();
+    }
+
+    /// The Collection read its library again: games may be hidden now.
+    pub fn library_changed(&mut self, cx: &mut Context<Self>) {
+        if self.loaded {
+            self.load_usage(cx);
+        }
+    }
+
+    /// Checks the sources of the installed builds; the one to start from
+    /// when nothing is installed.
+    fn check_installed(&mut self, mode: CheckMode, cx: &mut Context<Self>) {
+        let used = |s: &&Source| self.releases.iter().any(|r| r.installed() && r.kind == s.kind());
+        let mut sources: Vec<Source> = self.sources.iter().filter(used).cloned().collect();
+        if self.installed().is_empty() {
+            sources.push(self.first_source());
+        }
+        if mode == CheckMode::Manual && !self.offline {
+            self.round = Some(Round { waiting: sources.iter().map(|s| s.kind().to_owned()).collect(), failed: false });
+        }
+        for source in &sources {
+            self.check(source, mode);
+        }
+        self.end_round(cx);
     }
 
     /// Asks the manager to check `source` (never when offline).
@@ -279,7 +381,8 @@ impl WineManagerPage {
             self.fake.insert(r.version.clone(), Job { kind: JobKind::Install, phase: JobPhase::Unzipping });
         }
         if confirm {
-            if let Some(r) = self.releases.iter().find(|r| r.kind == kind && r.installed()) {
+            let here = |r: &&WineVersionInfo| r.installed() && (r.kind == kind || self.view != View::Source);
+            if let Some(r) = self.releases.iter().find(here) {
                 self.confirm_remove = Some(r.version.clone());
             }
         }
@@ -322,17 +425,21 @@ impl WineManagerPage {
                 }
                 JobEvent::Checked { source, mode, outcome } => {
                     let kind = source.kind();
+                    let in_round = self.round.as_mut().is_some_and(|r| r.waiting.remove(kind));
+                    // The first source to fail speaks for the round.
+                    let first_failure = self.round.as_ref().is_none_or(|r| !r.failed);
                     let manual = mode == CheckMode::Manual;
                     if !matches!(outcome, CheckOutcome::RateLimited { .. }) {
                         self.limited.remove(kind);
                     }
                     match outcome {
                         CheckOutcome::Updated => reload = true,
-                        CheckOutcome::UpToDate if manual => self.toast(tr!("{kind} is up to date", kind), false, cx),
+                        CheckOutcome::UpToDate if manual && !in_round => self.toast(tr!("{kind} is up to date", kind), false, cx),
                         CheckOutcome::UpToDate => {}
                         CheckOutcome::RateLimited { until } => {
                             self.limited.insert(kind.to_owned(), until);
-                            if manual {
+                            self.fail_round(in_round);
+                            if manual && (!in_round || first_failure) {
                                 let time = local_time(until);
                                 self.toast(
                                     tr!("GitHub's limit for checking releases was reached. Try again after {time}.", time),
@@ -343,7 +450,10 @@ impl WineManagerPage {
                         }
                         CheckOutcome::Failed(message) => {
                             let first = message.lines().next().unwrap_or(tr!("error")).to_owned();
-                            self.toast(tr!("Could not fetch {kind} releases: {error}", kind, error = first), true, cx);
+                            self.fail_round(in_round);
+                            if !in_round || first_failure {
+                                self.toast(tr!("Could not fetch {kind} releases: {error}", kind, error = first), true, cx);
+                            }
                         }
                     }
                 }
@@ -352,17 +462,45 @@ impl WineManagerPage {
         if reload {
             self.reload(cx);
         } else {
+            self.end_round(cx);
             self.run_palette_pending(cx);
         }
         cx.notify();
     }
 
+    fn fail_round(&mut self, in_round: bool) {
+        if let Some(round) = self.round.as_mut().filter(|_| in_round) {
+            round.failed = true;
+        }
+    }
+
+    /// Every source of "Check for updates" answered, and the releases are
+    /// read: says so when there is nothing to update (the rows say the rest).
+    fn end_round(&mut self, cx: &mut Context<Self>) {
+        let Some(round) = self.round.take_if(|r| r.waiting.is_empty()) else { return };
+        let installed = self.installed();
+        if round.failed || installed.is_empty() || installed.iter().any(|r| r.has_update()) {
+            return;
+        }
+        // A custom source removed since leaves its builds without one to ask.
+        let unasked = |r: &&&WineVersionInfo| self.sources.iter().all(|s| s.kind() != r.kind);
+        let unasked: Vec<&str> = installed.iter().filter(unasked).map(|r| r.version.as_str()).collect();
+        let text = match unasked.is_empty() {
+            true => tr!("Your builds are up to date").to_string(),
+            false => tr!("No updates found. Not checked, as their source was removed: {builds}", builds = unasked.join(", ")),
+        };
+        self.toast(text, false, cx);
+    }
+
     fn reload(&mut self, cx: &mut Context<Self>) {
+        self.usage.loaded = false;
         let data_paths = self.ctx.data_paths.clone();
         cx.spawn(async move |this, cx| {
             let releases = cx.background_spawn(async move { heronite_wine::store::read_releases(&data_paths) }).await;
             this.update(cx, |this, cx| {
                 this.releases = releases;
+                this.load_usage(cx);
+                this.end_round(cx);
                 this.run_palette_pending(cx);
                 cx.notify();
             })
@@ -375,29 +513,11 @@ impl WineManagerPage {
         self.manager.job(version).or_else(|| self.fake.get(version).cloned())
     }
 
-    /// The build to pick when unsure: the source's `-latest` entry, else
-    /// its newest release.
-    fn recommended(rows: &[WineVersionInfo]) -> Option<String> {
-        rows.iter().find(|r| r.version.ends_with("-latest")).or_else(|| rows.first()).map(|r| r.version.clone())
-    }
-
-    fn split_rows(&self, rows: Vec<WineVersionInfo>) -> (Vec<WineVersionInfo>, Vec<WineVersionInfo>) {
-        if !self.query.is_empty() {
-            return (rows, Vec::new());
-        }
-        let recommended = Self::recommended(&rows);
-        rows.into_iter()
-            .partition(|r| recommended.as_deref() == Some(r.version.as_str()) || r.installed() || self.job(&r.version).is_some())
-    }
-
-    fn visible(&self) -> Vec<WineVersionInfo> {
-        let kind = self.source.kind();
-        self.releases
-            .iter()
-            .filter(|r| r.kind == kind && r.downloadable())
-            .filter(|r| self.query.is_empty() || r.version.to_lowercase().contains(&self.query))
-            .cloned()
-            .collect()
+    /// The build of `kind` to pick when unsure: its `-latest` entry, else its
+    /// newest release.
+    fn recommended(&self, kind: &str) -> Option<&WineVersionInfo> {
+        let mut rows = self.releases.iter().filter(|r| r.kind == kind && r.downloadable());
+        rows.clone().find(|r| r.version.ends_with("-latest")).or_else(|| rows.next())
     }
 
     fn set_download_to_steam(&mut self, value: bool, cx: &mut Context<Self>) {
@@ -448,40 +568,6 @@ impl Render for WineManagerPage {
         if crate::console::active() {
             return self.render_console(window, cx);
         }
-        let toolbar = self.render_toolbar(cx);
-        let steam = self.render_steam_row(cx);
-        let list = if self.show_prefixes { self.render_prefixes(cx) } else { self.render_list(cx) };
-        let add_panel = self.add_source.open.then(|| self.render_add_source(window, cx));
-        let content = div().flex().flex_col().gap(px(14.)).w_full().children(add_panel).child(list);
-        // Wide: search, sources and the Steam switch in a side column, the
-        // versions beside it. Narrow: all stacked, sources as tabs.
-        let wide = content_width(window) >= 1100.;
-        let column = if wide {
-            let side =
-                div().flex().flex_col().flex_none().w(px(340.)).gap(px(14.)).child(toolbar).child(self.render_sources(cx)).child(steam);
-            div().flex().items_start().gap(px(24.)).w_full().child(side).child(div().flex_1().min_w_0().child(content))
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .gap(px(14.))
-                .child(toolbar)
-                .child(div().flex().flex_col().child(self.render_tabs(cx)).when(!self.show_prefixes, |d| d.child(self.render_info(cx))))
-                .child(steam)
-                .child(content)
-        };
-        let close = page_close(cx);
-        sheet(
-            "page-wine_manager",
-            tr!("Wine Manager"),
-            Some(tr!("Download and manage the Wine and Proton builds your games run on.").into()),
-            None,
-            1480.,
-            window,
-            close,
-            column,
-        )
-        .into_any_element()
+        self.render_desktop(window, cx).into_any_element()
     }
 }

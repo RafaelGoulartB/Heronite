@@ -5,7 +5,6 @@
   "Add games from a folder…": "Spiele aus einem Ordner hinzufügen…",
   "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "Wähle den Ordner, in dem deine Spiele liegen. Heronite sucht die Programme, die sie starten, und du wählst die Spiele aus, die hinzugefügt werden.",
   "Could not add the games: {error}": "Die Spiele konnten nicht hinzugefügt werden: {error}",
-  "Find many games at once": "Viele Spiele auf einmal",
   "Find the games in a folder and add them at once": "Findet die Spiele in einem Ordner und fügt sie auf einmal hinzu",
   "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "Spiele werden an den Programmen erkannt, die sie starten (.exe). Versuche den Ordner eines Spiels oder den Ordner, der sie enthält.",
   "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "Spiele werden an den Programmen erkannt, die sie starten: Windows-Programme (.exe), AppImages, Startskripte und Linux-Programme. Versuche den Ordner eines Spiels oder den Ordner, der sie enthält.",

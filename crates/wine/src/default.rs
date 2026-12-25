@@ -23,7 +23,7 @@ pub fn usable(w: &WineInstallation) -> bool {
 }
 
 /// The build a new setup should use: Proton before Wine, GE-Proton before
-/// other Protons, then the newest version.
+/// other Protons, then the `-latest` one, else the newest version.
 pub fn best(list: &[WineInstallation]) -> Option<&WineInstallation> {
     let rank = |w: &WineInstallation| -> u8 {
         match w.kind.as_str() {
@@ -33,7 +33,10 @@ pub fn best(list: &[WineInstallation]) -> Option<&WineInstallation> {
             _ => 0,
         }
     };
-    list.iter().filter(|w| rank(w) > 0).max_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| natural_cmp(&a.name, &b.name)))
+    list.iter().filter(|w| rank(w) > 0).max_by(|a, b| {
+        let latest = |w: &WineInstallation| w.name.ends_with("-latest");
+        rank(a).cmp(&rank(b)).then_with(|| latest(a).cmp(&latest(b))).then_with(|| natural_cmp(&a.name, &b.name))
+    })
 }
 
 pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
@@ -82,7 +85,8 @@ pub fn ensure_default(data_paths: &DataPaths) -> Option<WineInstallation> {
     if current(data_paths).is_some() {
         return None;
     }
-    let list = list_installations(data_paths);
+    // A custom path may be of a build that is gone.
+    let list: Vec<_> = list_installations(data_paths).into_iter().filter(usable).collect();
     let pick = best(&list)?.clone();
     let value = serde_json::to_value(&pick).ok()?;
     if let Err(e) = game_config::set_global_setting(data_paths, &home(), "wineVersion", value) {
@@ -103,6 +107,16 @@ mod tests {
 
     fn w(name: &str, kind: &str) -> WineInstallation {
         WineInstallation { bin: format!("/x/{name}"), name: name.into(), kind: kind.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_rolling_build_wins_over_the_numbered_ones_of_its_kind() {
+        let pick = |names: &[&str]| {
+            let list: Vec<_> = names.iter().map(|n| w(n, "proton")).collect();
+            best(&list).unwrap().name.clone()
+        };
+        assert_eq!(pick(&["GE-Proton11-11", "GE-Proton-latest", "Proton-CachyOS-latest"]), "GE-Proton-latest");
+        assert_eq!(pick(&["GE-Proton9-27", "GE-Proton10-3", "Proton-CachyOS-latest"]), "GE-Proton10-3");
     }
 
     #[test]

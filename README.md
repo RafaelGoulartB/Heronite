@@ -32,92 +32,25 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 
 <div align="center">
 
-| Platform | Package | Download |
-|:---|:---|:---|
-| 🪟 Windows | Installer | [Heronite-Setup-x86_64.exe](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe) |
-| 🪟 Windows | Portable | [Heronite-Portable-x86_64.zip](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip) |
-| 🐧 Linux | AppImage (any distro, updates itself) | [Heronite-x86_64.AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage) |
-| 🐧 Arch, Debian, Fedora | .pkg.tar.zst, .deb, .rpm | [Latest release](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| Download | Details |
+|:---|:---|
+| **🐧 [Linux AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage)** | Any distro · Self-updating |
+| **🪟 [Windows Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe)** | Windows 10/11 · No admin required |
+| **🪟 [Windows Portable](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip)** | Extract the ZIP and run |
+
+**Other installation options**
+
+| Platform | Install with |
+|:---|:---|
+| 🪟 Windows | [Scoop](docs/INSTALL.md#windows) |
+| 🐧 Arch Linux | [Pacman](docs/INSTALL.md#arch-linux) · [.pkg.tar.zst](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#downloaded-files) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Fedora | [COPR](docs/INSTALL.md#fedora) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| ❄️ NixOS / Nix | [Nix flake](docs/INSTALL.md#nixos-and-nix) |
+
+[Installation guide](docs/INSTALL.md)
 
 </div>
-
-<details>
-<summary><b>How to install</b></summary>
-
-| System | File | Install |
-|---|---|---|
-| Any distribution (**recommended**) | `Heronite-x86_64.AppImage` | `chmod +x Heronite-x86_64.AppImage && ./Heronite-x86_64.AppImage` |
-| Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `heronite_<version>-1_amd64.deb` | `sudo apt install ./heronite_*_amd64.deb` |
-| Fedora 36+, openSUSE | `heronite-<version>-1.x86_64.rpm` | `sudo dnf install ./heronite-*.x86_64.rpm` |
-| Arch, Manjaro, EndeavourOS, CachyOS | `heronite-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U heronite-*-x86_64.pkg.tar.zst` |
-| Windows 10 and 11 (**recommended**) | `Heronite-Setup-x86_64.exe` | Run it: it installs for your user, no administrator rights needed |
-| Windows 10 and 11, portable | `Heronite-Portable-x86_64.zip` | Extract it anywhere and run `Heronite\heronite.exe`; the library, settings, and screenshots stay in that folder |
-
-</details>
-
-
-<details>
-<summary><b>Windows - Scoop</b></summary>
-
-#### 🪟 Windows
-
-With [Scoop](https://scoop.sh), from the [`scoop-heronite`](https://github.com/RafaelGoulartB/scoop-heronite) bucket:
-
-```powershell
-scoop bucket add heronite https://github.com/RafaelGoulartB/scoop-heronite
-scoop install heronite/heronite
-```
-
-`scoop update heronite` installs new versions.
-
-</details>
-
-<details>
-<summary><b>Fedora - COPR</b></summary>
-
-#### 🐧 Fedora, Nobara, Ultramarine, Bazzite
-
-From the [`rafaelgoulart/heronite`](https://copr.fedorainfracloud.org/coprs/rafaelgoulart/heronite/) COPR:
-
-```bash
-sudo dnf copr enable rafaelgoulart/heronite
-sudo dnf install heronite
-```
-
-`sudo dnf upgrade` installs new versions.
-
-On atomic desktops (Bazzite, Silverblue, Kinoite), add the [COPR repo file](https://copr.fedorainfracloud.org/coprs/rafaelgoulart/heronite/) to `/etc/yum.repos.d/`, then run `rpm-ostree install heronite`.
-
-</details>
-
-<details>
-<summary><b>NixOS / Nix</b></summary>
-
-#### ❄️ NixOS and Nix
-
-Run it from the flake. Nix asks whether to use Heronite's binary cache; without it, the first run builds the app from source:
-
-```bash
-nix run github:RafaelGoulartB/Heronite
-```
-
-On NixOS, add the flake as an input and its module:
-
-```nix
-imports = [ inputs.heronite.nixosModules.default ];
-programs.heronite.enable = true;
-# Optional: download the built package instead of compiling it.
-nix.settings = {
-  substituters = [ "https://heronite.cachix.org" ];
-  trusted-public-keys = [ "heronite.cachix.org-1:MZ92ZIg83F/JKIuREz6mKZrsyGP3+oGCIdPV31yIgaA=" ];
-};
-```
-
-`nix flake update` and a rebuild install new versions. More on the binary cache (when it is used, and other ways to add it), the overlay, Home Manager, the package's options, and how native Linux games run are in [`packaging/nix`](packaging/nix/README.md).
-
-</details>
-
-
 
 The Windows files are not code-signed yet, so SmartScreen may warn about them: choose **More info**, then **Run anyway**.
 

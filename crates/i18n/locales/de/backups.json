@@ -53,5 +53,5 @@
   "{n} backups, {size} on disk.": "{n} Backups, {size} auf der Festplatte.",
   "{size} ({new} new)": "{size} ({new} neu)",
   "mods and their downloads": "Mods und ihre Downloads",
-  "Game saves are backed up by Ludusavi, in the Game saves tab. Installed games are not backed up.": "Spielstände sichert Ludusavi, im Tab „Speicherstände“. Installierte Spiele werden nicht gesichert."
+  "Game saves are backed up by Ludusavi, in {place}. Installed games are not backed up.": "Spielstände sichert Ludusavi, unter „{place}“. Installierte Spiele werden nicht gesichert."
 }

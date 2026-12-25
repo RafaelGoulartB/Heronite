@@ -237,11 +237,17 @@ impl Repository {
     /// What the source is, under its name.
     pub fn explanation(self) -> &'static str {
         match self {
-            Repository::ProtonGe => tr!("GE-Proton is a Proton variant created by Glorious Eggroll. It is meant to be used along with the umu launcher (default in Heroic)."),
-            Repository::ProtonCachyos => tr!("Proton-CachyOS is a Proton variant maintained by the CachyOS team. It includes extra tools like DXVK-Sarek and D7VK."),
+            Repository::ProtonGe => {
+                tr!("GE-Proton is a Proton variant created by Glorious Eggroll. It is meant to be used along with the umu launcher.")
+            }
+            Repository::ProtonCachyos => {
+                tr!("Proton-CachyOS is a Proton variant maintained by the CachyOS team. It includes extra tools like DXVK-Sarek and D7VK.")
+            }
             Repository::DwProton => tr!("Dawn Winery's Proton: Proton Experimental with extra game fixes."),
             Repository::UmuProton => tr!("Valve's Proton, packaged by the umu project to run games outside Steam."),
-            Repository::ProtonEm => tr!("Proton with patches that are still being tested, such as FSR 4 and HDR. Some releases are pre-releases."),
+            Repository::ProtonEm => {
+                tr!("Proton with patches that are still being tested, such as FSR 4 and HDR. Some releases are pre-releases.")
+            }
             Repository::ProtonSarek => tr!("Proton with DXVK-Sarek, for older graphics cards without Vulkan 1.3 support."),
             Repository::Proton => tr!("Valve's Proton."),
             Repository::WineLutris => tr!("Wine builds from Lutris."),

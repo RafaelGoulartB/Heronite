@@ -36,8 +36,11 @@ impl Sheet {
         }
     }
 
+    /// Other rows, from the first one: a question after a choice starts on its
+    /// safe answer.
     pub fn set_rows(&mut self, rows: Vec<Row>) {
         self.rows = rows;
+        self.nav.reset();
     }
 
     pub fn set_message(&mut self, message: Option<String>) {

@@ -102,13 +102,18 @@ impl TabAction {
         Self::ALL.into_iter().find(|a| a.route() == route)
     }
 
-    fn tab(self) -> Tab {
-        let (label, icon) = match self {
+    /// Its name and icon, on its tab and on its row of the ☰ menu.
+    pub(super) fn face(self) -> (&'static str, Icon) {
+        match self {
             TabAction::AddGame => (heronite_i18n::tr!("Add game"), Icon::Add),
             TabAction::AddFolder => (heronite_i18n::tr!("Add from folder"), Icon::FolderOpen),
             TabAction::Console => (heronite_i18n::tr!("Console mode"), Icon::Tv),
             TabAction::Palette => (heronite_i18n::tr!("Command palette"), Icon::FaSearch),
-        };
+        }
+    }
+
+    fn tab(self) -> Tab {
+        let (label, icon) = self.face();
         Tab { page: Page::Collection, label: label.to_owned(), icon, stores: false, action: Some(self) }
     }
 }

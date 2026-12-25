@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use heronite_data::Library;
 use heronite_i18n::tr;
 use heronite_wine::prefixes::{self, Prefix, PrefixKind};
 
@@ -33,12 +35,20 @@ fn free_name(dir: &Path, name: &str) -> String {
 impl SettingsPanel {
     pub(super) fn load_prefix_list(&mut self, cx: &mut Context<Self>) {
         let paths = self.paths.clone();
+        let (shown, own) = (crate::pages::shelf::GameArt::library(cx), self.current_prefix());
+        let read = move || {
+            let shown = shown.or_else(|| Library::load(&paths).ok().map(Arc::new));
+            let mut list = prefixes::list(&paths, &home());
+            // One a hidden game was set to has its name.
+            list.retain(|p| p.default || p.path == own || !shown.as_ref().is_some_and(|lib| p.of_hidden_games(lib)));
+            list
+        };
         if crate::env::flag("HERONITE_DEBUG_DIALOG") {
-            self.prefix_list = Some(prefixes::list(&paths, &home()));
+            self.prefix_list = Some(read());
             return;
         }
         cx.spawn(async move |this, cx| {
-            let list = cx.background_spawn(async move { prefixes::list(&paths, &home()) }).await;
+            let list = cx.background_spawn(async move { read() }).await;
             this.update(cx, |this, cx| {
                 this.prefix_list = Some(list);
                 cx.notify();

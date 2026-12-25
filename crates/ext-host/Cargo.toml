@@ -3,6 +3,7 @@ name = "heronite-ext-host"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 description = "The process one general extension runs in: a QuickJS event loop (heronite-ext-runtime) over stdin/stdout, with no network, no files and no GPUI; started and watched by heronite-ext's supervisor"
 
 [[bin]]

@@ -833,6 +833,26 @@ impl SettingsPanel {
         }
     }
 
+    /// The builds or the default one may have changed in the Wine Manager.
+    pub fn refresh_wine(&mut self, cx: &mut Context<Self>) {
+        self.load_wine_list(cx);
+        if self.is_game() || self.writing || !self.queue.is_empty() {
+            return;
+        }
+        let (paths, home) = (self.paths.clone(), self.home.clone());
+        cx.spawn(async move |this, cx| {
+            let saved = cx.background_spawn(async move { game_config::load_global(&paths, &home).remove("wineVersion") }).await;
+            this.update(cx, |this, cx| {
+                if let Some(wine) = saved.filter(|_| !this.writing && this.queue.is_empty()) {
+                    this.settings.insert("wineVersion".into(), wine);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn load_wine_list(&mut self, cx: &mut Context<Self>) {
         // Debug captures only keep the first frames: load in place there.
         if crate::env::flag("HERONITE_DEBUG_DIALOG") {

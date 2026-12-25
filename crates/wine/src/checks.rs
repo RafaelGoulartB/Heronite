@@ -58,6 +58,9 @@ struct SourceCheck {
     checked_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     feed: Option<String>,
+    /// Why the last check failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -124,7 +127,9 @@ fn waiting_for_files(fetched: &[WineVersionInfo]) -> bool {
 }
 
 fn failed(state: &mut CheckState, kind: &str, now: u64, message: String) -> CheckOutcome {
-    state.sources.entry(kind.to_owned()).or_default().checked_at = now;
+    let source = state.sources.entry(kind.to_owned()).or_default();
+    source.checked_at = now;
+    source.error = Some(message.clone());
     CheckOutcome::Failed(message)
 }
 
@@ -169,7 +174,11 @@ pub fn check_source(data_paths: &DataPaths, remote: &dyn Remote, source: &Source
     let since = now.saturating_sub(src_state.checked_at);
     let recent = since < MANUAL_COOLDOWN.as_secs() || (mode == CheckMode::Auto && cached && since < AUTO_EVERY.as_secs());
     if recent {
-        return CheckOutcome::UpToDate;
+        // Asked again too soon after a failure: nothing is known to be up to date.
+        return match src_state.error {
+            Some(error) if mode == CheckMode::Manual => CheckOutcome::Failed(error),
+            _ => CheckOutcome::UpToDate,
+        };
     }
 
     // A feed that cannot be read only costs the API call it would have saved.
@@ -181,7 +190,7 @@ pub fn check_source(data_paths: &DataPaths, remote: &dyn Remote, source: &Source
         }
     };
     if cached && fingerprint.is_some() && fingerprint == src_state.feed {
-        state.sources.insert(kind.to_owned(), SourceCheck { checked_at: now, feed: fingerprint });
+        state.sources.insert(kind.to_owned(), SourceCheck { checked_at: now, feed: fingerprint, error: None });
         state.save(&path);
         return CheckOutcome::UpToDate;
     }
@@ -203,7 +212,7 @@ pub fn check_source(data_paths: &DataPaths, remote: &dyn Remote, source: &Source
                 }) {
                     Ok(waiting) => {
                         let feed = if waiting { None } else { fingerprint };
-                        state.sources.insert(kind.to_owned(), SourceCheck { checked_at: now, feed });
+                        state.sources.insert(kind.to_owned(), SourceCheck { checked_at: now, feed, error: None });
                         CheckOutcome::Updated
                     }
                     Err(e) => failed(&mut state, kind, now, format!("{e:#}")),
@@ -309,6 +318,20 @@ pub(crate) mod tests {
         gh.answer(Ok(DW.into()), 49);
         assert_eq!(check_source(&paths, &gh, &dw, CheckMode::Manual, later + 400), CheckOutcome::Updated);
         assert_eq!(gh.api_calls(), 2);
+    }
+
+    #[test]
+    fn asked_again_at_once_a_failed_check_is_still_failed() {
+        let (_dir, paths) = setup();
+        let remote = Fake::new(&feed("a"));
+        remote.answer(Err(ApiError::Other("no route".into())), 50);
+        let failed = CheckOutcome::Failed("no route".into());
+        assert_eq!(check_source(&paths, &remote, &dw_source(), CheckMode::Manual, 1000), failed);
+        assert_eq!(check_source(&paths, &remote, &dw_source(), CheckMode::Manual, 1010), failed);
+        assert_eq!(remote.api_calls(), 1, "GitHub is not asked twice");
+        remote.answer(Ok(DW.into()), 49);
+        assert_eq!(check_source(&paths, &remote, &dw_source(), CheckMode::Manual, 1100), CheckOutcome::Updated);
+        assert_eq!(check_source(&paths, &remote, &dw_source(), CheckMode::Manual, 1110), CheckOutcome::UpToDate);
     }
 
     #[test]

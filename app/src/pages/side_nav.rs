@@ -72,13 +72,29 @@ fn line_color(d: Option<Dot>) -> Rgba {
     }
 }
 
+/// What an item is told by: its icon, or a few letters where items of a kind
+/// have no logo of their own.
+#[derive(Clone, Debug)]
+pub enum Mark {
+    Icon(Icon),
+    Letters(SharedString),
+}
+
+impl From<Icon> for Mark {
+    fn from(ic: Icon) -> Self {
+        Mark::Icon(ic)
+    }
+}
+
 /// A consistent frame for logos of different shapes.
-fn icon_box(ic: Icon, tint: impl Into<Hsla>) -> Div {
-    div().flex().flex_none().items_center().justify_center().size(px(32.)).rounded(px(9.)).bg(theme::ink_a(0.06)).child(icon(
-        ic,
-        px(18.),
-        tint,
-    ))
+pub fn mark_box(mark: impl Into<Mark>, tint: impl Into<Hsla>) -> Div {
+    let tile = div().flex().flex_none().items_center().justify_center().size(px(32.)).rounded(px(9.)).bg(theme::ink_a(0.06));
+    match mark.into() {
+        Mark::Icon(ic) => tile.child(icon(ic, px(18.), tint)),
+        Mark::Letters(text) => {
+            tile.font_family(theme::font_heading()).text_size(px(12.5)).font_weight(theme::W_BOLD).text_color(tint.into()).child(text)
+        }
+    }
 }
 
 fn item_base(id: impl Into<ElementId>, rail: bool) -> Stateful<Div> {
@@ -96,12 +112,12 @@ fn item_base(id: impl Into<ElementId>, rail: bool) -> Stateful<Div> {
         .cursor_pointer()
 }
 
-/// An item of the list: its icon, `title`, `line` (when not empty) and
+/// An item of the list: its mark, `title`, `line` (when not empty) and
 /// its dot (none for an item that has no state, as an overview).
 pub fn item(
     rail: bool,
     id: impl Into<ElementId>,
-    ic: Icon,
+    mark: impl Into<Mark>,
     title: impl Into<SharedString>,
     line: impl Into<SharedString>,
     d: impl Into<Option<Dot>>,
@@ -116,7 +132,7 @@ pub fn item(
                 .child(div().absolute().left_0().top(px(10.)).bottom(px(10.)).w(px(3.)).rounded_full().bg(theme::accent()))
         })
         .when(!active, |el| el.hover(|s| s.bg(theme::ink_a(0.05))))
-        .child(icon_box(ic, if active { theme::accent() } else { theme::nav_text() }));
+        .child(mark_box(mark, if active { theme::accent() } else { theme::nav_text() }));
     if rail {
         let tip = if line.is_empty() { title.to_string() } else { format!("{title} · {line}") };
         return row
@@ -146,7 +162,7 @@ pub fn item(
 pub fn add_item(rail: bool, id: impl Into<ElementId>, title: impl Into<SharedString>, line: impl Into<SharedString>) -> Stateful<Div> {
     let title = title.into();
     if rail {
-        return item_base(id, true).child(icon_box(Icon::Add, theme::accent())).tooltip(crate::ui::tooltip(title));
+        return item_base(id, true).child(mark_box(Icon::Add, theme::accent())).tooltip(crate::ui::tooltip(title));
     }
     item_base(id, false)
         .hover(|s| s.bg(theme::ink_a(0.05)))
@@ -226,7 +242,7 @@ pub fn link(
     if rail {
         return item_base(id, true)
             .hover(|s| s.bg(theme::ink_a(0.08)))
-            .child(icon_box(ic, theme::nav_text()))
+            .child(mark_box(ic, theme::nav_text()))
             .tooltip(crate::ui::tooltip(title));
     }
     div()
@@ -309,7 +325,7 @@ pub fn nav<V: 'static>(
 }
 
 pub fn header(
-    mark: Icon,
+    mark: impl Into<Mark>,
     title: impl Into<SharedString>,
     tags: impl IntoIterator<Item = AnyElement>,
     lead: impl Into<SharedString>,
@@ -321,7 +337,10 @@ pub fn header(
         .items_center()
         .min_h(px(32.))
         .gap(px(10.))
-        .child(icon(mark, px(20.), theme::accent()))
+        .child(match mark.into() {
+            Mark::Icon(ic) => icon(ic, px(20.), theme::accent()).into_any_element(),
+            letters => mark_box(letters, theme::accent()).into_any_element(),
+        })
         .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(10.)).child(section_title(title)).children(tags));
     div()
         .flex()

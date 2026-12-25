@@ -53,5 +53,5 @@
   "{n} backups, {size} on disk.": "{n} yedek, diskte {size}.",
   "{size} ({new} new)": "{size} ({new} yeni)",
   "mods and their downloads": "modlar ve indirmeleri",
-  "Game saves are backed up by Ludusavi, in the Game saves tab. Installed games are not backed up.": "Oyun kayıtlarını, “Oyun kayıtları” sekmesinde Ludusavi yedekler. Yüklü oyunlar yedeklenmez."
+  "Game saves are backed up by Ludusavi, in {place}. Installed games are not backed up.": "Oyun kayıtlarını Ludusavi, “{place}” bölümünde yedekler. Yüklü oyunlar yedeklenmez."
 }

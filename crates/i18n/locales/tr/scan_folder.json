@@ -5,7 +5,6 @@
   "Add games from a folder…": "Klasörden oyun ekle…",
   "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "Oyunlarınızın bulunduğu klasörü seçin. Heronite, oyunları başlatan programları arar; eklenecek oyunları siz seçersiniz.",
   "Could not add the games: {error}": "Oyunlar eklenemedi: {error}",
-  "Find many games at once": "Birden fazla oyunu aynı anda bul",
   "Find the games in a folder and add them at once": "Bir klasördeki oyunları bulun ve bir seferde ekleyin",
   "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "Oyunlar, onları başlatan programlardan (.exe) bulunur. Tek bir oyunun klasörünü veya oyun klasörlerini içeren üst klasörü deneyin.",
   "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "Oyunlar, onları başlatan Windows programları (.exe), AppImage dosyaları, başlangıç betikleri ve Linux programları üzerinden bulunur. Bir oyunun klasörünü veya oyunların bulunduğu üst klasörü deneyin.",

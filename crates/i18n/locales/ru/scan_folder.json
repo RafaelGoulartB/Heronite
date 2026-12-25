@@ -5,7 +5,6 @@
   "Add games from a folder…": "Добавить игры из папки…",
   "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add.": "Выберите папку с играми. Heronite найдёт исполняемые файлы, и вы сможете выбрать нужные игры для добавления.",
   "Could not add the games: {error}": "Не удалось добавить игры: {error}",
-  "Find many games at once": "Массовый поиск игр",
   "Find the games in a folder and add them at once": "Найти игры в папке и добавить их списком",
   "Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.": "Поиск выполняется по исполняемым файлам (.exe). Укажите папку одной игры или общий каталог с играми.",
   "Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.": "Поиск выполняется по исполняемым файлам: программам Windows (.exe), AppImage, скриптам запуска и нативным программам Linux.",

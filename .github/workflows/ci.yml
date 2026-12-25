@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       run_rust: ${{ steps.affected.outputs.run_rust }}
+      msrv: ${{ steps.affected.outputs.msrv }}
       clippy_args: ${{ steps.affected.outputs.clippy_args }}
       test_args: ${{ steps.affected.outputs.test_args }}
       scope: ${{ steps.affected.outputs.scope }}
@@ -100,6 +101,25 @@ jobs:
         # (the workspace has no doctests). Overriding dep opt-level keeps cold
         # builds fast without affecting local dev builds.
         run: cargo --config "profile.dev.package.'*'.opt-level=0" test ${{ needs.plan.outputs.test_args }} --lib --bins --tests --no-fail-fast
+
+  linux-msrv:
+    name: MSRV (Linux)
+    needs: plan
+    if: needs.plan.outputs.msrv != ''
+    runs-on: ubuntu-24.04
+    env:
+      RUSTUP_TOOLCHAIN: ${{ needs.plan.outputs.msrv }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: System packages
+        run: scripts/ci-deps.sh
+      - name: Install Rust ${{ needs.plan.outputs.msrv }}
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check release binaries on the minimum Rust version
+        run: cargo --config "profile.dev.package.'*'.opt-level=0" check --locked -p heronite -p heronite-epic-login -p heronite-ext-host
 
   # Keep the Windows port building: the same clippy and tests on Windows
   # (formatting is the same on both, the Linux job checks it). Clippy and the

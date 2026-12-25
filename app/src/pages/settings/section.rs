@@ -35,30 +35,28 @@ pub enum Section {
 
 /// Sections that share one item of the list, that item's own first: the
 /// header has a tab for each.
-const FAMILIES: [&[Section]; 5] = [
-    &[Section::General, Section::QuickLauncher],
-    &[Section::Launchers, Section::Integrations],
-    &[Section::Screenshots, Section::Replay],
-    &[Section::Backups, Section::Saves],
-    &[Section::Advanced, Section::Hooks],
-];
+const FAMILIES: [&[Section]; 3] =
+    [&[Section::Launchers, Section::Integrations], &[Section::Screenshots, Section::Replay], &[Section::Advanced, Section::Hooks]];
 
 impl Section {
     /// The list: an item stands for its whole [`family`](Self::family).
     pub const GROUPS: [(&'static str, &'static [Section]); 6] = [
-        (n_!("App"), &[Section::General, Section::Appearance, Section::ConsoleMode, Section::Controls, Section::Extensions]),
+        (
+            n_!("App"),
+            &[Section::General, Section::Appearance, Section::QuickLauncher, Section::ConsoleMode, Section::Controls, Section::Extensions],
+        ),
         (n_!("Collection"), &[Section::Library, Section::Metadata, Section::Achievements, Section::Launchers]),
         (n_!("Games"), &[Section::GameDefaults, Section::Downloads, Section::Mods]),
         (n_!("While playing"), &[Section::Overlay, Section::Screenshots, Section::MangoHud]),
-        (n_!("Data"), &[Section::Storage, Section::Backups, Section::Cloud]),
+        (n_!("Data"), &[Section::Storage, Section::Backups, Section::Saves, Section::Cloud]),
         (n_!("System"), &[Section::Advanced, Section::Logs, Section::About]),
     ];
 
     /// Every section, in the list's order.
     pub const ALL: [Section; 26] = [
         Section::General,
-        Section::QuickLauncher,
         Section::Appearance,
+        Section::QuickLauncher,
         Section::ConsoleMode,
         Section::Controls,
         Section::Extensions,
@@ -109,7 +107,7 @@ impl Section {
         match self.home() {
             Section::Launchers => (tr!("Connected apps"), Icon::Link),
             Section::Screenshots if Section::Replay.available() => (tr!("Screenshots and replay"), Icon::PhotoCamera),
-            Section::Backups if Section::Saves.available() => (tr!("Backups and saves"), Icon::History),
+            Section::Saves => (tr!("Game saves"), Icon::Save),
             s => (s.label(), s.icon()),
         }
     }
@@ -118,8 +116,6 @@ impl Section {
     pub(super) fn tab(self) -> (&'static str, Icon) {
         match self {
             Section::Integrations => (tr!("Sunshine or Apollo"), Icon::Lan),
-            Section::Backups => (tr!("Collection and settings"), Icon::Collections),
-            Section::Saves => (tr!("Game saves"), Icon::Save),
             Section::Advanced => (tr!("Maintenance"), Icon::Build),
             s => (s.label(), s.icon()),
         }
@@ -145,8 +141,8 @@ impl Section {
         }
     }
 
-    /// Where directions say the section is ("Settings → Backups and saves →
-    /// Game saves"). Console mode lists every section by its own name.
+    /// Where directions say the section is ("Settings → Connected apps →
+    /// Sunshine or Apollo"). Console mode lists every section by its own name.
     pub fn place(self) -> String {
         let mut way = vec![tr!("Settings")];
         if crate::console::active() {
@@ -232,7 +228,7 @@ impl Section {
         match self {
             Section::General => Icon::Settings,
             Section::Appearance => Icon::Palette,
-            Section::QuickLauncher => Icon::FaSearch,
+            Section::QuickLauncher => Icon::PlayArrow,
             Section::Extensions => Icon::Extension,
             Section::ConsoleMode => Icon::Tv,
             Section::Hooks => Icon::Terminal,

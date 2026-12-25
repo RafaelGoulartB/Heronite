@@ -23,7 +23,7 @@ Source0:        https://github.com/RafaelGoulartB/Heronite/archive/refs/tags/v%{
 
 ExclusiveArch:  x86_64
 
-BuildRequires:  rust >= 1.92
+BuildRequires:  rust >= 1.95.0
 BuildRequires:  cargo
 BuildRequires:  gcc
 BuildRequires:  clang

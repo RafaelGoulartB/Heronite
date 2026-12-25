@@ -4,13 +4,23 @@ use heronite_i18n::tr;
 use heronite_wine::{CheckMode, JobKind, WineVersionInfo};
 
 use super::render::size_text;
-use super::WineManagerPage;
+use super::{View, WineManagerPage};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, Value};
 use crate::console::osk::{Osk, OskEvent};
 use crate::console::sheet::{Sheet, SheetEvent};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
+
+/// Asks `question` in `sheet`, with what `yes` changes. Until that is known,
+/// and again when it changed meanwhile, `yes` only asks once more.
+fn ask(sheet: &Entity<Sheet>, question: String, note: &str, yes: Row, cx: &mut App) {
+    sheet.update(cx, |s, cx| {
+        s.set_message(Some(format!("{question} {note}")));
+        s.set_rows(vec![Row::action("keep", tr!("Keep it")), yes]);
+        cx.notify();
+    });
+}
 
 impl WineManagerPage {
     fn console_versions(&self) -> Vec<WineVersionInfo> {
@@ -24,12 +34,39 @@ impl WineManagerPage {
             .collect()
     }
 
+    /// The tab on screen: a source's, or the prefixes' after them.
+    fn console_tab(&self) -> usize {
+        match self.view {
+            View::Prefixes => self.sources.len(),
+            _ => self.sources.iter().position(|s| s == &self.source).unwrap_or(0),
+        }
+    }
+
+    fn console_prefixes(&self) -> Vec<heronite_wine::prefixes::Prefix> {
+        self.visible_prefixes(&self.console_query.to_lowercase())
+    }
+
+    /// Another tab: it starts at its top, without the search of the one before.
+    pub(super) fn leave_console_tab(&mut self) {
+        self.console_query.clear();
+        self.console_list.reset();
+    }
+
+    fn console_clear_search(&self) -> Option<Row> {
+        (!self.console_query.is_empty()).then(|| {
+            Row::action("clear-search", tr!("Search: \u{201c}{query}\u{201d}", query = self.console_query))
+                .desc(tr!("A clears the search"))
+                .icon(Icon::FaSearch)
+        })
+    }
+
     fn console_prefix_rows(&self) -> Vec<Row> {
         let mut rows = vec![Row::action("pfx-new", tr!("New prefix\u{2026}")).icon(Icon::Add)];
         if self.prefixes.list.is_none() {
             rows.push(Row::info("pfx-loading", tr!("Looking for prefixes\u{2026}"), ""));
         }
-        for (i, p) in self.visible_prefixes().iter().enumerate() {
+        rows.extend(self.console_clear_search());
+        for (i, p) in self.console_prefixes().iter().enumerate() {
             let state = format!("{} \u{b7} {}", self.prefix_size(p), self.prefix_users(p));
             let folder = p.path.parent().map(|d| d.display().to_string()).unwrap_or_default();
             rows.push(Row::info(SharedString::from(format!("pfx:{i}")), p.name.clone(), state).desc(folder).icon(Icon::Folder));
@@ -38,15 +75,15 @@ impl WineManagerPage {
     }
 
     fn open_prefix_sheet(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(p) = self.visible_prefixes().get(index).cloned() else { return };
+        let Some(p) = self.console_prefixes().get(index).cloned() else { return };
         let mut rows = Vec::new();
-        if p.kind != heronite_wine::prefixes::PrefixKind::NotCreated && self.prefixes_copying().is_none() {
+        if super::prefixes::filled(&p) && self.prefixes_copying().is_none() {
             rows.push(Row::action("dup", tr!("Duplicate\u{2026}")).icon(Icon::ContentCopy));
         }
         if self.prefixes_copying().as_ref() == Some(&p.path) {
             rows.push(Row::action("cancel-copy", tr!("Cancel the copy")).icon(Icon::Close));
         }
-        if !p.default && p.kind != heronite_wine::prefixes::PrefixKind::NotCreated {
+        if super::prefixes::can_trash(&p) {
             rows.push(Row::action("trash", tr!("Move to trash\u{2026}")).icon(Icon::FaTrash).danger());
         }
         if rows.is_empty() {
@@ -54,6 +91,7 @@ impl WineManagerPage {
         }
         let message = Some(format!("{} \u{b7} {}", p.path.display(), self.prefix_users(&p)));
         let sheet = cx.new(|_| Sheet::new(p.name.clone(), message, rows));
+        let mut asked = None;
         let sub = cx.subscribe(&sheet, move |this, sheet, ev: &SheetEvent, cx| {
             let SheetEvent::Activate(id) = ev;
             match id.as_ref() {
@@ -77,20 +115,26 @@ impl WineManagerPage {
                     this.layer.close();
                     this.cancel_prefix_copy();
                 }
-                "trash" => sheet.update(cx, |s, cx| {
-                    s.set_message(Some(tr!(
-                        "Move {name} to the trash? Games set to it get a new, empty prefix the next time they start.",
-                        name = p.name
-                    )));
-                    s.set_rows(vec![
-                        Row::action("keep", tr!("Keep it")),
-                        Row::action("trash-yes", tr!("Move to trash")).icon(Icon::FaTrash).danger(),
-                    ]);
-                    cx.notify();
-                }),
-                "trash-yes" => {
-                    this.layer.close();
-                    this.trash_prefix(p.path.clone(), cx);
+                "trash" | "trash-yes" => {
+                    // Said before it is read again: the sheet does not follow that.
+                    let unknown = this.unknown_note();
+                    this.retry_usage(cx);
+                    // As it is now: other games may use it since.
+                    let Some(p) = this.prefix_at(&p.path).filter(super::prefixes::can_trash) else {
+                        this.layer.close();
+                        cx.notify();
+                        return;
+                    };
+                    let note = this.trash_note(&p);
+                    if id.as_ref() == "trash-yes" && note.is_some() && note == asked {
+                        this.layer.close();
+                        this.trash_prefix(p.path.clone(), cx);
+                    } else {
+                        let yes = Row::action("trash-yes", tr!("Move to trash")).icon(Icon::FaTrash).danger();
+                        let text = note.as_deref().unwrap_or(unknown);
+                        ask(&sheet, tr!("Move {name} to the trash?", name = p.name), text, yes, cx);
+                        asked = note;
+                    }
                 }
                 _ => this.layer.close(),
             }
@@ -154,7 +198,7 @@ impl WineManagerPage {
     }
 
     fn console_rows(&self) -> Vec<Row> {
-        if self.show_prefixes {
+        if self.view == View::Prefixes {
             return self.console_prefix_rows();
         }
         let mut rows = vec![
@@ -168,20 +212,21 @@ impl WineManagerPage {
         if self.source.is_custom() {
             rows.push(Row::action("remove-source", tr!("Remove source")).icon(Icon::FaTrash).danger());
         }
-        if !self.console_query.is_empty() {
-            rows.push(
-                Row::action("clear-search", tr!("Search: \u{201c}{query}\u{201d}", query = self.console_query))
-                    .desc(tr!("A clears the search"))
-                    .icon(Icon::FaSearch),
-            );
-        }
+        rows.extend(self.console_clear_search());
         rows.push(Row::header(self.source.kind().to_owned()));
         for r in self.console_versions() {
             let job = self.job(&r.version);
             let state = match &job {
                 Some(_) => size_text(job.as_ref(), &r).to_string(),
                 None if r.installed() && r.has_update() => tr!("Update available \u{b7} {size}", size = size_text(None, &r)),
-                None if r.installed() => tr!("Installed \u{b7} {size}", size = size_text(None, &r)),
+                None if r.installed() => {
+                    let state = tr!("Installed \u{b7} {size}", size = size_text(None, &r));
+                    if self.is_default(&r) {
+                        format!("{state} \u{b7} {}", tr!("Default"))
+                    } else {
+                        state
+                    }
+                }
                 None => format!("{} \u{b7} {}", super::release_date(&r), size_text(None, &r)),
             };
             let row = Row::info(SharedString::from(format!("v:{}", r.version)), r.version.clone(), state);
@@ -210,6 +255,7 @@ impl WineManagerPage {
         }
         let message = Some(format!("{} \u{b7} {}", r.kind, size_text(job.as_ref(), &r)));
         let sheet = cx.new(|_| Sheet::new(r.version.clone(), message, rows));
+        let mut asked = None;
         let sub = cx.subscribe(&sheet, move |this, sheet, ev: &SheetEvent, cx| {
             let SheetEvent::Activate(id) = ev;
             match id.as_ref() {
@@ -221,17 +267,19 @@ impl WineManagerPage {
                     this.layer.close();
                     this.manager.cancel(&r.version);
                 }
-                "remove" => sheet.update(cx, |s, cx| {
-                    s.set_message(Some(tr!("Remove {version}? Games set to use it fall back to the default.", version = r.version)));
-                    s.set_rows(vec![
-                        Row::action("keep", tr!("Keep it")),
-                        Row::action("remove-yes", tr!("Remove")).icon(Icon::FaTrash).danger(),
-                    ]);
-                    cx.notify();
-                }),
-                "remove-yes" => {
-                    this.layer.close();
-                    this.manager.start_remove(r.clone());
+                "remove" | "remove-yes" => {
+                    let unknown = this.unknown_note();
+                    this.retry_usage(cx);
+                    let note = this.removal_note(&r);
+                    if id.as_ref() == "remove-yes" && note.is_some() && note == asked {
+                        this.layer.close();
+                        this.manager.start_remove(r.clone());
+                    } else {
+                        let yes = Row::action("remove-yes", tr!("Remove")).icon(Icon::FaTrash).danger();
+                        let text = note.as_deref().unwrap_or(unknown);
+                        ask(&sheet, tr!("Remove {version}?", version = r.version), text, yes, cx);
+                        asked = note;
+                    }
                 }
                 _ => this.layer.close(),
             }
@@ -241,7 +289,8 @@ impl WineManagerPage {
     }
 
     fn open_console_search(&mut self, cx: &mut Context<Self>) {
-        let osk = cx.new(|_| Osk::new(tr!("Search versions"), &self.console_query));
+        let title = if self.view == View::Prefixes { tr!("Search prefixes") } else { tr!("Search versions") };
+        let osk = cx.new(|_| Osk::new(title, &self.console_query));
         let sub = cx.subscribe(&osk, |this, _, ev: &OskEvent, cx| {
             if let OskEvent::Done(text) = ev {
                 this.console_query = text.trim().to_string();
@@ -255,10 +304,10 @@ impl WineManagerPage {
 
     pub(super) fn render_console(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> AnyElement {
         let rows = self.console_rows();
-        let tab = if self.show_prefixes { self.sources.len() } else { self.sources.iter().position(|s| s == &self.source).unwrap_or(0) };
+        let tab = self.console_tab();
         let mut tabs: Vec<SharedString> = self.sources.iter().map(|s| SharedString::from(s.kind().to_owned())).collect();
         tabs.push(tr!("Prefixes").into());
-        let about: String = if self.show_prefixes {
+        let about: String = if self.view == View::Prefixes {
             tr!("Where your games keep their Windows files and saves. A opens what can be done with a prefix; choose a game's prefix in its Wine settings.").to_owned()
         } else {
             self.source.explanation()
@@ -299,7 +348,7 @@ impl PadTarget for WineManagerPage {
             cx.notify();
             return true;
         }
-        let tab = if self.show_prefixes { self.sources.len() } else { self.sources.iter().position(|s| s == &self.source).unwrap_or(0) };
+        let tab = self.console_tab();
         let n = self.sources.len() + 1;
         match pad {
             Pad::LB | Pad::RB => {
@@ -308,10 +357,10 @@ impl PadTarget for WineManagerPage {
                     Some(src) => self.select_source(src),
                     None => self.select_prefixes(cx),
                 }
-                self.console_list.reset();
+                self.leave_console_tab();
             }
             Pad::Y => self.open_console_search(cx),
-            Pad::X if self.show_prefixes => self.load_prefixes(cx),
+            Pad::X if self.view == View::Prefixes => self.load_usage(cx),
             Pad::X if !self.checking() && !self.offline => {
                 let active = self.source.clone();
                 self.check(&active, CheckMode::Manual);

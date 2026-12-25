@@ -2,7 +2,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 use heronite_wine::{CheckMode, Repository, Source, WineVersionInfo};
 
-use super::WineManagerPage;
+use super::{View, WineManagerPage};
 use crate::icons::Icon;
 use crate::pages::commands::{CommandCtx, PageCommand, PaletteCommands};
 
@@ -29,18 +29,23 @@ impl WineManagerPage {
     /// `first`: not a retry after the source was checked.
     fn run_command(&mut self, id: &str, first: bool, cx: &mut Context<Self>) {
         if id == "refresh" {
-            let active = self.source.clone();
-            self.check(&active, CheckMode::Manual);
+            // Which builds are installed says what to check.
+            if !self.loaded {
+                self.palette_pending = Some(id.to_string());
+                return;
+            }
+            if self.view == View::Source {
+                let active = self.source.clone();
+                self.check(&active, CheckMode::Manual);
+            } else {
+                self.check_installed(CheckMode::Manual, cx);
+            }
         } else if let Some(src) = self.install_target(id) {
             if !self.loaded {
                 self.palette_pending = Some(id.to_string());
                 return;
             }
-            if self.source != src {
-                self.select_source(src.clone());
-            } else {
-                self.check(&src, CheckMode::Auto);
-            }
+            self.select_source(src.clone());
             match self.latest(&src).cloned() {
                 Some(r) if r.installed() => self.toast(tr!("{version} is installed already", version = r.version), false, cx),
                 Some(r) => {
@@ -56,15 +61,10 @@ impl WineManagerPage {
 
 impl PaletteCommands for WineManagerPage {
     fn palette_commands(page: Option<&Self>, _ctx: &CommandCtx, _cx: &App) -> Vec<PageCommand> {
-        let busy = page.is_some_and(|p| p.checking());
-        let mut v = vec![PageCommand::new(
-            "refresh",
-            tr!("Refresh Wine / Proton releases"),
-            tr!("Check the source on screen for new builds"),
-            Icon::Refresh,
-        )
-        .keywords(tr!("proton wine runner update list"))
-        .disabled(busy.then_some(tr!("Fetching releases already")))];
+        let busy = page.is_some_and(|p| p.checking() || p.round.is_some());
+        let mut v = vec![PageCommand::new("refresh", tr!("Refresh Wine / Proton releases"), tr!("Look for new builds"), Icon::Refresh)
+            .keywords(tr!("proton wine runner update list"))
+            .disabled(busy.then_some(tr!("Fetching releases already")))];
         let fallback: Vec<Source> = Repository::offered().iter().copied().map(Source::Builtin).collect();
         let sources: &[Source] = page.map(|p| p.sources.as_slice()).unwrap_or(&fallback);
         for src in sources {
@@ -94,7 +94,12 @@ impl PaletteCommands for WineManagerPage {
     }
 
     fn close_modal(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let closed = self.confirm_remove.take().is_some() || self.add_source.close_modal() || self.prefixes.close_question();
+        let question = self.confirm_remove.take().is_some() || self.add_source.confirm_remove.take().is_some();
+        let closed = std::mem::take(&mut self.default_open) || question || self.prefixes.close_question();
+        if !closed && self.view == View::AddSource {
+            self.close_add_source(cx);
+            return true;
+        }
         cx.notify();
         closed
     }
