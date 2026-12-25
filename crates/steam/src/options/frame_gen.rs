@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn options_with_makos_own_launcher_move_to_the_one_with_live_settings() {
         let new = build(&mako_on(json!({"heroniteMakoMultiplier": 3})), WRAP);
-        let old = new.replace("/mako/bin/", "/mako/current/bin/");
+        let old = new.replace(&launcher(DIR), &quote(&mako::launcher_in(Path::new(DIR)).to_string_lossy()));
         assert_ne!(old, new);
         assert_eq!(parse(&old).settings, parse(&new).settings);
         assert_eq!(roundtrip(&old), new);
