@@ -205,18 +205,18 @@ mod tests {
     #[test]
     fn the_cursor_stays_on_its_row_when_the_categories_above_it_fold() {
         let categories = DEFAULT_SECTIONS.map(Pick::Defaults);
-        let sections = [Section::General, Section::GameDefaults, Section::Integrations, Section::Achievements].map(Pick::Section);
+        let sections = [Section::Launchers, Section::GameDefaults, Section::Storage, Section::Achievements].map(Pick::Section);
         let folded = sections.to_vec();
         let mut open = folded.clone();
         open.splice(2..2, categories);
 
-        let clicked = Pick::Section(Section::Integrations);
+        let clicked = Pick::Section(Section::Storage);
         assert_eq!(row_of(&open, clicked), Some(2 + categories.len()));
         assert_eq!(row_of(&folded, clicked), Some(2));
         // On a category: its own row, then the section it folded into.
         assert_eq!(row_of(&open, categories[1]), Some(3));
         assert_eq!(row_of(&folded, categories[1]), Some(1));
-        assert_eq!(row_of(&folded, Pick::Section(Section::Storage)), None);
-        assert_eq!(row_of(&folded, Pick::Section(Section::QuickLauncher)), Some(0));
+        assert_eq!(row_of(&folded, Pick::Section(Section::General)), None);
+        assert_eq!(row_of(&folded, Pick::Section(Section::Integrations)), Some(0));
     }
 }

@@ -53,5 +53,5 @@
   "{n} backups, {size} on disk.": "{n} 个备份，磁盘占用 {size}。",
   "{size} ({new} new)": "{size}（新增 {new}）",
   "mods and their downloads": "模组及其下载内容",
-  "Game saves are backed up by Ludusavi, in the Game saves tab. Installed games are not backed up.": "游戏存档由 Ludusavi 备份，见“游戏存档”标签页。已安装的游戏不会备份。"
+  "Game saves are backed up by Ludusavi, in {place}. Installed games are not backed up.": "游戏存档由 Ludusavi 备份，见“{place}”。已安装的游戏不会备份。"
 }

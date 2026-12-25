@@ -531,7 +531,7 @@ mod tests {
             open_with_game: false,
             auto_view: AutoView { on: true, width: 1600. },
             quick_toolbar_controls: true,
-            tab_style: TabStyle::Icons,
+            tab_style: TabStyle::Labels,
             sections: Sections::DEFAULT.moved(Section::Related, -10).toggled(Section::Timeline).toggled(Section::Media),
             dlc_view: DlcView::Card,
         };
@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(on_disk["theme"], "system");
         assert_eq!(on_disk["customPalette"]["accent"], "#010203");
         assert_eq!(on_disk["homeBackground"], "random-screenshot");
-        assert_eq!(on_disk["tabStyle"], "icons");
+        assert_eq!(on_disk["tabStyle"], "labels");
         assert_eq!(on_disk["openWithGame"], false);
         assert_eq!(on_disk["interfaceSolidColour"], "#280a14");
         assert_eq!(on_disk["interfaceSolidColourLight"], Value::Null);

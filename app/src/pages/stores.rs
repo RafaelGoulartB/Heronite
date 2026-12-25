@@ -184,6 +184,22 @@ fn glance_of(page: Page, cx: &App) -> Glance {
     }
 }
 
+/// The stores connected (a client's: with its games here), by their logos,
+/// and whether the sign-in of one of them ended: the ☰ menu's row.
+pub fn connected(cx: &App) -> (Vec<Icon>, bool) {
+    let mut logos = vec![];
+    let mut expired = false;
+    for page in shown().into_iter().filter(|p| is_store_page(*p)) {
+        let dot = glance_of(page, cx).dot;
+        // Of the accounts Heronite signs in to, only an ended one asks for attention.
+        expired |= dot == Some(Dot::Attention) && matches!(page, Page::Epic | Page::Gog | Page::Amazon | Page::Itch);
+        if matches!(dot, Some(Dot::On | Dot::Busy)) {
+            logos.push(page.icon());
+        }
+    }
+    (logos, expired)
+}
+
 fn glances(cx: &App) -> Vec<Glance> {
     PAGES.iter().map(|p| glance_of(*p, cx)).collect()
 }

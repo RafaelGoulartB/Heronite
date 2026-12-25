@@ -377,6 +377,9 @@ impl SettingsPage {
             self.select(section, window, cx);
         }
         self.logs.refresh(cx);
+        if let Some(panel) = &self.defaults {
+            panel.update(cx, |p, cx| p.refresh_wine(cx));
+        }
         let data_paths = self.ctx.data_paths.clone();
         cx.spawn(async move |this, cx| {
             if let Ok(fresh) = cx.background_spawn(async move { store::load(&data_paths) }).await {

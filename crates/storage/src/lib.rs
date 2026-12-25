@@ -19,6 +19,7 @@ use heronite_launch::steam::SteamLocator;
 use heronite_launch::SystemProbe;
 use heronite_platform::{supported, Feature};
 
+pub use builds::{installed as installed_builds, Build};
 pub use clean::{remove, Removed};
 pub use disks::Disk;
 

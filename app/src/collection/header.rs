@@ -97,6 +97,9 @@ impl CollectionView {
             self.nav_flyout_parts = 0;
             self.nav_flyout_close = None;
             self.nav_flyout_pending = None;
+            if menu == Menu::Nav {
+                crate::ui::scroll_of(super::nav_menu::MENU_SCROLL, cx).set_offset(Point::default());
+            }
             // A menu closed under the pointer saw no hover end.
             self.pages.nav_hovered = None;
         }
@@ -264,7 +267,7 @@ impl CollectionView {
             return None;
         }
         Some(match id {
-            "nav.menu_button" => self.nav_dropdown(cx).into_any_element(),
+            "nav.menu_button" => self.nav_dropdown(window, cx).into_any_element(),
             // The theme's layout gives the tabs their room.
             "nav.tabs" => self.nav_tabs_strip(&self.nav_tabs(), w, window, cx)?.el,
             "search.box" => div().flex().flex_none().w(px(w.clamp(180., 360.))).child(self.search_box(window, cx)).into_any_element(),
@@ -334,7 +337,7 @@ impl CollectionView {
             let view = self.view_dropdown(cx);
             self.view_button_group(view, cx)
         });
-        let (nav, search, onboarding) = (self.nav_dropdown(cx), self.search_box(window, cx), self.onboarding_button(cx));
+        let (nav, search, onboarding) = (self.nav_dropdown(window, cx), self.search_box(window, cx), self.onboarding_button(cx));
         // Spans the list column (up to its border) so the search reads as
         // the list's own; the tabs (`nav_tabs`), when there are any, come
         // between the ☰ button and the search and widen it by their own.

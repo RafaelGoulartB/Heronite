@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
+use heronite_data::clients::Client;
 use heronite_data::launchers::{managed_by, managed_paths};
 use heronite_data::proc::{Cancel, Run};
-use heronite_data::{game_config, sideload, DataPaths};
+use heronite_data::{game_config, sideload, DataPaths, Library};
 use heronite_i18n::tr;
 use serde_json::Value;
 
@@ -12,6 +13,8 @@ use serde_json::Value;
 pub enum PrefixKind {
     Proton,
     Wine,
+    /// A folder made for a prefix that Wine did not fill yet.
+    Empty,
     NotCreated,
 }
 
@@ -27,6 +30,15 @@ pub struct Prefix {
     pub default: bool,
 }
 
+impl Prefix {
+    /// Whether only games `lib` leaves out were set to it, so that its folder
+    /// has the name of a hidden game.
+    pub fn of_hidden_games(&self, lib: &Library) -> bool {
+        let seen = |app: &String| Client::from_config_app(app).is_some() || lib.games.iter().any(|g| g.app_name == *app);
+        self.games.iter().any(|app| lib.leaves_out(app)) && !self.games.iter().any(seen)
+    }
+}
+
 pub fn kind_of(path: &Path) -> PrefixKind {
     if path.join("pfx/drive_c").is_dir() || path.join("pfx/system.reg").is_file() {
         PrefixKind::Proton
@@ -35,6 +47,10 @@ pub fn kind_of(path: &Path) -> PrefixKind {
     } else {
         PrefixKind::NotCreated
     }
+}
+
+fn is_empty(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none())
 }
 
 fn text(settings: &serde_json::Map<String, Value>, key: &str) -> String {
@@ -81,11 +97,9 @@ pub fn list(data_paths: &DataPaths, home: &str) -> Vec<Prefix> {
         }
     }
 
-    let mut roots: Vec<PathBuf> = vec![
-        new_prefix_dir(data_paths, home),
-        PathBuf::from(game_config::default_wine_prefix_dir(home)),
-        PathBuf::from(home).join("Games/Heroic/Prefixes"),
-    ];
+    let new_dir = new_prefix_dir(data_paths, home);
+    let mut roots: Vec<PathBuf> =
+        vec![new_dir.clone(), PathBuf::from(game_config::default_wine_prefix_dir(home)), PathBuf::from(home).join("Games/Heroic/Prefixes")];
     let install = text(&global, "defaultInstallPath");
     if !install.is_empty() {
         roots.push(PathBuf::from(install).join("Prefixes"));
@@ -100,7 +114,11 @@ pub fn list(data_paths: &DataPaths, home: &str) -> Vec<Prefix> {
         for e in rd.flatten() {
             let path = e.path();
             if path.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
-                let kind = kind_of(&path);
+                let kind = match kind_of(&path) {
+                    // Made here for a game that did not run yet; any other folder is not ours to list.
+                    PrefixKind::NotCreated if *root == new_dir && is_empty(&path) => PrefixKind::Empty,
+                    kind => kind,
+                };
                 if kind != PrefixKind::NotCreated {
                     found.insert(path, kind);
                 }
@@ -244,6 +262,11 @@ mod tests {
         assert!(err.contains("shared or default"), "{err}");
         assert!(shared.exists());
         assert!(trash(&s.paths, &s.home, &s.prefixes).is_err());
+        let new = create(&s.paths, &s.home, "New").unwrap();
+        let kind = |p: &Path| list(&s.paths, &s.home).into_iter().find(|x| x.path == p).map(|x| x.kind);
+        assert_eq!(kind(&new), Some(PrefixKind::Empty), "a new one is listed before a game runs in it");
+        trash(&s.paths, &s.home, &new).unwrap();
+        assert_eq!(kind(&new), None);
         let not_prefix = s.prefixes.join("music");
         fs::create_dir_all(&not_prefix).unwrap();
         fs::write(not_prefix.join("song.flac"), "x").unwrap();

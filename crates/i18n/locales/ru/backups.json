@@ -53,5 +53,5 @@
   "{n} backups, {size} on disk.": "{n} копий ({size} на диске).",
   "{size} ({new} new)": "{size} ({new} новых)",
   "mods and their downloads": "моды и их загрузки",
-  "Game saves are backed up by Ludusavi, in the Game saves tab. Installed games are not backed up.": "Сохранения игр копирует Ludusavi — на вкладке «Сохранения игр». Установленные игры не копируются."
+  "Game saves are backed up by Ludusavi, in {place}. Installed games are not backed up.": "Сохранения игр копирует Ludusavi — в разделе «{place}». Установленные игры не копируются."
 }

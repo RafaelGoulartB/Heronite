@@ -304,12 +304,10 @@ fn render_parts(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
         .child(caption(tr!("What goes in a backup")))
         .child(card)
         .children(left.map(|text| div().mt(px(8.)).mx(px(6.)).child(meta_text(text))))
-        .child(
-            div()
-                .mt(px(6.))
-                .mx(px(6.))
-                .child(meta_text(tr!("Game saves are backed up by Ludusavi, in the Game saves tab. Installed games are not backed up."))),
-        )
+        .child(div().mt(px(6.)).mx(px(6.)).child(meta_text(tr!(
+            "Game saves are backed up by Ludusavi, in {place}. Installed games are not backed up.",
+            place = super::Section::Saves.place()
+        ))))
 }
 
 pub fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context<SettingsPage>) -> AnyElement {
