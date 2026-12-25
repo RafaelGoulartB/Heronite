@@ -193,16 +193,19 @@ mod tests {
 
     #[test]
     fn defaults_and_additional_paths_round_trip_without_losing_unknown_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        let path = mods.to_str().unwrap();
         let value = json!({
             "defaults": { "gameInstallation": "readWrite", "unknownResource": "readWrite" },
-            "additionalPaths": [{ "path": "/mnt/mods", "access": "readOnly" }],
+            "additionalPaths": [{ "path": path, "access": "readOnly" }],
             "futureOption": { "kept": true }
         });
         let mut policy = FilesystemPolicy::from_value(Some(&value));
         assert_eq!(policy.access(Resource::GameInstallation), Access::ReadWrite);
         assert_eq!(policy.access(Resource::GameHome), Access::ReadWrite);
         assert_eq!(policy.access(Resource::HostHome), Access::Denied);
-        assert_eq!(policy.additional_paths, [AdditionalPath { path: "/mnt/mods".into(), access: Access::ReadOnly }]);
+        assert_eq!(policy.additional_paths, [AdditionalPath { path: path.into(), access: Access::ReadOnly }]);
         assert_eq!(policy.to_value()["futureOption"], json!({ "kept": true }));
 
         policy.set_access(Resource::GameInstallation, Access::ReadOnly);

@@ -424,14 +424,16 @@ mod tests {
 
     #[test]
     fn resetting_a_game_filesystem_policy_resumes_inheritance() {
-        use crate::sandbox::filesystem::{Access, FilesystemPolicy, KEY};
+        use crate::sandbox::filesystem::{Access, AdditionalPath, FilesystemPolicy, KEY};
         use heronite_data::game_config::{game_overrides, load_game, set_game_setting, set_global_settings};
 
         let dir = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(dir.path());
+        let private_dir = dir.path().join("private");
+        let private_path = private_dir.to_str().unwrap();
         let home = "/home/u";
         let probe = crate::probe::FakeProbe::new(home);
-        let rule = json!({"additionalPaths": [{"path": "/data/private", "access": "denied"}]});
+        let rule = json!({"additionalPaths": [{"path": private_path, "access": "denied"}]});
         set_global_settings(&paths, home, &[(KEY.into(), rule)]).unwrap();
         set_game_setting(&paths, "g1", home, KEY, json!({"additionalPaths": []})).unwrap();
         let global = GlobalSettings::load(&paths);
@@ -440,7 +442,7 @@ mod tests {
         set_game_setting(&paths, "g1", home, KEY, Value::Null).unwrap();
         assert!(!game_overrides(&paths, "g1").contains_key(KEY));
         let settings = load_game_settings(&paths, "g1", &global, &probe);
-        assert_eq!(settings.filesystem.additional_paths[0].access, Access::Denied);
+        assert_eq!(settings.filesystem.additional_paths, [AdditionalPath { path: private_path.into(), access: Access::Denied }]);
         assert_eq!(FilesystemPolicy::from_value(load_game(&paths, "g1", home).get(KEY)), settings.filesystem);
     }
 
