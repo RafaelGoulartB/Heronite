@@ -3,6 +3,7 @@ name = "heronite-epic-login"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 description = "Small helper window (wry: WebKitGTK on Linux, WebView2 on Windows) that logs in to Epic Games, GOG or Amazon Games and prints the authorization code; kept out of the main binary so the GPUI app stays small"
 
 [[bin]]
