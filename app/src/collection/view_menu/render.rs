@@ -16,6 +16,8 @@ use crate::ui::icon;
 
 #[derive(Clone, Copy)]
 pub(super) struct Density {
+    /// The names of the controls are beside them, not over them.
+    pub(super) side: bool,
     pub(super) w: f32,
     pub(super) pad: f32,
     pub(super) gap: f32,
@@ -31,10 +33,18 @@ pub(super) struct Density {
 
 impl Density {
     const ROOMY: Density =
-        Density { w: 404., pad: 12., gap: 14., head_gap: 8., row_h: 36., seg_px: 8., text: 13., pill_h: 30., pill_px: 11. };
+        Density { side: true, w: 592., pad: 18., gap: 14., head_gap: 8., row_h: 38., seg_px: 10., text: 14., pill_h: 32., pill_px: 13. };
     const COMPACT: Density =
-        Density { w: 360., pad: 10., gap: 10., head_gap: 6., row_h: 31., seg_px: 6., text: 12.5, pill_h: 26., pill_px: 9. };
+        Density { side: true, w: 580., pad: 16., gap: 10., head_gap: 7., row_h: 36., seg_px: 10., text: 14., pill_h: 31., pill_px: 12. };
+    /// A window with no room for the names beside the controls.
+    const NARROW: Density =
+        Density { side: false, w: 380., pad: 12., gap: 12., head_gap: 6., row_h: 34., seg_px: 6., text: 13.5, pill_h: 30., pill_px: 10. };
 }
+
+/// The least width of a window whose View menu has its names beside the controls.
+pub(super) const SIDE_MIN_W: f32 = 620.;
+/// The names' column.
+const NAMES_W: f32 = 146.;
 
 /// The actions listed after the views in their select.
 #[derive(Clone, Copy)]
@@ -45,7 +55,9 @@ enum ViewAction {
 
 impl CollectionView {
     pub(super) fn vm_density(&self) -> Density {
-        if self.view_menu.compact {
+        if !self.view_menu.side {
+            Density::NARROW
+        } else if self.view_menu.compact {
             Density::COMPACT
         } else {
             Density::ROOMY
@@ -66,13 +78,14 @@ impl CollectionView {
             .children(searching.then(|| self.vm_results(cx)))
             .when(!searching, |el| {
                 el.child(self.vm_views(cx))
-                    .child(self.vm_block_head(super::blocks::filter_block()))
+                    .child(menu_separator().flex_none())
                     .child(self.vm_show(cx))
+                    .child(self.vm_include_hidden(cx))
                     .child(self.vm_only(cx))
                     .child(self.vm_categories(cx))
                     .child(self.vm_filter_by(cx))
                     .children(self.vm_extensions(cx))
-                    .child(self.vm_block_head(super::blocks::organize_block()))
+                    .child(menu_separator().flex_none())
                     .child(self.vm_sort(d, cx))
                     .child(self.vm_group(d, cx))
             });
@@ -238,17 +251,12 @@ impl CollectionView {
         let d = self.vm_density();
         if !self.view_menu.editing {
             let (presets, naming) = self.vm_views_select(d, cx);
-            return div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(div().flex().flex_col().gap(px(d.head_gap)).child(group_label(tr!("Presets")).px(px(4.))).child(presets))
-                .children(naming);
+            return menu_line(d, Icon::Bookmark, tr!("Presets"), None, div().flex().flex_col().gap(px(8.)).child(presets).children(naming));
         }
         let done = div()
             .id("vm-views-done")
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(px(13.))
             .text_color(theme::accent())
             .hover(|s| s.text_color(theme::text_bright()))
             .child(tr!("Done"))
@@ -257,7 +265,8 @@ impl CollectionView {
                 this.view_menu.renaming = None;
                 cx.notify();
             }));
-        div().flex().flex_col().gap(px(d.head_gap)).child(group_label(tr!("Presets")).px(px(4.)).child(done)).child(self.vm_views_edit(cx))
+        let head = line_name(d, Icon::Bookmark, tr!("Presets"), None).child(div().flex_1()).child(done);
+        div().flex().flex_col().gap(px(d.head_gap)).child(head).child(self.vm_views_edit(cx))
     }
 
     fn vm_views_select(&self, d: Density, cx: &mut Context<Self>) -> (Div, Option<Div>) {
@@ -324,7 +333,7 @@ impl CollectionView {
             let on = current == Some(i);
             let filters = v.filters.clone();
             list = list.child(
-                menu_item(("vm-view-opt", i), on)
+                list_item(("vm-view-opt", i), on)
                     .child(dot(v.color))
                     .child(div().flex_1().min_w_0().truncate().child(v.name.clone()))
                     .when(on, |d| d.child(icon(Icon::Check, px(15.), theme::accent())))
@@ -346,7 +355,7 @@ impl CollectionView {
         }
         for (i, (action, ic, label)) in actions.into_iter().enumerate() {
             list = list.child(
-                menu_item(("vm-view-action", i), false)
+                list_item(("vm-view-action", i), false)
                     .child(icon(ic, px(16.), theme::text_muted()))
                     .child(div().flex_1().child(label))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -460,24 +469,21 @@ impl CollectionView {
             (InstallFilter::Uninstalled, super::super::header::install_label(InstallFilter::Uninstalled), all - installed),
         ];
         let d = self.vm_density();
-        let hidden = self.vm_include_hidden(cx);
         let segments = items.into_iter().map(|(f, label, n)| {
             let on = self.ui.install_filter == f;
             seg_item(("vm-show", f as usize), on)
+                .flex_auto()
                 .px(px(d.seg_px))
+                .text_size(px(d.text))
                 .child(label)
-                .child(div().text_size(px(11.)).text_color(if on { theme::text_muted() } else { theme::text_dim() }).child(n.to_string()))
+                .child(div().text_size(px(12.)).text_color(theme::text_muted()).child(n.to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_install_filter(f, cx)))
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(d.head_gap))
-            .child(section_head(tr!("Show")).child(hidden))
-            .child(seg_track("vm-show", d.row_h).children(segments))
+        menu_line(d, Icon::Visibility, tr!("Show"), None, seg_track("vm-show", d.row_h).children(segments))
     }
 
     fn vm_footer(&self, cx: &mut Context<Self>) -> Div {
+        let d = self.vm_density();
         // A game in several groups (genres, game modes...) counts once.
         let shown = distinct(self.groups.iter().flat_map(|g| g.cards.iter().map(|c| &c.key)));
         let total = self.lib.as_deref().map_or(0, |l| l.games.len());
@@ -487,11 +493,11 @@ impl CollectionView {
             .flex_none()
             .items_center()
             .gap(px(10.))
-            .px(px(16.))
-            .py(px(if self.view_menu.compact { 9. } else { 12. }))
+            .px(px(d.pad + 6.))
+            .py(px(if self.view_menu.compact { 11. } else { 14. }))
             .border_t_1()
             .border_color(theme::row_separator())
-            .text_size(px(12.5))
+            .text_size(px(13.))
             .text_color(theme::text_muted())
             .child(div().flex_1().child(tr!("{shown} of {total} games", shown, total).to_string()))
             .child(self.vm_manage_button(cx))
@@ -509,31 +515,60 @@ impl CollectionView {
     }
 }
 
-/// The look of the panel's pills and small buttons: a Glass button's.
+/// The look of the panel's pills and small buttons: that of its segmented controls.
 pub(super) fn control<E: Styled>(el: E) -> E {
-    el.bg(theme::button_fill()).border_1().border_color(theme::button_border())
+    el.rounded(px(theme::r_item())).bg(theme::seg_track())
 }
 
 pub(super) fn control_hover() -> Hsla {
-    theme::button_fill_hover()
+    theme::menu_item_hover()
 }
 
-/// The name of a control over it, as a form's (room for an action on the right).
-pub(super) fn section_head(label: impl Into<SharedString>) -> Div {
+/// The icon and the name of a line of the menu, drawn like a row of the ☰
+/// menu, with a quiet `note` under the name.
+pub(super) fn line_name(d: Density, ic: Icon, name: impl Into<SharedString>, note: Option<SharedString>) -> Div {
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .justify_between()
-        .gap(px(10.))
-        .px(px(4.))
-        .text_size(px(13.))
-        .line_height(px(18.))
-        .text_color(theme::nav_text())
-        .child(label.into())
+        .gap(px(12.))
+        .min_h(px(if d.side { d.row_h } else { 24. }))
+        .px(px(6.))
+        .child(icon(ic, px(18.), theme::text_muted()))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(div().truncate().text_size(px(15.)).line_height(px(19.)).text_color(theme::text_primary()).child(name.into()))
+                .children(note.map(|n| div().truncate().text_size(px(12.)).line_height(px(14.)).text_color(theme::text_muted()).child(n))),
+        )
 }
 
-pub(super) fn hint_text(text: &'static str) -> Div {
-    div().text_size(px(12.)).text_color(theme::text_dim()).child(text)
+/// A line of the menu: its [`line_name`], then `control`, which goes under
+/// the name in a narrow window.
+pub(super) fn menu_line(d: Density, ic: Icon, name: impl Into<SharedString>, note: Option<SharedString>, control: impl IntoElement) -> Div {
+    let name = line_name(d, ic, name, note);
+    let control = div().flex_1().min_w_0().child(control);
+    if d.side {
+        div().flex().items_start().gap(px(12.)).child(name.w(px(NAMES_W))).child(control)
+    } else {
+        div().flex().flex_col().gap(px(d.head_gap)).child(name).child(control)
+    }
+}
+
+/// The pills of a line, the first ones level with its name.
+pub(super) fn pills_line(d: Density) -> Div {
+    div().flex().flex_wrap().gap(px(8.)).when(d.side, |el| el.py(px((d.row_h - d.pill_h) / 2.)))
+}
+
+/// A row of a list opened from the menu, as big as the menu's names.
+pub(super) fn list_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    menu_item(id, on).text_size(px(15.))
+}
+
+fn hint_text(text: &'static str) -> Div {
+    div().text_size(px(13.)).text_color(theme::text_muted()).child(text)
 }
 
 /// Rounded name box of a view, followed by the caller's buttons.
@@ -574,16 +609,21 @@ fn pill_shape(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
         .gap(px(d.pill_px - 5.))
         .h(px(d.pill_h))
         .px(px(d.pill_px))
-        .max_w(px(d.w - d.pad * 2.))
-        .rounded_full()
+        .max_w_full()
+        .rounded(px(theme::r_item()))
         .border_1()
         .cursor_pointer()
-        .text_size(px(d.text - 0.5))
+        .text_size(px(d.text))
 }
 
 /// Pill of the Only and Filter by rows.
 pub(super) fn pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
-    pill_shape(id, d).map(control).hover(|s| s.bg(control_hover())).text_color(theme::text_primary())
+    pill_shape(id, d).map(control).border_color(transparent_black()).hover(|s| s.bg(control_hover())).text_color(theme::text_primary())
+}
+
+/// A [`pill`] that filters now.
+pub(super) fn pill_on(el: Stateful<Div>) -> Stateful<Div> {
+    el.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright())
 }
 
 /// A pill that adds something, quieter than the filters around it.

@@ -34,12 +34,12 @@ pub(super) fn over(text: &'static str, right: Option<String>) -> Div {
         .items_center()
         .justify_between()
         .gap(px(8.))
-        .mb(px(-4.))
-        .text_size(px(14.))
-        .line_height(px(20.))
+        .mb(px(-2.))
+        .text_size(px(15.))
+        .line_height(px(22.))
         .text_color(theme::text_primary())
         .child(text)
-        .children(right.map(|r| div().text_size(px(12.5)).text_color(theme::text_muted()).child(r)))
+        .children(right.map(|r| div().text_size(px(13.)).text_color(theme::text_muted()).child(r)))
 }
 
 /// A label on the left, its control on the right.
@@ -49,15 +49,15 @@ pub(super) fn option_row(label: impl Into<SharedString>, control: impl IntoEleme
         .items_center()
         .justify_between()
         .gap(px(10.))
-        .min_h(px(30.))
-        .text_size(px(14.))
+        .min_h(px(34.))
+        .text_size(px(15.))
         .text_color(theme::text_primary())
         .child(div().min_w_0().child(label.into()))
         .child(control)
 }
 
 pub(super) fn note(text: impl Into<SharedString>) -> Div {
-    div().text_size(px(12.)).line_height(px(16.)).text_color(theme::text_muted()).child(text.into())
+    div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.into())
 }
 
 /// A small segmented control; `pick` runs with the value clicked.
@@ -76,7 +76,6 @@ pub(super) fn segments<T: Copy + PartialEq + 'static>(
         // Beside its name each choice is as wide as its text.
         seg_item((id, i), on)
             .when(!full, |d| d.flex_none())
-            .text_size(px(12.5))
             .child(*label)
             .on_click(cx.listener(move |this, _, _, cx| pick(this, value, cx)))
     });
@@ -85,7 +84,7 @@ pub(super) fn segments<T: Copy + PartialEq + 'static>(
         .flex()
         .flex_none()
         .when(full, |d| d.w_full())
-        .child(seg_track(SharedString::from(format!("{id}-track")), 30.).when(full, |d| d.w_full()).children(buttons))
+        .child(seg_track(SharedString::from(format!("{id}-track")), 34.).when(full, |d| d.w_full()).children(buttons))
 }
 
 /// A rounded chip, filled with the accent while `on`.
@@ -97,9 +96,9 @@ pub(super) fn chip(on: bool) -> Div {
         .gap(px(5.))
         .h(px(28.))
         .px(px(10.))
-        .rounded_full()
+        .rounded(px(theme::r_item()))
         .border_1()
-        .text_size(px(12.5))
+        .text_size(px(13.5))
         .whitespace_nowrap()
         .border_color(if on { theme::accent_tint_border() } else { theme::ink_a(0.14) })
         .when(on, |d| d.bg(theme::accent_tint()).text_color(theme::text_bright()))
@@ -122,8 +121,8 @@ pub(super) fn tile(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         .border_color(if on { theme::accent().into() } else { theme::card_border() })
         .bg(if on { theme::accent_tint() } else { theme::card_fill() })
         .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(theme::button_fill())))
-        .text_size(px(12.))
-        .text_color(if on { theme::text_bright() } else { theme::text_muted().into() })
+        .text_size(px(13.))
+        .text_color(if on { theme::text_bright() } else { theme::text_primary().into() })
 }
 
 /// A colour to pick, or `ic` on a faint fill; ringed while `on`.
@@ -176,9 +175,9 @@ pub(super) fn link(id: &'static str, glyph: Icon, label: impl Into<SharedString>
         .h(px(26.))
         .px(px(7.))
         .rounded(px(8.))
-        .text_size(px(12.5))
+        .text_size(px(13.))
         .text_color(theme::text_muted())
-        .child(icon(glyph, px(14.), theme::text_muted()))
+        .child(icon(glyph, px(15.), theme::text_muted()))
         .child(label.into())
 }
 
@@ -253,7 +252,7 @@ pub(super) fn select_button(id: &'static str, value: impl Into<SharedString>) ->
         .flex()
         .items_center()
         .gap(px(3.))
-        .h(px(30.))
+        .h(px(34.))
         .pl(px(12.))
         .pr(px(8.))
         .rounded(px(theme::r_input()))
@@ -261,7 +260,7 @@ pub(super) fn select_button(id: &'static str, value: impl Into<SharedString>) ->
         .border_1()
         .border_color(theme::input_border())
         .hover(|s| s.border_color(theme::input_border_focus()))
-        .text_size(px(13.))
+        .text_size(px(14.))
         .whitespace_nowrap()
         .text_color(theme::text_primary())
         .child(value.into())

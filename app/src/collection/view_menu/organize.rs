@@ -8,11 +8,10 @@ use heronite_data::ui_state::EXT_SORT_LISTED;
 use super::super::data::group_icon;
 use super::super::ext_views::ExtOrder;
 use super::super::CollectionView;
-use super::render::{control, control_hover, hint_text, section_head, Density};
+use super::render::{control, control_hover, list_item, menu_line, Density};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{seg_item, seg_track};
-use crate::ui::dropdown::menu_item;
 use crate::ui::icon;
 
 /// Which row's "More" list is open.
@@ -190,19 +189,17 @@ impl CollectionView {
 
     pub(super) fn vm_group(&self, d: Density, cx: &mut Context<Self>) -> Div {
         let current = self.ui.group_by;
-        let compact = self.view_menu.compact;
         let quick = QUICK_GROUPS.into_iter().map(|by| {
-            let on = current == by;
-            seg_item(("vm-group", by as usize), on)
+            seg_item(("vm-group", by as usize), current == by)
                 .px(px(d.seg_px))
+                .text_size(px(d.text))
                 .flex_auto()
-                .children(quick_group_icon(by).filter(|_| !compact).map(|ic| icon(ic, px(15.), seg_color(on))))
                 .child(group_label(by))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_group_by(by, cx)))
         });
         let quick: Vec<_> = quick.collect();
         let extra = (!QUICK_GROUPS.contains(&current)).then_some(current);
-        let more = self.more_segment("vm-group-more", More::Group, extra.map(|by| (group_icon(by), group_short(by).into())), d, cx);
+        let more = self.more_segment("vm-group-more", More::Group, extra.map(|by| group_short(by).into()), d, cx);
         let options = GroupBy::ALL.into_iter().filter(|by| !QUICK_GROUPS.contains(by)).map(|by| MoreOption {
             id: by as usize,
             label: group_label(by).into(),
@@ -217,37 +214,28 @@ impl CollectionView {
                 }
             })
         });
-        let hint = current.many_per_game().then(|| hint_text(tr!("A game with several values shows in each of their groups.")).px(px(4.)));
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(d.head_gap))
-            .child(section_head(tr!("Group by")))
-            .child(div().relative().child(seg_track("vm-group", d.row_h).children(quick).child(more)).children(list))
-            .children(hint)
+        let hint = current.many_per_game().then(|| tr!("A game with several values shows in each of their groups."));
+        let track =
+            seg_track("vm-group", d.row_h).children(quick).child(more).when_some(hint, |s, hint| s.tooltip(crate::ui::tooltip(hint)));
+        menu_line(d, Icon::ViewAgenda, tr!("Group by"), None, div().relative().child(track).children(list))
     }
 
     pub(super) fn vm_sort(&self, d: Density, cx: &mut Context<Self>) -> Div {
         let current = self.ui.sort;
         let views = self.ext_views.clone();
         let ext = views.order(&self.ui);
-        let compact = self.view_menu.compact;
         let quick = QUICK_SORTS.into_iter().map(|mode| {
-            let on = current == mode && ext.is_none();
-            seg_item(("vm-sort", mode as usize), on)
+            seg_item(("vm-sort", mode as usize), current == mode && ext.is_none())
                 .px(px(d.seg_px))
+                .text_size(px(d.text))
                 .flex_auto()
-                .when(!compact, |s| s.child(icon(sort_icon(mode), px(15.), seg_color(on))))
                 .child(sort_short(mode))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sort(mode, cx)))
         });
         let quick: Vec<_> = quick.collect();
         let extra = match &ext {
-            Some(_) => {
-                let (ic, label) = self.sort_shown();
-                Some((Some(ic), label))
-            }
-            None => (!QUICK_SORTS.contains(&current)).then(|| (Some(sort_icon(current)), sort_short(current).into())),
+            Some(_) => Some(self.sort_shown().1),
+            None => (!QUICK_SORTS.contains(&current)).then(|| sort_short(current).into()),
         };
         let more = self.more_segment("vm-sort-more", More::Sort, extra, d, cx);
         let mut options: Vec<MoreOption> = SortMode::ALL
@@ -302,23 +290,20 @@ impl CollectionView {
             .items_center()
             .justify_center()
             .size(px(d.row_h))
-            .rounded_full()
             .map(control)
             .cursor_pointer()
             .hover(|s| s.bg(control_hover()))
             .child(icon(direction_icon, px(16.), theme::text_primary()))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_sort_direction(cx)));
-        let head = section_head(tr!("Sort")).child(div().text_size(px(12.)).child(direction));
-        div().flex().flex_col().gap(px(d.head_gap)).child(head).child(
-            div()
-                .relative()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(div().flex_1().min_w_0().child(seg_track("vm-sort", d.row_h).children(quick).child(more)))
-                .child(dir)
-                .children(list),
-        )
+        let control = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().flex_1().min_w_0().child(seg_track("vm-sort", d.row_h).children(quick).child(more)))
+            .child(dir)
+            .children(list);
+        menu_line(d, Icon::Sort, tr!("Sort"), Some(direction.into()), control)
     }
 
     /// "More ▾", or the extra field picked with its icon.
@@ -326,22 +311,19 @@ impl CollectionView {
         &self,
         id: &'static str,
         which: More,
-        extra: Option<(Option<Icon>, SharedString)>,
+        extra: Option<SharedString>,
         d: Density,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let on = extra.is_some();
         let open = self.view_menu.more == Some(which);
-        let compact = self.view_menu.compact;
         seg_item(id, on)
             .px(px(d.seg_px))
+            .text_size(px(d.text))
             .flex_auto()
             .when(open && !on, |s| s.bg(control_hover()).text_color(theme::text_bright()))
-            .map(|s| match extra {
-                Some((ic, label)) => s.children(ic.filter(|_| !compact).map(|ic| icon(ic, px(15.), seg_color(true)))).child(label),
-                None => s.child(tr!("More")),
-            })
-            .child(icon(Icon::ExpandMore, px(16.), if on || open { theme::text_primary() } else { theme::text_dim() }))
+            .child(extra.unwrap_or_else(|| tr!("More").into()))
+            .child(icon(Icon::ExpandMore, px(16.), theme::text_muted()))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_more(which, cx)))
     }
 
@@ -364,8 +346,8 @@ impl CollectionView {
             }
             let pick = o.id;
             list = list.child(
-                menu_item((id, o.id), o.on)
-                    .child(icon(o.icon, px(16.), if o.on { theme::accent() } else { theme::text_muted() }))
+                list_item((id, o.id), o.on)
+                    .child(icon(o.icon, px(17.), if o.on { theme::accent() } else { theme::text_muted() }))
                     .child(div().flex_1().min_w_0().truncate().child(o.label))
                     .when(o.on, |d| d.child(icon(Icon::Check, px(15.), theme::accent())))
                     .on_click(cx.listener(move |this, _, _, cx| on_pick(this, pick, cx))),
@@ -388,21 +370,6 @@ struct MoreOption {
 const EXT_LISTED_OPTION: usize = 1000;
 /// [`MoreOption::id`] of the extensions' first sort order (the others follow).
 const EXT_SORT_OPTIONS: usize = 1001;
-
-fn quick_group_icon(by: GroupBy) -> Option<Icon> {
-    match by {
-        GroupBy::Status => Some(Icon::Flag),
-        other => group_icon(other),
-    }
-}
-
-fn seg_color(on: bool) -> Hsla {
-    if on {
-        theme::text_bright()
-    } else {
-        theme::seg_text().into()
-    }
-}
 
 #[cfg(test)]
 mod direction_tests {

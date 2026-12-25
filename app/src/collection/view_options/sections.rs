@@ -66,7 +66,6 @@ fn section_chip(on: bool, ext: bool, label: SharedString) -> Div {
         .pl(px(6.))
         .pr(px(11.))
         .gap(px(4.))
-        .text_size(px(12.5))
         .when(!on, |d| d.border_dashed())
         .child(icon(Icon::DragIndicator, px(14.), faint))
         .children(ext.then(|| icon(Icon::Extension, px(13.), faint)))

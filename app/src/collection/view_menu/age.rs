@@ -5,8 +5,9 @@ use heronite_data::collection::filter_games_organized;
 use heronite_i18n::tr;
 
 use super::super::CollectionView;
-use super::render::{count_label, section_head};
+use super::render::{count_label, menu_line};
 use super::Pick;
+use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{seg_item, seg_track, tick};
 
@@ -24,18 +25,19 @@ impl CollectionView {
                 Some(a) => a.to_string(),
             };
             seg_item(("vm-age", i), on)
+                .px(px(4.))
+                .text_size(px(d.text))
                 .child(label)
-                .children(counts.get(i).filter(|_| max.is_some()).map(|n| {
-                    div().text_size(px(11.)).text_color(if on { theme::text_muted() } else { theme::text_dim() }).child(n.to_string())
-                }))
+                .children(
+                    counts
+                        .get(i)
+                        .filter(|_| max.is_some())
+                        .map(|n| div().text_size(px(12.)).text_color(theme::text_muted()).child(n.to_string())),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&pick, cx)))
         });
         // Which board's ratings it goes by first.
-        let board = self
-            .lib
-            .as_deref()
-            .and_then(|l| l.age_order.first())
-            .map(|b| div().text_size(px(11.5)).text_color(theme::text_dim()).child(tr!("by {board}", board = b.name())));
+        let board = self.lib.as_deref().and_then(|l| l.age_order.first()).map(|b| SharedString::from(tr!("by {board}", board = b.name())));
         let unrated = age.max.map(|_| {
             let pick = Pick::Age(AgeFilter { unrated: !age.unrated, ..age });
             div()
@@ -55,13 +57,8 @@ impl CollectionView {
                 .child(count_label(self.unrated_count()))
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&pick, cx)))
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(d.head_gap))
-            .child(section_head(tr!("Ages up to")).children(board))
-            .child(seg_track("vm-age", d.row_h).children(segments))
-            .children(unrated)
+        let control = div().flex().flex_col().gap(px(d.head_gap)).child(seg_track("vm-age", d.row_h).children(segments)).children(unrated);
+        menu_line(d, Icon::AccountCircle, tr!("Ages up to"), board, control)
     }
 
     fn age_counts(&self) -> Vec<usize> {

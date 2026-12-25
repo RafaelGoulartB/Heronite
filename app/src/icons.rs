@@ -63,6 +63,7 @@ pub enum Icon {
     /// Covers side by side (the Focus list as covers).
     ViewCovers,
     ViewList,
+    Sort,
     Downloading,
     Pause,
     SkipNext,
@@ -315,6 +316,7 @@ impl Icon {
             ViewSidebar => "icons/view-sidebar.svg",
             ViewCovers => "icons/view-covers.svg",
             ViewList => "icons/view-list.svg",
+            Sort => "icons/sort.svg",
             Downloading => "icons/downloading.svg",
             DragIndicator => "icons/drag-indicator.svg",
             Pause => "icons/pause.svg",

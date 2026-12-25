@@ -31,8 +31,6 @@
   "rule|any": "au moins une",
   "Filter by": "Filtrer par",
   "Include hidden": "Inclure les jeux masqués",
-  "view menu block|Filter": "Filtrer",
-  "view menu block|Organize": "Organiser",
   "Not on this PC: {names}. These conditions match no game here.": "Absents de ce PC : {names}. Ces conditions ne correspondent à aucun jeu ici.",
   "Also on Steam": "Également sur Steam",
   "Has notes": "Contient des notes",

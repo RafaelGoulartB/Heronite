@@ -70,16 +70,18 @@ pub fn dropdown(
         let h2 = on_hover.clone();
         let positioned = div()
             .id(ElementId::Name(format!("{id}-panel").into()))
-            .absolute()
-            .top(px(32.))
             .pt(px(4.))
             .occlude()
-            .on_hover(move |h, w, cx| h2(PART_PANEL, *h, w, cx));
-        let positioned = match align {
-            Align::Left => positioned.left_0(),
-            Align::Right => positioned.right_0(),
+            .on_hover(move |h, w, cx| h2(PART_PANEL, *h, w, cx))
+            .child(menu);
+        let place = div().absolute().top(px(32.));
+        let (place, corner) = match align {
+            Align::Left => (place.left_0(), Anchor::TopLeft),
+            Align::Right => (place.right_0(), Anchor::TopRight),
         };
-        container = container.child(deferred(positioned.child(menu)).with_priority(10));
+        // A wide menu keeps inside a narrow window.
+        let positioned = anchored().anchor(corner).snap_to_window_with_margin(px(8.)).child(positioned);
+        container = container.child(deferred(place.child(positioned)).with_priority(10));
     }
     container
 }

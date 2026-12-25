@@ -31,8 +31,6 @@
   "rule|any": "いずれか",
   "Filter by": "絞り込み基準",
   "Include hidden": "非表示を含む",
-  "view menu block|Filter": "フィルター",
-  "view menu block|Organize": "並び替え・グループ化",
   "Not on this PC: {names}. These conditions match no game here.": "このPCにありません: {names}。これらの条件では、ここには一致するゲームがありません。",
   "Also on Steam": "Steamでも入手可能",
   "Has notes": "ノートあり",

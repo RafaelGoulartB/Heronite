@@ -15,6 +15,7 @@ use crate::collection::CollectionView;
 use crate::pages::settings::appearance::label_items;
 use crate::theme;
 use crate::ui::controls::toggle;
+use crate::ui::dropdown::menu_separator;
 
 impl CollectionView {
     pub(super) fn layout_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -111,12 +112,14 @@ impl CollectionView {
             self.look_row("columns", None, columns),
             self.look_row("gap", None, option_row(tr!("Spacing"), gap)),
             self.density_row(cx),
+            self.look_row("line-1", None, menu_separator()),
             self.look_row("label-kicker", None, over(tr!("Under the cover"), None)),
             self.look_row("label", None, label),
         ];
         if self.ui.grid_label.info() {
             out.push(self.cover_label_row(tr!("Info shows"), cx));
         }
+        out.push(self.look_row("line-2", None, menu_separator()));
         out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
         out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
         out.push(self.look_row("open", None, open));

@@ -1,7 +1,7 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::FacetKind;
-use heronite_i18n::{tr, trc};
+use heronite_i18n::tr;
 
 use heronite_data::categories::UNCATEGORIZED;
 
@@ -9,13 +9,12 @@ use super::super::view_filters::{category_label, Only};
 use super::super::CollectionView;
 use super::choices::{self, Kind};
 use super::organize::More;
-use super::render::{control, control_hover, count_label, dot, pill, quiet_pill, section_head};
+use super::render::{control, control_hover, count_label, dot, line_name, list_item, menu_line, pill, pill_on, pills_line, quiet_pill};
 use super::Pick;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::inline_switch;
-use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
-use crate::ui::heading::group_label;
+use crate::ui::controls::mini_checkbox;
+use crate::ui::dropdown::{menu_panel, menu_separator};
 use crate::ui::icon;
 
 /// Kinds with a pill of their own in "Filter by"; the others are in its "More" list.
@@ -24,7 +23,7 @@ const FILTER_BY: [Kind; 3] = [Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKi
 const FILTER_BY_EMULATED: [Kind; 4] = [Kind::System, Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
 
 pub(super) const CATEGORY_ROWS: usize = 5;
-const CHIP_GAP: f32 = 6.;
+const CHIP_GAP: f32 = 8.;
 
 /// The end of the first rows of a wrapping row of chips.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,27 +56,10 @@ fn rows_cut(bounds: &[Bounds<Pixels>], rows: usize) -> Option<RowsCut> {
 }
 
 impl CollectionView {
-    /// A block's title.
-    pub(super) fn vm_block_head(&self, label: &'static str) -> Div {
-        group_label(label).px(px(4.)).mt(px(2.))
-    }
-
     pub(super) fn vm_categories(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let entries = self.category_entries();
-        // With none yet, the first is one click away instead.
-        let manage = (!entries.is_empty()).then(|| {
-            div()
-                .id("vm-cats-manage")
-                .cursor_pointer()
-                .text_color(theme::accent())
-                .hover(|s| s.text_color(theme::text_bright()))
-                .child(tr!("Manage…"))
-                .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx)))
-        });
-        let chip = |id: ElementId, on: bool| {
-            pill(id, d).when(on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright()))
-        };
+        let chip = |id: ElementId, on: bool| pill(id, d).when(on, pill_on);
         // Chip `i`: a category of `entries`, or "Uncategorized" after them.
         let uncategorized = !self.categories.is_empty();
         let count = entries.len() + usize::from(uncategorized);
@@ -112,6 +94,12 @@ impl CollectionView {
         // A smart category's rules cannot read what an extension publishes.
         let picked = self.ui.categories.len() + self.ui.smart_groups.len() + self.ui.ext_filters.len();
         let filtering = self.ui.active_filters() > picked;
+        // With none yet, the first is one click away instead.
+        let manage = (!entries.is_empty()).then(|| {
+            quiet_pill("vm-cats-manage", d)
+                .child(tr!("Manage…"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx)))
+        });
         let action = |id: &'static str, ic: Icon, label: &'static str, tip: &'static str| {
             quiet_pill(id, d)
                 .child(icon(ic, px(14.), theme::text_dim()))
@@ -135,7 +123,7 @@ impl CollectionView {
                     .on_click(cx.listener(|this, _, window, cx| this.open_group_editor(None, None, window, cx)))
             })
         };
-        let actions = (new.is_some() || smart.is_some()).then(|| div().flex().flex_wrap().gap(px(CHIP_GAP)).children(new).children(smart));
+        let actions = div().flex().flex_wrap().gap(px(CHIP_GAP)).children(new).children(smart).children(manage);
         let measured = self.view_menu.cats_cut.clone();
         let cut = measured.get();
         let all = self.view_menu.cats_all;
@@ -179,41 +167,38 @@ impl CollectionView {
                     cx.notify();
                 }))
         });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(d.head_gap))
-            .child(section_head(tr!("Categories")).children(manage))
-            .children(wrap)
-            .children(picked_after)
-            .children(more)
-            .children(actions)
+        let control = pills_line(d).flex_col().children(wrap).children(picked_after).children(more).child(actions);
+        menu_line(d, Icon::Label, tr!("Categories"), None, control)
     }
 
-    /// "Include hidden", in the Show row's title.
+    /// "Include hidden": the whole line is its switch.
     pub(super) fn vm_include_hidden(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let on = self.ui.show_hidden;
-        inline_switch("vm-hidden", on, tr!("Include hidden")).on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::Hidden, cx)))
+        let d = self.vm_density();
+        div()
+            .id("vm-hidden")
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(d.row_h))
+            .pr(px(6.))
+            .rounded(px(theme::r_item()))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::menu_item_hover()))
+            .child(line_name(d, Icon::VisibilityOff, tr!("Include hidden"), None).flex_1().min_w_0())
+            .child(mini_checkbox("vm-hidden-switch", self.ui.show_hidden, false))
+            .on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::Hidden, cx)))
     }
 
     /// The "Only" switches, one pill each (accent while on).
     pub(super) fn vm_only(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
-        let pills =
-            [(Only::Favourites, Icon::Star), (Only::Updates, Icon::Update), (Only::Offline, Icon::WifiOff)].into_iter().map(|(o, ic)| {
-                let on = self.only_on(o);
-                pill(("vm-only", o as usize), d)
-                    .when(on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright()))
-                    .child(icon(ic, px(14.), if on { theme::accent() } else { theme::text_muted() }))
-                    .child(o.label())
-                    .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&Pick::Only(o), cx)))
-            });
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(d.head_gap))
-            .child(section_head(tr!("Only")))
-            .child(div().flex().flex_wrap().gap(px(6.)).children(pills))
+        let pills = [Only::Favourites, Only::Updates, Only::Offline].into_iter().map(|o| {
+            pill(("vm-only", o as usize), d)
+                .when(self.only_on(o), pill_on)
+                .child(o.label())
+                .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&Pick::Only(o), cx)))
+        });
+        menu_line(d, Icon::Checklist, tr!("Only"), None, pills_line(d).children(pills))
     }
 
     fn filter_by_kinds(&self) -> &'static [Kind] {
@@ -227,30 +212,22 @@ impl CollectionView {
     pub(super) fn vm_filter_by(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let pills = self.filter_by_kinds().iter().copied().enumerate().map(|(i, kind)| {
-            pill(("vm-filter-by", i), d).child(icon(kind.icon(), px(14.), theme::text_muted())).child(kind.label()).on_click(cx.listener(
-                move |this, _, window, cx| {
-                    let text = choices::scoped_query(kind, "");
-                    this.set_view_query(&text, window, cx);
-                },
-            ))
+            pill(("vm-filter-by", i), d).child(kind.label()).on_click(cx.listener(move |this, _, window, cx| {
+                let text = choices::scoped_query(kind, "");
+                this.set_view_query(&text, window, cx);
+            }))
         });
         let pills: Vec<_> = pills.collect();
         let open = self.view_menu.more == Some(More::Filters);
         let more = pill("vm-filter-more", d)
             .when(open, |s| s.bg(control_hover()))
-            .text_color(theme::accent())
             .child(tr!("More"))
-            .child(icon(Icon::ExpandMore, px(15.), theme::accent()))
+            .child(icon(Icon::ExpandMore, px(16.), theme::text_muted()))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_more(More::Filters, cx)));
         let list = open.then(|| self.vm_filter_more_list(cx));
         let ages = (self.view_menu.ages_open || self.ui.age.is_active()).then(|| self.vm_age(cx));
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(d.head_gap))
-            .child(section_head(tr!("Filter by")))
-            .child(div().flex().flex_wrap().gap(px(6.)).children(pills).child(div().relative().flex_none().child(more).children(list)))
-            .children(ages)
+        let pills = pills_line(d).children(pills).child(div().relative().flex_none().child(more).children(list));
+        div().flex().flex_col().gap(px(d.gap)).child(menu_line(d, Icon::Tune, tr!("Filter by"), None, pills)).children(ages)
     }
 
     fn vm_filter_more_list(&self, cx: &mut Context<Self>) -> Div {
@@ -260,7 +237,7 @@ impl CollectionView {
         let mut list = div().flex().flex_col().gap(px(2.));
         for (i, kind) in kinds.enumerate() {
             list = list.child(
-                menu_item(("vm-filter-kind", i), false)
+                list_item(("vm-filter-kind", i), false)
                     .child(icon(kind.icon(), px(16.), theme::text_muted()))
                     .child(div().flex_1().child(kind.label()))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -272,7 +249,7 @@ impl CollectionView {
         }
         let ages_on = self.view_menu.ages_open || self.ui.age.is_active();
         list = list.child(menu_separator()).child(
-            menu_item("vm-filter-ages", ages_on)
+            list_item("vm-filter-ages", ages_on)
                 .child(icon(Icon::AccountCircle, px(16.), theme::text_muted()))
                 .child(div().flex_1().child(tr!("Ages up to")))
                 .when(ages_on, |d| d.child(icon(Icon::Check, px(15.), theme::accent())))
@@ -282,7 +259,8 @@ impl CollectionView {
                     cx.notify();
                 })),
         );
-        self.hung_list("vm-filter-more-list", list, self.vm_density().pill_h, false, cx)
+        let d = self.vm_density();
+        self.hung_list("vm-filter-more-list", list, d.pill_h, d.side, cx)
     }
 
     /// A "More" list of `items` (a column of menu rows) under the element it
@@ -330,9 +308,8 @@ impl CollectionView {
             .flex()
             .items_center()
             .gap(px(5.))
-            .h(px(26.))
-            .px(px(9.))
-            .rounded_full()
+            .h(px(28.))
+            .px(px(10.))
             .map(control)
             .when(open, |s| s.bg(control_hover()))
             .cursor_pointer()
@@ -348,7 +325,7 @@ impl CollectionView {
                 this.open_menu = None;
             };
             let mut list = menu_panel(220.).w(px(220.)).child(
-                menu_item("vm-manage-statuses", false)
+                list_item("vm-manage-statuses", false)
                     .child(icon(Icon::Flag, px(16.), theme::text_muted()))
                     .child(tr!("Statuses…"))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -357,7 +334,7 @@ impl CollectionView {
                     })),
             );
             list = list.child(
-                menu_item("vm-manage-categories", false)
+                list_item("vm-manage-categories", false)
                     .child(icon(Icon::Label, px(16.), theme::text_muted()))
                     .child(tr!("Manage categories…"))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -366,7 +343,7 @@ impl CollectionView {
                     })),
             );
             list = list.child(
-                menu_item("vm-manage-fields", false)
+                list_item("vm-manage-fields", false)
                     .child(icon(Icon::CallMerge, px(16.), theme::text_muted()))
                     .child(tr!("Library fields…"))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -377,7 +354,7 @@ impl CollectionView {
             let versions = self.lib.as_ref().map_or(0, |l| l.copies.versions.len());
             if versions > 0 && self.ui.group_copies {
                 list = list.child(
-                    menu_item("vm-manage-versions", false)
+                    list_item("vm-manage-versions", false)
                         .child(icon(Icon::SportsEsports, px(16.), theme::text_muted()))
                         .child(div().flex_1().child(tr!("Group ROM versions…")))
                         .child(count_label(versions))
@@ -389,7 +366,7 @@ impl CollectionView {
             }
             if !self.ui.saved_views.is_empty() {
                 list = list.child(
-                    menu_item("vm-manage-presets", false)
+                    list_item("vm-manage-presets", false)
                         .child(icon(Icon::Edit, px(16.), theme::text_muted()))
                         .child(tr!("Edit presets…"))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -419,14 +396,4 @@ const MORE_MIN_H: f32 = 120.;
 /// A list floating over the menu.
 fn popover(id: &'static str, list: Div, place: impl FnOnce(Stateful<Div>) -> Stateful<Div>) -> Deferred {
     deferred(place(div().id(id).absolute().occlude()).child(list)).with_priority(40)
-}
-
-/// The word over the "Filter" block.
-pub(super) fn filter_block() -> &'static str {
-    trc!("view menu block", "Filter")
-}
-
-/// The word over the "Organize" block.
-pub(super) fn organize_block() -> &'static str {
-    trc!("view menu block", "Organize")
 }
