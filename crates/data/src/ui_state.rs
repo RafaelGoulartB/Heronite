@@ -58,7 +58,7 @@ pub struct UiState {
     /// Ids of the command palette items run lately, most recent first.
     pub palette_recent: Vec<String>,
     /// The ☰ menu's pages and actions the user pinned to the header's tabs,
-    /// in the order they were pinned: page routes (`downloads`, `stats`,
+    /// in top bar order: page routes (`downloads`, `stats`,
     /// `ext:<extension id>/<page id>`), `stores` for the store pages, and
     /// the actions' (`add-game`, `add-folder`, `console`, `palette`).
     pub pinned_tabs: Vec<String>,
@@ -570,6 +570,18 @@ impl UiState {
             self.pinned_tabs.push(route.to_owned());
             true
         }
+    }
+
+    /// Moves a pin into the target's position, shifting the pins in between.
+    pub fn move_pinned_tab(&mut self, route: &str, target: &str) -> bool {
+        let index = |key: &str| self.pinned_tabs.iter().position(|r| r == key);
+        let (Some(from), Some(to)) = (index(route), index(target)) else { return false };
+        if from == to {
+            return false;
+        }
+        let pin = self.pinned_tabs.remove(from);
+        self.pinned_tabs.insert(to, pin);
+        true
     }
 
     /// Grid layout policy derived from this state's grid preferences.
@@ -1453,7 +1465,13 @@ mod tests {
         assert!(state.toggle_pinned_tab("downloads"));
         assert!(state.toggle_pinned_tab("stores"));
         assert!(state.toggle_pinned_tab("stats"));
+        assert!(state.move_pinned_tab("stats", "downloads"));
+        assert_eq!(state.pinned_tabs, ["stats", "downloads", "stores"]);
+        assert!(state.move_pinned_tab("downloads", "stores"));
+        assert_eq!(state.pinned_tabs, ["stats", "stores", "downloads"]);
         assert!(!state.toggle_pinned_tab("stores"));
+        assert!(!state.move_pinned_tab("downloads", "stores"));
+        assert!(!state.move_pinned_tab("stats", "stats"));
         state.toggle_category("RPG");
         state.toggle_category(crate::categories::UNCATEGORIZED);
         state.toggle_category("Gone");
@@ -1480,7 +1498,7 @@ mod tests {
         assert_eq!(on_disk["listColumnWidth"], 560.);
         assert_eq!(on_disk["gridDrawerWidth"], Value::Null);
         assert_eq!(on_disk["categories"], json!([crate::categories::UNCATEGORIZED, "RPG"]));
-        assert_eq!(on_disk["pinnedTabs"], json!(["downloads", "stats"]));
+        assert_eq!(on_disk["pinnedTabs"], json!(["stats", "downloads"]));
         state.clear_facets();
         assert!(!state.facet_filters.is_active());
     }
