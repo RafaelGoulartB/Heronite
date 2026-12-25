@@ -10,7 +10,7 @@ The main Collection screen (sidebar list, header bar, stage art, Focus panel, an
 ## UI code layout
 
 - `app/src/theme/`: all visual tokens (`color`, `font`, `layout`, `glass`, `scheme`, `component`, `pack`). Never hard-code a new colour twice; add a token here.
-- `app/src/ui/`: shared primitives (`controls`, `fields`, `dialog` (`dialog`, `dialog_scrolled`, `drawer`), `dropdown` (`dropdown`, `menu_panel`, `menu_item`, `menu_separator`), `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui` for extension UI rendering).
+- `app/src/ui/`: shared primitives (`heading` for heads, group labels and empty states, `controls`, `fields`, `dialog` (`dialog`, `dialog_scrolled`, `drawer`), `dropdown` (`dropdown`, `menu_panel`, `menu_item`, `menu_separator`), `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui` for extension UI rendering).
 - `app/src/collection/`: main Collection screen (`CollectionView`), View/filter menu, Focus/Grid views, context menu, command palette.
 - `app/src/dialogs/`: one dialog or drawer per file/directory (`Entity<V>` implementing `Render + EventEmitter<DialogEvent>`, built with `DialogCtx` and opened via `CollectionView::open_dialog`). Emit `DialogEvent::Changed` after data writes, `DialogEvent::Close` to dismiss.
 - `app/src/pages/`: `☰` pages emitting `PageEvent`. Settings lives in one place (`pages/settings/`, `Ctrl ,`); Emulators and ROM folders live on the dedicated `☰ Emulators` page.
@@ -32,11 +32,34 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 - Items that change places slide there with `ui::flip` (a key each, one `epoch` for the list): it needs no fixed sizes and follows the Motion preference by itself.
 - Respect the user's Motion preference through `theme::animations()` and `theme::fades()` (`HERONITE_NO_ANIMATIONS` forces animations off).
 
+### The shape of every screen
+Pages, dialogs, drawers and popovers say the same things in the same places. Start from the helpers below: a new screen that draws its own title, tabs, error or empty list is a bug. The items of the Focus list and the Grid, the overlay and Console mode have looks of their own.
+
+| Part | How it looks | Helper |
+| --- | --- | --- |
+| Head | Icon in the accent, title (20px), one muted sentence under it, tabs or steps under that, then a line | `heading::header` (pages), `DialogProps` (dialogs), `drawer_header` + `drawer_bar` (drawers) |
+| Body | Groups of cards; it scrolls between the head and the footer, with a visible bar | `caption` + `card` / `card_box` |
+| Footer | After a line: what is going on or secondary actions on the left, the buttons on the right | the `footer` of `dialog` / `drawer` |
+| Group in a list or a menu | Small capitals and a thin line | `heading::group_label` |
+| Popover | Title (16px), one muted line, content | `heading::popover_panel` + `popover_title` + `help_text` |
+| Something went wrong | Red tile with the warning icon, as wide as its place | `error_box`, `error_box_with` (what the program said, quieter) |
+| Nothing to list | Icon in a round tile, a short title or none, one sentence that says what would fill it | `heading::empty_state` |
+
+- **The sentence of the head (`lead`)** says what the screen is for, once. A question ("Remove X?") or what happened is not a lead: the body says it. Do not repeat the lead in the body, and do not put a second title there.
+- **Titles** are in sentence case. A dialog about one game says what it is, then the game: "Links · Celeste" (`title_of`). A drawer about one game has the game as its title, and says what it is in the lead ("Game settings · Epic · Installed").
+- **One icon for one thing:** the same in the menu that opens a screen, in its head and in its tab (Mods is always `AutoAwesome`, Extensions always `Extension`).
+- **Buttons of a footer:** at most one `Primary`, the action the dialog is for, and it comes last. `Cancel` (or `Close` next to an action) is `Ghost`, right before it. A dialog that applies its changes as they are made has nothing to confirm: it ends in a single `Glass` "Done" ("Close" when it only shows something). Removing for good is `Danger`. Inline confirmations follow the same rule. A footer with several actions wraps (`flex_wrap` + `justify_end`): it must fit a window of 640px in German.
+- **Names of controls** are in sentence case: `caption` above a card, `field_label` above a field, `section_head` in the View menu. Capitals are for `group_label` (what divides a list) and for the `kicker` of the welcome screens, nothing else.
+- **Fields go on a card**, not loose on the dialog; related switches are the rows of one card.
+- **Rows with a picture** have it in `heading::mark_box` (32px) on the left; moving is `ArrowUpward` / `ArrowDownward` and removing `DeleteOutline`, both round icon buttons with a tooltip.
+
 ### Surfaces, menus, dialogs, and pages
 - **Surfaces (`ui::glass`):** `glass_panel(radius)` (popovers 20, drawers 24, sheets/modals 26) and `glass_menu_surface(radius)` (menus/dropdowns 14). Children are not automatically clipped to rounded corners: give edge-to-edge children matching radii.
 - **View options (`collection/view_options/`):** the menu of the Focus / Grid switch, one file per tab. What it changes shows on the Collection behind at once, so every row goes through `look_row`: while a slider or a section is held, the other rows and the menu's surface fade out. A new choice also goes in `state.rs` (`LookState`), which "Hold to compare", the resets and their Undo read.
 - **Menus (`ui::dropdown`):** `menu_panel(min_w)`, `menu_item(id, active)`, `menu_separator()`, `dropdown(..)`. Context menu rows must use `collection/context_menu.rs::item` and fit into the grouped action layout (`menu_place`).
-- **Dialogs & drawers (`ui::dialog`):** `dialog(DialogProps, body, footer, on_close)` (or `dialog_scrolled` for long content) for modals; `drawer(DrawerProps, header, body, footer, on_close)` for right-hand sheets with fixed header/footer slots (e.g. Mods); `drawer_with_menu` adds a menu column beside the body (Game settings).
+- **Dialogs (`ui::dialog`):** `dialog(DialogProps::new(id, icon, title, width), body, footer, on_close)`, with `.lead(text)`, `.bar(tabs)` and `.height(h)` for a dialog that keeps its size while its content changes. The head, the lines, the scroll of the body and its bar come with it, and it never gets wider than the window; `dialog_scrolled` is for a dialog that needs the scroll handle itself. Size a list inside one from `CHROME_H` (+ `LEAD_H`), not from a number of your own.
+- **Drawers (`ui::dialog`):** `drawer(DrawerProps, header, body, footer, on_close)` for right-hand sheets (e.g. Mods); `drawer_with_menu` adds a menu column beside the body, drawn like the lists of the pages (Game settings). The mark of `drawer_header` is the game's cover, or `drawer_icon`. A drawer is for what is edited while the Collection stays in view; anything else is a dialog.
+- **Popovers of the header (update, Steam, ffmpeg, metadata):** `popover_panel`, as wide as its text needs, with small buttons (`button_sm`).
 - **Pages (`pages/mod.rs`):** build `☰` pages with `sheet(id, title, lead, actions, max_w, window, close, column)` so content stays centred up to `max_w`. Use `content_width(window)` to adapt columns for narrow (~640–780px), standard (~1000px), and ultrawide windows. Keep confirmations inside pages as inline card rows (text + Cancel + Danger button), not nested modals.
 - **The ☰ menu (`collection/nav_menu.rs`):** the end of a row says one short thing (`Trailing`): a quiet fact (a count, the logos of the stores connected, a shortcut), which gives its place to the row's pin while the row is pointed at, or something that runs or needs the user, which stays beside the pin. Nothing is said when there is nothing to say; no explanations there. Console mode comes last, on its own, and is the one entry in bold (`Look::Special`): it changes the whole app and opens no page. The rows shrink to fit a short window.
 - **Pages with a list (`pages/side_nav.rs`):** Stores, Software, Emulators and the Wine Manager are a list, a pinned `header` and one column of `BODY_MAX` (Settings' forms have the same width). The first card of a store or an emulator is `pages/shelf.rs::games_card`: how many games there are and what to do with them, over a `Shelf` of their covers. A count said there is not repeated in the header. An item with no state of its own (an overview, a store nothing was read of) has no dot. Items without a logo are told apart by two letters (`side_nav::Mark::Letters`). A page of one column (Downloads) is the same `side_nav::sheet` without a list.
@@ -44,11 +67,12 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 
 ### Controls and forms
 - **Controls (`ui::controls`):**
-  - Switches: `toggle`, `toggle_row`, `mini_checkbox` (no square checkboxes).
+  - Switches: `toggle`, `toggle_row`, `toggle_row_info`, `inline_switch` (a small one with its name, in a line), `mini_checkbox`. No square checkboxes: what is picked among many has the round `tick`.
   - Buttons: `button(id, kind, label)` / `button_sm` / `action_button`: pill-shaped, sentence case (`Glass`, `Primary`, `Ghost`, `Danger`; no outlined buttons).
-  - Tabs: `tabs(id, items, active, on_select)`: segmented pills (no underlined tabs).
+  - Tabs: `tabs(id, items, active, on_select)` or `icon_tabs` (with icons, for the views of a dialog or a page): segmented pills (no underlined tabs). In a popover, `seg_track` + `seg_item` make the same control in its smaller size.
   - Header tabs (`collection/nav_tabs.rs`, a theme's `[interface] tabs` or an extension's `[[contributes.nav_tabs]]`): a strip after ☰ drawn like the Focus / Grid switch, the Collection's tab first and the page on screen marked; the tabs that do not fit are left out from the end. Every other page's top bar shows the same strip and no title: a page names itself in its own sheet (only an extension's page without a tab keeps its title there).
-  - Structure: `card` / `card_box` + `row(label, desc, control)` + `with_sub_rows(parent, rows)`, `caption`, `page_heading`, `dialog_title`, `help_text`, `kicker` (the **only** uppercase text), `kbd`, `close_button`, `nav_pill`.
+  - Structure: `card` / `card_box` + `row(label, desc, control)` + `with_sub_rows(parent, rows)`, `caption`, `help_text`, `kbd`, `close_button`, `nav_pill` (the rows of a list of pages, with the accent bar on the open one).
+  - Corners: cards, fields and rows take `r_card()`, `r_input()` and `r_item()`, which follow the desktop theme, never the constants.
   - Avoid flat grey modals and hard-coded colours outside `app/src/theme/`.
 - **Forms (`ui::fields`):** always import form elements from `crate::ui::fields` (never create custom local inputs/selects): `new_input`, `new_textarea`, `input_box`, `textarea_box`, `text_field`, `path_field` + `choose_path`, `search_box`, `on_commit`, `labeled`, `field_label`, `select_field`, `TagField`.
 
@@ -80,7 +104,7 @@ Heronite supports Dark (default), Light, System, and Custom themes (`theme/schem
 
 ## Verifying visually
 
-UI changes must be verified visually before opening a PR:
+UI changes must be verified visually before opening a PR: on the dark and the light theme, in German (the longest texts), and at 1280×900, 900×700 and 640×480.
 
 1. Build `cargo build -p heronite` (defaults to `target/debug/heronite-rs`), or build with `--profile quick` and pass `target/quick/heronite-rs` as `scripts/shot.sh`'s third argument.
 2. Capture off-screen on Hyprland with [`scripts/shot.sh`](../scripts/shot.sh):
