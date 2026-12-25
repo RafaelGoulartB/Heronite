@@ -2,7 +2,7 @@
 //! to suggest, the ones installed and the one Play starts.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use heronite_data::models::Extra;
@@ -11,9 +11,11 @@ use heronite_i18n::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::archive;
 use crate::butler::{Butler, Daemon};
 use crate::db::{self, Cave};
 use crate::library;
+use crate::provenance::{self, LocalProgram};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
@@ -27,15 +29,49 @@ pub struct GameFile {
     pub id: i64,
     /// The developer's name for it, else its file name.
     pub name: String,
+    filename: String,
     /// The version of its latest build, when the developer gives one.
     pub version: Option<String>,
     /// Bytes.
     pub size: u64,
     /// The system it runs as here; `None` when the developer did not say.
     pub system: Option<System>,
+    supports_both: bool,
     /// Made for another processor (ARM): it does not run on this PC.
     pub foreign: bool,
     pub demo: bool,
+}
+
+impl GameFile {
+    /// Show the original filename when the developer supplied a different label.
+    pub fn upload_label(&self) -> String {
+        if self.filename.is_empty() || self.name == self.filename {
+            self.name.clone()
+        } else {
+            format!("{} ({})", self.name, self.filename)
+        }
+    }
+
+    /// Untagged uploads leave the platform choice to the player.
+    pub fn supports(&self, system: System) -> bool {
+        self.supports_both || self.system.is_none_or(|tagged| tagged == system)
+    }
+}
+
+/// Associates a local archive with an upload when its name matches uniquely
+/// or when the selected platform has just one compatible upload.
+pub fn match_zip_upload(files: &[GameFile], system: System, archive: &Path) -> Option<i64> {
+    let archive_name = archive.file_name().and_then(|name| name.to_str());
+    let mut compatible = files.iter().filter(|file| file.supports(system) && !file.foreign);
+    let mut matching = compatible.clone().filter(|file| {
+        archive_name
+            .is_some_and(|name| file.filename.rsplit(['/', '\\']).next().is_some_and(|filename| filename.eq_ignore_ascii_case(name)))
+    });
+    if let Some(file) = matching.next() {
+        return matching.next().is_none().then_some(file.id);
+    }
+    let first = compatible.next()?;
+    compatible.next().is_none().then_some(first.id)
 }
 
 /// An installed file of a game.
@@ -116,7 +152,11 @@ fn is_package(upload: &Value) -> bool {
 /// (Heronite has its own) it leaves the Windows files out.
 pub(crate) fn candidates(found: &Value, windows: bool) -> Vec<Value> {
     let list = |key: &str| found.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
-    let compatible = list("uploads");
+    let mut compatible = list("uploads");
+    if !windows {
+        // HTML uploads can be marked compatible by Butler for its browser player.
+        compatible.retain(|upload| text(upload, "type") != "html");
+    }
     let playable = |u: &Value| {
         let kind = text(u, "type");
         let other_system = system_of(u, windows).is_none() && (tagged(u, "linux") || tagged(u, "osx"));
@@ -142,9 +182,11 @@ fn game_file(upload: &Value, windows: bool) -> Option<GameFile> {
     Some(GameFile {
         id: id_of(upload)?,
         name: name.to_string(),
+        filename: text(upload, "filename").to_string(),
         version: version.map(str::to_string),
         size: upload.get("size").and_then(Value::as_f64).filter(|v| *v > 0.).unwrap_or(0.) as u64,
         system: system_of(upload, windows),
+        supports_both: tagged(upload, "linux") && tagged(upload, "windows"),
         foreign: foreign(upload),
         demo: upload.get("demo").and_then(Value::as_bool).unwrap_or(false),
     })
@@ -199,11 +241,25 @@ pub(crate) struct Picks {
     /// Installs of a file the user chose over the suggested one: they get that file's new builds, never another file in its place.
     #[serde(default)]
     kept: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    local: BTreeMap<PathBuf, LocalProgram>,
     #[serde(flatten)]
     extra: Extra,
 }
 
 impl Picks {
+    pub(crate) fn is_local(&self, cave: &Cave) -> bool {
+        self.local.contains_key(&cave.folder) || provenance::local_program(cave).is_some()
+    }
+
+    pub(crate) fn has_selected_program(&self, cave: &Cave) -> bool {
+        self.local_program(cave).is_some_and(|local| local.relative.is_some())
+    }
+
+    fn local_program(&self, cave: &Cave) -> Option<LocalProgram> {
+        provenance::local_program(cave).or_else(|| self.local.get(&cave.folder).cloned())
+    }
+
     pub(crate) fn read(paths: &DataPaths) -> Self {
         let file = picks_file(paths);
         json_store::read(&file).unwrap_or_else(|err| {
@@ -223,6 +279,21 @@ fn picks_file(paths: &DataPaths) -> PathBuf {
 
 /// `caves` with the install Play starts first of its game's.
 pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
+    for cave in &mut caves {
+        let Some(local) = picks.local_program(cave) else { continue };
+        cave.tagged_windows = Some(local.windows);
+        let selected = local.relative.as_deref().and_then(|relative| {
+            let relative = archive::safe_relative(relative.to_str()?).ok()?;
+            let folder = cave.folder.canonicalize().ok()?;
+            let path = folder.join(relative).canonicalize().ok()?;
+            (path.starts_with(&folder) && path.is_file()).then_some(path)
+        });
+        if let Some(path) = selected {
+            cave.program = Some(db::Program { path, windows: local.windows });
+        } else if local.relative.is_some() || cave.program.as_ref().is_some_and(|p| p.windows != local.windows) {
+            cave.program = None;
+        }
+    }
     caves.sort_by_key(|c| (c.game_id, picks.main.get(&c.game_id.to_string()) != Some(&c.id)));
     caves
 }
@@ -241,6 +312,15 @@ pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
     pick(paths, game_id, cave, false)?;
     library::write_library(paths)?;
     Ok(())
+}
+
+/// Legacy picks are still read and cleaned up. New installs record their source in the folder.
+#[cfg(test)]
+pub(crate) fn save_local(paths: &DataPaths, folder: &Path, relative: Option<PathBuf>, windows: bool) -> Result<()> {
+    json_store::update::<Picks, _>(&picks_file(paths), |picks| {
+        picks.local.insert(folder.to_owned(), LocalProgram { relative, windows });
+        Ok(())
+    })
 }
 
 /// Saves `cave` as the install Play starts; `kept`: see [`Picks::kept`].
@@ -263,6 +343,7 @@ pub(crate) fn unpick(paths: &DataPaths, caves: &[Cave]) {
     let saved = json_store::update::<Picks, _>(&picks_file(paths), |picks| {
         picks.main.retain(|_, id| !gone(id));
         picks.kept.retain(|id| !gone(id));
+        picks.local.retain(|folder, _| !caves.iter().any(|c| c.folder == *folder));
         Ok(())
     });
     if let Err(err) = saved {
@@ -285,7 +366,7 @@ pub(crate) fn updates(found: &Value, caves: &[Cave], picks: &Picks) -> Vec<Updat
     let mut taken: BTreeSet<i64> = caves.iter().map(|c| c.upload_id).collect();
     let mut out = Vec::new();
     for update in found.get("updates").and_then(Value::as_array).into_iter().flatten() {
-        let Some(cave) = caves.iter().find(|c| c.id == text(update, "caveId")) else { continue };
+        let Some(cave) = caves.iter().find(|c| c.id == text(update, "caveId") && !picks.is_local(c)) else { continue };
         let choices = update.get("choices").and_then(Value::as_array).into_iter().flatten();
         let pick = choices
             .filter_map(|c| Some((id_of(c.get("upload")?)?, c)))
@@ -327,6 +408,76 @@ mod tests {
             tagged_windows: None,
             size: 0,
         }
+    }
+
+    #[test]
+    fn browser_uploads_are_not_offered_as_linux_installs() {
+        let browser = json!({"id": 1, "type": "html", "filename": "browser.zip"});
+        let native = json!({"id": 2, "type": "default", "filename": "native.zip", "platforms": {"windows": "all"}});
+        assert!(candidates(&json!({"uploads": [browser.clone()]}), false).is_empty());
+        assert_eq!(candidates(&json!({"uploads": [browser], "incompatibleUploads": [native.clone()]}), false), [native]);
+    }
+
+    #[test]
+    fn a_zip_matches_by_filename_or_by_the_only_compatible_upload() {
+        let fixture = |id, filename, platform| game_file(&json!({"id": id, "filename": filename, "platforms": platform}), false).unwrap();
+        let linux = fixture(1, "Linux.zip", json!({"linux": "all"}));
+        let demo = fixture(2, "Demo.zip", json!({"linux": "all"}));
+        let win = fixture(3, "Windows.zip", json!({"windows": "all"}));
+        let arm = fixture(4, "game-arm64.zip", json!({"linux": "all"}));
+        let files = [linux.clone(), demo, win.clone(), arm.clone()];
+        assert_eq!(match_zip_upload(&files, System::Linux, Path::new("demo.ZIP")), Some(2));
+        assert_eq!(match_zip_upload(&files, System::Windows, Path::new("renamed.zip")), Some(3));
+        assert_eq!(match_zip_upload(&files, System::Linux, Path::new("renamed.zip")), None);
+        assert_eq!(match_zip_upload(&[linux.clone(), win, arm], System::Linux, Path::new("renamed.zip")), Some(1));
+        assert_eq!(
+            match_zip_upload(&[linux, fixture(5, "Linux.zip", json!({"linux":"all"}))], System::Linux, Path::new("Linux.zip")),
+            None
+        );
+    }
+
+    #[test]
+    fn upload_platforms_keep_dual_and_untagged_files_available() {
+        let upload = |platforms| game_file(&json!({ "id": 1, "platforms": platforms }), false).unwrap();
+        let dual = upload(json!({ "linux": "all", "windows": "all" }));
+        assert!(dual.supports(System::Linux) && dual.supports(System::Windows));
+        let untagged = upload(json!({}));
+        assert!(untagged.supports(System::Linux) && untagged.supports(System::Windows));
+        let windows = upload(json!({ "windows": "all" }));
+        assert!(windows.supports(System::Windows) && !windows.supports(System::Linux));
+    }
+
+    #[test]
+    fn a_zip_program_is_saved_for_its_installation_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(folder.path());
+        let local_folder = folder.path().join("local");
+        std::fs::create_dir(&local_folder).unwrap();
+        std::fs::write(local_folder.join("Game.exe"), b"fixture").unwrap();
+        save_local(&paths, &local_folder, Some(PathBuf::from("Game.exe")), true).unwrap();
+        pick(&paths, 51, "local", true).unwrap();
+        let picks = Picks::read(&paths);
+        let cave = |id: &str| Cave {
+            id: id.into(),
+            game_id: 51,
+            upload_id: 21,
+            file: "Game.zip".into(),
+            folder: folder.path().join(id),
+            program: None,
+            tagged_windows: None,
+            size: 0,
+        };
+        let caves = main_first(vec![cave("download"), cave("local")], &picks);
+        assert_eq!(caves[0].id, "local");
+        assert_eq!(caves[0].program.as_ref().unwrap().path.file_name().unwrap(), "Game.exe");
+        assert!(caves[0].windows());
+        assert!(picks.is_local(&caves[0]));
+        assert!(caves[1].program.is_none());
+        assert!(!picks.is_local(&caves[1]));
+        std::fs::remove_file(local_folder.join("Game.exe")).unwrap();
+        let after = main_first(vec![cave("local")], &picks);
+        assert!(picks.has_selected_program(&after[0]));
+        assert!(after[0].program.is_none());
     }
 
     #[test]

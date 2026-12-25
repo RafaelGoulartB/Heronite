@@ -54,7 +54,17 @@ impl Downloads {
             .queue
             .iter()
             .filter(|e| e.params.app_name != except)
-            .filter_map(|e| Some((e.params.path.clone(), left_bytes(e, self.progress.get(&e.params.app_name))?)))
+            .filter_map(|e| {
+                let progress = self.progress.get(&e.params.app_name);
+                let remaining = if let Some(local) = e.params.extra.get("itchLocalZip") {
+                    let source = serde_json::from_value::<heronite_itch::archive::LocalZip>(local.clone()).ok()?.source?;
+                    let done = progress.map_or(0., |p| p.percent.clamp(0., 100.) / 100.);
+                    source.workspace_bytes() as f64 * (1. - done)
+                } else {
+                    left_bytes(e, progress)?
+                };
+                Some((e.params.path.clone(), remaining))
+            })
             .collect()
     }
 
@@ -202,7 +212,7 @@ impl Downloads {
                             req.wine_version.as_ref(),
                         )?;
                     }
-                    let base = InstallParams {
+                    let mut base = InstallParams {
                         app_name: app_name.clone(),
                         path: req.path.clone(),
                         install_dlcs: req.dlcs.clone(),
@@ -217,6 +227,9 @@ impl Downloads {
                         upload: req.upload,
                         ..Default::default()
                     };
+                    if let Some(source) = req.itch_zip {
+                        base.extra.insert("itchLocalZip".into(), serde_json::to_value(source)?);
+                    }
                     add_install(&manager, &data_paths, base);
                     anyhow::Ok(())
                 })
@@ -458,6 +471,7 @@ impl Downloads {
                 ignore_free_space: false,
                 build: None,
                 upload: None,
+                itch_zip: None,
             },
             cx,
         );

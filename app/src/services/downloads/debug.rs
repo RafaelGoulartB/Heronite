@@ -74,6 +74,7 @@ impl Downloads {
                 ignore_free_space: false,
                 build: None,
                 upload: None,
+                itch_zip: None,
             },
             cx,
         );

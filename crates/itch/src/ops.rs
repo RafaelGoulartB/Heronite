@@ -11,10 +11,12 @@ use heronite_epic::queue::{DmElement, ElementKind};
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
+use crate::archive::LocalZip;
 use crate::butler::{self, Butler, Daemon, OnCancel};
 use crate::db::{self, Cave};
 use crate::files::{self, GameFile, Picks, System, Update};
-use crate::library;
+use crate::provenance::{self, Source};
+use crate::{library, local_install, user};
 
 /// Install and update jobs of the download queue.
 pub struct ItchJob {
@@ -32,6 +34,7 @@ impl Job for ItchJob {
                 forget_update(&self.paths, &el.params.app_name);
                 JobResult::done()
             }
+            Err(err) if err.is::<local_install::Recovery>() => JobResult::error(format!("{err:#}")),
             Err(err) if butler::is_cancelled(&err) || cancel.is_requested() => JobResult::abort(),
             Err(err) => JobResult::error(format!("{err:#}")),
         }
@@ -42,6 +45,24 @@ impl ItchJob {
     fn perform(&self, el: &DmElement, cancel: &Cancel, on_progress: &mut dyn FnMut(Progress)) -> Result<()> {
         let game_id: i64 = el.params.app_name.parse().context("not an itch.io game")?;
         let butler = Butler::locate_or_install(&self.paths)?;
+        if el.kind == ElementKind::Install {
+            if let Some(local) = el.params.extra.get("itchLocalZip") {
+                let local: LocalZip = serde_json::from_value(local.clone())?;
+                let upload = el.params.upload.context("missing itch.io upload")?;
+                let windows = el.params.platform_to_install.eq_ignore_ascii_case("windows");
+                return local_install::install(
+                    &self.paths,
+                    &butler,
+                    game_id,
+                    upload,
+                    &local,
+                    Path::new(&el.params.path),
+                    windows,
+                    cancel,
+                    on_progress,
+                );
+            }
+        }
         let (mut daemon, account) = library::signed_in(&self.paths, &butler)?;
         match el.kind {
             ElementKind::Install => {
@@ -60,7 +81,7 @@ impl ItchJob {
             ElementKind::Update => {
                 let caves = files::caves_of(&self.paths, game_id)?;
                 anyhow::ensure!(!caves.is_empty(), tr!("The game is not installed"));
-                let updates = find_updates(&self.paths, &mut daemon, &caves)?;
+                let updates = find_updates(&self.paths, &mut daemon, &caves, true)?;
                 let count = updates.len() as f64;
                 for (i, update) in updates.into_iter().enumerate() {
                     let queued = queue_update(&mut daemon, update, account.profile_id)?;
@@ -169,17 +190,28 @@ pub struct InstallInfo {
     pub windows: bool,
     /// Why this file cannot be installed; another one may.
     pub problem: Option<String>,
+    /// The account whose upload list this install was planned against.
+    pub profile_id: i64,
+    pub external: bool,
 }
 
-/// The files of a game and what installing one of them takes (`file`, else the suggested one).
-pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>) -> Result<InstallInfo> {
+/// An upload listing, optionally with the estimated download and install size.
+pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>, estimate_download: bool) -> Result<InstallInfo> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let butler = Butler::locate_or_install(paths)?;
-    let (mut daemon, account) = library::signed_in(paths, &butler)?;
+    let profile = user::profile_lock(paths)?;
+    let (mut daemon, account) = library::signed_in_locked(paths, &butler)?;
     let uploads = files::candidates(&files::fetch(&mut daemon, game_id, account.profile_id)?, cfg!(windows));
-    let id = files::id_of(find_file(&uploads, file)?).context("itch.io gave a file without an id")?;
-    let plan = daemon.call("Install.PlanUpload", json!({ "uploadId": id }));
-    Ok(plan_info(files::game_files(&uploads), id, plan))
+    drop(profile);
+    let upload = find_file(&uploads, file)?;
+    let id = files::id_of(upload).context("itch.io gave a file without an id")?;
+    let external = cfg!(target_os = "linux")
+        && upload.get("storage").and_then(Value::as_str).is_some_and(|storage| storage.eq_ignore_ascii_case("external"));
+    let plan = if external || !estimate_download { Ok(Value::Null) } else { daemon.call("Install.PlanUpload", json!({ "uploadId": id })) };
+    let mut info = plan_info(files::game_files(&uploads), id, plan);
+    info.profile_id = account.profile_id;
+    info.external = external;
+    Ok(info)
 }
 
 fn plan_info(files: Vec<GameFile>, file: i64, plan: Result<Value>) -> InstallInfo {
@@ -201,27 +233,48 @@ fn plan_info(files: Vec<GameFile>, file: i64, plan: Result<Value>) -> InstallInf
         windows: cfg!(windows) || picked.is_some_and(|f| f.system == Some(System::Windows)),
         problem,
         files,
+        profile_id: 0,
+        external: false,
     }
 }
 
 /// The id of butler's install location at `folder`, added when it has none.
 fn install_location(daemon: &mut Daemon, folder: &Path) -> Result<String> {
-    let path = folder.to_string_lossy();
-    let list = daemon.call("Install.Locations.List", json!({}))?;
+    install_location_with(folder, |method, params| daemon.call(method, params))
+}
+
+pub(crate) fn install_location_with(folder: &Path, mut call: impl FnMut(&str, Value) -> Result<Value>) -> Result<String> {
+    let path = folder.to_str().context("the installation path is not Unicode")?;
+    let list = call("Install.Locations.List", json!({}))?;
     let same = |l: &&Value| l.get("path").and_then(Value::as_str).is_some_and(|p| Path::new(p) == folder);
     if let Some(id) = list.get("installLocations").and_then(Value::as_array).into_iter().flatten().find(same).and_then(|l| l.get("id")) {
         return Ok(id.as_str().unwrap_or_default().to_string());
     }
     let id = format!("heronite-{}", chrono::Utc::now().timestamp_millis());
-    daemon.call("Install.Locations.Add", json!({ "id": id, "path": path }))?;
+    call("Install.Locations.Add", json!({ "id": id, "path": path }))?;
     Ok(id)
 }
 
 /// The updates itch.io has for `caves` (none: up to date).
-fn find_updates(paths: &DataPaths, daemon: &mut Daemon, caves: &[Cave]) -> Result<Vec<Update>> {
-    let ids: Vec<&str> = caves.iter().map(|c| c.id.as_str()).collect();
+fn find_updates(paths: &DataPaths, daemon: &mut Daemon, caves: &[Cave], manual: bool) -> Result<Vec<Update>> {
+    let picks = Picks::read(paths);
+    let mut ids = Vec::new();
+    let mut unknown = false;
+    for cave in caves {
+        match provenance::source(cave, &picks) {
+            Source::Managed => ids.push(cave.id.as_str()),
+            Source::Unknown => unknown = true,
+            Source::Local => {}
+        }
+    }
+    if ids.is_empty() {
+        if manual && unknown {
+            bail!(tr!("Could not verify the source of this itch.io installation. Its files were left intact."));
+        }
+        return Ok(Vec::new());
+    }
     let found = daemon.call("CheckUpdate", json!({ "caveIds": ids }))?;
-    Ok(files::updates(&found, caves, &Picks::read(paths)))
+    Ok(files::updates(&found, caves, &picks).into_iter().filter(|update| ids.contains(&update.cave.as_str())).collect())
 }
 
 fn queue_update(daemon: &mut Daemon, update: Update, profile_id: i64) -> Result<Value> {
@@ -313,7 +366,7 @@ pub fn check_updates(paths: &DataPaths, butler: &Butler) -> Result<Vec<String>> 
         return Ok(Vec::new());
     }
     let (mut daemon, _) = library::signed_in(paths, butler)?;
-    let mut games: Vec<String> = find_updates(paths, &mut daemon, &caves)?.iter().map(|u| u.game_id.to_string()).collect();
+    let mut games: Vec<String> = find_updates(paths, &mut daemon, &caves, false)?.iter().map(|u| u.game_id.to_string()).collect();
     games.sort();
     games.dedup();
     json_store::write(&updates_file(paths), &json!(games))?;

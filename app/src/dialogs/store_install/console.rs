@@ -5,7 +5,7 @@ use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 
 use super::super::{text_of, DialogEvent};
-use super::{file_note, language_name, platform_name, StoreInstallDialog};
+use super::{file_note, itch::itch_platform_items, language_name, platform_name, StoreInstallDialog};
 use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, Value};
@@ -15,7 +15,52 @@ use crate::services::downloads::Store;
 use crate::theme;
 
 impl StoreInstallDialog {
+    fn itch_source_rows(&self, rows: &mut Vec<Row>) {
+        let local = self.use_local_zip();
+        rows.push(Row::choice(
+            "itch-source",
+            tr!("Install source"),
+            vec![tr!("Download via itch.io API").into(), tr!("Use a downloaded ZIP").into()],
+            usize::from(local),
+        ));
+        if !local {
+            if let Some(message) = self.itch_download_notice() {
+                rows.push(Row::info("itch-download-notice", tr!("Install source"), message));
+            }
+            return;
+        }
+
+        let name = self.zip_path.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+        rows.push(
+            Row::text("itch-zip", tr!("Choose ZIP file"), name)
+                .icon(Icon::FolderOpen)
+                .desc(tr!("Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.")),
+        );
+        if let Some(status) = self.zip_status() {
+            rows.push(Row::info("itch-zip-status", tr!("ZIP file"), status));
+        }
+        if let Some(notice) = self.zip_upload_notice() {
+            rows.push(Row::info("itch-zip-upload-notice", tr!("itch.io upload"), notice));
+        }
+        if self.zip_options_available() {
+            rows.push(Row::action("zip-more-options", tr!("More options")).icon(Icon::Tune));
+            if self.zip_options_open {
+                if let Some(names) = self.zip_upload_options() {
+                    rows.push(Row::choice("itch-zip-upload", tr!("itch.io upload"), names, self.zip_upload_index()));
+                }
+                if let Some(names) = self.zip_program_options() {
+                    rows.push(Row::choice("itch-zip-program", tr!("Launch program"), names, self.zip_program.map_or(0, |i| i + 1)));
+                }
+            }
+        }
+    }
+
     fn install_rows(&self, rows: &mut Vec<Row>, cx: &App) {
+        if self.use_local_zip() {
+            let items = itch_platform_items();
+            let index = items.iter().position(|(platform, _)| *platform == self.itch_system()).unwrap_or(0);
+            rows.push(Row::choice("itch-platform", tr!("Platform"), items.iter().map(|(_, label)| (*label).into()).collect(), index));
+        }
         let sizes = match (&self.info, &self.info_error) {
             (Some(_), _) => tr!(
                 "Download {download}  \u{b7}  On disk {disk}",
@@ -25,7 +70,18 @@ impl StoreInstallDialog {
             (None, Some(e)) => tr!("Could not read the sizes: {error}", error = e.lines().next().unwrap_or("")),
             (None, None) => tr!("Getting the download and install size\u{2026}").into(),
         };
-        rows.push(Row::info("sizes", tr!("Size"), sizes).icon(Icon::FaHardDrive));
+        if self.use_local_zip() {
+            if let Some(Ok(info)) = &self.zip_info {
+                rows.push(
+                    Row::info("sizes", tr!("Install size"), file_size_local(info.source.unpacked_bytes as f64)).icon(Icon::FaHardDrive),
+                );
+                if self.free_after_queue().is_some_and(|free| free < self.disk_need()) {
+                    rows.push(Row::info("disk-space", tr!("Install size"), tr!("(Not enough disk space)")));
+                }
+            }
+        } else if !self.itch_platform_options() || self.info.is_none() || self.itch_upload_matches_platform() {
+            rows.push(Row::info("sizes", tr!("Size"), sizes).icon(Icon::FaHardDrive));
+        }
         if self.store == Store::Gog {
             let names = self.platforms.iter().map(|p| SharedString::from(platform_name(p))).collect();
             let index = self.platforms.iter().position(|p| *p == self.platform).unwrap_or(0);
@@ -52,7 +108,7 @@ impl StoreInstallDialog {
                 rows.push(Row::choice("language", tr!("Language"), names, index).icon(Icon::Language));
             }
         }
-        if self.files.len() > 1 {
+        if !self.use_local_zip() && self.files.len() > 1 {
             let names = self.files.iter().map(|f| SharedString::from(f.name.clone())).collect();
             let note = if self.file_is_foreign() {
                 tr!("This file is for ARM processors: it does not run on this PC.").to_string()
@@ -60,6 +116,9 @@ impl StoreInstallDialog {
                 self.files.get(self.file_index()).map(file_note).unwrap_or_default()
             };
             rows.push(Row::choice("file", tr!("File"), names, self.file_index()).icon(Icon::Update).desc(note));
+        }
+        if self.itch_platform_options() {
+            self.itch_source_rows(rows);
         }
         rows.push(
             Row::text("path", tr!("Install folder"), text_of(&self.path, cx)).icon(Icon::FolderOpen).desc(
@@ -194,6 +253,14 @@ impl PadTarget for StoreInstallDialog {
                 ("platform", Value::Choice { index, .. }) => self.set_platform(index, cx),
                 ("build", Value::Choice { index, .. }) => self.set_build(index, cx),
                 ("file", Value::Choice { index, .. }) => self.set_file(index, cx),
+                ("itch-source", Value::Choice { index, .. }) => self.set_local_source(index, cx),
+                ("itch-platform", Value::Choice { index, .. }) => {
+                    if let Some((platform, _)) = itch_platform_items().get(index) {
+                        self.set_itch_platform(*platform, cx);
+                    }
+                }
+                ("itch-zip-upload", Value::Choice { index, .. }) => self.set_zip_upload(index),
+                ("itch-zip-program", Value::Choice { index, .. }) => self.zip_program = index.checked_sub(1),
                 ("language", Value::Choice { index, .. }) => {
                     if let Some(l) = self.languages().get(index).cloned() {
                         self.language = l;
@@ -210,6 +277,20 @@ impl PadTarget for StoreInstallDialog {
                 _ => {}
             },
             Outcome::Activate(id) => match id.as_ref() {
+                "zip-more-options" => self.toggle_zip_options(),
+                "itch-zip" => {
+                    let browser = cx.new(|cx| {
+                        Browser::new(tr!("Choose ZIP file").to_string(), PickKind::File(vec!["zip".into()]), self.zip_path.as_deref(), cx)
+                    });
+                    let sub = cx.subscribe_in(&browser, window, |this, _, ev: &BrowserEvent, _, cx| {
+                        if let BrowserEvent::Picked(path) = ev {
+                            this.choose_zip(path.clone(), cx);
+                        }
+                        this.layer.close();
+                        cx.notify();
+                    });
+                    self.layer.open(&browser, sub);
+                }
                 "path" => self.pick_folder(self.path.clone(), tr!("Install folder"), window, cx),
                 "import-path" => self.pick_folder(self.import_path.clone(), tr!("Game folder"), window, cx),
                 "prefix" => self.pick_folder(self.prefix.clone(), tr!("Wine prefix"), window, cx),

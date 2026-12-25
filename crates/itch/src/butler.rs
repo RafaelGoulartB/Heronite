@@ -4,7 +4,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use heronite_data::proc::Cancel;
@@ -89,9 +89,19 @@ impl Butler {
     /// What butler finds to start in `folder` for `os` (`windows`, `linux`):
     /// its verdict, as in a cave's (`butler configure`, local, no network).
     pub fn configure(&self, folder: &Path, os: &str) -> Result<Value> {
+        self.configure_with(folder, os, heronite_data::proc::Run::new())
+    }
+
+    pub(crate) fn configure_zip(&self, folder: &Path, windows: bool, cancel: &Cancel) -> Result<Value> {
+        let os = if windows { "windows" } else { "linux" };
+        let run = heronite_data::proc::Run::new().cancel(cancel).timeout(Duration::from_secs(30));
+        self.configure_with(folder, os, run)
+    }
+
+    fn configure_with(&self, folder: &Path, os: &str, run: heronite_data::proc::Run<'_>) -> Result<Value> {
         let mut cmd = Command::new(&self.bin);
         cmd.arg("configure").arg("--json").arg("--os-filter").arg(os).arg("--arch-filter").arg("amd64").arg(folder);
-        let out = heronite_data::proc::output(&mut cmd).with_context(|| format!("running {}", self.bin.display()))?;
+        let out = run.run(&mut cmd).with_context(|| format!("running {}", self.bin.display()))?;
         let stdout = out.stdout_text();
         let result = stdout
             .lines()
@@ -105,6 +115,14 @@ impl Butler {
 
     /// Starts `butler daemon` on `paths`' database and signs in to it.
     pub fn start(&self, paths: &DataPaths) -> Result<Daemon> {
+        self.start_with(paths, None)
+    }
+
+    pub(crate) fn start_bounded(&self, paths: &DataPaths, deadline: Instant) -> Result<Daemon> {
+        self.start_with(paths, Some(deadline))
+    }
+
+    fn start_with(&self, paths: &DataPaths, deadline: Option<Instant>) -> Result<Daemon> {
         let db = paths.itch_db();
         if let Some(dir) = db.parent() {
             fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
@@ -135,7 +153,9 @@ impl Butler {
                 }
             }
         });
-        let (address, secret) = match rx.recv_timeout(Duration::from_secs(30)) {
+        let start_timeout =
+            deadline.map_or(Duration::from_secs(30), |at| at.saturating_duration_since(Instant::now()).min(Duration::from_secs(30)));
+        let (address, secret) = match rx.recv_timeout(start_timeout) {
             Ok(listen) => listen,
             Err(_) => {
                 let _ = child.kill();
@@ -143,7 +163,14 @@ impl Butler {
                 bail!(tr!("butler did not start"));
             }
         };
-        let connected = TcpStream::connect(&address).and_then(|s| Ok((s.try_clone()?, s)));
+        let connected = match deadline {
+            Some(at) => address
+                .parse::<std::net::SocketAddr>()
+                .map_err(std::io::Error::other)
+                .and_then(|address| TcpStream::connect_timeout(&address, at.saturating_duration_since(Instant::now()))),
+            None => TcpStream::connect(&address),
+        }
+        .and_then(|s| Ok((s.try_clone()?, s)));
         let (reader, writer) = match connected {
             Ok(both) => both,
             Err(err) => {
@@ -153,7 +180,11 @@ impl Butler {
             }
         };
         let mut daemon = Daemon { child, reader: BufReader::new(reader), writer, next_id: 0, line: Vec::new() };
-        daemon.call("Meta.Authenticate", json!({ "secret": secret }))?;
+        let params = json!({ "secret": secret });
+        match deadline {
+            Some(at) => daemon.call_bounded("Meta.Authenticate", params, at)?,
+            None => daemon.call("Meta.Authenticate", params)?,
+        };
         Ok(daemon)
     }
 }
@@ -253,10 +284,28 @@ impl Daemon {
 
     /// Calls `method`, telling `listener` what butler sends meanwhile.
     pub fn call_with(&mut self, method: &str, params: Value, listener: &mut dyn Listener, cancel: Option<(&str, Value)>) -> Result<Value> {
+        self.request(method, params, listener, cancel, None)
+    }
+
+    pub(crate) fn call_bounded(&mut self, method: &str, params: Value, deadline: Instant) -> Result<Value> {
+        self.writer.set_write_timeout(Some(Duration::from_millis(250)))?;
+        self.request(method, params, &mut Quiet, None, Some(deadline))
+    }
+
+    fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+        listener: &mut dyn Listener,
+        cancel: Option<(&str, Value)>,
+        deadline: Option<Instant>,
+    ) -> Result<Value> {
+        anyhow::ensure!(deadline.is_none_or(|at| Instant::now() < at), "Butler did not finish {method} within the time limit");
         let id = self.send(method, params)?;
         let mut cancel = cancel;
         self.reader.get_ref().set_read_timeout(Some(Duration::from_millis(250)))?;
         loop {
+            anyhow::ensure!(deadline.is_none_or(|at| Instant::now() < at), "Butler did not finish {method} within the time limit");
             if listener.cancelled() {
                 if let Some((m, p)) = cancel.take() {
                     self.send(m, p)?;
@@ -302,21 +351,28 @@ impl Daemon {
 
     /// The next message, `None` when none came in time.
     fn read(&mut self) -> Result<Option<Value>> {
-        match self.reader.read_until(b'\n', &mut self.line) {
-            Ok(0) => bail!(tr!("butler stopped")),
-            Ok(_) if self.line.ends_with(b"\n") => {
-                let line = std::mem::take(&mut self.line);
-                Ok(Some(serde_json::from_slice(&line).context("butler sent something that is not JSON")?))
-            }
-            Ok(_) => Ok(None),
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(None),
-            Err(e) => Err(e).context("reading from butler"),
+        let buffer = match self.reader.fill_buf() {
+            Ok([]) => bail!(tr!("butler stopped")),
+            Ok(buffer) => buffer,
+            Err(err) if matches!(err.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Ok(None),
+            Err(err) => return Err(err).context("reading from butler"),
+        };
+        let end = buffer.iter().position(|&byte| byte == b'\n');
+        let used = end.map_or(buffer.len(), |position| position + 1);
+        self.line.extend_from_slice(&buffer[..used]);
+        self.reader.consume(used);
+        if end.is_some() {
+            let line = std::mem::take(&mut self.line);
+            Ok(Some(serde_json::from_slice(&line).context("butler sent something that is not JSON")?))
+        } else {
+            Ok(None)
         }
     }
 }
 
 impl Drop for Daemon {
     fn drop(&mut self) {
+        let _ = self.writer.set_write_timeout(Some(Duration::from_millis(250)));
         let _ = self.send("Meta.Shutdown", json!({}));
         for _ in 0..20 {
             if matches!(self.child.try_wait(), Ok(Some(_))) {

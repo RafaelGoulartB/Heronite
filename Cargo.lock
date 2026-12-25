@@ -3954,10 +3954,12 @@ version = "2.4.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "flate2",
  "heronite-data",
  "heronite-epic",
  "heronite-i18n",
  "heronite-launch",
+ "libc",
  "log",
  "rusqlite",
  "serde",

@@ -23,6 +23,12 @@ fn store(paths: &DataPaths) -> CacheStore<'_> {
 
 /// Starts butler with the account's key checked: a key itch.io refuses is an expired sign-in.
 pub(crate) fn signed_in(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, Account)> {
+    let _profile = crate::user::profile_lock(paths)?;
+    signed_in_locked(paths, butler)
+}
+
+/// The caller holds the profile lock throughout any following account-dependent RPC.
+pub(crate) fn signed_in_locked(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, Account)> {
     let account = db::account(paths).ok_or_else(|| anyhow!(SessionExpired).context(tr!("You are not signed in to itch.io")))?;
     let mut daemon = butler.start(paths)?;
     if let Err(err) = daemon.call("Profile.UseSavedLogin", json!({ "profileId": account.profile_id })) {
@@ -53,7 +59,8 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
     // Each game's installs, the one Play starts and the folders of its other ones.
     let mut caves: HashMap<i64, Cave> = HashMap::new();
     let mut others: HashMap<i64, Vec<String>> = HashMap::new();
-    for cave in files::main_first(db::caves(&conn)?, &files::Picks::read(paths)) {
+    let picks = files::Picks::read(paths);
+    for cave in files::main_first(db::caves(&conn)?, &picks) {
         match caves.entry(cave.game_id) {
             Entry::Vacant(e) => {
                 e.insert(cave);
@@ -65,7 +72,12 @@ fn build(paths: &DataPaths) -> Result<Vec<Value>> {
     // runs none): it is asked for the Windows one, to run under Wine.
     if !cfg!(windows) && caves.values().any(|c| c.program.is_none()) {
         if let Some(butler) = Butler::locate(paths) {
-            for cave in caves.values_mut().filter(|c| c.program.is_none() && c.folder.is_dir()) {
+            for cave in caves.values_mut().filter(|c| {
+                c.program.is_none()
+                    && !picks.has_selected_program(c)
+                    && (!picks.is_local(c) || c.tagged_windows == Some(true))
+                    && c.folder.is_dir()
+            }) {
                 match butler.configure(&cave.folder, "windows") {
                     Ok(verdict) => cave.program = db::program_in(&verdict, &cave.folder).filter(|p| p.windows),
                     Err(err) => log::warn!("itch: looking for the program in {}: {err:#}", cave.folder.display()),

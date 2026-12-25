@@ -4,15 +4,29 @@ use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 use serde_json::Value;
 
-use super::{file_note, language_name, platform_name, text_of, StoreInstallDialog};
+use super::{file_note, itch::itch_platform_items, language_name, platform_name, text_of, StoreInstallDialog};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::services::downloads::Store;
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, error_box, ButtonKind};
+use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, error_box, tabs, ButtonKind};
 use crate::ui::dialog::{dialog, title_of, DialogProps};
-use crate::ui::fields::{choose_path, meta_text, path_field, select_field, select_menu_field, SelectOption};
+use crate::ui::fields::{choose_path, labeled, meta_text, path_field, select_field, select_menu_field, SelectOption};
 use crate::ui::icon;
+
+fn disclosure_row(id: &'static str, title: &'static str, open: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .cursor_pointer()
+        .py(px(8.))
+        .text_size(px(14.))
+        .text_color(theme::text_primary())
+        .child(icon(if open { Icon::ExpandMore } else { Icon::ChevronRight }, px(18.), theme::text_primary()))
+        .child(title)
+}
 
 impl StoreInstallDialog {
     fn size_row(&self) -> Div {
@@ -26,7 +40,12 @@ impl StoreInstallDialog {
                 .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(value))
         };
         let mut row = div().flex().flex_wrap().gap_x(px(28.)).gap_y(px(6.));
-        if self.info.is_some() {
+        if self.use_local_zip() {
+            if self.zip_programs().is_some() {
+                let bytes = self.zip_info.as_ref().and_then(|result| result.as_ref().ok()).map_or(0, |info| info.source.unpacked_bytes);
+                row = row.child(cell(Icon::FaHardDrive, tr!("Install size"), file_size_local(bytes as f64)));
+            }
+        } else if self.info.is_some() {
             row = row.child(cell(Icon::Download, tr!("Download size"), file_size_local(self.download_bytes()))).child(cell(
                 Icon::FaHardDrive,
                 tr!("Install size"),
@@ -50,7 +69,7 @@ impl StoreInstallDialog {
     fn space_line(&self) -> Option<Div> {
         let space = self.space.as_ref()?;
         let after = self.free_after_queue()? - self.disk_bytes();
-        let enough = self.info.is_none() || after >= 0.;
+        let enough = self.info.is_none() || self.free_after_queue()? >= self.disk_need();
         let mut line = div()
             .text_size(px(13.))
             .text_color(theme::text_muted())
@@ -273,22 +292,12 @@ impl StoreInstallDialog {
         if !self.wine_applies() {
             return None;
         }
-        let toggle = div()
-            .id("store-wine-toggle")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .cursor_pointer()
-            .py(px(8.))
-            .text_size(px(14.))
-            .text_color(theme::text_primary())
-            .on_click(cx.listener(|this, _, _, cx| {
+        let toggle =
+            disclosure_row("store-wine-toggle", tr!("Show Wine settings"), self.wine_details).on_click(cx.listener(|this, _, _, cx| {
                 this.wine_details = !this.wine_details;
                 cx.notify();
-            }))
-            .child(icon(if self.wine_details { Icon::ExpandMore } else { Icon::ChevronRight }, px(18.), theme::text_primary()))
-            .child(tr!("Show Wine settings"));
-        let mut col = crate::ui::controls::card_box().gap(px(10.)).pb(px(14.)).child(toggle);
+            }));
+        let mut col = card_box().gap(px(10.)).py(px(8.)).child(toggle);
         if !self.wine_details {
             // Closed, the section still says that there is no Wine and what
             // the automatic GE-Proton is doing.
@@ -360,12 +369,143 @@ impl StoreInstallDialog {
         Some(col)
     }
 
+    fn itch_platform_row(&self, cx: &mut Context<Self>) -> Div {
+        let weak = cx.entity().downgrade();
+        labeled(
+            tr!("Platform"),
+            tabs("itch-platform", &itch_platform_items(), self.itch_system(), move |platform, _, cx| {
+                weak.update(cx, |this, cx| this.set_itch_platform(platform, cx)).ok();
+            }),
+        )
+    }
+
+    fn itch_source(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.itch_platform_options() {
+            return None;
+        }
+        let download = tr!("Download via itch.io API");
+        let archive = tr!("Use a downloaded ZIP");
+        let local = self.use_local_zip();
+        let mut rows = div().flex().flex_col().gap(px(10.)).child(select_field(
+            "itch-source",
+            Some(tr!("Install source")),
+            if local { archive } else { download },
+            false,
+            self.source_open,
+            vec![(download.into(), !local), (archive.into(), local)],
+            cx,
+            |this: &mut Self, _, cx| {
+                this.source_open = !this.source_open;
+                this.zip_program_open = false;
+                this.zip_upload_open = false;
+                cx.notify();
+            },
+            |this: &mut Self, index, _, cx| this.set_local_source(index, cx),
+        ));
+        if !local {
+            return Some(rows.children(self.itch_download_notice().map(meta_text)));
+        }
+        let path = self.zip_path.as_deref().and_then(std::path::Path::file_name).map(|p| p.to_string_lossy().into_owned());
+        rows = rows.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(button("itch-browse-zip", ButtonKind::Glass, tr!("Choose ZIP file")).on_click(cx.listener(|_, _, window, cx| {
+                    choose_path(window, cx, false, tr!("Choose ZIP file"), |this: &mut Self, path, _, cx| this.choose_zip(path.into(), cx));
+                })))
+                .children(path.map(meta_text)),
+        );
+        rows = rows.child(meta_text(tr!("Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.")));
+        if let Some(status) = self.zip_status() {
+            rows = rows.child(meta_text(status));
+        }
+        if let Some(error) = self.zip_upload_notice() {
+            rows = rows.child(meta_text(error));
+        }
+        if self.zip_options_available() {
+            let toggle = disclosure_row("itch-zip-more-options", tr!("More options"), self.zip_options_open).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.toggle_zip_options();
+                    cx.notify();
+                },
+            ));
+            let mut panel = card_box().gap(px(10.)).py(px(8.)).child(toggle);
+            if self.zip_options_open {
+                panel = panel.children(self.zip_upload_row(cx)).children(self.zip_program_row(cx));
+            }
+            rows = rows.child(panel);
+        }
+        Some(rows)
+    }
+
+    fn zip_upload_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let names = self.zip_upload_options()?;
+        let picked = self.zip_upload_index();
+        let label = names.get(picked)?.clone();
+        let options = names.into_iter().enumerate().map(|(index, name)| (name, index == picked)).collect();
+        Some(select_field(
+            "itch-zip-upload",
+            Some(tr!("itch.io upload")),
+            label,
+            false,
+            self.zip_upload_open,
+            options,
+            cx,
+            |this: &mut Self, _, cx| {
+                this.zip_upload_open = !this.zip_upload_open;
+                this.zip_program_open = false;
+                this.source_open = false;
+                cx.notify();
+            },
+            |this: &mut Self, index, _, cx| {
+                this.set_zip_upload(index);
+                cx.notify();
+            },
+        ))
+    }
+
+    fn zip_program_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let names = self.zip_program_options()?;
+        let picked = self.zip_program.map_or(0, |index| index + 1);
+        let label = names.get(picked)?.clone();
+        let options = names.into_iter().enumerate().map(|(index, name)| (name, index == picked)).collect();
+        Some(select_field(
+            "itch-zip-program",
+            Some(tr!("Launch program")),
+            label,
+            false,
+            self.zip_program_open,
+            options,
+            cx,
+            |this: &mut Self, _, cx| {
+                this.zip_program_open = !this.zip_program_open;
+                this.zip_upload_open = false;
+                this.source_open = false;
+                cx.notify();
+            },
+            |this: &mut Self, index, _, cx| {
+                this.zip_program = index.checked_sub(1);
+                this.zip_program_open = false;
+                cx.notify();
+            },
+        ))
+    }
+
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
         let mut form = card_box().py(px(16.)).gap(px(14.));
+        if self.use_local_zip() {
+            form = form.child(self.itch_platform_row(cx));
+        }
         form = form.children(self.choice_row(cx));
         form = form.children(self.version_row(cx));
-        form = form.children(self.file_row(cx));
-        form = form.child(self.size_row());
+        if !self.use_local_zip() {
+            form = form.children(self.file_row(cx));
+        }
+        form = form.children(self.itch_source(cx));
+        if !self.itch_platform_options() || self.info.is_none() || self.use_local_zip() || self.itch_upload_matches_platform() {
+            form = form.child(self.size_row());
+        }
         let has = !text_of(&self.path, cx).is_empty();
         form = form.child(path_field(
             "store-path-pick",
