@@ -5,7 +5,7 @@ use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 
 use super::super::{text_of, DialogEvent};
-use super::{file_note, itch_platform_items, language_name, platform_name, StoreInstallDialog};
+use super::{file_note, itch::itch_platform_items, language_name, platform_name, StoreInstallDialog};
 use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, Value};
@@ -56,7 +56,7 @@ impl StoreInstallDialog {
     }
 
     fn install_rows(&self, rows: &mut Vec<Row>, cx: &App) {
-        if self.itch_platform_options() {
+        if self.use_local_zip() {
             let items = itch_platform_items();
             let index = items.iter().position(|(platform, _)| *platform == self.itch_system()).unwrap_or(0);
             rows.push(Row::choice("itch-platform", tr!("Platform"), items.iter().map(|(_, label)| (*label).into()).collect(), index));
@@ -71,8 +71,13 @@ impl StoreInstallDialog {
             (None, None) => tr!("Getting the download and install size\u{2026}").into(),
         };
         if self.use_local_zip() {
-            if self.zip_programs().is_some() {
-                rows.push(Row::info("sizes", tr!("Install size"), file_size_local(self.disk_bytes())).icon(Icon::FaHardDrive));
+            if let Some(Ok(info)) = &self.zip_info {
+                rows.push(
+                    Row::info("sizes", tr!("Install size"), file_size_local(info.source.unpacked_bytes as f64)).icon(Icon::FaHardDrive),
+                );
+                if self.free_after_queue().is_some_and(|free| free < self.disk_need()) {
+                    rows.push(Row::info("disk-space", tr!("Install size"), tr!("(Not enough disk space)")));
+                }
             }
         } else if !self.itch_platform_options() || self.info.is_none() || self.itch_upload_matches_platform() {
             rows.push(Row::info("sizes", tr!("Size"), sizes).icon(Icon::FaHardDrive));
