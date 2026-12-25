@@ -32,24 +32,24 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 
 <div align="center">
 
-| Platform | Package | Download |
+| Platform | Package | Download or install |
 |:---|:---|:---|
 | 🪟 Windows | Installer | [Heronite-Setup-x86_64.exe](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe) |
 | 🪟 Windows | Portable | [Heronite-Portable-x86_64.zip](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip) |
 | 🐧 Linux | AppImage (any distro, updates itself) | [Heronite-x86_64.AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage) |
-| 🐧 Arch, Debian, Fedora | .pkg.tar.zst, .deb, .rpm | [Latest release](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Arch Linux | Pacman repository (updates with `pacman -Syu`) | [Quick install](#arch-linux-pacman) |
+| 🐧 Debian, Fedora | .deb, .rpm | [Latest release](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
 
 </div>
 
 <details>
-<summary><b>How to install</b></summary>
+<summary><b>How to install downloaded files</b></summary>
 
 | System | File | Install |
 |---|---|---|
-| Any distribution (**recommended**) | `Heronite-x86_64.AppImage` | `chmod +x Heronite-x86_64.AppImage && ./Heronite-x86_64.AppImage` |
+| Any Linux distribution | `Heronite-x86_64.AppImage` | `chmod +x Heronite-x86_64.AppImage && ./Heronite-x86_64.AppImage` |
 | Debian 12+, Ubuntu 22.04+, Mint, Pop!_OS | `heronite_<version>-1_amd64.deb` | `sudo apt install ./heronite_*_amd64.deb` |
 | Fedora 36+, openSUSE | `heronite-<version>-1.x86_64.rpm` | `sudo dnf install ./heronite-*.x86_64.rpm` |
-| Arch, Manjaro, EndeavourOS, CachyOS | `heronite-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U heronite-*-x86_64.pkg.tar.zst` |
 | Windows 10 and 11 (**recommended**) | `Heronite-Setup-x86_64.exe` | Run it: it installs for your user, no administrator rights needed |
 | Windows 10 and 11, portable | `Heronite-Portable-x86_64.zip` | Extract it anywhere and run `Heronite\heronite.exe`; the library, settings, and screenshots stay in that folder |
 
@@ -75,7 +75,9 @@ scoop install heronite/heronite
 <details>
 <summary><b>Arch Linux - Pacman</b></summary>
 
-#### 🐧 Arch Linux, CachyOS, EndeavourOS (x86_64)
+<a name="arch-linux-pacman"></a>
+
+#### 🐧 Arch Linux, CachyOS, EndeavourOS, Manjaro (x86_64)
 
 The [Heronite repository](https://github.com/RafaelGoulartB/arch-heronite) ships the same prebuilt package as GitHub Releases. If you installed it with `pacman -U`, you can keep that installation.
 
@@ -114,6 +116,19 @@ sudo pacman -Syu --needed heronite
 </details>
 
 Future releases arrive with your usual `sudo pacman -Syu`.
+
+<details>
+<summary><b>Install a single release without adding the repository</b></summary>
+
+Download the `.pkg.tar.zst` file from the [latest release](https://github.com/RafaelGoulartB/Heronite/releases/latest) and run this in the download folder:
+
+```bash
+sudo pacman -U ./heronite-*-x86_64.pkg.tar.zst
+```
+
+Repeat for each new version or add the repository above to get updates with Pacman.
+
+</details>
 
 </details>
 
