@@ -79,6 +79,17 @@ scoop install heronite/heronite
 
 The [Heronite repository](https://github.com/RafaelGoulartB/arch-heronite) ships the same prebuilt package as GitHub Releases. If you installed it with `pacman -U`, you can keep that installation.
 
+**Quick install**
+
+The [installer](https://github.com/RafaelGoulartB/arch-heronite/blob/main/install.sh) verifies and trusts the Heronite signing key, adds the repository and runs a full system upgrade with Pacman.
+
+```bash
+curl -fsSL https://rafaelgoulartb.github.io/arch-heronite/install.sh | bash
+```
+
+<details>
+<summary><b>Manual installation</b></summary>
+
 Trust the Heronite signing key once:
 
 ```bash
@@ -99,6 +110,8 @@ Install Heronite and update your system:
 ```bash
 sudo pacman -Syu --needed heronite
 ```
+
+</details>
 
 Future releases arrive with your usual `sudo pacman -Syu`.
 
