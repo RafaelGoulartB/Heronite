@@ -11,7 +11,7 @@ use super::{DialogCtx, DialogEvent};
 use crate::collection::category_badges::colour_of;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{button, button_sm, help_text, ButtonKind};
+use crate::ui::controls::{button, button_sm, caption, card_box, error_box, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::fields::input_box;
 use crate::ui::{icon, tooltip};
@@ -108,6 +108,10 @@ impl ManageCategoriesDialog {
             scroll: ScrollHandle::new(),
         };
         this.load(window, cx);
+        // With none yet, the name of the first is what there is to type.
+        if this.rows.is_empty() && this.looks.smart.is_empty() {
+            this.new_name.update(cx, |s, cx| s.focus(window, cx));
+        }
         this
     }
 
@@ -379,7 +383,7 @@ impl Render for ManageCategoriesDialog {
                         pin_button(SharedString::from(format!("cat-pin-{i}")), pinned)
                             .on_click(cx.listener(move |this, _, _, cx| this.set_manual_pinned(pin_name.clone(), !pinned, cx))),
                     )
-                    .child(crate::pages::icon_action(SharedString::from(format!("cat-del-{i}")), Icon::FaTrash, true).on_click(
+                    .child(crate::pages::icon_action(SharedString::from(format!("cat-del-{i}")), Icon::DeleteOutline, true).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.confirm = Some(name.clone());
                             cx.notify();
@@ -425,31 +429,23 @@ impl Render for ManageCategoriesDialog {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(help_text(tr!(
-                "Sort games your own way. You put games in a manual category; a smart category gathers the games that match its rules. A game can be in several, and removing a category keeps its games."
-            )))
-            .child(sub_head(Icon::Label, tr!("Manual categories")))
-            .child(list)
+            .child(caption(tr!("Manual categories")).mt_0())
+            .when(!self.rows.is_empty(), |d| d.child(card_box().py(px(10.)).mb(px(10.)).child(list)))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().flex_1().min_w_0().child(input_box(&self.new_name, false)))
-                    .child(
-                        button("cat-add", ButtonKind::Glass, tr!("New category")).on_click(cx.listener(|this, _, w, cx| this.add(w, cx))),
-                    ),
+                div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(input_box(&self.new_name, false))).child(
+                    button("cat-add", ButtonKind::Glass, tr!("New category")).on_click(cx.listener(|this, _, w, cx| this.add(w, cx))),
+                ),
             )
-            .children(self.error.clone().map(|e| div().text_color(theme::danger_text()).text_size(px(13.)).child(e)))
-            .child(sub_head(Icon::AutoAwesome, tr!("Smart categories")))
+            .children(self.error.clone().map(error_box))
+            .child(caption(tr!("Smart categories")).mt(px(20.)))
             .child(smart)
             .child(
-                div().flex().child(
+                div().flex().mt(px(10.)).child(
                     button("cat-new-smart", ButtonKind::Glass, tr!("New smart category…"))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(CategoryAction::EditSmart(None)))),
                 ),
             );
-        let footer = button("cat-close", ButtonKind::Primary, tr!("Done"))
+        let footer = button("cat-close", ButtonKind::Glass, tr!("Done"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))
             .into_any_element();
         // The body's size is known only after it is laid out: draw once more
@@ -460,7 +456,9 @@ impl Render for ManageCategoriesDialog {
         }
         let entity = cx.entity().downgrade();
         dialog_scrolled(
-            DialogProps { id: "manage-categories".into(), title: tr!("Manage categories").into(), width: 560., height: None },
+            DialogProps::new("manage-categories", Icon::Label, tr!("Manage categories"), 560.).lead(tr!(
+                "Sort games your own way. You put games in a manual category; a smart category gathers the games that match its rules. A game can be in several, and removing a category keeps its games."
+            )),
             &self.scroll,
             body.into_any_element(),
             Some(footer),
@@ -469,20 +467,6 @@ impl Render for ManageCategoriesDialog {
             },
         )
     }
-}
-
-fn sub_head(ic: Icon, label: &'static str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .mb(px(-6.))
-        .text_size(px(12.5))
-        .font_weight(theme::W_BOLD)
-        .text_color(theme::text_primary())
-        .child(icon(ic, px(15.), theme::text_muted()))
-        .child(label)
-        .child(div().flex_1().h(px(1.)).bg(theme::ink_a(0.08)))
 }
 
 fn games_label(n: usize) -> Div {

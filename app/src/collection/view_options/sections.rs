@@ -11,7 +11,7 @@ use heronite_data::settings::{self, StoreMediaKinds};
 use heronite_i18n::tr;
 use heronite_themes::LayoutTarget;
 
-use super::widgets::{chip, kicker, note, option_row, segments};
+use super::widgets::{chip, note, option_row, over, segments};
 use super::Held;
 use crate::collection::focus::{block_key, in_side_column, Arrangement};
 use crate::collection::{theme_layout, CollectionView};
@@ -66,7 +66,6 @@ fn section_chip(on: bool, ext: bool, label: SharedString) -> Div {
         .pl(px(6.))
         .pr(px(11.))
         .gap(px(4.))
-        .text_size(px(12.5))
         .when(!on, |d| d.border_dashed())
         .child(icon(Icon::DragIndicator, px(14.), faint))
         .children(ext.then(|| icon(Icon::Extension, px(13.), faint)))
@@ -122,7 +121,7 @@ impl CollectionView {
             .on_drag_move::<SectionDrag>(
                 cx.listener(|this, ev: &DragMoveEvent<SectionDrag>, window, cx| this.drag_section(ev.event.position, window, cx)),
             )
-            .child(kicker(tr!("Game sections"), Some(count)))
+            .child(over(tr!("Game sections"), Some(count)))
             .child(note(hint));
         for (side, blocks) in columns {
             if two {

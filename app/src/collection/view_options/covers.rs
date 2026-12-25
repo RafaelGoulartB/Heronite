@@ -8,7 +8,7 @@ use heronite_data::appearance::{Corners, CoverFit, CoverHover};
 use heronite_data::settings::{self, CoverAspect};
 use heronite_i18n::tr;
 
-use super::widgets::{chip, option_row, segments, select_button, tile, Pick};
+use super::widgets::{option_row, segments, select_button, switch_chip, tile, Pick};
 use super::Dropdown;
 use crate::collection::list_view::card_aspect;
 use crate::collection::CollectionView;
@@ -109,8 +109,8 @@ impl CollectionView {
     fn badge_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let a = theme::appearance();
         let badge = |id: &'static str, glyph: Icon, label: &'static str, on: bool| {
-            let ink: Hsla = if on { theme::text_bright() } else { theme::text_muted().into() };
-            chip(on).id(id).cursor_pointer().child(icon(glyph, px(13.), ink)).child(label)
+            let ink = if on { theme::accent() } else { theme::text_muted() };
+            switch_chip(on).id(id).cursor_pointer().child(icon(glyph, px(13.), ink)).child(label)
         };
         let chips = div()
             .flex()

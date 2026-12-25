@@ -10,7 +10,7 @@ use crate::dialogs::scan_roms::profile_label;
 use crate::dialogs::system_picker::{self, SystemSelection};
 use crate::dialogs::DialogEvent;
 use crate::theme;
-use crate::ui::controls::{action_button, button, button_sm, caption, ButtonKind};
+use crate::ui::controls::{action_button, button, button_sm, caption, help_text, ButtonKind};
 use crate::ui::fields::{choose_path, meta_text, panel, path_field, select_field, select_menu_field, text_field};
 use heronite_emulation::pathutil::has_dir;
 
@@ -24,28 +24,24 @@ impl EmulatorEditDialog {
             options.extend(defs.iter().map(|d| (SharedString::from(d.name.clone()), d.id == self.definition_id)));
             let current = emulator_definition(&self.definition_id).map(|d| d.name.clone()).unwrap_or_default();
             let ids: Vec<String> = std::iter::once("custom".to_string()).chain(defs.iter().map(|d| d.id.clone())).collect();
-            body = body
-                .child(meta_text(tr!(
-                    "Pick an emulator from the catalog to start with its platforms and arguments, or Custom to describe any program."
-                )))
-                .child(select_field(
-                    "emu-def",
-                    Some(tr!("Emulator")),
-                    if self.definition_id == "custom" { tr!("Custom").to_string() } else { current },
-                    false,
-                    self.menu == Some(Menu::Definition),
-                    options,
-                    cx,
-                    |this: &mut Self, _, cx| {
-                        this.menu = if this.menu == Some(Menu::Definition) { None } else { Some(Menu::Definition) };
-                        cx.notify();
-                    },
-                    move |this: &mut Self, i, _, cx| {
-                        if let Some(id) = ids.get(i) {
-                            this.select_definition(&id.clone(), cx);
-                        }
-                    },
-                ));
+            body = body.child(select_field(
+                "emu-def",
+                Some(tr!("Emulator")),
+                if self.definition_id == "custom" { tr!("Custom").to_string() } else { current },
+                false,
+                self.menu == Some(Menu::Definition),
+                options,
+                cx,
+                |this: &mut Self, _, cx| {
+                    this.menu = if this.menu == Some(Menu::Definition) { None } else { Some(Menu::Definition) };
+                    cx.notify();
+                },
+                move |this: &mut Self, i, _, cx| {
+                    if let Some(id) = ids.get(i) {
+                        this.select_definition(&id.clone(), cx);
+                    }
+                },
+            ));
         }
         body = body.child(text_field(tr!("Name"), &self.name));
         let kind_label = KINDS.iter().find(|k| k.0 == self.launch_kind).map(|k| tr(k.1)).unwrap_or(tr!("Native (Linux)"));
@@ -137,7 +133,7 @@ impl EmulatorEditDialog {
     }
 
     pub(super) fn render_profiles(&mut self, mut body: Div, cx: &mut Context<Self>) -> Div {
-        body = body.child(caption(tr!("Profiles"))).child(meta_text(tr!(
+        body = body.child(caption(tr!("Profiles"))).child(help_text(tr!(
             "One per system. Arguments may use {ImagePath} (the ROM), {ImageName}, {ImageNameNoExt}, {ImageDir}, {EmulatorDir}, {CorePath}, {Name} and {InstallDir}."
         )));
         for i in 0..self.profiles.len() {
@@ -163,8 +159,8 @@ impl EmulatorEditDialog {
         if !super::offers_saves() {
             return body;
         }
-        let mut body =
-            body.child(caption(tr!("Saves"))).child(text_field(tr!("Ludusavi entry (optional)"), &self.ludusavi_entry)).child(meta_text(tr!(
+        let mut card =
+            panel().child(text_field(tr!("Ludusavi entry (optional)"), &self.ludusavi_entry)).child(meta_text(tr!(
                 "The name of a game or custom entry in Ludusavi that holds the saves of every game this emulator runs. After playing any of them, that entry is backed up. Leave empty to back up each game under its own name."
             )));
         if !self.ludusavi_games.is_empty() {
@@ -181,9 +177,9 @@ impl EmulatorEditDialog {
                     },
                 )));
             }
-            body = body.child(picks);
+            card = card.child(picks);
         }
-        body
+        body.child(caption(tr!("Saves"))).child(card)
     }
 
     fn render_profile_card(&self, i: usize, cx: &mut Context<Self>) -> Div {

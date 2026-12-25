@@ -383,7 +383,7 @@ fn account_band(account: &RetroAccount, session: Option<&connect::Session>, cx: 
 /// The frame of the card: it has parts that reach its edges (the top, the
 /// brand column), so it carries no padding of its own.
 fn card_frame() -> Div {
-    div().flex().flex_col().w_full().rounded(px(theme::R_CARD)).bg(theme::card_fill()).border_1().border_color(theme::card_border())
+    div().flex().flex_col().w_full().rounded(px(theme::r_card())).bg(theme::card_fill()).border_1().border_color(theme::card_border())
 }
 
 /// Rows with 1px separators, padded like a card's.

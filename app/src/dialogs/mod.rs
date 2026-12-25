@@ -175,6 +175,11 @@ pub struct DialogCtx {
     pub lib: Arc<Library>,
 }
 
+/// What the stores' dialogs say when they import a game instead of installing it.
+fn import_folder_text() -> &'static str {
+    heronite_i18n::tr!("Choose the folder where the game is already installed (the folder that holds the game files).")
+}
+
 fn no_wine_text(cx: &App) -> String {
     use crate::services::proton_setup::Setup;
     match crate::services::proton_setup::state(cx) {

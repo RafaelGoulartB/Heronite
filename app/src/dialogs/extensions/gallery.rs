@@ -12,8 +12,9 @@ use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
-use crate::ui::controls::{action_button, button, icon_action_button, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box_with, icon_action_button, ButtonKind};
 use crate::ui::fields::{field_label, meta_text, search_box};
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 const PANEL_W: f32 = 340.;
@@ -132,7 +133,7 @@ impl ExtensionsDialog {
             .border_1()
             .cursor_pointer()
             .when(picked, |d| d.bg(theme::accent_alpha(0.07)).border_color(theme::accent_alpha(0.45)))
-            .when(!picked, |d| d.bg(theme::ink_a(0.03)).border_color(theme::ink_a(0.08)).hover(|s| s.bg(theme::ink_a(0.05))))
+            .when(!picked, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::button_fill())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.picked = Some(id.clone());
                 cx.notify();
@@ -220,14 +221,8 @@ impl ExtensionsDialog {
                 .child(icon(Icon::OpenInNew, px(13.), theme::readable(theme::accent())))
                 .tooltip(crate::ui::tooltip(shown))
         });
-        let error = self.entry_error.as_ref().filter(|(id, _)| *id == e.id).map(|(_, err)| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::danger_text()).child(words::error(err)))
-                .children(words::detail(err).map(|d| div().text_size(px(11.5)).text_color(theme::text_dim()).child(d)))
-        });
+        let error =
+            self.entry_error.as_ref().filter(|(id, _)| *id == e.id).map(|(_, err)| error_box_with(words::error(err), words::detail(err)));
         let recognises =
             e.id_example.as_deref().map(|code| div().text_size(px(12.5)).text_color(theme::text_muted()).child(words::recognises(code)));
         let content = div()
@@ -282,10 +277,10 @@ impl ExtensionsDialog {
         div()
             .flex()
             .flex_col()
-            .rounded(px(16.))
-            .bg(theme::ink_a(0.03))
+            .rounded(px(theme::r_card()))
+            .bg(theme::card_fill())
             .border_1()
-            .border_color(theme::ink_a(0.08))
+            .border_color(theme::card_border())
             .overflow_hidden()
             .child(content)
             .child(foot)
@@ -293,7 +288,6 @@ impl ExtensionsDialog {
 
     fn render_empty(&self, copies: &[ListCopy], reading: bool, cx: &mut Context<Self>) -> Div {
         let col = div().flex().flex_col().items_center().justify_center().gap(px(10.)).size_full().px(px(40.));
-        let title = |t: String| div().text_size(px(16.)).text_color(theme::text_primary()).child(t);
         let none_read = copies.iter().all(|c| c.index.is_none());
         if reading && none_read {
             return col.child(meta_text(tr!("Reading the lists\u{2026}")));
@@ -302,18 +296,18 @@ impl ExtensionsDialog {
             let error = copies.iter().find_map(|c| c.error.as_ref());
             let detail = error.and_then(words::list_detail);
             return col
-                .child(icon(Icon::WifiOff, px(28.), theme::text_dim()))
-                .child(title(tr!("Could not read the list").into()))
-                .children(error.map(|e| meta_text(words::list_error(e))))
+                .child(empty_state(Icon::WifiOff, tr!("Could not read the list"), error.map(words::list_error).unwrap_or_default()))
                 .children(detail.map(|d| div().text_size(px(11.5)).text_color(theme::text_dim()).child(d)))
                 .child(meta_text(tr!("You can still install a source from a file.")))
                 .child(div().flex().gap(px(8.)).mt(px(6.)).child(
                     button("ext-retry", ButtonKind::Glass, tr!("Try again")).on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 ));
         }
-        col.child(icon(Icon::Inbox, px(28.), theme::text_dim()))
-            .child(title(tr!("No sources here yet").into()))
-            .child(meta_text(tr!("The lists in use offer no source. Sources show here once someone adds them to a list.")))
+        col.child(empty_state(
+            Icon::Inbox,
+            tr!("No sources here yet"),
+            tr!("The lists in use offer no source. Sources show here once someone adds them to a list."),
+        ))
     }
 
     pub(super) fn render_gallery(&mut self, height: f32, cx: &mut Context<Self>) -> Div {
@@ -325,12 +319,8 @@ impl ExtensionsDialog {
         let query = self.query.read(cx).value().to_string();
         let visible: Vec<&Offer> = offers.iter().filter(|o| matches(o, &query, self.filter)).collect();
         let picked = self.picked.as_deref().and_then(|id| visible.iter().find(|o| o.entry.id == id)).or(visible.first()).copied();
-        let head = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .child(meta_text(tr!("Sources made by the community. Once installed, a source sits in your lists like any other.")))
-            .children(snapshot.copies.iter().filter(|c| c.index.is_some() && c.error.is_some()).map(|c| {
+        let head = div().flex().flex_col().gap(px(4.)).children(
+            snapshot.copies.iter().filter(|c| c.index.is_some() && c.error.is_some()).map(|c| {
                 let e = c.error.as_ref().map(words::list_error).unwrap_or_default();
                 let list = words::list_name(&c.url, c.builtin, checkout.as_deref() == Some(c.url.as_str()));
                 div().text_size(px(12.)).text_color(theme::readable(theme::warning())).child(tr!(
@@ -338,8 +328,13 @@ impl ExtensionsDialog {
                     list,
                     why = e
                 ))
-            }));
-        let mut body = div().flex().flex_col().gap(px(14.)).child(head);
+            }),
+        );
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .when(!snapshot.copies.iter().all(|c| c.index.is_none() || c.error.is_none()), |d| d.child(head));
         if self.lists_open {
             return body.child(div().h(px(height)).child(self.render_lists(&snapshot, cx)));
         }
@@ -373,9 +368,12 @@ impl ExtensionsDialog {
         div()
             .flex()
             .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::text_dim()).children(line))
+            .child(div().flex_1().min_w(px(90.)).truncate().text_size(px(12.)).text_color(theme::text_dim()).children(line))
             .child(
                 icon_action_button(
                     "ext-refresh",

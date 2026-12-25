@@ -18,9 +18,10 @@ pub use permission_prompt::PermissionPromptDialog;
 pub use question::ExtQuestionDialog;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::pages::settings::extensions::{ExtensionSettingsPanel, PanelEvent};
 use crate::services::extensions::{extensions_service, ExtensionsService, Inspected};
-use crate::ui::controls::tabs;
+use crate::ui::controls::icon_tabs;
 use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
 use crate::ui::fields::new_input;
 
@@ -217,13 +218,13 @@ impl Render for ExtensionsManagerDialog {
                 let updates = self.service.read(cx).updates().len();
                 let browse_label = if updates > 0 { format!("{} ({updates})", tr!("Browse")) } else { tr!("Browse").to_owned() };
                 // Off for this run: no Browse tab (nothing can be installed).
-                let mut tab_list = vec![(ExtensionsModalTab::Installed, tr!("Installed").to_owned())];
+                let mut tab_list = vec![(ExtensionsModalTab::Installed, tr!("Installed").to_owned(), Icon::Extension)];
                 if !self.service.read(cx).disabled() {
-                    tab_list.push((ExtensionsModalTab::Browse, browse_label));
+                    tab_list.push((ExtensionsModalTab::Browse, browse_label, Icon::TravelExplore));
                 }
                 let switcher = {
                     let entity = cx.entity().downgrade();
-                    tabs("ext-modal-tabs", &tab_list, tab, move |next, _, cx| {
+                    icon_tabs("ext-modal-tabs", &tab_list, tab, move |next, _, cx| {
                         entity
                             .update(cx, |d, cx| {
                                 d.face = Face::Main(next);
@@ -260,14 +261,18 @@ impl Render for ExtensionsManagerDialog {
                         EXTENSIONS_GUIDE,
                         tr!("An extension is a folder with an extension.toml and a script. heronite-rs ext new makes one to start from; the guide shows the rest."),
                     ));
-                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, content));
+                let body = crate::ui::dialog::addons_tab_area(vh, content);
                 dialog(
-                    DialogProps {
-                        id: "extensions-manager".into(),
-                        title: tr!("Extensions").into(),
-                        width: crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
-                        height: None,
-                    },
+                    DialogProps::new(
+                        "extensions-manager",
+                        Icon::Extension,
+                        tr!("Extensions"),
+                        crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
+                    )
+                    .lead(tr!(
+                        "Extensions add new tools, integrations, widgets, and library automations while running in a strict sandbox."
+                    ))
+                    .bar(top),
                     body.into_any_element(),
                     Some(footer.into_any_element()),
                     on_close,
@@ -277,7 +282,7 @@ impl Render for ExtensionsManagerDialog {
                 let title = self.confirm_title();
                 let body = self.render_confirm(cx);
                 let footer = self.render_confirm_footer(cx);
-                let props = DialogProps { id: "ext-confirm".into(), title: title.into(), width: 680f32.min(vw * 0.96), height: None };
+                let props = DialogProps::new("ext-confirm", Icon::Extension, title, 680f32.min(vw * 0.96));
                 let entity = cx.entity().downgrade();
                 dialog_scrolled_with_back(
                     props,
@@ -297,12 +302,7 @@ impl Render for ExtensionsManagerDialog {
             Face::Lists { .. } => {
                 let body = self.render_lists_face(cx);
                 let footer = self.render_lists_footer(cx);
-                let props = DialogProps {
-                    id: "ext-lists".into(),
-                    title: tr!("Extension lists").into(),
-                    width: 680f32.min(vw * 0.96),
-                    height: None,
-                };
+                let props = DialogProps::new("ext-lists", Icon::Link, tr!("Extension lists"), 680f32.min(vw * 0.96));
                 let entity = cx.entity().downgrade();
                 dialog_scrolled_with_back(
                     props,
@@ -322,12 +322,8 @@ impl Render for ExtensionsManagerDialog {
             Face::Settings { ext_name, panel, .. } => {
                 let title = tr!("{name} settings", name = ext_name.clone());
                 let panel_el = panel.clone().into_any_element();
-                let props = DialogProps {
-                    id: "ext-settings-modal".into(),
-                    title: title.into(),
-                    width: 920f32.min(vw * 0.96),
-                    height: Some((vh * 0.72).clamp(380., 680.)),
-                };
+                let props = DialogProps::new("ext-settings-modal", Icon::Settings, title, 920f32.min(vw * 0.96))
+                    .height((vh * 0.72).clamp(380., 680.));
                 let entity = cx.entity().downgrade();
                 dialog_scrolled_with_back(
                     props,
@@ -354,16 +350,22 @@ const EXTENSIONS_GUIDE: &str = "https://github.com/RafaelGoulartB/Heronite/blob/
 /// its buttons (and in the install confirmation): a quiet line that wraps
 /// when the footer is narrow, the warning colour only on its small icon.
 pub(crate) fn stability_note() -> Div {
-    use crate::icons::Icon;
     use crate::theme;
     use crate::ui::icon;
-    div().flex().flex_1().min_w_0().items_center().gap(px(6.)).child(icon(Icon::Warning, px(13.), theme::readable(theme::warning()))).child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .text_color(theme::text_dim())
-            .child(tr!("Extensions are made by their authors, not by Heronite; a faulty one can make it unstable.")),
-    )
+    div()
+        .flex()
+        .flex_1()
+        .min_w(px(220.))
+        .items_center()
+        .gap(px(6.))
+        .child(icon(Icon::Warning, px(13.), theme::readable(theme::warning())))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(theme::text_dim())
+                .child(tr!("Extensions are made by their authors, not by Heronite; a faulty one can make it unstable.")),
+        )
 }

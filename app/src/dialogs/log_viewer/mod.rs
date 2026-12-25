@@ -13,7 +13,8 @@ use heronite_i18n::tr;
 use heronite_launch::log_reader::LogEntry;
 
 use super::{DialogCtx, DialogEvent};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::icons::Icon;
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use load::read_in_place;
 
 const FIRST_VIEW_BYTES: u64 = 512 * 1024;
@@ -163,12 +164,7 @@ impl Render for LogViewerDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "log-viewer".into(),
-                title: tr!("Logs - {title}", title = &self.title).into(),
-                width: 1040.,
-                height: Some(520.),
-            },
+            DialogProps::new("log-viewer", Icon::Description, title_of(tr!("Logs"), &self.title), 1040.).height(536.),
             self.viewer.clone().into_any_element(),
             None,
             move |_, cx| {

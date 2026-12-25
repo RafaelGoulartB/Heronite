@@ -38,7 +38,7 @@ pub fn panel() -> Div {
         .flex_col()
         .gap(px(8.))
         .p(px(14.))
-        .rounded(px(theme::R_CARD))
+        .rounded(px(theme::r_card()))
         .bg(theme::card_fill())
         .border_1()
         .border_color(theme::card_border())

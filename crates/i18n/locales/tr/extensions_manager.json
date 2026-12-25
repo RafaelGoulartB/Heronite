@@ -1,5 +1,5 @@
 {
-  "! Author changed: this package was published by a different author than the previous install.": "! Yazar değişti: Bu paketi önceki kuruluma göre farklı bir yazar yayımlamış.",
+  "Author changed: this package was published by a different author than the previous install.": "Yazar değişti: Bu paketi önceki kuruluma göre farklı bir yazar yayımlamış.",
   "+ Added permissions": "+ Eklenen izinler",
   "- Removed permissions": "- Kaldırılan izinler",
   "A metadata source is a source.toml and a script that finds a game and gives its details. The guide shows how.": "Bir üst veri kaynağı, oyunu bulup ayrıntılarını getiren bir betik ve source.toml dosyasından oluşur. Kılavuzda ayrıntılar var.",

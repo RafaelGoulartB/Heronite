@@ -7,10 +7,10 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::paragraph;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PickKind {
@@ -132,7 +132,7 @@ impl Render for PickRomDialog {
                     ),
             );
         }
-        let body = div().flex().flex_col().gap(px(12.)).child(paragraph(self.intro())).child(list);
+        let body = div().flex().flex_col().gap(px(12.)).child(list);
         let footer = div()
             .flex()
             .gap(px(10.))
@@ -151,12 +151,13 @@ impl Render for PickRomDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "pick-rom".into(),
-                title: self.heading().into(),
-                width: 520f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "pick-rom",
+                Icon::PlayArrow,
+                self.heading(),
+                520f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(self.intro()),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

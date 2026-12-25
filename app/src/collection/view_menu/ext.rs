@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::super::CollectionView;
-use super::render::{count_label, pill, section_head};
+use super::render::{count_label, menu_line, pill, pills_line};
 use super::Pick;
 use crate::icons::Icon;
 use crate::theme;
@@ -19,9 +19,7 @@ impl CollectionView {
         }
         let d = self.vm_density();
         let ui = &self.ui;
-        let chip = |id: ElementId, on: bool| {
-            pill(id, d).when(on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright()))
-        };
+        let chip = |id: ElementId, on: bool| pill(id, d, on);
         let tint = |on: bool| if on { theme::accent() } else { theme::text_muted() };
         let mut names: Vec<&str> = Vec::new();
         for name in views
@@ -40,7 +38,7 @@ impl CollectionView {
             n += 1;
             n
         };
-        let mut block = div().flex().flex_col().gap(px(d.head_gap));
+        let mut block = div().flex().flex_col().gap(px(d.gap));
         for name in names {
             let mut pills: Vec<Stateful<Div>> = Vec::new();
             for c in views.collections.iter().filter(|c| c.offered && c.ext_name == name) {
@@ -67,7 +65,7 @@ impl CollectionView {
                         .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&pick, cx))),
                 );
             }
-            let mut rows = div().flex().flex_col().gap(px(6.));
+            let mut rows = pills_line(d).flex_col();
             if !pills.is_empty() {
                 rows = rows.child(div().flex().flex_wrap().gap(px(6.)).children(pills));
             }
@@ -94,11 +92,11 @@ impl CollectionView {
                         .flex_wrap()
                         .items_center()
                         .gap(px(6.))
-                        .child(div().px(px(4.)).text_size(px(12.)).text_color(theme::text_muted()).child(f.label.clone()))
+                        .child(div().px(px(4.)).text_size(px(13.)).text_color(theme::text_muted()).child(f.label.clone()))
                         .children(choices),
                 );
             }
-            block = block.child(section_head(name.to_owned()).child(icon(Icon::Extension, px(13.), theme::text_dim()))).child(rows);
+            block = block.child(menu_line(d, Icon::Extension, name.to_owned(), None, rows));
         }
         Some(block)
     }

@@ -8,11 +8,12 @@ use heronite_emulation::{list_user_emulators, DetectedEmulator, SystemEnv};
 use heronite_i18n::{tr, trn};
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::mini_checkbox;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{choose_path, meta_text, paragraph};
+use crate::ui::fields::{choose_path, meta_text};
 
 struct Row {
     item: DetectedEmulator,
@@ -273,7 +274,6 @@ impl Render for DetectEmulatorsDialog {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(paragraph(tr!("Emulators found on this PC. Tick the ones to add; each starts with the platforms of its catalog entry.")))
             .child(
                 div()
                     .flex()
@@ -301,9 +301,7 @@ impl Render for DetectEmulatorsDialog {
             )
             .child(meta_text(status))
             .children((!self.rows.is_empty()).then(|| crate::ui::controls::card_box().py(px(6.)).child(list)))
-            .children(
-                (!self.error.is_empty()).then(|| div().text_color(theme::danger_text()).text_size(px(13.33)).child(self.error.clone())),
-            );
+            .children((!self.error.is_empty()).then(|| error_box(self.error.clone())));
 
         let footer = div()
             .flex()
@@ -319,12 +317,13 @@ impl Render for DetectEmulatorsDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "detect-emulators".into(),
-                title: tr!("Detect emulators").into(),
-                width: 720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "detect-emulators",
+                Icon::SportsEsports,
+                tr!("Detect emulators"),
+                720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(tr!("Emulators found on this PC. Tick the ones to add; each starts with the platforms of its catalog entry.")),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

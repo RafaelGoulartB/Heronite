@@ -10,7 +10,7 @@ use crate::dialogs::extensions::words::read_ago;
 use crate::icons::Icon;
 use crate::services::themes::ThemeSnapshot;
 use crate::theme;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::fields::{field_label, input_box, meta_text};
 use crate::ui::icon;
 
@@ -87,7 +87,7 @@ impl ThemesDialog {
                     .mb(px(2.))
                     .on_click(cx.listener(|this, _, window, cx| this.add_list(window, cx))),
             );
-        let error = self.list_error.clone().map(|e| div().text_size(px(12.5)).text_color(theme::danger_text()).child(e));
+        let error = self.list_error.clone().map(error_box);
         div()
             .id("theme-lists")
             .flex()
@@ -96,10 +96,10 @@ impl ThemesDialog {
             .size_full()
             .overflow_y_scroll()
             .p(px(18.))
-            .rounded(px(16.))
-            .bg(theme::ink_a(0.03))
+            .rounded(px(theme::r_card()))
+            .bg(theme::card_fill())
             .border_1()
-            .border_color(theme::ink_a(0.08))
+            .border_color(theme::card_border())
             .child(
                 div()
                     .flex()

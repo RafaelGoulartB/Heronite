@@ -17,10 +17,11 @@ use crate::icons::Icon;
 use crate::services::steam_library::dlc::cached;
 use crate::services::steam_library::SteamLibraryEvent;
 use crate::theme;
-use crate::ui::controls::{button, close_button, dialog_title, kicker, tabs, ButtonKind};
-use crate::ui::dialog::{drawer, DrawerProps};
+use crate::ui::controls::{button, card_box, close_button, tabs, ButtonKind};
+use crate::ui::dialog::{drawer, drawer_bar, drawer_header, DrawerProps};
 use crate::ui::dlc::{count_label, picture_chain, row, PICTURE};
 use crate::ui::fields::{new_input, search_box};
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 /// From this many on, the list has a search and a filter.
@@ -115,26 +116,13 @@ impl SteamDlcDialog {
         let chain = self.cover.clone();
         let src = if chain.is_empty() { None } else { self.images.update(cx, |im, _| im.get("dlc-cover", chain, 104., 140.)) };
         let cover = picture(src).w(px(52.)).h(px(70.)).flex_none().rounded(px(10.)).border_1().border_color(theme::ink_a(0.10));
-        let line = div()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .child(cover)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(1.))
-                    .child(kicker(tr!("DLC")))
-                    .child(dialog_title(self.game.clone()).truncate())
-                    .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(count_label(&self.items, self.game_installed))),
-            )
-            .child(
-                div().self_start().child(close_button("steam-dlc-close").on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))),
-            );
-        let mut header = div().flex().flex_col().gap(px(14.)).px(px(20.)).pt(px(20.)).pb(px(4.)).child(line);
+        let mut header = div().flex().flex_col().child(drawer_header(
+            cover,
+            self.game.clone(),
+            format!("{} \u{b7} {}", tr!("DLC"), count_label(&self.items, self.game_installed)),
+            [],
+            close_button("steam-dlc-close").on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
+        ));
         if self.items.len() >= SEARCH_FROM {
             let mut tools = div().flex().flex_wrap().items_center().gap(px(10.)).child(search_box(&self.search));
             if self.game_installed {
@@ -154,7 +142,7 @@ impl SteamDlcDialog {
                     .ok();
                 }));
             }
-            header = header.child(tools);
+            header = header.child(drawer_bar(tools));
         }
         header
     }
@@ -172,16 +160,9 @@ impl SteamDlcDialog {
             .filter(|d| query.is_empty() || d.name.to_lowercase().contains(&query))
             .collect();
         if found.is_empty() {
-            return div().py(px(16.)).text_size(px(13.)).text_color(theme::text_muted()).child(tr!("No DLC found."));
+            return empty_state(Icon::FaSearch, "", tr!("No DLC found."));
         }
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .px(px(16.))
-            .rounded(px(theme::R_ITEM))
-            .border_1()
-            .border_color(theme::ink_a(0.08))
-            .bg(theme::ink_a(0.03));
+        let mut list = card_box();
         for (i, d) in found.iter().take(self.limit).enumerate() {
             let chain = picture_chain(d);
             let src = (!chain.is_empty())
@@ -231,7 +212,7 @@ impl Render for SteamDlcDialog {
                     .on_click(move |_, _, cx| open_steam(cx)),
             )
             .child(
-                button("steam-dlc-done", ButtonKind::Primary, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
+                button("steam-dlc-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
             );
         let entity = cx.entity().downgrade();
         drawer(

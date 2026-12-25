@@ -1054,7 +1054,7 @@ pub(super) fn render(d: &mut SettingsPage, window: &mut Window, cx: &mut Context
         .flex()
         .flex_col()
         .w_full()
-        .rounded(px(theme::R_CARD))
+        .rounded(px(theme::r_card()))
         .bg(theme::card_fill())
         .border_1()
         .border_color(theme::card_border())

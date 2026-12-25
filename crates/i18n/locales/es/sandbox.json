@@ -29,6 +29,7 @@
   "Open its home folder": "Abrir su carpeta personal",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "Fuera del sandbox, como antes: tus scripts previos y posteriores al inicio, los guardados en la nube y las herramientas propias de la tienda (legendary, gogdl, nile).",
   "Risk: {risk}": "Riesgo: {risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "Para apps de fuentes en las que no confías: sin red y sin tu carpeta personal.",
   "Run in a sandbox": "Ejecutar en un sandbox",
   "Sandbox": "Sandbox",
   "Scripts that install components with Winetricks or sign in need it. A program could send out what it can read.": "Los scripts que instalan componentes con Winetricks o inician sesión la necesitan. Un programa podría enviar al exterior lo que puede leer.",

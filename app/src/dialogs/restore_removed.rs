@@ -7,10 +7,12 @@ use heronite_data::DataPaths;
 use heronite_i18n::tr;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, row, ButtonKind};
+use crate::ui::controls::{action_button, button, card_box, row, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{meta_text, paragraph};
+use crate::ui::fields::meta_text;
+use crate::ui::heading::empty_state;
 
 pub struct RestoreRemovedDialog {
     paths: DataPaths,
@@ -185,19 +187,25 @@ impl Render for RestoreRemovedDialog {
                 ))
             }),
         );
-        let body =
-            div().flex().flex_col().gap(px(12.)).child(paragraph(self.message())).when(!games.is_empty(), |d| d.child(list)).children(
-                self.notice.clone().map(|(text, error)| {
-                    let color = if error { theme::danger_text() } else { theme::text_dim() };
-                    meta_text(text).text_color(color)
-                }),
-            );
-        let footer = button("restore-removed-close", ButtonKind::Primary, tr!("Close"))
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(if games.is_empty() { empty_state(Icon::Undo, "", self.message()) } else { card_box().child(list) })
+            .children(self.notice.clone().map(|(text, error)| {
+                let color = if error { theme::danger_text() } else { theme::text_dim() };
+                meta_text(text).text_color(color)
+            }));
+        let footer = button("restore-removed-close", ButtonKind::Glass, tr!("Close"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "restore-removed".into(), title: title().into(), width: 560., height: None },
+            DialogProps::new("restore-removed", Icon::Undo, title(), 560.).lead(if games.is_empty() {
+                String::new()
+            } else {
+                self.message()
+            }),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

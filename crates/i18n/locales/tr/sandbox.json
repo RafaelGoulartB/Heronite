@@ -29,6 +29,7 @@
   "Open its home folder": "Ev klasörünü aç",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "Önceden olduğu gibi sandbox dışında çalışanlar: başlatma öncesi ve sonrası betikleriniz, bulut kayıtları ve mağazanın kendi araçları (legendary, gogdl, nile).",
   "Risk: {risk}": "Risk: {risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "Güvenmediğin kaynaklardan gelen uygulamalar için: ağ ve ev klasörün olmadan.",
   "Run in a sandbox": "Sandbox içinde çalıştır",
   "Sandbox": "Sandbox",
   "Scripts that install components with Winetricks or sign in need it. A program could send out what it can read.": "Winetricks ile bileşen kuran veya oturum açan betiklerin internet erişimine ihtiyacı vardır. Bir program, okuyabildiği verileri dışarı gönderebilir.",

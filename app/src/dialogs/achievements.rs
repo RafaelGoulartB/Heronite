@@ -17,9 +17,9 @@ use crate::services::achievements as service;
 use crate::theme;
 use crate::ui::achievements::{badge, bar, grade_label, long_day, rarity_pill, section_label, section_line, set_chip, synced_label};
 use crate::ui::controls::{button_sm, tabs, ButtonKind};
-use crate::ui::dialog::{dialog_scrolled, DialogProps};
+use crate::ui::dialog::{dialog_scrolled, title_of, DialogProps};
 use crate::ui::fields::{new_input, search_box};
-use crate::ui::icon;
+use crate::ui::heading::empty_state;
 
 const ICON: f32 = 44.;
 
@@ -464,9 +464,7 @@ impl Render for AchievementsDialog {
                 let name_sets = !sections.is_empty() && self.pick == Pick::All;
                 let mut rows = div().flex().flex_col();
                 if list.is_empty() {
-                    rows = rows.child(
-                        div().py(px(24.)).flex().justify_center().text_color(theme::ink_a(0.5)).child(tr!("No achievements match.")),
-                    );
+                    rows = rows.child(empty_state(Icon::FaSearch, "", tr!("No achievements match.")));
                 }
                 let list: Vec<(Achievement, Option<String>)> =
                     list.into_iter().map(|a| (a.clone(), name_sets.then(|| section_label(set.group_of(a))))).collect();
@@ -485,15 +483,7 @@ impl Render for AchievementsDialog {
                         _ if refreshing => tr!("Reading the achievements…"),
                         _ => tr!("No achievements to show yet."),
                     };
-                    body = body.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .text_color(theme::ink_a(0.6))
-                            .child(icon(Icon::Trophy, px(18.), theme::ink_a(0.6)))
-                            .child(text),
-                    );
+                    body = body.child(empty_state(Icon::Trophy, "", text).pt(px(110.)));
                 }
             },
         }
@@ -523,9 +513,9 @@ impl Render for AchievementsDialog {
             cx.notify();
         }
         let entity = cx.entity().downgrade();
-        let title = tr!("{game} — Achievements", game = self.title.as_str());
+        let title = title_of(tr!("Achievements"), &self.title);
         dialog_scrolled(
-            DialogProps { id: "achievements".into(), title: title.into(), width: 760., height: Some(620.) },
+            DialogProps::new("achievements", Icon::Trophy, title, 760.).height(620.),
             &self.scroll,
             body.into_any_element(),
             None,

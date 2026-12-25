@@ -11,7 +11,7 @@ use crate::console::{hint, Btn, Hint, Pad, PadTarget};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, kbd, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::icon;
 
 /// One way to start the game.
@@ -188,12 +188,7 @@ impl Render for PlayChoiceDialog {
         for (i, c) in self.choices.iter().enumerate() {
             list = list.child(self.row(i, c, cx));
         }
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(div().text_size(px(14.)).text_color(theme::text_muted()).child(tr!("Choose how to start the game.")))
-            .child(list);
+        let body = div().flex().flex_col().gap(px(14.)).child(list);
         let on_edit = self.on_edit.clone();
         let footer = div()
             .flex()
@@ -212,12 +207,13 @@ impl Render for PlayChoiceDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "play-choice".into(),
-                title: self.title.clone().into(),
-                width: 480f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "play-choice",
+                Icon::PlayArrow,
+                title_of(tr!("Play"), &self.title),
+                480f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(tr!("Choose how to start the game.")),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

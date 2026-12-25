@@ -160,7 +160,7 @@ impl Render for HiddenPinDialog {
             .child(go);
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "hidden-pin-dialog".into(), title: self.title(), width: 400., height: None },
+            DialogProps::new("hidden-pin-dialog", Icon::Lock, self.title(), 400.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

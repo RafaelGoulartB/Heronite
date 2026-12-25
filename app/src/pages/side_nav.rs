@@ -4,8 +4,9 @@ use gpui_kit::*;
 use super::{Page, PageEvent};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{close_button, help_text, section_title};
-use crate::ui::{glass, icon, scroll_of, with_scrollbar, SHEET_BAR_INSET};
+use crate::ui::controls::close_button;
+pub use crate::ui::heading::{header, mark_box, Mark};
+use crate::ui::{glass, heading, icon, scroll_of, with_scrollbar, SHEET_BAR_INSET};
 
 const NAV_W: f32 = 264.;
 const RAIL_W: f32 = 68.;
@@ -69,31 +70,6 @@ fn line_color(d: Option<Dot>) -> Rgba {
         Some(Dot::Attention) => theme::warning(),
         Some(Dot::Broken) => theme::danger_text(),
         _ => theme::text_muted(),
-    }
-}
-
-/// What an item is told by: its icon, or a few letters where items of a kind
-/// have no logo of their own.
-#[derive(Clone, Debug)]
-pub enum Mark {
-    Icon(Icon),
-    Letters(SharedString),
-}
-
-impl From<Icon> for Mark {
-    fn from(ic: Icon) -> Self {
-        Mark::Icon(ic)
-    }
-}
-
-/// A consistent frame for logos of different shapes.
-pub fn mark_box(mark: impl Into<Mark>, tint: impl Into<Hsla>) -> Div {
-    let tile = div().flex().flex_none().items_center().justify_center().size(px(32.)).rounded(px(9.)).bg(theme::ink_a(0.06));
-    match mark.into() {
-        Mark::Icon(ic) => tile.child(icon(ic, px(18.), tint)),
-        Mark::Letters(text) => {
-            tile.font_family(theme::font_heading()).text_size(px(12.5)).font_weight(theme::W_BOLD).text_color(tint.into()).child(text)
-        }
     }
 }
 
@@ -213,20 +189,7 @@ pub fn heading(ic: Icon, title: impl Into<SharedString>, trailing: Option<AnyEle
 
 /// A group's caption in the list, with how many it holds on the right.
 pub fn group(label: &'static str, count: Option<usize>) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(9.))
-        .px(px(10.))
-        .pt(px(12.))
-        .pb(px(6.))
-        .text_size(px(11.))
-        .font_weight(theme::W_BOLD)
-        .text_color(theme::text_muted())
-        .child(label.to_uppercase())
-        .child(div().flex_1().h(px(1.)).bg(theme::row_separator()))
-        .children(count.map(|n| div().child(n.to_string())))
+    heading::group_label(label).flex_none().px(px(10.)).pt(px(12.)).pb(px(6.)).children(count.map(|n| div().child(n.to_string())))
 }
 
 /// A dashed link under the list to another page: an icon, its name, a line
@@ -322,40 +285,6 @@ pub fn nav<V: 'static>(
         .when(!rail, |d| d.child(heading.flex_none()))
         .child(with_scrollbar(div().flex_1().min_h_0().child(list), "side-nav-scrollbar", &scroll, -10., 0.))
         .children(footer.map(|f| div().flex_none().pt(px(9.)).border_t_1().border_color(theme::row_separator()).child(f)))
-}
-
-pub fn header(
-    mark: impl Into<Mark>,
-    title: impl Into<SharedString>,
-    tags: impl IntoIterator<Item = AnyElement>,
-    lead: impl Into<SharedString>,
-    actions: Option<AnyElement>,
-) -> Div {
-    let lead = lead.into();
-    let label = div()
-        .flex()
-        .items_center()
-        .min_h(px(32.))
-        .gap(px(10.))
-        .child(match mark.into() {
-            Mark::Icon(ic) => icon(ic, px(20.), theme::accent()).into_any_element(),
-            letters => mark_box(letters, theme::accent()).into_any_element(),
-        })
-        .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(10.)).child(section_title(title)).children(tags));
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(10.))
-                .child(label.flex_grow(1.).flex_basis(px(270.)).min_w_0())
-                .children(actions),
-        )
-        .when(!lead.is_empty(), |d| d.child(help_text(lead)))
 }
 
 /// Keep the page identity and actions visible while reading a long list.

@@ -11,7 +11,7 @@ use super::input::{input_surface, search_box};
 use super::text::field_label;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::dropdown::{menu_item, menu_panel};
+use crate::ui::dropdown::{menu_item, menu_panel, press_catcher};
 use crate::ui::icon;
 
 /// Height of the menu's list before it scrolls.
@@ -95,22 +95,6 @@ pub fn select_field<V: 'static>(
     select_menu_field(id, label, value, disabled, open, options, None, cx, on_toggle, on_pick)
 }
 
-/// A select whose open menu also calls `on_toggle` when clicked outside.
-#[allow(clippy::too_many_arguments)]
-pub fn dismissible_select_field<V: 'static>(
-    id: &str,
-    value: impl Into<SharedString>,
-    disabled: bool,
-    open: bool,
-    options: Vec<(SharedString, bool)>,
-    cx: &mut Context<V>,
-    on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
-    on_pick: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static,
-) -> Div {
-    let options = options.into_iter().map(SelectOption::from).collect();
-    select_menu(id, None, value, disabled, open, options, None, true, cx, on_toggle, on_pick)
-}
-
 /// [`select_field`] with group headings, notes and, given `filter`, a search box over the menu that narrows it to the matching entries.
 #[allow(clippy::too_many_arguments)]
 pub fn select_menu_field<V: 'static>(
@@ -125,26 +109,9 @@ pub fn select_menu_field<V: 'static>(
     on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
     on_pick: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static,
 ) -> Div {
-    select_menu(id, label, value, disabled, open, options, filter, false, cx, on_toggle, on_pick)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn select_menu<V: 'static>(
-    id: &str,
-    label: Option<&str>,
-    value: impl Into<SharedString>,
-    disabled: bool,
-    open: bool,
-    options: Vec<SelectOption>,
-    filter: Option<&Entity<InputState>>,
-    dismiss_on_outside: bool,
-    cx: &mut Context<V>,
-    on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
-    on_pick: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static,
-) -> Div {
-    let on_toggle = Rc::new(on_toggle);
-    let on_trigger = on_toggle.clone();
     let value_dot = options.iter().find(|o| o.selected).and_then(|o| o.dot);
+    let on_toggle = Rc::new(on_toggle);
+    let close = on_toggle.clone();
     let select = input_surface()
         .id(SharedString::from(format!("{id}-select")))
         .relative()
@@ -156,7 +123,7 @@ fn select_menu<V: 'static>(
         .pr(px(40.))
         .when(open && !disabled, |d| d.border_color(theme::input_border_focus()))
         .when(disabled, |d| d.opacity(0.5).cursor_not_allowed())
-        .when(!disabled, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, w, cx| on_trigger(this, w, cx))))
+        .when(!disabled, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, w, cx| on_toggle(this, w, cx))))
         .gap(px(9.))
         .children(value_dot.map(dot))
         .child(div().min_w_0().truncate().child(value.into()))
@@ -166,7 +133,7 @@ fn select_menu<V: 'static>(
             px(18.),
             theme::text_muted(),
         )));
-    let mut wrap = div().relative().flex().flex_col().children(label.map(|l| field_label(l.to_string()))).child(select);
+    let wrap = div().relative().flex().flex_col().children(label.map(|l| field_label(l.to_string()))).child(select);
     if !(open && !disabled) {
         OPEN.with(|o| {
             if o.borrow().as_deref() == Some(id) {
@@ -244,17 +211,6 @@ fn select_menu<V: 'static>(
         menu = menu.child(search_box(f).w_full().mb(px(4.)));
     }
     let menu = menu.child(div().relative().pr(px(6.)).child(list).children(scrollbar));
-    let menu = if dismiss_on_outside {
-        let id = id.to_string();
-        menu.on_mouse_down_out(cx.listener(move |this, ev: &MouseDownEvent, w, cx| {
-            let on_trigger = PLACES.with(|p| p.borrow().get(&id).is_some_and(|(at, _)| at.contains(&ev.position)));
-            if !on_trigger {
-                on_toggle(this, w, cx);
-            }
-        }))
-    } else {
-        menu
-    };
     let place = div().absolute().left_0().right_0().occlude();
     // Above: its bottom on the select's top (the wrap ends with the select).
     let place = if up {
@@ -262,8 +218,8 @@ fn select_menu<V: 'static>(
     } else {
         place.top(px(if label.is_some() { 22. } else { 0. } + theme::INPUT_H + MENU_GAP))
     };
-    wrap = wrap.child(deferred(place.child(menu)).with_priority(40));
-    wrap
+    let close = cx.listener(move |this, _: &(), w, cx| close(this, w, cx));
+    wrap.child(press_catcher("select-catcher", move |w, cx| close(&(), w, cx))).child(deferred(place.child(menu)).with_priority(40))
 }
 
 /// Covers a field (its parent must be `relative`) and records where it was drawn, for [`menu_side`].
@@ -286,12 +242,5 @@ fn dot(color: Rgba) -> Div {
 }
 
 fn group_heading(text: SharedString, first: bool) -> Div {
-    div()
-        .px(px(10.))
-        .pt(px(if first { 4. } else { 10. }))
-        .pb(px(2.))
-        .text_size(px(11.))
-        .font_weight(theme::W_BOLD)
-        .text_color(theme::text_muted())
-        .child(text)
+    crate::ui::heading::group_label(text).px(px(10.)).pt(px(if first { 4. } else { 10. })).pb(px(4.))
 }

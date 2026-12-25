@@ -9,12 +9,13 @@ use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridGap, Gr
 use heronite_i18n::{tr, trc};
 
 use super::sliders::LookField;
-use super::widgets::{kicker, option_row, segments, select_button, tile, Pick};
+use super::widgets::{option_row, over, segments, select_button, tile, Pick};
 use super::Dropdown;
 use crate::collection::CollectionView;
 use crate::pages::settings::appearance::label_items;
 use crate::theme;
 use crate::ui::controls::toggle;
+use crate::ui::dropdown::menu_separator;
 
 impl CollectionView {
     pub(super) fn layout_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -36,7 +37,7 @@ impl CollectionView {
                     .on_click(cx.listener(|this, _, _, cx| this.set_focus_list(false, cx))),
             )
             .child(list_option("list-rows", tr!("List"), true, rows).on_click(cx.listener(|this, _, _, cx| this.set_focus_list(true, cx))));
-        let mut out = vec![self.look_row("list-kicker", None, kicker(tr!("Game list"), None)), self.look_row("list-kinds", None, kinds)];
+        let mut out = vec![self.look_row("list-kicker", None, over(tr!("Game list"), None)), self.look_row("list-kinds", None, kinds)];
         if !rows {
             let size = segments("focus-size", &sizes, self.ui.focus_cover_size, false, cx, |this, size, cx| {
                 this.ui.focus_cover_size = size;
@@ -65,14 +66,14 @@ impl CollectionView {
         let gaps = [(GridGap::Tight, tr!("Tight")), (GridGap::Normal, tr!("Normal")), (GridGap::Loose, tr!("Loose"))];
         let aligns = [(GridAlign::Start, trc!("alignment", "Start")), (GridAlign::Centre, tr!("Centre"))];
         let labels = [
-            (GridLabel::Nothing, tr!("Nothing")),
+            (GridLabel::Nothing, trc!("under the cover", "Nothing")),
             (GridLabel::Title, tr!("Title")),
             (GridLabel::Info, tr!("Info")),
             (GridLabel::TitleInfo, tr!("Title and info")),
         ];
         let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay")), (DrawerMode::Bar, tr!("Bar"))];
         let size = self.slider_row(LookField::GridCover, tr!("Cover size"), window, cx);
-        let columns = segments("grid-columns", &columns, self.ui.grid_columns, true, cx, |this, n, cx| {
+        let columns = segments("grid-columns", &columns, self.ui.grid_columns, false, cx, |this, n, cx| {
             this.ui.grid_columns = n;
             this.save_ui();
             this.relayout_cards(cx);
@@ -87,7 +88,7 @@ impl CollectionView {
             this.save_ui();
             cx.notify();
         });
-        let label = segments("grid-label", &labels, self.ui.grid_label, true, cx, |this, label, cx| {
+        let label = segments("grid-label", &labels, self.ui.grid_label, false, cx, |this, label, cx| {
             this.ui.grid_label = label;
             this.save_ui();
             this.relayout_cards(cx);
@@ -107,16 +108,16 @@ impl CollectionView {
             }));
         let mut out = vec![
             size,
-            self.look_row("columns-kicker", None, kicker(tr!("Columns"), None)),
-            self.look_row("columns", None, columns),
+            self.look_row("columns", None, option_row(tr!("Columns"), columns)),
             self.look_row("gap", None, option_row(tr!("Spacing"), gap)),
             self.density_row(cx),
-            self.look_row("label-kicker", None, kicker(tr!("Under the cover"), None)),
-            self.look_row("label", None, label),
+            self.look_row("line-1", None, menu_separator().my_0()),
+            self.look_row("label", None, option_row(tr!("Under the cover"), label)),
         ];
         if self.ui.grid_label.info() {
             out.push(self.cover_label_row(tr!("Info shows"), cx));
         }
+        out.push(self.look_row("line-2", None, menu_separator().my_0()));
         out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
         out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
         out.push(self.look_row("open", None, open));

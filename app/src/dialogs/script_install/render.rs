@@ -8,9 +8,10 @@ use crate::dialogs::settings_panel::logic::{display_wine_name, wine_options};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, caption, card, card_box, toggle_row, ButtonKind};
+use crate::ui::controls::{action_button, button_sm, caption, card, card_box, error_box, toggle_row, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, dialog_scrolled_with_back, DialogProps};
 use crate::ui::fields::{choose_path, input_box, labeled, meta_text, paragraph, path_field, select_field};
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 /// A line with an icon in front (issues, notes).
@@ -79,34 +80,34 @@ pub(super) fn disclosure(id: &'static str, open: bool, label: &str) -> Stateful<
 
 impl ScriptInstallDialog {
     fn picker_body(&self, cx: &mut Context<Self>) -> Div {
-        let mut body = div().flex().flex_col().gap(px(14.));
         if self.loading {
-            return body.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(spinner("si-reading", 16., theme::text_primary()))
-                    .child(paragraph(tr!("Reading the script\u{2026}"))),
-            );
+            return div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(spinner("si-reading", 16., theme::text_primary()))
+                .child(paragraph(tr!("Reading the script\u{2026}")));
         }
-        if let Some(err) = &self.load_error {
-            body = body.child(icon_line(Icon::Warning, theme::danger_text(), err.clone()));
-            if let Some(f) = &self.file {
-                body = body.child(meta_text(f.display().to_string()));
-            }
-        } else {
-            body = body.child(paragraph(tr!(
-                "Install a game from an install script: a YAML file that says which files to get, how to set the game up (Wine prefix, setup program, extra components, fixes) and how it starts. The game is added to your Collection when it is done."
-            )));
-        }
-        body.child(div().flex().child(action_button(
+        let choose = action_button(
             "si-choose",
             ButtonKind::Primary,
             tr!("Choose a script file"),
             true,
             cx.listener(|this, _, window, cx| this.choose_file(window, cx)),
-        )))
+        );
+        let failed = self.load_error.clone().map(|err| {
+            let file = self.file.as_ref().map(|f| meta_text(f.display().to_string()));
+            div().flex().flex_col().gap(px(8.)).child(error_box(err)).children(file)
+        });
+        let text = tr!(
+            "Install a game from an install script: a YAML file that says which files to get, how to set the game up (Wine prefix, setup program, extra components, fixes) and how it starts. The game is added to your Collection when it is done."
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .children(failed)
+            .child(empty_state(Icon::Description, "", text).child(div().mt(px(10.)).child(choose)))
     }
 
     fn header(&mut self, cx: &mut Context<Self>) -> Div {
@@ -475,7 +476,7 @@ impl Render for ScriptInstallDialog {
         let (body, footer) = (body.into_any_element(), footer.map(IntoElement::into_any_element));
         if self.in_add_game {
             // Same id and width as "Add game": the step replaces its form in place.
-            let props = DialogProps { id: "add-game".into(), title: title.into(), width: 860f32.min(vw * 0.96), height };
+            let props = DialogProps::new("add-game", Icon::Add, title, 860f32.min(vw * 0.96)).height(height);
             let back = cx.entity().downgrade();
             return dialog_scrolled_with_back(
                 props,
@@ -488,7 +489,7 @@ impl Render for ScriptInstallDialog {
                 close,
             );
         }
-        let props = DialogProps { id: "script-install".into(), title: title.into(), width: 720f32.min(vw * 0.96), height };
+        let props = DialogProps::new("script-install", Icon::Description, title, 720f32.min(vw * 0.96)).height(height);
         dialog_scrolled(props, &self.scroll, body, footer, close)
     }
 }

@@ -9,7 +9,7 @@ use super::ExtensionsManagerDialog;
 use crate::dialogs::extensions::words::read_ago;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, card, ButtonKind};
+use crate::ui::controls::{action_button, button, card, error_box, ButtonKind};
 use crate::ui::fields::{field_label, input_box, meta_text};
 use crate::ui::icon;
 
@@ -113,7 +113,7 @@ impl ExtensionsManagerDialog {
             .pb(px(6.))
             .child(card(rows))
             .child(add_row)
-            .children(self.list_error.as_ref().map(|e| div().text_size(px(12.5)).text_color(theme::danger_text()).child(e.clone())))
+            .children(self.list_error.clone().map(error_box))
             .child(
                 div()
                     .flex()

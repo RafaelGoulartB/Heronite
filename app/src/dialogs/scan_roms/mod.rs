@@ -11,10 +11,10 @@ use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 
 use super::system_picker::SystemSelection;
 use super::{text_of, DialogCtx, DialogEvent};
-use crate::theme;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::icons::Icon;
+use crate::ui::controls::{action_button, button, card_box, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{meta_text, new_input, on_commit, paragraph};
+use crate::ui::fields::{meta_text, new_input, on_commit};
 
 /// Where the dialog starts (from a saved scanner / the emulator manager).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -274,21 +274,24 @@ impl Render for ScanRomsDialog {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(paragraph(tr!(
-                "Pick an emulator, its system profile, and the folder with ROMs. Collection scans that folder and adds the games."
-            )))
-            .child(row)
-            .children((missing > 0).then(|| meta_text(trn!(missing, "{n} emulator found on this PC.", "{n} emulators found on this PC."))))
-            .children(custom)
-            .child(profile_select)
-            .child(folder)
-            .child(glob)
+            .child(
+                card_box()
+                    .py(px(14.))
+                    .gap(px(14.))
+                    .child(row)
+                    .children(
+                        (missing > 0)
+                            .then(|| meta_text(trn!(missing, "{n} emulator found on this PC.", "{n} emulators found on this PC."))),
+                    )
+                    .children(custom)
+                    .child(profile_select)
+                    .child(folder)
+                    .child(glob),
+            )
             .child(toggles)
             .child(div().flex().child(scan_button))
             .children(preview)
-            .children(
-                (!self.error.is_empty()).then(|| div().text_color(theme::danger_text()).text_size(px(13.33)).child(self.error.clone())),
-            );
+            .children((!self.error.is_empty()).then(|| error_box(self.error.clone())));
 
         let footer = div()
             .flex()
@@ -304,12 +307,13 @@ impl Render for ScanRomsDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "scan-roms".into(),
-                title: tr!("Add emulated games").into(),
-                width: 720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "scan-roms",
+                Icon::SportsEsports,
+                tr!("Add emulated games"),
+                720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(tr!("Pick an emulator, its system profile, and the folder with ROMs. Collection scans that folder and adds the games.")),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

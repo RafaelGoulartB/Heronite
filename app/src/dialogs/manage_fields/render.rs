@@ -9,7 +9,7 @@ use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::pages::{caption_with, empty_row, icon_action, tag_pill};
 use crate::theme;
-use crate::ui::controls::{button_sm, caption, card, help_text, icon_button_sm, tabs, ButtonKind};
+use crate::ui::controls::{button, button_sm, caption, card, error_box, help_text, icon_button_sm, tabs, tick, ButtonKind};
 use crate::ui::fields::{input_box, search_box, search_box_with};
 use crate::ui::icon;
 
@@ -25,19 +25,6 @@ pub(super) fn field_label(field: Field) -> &'static str {
         Field::Platform => tr!("Platforms"),
         Field::Tag => tr!("Steam tags"),
     }
-}
-
-pub(in crate::dialogs) fn select_mark(on: bool) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(18.))
-        .rounded_full()
-        .border_1()
-        .when(on, |d| d.bg(theme::accent()).border_color(theme::accent()).child(icon(Icon::Check, px(13.), white())))
-        .when(!on, |d| d.border_color(theme::ink_a(0.28)))
 }
 
 fn name_pill(value: &FieldValue, target: bool) -> Div {
@@ -57,12 +44,18 @@ fn name_pill(value: &FieldValue, target: bool) -> Div {
 }
 
 impl ManageFieldsDialog {
-    pub(super) fn render_body(&mut self, cx: &mut Context<Self>) -> Div {
+    /// The kinds of names; none over the remembered changes, which are of all of them.
+    pub(super) fn field_tabs(&self, cx: &mut Context<Self>) -> Option<Div> {
         let this = cx.entity().downgrade();
         let items: Vec<(Field, &'static str)> = FIELDS.iter().map(|f| (*f, field_label(*f))).collect();
-        let field_tabs = tabs("fields", &items, self.field, move |f, w, cx| {
-            this.update(cx, |d, cx| d.set_field(f, w, cx)).ok();
-        });
+        (self.pane == Pane::Names).then(|| {
+            tabs("fields", &items, self.field, move |f, w, cx| {
+                this.update(cx, |d, cx| d.set_field(f, w, cx)).ok();
+            })
+        })
+    }
+
+    pub(super) fn render_body(&mut self, cx: &mut Context<Self>) -> Div {
         let pane = match self.pane {
             Pane::Names => self.render_names(cx),
             Pane::Remembered => self.render_remembered(cx),
@@ -73,10 +66,6 @@ impl ManageFieldsDialog {
             .flex_col()
             .gap(px(14.))
             .min_h(px(460.))
-            .child(help_text(tr!(
-                "IGDB, Steam and the stores spell the same names in different ways. Merge, rename or remove them here: metadata downloaded later follows the change."
-            )))
-            .when(self.pane == Pane::Names, |d| d.child(field_tabs))
             .children(self.notice.clone().map(|n| {
                 div()
                     .flex()
@@ -87,7 +76,7 @@ impl ManageFieldsDialog {
                     .child(icon(Icon::Check, px(15.), theme::accent()))
                     .child(n)
             }))
-            .children(self.error.clone().map(|e| div().text_color(theme::danger_text()).text_size(px(13.)).child(e)))
+            .children(self.error.clone().map(error_box))
             .child(pane)
     }
 
@@ -247,7 +236,7 @@ impl ManageFieldsDialog {
         let (k_sel, k_ren, k_del) = (key.clone(), key.clone(), key);
         row.cursor_pointer()
             .on_click(cx.listener(move |this, _, w, cx| this.toggle_selected(&k_sel, w, cx)))
-            .child(select_mark(selected))
+            .child(tick(selected))
             .child(
                 div()
                     .flex_1()
@@ -262,7 +251,7 @@ impl ManageFieldsDialog {
                 cx.stop_propagation();
                 this.start_rename(&k_ren, w, cx);
             })))
-            .child(icon_action(("fields-remove", i), Icon::FaTrash, !self.busy).on_click(cx.listener(move |this, _, _, cx| {
+            .child(icon_action(("fields-remove", i), Icon::DeleteOutline, !self.busy).on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.ask_remove(vec![k_del.clone()], cx);
             })))
@@ -319,8 +308,7 @@ impl ManageFieldsDialog {
     }
 
     pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> Div {
-        let done =
-            button_sm("fields-done", ButtonKind::Primary, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
+        let done = button("fields-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
         let left = if self.pane == Pane::Remembered {
             div().child(button_sm("fields-back", ButtonKind::Ghost, tr!("Back to names")).on_click(cx.listener(|this, _, _, cx| {
                 this.pane = Pane::Names;

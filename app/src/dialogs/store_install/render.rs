@@ -9,8 +9,8 @@ use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::services::downloads::Store;
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, checkbox, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, error_box, ButtonKind};
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{choose_path, meta_text, path_field, select_field, select_menu_field, SelectOption};
 use crate::ui::icon;
 
@@ -33,9 +33,7 @@ impl StoreInstallDialog {
                 file_size_local(self.disk_bytes()),
             ));
         } else if let Some(err) = &self.info_error {
-            row = row.child(
-                div().w_full().text_size(px(14.)).text_color(theme::danger_text()).child(err.lines().next().unwrap_or("").to_string()),
-            );
+            row = row.child(error_box(err.lines().next().unwrap_or("").to_string()));
         } else {
             row = row.child(
                 div()
@@ -363,13 +361,13 @@ impl StoreInstallDialog {
     }
 
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
-        let mut body = div().flex().flex_col().gap(px(14.));
-        body = body.children(self.choice_row(cx));
-        body = body.children(self.version_row(cx));
-        body = body.children(self.file_row(cx));
-        body = body.child(self.size_row());
+        let mut form = card_box().py(px(16.)).gap(px(14.));
+        form = form.children(self.choice_row(cx));
+        form = form.children(self.version_row(cx));
+        form = form.children(self.file_row(cx));
+        form = form.child(self.size_row());
         let has = !text_of(&self.path, cx).is_empty();
-        body = body.child(path_field(
+        form = form.child(path_field(
             "store-path-pick",
             Some(tr!("Select install path")),
             &self.path,
@@ -383,35 +381,30 @@ impl StoreInstallDialog {
                 });
             }),
         ));
-        body = body.children(self.space_line());
-        body.children(self.dlc_list(cx))
+        form = form.children(self.space_line());
+        div().flex().flex_col().gap(px(14.)).child(form).children(self.dlc_list(cx))
     }
 
     fn import_body(&mut self, cx: &mut Context<Self>) -> Div {
         let has = !text_of(&self.import_path, cx).is_empty();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(meta_text(tr!("Choose the folder where the game is already installed (the folder that holds the game files).")))
-            .child(path_field(
-                "store-import-pick",
-                Some(tr!("Select game folder")),
-                &self.import_path,
-                has,
-                false,
-                cx.listener(move |this, _, window, cx| {
-                    if has {
-                        this.import_path.update(cx, |s, cx| s.set_value("", window, cx));
+        div().flex().flex_col().gap(px(14.)).child(card_box().py(px(16.)).child(path_field(
+            "store-import-pick",
+            Some(tr!("Select game folder")),
+            &self.import_path,
+            has,
+            false,
+            cx.listener(move |this, _, window, cx| {
+                if has {
+                    this.import_path.update(cx, |s, cx| s.set_value("", window, cx));
+                    cx.notify();
+                } else {
+                    choose_path(window, cx, true, tr!("Choose the game folder to import"), |this: &mut Self, p, window, cx| {
+                        this.import_path.update(cx, |s, cx| s.set_value(p, window, cx));
                         cx.notify();
-                    } else {
-                        choose_path(window, cx, true, tr!("Choose the game folder to import"), |this: &mut Self, p, window, cx| {
-                            this.import_path.update(cx, |s, cx| s.set_value(p, window, cx));
-                            cx.notify();
-                        });
-                    }
-                }),
-            ))
+                    });
+                }
+            }),
+        )))
     }
 }
 
@@ -448,8 +441,13 @@ impl Render for StoreInstallDialog {
         });
         let footer = div().flex().gap(px(10.)).children(switch).child(primary).into_any_element();
         let entity = cx.entity().downgrade();
+        let what = if importing { tr!("Import game") } else { tr!("Install") };
         dialog(
-            DialogProps { id: "store-install".into(), title: self.title.clone().into(), width: 600., height: None },
+            DialogProps::new("store-install", Icon::Download, title_of(what, &self.title), 600.).lead(if importing {
+                crate::dialogs::import_folder_text()
+            } else {
+                Default::default()
+            }),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

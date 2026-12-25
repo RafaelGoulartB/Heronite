@@ -7,6 +7,7 @@ use heronite_i18n::tr;
 use serde_json::Value;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
@@ -114,7 +115,6 @@ impl Render for EpicImportPicker {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(meta_text(tr!("Choose the game you already have on disk, then pick its folder.")))
             .child(div().flex().child(crate::ui::fields::input_box(&self.filter, false)))
             .child(if !self.loaded {
                 meta_text(tr!("Loading..."))
@@ -124,12 +124,13 @@ impl Render for EpicImportPicker {
                 div().child(list)
             })
             .child(if total > 10 { meta_text(tr!("{count} more - type to narrow the list", count = total - 10)) } else { div() });
-        let footer = button("epic-pick-close", ButtonKind::Primary, tr!("Close"))
+        let footer = button("epic-pick-close", ButtonKind::Glass, tr!("Close"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "epic-import-pick".into(), title: tr!("Import game").into(), width: 520., height: None },
+            DialogProps::new("epic-import-pick", Icon::FolderOpen, tr!("Import game"), 520.)
+                .lead(tr!("Choose the game you already have on disk, then pick its folder.")),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

@@ -6,11 +6,14 @@ use heronite_i18n::{tr, trn};
 use super::{ExtensionsManagerDialog, ExtensionsModalTab, Face};
 use crate::icons::Icon;
 use crate::pages::settings::extensions::{origin_badge_text, risk_pill};
-use crate::pages::{status_pill, tag_pill};
+use crate::pages::{icon_action, status_pill, tag_pill};
 use crate::services::extensions::{InstalledExtSummary, OffExt, OffReason};
 use crate::theme;
-use crate::ui::controls::{action_button, button, button_sm, checkbox, icon_action_button, icon_button_sm, toggle, ButtonKind};
+use crate::ui::controls::{
+    action_button, button, button_sm, card, checkbox, error_box, icon_action_button, icon_button_sm, toggle, ButtonKind,
+};
 use crate::ui::fields::meta_text;
+use crate::ui::heading::{empty_state, mark_box};
 use crate::ui::icon;
 
 impl ExtensionsManagerDialog {
@@ -35,81 +38,52 @@ impl ExtensionsManagerDialog {
         }
 
         if installed.is_empty() {
-            return div()
-                .h(px(height))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(12.))
-                .px(px(40.))
-                .child(div().size(px(52.)).rounded_full().bg(theme::ink_a(0.06)).flex().items_center().justify_center().child(icon(
-                    Icon::Extension,
-                    px(26.),
-                    theme::text_muted(),
-                )))
-                .child(
-                    div()
-                        .text_size(px(16.))
-                        .font_weight(theme::W_500)
-                        .text_color(theme::text_primary())
-                        .child(tr!("No extensions installed yet")),
-                )
-                .child(div().max_w(px(440.)).text_center().child(meta_text(tr!(
-                    "Extensions add new tools, integrations, widgets, and library automations while running in a strict sandbox."
-                ))))
-                .child(
-                    div()
-                        .mt(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(icon_action_button(
-                            "ext-empty-browse",
-                            ButtonKind::Primary,
-                            Icon::TravelExplore,
-                            tr!("Browse extensions"),
-                            cx.listener(|this, _, _, cx| {
-                                this.face = Face::Main(ExtensionsModalTab::Browse);
-                                let need_fetch = {
-                                    let s = this.service.read(cx);
-                                    s.lists().read_at.is_none() && !s.lists().reading
-                                };
-                                if need_fetch {
-                                    this.service.update(cx, |s, cx| s.fetch_lists(cx));
-                                }
-                                cx.notify();
-                            }),
-                        ))
-                        .child(icon_action_button(
-                            "ext-empty-file",
-                            ButtonKind::Glass,
-                            Icon::FolderOpen,
-                            tr!("Install from file\u{2026}"),
-                            cx.listener(|this, _, window, cx| this.pick_file(ExtensionsModalTab::Installed, window, cx)),
-                        )),
-                );
-        }
-
-        let mut list = div().id("ext-installed-list").h(px(height)).overflow_y_scroll().flex().flex_col().gap(px(10.)).pr(px(4.));
-
-        if let Some(err) = &self.browse_error {
-            list = list.child(
+            return empty_state(Icon::Extension, tr!("No extensions installed yet"), "").h(px(height)).justify_center().child(
                 div()
-                    .p(px(10.))
-                    .rounded(px(10.))
-                    .bg(Hsla { a: 0.1, ..theme::danger().into() })
-                    .text_size(px(12.5))
-                    .text_color(theme::danger_text())
-                    .child(err.clone()),
+                    .mt(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(icon_action_button(
+                        "ext-empty-browse",
+                        ButtonKind::Primary,
+                        Icon::TravelExplore,
+                        tr!("Browse extensions"),
+                        cx.listener(|this, _, _, cx| {
+                            this.face = Face::Main(ExtensionsModalTab::Browse);
+                            let need_fetch = {
+                                let s = this.service.read(cx);
+                                s.lists().read_at.is_none() && !s.lists().reading
+                            };
+                            if need_fetch {
+                                this.service.update(cx, |s, cx| s.fetch_lists(cx));
+                            }
+                            cx.notify();
+                        }),
+                    ))
+                    .child(icon_action_button(
+                        "ext-empty-file",
+                        ButtonKind::Glass,
+                        Icon::FolderOpen,
+                        tr!("Install from file\u{2026}"),
+                        cx.listener(|this, _, window, cx| this.pick_file(ExtensionsModalTab::Installed, window, cx)),
+                    )),
             );
         }
 
-        for ext in &installed {
-            let update = updates.iter().find(|u| u.id == ext.id);
-            list = list.child(self.render_installed_row(ext, update, cx));
-        }
-
+        let rows: Vec<AnyElement> = installed
+            .iter()
+            .map(|ext| self.render_installed_row(ext, updates.iter().find(|u| u.id == ext.id), cx).into_any_element())
+            .collect();
+        let list = div()
+            .id("ext-installed-list")
+            .h(px(height))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .children(self.browse_error.clone().map(error_box))
+            .child(card(rows).flex_none());
         div().child(list)
     }
 
@@ -122,7 +96,7 @@ impl ExtensionsManagerDialog {
             .py(px(18.))
             .px(px(40.))
             .child(icon(Icon::Extension, px(30.), theme::text_dim()))
-            .child(div().text_size(px(15.)).text_color(theme::text_primary()).text_center().child(reason.text()))
+            .child(div().text_size(px(14.)).text_color(theme::text_primary()).text_center().child(reason.text()))
             .when(!list.is_empty(), |d| {
                 d.child(
                     div()
@@ -131,33 +105,20 @@ impl ExtensionsManagerDialog {
                         .child(meta_text(tr!("They stay installed. What you turn on or off here applies from the next start."))),
                 )
             });
-        let error = self.browse_error.clone().map(|err| {
-            div()
-                .mb(px(8.))
-                .p(px(10.))
-                .rounded(px(10.))
-                .bg(Hsla { a: 0.1, ..theme::danger().into() })
-                .text_size(px(12.5))
-                .text_color(theme::danger_text())
-                .child(err)
-        });
+        let error = self.browse_error.clone().map(|err| error_box(err).mb(px(8.)));
         if list.is_empty() {
             return div().h(px(height)).flex().flex_col().justify_center().child(head);
         }
-        let mut rows = div().id("ext-off-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(8.)).pr(px(4.));
+        let mut rows: Vec<AnyElement> = Vec::new();
         for ext in list {
             let (id, on) = (ext.id.clone(), ext.enabled);
-            rows = rows.child(
+            rows.push(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(14.))
-                    .p(px(12.))
-                    .rounded(px(14.))
-                    .bg(theme::ink_a(0.03))
-                    .border_1()
-                    .border_color(theme::ink_a(0.08))
-                    .child(icon(Icon::Extension, px(20.), if on { theme::accent() } else { theme::text_muted() }))
+                    .py(px(12.))
+                    .child(mark_box(Icon::Extension, if on { theme::accent() } else { theme::text_muted() }))
                     .child(
                         div()
                             .flex()
@@ -165,14 +126,7 @@ impl ExtensionsManagerDialog {
                             .flex_1()
                             .min_w_0()
                             .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(14.5))
-                                    .font_weight(theme::W_500)
-                                    .text_color(theme::text_primary())
-                                    .truncate()
-                                    .child(ext.name),
-                            )
+                            .child(div().text_size(px(14.)).text_color(theme::text_primary()).truncate().child(ext.name))
                             .when(!ext.version.is_empty(), |d| {
                                 d.child(div().text_size(px(12.)).text_color(theme::text_dim()).child(format!("v{}", ext.version)))
                             }),
@@ -181,9 +135,11 @@ impl ExtensionsManagerDialog {
                         move |this, _, _, cx| {
                             this.toggle_enabled(id.clone(), !on, cx);
                         },
-                    ))),
+                    )))
+                    .into_any_element(),
             );
         }
+        let rows = div().id("ext-off-list").flex_1().min_h_0().overflow_y_scroll().child(card(rows));
         div().h(px(height)).flex().flex_col().child(head).children(error).child(rows)
     }
 
@@ -247,17 +203,7 @@ impl ExtensionsManagerDialog {
             .flex()
             .items_center()
             .gap(px(14.))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(40.))
-                    .rounded(px(11.))
-                    .bg(if enabled { theme::accent_tint() } else { theme::ink_a(0.06) })
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icon(Icon::Extension, px(20.), if enabled { theme::accent() } else { theme::text_muted() })),
-            )
+            .child(mark_box(Icon::Extension, if enabled { theme::accent() } else { theme::text_muted() }))
             .child(
                 div()
                     .flex()
@@ -271,14 +217,7 @@ impl ExtensionsManagerDialog {
                             .flex_wrap()
                             .items_center()
                             .gap(px(6.))
-                            .child(
-                                div()
-                                    .text_size(px(14.5))
-                                    .font_weight(theme::W_500)
-                                    .text_color(theme::text_primary())
-                                    .truncate()
-                                    .child(ext.name().to_owned()),
-                            )
+                            .child(div().text_size(px(14.)).text_color(theme::text_primary()).truncate().child(ext.name().to_owned()))
                             .child(status_badge)
                             .children(risk_pill(ext.risk_level)),
                     )
@@ -319,17 +258,19 @@ impl ExtensionsManagerDialog {
                             this.open_settings(id_settings.clone(), window, cx);
                         }),
                     ))
-                    .child(button_sm(SharedString::from(format!("ext-row-rm-{}", ext.id)), ButtonKind::Ghost, tr!("Remove")).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            if this.remove_target.as_deref() == Some(id_remove_ask.as_str()) {
-                                this.remove_target = None;
-                            } else {
-                                this.remove_target = Some(id_remove_ask.clone());
-                                this.remove_keep_settings = true;
-                            }
-                            cx.notify();
-                        }),
-                    ))
+                    .child(
+                        icon_action(SharedString::from(format!("ext-row-rm-{}", ext.id)), Icon::DeleteOutline, true)
+                            .tooltip(crate::ui::tooltip(tr!("Remove")))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.remove_target.as_deref() == Some(id_remove_ask.as_str()) {
+                                    this.remove_target = None;
+                                } else {
+                                    this.remove_target = Some(id_remove_ask.clone());
+                                    this.remove_keep_settings = true;
+                                }
+                                cx.notify();
+                            })),
+                    )
                     .child(toggle(SharedString::from(format!("ext-row-toggle-{}", ext.id)), enabled, ext.error.is_some()).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.toggle_enabled(id_toggle.clone(), !enabled, cx);
@@ -339,16 +280,7 @@ impl ExtensionsManagerDialog {
 
         let remove_confirm = asking_remove.then(|| self.render_remove_confirm(&ext.id, cx));
 
-        div()
-            .flex()
-            .flex_col()
-            .p(px(14.))
-            .rounded(px(14.))
-            .bg(theme::ink_a(0.03))
-            .border_1()
-            .border_color(theme::ink_a(0.08))
-            .child(main_row)
-            .children(remove_confirm)
+        div().flex().flex_col().py(px(12.)).child(main_row).children(remove_confirm)
     }
 
     /// What removing `ext_id` asks first (keep its settings, or wipe
@@ -392,7 +324,7 @@ impl ExtensionsManagerDialog {
                             .flex_none()
                             .gap(px(8.))
                             .child(
-                                button_sm(SharedString::from(format!("ext-row-rm-no-{}", ext_id)), ButtonKind::Glass, tr!("Cancel"))
+                                button_sm(SharedString::from(format!("ext-row-rm-no-{}", ext_id)), ButtonKind::Ghost, tr!("Cancel"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.remove_target = None;
                                         cx.notify();
@@ -436,6 +368,8 @@ impl ExtensionsManagerDialog {
             .flex()
             .flex_1()
             .min_w_0()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(px(8.))
             .child(div().flex_none().text_size(px(12.)).text_color(theme::text_dim()).child(summary))

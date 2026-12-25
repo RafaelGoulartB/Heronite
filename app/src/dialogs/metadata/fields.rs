@@ -17,7 +17,7 @@ fn card() -> Div {
         .flex()
         .flex_col()
         .flex_none()
-        .rounded(px(theme::R_CARD))
+        .rounded(px(theme::r_card()))
         .bg(theme::card_fill())
         .border_1()
         .border_color(theme::card_border())

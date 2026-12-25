@@ -8,7 +8,7 @@ use super::logic::RunKind;
 use super::parts::{column, heading, help, rows};
 use super::SettingsPanel;
 use crate::theme;
-use crate::ui::fields::{choose_path, dismissible_select_field};
+use crate::ui::fields::{choose_path, select_field};
 
 impl SettingsPanel {
     pub(super) fn open_sandbox_path(&mut self, path: String, create: bool, cx: &mut Context<Self>) {
@@ -135,8 +135,9 @@ impl SettingsPanel {
                 .collect();
             let id = format!("sandbox.fs.additional.{index}");
             let menu_open = self.sandbox_path_open == Some(index);
-            let field = dismissible_select_field(
+            let field = select_field(
                 &id,
+                None,
                 access_label(current),
                 disabled,
                 menu_open,

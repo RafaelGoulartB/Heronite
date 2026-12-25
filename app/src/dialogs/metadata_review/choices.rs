@@ -10,6 +10,7 @@ use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::services::widgets::cover_box;
 use crate::theme;
+use crate::ui::controls::error_box;
 use crate::ui::fields::search_box;
 use crate::ui::icon;
 
@@ -144,16 +145,7 @@ impl MetadataReview {
             }
         }
         let note = self.search_note.clone().map(|n| div().text_size(px(12.)).text_color(theme::caution_text()).child(n));
-        let error = self.error.clone().map(|e| {
-            div()
-                .px(px(14.))
-                .py(px(9.))
-                .rounded(px(theme::R_INPUT))
-                .bg(theme::danger_fill())
-                .text_size(px(12.5))
-                .text_color(theme::danger_text())
-                .child(e)
-        });
+        let error = self.error.clone().map(error_box);
         div()
             .flex()
             .flex_col()

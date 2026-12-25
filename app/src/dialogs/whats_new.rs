@@ -7,7 +7,7 @@ use super::DialogEvent;
 use crate::icons::Icon;
 use crate::services::update;
 use crate::theme;
-use crate::ui::controls::{button, icon_action_button, ButtonKind};
+use crate::ui::controls::{button, card_box, icon_action_button, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::icon;
 
@@ -49,27 +49,13 @@ impl Render for WhatsNewDialog {
             .child(icon(Icon::Check, px(15.), theme::success()))
             .child(div().font_weight(theme::W_BOLD).text_color(theme::readable(theme::success())).child(tr!("Updated")))
             .when(!date.is_empty(), |d| d.child(div().text_color(theme::text_dim()).child(tr!("released {date}", date))));
-        let invite = div()
-            .flex()
+        let invite = card_box()
+            .flex_row()
             .items_center()
             .gap(px(14.))
             .mt(px(6.))
             .p(px(14.))
-            .rounded(px(theme::R_CARD))
-            .bg(theme::card_fill())
-            .border_1()
-            .border_color(theme::card_border())
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(34.))
-                    .rounded(px(10.))
-                    .bg(theme::accent_alpha(0.16))
-                    .child(icon(Icon::Star, px(17.), theme::accent())),
-            )
+            .child(crate::ui::heading::mark_box(Icon::Star, theme::accent()))
             .child(
                 div()
                     .flex()
@@ -121,12 +107,13 @@ impl Render for WhatsNewDialog {
         let entity = cx.entity().downgrade();
         let height = body_height(&self.release.notes).min(f32::from(crate::ui::content_size(window).height) * 0.78 - 140.);
         dialog_scrolled(
-            DialogProps {
-                id: "whats-new".into(),
-                title: tr!("What's new in Heronite {version}", version = self.release.version).into(),
-                width: 600f32.min(f32::from(crate::ui::content_size(window).width) * 0.92),
-                height: Some(height),
-            },
+            DialogProps::new(
+                "whats-new",
+                Icon::AutoAwesome,
+                tr!("What's new in Heronite {version}", version = self.release.version),
+                600f32.min(f32::from(crate::ui::content_size(window).width) * 0.92),
+            )
+            .height(height),
             &self.scroll,
             body.into_any_element(),
             Some(footer.into_any_element()),

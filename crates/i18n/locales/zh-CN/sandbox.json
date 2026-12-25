@@ -29,6 +29,7 @@
   "Open its home folder": "打开其主目录",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "在沙箱之外，与以往相同：启动前后的你的脚本、云存档以及商店自己的工具（legendary、gogdl、nile）。",
   "Risk: {risk}": "风险：{risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "适用于来源不可信的应用：没有网络，也不能访问你的主文件夹。",
   "Run in a sandbox": "在沙箱中运行",
   "Sandbox": "沙箱",
   "Scripts that install components with Winetricks or sign in need it. A program could send out what it can read.": "使用 Winetricks 安装组件或需要登录的脚本会用到它。程序可能会把它能读取的内容发送出去。",

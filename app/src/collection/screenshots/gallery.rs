@@ -6,8 +6,12 @@ use crate::collection::{focus, CollectionView};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, ButtonKind};
+use crate::ui::dialog::{dialog_scrolled, title_of, DialogProps, PAD};
 use crate::ui::icon;
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trn};
+
+/// The button for more of them, under the last row.
+const MORE_H: f32 = 52.;
 
 impl CollectionView {
     /// "Screenshots" section of the focus panel (none without screenshots).
@@ -120,85 +124,49 @@ impl CollectionView {
         let vp = crate::ui::content_size(window);
         let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
         let modal_w = 1440f32.min(vw - 64.);
-        let max_h = (vh * 0.9).min(1100.);
-        let inner = modal_w - 2. - 30.4 - 2.4;
+        let inner = modal_w - 2. - 2. * PAD;
         let col_min = 224f32.min(inner);
         let cols = (((inner + GRID_GAP) / (col_min + GRID_GAP)).floor() as usize).max(1);
         let col_w = (inner - (cols - 1) as f32 * GRID_GAP) / cols as f32;
         let total = self.shots.items.len();
         let shown = self.shots.gallery_count.min(total);
 
+        let more = if shown < total { MORE_H } else { 0. };
+        let content_h = shown.div_ceil(cols) as f32 * (ROW_H + GRID_GAP) + more + 26.;
+        let content_h = content_h.min((vh * 0.9).min(1100.) - 90.);
+
         // Rows near the viewport get their thumbnails.
         let scroll = self.shots.gallery_scroll.clone();
-        let view_h = f32::from(scroll.bounds().size.height).max(max_h - 80.);
+        let view_h = f32::from(scroll.bounds().size.height).max(content_h);
         let off = -f32::from(scroll.offset().y);
         let step = ROW_H + GRID_GAP;
         let first_row = ((off / step).floor() as isize - 1).max(0) as usize;
         let last_row = ((off + view_h) / step).floor() as usize + 1;
 
         let grid = self.gallery_grid(cols, col_w, shown, first_row..=last_row, cx);
-        let header = Self::gallery_header(total, cx);
-
-        let modal = div()
-            .id("shot-gallery-modal")
-            .occlude()
-            .flex()
-            .flex_col()
-            .w(px(modal_w))
-            .max_h(px(max_h))
-            .pt(px(13.6))
-            .px(px(15.2))
-            .pb(px(16.))
-            .rounded(px(12.))
-            .bg(theme::rgb_a(18, 22, 28, 0.96))
-            .border_1()
-            .border_color(theme::white_a(0.1))
-            .shadow(vec![BoxShadow {
-                color: theme::black_a(0.45),
-                offset: point(px(0.), px(24.)),
-                blur_radius: px(60.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(header)
-            .child(
-                div()
-                    .id("shot-gallery-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .pr(px(2.4))
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                    .child(grid),
-            );
-        Some(
-            deferred(
-                div()
-                    .id("shot-gallery")
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p(px(32.))
-                    // Heronite blurs what is behind (16px); darker instead.
-                    .bg(theme::rgb_a(4, 6, 8, 0.8))
-                    .font_family(theme::font_body())
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            this.shots_close_gallery();
-                            cx.notify();
-                        }),
-                    )
-                    .child(modal),
-            )
-            .with_priority(50)
-            .into_any_element(),
-        )
+        let game = self.selected.as_ref().and_then(|k| self.lib.as_ref()?.get(k)).map(|g| g.title.clone());
+        let title = match game {
+            Some(game) => title_of(tr!("Screenshots"), &game),
+            None => tr!("Screenshots").into(),
+        };
+        let view = cx.entity().downgrade();
+        // Another part of the grid is in sight: its pictures load.
+        let grid = div().on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify())).child(grid);
+        Some(dialog_scrolled(
+            DialogProps::new("shot-gallery", Icon::PhotoCamera, title, modal_w)
+                .lead(trn!(total, "{n} screenshot", "{n} screenshots"))
+                .height(content_h),
+            &scroll,
+            grid.into_any_element(),
+            None,
+            move |_, cx| {
+                view.update(cx, |this, cx| {
+                    this.shots_close_gallery();
+                    cx.notify();
+                })
+                .ok();
+            },
+        ))
     }
 
     /// Thumbnails in rows of `cols`; only rows in `visible_rows` get textures.
@@ -242,36 +210,6 @@ impl CollectionView {
             ));
         }
         grid
-    }
-
-    /// Title, count and close button.
-    fn gallery_header(total: usize, cx: &mut Context<Self>) -> Div {
-        let close = icon_button("shot-gallery-close", Icon::Close, 36., 0.42, 0.72).on_click(cx.listener(|this, _, _, cx| {
-            this.shots_close_gallery();
-            cx.notify();
-        }));
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .mb(px(12.))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(8.8))
-                    .child(
-                        div()
-                            .text_size(px(16.8))
-                            .font_weight(theme::W_BOLD)
-                            .text_color(white())
-                            .font_family(theme::font_body())
-                            .child(tr!("Screenshots")),
-                    )
-                    .child(div().text_size(px(13.6)).text_color(theme::white_a(0.62)).child(total.to_string())),
-            )
-            .child(close)
     }
 }
 

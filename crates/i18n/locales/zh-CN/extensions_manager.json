@@ -1,5 +1,5 @@
 {
-  "! Author changed: this package was published by a different author than the previous install.": "! 作者已变更：此扩展包由与先前安装不同的作者发布。",
+  "Author changed: this package was published by a different author than the previous install.": "作者已变更：此扩展包由与先前安装不同的作者发布。",
   "+ Added permissions": "+ 新增权限",
   "- Removed permissions": "- 已移除权限",
   "A metadata source is a source.toml and a script that finds a game and gives its details. The guide shows how.": "元数据来源是一个 source.toml 加一个脚本，用来找到游戏并提供其详情。指南会说明做法。",

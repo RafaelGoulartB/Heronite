@@ -14,8 +14,9 @@ use crate::icons::Icon;
 use crate::pages::settings::extensions::risk_pill;
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
-use crate::ui::controls::{action_button, button, icon_action_button, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box, icon_action_button, ButtonKind};
 use crate::ui::fields::{field_label, meta_text, search_box};
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 const DETAIL_W: f32 = 360.;
@@ -173,9 +174,7 @@ impl ExtensionsManagerDialog {
         }
         if all_failed {
             return col
-                .child(icon(Icon::WifiOff, px(28.), theme::text_dim()))
-                .child(div().text_size(px(15.)).text_color(theme::text_primary()).child(tr!("Could not read the extension list")))
-                .children(first_err.map(|e| div().text_size(px(12.)).text_color(theme::text_dim()).child(e)))
+                .child(empty_state(Icon::WifiOff, tr!("Could not read the extension list"), first_err.unwrap_or_default()))
                 .child(meta_text(tr!("You can still install an extension from a local .heronite-ext file.")))
                 .child(
                     div()
@@ -191,10 +190,12 @@ impl ExtensionsManagerDialog {
                         ),
                 );
         }
-        col.child(icon(Icon::Inbox, px(28.), theme::text_dim()))
-            .child(div().text_size(px(15.)).text_color(theme::text_primary()).child(tr!("No extensions listed yet")))
-            .child(meta_text(tr!("The extension lists currently in use contain no entries. Add another list or install from a file.")))
-            .children(self.render_list_warnings(cx))
+        col.child(empty_state(
+            Icon::Inbox,
+            tr!("No extensions listed yet"),
+            tr!("The extension lists currently in use contain no entries. Add another list or install from a file."),
+        ))
+        .children(self.render_list_warnings(cx))
     }
 
     fn render_list_warnings(&self, cx: &App) -> Option<Div> {
@@ -309,7 +310,7 @@ impl ExtensionsManagerDialog {
             .border_1()
             .cursor_pointer()
             .when(selected, |d| d.bg(theme::accent_alpha(0.07)).border_color(theme::accent_alpha(0.45)))
-            .when(!selected, |d| d.bg(theme::ink_a(0.03)).border_color(theme::ink_a(0.08)).hover(|s| s.bg(theme::ink_a(0.05))))
+            .when(!selected, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::button_fill())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.picked = Some((lk_pick.clone(), id_pick.clone()));
                 cx.notify();
@@ -494,24 +495,7 @@ impl ExtensionsManagerDialog {
             .when(!e.description.is_empty(), |d| {
                 d.child(div().text_size(px(13.)).line_height(px(19.)).text_color(theme::text_primary()).child(e.description.clone()))
             })
-            .children(o.revoked.as_ref().map(|reason| {
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(10.))
-                    .p(px(12.))
-                    .rounded(px(12.))
-                    .bg(Hsla { a: 0.1, ..theme::danger().into() })
-                    .child(icon(Icon::Warning, px(16.), theme::danger_text()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.5))
-                            .text_color(theme::danger_text())
-                            .child(tr!("Its list revoked this version: {reason}", reason = reason.clone())),
-                    )
-            }))
+            .children(o.revoked.as_ref().map(|reason| error_box(tr!("Its list revoked this version: {reason}", reason = reason.clone()))))
             .child(div().flex().flex_col().gap(px(4.)).child(field_label(tr!("Compatibility"))).child(os_pills))
             .children(risk_items)
             .children(hosts);
@@ -585,15 +569,15 @@ impl ExtensionsManagerDialog {
                 (o.installed_version.is_some() && self.remove_target.as_deref() == Some(e.id.as_str()))
                     .then(|| self.render_remove_confirm(&e.id, cx)),
             )
-            .children(self.browse_error.as_ref().map(|err| div().text_size(px(12.)).text_color(theme::danger_text()).child(err.clone())));
+            .children(self.browse_error.clone().map(error_box));
 
         div()
             .flex()
             .flex_col()
-            .rounded(px(16.))
-            .bg(theme::ink_a(0.03))
+            .rounded(px(theme::r_card()))
+            .bg(theme::card_fill())
             .border_1()
-            .border_color(theme::ink_a(0.08))
+            .border_color(theme::card_border())
             .overflow_hidden()
             .child(content)
             .child(foot)
@@ -615,9 +599,11 @@ impl ExtensionsManagerDialog {
         div()
             .flex()
             .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(px(8.))
-            .min_w_0()
             .child(div().flex_none().text_size(px(12.)).text_color(theme::text_dim()).child(status))
             .child(div().flex_none().w(px(10.)))
             .child(super::stability_note())

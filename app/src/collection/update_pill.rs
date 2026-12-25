@@ -10,9 +10,10 @@ use crate::pages::settings::Section;
 use crate::services::update::{self, notes, Banner, Phase, Updater};
 use crate::services::widgets::progress_bar;
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, ButtonKind};
+use crate::ui::controls::{action_button, button_sm, help_text, ButtonKind};
 use crate::ui::dropdown::Align;
-use crate::ui::{glass, icon};
+use crate::ui::heading::{group_label, popover_panel, popover_title};
+use crate::ui::icon;
 
 /// Notes the popover lists before "All notes".
 const HIGHLIGHTS: usize = 4;
@@ -146,14 +147,12 @@ fn update_popover(v: UpdateView, cx: &mut Context<CollectionView>) -> AnyElement
             .ok();
         }
     };
-    let title = |text: String| {
-        div().font_family(theme::font_heading()).text_size(px(17.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(text)
-    };
-    let detail = |text: String| div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text);
+    let title = |text: String| popover_title(text);
+    let detail = |text: String| help_text(text);
     let footer = div().flex().items_center().justify_end().gap(px(8.)).pt(px(6.));
     let page = v.page.clone();
 
-    let mut panel = glass::glass_panel(theme::R_POPOVER).w(px(380.)).p(px(16.)).flex().flex_col().gap(px(8.));
+    let mut panel = popover_panel();
     panel = match (v.kind, &v.phase) {
         (Banner::Available, _) => {
             let you_have =
@@ -193,9 +192,7 @@ fn update_popover(v: UpdateView, cx: &mut Context<CollectionView>) -> AnyElement
                 .child(title(format!("Heronite {}", v.version)))
                 .child(detail(you_have))
                 .children(v.manager_update.map(|how| detail(tr(how).into())))
-                .child(
-                    div().pt(px(6.)).text_size(px(11.)).font_weight(theme::W_BOLD).text_color(theme::text_dim()).child(tr!("What's new")),
-                )
+                .child(group_label(tr!("What's new")).pt(px(6.)))
                 .child(list)
                 .child(footer.child(ignore).child(div().flex_1()).child(notes).children(main))
         }

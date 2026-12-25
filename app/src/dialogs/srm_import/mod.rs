@@ -9,10 +9,11 @@ use heronite_emulation::{list_rom_scanners, SystemEnv};
 use heronite_i18n::{tr, trn};
 
 use super::{text_of, DialogEvent};
+use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, checkbox, mini_checkbox, ButtonKind};
+use crate::ui::controls::{action_button, button, checkbox, error_box, mini_checkbox, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{choose_path, meta_text, new_input, on_commit, panel, paragraph, path_field};
+use crate::ui::fields::{choose_path, meta_text, new_input, on_commit, panel, path_field};
 
 pub struct SrmImportDialog {
     paths: DataPaths,
@@ -347,27 +348,25 @@ impl Render for SrmImportDialog {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(paragraph(tr!(
-                "Import emulator paths, ROM folders and glob patterns from Steam ROM Manager. Your Steam shortcuts are left untouched."
-            )))
             .child(picker)
             .child(meta_text(self.status_text()))
             .children((!self.parsers.is_empty()).then(|| self.render_controls(cx)))
             .children((!self.parsers.is_empty()).then(|| self.render_list(cx)))
             .children((!self.parsers.is_empty()).then_some(scan_toggle))
-            .children(
-                (!self.error.is_empty()).then(|| div().text_color(theme::danger_text()).text_size(px(13.33)).child(self.error.clone())),
-            );
+            .children((!self.error.is_empty()).then(|| error_box(self.error.clone())));
 
         let footer = self.render_footer(selected, busy, cx);
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "srm-import".into(),
-                title: tr!("Import from Steam ROM Manager").into(),
-                width: 720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "srm-import",
+                Icon::Download,
+                tr!("Import from Steam ROM Manager"),
+                720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(tr!(
+                "Import emulator paths, ROM folders and glob patterns from Steam ROM Manager. Your Steam shortcuts are left untouched."
+            )),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

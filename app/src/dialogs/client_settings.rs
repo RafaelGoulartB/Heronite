@@ -9,9 +9,10 @@ use super::settings_panel::{GameFacts, Section, SettingsPanel, Target};
 use super::DialogEvent;
 use crate::console::kit::{self, u};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
+use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, close_button, dialog_title, kicker, tabs, ButtonKind};
-use crate::ui::dialog::{drawer, DrawerProps};
+use crate::ui::controls::{action_button, button, close_button, icon_tabs, ButtonKind};
+use crate::ui::dialog::{drawer, drawer_bar, drawer_header, drawer_icon, DrawerProps};
 
 const SECTIONS: [Section; 5] = [Section::Compatibility, Section::Start, Section::Graphics, Section::Performance, Section::Controller];
 
@@ -110,9 +111,9 @@ impl Render for ClientSettingsDialog {
         if crate::console::active() {
             return self.render_console();
         }
-        let items: Vec<(Section, &'static str)> = SECTIONS.iter().map(|s| (*s, s.label())).collect();
+        let items: Vec<(Section, &'static str, Icon)> = SECTIONS.iter().map(|s| (*s, s.label(), s.icon())).collect();
         let entity = cx.entity().downgrade();
-        let tab_bar = tabs("cs", &items, self.section, {
+        let tab_bar = icon_tabs("cs", &items, self.section, {
             let entity = entity.clone();
             move |s, window, cx| {
                 entity.update(cx, |this, cx| this.set_section(s, window, cx)).ok();
@@ -121,32 +122,14 @@ impl Render for ClientSettingsDialog {
         let header = div()
             .flex()
             .flex_col()
-            .gap(px(14.))
-            .pb(px(10.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
-                    .px(px(20.))
-                    .pt(px(20.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(1.))
-                            .child(kicker(tr!("Wine settings")))
-                            .child(dialog_title(self.client.name()).truncate()),
-                    )
-                    .child(
-                        div()
-                            .self_start()
-                            .child(close_button("cs-close-x").on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))),
-                    ),
-            )
-            .child(div().px(px(20.)).child(tab_bar));
+            .child(drawer_header(
+                drawer_icon(Icon::WineBar),
+                self.client.name(),
+                tr!("Wine settings"),
+                [],
+                close_button("cs-close-x").on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
+            ))
+            .child(drawer_bar(tab_bar));
         let changed = self.panel.read(cx).tab_changed();
         let panel = self.panel.clone();
         let footer = if changed && panel.read(cx).asking_reset() {
@@ -161,9 +144,7 @@ impl Render for ClientSettingsDialog {
                 .child(action_button("cs-reset-tab", ButtonKind::Ghost, tr!("Reset this category"), changed, move |_, _, cx| {
                     panel.update(cx, |p, cx| p.ask_reset(cx))
                 }))
-                .child(
-                    button("cs-close", ButtonKind::Primary, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
-                )
+                .child(button("cs-close", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))))
         };
         let vw = f32::from(crate::ui::content_size(window).width);
         drawer(

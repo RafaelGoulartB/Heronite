@@ -9,6 +9,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
@@ -86,6 +87,14 @@ impl EpicConfirmDialog {
         let toggles = spec.toggles.iter().map(|t| t.value).collect();
         let path_input = spec.path.as_ref().map(|(_, initial, _)| new_input(window, cx, initial, ""));
         Self { spec, toggles, path_input, on_confirm: Rc::new(on_confirm), console_list: Default::default(), layer: Default::default() }
+    }
+
+    fn icon(&self) -> Icon {
+        match &self.spec {
+            spec if spec.danger => Icon::DeleteOutline,
+            spec if spec.path.is_some() => Icon::FolderOpen,
+            _ => Icon::InfoOutlined,
+        }
     }
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
@@ -195,14 +204,14 @@ impl Render for EpicConfirmDialog {
             }
             None => {
                 footer = footer.child(
-                    button(footer_id(&id, "done"), ButtonKind::Primary, tr!("Close"))
+                    button(footer_id(&id, "done"), ButtonKind::Glass, tr!("Close"))
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
                 );
             }
         }
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: id.clone().into(), title: self.spec.title.clone().into(), width: self.spec.width, height: None },
+            DialogProps::new(id.clone(), self.icon(), self.spec.title.clone(), self.spec.width),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

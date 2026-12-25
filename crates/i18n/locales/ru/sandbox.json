@@ -29,6 +29,7 @@
   "Open its home folder": "Открыть домашнюю папку песочницы",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "Вне песочницы выполняются: ваши скрипты до и после запуска, облачные сохранения и утилиты магазинов (legendary, gogdl, nile).",
   "Risk: {risk}": "Риск: {risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "Для приложений из ненадёжных источников: без сети и без доступа к домашней папке.",
   "Run in a sandbox": "Запускать в песочнице",
   "Sandbox": "Песочница",
   "Scripts that install components with Winetricks or sign in need it. A program could send out what it can read.": "Требуется для скриптов установки компонентов через Winetricks и авторизации. Программа сможет передавать доступные ей файлы в сеть.",

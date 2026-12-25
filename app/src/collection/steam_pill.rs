@@ -9,9 +9,10 @@ use crate::icons::Icon;
 use crate::pages::Page;
 use crate::services::steam_library::{SteamLibrary, SteamNotice};
 use crate::theme;
-use crate::ui::controls::{button_sm, ButtonKind};
+use crate::ui::controls::{button_sm, help_text, ButtonKind};
 use crate::ui::dropdown::Align;
-use crate::ui::{glass, icon};
+use crate::ui::heading::{popover_panel, popover_title};
+use crate::ui::icon;
 
 impl CollectionView {
     pub(super) fn steam_pill(&mut self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -69,17 +70,10 @@ fn steam_popover(notice: SteamNotice, cx: &mut Context<CollectionView>) -> AnyEl
             .ok();
         }
     };
-    let title = |text: &str| {
-        div()
-            .font_family(theme::font_heading())
-            .text_size(px(17.))
-            .font_weight(theme::W_BOLD)
-            .text_color(theme::text_primary())
-            .child(text.to_string())
-    };
-    let detail = |text: &str| div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.to_string());
+    let title = |text: &str| popover_title(text.to_string());
+    let detail = |text: &str| help_text(text.to_string());
     let footer = div().flex().items_center().justify_end().gap(px(8.)).pt(px(6.));
-    let panel = glass::glass_panel(theme::R_POPOVER).w(px(360.)).p(px(16.)).flex().flex_col().gap(px(8.));
+    let panel = popover_panel();
     let steam_page = {
         let view = cx.entity().downgrade();
         button_sm("steam-page", ButtonKind::Glass, tr!("Steam page")).on_click(move |_, window, cx| {

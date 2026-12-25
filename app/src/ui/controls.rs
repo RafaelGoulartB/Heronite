@@ -72,6 +72,38 @@ pub fn toggle_row(id: impl Into<ElementId>, label: impl Into<SharedString>, desc
     row(label, description, sw).id(id).cursor_pointer()
 }
 
+/// A small switch with its label after it, for a choice in a line of others (a toolbar, the end of a heading).
+pub fn inline_switch(id: impl Into<ElementId>, on: bool, label: impl Into<SharedString>) -> Stateful<Div> {
+    let id: ElementId = id.into();
+    let sw = mini_checkbox(SharedString::from(format!("{id}-sw")), on, false).mt(px(0.));
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .text_size(px(13.))
+        .text_color(if on { theme::text_bright() } else { theme::text_muted().into() })
+        .hover(|s| s.text_color(theme::text_bright()))
+        .child(sw)
+        .child(label.into())
+}
+
+/// The mark of a row that can be picked with others: a circle, ticked while `on`. The row takes the click.
+pub fn tick(on: bool) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(18.))
+        .rounded_full()
+        .border_1()
+        .when(on, |d| d.bg(theme::accent()).border_color(theme::accent()).child(icon(Icon::Check, px(13.), theme::on_accent())))
+        .when(!on, |d| d.border_color(theme::ink_a(0.28)))
+}
+
 /// A [`toggle_row`] without description and with less padding.
 pub fn checkbox(id: impl Into<ElementId>, checked: bool, label: impl Into<SharedString>) -> Stateful<Div> {
     toggle_row(id, label, None, checked).py(px(7.))
@@ -250,7 +282,33 @@ pub fn help_text(text: impl Into<SharedString>) -> Div {
     div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.into())
 }
 
-/// Small accent label above a title, the only uppercase text (11px).
+/// What went wrong, on a red tile.
+pub fn error_box(text: impl Into<SharedString>) -> Div {
+    error_box_with(text, None::<SharedString>)
+}
+
+/// [`error_box`] with what the program itself said, quieter, under it.
+pub fn error_box_with(text: impl Into<SharedString>, detail: Option<impl Into<SharedString>>) -> Div {
+    let detail =
+        detail.map(|d| div().text_size(px(11.5)).line_height(px(15.)).text_color(theme::text_muted()).child(Into::<SharedString>::into(d)));
+    div()
+        .flex()
+        .w_full()
+        .items_start()
+        .gap(px(9.))
+        .px(px(14.))
+        .py(px(10.))
+        .rounded(px(theme::r_input()))
+        .bg(theme::danger_fill())
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .text_color(theme::danger_text())
+        .child(div().flex_none().pt(px(1.)).child(icon(Icon::Warning, px(16.), theme::danger_text())))
+        .child(div().flex().flex_col().flex_1().min_w_0().gap(px(3.)).child(Into::<SharedString>::into(text)).children(detail))
+}
+
+/// Small accent label above a title (11px capitals): only where nothing
+/// else says what the title is of (the welcome screens).
 pub fn kicker(text: impl Into<SharedString>) -> Div {
     let text: SharedString = text.into();
     div().text_size(px(11.)).text_color(theme::accent()).child(SharedString::from(text.to_uppercase()))
@@ -298,21 +356,27 @@ pub fn panel_button(id: impl Into<ElementId>, ic: Icon, icon_size: f32) -> State
         .child(icon(ic, px(icon_size), theme::text_primary()))
 }
 
-/// Side navigation item (settings sections): pill, icon + label; the active one gets the accent tint.
+/// An item of a side list without a line of its own (Settings' sections, a game's settings): icon and label; the open one has the accent tint and bar.
 pub fn nav_pill(id: impl Into<ElementId>, ic: Icon, label: impl Into<SharedString>, active: bool) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
         .items_center()
+        .relative()
         .gap(px(10.))
         .px(px(12.))
-        .py(px(9.))
+        .py(px(8.))
         .mb(px(2.))
-        .rounded_full()
+        .rounded(px(theme::r_item()))
         .text_size(px(14.))
+        .line_height(px(19.))
         .cursor_pointer()
         .text_color(if active { theme::text_bright() } else { theme::nav_text().into() })
-        .when(active, |d| d.bg(theme::accent_tint()))
+        .when(active, |d| {
+            d.bg(theme::accent_tint())
+                .font_weight(theme::W_BOLD)
+                .child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded_full().bg(theme::accent()))
+        })
         .when(!active, |d| d.hover(|s| s.bg(theme::ink_a(0.05))))
         .child(icon(ic, px(16.), if active { theme::accent() } else { theme::nav_text() }))
         .child(label.into())
@@ -528,6 +592,31 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
         );
     }
     div().flex().min_w_0().child(track)
+}
+
+/// The track of a segmented control in a popover, `h` px tall ([`tabs`] in a page): its [`seg_item`]s share the width.
+pub fn seg_track(id: impl Into<ElementId>, h: f32) -> Stateful<Div> {
+    div().id(id).flex().gap(px(2.)).h(px(h)).p(px(3.)).rounded_full().bg(theme::seg_track())
+}
+
+/// One choice of a [`seg_track`].
+pub fn seg_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .rounded_full()
+        .text_size(px(13.))
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .text_color(if on { theme::text_bright() } else { theme::seg_text().into() })
+        .when(on, |d| d.bg(theme::seg_active()))
+        .when(!on, |d| d.hover(|s| s.text_color(theme::text_bright())))
 }
 
 /// A small round button holding an icon of `size` px (dimmed, and without the hover, when `enabled` is false; the click is the caller's).

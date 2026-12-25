@@ -14,9 +14,9 @@ use crate::icons::Icon;
 use crate::pages::icon_action;
 use crate::services::widgets::{cover_box, progress_bar};
 use crate::theme;
-use crate::ui::controls::{button_sm, icon_button_sm, ButtonKind};
+use crate::ui::controls::{button_sm, help_text, icon_button_sm, ButtonKind};
 use crate::ui::dropdown::Align;
-use crate::ui::glass;
+use crate::ui::heading::{popover_panel, popover_title};
 
 const POPOVER_RESULTS: usize = 3;
 
@@ -238,18 +238,13 @@ fn idle_popover(rows: Vec<(String, &'static str, Option<ImageSource>)>, n: usize
         .flex()
         .flex_col()
         .gap(px(2.))
-        .child(div().truncate().text_size(px(14.)).font_weight(theme::W_BOLD).child(trn!(n, "{n} game to review", "{n} games to review")))
-        .child(div().text_size(px(12.)).text_color(theme::text_dim()).child(tr!("The sources were not sure which game these are.")));
+        .child(popover_title(trn!(n, "{n} game to review", "{n} games to review")).truncate())
+        .child(help_text(tr!("The sources were not sure which game these are.")));
     let mut list = div().flex().flex_col();
     for (title, why, cover) in rows {
         list = list.child(game_row(title, why.to_string(), cover, theme::warning().into()));
     }
-    glass::glass_panel(theme::R_POPOVER)
-        .w(px(360.))
-        .p(px(14.))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
+    popover_panel()
         .child(head)
         .child(list)
         .child(div().flex().items_center().gap(px(8.)).mt(px(2.)).child(to_review_note(n)).child(review_button(None, cx)))
@@ -294,22 +289,10 @@ fn job_popover(v: JobView, cx: &mut Context<CollectionView>) -> AnyElement {
         .items_center()
         .gap(px(12.))
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(px(2.))
-                .child(div().truncate().text_size(px(14.)).font_weight(theme::W_BOLD).child(title))
-                .child(div().truncate().text_size(px(12.)).text_color(theme::text_dim()).child(line)),
+            div().flex().flex_col().flex_1().min_w_0().gap(px(2.)).child(popover_title(title).truncate()).child(help_text(line).truncate()),
         )
         .children(stop);
-    let mut panel =
-        glass::glass_panel(theme::R_POPOVER).w(px(360.)).p(px(14.)).flex().flex_col().gap(px(8.)).child(head).child(progress_bar(
-            Some(if running { p.percent as f32 } else { 100. }),
-            4.,
-            colour,
-        ));
+    let mut panel = popover_panel().child(head).child(progress_bar(Some(if running { p.percent as f32 } else { 100. }), 4., colour));
     let mut list = div().flex().flex_col();
     for (r, cover) in &v.results {
         list = list.child(result_row(r, cover.clone()));

@@ -10,11 +10,13 @@ use heronite_metadata::{DetailsPatch, MetadataService};
 use super::DialogEvent;
 use crate::collection::links::{link_icon, link_name};
 use crate::icons::Icon;
+use crate::pages::tag_pill;
 use crate::theme;
-use crate::ui::controls::{button, help_text, icon_button, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::controls::{button, card, error_box, icon_button, ButtonKind};
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{input_box, new_input, on_commit};
-use crate::ui::{icon, tooltip};
+use crate::ui::heading::{empty_state, mark_box};
+use crate::ui::tooltip;
 
 pub struct GameLinksDialog {
     title: String,
@@ -142,19 +144,7 @@ impl GameLinksDialog {
             .px(px(10.))
             .rounded(px(10.))
             .hover(|s| s.bg(theme::ink_a(0.05)))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(32.))
-                    .rounded(px(9.))
-                    .bg(theme::focus_card_fill(true))
-                    .border_1()
-                    .border_color(theme::ink_a(0.1))
-                    .child(icon(link_icon(link.kind), px(17.), theme::text_primary())),
-            )
+            .child(mark_box(link_icon(link.kind), theme::nav_text()))
             .child(
                 div()
                     .flex()
@@ -165,34 +155,12 @@ impl GameLinksDialog {
                     .child(div().text_size(px(12.)).text_color(theme::text_muted()).truncate().child(link.url.clone())),
             );
         row = match removable {
-            Some(i) => row
-                .children((!is_shown(link)).then(|| {
-                    div()
-                        .flex_none()
-                        .px(px(8.))
-                        .py(px(2.))
-                        .rounded_full()
-                        .bg(theme::ink_a(0.06))
-                        .text_size(px(11.5))
-                        .text_color(theme::text_muted())
-                        .child(tr!("Not shown in Links"))
-                }))
-                .child(
-                    icon_button(id, Icon::DeleteOutline, 18., !self.saving)
-                        .tooltip(tooltip(tr!("Remove")))
-                        .on_click(cx.listener(move |this, _, _, cx| this.remove(i, cx))),
-                ),
-            None => row.child(
-                div()
-                    .flex_none()
-                    .px(px(8.))
-                    .py(px(2.))
-                    .rounded_full()
-                    .bg(theme::ink_a(0.06))
-                    .text_size(px(11.5))
-                    .text_color(theme::text_muted())
-                    .child(tr!("Found by itself")),
+            Some(i) => row.children((!is_shown(link)).then(|| tag_pill(tr!("Not shown in Links")))).child(
+                icon_button(id, Icon::DeleteOutline, 18., !self.saving)
+                    .tooltip(tooltip(tr!("Remove")))
+                    .on_click(cx.listener(move |this, _, _, cx| this.remove(i, cx))),
             ),
+            None => row.child(tag_pill(tr!("Found by itself"))),
         };
         row
     }
@@ -200,43 +168,27 @@ impl GameLinksDialog {
 
 impl Render for GameLinksDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = div().flex().flex_col();
+        let mut rows: Vec<AnyElement> = Vec::new();
         let own: Vec<(usize, GameLink)> = self.websites.iter().enumerate().filter_map(|(i, w)| classify(w).map(|l| (i, l))).collect();
         for (i, link) in &own {
-            list = list.child(self.row(SharedString::from(format!("link-rm-{i}")), link, Some(*i), cx));
+            rows.push(self.row(SharedString::from(format!("link-rm-{i}")), link, Some(*i), cx).into_any_element());
         }
         for (i, link) in self.found.clone().iter().enumerate() {
-            list = list.child(self.row(SharedString::from(format!("link-found-{i}")), link, None, cx));
+            rows.push(self.row(SharedString::from(format!("link-found-{i}")), link, None, cx).into_any_element());
         }
-        if own.is_empty() && self.found.is_empty() {
-            list = list.child(help_text(tr!("No links yet.")));
-        }
+        let list = if rows.is_empty() { empty_state(Icon::Link, "", tr!("No links yet.")) } else { card(rows) };
         let add =
             div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(input_box(&self.input, self.saving))).child(
                 button("link-add", ButtonKind::Primary, tr!("Add")).on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             );
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(help_text(tr!(
-                "Store pages, wikis, guides, the official site: each shows as its icon in Links. The store pages and the sites of its Steam app id are found by themselves."
-            )))
-            .child(add)
-            .children(self.error.clone().map(|e| div().text_size(px(12.5)).text_color(theme::danger_text()).child(e)))
-            .child(list);
+        let body = div().flex().flex_col().gap(px(12.)).child(add).children(self.error.clone().map(error_box)).child(list);
         let footer = div()
             .flex()
-            .child(button("links-done", ButtonKind::Primary, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))));
+            .child(button("links-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))));
         let entity = cx.entity().downgrade();
         let vh = f32::from(crate::ui::content_size(window).height);
         dialog(
-            DialogProps {
-                id: "game-links".into(),
-                title: tr!("Links of {title}", title = self.title.as_str()).into(),
-                width: 560.,
-                height: Some(620f32.min(vh * 0.8)),
-            },
+            DialogProps::new("game-links", Icon::Link, title_of(tr!("Links"), &self.title), 560.).lead(tr!("Store pages, wikis, guides, the official site: each shows as its icon in Links. The store pages and the sites of its Steam app id are found by themselves.")).height(620f32.min(vh * 0.8)),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

@@ -14,6 +14,7 @@ use crate::services::widgets::busy_bar;
 use crate::theme;
 use crate::ui::controls::{button, button_sm, card_box, tabs, ButtonKind};
 use crate::ui::fields;
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 enum Have {
@@ -340,9 +341,7 @@ fn results_frame(
         );
     }
     if empty && loaded && !loading {
-        return col.child(
-            div().py(px(40.)).text_center().text_size(px(14.)).text_color(theme::text_dim()).child(tr!("No mods found. Try other words.")),
-        );
+        return col.child(empty_state(Icon::FaSearch, "", tr!("No mods found. Try other words.")));
     }
     if !empty {
         col = col

@@ -19,8 +19,9 @@ use heronite_themes::repo::{clear_repo_copy, RepoAddress, RepoError};
 use heronite_themes::{PreparedTheme, ThemeError, ThemeInfo};
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::services::themes::ThemeService;
-use crate::ui::controls::tabs;
+use crate::ui::controls::icon_tabs;
 use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
 use crate::ui::fields::new_input;
 
@@ -341,9 +342,12 @@ impl Render for ThemesDialog {
                     if updates > 0 { format!("{} ({updates})", tr!("Get more themes")) } else { tr!("Get more themes").to_string() };
                 let switcher = {
                     let entity = cx.entity().downgrade();
-                    tabs(
+                    icon_tabs(
                         "themes-modal-tab",
-                        &[(Tab::Installed, tr!("Installed").to_string()), (Tab::Community, community_label)],
+                        &[
+                            (Tab::Installed, tr!("Installed").to_string(), Icon::Palette),
+                            (Tab::Community, community_label, Icon::TravelExplore),
+                        ],
                         tab,
                         move |next, _, cx| {
                             entity
@@ -366,14 +370,11 @@ impl Render for ThemesDialog {
                     Tab::Community => (self.render_gallery(body_h, cx).into_any_element(), self.render_gallery_footer(cx)),
                 };
                 let top = crate::ui::dialog::addons_top_row().child(switcher).child(div().flex_1()).child(make_your_own());
-                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, content));
+                let body = crate::ui::dialog::addons_tab_area(vh, content);
                 let main = dialog(
-                    DialogProps {
-                        id: "themes".into(),
-                        title: tr!("Themes").into(),
-                        width: crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
-                        height: None,
-                    },
+                    DialogProps::new("themes", Icon::Palette, tr!("Themes"), crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96))
+                        .lead(tr!("A theme changes the app's colours, and may bring a layout of its own for the Collection."))
+                        .bar(top),
                     body.into_any_element(),
                     Some(footer.into_any_element()),
                     on_close,
@@ -383,12 +384,7 @@ impl Render for ThemesDialog {
                 div().absolute().inset_0().child(main).children(menu).into_any_element()
             }
             Face::Repo => {
-                let props = DialogProps {
-                    id: "theme-repo".into(),
-                    title: tr!("Install from a repository").into(),
-                    width: 640f32.min(vw * 0.96),
-                    height: None,
-                };
+                let props = DialogProps::new("theme-repo", Icon::CloudDownload, tr!("Install from a repository"), 640f32.min(vw * 0.96));
                 let entity = cx.entity().downgrade();
                 dialog_scrolled_with_back(
                     props,
@@ -410,7 +406,7 @@ impl Render for ThemesDialog {
                 let title = self.confirm_title();
                 let body = self.render_confirm(cx);
                 let footer = self.render_confirm_footer(cx);
-                let props = DialogProps { id: "theme-install".into(), title: title.into(), width: 640f32.min(vw * 0.96), height: None };
+                let props = DialogProps::new("theme-install", Icon::Palette, title, 640f32.min(vw * 0.96));
                 if back {
                     let entity = cx.entity().downgrade();
                     dialog_scrolled_with_back(

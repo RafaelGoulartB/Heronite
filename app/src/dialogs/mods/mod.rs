@@ -31,9 +31,8 @@ use super::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::services::mods::{self, GameMods, HandlerState, Job, ModsService};
 use crate::theme;
-use crate::ui::controls::{close_button, dialog_title, kicker, tabs, toggle};
-use crate::ui::dialog::{drawer, DrawerProps};
-use crate::ui::icon;
+use crate::ui::controls::{close_button, icon_tabs, toggle};
+use crate::ui::dialog::{drawer, drawer_bar, drawer_header, drawer_icon, DrawerProps};
 
 const DRAWER_W: f32 = 720.;
 
@@ -62,6 +61,15 @@ impl Tab {
             Tab::Browse => tr!("Browse"),
             Tab::Game => tr!("Game"),
             Tab::Plugins => tr!("Plugins"),
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Tab::Installed => Icon::AutoAwesome,
+            Tab::Browse => Icon::TravelExplore,
+            Tab::Game => Icon::SportsEsports,
+            Tab::Plugins => Icon::ViewList,
         }
     }
 }
@@ -264,42 +272,27 @@ impl ModsDialog {
             .child(toggle("mods-active", active, v.is_none()).on_click(cx.listener(move |this, _, _, cx| {
                 this.service.update(cx, |s, cx| s.set_active(&key, !active, cx));
             })));
+        let close = close_button("mods-close-x").on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
         div()
             .flex()
-            .items_center()
-            .gap(px(14.))
-            .px(px(20.))
-            .pt(px(20.))
+            .flex_col()
+            .child(drawer_header(
+                drawer_icon(Icon::AutoAwesome),
+                self.game.title.clone(),
+                format!("{} \u{b7} {status}", tr!("Mods")),
+                [switch.into_any_element()],
+                close,
+            ))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(2.))
-                    // The icon belongs to "Mods", not to the game named under it.
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(icon(Icon::Extension, px(15.), theme::accent()))
-                            .child(kicker(tr!("Mods")))
-                            .child(div().ml(px(2.)).child(self.experimental_label())),
-                    )
-                    .child(dialog_title(self.game.title.clone()).truncate())
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .mt(px(2.))
-                            .children(v.map(|v| self.support_label(v)))
-                            .child(div().min_w_0().text_size(px(13.)).text_color(theme::text_muted()).truncate().child(status)),
-                    ),
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(20.))
+                    .pb(px(12.))
+                    .child(self.experimental_label())
+                    .children(v.map(|v| self.support_label(v))),
             )
-            .child(switch)
-            .child(div().self_start().child(close_button("mods-close-x").on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))))
     }
 }
 
@@ -307,21 +300,16 @@ impl Render for ModsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.images.update(cx, |im, _| im.frame(window));
         let view = self.snapshot(cx);
-        let tab_items: Vec<(Tab, &'static str)> = self.tab_list(view.as_ref()).into_iter().map(|t| (t, t.label())).collect();
-        if !tab_items.iter().any(|(t, _)| *t == self.tab) {
+        let tab_items: Vec<(Tab, &'static str, Icon)> =
+            self.tab_list(view.as_ref()).into_iter().map(|t| (t, t.label(), t.icon())).collect();
+        if !tab_items.iter().any(|(t, ..)| *t == self.tab) {
             self.tab = Tab::Installed;
         }
         let entity = cx.entity().downgrade();
-        let tab_bar = tabs("mods", &tab_items, self.tab, move |t, _, cx| {
+        let tab_bar = icon_tabs("mods", &tab_items, self.tab, move |t, _, cx| {
             entity.update(cx, |this, cx| this.show_tab(t, cx)).ok();
         });
-        let header = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .pb(px(10.))
-            .child(self.render_header(view.as_ref(), cx))
-            .child(div().px(px(20.)).child(tab_bar));
+        let header = div().flex().flex_col().child(self.render_header(view.as_ref(), cx)).child(drawer_bar(tab_bar));
 
         let vh = f32::from(window.viewport_size().height);
         let body = match (&view, self.tab) {
@@ -331,11 +319,12 @@ impl Render for ModsDialog {
             (Some(v), Tab::Game) => self.render_game(v, window, cx),
             (Some(v), Tab::Plugins) => self.render_plugins(v, cx),
         };
-        // Files dropped anywhere on the drawer's body are added as mods.
+        // Files dropped anywhere on the drawer's body are added as mods: it
+        // fills what the header and the footer leave.
         let body = div()
             .id("mods-drop")
-            .min_h(px((vh - 220.).max(200.)))
-            .rounded(px(theme::R_CARD))
+            .min_h(px((vh - 320.).max(200.)))
+            .rounded(px(theme::r_card()))
             .drag_over::<ExternalPaths>(|s, _, _, _| s.bg(theme::accent_wash()).border_1().border_color(theme::accent_wash_border()))
             .on_drop::<ExternalPaths>(cx.listener(|this, paths: &ExternalPaths, _, cx| this.install_paths(paths.paths().to_vec(), cx)))
             .child(body);

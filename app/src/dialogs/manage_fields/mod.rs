@@ -1,8 +1,6 @@
 mod actions;
 mod render;
 
-pub(super) use render::select_mark;
-
 use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -13,6 +11,7 @@ use heronite_data::{DataPaths, Library};
 use heronite_i18n::tr;
 
 use super::{DialogCtx, DialogEvent};
+use crate::icons::Icon;
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::fields::new_input;
 
@@ -221,6 +220,12 @@ impl Render for ManageFieldsDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = self.render_body(cx);
         let footer = self.render_footer(cx);
+        let mut props = DialogProps::new("manage-fields", Icon::CallMerge, tr!("Library fields"), 760.).lead(tr!(
+            "IGDB, Steam and the stores spell the same names in different ways. Merge, rename or remove them here: metadata downloaded later follows the change."
+        ));
+        if let Some(tabs) = self.field_tabs(cx) {
+            props = props.bar(tabs);
+        }
         // The body's size is known only after it is laid out: draw once more
         // so the scrollbar shows from the start.
         if self.scroll.bounds().size.height <= px(0.) {
@@ -228,14 +233,8 @@ impl Render for ManageFieldsDialog {
             cx.defer(move |cx| cx.notify(view));
         }
         let entity = cx.entity().downgrade();
-        dialog_scrolled(
-            DialogProps { id: "manage-fields".into(), title: tr!("Library fields").into(), width: 760., height: None },
-            &self.scroll,
-            body.into_any_element(),
-            Some(footer.into_any_element()),
-            move |_, cx| {
-                entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
-            },
-        )
+        dialog_scrolled(props, &self.scroll, body.into_any_element(), Some(footer.into_any_element()), move |_, cx| {
+            entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
+        })
     }
 }

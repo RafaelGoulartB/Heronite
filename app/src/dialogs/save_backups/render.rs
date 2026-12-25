@@ -10,7 +10,7 @@ use super::{auto_backup_label, BackupKey, Load, Loaded, SaveBackupsView, Stage, 
 use crate::icons::Icon;
 use crate::pages::settings::format_time;
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, caption, card_box, help_text, mini_checkbox, row, tabs, ButtonKind};
+use crate::ui::controls::{action_button, button_sm, caption, card_box, error_box, help_text, mini_checkbox, row, tabs, ButtonKind};
 use crate::ui::fields::{choose_path, input_box, meta_text, select_field};
 use crate::ui::{icon, tool_button};
 
@@ -254,7 +254,7 @@ impl SaveBackupsView {
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .child(card_box().py(px(12.)).child(div().text_size(px(13.)).text_color(theme::danger_text()).child(e.clone())))
+                .child(error_box(e.clone()))
                 .child(div().child(action_button(
                     "sb-retry",
                     ButtonKind::Glass,

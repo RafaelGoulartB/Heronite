@@ -6,20 +6,71 @@ use gpui_kit::*;
 
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{close_button, dialog_title};
-use crate::ui::{glass, icon};
+use crate::ui::controls::{close_button, help_text, panel_button, section_title};
+use crate::ui::{glass, heading, icon, with_scrollbar};
 
 /// Element id of the round X of dialog `id`.
 pub fn close_id(id: &str) -> SharedString {
     SharedString::from(format!("{id}-close"))
 }
 
+/// What a dialog is about and its size. Every dialog says it the same way:
+/// its icon and title, [`lead`](Self::lead) under them, and its
+/// [`bar`](Self::bar) of tabs, over a line; the body scrolls under it.
 pub struct DialogProps {
-    pub id: SharedString,
-    pub title: SharedString,
-    /// Card width in px (Collection dialogs override it, e.g. settings 840px).
-    pub width: f32,
-    pub height: Option<f32>,
+    id: SharedString,
+    icon: Icon,
+    title: SharedString,
+    lead: SharedString,
+    bar: Option<AnyElement>,
+    width: f32,
+    height: Option<f32>,
+    priority: usize,
+}
+
+impl DialogProps {
+    /// `width`: of the card, in px.
+    pub fn new(id: impl Into<SharedString>, icon: Icon, title: impl Into<SharedString>, width: f32) -> Self {
+        Self { id: id.into(), icon, title: title.into(), lead: SharedString::default(), bar: None, width, height: None, priority: 30 }
+    }
+
+    /// What the dialog is for, in a sentence or two; not what is asked or
+    /// what happened, which the body says.
+    pub fn lead(mut self, text: impl Into<SharedString>) -> Self {
+        self.lead = text.into();
+        self
+    }
+
+    /// The tabs of the dialog's views, always in sight.
+    pub fn bar(mut self, tabs: impl IntoElement) -> Self {
+        self.bar = Some(tabs.into_any_element());
+        self
+    }
+
+    /// The height of the body, for a dialog that keeps its size.
+    pub fn height(mut self, height: impl Into<Option<f32>>) -> Self {
+        self.height = height.into();
+        self
+    }
+
+    /// For a dialog over something drawn later than the dialogs are.
+    pub fn priority(mut self, priority: usize) -> Self {
+        self.priority = priority;
+        self
+    }
+}
+
+/// Room on each side of a dialog's content.
+pub const PAD: f32 = 28.;
+/// What a dialog takes above and under a body as tall as its content: the
+/// title, the footer and their lines, without a lead or a bar.
+pub const CHROME_H: f32 = 170.;
+/// More of it for one line of a lead.
+pub const LEAD_H: f32 = 22.;
+
+/// The title of a dialog about one game: what it is, then the game.
+pub fn title_of(what: &str, game: &str) -> SharedString {
+    format!("{what} \u{b7} {game}").into()
 }
 
 /// Wraps `body` and `footer` into the modal.
@@ -68,87 +119,38 @@ fn build(
         let on_close = on_close.clone();
         close_button(close_id(&props.id)).on_click(move |_, w, cx| on_close(w, cx))
     };
+    let back = on_back.map(|back| {
+        panel_button(SharedString::from(format!("{}-back", props.id)), Icon::ChevronLeft, 18.).on_click(move |_, w, cx| back(w, cx))
+    });
     let header = div()
         .flex()
+        .flex_col()
         .flex_none()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .pl(px(28.))
+        .gap(px(12.))
+        .pl(px(PAD))
         .pr(px(20.))
-        .pt(px(22.))
+        .pt(px(18.))
         .pb(px(14.))
+        .border_b_1()
+        .border_color(theme::row_separator())
         .child(
             div()
                 .flex()
-                .items_center()
+                .items_start()
                 .gap(px(12.))
-                .min_w_0()
-                .children(on_back.map(|back| {
-                    div()
-                        .id(SharedString::from(format!("{}-back", props.id)))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(px(32.))
-                        .rounded_full()
-                        .bg(theme::ink_a(0.08))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme::ink_a(0.14)))
-                        .on_click(move |_, w, cx| back(w, cx))
-                        .child(icon(Icon::ChevronLeft, px(18.), theme::text_primary()))
-                }))
-                .child(div().min_w_0().child(dialog_title(props.title.clone()))),
+                .children(back)
+                .child(heading::header(props.icon, props.title.clone(), [], props.lead.clone(), None).flex_1().min_w_0())
+                .child(close.flex_none()),
         )
-        .child(close);
-    let content = div()
-        .id(SharedString::from(format!("{}-content", props.id)))
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .px(px(28.))
-        .pb(px(24.))
-        .child(body);
-    let content = match props.height {
-        Some(h) => content.h(px(h)).flex_none(),
-        None => content,
-    };
-    let content = match scroll {
-        Some(scroll) => {
-            // Only one dialog is open at a time: one id for its scrollbar.
-            let bar = crate::ui::scrollbar_draggable(
-                "dialog-scrollbar",
-                scroll.offset().y,
-                scroll.max_offset().y,
-                scroll.bounds().size.height,
-                {
-                    let scroll = scroll.clone();
-                    move |distance, window, _| {
-                        scroll.set_offset(point(px(0.), px(-distance)));
-                        window.refresh();
-                    }
-                },
-                None,
-            );
-            div()
-                .relative()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .child(content.track_scroll(scroll))
-                .children(bar.map(|b| b.right(px(8.))))
-                .into_any_element()
-        }
-        None => content.into_any_element(),
-    };
+        .children(props.bar);
+    let content = DialogBody { id: props.id.clone(), body, height: props.height, scroll: scroll.cloned() };
     let mut card = glass::glass_panel(theme::R_SHEET)
         .id(props.id.clone())
         .occlude()
         .flex()
         .flex_col()
         .w(px(props.width))
+        .max_w(relative(0.96))
         .max_h(relative(0.95))
         .text_color(theme::text_primary())
         .font_family(theme::font_body())
@@ -156,7 +158,19 @@ fn build(
         .child(header)
         .child(content);
     if let Some(footer) = footer {
-        card = card.child(div().flex().flex_none().justify_end().items_center().gap(px(10.)).px(px(28.)).pb(px(24.)).child(footer));
+        card = card.child(
+            div()
+                .flex()
+                .flex_none()
+                .justify_end()
+                .items_center()
+                .gap(px(10.))
+                .px(px(PAD))
+                .py(px(14.))
+                .border_t_1()
+                .border_color(theme::row_separator())
+                .child(footer),
+        );
     }
     let backdrop_close = on_close.clone();
     deferred(
@@ -181,8 +195,35 @@ fn build(
                 card.into_any_element()
             }),
     )
-    .with_priority(30)
+    .with_priority(props.priority)
     .into_any_element()
+}
+
+/// The part of a dialog under its header: it scrolls, with a bar, when the
+/// window is too short for it.
+#[derive(IntoElement)]
+struct DialogBody {
+    id: SharedString,
+    body: AnyElement,
+    height: Option<f32>,
+    /// The dialog's own handle; else one that lasts while it is open.
+    scroll: Option<ScrollHandle>,
+}
+
+impl RenderOnce for DialogBody {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let key = SharedString::from(format!("{}-content", self.id));
+        let kept = window.use_keyed_state(key.clone(), cx, |_, _| ScrollHandle::new());
+        let scroll = self.scroll.unwrap_or_else(|| kept.read(cx).clone());
+        let content =
+            div().id(key).flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll).px(px(PAD)).pt(px(16.)).pb(px(20.)).child(self.body);
+        let area = div().flex().flex_col().min_h_0().map(|d| match self.height {
+            Some(h) => d.h(px(h)),
+            None => d.flex_1(),
+        });
+        // Only one dialog is open at a time: one id for its scrollbar.
+        with_scrollbar(area.child(content), "dialog-scrollbar", &scroll, 8., 6.)
+    }
 }
 
 pub struct DrawerProps {
@@ -228,6 +269,53 @@ pub fn reveal_in_drawer(target: Bounds<Pixels>, top_first: bool) {
 /// Puts the body of drawer `id` back at its top (another of its pages shows).
 pub fn drawer_to_top(id: &str) {
     drawer_scroll(&SharedString::from(id.to_string())).set_offset(point(px(0.), px(0.)));
+}
+
+/// The head of a drawer: `mark` (an icon, or the cover of the game it is
+/// about), `title`, `lead` under it, and `actions` before the close button.
+pub fn drawer_header(
+    mark: impl IntoElement,
+    title: impl Into<SharedString>,
+    lead: impl Into<SharedString>,
+    actions: impl IntoIterator<Item = AnyElement>,
+    close: Stateful<Div>,
+) -> Div {
+    let lead = lead.into();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(14.))
+        .pl(px(20.))
+        .pr(px(16.))
+        .pt(px(16.))
+        .pb(px(14.))
+        .child(div().flex_none().child(mark))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(3.))
+                .child(section_title(title).truncate())
+                .when(!lead.is_empty(), |d| d.child(help_text(lead))),
+        )
+        .child(div().flex().flex_none().self_start().items_center().gap(px(8.)).children(actions).child(close))
+}
+
+/// The tabs of a drawer, under its [`drawer_header`].
+pub fn drawer_bar(tabs: impl IntoElement) -> Div {
+    div().px(px(20.)).pb(px(14.)).child(tabs)
+}
+
+/// The mark of a [`drawer_header`] that is about no single game.
+pub fn drawer_icon(ic: Icon) -> Div {
+    div().flex().items_center().justify_center().size(px(40.)).rounded(px(12.)).bg(theme::accent_tint()).child(icon(
+        ic,
+        px(21.),
+        theme::accent(),
+    ))
 }
 
 /// Right-hand glass drawer (inset 10px, radius 24) over a dark veil.
@@ -278,14 +366,14 @@ pub fn drawer_with_menu(
         .text_color(theme::text_primary())
         .font_family(theme::font_body())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().flex_none().child(header));
+        .child(div().flex_none().border_b_1().border_color(theme::row_separator()).child(header));
     // One drawer is open at a time: one id for its scrollbar.
     let body =
         |area: Div| crate::ui::with_scrollbar(area.flex_1().child(content), "drawer-scrollbar", &scroll, 4., crate::ui::SHEET_BAR_INSET);
     panel = match menu {
         Some(menu) => {
             let body = body(div().flex().flex_col().min_w_0().h_full());
-            panel.child(div().flex().flex_1().min_h_0().border_t_1().border_color(theme::row_separator()).child(menu).child(body))
+            panel.child(div().flex().flex_1().min_h_0().child(menu).child(body))
         }
         None => panel.child(body(div().flex().flex_col().min_h_0())),
     };
@@ -299,7 +387,7 @@ pub fn drawer_with_menu(
                 .px(px(20.))
                 .py(px(14.))
                 .border_t_1()
-                .border_color(theme::glass_border())
+                .border_color(theme::row_separator())
                 .child(footer),
         );
     }
@@ -333,12 +421,14 @@ pub fn drawer_with_menu(
 
 /// Their width (narrower windows take 96 % of theirs).
 pub const ADDONS_DIALOG_WIDTH: f32 = 1060.;
+/// Their tabs, in the header.
+const ADDONS_BAR: f32 = 52.;
 /// What a tab's search row (field and filters) takes above its list.
 const ADDONS_SEARCH_ROW: f32 = 58.;
 
 /// The height a tab's list gets in a window `vh` tall.
 pub fn addons_list_height(vh: f32) -> f32 {
-    (vh * 0.62).clamp(340., 580.)
+    (vh * 0.95 - CHROME_H - LEAD_H - ADDONS_BAR - ADDONS_SEARCH_ROW).clamp(240., 580.)
 }
 
 /// A tab's whole area: always as tall as a list with its search row above, so a short tab (a few installed themes) keeps the dialog's size.
@@ -351,9 +441,9 @@ pub fn addons_area_height(vh: f32) -> f32 {
     addons_list_height(vh) + ADDONS_SEARCH_ROW
 }
 
-/// The row of tabs (and "Make your own …") above a tab's area: one height in every add-on dialog, with tabs or without.
+/// The row of tabs (and "Make your own …") in the header: one height in every add-on dialog, with tabs or without.
 pub fn addons_top_row() -> Div {
-    div().h(px(36.)).flex_none().flex().items_center().gap(px(12.))
+    div().h(px(40.)).pr(px(8.)).flex_none().flex().items_center().gap(px(12.))
 }
 
 /// "Make your own …": a quiet link to an author's guide, beside the tabs.

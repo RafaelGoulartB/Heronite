@@ -360,7 +360,7 @@ impl WineManagerPage {
                     .items_center()
                     .gap(px(8.))
                     .child(div().flex_grow(1.).flex_basis(px(220.)).min_w_0().child(fields::input_box(&self.prefixes.new_name, false)))
-                    .child(button_sm("prefix-create-no", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, window, cx| {
+                    .child(button_sm("prefix-create-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, window, cx| {
                         this.end_new_prefix(window, cx);
                     })))
                     .child(
@@ -508,7 +508,7 @@ impl WineManagerPage {
                     .pb(px(12.))
                     .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(tr!("Copy as")))
                     .child(div().flex_grow(1.).flex_basis(px(200.)).min_w_0().child(fields::input_box(&form.name, false)))
-                    .child(button_sm("prefix-dup-no", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                    .child(button_sm("prefix-dup-no", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                         this.prefixes.duplicate = None;
                         cx.notify();
                     })))

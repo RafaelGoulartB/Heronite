@@ -14,7 +14,6 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::paragraph;
 use crate::ui::icon;
 
 /// A decoded thumbnail ready for the GPU: BGRA pixels.
@@ -232,26 +231,27 @@ impl Render for LaunchStateDialog {
                         ),
                 ),
         );
-        let body = div().flex().flex_col().gap(px(12.)).child(paragraph(self.intro())).child(list);
+        let body = div().flex().flex_col().gap(px(12.)).child(list);
         let footer = div()
             .flex()
-            .gap(px(16.))
+            .gap(px(10.))
             .child(
                 button("state-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
             )
             .child(
-                button("state-play", ButtonKind::Glass, if fresh_on { tr!("Start") } else { tr!("Continue") })
+                button("state-play", ButtonKind::Primary, if fresh_on { tr!("Start") } else { tr!("Continue") })
                     .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
             )
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "launch-state".into(),
-                title: tr!("How do you want to play?").into(),
-                width: 560f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "launch-state",
+                Icon::PlayArrow,
+                tr!("How do you want to play?"),
+                560f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(self.intro()),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

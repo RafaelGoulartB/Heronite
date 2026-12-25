@@ -15,7 +15,8 @@ use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 
 use super::system_picker::SystemSelection;
 use super::{text_of, DialogEvent};
-use crate::theme;
+use crate::icons::Icon;
+use crate::ui::controls::{card_box, error_box};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::new_input;
 
@@ -381,22 +382,27 @@ impl Render for EmulatorEditDialog {
             return self.render_console(cx);
         }
         let mut body = div().flex().flex_col().gap(px(12.));
-        body = self.render_fields(body, cx);
+        body = body.child(self.render_fields(card_box().py(px(16.)).gap(px(14.)), cx));
         body = self.render_profiles(body, cx);
         body = self.render_saves(body, cx);
         if !self.error.is_empty() {
-            body = body.child(div().text_color(theme::danger_text()).text_size(px(13.33)).child(self.error.clone()));
+            body = body.child(error_box(self.error.clone()));
         }
 
         let footer = self.render_footer(cx);
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "emulator-edit".into(),
-                title: if self.create { tr!("Add emulator") } else { tr!("Edit emulator") }.into(),
-                width: 720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "emulator-edit",
+                Icon::SportsEsports,
+                if self.create { tr!("Add emulator") } else { tr!("Edit emulator") },
+                720f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(if self.create {
+                tr!("Pick an emulator from the catalog to start with its platforms and arguments, or Custom to describe any program.")
+            } else {
+                Default::default()
+            }),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

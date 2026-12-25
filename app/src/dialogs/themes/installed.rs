@@ -812,6 +812,9 @@ impl ThemesDialog {
         div()
             .flex()
             .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(px(8.))
             .child(icon_action_button(

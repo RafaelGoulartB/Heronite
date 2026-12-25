@@ -82,11 +82,11 @@ impl CollectionView {
             .items_center()
             .gap(px(10.))
             .h(px(28.))
-            .text_size(px(13.))
+            .text_size(px(14.5))
             .text_color(theme::text_primary())
-            .child(div().w(px(124.)).flex_none().truncate().child(label))
+            .child(div().w(px(128.)).flex_none().truncate().child(label))
             .child(div().flex_1().min_w_0().child(Slider::new(&state).bg(theme::accent()).text_color(theme::accent())))
-            .child(div().w(px(46.)).flex_none().text_right().text_size(px(12.)).text_color(theme::text_muted()).child(format!(
+            .child(div().w(px(46.)).flex_none().text_right().text_size(px(12.5)).text_color(theme::text_muted()).child(format!(
                 "{}{}",
                 shown.round(),
                 field.unit()

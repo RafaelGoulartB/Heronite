@@ -10,7 +10,7 @@ use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
-use crate::ui::controls::{action_button, button, toggle_row, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box_with, toggle_row, ButtonKind};
 use crate::ui::fields::{field_label, meta_text};
 use crate::ui::icon;
 
@@ -83,15 +83,7 @@ fn trust(origin: &Origin) -> Div {
 }
 
 fn error_block(e: &heronite_metadata_ext::ExtensionError) -> Div {
-    div().flex().items_start().gap(px(10.)).child(div().pt(px(1.)).child(icon(Icon::Warning, px(16.), theme::danger_text()))).child(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .min_w_0()
-            .child(div().text_size(px(13.5)).line_height(px(19.)).text_color(theme::danger_text()).child(words::error(e)))
-            .children(words::detail(e).map(|d| div().text_size(px(11.5)).line_height(px(15.)).text_color(theme::text_dim()).child(d))),
-    )
+    error_box_with(words::error(e), words::detail(e))
 }
 
 fn change_lines(info: &PackageInfo) -> Vec<String> {
@@ -233,15 +225,14 @@ impl ExtensionsDialog {
     pub(super) fn render_confirm_footer(&self, cx: &mut Context<Self>) -> Div {
         let Face::Confirm(c) = &self.face else { return div() };
         let back = c.back;
-        let cancel = button("ext-cancel", ButtonKind::Glass, if c.info.is_some() { tr!("Cancel") } else { tr!("Close") }).on_click(
-            cx.listener(move |this, _, _, cx| {
-                if back {
-                    this.on_escape(cx);
-                } else {
-                    this.close(cx);
-                }
-            }),
-        );
+        let (kind, label) = if c.info.is_some() { (ButtonKind::Ghost, tr!("Cancel")) } else { (ButtonKind::Glass, tr!("Close")) };
+        let cancel = button("ext-cancel", kind, label).on_click(cx.listener(move |this, _, _, cx| {
+            if back {
+                this.on_escape(cx);
+            } else {
+                this.close(cx);
+            }
+        }));
         let row = div().flex().flex_1().items_center().justify_end().gap(px(8.));
         match &c.info {
             Some(info) => {

@@ -9,6 +9,7 @@ pub mod find;
 pub mod flip;
 pub mod game_actions;
 pub mod glass;
+pub mod heading;
 pub mod hidden_parts;
 pub mod hui;
 pub mod lsfg;

@@ -5,6 +5,7 @@ use heronite_ext::RiskLevel;
 use heronite_i18n::tr;
 
 use crate::dialogs::DialogEvent;
+use crate::icons::Icon;
 use crate::pages::settings::extensions::risk_pill;
 use crate::services::extensions::Reply;
 use crate::theme;
@@ -93,7 +94,7 @@ impl Render for PermissionPromptDialog {
             );
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "ext-permission".into(), title: self.title().into(), width: 520., height: None },
+            DialogProps::new("ext-permission", Icon::Lock, self.title(), 520.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

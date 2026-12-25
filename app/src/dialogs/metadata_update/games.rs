@@ -131,7 +131,7 @@ impl MetadataUpdate {
             .items_center()
             .gap(px(10.))
             .child(footer_note(trn!(n, "{n} game", "{n} games")))
-            .child(button("mu-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| this.hide(cx))))
+            .child(button("mu-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| this.hide(cx))))
             .child(action_button("mu-next", ButtonKind::Primary, tr!("Next"), n > 0, cx.listener(|this, _, _, cx| this.go(Step::What, cx))))
     }
 }

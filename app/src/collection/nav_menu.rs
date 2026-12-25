@@ -10,6 +10,7 @@ use crate::icons::Icon;
 use crate::pages::{self, Page};
 use crate::theme;
 use crate::ui::dropdown::{menu_separator, Align};
+use crate::ui::heading::group_label;
 use crate::ui::{glass, icon, scroll_of, with_scrollbar};
 use heronite_i18n::{tr, trn};
 
@@ -734,7 +735,7 @@ impl CollectionView {
             .flex_none()
             .on_hover(cx.listener(|this, h: &bool, _, cx| this.nav_flyout_hover(NavFlyout::Software, NAV_FLYOUT_ROW, *h, cx)));
         let fly = open.then(|| {
-            self.software_panel(cx).on_hover(cx.listener(|this, h: &bool, _, cx| {
+            self.software_panel(false, cx).on_hover(cx.listener(|this, h: &bool, _, cx| {
                 this.nav_flyout_hover(NavFlyout::Software, NAV_FLYOUT_PANEL, *h, cx);
                 // The ☰ menu stays open while the pointer is here.
                 this.menu_hover(Menu::Nav, NAV_FLYOUT_MENU_PART, *h, cx);
@@ -744,8 +745,9 @@ impl CollectionView {
     }
 
     /// The user's software tools, each a click away, and the way to their
-    /// page: the ☰ menu's flyout, and the menu of the Software tab.
-    pub(super) fn software_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// page: the ☰ menu's flyout, and the menu of the Software tab (`named`:
+    /// it says what it is, its tab may be an icon alone).
+    pub(super) fn software_panel(&self, named: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let svc = crate::services::software(cx);
         let tools = svc.read(cx).tools().to_vec();
         let none = tools.is_empty();
@@ -792,6 +794,7 @@ impl CollectionView {
             .flex()
             .flex_col()
             .gap(px(2.))
+            .when(named, |d| d.child(group_label(Page::Software.title()).px(px(11.)).pt(px(6.)).pb(px(4.))))
             .map(|d| match none {
                 true => d.child(
                     div()

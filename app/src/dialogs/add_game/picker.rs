@@ -14,7 +14,7 @@ use crate::dialogs::metadata_wizard::hub;
 use crate::dialogs::DialogCtx;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{new_input, search_box};
 use crate::ui::icon;
@@ -226,17 +226,7 @@ impl Render for ImagePicker {
             }
         }
 
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(16.)).text_color(theme::text_bright()).child(if self.slot == Slot::Square {
-                tr!("Pick an image from the web for the cover (square art). It is used as a link; nothing is downloaded.")
-            } else {
-                tr!("Pick an image from the web for the background (cover/hero art). It is used as a link; nothing is downloaded.")
-            }))
-            .child(toolbar)
-            .child(grid);
+        let mut body = div().flex().flex_col().gap(px(12.)).child(toolbar).child(grid);
         if !self.loading && self.visible < self.results.len() {
             body = body.child(div().flex().justify_center().child(
                 button("ag-pick-more", ButtonKind::Glass, tr!("Load more")).min_w(px(192.)).on_click(cx.listener(|this, _, _, cx| {
@@ -246,7 +236,7 @@ impl Render for ImagePicker {
             ));
         }
         if !self.error.is_empty() {
-            body = body.child(div().text_size(px(16.)).text_color(theme::danger_text()).child(self.error.clone()));
+            body = body.child(error_box(self.error.clone()));
         }
 
         let footer = div()
@@ -269,7 +259,13 @@ impl Render for ImagePicker {
         let entity = cx.entity().downgrade();
         let vw = f32::from(crate::ui::content_size(window).width);
         dialog(
-            DialogProps { id: "add-game-picker".into(), title: tr!("Search images").into(), width: 960f32.min(vw * 0.96), height: None },
+            DialogProps::new("add-game-picker", Icon::Image, tr!("Search images"), 960f32.min(vw * 0.96)).lead(
+                if self.slot == Slot::Square {
+                    tr!("Pick an image from the web for the cover (square art). It is used as a link; nothing is downloaded.")
+                } else {
+                    tr!("Pick an image from the web for the background (cover/hero art). It is used as a link; nothing is downloaded.")
+                },
+            ),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

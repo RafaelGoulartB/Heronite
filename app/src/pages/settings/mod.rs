@@ -545,14 +545,6 @@ impl SettingsPage {
             let active = on == s && !(s == Section::GameDefaults && listed);
             let (label, mark) = if self.nav_query.is_empty() { s.item() } else { s.found_as() };
             nav_pill(SharedString::from(format!("settings-nav-{s:?}")), mark, label, active)
-                .relative()
-                .rounded(px(10.))
-                .py(px(8.))
-                .line_height(px(19.))
-                .when(active, |d| {
-                    d.font_weight(theme::W_BOLD)
-                        .child(div().absolute().left_0().top(px(8.)).bottom(px(8.)).w(px(3.)).rounded_full().bg(theme::accent()))
-                })
                 .child(layer(ix, 10.))
                 .when(s == Section::GameDefaults && self.section == s && self.nav_query.is_empty(), |d| {
                     let mark = if listed { Icon::ExpandLess } else { Icon::ExpandMore };
@@ -1065,17 +1057,5 @@ fn sidebar(width: f32) -> Div {
 }
 
 fn group_heading(label: &str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .px(px(12.))
-        .pt(px(14.))
-        .pb(px(6.))
-        .text_size(px(11.))
-        .line_height(px(16.))
-        .font_weight(theme::W_BOLD)
-        .text_color(theme::text_muted())
-        .child(label.to_uppercase())
-        .child(div().flex_1().h(px(1.)).bg(theme::row_separator()))
+    crate::ui::heading::group_label(label.to_owned()).px(px(12.)).pt(px(14.)).pb(px(6.))
 }

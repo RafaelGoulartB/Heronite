@@ -23,7 +23,7 @@ use super::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::flip::Places;
-use crate::ui::{glass, icon};
+use crate::ui::{glass, icon, scroll_of, with_scrollbar};
 
 use sections::{Dragged, Follow};
 use sliders::{LookField, LookSlider};
@@ -32,6 +32,8 @@ use widgets::{faded, link, Pick};
 
 pub(super) const MENU_W: f32 = 440.;
 const MENU_PAD: f32 = 14.;
+/// Between the rows and the tabs over them, and the footer under them.
+const ROWS_PAD: f32 = 13.;
 const TAB_H: f32 = 46.;
 const TABS_PAD: f32 = 4.;
 /// Least height of a tab's rows: the menu does not jump between the short ones.
@@ -146,6 +148,7 @@ impl CollectionView {
             self.view_look.base = None;
             self.view_look.held = None;
             self.view_look.dropdown = None;
+            scroll_of("view-options", cx).set_offset(point(px(0.), px(0.)));
         }
     }
 
@@ -157,9 +160,15 @@ impl CollectionView {
 
     /// The menu, `w` wide and at most `max_h` tall.
     pub(super) fn view_options_panel(&mut self, w: f32, max_h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let body = self.view_options_body(window, cx);
+        let (tabs, rows, footer) = (self.look_tabs(cx), self.view_options_rows(window, cx), self.options_footer(cx));
+        let scroll = scroll_of("view-options", cx);
+        let rows =
+            div().id("view-options").min_h_0().overflow_y_scroll().track_scroll(&scroll).px(px(MENU_PAD)).py(px(ROWS_PAD)).child(rows);
+        let area = div().flex().flex_col().min_h_0().child(rows);
+        // Out of the way too of a control in hand.
+        let area = if self.view_look.held.is_some() { area } else { with_scrollbar(area, "view-options-scrollbar", &scroll, 3., 4.) };
         // Apart from the rows, so it can fade and leave one of them.
-        let surface = glass::glass_menu_surface(theme::R_MENU).absolute().inset_0();
+        let surface = glass::glass_panel(theme::R_POPOVER).absolute().inset_0();
         div()
             .relative()
             .flex()
@@ -168,10 +177,13 @@ impl CollectionView {
             .max_h(px(max_h))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.view_options_press_out(cx)))
             .child(faded("view-options-surface", self.view_look.held.is_some(), surface))
-            .child(div().id("view-options").relative().min_h_0().overflow_y_scroll().p(px(MENU_PAD)).child(body))
+            .child(div().relative().flex_none().px(px(MENU_PAD)).pt(px(MENU_PAD)).child(tabs))
+            .child(area)
+            .child(div().relative().flex_none().px(px(MENU_PAD)).pb(px(MENU_PAD)).child(footer))
     }
 
-    fn view_options_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The rows of the open tab.
+    fn view_options_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.view_look.tab;
         let rows = match tab {
             LookTab::Layout => self.layout_tab(window, cx),
@@ -180,9 +192,9 @@ impl CollectionView {
             LookTab::Covers => self.covers_tab(window.scale_factor(), cx),
             LookTab::Colour => self.colour_tab(window, cx),
         };
-        let rows = div().relative().flex().flex_col().gap(px(10.)).min_h(px(TAB_MIN_H)).children(rows);
+        let rows = div().relative().flex().flex_col().gap(px(11.)).min_h(px(TAB_MIN_H)).children(rows);
         // `top` moves the rows without laying the menu out again.
-        let rows = if theme::animations() {
+        if theme::animations() {
             let id = SharedString::from(format!("view-tab-{tab:?}-{}", self.ui.grid_view));
             rows.with_animation(id, Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()), |el, t| {
                 el.opacity(t).top(px(-6. * (1. - t)))
@@ -190,8 +202,7 @@ impl CollectionView {
             .into_any_element()
         } else {
             rows.into_any_element()
-        };
-        div().flex().flex_col().gap(px(12.)).child(self.look_tabs(cx)).child(rows).child(self.options_footer(cx))
+        }
     }
 
     fn look_tabs(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -207,7 +218,7 @@ impl CollectionView {
             .bottom_0()
             .w(relative(1. / n))
             .px(px(1.))
-            .child(div().size_full().rounded(px(theme::R_ITEM)).bg(theme::ink_a(0.14)));
+            .child(div().size_full().rounded(px(theme::R_MENU)).bg(theme::seg_active()));
         let mark = if theme::animations() {
             mark.with_spring("view-tab-slide", SpringAnimation::new(SLIDE).to(at).with_epsilon(0.002), place).into_any_element()
         } else {
@@ -230,19 +241,20 @@ impl CollectionView {
                     .gap(px(3.))
                     .h(px(TAB_H))
                     .px(px(3.))
-                    .text_size(px(11.5))
-                    .line_height(px(14.))
-                    .text_color(if on { theme::text_bright() } else { theme::text_muted().into() })
+                    .text_size(px(12.))
+                    .line_height(px(15.))
+                    .text_color(if on { theme::text_bright() } else { theme::seg_text().into() })
                     .when(!on, |d| d.cursor_pointer().hover(|s| s.text_color(theme::text_bright())))
                     .child(icon(tab.icon(grid), px(17.), ink))
                     .child(div().max_w_full().truncate().child(tab.name()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.view_look.tab = tab;
+                        scroll_of("view-options", cx).set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     })),
             );
         }
-        self.look_row("tabs", None, div().p(px(TABS_PAD)).rounded(px(13.)).bg(theme::ink_a(0.06)).child(lane))
+        self.look_row("tabs", None, div().p(px(TABS_PAD)).rounded(px(theme::R_MENU + TABS_PAD)).bg(theme::seg_track()).child(lane))
     }
 
     fn options_footer(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -263,14 +275,15 @@ impl CollectionView {
             .items_center()
             .gap(px(2.))
             .cursor_pointer()
-            .text_size(px(12.5))
+            .text_size(px(13.))
             .text_color(theme::accent())
             .hover(|s| s.text_color(theme::text_bright()))
             .child(div().min_w_0().truncate().child(tr!("More in Appearance")))
             .child(icon(Icon::ChevronRight, px(15.), theme::accent()))
             .on_click(cx.listener(|this, _, window, cx| this.open_appearance(window, cx)));
         let reset = self.reset_menu(cx);
-        self.look_row("footer", Some(Held::Compare), div().flex().items_center().gap(px(4.)).child(more).child(compare).child(reset))
+        let footer = div().flex().items_center().gap(px(4.)).pt(px(9.)).border_t_1().border_color(theme::row_separator());
+        self.look_row("footer", Some(Held::Compare), footer.child(more).child(compare).child(reset))
     }
 
     /// The button that puts the tab, or the whole menu, back to the defaults.

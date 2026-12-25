@@ -29,6 +29,7 @@
   "Open its home folder": "そのホームフォルダーを開く",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "以前どおりサンドボックスの外:起動前後のスクリプト、クラウドセーブ、ストア独自のツール(legendary、gogdl、nile)。",
   "Risk: {risk}": "リスク:{risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "信頼できない入手元のアプリ向け：ネットワークもホームフォルダーも使えません。",
   "Run in a sandbox": "サンドボックスで実行",
   "Sandbox": "サンドボックス",
   "Scripts that install components with Winetricks or sign in need it. A program could send out what it can read.": "Winetricks でコンポーネントをインストールしたりサインインしたりするスクリプトには必要です。プログラムが読み取れるものを外部に送信する可能性があります。",

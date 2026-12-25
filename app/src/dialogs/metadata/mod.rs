@@ -23,7 +23,7 @@ use super::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, button, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::select_field;
 use crate::ui::icon;
 
@@ -276,35 +276,14 @@ impl MetadataDialog {
         crate::dialogs::art_images::logo_picture(src).w(px(w)).h(px(h)).rounded(px(4.)).p(px(4.))
     }
 
-    fn render_head(&mut self, cx: &mut Context<Self>) -> Div {
-        let cover =
-            self.current().and_then(|m| m.cover_url.clone()).or_else(|| self.game.metadata.as_ref().and_then(|m| m.cover_url.clone()));
-        let cover = match cover {
-            Some(url) => self.thumb(&url, 40., 54., cx),
-            None => div().w(px(40.)).h(px(54.)).rounded(px(4.)).bg(theme::ink_a(0.05)),
-        };
+    /// Where the game is from and when its metadata was last updated.
+    fn origin_line(&self) -> String {
         let updated = self.current().and_then(|m| m.fetched_at.as_deref()).and_then(ago);
-        let line = [Some(self.origin.clone()).filter(|o| !o.is_empty()), updated.map(|when| tr!("last updated {when}", when))]
+        [Some(self.origin.clone()).filter(|o| !o.is_empty()), updated.map(|when| tr!("last updated {when}", when))]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
-            .join(" \u{b7} ");
-        div().flex().items_center().gap(px(14.)).mb(px(16.)).child(cover).child(
-            div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(16.))
-                        .font_weight(theme::W_BOLD)
-                        .text_color(theme::text_bright())
-                        .child(self.title.clone()),
-                )
-                .when(!line.is_empty(), |d| d.child(div().truncate().text_size(px(12.5)).text_color(theme::text_muted()).child(line))),
-        )
+            .join(" \u{b7} ")
     }
 
     fn render_footer(&mut self, cx: &mut Context<Self>) -> Div {
@@ -334,10 +313,13 @@ impl MetadataDialog {
         div()
             .flex()
             .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(px(10.))
             .child(
-                div().flex().flex_1().min_w_0().items_center().gap(px(6.)).child(icon(Icon::Lock, px(12.), theme::text_dim())).child(
+                div().flex().flex_1().min_w(px(140.)).items_center().gap(px(6.)).child(icon(Icon::Lock, px(12.), theme::text_dim())).child(
                     div()
                         .min_w_0()
                         .truncate()
@@ -347,7 +329,7 @@ impl MetadataDialog {
                 ),
             )
             .child(div().w(px(220.)).flex_none().child(everything))
-            .child(button("md-close", ButtonKind::Glass, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))))
+            .child(button("md-close", ButtonKind::Ghost, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))))
             .child(action_button(
                 "md-apply",
                 ButtonKind::Primary,
@@ -372,14 +354,12 @@ impl Render for MetadataDialog {
             true => self.render_change(cx),
             false => self.render_found_as(cx),
         };
-        let body =
-            div().flex().flex_col().child(self.render_head(cx)).child(
-                div().flex().gap(px(20.)).h(px(columns_h)).child(left.w(px(310.)).flex_none()).child(self.render_fields(window, cx)),
-            );
+        let body = div().flex().gap(px(20.)).h(px(columns_h)).child(left.w(px(310.)).flex_none()).child(self.render_fields(window, cx));
         let footer = self.render_footer(cx);
         let entity = cx.entity().downgrade();
         let main = dialog(
-            DialogProps { id: "collection-metadata".into(), title: tr!("Metadata").into(), width: 1060f32.min(vw * 0.94), height: None },
+            DialogProps::new("collection-metadata", Icon::TravelExplore, title_of(tr!("Metadata"), &self.title), 1060f32.min(vw * 0.94))
+                .lead(self.origin_line()),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

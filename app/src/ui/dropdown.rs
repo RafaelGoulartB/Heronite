@@ -31,6 +31,16 @@ pub fn menu_separator() -> Div {
     div().h(px(1.)).my(px(4.)).mx(px(4.)).bg(theme::ink_a(0.08))
 }
 
+/// Lies under an open list (drawn at priority 40) and over the rest of the
+/// window: a click anywhere else closes the list and does nothing more.
+pub fn press_catcher(id: &'static str, close: impl Fn(&mut Window, &mut App) + 'static) -> Deferred {
+    let catcher = div().id(id).w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(MouseButton::Left, move |_, w, cx| {
+        cx.stop_propagation();
+        close(w, cx);
+    });
+    deferred(anchored().position(point(px(0.), px(0.))).child(catcher)).with_priority(39)
+}
+
 /// Which edge of the button the menu lines up with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Align {
@@ -60,16 +70,18 @@ pub fn dropdown(
         let h2 = on_hover.clone();
         let positioned = div()
             .id(ElementId::Name(format!("{id}-panel").into()))
-            .absolute()
-            .top(px(32.))
             .pt(px(4.))
             .occlude()
-            .on_hover(move |h, w, cx| h2(PART_PANEL, *h, w, cx));
-        let positioned = match align {
-            Align::Left => positioned.left_0(),
-            Align::Right => positioned.right_0(),
+            .on_hover(move |h, w, cx| h2(PART_PANEL, *h, w, cx))
+            .child(menu);
+        let place = div().absolute().top(px(32.));
+        let (place, corner) = match align {
+            Align::Left => (place.left_0(), Anchor::TopLeft),
+            Align::Right => (place.right_0(), Anchor::TopRight),
         };
-        container = container.child(deferred(positioned.child(menu)).with_priority(10));
+        // A wide menu keeps inside a narrow window.
+        let positioned = anchored().anchor(corner).snap_to_window_with_margin(px(8.)).child(positioned);
+        container = container.child(deferred(place.child(positioned)).with_priority(10));
     }
     container
 }

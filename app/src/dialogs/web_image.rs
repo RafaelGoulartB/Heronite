@@ -16,8 +16,8 @@ use super::steamgrid_styles;
 use super::DialogCtx;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, checkbox, help_text, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::controls::{action_button, button, caption, error_box, inline_switch, ButtonKind};
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{new_input, search_box};
 use crate::ui::icon;
 
@@ -324,6 +324,7 @@ impl Render for WebImageDialog {
             .flex_wrap()
             .items_center()
             .gap(px(8.))
+            .child(search_box(&self.query))
             .child(action_button(
                 "wi-search",
                 ButtonKind::Glass,
@@ -331,8 +332,7 @@ impl Render for WebImageDialog {
                 !self.loading && !self.saving,
                 cx.listener(|this, _, _, cx| this.search(cx)),
             ))
-            .child(search_box(&self.query))
-            .child(checkbox("wi-transparent", self.transparent, tr!("Transparent")).on_click(cx.listener(|this, _, _, cx| {
+            .child(inline_switch("wi-transparent", self.transparent, tr!("Transparent")).on_click(cx.listener(|this, _, _, cx| {
                 if !this.loading && !this.saving {
                     this.transparent = !this.transparent;
                     this.search(cx);
@@ -366,16 +366,7 @@ impl Render for WebImageDialog {
         }
 
         let picked_animated = self.selected.and_then(|(from, i)| self.images(from).get(i).map(|im| im.animated)) == Some(true);
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(help_text(tr!(
-                "Pick an image from the web. Collection saves it like a file you selected yourself. {kind_label}",
-                kind_label
-            )))
-            .child(toolbar)
-            .child(grid);
+        let mut body = div().flex().flex_col().gap(px(12.)).child(toolbar).child(grid);
         // An animated picture picked while they are off: it will show
         // still. In the footer, whose height does not change, so the dialog
         // never moves the picture being clicked.
@@ -385,16 +376,7 @@ impl Render for WebImageDialog {
             })
         });
         if !self.error.is_empty() {
-            body = body.child(
-                div()
-                    .px(px(14.))
-                    .py(px(10.))
-                    .rounded(px(theme::R_INPUT))
-                    .bg(theme::danger_fill())
-                    .text_size(px(13.))
-                    .text_color(theme::danger_text())
-                    .child(self.error.clone()),
-            );
+            body = body.child(error_box(self.error.clone()));
         }
 
         let footer = div()
@@ -423,12 +405,8 @@ impl Render for WebImageDialog {
         let entity = cx.entity().downgrade();
         let vw = f32::from(crate::ui::content_size(window).width);
         dialog(
-            DialogProps {
-                id: "collection-web-image".into(),
-                title: tr!("Search images").into(),
-                width: 960f32.min(vw * 0.96),
-                height: None,
-            },
+            DialogProps::new("collection-web-image", Icon::Image, title_of(tr!("Search images"), kind_label), 960f32.min(vw * 0.96))
+                .lead(tr!("Pick an image from the web. Collection saves it like a file you selected yourself.")),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

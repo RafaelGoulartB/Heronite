@@ -28,8 +28,12 @@ pub(super) struct ViewMenu {
     input: Entity<InputState>,
     query: String,
     focused: bool,
-    /// Results row picked by Enter (moved with ↑ ↓).
+    /// Results row picked by Enter (moved with ↑ ↓ or the pointer).
     highlight: usize,
+    /// Where the pointer was when that row was last set without it: it takes
+    /// the highlight only once it moves from there, for some compositors tell
+    /// of a still pointer again at each frame.
+    pointer: Point<Pixels>,
     /// The placeholder is the one for a box with tokens.
     with_tokens: bool,
     /// Name box of "Save view", while it is open.
@@ -42,18 +46,27 @@ pub(super) struct ViewMenu {
     more: Option<organize::More>,
     /// "Ages up to" was picked in Filter by's "More" (it also shows while it filters).
     ages_open: bool,
-    /// The pointer is on that list (a click there is not outside the menu).
-    more_hovered: bool,
     /// Height that list may take on the roomier side of the element it opens
     /// from, measured while it is open (`CollectionView::hung_list`).
     more_fits: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     more_scroll: ScrollHandle,
+    /// The scroll of the menu's lines or of the results.
+    body_scroll: ScrollHandle,
+    /// The scroll of the filters in the search box, and how many it had: the
+    /// box shows its end, where one types, when that changes.
+    tokens_scroll: ScrollHandle,
+    tokens_seen: std::cell::Cell<usize>,
+    /// The result the arrow keys went to is to be brought into view.
+    reveal: std::rc::Rc<std::cell::Cell<bool>>,
     /// Name box of the view being renamed (its index).
     renaming: Option<(usize, Entity<InputState>, Subscription)>,
     /// Height the menu may take below the header, in logical px.
     room: f32,
-    /// Small window: a narrower, denser panel (see `render::Density`).
+    /// Small window: a denser panel (see `render::Density`).
     compact: bool,
+    /// Room for the names of the controls beside them.
+    side: bool,
+    columns: render::Columns,
     /// `HERONITE_DEBUG_DROPDOWN=view:<text>`: typed on the next frame.
     pub debug_query: Option<String>,
     cats_all: bool,
@@ -68,14 +81,15 @@ impl ViewMenu {
             s.set_placeholder(tr!("Filter by genre, studio, store, status…"), window, cx);
             s
         });
-        let sub = cx.subscribe_in(&input, window, |this, state, ev: &InputEvent, _, cx| {
+        let sub = cx.subscribe_in(&input, window, |this, state, ev: &InputEvent, window, cx| {
             let menu = &mut this.view_menu;
             match ev {
                 InputEvent::Change => {
                     let value = state.read(cx).value().to_string();
                     if value != menu.query {
                         menu.query = value;
-                        menu.highlight = 0;
+                        menu.set_highlight(0, window);
+                        menu.to_top();
                     }
                 }
                 InputEvent::Focus => menu.focused = true,
@@ -89,6 +103,7 @@ impl ViewMenu {
             query: String::new(),
             focused: false,
             highlight: 0,
+            pointer: Default::default(),
             with_tokens: false,
             naming: None,
             replacing: false,
@@ -96,12 +111,17 @@ impl ViewMenu {
             editing: false,
             more: None,
             ages_open: false,
-            more_hovered: false,
             more_fits: Default::default(),
             more_scroll: ScrollHandle::new(),
+            body_scroll: ScrollHandle::new(),
+            tokens_scroll: ScrollHandle::new(),
+            tokens_seen: Default::default(),
+            reveal: Default::default(),
             renaming: None,
             room: 600.,
             compact: false,
+            side: true,
+            columns: render::Columns::DEFAULT,
             debug_query: None,
             cats_all: false,
             cats_cut: Default::default(),
@@ -124,7 +144,29 @@ impl ViewMenu {
 
     /// Typing (or naming a view) keeps the menu open when the pointer leaves.
     pub(super) fn holds_open(&self) -> bool {
-        self.focused || !self.query.is_empty() || self.naming.is_some() || self.editing || self.select_open || self.more.is_some()
+        self.focused || !self.query.is_empty() || self.naming.is_some() || self.editing || self.list_open()
+    }
+
+    /// The presets' list or a "More" list is open over the menu.
+    fn list_open(&self) -> bool {
+        self.select_open || self.more.is_some()
+    }
+
+    /// Lights result `n`, wherever the pointer is.
+    fn set_highlight(&mut self, n: usize, window: &Window) {
+        self.highlight = n;
+        self.pointer = window.mouse_position();
+    }
+
+    /// The search box and the first line, or the first result, in view.
+    fn to_top(&self) {
+        self.tokens_scroll.scroll_to_bottom();
+        self.body_scroll.set_offset(point(px(0.), px(0.)));
+    }
+
+    fn close_list(&mut self) {
+        self.select_open = false;
+        self.more = None;
     }
 }
 
@@ -385,7 +427,9 @@ impl CollectionView {
             s.focus(window, cx);
         });
         self.view_menu.query = text.to_string();
-        self.view_menu.highlight = 0;
+        self.view_menu.set_highlight(0, window);
+        // The input tells of no change made here.
+        self.view_menu.to_top();
         cx.notify();
     }
 
@@ -422,6 +466,11 @@ impl CollectionView {
         let viewport = crate::ui::content_size(window);
         self.view_menu.room = (f32::from(viewport.height) - f32::from(theme::HEADER_H) - 24.).max(240.);
         self.view_menu.compact = f32::from(viewport.height) < 900. || f32::from(viewport.width) < 1200.;
+        if self.open_menu == Some(Menu::View) {
+            let columns = render::Columns::measured(self.filter_by_kinds(), window);
+            self.view_menu.columns = columns;
+            self.view_menu.side = f32::from(viewport.width) >= columns.width(16.) + 24.;
+        }
         if let Some(text) = self.view_menu.debug_query.take() {
             self.set_view_query(&text, window, cx);
         }
@@ -436,7 +485,7 @@ impl CollectionView {
             self.view_menu.select_open = false;
             self.view_menu.more = None;
             self.view_menu.ages_open = false;
-            self.view_menu.more_hovered = false;
+            self.view_menu.to_top();
         }
         let with_tokens = self.filters_on() > 0 || self.ui.show_hidden;
         if with_tokens != self.view_menu.with_tokens {
@@ -475,7 +524,8 @@ impl CollectionView {
                 let n = self.view_rows().len();
                 if n > 0 {
                     let h = self.view_menu.highlight.min(n - 1);
-                    self.view_menu.highlight = if ks.key == "up" { (h + n - 1) % n } else { (h + 1) % n };
+                    self.view_menu.set_highlight(if ks.key == "up" { (h + n - 1) % n } else { (h + 1) % n }, window);
+                    self.view_menu.reveal.set(true);
                     cx.notify();
                 }
                 true
@@ -489,6 +539,7 @@ impl CollectionView {
             }
             // The empty box: Backspace takes the last token off.
             "backspace" if menu.focused && menu.query.is_empty() => {
+                self.view_menu.tokens_scroll.scroll_to_bottom();
                 if let Some((_, last)) = self.view_tokens().pop() {
                     self.apply_pick(&last.pick, cx);
                 }
