@@ -202,7 +202,7 @@ impl Downloads {
                             req.wine_version.as_ref(),
                         )?;
                     }
-                    let base = InstallParams {
+                    let mut base = InstallParams {
                         app_name: app_name.clone(),
                         path: req.path.clone(),
                         install_dlcs: req.dlcs.clone(),
@@ -217,6 +217,9 @@ impl Downloads {
                         upload: req.upload,
                         ..Default::default()
                     };
+                    if let Some(source) = req.itch_zip {
+                        base.extra.insert("itchLocalZip".into(), serde_json::to_value(source)?);
+                    }
                     add_install(&manager, &data_paths, base);
                     anyhow::Ok(())
                 })
@@ -458,6 +461,7 @@ impl Downloads {
                 ignore_free_space: false,
                 build: None,
                 upload: None,
+                itch_zip: None,
             },
             cx,
         );

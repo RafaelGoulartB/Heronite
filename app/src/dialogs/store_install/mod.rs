@@ -12,6 +12,7 @@ use heronite_epic::util::{file_size, remove_special_characters};
 use heronite_gog::cmd::Gogdl;
 use heronite_gog::info::{Build, Dlc, InstallInfo as GogInfo};
 use heronite_i18n::{tr, Lang};
+use heronite_itch::archive::{self, LocalZip, ZipInfo};
 use heronite_itch::files::{GameFile, System};
 use heronite_wine::WineInstallation;
 use serde_json::Value;
@@ -56,6 +57,14 @@ pub struct StoreInstallDialog {
     files: Vec<GameFile>,
     file: Option<i64>,
     file_open: bool,
+    local_source: Option<bool>,
+    source_open: bool,
+    zip_platform_open: bool,
+    zip_path: Option<std::path::PathBuf>,
+    zip_info: Option<Result<ZipInfo, String>>,
+    zip_program: Option<usize>,
+    zip_program_open: bool,
+    zip_token: u64,
     path: Entity<InputState>,
     space: Option<DiskSpace>,
     reserved: u64,
@@ -217,6 +226,14 @@ impl StoreInstallDialog {
             files: Vec::new(),
             file,
             file_open: crate::env::value("HERONITE_DEBUG_OPEN_SELECT").as_deref() == Some("store-file"),
+            local_source: None,
+            source_open: false,
+            zip_platform_open: false,
+            zip_path: None,
+            zip_info: None,
+            zip_program: None,
+            zip_program_open: false,
+            zip_token: 0,
             path,
             space: None,
             reserved: 0,
@@ -311,6 +328,9 @@ impl StoreInstallDialog {
                     Ok(i) => this.apply_info(i),
                     Err(err) => this.info_error = Some(format!("{err:#}")),
                 }
+                if this.store == Store::Itch && this.zip_path.is_some() {
+                    this.inspect_zip(cx);
+                }
                 this.check_space(cx);
                 cx.notify();
             })
@@ -336,7 +356,7 @@ impl StoreInstallDialog {
             self.platforms = vec![self.platform.clone()];
             self.files = i.files.clone();
             self.file = Some(i.file);
-            if i.problem.is_some() {
+            if !cfg!(target_os = "linux") && i.problem.is_some() {
                 self.info_error = i.problem.clone();
                 return;
             }
@@ -422,6 +442,70 @@ impl StoreInstallDialog {
         self.build.as_ref().and_then(|id| self.builds.iter().position(|b| b.id == *id)).unwrap_or(0)
     }
 
+    fn use_local_zip(&self) -> bool {
+        self.local_source.unwrap_or(matches!(&self.info, Some(Loaded::Itch(info)) if info.external))
+    }
+
+    fn set_local_source(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.local_source = Some(index == 1);
+        self.source_open = false;
+        match (index, &self.info) {
+            (0, Some(Loaded::Itch(info))) => self.platform = if info.windows { "Windows" } else { "linux" }.into(),
+            (1, _) => self.inspect_zip(cx),
+            _ => {}
+        }
+        self.check_space(cx);
+        cx.notify();
+    }
+
+    fn set_zip_platform(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.platform = if index == 1 { "Windows" } else { "linux" }.into();
+        self.zip_platform_open = false;
+        self.inspect_zip(cx);
+        cx.notify();
+    }
+
+    fn choose_zip(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        self.zip_path = Some(path);
+        self.inspect_zip(cx);
+    }
+
+    fn inspect_zip(&mut self, cx: &mut Context<Self>) {
+        self.zip_info = None;
+        self.zip_program = None;
+        self.zip_program_open = false;
+        self.zip_token += 1;
+        let token = self.zip_token;
+        let Some(path) = self.zip_path.clone() else { return };
+        let windows = self.platform == "Windows";
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_spawn(async move { archive::inspect(&path, windows).map_err(|err| format!("{err:#}")) }).await;
+            this.update(cx, |this, cx| {
+                if this.zip_token == token {
+                    this.zip_program = result.as_ref().ok().filter(|info| info.programs.len() == 1).map(|_| 0);
+                    this.zip_info = Some(result);
+                    this.check_space(cx);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn zip_programs(&self) -> Option<&[String]> {
+        self.zip_info.as_ref()?.as_ref().ok().map(|info| info.programs.as_slice())
+    }
+
+    fn zip_status(&self) -> Option<String> {
+        match &self.zip_info {
+            Some(Err(error)) => Some(tr!("Could not read the ZIP file: {error}", error)),
+            None if self.zip_path.is_some() => Some(tr!("Reading the ZIP file…").into()),
+            _ => None,
+        }
+    }
+
     fn selected_dlcs(&self) -> Vec<String> {
         self.dlcs.iter().filter(|(_, on)| *on).map(|(d, _)| d.id.clone()).collect()
     }
@@ -433,6 +517,7 @@ impl StoreInstallDialog {
                 (download as f64, disk as f64)
             }
             Loaded::Amazon(i) => (i.download_size as f64, i.disk_size as f64),
+            Loaded::Itch(_) if self.use_local_zip() => (0., self.zip_info.as_ref()?.as_ref().ok()?.bytes as f64),
             Loaded::Itch(i) => (i.download_size as f64, i.disk_size as f64),
         })
     }
@@ -469,7 +554,15 @@ impl StoreInstallDialog {
     }
 
     fn can_install(&self, cx: &App) -> bool {
-        self.info.is_some() && !text_of(&self.path, cx).is_empty()
+        !text_of(&self.path, cx).is_empty()
+            && match &self.info {
+                Some(Loaded::Itch(_)) if self.use_local_zip() => {
+                    self.zip_programs().is_some_and(|programs| programs.len() <= 1 || self.zip_program.is_some())
+                }
+                Some(Loaded::Itch(info)) => !info.external && info.problem.is_none(),
+                Some(_) => true,
+                None => false,
+            }
     }
 
     fn install(&mut self, cx: &mut Context<Self>) {
@@ -483,6 +576,14 @@ impl StoreInstallDialog {
             game_info["folder_name"] = Value::String(i.install_folder(&self.app_name).to_string());
         }
         let (wine_prefix, wine_version) = self.wine_selection(cx);
+        let itch_zip = match (&self.info, &self.zip_path) {
+            (Some(Loaded::Itch(info)), Some(path)) if self.use_local_zip() => Some(LocalZip {
+                path: path.clone(),
+                profile_id: info.profile_id,
+                program: self.zip_program.and_then(|index| self.zip_programs()?.get(index).cloned()),
+            }),
+            _ => None,
+        };
         let req = InstallRequest {
             game_info,
             path: text_of(&self.path, cx),
@@ -496,6 +597,7 @@ impl StoreInstallDialog {
             ignore_free_space: false,
             build: self.build.clone(),
             upload: self.file,
+            itch_zip,
         };
         services::downloads(cx).update(cx, |s, cx| s.queue_install(req, cx));
         cx.emit(DialogEvent::Close);
