@@ -224,6 +224,8 @@ enum Look {
     Active,
     /// Its flyout is open.
     Open,
+    /// Console mode: no page, but another face of the whole app.
+    Special,
 }
 
 impl Look {
@@ -265,7 +267,7 @@ fn nav_row(id: impl Into<SharedString>, ic: Icon, title: &str, look: Look, end: 
         .h(px(ROW_H))
         .px(px(11.))
         .rounded(px(theme::R_ITEM))
-        .when(look != Look::Plain, |d| d.bg(fill))
+        .when(matches!(look, Look::Active | Look::Open), |d| d.bg(fill))
         .cursor_pointer()
         .hover(move |s| s.bg(fill))
         .child(
@@ -273,7 +275,11 @@ fn nav_row(id: impl Into<SharedString>, ic: Icon, title: &str, look: Look, end: 
             div().flex().flex_none().items_center().justify_center().size(px(19.)).child(icon(
                 ic,
                 px(if ic == Icon::FaSearch { 15. } else { 19. }),
-                if active { theme::accent() } else { theme::text_muted() },
+                match look {
+                    Look::Active => theme::accent().into(),
+                    Look::Special => theme::text_bright(),
+                    Look::Plain | Look::Open => Hsla::from(theme::text_muted()),
+                },
             )),
         )
         .child(
@@ -282,7 +288,11 @@ fn nav_row(id: impl Into<SharedString>, ic: Icon, title: &str, look: Look, end: 
                 .max_w(relative(0.75))
                 .truncate()
                 .text_size(px(15.))
-                .text_color(if active { theme::text_bright() } else { theme::text_primary().into() })
+                .when(look == Look::Special, |d| d.font_weight(theme::W_BOLD))
+                .text_color(match look {
+                    Look::Active | Look::Special => theme::text_bright(),
+                    Look::Plain | Look::Open => theme::text_primary().into(),
+                })
                 .child(title.to_string()),
         )
         .child(end)
@@ -430,7 +440,7 @@ impl CollectionView {
     }
 
     /// The menu under ☰: the pages, what the extensions add, the ways to add
-    /// a game, and the app itself. `room`: the height it may take.
+    /// a game, the app itself, and Console mode. `room`: the height it may take.
     fn nav_menu(&self, room: f32, cx: &mut Context<Self>) -> Div {
         let ext = self.ext_nav_items();
         let ext_pages: Vec<Page> = ext.pages.iter().map(|(p, _)| Page::Ext(*p)).collect();
@@ -455,16 +465,18 @@ impl CollectionView {
         games.extend(self.nav_ext_rows("add", ext.add_menu, cx));
         blocks.push(games);
         let settings = update_meta(cx).map_or(Trailing::Key("Ctrl ,"), Trailing::Live);
-        // The app itself: Settings at the very end, where it is looked for.
+        // The app itself: Settings at the end of it, where it is looked for.
         blocks.push(vec![
             self.nav_action_row(TabAction::Palette, Trailing::Key("Ctrl K"), cx, |this, window, cx| {
                 this.open_menu = None;
                 this.open_palette(window, cx);
             }),
-            self.nav_action_row(TabAction::Console, Trailing::None, cx, |this, window, cx| this.set_console(true, window, cx)),
             self.nav_addons_row(cx),
             self.nav_page_row(Page::Settings, settings, cx),
         ]);
+        // Apart from the rest, as it changes the whole app.
+        blocks
+            .push(vec![self.nav_action_row(TabAction::Console, Trailing::None, cx, |this, window, cx| this.set_console(true, window, cx))]);
         blocks.retain(|b| !b.is_empty());
         let h = row_height(blocks.iter().map(Vec::len).sum(), blocks.len() - 1, room);
         // Rows as low as they go may still not fit (many extensions): they scroll then.
@@ -569,7 +581,8 @@ impl CollectionView {
         let (title, ic) = action.face();
         let key = action.route().to_owned();
         let end = row_end(trailing, self.nav_pin(&key, cx), false);
-        let row = nav_row(format!("nav-{key}"), ic, title, Look::Plain, end)
+        let look = if action == TabAction::Console { Look::Special } else { Look::Plain };
+        let row = nav_row(format!("nav-{key}"), ic, title, look, end)
             .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.nav_row_hover(&key, *hovered, cx)));
         Box::new(move |h| row.h(px(h)).into_any_element())
