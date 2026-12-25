@@ -57,6 +57,13 @@ pub fn logout(paths: &DataPaths) -> Result<()> {
         }
     }
     crate::ops::forget_updates(paths);
+    // A snapshot can contain names of private collections.
+    let cache = paths.itch_collections();
+    match std::fs::remove_file(cache) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err).context("Removing the itch.io collection snapshot"),
+    }
     library::write_library(paths)?;
     Ok(())
 }

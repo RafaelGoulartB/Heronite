@@ -297,6 +297,14 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
             split: true,
         });
     }
+    if !d.itch_collections.is_empty() {
+        rows.push(DetailRow {
+            field: DetailField::ItchCollections,
+            label: tr!("itch.io collections").into(),
+            value: chips(&d.itch_collections, None),
+            split: true,
+        });
+    }
     // Every board that rated it, in the order they are looked for.
     let age_shown = lib.settings.metadata.show_age_ratings;
     let boards = if age_shown { age_boards(lib, g) } else { Vec::new() };

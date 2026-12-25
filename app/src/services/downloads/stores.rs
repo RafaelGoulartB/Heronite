@@ -241,7 +241,9 @@ impl Downloads {
                         }
                         (Store::Itch, _) => {
                             let butler = Butler::locate_or_install(&paths)?;
-                            heronite_itch::user::login(&paths, &butler, &input)?.name().to_string()
+                            let account = heronite_itch::user::login(&paths, &butler, &input)?;
+                            heronite_itch::library::write_library(&paths)?;
+                            account.name().to_string()
                         }
                         _ => {
                             let gogdl = Gogdl::locate_or_install(&paths)?;
@@ -367,6 +369,11 @@ impl Downloads {
                     }
                     Err(err) if online && heronite_epic::session::is_expired(&err) => this.mark_expired(Some(store), cx),
                     Err(err) => {
+                        // An incomplete itch.io collection refresh still reconciles owned games.
+                        if store == Store::Itch {
+                            this.store_reload_local(store, cx);
+                            this.emit(cx, DownloadsEvent::LibraryChanged);
+                        }
                         let msg = format!("{err:#}");
                         this.store_mut(store).last_error = Some(msg.clone());
                         let first = msg.lines().next().unwrap_or("").to_string();
