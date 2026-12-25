@@ -36,6 +36,21 @@ pub(crate) fn game_processes(game_pid: u32) -> Vec<u32> {
     dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok()).filter(|p| belongs_to(*p, game_pid)).collect()
 }
 
+/// [`game_processes`], and those of the Steam game `steam_app_id` (the pid Steam names is its
+/// runtime's launch client, apart from the game).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn with_steam(game_pid: u32, steam_app_id: Option<&str>) -> Vec<u32> {
+    let mut procs = game_processes(game_pid);
+    if let Some(id) = steam_app_id.filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
+        for p in steam_game_processes(id) {
+            if !procs.contains(&p) {
+                procs.push(p);
+            }
+        }
+    }
+    procs
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn steam_game_processes(app_id: &str) -> Vec<u32> {
     let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };

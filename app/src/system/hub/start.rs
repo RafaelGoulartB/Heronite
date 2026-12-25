@@ -192,6 +192,9 @@ pub fn init(
             log::info!("following {n} game(s) left running");
         }
         crate::services::mods::startup(&paths, &adopting.running_apps(), !launching);
+        if let Err(e) = heronite_launch::mako::refresh(&paths) {
+            log::warn!("MAKO's launcher: {e}");
+        }
         adopting
     });
     let (paths, stays) = (data_paths.clone(), !exit_when_idle && !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS"));

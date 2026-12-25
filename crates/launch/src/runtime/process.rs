@@ -242,6 +242,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     }
     let live = crate::live_fps::prepare(&mut command, &req.app_name, plan.game_program.as_deref(), &*services.probe);
     *control.live_fps.lock().unwrap() = live;
+    crate::mako::live::prepare(&mut command, &shared.paths, &req.app_name);
     // For the program that really starts (legendary named it above; keep the
     // real game exe even when wrapped under `EpicGamesLauncher.exe`).
     let gpu_exe = plan

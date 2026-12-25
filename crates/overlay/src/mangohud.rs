@@ -28,14 +28,7 @@ pub struct WatchedHud {
 /// or hidden this way. Blocking (`/proc`).
 #[cfg(target_os = "linux")]
 pub fn find(game_pid: u32, steam_app_id: Option<&str>) -> Option<WatchedHud> {
-    let mut procs = crate::procs::game_processes(game_pid);
-    if let Some(id) = steam_app_id.filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())) {
-        for p in crate::procs::steam_game_processes(id) {
-            if !procs.contains(&p) {
-                procs.push(p);
-            }
-        }
-    }
+    let procs = crate::procs::with_steam(game_pid, steam_app_id);
     let mut files: Vec<PathBuf> = Vec::new();
     let mut seen = 0;
     for pid in procs.iter().copied() {
