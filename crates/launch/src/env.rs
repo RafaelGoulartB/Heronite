@@ -242,7 +242,7 @@ pub fn setup_wine_env_vars(s: &GameSettings, game_id: &str, runtime_dir: &str, p
     if is_proton {
         use crate::shared_folders::{container_env, ENV_KEY};
         let user = s.env_options.iter().find(|(k, _)| k == ENV_KEY).map(|(_, v)| v.clone());
-        if let Some(v) = container_env(&s.shared_folders, &[probe.env_var(ENV_KEY), user]) {
+        if let Some(v) = container_env(s.visible_shared_folders(), &[probe.env_var(ENV_KEY), user]) {
             ret.insert(ENV_KEY.into(), v);
         }
     }

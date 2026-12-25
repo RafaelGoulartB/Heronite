@@ -172,13 +172,7 @@ impl GameSettingsDialog {
         let launch = Self::build_launch(&game, window, cx);
         let actions = Self::build_actions(&game, &ctx.data_paths, window, cx);
         let facts = GameFacts::of(&game);
-        let mut sections = facts.sections();
-        // The sandbox only for a game put in it (when it was added or
-        // installed), where there is one (not in the Flatpak). Decided once:
-        // turning it off here keeps the category.
-        if !heronite_platform::supported(heronite_platform::Feature::Sandbox) || !sandboxed(&ctx, &game.app_name) {
-            sections.retain(|s| *s != Section::Sandbox);
-        }
+        let sections = facts.sections();
         let panel = (!sections.is_empty()).then(|| {
             let start = tab.category().filter(|s| sections.contains(s)).unwrap_or(sections[0]);
             let panel = cx.new(|cx| {
@@ -440,9 +434,3 @@ impl Render for GameSettingsDialog {
 const DRAWER_ID: &str = "collection-game-settings";
 /// The least width the menu keeps a column of its own in.
 const MENU_MIN_W: f32 = 640.;
-
-fn sandboxed(ctx: &DialogCtx, app_name: &str) -> bool {
-    let home = crate::env::home().unwrap_or_else(|| "/".into());
-    let settings = heronite_data::game_config::load_game(&ctx.data_paths, app_name, &home);
-    heronite_launch::sandbox::Sandbox::from_map(&settings).enabled
-}

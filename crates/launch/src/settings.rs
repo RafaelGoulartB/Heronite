@@ -114,6 +114,10 @@ pub struct GameSettings {
     pub umu_id: String,
     /// `heroniteSandbox` (see [`crate::sandbox`]).
     pub sandbox: crate::sandbox::Sandbox,
+    /// Whether this game explicitly set the sandbox switch.
+    pub sandbox_override: Option<bool>,
+    /// Logical filesystem permissions (`heroniteSandboxFilesystem`), resolved against each game at launch.
+    pub filesystem: crate::sandbox::filesystem::FilesystemPolicy,
 }
 
 fn truthy(v: Option<&Value>) -> bool {
@@ -153,6 +157,16 @@ fn parse_wine_version(v: Option<&Value>) -> WineVersion {
 }
 
 impl GameSettings {
+    /// Apply the exception after the launch method has decided whether
+    /// it runs in the sandbox (notably for emulators using Wine).
+    pub fn visible_shared_folders(&self) -> &[String] {
+        if self.sandbox.enabled && !self.sandbox.shared_folders {
+            &[]
+        } else {
+            &self.shared_folders
+        }
+    }
+
     /// Builds settings from an already merged JSON map.
     pub fn from_map(m: &JsonMap, home: &str) -> Self {
         let b = |k: &str| truthy(m.get(k));
@@ -198,13 +212,11 @@ impl GameSettings {
         } else {
             wine_prefix = heronite_data::game_config::expand_tilde(&wine_prefix, home);
         }
-        let sandbox = crate::sandbox::Sandbox::from_map(m);
-        // In the sandbox the shared folders are an exception: hidden, they
-        // are not mounted in the runtime's container nor given drive letters.
-        let shared_folders = match sandbox.enabled && !sandbox.shared_folders {
-            true => Vec::new(),
-            false => crate::shared_folders::parse(m.get(crate::shared_folders::KEY)),
-        };
+        // Imported Linux settings must not disable umu or shared folders on
+        // hosts where the launcher cannot use its sandbox.
+        let sandbox = if crate::sandbox::supported() { crate::sandbox::Sandbox::from_map(m) } else { Default::default() };
+        let filesystem = crate::sandbox::filesystem::FilesystemPolicy::from_value(m.get(crate::sandbox::filesystem::KEY));
+        let shared_folders = crate::shared_folders::parse(m.get(crate::shared_folders::KEY));
         let steam_runtime = match m.get("steamRuntime") {
             Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
             _ => None,
@@ -212,6 +224,7 @@ impl GameSettings {
         Self {
             wine_version: parse_wine_version(m.get("wineVersion")),
             wine_prefix,
+            filesystem,
             env_options,
             shared_folders,
             companions: crate::companions::parse_enabled(m.get(crate::companions::KEY)),
@@ -265,6 +278,7 @@ impl GameSettings {
             launch_option: m.get(crate::launch_option::KEY).and_then(crate::launch_option::LaunchOption::from_value),
             umu_id: text(m.get(crate::umu_ids::KEY)).trim().to_string(),
             sandbox,
+            sandbox_override: sandbox_enabled(m.get(crate::sandbox::KEY)),
         }
     }
 }
@@ -330,13 +344,39 @@ impl GlobalSettings {
 /// Reads `GamesConfig/<appName>.json` (the section named after the game) and merges it over the
 /// global defaults.
 pub fn load_game_settings(paths: &DataPaths, app_name: &str, global: &GlobalSettings, probe: &dyn Probe) -> GameSettings {
-    GameSettings::from_map(&game_map(paths, app_name, global), &probe.home())
+    let local = heronite_data::game_config::game_overrides(paths, app_name);
+    let sandbox_override = sandbox_enabled(local.get(crate::sandbox::KEY));
+    let mut settings = GameSettings::from_map(&game_map(local, global), &probe.home());
+    settings.sandbox_override = sandbox_override;
+    settings
 }
 
-/// The map [`load_game_settings`] reads: the global defaults under the game's own section.
-pub fn game_map(paths: &DataPaths, app_name: &str, global: &GlobalSettings) -> JsonMap {
+/// Store clients can only use their own sandbox switch. A game default cannot sandbox a client.
+pub fn load_client_settings(paths: &DataPaths, app_name: &str, global: &GlobalSettings, probe: &dyn Probe) -> GameSettings {
+    GameSettings::from_map(&client_settings_map(paths, app_name, global), &probe.home())
+}
+
+pub(crate) fn client_settings_map(paths: &DataPaths, app_name: &str, global: &GlobalSettings) -> JsonMap {
+    let local = heronite_data::game_config::game_overrides(paths, app_name);
+    let enabled = sandbox_enabled(local.get(crate::sandbox::KEY)).unwrap_or(false);
+    let mut map = game_map(local, global);
+    let sandbox = crate::sandbox::Sandbox { enabled, ..crate::sandbox::Sandbox::from_map(&map) };
+    map.insert(crate::sandbox::KEY.into(), sandbox.to_value());
+    map
+}
+
+fn sandbox_enabled(value: Option<&Value>) -> Option<bool> {
+    if crate::sandbox::supported() {
+        value?.get("enabled")?.as_bool()
+    } else {
+        None
+    }
+}
+
+/// The global defaults under the game's own section.
+fn game_map(local: JsonMap, global: &GlobalSettings) -> JsonMap {
     let mut merged = global.defaults.clone();
-    merged.extend(heronite_data::game_config::game_overrides(paths, app_name));
+    heronite_data::game_config::apply_game_overrides(&mut merged, local);
     merged
 }
 
@@ -384,5 +424,56 @@ mod tests {
         assert_eq!(s.wine_version.name, "W");
         let other = load_game_settings(&paths, "nope", &global, &probe);
         assert!(other.use_game_mode);
+    }
+
+    #[test]
+    fn resetting_a_game_filesystem_policy_resumes_inheritance() {
+        use crate::sandbox::filesystem::{Access, AdditionalPath, FilesystemPolicy, KEY};
+        use heronite_data::game_config::{game_overrides, load_game, set_game_setting, set_global_settings};
+
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let private_dir = dir.path().join("private");
+        let private_path = private_dir.to_str().unwrap();
+        let home = "/home/u";
+        let probe = crate::probe::FakeProbe::new(home);
+        let rule = json!({"additionalPaths": [{"path": private_path, "access": "denied"}]});
+        set_global_settings(&paths, home, &[(KEY.into(), rule)]).unwrap();
+        set_game_setting(&paths, "g1", home, KEY, json!({"additionalPaths": []})).unwrap();
+        let global = GlobalSettings::load(&paths);
+        assert!(load_game_settings(&paths, "g1", &global, &probe).filesystem.additional_paths.is_empty());
+
+        set_game_setting(&paths, "g1", home, KEY, Value::Null).unwrap();
+        assert!(!game_overrides(&paths, "g1").contains_key(KEY));
+        let settings = load_game_settings(&paths, "g1", &global, &probe);
+        assert_eq!(settings.filesystem.additional_paths, [AdditionalPath { path: private_path.into(), access: Access::Denied }]);
+        assert_eq!(FilesystemPolicy::from_value(load_game(&paths, "g1", home).get(KEY)), settings.filesystem);
+    }
+
+    #[test]
+    fn sandbox_options_inherit_individually() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        std::fs::create_dir_all(paths.games_config_dir()).unwrap();
+        std::fs::write(
+            paths.root.join("config.json"),
+            r#"{"defaultSettings":{"heroniteSandbox":{"enabled":true,"network":true,"systemHome":false}}}"#,
+        )
+        .unwrap();
+        std::fs::write(paths.game_config("g1"), r#"{"g1":{"heroniteSandbox":{"systemHome":true}}}"#).unwrap();
+        let global = GlobalSettings::load(&paths);
+        let probe = crate::probe::FakeProbe::new("/home/u");
+        let game = load_game_settings(&paths, "g1", &global, &probe);
+        if !crate::sandbox::supported() {
+            assert_eq!(game.sandbox, crate::sandbox::Sandbox::default());
+            return;
+        }
+        assert!(game.sandbox.system_home);
+        assert!(game.sandbox.network);
+        let other = load_game_settings(&paths, "g2", &global, &probe);
+        assert!(!other.sandbox.system_home);
+        assert!(other.sandbox.network);
+        let ui = heronite_data::game_config::load_game(&paths, "g1", "/home/u");
+        assert_eq!(crate::sandbox::Sandbox::from_map(&ui), game.sandbox);
     }
 }

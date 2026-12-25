@@ -285,7 +285,7 @@ pub fn sections_for(run_kind: RunKind, runner: &str, cloud_saves_tab: bool) -> V
         out.push(Saves);
     }
     // Steam starts its games itself: they cannot run in the sandbox.
-    if run_kind != RunKind::Steam && !(run_kind == RunKind::Native && !wrappers()) {
+    if heronite_launch::sandbox::supported() && run_kind != RunKind::Steam && !(run_kind == RunKind::Native && !wrappers()) {
         out.push(Sandbox);
     }
     out
@@ -293,7 +293,14 @@ pub fn sections_for(run_kind: RunKind, runner: &str, cloud_saves_tab: bool) -> V
 
 /// Categories of the global "Game defaults" editor. Its one controller
 /// setting is in Compatibility: Settings has a Controller page of its own.
-pub const DEFAULT_SECTIONS: [Section; 4] = [Section::Start, Section::Compatibility, Section::Graphics, Section::Performance];
+pub fn default_sections() -> &'static [Section] {
+    use Section::*;
+    if heronite_launch::sandbox::supported() {
+        &[Start, Compatibility, Graphics, Performance, Sandbox]
+    } else {
+        &[Start, Compatibility, Graphics, Performance]
+    }
+}
 
 /// Wine name as Heroic lists it (`WineVersionListItem`).
 pub fn display_wine_name(name: &str) -> String {
@@ -507,11 +514,13 @@ mod tests {
     fn sections_follow_gamessettings() {
         use Section::*;
         let wine = [Start, Compatibility, Graphics, Performance, Controller];
-        assert_eq!(sections_for(RunKind::Wine, "legendary", true), [&wine[..], &[Saves, Sandbox]].concat());
-        assert_eq!(sections_for(RunKind::Wine, "sideload", true), [&wine[..], &[Sandbox]].concat());
+        let sandbox: &[Section] = if heronite_launch::sandbox::supported() { &[Sandbox] } else { &[] };
+        assert_eq!(default_sections().contains(&Sandbox), !sandbox.is_empty());
+        assert_eq!(sections_for(RunKind::Wine, "legendary", true), [&wine[..], &[Saves], sandbox].concat());
+        assert_eq!(sections_for(RunKind::Wine, "sideload", true), [&wine[..], sandbox].concat());
         assert_eq!(sections_for(RunKind::Steam, "sideload", true), wine);
         let native = [Start, Graphics, Performance, Controller];
-        let sandbox: &[Section] = if wrappers() { &[Sandbox] } else { &[] };
+        let sandbox: &[Section] = if wrappers() { sandbox } else { &[] };
         assert_eq!(sections_for(RunKind::Native, "sideload", false), [&native[..], sandbox].concat());
         assert!(sections_for(RunKind::None, "legendary", true).is_empty());
         let direct: &[Section] = if cfg!(windows) { &[Start, Graphics, Controller] } else { &[Start] };

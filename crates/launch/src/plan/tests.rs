@@ -304,7 +304,8 @@ fn another_launcher_starts_its_games_and_the_session_can_follow_them() {
     let mut game = sideload("lutris_12", "", "windows");
     game.install.install_path = Some("/games/celeste".into());
     let probe = FakeProbe::new("/h").with_bin("lutris", "/usr/bin/lutris").with_path("/games/celeste");
-    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &game, Some(&m), &settings(json!({})), &Default::default());
+    let s = GameSettings::default();
+    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &game, Some(&m), &s, &Default::default());
     let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
     assert_eq!((p.command.program.as_str(), p.command.args.as_slice()), ("lutris", &["lutris:rungameid/12".to_string()][..]));
     assert_eq!(p.command.cwd.as_deref(), Some("/games/celeste"));
@@ -313,6 +314,11 @@ fn another_launcher_starts_its_games_and_the_session_can_follow_them() {
     assert!(handoff.client.is_none(), "a launcher's game is followed by its processes, not by a client's");
     let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &game, Some(&m), &settings(json!({})), &Default::default());
     assert_eq!(plan, LaunchPlan::Unavailable("Lutris was not found on this PC".into()));
+    if heronite_platform::supported(heronite_platform::Feature::Sandbox) {
+        let explicit = settings(json!({"heroniteSandbox": {"enabled": true}}));
+        let denied = build_plan_with_settings(&ctx(json!({})), &probe, &game, Some(&m), &explicit, &Default::default());
+        assert!(matches!(denied, LaunchPlan::Unavailable(ref why) if why.contains("cannot run in the sandbox")), "{denied:?}");
+    }
 }
 
 fn emu_ctx(emu: UserEmulator) -> PlanContext {
@@ -356,6 +362,7 @@ fn native_emulator_gets_its_rom_and_stop_pattern() {
     assert_eq!(process.command.args, ["/roms/b.iso"]);
     assert_eq!(process.command.cwd.as_deref(), Some("/emu"));
     assert!(process.command.env.is_empty());
+    assert!(!process.sandboxed, "emulator processes remain outside the sandbox by default");
     assert_eq!(process.stop.kill_patterns, ["pcsx2.AppImage"]);
 }
 
@@ -463,6 +470,38 @@ fn a_flatpak_retroarch_core_is_not_looked_for_on_the_host() {
     assert_eq!(process.command.args, ["run", "org.libretro.RetroArch", "-L", "/app/lib/libretro/swanstation_libretro.so", "/roms/x5.bin"]);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn an_emulator_with_an_explicit_sandbox_request_fails_closed() {
+    let emu = UserEmulator {
+        id: "e1".into(),
+        definition_id: "custom".into(),
+        name: "PCSX2".into(),
+        executable: "/emu/pcsx2.AppImage".into(),
+        launch_kind: "native".into(),
+        profiles: vec![profile("custom", "{ImagePath}")],
+        ..Default::default()
+    };
+    let probe = FakeProbe::new("/h").with_path("/emu/pcsx2.AppImage").with_path("/roms/a.iso");
+    let game = sideload("g", "/emu/pcsx2.AppImage", "linux");
+    let dir = tempfile::tempdir().unwrap();
+    let mut context = emu_ctx(emu);
+    context.paths = DataPaths::at(dir.path());
+    context.global =
+        GlobalSettings::from_defaults(json!({"heroniteSandbox": {"enabled": true, "network": true}}).as_object().unwrap().clone());
+    let meta = emu_meta(&["/roms/a.iso"]);
+    let path = context.paths.game_config(&game.app_name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    for local in [json!({}), json!({"network": true}), json!({"enabled": false})] {
+        std::fs::write(&path, json!({ (game.app_name.clone()): { "heroniteSandbox": local } }).to_string()).unwrap();
+        let plan = build_plan(&context, &probe, &game, Some(&meta), &Default::default());
+        assert!(matches!(plan, LaunchPlan::Emulator { ref process, .. } if !process.sandboxed), "{plan:?}");
+    }
+    std::fs::write(path, json!({ (game.app_name.clone()): { "heroniteSandbox": { "enabled": true } } }).to_string()).unwrap();
+    let plan = build_plan(&context, &probe, &game, Some(&meta), &Default::default());
+    assert!(matches!(plan, LaunchPlan::Unavailable(ref reason) if reason.contains("sandbox does not run emulators")), "{plan:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn exe_emulators_run_through_wine() {
@@ -477,11 +516,15 @@ fn exe_emulators_run_through_wine() {
     let probe = proton_probe().with_path("/roms/a.iso");
     let m = emu_meta(&["/roms/a.iso"]);
     let game = sideload("g", "/games/win/game.exe", "Windows");
-    let LaunchPlan::Wine { process, .. } =
-        build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&m), &proton_settings(), &Default::default())
-    else {
+    let mut s = settings(json!({
+        "wineVersion": {"bin": "/p/GE/proton", "name": "GE-Proton9", "type": "proton"},
+        "winePrefix": "/pfx", "heroniteSandbox": {"enabled": true}, "heroniteSharedFolders": ["/roms"]
+    }));
+    s.sandbox_override = None;
+    let LaunchPlan::Wine { process, .. } = build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&m), &s, &Default::default()) else {
         panic!()
     };
+    assert_eq!(process.command.env[crate::shared_folders::ENV_KEY], "/roms");
     assert_eq!(process.command.args, ["/games/win/game.exe", "-fullscreen", "/roms/a.iso"]);
 }
 
@@ -498,7 +541,7 @@ fn a_steam_address_opens_through_steam() {
         FakeProbe::new("/h").with_bin("steam", "/usr/bin/steam")
     };
     let plan = |probe: &FakeProbe, game: &GameInfo| {
-        build_plan_with_settings(&ctx(json!({})), probe, game, Some(&m), &settings(json!({})), &Default::default())
+        build_plan_with_settings(&ctx(json!({})), probe, game, Some(&m), &GameSettings::default(), &Default::default())
     };
     let opened = LaunchPlan::SteamUri { app_id: "620".into(), uri: "steam://rungameid/620".into(), extras: Default::default() };
     assert_eq!(plan(&with_steam, &game), opened);

@@ -174,8 +174,13 @@ pub(crate) fn add_game(st: &mut State, runner: Runner) -> Result<Outcome, String
     if !env.is_empty() {
         changes.push(("enviromentOptions".into(), env_value(&env)));
     }
-    if job.sandbox.enabled && !matches!(launch, Launch::Browser { .. }) {
-        changes.push((heronite_launch::sandbox::KEY.into(), job.sandbox.to_value()));
+    if heronite_launch::sandbox::supported() && !matches!(launch, Launch::Browser { .. }) {
+        let inherited = heronite_launch::sandbox::Sandbox::from_map(&st.plan.global.defaults).to_value();
+        let mut overrides = job.sandbox.to_value();
+        overrides.as_object_mut().unwrap().retain(|key, value| inherited.get(key) != Some(value));
+        if overrides != json!({}) {
+            changes.push((heronite_launch::sandbox::KEY.into(), overrides));
+        }
     }
     if !args.trim().is_empty() {
         changes.push(("launcherArgs".into(), json!(args.trim())));

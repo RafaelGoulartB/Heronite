@@ -43,16 +43,30 @@ pub fn build_plan_with_settings(
         crate::clients::attach_companions(&mut plan, ctx, probe, game, settings);
         return plan;
     }
+    let mut effective_settings = settings.clone();
+    let steam_app = if game.runner == "sideload" { sideload_steam_app(game, meta) } else { None };
+    if steam_app.is_some() {
+        // Steam starts these games outside Heronite's process tree.
+        effective_settings.sandbox.enabled = false;
+    } else if game.runner == "sideload"
+        && meta.is_some_and(|m| matches!(m.launch_kind.as_str(), "emulator" | heronite_data::launchers::LAUNCH_KIND))
+    {
+        // A game default cannot confine an emulator or an external launcher. Explicit requests still fail closed.
+        effective_settings.sandbox.enabled = settings.sandbox_override.unwrap_or(false);
+    }
+    let settings = &effective_settings;
     let mut plan = match game.runner.as_str() {
-        "sideload" => build_sideload(ctx, probe, game, meta, settings, opts),
+        "sideload" => match steam_app {
+            Some(app_id) => steam_game_plan(ctx, probe, game, app_id),
+            None => build_sideload(ctx, probe, game, meta, settings, opts),
+        },
         "legendary" => crate::legendary::build(ctx, probe, game, settings, opts),
         "gog" => crate::gog::build(ctx, probe, game, settings, opts),
         "nile" => crate::nile::build(ctx, probe, game, settings, opts),
         "itch" => build_itch(ctx, probe, game, settings, opts),
         other => LaunchPlan::Unavailable(tr!("Launching {other} games is not supported yet", other)),
     };
-    // Every way to start a game puts it in the sandbox itself; one that does not (Steam, or a new
-    // one that forgot) never runs outside instead.
+    // When the selected launch method requires a sandbox, refuse any plan that would run outside it.
     let outside = match &plan {
         LaunchPlan::SteamUri { .. } => true,
         p => p.process().is_some_and(|p| !p.sandboxed),
@@ -152,25 +166,25 @@ fn build_sideload(
         return crate::xbox::build(probe, game, m);
     }
 
-    // 2. Local executables (tryLaunchNativeLocalGame, else Heroic's launchGame).
+    // 2. Local executables and browser games.
     if is_executable_game(game, meta) {
         if is_browser_game(game) {
-            // A store extension's `steam` game keeps `steam://rungameid/<id>` as its address.
-            if let Some(app_id) = browser_url(game).and_then(steam_run_id) {
-                return steam_game_plan(ctx, probe, game, app_id);
-            }
             return build_browser(game);
         }
         return executable_plan(ctx, probe, game, meta, settings, opts);
     }
-
-    // 3. Steam URI games.
-    if let Some(m) = meta.filter(|m| m.launch_kind == "steam-uri") {
-        if let Some(app_id) = m.steam_app_id.as_deref().filter(|s| !s.is_empty()) {
-            return steam_game_plan(ctx, probe, game, app_id);
-        }
-    }
     LaunchPlan::Unavailable(tr!("This game has no launch method").into())
+}
+
+/// Steam-owned launch methods, including the address a store extension supplies for a Steam game.
+fn sideload_steam_app<'a>(game: &'a GameInfo, meta: Option<&'a LocalGameMeta>) -> Option<&'a str> {
+    if let Some(m) = meta.filter(|m| m.launch_kind == "steam-uri") {
+        return m.steam_app_id.as_deref().filter(|id| !id.is_empty());
+    }
+    if is_executable_game(game, meta) {
+        return browser_url(game).and_then(steam_run_id);
+    }
+    None
 }
 
 /// The Steam app id of a `steam://rungameid/<id>` address.

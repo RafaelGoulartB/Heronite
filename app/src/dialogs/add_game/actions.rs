@@ -21,13 +21,16 @@ use crate::dialogs::settings_panel::logic::wine_to_value;
 use crate::dialogs::DialogEvent;
 
 impl AddGameDialog {
-    /// A new Windows or Linux game can start in the sandbox (a game in it
-    /// changes it in its settings' Sandbox tab, which only such games have).
+    pub(super) fn sandbox_notice(&self) -> Option<&'static str> {
+        super::super::settings_panel::sandbox::exception_notice(self.sandbox)
+    }
+
+    /// Existing games use the Sandbox tab in their settings.
     pub(super) fn offers_sandbox(&self) -> bool {
         !self.is_edit()
             && !self.name_only
             && matches!(self.platform, SideloadPlatform::Windows | SideloadPlatform::Linux)
-            && heronite_platform::supported(heronite_platform::Feature::Sandbox)
+            && sandbox::supported()
     }
 
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
@@ -83,7 +86,7 @@ impl AddGameDialog {
         // Wine, the sandbox and shortcuts come with the game's files (Install manually).
         let new_wine = (!self.is_edit() && !name_only && platform == SideloadPlatform::Windows && uses_wine())
             .then(|| (self.prefix_path(cx), self.wine.as_ref().map(wine_to_value), self.bottle.clone()));
-        let sandbox = (self.offers_sandbox() && self.sandbox).then(|| Sandbox { enabled: true, ..Default::default() }.to_value());
+        let sandbox = self.offers_sandbox().then_some(self.sandbox.enabled);
         let (paths, home, existing_run_as, is_edit) =
             (self.ctx.data_paths.clone(), self.home.clone(), self.existing_run_as.clone(), self.is_edit());
         // A new game added by its name: the status and favourite chosen for it.
@@ -125,8 +128,12 @@ impl AddGameDialog {
                     if let Some((prefix, wine, bottle)) = new_wine {
                         sideload::init_game_config(&paths, &home, &spec.app_name, &prefix, wine, &bottle)?;
                     }
-                    if let Some(value) = sandbox {
-                        game_config::set_game_settings(&paths, &spec.app_name, &home, &[(sandbox::KEY.to_string(), value)])?;
+                    if let Some(enabled) = sandbox {
+                        let global = game_config::load_global(&paths, &home);
+                        let local = game_config::game_overrides(&paths, &spec.app_name);
+                        if let Some(value) = sandbox::enabled_override(&global, &local, enabled) {
+                            game_config::set_game_setting(&paths, &spec.app_name, &home, sandbox::KEY, value)?;
+                        }
                     }
                     if out.added && !is_edit && !name_only {
                         after_added(&paths, &spec);
@@ -207,8 +214,9 @@ impl AddGameDialog {
         if let Some(w) = &self.wine {
             map.insert("wineVersion".into(), wine_to_value(w));
         }
-        if self.sandbox {
-            map.insert(sandbox::KEY.into(), Sandbox { enabled: true, ..Default::default() }.to_value());
+        if self.offers_sandbox() {
+            let sandbox = Sandbox { enabled: self.sandbox.enabled, ..Sandbox::from_map(&map) };
+            map.insert(sandbox::KEY.into(), sandbox.to_value());
         }
         let (paths, home) = (self.ctx.data_paths.clone(), self.home.clone());
         let (tx, rx) = oneshot::channel();

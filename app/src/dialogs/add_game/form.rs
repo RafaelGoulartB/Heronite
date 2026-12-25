@@ -278,17 +278,22 @@ impl AddGameDialog {
     }
 
     fn sandbox_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        toggle_row_info(
-            "ag-sandbox",
-            tr!("Run in a sandbox"),
-            tr!("For apps from sources you do not trust: without network and without your home folder."),
-            tr!(
-                "An isolated environment: the game and its installer start without network and without your home folder. For apps from sources you do not trust. Allow what it needs later in the game's settings, Sandbox tab."
+        let (label, on) = (tr!("Run in a sandbox"), self.sandbox.enabled);
+        // Game defaults may open the sandbox: then it promises no isolation.
+        let row = match self.sandbox_notice() {
+            Some(risk) => toggle_row("ag-sandbox", label, Some(risk), on),
+            None => toggle_row_info(
+                "ag-sandbox",
+                label,
+                tr!("For apps from sources you do not trust: without network and without your home folder."),
+                tr!(
+                    "An isolated environment: the game and its installer start without network and without your home folder. For apps from sources you do not trust. Allow what it needs later in the game's settings, Sandbox tab."
+                ),
+                on,
             ),
-            self.sandbox,
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.sandbox = !this.sandbox;
+        };
+        row.on_click(cx.listener(|this, _, _, cx| {
+            this.sandbox.enabled = !this.sandbox.enabled;
             cx.notify();
         }))
     }

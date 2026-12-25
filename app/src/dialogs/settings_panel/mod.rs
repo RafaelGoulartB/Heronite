@@ -25,7 +25,8 @@ mod presets;
 mod protondb;
 mod replay;
 mod reshade;
-mod sandbox;
+pub(super) mod sandbox;
+mod sandbox_paths;
 mod saves;
 mod shared_folders;
 mod steam;
@@ -243,6 +244,10 @@ pub struct SettingsPanel {
     pub(super) umu: Option<fixes::UmuData>,
     /// Why the sandbox cannot run here (`None` while looked at; `Some(None)`: it can).
     pub(super) sandbox_host: Option<Option<String>>,
+    /// Detailed sandbox policy controls start collapsed for a simple first view.
+    pub(super) sandbox_advanced_open: bool,
+    pub(super) sandbox_path_open: Option<usize>,
+    pub(super) sandbox_local: serde_json::Map<String, Value>,
     /// The launch presets of every game.
     pub(super) presets: Vec<heronite_data::launch_presets::Preset>,
     pub(super) env_error: String,
@@ -266,6 +271,14 @@ pub struct SettingsPanel {
 impl SettingsPanel {
     pub fn new(paths: DataPaths, target: Target, section: Section, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let home = crate::env::home().unwrap_or_else(|| "/".into());
+        let sandbox_local = match &target {
+            Target::Game(f) => game_config::game_overrides(&paths, &f.app_name)
+                .get(heronite_launch::sandbox::KEY)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
+            Target::Defaults => Default::default(),
+        };
         let steam_app = match &target {
             Target::Game(f) => f.steam_app_id.clone(),
             Target::Defaults => None,
@@ -338,7 +351,7 @@ impl SettingsPanel {
         };
         let sections = match &target {
             Target::Game(f) => f.sections(),
-            Target::Defaults => logic::DEFAULT_SECTIONS.to_vec(),
+            Target::Defaults => logic::default_sections().to_vec(),
         };
         let tools = paths.tools_dir();
         let runtimes = (tools.join("runtimes/battleye_runtime").exists(), tools.join("runtimes/eac_runtime").exists());
@@ -401,6 +414,9 @@ impl SettingsPanel {
             reshade: Default::default(),
             umu: None,
             sandbox_host: None,
+            sandbox_advanced_open: false,
+            sandbox_path_open: None,
+            sandbox_local,
             presets: Vec::new(),
             env_error: String::new(),
             env_text: None,
@@ -441,7 +457,7 @@ impl SettingsPanel {
         if this.facts().is_some_and(|f| f.run_kind == logic::RunKind::Wine) {
             this.load_umu(cx);
         }
-        if this.facts().is_some_and(|f| matches!(f.run_kind, logic::RunKind::Wine | logic::RunKind::Native)) {
+        if this.sections.contains(&Section::Sandbox) {
             this.load_sandbox_host(cx);
         }
         if this.steam_line_only() {
