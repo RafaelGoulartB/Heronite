@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::plan::{Command, CompanionPlan, ProcessPlan};
 use crate::probe::Probe;
+use crate::sandbox::filesystem::Access;
 use crate::settings::GameSettings;
 
 pub const KEY: &str = "heroniteAntimicrox";
@@ -90,9 +91,13 @@ fn plans_with(antimicrox: Option<(String, Vec<String>)>, profiles: &[String]) ->
         .collect())
 }
 
-fn sandbox_writable(game: &GameInfo, settings: &GameSettings) -> Vec<String> {
+fn sandbox_writable(probe: &dyn Probe, game: &GameInfo, settings: &GameSettings) -> Vec<String> {
     let mut dirs = vec![settings.wine_prefix.clone()];
-    if settings.sandbox.game_folder {
+    if settings.sandbox.system_home {
+        dirs.push(probe.home());
+    }
+    dirs.extend(settings.filesystem.additional_paths.iter().filter(|p| p.access == Access::ReadWrite).map(|p| p.path.clone()));
+    if settings.filesystem.installation_access(settings.sandbox.game_folder) == Access::ReadWrite {
         for exe in [game.install.executable.as_deref().unwrap_or_default(), &settings.target_exe] {
             dirs.push(crate::wine::game_folder(game, exe));
         }
@@ -100,7 +105,7 @@ fn sandbox_writable(game: &GameInfo, settings: &GameSettings) -> Vec<String> {
     if settings.sandbox.shared_folders {
         dirs.extend(settings.shared_folders.iter().cloned());
     }
-    dirs.iter().filter_map(|d| crate::sandbox::clean(d)).collect()
+    dirs.iter().flat_map(|d| [crate::sandbox::clean(d), crate::sandbox::clean(&probe.real_path(d))]).flatten().collect()
 }
 
 fn sandbox_reason(profile: &str, writable: &[String]) -> Option<String> {
@@ -117,9 +122,9 @@ pub fn attach(process: &mut ProcessPlan, probe: &dyn Probe, game: &GameInfo, set
         Ok(plans) => plans,
         Err(e) => return process.notes.push(format!("The AntiMicroX profiles will not load: {e}")),
     };
-    let writable = if process.sandboxed { Some(sandbox_writable(game, settings)) } else { None };
+    let writable = (process.sandboxed && !plans.is_empty()).then(|| sandbox_writable(probe, game, settings));
     for plan in plans {
-        match writable.as_deref().and_then(|w| sandbox_reason(&plan.path, w)) {
+        match writable.as_deref().and_then(|w| sandbox_reason(&plan.path, w).or_else(|| sandbox_reason(&probe.real_path(&plan.path), w))) {
             Some(why) => process.notes.push(why),
             None => process.companions.push(plan),
         }
@@ -182,5 +187,16 @@ mod tests {
         let mut process = ProcessPlan { sandboxed: true, ..Default::default() };
         attach(&mut process, &probe, &game, &settings(true));
         assert_eq!(process.companions[0].command.args.last().map(String::as_str), Some("3"));
+
+        let mut granted = settings(false);
+        granted.sandbox.system_home = true;
+        granted
+            .filesystem
+            .additional_paths
+            .push(crate::sandbox::filesystem::AdditionalPath { path: "/games/one/p1.amgp".into(), access: Access::ReadWrite });
+        let mut process = ProcessPlan { sandboxed: true, ..Default::default() };
+        attach(&mut process, &probe, &game, &granted);
+        assert!(process.companions.is_empty());
+        assert_eq!(process.notes.len(), 3);
     }
 }

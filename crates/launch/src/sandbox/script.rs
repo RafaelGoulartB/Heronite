@@ -291,7 +291,7 @@ mod tests {
         assert!(program.contains(&format!("'{:}:{:}'", metadata.dev(), metadata.ino())));
         assert!(program.contains(&format!("--ro-bind-fd 120 '{path}'")));
         assert!(starts_with_prelude(&p[0], &p[1..]));
-        let check = program.split_once("exec /usr/bin/bwrap ").unwrap().0;
+        let check = program.split_once(SESSION).unwrap().0;
         let out = std::process::Command::new(&p[0]).arg(&p[1]).arg(check).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
