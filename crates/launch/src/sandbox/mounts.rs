@@ -3,6 +3,7 @@
 
 use heronite_i18n::tr;
 use std::collections::BTreeSet;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -227,66 +228,73 @@ impl Mounts {
                 m.binds.push(Bind { path, access: configured, required: false, source: Some(source), directory: true, pinned: None });
             }
         }
-        let protected = [
-            join(&home, ".ssh"),
-            join(&home, ".gnupg"),
-            join(&home, ".aws"),
-            join(&home, ".config/heronite"),
-            join(&home, ".local/share/heronite"),
-            join(&home, ".config/itch"),
-            join(&home, ".config/legendary"),
-            join(&home, ".local/share/Steam"),
-            join(&home, ".steam"),
-            heronite_data::AppPaths::for_data(&ctx.paths).config.to_string_lossy().into_owned(),
-            ctx.paths.root.to_string_lossy().into_owned(),
-        ]
-        .iter()
-        .flat_map(|path| protected_locations(path))
-        .collect::<Vec<_>>();
-        let reserved = ["/dev", "/proc", "/sys", "/run"].iter().flat_map(|path| protected_locations(path)).collect::<Vec<_>>();
-        let home_locations = protected_locations(&home);
-        let mut custom_paths = std::collections::HashSet::new();
-        for (index, custom) in policy.additional_paths.iter().enumerate() {
-            if !bwrap.bind_fd_supported() {
-                return Err(tr!("Additional paths need bubblewrap 0.10 or newer so the selected path can be pinned safely.").into());
+        #[cfg(not(unix))]
+        if !policy.additional_paths.is_empty() {
+            return Err(tr!("This game cannot run in the sandbox. Turn it off for this game.").into());
+        }
+        #[cfg(unix)]
+        {
+            let protected = [
+                join(&home, ".ssh"),
+                join(&home, ".gnupg"),
+                join(&home, ".aws"),
+                join(&home, ".config/heronite"),
+                join(&home, ".local/share/heronite"),
+                join(&home, ".config/itch"),
+                join(&home, ".config/legendary"),
+                join(&home, ".local/share/Steam"),
+                join(&home, ".steam"),
+                heronite_data::AppPaths::for_data(&ctx.paths).config.to_string_lossy().into_owned(),
+                ctx.paths.root.to_string_lossy().into_owned(),
+            ]
+            .iter()
+            .flat_map(|path| protected_locations(path))
+            .collect::<Vec<_>>();
+            let reserved = ["/dev", "/proc", "/sys", "/run"].iter().flat_map(|path| protected_locations(path)).collect::<Vec<_>>();
+            let home_locations = protected_locations(&home);
+            let mut custom_paths = std::collections::HashSet::new();
+            for (index, custom) in policy.additional_paths.iter().enumerate() {
+                if !bwrap.bind_fd_supported() {
+                    return Err(tr!("Additional paths need bubblewrap 0.10 or newer so the selected path can be pinned safely.").into());
+                }
+                let unavailable = || tr!("The additional path {path} is missing or inaccessible.", path = custom.path);
+                let canonical = std::fs::canonicalize(&custom.path).map_err(|_| unavailable())?;
+                let path = canonical.to_str().ok_or_else(unavailable)?.to_owned();
+                if !custom_paths.insert(path.clone()) {
+                    return Err(tr!("The additional path {path} is listed more than once.", path));
+                }
+                let locations = [PathBuf::from(&custom.path), canonical.clone()];
+                if locations.iter().any(|p| p == Path::new("/") || home_locations.iter().any(|home| home.starts_with(p))) {
+                    return Err(tr!("The additional path {path} is too broad to share safely.", path));
+                }
+                let metadata = std::fs::metadata(&canonical).map_err(|_| unavailable())?;
+                let directory = metadata.is_dir();
+                if !directory && !metadata.is_file() {
+                    return Err(unavailable());
+                }
+                if overlaps(&locations, &reserved) || locations.iter().any(|p| p == Path::new("/tmp")) {
+                    return Err(tr!("The additional path {path} overlaps a system-managed sandbox path.", path));
+                }
+                if custom.access != FsAccess::Denied && overlaps(&locations, &protected) {
+                    return Err(tr!("The additional path {path} overlaps launcher data or credentials and cannot be shared.", path));
+                }
+                if custom.access == FsAccess::ReadWrite {
+                    check_read_only(&locations, &fixed_read_only, &path)?;
+                    check_game_mount(&locations, &game_paths, game_access != FsAccess::ReadWrite, &path)?;
+                }
+                let fd = 100u32
+                    .checked_add(index as u32)
+                    .filter(|fd| *fd < 1024)
+                    .ok_or_else(|| tr!("Too many additional paths are configured for one sandbox."))?;
+                m.binds.push(Bind {
+                    path: path.clone(),
+                    access: access(custom.access),
+                    required: true,
+                    source: Some(path),
+                    directory,
+                    pinned: Some((fd, metadata.dev(), metadata.ino())),
+                });
             }
-            let unavailable = || tr!("The additional path {path} is missing or inaccessible.", path = custom.path);
-            let canonical = std::fs::canonicalize(&custom.path).map_err(|_| unavailable())?;
-            let path = canonical.to_str().ok_or_else(unavailable)?.to_owned();
-            if !custom_paths.insert(path.clone()) {
-                return Err(tr!("The additional path {path} is listed more than once.", path));
-            }
-            let locations = [PathBuf::from(&custom.path), canonical.clone()];
-            if locations.iter().any(|p| p == Path::new("/") || home_locations.iter().any(|home| home.starts_with(p))) {
-                return Err(tr!("The additional path {path} is too broad to share safely.", path));
-            }
-            let metadata = std::fs::metadata(&canonical).map_err(|_| unavailable())?;
-            let directory = metadata.is_dir();
-            if !directory && !metadata.is_file() {
-                return Err(unavailable());
-            }
-            if overlaps(&locations, &reserved) || locations.iter().any(|p| p == Path::new("/tmp")) {
-                return Err(tr!("The additional path {path} overlaps a system-managed sandbox path.", path));
-            }
-            if custom.access != FsAccess::Denied && overlaps(&locations, &protected) {
-                return Err(tr!("The additional path {path} overlaps launcher data or credentials and cannot be shared.", path));
-            }
-            if custom.access == FsAccess::ReadWrite {
-                check_read_only(&locations, &fixed_read_only, &path)?;
-                check_game_mount(&locations, &game_paths, game_access != FsAccess::ReadWrite, &path)?;
-            }
-            let fd = 100u32
-                .checked_add(index as u32)
-                .filter(|fd| *fd < 1024)
-                .ok_or_else(|| tr!("Too many additional paths are configured for one sandbox."))?;
-            m.binds.push(Bind {
-                path: path.clone(),
-                access: access(custom.access),
-                required: true,
-                source: Some(path),
-                directory,
-                pinned: Some((fd, metadata.dev(), metadata.ino())),
-            });
         }
         if !home.is_empty() {
             m.make.extend(SHADER_CACHES.iter().map(|(_, dir)| join(&m.private_home, dir)));
