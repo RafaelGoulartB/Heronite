@@ -472,10 +472,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("game.zip");
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let exec = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
+        let exec = zip::write::SimpleFileOptions::default().system(zip::System::Unix).unix_permissions(0o755);
         zip.start_file("Linux/Game", exec).unwrap();
         zip.write_all(b"#!/bin/sh\n").unwrap();
-        zip.start_file("Windows/Game.exe", zip::write::SimpleFileOptions::default()).unwrap();
+        let windows = zip::write::SimpleFileOptions::default().system(zip::System::Dos);
+        zip.start_file("Windows/Game.exe", windows).unwrap();
         zip.write_all(b"exe").unwrap();
         fs::write(&path, zip.finish().unwrap().into_inner()).unwrap();
         assert_eq!(inspect(&path, false).unwrap().programs, ["Linux/Game"]);
