@@ -231,7 +231,12 @@ pub(crate) fn zip_program(verdict: &Value, windows: bool, selected: Option<&str>
 }
 
 fn program(verdict: &Value, windows: Option<bool>, selected: Option<&str>) -> Option<(String, bool)> {
-    let flavors: &[&str] = if cfg!(windows) { &["windows"] } else { &["linux", "script", "windows"] };
+    let flavors: &[&str] = match windows {
+        Some(true) => &["windows"],
+        Some(false) => &["linux", "script"],
+        None if cfg!(windows) => &["windows"],
+        None => &["linux", "script", "windows"],
+    };
     verdict
         .get("candidates")?
         .as_array()?
@@ -239,7 +244,7 @@ fn program(verdict: &Value, windows: Option<bool>, selected: Option<&str>) -> Op
         .filter_map(|c| {
             let path = c.get("path")?.as_str()?;
             let flavor = c.get("flavor").and_then(Value::as_str)?;
-            if windows.is_some_and(|windows| windows != (flavor == "windows")) || selected.is_some_and(|selected| selected != path) {
+            if selected.is_some_and(|selected| selected != path) {
                 return None;
             }
             let rank = flavors.iter().position(|f| *f == flavor)?;
