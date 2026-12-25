@@ -297,7 +297,7 @@ impl StoreInstallDialog {
                 this.wine_details = !this.wine_details;
                 cx.notify();
             }));
-        let mut col = card_box().gap(px(10.)).pb(px(14.)).child(toggle);
+        let mut col = card_box().gap(px(10.)).py(px(8.)).child(toggle);
         if !self.wine_details {
             // Closed, the section still says that there is no Wine and what
             // the automatic GE-Proton is doing.
@@ -430,7 +430,7 @@ impl StoreInstallDialog {
                     cx.notify();
                 },
             ));
-            let mut panel = card_box().gap(px(10.)).pb(px(14.)).child(toggle);
+            let mut panel = card_box().gap(px(10.)).py(px(8.)).child(toggle);
             if self.zip_options_open {
                 panel = panel.children(self.zip_upload_row(cx)).children(self.zip_program_row(cx));
             }
