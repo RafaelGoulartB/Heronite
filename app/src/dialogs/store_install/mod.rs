@@ -1,4 +1,5 @@
 mod console;
+mod itch;
 mod render;
 
 use gpui_kit::component::input::InputState;
@@ -12,7 +13,7 @@ use heronite_epic::util::{file_size, remove_special_characters};
 use heronite_gog::cmd::Gogdl;
 use heronite_gog::info::{Build, Dlc, InstallInfo as GogInfo};
 use heronite_i18n::{tr, Lang};
-use heronite_itch::archive::{self, LocalZip, ZipInfo};
+use heronite_itch::archive::{LocalZip, ZipInfo};
 use heronite_itch::files::{GameFile, System};
 use heronite_wine::WineInstallation;
 use serde_json::Value;
@@ -154,10 +155,6 @@ pub fn file_note(file: &GameFile) -> String {
     }
     parts.push(heronite_epic::util::file_size_local(file.size as f64));
     parts.join(" \u{b7} ")
-}
-
-fn itch_platform_items() -> [(System, &'static str); 2] {
-    [(System::Linux, "Linux"), (System::Windows, "Windows")]
 }
 
 fn platform_name(platform: &str) -> &'static str {
@@ -344,13 +341,8 @@ impl StoreInstallDialog {
                     Ok(i) => this.apply_info(i),
                     Err(err) => this.info_error = Some(format!("{err:#}")),
                 }
-                if this.itch_platform_options() && this.info.is_some() {
-                    if this.select_itch_upload(cx) {
-                        return;
-                    }
-                    if this.use_local_zip() && was_windows != (this.itch_system() == System::Windows) {
-                        this.inspect_zip(cx);
-                    }
+                if this.use_local_zip() && this.info.is_some() && was_windows != (this.itch_system() == System::Windows) {
+                    this.inspect_zip(cx);
                 }
                 this.check_space(cx);
                 cx.notify();
@@ -416,11 +408,17 @@ impl StoreInstallDialog {
     }
 
     fn check_space(&mut self, cx: &mut Context<Self>) {
+        self.space = None;
         let path = text_of(&self.path, cx);
         let queued = services::downloads_started(cx).map(|s| s.read(cx).queued_needs(&self.app_name)).unwrap_or_default();
         cx.spawn(async move |this, cx| {
-            let (space, reserved) = cx.background_spawn(async move { (disk::check(&path), disk::reserved_on(&path, &queued)) }).await;
+            let checked_path = path.clone();
+            let (space, reserved) =
+                cx.background_spawn(async move { (disk::check(&checked_path), disk::reserved_on(&checked_path, &queued)) }).await;
             this.update(cx, |this, cx| {
+                if path != text_of(&this.path, cx) {
+                    return;
+                }
                 this.space = space;
                 this.reserved = reserved;
                 cx.notify();
@@ -453,9 +451,6 @@ impl StoreInstallDialog {
 
     fn set_file(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(file) = self.files.get(index).filter(|file| self.file != Some(file.id)) else { return };
-        if !file.supports(self.itch_system()) {
-            self.itch_platform = None;
-        }
         self.file = Some(file.id);
         self.load_info(cx);
     }
@@ -473,189 +468,6 @@ impl StoreInstallDialog {
         self.build.as_ref().and_then(|id| self.builds.iter().position(|b| b.id == *id)).unwrap_or(0)
     }
 
-    fn itch_platform_options(&self) -> bool {
-        cfg!(target_os = "linux") && self.store == Store::Itch
-    }
-
-    fn itch_system(&self) -> System {
-        if self.platform == "Windows" {
-            System::Windows
-        } else {
-            System::Linux
-        }
-    }
-
-    fn itch_upload_matches_platform(&self) -> bool {
-        self.files.get(self.file_index()).is_some_and(|file| file.supports(self.itch_system()))
-    }
-
-    fn select_itch_upload(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.itch_platform.is_none() || self.use_local_zip() || self.itch_upload_matches_platform() {
-            return false;
-        }
-        let Some(file) = self.files.iter().find(|file| file.supports(self.itch_system())) else { return false };
-        self.file = Some(file.id);
-        self.load_info(cx);
-        cx.notify();
-        true
-    }
-
-    fn set_itch_platform(&mut self, system: System, cx: &mut Context<Self>) {
-        self.itch_platform = Some(system);
-        if system == self.itch_system() {
-            return;
-        }
-        self.platform = match system {
-            System::Linux => "linux",
-            System::Windows => "Windows",
-        }
-        .into();
-        self.file_open = false;
-        self.source_open = false;
-        self.zip_upload = None;
-        self.zip_upload_open = false;
-        if self.select_itch_upload(cx) {
-            return;
-        }
-        if self.use_local_zip() {
-            self.inspect_zip(cx);
-        }
-        self.check_space(cx);
-        cx.notify();
-    }
-
-    fn use_local_zip(&self) -> bool {
-        self.local_source
-    }
-
-    fn set_local_source(&mut self, index: usize, cx: &mut Context<Self>) {
-        let local_source = index == 1;
-        self.source_open = false;
-        if self.local_source != local_source {
-            self.zip_upload_open = false;
-            self.zip_program_open = false;
-            self.local_source = local_source;
-            if self.use_local_zip() {
-                self.inspect_zip(cx);
-            }
-            if !self.select_itch_upload(cx) {
-                self.load_info(cx);
-            }
-        }
-        self.check_space(cx);
-        cx.notify();
-    }
-
-    fn zip_upload_id(&self) -> Option<i64> {
-        if let Some(id) = self.zip_upload {
-            return self.files.iter().any(|file| file.id == id).then_some(id);
-        }
-        heronite_itch::files::match_zip_upload(&self.files, self.itch_system(), self.zip_path.as_deref()?)
-    }
-
-    fn zip_upload_index(&self) -> usize {
-        self.files.iter().position(|file| Some(file.id) == self.zip_upload).map_or(0, |index| index + 1)
-    }
-
-    fn set_zip_upload(&mut self, index: usize) {
-        self.zip_upload = index.checked_sub(1).and_then(|index| self.files.get(index)).map(|file| file.id);
-        self.zip_upload_open = false;
-    }
-
-    fn itch_download_notice(&self) -> Option<&str> {
-        let Some(Loaded::Itch(info)) = &self.info else { return None };
-        if info.external {
-            Some(tr!("This file is hosted outside itch.io. Download the ZIP and select it here."))
-        } else if !self.itch_upload_matches_platform() {
-            Some(tr!("No itch.io download is available for this platform."))
-        } else {
-            info.problem.as_deref()
-        }
-    }
-
-    fn zip_upload_notice(&self) -> Option<&str> {
-        if let Some(error) = &self.info_error {
-            return error.lines().next();
-        }
-        self.zip_programs()?;
-        if self.info.is_none() {
-            Some(tr!("Loading…"))
-        } else if self.zip_upload_id().is_none() {
-            Some(tr!("Choose the itch.io upload that matches your ZIP in More options."))
-        } else {
-            None
-        }
-    }
-
-    fn show_zip_upload_options(&self) -> bool {
-        // Ask only when Butler needs a manual upload choice, and keep that choice editable.
-        self.zip_programs().is_some() && self.info.is_some() && (self.zip_upload.is_some() || self.zip_upload_id().is_none())
-    }
-
-    fn zip_upload_options(&self) -> Option<Vec<SharedString>> {
-        self.show_zip_upload_options()
-            .then(|| std::iter::once(tr!("Automatic").into()).chain(self.files.iter().map(|file| file.upload_label().into())).collect())
-    }
-
-    fn zip_program_options(&self) -> Option<Vec<SharedString>> {
-        let programs = self.zip_programs().filter(|programs| !programs.is_empty())?;
-        Some(std::iter::once(tr!("Automatic").into()).chain(programs.iter().cloned().map(Into::into)).collect())
-    }
-
-    fn zip_options_available(&self) -> bool {
-        self.show_zip_upload_options() || self.zip_programs().is_some_and(|programs| !programs.is_empty())
-    }
-
-    fn toggle_zip_options(&mut self) {
-        self.zip_options_open = !self.zip_options_open;
-        self.zip_upload_open = false;
-        self.zip_program_open = false;
-    }
-
-    fn choose_zip(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
-        if self.use_local_zip() {
-            self.zip_path = Some(path);
-            self.zip_upload = None;
-            self.zip_upload_open = false;
-            self.inspect_zip(cx);
-        }
-    }
-
-    fn inspect_zip(&mut self, cx: &mut Context<Self>) {
-        self.zip_info = None;
-        self.zip_program = None;
-        self.zip_program_open = false;
-        self.zip_token += 1;
-        let token = self.zip_token;
-        let Some(path) = self.zip_path.clone() else { return };
-        let windows = self.platform == "Windows";
-        cx.spawn(async move |this, cx| {
-            let result = cx.background_spawn(async move { archive::inspect(&path, windows).map_err(|err| format!("{err:#}")) }).await;
-            this.update(cx, |this, cx| {
-                if this.zip_token == token {
-                    this.zip_info = Some(result);
-                    this.check_space(cx);
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn zip_programs(&self) -> Option<&[String]> {
-        self.zip_info.as_ref()?.as_ref().ok().map(|info| info.programs.as_slice())
-    }
-
-    fn zip_status(&self) -> Option<String> {
-        match &self.zip_info {
-            Some(Err(error)) => Some(tr!("Could not read the ZIP file: {error}", error)),
-            None if self.zip_path.is_some() => Some(tr!("Reading the ZIP file…").into()),
-            _ => None,
-        }
-    }
-
     fn selected_dlcs(&self) -> Vec<String> {
         self.dlcs.iter().filter(|(_, on)| *on).map(|(d, _)| d.id.clone()).collect()
     }
@@ -667,7 +479,7 @@ impl StoreInstallDialog {
                 (download as f64, disk as f64)
             }
             Loaded::Amazon(i) => (i.download_size as f64, i.disk_size as f64),
-            Loaded::Itch(_) if self.use_local_zip() => (0., self.zip_info.as_ref()?.as_ref().ok()?.bytes as f64),
+            Loaded::Itch(_) if self.use_local_zip() => (0., self.zip_source()?.unpacked_bytes as f64),
             Loaded::Itch(i) => (i.download_size as f64, i.disk_size as f64),
         })
     }
@@ -678,6 +490,10 @@ impl StoreInstallDialog {
 
     fn disk_bytes(&self) -> f64 {
         self.sizes().map_or(0., |s| s.1)
+    }
+
+    fn disk_need(&self) -> f64 {
+        self.zip_source().filter(|_| self.use_local_zip()).map_or_else(|| self.disk_bytes(), |zip| zip.workspace_bytes() as f64)
     }
 
     fn free_after_queue(&self) -> Option<f64> {
@@ -706,7 +522,12 @@ impl StoreInstallDialog {
     fn can_install(&self, cx: &App) -> bool {
         !text_of(&self.path, cx).is_empty()
             && match &self.info {
-                Some(Loaded::Itch(_)) if self.use_local_zip() => self.zip_programs().is_some() && self.zip_upload_id().is_some(),
+                Some(Loaded::Itch(_)) if self.use_local_zip() => {
+                    self.zip_programs().is_some()
+                        && self.zip_upload_id().is_some()
+                        && self.space.as_ref().is_some_and(|space| space.writable)
+                        && self.free_after_queue().is_some_and(|free| free >= self.disk_need())
+                }
                 Some(Loaded::Itch(info)) => {
                     !info.external && info.problem.is_none() && (!self.itch_platform_options() || self.itch_upload_matches_platform())
                 }
@@ -731,6 +552,7 @@ impl StoreInstallDialog {
                 path: path.clone(),
                 profile_id: info.profile_id,
                 program: self.zip_program.and_then(|index| self.zip_programs()?.get(index).cloned()),
+                source: self.zip_source().cloned(),
             }),
             _ => None,
         };

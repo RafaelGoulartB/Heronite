@@ -56,5 +56,10 @@
   "The selected program is missing from the ZIP": "Выбранной программы нет в ZIP-файле",
   "The extracted files are at {path}": "Распакованные файлы находятся в {path}",
   "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "Используйте ZIP из надёжного источника. Heronite не может проверить, соответствует ли он выбранному файлу itch.io.",
-  "No itch.io download is available for this platform.": "Для этой платформы нет загрузки с itch.io."
+  "No itch.io download is available for this platform.": "Для этой платформы нет загрузки с itch.io.",
+  "The ZIP file changed. Choose the file again.": "ZIP-архив изменился. Выберите файл снова.",
+  "Choose the ZIP file again to verify its contents.": "Выберите ZIP-архив снова, чтобы проверить его содержимое.",
+  "There is not enough writable space to install the ZIP.": "Недостаточно доступного для записи места для установки ZIP-архива.",
+  "No usable launch program was found for the selected platform.": "Для выбранной платформы не найдена подходящая программа запуска.",
+  "Could not verify the source of this itch.io installation. Its files were left intact.": "Не удалось проверить источник этой установки itch.io. Её файлы остались нетронутыми."
 }

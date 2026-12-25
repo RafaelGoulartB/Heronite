@@ -110,6 +110,16 @@ fn account_in(conn: &Connection) -> Result<Option<Account>> {
     }))
 }
 
+/// Butler can fall back to other cached profiles. Include rows that its profile list hides.
+pub(crate) fn only_profile(paths: &DataPaths, profile_id: i64) -> Result<bool> {
+    let Some(conn) = open(paths)? else { return Ok(false) };
+    Ok(conn.query_row(
+        "SELECT COUNT(*) = 1 AND COALESCE(MAX(id) = ?1, 0) FROM profiles WHERE COALESCE(api_key, '') <> ''",
+        [profile_id],
+        |row| row.get(0),
+    )?)
+}
+
 /// The games `user_id` owns (its download keys) that are games or tools, by title.
 pub fn owned(conn: &Connection, user_id: i64) -> Result<Vec<Owned>> {
     games(
@@ -206,7 +216,7 @@ fn cave(row: &Row) -> Option<Cave> {
 }
 
 pub fn program_in(verdict: &Value, folder: &Path) -> Option<Program> {
-    let (path, windows) = program(verdict)?;
+    let (path, windows) = program(verdict, None, None)?;
     Some(Program { path: path.split('/').fold(folder.to_path_buf(), |p, part| p.join(part)), windows })
 }
 
@@ -216,7 +226,11 @@ pub(crate) fn runs_here(arch: &str) -> bool {
     !matches!(arch, "arm64" | "arm" | "riscv64")
 }
 
-fn program(verdict: &Value) -> Option<(String, bool)> {
+pub(crate) fn zip_program(verdict: &Value, windows: bool, selected: Option<&str>) -> Option<String> {
+    program(verdict, Some(windows), selected).map(|(path, _)| path)
+}
+
+fn program(verdict: &Value, windows: Option<bool>, selected: Option<&str>) -> Option<(String, bool)> {
     let flavors: &[&str] = if cfg!(windows) { &["windows"] } else { &["linux", "script", "windows"] };
     verdict
         .get("candidates")?
@@ -225,6 +239,9 @@ fn program(verdict: &Value) -> Option<(String, bool)> {
         .filter_map(|c| {
             let path = c.get("path")?.as_str()?;
             let flavor = c.get("flavor").and_then(Value::as_str)?;
+            if windows.is_some_and(|windows| windows != (flavor == "windows")) || selected.is_some_and(|selected| selected != path) {
+                return None;
+            }
             let rank = flavors.iter().position(|f| *f == flavor)?;
             let arch = c.get("arch").and_then(Value::as_str).unwrap_or_default();
             if !runs_here(arch) {
@@ -291,6 +308,19 @@ pub(crate) mod tests {
             rusqlite::params![id, game, folder.0, folder.1, verdict, installed],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn zip_programs_follow_an_explicit_runtime_and_selection() {
+        let result = json!({"candidates": [
+            {"path": "game", "flavor": "linux", "arch": "amd64"},
+            {"path": "game.exe", "flavor": "windows", "arch": "amd64"},
+            {"path": "setup.exe", "flavor": "windows", "arch": "386"}
+        ]});
+        assert_eq!(zip_program(&result, false, None).as_deref(), Some("game"));
+        assert_eq!(zip_program(&result, true, None).as_deref(), Some("game.exe"));
+        assert_eq!(zip_program(&result, true, Some("setup.exe")).as_deref(), Some("setup.exe"));
+        assert!(zip_program(&result, true, Some("game")).is_none());
     }
 
     #[test]

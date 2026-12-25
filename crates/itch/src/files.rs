@@ -15,6 +15,7 @@ use crate::archive;
 use crate::butler::{Butler, Daemon};
 use crate::db::{self, Cave};
 use crate::library;
+use crate::provenance::{self, LocalProgram};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
@@ -246,19 +247,17 @@ pub(crate) struct Picks {
     extra: Extra,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct LocalProgram {
-    relative: Option<PathBuf>,
-    windows: bool,
-}
-
 impl Picks {
     pub(crate) fn is_local(&self, cave: &Cave) -> bool {
-        self.local.contains_key(&cave.folder)
+        self.local.contains_key(&cave.folder) || provenance::local_program(cave).is_some()
     }
 
     pub(crate) fn has_selected_program(&self, cave: &Cave) -> bool {
-        self.local.get(&cave.folder).is_some_and(|local| local.relative.is_some())
+        self.local_program(cave).is_some_and(|local| local.relative.is_some())
+    }
+
+    fn local_program(&self, cave: &Cave) -> Option<LocalProgram> {
+        provenance::local_program(cave).or_else(|| self.local.get(&cave.folder).cloned())
     }
 
     pub(crate) fn read(paths: &DataPaths) -> Self {
@@ -281,7 +280,7 @@ fn picks_file(paths: &DataPaths) -> PathBuf {
 /// `caves` with the install Play starts first of its game's.
 pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
     for cave in &mut caves {
-        let Some(local) = picks.local.get(&cave.folder) else { continue };
+        let Some(local) = picks.local_program(cave) else { continue };
         cave.tagged_windows = Some(local.windows);
         let selected = local.relative.as_deref().and_then(|relative| {
             let relative = archive::safe_relative(relative.to_str()?).ok()?;
@@ -315,17 +314,11 @@ pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
     Ok(())
 }
 
-/// Record the source before Butler can publish an install for this folder.
+/// Legacy picks are still read and cleaned up. New installs record their source in the folder.
+#[cfg(test)]
 pub(crate) fn save_local(paths: &DataPaths, folder: &Path, relative: Option<PathBuf>, windows: bool) -> Result<()> {
     json_store::update::<Picks, _>(&picks_file(paths), |picks| {
         picks.local.insert(folder.to_owned(), LocalProgram { relative, windows });
-        Ok(())
-    })
-}
-
-pub(crate) fn forget_local(paths: &DataPaths, folder: &Path) -> Result<()> {
-    json_store::update::<Picks, _>(&picks_file(paths), |picks| {
-        picks.local.remove(folder);
         Ok(())
     })
 }

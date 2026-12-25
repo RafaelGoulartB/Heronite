@@ -54,7 +54,17 @@ impl Downloads {
             .queue
             .iter()
             .filter(|e| e.params.app_name != except)
-            .filter_map(|e| Some((e.params.path.clone(), left_bytes(e, self.progress.get(&e.params.app_name))?)))
+            .filter_map(|e| {
+                let progress = self.progress.get(&e.params.app_name);
+                let remaining = if let Some(local) = e.params.extra.get("itchLocalZip") {
+                    let source = serde_json::from_value::<heronite_itch::archive::LocalZip>(local.clone()).ok()?.source?;
+                    progress
+                        .map_or(source.workspace_bytes() as f64, |p| source.unpacked_bytes as f64 * (1. - p.percent.clamp(0., 100.) / 100.))
+                } else {
+                    left_bytes(e, progress)?
+                };
+                Some((e.params.path.clone(), remaining))
+            })
             .collect()
     }
 

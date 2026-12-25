@@ -56,5 +56,10 @@
   "The selected program is missing from the ZIP": "選択したプログラムはZIP内にありません",
   "The extracted files are at {path}": "展開したファイルの場所は {path} です",
   "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "信頼できるZIPを使用してください。選択したitch.ioのファイルと一致するかは確認できません。",
-  "No itch.io download is available for this platform.": "このプラットフォーム向けのitch.ioダウンロードはありません。"
+  "No itch.io download is available for this platform.": "このプラットフォーム向けのitch.ioダウンロードはありません。",
+  "The ZIP file changed. Choose the file again.": "ZIP ファイルが変更されました。もう一度選択してください。",
+  "Choose the ZIP file again to verify its contents.": "内容を確認するため、ZIP ファイルをもう一度選択してください。",
+  "There is not enough writable space to install the ZIP.": "ZIP をインストールするための書き込み可能な空き容量が不足しています。",
+  "No usable launch program was found for the selected platform.": "選択したプラットフォームで起動できるプログラムが見つかりませんでした。",
+  "Could not verify the source of this itch.io installation. Its files were left intact.": "この itch.io インストールの入手元を確認できませんでした。ファイルはそのまま保持されました。"
 }

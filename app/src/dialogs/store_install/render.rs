@@ -4,7 +4,7 @@ use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 use serde_json::Value;
 
-use super::{file_note, itch_platform_items, language_name, platform_name, text_of, StoreInstallDialog};
+use super::{file_note, itch::itch_platform_items, language_name, platform_name, text_of, StoreInstallDialog};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::services::downloads::Store;
@@ -42,7 +42,8 @@ impl StoreInstallDialog {
         let mut row = div().flex().flex_wrap().gap_x(px(28.)).gap_y(px(6.));
         if self.use_local_zip() {
             if self.zip_programs().is_some() {
-                row = row.child(cell(Icon::FaHardDrive, tr!("Install size"), file_size_local(self.disk_bytes())));
+                let bytes = self.zip_info.as_ref().and_then(|result| result.as_ref().ok()).map_or(0, |info| info.source.unpacked_bytes);
+                row = row.child(cell(Icon::FaHardDrive, tr!("Install size"), file_size_local(bytes as f64)));
             }
         } else if self.info.is_some() {
             row = row.child(cell(Icon::Download, tr!("Download size"), file_size_local(self.download_bytes()))).child(cell(
@@ -68,7 +69,7 @@ impl StoreInstallDialog {
     fn space_line(&self) -> Option<Div> {
         let space = self.space.as_ref()?;
         let after = self.free_after_queue()? - self.disk_bytes();
-        let enough = self.info.is_none() || after >= 0.;
+        let enough = self.info.is_none() || self.free_after_queue()? >= self.disk_need();
         let mut line = div()
             .text_size(px(13.))
             .text_color(theme::text_muted())
@@ -493,7 +494,7 @@ impl StoreInstallDialog {
 
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
         let mut form = card_box().py(px(16.)).gap(px(14.));
-        if self.itch_platform_options() {
+        if self.use_local_zip() {
             form = form.child(self.itch_platform_row(cx));
         }
         form = form.children(self.choice_row(cx));

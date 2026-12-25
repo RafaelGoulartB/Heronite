@@ -56,5 +56,10 @@
   "The selected program is missing from the ZIP": "ZIP 文件中没有所选程序",
   "The extracted files are at {path}": "解压后的文件位于 {path}",
   "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "请使用可信的 ZIP 文件。Heronite 无法验证它与所选的 itch.io 文件是否一致。",
-  "No itch.io download is available for this platform.": "此平台没有可用的 itch.io 下载。"
+  "No itch.io download is available for this platform.": "此平台没有可用的 itch.io 下载。",
+  "The ZIP file changed. Choose the file again.": "ZIP 文件已更改。请重新选择文件。",
+  "Choose the ZIP file again to verify its contents.": "请重新选择 ZIP 文件以验证其内容。",
+  "There is not enough writable space to install the ZIP.": "没有足够的可写空间安装 ZIP。",
+  "No usable launch program was found for the selected platform.": "未找到适用于所选平台的启动程序。",
+  "Could not verify the source of this itch.io installation. Its files were left intact.": "无法验证此 itch.io 安装的来源。其文件保持原样。"
 }

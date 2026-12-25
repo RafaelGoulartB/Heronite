@@ -1,7 +1,8 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use heronite_data::DataPaths;
+use heronite_data::{proc::Cancel, DataPaths};
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
@@ -30,6 +31,28 @@ fn clean_key(text: &str) -> String {
 
 /// Serializes Butler calls that write or select a profile, even across Heronite instances.
 pub(crate) fn profile_lock(paths: &DataPaths) -> Result<File> {
+    let file = profile_lock_file(paths)?;
+    file.lock()?;
+    Ok(file)
+}
+
+pub(crate) fn profile_lock_until(paths: &DataPaths, deadline: Instant, cancel: &Cancel) -> Result<File> {
+    lock_until(profile_lock_file(paths)?, deadline, cancel)
+}
+
+pub(crate) fn lock_until(file: File, deadline: Instant, cancel: &Cancel) -> Result<File> {
+    loop {
+        anyhow::ensure!(!cancel.is_requested(), "the installation was canceled");
+        anyhow::ensure!(Instant::now() < deadline, "another itch.io operation is still running");
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+            Err(TryLockError::Error(err)) => return Err(err.into()),
+        }
+    }
+}
+
+fn profile_lock_file(paths: &DataPaths) -> Result<File> {
     let path = paths.itch_db().with_file_name("profile.lock");
     fs::create_dir_all(path.parent().context("missing itch.io data directory")?)?;
     let mut options = OpenOptions::new();
@@ -39,9 +62,7 @@ pub(crate) fn profile_lock(paths: &DataPaths) -> Result<File> {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.mode(0o600);
     }
-    let file = options.open(&path)?;
-    file.lock()?;
-    Ok(file)
+    Ok(options.open(path)?)
 }
 
 /// Signs in with `key` (the only account: an earlier one is signed out).
@@ -62,7 +83,10 @@ pub fn login(paths: &DataPaths, butler: &Butler, key: &str) -> Result<Account> {
 }
 
 pub(crate) fn profiles(daemon: &mut Daemon) -> Result<Vec<i64>> {
-    let list = daemon.call("Profile.List", json!({}))?;
+    profile_ids(daemon.call("Profile.List", json!({}))?)
+}
+
+pub(crate) fn profile_ids(list: Value) -> Result<Vec<i64>> {
     let Some(profiles) = list.get("profiles") else { anyhow::bail!("Butler omitted the profile list") };
     if profiles.is_null() {
         return Ok(Vec::new());

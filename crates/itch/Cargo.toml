@@ -20,8 +20,12 @@ rusqlite = { workspace = true }
 # butler's download is a zip, checked against its hash.
 sha2 = { workspace = true }
 zip = { workspace = true }
+flate2.workspace = true
 
 tempfile = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 
 [lints]
 workspace = true
