@@ -14,6 +14,20 @@ use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{choose_path, labeled, meta_text, path_field, select_field, select_menu_field, SelectOption};
 use crate::ui::icon;
 
+fn disclosure_row(id: &'static str, title: &'static str, open: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .cursor_pointer()
+        .py(px(8.))
+        .text_size(px(14.))
+        .text_color(theme::text_primary())
+        .child(icon(if open { Icon::ExpandMore } else { Icon::ChevronRight }, px(18.), theme::text_primary()))
+        .child(title)
+}
+
 impl StoreInstallDialog {
     fn size_row(&self) -> Div {
         let cell = |ic: Icon, label: &str, value: String| {
@@ -277,22 +291,12 @@ impl StoreInstallDialog {
         if !self.wine_applies() {
             return None;
         }
-        let toggle = div()
-            .id("store-wine-toggle")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .cursor_pointer()
-            .py(px(8.))
-            .text_size(px(14.))
-            .text_color(theme::text_primary())
-            .on_click(cx.listener(|this, _, _, cx| {
+        let toggle =
+            disclosure_row("store-wine-toggle", tr!("Show Wine settings"), self.wine_details).on_click(cx.listener(|this, _, _, cx| {
                 this.wine_details = !this.wine_details;
                 cx.notify();
-            }))
-            .child(icon(if self.wine_details { Icon::ExpandMore } else { Icon::ChevronRight }, px(18.), theme::text_primary()))
-            .child(tr!("Show Wine settings"));
-        let mut col = crate::ui::controls::card_box().gap(px(10.)).pb(px(14.)).child(toggle);
+            }));
+        let mut col = card_box().gap(px(10.)).pb(px(14.)).child(toggle);
         if !self.wine_details {
             // Closed, the section still says that there is no Wine and what
             // the automatic GE-Proton is doing.
@@ -419,27 +423,17 @@ impl StoreInstallDialog {
             rows = rows.child(meta_text(error));
         }
         if self.zip_options_available() {
-            rows = rows.child(
-                card_box()
-                    .id("itch-zip-more-options")
-                    .py(px(8.))
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.))
-                    .border_dashed()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme::ink_a(0.08)))
-                    .child(icon(Icon::Tune, px(16.), theme::accent()))
-                    .child(div().flex_1().child(tr!("More options")))
-                    .child(icon(if self.zip_options_open { Icon::ExpandLess } else { Icon::ExpandMore }, px(16.), theme::text_muted()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_zip_options();
-                        cx.notify();
-                    })),
-            );
+            let toggle = disclosure_row("itch-zip-more-options", tr!("More options"), self.zip_options_open).on_click(cx.listener(
+                |this, _, _, cx| {
+                    this.toggle_zip_options();
+                    cx.notify();
+                },
+            ));
+            let mut panel = card_box().gap(px(10.)).pb(px(14.)).child(toggle);
             if self.zip_options_open {
-                rows = rows.children(self.zip_upload_row(cx)).children(self.zip_program_row(cx));
+                panel = panel.children(self.zip_upload_row(cx)).children(self.zip_program_row(cx));
             }
+            rows = rows.child(panel);
         }
         Some(rows)
     }
