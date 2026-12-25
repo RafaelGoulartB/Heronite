@@ -275,16 +275,14 @@ impl Mounts {
             let home_locations = protected_locations(&home);
             let mut custom_paths = std::collections::HashSet::new();
             let mut fd = 100u32;
-            // A game, prefix or shared folder can expose a second spelling
-            // of a selected path, especially with a private home. Match on
-            // the source, then apply the rule below every visible mount.
-            let aliases: Vec<_> = m
-                .binds
-                .iter()
-                .filter(|b| b.source.is_none())
-                .filter_map(|b| {
-                    let root = Path::new(&b.path).canonicalize().ok()?;
-                    (root != Path::new(&b.path)).then(|| (root, PathBuf::from(&b.path)))
+            // Match rules against each mount source. System paths are
+            // mounted separately and can also be aliases (e.g. /opt -> /var/opt).
+            let mounts = m.binds.iter().filter(|b| b.source.is_none()).map(|b| b.path.as_str());
+            let aliases: Vec<_> = mounts
+                .chain(SYSTEM)
+                .filter_map(|path| {
+                    let root = Path::new(path).canonicalize().ok()?;
+                    (root != Path::new(path)).then(|| (root, PathBuf::from(path)))
                 })
                 .collect();
             for custom in &policy.additional_paths {
