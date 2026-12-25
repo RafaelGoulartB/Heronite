@@ -1,12 +1,14 @@
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_data::InstallFilter;
+use heronite_data::{InstallFilter, SortMode};
 use heronite_i18n::tr;
 
 use super::super::header::Menu;
+use super::super::view_mode::text_width;
 use super::super::CollectionView;
 use super::choices::{self, Kind, Row};
+use super::organize::{sort_direction, sort_short, QUICK_SORTS};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{seg_item, seg_track, tick};
@@ -18,6 +20,7 @@ use crate::ui::icon;
 pub(super) struct Density {
     /// The names of the controls are beside them, not over them.
     pub(super) side: bool,
+    names_w: f32,
     pub(super) w: f32,
     pub(super) pad: f32,
     pub(super) gap: f32,
@@ -32,19 +35,111 @@ pub(super) struct Density {
 }
 
 impl Density {
-    const ROOMY: Density =
-        Density { side: true, w: 592., pad: 18., gap: 14., head_gap: 8., row_h: 38., seg_px: 10., text: 14., pill_h: 32., pill_px: 13. };
-    const COMPACT: Density =
-        Density { side: true, w: 580., pad: 16., gap: 10., head_gap: 7., row_h: 36., seg_px: 10., text: 14., pill_h: 31., pill_px: 12. };
+    const ROOMY: Density = Density {
+        side: true,
+        names_w: 0.,
+        w: 0.,
+        pad: 14.,
+        gap: 11.,
+        head_gap: 6.,
+        row_h: 34.,
+        seg_px: 9.,
+        text: 13.,
+        pill_h: 30.,
+        pill_px: 11.,
+    };
+    const COMPACT: Density = Density {
+        side: true,
+        names_w: 0.,
+        w: 0.,
+        pad: 12.,
+        gap: 9.,
+        head_gap: 6.,
+        row_h: 32.,
+        seg_px: 9.,
+        text: 13.,
+        pill_h: 28.,
+        pill_px: 10.,
+    };
     /// A window with no room for the names beside the controls.
-    const NARROW: Density =
-        Density { side: false, w: 380., pad: 12., gap: 12., head_gap: 6., row_h: 34., seg_px: 6., text: 13.5, pill_h: 30., pill_px: 10. };
+    const NARROW: Density = Density {
+        side: false,
+        names_w: 0.,
+        w: 372.,
+        pad: 12.,
+        gap: 10.,
+        head_gap: 5.,
+        row_h: 32.,
+        seg_px: 6.,
+        text: 12.5,
+        pill_h: 28.,
+        pill_px: 10.,
+    };
 }
 
-/// The least width of a window whose View menu has its names beside the controls.
-pub(super) const SIDE_MIN_W: f32 = 620.;
-/// The names' column.
-const NAMES_W: f32 = 146.;
+/// The controls' column, more where the sorts or the filters need it.
+const CONTROLS_W: f32 = 372.;
+/// Between the two columns.
+const COLUMN_GAP: f32 = 14.;
+/// Between a control and the round button after it.
+pub(super) const LINE_GAP: f32 = 8.;
+/// Between two pills.
+pub(super) const PILL_GAP: f32 = 7.;
+/// The icon of an option and the room after it.
+pub(super) const OPTION_ICON: f32 = 14.;
+pub(super) const OPTION_GAP: f32 = 6.;
+/// The arrow of an option with a list.
+pub(super) const CHEVRON: f32 = 16.;
+const NAME: f32 = 14.5;
+const NAME_ICON: f32 = 17.;
+const NAME_GAP: f32 = 11.;
+const NAME_PAD: f32 = 4.;
+
+/// What a name says under it.
+const NOTE: f32 = 11.5;
+
+/// The two columns of the menu, in the language in use.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Columns {
+    names: f32,
+    controls: f32,
+}
+
+impl Columns {
+    pub(super) const DEFAULT: Self = Self { names: 120., controls: CONTROLS_W };
+
+    /// The names take the longest one, or note of the Sort line, and its
+    /// icon; the controls, what the sorts or the filters (`kinds`) need on
+    /// one line.
+    pub(super) fn measured(kinds: &[Kind], window: &Window) -> Self {
+        let names = [
+            tr!("Presets"),
+            tr!("Show"),
+            tr!("Only"),
+            tr!("Categories"),
+            tr!("Filter by"),
+            tr!("Ages up to"),
+            tr!("Sort"),
+            tr!("Group by"),
+        ];
+        let names = names.into_iter().map(|n| text_width(n, NAME, window));
+        let notes = SortMode::ALL.into_iter().flat_map(|m| [sort_direction(m, false), sort_direction(m, true)]);
+        let names = names.chain(notes.map(|n| text_width(n, NOTE, window))).fold(0., f32::max).min(150.);
+        let d = Density::ROOMY;
+        let option = |name: &'static str, pad: f32| text_width(name, d.text, window) + OPTION_ICON + OPTION_GAP + 2. * pad;
+        let sort = |m: SortMode| option(sort_short(m), d.seg_px);
+        let extra = SortMode::ALL.into_iter().filter(|m| !QUICK_SORTS.contains(m)).map(sort).fold(0., f32::max) + CHEVRON + OPTION_GAP;
+        let sorts = QUICK_SORTS.into_iter().map(sort).sum::<f32>() + extra + 12. + LINE_GAP + d.row_h;
+        let more = text_width(tr!("More"), d.text, window) + OPTION_GAP + CHEVRON + 2. * d.pill_px + 2.;
+        let filters = kinds.iter().map(|k| option(k.label(), d.pill_px) + 2. + PILL_GAP).sum::<f32>() + more;
+        Self { names: NAME_PAD + NAME_ICON + NAME_GAP + names, controls: sorts.max(filters).clamp(CONTROLS_W, 460.).ceil() }
+    }
+
+    /// The menu with its names beside the controls.
+    pub(super) fn width(self, pad: f32) -> f32 {
+        self.names + COLUMN_GAP + self.controls + 2. * pad
+    }
+}
 
 /// The actions listed after the views in their select.
 #[derive(Clone, Copy)]
@@ -55,13 +150,13 @@ enum ViewAction {
 
 impl CollectionView {
     pub(super) fn vm_density(&self) -> Density {
-        if !self.view_menu.side {
-            Density::NARROW
-        } else if self.view_menu.compact {
-            Density::COMPACT
-        } else {
-            Density::ROOMY
-        }
+        let d = match (self.view_menu.side, self.view_menu.compact) {
+            (false, _) => return Density::NARROW,
+            (true, true) => Density::COMPACT,
+            (true, false) => Density::ROOMY,
+        };
+        let columns = self.view_menu.columns;
+        Density { names_w: columns.names, w: columns.width(d.pad), ..d }
     }
 
     pub(in crate::collection) fn view_menu(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -78,14 +173,13 @@ impl CollectionView {
             .children(searching.then(|| self.vm_results(cx)))
             .when(!searching, |el| {
                 el.child(self.vm_views(cx))
-                    .child(menu_separator().flex_none())
+                    .child(menu_separator().my_0().flex_none())
                     .child(self.vm_show(cx))
-                    .child(self.vm_include_hidden(cx))
                     .child(self.vm_only(cx))
                     .child(self.vm_categories(cx))
                     .child(self.vm_filter_by(cx))
                     .children(self.vm_extensions(cx))
-                    .child(menu_separator().flex_none())
+                    .child(menu_separator().my_0().flex_none())
                     .child(self.vm_sort(d, cx))
                     .child(self.vm_group(d, cx))
             });
@@ -475,11 +569,14 @@ impl CollectionView {
                 .flex_auto()
                 .px(px(d.seg_px))
                 .text_size(px(d.text))
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
                 .child(div().text_size(px(12.)).text_color(theme::text_muted()).child(n.to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_install_filter(f, cx)))
         });
-        menu_line(d, Icon::Visibility, tr!("Show"), None, seg_track("vm-show", d.row_h).children(segments))
+        let track = seg_track("vm-show", d.row_h).children(segments);
+        let control =
+            div().flex().items_center().gap(px(LINE_GAP)).child(div().flex_1().min_w_0().child(track)).child(self.vm_include_hidden(cx));
+        menu_line(d, Icon::Visibility, tr!("Show"), None, control)
     }
 
     fn vm_footer(&self, cx: &mut Context<Self>) -> Div {
@@ -493,11 +590,11 @@ impl CollectionView {
             .flex_none()
             .items_center()
             .gap(px(10.))
-            .px(px(d.pad + 6.))
-            .py(px(if self.view_menu.compact { 11. } else { 14. }))
+            .px(px(d.pad + NAME_PAD))
+            .py(px(if self.view_menu.compact { 8. } else { 10. }))
             .border_t_1()
             .border_color(theme::row_separator())
-            .text_size(px(13.))
+            .text_size(px(12.5))
             .text_color(theme::text_muted())
             .child(div().flex_1().child(tr!("{shown} of {total} games", shown, total).to_string()))
             .child(self.vm_manage_button(cx))
@@ -515,13 +612,29 @@ impl CollectionView {
     }
 }
 
-/// The look of the panel's pills and small buttons: that of its segmented controls.
+/// The look of the panel's pills and small buttons: a Glass button's.
 pub(super) fn control<E: Styled>(el: E) -> E {
-    el.rounded(px(theme::r_item())).bg(theme::seg_track())
+    el.rounded_full().bg(theme::button_fill()).border_1().border_color(theme::button_border())
 }
 
 pub(super) fn control_hover() -> Hsla {
-    theme::menu_item_hover()
+    theme::button_fill_hover()
+}
+
+/// A round button at the end of a line, as tall as its control.
+pub(super) fn line_button(id: &'static str, d: Density, ic: Icon, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(d.row_h))
+        .map(control)
+        .cursor_pointer()
+        .when(on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
+        .when(!on, |s| s.hover(|s| s.bg(control_hover())))
+        .child(icon(ic, px(16.), if on { theme::accent() } else { theme::text_primary() }))
 }
 
 /// The icon and the name of a line of the menu, drawn like a row of the ☰
@@ -531,17 +644,17 @@ pub(super) fn line_name(d: Density, ic: Icon, name: impl Into<SharedString>, not
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(12.))
-        .min_h(px(if d.side { d.row_h } else { 24. }))
-        .px(px(6.))
-        .child(icon(ic, px(18.), theme::text_muted()))
+        .gap(px(NAME_GAP))
+        .min_h(px(if d.side { d.row_h } else { 22. }))
+        .pl(px(NAME_PAD))
+        .child(icon(ic, px(NAME_ICON), theme::text_muted()))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().truncate().text_size(px(15.)).line_height(px(19.)).text_color(theme::text_primary()).child(name.into()))
-                .children(note.map(|n| div().truncate().text_size(px(12.)).line_height(px(14.)).text_color(theme::text_muted()).child(n))),
+                .child(div().truncate().text_size(px(NAME)).line_height(px(18.)).text_color(theme::text_primary()).child(name.into()))
+                .children(note.map(|n| div().truncate().text_size(px(NOTE)).line_height(px(13.)).text_color(theme::text_muted()).child(n))),
         )
 }
 
@@ -551,20 +664,25 @@ pub(super) fn menu_line(d: Density, ic: Icon, name: impl Into<SharedString>, not
     let name = line_name(d, ic, name, note);
     let control = div().flex_1().min_w_0().child(control);
     if d.side {
-        div().flex().items_start().gap(px(12.)).child(name.w(px(NAMES_W))).child(control)
+        div().flex().items_start().gap(px(COLUMN_GAP)).child(name.w(px(d.names_w))).child(control)
     } else {
         div().flex().flex_col().gap(px(d.head_gap)).child(name).child(control)
     }
 }
 
+/// The icon of an option: brighter with the option in use.
+pub(super) fn option_icon(ic: Icon, on: bool) -> Svg {
+    icon(ic, px(OPTION_ICON), if on { theme::accent() } else { theme::text_muted() })
+}
+
 /// The pills of a line, the first ones level with its name.
 pub(super) fn pills_line(d: Density) -> Div {
-    div().flex().flex_wrap().gap(px(8.)).when(d.side, |el| el.py(px((d.row_h - d.pill_h) / 2.)))
+    div().flex().flex_wrap().gap(px(PILL_GAP)).when(d.side, |el| el.py(px((d.row_h - d.pill_h) / 2.)))
 }
 
 /// A row of a list opened from the menu, as big as the menu's names.
 pub(super) fn list_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
-    menu_item(id, on).text_size(px(15.))
+    menu_item(id, on).text_size(px(14.5))
 }
 
 fn hint_text(text: &'static str) -> Div {
@@ -606,11 +724,11 @@ fn pill_shape(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(d.pill_px - 5.))
+        .gap(px(OPTION_GAP))
         .h(px(d.pill_h))
         .px(px(d.pill_px))
         .max_w_full()
-        .rounded(px(theme::r_item()))
+        .rounded_full()
         .border_1()
         .cursor_pointer()
         .text_size(px(d.text))
@@ -618,7 +736,7 @@ fn pill_shape(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
 
 /// Pill of the Only and Filter by rows.
 pub(super) fn pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
-    pill_shape(id, d).map(control).border_color(transparent_black()).hover(|s| s.bg(control_hover())).text_color(theme::text_primary())
+    pill_shape(id, d).map(control).hover(|s| s.bg(control_hover())).text_color(theme::text_primary())
 }
 
 /// A [`pill`] that filters now.

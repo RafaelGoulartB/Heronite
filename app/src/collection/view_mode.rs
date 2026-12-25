@@ -40,7 +40,7 @@ struct Mode {
 
 impl Mode {
     fn new(id: &'static str, ic: Icon, label: &'static str, window: &Window) -> Self {
-        let base = SEG_PAD + ICON + ICON_GAP + label_width(label, window) + SEG_PAD;
+        let base = SEG_PAD + ICON + ICON_GAP + text_width(label, LABEL, window) + SEG_PAD;
         Self { id, ic, label, base }
     }
 
@@ -50,7 +50,8 @@ impl Mode {
     }
 }
 
-fn label_width(text: &'static str, window: &Window) -> f32 {
+/// How wide `text` is at `size`, in the body's font.
+pub(super) fn text_width(text: &'static str, size: f32, window: &Window) -> f32 {
     let run = TextRun {
         len: text.len(),
         font: font(theme::font_body()),
@@ -59,7 +60,7 @@ fn label_width(text: &'static str, window: &Window) -> f32 {
         underline: None,
         strikethrough: None,
     };
-    let line = window.text_system().shape_line(SharedString::new_static(text), px(LABEL), &[run], None);
+    let line = window.text_system().shape_line(SharedString::new_static(text), px(size), &[run], None);
     f32::from(line.width).ceil() + 1.
 }
 

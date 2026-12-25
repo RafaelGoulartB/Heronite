@@ -9,11 +9,13 @@ use super::super::view_filters::{category_label, Only};
 use super::super::CollectionView;
 use super::choices::{self, Kind};
 use super::organize::More;
-use super::render::{control, control_hover, count_label, dot, line_name, list_item, menu_line, pill, pill_on, pills_line, quiet_pill};
+use super::render::{
+    control, control_hover, count_label, dot, line_button, list_item, menu_line, option_icon, pill, pill_on, pills_line, quiet_pill,
+    CHEVRON, LINE_GAP, PILL_GAP,
+};
 use super::Pick;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::mini_checkbox;
 use crate::ui::dropdown::{menu_panel, menu_separator};
 use crate::ui::icon;
 
@@ -23,7 +25,7 @@ const FILTER_BY: [Kind; 3] = [Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKi
 const FILTER_BY_EMULATED: [Kind; 4] = [Kind::System, Kind::Facet(FacetKind::Genre), Kind::Facet(FacetKind::Store), Kind::Status];
 
 pub(super) const CATEGORY_ROWS: usize = 5;
-const CHIP_GAP: f32 = 8.;
+const CHIP_GAP: f32 = PILL_GAP;
 
 /// The end of the first rows of a wrapping row of chips.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,8 +98,8 @@ impl CollectionView {
         let filtering = self.ui.active_filters() > picked;
         // With none yet, the first is one click away instead.
         let manage = (!entries.is_empty()).then(|| {
-            quiet_pill("vm-cats-manage", d)
-                .child(tr!("Manage…"))
+            line_button("vm-cats-manage", d, Icon::Edit, false)
+                .tooltip(crate::ui::tooltip(tr!("Manage categories…")))
                 .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx)))
         });
         let action = |id: &'static str, ic: Icon, label: &'static str, tip: &'static str| {
@@ -123,7 +125,7 @@ impl CollectionView {
                     .on_click(cx.listener(|this, _, window, cx| this.open_group_editor(None, None, window, cx)))
             })
         };
-        let actions = div().flex().flex_wrap().gap(px(CHIP_GAP)).children(new).children(smart).children(manage);
+        let actions = (new.is_some() || smart.is_some()).then(|| div().flex().flex_wrap().gap(px(CHIP_GAP)).children(new).children(smart));
         let measured = self.view_menu.cats_cut.clone();
         let cut = measured.get();
         let all = self.view_menu.cats_all;
@@ -167,41 +169,35 @@ impl CollectionView {
                     cx.notify();
                 }))
         });
-        let control = pills_line(d).flex_col().children(wrap).children(picked_after).children(more).child(actions);
+        let chips = pills_line(d).flex_col().children(wrap).children(picked_after).children(more).children(actions);
+        let control = div().flex().gap(px(LINE_GAP)).child(chips.flex_1().min_w_0()).children(manage);
         menu_line(d, Icon::Label, tr!("Categories"), None, control)
     }
 
-    /// "Include hidden": the whole line is its switch.
+    /// "Include hidden", at the end of the Show line.
     pub(super) fn vm_include_hidden(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let d = self.vm_density();
-        div()
-            .id("vm-hidden")
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(d.row_h))
-            .pr(px(6.))
-            .rounded(px(theme::r_item()))
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::menu_item_hover()))
-            .child(line_name(d, Icon::VisibilityOff, tr!("Include hidden"), None).flex_1().min_w_0())
-            .child(mini_checkbox("vm-hidden-switch", self.ui.show_hidden, false))
+        let on = self.ui.show_hidden;
+        line_button("vm-hidden", self.vm_density(), if on { Icon::Visibility } else { Icon::VisibilityOff }, on)
+            .tooltip(crate::ui::tooltip(tr!("Include hidden")))
             .on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::Hidden, cx)))
     }
 
     /// The "Only" switches, one pill each (accent while on).
     pub(super) fn vm_only(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
-        let pills = [Only::Favourites, Only::Updates, Only::Offline].into_iter().map(|o| {
+        let kinds = [(Only::Favourites, Icon::Star), (Only::Updates, Icon::Update), (Only::Offline, Icon::WifiOff)];
+        let pills = kinds.into_iter().map(|(o, ic)| {
+            let on = self.only_on(o);
             pill(("vm-only", o as usize), d)
-                .when(self.only_on(o), pill_on)
+                .when(on, pill_on)
+                .child(option_icon(ic, on))
                 .child(o.label())
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&Pick::Only(o), cx)))
         });
         menu_line(d, Icon::Checklist, tr!("Only"), None, pills_line(d).children(pills))
     }
 
-    fn filter_by_kinds(&self) -> &'static [Kind] {
+    pub(super) fn filter_by_kinds(&self) -> &'static [Kind] {
         if self.game_extras.systems.is_empty() {
             &FILTER_BY
         } else {
@@ -212,17 +208,19 @@ impl CollectionView {
     pub(super) fn vm_filter_by(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let pills = self.filter_by_kinds().iter().copied().enumerate().map(|(i, kind)| {
-            pill(("vm-filter-by", i), d).child(kind.label()).on_click(cx.listener(move |this, _, window, cx| {
-                let text = choices::scoped_query(kind, "");
-                this.set_view_query(&text, window, cx);
-            }))
+            pill(("vm-filter-by", i), d).child(option_icon(kind.icon(), false)).child(kind.label()).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    let text = choices::scoped_query(kind, "");
+                    this.set_view_query(&text, window, cx);
+                },
+            ))
         });
         let pills: Vec<_> = pills.collect();
         let open = self.view_menu.more == Some(More::Filters);
         let more = pill("vm-filter-more", d)
             .when(open, |s| s.bg(control_hover()))
             .child(tr!("More"))
-            .child(icon(Icon::ExpandMore, px(16.), theme::text_muted()))
+            .child(icon(Icon::ExpandMore, px(CHEVRON), theme::text_muted()))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_more(More::Filters, cx)));
         let list = open.then(|| self.vm_filter_more_list(cx));
         let ages = (self.view_menu.ages_open || self.ui.age.is_active()).then(|| self.vm_age(cx));
@@ -308,7 +306,7 @@ impl CollectionView {
             .flex()
             .items_center()
             .gap(px(5.))
-            .h(px(28.))
+            .h(px(26.))
             .px(px(10.))
             .map(control)
             .when(open, |s| s.bg(control_hover()))

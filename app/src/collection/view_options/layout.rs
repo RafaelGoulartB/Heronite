@@ -73,7 +73,7 @@ impl CollectionView {
         ];
         let drawers = [(DrawerMode::Reflow, tr!("Push")), (DrawerMode::Overlay, tr!("Overlay")), (DrawerMode::Bar, tr!("Bar"))];
         let size = self.slider_row(LookField::GridCover, tr!("Cover size"), window, cx);
-        let columns = segments("grid-columns", &columns, self.ui.grid_columns, true, cx, |this, n, cx| {
+        let columns = segments("grid-columns", &columns, self.ui.grid_columns, false, cx, |this, n, cx| {
             this.ui.grid_columns = n;
             this.save_ui();
             this.relayout_cards(cx);
@@ -88,7 +88,7 @@ impl CollectionView {
             this.save_ui();
             cx.notify();
         });
-        let label = segments("grid-label", &labels, self.ui.grid_label, true, cx, |this, label, cx| {
+        let label = segments("grid-label", &labels, self.ui.grid_label, false, cx, |this, label, cx| {
             this.ui.grid_label = label;
             this.save_ui();
             this.relayout_cards(cx);
@@ -108,18 +108,16 @@ impl CollectionView {
             }));
         let mut out = vec![
             size,
-            self.look_row("columns-kicker", None, over(tr!("Columns"), None)),
-            self.look_row("columns", None, columns),
+            self.look_row("columns", None, option_row(tr!("Columns"), columns)),
             self.look_row("gap", None, option_row(tr!("Spacing"), gap)),
             self.density_row(cx),
-            self.look_row("line-1", None, menu_separator()),
-            self.look_row("label-kicker", None, over(tr!("Under the cover"), None)),
-            self.look_row("label", None, label),
+            self.look_row("line-1", None, menu_separator().my_0()),
+            self.look_row("label", None, option_row(tr!("Under the cover"), label)),
         ];
         if self.ui.grid_label.info() {
             out.push(self.cover_label_row(tr!("Info shows"), cx));
         }
-        out.push(self.look_row("line-2", None, menu_separator()));
+        out.push(self.look_row("line-2", None, menu_separator().my_0()));
         out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
         out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
         out.push(self.look_row("open", None, open));

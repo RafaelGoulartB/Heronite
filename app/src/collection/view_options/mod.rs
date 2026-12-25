@@ -30,9 +30,9 @@ use sliders::{LookField, LookSlider};
 pub(super) use state::LookState;
 use widgets::{faded, link, Pick};
 
-pub(super) const MENU_W: f32 = 472.;
-const MENU_PAD: f32 = 18.;
-const TAB_H: f32 = 48.;
+pub(super) const MENU_W: f32 = 440.;
+const MENU_PAD: f32 = 14.;
+const TAB_H: f32 = 46.;
 const TABS_PAD: f32 = 4.;
 /// Least height of a tab's rows: the menu does not jump between the short ones.
 const TAB_MIN_H: f32 = 250.;
@@ -180,7 +180,7 @@ impl CollectionView {
             LookTab::Covers => self.covers_tab(window.scale_factor(), cx),
             LookTab::Colour => self.colour_tab(window, cx),
         };
-        let rows = div().relative().flex().flex_col().gap(px(12.)).min_h(px(TAB_MIN_H)).children(rows);
+        let rows = div().relative().flex().flex_col().gap(px(11.)).min_h(px(TAB_MIN_H)).children(rows);
         // `top` moves the rows without laying the menu out again.
         let rows = if theme::animations() {
             let id = SharedString::from(format!("view-tab-{tab:?}-{}", self.ui.grid_view));
@@ -191,7 +191,7 @@ impl CollectionView {
         } else {
             rows.into_any_element()
         };
-        div().flex().flex_col().gap(px(16.)).child(self.look_tabs(cx)).child(rows).child(self.options_footer(cx))
+        div().flex().flex_col().gap(px(13.)).child(self.look_tabs(cx)).child(rows).child(self.options_footer(cx))
     }
 
     fn look_tabs(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -207,7 +207,7 @@ impl CollectionView {
             .bottom_0()
             .w(relative(1. / n))
             .px(px(1.))
-            .child(div().size_full().rounded(px(theme::R_MENU)).bg(theme::accent_tint()));
+            .child(div().size_full().rounded(px(theme::R_MENU)).bg(theme::seg_active()));
         let mark = if theme::animations() {
             mark.with_spring("view-tab-slide", SpringAnimation::new(SLIDE).to(at).with_epsilon(0.002), place).into_any_element()
         } else {
@@ -230,11 +230,11 @@ impl CollectionView {
                     .gap(px(3.))
                     .h(px(TAB_H))
                     .px(px(3.))
-                    .text_size(px(12.5))
-                    .line_height(px(16.))
-                    .text_color(if on { theme::text_bright() } else { theme::text_primary().into() })
+                    .text_size(px(12.))
+                    .line_height(px(15.))
+                    .text_color(if on { theme::text_bright() } else { theme::seg_text().into() })
                     .when(!on, |d| d.cursor_pointer().hover(|s| s.text_color(theme::text_bright())))
-                    .child(icon(tab.icon(grid), px(18.), ink))
+                    .child(icon(tab.icon(grid), px(17.), ink))
                     .child(div().max_w_full().truncate().child(tab.name()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.view_look.tab = tab;

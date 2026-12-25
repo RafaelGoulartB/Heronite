@@ -54,6 +54,7 @@ pub(super) struct ViewMenu {
     compact: bool,
     /// Room for the names of the controls beside them.
     side: bool,
+    columns: render::Columns,
     /// `HERONITE_DEBUG_DROPDOWN=view:<text>`: typed on the next frame.
     pub debug_query: Option<String>,
     cats_all: bool,
@@ -102,6 +103,7 @@ impl ViewMenu {
             room: 600.,
             compact: false,
             side: true,
+            columns: render::Columns::DEFAULT,
             debug_query: None,
             cats_all: false,
             cats_cut: Default::default(),
@@ -432,7 +434,11 @@ impl CollectionView {
         let viewport = crate::ui::content_size(window);
         self.view_menu.room = (f32::from(viewport.height) - f32::from(theme::HEADER_H) - 24.).max(240.);
         self.view_menu.compact = f32::from(viewport.height) < 900. || f32::from(viewport.width) < 1200.;
-        self.view_menu.side = f32::from(viewport.width) >= render::SIDE_MIN_W;
+        if self.open_menu == Some(Menu::View) {
+            let columns = render::Columns::measured(self.filter_by_kinds(), window);
+            self.view_menu.columns = columns;
+            self.view_menu.side = f32::from(viewport.width) >= columns.width(16.) + 24.;
+        }
         if let Some(text) = self.view_menu.debug_query.take() {
             self.set_view_query(&text, window, cx);
         }

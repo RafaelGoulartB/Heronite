@@ -596,11 +596,10 @@ fn segments<T: Copy + PartialEq + 'static, L: Into<SharedString>>(
 
 /// The track of a segmented control in a popover, `h` px tall ([`tabs`] in a page): its [`seg_item`]s share the width.
 pub fn seg_track(id: impl Into<ElementId>, h: f32) -> Stateful<Div> {
-    div().id(id).flex().gap(px(2.)).h(px(h)).p(px(SEG_PAD)).rounded(px(theme::r_item() + SEG_PAD)).bg(theme::seg_track())
+    div().id(id).flex().gap(px(2.)).h(px(h)).p(px(3.)).rounded_full().bg(theme::seg_track())
 }
-const SEG_PAD: f32 = 3.;
 
-/// One choice of a [`seg_track`], in the colours of a menu's rows: the one in use has the accent's tint.
+/// One choice of a [`seg_track`].
 pub fn seg_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -611,13 +610,13 @@ pub fn seg_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         .justify_center()
         .gap(px(6.))
         .px(px(10.))
-        .rounded(px(theme::r_item()))
-        .text_size(px(14.))
+        .rounded_full()
+        .text_size(px(13.))
         .whitespace_nowrap()
         .cursor_pointer()
-        .text_color(if on { theme::text_bright() } else { theme::text_primary().into() })
-        .when(on, |d| d.bg(theme::accent_tint()))
-        .when(!on, |d| d.hover(|s| s.bg(theme::menu_item_hover()).text_color(theme::text_bright())))
+        .text_color(if on { theme::text_bright() } else { theme::seg_text().into() })
+        .when(on, |d| d.bg(theme::seg_active()))
+        .when(!on, |d| d.hover(|s| s.text_color(theme::text_bright())))
 }
 
 /// A small round button holding an icon of `size` px (dimmed, and without the hover, when `enabled` is false; the click is the caller's).
