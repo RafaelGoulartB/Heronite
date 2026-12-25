@@ -64,6 +64,7 @@ pub mod steam_launcher;
 pub mod store_tools;
 pub mod system_packages;
 pub mod tools;
+mod trail;
 pub mod umu_ids;
 pub mod vdf;
 pub mod wake;

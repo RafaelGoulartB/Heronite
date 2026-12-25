@@ -14,7 +14,7 @@ use super::state::{Control, Shared};
 use super::{LaunchEvent, LaunchRequest};
 use crate::log_writer::GameLog;
 use crate::plan::SteamExtras;
-use crate::playtime_watch::{wait_for_steam_session, LogMarks, SteamWaitOutcome, SteamWaitSources};
+use crate::playtime_watch::{wait_for_steam_session, HandOn, LogMarks, SteamWaitOutcome, SteamWaitSources};
 use crate::prepare::Notice;
 use crate::procs::{processes_matching, Procs};
 use crate::record;
@@ -97,6 +97,8 @@ pub(super) fn run_steam(
     let content_logs = || shared.steam.content_log_files();
     let manifest_updating = || shared.steam.is_app_updating(app_id);
     let client_running = || shared.steam.client_running(&*shared.procs);
+    let names = extras.companions.iter().filter_map(|c| c.file_name()).collect();
+    let hand_on = hand_on(shared, app_id, names, control.since_ticks);
     let sources = SteamWaitSources {
         console_logs: &console_logs,
         content_logs: &content_logs,
@@ -104,6 +106,7 @@ pub(super) fn run_steam(
         content_marks: &content_marks,
         manifest_updating: &manifest_updating,
         client_running: &client_running,
+        hand_on: hand_on.as_ref(),
     };
     let mut announced: Option<u32> = None;
     // Started once Steam's logs show the game; their delays count from then.
@@ -128,7 +131,7 @@ pub(super) fn run_steam(
                 shared,
                 control,
                 req,
-                super::adopt::steam_entry(shared, control, app_id, opened_steam, extras.after_script.clone()),
+                super::adopt::steam_entry(shared, control, app_id, opened_steam, extras.after_script.clone(), hand_on.as_ref()),
             );
             shared.send(LaunchEvent::Running { app_name: req.app_name.clone(), pid });
             if !extras.companions.is_empty() {
@@ -151,8 +154,10 @@ pub(super) fn run_steam(
                 }
             }
         },
-        &mut || {
-            if let Some(c) = companions.borrow_mut().as_mut() {
+        &mut |tick| {
+            shared.steam_tick(control, &tick, log);
+            // Not for a game that is gone.
+            if let Some(c) = companions.borrow_mut().as_mut().filter(|_| tick.gone_since.is_none()) {
                 c.start_due(shared, &*probe, log, &status);
             }
         },
@@ -192,6 +197,12 @@ pub(super) fn run_steam(
     }
 }
 
+/// How the game `app_id` is found again when a launcher of its own takes over from the process Steam
+/// names, among the programs started since `since`.
+pub(super) fn hand_on(shared: &Shared, app_id: &str, companions: Vec<String>, since: u64) -> Option<HandOn> {
+    shared.cfg.steam.handed_on.then(|| HandOn { folder: shared.steam.install_dir(app_id), companions, since, ..Default::default() })
+}
+
 fn steam_got_uri(shared: &Shared, marks: &LogMarks, uri: &str, opened_steam: bool) -> bool {
     if opened_steam {
         return shared.steam.client_running(&*shared.procs);
@@ -228,14 +239,28 @@ fn game_gone(shared: &Shared, control: &Control) -> bool {
     }
 }
 
+/// Whether Steam says a game runs. It takes a moment to notice that the last one ended.
+fn steam_runs_a_game(shared: &Shared) -> bool {
+    let deadline = Instant::now() + shared.cfg.steam.gone * 2;
+    while shared.procs.steam_running_app().is_some() {
+        if Instant::now() >= deadline {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
 /// Closes Steam (opened for `title`, which just ended; `install` tells which when several are
 /// installed) when the setting asks for it, unless it is still needed: another Steam game this app
-/// follows, or any game Steam runs (its `reaper`), started from Steam itself meanwhile.
+/// follows, or any game Steam runs (its `reaper`, or what it says on Windows), started from Steam
+/// itself meanwhile.
 pub(super) fn close_steam(shared: &Shared, title: &str, install: Option<&Path>) {
     if !GlobalSettings::load(&shared.paths).flag(KEY_CLOSE_AFTER_GAME) || !shared.steam.install_running(&*shared.procs, install) {
         return;
     }
-    if shared.sessions.lock().unwrap().values().any(|c| c.steam) || !processes_matching("reaper", 0).is_empty() {
+    let ours = shared.sessions.lock().unwrap().values().any(|c| c.steam);
+    if ours || !processes_matching("reaper", 0).is_empty() || steam_runs_a_game(shared) {
         log::info!("Steam stays open after {title}: a game still uses it");
         return;
     }

@@ -58,6 +58,12 @@ pub fn boot_ticks_now() -> u64 {
     (ts.tv_sec as u64).saturating_sub(1) * hz + ts.tv_nsec as u64 * hz / 1_000_000_000
 }
 
+/// How long ago a process with this [`Procs::start_ticks`] started.
+pub fn ticks_age(ticks: u64) -> std::time::Duration {
+    let hz = clock_ticks_per_second();
+    std::time::Duration::from_millis((boot_ticks_now() + hz).saturating_sub(ticks) * 1000 / hz)
+}
+
 /// Our processes started at or after `since` (see [`boot_ticks_now`]) whose program
 /// [`program_matches`] `pattern`.
 pub fn processes_matching(pattern: &str, since: u64) -> Vec<u32> {
