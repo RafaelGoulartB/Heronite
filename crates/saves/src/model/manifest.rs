@@ -84,7 +84,7 @@ impl Manifest {
         let mut current = title;
         for _ in 0..4 {
             let (key, entry) = self.entries.get_key_value(current)?;
-            let alias = entry.alias.as_deref().and_then(non_empty);
+            let alias = non_empty(entry.alias.as_deref());
             match alias {
                 None => return Some((key.as_str(), entry)),
                 Some(target) if target == key => return Some((key.as_str(), entry)),

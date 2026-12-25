@@ -90,7 +90,7 @@ fn push_unique(items: &mut Vec<String>, value: String) {
 }
 
 fn non_empty(value: &str) -> Option<String> {
-    (!value.is_empty()).then(|| value.to_string())
+    (!value.is_empty()).then_some(value.to_string())
 }
 
 #[derive(Debug, Deserialize, Default)]
