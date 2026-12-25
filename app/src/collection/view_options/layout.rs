@@ -66,7 +66,7 @@ impl CollectionView {
         let gaps = [(GridGap::Tight, tr!("Tight")), (GridGap::Normal, tr!("Normal")), (GridGap::Loose, tr!("Loose"))];
         let aligns = [(GridAlign::Start, trc!("alignment", "Start")), (GridAlign::Centre, tr!("Centre"))];
         let labels = [
-            (GridLabel::Nothing, tr!("Nothing")),
+            (GridLabel::Nothing, trc!("under the cover", "Nothing")),
             (GridLabel::Title, tr!("Title")),
             (GridLabel::Info, tr!("Info")),
             (GridLabel::TitleInfo, tr!("Title and info")),

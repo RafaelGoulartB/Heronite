@@ -109,6 +109,11 @@ pub(super) fn chip(on: bool) -> Div {
         .when(!on, |d| d.text_color(theme::text_muted()).hover(|s| s.text_color(theme::text_bright())))
 }
 
+/// A [`chip`] that switches something, as the pills of the filters.
+pub(super) fn switch_chip(on: bool) -> Div {
+    chip(on).when(!on, |d| d.bg(theme::button_fill()).border_color(theme::button_border()).text_color(theme::text_primary()))
+}
+
 /// A tile of a choice shown by a picture.
 pub(super) fn tile(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     div()
@@ -218,14 +223,21 @@ impl CollectionView {
         items: Vec<(SharedString, bool, Pick)>,
         cx: &mut Context<Self>,
     ) -> Div {
+        let open = self.view_look.dropdown == Some(which);
+        // The reset is an icon, without a frame of its own.
+        let button = button.when(open && which != Dropdown::Reset, |b| b.border_color(theme::input_border_focus()));
         let button = button.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
             this.view_look.dropdown = Some(which);
             cx.notify();
         }));
-        let menu = (self.view_look.dropdown == Some(which)).then(|| {
+        let menu = open.then(|| {
             let mut menu = menu_panel(150.);
             for (i, (label, on, pick)) in items.into_iter().enumerate() {
-                menu = menu.child(menu_item(("look-choice", i), on).child(label).on_click(cx.listener(move |this, _, window, cx| {
+                let row = menu_item(("look-choice", i), on)
+                    .text_size(px(14.5))
+                    .child(div().flex_1().whitespace_nowrap().child(label))
+                    .when(on, |d| d.child(icon(Icon::Check, px(15.), theme::accent())));
+                menu = menu.child(row.on_click(cx.listener(move |this, _, window, cx| {
                     this.view_look.dropdown = None;
                     pick(this, window, cx);
                     cx.notify();

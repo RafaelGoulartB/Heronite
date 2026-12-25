@@ -46,6 +46,10 @@ pub(super) struct ViewMenu {
     /// from, measured while it is open (`CollectionView::hung_list`).
     more_fits: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     more_scroll: ScrollHandle,
+    /// The scroll of the menu's lines or of the results.
+    body_scroll: ScrollHandle,
+    /// The result the arrow keys went to is to be brought into view.
+    reveal: std::rc::Rc<std::cell::Cell<bool>>,
     /// Name box of the view being renamed (its index).
     renaming: Option<(usize, Entity<InputState>, Subscription)>,
     /// Height the menu may take below the header, in logical px.
@@ -77,6 +81,7 @@ impl ViewMenu {
                     if value != menu.query {
                         menu.query = value;
                         menu.highlight = 0;
+                        menu.body_scroll.set_offset(point(px(0.), px(0.)));
                     }
                 }
                 InputEvent::Focus => menu.focused = true,
@@ -99,6 +104,8 @@ impl ViewMenu {
             ages_open: false,
             more_fits: Default::default(),
             more_scroll: ScrollHandle::new(),
+            body_scroll: ScrollHandle::new(),
+            reveal: Default::default(),
             renaming: None,
             room: 600.,
             compact: false,
@@ -492,6 +499,7 @@ impl CollectionView {
                 if n > 0 {
                     let h = self.view_menu.highlight.min(n - 1);
                     self.view_menu.highlight = if ks.key == "up" { (h + n - 1) % n } else { (h + 1) % n };
+                    self.view_menu.reveal.set(true);
                     cx.notify();
                 }
                 true

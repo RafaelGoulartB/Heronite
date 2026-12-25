@@ -328,6 +328,7 @@
   "Not checked yet": "Jeszcze nie sprawdzono",
   "Not kept": "Niezachowywany",
   "Not on this system": "Niedostępne w tym systemie",
+  "under the cover|Nothing": "Brak",
   "Nothing": "Brak",
   "Nothing is downloaded before you ask. The database stays on this PC and is refreshed {every} while this source is on.": "Pobieranie rusza dopiero na Twoje żądanie. Baza pozostaje na tym komputerze i jest odświeżana {every}, gdy źródło jest włączone.",
   "Nothing on this system asks for another size: {percent}%.": "System nie wskazuje innej skali: {percent}%.",

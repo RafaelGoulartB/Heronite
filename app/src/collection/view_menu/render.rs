@@ -7,14 +7,15 @@ use heronite_i18n::tr;
 use super::super::header::Menu;
 use super::super::view_mode::text_width;
 use super::super::CollectionView;
+use super::blocks::HungList;
 use super::choices::{self, Kind, Row};
 use super::organize::{sort_direction, sort_short, QUICK_SORTS};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{seg_item, seg_track, tick};
-use crate::ui::dropdown::{menu_item, menu_panel, menu_separator, press_catcher};
+use crate::ui::dropdown::{menu_item, menu_separator, press_catcher};
 use crate::ui::heading::group_label;
-use crate::ui::icon;
+use crate::ui::{icon, tooltip};
 
 #[derive(Clone, Copy)]
 pub(super) struct Density {
@@ -103,10 +104,12 @@ const NOTE: f32 = 11.5;
 pub(super) struct Columns {
     names: f32,
     controls: f32,
+    /// The sorts have room for their icons; else only the one in use has it.
+    pub(super) sort_icons: bool,
 }
 
 impl Columns {
-    pub(super) const DEFAULT: Self = Self { names: 120., controls: CONTROLS_W };
+    pub(super) const DEFAULT: Self = Self { names: 120., controls: CONTROLS_W, sort_icons: true };
 
     /// The names take the longest one, or note of the Sort line, and its
     /// icon; the controls, what the sorts or the filters (`kinds`) need on
@@ -125,6 +128,7 @@ impl Columns {
         let names = names.into_iter().map(|n| text_width(n, NAME, window));
         let notes = SortMode::ALL.into_iter().flat_map(|m| [sort_direction(m, false), sort_direction(m, true)]);
         let names = names.chain(notes.map(|n| text_width(n, NOTE, window))).fold(0., f32::max).min(150.);
+        const MOST: f32 = 460.;
         let d = Density::ROOMY;
         let option = |name: &'static str, pad: f32| text_width(name, d.text, window) + OPTION_ICON + OPTION_GAP + 2. * pad;
         let sort = |m: SortMode| option(sort_short(m), d.seg_px);
@@ -132,7 +136,11 @@ impl Columns {
         let sorts = QUICK_SORTS.into_iter().map(sort).sum::<f32>() + extra + 12. + LINE_GAP + d.row_h;
         let more = text_width(tr!("More"), d.text, window) + OPTION_GAP + CHEVRON + 2. * d.pill_px + 2.;
         let filters = kinds.iter().map(|k| option(k.label(), d.pill_px) + 2. + PILL_GAP).sum::<f32>() + more;
-        Self { names: NAME_PAD + NAME_ICON + NAME_GAP + names, controls: sorts.max(filters).clamp(CONTROLS_W, 460.).ceil() }
+        Self {
+            names: NAME_PAD + NAME_ICON + NAME_GAP + names,
+            controls: sorts.max(filters).clamp(CONTROLS_W, MOST).ceil(),
+            sort_icons: sorts <= MOST,
+        }
     }
 
     /// The menu with its names beside the controls.
@@ -170,6 +178,7 @@ impl CollectionView {
             .p(px(d.pad))
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.view_menu.body_scroll)
             .children(searching.then(|| self.vm_results(cx)))
             .when(!searching, |el| {
                 el.child(self.vm_views(cx))
@@ -200,7 +209,13 @@ impl CollectionView {
                 }
             }))
             .child(self.vm_query_box(cx))
-            .child(body)
+            .child(crate::ui::with_scrollbar(
+                div().flex().flex_col().min_h_0().child(body),
+                "vm-scrollbar",
+                &self.view_menu.body_scroll,
+                3.,
+                8.,
+            ))
             .child(self.vm_footer(cx))
             .children(self.view_menu.list_open().then(|| press_catcher("vm-list-catcher", move |w, cx| close_list(&(), w, cx))))
             .into_any_element()
@@ -335,10 +350,39 @@ impl CollectionView {
                     .child(tr!("All {n} in {kind}…", n = matches, kind = kind.label().to_lowercase()).to_string()),
             ),
         };
-        el.on_click(cx.listener(move |this, _, window, cx| {
+        el.when(lit, |el| el.child(self.reveal_probe(n == 0))).on_click(cx.listener(move |this, _, window, cx| {
             this.view_menu.highlight = n;
             this.activate_row(row.clone(), window, cx);
         }))
+    }
+
+    /// Covers the result Enter would pick: the arrow keys bring it into view,
+    /// the `first` one with the name of its group.
+    fn reveal_probe(&self, first: bool) -> impl IntoElement {
+        let (scroll, reveal) = (self.view_menu.body_scroll.clone(), self.view_menu.reveal.clone());
+        canvas(
+            move |row, window, _| {
+                if !reveal.replace(false) {
+                    return;
+                }
+                const MARGIN: Pixels = px(12.);
+                let (view, at) = (scroll.bounds(), scroll.offset());
+                let y = if first {
+                    px(0.)
+                } else if row.top() < view.top() + MARGIN {
+                    at.y + view.top() + MARGIN - row.top()
+                } else if row.bottom() > view.bottom() - MARGIN {
+                    at.y - (row.bottom() - view.bottom() + MARGIN)
+                } else {
+                    return;
+                };
+                scroll.set_offset(point(at.x, y.min(px(0.))));
+                window.request_animation_frame();
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
     }
 
     fn vm_views(&self, cx: &mut Context<Self>) -> Div {
@@ -391,6 +435,8 @@ impl CollectionView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view_menu.select_open = !this.view_menu.select_open;
                 this.view_menu.more = None;
+                this.view_menu.more_fits.set(None);
+                this.view_menu.more_scroll.set_offset(point(px(0.), px(0.)));
                 cx.notify();
             }));
         let list = open.then(|| self.vm_views_list(&cards, current, cx));
@@ -420,9 +466,11 @@ impl CollectionView {
         (div().relative().child(trigger).children(list), naming)
     }
 
-    /// The open list of the presets select, under it.
-    fn vm_views_list(&self, cards: &[super::views::ViewCard], current: Option<usize>, cx: &mut Context<Self>) -> Deferred {
-        let mut list = menu_panel(200.).w_full();
+    /// The open list of the presets select, as wide as it: the presets
+    /// scroll when there are many, what is done with them stays in view.
+    fn vm_views_list(&self, cards: &[super::views::ViewCard], current: Option<usize>, cx: &mut Context<Self>) -> Div {
+        let d = self.vm_density();
+        let mut list = div().flex().flex_col().gap(px(2.));
         for (i, v) in cards.iter().enumerate() {
             let on = current == Some(i);
             let filters = v.filters.clone();
@@ -444,11 +492,10 @@ impl CollectionView {
         if !cards.is_empty() {
             actions.push((ViewAction::Edit, Icon::Edit, tr!("Edit presets…")));
         }
-        if !cards.is_empty() && !actions.is_empty() {
-            list = list.child(menu_separator());
-        }
+        let mut foot = div().flex().flex_col().gap(px(2.)).when(!cards.is_empty() && !actions.is_empty(), |d| d.child(menu_separator()));
+        let foot_h = 10. + LIST_ROW_H * actions.len() as f32;
         for (i, (action, ic, label)) in actions.into_iter().enumerate() {
-            list = list.child(
+            foot = foot.child(
                 list_item(("vm-view-action", i), false)
                     .child(icon(ic, px(16.), theme::text_muted()))
                     .child(div().flex_1().child(label))
@@ -462,8 +509,8 @@ impl CollectionView {
                     })),
             );
         }
-        deferred(div().id("vm-views-list").absolute().top(relative(1.)).left_0().right_0().pt(px(4.)).occlude().child(list))
-            .with_priority(40)
+        let w = if d.side { self.view_menu.columns.controls } else { d.w - 2. * d.pad };
+        self.hung_list(HungList { id: "vm-views-list", w, below: d.row_h, right: false, foot: Some((foot, foot_h)) }, list, cx)
     }
 
     /// One row per view: rename, store the current state, move, delete.
@@ -491,22 +538,27 @@ impl CollectionView {
                     .child(div().flex_1().min_w_0().truncate().text_size(px(14.)).text_color(theme::text_primary()).child(v.name))
                     .child(
                         icon_button(("vm-view-up", i), Icon::ArrowUpward, i > 0)
+                            .tooltip(tooltip(tr!("Move up")))
                             .on_click(cx.listener(move |this, _, _, cx| this.move_view(i, true, cx))),
                     )
                     .child(
                         icon_button(("vm-view-down", i), Icon::ArrowDownward, i + 1 < len)
+                            .tooltip(tooltip(tr!("Move down")))
                             .on_click(cx.listener(move |this, _, _, cx| this.move_view(i, false, cx))),
                     )
                     .child(
                         icon_button(("vm-view-update", i), Icon::Refresh, true)
+                            .tooltip(tooltip(tr!("Store the current filters, sort and grouping in this preset")))
                             .on_click(cx.listener(move |this, _, _, cx| this.update_view(i, cx))),
                     )
                     .child(
                         icon_button(("vm-view-rename", i), Icon::Edit, true)
+                            .tooltip(tooltip(tr!("Rename")))
                             .on_click(cx.listener(move |this, _, window, cx| this.start_renaming_view(i, window, cx))),
                     )
                     .child(
                         icon_button(("vm-view-del", i), Icon::DeleteOutline, true)
+                            .tooltip(tooltip(tr!("Delete")))
                             .on_click(cx.listener(move |this, _, _, cx| this.delete_view(i, cx))),
                     ),
             }
@@ -542,15 +594,6 @@ impl CollectionView {
                     .border_color(theme::card_border())
                     .children(rows)
                     .when(len == 0, |d| d.child(hint_text(tr!("No presets. Save one from the current filters.")).p(px(8.)))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .px(px(4.))
-                    .child(icon(Icon::Refresh, px(13.), theme::text_dim()))
-                    .child(hint_text(tr!("stores the current filters, sort and grouping in the preset."))),
             )
             .children(restore)
     }
@@ -621,8 +664,15 @@ pub(super) fn control_hover() -> Hsla {
     theme::button_fill_hover()
 }
 
-/// A round button at the end of a line, as tall as its control.
-pub(super) fn line_button(id: &'static str, d: Density, ic: Icon, on: bool) -> Stateful<Div> {
+/// A round button at the end of a line, as tall as its control. `on`: whether
+/// it is, for one that switches something; `None` for one that does something.
+pub(super) fn line_button(id: &'static str, d: Density, ic: Icon, on: Option<bool>) -> Stateful<Div> {
+    let ink: Hsla = match on {
+        Some(true) => theme::accent().into(),
+        Some(false) => theme::text_muted().into(),
+        None => theme::text_primary().into(),
+    };
+    let lit = on == Some(true);
     div()
         .id(id)
         .flex()
@@ -632,9 +682,9 @@ pub(super) fn line_button(id: &'static str, d: Density, ic: Icon, on: bool) -> S
         .size(px(d.row_h))
         .map(control)
         .cursor_pointer()
-        .when(on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
-        .when(!on, |s| s.hover(|s| s.bg(control_hover())))
-        .child(icon(ic, px(16.), if on { theme::accent() } else { theme::text_primary() }))
+        .when(lit, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()))
+        .when(!lit, |s| s.hover(|s| s.bg(control_hover())))
+        .child(icon(ic, px(16.), ink))
 }
 
 /// The icon and the name of a line of the menu, drawn like a row of the ☰
@@ -679,6 +729,9 @@ pub(super) fn option_icon(ic: Icon, on: bool) -> Svg {
 pub(super) fn pills_line(d: Density) -> Div {
     div().flex().flex_wrap().gap(px(PILL_GAP)).when(d.side, |el| el.py(px((d.row_h - d.pill_h) / 2.)))
 }
+
+/// About the height of a [`list_item`] and the gap after it.
+const LIST_ROW_H: f32 = 40.;
 
 /// A row of a list opened from the menu, as big as the menu's names.
 pub(super) fn list_item(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {

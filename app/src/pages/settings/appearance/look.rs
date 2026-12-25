@@ -5,7 +5,7 @@ use heronite_data::appearance::{
     Accent, Appearance, BackgroundSource, CategoryStyle, Corners, CoverFit, CoverHover, CoverLabel, Density, FontChoice, HomeBackground,
     Motion, StartView, TabStyle, Theme,
 };
-use heronite_i18n::tr;
+use heronite_i18n::{tr, trc};
 
 use super::scheme::colour_dot as dot;
 use super::{apply_interface, set_scale, set_sliders, slider_of, Field, SettingsPage};
@@ -101,7 +101,7 @@ pub(crate) fn label_items() -> [(CoverLabel, &'static str); 6] {
         (CoverLabel::LastPlayed, tr!("Last played")),
         (CoverLabel::Status, tr!("Status")),
         (CoverLabel::Title, tr!("Title")),
-        (CoverLabel::Nothing, tr!("Nothing")),
+        (CoverLabel::Nothing, trc!("under the cover", "Nothing")),
     ]
 }
 

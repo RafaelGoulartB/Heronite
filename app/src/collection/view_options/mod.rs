@@ -23,7 +23,7 @@ use super::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::flip::Places;
-use crate::ui::{glass, icon};
+use crate::ui::{glass, icon, scroll_of, with_scrollbar};
 
 use sections::{Dragged, Follow};
 use sliders::{LookField, LookSlider};
@@ -32,6 +32,8 @@ use widgets::{faded, link, Pick};
 
 pub(super) const MENU_W: f32 = 440.;
 const MENU_PAD: f32 = 14.;
+/// Between the rows and the tabs over them, and the footer under them.
+const ROWS_PAD: f32 = 13.;
 const TAB_H: f32 = 46.;
 const TABS_PAD: f32 = 4.;
 /// Least height of a tab's rows: the menu does not jump between the short ones.
@@ -157,7 +159,13 @@ impl CollectionView {
 
     /// The menu, `w` wide and at most `max_h` tall.
     pub(super) fn view_options_panel(&mut self, w: f32, max_h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let body = self.view_options_body(window, cx);
+        let (tabs, rows, footer) = (self.look_tabs(cx), self.view_options_rows(window, cx), self.options_footer(cx));
+        let scroll = scroll_of("view-options", cx);
+        let rows =
+            div().id("view-options").min_h_0().overflow_y_scroll().track_scroll(&scroll).px(px(MENU_PAD)).py(px(ROWS_PAD)).child(rows);
+        let area = div().flex().flex_col().min_h_0().child(rows);
+        // Out of the way too of a control in hand.
+        let area = if self.view_look.held.is_some() { area } else { with_scrollbar(area, "view-options-scrollbar", &scroll, 3., 4.) };
         // Apart from the rows, so it can fade and leave one of them.
         let surface = glass::glass_panel(theme::R_POPOVER).absolute().inset_0();
         div()
@@ -168,10 +176,13 @@ impl CollectionView {
             .max_h(px(max_h))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| this.view_options_press_out(cx)))
             .child(faded("view-options-surface", self.view_look.held.is_some(), surface))
-            .child(div().id("view-options").relative().min_h_0().overflow_y_scroll().p(px(MENU_PAD)).child(body))
+            .child(div().relative().flex_none().px(px(MENU_PAD)).pt(px(MENU_PAD)).child(tabs))
+            .child(area)
+            .child(div().relative().flex_none().px(px(MENU_PAD)).pb(px(MENU_PAD)).child(footer))
     }
 
-    fn view_options_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The rows of the open tab.
+    fn view_options_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.view_look.tab;
         let rows = match tab {
             LookTab::Layout => self.layout_tab(window, cx),
@@ -182,7 +193,7 @@ impl CollectionView {
         };
         let rows = div().relative().flex().flex_col().gap(px(11.)).min_h(px(TAB_MIN_H)).children(rows);
         // `top` moves the rows without laying the menu out again.
-        let rows = if theme::animations() {
+        if theme::animations() {
             let id = SharedString::from(format!("view-tab-{tab:?}-{}", self.ui.grid_view));
             rows.with_animation(id, Animation::new(Duration::from_millis(200)).with_easing(ease_out_quint()), |el, t| {
                 el.opacity(t).top(px(-6. * (1. - t)))
@@ -190,8 +201,7 @@ impl CollectionView {
             .into_any_element()
         } else {
             rows.into_any_element()
-        };
-        div().flex().flex_col().gap(px(13.)).child(self.look_tabs(cx)).child(rows).child(self.options_footer(cx))
+        }
     }
 
     fn look_tabs(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -238,6 +248,7 @@ impl CollectionView {
                     .child(div().max_w_full().truncate().child(tab.name()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.view_look.tab = tab;
+                        scroll_of("view-options", cx).set_offset(point(px(0.), px(0.)));
                         cx.notify();
                     })),
             );

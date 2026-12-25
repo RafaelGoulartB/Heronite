@@ -8,6 +8,7 @@ use heronite_data::ui_state::EXT_SORT_LISTED;
 use super::super::data::group_icon;
 use super::super::ext_views::ExtOrder;
 use super::super::CollectionView;
+use super::blocks::{HungList, MORE_W};
 use super::render::{control_hover, line_button, list_item, menu_line, option_icon, Density, CHEVRON, LINE_GAP};
 use crate::icons::Icon;
 use crate::theme;
@@ -195,6 +196,7 @@ impl CollectionView {
                 .px(px(d.seg_px))
                 .text_size(px(d.text))
                 .flex_auto()
+                .when(on, |s| s.flex_shrink_0())
                 .children(quick_group_icon(by).filter(|_| d.side).map(|ic| option_icon(ic, on)))
                 .child(div().min_w_0().truncate().child(group_label(by)))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_group_by(by, cx)))
@@ -232,7 +234,8 @@ impl CollectionView {
                 .px(px(d.seg_px))
                 .text_size(px(d.text))
                 .flex_auto()
-                .when(d.side, |s| s.child(option_icon(sort_icon(mode), on)))
+                .when(on, |s| s.flex_shrink_0())
+                .when(d.side && (on || self.view_menu.columns.sort_icons), |s| s.child(option_icon(sort_icon(mode), on)))
                 .child(div().min_w_0().truncate().child(sort_short(mode)))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sort(mode, cx)))
         });
@@ -291,7 +294,7 @@ impl CollectionView {
         });
         let (direction_icon, direction) = self.sort_direction_shown();
         let dir =
-            line_button("vm-sort-dir", d, direction_icon, false).on_click(cx.listener(|this, _, _, cx| this.toggle_sort_direction(cx)));
+            line_button("vm-sort-dir", d, direction_icon, None).on_click(cx.listener(|this, _, _, cx| this.toggle_sort_direction(cx)));
         let control = div()
             .relative()
             .flex()
@@ -319,6 +322,7 @@ impl CollectionView {
             .px(px(d.seg_px))
             .text_size(px(d.text))
             .flex_auto()
+            .when(on, |s| s.flex_shrink_0())
             .when(open && !on, |s| s.bg(control_hover()).text_color(theme::text_bright()))
             .children(ic.filter(|_| d.side).map(|ic| option_icon(ic, on)))
             .child(div().min_w_0().truncate().child(label))
@@ -352,7 +356,7 @@ impl CollectionView {
                     .on_click(cx.listener(move |this, _, _, cx| on_pick(this, pick, cx))),
             );
         }
-        self.hung_list(id, list, d.row_h, true, cx)
+        self.hung_list(HungList { id, w: MORE_W, below: d.row_h, right: true, foot: None }, list, cx)
     }
 }
 
