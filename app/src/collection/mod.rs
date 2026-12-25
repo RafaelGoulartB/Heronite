@@ -302,8 +302,8 @@ pub struct CollectionView {
     /// The counts of the selection's Metadata menu (`metadata_menu.rs`).
     meta_menu: metadata_menu::MetaMenu,
     metadata_idle_opened: bool,
-    hovered: Option<SharedString>,
-    leaving: Option<SharedString>,
+    hovered: Option<list_view::CardSpot>,
+    leaving: Option<list_view::CardSpot>,
     focus: Option<FocusVm>,
     scrim: stage::Scrim,
     blur_px: f32,
