@@ -53,5 +53,5 @@
   "{n} backups, {size} on disk.": "{n} copias, {size} en disco.",
   "{size} ({new} new)": "{size} ({new} nuevos)",
   "mods and their downloads": "mods y sus descargas",
-  "Game saves are backed up by Ludusavi, in the Game saves tab. Installed games are not backed up.": "De las partidas guardadas se encarga Ludusavi, en la pestaña “Partidas guardadas”. Los juegos instalados no se incluyen en la copia."
+  "Game saves are backed up by Ludusavi, in {place}. Installed games are not backed up.": "De las partidas guardadas se encarga Ludusavi, en “{place}”. Los juegos instalados no se incluyen en la copia."
 }

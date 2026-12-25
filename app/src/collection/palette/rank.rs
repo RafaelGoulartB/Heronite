@@ -507,8 +507,8 @@ mod tests {
         for (q, section) in [
             ("blur", "Settings \u{203a} Appearance"),
             ("igdb", "Settings \u{203a} Metadata"),
-            ("ludusavi", "Settings \u{203a} Backups and saves \u{203a} Game saves"),
-            ("schedule", "Settings \u{203a} Backups and saves"),
+            ("ludusavi", "Settings \u{203a} Game saves"),
+            ("schedule", "Settings \u{203a} Backups"),
             ("screenshots", "Settings \u{203a} Screenshots and replay"),
         ] {
             let r = search(&e, q, Filter::All, &[]);
