@@ -21,7 +21,11 @@ When any Rust source file under `app/src/` or `crates/*/src/` changes, the
 test arguments also include `heronite-i18n` so `crates/i18n/tests/coverage.rs`
 still verifies `tr!` keys on every pull request.
 
-Outputs: `scope`, `run_rust`, `clippy_args`, `test_args`, `clippy_reason`,
+`msrv` is the minimum Rust version for pushes to main, manual runs and
+pull requests that change dependencies. An empty value skips the extra
+Linux build.
+
+Outputs: `scope`, `run_rust`, `msrv`, `clippy_args`, `test_args`, `clippy_reason`,
 `test_reason`, and `reason` (kept for compatibility; same as `clippy_reason`).
 """
 
@@ -85,10 +89,9 @@ NON_RUST_PREFIXES = (
 )
 
 
-def load_workspace() -> tuple[dict[str, Path], dict[str, set[str]]]:
+def load_workspace(workspace: dict) -> tuple[dict[str, Path], dict[str, set[str]]]:
     """Return (pkg_name -> rel_dir, pkg_name -> direct workspace reverse deps)."""
-    root_toml = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
-    members_raw = root_toml.get("workspace", {}).get("members", [])
+    members_raw = workspace["members"]
 
     pkg_dirs: dict[str, Path] = {}
     pkg_manifests: dict[str, dict] = {}
@@ -282,10 +285,12 @@ def main() -> int:
     parser.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT", ""))
     args = parser.parse_args()
 
-    pkg_dirs, rev_deps = load_workspace()
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]
+    pkg_dirs, rev_deps = load_workspace(workspace)
 
-    if args.files is not None:
-        result = classify_files(args.files, pkg_dirs, rev_deps)
+    changed = args.files
+    if changed is not None:
+        result = classify_files(changed, pkg_dirs, rev_deps)
     elif args.event != "pull_request":
         result = workspace_result(pkg_dirs, f"full run for event={args.event}")
     else:
@@ -297,10 +302,18 @@ def main() -> int:
         else:
             result = classify_files(changed, pkg_dirs, rev_deps)
 
+    # Check dependency edits before merge, even for a single crate's manifest.
+    check_msrv = changed is None or any(
+        Path(path).name in {"Cargo.toml", "Cargo.lock"} or path.startswith((".cargo/", "vendor/"))
+        for path in changed
+    )
+    result["msrv"] = workspace["package"]["rust-version"] if check_msrv else ""
+
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as fh:
             fh.write(f"scope={result['scope']}\n")
             fh.write(f"run_rust={'true' if result['run_rust'] else 'false'}\n")
+            fh.write(f"msrv={result['msrv']}\n")
             fh.write(f"clippy_args={result['clippy_args']}\n")
             fh.write(f"test_args={result['test_args']}\n")
             fh.write(f"reason={result['reason']}\n")

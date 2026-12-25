@@ -47,6 +47,8 @@ cargo test --workspace
 
 ### Prerequisites
 
+The three release binaries require Rust 1.95.0 or newer. CI checks the [workspace minimum](Cargo.toml) on Linux with `cargo check --locked -p heronite -p heronite-epic-login -p heronite-ext-host`.
+
 - **Linux:** stable Rust, `clang` and `lld` (set in `.cargo/config.toml`), `pkg-config`, `cmake`, `libclang-dev`, and development headers for xkbcommon, xcb, Wayland, udev, fontconfig, freetype, GTK 3, WebKitGTK 4.1, and libsoup 3.
   - On Ubuntu/Debian, [`scripts/ci-deps.sh`](scripts/ci-deps.sh) installs everything CI uses.
   - On Nix/NixOS, run `nix develop` (from [`flake.nix`](flake.nix)).
