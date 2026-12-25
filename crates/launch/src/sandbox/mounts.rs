@@ -149,7 +149,7 @@ impl Mounts {
             }
             add(prefix, Access::ReadWrite, true)?;
         }
-        if let Some(folder) = req.folder {
+        if let Some(folder) = game_folder.as_deref() {
             if game_access == FsAccess::Denied {
                 return Err(tr!("The game installation is denied, so the game cannot start.").into());
             }

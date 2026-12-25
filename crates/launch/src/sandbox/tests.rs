@@ -475,3 +475,19 @@ fn confine_wraps_prefix_creation_and_drops_host_commands() {
 }
 
 const NAME_FOR_TESTS: &str = "heronite-sandbox";
+
+#[cfg(unix)]
+#[test]
+fn relative_game_paths_never_share_the_launchers_working_directory() {
+    let p = probe();
+    let s = settings(json!({ KEY: { "enabled": true } }));
+    let context = ctx();
+    let bwrap = p.bwrap().unwrap();
+    let build = |folder| {
+        let req = Request { folder, ..Default::default() };
+        Mounts::build(&context, &p, &s, Owner::Game("g1"), &req, &bwrap).unwrap().binds
+    };
+    for folder in [".", "..", "games/relative", "/tmp/../etc"] {
+        assert_eq!(build(Some(folder)), build(None));
+    }
+}
