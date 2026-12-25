@@ -6,14 +6,12 @@
 # against the release it installs). The signature is then verified with the
 # public key built into the app (crates/update/src/lib.rs), so a secret that
 # does not match it fails here instead of in every user's updater.
-# Transition: versions up to 1.0 only read a signature per file
-# (<file>.minisig). Until most users run a version that reads SHA256SUMS,
-# every file is also signed on its own (PER_FILE_SIGNATURES=1, the default);
-# then the default becomes 0, and later this part goes.
+# Heronite 1.1.0 and later use the signed list. Older versions need a
+# separate signature for each file they install.
 #   usage: scripts/sign-release.sh <version> [dir]   (dir defaults to dist)
 #   env:   MINISIGN_SECRET_KEY=contents of the minisign secret key file
 #          (made with `minisign -G -W`, no password)
-#          PER_FILE_SIGNATURES=1 also signs each file (default 1)
+#          PER_FILE_SIGNATURES=1 also signs each file (default 0)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,7 +40,7 @@ minisign -V -P "$PUBLIC_KEY" -m "$DIR/SHA256SUMS" -x "$DIR/SHA256SUMS.minisig" -
 (cd "$DIR" && sha256sum --check --quiet SHA256SUMS)
 echo "signed SHA256SUMS (${#names[@]} files)"
 
-if [[ ${PER_FILE_SIGNATURES:-1} == 1 ]]; then
+if [[ ${PER_FILE_SIGNATURES:-0} == 1 ]]; then
   for f in "${files[@]}"; do
     # The Flatpak is never installed by the app: only the list names it.
     [[ $f == *.flatpak ]] && continue
