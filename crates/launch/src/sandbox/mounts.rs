@@ -393,8 +393,11 @@ fn order(binds: Vec<Bind>) -> Vec<Bind> {
     let mut out: Vec<Bind> = Vec::new();
     for b in binds {
         if let Some(existing) = out.iter_mut().find(|o| o.path == b.path) {
-            // Exact-path rules use last registration. More-specific child
-            // mounts are kept and applied after their parents below.
+            // An implicit read for a helper in the game folder (or prefix)
+            // must not downgrade a writable mount. Explicit path rules win.
+            if existing.access == Access::ReadWrite && b.access == Access::ReadOnly && b.source.is_none() {
+                continue;
+            }
             *existing = b;
         } else {
             out.push(b);
@@ -436,7 +439,11 @@ mod tests {
 
     #[test]
     fn a_writable_folder_wins_over_the_same_one_read_only() {
-        let out = order(vec![bind("/h/Games/Game", Access::ReadOnly), bind("/h/Games/Game", Access::ReadWrite)]);
+        let out = order(vec![
+            bind("/h/Games/Game", Access::ReadOnly),
+            bind("/h/Games/Game", Access::ReadWrite),
+            bind("/h/Games/Game", Access::ReadOnly),
+        ]);
         let paths: Vec<(&str, Access)> = out.iter().map(|b| (b.path.as_str(), b.access)).collect();
         assert_eq!(paths, [("/h/Games/Game", Access::ReadWrite)]);
     }

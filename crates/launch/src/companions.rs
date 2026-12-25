@@ -155,7 +155,7 @@ mod tests {
     fn plan_for(settings: serde_json::Value, game: &GameInfo, probe: &FakeProbe) -> LaunchPlan {
         let dir = tempfile::tempdir().unwrap();
         let ctx = PlanContext::load(&DataPaths::at(dir.path()));
-        let s = crate::settings::legacy_test_settings(settings.as_object().unwrap().clone(), "/home/u");
+        let s = GameSettings::from_map(settings.as_object().unwrap(), "/home/u");
         build_plan_with_settings(&ctx, probe, game, None, &s, &LaunchOptions::default())
     }
 

@@ -219,9 +219,12 @@ mod tests {
         assert_eq!(command.cwd.as_deref(), Some(Path::new(&exe).parent().unwrap().to_str().unwrap()));
 
         rig.set_up(Client::BattleNet, json!({"heroniteSandbox": {"enabled": true}}));
-        assert!(command_with(&rig.paths, Client::BattleNet, "/home/u", &rig.probe(Path::new(&exe)), &FakeProcs::new())
-            .unwrap_err()
-            .contains("The sandbox does not run Battle.net"));
+        let launch = command_with(&rig.paths, Client::BattleNet, "/home/u", &rig.probe(Path::new(&exe)), &FakeProcs::new());
+        if heronite_launch::sandbox::supported() {
+            assert!(launch.unwrap_err().contains("The sandbox does not run Battle.net"));
+        } else {
+            assert_eq!(launch.unwrap().program, rig.umu());
+        }
 
         rig.set_up(Client::Rockstar, json!({}));
         let exe = rig.install(Client::Rockstar);

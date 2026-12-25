@@ -114,7 +114,7 @@ pub struct AddGameDialog {
     /// The art slot whose address field shows under the images (until it
     /// loses focus).
     art_address: Option<Slot>,
-    sandbox: bool,
+    sandbox: heronite_launch::sandbox::Sandbox,
     show_wine: bool,
     last_suggested: String,
     last_auto_title: String,
@@ -294,6 +294,11 @@ impl AddGameDialog {
             let w = wine_of(&global);
             (global.get("wineVersion").is_some()).then_some(w)
         };
+        let sandbox = if heronite_launch::sandbox::supported() {
+            heronite_launch::sandbox::Sandbox::from_map(&game_config::load_game(&ctx.data_paths, &app_name, &home))
+        } else {
+            Default::default()
+        };
         let mut this = Self {
             ctx,
             mode,
@@ -324,7 +329,7 @@ impl AddGameDialog {
             art_menu: None,
             art_hover: None,
             art_address: None,
-            sandbox: false,
+            sandbox,
             show_wine: true,
             last_suggested: suggested,
             last_auto_title: String::new(),
@@ -370,7 +375,7 @@ impl AddGameDialog {
             favourite: self.favourite,
             fullscreen: self.fullscreen,
             shared_prefix: self.shared_prefix,
-            sandbox: self.sandbox,
+            sandbox: self.sandbox.enabled,
             platform: Some(self.platform),
             bottle: self.bottle.clone(),
         }

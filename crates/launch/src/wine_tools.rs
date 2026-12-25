@@ -371,7 +371,6 @@ mod tests {
             wine_prefix: "/pfx".into(),
             enable_esync: true,
             enable_fsync: true,
-            sandbox: crate::sandbox::Sandbox { enabled: false, ..Default::default() },
             ..Default::default()
         }
     }

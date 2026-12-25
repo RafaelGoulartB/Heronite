@@ -114,7 +114,7 @@ const SAVES: &[Block] = &[(n_!("Cloud saves"), &[CloudSaves])];
 const SANDBOX: &[Block] = &[(n_!("Sandbox"), &[Sandbox])];
 
 /// The blocks of `section`, in order. `defaults`: of Game defaults, which has
-/// no Controller category ([`super::logic::DEFAULT_SECTIONS`]).
+/// no Controller category ([`super::logic::default_sections`]).
 pub fn blocks(section: Section, defaults: bool) -> Vec<Block> {
     match section {
         Section::General => Vec::new(),

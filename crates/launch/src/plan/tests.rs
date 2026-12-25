@@ -16,7 +16,7 @@ fn ctx(global: Value) -> PlanContext {
 }
 
 fn settings(v: Value) -> GameSettings {
-    crate::settings::legacy_test_settings(v.as_object().unwrap().clone(), "/home/u")
+    GameSettings::from_map(v.as_object().unwrap(), "/home/u")
 }
 
 fn sideload(name: &str, exe: &str, platform: &str) -> GameInfo {

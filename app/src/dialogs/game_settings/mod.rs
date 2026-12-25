@@ -172,12 +172,7 @@ impl GameSettingsDialog {
         let launch = Self::build_launch(&game, window, cx);
         let actions = Self::build_actions(&game, &ctx.data_paths, window, cx);
         let facts = GameFacts::of(&game);
-        let mut sections = facts.sections();
-        // Keep the tab available when sandboxing is off so the user can turn
-        // it back on and edit the preserved policy.
-        if !heronite_platform::supported(heronite_platform::Feature::Sandbox) {
-            sections.retain(|s| *s != Section::Sandbox);
-        }
+        let sections = facts.sections();
         let panel = (!sections.is_empty()).then(|| {
             let start = tab.category().filter(|s| sections.contains(s)).unwrap_or(sections[0]);
             let panel = cx.new(|cx| {

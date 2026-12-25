@@ -202,7 +202,9 @@ impl GameSettings {
         } else {
             wine_prefix = heronite_data::game_config::expand_tilde(&wine_prefix, home);
         }
-        let sandbox = crate::sandbox::Sandbox::from_map(m);
+        // Imported Linux settings must not disable umu or shared folders on
+        // hosts where the launcher cannot use its sandbox.
+        let sandbox = if crate::sandbox::supported() { crate::sandbox::Sandbox::from_map(m) } else { Default::default() };
         let filesystem = crate::sandbox::filesystem::FilesystemPolicy::from_value(m.get(crate::sandbox::filesystem::KEY));
         // In the sandbox the shared folders are an exception: hidden, they
         // are not mounted in the runtime's container nor given drive letters.
@@ -359,7 +361,11 @@ pub(crate) fn client_settings_map(paths: &DataPaths, app_name: &str, global: &Gl
 }
 
 fn sandbox_enabled(value: Option<&Value>) -> Option<bool> {
-    value?.get("enabled")?.as_bool()
+    if crate::sandbox::supported() {
+        value?.get("enabled")?.as_bool()
+    } else {
+        None
+    }
 }
 
 /// The global defaults under the game's own section.
@@ -367,13 +373,6 @@ fn game_map(local: JsonMap, global: &GlobalSettings) -> JsonMap {
     let mut merged = global.defaults.clone();
     heronite_data::game_config::apply_game_overrides(&mut merged, local);
     merged
-}
-
-/// Legacy launch tests exercise command construction without a host sandbox.
-#[cfg(test)]
-pub(crate) fn legacy_test_settings(mut map: JsonMap, home: &str) -> GameSettings {
-    map.entry("heroniteSandbox").or_insert_with(|| serde_json::json!({"enabled": false}));
-    GameSettings::from_map(&map, home)
 }
 
 #[cfg(test)]
@@ -460,6 +459,10 @@ mod tests {
         let global = GlobalSettings::load(&paths);
         let probe = crate::probe::FakeProbe::new("/home/u");
         let game = load_game_settings(&paths, "g1", &global, &probe);
+        if !crate::sandbox::supported() {
+            assert_eq!(game.sandbox, crate::sandbox::Sandbox::default());
+            return;
+        }
         assert!(game.sandbox.system_home);
         assert!(game.sandbox.network);
         let other = load_game_settings(&paths, "g2", &global, &probe);

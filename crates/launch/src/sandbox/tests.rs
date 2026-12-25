@@ -14,9 +14,20 @@ use heronite_data::models::{GameInfo, InstallInfo};
 use serde_json::json;
 
 #[test]
+fn adding_a_game_keeps_inheritance_unless_the_switch_changed() {
+    let defaults = json!({ KEY: { "enabled": true, "network": true } });
+    let global = defaults.as_object().unwrap();
+    let local = Map::new();
+    assert_eq!(enabled_override(global, &local, true), None);
+    assert_eq!(enabled_override(global, &local, false), Some(json!({"enabled": false})));
+    let saved = json!({KEY: {"enabled": false, "devices": true}});
+    assert_eq!(enabled_override(global, saved.as_object().unwrap(), true), Some(json!({"enabled": true, "devices": true})));
+}
+
+#[test]
 fn disabling_the_sandbox_keeps_its_configured_policy() {
-    assert!(Sandbox::from_value(None).enabled);
-    assert!(Sandbox::from_value(Some(&json!({}))).enabled);
+    assert!(!Sandbox::from_value(None).enabled);
+    assert!(!Sandbox::from_value(Some(&json!({}))).enabled);
     assert!(!Sandbox::from_value(Some(&json!({ "enabled": false }))).enabled);
 
     let configured =
@@ -38,7 +49,7 @@ fn system_home_is_opt_in_and_private_home_is_the_default() {
     for system_home in [false, true] {
         let s = settings(json!({ KEY: { "enabled": true, "systemHome": system_home } }));
         let m = Mounts::build(&context, &p, &s, Owner::Game("g1"), &Request::default(), &bwrap).unwrap();
-        let script = &script::prelude(&bwrap, &s.sandbox, &m)[2];
+        let script = &script::prelude(&p, &bwrap, &s.sandbox, &m).unwrap()[2];
         if system_home {
             assert!(script.contains("--bind /home/u /home/u"));
             assert_eq!(m.private_home, "/home/u");
@@ -103,6 +114,7 @@ fn probe() -> FakeProbe {
     FakeProbe::new("/home/u")
         .with_path("/p/GE/proton")
         .with_path(UMU)
+        .with_bin("bash", "/usr/bin/bash")
         .with_path("/hr/tools/winetricks")
         .with_path("/home/u/Games/win/game.exe")
         .with_path("/home/u/Games/pfx")
@@ -148,6 +160,20 @@ fn a_windows_game_runs_proton_directly_in_the_sandbox() {
     empty.paths.remove("/home/u/Games/pfx");
     let LaunchPlan::Wine { process, .. } = plan(&empty, &s, &game("/home/u/Games/win/game.exe", "Windows")) else { panic!() };
     assert!(!process.pre_commands.is_empty() && process.pre_commands.iter().all(is_wrapped));
+}
+
+#[cfg(unix)]
+#[test]
+fn games_without_sandbox_settings_keep_their_runtime_and_shared_folders() {
+    let mut p = probe();
+    p.bwrap = None;
+    let windows = if supported() { windows_settings(json!({})) } else { windows_settings(json!({"enabled": true})) };
+    assert_eq!(windows.shared_folders, ["/data"]);
+    let win = plan(&p, &windows, &game("/home/u/Games/win/game.exe", "Windows"));
+    assert!(matches!(win, LaunchPlan::Wine { runtime: WineRuntime::Umu, .. }), "{win:?}");
+    let p = p.with_file("/games/game/run.sh", b"#!/bin/sh\n");
+    let linux = plan(&p, &settings(json!({})), &game("/games/game/run.sh", "linux"));
+    assert!(linux.process().is_some_and(|p| !p.sandboxed), "{linux:?}");
 }
 
 #[cfg(unix)]
@@ -224,12 +250,12 @@ fn every_way_to_start_a_game_or_a_tool_runs_inside() {
 
 #[cfg(unix)]
 #[test]
-fn a_linux_gog_game_is_sandboxed_by_default_without_proton_paths() {
+fn a_linux_gog_game_can_opt_into_isolation_without_proton_paths() {
     let mut gog = game("/home/u/Games/lin/start.sh", "linux");
     gog.runner = "gog".into();
     gog.is_installed = true;
     gog.install.install_path = Some("/home/u/Games/lin".into());
-    let s = settings(json!({ "heroniteSharedFolders": ["/data"], KEY: { "sharedFolders": true } }));
+    let s = settings(json!({ "heroniteSharedFolders": ["/data"], KEY: { "enabled": true, "sharedFolders": true } }));
     let p = probe().with_path("/home/u/Games/lin").with_file("/home/u/Games/lin/start.sh", b"#!/bin/sh\n");
     let mut local_meta = meta();
     local_meta.runner = "gog".into();
@@ -269,6 +295,19 @@ fn filesystem_access_modes_reach_the_native_bubblewrap_plan() {
 
 #[cfg(unix)]
 #[test]
+fn a_companion_beside_the_game_preserves_write_access() {
+    let s = settings(json!({
+        KEY: { "enabled": true, "gameFolder": true },
+        "heroniteCompanions": [{ "path": "/games/example/helper.sh" }]
+    }));
+    let p = probe().with_file("/games/example/run.sh", b"#!/bin/sh\n");
+    let plan = plan(&p, &s, &game("/games/example/run.sh", "linux"));
+    let script = program(&plan.process().unwrap().command);
+    assert!(script.contains("--bind-try /games/example /games/example"), "{script}");
+}
+
+#[cfg(unix)]
+#[test]
 fn custom_path_is_pinned_and_permission_is_applied_in_the_game_plan() {
     let dir = tempfile::tempdir().unwrap();
     let grant = dir.path().join("mods folder");
@@ -283,6 +322,8 @@ fn custom_path_is_pinned_and_permission_is_applied_in_the_game_plan() {
     let p = probe().with_file("/home/u/Games/lin/run.sh", b"#!/bin/sh\\n");
     let plan = plan(&p, &s, &game("/home/u/Games/lin/run.sh", "linux"));
     let process = plan.process().unwrap_or_else(|| panic!("{plan:?}"));
+    assert_eq!(process.command.program, "/usr/bin/bash");
+    assert!(inner(&process.command).is_some());
     let script = program(&process.command);
     assert!(script.contains(&format!("--ro-bind-fd 100 '{custom}'")), "{script}");
     assert!(script.contains(&format!("exec 100<'{custom}' || exit 126")), "{script}");

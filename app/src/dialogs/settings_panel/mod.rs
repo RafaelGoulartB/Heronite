@@ -25,7 +25,7 @@ mod presets;
 mod protondb;
 mod replay;
 mod reshade;
-mod sandbox;
+pub(super) mod sandbox;
 mod sandbox_paths;
 mod saves;
 mod shared_folders;
@@ -351,7 +351,7 @@ impl SettingsPanel {
         };
         let sections = match &target {
             Target::Game(f) => f.sections(),
-            Target::Defaults => logic::DEFAULT_SECTIONS.to_vec(),
+            Target::Defaults => logic::default_sections().to_vec(),
         };
         let tools = paths.tools_dir();
         let runtimes = (tools.join("runtimes/battleye_runtime").exists(), tools.join("runtimes/eac_runtime").exists());
@@ -457,7 +457,7 @@ impl SettingsPanel {
         if this.facts().is_some_and(|f| f.run_kind == logic::RunKind::Wine) {
             this.load_umu(cx);
         }
-        if this.facts().is_some_and(|f| matches!(f.run_kind, logic::RunKind::Wine | logic::RunKind::Native)) {
+        if this.sections.contains(&Section::Sandbox) {
             this.load_sandbox_host(cx);
         }
         if this.steam_line_only() {

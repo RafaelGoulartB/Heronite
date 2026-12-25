@@ -6,7 +6,7 @@ use gpui_kit::*;
 
 use super::search::{self, Pick};
 use super::{Section, SettingsPage};
-use crate::dialogs::settings_panel::logic::DEFAULT_SECTIONS;
+use crate::dialogs::settings_panel::logic::default_sections;
 
 pub(super) type ItemBounds = Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>;
 
@@ -20,7 +20,7 @@ impl SettingsPage {
         if self.nav_query.is_empty() {
             let categories = |s: Section| {
                 let open = s == Section::GameDefaults && self.defaults_listed();
-                open.then_some(DEFAULT_SECTIONS).into_iter().flatten().map(Pick::Defaults)
+                open.then(default_sections).into_iter().flatten().copied().map(Pick::Defaults)
             };
             let sections = Section::listed().flat_map(|(_, items)| items);
             return sections.flat_map(|s| std::iter::once(Pick::Section(s)).chain(categories(s))).collect();
@@ -200,15 +200,15 @@ pub(super) fn item_layer(bounds: &ItemBounds, ix: usize, cursor: bool, radius: P
 
 #[cfg(test)]
 mod tests {
-    use super::{row_of, Pick, Section, DEFAULT_SECTIONS};
+    use super::{default_sections, row_of, Pick, Section};
 
     #[test]
     fn the_cursor_stays_on_its_row_when_the_categories_above_it_fold() {
-        let categories = DEFAULT_SECTIONS.map(Pick::Defaults);
+        let categories = default_sections().iter().copied().map(Pick::Defaults).collect::<Vec<_>>();
         let sections = [Section::Launchers, Section::GameDefaults, Section::Storage, Section::Achievements].map(Pick::Section);
         let folded = sections.to_vec();
         let mut open = folded.clone();
-        open.splice(2..2, categories);
+        open.splice(2..2, categories.iter().copied());
 
         let clicked = Pick::Section(Section::Storage);
         assert_eq!(row_of(&open, clicked), Some(2 + categories.len()));

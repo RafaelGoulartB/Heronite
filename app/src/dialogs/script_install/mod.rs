@@ -120,6 +120,8 @@ impl ScriptInstallDialog {
                 cx.notify();
             }
         }));
+        let sandbox =
+            if heronite_launch::sandbox::supported() { heronite_launch::sandbox::Sandbox::from_map(&global) } else { Default::default() };
         let mut this = Self {
             ctx,
             home,
@@ -149,11 +151,12 @@ impl ScriptInstallDialog {
             log_was_open: false,
             auto_start: false,
             auto_answer: false,
-            sandbox: Default::default(),
+            sandbox,
             sandbox_problem: None,
             in_add_game: false,
             _subs: subs,
         };
+        this.check_sandbox(cx);
         match file {
             Some(f) => this.load(f, window, cx),
             None if !keep && !crate::env::flag("HERONITE_DEBUG_DIALOG") => this.choose_file(window, cx),
@@ -285,6 +288,11 @@ impl ScriptInstallDialog {
             false => heronite_launch::sandbox::Sandbox { enabled: !s.enabled, ..s },
             true => heronite_launch::sandbox::Sandbox { network: !s.network, ..s },
         };
+        self.check_sandbox(cx);
+        cx.notify();
+    }
+
+    fn check_sandbox(&self, cx: &mut Context<Self>) {
         if self.sandbox.enabled {
             cx.spawn(async move |this, cx| {
                 let why = cx.background_spawn(async move { heronite_launch::sandbox::unavailable(&heronite_launch::SystemProbe) }).await;
@@ -296,7 +304,6 @@ impl ScriptInstallDialog {
             })
             .detach();
         }
-        cx.notify();
     }
 
     fn not_ready(&self, cx: &App) -> Option<String> {

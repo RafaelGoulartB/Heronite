@@ -70,6 +70,7 @@ impl State<'_> {
             None => crate::runners::prefix_of(&job.script.game, &|s| self.sub(s), &job.game_dir),
         };
         let mut map = game_config::load_game(&job.paths, &job.app_name, &job.home);
+        map.insert(heronite_launch::sandbox::KEY.into(), job.sandbox.to_value());
         map.insert("wineVersion".into(), version);
         map.insert("winePrefix".into(), json!(prefix));
         let mut s = self.sandbox_settings(&GameSettings::from_map(&map, &job.home));
@@ -90,7 +91,7 @@ impl State<'_> {
     pub(crate) fn prepare_wine(&mut self) -> Result<(), String> {
         let s = self.wine_settings(None, &[])?;
         let wine = heronite_launch::wine::prepare(&self.plan, &SystemProbe, &s)?;
-        let wants_umu = s.wine_version.kind == "proton" && s.disable_umu != Some(true);
+        let wants_umu = s.wine_version.kind == "proton" && s.disable_umu != Some(true) && !s.sandbox.enabled;
         let umu = heronite_launch::wine::umu_path(&self.plan, &SystemProbe);
         if wants_umu && !SystemProbe.exists(&umu) {
             self.progress(None, tr!("Downloading umu"));

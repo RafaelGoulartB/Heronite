@@ -413,7 +413,6 @@ pub(crate) mod tests {
         GameSettings {
             wine_prefix: prefix.to_string_lossy().into_owned(),
             wine_version: WineVersion { bin: "/w/bin/wine".into(), name: "W".into(), kind: "wine".into(), ..Default::default() },
-            sandbox: crate::sandbox::Sandbox { enabled: false, ..Default::default() },
             ..Default::default()
         }
     }

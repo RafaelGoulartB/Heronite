@@ -350,6 +350,18 @@ pub(super) fn sandbox_description() -> &'static str {
     tr!("Restricts access to files, the network and devices.")
 }
 
+/// The install dialogs cannot promise an isolated home or offline launch
+/// when the user has made exceptions in Game defaults.
+pub(in crate::dialogs) fn exception_notice(s: Sandbox) -> Option<&'static str> {
+    if s.system_home {
+        Some(system_home_warning())
+    } else if s.network {
+        Some(exception_text(Exception::Network).2)
+    } else {
+        None
+    }
+}
+
 pub(super) fn system_home_text() -> (&'static str, &'static str) {
     (tr!("Use system home directory"), tr!("Off uses the game's private home directory."))
 }

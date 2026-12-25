@@ -2,6 +2,7 @@
 
 use super::mounts::{Access, Mounts, SHADER_CACHES, SYSTEM};
 use super::{Bwrap, Sandbox};
+use crate::probe::Probe;
 
 /// `$0` of the program: names it in `ps` and marks a wrapped command.
 pub(super) const NAME: &str = "heronite-sandbox";
@@ -38,9 +39,20 @@ fn q(s: &str) -> String {
     shlex::try_quote(s).map(|c| c.into_owned()).unwrap_or_else(|_| "''".into())
 }
 
-/// `["/bin/sh", "-c", <program>, NAME]`: the command to run follows.
-pub(super) fn prelude(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> Vec<String> {
-    vec!["/bin/sh".into(), "-c".into(), program(bwrap, sandbox, m), NAME.into()]
+/// Dash only accepts single-digit file descriptors. Resolve Bash before
+/// applying the game's environment when using pinned paths. Privileged
+/// mode skips startup files and imported functions in the outer shell.
+pub(super) fn prelude(probe: &dyn Probe, bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> Result<Vec<String>, String> {
+    let (shell, flags) = if m.binds.iter().any(|b| b.pinned.is_some()) {
+        let bash = probe
+            .which("bash")
+            .filter(|p| p.starts_with('/'))
+            .ok_or_else(|| heronite_i18n::tr!("Executable not found: {executable}", executable = "bash"))?;
+        (bash, "-pc")
+    } else {
+        ("/bin/sh".into(), "-c")
+    };
+    Ok(vec![shell, flags.into(), program(bwrap, sandbox, m), NAME.into()])
 }
 
 /// How many of a wrapped command's arguments are the prelude's (`-c`, the program, `NAME`): the
@@ -49,7 +61,9 @@ pub(super) const ARGS: usize = 3;
 
 /// Whether `program` and `args` start as [`prelude`] makes them.
 pub(super) fn starts_with_prelude(program: &str, args: &[String]) -> bool {
-    program == "/bin/sh" && args.len() >= ARGS && args[0] == "-c" && args[ARGS - 1] == NAME
+    args.len() >= ARGS
+        && args[ARGS - 1] == NAME
+        && ((program == "/bin/sh" && args[0] == "-c") || (program.ends_with("/bash") && args[0] == "-pc"))
 }
 
 fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
@@ -58,6 +72,10 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
         if let Some((fd, dev, ino)) = b.pinned {
             let source = q(b.source.as_deref().unwrap_or(&b.path));
             s += &format!("exec {fd}<{source} || exit 126; [ \"$(stat -Lc '%d:%i' /proc/$$/fd/{fd})\" = '{dev}:{ino}' ] || exit 126; ");
+            // A denial masks the destination without passing this fd to bwrap.
+            if b.access == Access::Denied {
+                s += &format!("exec {fd}<&-; ");
+            }
         }
     }
     if !m.make.is_empty() {
@@ -212,7 +230,7 @@ mod tests {
 
     #[test]
     fn the_program_is_one_line_that_runs_bwrap_with_the_command() {
-        let p = prelude(&bwrap(), &Sandbox { enabled: true, ..Default::default() }, &mounts());
+        let p = prelude(&crate::SystemProbe, &bwrap(), &Sandbox { enabled: true, ..Default::default() }, &mounts()).unwrap();
         assert_eq!(p[..2], ["/bin/sh", "-c"]);
         assert_eq!(p[3], NAME);
         let s = &p[2];
@@ -239,7 +257,7 @@ mod tests {
     fn the_program_is_valid_shell() {
         let open = Sandbox { enabled: true, network: true, ..Default::default() };
         for sb in [Sandbox { enabled: true, ..Default::default() }, open] {
-            let p = prelude(&bwrap(), &sb, &mounts());
+            let p = prelude(&crate::SystemProbe, &bwrap(), &sb, &mounts()).unwrap();
             let out = std::process::Command::new("/bin/sh").arg("-n").arg("-c").arg(&p[2]).output().unwrap();
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         }
@@ -266,13 +284,15 @@ mod tests {
             }],
             ..Default::default()
         };
-        let p = prelude(&bwrap(), &Sandbox { enabled: true, ..Default::default() }, &m);
+        let p = prelude(&crate::SystemProbe, &bwrap(), &Sandbox { enabled: true, ..Default::default() }, &m).unwrap();
         let program = &p[2];
         assert!(program.contains(&format!("exec 120<'{path}' || exit 126")));
         assert!(program.contains("stat -Lc '%d:%i' /proc/$$/fd/120"));
         assert!(program.contains(&format!("'{:}:{:}'", metadata.dev(), metadata.ino())));
         assert!(program.contains(&format!("--ro-bind-fd 120 '{path}'")));
-        let out = std::process::Command::new("/bin/sh").arg("-n").arg("-c").arg(program).output().unwrap();
+        assert!(starts_with_prelude(&p[0], &p[1..]));
+        let check = program.split_once("exec /usr/bin/bwrap ").unwrap().0;
+        let out = std::process::Command::new(&p[0]).arg(&p[1]).arg(check).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 }

@@ -85,7 +85,6 @@ fi"#,
         json!({
             "wineVersion": {"bin": wine.to_str().unwrap(), "name": "Wine", "type": "wine"},
             "winePrefix": prefix.to_str().unwrap(),
-            "heroniteSandbox": {"enabled": false},
             "autoInstallDxvk": true,
             "autoSyncSaves": true,
             "savesPath": "/saves/Control",

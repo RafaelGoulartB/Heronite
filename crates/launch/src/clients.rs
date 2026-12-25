@@ -387,7 +387,7 @@ mod tests {
     }
 
     fn game_settings(v: Value) -> GameSettings {
-        crate::settings::legacy_test_settings(v.as_object().unwrap().clone(), "/home/u")
+        GameSettings::from_map(v.as_object().unwrap(), "/home/u")
     }
 
     #[test]
@@ -516,6 +516,10 @@ mod tests {
         let r = rig(json!({"winePrefix": "/pfx/bnet", "wineVersion": {"bin": PROTON, "name": "GE", "type": "proton"},
             "heroniteSandbox": {"enabled": true}}));
         let plan = plan_of(&r, &r.probe(), &game_settings(json!({"heroniteSandbox": {"enabled": false}})));
+        if !crate::sandbox::supported() {
+            assert!(matches!(plan, LaunchPlan::Wine { runtime: WineRuntime::Umu, .. }), "{plan:?}");
+            return;
+        }
         assert_eq!(
             plan,
             LaunchPlan::Unavailable("The sandbox does not run Battle.net. Turn it off in Stores and apps → Battle.net.".into())

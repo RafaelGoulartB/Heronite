@@ -55,7 +55,7 @@ impl Exception {
 }
 
 /// The setting: `{"enabled": true, "network": false, "gameFolder": false, ...}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sandbox {
     pub enabled: bool,
     pub network: bool,
@@ -66,10 +66,10 @@ pub struct Sandbox {
     pub system_home: bool,
 }
 
-impl Default for Sandbox {
-    fn default() -> Self {
-        Self { enabled: true, network: false, game_folder: false, shared_folders: false, devices: false, system_home: false }
-    }
+/// Whether this build can offer game isolation. Missing bubblewrap on a
+/// supported host is a launch error, never a reason to run outside the sandbox.
+pub fn supported() -> bool {
+    cfg!(target_os = "linux") && !heronite_platform::flatpak::active() && heronite_platform::supported(heronite_platform::Feature::Sandbox)
 }
 
 impl Sandbox {
@@ -81,7 +81,7 @@ impl Sandbox {
         let Some(Value::Object(o)) = v else { return Self::default() };
         let b = |k: &str| o.get(k).and_then(Value::as_bool).unwrap_or(false);
         Self {
-            enabled: o.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            enabled: b("enabled"),
             network: b(Exception::Network.key()),
             game_folder: b(Exception::GameFolder.key()),
             shared_folders: b(Exception::SharedFolders.key()),
@@ -116,6 +116,18 @@ impl Sandbox {
         }
         self
     }
+}
+
+/// Store only a changed switch when adding a game. A manual install can
+/// already have per-game exceptions, which must survive an opt-out.
+pub fn enabled_override(global: &Map<String, Value>, local: &Map<String, Value>, enabled: bool) -> Option<Value> {
+    let mut overrides = local.get(KEY).and_then(Value::as_object).cloned().unwrap_or_default();
+    let current = overrides.get("enabled").and_then(Value::as_bool).unwrap_or_else(|| Sandbox::from_map(global).enabled);
+    if current == enabled {
+        return None;
+    }
+    overrides.insert("enabled".into(), Value::Bool(enabled));
+    Some(Value::Object(overrides))
 }
 
 /// Whose private home a sandbox gets.
@@ -175,8 +187,7 @@ pub fn prelude(
 ) -> Result<Option<Vec<String>>, String> {
     // Inside the Flatpak bubblewrap cannot run, and Windows has no sandbox
     // (settings brought from Linux): the setting is ignored.
-    let here = !heronite_platform::flatpak::active() && heronite_platform::supported(heronite_platform::Feature::Sandbox);
-    if !settings.sandbox.enabled || !here {
+    if !settings.sandbox.enabled || !supported() {
         return Ok(None);
     }
     if let Some(why) = unavailable(probe) {
@@ -184,7 +195,7 @@ pub fn prelude(
     }
     let bwrap = probe.bwrap().expect("checked by unavailable");
     let mounts = Mounts::build(ctx, probe, settings, owner, req, &bwrap)?;
-    Ok(Some(script::prelude(&bwrap, &settings.sandbox, &mounts)))
+    script::prelude(probe, &bwrap, &settings.sandbox, &mounts).map(Some)
 }
 
 /// `cmd` started by `prelude` (from [`prelude`]): the program and its arguments become the
