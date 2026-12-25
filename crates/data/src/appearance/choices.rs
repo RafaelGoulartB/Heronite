@@ -223,7 +223,7 @@ choice! {
         Labels = "labels",
         /// The icon alone, the name in its tooltip.
         Icons = "icons",
-    } default Labels
+    } default Icons
 }
 
 choice! {
