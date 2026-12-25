@@ -2,8 +2,9 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use heronite_data::proc::Cancel;
@@ -36,8 +37,51 @@ pub struct LocalZip {
 pub struct ZipSource {
     packed_bytes: u64,
     pub unpacked_bytes: u64,
-    digest: [u8; 32],
+    #[serde(flatten)]
+    identity: SourceIdentity,
     directory_digest: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum SourceIdentity {
+    Version { file_version: FileVersion },
+    // Keep accepting jobs queued by builds that hashed the whole file at preview time.
+    Digest { digest: [u8; 32] },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct FileVersion {
+    #[cfg(unix)]
+    modified: (i64, i64),
+    #[cfg(not(unix))]
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+impl FileVersion {
+    fn of(metadata: &fs::Metadata) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+
+        Ok(Self {
+            #[cfg(unix)]
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            #[cfg(not(unix))]
+            modified: metadata.modified()?,
+            #[cfg(unix)]
+            device: metadata.dev(),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+            #[cfg(unix)]
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        })
+    }
 }
 
 impl ZipSource {
@@ -70,15 +114,32 @@ fn open_zip(file: File, len: u64) -> Result<(Zip, [u8; 32])> {
     let input = directory::Input::open(file, len, MAX_ENTRIES)?;
     let digest = input.directory_digest();
     let config = Config { archive_offset: ArchiveOffset::Known(0) };
-    let mut archive = zip::ZipArchive::with_config(config, input).context("the selected file is not a readable ZIP archive")?;
-    archive.validate_header_consistency().context("the ZIP directory or entry headers are inconsistent")?;
+    let archive = zip::ZipArchive::with_config(config, input).context("the selected file is not a readable ZIP archive")?;
+    anyhow::ensure!(!archive.has_duplicate_names(), "the ZIP contains duplicate paths");
     Ok((archive, digest))
 }
 
-fn copy_and_hash(file: &mut File, bytes: u64, destination: &mut impl Write, cancel: &Cancel) -> Result<[u8; 32]> {
+fn copy_snapshot(
+    file: &mut File,
+    source: &ZipSource,
+    destination: &mut File,
+    cancel: &Cancel,
+    mut progress: impl FnMut(u64),
+) -> Result<()> {
+    let bytes = source.packed_bytes;
+    let before = file.metadata()?;
+    let version = FileVersion::of(&before)?;
+    anyhow::ensure!(
+        before.len() == bytes
+            && match &source.identity {
+                SourceIdentity::Version { file_version } => file_version == &version,
+                SourceIdentity::Digest { .. } => true,
+            },
+        tr!("The ZIP file changed. Choose the file again.")
+    );
     file.seek(SeekFrom::Start(0))?;
     let mut input = file.take(bytes + 1);
-    let mut digest = Sha256::new();
+    let mut digest = matches!(&source.identity, SourceIdentity::Digest { .. }).then(Sha256::new);
     let mut copied = 0;
     let mut buffer = [0; 128 * 1024];
     loop {
@@ -89,17 +150,30 @@ fn copy_and_hash(file: &mut File, bytes: u64, destination: &mut impl Write, canc
         }
         copied += n as u64;
         anyhow::ensure!(copied <= bytes, tr!("The ZIP file changed. Choose the file again."));
-        digest.update(&buffer[..n]);
+        if let Some(digest) = &mut digest {
+            digest.update(&buffer[..n]);
+        }
         destination.write_all(&buffer[..n])?;
+        progress(copied);
     }
-    anyhow::ensure!(copied == bytes, tr!("The ZIP file changed. Choose the file again."));
-    Ok(digest.finalize().into())
+    let after = file.metadata()?;
+    anyhow::ensure!(
+        copied == bytes && after.len() == bytes && FileVersion::of(&after)? == version,
+        tr!("The ZIP file changed. Choose the file again.")
+    );
+    if let (SourceIdentity::Digest { digest: expected }, Some(digest)) = (&source.identity, digest) {
+        let hash: [u8; 32] = digest.finalize().into();
+        anyhow::ensure!(&hash == expected, tr!("The ZIP file changed. Choose the file again."));
+    }
+    Ok(())
 }
 
-/// Inspect the ZIP and bind the preview to its contents without extracting or running files.
+/// Inspect only the bounded ZIP directory. The worker checks the file
+/// version and directory again, then validates headers on the staged copy.
 pub fn inspect(path: &Path, windows: bool) -> Result<ZipInfo> {
-    let mut file = open_source(path)?;
+    let file = open_source(path)?;
     let before = file.metadata()?;
+    let file_version = FileVersion::of(&before)?;
     let packed_bytes = before.len();
     let (archive, directory_digest) = open_zip(file.try_clone()?, packed_bytes)?;
     let mut bytes = 0u64;
@@ -130,26 +204,34 @@ pub fn inspect(path: &Path, windows: bool) -> Result<ZipInfo> {
     anyhow::ensure!(bytes > 0, "the ZIP has no game data");
     programs.sort_by_key(|name| name.to_lowercase());
     programs.dedup();
-    let digest = copy_and_hash(&mut file, packed_bytes, &mut io::sink(), &Cancel::default())?;
     let after = file.metadata()?;
     anyhow::ensure!(
-        before.len() == after.len() && before.modified()? == after.modified()?,
+        packed_bytes == after.len() && file_version == FileVersion::of(&after)?,
         tr!("The ZIP file changed. Choose the file again.")
     );
-    Ok(ZipInfo { source: ZipSource { packed_bytes, unpacked_bytes: bytes, digest, directory_digest }, programs })
+    let identity = SourceIdentity::Version { file_version };
+    Ok(ZipInfo { source: ZipSource { packed_bytes, unpacked_bytes: bytes, identity, directory_digest }, programs })
 }
 
 /// Copy into an anonymous file so the bytes being extracted cannot change after verification.
 pub(crate) fn extract(local: &LocalZip, directory: &Path, cancel: &Cancel, mut progress: impl FnMut(u64, u64)) -> Result<()> {
     let source = local.source.as_ref().context(tr!("Choose the ZIP file again to verify its contents."))?;
     let mut file = open_source(&local.path)?;
-    anyhow::ensure!(file.metadata()?.len() == source.packed_bytes, tr!("The ZIP file changed. Choose the file again."));
     let mut snapshot = tempfile::tempfile_in(directory)?;
-    let digest = copy_and_hash(&mut file, source.packed_bytes, &mut snapshot, cancel)?;
-    anyhow::ensure!(digest == source.digest, tr!("The ZIP file changed. Choose the file again."));
-    let (archive, directory_digest) = open_zip(snapshot, source.packed_bytes)?;
+    let total = source.workspace_bytes();
+    let mut next_report = Instant::now();
+    let mut report = |written| {
+        let now = Instant::now();
+        if now >= next_report || written == total {
+            next_report = now + Duration::from_millis(150);
+            progress(written, total);
+        }
+    };
+    copy_snapshot(&mut file, source, &mut snapshot, cancel, &mut report)?;
+    let (mut archive, directory_digest) = open_zip(snapshot, source.packed_bytes)?;
     anyhow::ensure!(directory_digest == source.directory_digest, tr!("The ZIP file changed. Choose the file again."));
-    extract_into(archive, source.unpacked_bytes, directory, cancel, &mut progress)
+    archive.validate_header_consistency().context("the ZIP directory or entry headers are inconsistent")?;
+    extract_into(archive, source.unpacked_bytes, directory, cancel, &mut |written, _| report(source.packed_bytes + written))
 }
 
 fn extract_into(mut archive: Zip, expected: u64, destination: &Path, cancel: &Cancel, progress: &mut impl FnMut(u64, u64)) -> Result<()> {
@@ -292,6 +374,53 @@ mod tests {
         cancel.request();
         assert!(extract(&local(&path), &dest, &cancel, |_, _| {}).is_err());
         assert!(fs::read_dir(&dest).unwrap().next().is_none());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn preview_reads_the_directory_without_reading_the_payload() {
+        fn read_chars() -> Option<u64> {
+            let stats = fs::read_to_string("/proc/thread-self/io").ok()?;
+            stats.lines().find_map(|line| line.strip_prefix("rchar: "))?.parse().ok()
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("large.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("game.bin", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        let block = [0; 64 * 1024];
+        for _ in 0..256 {
+            zip.write_all(&block).unwrap();
+        }
+        zip.finish().unwrap();
+
+        let before = read_chars();
+        let info = inspect(&path, false).unwrap();
+        let after = read_chars();
+        assert_eq!(info.source.unpacked_bytes, 16 * 1024 * 1024);
+        if let (Some(before), Some(after)) = (before, after) {
+            let read = after - before;
+            println!("Preview read {read} bytes for a 16 MiB ZIP");
+            assert!(read < 512 * 1024, "preview read {read} bytes for a ZIP with a single directory entry");
+        }
+    }
+
+    #[test]
+    fn previously_queued_digest_sources_still_extract() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.zip");
+        let dest = dir.path().join("install");
+        fs::create_dir(&dest).unwrap();
+        let bytes = archive(&[("game.txt", b"game data")]);
+        fs::write(&path, &bytes).unwrap();
+        let mut local = local(&path);
+        let mut serialized = serde_json::to_value(local.source.as_ref().unwrap()).unwrap();
+        serialized.as_object_mut().unwrap().remove("file_version");
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        serialized["digest"] = serde_json::to_value(digest).unwrap();
+        local.source = Some(serde_json::from_value(serialized).unwrap());
+        extract(&local, &dest, &Cancel::default(), |_, _| {}).unwrap();
+        assert_eq!(fs::read(dest.join("game.txt")).unwrap(), b"game data");
     }
 
     #[test]

@@ -58,8 +58,8 @@ impl Downloads {
                 let progress = self.progress.get(&e.params.app_name);
                 let remaining = if let Some(local) = e.params.extra.get("itchLocalZip") {
                     let source = serde_json::from_value::<heronite_itch::archive::LocalZip>(local.clone()).ok()?.source?;
-                    progress
-                        .map_or(source.workspace_bytes() as f64, |p| source.unpacked_bytes as f64 * (1. - p.percent.clamp(0., 100.) / 100.))
+                    let done = progress.map_or(0., |p| p.percent.clamp(0., 100.) / 100.);
+                    source.workspace_bytes() as f64 * (1. - done)
                 } else {
                     left_bytes(e, progress)?
                 };
