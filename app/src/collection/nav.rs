@@ -25,6 +25,7 @@ pub struct Pages {
     ubisoft: Option<AnyView>,
     rockstar: Option<AnyView>,
     emulators: Option<AnyView>,
+    recomps: Option<AnyView>,
     software: Option<AnyView>,
     stats: Option<AnyView>,
     settings: Option<AnyView>,
@@ -168,6 +169,11 @@ impl CollectionView {
                     v.update(cx, |p, cx| p.set_shown(false, cx));
                 }
             }
+            Page::Recomps => {
+                if let Some(v) = p.recomps.clone().and_then(|v| v.downcast::<pages::recomps::RecompsPage>().ok()) {
+                    v.update(cx, |p, cx| p.hidden(window, cx));
+                }
+            }
             Page::BattleNet => set_client_shown::<pages::clients::BattleNetKind>(&p.battlenet, false, cx),
             Page::Ea => set_client_shown::<pages::clients::EaKind>(&p.ea, false, cx),
             Page::Ubisoft => set_client_shown::<pages::clients::UbisoftKind>(&p.ubisoft, false, cx),
@@ -195,6 +201,11 @@ impl CollectionView {
             Page::Emulators => {
                 if let Some(v) = p.emulators.clone().and_then(|v| v.downcast::<pages::emulators::EmulatorsPage>().ok()) {
                     v.update(cx, |p, cx| p.set_shown(true, cx));
+                }
+            }
+            Page::Recomps => {
+                if let Some(v) = p.recomps.clone().and_then(|v| v.downcast::<pages::recomps::RecompsPage>().ok()) {
+                    v.update(cx, |p, cx| p.shown(cx));
                 }
             }
             Page::BattleNet => set_client_shown::<pages::clients::BattleNetKind>(&p.battlenet, true, cx),
@@ -269,6 +280,7 @@ impl CollectionView {
             Page::Ubisoft => self.pages.ubisoft.is_none(),
             Page::Rockstar => self.pages.rockstar.is_none(),
             Page::Emulators => self.pages.emulators.is_none(),
+            Page::Recomps => self.pages.recomps.is_none(),
             Page::Statistics => self.pages.stats.is_none(),
             Page::Settings => self.pages.settings.is_none(),
             // A page that ended (closed itself) opens again on the next visit.
@@ -368,6 +380,12 @@ impl CollectionView {
                 self.pages.hooks.insert(Page::Emulators, crate::console::PadHook::new(&v));
                 self.pages.emulators = Some(v.into());
             }
+            Page::Recomps => {
+                let v = cx.new(|cx| pages::recomps::RecompsPage::new(ctx, window, cx));
+                self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
+                self.pages.hooks.insert(Page::Recomps, crate::console::PadHook::new(&v));
+                self.pages.recomps = Some(v.into());
+            }
             Page::Statistics => {
                 let v = cx.new(|cx| pages::stats::StatsPage::new(ctx, window, cx));
                 self.pages.subs.push(cx.subscribe_in(&v, window, Self::on_page_event));
@@ -412,6 +430,7 @@ impl CollectionView {
         list::<pages::clients::UbisoftPage>(Page::Ubisoft, &p.ubisoft, &ctx, cx, &mut out);
         list::<pages::clients::RockstarPage>(Page::Rockstar, &p.rockstar, &ctx, cx, &mut out);
         list::<pages::emulators::EmulatorsPage>(Page::Emulators, &p.emulators, &ctx, cx, &mut out);
+        list::<pages::recomps::RecompsPage>(Page::Recomps, &p.recomps, &ctx, cx, &mut out);
         list::<pages::stats::StatsPage>(Page::Statistics, &p.stats, &ctx, cx, &mut out);
         list::<pages::settings::SettingsPage>(Page::Settings, &p.settings, &ctx, cx, &mut out);
         out
@@ -446,6 +465,7 @@ impl CollectionView {
             Page::Ubisoft => run::<pages::clients::UbisoftPage>(&p.ubisoft, id, window, cx),
             Page::Rockstar => run::<pages::clients::RockstarPage>(&p.rockstar, id, window, cx),
             Page::Emulators => run::<pages::emulators::EmulatorsPage>(&p.emulators, id, window, cx),
+            Page::Recomps => run::<pages::recomps::RecompsPage>(&p.recomps, id, window, cx),
             Page::Statistics => run::<pages::stats::StatsPage>(&p.stats, id, window, cx),
             Page::Settings => run::<pages::settings::SettingsPage>(&p.settings, id, window, cx),
             Page::Ext(_) => {}
@@ -474,6 +494,7 @@ impl CollectionView {
             Page::Ubisoft => modal::<pages::clients::UbisoftPage>(&p.ubisoft, cx),
             Page::Rockstar => modal::<pages::clients::RockstarPage>(&p.rockstar, cx),
             Page::Emulators => modal::<pages::emulators::EmulatorsPage>(&p.emulators, cx),
+            Page::Recomps => modal::<pages::recomps::RecompsPage>(&p.recomps, cx),
             Page::Statistics => modal::<pages::stats::StatsPage>(&p.stats, cx),
             Page::Settings => modal::<pages::settings::SettingsPage>(&p.settings, cx),
             Page::Ext(_) => false,
@@ -530,6 +551,7 @@ impl CollectionView {
             Page::Ubisoft => close::<pages::clients::UbisoftPage>(&p.ubisoft, window, cx),
             Page::Rockstar => close::<pages::clients::RockstarPage>(&p.rockstar, window, cx),
             Page::Emulators => close::<pages::emulators::EmulatorsPage>(&p.emulators, window, cx),
+            Page::Recomps => close::<pages::recomps::RecompsPage>(&p.recomps, window, cx),
             Page::Statistics => close::<pages::stats::StatsPage>(&p.stats, window, cx),
             Page::Settings => close::<pages::settings::SettingsPage>(&p.settings, window, cx),
             Page::Ext(_) => false,
@@ -611,6 +633,17 @@ impl CollectionView {
         let (Some(lib), Some(view)) = (self.lib.clone(), self.pages.stats.clone()) else { return };
         let Ok(view) = view.downcast::<pages::stats::StatsPage>() else { return };
         view.update(cx, |p, cx| p.set_library(lib, self.art.clone(), cx));
+    }
+
+    /// Runs `f` on the Recomps page, when it was opened.
+    pub(super) fn with_recomps_page(
+        &self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut pages::recomps::RecompsPage, &mut Context<pages::recomps::RecompsPage>),
+    ) {
+        if let Some(v) = self.pages.recomps.clone().and_then(|v| v.downcast::<pages::recomps::RecompsPage>().ok()) {
+            v.update(cx, f);
+        }
     }
 
     /// Shows the Statistics page with the Year in review of this year.
@@ -726,6 +759,7 @@ impl CollectionView {
             Page::Ubisoft => self.pages.ubisoft.clone(),
             Page::Rockstar => self.pages.rockstar.clone(),
             Page::Emulators => self.pages.emulators.clone(),
+            Page::Recomps => self.pages.recomps.clone(),
             Page::Statistics => self.pages.stats.clone(),
             Page::Settings => self.pages.settings.clone(),
             Page::Ext(p) => self.pages.ext.get(&p).cloned(),
@@ -751,6 +785,7 @@ impl CollectionView {
             Page::Ubisoft => self.pages.ubisoft.clone(),
             Page::Rockstar => self.pages.rockstar.clone(),
             Page::Emulators => self.pages.emulators.clone(),
+            Page::Recomps => self.pages.recomps.clone(),
             Page::Statistics => self.pages.stats.clone(),
             Page::Settings => self.pages.settings.clone(),
             Page::Ext(p) => self.pages.ext.get(&p).cloned(),

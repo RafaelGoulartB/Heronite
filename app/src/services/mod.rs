@@ -13,6 +13,7 @@ pub mod launcher_imports;
 pub mod mods;
 pub mod outside_games;
 pub mod proton_setup;
+pub mod recomps;
 pub mod replay;
 pub mod script_install;
 pub mod session;

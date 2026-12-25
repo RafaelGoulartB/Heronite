@@ -450,7 +450,7 @@ impl CollectionView {
             // The games: those here, where more come from, what is coming, and what was played.
             self.nav_page_rows(&[Page::Collection, stores, Page::Downloads, Page::Statistics], cx),
             // What runs them, and the programs beside them.
-            self.nav_page_rows(&[Page::Emulators, Page::WineManager, Page::Software], cx),
+            self.nav_page_rows(&[Page::Emulators, Page::Recomps, Page::WineManager, Page::Software], cx),
         ];
         let mut added = self.nav_page_rows(&ext_pages, cx);
         added.extend(self.nav_ext_rows("side", ext.sidebar, cx));
@@ -522,6 +522,10 @@ impl CollectionView {
             Page::Collection => Trailing::count(self.lib.as_ref().map_or(0, |l| l.games.len())),
             Page::Statistics => facts.month.clone().map_or(Trailing::None, Trailing::Quiet),
             Page::Emulators => Trailing::count(facts.emulators.unwrap_or_default()),
+            Page::Recomps => crate::services::recomps::started(cx).map_or(Trailing::None, |s| {
+                let s = s.read(cx);
+                Trailing::updates(s.update_count(), Trailing::count(s.installed().len()))
+            }),
             Page::WineManager => {
                 let (installed, updates) = facts.wine.unwrap_or_default();
                 Trailing::updates(updates, Trailing::count(installed))

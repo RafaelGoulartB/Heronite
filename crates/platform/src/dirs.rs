@@ -48,6 +48,11 @@ pub fn data(app: &str) -> Option<PathBuf> {
     }
 }
 
+/// The folder where another program keeps its data, by the name it gives it.
+pub fn data_of(program: &str) -> Option<PathBuf> {
+    ::dirs::data_dir().map(|d| d.join(program))
+}
+
 /// The settings and UI state of `app`.
 pub fn config(app: &str) -> Option<PathBuf> {
     if let Some(root) = portable_root() {

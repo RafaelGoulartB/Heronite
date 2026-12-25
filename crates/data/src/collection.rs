@@ -446,6 +446,7 @@ pub(crate) fn store_facet_interned(
         ("itch", _) | (_, "itch") => "itch.io",
         ("xbox", _) => "Xbox",
         (crate::software::SOURCE, _) => heronite_i18n::tr!("Software"),
+        (crate::sideload::RECOMP_SOURCE, _) => heronite_i18n::tr!("Recomps"),
         (_, "zoom") => "Zoom Platform",
         ("emulator", _) => heronite_i18n::tr!("Emulated"),
         ("lutris", _) => "Lutris",

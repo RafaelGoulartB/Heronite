@@ -98,7 +98,9 @@ impl CollectionView {
 
     pub(super) fn install_or_play_on(&mut self, game: &heronite_data::collection::Game, window: &mut Window, cx: &mut Context<Self>) {
         if !self.playing.contains_key(&game.app_name) && store_install_label(game).is_none() && can_install_manually(game) {
-            self.open_manual_install(&game.key, window, cx);
+            if !self.open_recomp(game, window, cx) {
+                self.open_manual_install(&game.key, window, cx);
+            }
             return;
         }
         self.primary_action_on(game, cx);

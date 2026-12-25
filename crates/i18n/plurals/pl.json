@@ -2382,5 +2382,45 @@
       "{n} gier, które z niego korzystają, dostanie nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim.",
       "Gry, które z niego korzystają ({n}), dostaną nowy, pusty prefiks przy następnym uruchomieniu. Ich zapisy z tego prefiksu trafią do kosza razem z nim."
     ]
+  },
+  "{n} recomp": {
+    "{n} recomps": [
+      "{n} recomp",
+      "{n} recompy",
+      "{n} recompów",
+      "{n} recompa"
+    ]
+  },
+  "{n} recomp has a new version.": {
+    "{n} recomps have a new version.": [
+      "{n} recomp ma nową wersję.",
+      "{n} recompy mają nową wersję.",
+      "{n} recompów ma nową wersję.",
+      "{n} recompa ma nową wersję."
+    ]
+  },
+  "{n} recomp is in your library.": {
+    "{n} recomps are in your library.": [
+      "{n} recomp jest w twojej bibliotece.",
+      "{n} recompy są w twojej bibliotece.",
+      "{n} recompów jest w twojej bibliotece.",
+      "{n} recompa jest w twojej bibliotece."
+    ]
+  },
+  "Import {n} recomp": {
+    "Import {n} recomps": [
+      "Importuj {n} recomp",
+      "Importuj {n} recompy",
+      "Importuj {n} recompów",
+      "Importuj {n} recompa"
+    ]
+  },
+  "{n} recomp to import": {
+    "{n} recomps to import": [
+      "{n} recomp do zaimportowania",
+      "{n} recompy do zaimportowania",
+      "{n} recompów do zaimportowania",
+      "{n} recompa do zaimportowania"
+    ]
   }
 }
