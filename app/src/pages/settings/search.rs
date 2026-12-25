@@ -40,6 +40,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Close Steam when the game ends",
             "Steam launch command",
             "Count play time only while the game is in focus",
+            "Count games started outside Heronite",
             "Game shortcuts",
             "Add desktop shortcuts automatically",
             "Add games to start menu automatically",

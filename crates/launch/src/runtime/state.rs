@@ -10,6 +10,7 @@ use chrono::Utc;
 use heronite_data::DataPaths;
 
 use super::{GameMods, LaunchEvent, LauncherConfig, PrepServices, Spawner, SystemInfoFn};
+use crate::bystanders::is_bystander;
 use crate::first_launch::{EpicSetup, StoreSetup};
 use crate::focus::{AwayClock, FocusProbe, GameProcs};
 use crate::galaxy::GalaxyAccount;
@@ -53,6 +54,8 @@ pub(super) struct Control {
     pub(super) since_ticks: u64,
     /// The game is running (the session has playtime to checkpoint).
     pub(super) playing: AtomicBool,
+    /// A Steam game itself was seen running, not just a launcher it is waited for in.
+    pub(super) ran: AtomicBool,
     pub(super) ledger: Mutex<Ledger>,
     /// Notified whenever `abort`, `kill`, `playing` or `ledger.finished` change, so the tracking
     /// threads sleep instead of polling them.
@@ -93,16 +96,27 @@ impl Control {
 
     /// Takes in what a poll of a Steam game found; true when what the next run of the app needs to
     /// know of it changed.
-    fn take_steam_tick(&self, tick: &SteamTick, log: &GameLog) -> bool {
+    fn take_steam_tick(&self, tick: &SteamTick, procs: &dyn Procs, log: &GameLog) -> bool {
         if let Some(note) = &tick.note {
             log.info(note);
         }
+        if let Some(since) = tick.began_again {
+            super::adopt::began_again(self, since);
+        }
+        if tick.gone_since.is_none() {
+            self.ran.store(true, Ordering::SeqCst);
+        }
         let turned = self.away_clock().set_gone(tick.gone_since);
         if tick.changed && tick.gone_since.is_none() {
-            // The process the session began with may be gone.
-            let pids = self.steam_pids.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(pid) = pids.first().filter(|_| !pids.contains(&self.pid.load(Ordering::SeqCst))) {
-                self.pid.store(*pid, Ordering::SeqCst);
+            // The process the session began with may be gone, or be the store client that starts the game.
+            let pids = self.steam_pids.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let now = self.pid.load(Ordering::SeqCst);
+            if !pids.contains(&now) || is_bystander(procs, now) {
+                // The program the user chose can have a browser's name.
+                let itself = pids.first().filter(|_| !pids.contains(&now));
+                if let Some(pid) = pids.iter().find(|pid| !is_bystander(procs, **pid)).or(itself) {
+                    self.pid.store(*pid, Ordering::SeqCst);
+                }
             }
         }
         turned || tick.changed
@@ -226,7 +240,7 @@ impl Shared {
 
     /// Takes in what a poll of a running Steam game found.
     pub(super) fn steam_tick(&self, control: &Control, tick: &SteamTick, log: &GameLog) {
-        if control.take_steam_tick(tick, log) {
+        if control.take_steam_tick(tick, &*self.procs, log) {
             // The next run of the app follows what is open now.
             super::adopt::refresh(self, control, &control.ledger.lock().unwrap());
         }

@@ -590,5 +590,6 @@
   "Your logo from Images is shown instead": "改为显示你在“图片”中选择的徽标",
   "Store ({store})": "商店（{store}）",
   "This game's own entry": "此游戏自己的条目",
-  "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings → Metadata.": "{store} 在此电脑上的库中为此游戏保存的信息。它始终是此游戏，因此无法取消关联；可在“设置 → 元数据”中关闭。"
+  "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings → Metadata.": "{store} 在此电脑上的库中为此游戏保存的信息。它始终是此游戏，因此无法取消关联；可在“设置 → 元数据”中关闭。",
+  "Started outside Heronite": "在 Heronite 之外启动"
 }

@@ -105,6 +105,8 @@ pub struct SteamTick {
     pub note: Option<String>,
     /// Other processes than at the last poll are followed, in a game that may be handed on.
     pub changed: bool,
+    /// Steam started the game anew, with a process that started then ([`Procs::start_ticks`]).
+    pub began_again: Option<u64>,
 }
 
 struct Hand<'a> {
@@ -152,6 +154,14 @@ impl<'a> Hand<'a> {
         }
     }
 
+    /// Steam started the game anew before the session ended: its launcher may open again.
+    fn begin_again(&mut self) {
+        self.played = false;
+        self.handed_on = false;
+        self.steam_named_it = false;
+        self.run_since = Instant::now();
+    }
+
     /// Looks for the game while none of its processes is left; true once the session is over.
     fn look(&mut self, watch: &mut SteamWatch, procs: &dyn Procs, cfg: &SteamWaitConfig, note: &mut Option<String>) -> bool {
         let now = Instant::now();
@@ -167,11 +177,13 @@ impl<'a> Hand<'a> {
                 self.find_launcher(watch, procs, note);
             }
         }
-        let steam_waits = !self.played && procs.steam_running_app().is_some_and(|id| id.to_string() == watch.app_id);
+        let (client, other) = if self.played { (false, false) } else { watch.left_open(procs) };
+        // For Steam the game also runs for as long as a crash reporter or a browser it opened.
+        let steam_waits = !self.played && !other && procs.steam_running_app().is_some_and(|id| id.to_string() == watch.app_id);
         if steam_waits && self.launcher.is_closed() && !std::mem::replace(&mut self.steam_named_it, true) && note.is_none() {
             *note = Some("Steam still says the game runs: waiting for it".into());
         }
-        if steam_waits || !self.launcher.is_closed() {
+        if steam_waits || client || !self.launcher.is_closed() {
             self.idle_since = None;
             if gone_since.elapsed() >= cfg.launcher_wait {
                 *note = Some(format!("The game did not start within {} s of its launcher", cfg.launcher_wait.as_secs()));
@@ -271,11 +283,20 @@ pub(super) fn follow(
             return SteamWaitOutcome::Aborted;
         }
         watch.prune_dead(procs);
+        if hand.is_some() {
+            watch.drop_bystanders(procs);
+        }
         let mut tick = SteamTick::default();
         let over = match &mut hand {
             None => watch.pids().is_empty(),
             Some(hand) if watch.pids().is_empty() => hand.look(watch, procs, cfg, &mut tick.note),
             Some(hand) => {
+                // Nothing left of what was followed before.
+                if hand.played && watch.pids().is_disjoint(&shared.lock().unwrap()) && watch.began_again(procs) {
+                    hand.begin_again();
+                    tick.began_again = watch.first;
+                    tick.note = Some("Steam started the game again".into());
+                }
                 hand.running(watch, cfg);
                 false
             }
@@ -416,13 +437,36 @@ pub(super) mod tests {
     pub(crate) type Session = (std::thread::JoinHandle<SteamWaitOutcome>, Arc<Mutex<BTreeSet<u32>>>, Arc<Mutex<Option<Instant>>>);
 
     fn follow_with(procs: &Arc<FakeProcs>, hand_on: Option<HandOn>, cfg: SteamWaitConfig, pid: u32, ran: Duration) -> Session {
+        follow_reading(procs, Vec::new(), hand_on, cfg, pid, ran)
+    }
+
+    fn follow_reading(
+        procs: &Arc<FakeProcs>,
+        logs: Vec<PathBuf>,
+        hand_on: Option<HandOn>,
+        cfg: SteamWaitConfig,
+        pid: u32,
+        ran: Duration,
+    ) -> Session {
         let (shared, gone_since) = (Arc::new(Mutex::new(BTreeSet::new())), Arc::new(Mutex::new(None)));
         let (procs, s2, g2) = (procs.clone(), shared.clone(), gone_since.clone());
         let handle = std::thread::spawn(move || {
             let abort = AtomicBool::new(false);
             let pids = BTreeSet::from([pid]);
             let on_tick = &mut |tick: SteamTick| *g2.lock().unwrap() = tick.gone_since;
-            follow_steam_session("400", &*procs, &Vec::new, hand_on.as_ref(), &cfg, &abort, &Wake::default(), &s2, pids, ran, on_tick)
+            follow_steam_session(
+                "400",
+                &*procs,
+                &|| logs.clone(),
+                hand_on.as_ref(),
+                &cfg,
+                &abort,
+                &Wake::default(),
+                &s2,
+                pids,
+                ran,
+                on_tick,
+            )
         });
         (handle, shared, gone_since)
     }
@@ -499,6 +543,129 @@ pub(super) mod tests {
             assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
             assert!(ended.elapsed() >= Duration::from_millis(gone));
             assert_eq!(gone_since.lock().unwrap().is_some(), gone > 0);
+        }
+    }
+
+    /// A game (4242) that ran for a while, and what makes Steam's log name another process.
+    fn follow_a_game(procs: &Arc<FakeProcs>, cfg: &SteamWaitConfig, ran: Duration) -> (Session, impl Fn(u32), tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("console_log.txt");
+        std::fs::write(&log, "").unwrap();
+        procs.start(4242, "game.exe", None);
+        procs.set_start_ticks(4242, 100);
+        let hand_on = HandOn { folder: Some("/games/g".into()), ..Default::default() };
+        let session = follow_reading(procs, vec![log.clone()], Some(hand_on), cfg.clone(), 4242, ran);
+        wait_for("the game", || *session.1.lock().unwrap() == BTreeSet::from([4242]));
+        std::thread::sleep(cfg.poll_interval * 2);
+        let name = move |pid: u32| {
+            use std::io::Write;
+            let line = format!("Game process added : AppID 400 \"x\", ProcID {pid}\n");
+            std::fs::File::options().append(true).open(&log).unwrap().write_all(line.as_bytes()).unwrap();
+        };
+        (session, name, dir)
+    }
+
+    /// Closed and started again from Steam at once, before the session ended.
+    #[test]
+    fn a_game_steam_starts_again_goes_through_its_launcher_again() {
+        // Its end was seen, or not even that.
+        for (seen, poll) in [(true, 10), (false, 120)] {
+            let procs = Arc::new(FakeProcs::new());
+            let start = |pid: u32, name: &str, parent: Option<u32>, ticks: u64| {
+                procs.start(pid, name, parent);
+                procs.set_start_ticks(pid, ticks);
+            };
+            procs.set_game_pids(&[3000, 4242, 4600]);
+            let cfg = SteamWaitConfig { gone: Duration::from_millis(400), poll_interval: Duration::from_millis(poll), ..fast_cfg() };
+            let ((handle, shared, gone_since), steam_names, _dir) = follow_a_game(&procs, &cfg, cfg.pre_launcher);
+            start(3000, "editor.exe", None, 150);
+            start(3001, "Updater.exe", Some(4242), 160);
+            procs.exit(4242);
+            if seen {
+                wait_for("its end", || gone_since.lock().unwrap().is_some());
+            }
+            start(4500, "prelauncher.exe", None, 200);
+            steam_names(4500);
+            wait_for("the new launch", || *shared.lock().unwrap() == BTreeSet::from([4500]));
+            start(4501, "launcher.exe", Some(4500), 210);
+            procs.exit(4500);
+            wait_for("its launcher", || *shared.lock().unwrap() == BTreeSet::from([4501]));
+            std::thread::sleep(cfg.gone * 2);
+            assert!(!handle.is_finished(), "the user is in the launcher; the editor and the updater are of before");
+            start(4600, "game.exe", Some(4501), 220);
+            wait_for("the game again", || *shared.lock().unwrap() == BTreeSet::from([4600]));
+            std::thread::sleep(cfg.poll_interval * 3 + cfg.helper * 5);
+            procs.exit(4600);
+            assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+        }
+    }
+
+    #[test]
+    fn a_program_the_game_starts_as_it_ends_is_not_another_launch() {
+        // Another one is told by what started it, a crash reporter by its name; that one is not waited for.
+        for (name, parent) in [("setup.exe", Some(4242)), ("CrashReportClient.exe", Some(77))] {
+            let procs = Arc::new(FakeProcs::new());
+            let cfg = SteamWaitConfig { gone: Duration::from_millis(400), ..fast_cfg() };
+            let ((handle, shared, _), steam_names, _dir) = follow_a_game(&procs, &cfg, cfg.pre_launcher);
+            procs.exit(4242);
+            for (pid, name, parent) in [(4500, name, parent), (4501, "Updater.exe", Some(4500))] {
+                procs.start(pid, name, parent);
+                procs.set_start_ticks(pid, 200);
+            }
+            steam_names(4500);
+            if name == "setup.exe" {
+                wait_for("it", || *shared.lock().unwrap() == BTreeSet::from([4500]));
+                procs.exit(4500);
+            }
+            assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+            assert!(procs.is_alive(4501) && shared.lock().unwrap().is_empty(), "Stop must not close them");
+        }
+    }
+
+    /// Steam's program opened Ubisoft Connect, where the user signs in.
+    #[test]
+    fn a_store_client_left_open_is_waited_in_for_the_game_and_is_not_play_time() {
+        for game_comes in [true, false] {
+            let procs = Arc::new(FakeProcs::new());
+            procs.set_game_pids(&[4400]);
+            let ((handle, shared, gone_since), steam_names, _dir) = follow_a_game(&procs, &fast_cfg(), Duration::ZERO);
+            procs.start(4300, "upc.exe", Some(4242));
+            procs.set_start_ticks(4300, 110);
+            procs.set_program_path(4300, r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe");
+            procs.start(4301, "UplayWebCore.exe", Some(4300));
+            steam_names(4300);
+            wait_for("the client", || *shared.lock().unwrap() == BTreeSet::from([4242, 4300]));
+            procs.exit(4242);
+            wait_for("the wait", || gone_since.lock().unwrap().is_some());
+            std::thread::sleep(fast_cfg().gone * 4);
+            assert!(!handle.is_finished() && shared.lock().unwrap().is_empty(), "Stop leaves it open");
+            if game_comes {
+                procs.start(4400, "ACS.exe", Some(4300));
+                procs.set_start_ticks(4400, 120);
+                wait_for("the game", || *shared.lock().unwrap() == BTreeSet::from([4400]));
+                std::thread::sleep(fast_cfg().helper * 5);
+                procs.exit(4400);
+            } else {
+                procs.exit(4300);
+            }
+            assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+        }
+    }
+
+    /// It ended as soon as it started. Steam says that it runs for as long as what it left open does.
+    #[test]
+    fn a_browser_or_crash_reporter_left_open_is_not_waited_for() {
+        for name in ["chrome.exe", "CrashReportClient.exe"] {
+            let procs = Arc::new(FakeProcs::new());
+            procs.set_steam_running_app(Some(400));
+            let ((handle, shared, _), steam_names, _dir) = follow_a_game(&procs, &fast_cfg(), Duration::ZERO);
+            procs.start(4300, name, Some(4242));
+            steam_names(4300);
+            wait_for("both", || *shared.lock().unwrap() == BTreeSet::from([4242, 4300]));
+            let ended = Instant::now();
+            procs.exit(4242);
+            assert_eq!(handle.join().unwrap(), SteamWaitOutcome::Finished);
+            assert!(ended.elapsed() < Duration::from_secs(4) && procs.is_alive(4300) && shared.lock().unwrap().is_empty());
         }
     }
 

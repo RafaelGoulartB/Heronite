@@ -37,7 +37,7 @@ A few things are typed into Heronite itself:
 - **Sunshine:** the username, and the password sealed with DPAPI.
 - **API keys** you paste for Steam, SteamGridDB, IGDB and Nexus Mods are saved as plain text on your PC.
 
-Steam needs no sign-in. Heronite reads the files Steam keeps on your PC.
+Steam needs no sign-in. Heronite reads the files Steam keeps on your PC. With **Count games started outside Heronite** on, it also follows Steam's log on your PC to know when a game runs; nothing is sent.
 
 ## What Heronite sends, and where
 

@@ -189,6 +189,8 @@ pub struct Checkpointer {
     away: std::time::Duration,
     recent_done: bool,
     promoted: bool,
+    /// The game was started outside Heronite.
+    outside: bool,
 }
 
 impl Checkpointer {
@@ -196,7 +198,12 @@ impl Checkpointer {
     /// [`Self::left_at`] and [`Self::has_written`]).
     pub fn resume(base_total: Option<f64>, base_away: Option<f64>, left_at: Option<f64>, written: bool) -> Self {
         let base = Base { total: base_total, away: base_away, left_at, floor: 0.0 };
-        Self { base, away: Default::default(), recent_done: written, promoted: false }
+        Self { base, away: Default::default(), recent_done: written, ..Default::default() }
+    }
+
+    /// The sessions written are of a game started outside Heronite.
+    pub fn outside(self, outside: bool) -> Self {
+        Self { outside, ..self }
     }
 
     /// Reads `totalPlayed` now, before the session writes anything, so the base is known (and can
@@ -263,7 +270,7 @@ impl Checkpointer {
                     started_at: iso(rec.started_at),
                     ended_at: iso(rec.ended_at),
                     elapsed_seconds: JsNum(elapsed as f64),
-                    source: "heroic".into(),
+                    source: if self.outside { heronite_data::sessions::OUTSIDE_SOURCE } else { "heroic" }.into(),
                     game_action_name: None,
                     extra: Default::default(),
                 },

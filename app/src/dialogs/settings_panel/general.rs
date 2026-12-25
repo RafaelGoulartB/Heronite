@@ -17,7 +17,7 @@ use crate::ui::icon;
 use heronite_data::{AppPaths, DataPaths};
 use heronite_i18n::{tr, Lang, Preference, TimeFormat};
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
-use heronite_launch::KEY_FOCUS_ONLY;
+use heronite_launch::{KEY_FOCUS_ONLY, KEY_OUTSIDE_GAMES};
 
 fn tool_help(name: &str, linux: &'static str) -> String {
     if cfg!(windows) {
@@ -334,6 +334,15 @@ impl SettingsPanel {
                 cx,
             )
         });
+        let outside = self.toggle_row(
+            "outside-games",
+            KEY_OUTSIDE_GAMES,
+            false,
+            tr!("Count games started outside Heronite"),
+            Some(tr!("Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.")),
+            false,
+            cx,
+        );
         let list = rows()
             .child(with_sub_rows(parent, sub.into_iter().collect()))
             .child(self.toggle_row(
@@ -376,6 +385,7 @@ impl SettingsPanel {
             Some(row) => list.child(row),
             None => list,
         }
+        .child(outside)
     }
 
     fn shortcut_rows(&self, cx: &mut Context<Self>) -> Rows {

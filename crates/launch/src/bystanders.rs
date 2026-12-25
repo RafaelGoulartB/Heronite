@@ -90,6 +90,11 @@ pub(crate) fn is_bystander(procs: &dyn Procs, pid: u32) -> bool {
     name_of(procs, pid, path.as_deref()).is_some_and(|name| NAMES.contains(&name.as_str())) || path.is_some_and(|p| is_store_client(&p))
 }
 
+/// Whether `pid` runs a store's client: a game may still be to come from it.
+pub(crate) fn is_client(procs: &dyn Procs, pid: u32) -> bool {
+    procs.program_path(pid).is_some_and(|path| is_store_client(&path))
+}
+
 /// Whether `pid`, which nothing but its folder or what started it ties to the game, looks like a
 /// helper that stays after it: an updater, a server, a crash reporter.
 fn is_helper(procs: &dyn Procs, pid: u32) -> bool {

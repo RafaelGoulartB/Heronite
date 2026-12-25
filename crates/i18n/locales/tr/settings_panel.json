@@ -607,5 +607,7 @@
   "This game uses the values of Settings → Game defaults.": "Bu oyun Ayarlar → Oyun varsayılanları değerlerini kullanıyor.",
   "Every default is as Heronite ships it.": "Tüm varsayılanlar Heronite'ın ilk hâlindeki gibi.",
   "The marked settings go back to how Heronite ships them": "İşaretli ayarlar Heronite'ın ilk hâline döner",
-  "Try another word: the search looks in every category.": "Başka bir kelime deneyin: arama tüm kategorilere bakar."
+  "Try another word: the search looks in every category.": "Başka bir kelime deneyin: arama tüm kategorilere bakar.",
+  "Count games started outside Heronite": "Heronite dışında başlatılan oyunları say",
+  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "Koleksiyonunuzdaki bir Steam oyunu Steam'den veya bir kısayoldan başlatıldığında bunu fark eder ve oturumunu ekler. Heronite açıkken veya tepsideyken çalışır."
 }

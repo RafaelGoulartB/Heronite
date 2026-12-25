@@ -5,12 +5,13 @@ use futures::channel::mpsc::{unbounded, UnboundedReceiver};
 use heronite_data::{CollectionGame, DataPaths};
 use heronite_i18n::tr;
 use heronite_launch::net::SystemNet;
+use heronite_launch::playtime_watch::RunningApp;
 use heronite_launch::prepare::CloudSync;
 use heronite_launch::runtime::PrepServices;
 use heronite_launch::steam::{open_steam_client_uri, SteamAction, SteamLocator};
 use heronite_launch::{
-    build_plan, Active, ExitInfo, FocusProbe, LaunchEvent, LaunchOptions, LaunchPlan, LaunchRequest, Launcher, PlanContext, StopOptions,
-    SystemProbe, SystemSpawner,
+    build_plan, Active, AdoptedGame, ExitInfo, FocusProbe, LaunchEvent, LaunchOptions, LaunchPlan, LaunchRequest, Launcher, PlanContext,
+    StopOptions, SystemProbe, SystemSpawner,
 };
 
 /// Cloud saves around a launch go through legendary or gogdl (the store crates depend on the launch crate, so the launcher gets this through a trait).
@@ -44,6 +45,8 @@ pub struct SessionInfo {
     pub galaxy: bool,
     /// Heronite knows when it ends: not a game of the browser, nor a software tool of the library.
     pub followed: bool,
+    /// Heronite did not start it ([`GameRuntime::follow_outside`]).
+    pub outside: bool,
 }
 
 /// Which window has the focus, asked of the desktop: play time can count only while the game has it (Settings → General).
@@ -156,11 +159,57 @@ impl GameRuntime {
                 client: None,
                 galaxy: false,
                 followed: true,
+                outside: g.outside,
             });
             if let Ok(mut s) = self.sessions.lock() {
-                s.insert(g.app_name.clone(), info);
+                s.insert(g.app_name.clone(), SessionInfo { outside: g.outside, ..info });
             }
         })
+    }
+
+    pub fn steam_locator(&self) -> SteamLocator {
+        SteamLocator::detect(&PlanContext::load(&self.paths).global, &SystemProbe)
+    }
+
+    /// Steam runs `app`, which Heronite did not start: its session begins, when it is one of the user's games. False while nothing of it was found (see [`Launcher::follow_outside`]); `waited_for` then keeps its game, for the next time it is asked.
+    pub fn follow_outside(&self, app: &RunningApp, waited_for: &mut Option<Arc<CollectionGame>>) -> bool {
+        let app_id = app.app_id.as_str();
+        if let Some(taken) = self.launcher.takes_in(app) {
+            return taken;
+        }
+        // Not whether it is installed: that may not be read again yet, and Steam runs it.
+        let steam_id = |g: &CollectionGame| match &g.steam_link {
+            Some(link) => link.app_id == app_id,
+            None => [&g.steam_app_id, &g.steam_launch_id].contains(&&Some(app_id.to_string())),
+        };
+        let its = |g: &&Arc<CollectionGame>| steam_id(g) && !g.is_software();
+        let found = waited_for.take().filter(|g| its(&g)).or_else(|| {
+            let lib = heronite_data::Library::load_with(&self.paths, true).ok()?;
+            // The Steam copy's own entry before one of another store joined to it.
+            lib.games.iter().filter(its).min_by_key(|g| g.steam_app_id.as_deref() != Some(app_id)).cloned()
+        });
+        let Some(game) = found else {
+            log::debug!("Steam app {app_id} runs and is not a game of the Collection");
+            return true;
+        };
+        let tracking = heronite_data::game_actions::tracking_of(&self.paths, &game.key);
+        let adopted =
+            AdoptedGame { app_name: game.app_name.clone(), runner: game.runner.clone(), title: game.title.clone(), outside: true };
+        let taken = self.launcher.follow_outside(&adopted, app, &tracking, &mut |g| {
+            if let Ok(mut s) = self.sessions.lock() {
+                s.insert(g.app_name.clone(), SessionInfo { outside: true, ..session_info(&game, None) });
+            }
+        });
+        *waited_for = (!taken).then_some(game);
+        taken
+    }
+
+    /// The games started outside Heronite no longer count: what they were played so far is kept, and they go on.
+    pub fn end_outside(&self) {
+        let Ok(sessions) = self.sessions.lock() else { return };
+        for info in sessions.values().filter(|info| info.outside) {
+            self.launcher.force_clear(&info.app_name);
+        }
     }
 
     pub fn take_session(&self, app_name: &str) -> Option<SessionInfo> {
@@ -484,6 +533,7 @@ fn session_info(game: &CollectionGame, rom: Option<String>) -> SessionInfo {
         client: client_of(game),
         galaxy: false,
         followed: true,
+        outside: false,
     }
 }
 

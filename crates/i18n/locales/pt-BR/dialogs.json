@@ -590,5 +590,6 @@
   "Your logo from Images is shown instead": "O logo escolhido em Imagens aparece no lugar",
   "Store ({store})": "Loja ({store})",
   "This game's own entry": "A entrada própria deste jogo",
-  "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings → Metadata.": "O que {store} guarda sobre este jogo na biblioteca dele neste PC. É sempre este jogo, então não pode ser desvinculado; desative em Configurações → Metadados."
+  "What {store} keeps about this game in its library on this PC. It is always this game, so it cannot be unlinked; turn it off in Settings → Metadata.": "O que {store} guarda sobre este jogo na biblioteca dele neste PC. É sempre este jogo, então não pode ser desvinculado; desative em Configurações → Metadados.",
+  "Started outside Heronite": "Iniciada fora do Heronite"
 }
