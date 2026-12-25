@@ -197,6 +197,8 @@ pub struct Changes {
     pub sessions: BTreeMap<String, Vec<LocalGameSession>>,
     /// New totals by `appName`.
     pub playtime: BTreeMap<String, Playtime>,
+    /// This PC's own totals they were merged from: a game that runs may add to them meanwhile.
+    pub playtime_read: BTreeMap<String, u64>,
     /// Statuses of the other PCs this one does not have.
     pub statuses: Vec<CompletionStatus>,
     pub categories: Vec<CategoryChange>,
@@ -257,7 +259,7 @@ pub fn write(paths: &DataPaths, changes: &Changes) -> Result<()> {
         heronite_metadata::edit::update_collection_game_details(paths, &patch)?;
     }
     write_sessions(paths, &changes.sessions)?;
-    write_playtime(paths, &changes.playtime)?;
+    write_playtime(paths, &changes.playtime, &changes.playtime_read)?;
     write_categories(paths, &changes.categories)?;
     write_groups(paths, &changes.groups)
 }
@@ -370,7 +372,7 @@ fn write_sessions(paths: &DataPaths, sessions: &BTreeMap<String, Vec<LocalGameSe
     })
 }
 
-fn write_playtime(paths: &DataPaths, playtime: &BTreeMap<String, Playtime>) -> Result<()> {
+fn write_playtime(paths: &DataPaths, playtime: &BTreeMap<String, Playtime>, read: &BTreeMap<String, u64>) -> Result<()> {
     if playtime.is_empty() {
         return Ok(());
     }
@@ -385,9 +387,18 @@ fn write_playtime(paths: &DataPaths, playtime: &BTreeMap<String, Playtime>) -> R
                 *entry = Value::Object(Map::new());
             }
             let entry = entry.as_object_mut().expect("object");
+            // What a session saved here since the merge read the total is not lost.
+            let stored = entry.get("totalPlayed").and_then(Value::as_f64).unwrap_or(0.0).max(0.0) as u64;
+            let minutes = match read.get(app_name) {
+                Some(read) if stored > *read && p.minutes < *read => p.minutes + (stored - read),
+                Some(read) if stored > *read => p.minutes.max(stored),
+                _ => p.minutes,
+            };
+            let last = entry.get("lastPlayed").and_then(Value::as_str).unwrap_or_default();
+            let last = p.last_played.as_deref().unwrap_or_default().max(last).to_owned();
             entry.insert("firstPlayed".into(), json!(p.first_played.clone().unwrap_or_default()));
-            entry.insert("lastPlayed".into(), json!(p.last_played.clone().unwrap_or_default()));
-            entry.insert("totalPlayed".into(), json!(p.minutes));
+            entry.insert("lastPlayed".into(), json!(last));
+            entry.insert("totalPlayed".into(), json!(minutes));
         }
         Ok(())
     })?;
@@ -400,6 +411,28 @@ fn write_playtime(paths: &DataPaths, playtime: &BTreeMap<String, Playtime>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn time_saved_while_the_merge_ran_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        std::fs::create_dir_all(paths.timestamps().parent().unwrap()).unwrap();
+        // The merge read 100 minutes; a session saved 102 since.
+        let stored = json!({ "totalPlayed": 102, "firstPlayed": "2026-10-02", "lastPlayed": "2026-10-05" });
+        for (merged, total) in [(100, 102), (300, 300), (50, 52)] {
+            std::fs::write(paths.timestamps(), json!({ "g": stored }).to_string()).unwrap();
+            let p = Playtime {
+                minutes: merged,
+                first_played: Some("2026-10-01".into()),
+                last_played: Some("2026-10-04".into()),
+                ..Default::default()
+            };
+            let changes = Changes { playtime: [("g".into(), p)].into(), playtime_read: [("g".into(), 100)].into(), ..Default::default() };
+            write(&paths, &changes).unwrap();
+            let entry = json_store::read_value(&paths.timestamps()).unwrap()["g"].clone();
+            assert_eq!(entry, json!({ "totalPlayed": total, "firstPlayed": "2026-10-01", "lastPlayed": "2026-10-05" }));
+        }
+    }
 
     #[test]
     fn groups_from_other_pcs_keep_the_pins_of_this_one() {

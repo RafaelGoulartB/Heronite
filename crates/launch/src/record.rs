@@ -68,6 +68,27 @@ pub fn update_timestamps(paths: &DataPaths, rec: &PlayRecord) -> Result<i64> {
 struct Base {
     total: Option<f64>,
     away: Option<f64>,
+    /// `totalPlayed` as this session last read or wrote it.
+    left_at: Option<f64>,
+    /// Another PC's or Steam's total, once one was ahead: a later correction of this session's time
+    /// does not go below it, which would read as an edit by hand and lower it on every PC.
+    floor: f64,
+}
+
+impl Base {
+    /// The total before a session that has `minutes` so far, when the file says `stored`. What
+    /// changed there meanwhile holds: another PC's or Steam's time is ahead of ours, and may count
+    /// part of this session already; an edit by hand made it smaller.
+    fn before_session(&self, stored: f64, minutes: f64) -> f64 {
+        let Some(total) = self.total else { return stored };
+        match self.left_at {
+            // Also when it is ahead: time found to be in the background since is taken back.
+            Some(left) if stored == left => total,
+            Some(left) if stored < left => total + stored - left,
+            _ if stored > total + minutes => stored - minutes,
+            _ => total,
+        }
+    }
 }
 
 fn played_ms(rec: &PlayRecord, away: std::time::Duration) -> i64 {
@@ -83,17 +104,23 @@ fn update_timestamps_with_base(paths: &DataPaths, rec: &PlayRecord, base: &mut B
         }
         entry.insert("lastPlayed".into(), Value::String(iso(rec.ended_at)));
         let number = |key: &str| entry.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-        let previous = known.total.unwrap_or_else(|| number("totalPlayed"));
         let away_before = known.away.unwrap_or_else(|| number(AWAY_SECONDS_KEY));
         let session_minutes = played_ms(rec, away) as f64 / 1000.0 / 60.0;
-        let total = (session_minutes + previous).floor() as i64;
+        let stored = number("totalPlayed");
+        let previous = known.before_session(stored, session_minutes);
+        let floor = match known.left_at {
+            Some(left) if stored > left => stored,
+            Some(left) if stored < left => 0.0,
+            _ => known.floor,
+        };
+        let total = (session_minutes + previous).floor().max(floor) as i64;
         entry.insert("totalPlayed".into(), json!(total));
         // Only games that ever ran in the background have the field.
         let away_total = (away_before + away.as_secs() as f64).floor() as i64;
         if away_total > 0 {
             entry.insert(AWAY_SECONDS_KEY.into(), json!(away_total));
         }
-        Ok((total, Base { total: Some(previous), away: Some(away_before) }))
+        Ok((total, Base { total: Some(previous), away: Some(away_before), left_at: Some(total as f64), floor }))
     })?;
     *base = used;
     Ok(total)
@@ -165,10 +192,11 @@ pub struct Checkpointer {
 }
 
 impl Checkpointer {
-    /// Picks a session up where another run of the app left it (see [`Self::base_total`] and
-    /// [`Self::has_written`]).
-    pub fn resume(base_total: Option<f64>, base_away: Option<f64>, written: bool) -> Self {
-        Self { base: Base { total: base_total, away: base_away }, away: Default::default(), recent_done: written, promoted: false }
+    /// Picks a session up where another run of the app left it (see [`Self::base_total`],
+    /// [`Self::left_at`] and [`Self::has_written`]).
+    pub fn resume(base_total: Option<f64>, base_away: Option<f64>, left_at: Option<f64>, written: bool) -> Self {
+        let base = Base { total: base_total, away: base_away, left_at, floor: 0.0 };
+        Self { base, away: Default::default(), recent_done: written, promoted: false }
     }
 
     /// Reads `totalPlayed` now, before the session writes anything, so the base is known (and can
@@ -177,7 +205,8 @@ impl Checkpointer {
         if self.base.total.is_none() {
             let root = json_store::read_value(&paths.timestamps())?;
             let number = |key: &str| root.get(app_name).and_then(|e| e.get(key)).and_then(Value::as_f64).unwrap_or(0.0);
-            self.base = Base { total: Some(number("totalPlayed")), away: Some(number(AWAY_SECONDS_KEY)) };
+            let total = Some(number("totalPlayed"));
+            self.base = Base { total, away: Some(number(AWAY_SECONDS_KEY)), left_at: total, floor: 0.0 };
         }
         Ok(())
     }
@@ -185,6 +214,11 @@ impl Checkpointer {
     /// `totalPlayed` before this session, once known.
     pub fn base_total(&self) -> Option<f64> {
         self.base.total
+    }
+
+    /// `totalPlayed` as this session last left it, once known.
+    pub fn left_at(&self) -> Option<f64> {
+        self.base.left_at
     }
 
     /// `awaySeconds` before this session, once known.
@@ -324,7 +358,7 @@ mod tests {
         assert_eq!(cp.base_total(), Some(100.0));
         let next = |end: i64| PlayRecord { started_at: t(200 * 60_000), ended_at: t((200 + end) * 60_000), ..rec(0) };
         cp.write(&paths, &next(30), 5).unwrap();
-        let mut again = Checkpointer::resume(cp.base_total(), cp.base_away(), cp.has_written());
+        let mut again = Checkpointer::resume(cp.base_total(), cp.base_away(), cp.left_at(), cp.has_written());
         assert_eq!(again.write(&paths, &next(45), 5).unwrap().total_played_minutes, 145);
         let doc: SessionsFile = json_store::read(&paths.sessions()).unwrap();
         assert_eq!(doc.sessions["g"].len(), 2, "the row of the session is updated, not added again");
@@ -367,6 +401,61 @@ mod tests {
         std::fs::create_dir_all(p2.timestamps().parent().unwrap()).unwrap();
         std::fs::write(p2.timestamps(), original).unwrap();
         assert_eq!(record_play(&p2, &at(400_000), 5).unwrap().total_played_minutes, 106);
+    }
+
+    #[test]
+    fn a_total_changed_during_the_session_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let stored = |total: i64| {
+            json_store::update_value(&paths.timestamps(), |root| {
+                entry_mut(root, "g").insert("totalPlayed".into(), json!(total));
+                Ok(())
+            })
+            .unwrap();
+        };
+        let at = |min: i64| PlayRecord {
+            app_name: "g".into(),
+            title: "G".into(),
+            runner: "sideload".into(),
+            started_at: t(0),
+            ended_at: t(min * 60_000),
+        };
+        stored(100);
+        let mut cp = Checkpointer::default();
+        cp.begin(&paths, "g").unwrap();
+        let total = |cp: &mut Checkpointer, min: i64| cp.write(&paths, &at(min), 5).unwrap().total_played_minutes;
+        assert_eq!(total(&mut cp, 2), 102);
+        // Steam's total, which counts this session too, as far as ours or behind it.
+        stored(104);
+        assert_eq!(total(&mut cp, 4), 104);
+        stored(105);
+        assert_eq!(total(&mut cp, 6), 106);
+        // Another PC's time: what it may hold of this session is never counted twice.
+        stored(300);
+        assert_eq!(total(&mut cp, 8), 300);
+        assert_eq!(total(&mut cp, 10), 302);
+        // The game turns out to have been in the background: that much is taken back, but never from
+        // the other PC's time.
+        cp.set_away(std::time::Duration::from_secs(60));
+        assert_eq!(total(&mut cp, 10), 301);
+        cp.set_away(std::time::Duration::from_secs(180));
+        assert_eq!(total(&mut cp, 10), 300);
+        cp.set_away(std::time::Duration::ZERO);
+        assert_eq!(total(&mut cp, 10), 302);
+        // The next run of the app knows it too, and a total made smaller by hand stays smaller.
+        let mut cp = Checkpointer::resume(cp.base_total(), cp.base_away(), cp.left_at(), cp.has_written());
+        stored(0);
+        assert_eq!(total(&mut cp, 13), 3);
+        // Nothing is doubled when the app crashed before it wrote down what it saved, or ran before
+        // it wrote that down at all.
+        stored(102);
+        for left_at in [Some(100.0), None] {
+            assert_eq!(total(&mut Checkpointer::resume(Some(100.0), Some(0.0), left_at, true), 4), 104);
+            stored(300);
+            assert_eq!(total(&mut Checkpointer::resume(Some(100.0), Some(0.0), left_at, true), 4), 300);
+            stored(102);
+        }
     }
 
     #[test]
