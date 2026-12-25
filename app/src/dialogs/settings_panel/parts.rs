@@ -348,7 +348,7 @@ impl SettingsPanel {
 
     pub(super) fn outline_button(
         &self,
-        id: &'static str,
+        id: impl Into<ElementId>,
         label: &str,
         enabled: bool,
         cx: &mut Context<Self>,

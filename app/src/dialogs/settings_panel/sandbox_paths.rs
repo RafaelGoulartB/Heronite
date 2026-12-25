@@ -156,7 +156,7 @@ impl SettingsPanel {
                     this.set(FILESYSTEM, current.to_value(), cx);
                 },
             );
-            let remove = self.outline_button("sandbox-fs-remove", tr!("Remove"), !disabled, cx, move |this, _, cx| {
+            let remove = self.outline_button(("sandbox-fs-remove", index), tr!("Remove"), !disabled, cx, move |this, _, cx| {
                 let mut current = FilesystemPolicy::from_value(this.settings.get(FILESYSTEM));
                 if index < current.additional_paths.len() {
                     current.additional_paths.remove(index);
@@ -169,9 +169,17 @@ impl SettingsPanel {
                     .items_center()
                     .gap(px(12.))
                     .child(
-                        div().flex_1().min_w_0().text_size(px(13.)).text_color(theme::text_primary()).truncate().child(entry.path.clone()),
+                        div()
+                            .id(("sandbox-fs-path", index))
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(13.))
+                            .text_color(theme::text_primary())
+                            .truncate()
+                            .child(entry.path.clone())
+                            .tooltip(crate::ui::tooltip(entry.path.clone())),
                     )
-                    .child(div().w(px(148.)).child(field))
+                    .child(div().flex_none().w(px(200.)).child(field))
                     .child(remove),
             );
         }
