@@ -588,9 +588,8 @@ impl StoreInstallDialog {
     }
 
     fn show_zip_upload_options(&self) -> bool {
-        self.zip_programs().is_some()
-            && self.info.is_some()
-            && (self.files.len() > 1 || self.zip_upload_id().is_none() || self.zip_upload.is_some())
+        // Ask only when Butler needs a manual upload choice, and keep that choice editable.
+        self.zip_programs().is_some() && self.info.is_some() && (self.zip_upload.is_some() || self.zip_upload_id().is_none())
     }
 
     fn zip_upload_options(&self) -> Option<Vec<SharedString>> {
