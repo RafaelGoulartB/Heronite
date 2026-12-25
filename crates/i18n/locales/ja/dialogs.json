@@ -590,5 +590,6 @@
   "Nothing new, but a source did not answer": "新しいものはありませんが、ソースが応答しませんでした",
   "The RetroArch core of the {profile} profile was not found: {core}": "{profile} プロファイルの RetroArch コアが見つかりませんでした: {core}",
   "This replaces what you edited by hand in these {n} games and removes what came from sources that are off or from another game.": "これらの {n} 件のゲームで手作業で編集した内容を置き換え、オフのソースや別のゲーム由来のものを削除します。",
-  "This replaces what you edited by hand in this game and removes what came from sources that are off or from another game.": "このゲームで手作業で編集した内容を置き換え、オフのソースや別のゲーム由来のものを削除します。"
+  "This replaces what you edited by hand in this game and removes what came from sources that are off or from another game.": "このゲームで手作業で編集した内容を置き換え、オフのソースや別のゲーム由来のものを削除します。",
+  "Started outside Heronite": "Heronite の外で起動"
 }

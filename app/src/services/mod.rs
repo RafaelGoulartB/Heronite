@@ -11,6 +11,7 @@ pub mod install_health;
 pub mod launch_blocker;
 pub mod launcher_imports;
 pub mod mods;
+pub mod outside_games;
 pub mod proton_setup;
 pub mod replay;
 pub mod script_install;

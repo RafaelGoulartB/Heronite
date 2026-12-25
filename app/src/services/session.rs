@@ -142,9 +142,10 @@ impl Session {
     }
 
     /// The user's hook of every game (Settings → Hooks). A game picked up again
-    /// after a restart had its [`Hook::GameStart`] in the run that launched it.
+    /// after a restart had its [`Hook::GameStart`] in the run that launched it; one started outside
+    /// Heronite has neither.
     fn run_hook(&self, hook: Hook, app_name: &str, cx: &mut Context<Self>) {
-        let Some(info) = self.runtime.session_info(app_name).filter(|i| i.followed) else { return };
+        let Some(info) = self.runtime.session_info(app_name).filter(|i| i.followed && !i.outside) else { return };
         crate::services::hooks::game(hook, HookGame { app_name: info.app_name, runner: info.runner, title: info.title }, cx);
     }
 
@@ -332,7 +333,7 @@ impl Session {
         let Some(info) = self.runtime.take_session(app_name) else { return };
         let exited_at = SystemTime::now();
         let paths = self.data_paths.clone();
-        let gog_sync = (info.runner == "gog" && recorded && !info.galaxy)
+        let gog_sync = (recorded && counts_on_gog(&info))
             .then(|| {
                 exited_at
                     .checked_sub(elapsed)
@@ -378,6 +379,12 @@ impl Session {
         })
         .detach();
     }
+}
+
+/// Whether the user's GOG account is told of the session. Not of one played from Steam, which can be under
+/// the GOG copy's entry when the two are joined.
+fn counts_on_gog(info: &SessionInfo) -> bool {
+    info.runner == "gog" && !info.galaxy && !info.outside
 }
 
 /// A toast (Collection open) and, when it says so or for a failure with no window, a desktop notification.
@@ -470,7 +477,7 @@ mod tests {
     use heronite_emulation::ludusavi::{CommandOutput, CommandRunner};
     use heronite_launch::probe::FakeProbe;
 
-    use super::{after_play, periodic_notice, LudusaviBackupResult, Notice};
+    use super::{after_play, counts_on_gog, periodic_notice, LudusaviBackupResult, Notice};
     use crate::runtime::SessionInfo;
 
     static TURN: Mutex<()> = Mutex::new(());
@@ -503,6 +510,7 @@ mod tests {
             client: None,
             galaxy: false,
             followed: true,
+            outside: false,
         }
     }
 
@@ -515,6 +523,13 @@ mod tests {
     }
 
     const ENABLED: &str = r#"{"ludusavi":{"enabled":true,"useInstalledConfig":false,"binaryPath":"","backupPath":"/backups","format":"zip","compression":"zstd"}}"#;
+
+    #[test]
+    fn a_session_played_from_steam_is_not_told_to_gog() {
+        let gog = SessionInfo { runner: "gog".into(), ..info() };
+        assert!(counts_on_gog(&gog) && !counts_on_gog(&info()));
+        assert!(!counts_on_gog(&SessionInfo { outside: true, ..gog }));
+    }
 
     #[test]
     fn backup_after_play_needs_no_window_and_reports_the_result() {

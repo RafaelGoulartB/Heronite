@@ -607,5 +607,7 @@
   "This game uses the values of Settings → Game defaults.": "此游戏使用设置 → 游戏默认值中的值。",
   "Every default is as Heronite ships it.": "所有默认值都是 Heronite 的出厂设置。",
   "The marked settings go back to how Heronite ships them": "标记的设置将恢复为 Heronite 的出厂值",
-  "Try another word: the search looks in every category.": "换个词试试：搜索会查找所有类别。"
+  "Try another word: the search looks in every category.": "换个词试试：搜索会查找所有类别。",
+  "Count games started outside Heronite": "统计在 Heronite 之外启动的游戏",
+  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "当您收藏中的 Steam 游戏从 Steam 或快捷方式启动时，会检测到并添加其会话。仅在 Heronite 打开或位于托盘时有效。"
 }

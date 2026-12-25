@@ -607,5 +607,7 @@
   "Try another word: the search looks in every category.": "別の語句で検索してください。すべてのカテゴリが検索対象です。",
   "VKD3D and DXVK-NVAPI need it: to turn it off, turn off VKD3D here and DXVK-NVAPI in Graphics": "VKD3D と DXVK-NVAPI に必要です。オフにするには、ここで VKD3D を、グラフィックスで DXVK-NVAPI をオフにしてください",
   "What these settings write in Steam (Properties → General). You can edit it here too.": "これらの設定が Steam に書き込む内容（プロパティ → 一般）です。ここでも編集できます。",
-  "category|Start": "起動"
+  "category|Start": "起動",
+  "Count games started outside Heronite": "Heronite の外で起動したゲームも数える",
+  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "コレクションにある Steam ゲームが Steam やショートカットから起動されると、そのセッションを追加します。Heronite が開いているかトレイにある間だけ機能します。"
 }

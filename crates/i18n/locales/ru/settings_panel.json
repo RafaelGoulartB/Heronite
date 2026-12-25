@@ -607,5 +607,7 @@
   "This game uses the values of Settings → Game defaults.": "Игра использует значения из Настройки → По умолчанию.",
   "Every default is as Heronite ships it.": "Все значения такие, как изначально в Heronite.",
   "The marked settings go back to how Heronite ships them": "Отмеченные настройки вернутся к исходным значениям Heronite",
-  "Try another word: the search looks in every category.": "Попробуйте другое слово: поиск идёт по всем категориям."
+  "Try another word: the search looks in every category.": "Попробуйте другое слово: поиск идёт по всем категориям.",
+  "Count games started outside Heronite": "Учитывать игры, запущенные вне Heronite",
+  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "Замечает, когда игра Steam из вашей коллекции запускается через Steam или ярлык, и добавляет её сеанс. Работает, пока Heronite открыт или в трее."
 }

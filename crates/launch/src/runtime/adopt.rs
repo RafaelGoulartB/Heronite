@@ -1,6 +1,7 @@
 //! Games that outlive the app.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,7 +20,7 @@ use super::state::{Control, Ledger, Shared};
 use super::{LaunchEvent, LaunchRequest, Launcher};
 use crate::log_writer::{self, GameLog, GameLogType, LogPaths};
 use crate::plan::{CloudSaves, Command, LaunchPlan, PrepSpec, StopSpec};
-use crate::playtime_watch::HandOn;
+use crate::playtime_watch::{HandOn, RunningApp, KEY_OUTSIDE_GAMES};
 use crate::prepare::{Notice, Prep};
 use crate::procs::{monotonic_ms, signal_tree, ticks_age, Procs, Sig};
 use crate::record::{iso, Checkpointer};
@@ -31,6 +32,8 @@ pub struct AdoptedGame {
     pub app_name: String,
     pub runner: String,
     pub title: String,
+    /// It was started outside Heronite ([`Launcher::follow_outside`]).
+    pub outside: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -76,6 +79,9 @@ pub(super) struct RunningEntry {
     /// How its FPS limit changes while it runs (see [`crate::live_fps`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) live_fps: Option<crate::live_fps::LiveFps>,
+    /// See [`AdoptedGame::outside`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    outside: bool,
     pub(super) tracked: Tracked,
 }
 
@@ -158,6 +164,17 @@ pub(super) struct SavedHandOn {
 }
 
 impl SavedHandOn {
+    fn of(h: &HandOn, pids: &[(u32, u64)]) -> Self {
+        Self {
+            since: pids.iter().map(|(_, ticks)| *ticks).min().unwrap_or(h.since),
+            companions: h.companions.clone(),
+            seen_ms: monotonic_ms(),
+            chosen: h.chosen.as_ref().map(|c| c.to_string_lossy().into_owned()),
+            only_first: h.only_first,
+            ..Default::default()
+        }
+    }
+
     fn tracking(&self) -> Tracking {
         let by = match self.chosen {
             Some(_) => TrackBy::Chosen,
@@ -227,6 +244,7 @@ pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, 
         written: ledger.cp.has_written(),
         since_ticks: control.since_ticks,
         live_fps: control.live_fps.lock().unwrap().clone(),
+        outside: false,
         tracked,
     };
     drop(ledger);
@@ -268,14 +286,7 @@ pub(super) fn steam_entry(
     hand_on: Option<&HandOn>,
 ) -> Tracked {
     let pids = steam_pids(&*shared.procs, &control.steam_pids.lock().unwrap());
-    let hand_on = hand_on.map(|h| SavedHandOn {
-        since: pids.iter().map(|(_, ticks)| *ticks).min().unwrap_or(h.since),
-        companions: h.companions.clone(),
-        seen_ms: monotonic_ms(),
-        chosen: h.chosen.as_ref().map(|c| c.to_string_lossy().into_owned()),
-        only_first: h.only_first,
-        ..Default::default()
-    });
+    let hand_on = hand_on.map(|h| SavedHandOn::of(h, &pids));
     Tracked::Steam { app_id: app_id.to_string(), pids, opened_steam, after_script, hand_on }
 }
 
@@ -330,6 +341,21 @@ pub(super) fn refresh(shared: &Shared, control: &Control, ledger: &Ledger) {
         }
     }
     save(&shared.paths, entry);
+}
+
+/// Steam started the game anew at `since`, in the same session.
+pub(super) fn began_again(control: &Control, since: u64) {
+    if let Some(RunningEntry { tracked: Tracked::Steam { hand_on: Some(saved), .. }, .. }) = control.running.lock().unwrap().as_mut() {
+        saved.since = since;
+    }
+}
+
+/// The program or folder the user chose as the Steam game of the session.
+pub(super) fn chosen_of(control: &Control) -> Option<PathBuf> {
+    match &control.running.lock().unwrap().as_ref()?.tracked {
+        Tracked::Steam { hand_on: Some(saved), .. } => saved.chosen.as_ref().map(PathBuf::from),
+        _ => None,
+    }
 }
 
 /// Whether `pid`, one of the session's as it was last written down, is another program's by now.
@@ -487,6 +513,11 @@ impl Launcher {
                 gpu_exes.extend(gpu_exe_of(&entry));
                 continue;
             }
+            if entry.outside && !crate::settings::GlobalSettings::load(&shared.paths).flag(KEY_OUTSIDE_GAMES) {
+                log::info!("{} was started outside Heronite, which no longer counts: not followed again", entry.title);
+                remove(&shared.paths, &app_name);
+                continue;
+            }
             chosen_started_since(shared, &mut entry);
             // First: its launcher may still run beside the game it started meanwhile.
             let waited_for = still_waited_for(shared, boot_id.as_deref(), &mut entry);
@@ -496,21 +527,122 @@ impl Launcher {
                 continue;
             }
             gpu_exes.extend(gpu_exe_of(&entry));
-            let control = Arc::new(adopted_control(&entry, &*shared.procs, shared.cfg.focus));
-            shared.sessions.lock().unwrap().insert(app_name.clone(), control.clone());
-            on_adopt(&AdoptedGame { app_name: app_name.clone(), runner: entry.runner.clone(), title: entry.title.clone() });
             log::info!("{} is still running: following it again", entry.title);
-            shared.send(LaunchEvent::Running { app_name: app_name.clone(), pid: control.pid.load(Ordering::SeqCst) });
-            let shared = shared.clone();
-            let spawned =
-                std::thread::Builder::new().name(format!("adopted-{app_name}")).spawn(move || run_adopted(shared, entry, control));
-            match spawned {
-                Ok(_) => adopted += 1,
-                Err(e) => log::error!("following {app_name} again: {e}"),
-            }
+            adopted += usize::from(self.pick_up(entry, on_adopt));
         }
         put_back_gpu(&gpu_exes);
         adopted
+    }
+
+    /// Whether a session of `app` there is already takes it in; `None` without one. One whose game is gone
+    /// may be about to end, so it is asked again.
+    pub fn takes_in(&self, app: &RunningApp) -> Option<bool> {
+        let sessions = self.shared.sessions.lock().unwrap();
+        let control = sessions.values().find(|c| c.steam_app.as_deref() == Some(app.app_id.as_str()))?;
+        let followed = control.steam_pids.lock().unwrap().clone();
+        Some(match control.gone_since() {
+            // What it waits in for the game's first start is this launch.
+            Some(_) => !control.ran.load(Ordering::SeqCst) && !followed.is_disjoint(&app.pids),
+            None => !control.playing.load(Ordering::SeqCst) || followed.iter().any(|pid| self.shared.procs.is_alive(*pid)),
+        })
+    }
+
+    /// Follows a Steam game that runs already and that Heronite did not start: its session begins
+    /// now. False while neither the game nor its launcher is found.
+    pub fn follow_outside(
+        &self,
+        game: &AdoptedGame,
+        app: &RunningApp,
+        tracking: &Tracking,
+        on_adopt: &mut dyn FnMut(&AdoptedGame),
+    ) -> bool {
+        let shared = &self.shared;
+        let app_id = app.app_id.as_str();
+        if let Some(taken) = self.takes_in(app).or_else(|| self.is_running(&game.app_name).then_some(true)) {
+            return taken;
+        }
+        let mut pids = steam_pids(&*shared.procs, &app.pids);
+        let mut since = pids.iter().map(|(_, ticks)| *ticks).min().unwrap_or(app.since);
+        let mut rules = super::steam::hand_on(shared, app_id, Vec::new(), since, tracking);
+        // What Steam started is gone: it opened the game, or the game's own launcher.
+        let mut launcher = Vec::new();
+        if let Some(rules) = rules.as_mut().filter(|_| pids.is_empty()) {
+            if rules.only_first {
+                return true;
+            }
+            let ended: HashMap<u32, u64> = app.ended.union(&app.pids).map(|pid| (*pid, since)).collect();
+            pids = steam_pids(&*shared.procs, &rules.find_game(since, &*shared.procs).into_iter().collect());
+            // The user may have opened a mod tool of the same folder as Steam started the game.
+            if rules.chosen.is_none() && pids.iter().any(|(_, ticks)| *ticks < app.named) {
+                let its = Trail::of(ended.clone()).started(&*shared.procs);
+                pids.retain(|(pid, ticks)| *ticks >= app.named || its.contains(pid));
+            }
+            launcher = steam_pids(&*shared.procs, &rules.find_launcher_left_by(app_id, ended, &*shared.procs));
+            // The game is still to come, if it is not among these.
+            since = app.named;
+            rules.since = since;
+        }
+        if pids.is_empty() && launcher.is_empty() {
+            return false;
+        }
+        let in_launcher = pids.is_empty();
+        let hand_on = rules.map(|h| SavedHandOn {
+            launcher: if in_launcher { launcher } else { Vec::new() },
+            gone_ms: in_launcher.then(monotonic_ms),
+            since,
+            ..SavedHandOn::of(&h, &pids)
+        });
+        let Some(boot_id) = shared.procs.boot_id() else { return true };
+        let mut cp = Checkpointer::default();
+        if let Err(e) = cp.begin(&shared.paths, &game.app_name) {
+            log::warn!("reading the playtime of {}: {e:#}", game.app_name);
+        }
+        let started_at = Utc::now();
+        let entry = RunningEntry {
+            app_name: game.app_name.clone(),
+            runner: game.runner.clone(),
+            title: game.title.clone(),
+            boot_id,
+            started_at: iso(started_at),
+            mono_start_ms: monotonic_ms(),
+            base_total: cp.base_total(),
+            base_away: cp.base_away(),
+            left_at: cp.left_at(),
+            away_ms: 0,
+            written: false,
+            since_ticks: since,
+            live_fps: None,
+            outside: true,
+            tracked: Tracked::Steam { app_id: app_id.to_string(), hand_on, pids, opened_steam: false, after_script: None },
+        };
+        let _ = crate::record::mark_started(&shared.paths, &game.app_name, started_at);
+        save(&shared.paths, &entry);
+        log::info!("{} was started outside Heronite: following it", entry.title);
+        self.pick_up(entry, on_adopt);
+        true
+    }
+
+    /// Goes on with the session `entry` describes.
+    fn pick_up(&self, entry: RunningEntry, on_adopt: &mut dyn FnMut(&AdoptedGame)) -> bool {
+        let shared = self.shared.clone();
+        let app_name = entry.app_name.clone();
+        let control = Arc::new(adopted_control(&entry, &*shared.procs, shared.cfg.focus));
+        match shared.sessions.lock().unwrap().entry(app_name.clone()) {
+            Entry::Occupied(_) => return false,
+            Entry::Vacant(slot) => slot.insert(control.clone()),
+        };
+        on_adopt(&AdoptedGame {
+            app_name: app_name.clone(),
+            runner: entry.runner.clone(),
+            title: entry.title.clone(),
+            outside: entry.outside,
+        });
+        shared.send(LaunchEvent::Running { app_name: app_name.clone(), pid: control.pid.load(Ordering::SeqCst) });
+        let spawned = std::thread::Builder::new().name(format!("adopted-{app_name}")).spawn(move || run_adopted(shared, entry, control));
+        if let Err(e) = &spawned {
+            log::error!("following {app_name} again: {e}");
+        }
+        spawned.is_ok()
     }
 }
 
@@ -556,8 +688,9 @@ fn adopted_control(entry: &RunningEntry, procs: &dyn Procs, focus: crate::focus:
         ended: Default::default(),
         since_ticks: entry.since_ticks,
         playing: AtomicBool::new(true),
+        ran: AtomicBool::new(gone_ms.is_none()),
         ledger: Mutex::new(Ledger {
-            cp: Checkpointer::resume(entry.base_total, entry.base_away, entry.left_at, entry.written),
+            cp: Checkpointer::resume(entry.base_total, entry.base_away, entry.left_at, entry.written).outside(entry.outside),
             finished: false,
         }),
         wake: Default::default(),
@@ -580,7 +713,11 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
     let path = LogPaths::for_data(&shared.paths).game(&entry.app_name, &entry.runner, GameLogType::Launch);
     // The game still writes to its log: it is appended to, never archived.
     let log = GameLog::continuing(path, disabled_globally || !verbose);
-    log.info("The app was restarted; following the game again");
+    log.info(if entry.outside {
+        "Started outside Heronite; following the game"
+    } else {
+        "The app was restarted; following the game again"
+    });
     spawn_focus_watch(shared.clone(), entry.app_name.clone(), control.clone(), log.clone());
     match &entry.tracked {
         Tracked::Process {
@@ -685,7 +822,8 @@ fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) 
             log.info("Steam game finished");
             let finished = outcome != crate::playtime_watch::SteamWaitOutcome::Aborted;
             let elapsed = control.stop_clock();
-            if finished {
+            // Heronite put no mods in place for a game it did not start.
+            if finished && !entry.outside {
                 release_mods(&shared, &log, &entry.app_name, &entry.runner);
             }
             if let Some(script) = after_script.as_ref().filter(|_| finished) {

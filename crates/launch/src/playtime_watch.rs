@@ -14,14 +14,17 @@ use std::time::{Duration, Instant};
 use heronite_data::steam_roots::{kind_of_root, SteamKind};
 use regex::Regex;
 
+use crate::bystanders::{is_bystander, is_client};
 use crate::procs::Procs;
 use crate::trail::Trail;
 use crate::wake::Wake;
 
 mod follow;
+mod outside;
 mod own_launcher;
 
 pub use follow::{follow_steam_session, HandOn, Others, SteamTick};
+pub use outside::{RunningApp, SteamGames, KEY_OUTSIDE_GAMES};
 
 pub const LOG_TAIL_BYTES: u64 = 64 * 1024;
 
@@ -129,6 +132,13 @@ pub struct SteamWatch {
     trail: Trail,
     /// When the first of them started.
     first: Option<u64>,
+    /// Those of `pids` that are no game (a crash reporter Steam names as the game ends).
+    bystanders: BTreeSet<u32>,
+    /// Another one than those was tracked.
+    own: bool,
+    /// The bystanders that were left alone, with when each started and whether it is a store client, which
+    /// the game may still be to come from.
+    left: HashMap<u32, (u64, bool)>,
     /// Processes Steam named that were gone before they were seen.
     missed: BTreeSet<u32>,
     /// The game may be handed on (see [`HandOn`]), so more is asked of its processes.
@@ -164,6 +174,9 @@ impl SteamWatch {
             ticks: HashMap::new(),
             trail: Trail::default(),
             first: None,
+            bystanders: BTreeSet::new(),
+            own: false,
+            left: HashMap::new(),
             missed: BTreeSet::new(),
             handed_on,
             started: false,
@@ -173,7 +186,7 @@ impl SteamWatch {
     /// A game already seen running with these pids, the first one since `first` (a session picked up
     /// again).
     pub fn resume(app_id: &str, pids: BTreeSet<u32>, first: Option<u64>, procs: &dyn Procs) -> Self {
-        let mut watch = Self { started: true, first: first.filter(|t| *t > 0), ..Self::new(app_id, first.is_some()) };
+        let mut watch = Self { started: true, own: true, first: first.filter(|t| *t > 0), ..Self::new(app_id, first.is_some()) };
         for pid in pids {
             watch.track(pid, procs);
         }
@@ -185,11 +198,20 @@ impl SteamWatch {
         let new = self.pids.insert(pid);
         if new {
             self.started = true;
+            let bystander = self.handed_on && is_bystander(procs, pid);
             if let Some(ticks) = procs.start_ticks(pid) {
-                self.born.insert(pid, ticks);
+                // What a crash reporter opens is not the game's launcher.
+                if !bystander {
+                    self.born.insert(pid, ticks);
+                }
                 self.ticks.insert(pid, ticks);
                 self.trail.add(pid, ticks);
                 self.first.get_or_insert(ticks);
+            }
+            if bystander {
+                self.bystanders.insert(pid);
+            } else {
+                self.own = true;
             }
         }
         new
@@ -198,6 +220,34 @@ impl SteamWatch {
     /// The processes tracked since the last call, also those that ended, with when each started.
     fn take_born(&mut self) -> HashMap<u32, u64> {
         std::mem::take(&mut self.born)
+    }
+
+    /// The bystanders are no longer the game when only they are left of it.
+    fn drop_bystanders(&mut self, procs: &dyn Procs) {
+        if self.own && self.pids.is_subset(&self.bystanders) {
+            let left = std::mem::take(&mut self.pids);
+            self.left.extend(left.into_iter().filter_map(|pid| Some((pid, (*self.ticks.get(&pid)?, is_client(procs, pid))))));
+        }
+    }
+
+    /// Whether a store client among those still runs, and whether another one does.
+    fn left_open(&mut self, procs: &dyn Procs) -> (bool, bool) {
+        self.left.retain(|pid, (ticks, _)| procs.is_alive(*pid) && procs.start_ticks(*pid) == Some(*ticks));
+        let open = |of: bool| self.left.values().any(|(_, client)| *client == of);
+        (open(true), open(false))
+    }
+
+    /// Whether what runs now is another launch, not started by what was tracked before, which is then
+    /// forgotten.
+    fn began_again(&mut self, procs: &dyn Procs) -> bool {
+        let before = self.trail.without(&self.pids).started(procs);
+        if !self.pids.is_disjoint(&before) {
+            return false;
+        }
+        self.born.retain(|pid, _| self.pids.contains(pid));
+        self.trail = Trail::of(self.ticks.clone());
+        self.first = self.ticks.values().min().copied();
+        true
     }
 
     fn ignorable(&self, pid: u32, procs: &dyn Procs) -> bool {
@@ -256,6 +306,7 @@ impl SteamWatch {
         self.pids.retain(|p| procs.is_alive(*p) && same(p));
         self.ticks.retain(|p, _| self.pids.contains(p));
         self.sandboxed.retain(|_, p| self.pids.contains(p));
+        self.bystanders.retain(|p| self.pids.contains(p));
     }
 
     pub fn pids(&self) -> &BTreeSet<u32> {

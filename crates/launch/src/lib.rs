@@ -78,8 +78,9 @@ mod xbox;
 pub use args::{split_args, split_windows_args};
 pub use focus::{Active, FocusConfig, FocusProbe, KEY_FOCUS_ONLY};
 pub use plan::{build_plan, build_plan_with_settings, Command, LaunchOptions, LaunchPlan, PlanContext, ProcessPlan, StopSpec, WineRuntime};
+pub use playtime_watch::KEY_OUTSIDE_GAMES;
 pub use probe::{Probe, SystemProbe};
 pub use runtime::{
-    failed_launch, AppliedMods, ExitInfo, GameMods, HandoffConfig, LaunchError, LaunchEvent, LaunchRequest, Launcher, LauncherConfig,
-    ProcessHandle, Spawner, StopOptions, SystemSpawner,
+    failed_launch, AdoptedGame, AppliedMods, ExitInfo, GameMods, HandoffConfig, LaunchError, LaunchEvent, LaunchRequest, Launcher,
+    LauncherConfig, ProcessHandle, Spawner, StopOptions, SystemSpawner,
 };

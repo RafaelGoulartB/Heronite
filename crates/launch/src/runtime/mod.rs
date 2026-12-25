@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use heronite_data::DataPaths;
 
-use crate::bystanders::is_bystander;
+use crate::bystanders::{chosen_pids, is_bystander};
 use crate::first_launch::{EpicSetup, StoreSetup};
 use crate::galaxy::GalaxyAccount;
 use crate::plan::LaunchPlan;
@@ -191,6 +191,7 @@ impl Launcher {
             ended: Default::default(),
             since_ticks: crate::procs::boot_ticks_now(),
             playing: AtomicBool::new(false),
+            ran: AtomicBool::new(false),
             ledger: Mutex::new(Ledger { cp: Checkpointer::default(), finished: false }),
             wake: Default::default(),
             running: Mutex::new(None),
@@ -227,11 +228,14 @@ impl Launcher {
             let procs = &*self.shared.procs;
             steam_pids.retain(|pid| !adopt::is_reused(&control, procs, *pid));
             let apart = control.steam_app.as_deref().map(|app| steam::flatpak_game_pids(procs, &steam_pids, app)).unwrap_or_default();
-            // While only the game's own launcher is open, a browser it opened is the user's.
-            let in_launcher = control.gone_since().is_some();
-            let left_open = |pid: u32| in_launcher && is_bystander(procs, pid);
-            for pid in steam_pids.iter().chain(&apart) {
-                signal_tree_but(procs, *pid, Sig::Term, &left_open);
+            // A browser the game or its launcher opened is the user's. Where nothing hands a game on, all
+            // that Steam's own process holds has to close, or Steam goes on with the game.
+            let spares = self.shared.cfg.steam.handed_on || control.gone_since().is_some();
+            let target = spares.then(|| adopt::chosen_of(&control)).flatten();
+            let chosen = target.map(|target| chosen_pids(procs, &target, &[])).unwrap_or_default();
+            let left_open = |pid: u32| spares && is_bystander(procs, pid) && !chosen.contains(&pid);
+            for pid in steam_pids.into_iter().chain(apart).filter(|pid| !left_open(*pid)) {
+                signal_tree_but(procs, pid, Sig::Term, &left_open);
             }
         }
         if control.steam {

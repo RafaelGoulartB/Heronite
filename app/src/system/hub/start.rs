@@ -186,12 +186,20 @@ pub fn init(
     // Games still running from before the app restarted; after the services above, which follow running games through the same events.
     let paths = data_paths.clone();
     let launching = cli.launch.is_some();
-    cx.background_spawn(async move {
+    let picked_up = cx.background_spawn(async move {
         let n = adopting.adopt_leftovers();
         if n > 0 {
             log::info!("following {n} game(s) left running");
         }
         crate::services::mods::startup(&paths, &adopting.running_apps(), !launching);
+        adopting
+    });
+    let (paths, stays) = (data_paths.clone(), !exit_when_idle && !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS"));
+    cx.spawn(async move |cx| {
+        let runtime = picked_up.await;
+        if stays {
+            cx.update(|cx| crate::services::outside_games::init(cx, paths, runtime));
+        }
     })
     .detach();
 

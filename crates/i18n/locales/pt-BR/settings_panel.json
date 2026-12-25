@@ -607,5 +607,7 @@
   "This game uses the values of Settings → Game defaults.": "Este jogo usa os valores de Configurações → Padrões dos jogos.",
   "Every default is as Heronite ships it.": "Todos os padrões estão como o Heronite vem.",
   "The marked settings go back to how Heronite ships them": "As opções marcadas voltam a como vêm no Heronite",
-  "Try another word: the search looks in every category.": "Tente outra palavra: a busca olha todas as categorias."
+  "Try another word: the search looks in every category.": "Tente outra palavra: a busca olha todas as categorias.",
+  "Count games started outside Heronite": "Contar jogos iniciados fora do Heronite",
+  "Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.": "Percebe quando um jogo da Steam da sua Coleção é iniciado pela Steam ou por um atalho e adiciona a sessão. Funciona enquanto o Heronite estiver aberto ou na bandeja."
 }

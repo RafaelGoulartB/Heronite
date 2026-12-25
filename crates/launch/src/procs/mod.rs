@@ -9,12 +9,12 @@ use heronite_data::steam_roots::SteamKind;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{boot_ticks_now, processes_matching, ticks_age, SystemProcs};
+pub use linux::{boot_ticks_now, processes_matching, ticks_age, ticks_ago, SystemProcs};
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{boot_ticks_now, processes_matching, ticks_age, SystemProcs};
+pub use windows::{boot_ticks_now, processes_matching, ticks_age, ticks_ago, SystemProcs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sig {

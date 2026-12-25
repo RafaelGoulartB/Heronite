@@ -22,7 +22,7 @@ use crate::icons::Icon;
 use crate::system::settings::KEY_RESTORE_AFTER_GAME;
 use heronite_i18n::tr;
 use heronite_launch::steam::{KEY_CLOSE_AFTER_GAME, KEY_START_SILENT};
-use heronite_launch::KEY_FOCUS_ONLY;
+use heronite_launch::{KEY_FOCUS_ONLY, KEY_OUTSIDE_GAMES};
 
 mod antimicrox;
 mod fps;
@@ -882,6 +882,13 @@ impl SettingsPanel {
                 false,
             ));
         }
+        v.push(self.c_toggle(
+            KEY_OUTSIDE_GAMES,
+            false,
+            tr!("Count games started outside Heronite"),
+            Some(tr!("Notices when a Steam game in your Collection is started from Steam or a shortcut, and adds its session. Works while Heronite is open or in the tray.")),
+            false,
+        ));
         if supported(Feature::DesktopShortcuts) {
             v.extend([
                 Self::c_header(tr!("Game shortcuts")),
