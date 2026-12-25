@@ -11,6 +11,7 @@ use heronite_epic::queue::{DmElement, ElementKind};
 use heronite_i18n::tr;
 use serde_json::{json, Value};
 
+use crate::archive::{self, LocalZip};
 use crate::butler::{self, Butler, Daemon, OnCancel};
 use crate::db::{self, Cave};
 use crate::files::{self, GameFile, Picks, System, Update};
@@ -46,6 +47,13 @@ impl ItchJob {
         match el.kind {
             ElementKind::Install => {
                 let folder = Path::new(&el.params.path);
+                if let Some(local) = el.params.extra.get("itchLocalZip") {
+                    let local: LocalZip = serde_json::from_value(local.clone())?;
+                    anyhow::ensure!(local.profile_id == account.profile_id, tr!("The itch.io sign-in changed. Choose the file again."));
+                    let upload = el.params.upload.context("missing itch.io upload")?;
+                    let windows = el.params.platform_to_install.eq_ignore_ascii_case("windows");
+                    return install_zip(&self.paths, &mut daemon, game_id, upload, &local, folder, windows, cancel, on_progress);
+                }
                 let (queued, kept) = queue_install(&self.paths, &mut daemon, game_id, account.profile_id, folder, el.params.upload)?;
                 if let Err(err) = download(&mut daemon, &queued, cancel, on_progress) {
                     remove_unfinished(&self.paths, game_id, &queued, folder);
@@ -71,6 +79,71 @@ impl ItchJob {
             }
         }
     }
+}
+
+/// Register the new folder using the same game and upload IDs as a downloaded install.
+#[allow(clippy::too_many_arguments)]
+fn install_zip(
+    paths: &DataPaths,
+    daemon: &mut Daemon,
+    game_id: i64,
+    upload: i64,
+    local: &LocalZip,
+    base: &Path,
+    windows: bool,
+    cancel: &Cancel,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<()> {
+    let selected = local.program.as_deref().map(archive::safe_relative).transpose()?;
+    anyhow::ensure!(local.path.is_absolute(), "the archive path must be absolute");
+    anyhow::ensure!(!files::caves_of(paths, game_id)?.iter().any(|c| c.upload_id == upload), tr!("This file is already installed"));
+    std::fs::create_dir_all(base)?;
+    let base = base.canonicalize()?;
+    let location = install_location(daemon, &base)?;
+    let folder = tempfile::Builder::new().prefix(&format!("itch-{game_id}-")).tempdir_in(&base)?;
+    archive::extract(&local.path, folder.path(), cancel, |written, total| {
+        progress(Progress {
+            percent: if total == 0 { 0. } else { (written as f64 * 100. / total as f64).min(100.) },
+            ..Default::default()
+        });
+    })?;
+    anyhow::ensure!(
+        selected.as_ref().is_none_or(|path| folder.path().join(path).is_file()),
+        tr!("The selected program is missing from the ZIP")
+    );
+    anyhow::ensure!(!cancel.is_requested(), "archive extraction was canceled");
+    anyhow::ensure!(
+        db::account(paths).is_some_and(|account| account.profile_id == local.profile_id),
+        tr!("The itch.io sign-in changed. Choose the file again.")
+    );
+    let name = folder.path().file_name().context("missing install folder name")?.to_string_lossy();
+    let result = daemon.call(
+        "Install.Adopt",
+        json!({
+            "gameId": game_id,
+            "uploadId": upload,
+            "installLocationId": location,
+            "installFolderName": name,
+            "profileId": local.profile_id
+        }),
+    );
+    let adopted = match result {
+        Ok(adopted) => {
+            let _ = folder.keep();
+            adopted
+        }
+        Err(err) => {
+            // Only remove files when the helper explicitly rejected the install.
+            if err.downcast_ref::<butler::RpcError>().is_none() {
+                let folder = folder.keep();
+                return Err(err).with_context(|| format!("the extracted files are at {}", folder.display()));
+            }
+            return Err(err);
+        }
+    };
+    let cave = adopted.pointer("/cave/id").and_then(Value::as_str).context("missing adopted itch.io installation ID")?;
+    files::pick_local(paths, game_id, cave, selected, windows)?;
+    Ok(())
 }
 
 /// Downloads and installs what `Install.Queue` answered.
@@ -169,6 +242,9 @@ pub struct InstallInfo {
     pub windows: bool,
     /// Why this file cannot be installed; another one may.
     pub problem: Option<String>,
+    /// The account whose upload list this install was planned against.
+    pub profile_id: i64,
+    pub external: bool,
 }
 
 /// The files of a game and what installing one of them takes (`file`, else the suggested one).
@@ -177,9 +253,15 @@ pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>) -> Res
     let butler = Butler::locate_or_install(paths)?;
     let (mut daemon, account) = library::signed_in(paths, &butler)?;
     let uploads = files::candidates(&files::fetch(&mut daemon, game_id, account.profile_id)?, cfg!(windows));
-    let id = files::id_of(find_file(&uploads, file)?).context("itch.io gave a file without an id")?;
-    let plan = daemon.call("Install.PlanUpload", json!({ "uploadId": id }));
-    Ok(plan_info(files::game_files(&uploads), id, plan))
+    let upload = find_file(&uploads, file)?;
+    let id = files::id_of(upload).context("itch.io gave a file without an id")?;
+    let external = cfg!(target_os = "linux")
+        && upload.get("storage").and_then(Value::as_str).is_some_and(|storage| storage.eq_ignore_ascii_case("external"));
+    let plan = if external { Ok(Value::Null) } else { daemon.call("Install.PlanUpload", json!({ "uploadId": id })) };
+    let mut info = plan_info(files::game_files(&uploads), id, plan);
+    info.profile_id = account.profile_id;
+    info.external = external;
+    Ok(info)
 }
 
 fn plan_info(files: Vec<GameFile>, file: i64, plan: Result<Value>) -> InstallInfo {
@@ -201,6 +283,8 @@ fn plan_info(files: Vec<GameFile>, file: i64, plan: Result<Value>) -> InstallInf
         windows: cfg!(windows) || picked.is_some_and(|f| f.system == Some(System::Windows)),
         problem,
         files,
+        profile_id: 0,
+        external: false,
     }
 }
 
@@ -219,9 +303,13 @@ fn install_location(daemon: &mut Daemon, folder: &Path) -> Result<String> {
 
 /// The updates itch.io has for `caves` (none: up to date).
 fn find_updates(paths: &DataPaths, daemon: &mut Daemon, caves: &[Cave]) -> Result<Vec<Update>> {
-    let ids: Vec<&str> = caves.iter().map(|c| c.id.as_str()).collect();
+    let picks = Picks::read(paths);
+    let ids: Vec<&str> = caves.iter().filter(|c| !picks.is_local(&c.id)).map(|c| c.id.as_str()).collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let found = daemon.call("CheckUpdate", json!({ "caveIds": ids }))?;
-    Ok(files::updates(&found, caves, &Picks::read(paths)))
+    Ok(files::updates(&found, caves, &picks))
 }
 
 fn queue_update(daemon: &mut Daemon, update: Update, profile_id: i64) -> Result<Value> {

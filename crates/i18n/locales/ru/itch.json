@@ -40,5 +40,17 @@
   "This game has no download for this system": "Для этой игры нет версии под вашу ОС",
   "This itch.io game is not installed": "Эта игра из itch.io не установлена",
   "Uninstall this file? Its folder is deleted.": "Удалить этот файл? Его папка будет стёрта.",
-  "You are not signed in to itch.io": "Вы не вошли в аккаунт itch.io"
+  "You are not signed in to itch.io": "Вы не вошли в аккаунт itch.io",
+  "Download via itch.io API": "Скачать через API itch.io",
+  "Use a downloaded ZIP": "Использовать скачанный ZIP",
+  "Install source": "Источник установки",
+  "This file is hosted outside itch.io. Download the ZIP and select it here.": "Этот файл размещён за пределами itch.io. Скачайте ZIP и выберите его здесь.",
+  "Choose ZIP file": "Выбрать ZIP-файл",
+  "Launch program": "Программа для запуска",
+  "Choose a program": "Выбрать программу",
+  "Could not read the ZIP file: {error}": "Не удалось прочитать ZIP-файл: {error}",
+  "Reading the ZIP file…": "Чтение ZIP-файла…",
+  "ZIP file": "ZIP-файл",
+  "The itch.io sign-in changed. Choose the file again.": "Вход в itch.io изменился. Выберите файл заново.",
+  "The selected program is missing from the ZIP": "Выбранной программы нет в ZIP-файле"
 }

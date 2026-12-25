@@ -40,5 +40,17 @@
   "This game has no download for this system": "Este jogo não tem download para este sistema",
   "This itch.io game is not installed": "Este jogo do itch.io não está instalado",
   "Uninstall this file? Its folder is deleted.": "Desinstalar este arquivo? A pasta dele é apagada.",
-  "You are not signed in to itch.io": "Você não entrou no itch.io"
+  "You are not signed in to itch.io": "Você não entrou no itch.io",
+  "Download via itch.io API": "Baixar pela API do itch.io",
+  "Use a downloaded ZIP": "Usar um ZIP baixado",
+  "Install source": "Origem da instalação",
+  "This file is hosted outside itch.io. Download the ZIP and select it here.": "Este arquivo está hospedado fora do itch.io. Baixe o ZIP e selecione-o aqui.",
+  "Choose ZIP file": "Escolher arquivo ZIP",
+  "Launch program": "Programa de inicialização",
+  "Choose a program": "Escolher um programa",
+  "Could not read the ZIP file: {error}": "Não foi possível ler o arquivo ZIP: {error}",
+  "Reading the ZIP file…": "Lendo o arquivo ZIP…",
+  "ZIP file": "Arquivo ZIP",
+  "The itch.io sign-in changed. Choose the file again.": "O login do itch.io mudou. Escolha o arquivo novamente.",
+  "The selected program is missing from the ZIP": "O programa selecionado não está no ZIP"
 }

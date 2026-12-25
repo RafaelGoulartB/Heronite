@@ -40,5 +40,17 @@
   "Other files on itch.io": "itch.io の他のファイル",
   "Files and versions…": "ファイルとバージョン…",
   "Play another file of the game, or install one more": "ゲームの別のファイルをプレイするか、もう1つインストールしてください",
-  "All the installed files of this game are removed. To remove just one, open Files and versions.": "このゲームのインストール済みファイルはすべて削除されます。1つだけ削除するには「ファイルとバージョン」を開いてください。"
+  "All the installed files of this game are removed. To remove just one, open Files and versions.": "このゲームのインストール済みファイルはすべて削除されます。1つだけ削除するには「ファイルとバージョン」を開いてください。",
+  "Download via itch.io API": "itch.io APIでダウンロード",
+  "Use a downloaded ZIP": "ダウンロード済みのZIPを使う",
+  "Install source": "インストール元",
+  "This file is hosted outside itch.io. Download the ZIP and select it here.": "このファイルはitch.ioの外部にあります。ZIPをダウンロードしてここで選択してください。",
+  "Choose ZIP file": "ZIPファイルを選択",
+  "Launch program": "起動するプログラム",
+  "Choose a program": "プログラムを選択",
+  "Could not read the ZIP file: {error}": "ZIPファイルを読み込めませんでした: {error}",
+  "Reading the ZIP file…": "ZIPファイルを読み込み中…",
+  "ZIP file": "ZIPファイル",
+  "The itch.io sign-in changed. Choose the file again.": "itch.ioのログイン情報が変更されました。ファイルを選び直してください。",
+  "The selected program is missing from the ZIP": "選択したプログラムはZIP内にありません"
 }

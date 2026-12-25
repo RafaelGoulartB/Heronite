@@ -287,6 +287,7 @@ impl EpicInstallDialog {
             ignore_free_space: self.not_enough(),
             build: None,
             upload: None,
+            itch_zip: None,
         };
         services::downloads(cx).update(cx, |s, cx| s.queue_install(req, cx));
         cx.emit(DialogEvent::Close);
@@ -307,6 +308,7 @@ impl EpicInstallDialog {
             ignore_free_space: false,
             build: None,
             upload: None,
+            itch_zip: None,
         };
         services::downloads(cx).update(cx, |s, cx| s.queue_install(req, cx));
         cx.emit(DialogEvent::Close);

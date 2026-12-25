@@ -140,6 +140,7 @@ pub struct InstallRequest {
     pub build: Option<String>,
     /// itch.io: the file to install.
     pub upload: Option<i64>,
+    pub itch_zip: Option<heronite_itch::archive::LocalZip>,
 }
 
 #[derive(Clone, Debug)]

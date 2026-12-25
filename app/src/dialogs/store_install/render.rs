@@ -26,7 +26,11 @@ impl StoreInstallDialog {
                 .child(div().text_size(px(14.)).font_weight(theme::W_BOLD).text_color(theme::text_primary()).child(value))
         };
         let mut row = div().flex().flex_wrap().gap_x(px(28.)).gap_y(px(6.));
-        if self.info.is_some() {
+        if self.use_local_zip() {
+            if self.zip_programs().is_some() {
+                row = row.child(cell(Icon::FaHardDrive, tr!("Install size"), file_size_local(self.disk_bytes())));
+            }
+        } else if self.info.is_some() {
             row = row.child(cell(Icon::Download, tr!("Download size"), file_size_local(self.download_bytes()))).child(cell(
                 Icon::FaHardDrive,
                 tr!("Install size"),
@@ -360,11 +364,99 @@ impl StoreInstallDialog {
         Some(col)
     }
 
+    fn itch_source(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let Some(super::Loaded::Itch(info)) = &self.info else { return None };
+        let download = tr!("Download via itch.io API");
+        let archive = tr!("Use a downloaded ZIP");
+        let local = self.use_local_zip();
+        let mut rows = div().flex().flex_col().gap(px(10.)).child(select_field(
+            "itch-source",
+            Some(tr!("Install source")),
+            if local { archive } else { download },
+            false,
+            self.source_open,
+            vec![(download.into(), !local), (archive.into(), local)],
+            cx,
+            |this: &mut Self, _, cx| {
+                this.source_open = !this.source_open;
+                cx.notify();
+            },
+            |this: &mut Self, index, _, cx| this.set_local_source(index, cx),
+        ));
+        if !local {
+            if info.external {
+                rows = rows.child(meta_text(tr!("This file is hosted outside itch.io. Download the ZIP and select it here.")));
+            } else if let Some(problem) = &info.problem {
+                rows = rows.child(meta_text(problem.clone()));
+            }
+            return Some(rows);
+        }
+        if !cfg!(windows) {
+            rows = rows.child(select_field(
+                "itch-zip-platform",
+                Some(tr!("Platform")),
+                platform_name(&self.platform),
+                false,
+                self.zip_platform_open,
+                vec![
+                    (platform_name("linux").into(), self.platform != "Windows"),
+                    (platform_name("Windows").into(), self.platform == "Windows"),
+                ],
+                cx,
+                |this: &mut Self, _, cx| {
+                    this.zip_platform_open = !this.zip_platform_open;
+                    cx.notify();
+                },
+                |this: &mut Self, index, _, cx| this.set_zip_platform(index, cx),
+            ));
+        }
+        let path = self.zip_path.as_deref().and_then(std::path::Path::file_name).map(|p| p.to_string_lossy().into_owned());
+        rows = rows.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(button("itch-browse-zip", ButtonKind::Glass, tr!("Choose ZIP file")).on_click(cx.listener(|_, _, window, cx| {
+                    choose_path(window, cx, false, tr!("Choose ZIP file"), |this: &mut Self, path, _, cx| this.choose_zip(path.into(), cx));
+                })))
+                .children(path.map(meta_text)),
+        );
+        if let Some(status) = self.zip_status() {
+            rows = rows.child(meta_text(status));
+        }
+        if let Some(programs) = self.zip_programs().filter(|p| p.len() > 1) {
+            let options = programs.iter().enumerate().map(|(i, name)| (name.clone().into(), self.zip_program == Some(i))).collect();
+            rows = rows.child(select_field(
+                "itch-zip-program",
+                Some(tr!("Launch program")),
+                self.zip_program.and_then(|i| programs.get(i)).map_or(tr!("Choose a program"), String::as_str),
+                false,
+                self.zip_program_open,
+                options,
+                cx,
+                |this: &mut Self, _, cx| {
+                    this.zip_program_open = !this.zip_program_open;
+                    cx.notify();
+                },
+                |this: &mut Self, index, _, cx| {
+                    this.zip_program = Some(index);
+                    this.zip_program_open = false;
+                    cx.notify();
+                },
+            ));
+        }
+        Some(rows)
+    }
+
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
         let mut form = card_box().py(px(16.)).gap(px(14.));
         form = form.children(self.choice_row(cx));
         form = form.children(self.version_row(cx));
         form = form.children(self.file_row(cx));
+        form = form.children(self.itch_source(cx));
         form = form.child(self.size_row());
         let has = !text_of(&self.path, cx).is_empty();
         form = form.child(path_field(

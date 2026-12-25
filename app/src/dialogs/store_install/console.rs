@@ -61,6 +61,40 @@ impl StoreInstallDialog {
             };
             rows.push(Row::choice("file", tr!("File"), names, self.file_index()).icon(Icon::Update).desc(note));
         }
+        if let Some(super::Loaded::Itch(info)) = self.info.as_ref().filter(|_| cfg!(target_os = "linux")) {
+            let local = self.use_local_zip();
+            rows.push(Row::choice(
+                "itch-source",
+                tr!("Install source"),
+                vec![tr!("Download via itch.io API").into(), tr!("Use a downloaded ZIP").into()],
+                usize::from(local),
+            ));
+            if local {
+                if !cfg!(windows) {
+                    rows.push(Row::choice(
+                        "itch-zip-platform",
+                        tr!("Platform"),
+                        vec![platform_name("linux").into(), platform_name("Windows").into()],
+                        usize::from(self.platform == "Windows"),
+                    ));
+                }
+                let name = self.zip_path.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+                rows.push(Row::text("itch-zip", tr!("Choose ZIP file"), name).icon(Icon::FolderOpen));
+                if let Some(status) = self.zip_status() {
+                    rows.push(Row::info("itch-zip-status", tr!("ZIP file"), status));
+                }
+                if let Some(programs) = self.zip_programs().filter(|programs| programs.len() > 1) {
+                    let names = std::iter::once(tr!("Choose a program").into()).chain(programs.iter().cloned().map(Into::into)).collect();
+                    rows.push(Row::choice("itch-zip-program", tr!("Launch program"), names, self.zip_program.map_or(0, |i| i + 1)));
+                }
+            } else if let Some(message) = info
+                .problem
+                .as_deref()
+                .or_else(|| info.external.then_some(tr!("This file is hosted outside itch.io. Download the ZIP and select it here.")))
+            {
+                rows.push(Row::info("itch-zip-status", tr!("Install source"), message));
+            }
+        }
         rows.push(
             Row::text("path", tr!("Install folder"), text_of(&self.path, cx)).icon(Icon::FolderOpen).desc(
                 self.space
@@ -194,6 +228,9 @@ impl PadTarget for StoreInstallDialog {
                 ("platform", Value::Choice { index, .. }) => self.set_platform(index, cx),
                 ("build", Value::Choice { index, .. }) => self.set_build(index, cx),
                 ("file", Value::Choice { index, .. }) => self.set_file(index, cx),
+                ("itch-source", Value::Choice { index, .. }) => self.set_local_source(index, cx),
+                ("itch-zip-platform", Value::Choice { index, .. }) => self.set_zip_platform(index, cx),
+                ("itch-zip-program", Value::Choice { index, .. }) => self.zip_program = index.checked_sub(1),
                 ("language", Value::Choice { index, .. }) => {
                     if let Some(l) = self.languages().get(index).cloned() {
                         self.language = l;
@@ -210,6 +247,19 @@ impl PadTarget for StoreInstallDialog {
                 _ => {}
             },
             Outcome::Activate(id) => match id.as_ref() {
+                "itch-zip" => {
+                    let browser = cx.new(|cx| {
+                        Browser::new(tr!("Choose ZIP file").to_string(), PickKind::File(vec!["zip".into()]), self.zip_path.as_deref(), cx)
+                    });
+                    let sub = cx.subscribe_in(&browser, window, |this, _, ev: &BrowserEvent, _, cx| {
+                        if let BrowserEvent::Picked(path) = ev {
+                            this.choose_zip(path.clone(), cx);
+                        }
+                        this.layer.close();
+                        cx.notify();
+                    });
+                    self.layer.open(&browser, sub);
+                }
                 "path" => self.pick_folder(self.path.clone(), tr!("Install folder"), window, cx),
                 "import-path" => self.pick_folder(self.import_path.clone(), tr!("Game folder"), window, cx),
                 "prefix" => self.pick_folder(self.prefix.clone(), tr!("Wine prefix"), window, cx),

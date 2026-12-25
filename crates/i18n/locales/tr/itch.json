@@ -40,5 +40,17 @@
   "This game has no download for this system": "Bu oyun bu sistem için indirilemiyor",
   "This itch.io game is not installed": "Bu itch.io oyunu yüklü değil",
   "Uninstall this file? Its folder is deleted.": "Bu dosya kaldırılsın mı? Klasörü silinir.",
-  "You are not signed in to itch.io": "itch.io oturumunuz açık değil"
+  "You are not signed in to itch.io": "itch.io oturumunuz açık değil",
+  "Download via itch.io API": "itch.io API’si üzerinden indir",
+  "Use a downloaded ZIP": "İndirilmiş ZIP dosyasını kullan",
+  "Install source": "Kurulum kaynağı",
+  "This file is hosted outside itch.io. Download the ZIP and select it here.": "Bu dosya itch.io dışında barındırılıyor. ZIP dosyasını indirip burada seçin.",
+  "Choose ZIP file": "ZIP dosyası seç",
+  "Launch program": "Başlatılacak program",
+  "Choose a program": "Bir program seç",
+  "Could not read the ZIP file: {error}": "ZIP dosyası okunamadı: {error}",
+  "Reading the ZIP file…": "ZIP dosyası okunuyor…",
+  "ZIP file": "ZIP dosyası",
+  "The itch.io sign-in changed. Choose the file again.": "itch.io oturumu değişti. Dosyayı yeniden seçin.",
+  "The selected program is missing from the ZIP": "Seçilen program ZIP dosyasında yok"
 }

@@ -1,6 +1,7 @@
 //! itch.io through butler, itch's own command-line tool (the one the itch
 //! app runs). Everything here is blocking: call it from worker threads.
 
+pub mod archive;
 pub mod butler;
 pub mod db;
 pub mod files;

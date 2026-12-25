@@ -11,6 +11,7 @@ use heronite_i18n::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::archive;
 use crate::butler::{Butler, Daemon};
 use crate::db::{self, Cave};
 use crate::library;
@@ -199,11 +200,23 @@ pub(crate) struct Picks {
     /// Installs of a file the user chose over the suggested one: they get that file's new builds, never another file in its place.
     #[serde(default)]
     kept: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    local: BTreeMap<String, LocalProgram>,
     #[serde(flatten)]
     extra: Extra,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct LocalProgram {
+    relative: Option<PathBuf>,
+    windows: bool,
+}
+
 impl Picks {
+    pub(crate) fn is_local(&self, cave: &str) -> bool {
+        self.local.contains_key(cave)
+    }
+
     pub(crate) fn read(paths: &DataPaths) -> Self {
         let file = picks_file(paths);
         json_store::read(&file).unwrap_or_else(|err| {
@@ -223,6 +236,21 @@ fn picks_file(paths: &DataPaths) -> PathBuf {
 
 /// `caves` with the install Play starts first of its game's.
 pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
+    for cave in &mut caves {
+        let Some(local) = picks.local.get(&cave.id) else { continue };
+        cave.tagged_windows = Some(local.windows);
+        let selected = local.relative.as_deref().and_then(|relative| {
+            let relative = archive::safe_relative(relative.to_str()?).ok()?;
+            let folder = cave.folder.canonicalize().ok()?;
+            let path = folder.join(relative).canonicalize().ok()?;
+            (path.starts_with(&folder) && path.is_file()).then_some(path)
+        });
+        if let Some(path) = selected {
+            cave.program = Some(db::Program { path, windows: local.windows });
+        } else if cave.program.as_ref().is_some_and(|p| p.windows != local.windows) {
+            cave.program = None;
+        }
+    }
     caves.sort_by_key(|c| (c.game_id, picks.main.get(&c.game_id.to_string()) != Some(&c.id)));
     caves
 }
@@ -241,6 +269,15 @@ pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
     pick(paths, game_id, cave, false)?;
     library::write_library(paths)?;
     Ok(())
+}
+
+/// A user-supplied archive must be replaced from its source, never patched automatically.
+pub(crate) fn pick_local(paths: &DataPaths, game_id: i64, cave: &str, relative: Option<PathBuf>, windows: bool) -> Result<()> {
+    json_store::update::<Picks, _>(&picks_file(paths), |picks| {
+        picks.main.insert(game_id.to_string(), cave.to_string());
+        picks.local.insert(cave.to_string(), LocalProgram { relative, windows });
+        Ok(())
+    })
 }
 
 /// Saves `cave` as the install Play starts; `kept`: see [`Picks::kept`].
@@ -263,6 +300,7 @@ pub(crate) fn unpick(paths: &DataPaths, caves: &[Cave]) {
     let saved = json_store::update::<Picks, _>(&picks_file(paths), |picks| {
         picks.main.retain(|_, id| !gone(id));
         picks.kept.retain(|id| !gone(id));
+        picks.local.retain(|id, _| !gone(id));
         Ok(())
     });
     if let Err(err) = saved {
@@ -327,6 +365,32 @@ mod tests {
             tagged_windows: None,
             size: 0,
         }
+    }
+
+    #[test]
+    fn a_zip_program_is_saved_for_its_installation_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(folder.path());
+        std::fs::write(folder.path().join("Game.exe"), b"fixture").unwrap();
+        pick_local(&paths, 51, "local", Some(PathBuf::from("Game.exe")), true).unwrap();
+        let picks = Picks::read(&paths);
+        let cave = |id: &str| Cave {
+            id: id.into(),
+            game_id: 51,
+            upload_id: 21,
+            file: "Game.zip".into(),
+            folder: folder.path().to_owned(),
+            program: None,
+            tagged_windows: None,
+            size: 0,
+        };
+        let caves = main_first(vec![cave("download"), cave("local")], &picks);
+        assert_eq!(caves[0].id, "local");
+        assert_eq!(caves[0].program.as_ref().unwrap().path.file_name().unwrap(), "Game.exe");
+        assert!(caves[0].windows());
+        assert!(picks.is_local("local"));
+        assert!(caves[1].program.is_none());
+        assert!(!picks.is_local("download"));
     }
 
     #[test]
