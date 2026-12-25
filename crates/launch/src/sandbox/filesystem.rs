@@ -14,14 +14,6 @@ pub enum Access {
 }
 
 impl Access {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Denied => "Denied",
-            Self::ReadOnly => "Read-only",
-            Self::ReadWrite => "Read/write",
-        }
-    }
-
     fn parse(value: &Value) -> Option<Self> {
         match value.as_str()? {
             "denied" => Some(Self::Denied),

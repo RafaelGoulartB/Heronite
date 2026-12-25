@@ -175,7 +175,7 @@ impl Mounts {
         }
 
         if s.filesystem.access(Resource::HostHome) != FsAccess::Denied {
-            return Err(tr!("The host home directory cannot be shared with a game.").into());
+            return Err(tr!("Use the system home directory switch to share your home.").into());
         }
         if s.filesystem.access(Resource::SystemLibraries) != FsAccess::ReadOnly {
             return Err(tr!("System libraries are available read-only; that permission cannot be changed.").into());

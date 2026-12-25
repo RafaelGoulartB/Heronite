@@ -216,7 +216,7 @@ impl Setting {
             Sdl => tr!("Read controllers through SDL"),
             AntiMicroX => tr!("AntiMicroX profiles"),
             CloudSaves => tr!("Cloud saves"),
-            Sandbox => tr!("Sandbox game launches"),
+            Sandbox => tr!("Run in a sandbox"),
         }
     }
 

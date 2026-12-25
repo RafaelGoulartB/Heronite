@@ -22,22 +22,22 @@ pub(super) fn exception_text(e: Exception) -> (&'static str, &'static str, &'sta
         Exception::Network => (
             tr!("Internet and local network"),
             tr!("For online games, activations and launchers that sign in."),
-            tr!("The game can send data it can read over the internet or to devices on your local network."),
+            tr!("A program could send out what it can read (its prefix and game folder) and reach other devices and services on your network."),
         ),
         Exception::GameFolder => (
             tr!("Write to the game's folder"),
             tr!("For games that save, update or keep settings in their own folder."),
-            tr!("The game can change or delete files in its install folder, including saved games and other data."),
+            tr!("A program could change or delete the game's files."),
         ),
         Exception::SharedFolders => (
             tr!("Folders visible to Proton"),
-            tr!("Give Proton games write access to the folders chosen in Compatibility."),
-            tr!("The game can change or delete files in these shared folders. Share only folders it needs."),
+            tr!("The folders chosen in Compatibility (mods, other drives), writable."),
+            tr!("A program could read, change or delete what is in them."),
         ),
         Exception::Devices => (
             tr!("Every device"),
             tr!("For VR headsets, wheels, webcams and controllers plugged in while playing."),
-            tr!("The game can use connected devices such as cameras and controllers. Input devices may expose what you type."),
+            tr!("A program could use the webcam and, when your user is in the input group, read the keyboard."),
         ),
     }
 }
@@ -142,13 +142,6 @@ impl SettingsPanel {
     }
 
     pub(super) fn sandbox_tab(&mut self, cx: &mut Context<Self>) -> Div {
-        if self.facts().is_some_and(|f| matches!(f.run_kind, RunKind::Steam | RunKind::SteamDirect)) {
-            return column().child(
-                rows()
-                    .child(hint(tr!("Steam launches this game through its own client. This launch runs outside Heronite's sandbox.")))
-                    .card(),
-            );
-        }
         let s = self.sandbox();
         let global = self.facts().is_none();
         let unavailable = self.sandbox_host.clone().flatten().filter(|_| s.enabled);
@@ -156,8 +149,8 @@ impl SettingsPanel {
         let policy = FilesystemPolicy::from_value(self.settings.get(sandbox::filesystem::KEY));
         let mut card = rows().child(self.sandbox_switch(
             "sandbox",
-            tr!("Sandbox game launches"),
-            tr!("Run games with restricted access to files, the network and devices."),
+            tr!("Run in a sandbox"),
+            tr!("Restricts access to files, the network and devices. Additional permissions are available under More options."),
             s.enabled,
             false,
             None,
@@ -183,7 +176,7 @@ impl SettingsPanel {
                         .text_color(if unavailable.is_some() { theme::accent() } else { theme::text_primary() })
                         .child(state.to_string()),
                 ),
-            vec![help(tr!("When enabled, this game's launch is stopped with an error if the operating system cannot create its sandbox."))],
+            vec![help(tr!("If the sandbox cannot start, Heronite stops the launch and shows an error."))],
         );
         if let Some(why) = &unavailable {
             card = card.child(warning(why));
@@ -382,14 +375,7 @@ impl SettingsPanel {
                             .child(div().text_size(px(13.)).text_color(theme::text_primary()).child(label))
                             .child(links),
                     )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_right()
-                            .text_size(px(12.))
-                            .text_color(theme::text_dim())
-                            .child(heronite_i18n::tr(access.label())),
-                    ),
+                    .child(div().flex_none().text_right().text_size(px(12.)).text_color(theme::text_dim()).child(access_label(access))),
             );
         }
         column()
@@ -404,13 +390,13 @@ impl SettingsPanel {
             let current = entry.access;
             let options = [Access::Denied, Access::ReadOnly, Access::ReadWrite]
                 .into_iter()
-                .map(|a| (SharedString::from(a.label()), a == current))
+                .map(|a| (SharedString::from(access_label(a)), a == current))
                 .collect();
             let id = format!("sandbox.fs.additional.{index}");
             let menu_open = self.sandbox_path_open == Some(index);
             let field = dismissible_select_field(
                 &id,
-                current.label(),
+                access_label(current),
                 disabled,
                 menu_open,
                 options,
@@ -450,23 +436,23 @@ impl SettingsPanel {
         }
 
         let add_file = self.outline_button("sandbox-fs-add-file", tr!("Add file"), !disabled, cx, |_this, window, cx| {
-            choose_path(window, cx, false, tr!("Choose a file to share with this game"), |this, path, _, cx| {
+            choose_path(window, cx, false, tr!("Choose a file"), |this, path, _, cx| {
                 this.add_filesystem_path(path, cx);
             });
         });
         let add_folder = self.outline_button("sandbox-fs-add-folder", tr!("Add folder"), !disabled, cx, |_this, window, cx| {
-            choose_path(window, cx, true, tr!("Choose a folder to share with this game"), |this, path, _, cx| {
+            choose_path(window, cx, true, tr!("Choose a folder"), |this, path, _, cx| {
                 this.add_filesystem_path(path, cx);
             });
         });
-        let restore = self.outline_button("sandbox-fs-restore", tr!("Restore defaults"), !disabled, cx, |this, _, cx| {
+        let restore = self.outline_button("sandbox-fs-restore", tr!("Reset filesystem permissions"), !disabled, cx, |this, _, cx| {
             let mut policy = FilesystemPolicy::default();
             policy.additional_paths.clear();
             this.set(heronite_launch::sandbox::filesystem::KEY, policy.to_value(), cx);
         });
         let mut content = column().child(heading(tr!("Additional paths")));
         if policy.additional_paths.is_empty() {
-            extras = extras.child(help(tr!("No additional files or folders are shared with this game.")));
+            extras = extras.child(help(tr!("No additional paths are configured.")));
         }
         content = content.child(extras.card()).child(div().flex().gap(px(8.)).child(add_file).child(add_folder).child(restore));
         content
@@ -605,4 +591,12 @@ fn warning(text: &str) -> Div {
             .text_color(theme::accent())
             .child(text.to_string()),
     )
+}
+
+fn access_label(access: Access) -> &'static str {
+    match access {
+        Access::Denied => tr!("Denied"),
+        Access::ReadOnly => tr!("Read-only"),
+        Access::ReadWrite => tr!("Read/write"),
+    }
 }

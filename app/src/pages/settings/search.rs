@@ -555,7 +555,7 @@ const DEFAULTS_INDEX: &[(Tab, &[&str])] = &[
         Tab::Sandbox,
         &[
             "Sandbox",
-            "Sandbox game launches",
+            "Run in a sandbox",
             "Advanced sandbox settings",
             "Use system home directory",
             "Internet and local network",
