@@ -45,6 +45,8 @@ pub struct Mounts {
     /// The user's home folder (`$HOME`), hidden behind `private_home`.
     pub home: String,
     pub private_home: String,
+    /// A second spelling of the system home used by getcwd and absolute paths.
+    pub(super) home_alias: Option<String>,
     pub(super) home_access: Access,
     pub(super) temporary: Access,
     pub(super) unset_env: Vec<String>,
@@ -107,6 +109,7 @@ impl Mounts {
         // where /home itself points to /var/home. Resolve links inside
         // it, then put restrictions under the same mount as the files.
         let real_home = s.sandbox.system_home.then(|| Path::new(&home).canonicalize().ok()).flatten();
+        m.home_alias = real_home.as_ref().and_then(|p| p.to_str()).filter(|p| *p != home).map(String::from);
         let destination = |path: String| {
             let Some(root) = &real_home else { return path };
             if !inside(&path, &home) && !Path::new(&path).starts_with(root) {
@@ -151,6 +154,11 @@ impl Mounts {
                 return Err(tr!("The game installation is denied, so the game cannot start.").into());
             }
             add(folder, access(game_access), false)?;
+            // getcwd uses the physical path even if the game was configured
+            // through a symlink. Give both spellings the same access.
+            if let Some(real) = resolved_destination(folder).filter(|p| p != folder) {
+                add(&real, access(game_access), false)?;
+            }
         }
         if s.sandbox.shared_folders && matches!(owner, Owner::Prefix(_)) {
             for f in &s.shared_folders {
@@ -266,7 +274,20 @@ impl Mounts {
             let reserved = ["/dev", "/proc", "/sys", "/run"].iter().flat_map(|path| protected_locations(path)).collect::<Vec<_>>();
             let home_locations = protected_locations(&home);
             let mut custom_paths = std::collections::HashSet::new();
-            for (index, custom) in policy.additional_paths.iter().enumerate() {
+            let mut fd = 100u32;
+            // A game, prefix or shared folder can expose a second spelling
+            // of a selected path, especially with a private home. Match on
+            // the source, then apply the rule below every visible mount.
+            let aliases: Vec<_> = m
+                .binds
+                .iter()
+                .filter(|b| b.source.is_none())
+                .filter_map(|b| {
+                    let root = Path::new(&b.path).canonicalize().ok()?;
+                    (root != Path::new(&b.path)).then(|| (root, PathBuf::from(&b.path)))
+                })
+                .collect();
+            for custom in &policy.additional_paths {
                 if !bwrap.bind_fd_supported() {
                     return Err(tr!("Additional paths need bubblewrap 0.10 or newer so the selected path can be pinned safely.").into());
                 }
@@ -295,18 +316,27 @@ impl Mounts {
                     check_read_only(&locations, &fixed_read_only, &path)?;
                     check_game_mount(&locations, &game_paths, game_access != FsAccess::ReadWrite, &path)?;
                 }
-                let fd = 100u32
-                    .checked_add(index as u32)
-                    .filter(|fd| *fd < 1024)
-                    .ok_or_else(|| tr!("Too many additional paths are configured for one sandbox."))?;
-                m.binds.push(Bind {
-                    path: destination(path.clone()),
-                    access: access(custom.access),
-                    required: true,
-                    source: Some(path),
-                    directory,
-                    pinned: Some((fd, metadata.dev(), metadata.ino())),
-                });
+                let mut targets = BTreeSet::from([destination(path.clone())]);
+                for (root, alias) in &aliases {
+                    if let Ok(relative) = canonical.strip_prefix(root) {
+                        let target = if relative.as_os_str().is_empty() { alias.clone() } else { alias.join(relative) };
+                        targets.insert(target.to_str().ok_or_else(unavailable)?.to_owned());
+                    }
+                }
+                for target in targets {
+                    if fd >= 1024 {
+                        return Err(tr!("Too many additional paths are configured for one sandbox.").into());
+                    }
+                    m.binds.push(Bind {
+                        path: target,
+                        access: access(custom.access),
+                        required: true,
+                        source: Some(path.clone()),
+                        directory,
+                        pinned: Some((fd, metadata.dev(), metadata.ino())),
+                    });
+                    fd += 1;
+                }
             }
         }
         if !home.is_empty() {

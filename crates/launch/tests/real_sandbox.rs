@@ -373,36 +373,72 @@ fn restrictions_follow_the_home_mount_when_home_is_a_symlink() {
         std::fs::write(real.join(folder).join("file"), "private").unwrap();
     }
     symlink(real.parent().unwrap(), home.parent().unwrap()).unwrap();
-    let mut probe = FakeProbe::new(home.to_str().unwrap());
-    probe.bwrap = SystemProbe.bwrap();
-    probe.bins.insert("bash".into(), SystemProbe.which("bash").unwrap());
     let ctx = PlanContext::load(&DataPaths::at(dir.path().join("data")));
-    let config = json!({
-        "heroniteSandbox": {"enabled": true, "systemHome": true},
-        "heroniteSandboxFilesystem": {
-            "defaults": {"gameConfig": "denied"},
-            "additionalPaths": [{"path": home.join("Backup"), "access": "denied"}]
-        }
-    });
-    let s = GameSettings::from_map(config.as_object().unwrap(), home.to_str().unwrap());
-    let game = home.join("Game");
-    let req = Request { folder: game.to_str(), ..Default::default() };
-    let args = prelude(&ctx, &probe, &s, Owner::Game("test"), &req).unwrap().unwrap();
-    let result = std::process::Command::new(&args[0])
-        .args(&args[1..])
-        .args([
-            "/bin/sh",
-            "-ec",
-            r#"
-            test -f "$HOME/Game/file"
-            if touch "$HOME/Game/write" 2>/dev/null; then exit 15; fi
-            test ! -e "$HOME/.config/file"
-            test ! -e "$HOME/Backup/file"
-            touch "$HOME/writable"
-        "#,
-        ])
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "{:?} {}", result.status, String::from_utf8_lossy(&result.stderr));
+    let library = dir.path().join("library");
+    symlink(real.join("Game"), &library).unwrap();
+    for dir in ["secret", "readonly"] {
+        std::fs::create_dir_all(real.join("Game").join(dir)).unwrap();
+        std::fs::write(real.join("Game").join(dir).join("file"), "data").unwrap();
+    }
+    for (system, user, game) in [
+        (true, &home, home.join("Game")),
+        (true, &home, real.join("Game")),
+        (true, &real, home.join("Game")),
+        (false, &home, home.join("Game")),
+        (false, &home, library.clone()),
+    ] {
+        let mut probe = FakeProbe::new(user.to_str().unwrap());
+        probe.bwrap = SystemProbe.bwrap();
+        probe.bins.insert("bash".into(), SystemProbe.which("bash").unwrap());
+        let config = json!({
+            "heroniteSandbox": {"enabled": true, "systemHome": system, "gameFolder": !system},
+            "heroniteSandboxFilesystem": {
+                "defaults": {"gameConfig": "denied"},
+                "additionalPaths": [
+                    {"path": home.join("Backup"), "access": "denied"},
+                    {"path": real.join("Game/secret"), "access": "denied"},
+                    {"path": real.join("Game/readonly"), "access": "readOnly"}
+                ]
+            }
+        });
+        let s = GameSettings::from_map(config.as_object().unwrap(), user.to_str().unwrap());
+        let req = Request { folder: game.to_str(), ..Default::default() };
+        let args = prelude(&ctx, &probe, &s, Owner::Game("test"), &req).unwrap().unwrap();
+        let result = std::process::Command::new(&args[0])
+            .args(&args[1..])
+            .current_dir(&game)
+            .env("GAME", &game)
+            .env("SYSTEM_HOME", system.to_string())
+            .args([
+                "/bin/sh",
+                "-ec",
+                r#"
+                test -f ./file
+                for g in . "$GAME"; do
+                    test -f "$g/file"
+                    test ! -e "$g/secret/file"
+                    test -f "$g/readonly/file"
+                    if touch "$g/readonly/write" 2>/dev/null; then exit 14; fi
+                done
+                if [ "$SYSTEM_HOME" = true ]; then
+                    test -f "$HOME/Game/file"
+                    if touch "$HOME/Game/write" 2>/dev/null; then exit 15; fi
+                else
+                    touch "$GAME/write"
+                fi
+                test ! -e "$HOME/.config/file"
+                test ! -e "$HOME/Backup/file"
+                touch "$HOME/writable"
+            "#,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{user:?} {game:?} system={system}: {:?} {}",
+            result.status,
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
     assert!(real.join("writable").is_file());
 }

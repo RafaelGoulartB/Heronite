@@ -141,6 +141,9 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
             Access::ReadWrite => a.extend(["--bind".into(), q(&m.private_home), q(&m.home)]),
             Access::Throwaway => unreachable!("home cannot use a throwaway mount"),
         }
+        if let Some(alias) = &m.home_alias {
+            a.extend(["--symlink".into(), q(&m.home), q(alias)]);
+        }
         a.extend(["--setenv".into(), "HOME".into(), q(&m.home)]);
         // `k<n>`: the user's own path, else the folder in the home (looked
         // at when the program runs, see below).
@@ -192,6 +195,7 @@ mod tests {
     fn mounts() -> Mounts {
         Mounts {
             home: "/home/u".into(),
+            home_alias: None,
             private_home: "/home/u/.local/share/heronite/sandbox/prefix-My Game-0000abcd".into(),
             home_access: Access::ReadWrite,
             temporary: Access::ReadWrite,
