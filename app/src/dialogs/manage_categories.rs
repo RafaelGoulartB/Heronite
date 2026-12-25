@@ -108,6 +108,10 @@ impl ManageCategoriesDialog {
             scroll: ScrollHandle::new(),
         };
         this.load(window, cx);
+        // With none yet, the name of the first is what there is to type.
+        if this.rows.is_empty() && this.looks.smart.is_empty() {
+            this.new_name.update(cx, |s, cx| s.focus(window, cx));
+        }
         this
     }
 

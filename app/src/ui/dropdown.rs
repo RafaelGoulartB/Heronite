@@ -31,6 +31,16 @@ pub fn menu_separator() -> Div {
     div().h(px(1.)).my(px(4.)).mx(px(4.)).bg(theme::ink_a(0.08))
 }
 
+/// Lies under an open list (drawn at priority 40) and over the rest of the
+/// window: a click anywhere else closes the list and does nothing more.
+pub fn press_catcher(id: &'static str, close: impl Fn(&mut Window, &mut App) + 'static) -> Deferred {
+    let catcher = div().id(id).w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(MouseButton::Left, move |_, w, cx| {
+        cx.stop_propagation();
+        close(w, cx);
+    });
+    deferred(anchored().position(point(px(0.), px(0.))).child(catcher)).with_priority(39)
+}
+
 /// Which edge of the button the menu lines up with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Align {

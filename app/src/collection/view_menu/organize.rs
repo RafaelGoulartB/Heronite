@@ -183,7 +183,6 @@ impl CollectionView {
     pub(super) fn toggle_more(&mut self, which: More, cx: &mut Context<Self>) {
         self.view_menu.more = if self.view_menu.more == Some(which) { None } else { Some(which) };
         self.view_menu.select_open = false;
-        self.view_menu.more_hovered = false;
         self.view_menu.more_fits.set(None);
         self.view_menu.more_scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();

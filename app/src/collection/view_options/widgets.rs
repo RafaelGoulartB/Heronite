@@ -10,7 +10,7 @@ use crate::collection::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{seg_item, seg_track};
-use crate::ui::dropdown::{menu_item, menu_panel};
+use crate::ui::dropdown::{menu_item, menu_panel, press_catcher};
 use crate::ui::icon;
 
 /// The rows out of the way of a control in hand (about 150ms).
@@ -228,29 +228,19 @@ impl CollectionView {
                     cx.notify();
                 })));
             }
-            // Under the list: a click anywhere else only closes it.
-            let catcher = div().id("look-catcher").w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.view_look.dropdown = None;
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            );
-            div()
-                .absolute()
-                .top(px(30.))
-                .right_0()
-                .child(deferred(anchored().position(point(px(0.), px(0.))).child(catcher)).with_priority(39))
-                .child(
-                    deferred(
-                        anchored()
-                            .anchor(Anchor::TopRight)
-                            .snap_to_window_with_margin(px(8.))
-                            .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
-                    )
-                    .with_priority(40),
+            let close = cx.listener(|this, _: &(), _, cx| {
+                this.view_look.dropdown = None;
+                cx.notify();
+            });
+            div().absolute().top(px(30.)).right_0().child(press_catcher("look-catcher", move |w, cx| close(&(), w, cx))).child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(px(8.))
+                        .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
                 )
+                .with_priority(40),
+            )
         });
         div().relative().flex_none().child(button).children(menu)
     }

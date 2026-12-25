@@ -11,7 +11,7 @@ use super::input::{input_surface, search_box};
 use super::text::field_label;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::dropdown::{menu_item, menu_panel};
+use crate::ui::dropdown::{menu_item, menu_panel, press_catcher};
 use crate::ui::icon;
 
 /// Height of the menu's list before it scrolls.
@@ -110,6 +110,8 @@ pub fn select_menu_field<V: 'static>(
     on_pick: impl Fn(&mut V, usize, &mut Window, &mut Context<V>) + 'static,
 ) -> Div {
     let value_dot = options.iter().find(|o| o.selected).and_then(|o| o.dot);
+    let on_toggle = Rc::new(on_toggle);
+    let close = on_toggle.clone();
     let select = input_surface()
         .id(SharedString::from(format!("{id}-select")))
         .relative()
@@ -131,7 +133,7 @@ pub fn select_menu_field<V: 'static>(
             px(18.),
             theme::text_muted(),
         )));
-    let mut wrap = div().relative().flex().flex_col().children(label.map(|l| field_label(l.to_string()))).child(select);
+    let wrap = div().relative().flex().flex_col().children(label.map(|l| field_label(l.to_string()))).child(select);
     if !(open && !disabled) {
         OPEN.with(|o| {
             if o.borrow().as_deref() == Some(id) {
@@ -216,8 +218,8 @@ pub fn select_menu_field<V: 'static>(
     } else {
         place.top(px(if label.is_some() { 22. } else { 0. } + theme::INPUT_H + MENU_GAP))
     };
-    wrap = wrap.child(deferred(place.child(menu)).with_priority(40));
-    wrap
+    let close = cx.listener(move |this, _: &(), w, cx| close(this, w, cx));
+    wrap.child(press_catcher("select-catcher", move |w, cx| close(&(), w, cx))).child(deferred(place.child(menu)).with_priority(40))
 }
 
 /// Covers a field (its parent must be `relative`) and records where it was drawn, for [`menu_side`].

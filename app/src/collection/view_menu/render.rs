@@ -10,7 +10,7 @@ use super::choices::{self, Kind, Row};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{seg_item, seg_track, tick};
-use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
+use crate::ui::dropdown::{menu_item, menu_panel, menu_separator, press_catcher};
 use crate::ui::heading::group_label;
 use crate::ui::icon;
 
@@ -76,14 +76,18 @@ impl CollectionView {
                     .child(self.vm_sort(d, cx))
                     .child(self.vm_group(d, cx))
             });
+        let close_list = cx.listener(|this, _: &(), _, cx| {
+            this.view_menu.close_list();
+            cx.notify();
+        });
         crate::ui::glass::glass_panel(theme::R_POPOVER)
             .flex()
             .flex_col()
             .w(px(d.w))
             .max_h(px(self.view_menu.room))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                // The "More" list may reach past the panel.
-                if this.open_menu == Some(Menu::View) && !this.view_menu.more_hovered {
+                // An open list closes first.
+                if this.open_menu == Some(Menu::View) && !this.view_menu.list_open() {
                     this.open_menu = None;
                     cx.notify();
                 }
@@ -91,6 +95,7 @@ impl CollectionView {
             .child(self.vm_query_box(cx))
             .child(body)
             .child(self.vm_footer(cx))
+            .children(self.view_menu.list_open().then(|| press_catcher("vm-list-catcher", move |w, cx| close_list(&(), w, cx))))
             .into_any_element()
     }
 
@@ -283,7 +288,6 @@ impl CollectionView {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view_menu.select_open = !this.view_menu.select_open;
                 this.view_menu.more = None;
-                this.view_menu.more_hovered = false;
                 cx.notify();
             }));
         let list = open.then(|| self.vm_views_list(&cards, current, cx));
@@ -355,19 +359,8 @@ impl CollectionView {
                     })),
             );
         }
-        deferred(
-            div()
-                .id("vm-views-list")
-                .absolute()
-                .top(relative(1.))
-                .left_0()
-                .right_0()
-                .pt(px(4.))
-                .occlude()
-                .on_hover(cx.listener(|this, hovered: &bool, _, _| this.view_menu.more_hovered = *hovered))
-                .child(list),
-        )
-        .with_priority(40)
+        deferred(div().id("vm-views-list").absolute().top(relative(1.)).left_0().right_0().pt(px(4.)).occlude().child(list))
+            .with_priority(40)
     }
 
     /// One row per view: rename, store the current state, move, delete.
@@ -571,8 +564,8 @@ fn icon_button(id: impl Into<ElementId>, ic: Icon, enabled: bool) -> Stateful<Di
     }
 }
 
-/// Pill of the Only and Filter by rows.
-pub(super) fn pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
+/// The shape of a [`pill`], without its colours.
+fn pill_shape(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -583,11 +576,22 @@ pub(super) fn pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
         .px(px(d.pill_px))
         .max_w(px(d.w - d.pad * 2.))
         .rounded_full()
-        .map(control)
+        .border_1()
         .cursor_pointer()
-        .hover(|s| s.bg(control_hover()))
         .text_size(px(d.text - 0.5))
-        .text_color(theme::text_primary())
+}
+
+/// Pill of the Only and Filter by rows.
+pub(super) fn pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
+    pill_shape(id, d).map(control).hover(|s| s.bg(control_hover())).text_color(theme::text_primary())
+}
+
+/// A pill that adds something, quieter than the filters around it.
+pub(super) fn quiet_pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
+    pill_shape(id, d)
+        .border_color(theme::ink_a(0.08))
+        .text_color(theme::text_muted())
+        .hover(|s| s.bg(control_hover()).text_color(theme::text_primary()))
 }
 
 /// Results row (its tick, label, count); `lit`: picked by Enter.

@@ -42,8 +42,6 @@ pub(super) struct ViewMenu {
     more: Option<organize::More>,
     /// "Ages up to" was picked in Filter by's "More" (it also shows while it filters).
     ages_open: bool,
-    /// The pointer is on that list (a click there is not outside the menu).
-    more_hovered: bool,
     /// Height that list may take on the roomier side of the element it opens
     /// from, measured while it is open (`CollectionView::hung_list`).
     more_fits: std::rc::Rc<std::cell::Cell<Option<f32>>>,
@@ -96,7 +94,6 @@ impl ViewMenu {
             editing: false,
             more: None,
             ages_open: false,
-            more_hovered: false,
             more_fits: Default::default(),
             more_scroll: ScrollHandle::new(),
             renaming: None,
@@ -124,7 +121,17 @@ impl ViewMenu {
 
     /// Typing (or naming a view) keeps the menu open when the pointer leaves.
     pub(super) fn holds_open(&self) -> bool {
-        self.focused || !self.query.is_empty() || self.naming.is_some() || self.editing || self.select_open || self.more.is_some()
+        self.focused || !self.query.is_empty() || self.naming.is_some() || self.editing || self.list_open()
+    }
+
+    /// The presets' list or a "More" list is open over the menu.
+    fn list_open(&self) -> bool {
+        self.select_open || self.more.is_some()
+    }
+
+    fn close_list(&mut self) {
+        self.select_open = false;
+        self.more = None;
     }
 }
 
@@ -436,7 +443,6 @@ impl CollectionView {
             self.view_menu.select_open = false;
             self.view_menu.more = None;
             self.view_menu.ages_open = false;
-            self.view_menu.more_hovered = false;
         }
         let with_tokens = self.filters_on() > 0 || self.ui.show_hidden;
         if with_tokens != self.view_menu.with_tokens {

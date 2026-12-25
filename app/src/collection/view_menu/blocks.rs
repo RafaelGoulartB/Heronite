@@ -9,7 +9,7 @@ use super::super::view_filters::{category_label, Only};
 use super::super::CollectionView;
 use super::choices::{self, Kind};
 use super::organize::More;
-use super::render::{control, control_hover, count_label, dot, hint_text, pill, section_head};
+use super::render::{control, control_hover, count_label, dot, pill, quiet_pill, section_head};
 use super::Pick;
 use crate::icons::Icon;
 use crate::theme;
@@ -65,13 +65,16 @@ impl CollectionView {
     pub(super) fn vm_categories(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let entries = self.category_entries();
-        let manage = div()
-            .id("vm-cats-manage")
-            .cursor_pointer()
-            .text_color(theme::accent())
-            .hover(|s| s.text_color(theme::text_bright()))
-            .child(tr!("Manage…"))
-            .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx)));
+        // With none yet, the first is one click away instead.
+        let manage = (!entries.is_empty()).then(|| {
+            div()
+                .id("vm-cats-manage")
+                .cursor_pointer()
+                .text_color(theme::accent())
+                .hover(|s| s.text_color(theme::text_bright()))
+                .child(tr!("Manage…"))
+                .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx)))
+        });
         let chip = |id: ElementId, on: bool| {
             pill(id, d).when(on, |s| s.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright()))
         };
@@ -108,21 +111,31 @@ impl CollectionView {
             (0..count).map(|i| make(i, if i < entries.len() { ("vm-cat", i).into() } else { "vm-cat-none".into() })).collect();
         // A smart category's rules cannot read what an extension publishes.
         let picked = self.ui.categories.len() + self.ui.smart_groups.len() + self.ui.ext_filters.len();
-        let save = (self.ui.active_filters() > picked).then(|| {
-            div()
-                .id("vm-cats-save")
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(4.))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(theme::accent())
-                .hover(|s| s.text_color(theme::text_bright()))
-                .child(icon(Icon::AutoAwesome, px(13.), theme::accent()))
-                .child(tr!("Save filters as smart category…"))
-                .on_click(cx.listener(|this, _, window, cx| this.save_filters_as_group(window, cx)))
+        let filtering = self.ui.active_filters() > picked;
+        let action = |id: &'static str, ic: Icon, label: &'static str, tip: &'static str| {
+            quiet_pill(id, d)
+                .child(icon(ic, px(14.), theme::text_dim()))
+                .child(div().min_w_0().truncate().child(label))
+                .tooltip(crate::ui::tooltip(tip))
+        };
+        let smart_tip = tr!("Smart category: games join and leave it as they match its rules.");
+        let new = entries.is_empty().then(|| {
+            let tip = tr!("Sort games your own way: pick them by hand, or let a smart category gather them by its rules.");
+            action("vm-cats-new", Icon::Add, tr!("New category"), tip)
+                .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx)))
         });
+        let smart = if filtering {
+            Some(
+                action("vm-cats-save", Icon::AutoAwesome, tr!("Save filters as smart category…"), smart_tip)
+                    .on_click(cx.listener(|this, _, window, cx| this.save_filters_as_group(window, cx))),
+            )
+        } else {
+            entries.is_empty().then(|| {
+                action("vm-cats-new-smart", Icon::AutoAwesome, tr!("New smart category…"), smart_tip)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_group_editor(None, None, window, cx)))
+            })
+        };
+        let actions = (new.is_some() || smart.is_some()).then(|| div().flex().flex_wrap().gap(px(CHIP_GAP)).children(new).children(smart));
         let measured = self.view_menu.cats_cut.clone();
         let cut = measured.get();
         let all = self.view_menu.cats_all;
@@ -166,19 +179,15 @@ impl CollectionView {
                     cx.notify();
                 }))
         });
-        let empty = entries.is_empty().then(|| {
-            hint_text(tr!("Sort games your own way: pick them by hand, or let a smart category gather them by its rules.")).px(px(4.))
-        });
         div()
             .flex()
             .flex_col()
             .gap(px(d.head_gap))
-            .child(section_head(tr!("Categories")).child(manage))
-            .children(empty)
+            .child(section_head(tr!("Categories")).children(manage))
             .children(wrap)
             .children(picked_after)
             .children(more)
-            .children(save)
+            .children(actions)
     }
 
     /// "Include hidden", in the Show row's title.
@@ -291,7 +300,6 @@ impl CollectionView {
             // The gap to the element, on whichever side the list opens.
             .py(px(MORE_GAP))
             .occlude()
-            .on_hover(cx.listener(|this, hovered: &bool, _, _| this.view_menu.more_hovered = *hovered))
             // The rows scroll inside the panel, whose glass layers stay put.
             .child(menu_panel(MORE_W).w(px(MORE_W)).child(items));
         let (corner, spot) = if right { (Anchor::TopRight, div().right_0()) } else { (Anchor::TopLeft, div().left_0()) };
@@ -391,7 +399,7 @@ impl CollectionView {
                         })),
                 );
             }
-            popover("vm-manage-list", list, |el| el.bottom(relative(1.)).right_0().pb(px(4.)), cx)
+            popover("vm-manage-list", list, |el| el.bottom(relative(1.)).right_0().pb(px(4.)))
         });
         div().relative().child(button).children(list)
     }
@@ -408,10 +416,9 @@ const MORE_MARGIN: f32 = 8.;
 /// A "More" list is never cut shorter than this, however small the window.
 const MORE_MIN_H: f32 = 120.;
 
-/// A list floating over the menu: a click in it is not outside the menu.
-fn popover(id: &'static str, list: Div, place: impl FnOnce(Stateful<Div>) -> Stateful<Div>, cx: &mut Context<CollectionView>) -> Deferred {
-    let el = div().id(id).absolute().occlude().on_hover(cx.listener(|this, hovered: &bool, _, _| this.view_menu.more_hovered = *hovered));
-    deferred(place(el).child(list)).with_priority(40)
+/// A list floating over the menu.
+fn popover(id: &'static str, list: Div, place: impl FnOnce(Stateful<Div>) -> Stateful<Div>) -> Deferred {
+    deferred(place(div().id(id).absolute().occlude()).child(list)).with_priority(40)
 }
 
 /// The word over the "Filter" block.
