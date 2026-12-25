@@ -109,7 +109,7 @@ impl CollectionView {
     fn badge_row(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let a = theme::appearance();
         let badge = |id: &'static str, glyph: Icon, label: &'static str, on: bool| {
-            let ink: Hsla = if on { theme::text_bright() } else { theme::text_muted().into() };
+            let ink = if on { theme::accent() } else { theme::text_muted() };
             switch_chip(on).id(id).cursor_pointer().child(icon(glyph, px(13.), ink)).child(label)
         };
         let chips = div()

@@ -227,7 +227,8 @@ impl CollectionView {
     fn vm_query_box(&self, cx: &mut Context<Self>) -> Div {
         let tokens = self.view_tokens();
         let menu = &self.view_menu;
-        if menu.tokens_seen.replace(tokens.len()) != tokens.len() {
+        // A filter taken off leaves the others where they are.
+        if menu.tokens_seen.replace(tokens.len()) < tokens.len() {
             menu.tokens_scroll.scroll_to_bottom();
         }
         let tokens = tokens.into_iter().enumerate().map(|(i, (kind, c))| {
@@ -320,6 +321,7 @@ impl CollectionView {
         if matches!(choices::parse_query(&self.view_menu.query).0, Some(Kind::Category | Kind::Group)) {
             list = list.child(
                 plain_row("vm-manage-cats", false)
+                    .hover(|s| s.bg(theme::menu_item_hover()))
                     .child(icon(Icon::Label, px(15.), theme::text_muted()))
                     .child(tr!("Manage categories…"))
                     .on_click(cx.listener(|this, _, window, cx| this.open_manage_categories(window, cx))),
@@ -362,10 +364,19 @@ impl CollectionView {
                     .child(tr!("All {n} in {kind}…", n = matches, kind = kind.label().to_lowercase()).to_string()),
             ),
         };
-        el.when(lit, |el| el.child(self.reveal_probe(n == 0))).on_click(cx.listener(move |this, _, window, cx| {
-            this.view_menu.highlight = n;
-            this.activate_row(row.clone(), window, cx);
-        }))
+        el.when(lit, |el| el.child(self.reveal_probe(n == 0)))
+            .when(!lit, |el| {
+                el.on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                    if ev.position != this.view_menu.pointer {
+                        this.view_menu.highlight = n;
+                        cx.notify();
+                    }
+                }))
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.view_menu.highlight = n;
+                this.activate_row(row.clone(), window, cx);
+            }))
     }
 
     /// Covers the result Enter would pick: the arrow keys bring it into view,
@@ -799,14 +810,14 @@ fn pill_shape(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
         .text_size(px(d.text))
 }
 
-/// Pill of the Only and Filter by rows.
-pub(super) fn pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
-    pill_shape(id, d).map(control).hover(|s| s.bg(control_hover())).text_color(theme::text_primary())
-}
-
-/// A [`pill`] that filters now.
-pub(super) fn pill_on(el: Stateful<Div>) -> Stateful<Div> {
-    el.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright())
+/// Pill of the Only and Filter by rows; `on` while it filters.
+pub(super) fn pill(id: impl Into<ElementId>, d: Density, on: bool) -> Stateful<Div> {
+    let el = pill_shape(id, d).map(control);
+    if on {
+        el.bg(theme::accent_tint()).border_color(theme::accent_tint_border()).text_color(theme::text_bright())
+    } else {
+        el.hover(|s| s.bg(control_hover())).text_color(theme::text_primary())
+    }
 }
 
 /// A pill that adds something, quieter than the filters around it.
@@ -817,7 +828,8 @@ pub(super) fn quiet_pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> 
         .hover(|s| s.bg(control_hover()).text_color(theme::text_primary()))
 }
 
-/// Results row (its tick, label, count); `lit`: picked by Enter.
+/// Results row (its tick, label, count); `lit`: picked by Enter. The pointer
+/// moves `lit`, so that only one row is ever lit.
 fn plain_row(id: impl Into<ElementId>, lit: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -831,8 +843,7 @@ fn plain_row(id: impl Into<ElementId>, lit: bool) -> Stateful<Div> {
         .text_size(px(14.))
         .text_color(theme::text_primary())
         .cursor_pointer()
-        .when(lit, |d| d.bg(theme::ink_a(0.07)))
-        .hover(|s| s.bg(theme::menu_item_hover()))
+        .when(lit, |d| d.bg(theme::menu_item_hover()))
 }
 
 pub(super) fn count_label(n: usize) -> Div {

@@ -10,8 +10,8 @@ use super::super::CollectionView;
 use super::choices::{self, Kind};
 use super::organize::More;
 use super::render::{
-    control, control_hover, count_label, dot, line_button, list_item, menu_line, option_icon, pill, pill_on, pills_line, quiet_pill,
-    CHEVRON, LINE_GAP, PILL_GAP,
+    control, control_hover, count_label, dot, line_button, list_item, menu_line, option_icon, pill, pills_line, quiet_pill, CHEVRON,
+    LINE_GAP, PILL_GAP,
 };
 use super::Pick;
 use crate::icons::Icon;
@@ -61,7 +61,7 @@ impl CollectionView {
     pub(super) fn vm_categories(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let entries = self.category_entries();
-        let chip = |id: ElementId, on: bool| pill(id, d).when(on, pill_on);
+        let chip = |id: ElementId, on: bool| pill(id, d, on);
         // Chip `i`: a category of `entries`, or "Uncategorized" after them.
         let uncategorized = !self.categories.is_empty();
         let count = entries.len() + usize::from(uncategorized);
@@ -189,8 +189,7 @@ impl CollectionView {
         let kinds = [(Only::Favourites, Icon::Star), (Only::Updates, Icon::Update), (Only::Offline, Icon::WifiOff)];
         let pills = kinds.into_iter().map(|(o, ic)| {
             let on = self.only_on(o);
-            pill(("vm-only", o as usize), d)
-                .when(on, pill_on)
+            pill(("vm-only", o as usize), d, on)
                 .child(option_icon(ic, on))
                 .child(o.label())
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&Pick::Only(o), cx)))
@@ -209,7 +208,7 @@ impl CollectionView {
     pub(super) fn vm_filter_by(&self, cx: &mut Context<Self>) -> Div {
         let d = self.vm_density();
         let pills = self.filter_by_kinds().iter().copied().enumerate().map(|(i, kind)| {
-            pill(("vm-filter-by", i), d).child(option_icon(kind.icon(), false)).child(kind.label()).on_click(cx.listener(
+            pill(("vm-filter-by", i), d, false).child(option_icon(kind.icon(), false)).child(kind.label()).on_click(cx.listener(
                 move |this, _, window, cx| {
                     let text = choices::scoped_query(kind, "");
                     this.set_view_query(&text, window, cx);
@@ -218,7 +217,7 @@ impl CollectionView {
         });
         let pills: Vec<_> = pills.collect();
         let open = self.view_menu.more == Some(More::Filters);
-        let more = pill("vm-filter-more", d)
+        let more = pill("vm-filter-more", d, false)
             .when(open, |s| s.bg(control_hover()))
             .child(tr!("More"))
             .child(icon(Icon::ExpandMore, px(CHEVRON), theme::text_muted()))

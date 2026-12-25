@@ -28,8 +28,12 @@ pub(super) struct ViewMenu {
     input: Entity<InputState>,
     query: String,
     focused: bool,
-    /// Results row picked by Enter (moved with ↑ ↓).
+    /// Results row picked by Enter (moved with ↑ ↓ or the pointer).
     highlight: usize,
+    /// Where the pointer was when that row was last set without it: it takes
+    /// the highlight only once it moves from there, for some compositors tell
+    /// of a still pointer again at each frame.
+    pointer: Point<Pixels>,
     /// The placeholder is the one for a box with tokens.
     with_tokens: bool,
     /// Name box of "Save view", while it is open.
@@ -77,14 +81,14 @@ impl ViewMenu {
             s.set_placeholder(tr!("Filter by genre, studio, store, status…"), window, cx);
             s
         });
-        let sub = cx.subscribe_in(&input, window, |this, state, ev: &InputEvent, _, cx| {
+        let sub = cx.subscribe_in(&input, window, |this, state, ev: &InputEvent, window, cx| {
             let menu = &mut this.view_menu;
             match ev {
                 InputEvent::Change => {
                     let value = state.read(cx).value().to_string();
                     if value != menu.query {
                         menu.query = value;
-                        menu.highlight = 0;
+                        menu.set_highlight(0, window);
                         menu.to_top();
                     }
                 }
@@ -99,6 +103,7 @@ impl ViewMenu {
             query: String::new(),
             focused: false,
             highlight: 0,
+            pointer: Default::default(),
             with_tokens: false,
             naming: None,
             replacing: false,
@@ -147,8 +152,15 @@ impl ViewMenu {
         self.select_open || self.more.is_some()
     }
 
-    /// Its first line, or the first result, in view.
+    /// Lights result `n`, wherever the pointer is.
+    fn set_highlight(&mut self, n: usize, window: &Window) {
+        self.highlight = n;
+        self.pointer = window.mouse_position();
+    }
+
+    /// The search box and the first line, or the first result, in view.
     fn to_top(&self) {
+        self.tokens_scroll.scroll_to_bottom();
         self.body_scroll.set_offset(point(px(0.), px(0.)));
     }
 
@@ -415,7 +427,7 @@ impl CollectionView {
             s.focus(window, cx);
         });
         self.view_menu.query = text.to_string();
-        self.view_menu.highlight = 0;
+        self.view_menu.set_highlight(0, window);
         // The input tells of no change made here.
         self.view_menu.to_top();
         cx.notify();
@@ -512,7 +524,7 @@ impl CollectionView {
                 let n = self.view_rows().len();
                 if n > 0 {
                     let h = self.view_menu.highlight.min(n - 1);
-                    self.view_menu.highlight = if ks.key == "up" { (h + n - 1) % n } else { (h + 1) % n };
+                    self.view_menu.set_highlight(if ks.key == "up" { (h + n - 1) % n } else { (h + 1) % n }, window);
                     self.view_menu.reveal.set(true);
                     cx.notify();
                 }
@@ -527,6 +539,7 @@ impl CollectionView {
             }
             // The empty box: Backspace takes the last token off.
             "backspace" if menu.focused && menu.query.is_empty() => {
+                self.view_menu.tokens_scroll.scroll_to_bottom();
                 if let Some((_, last)) = self.view_tokens().pop() {
                     self.apply_pick(&last.pick, cx);
                 }

@@ -3,7 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::super::CollectionView;
-use super::render::{count_label, menu_line, pill, pill_on, pills_line};
+use super::render::{count_label, menu_line, pill, pills_line};
 use super::Pick;
 use crate::icons::Icon;
 use crate::theme;
@@ -19,7 +19,7 @@ impl CollectionView {
         }
         let d = self.vm_density();
         let ui = &self.ui;
-        let chip = |id: ElementId, on: bool| pill(id, d).when(on, pill_on);
+        let chip = |id: ElementId, on: bool| pill(id, d, on);
         let tint = |on: bool| if on { theme::accent() } else { theme::text_muted() };
         let mut names: Vec<&str> = Vec::new();
         for name in views
