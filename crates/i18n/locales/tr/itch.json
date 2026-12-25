@@ -52,5 +52,7 @@
   "Reading the ZIP file…": "ZIP dosyası okunuyor…",
   "ZIP file": "ZIP dosyası",
   "The itch.io sign-in changed. Choose the file again.": "itch.io oturumu değişti. Dosyayı yeniden seçin.",
-  "The selected program is missing from the ZIP": "Seçilen program ZIP dosyasında yok"
+  "The selected program is missing from the ZIP": "Seçilen program ZIP dosyasında yok",
+  "The extracted files are at {path}": "Çıkarılan dosyalar şurada: {path}",
+  "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "Güvendiğiniz bir ZIP dosyası kullanın. Heronite, dosyanın seçilen itch.io dosyasıyla eşleştiğini doğrulayamaz."
 }

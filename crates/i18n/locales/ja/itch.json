@@ -52,5 +52,7 @@
   "Reading the ZIP file…": "ZIPファイルを読み込み中…",
   "ZIP file": "ZIPファイル",
   "The itch.io sign-in changed. Choose the file again.": "itch.ioのログイン情報が変更されました。ファイルを選び直してください。",
-  "The selected program is missing from the ZIP": "選択したプログラムはZIP内にありません"
+  "The selected program is missing from the ZIP": "選択したプログラムはZIP内にありません",
+  "The extracted files are at {path}": "展開したファイルの場所は {path} です",
+  "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "信頼できるZIPを使用してください。選択したitch.ioのファイルと一致するかは確認できません。"
 }

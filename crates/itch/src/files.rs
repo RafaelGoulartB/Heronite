@@ -2,7 +2,7 @@
 //! to suggest, the ones installed and the one Play starts.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use heronite_data::models::Extra;
@@ -201,7 +201,7 @@ pub(crate) struct Picks {
     #[serde(default)]
     kept: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    local: BTreeMap<String, LocalProgram>,
+    local: BTreeMap<PathBuf, LocalProgram>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -213,8 +213,12 @@ struct LocalProgram {
 }
 
 impl Picks {
-    pub(crate) fn is_local(&self, cave: &str) -> bool {
-        self.local.contains_key(cave)
+    pub(crate) fn is_local(&self, cave: &Cave) -> bool {
+        self.local.contains_key(&cave.folder)
+    }
+
+    pub(crate) fn has_selected_program(&self, cave: &Cave) -> bool {
+        self.local.get(&cave.folder).is_some_and(|local| local.relative.is_some())
     }
 
     pub(crate) fn read(paths: &DataPaths) -> Self {
@@ -237,7 +241,7 @@ fn picks_file(paths: &DataPaths) -> PathBuf {
 /// `caves` with the install Play starts first of its game's.
 pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
     for cave in &mut caves {
-        let Some(local) = picks.local.get(&cave.id) else { continue };
+        let Some(local) = picks.local.get(&cave.folder) else { continue };
         cave.tagged_windows = Some(local.windows);
         let selected = local.relative.as_deref().and_then(|relative| {
             let relative = archive::safe_relative(relative.to_str()?).ok()?;
@@ -247,7 +251,7 @@ pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
         });
         if let Some(path) = selected {
             cave.program = Some(db::Program { path, windows: local.windows });
-        } else if cave.program.as_ref().is_some_and(|p| p.windows != local.windows) {
+        } else if local.relative.is_some() || cave.program.as_ref().is_some_and(|p| p.windows != local.windows) {
             cave.program = None;
         }
     }
@@ -271,11 +275,17 @@ pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
     Ok(())
 }
 
-/// A user-supplied archive must be replaced from its source, never patched automatically.
-pub(crate) fn pick_local(paths: &DataPaths, game_id: i64, cave: &str, relative: Option<PathBuf>, windows: bool) -> Result<()> {
+/// Record the source before Butler can publish an install for this folder.
+pub(crate) fn save_local(paths: &DataPaths, folder: &Path, relative: Option<PathBuf>, windows: bool) -> Result<()> {
     json_store::update::<Picks, _>(&picks_file(paths), |picks| {
-        picks.main.insert(game_id.to_string(), cave.to_string());
-        picks.local.insert(cave.to_string(), LocalProgram { relative, windows });
+        picks.local.insert(folder.to_owned(), LocalProgram { relative, windows });
+        Ok(())
+    })
+}
+
+pub(crate) fn forget_local(paths: &DataPaths, folder: &Path) -> Result<()> {
+    json_store::update::<Picks, _>(&picks_file(paths), |picks| {
+        picks.local.remove(folder);
         Ok(())
     })
 }
@@ -300,7 +310,7 @@ pub(crate) fn unpick(paths: &DataPaths, caves: &[Cave]) {
     let saved = json_store::update::<Picks, _>(&picks_file(paths), |picks| {
         picks.main.retain(|_, id| !gone(id));
         picks.kept.retain(|id| !gone(id));
-        picks.local.retain(|id, _| !gone(id));
+        picks.local.retain(|folder, _| !caves.iter().any(|c| c.folder == *folder));
         Ok(())
     });
     if let Err(err) = saved {
@@ -323,7 +333,7 @@ pub(crate) fn updates(found: &Value, caves: &[Cave], picks: &Picks) -> Vec<Updat
     let mut taken: BTreeSet<i64> = caves.iter().map(|c| c.upload_id).collect();
     let mut out = Vec::new();
     for update in found.get("updates").and_then(Value::as_array).into_iter().flatten() {
-        let Some(cave) = caves.iter().find(|c| c.id == text(update, "caveId")) else { continue };
+        let Some(cave) = caves.iter().find(|c| c.id == text(update, "caveId") && !picks.is_local(c)) else { continue };
         let choices = update.get("choices").and_then(Value::as_array).into_iter().flatten();
         let pick = choices
             .filter_map(|c| Some((id_of(c.get("upload")?)?, c)))
@@ -371,15 +381,18 @@ mod tests {
     fn a_zip_program_is_saved_for_its_installation_only() {
         let folder = tempfile::tempdir().unwrap();
         let paths = DataPaths::at(folder.path());
-        std::fs::write(folder.path().join("Game.exe"), b"fixture").unwrap();
-        pick_local(&paths, 51, "local", Some(PathBuf::from("Game.exe")), true).unwrap();
+        let local_folder = folder.path().join("local");
+        std::fs::create_dir(&local_folder).unwrap();
+        std::fs::write(local_folder.join("Game.exe"), b"fixture").unwrap();
+        save_local(&paths, &local_folder, Some(PathBuf::from("Game.exe")), true).unwrap();
+        pick(&paths, 51, "local", true).unwrap();
         let picks = Picks::read(&paths);
         let cave = |id: &str| Cave {
             id: id.into(),
             game_id: 51,
             upload_id: 21,
             file: "Game.zip".into(),
-            folder: folder.path().to_owned(),
+            folder: folder.path().join(id),
             program: None,
             tagged_windows: None,
             size: 0,
@@ -388,9 +401,13 @@ mod tests {
         assert_eq!(caves[0].id, "local");
         assert_eq!(caves[0].program.as_ref().unwrap().path.file_name().unwrap(), "Game.exe");
         assert!(caves[0].windows());
-        assert!(picks.is_local("local"));
+        assert!(picks.is_local(&caves[0]));
         assert!(caves[1].program.is_none());
-        assert!(!picks.is_local("download"));
+        assert!(!picks.is_local(&caves[1]));
+        std::fs::remove_file(local_folder.join("Game.exe")).unwrap();
+        let after = main_first(vec![cave("local")], &picks);
+        assert!(picks.has_selected_program(&after[0]));
+        assert!(after[0].program.is_none());
     }
 
     #[test]

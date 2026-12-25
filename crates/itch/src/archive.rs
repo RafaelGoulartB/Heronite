@@ -32,7 +32,7 @@ fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>> {
     let metadata = fs::metadata(path)?;
     anyhow::ensure!(metadata.is_file() && metadata.len() <= MAX_ARCHIVE_BYTES, "expected a regular ZIP file up to 100 GiB");
     let archive = zip::ZipArchive::new(File::open(path)?).context("the selected file is not a readable ZIP archive")?;
-    anyhow::ensure!(archive.len() <= MAX_ENTRIES, "the ZIP contains too many entries");
+    anyhow::ensure!(!archive.is_empty() && archive.len() <= MAX_ENTRIES, "the ZIP is empty or contains too many entries");
     Ok(archive)
 }
 
@@ -64,6 +64,7 @@ pub fn inspect(path: &Path, windows: bool) -> Result<ZipInfo> {
             programs.push(name);
         }
     }
+    anyhow::ensure!(bytes > 0, "the ZIP has no game data");
     programs.sort_by_key(|name| name.to_lowercase());
     programs.dedup();
     Ok(ZipInfo { bytes, programs })
@@ -78,9 +79,7 @@ fn extract_into(archive_path: &Path, destination: &Path, cancel: &Cancel, progre
     let expected = (0..archive.len())
         .try_fold(0u64, |sum, i| archive.by_index_raw(i).ok().and_then(|f| sum.checked_add(f.size())))
         .context("the ZIP declares invalid or overflowing entry sizes")?;
-    if expected > MAX_UNPACKED_BYTES {
-        bail!("the archive expands beyond the 100 GiB limit");
-    }
+    anyhow::ensure!(expected > 0 && expected <= MAX_UNPACKED_BYTES, "the ZIP has no game data or exceeds the extracted size limit");
     let mut names = HashSet::new();
     let mut written = 0u64;
     let mut buffer = [0; 128 * 1024];

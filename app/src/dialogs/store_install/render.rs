@@ -424,6 +424,7 @@ impl StoreInstallDialog {
                 })))
                 .children(path.map(meta_text)),
         );
+        rows = rows.child(meta_text(tr!("Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.")));
         if let Some(status) = self.zip_status() {
             rows = rows.child(meta_text(status));
         }

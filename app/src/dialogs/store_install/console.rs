@@ -79,7 +79,11 @@ impl StoreInstallDialog {
                     ));
                 }
                 let name = self.zip_path.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
-                rows.push(Row::text("itch-zip", tr!("Choose ZIP file"), name).icon(Icon::FolderOpen));
+                rows.push(
+                    Row::text("itch-zip", tr!("Choose ZIP file"), name)
+                        .icon(Icon::FolderOpen)
+                        .desc(tr!("Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.")),
+                );
                 if let Some(status) = self.zip_status() {
                     rows.push(Row::info("itch-zip-status", tr!("ZIP file"), status));
                 }
