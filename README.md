@@ -32,16 +32,20 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 
 <div align="center">
 
-| Platform | Package manager | Direct download |
-|:---|:---|:---|
-| 🪟 Windows | [Scoop](docs/INSTALL.md#windows) | [Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe) · [Portable ZIP](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip) |
-| 🐧 Linux (any distro) | — | [AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage) (self-updating) |
-| 🐧 Arch Linux | [Pacman](docs/INSTALL.md#arch-linux) | [.pkg.tar.zst](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#downloaded-files) | [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Fedora | [COPR](docs/INSTALL.md#fedora) | [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| ❄️ NixOS / Nix | [Nix flake](docs/INSTALL.md#nixos-and-nix) | — |
+| 🐧 [Linux AppImage](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-x86_64.AppImage) | 🪟 [Windows Installer](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Setup-x86_64.exe) | 🪟 [Windows Portable](https://github.com/RafaelGoulartB/Heronite/releases/latest/download/Heronite-Portable-x86_64.zip) |
+|:---:|:---:|:---:|
+| Any distro · Self-updating | Windows 10/11 · No admin required | Extract the ZIP and run |
 
-[Installation guide](docs/INSTALL.md)
+**Other installation options**
+
+| Platform | Install with |
+|:---|:---|
+| 🐧 Arch Linux | [Pacman](docs/INSTALL.md#arch-linux) · [.pkg.tar.zst](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#downloaded-files) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Fedora | [COPR](docs/INSTALL.md#fedora) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| ❄️ NixOS / Nix | [Nix flake](docs/INSTALL.md#nixos-and-nix) |
+
+[Installation guide](docs/INSTALL.md) · [Scoop for Windows](docs/INSTALL.md#windows)
 
 </div>
 
