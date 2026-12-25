@@ -73,6 +73,38 @@ scoop install heronite/heronite
 </details>
 
 <details>
+<summary><b>Arch Linux - Pacman</b></summary>
+
+#### 🐧 Arch Linux, CachyOS, EndeavourOS (x86_64)
+
+The [Heronite repository](https://github.com/RafaelGoulartB/arch-heronite) ships the same prebuilt package as GitHub Releases. If you installed it with `pacman -U`, you can keep that installation.
+
+Trust the Heronite signing key once:
+
+```bash
+curl -fsSL https://rafaelgoulartb.github.io/arch-heronite/heronite.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 74FB1BB90B24A2603437689F66C50A11CFDA226E
+```
+
+Add these lines once at the end of `/etc/pacman.conf`:
+
+```ini
+[heronite]
+SigLevel = Required TrustedOnly
+Server = https://rafaelgoulartb.github.io/arch-heronite/$arch
+```
+
+Install Heronite and update your system:
+
+```bash
+sudo pacman -Syu --needed heronite
+```
+
+Future releases arrive with your usual `sudo pacman -Syu`.
+
+</details>
+
+<details>
 <summary><b>Fedora - COPR</b></summary>
 
 #### 🐧 Fedora, Nobara, Ultramarine, Bazzite
