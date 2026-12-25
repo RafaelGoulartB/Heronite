@@ -4,14 +4,14 @@ use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 use serde_json::Value;
 
-use super::{file_note, language_name, platform_name, text_of, StoreInstallDialog};
+use super::{file_note, itch_platform_items, language_name, platform_name, text_of, StoreInstallDialog};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::services::downloads::Store;
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, error_box, ButtonKind};
+use crate::ui::controls::{action_button, button, caption, card, card_box, checkbox, error_box, tabs, ButtonKind};
 use crate::ui::dialog::{dialog, title_of, DialogProps};
-use crate::ui::fields::{choose_path, meta_text, path_field, select_field, select_menu_field, SelectOption};
+use crate::ui::fields::{choose_path, labeled, meta_text, path_field, select_field, select_menu_field, SelectOption};
 use crate::ui::icon;
 
 impl StoreInstallDialog {
@@ -364,8 +364,18 @@ impl StoreInstallDialog {
         Some(col)
     }
 
+    fn itch_platform_row(&self, cx: &mut Context<Self>) -> Div {
+        let weak = cx.entity().downgrade();
+        labeled(
+            tr!("Platform"),
+            tabs("itch-platform", &itch_platform_items(), self.itch_platform(), move |platform, _, cx| {
+                weak.update(cx, |this, cx| this.set_itch_platform(platform, cx)).ok();
+            }),
+        )
+    }
+
     fn itch_source(&mut self, cx: &mut Context<Self>) -> Option<Div> {
-        if !cfg!(target_os = "linux") {
+        if !self.itch_platform_options() {
             return None;
         }
         let Some(super::Loaded::Itch(info)) = &self.info else { return None };
@@ -389,29 +399,12 @@ impl StoreInstallDialog {
         if !local {
             if info.external {
                 rows = rows.child(meta_text(tr!("This file is hosted outside itch.io. Download the ZIP and select it here.")));
+            } else if !self.itch_upload_matches_platform() {
+                rows = rows.child(meta_text(tr!("No itch.io download is available for this platform.")));
             } else if let Some(problem) = &info.problem {
                 rows = rows.child(meta_text(problem.clone()));
             }
             return Some(rows);
-        }
-        if !cfg!(windows) {
-            rows = rows.child(select_field(
-                "itch-zip-platform",
-                Some(tr!("Platform")),
-                platform_name(&self.platform),
-                false,
-                self.zip_platform_open,
-                vec![
-                    (platform_name("linux").into(), self.platform != "Windows"),
-                    (platform_name("Windows").into(), self.platform == "Windows"),
-                ],
-                cx,
-                |this: &mut Self, _, cx| {
-                    this.zip_platform_open = !this.zip_platform_open;
-                    cx.notify();
-                },
-                |this: &mut Self, index, _, cx| this.set_zip_platform(index, cx),
-            ));
         }
         let path = self.zip_path.as_deref().and_then(std::path::Path::file_name).map(|p| p.to_string_lossy().into_owned());
         rows = rows.child(
@@ -454,11 +447,19 @@ impl StoreInstallDialog {
 
     fn install_body(&mut self, cx: &mut Context<Self>) -> Div {
         let mut form = card_box().py(px(16.)).gap(px(14.));
+        if self.itch_platform_options() {
+            form = form.child(self.itch_platform_row(cx));
+            if self.itch_web() {
+                return form;
+            }
+        }
         form = form.children(self.choice_row(cx));
         form = form.children(self.version_row(cx));
         form = form.children(self.file_row(cx));
         form = form.children(self.itch_source(cx));
-        form = form.child(self.size_row());
+        if !self.itch_platform_options() || self.info.is_none() || self.use_local_zip() || self.itch_upload_matches_platform() {
+            form = form.child(self.size_row());
+        }
         let has = !text_of(&self.path, cx).is_empty();
         form = form.child(path_field(
             "store-path-pick",
@@ -518,6 +519,14 @@ impl Render for StoreInstallDialog {
                 tr!("Import"),
                 !text_of(&self.import_path, cx).is_empty(),
                 cx.listener(|this, _, _, cx| this.import(cx)),
+            )
+        } else if self.itch_web() {
+            action_button(
+                "store-open-itch-web",
+                ButtonKind::Primary,
+                tr!("Open in browser"),
+                self.itch_web_url().is_some(),
+                cx.listener(|this, _, _, cx| this.open_itch_web(cx)),
             )
         } else {
             action_button(

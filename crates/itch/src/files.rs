@@ -34,9 +34,17 @@ pub struct GameFile {
     pub size: u64,
     /// The system it runs as here; `None` when the developer did not say.
     pub system: Option<System>,
+    supports_both: bool,
     /// Made for another processor (ARM): it does not run on this PC.
     pub foreign: bool,
     pub demo: bool,
+}
+
+impl GameFile {
+    /// Untagged uploads leave the platform choice to the player.
+    pub fn supports(&self, system: System) -> bool {
+        self.supports_both || self.system.is_none_or(|tagged| tagged == system)
+    }
 }
 
 /// An installed file of a game.
@@ -146,6 +154,7 @@ fn game_file(upload: &Value, windows: bool) -> Option<GameFile> {
         version: version.map(str::to_string),
         size: upload.get("size").and_then(Value::as_f64).filter(|v| *v > 0.).unwrap_or(0.) as u64,
         system: system_of(upload, windows),
+        supports_both: tagged(upload, "linux") && tagged(upload, "windows"),
         foreign: foreign(upload),
         demo: upload.get("demo").and_then(Value::as_bool).unwrap_or(false),
     })
@@ -375,6 +384,17 @@ mod tests {
             tagged_windows: None,
             size: 0,
         }
+    }
+
+    #[test]
+    fn upload_platforms_keep_dual_and_untagged_files_available() {
+        let upload = |platforms| game_file(&json!({ "id": 1, "platforms": platforms }), false).unwrap();
+        let dual = upload(json!({ "linux": "all", "windows": "all" }));
+        assert!(dual.supports(System::Linux) && dual.supports(System::Windows));
+        let untagged = upload(json!({}));
+        assert!(untagged.supports(System::Linux) && untagged.supports(System::Windows));
+        let windows = upload(json!({ "windows": "all" }));
+        assert!(windows.supports(System::Windows) && !windows.supports(System::Linux));
     }
 
     #[test]

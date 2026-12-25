@@ -5,7 +5,7 @@ use heronite_epic::util::file_size_local;
 use heronite_i18n::tr;
 
 use super::super::{text_of, DialogEvent};
-use super::{file_note, language_name, platform_name, StoreInstallDialog};
+use super::{file_note, itch_platform_items, language_name, platform_name, StoreInstallDialog};
 use crate::console::browser::{Browser, BrowserEvent, PickKind};
 use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, Value};
@@ -16,6 +16,14 @@ use crate::theme;
 
 impl StoreInstallDialog {
     fn install_rows(&self, rows: &mut Vec<Row>, cx: &App) {
+        if self.itch_platform_options() {
+            let items = itch_platform_items();
+            let index = items.iter().position(|(platform, _)| *platform == self.itch_platform()).unwrap_or(0);
+            rows.push(Row::choice("itch-platform", tr!("Platform"), items.iter().map(|(_, label)| (*label).into()).collect(), index));
+            if self.itch_web() {
+                return;
+            }
+        }
         let sizes = match (&self.info, &self.info_error) {
             (Some(_), _) => tr!(
                 "Download {download}  \u{b7}  On disk {disk}",
@@ -25,7 +33,13 @@ impl StoreInstallDialog {
             (None, Some(e)) => tr!("Could not read the sizes: {error}", error = e.lines().next().unwrap_or("")),
             (None, None) => tr!("Getting the download and install size\u{2026}").into(),
         };
-        rows.push(Row::info("sizes", tr!("Size"), sizes).icon(Icon::FaHardDrive));
+        if self.use_local_zip() {
+            if self.zip_programs().is_some() {
+                rows.push(Row::info("sizes", tr!("Install size"), file_size_local(self.disk_bytes())).icon(Icon::FaHardDrive));
+            }
+        } else if !self.itch_platform_options() || self.info.is_none() || self.itch_upload_matches_platform() {
+            rows.push(Row::info("sizes", tr!("Size"), sizes).icon(Icon::FaHardDrive));
+        }
         if self.store == Store::Gog {
             let names = self.platforms.iter().map(|p| SharedString::from(platform_name(p))).collect();
             let index = self.platforms.iter().position(|p| *p == self.platform).unwrap_or(0);
@@ -70,14 +84,6 @@ impl StoreInstallDialog {
                 usize::from(local),
             ));
             if local {
-                if !cfg!(windows) {
-                    rows.push(Row::choice(
-                        "itch-zip-platform",
-                        tr!("Platform"),
-                        vec![platform_name("linux").into(), platform_name("Windows").into()],
-                        usize::from(self.platform == "Windows"),
-                    ));
-                }
                 let name = self.zip_path.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
                 rows.push(
                     Row::text("itch-zip", tr!("Choose ZIP file"), name)
@@ -91,12 +97,17 @@ impl StoreInstallDialog {
                     let names = std::iter::once(tr!("Choose a program").into()).chain(programs.iter().cloned().map(Into::into)).collect();
                     rows.push(Row::choice("itch-zip-program", tr!("Launch program"), names, self.zip_program.map_or(0, |i| i + 1)));
                 }
-            } else if let Some(message) = info
-                .problem
-                .as_deref()
-                .or_else(|| info.external.then_some(tr!("This file is hosted outside itch.io. Download the ZIP and select it here.")))
-            {
-                rows.push(Row::info("itch-zip-status", tr!("Install source"), message));
+            } else {
+                let message = if info.external {
+                    Some(tr!("This file is hosted outside itch.io. Download the ZIP and select it here."))
+                } else if !self.itch_upload_matches_platform() {
+                    Some(tr!("No itch.io download is available for this platform."))
+                } else {
+                    info.problem.as_deref()
+                };
+                if let Some(message) = message {
+                    rows.push(Row::info("itch-zip-status", tr!("Install source"), message));
+                }
             }
         }
         rows.push(
@@ -158,6 +169,8 @@ impl StoreInstallDialog {
         if importing {
             rows.push(Row::action("import", tr!("Import")).icon(Icon::Check).enabled(!text_of(&self.import_path, cx).is_empty()));
             rows.push(Row::action("mode", tr!("Download and install instead")).icon(Icon::Download));
+        } else if self.itch_web() {
+            rows.push(Row::action("itch-web", tr!("Open in browser")).icon(Icon::OpenInNew).enabled(self.itch_web_url().is_some()));
         } else {
             rows.push(Row::action("install", tr!("Install")).icon(Icon::Download).enabled(self.can_install(cx)));
             if self.can_import() {
@@ -233,7 +246,11 @@ impl PadTarget for StoreInstallDialog {
                 ("build", Value::Choice { index, .. }) => self.set_build(index, cx),
                 ("file", Value::Choice { index, .. }) => self.set_file(index, cx),
                 ("itch-source", Value::Choice { index, .. }) => self.set_local_source(index, cx),
-                ("itch-zip-platform", Value::Choice { index, .. }) => self.set_zip_platform(index, cx),
+                ("itch-platform", Value::Choice { index, .. }) => {
+                    if let Some((platform, _)) = itch_platform_items().get(index) {
+                        self.set_itch_platform(*platform, cx);
+                    }
+                }
                 ("itch-zip-program", Value::Choice { index, .. }) => self.zip_program = index.checked_sub(1),
                 ("language", Value::Choice { index, .. }) => {
                     if let Some(l) = self.languages().get(index).cloned() {
@@ -268,6 +285,7 @@ impl PadTarget for StoreInstallDialog {
                 "import-path" => self.pick_folder(self.import_path.clone(), tr!("Game folder"), window, cx),
                 "prefix" => self.pick_folder(self.prefix.clone(), tr!("Wine prefix"), window, cx),
                 "install" => self.install(cx),
+                "itch-web" => self.open_itch_web(cx),
                 "import" => self.import(cx),
                 "mode" => {
                     self.toggle_mode(cx);

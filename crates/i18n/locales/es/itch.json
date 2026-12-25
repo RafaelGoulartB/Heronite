@@ -54,5 +54,7 @@
   "The itch.io sign-in changed. Choose the file again.": "Cambió la sesión de itch.io. Vuelve a elegir el archivo.",
   "The selected program is missing from the ZIP": "El programa seleccionado no está en el ZIP",
   "The extracted files are at {path}": "Los archivos extraídos están en {path}",
-  "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "Usa un ZIP de confianza. Heronite no puede verificar que coincida con el archivo de itch.io seleccionado."
+  "Use a ZIP you trust. Heronite cannot verify that it matches the selected itch.io file.": "Usa un ZIP de confianza. Heronite no puede verificar que coincida con el archivo de itch.io seleccionado.",
+  "Web": "Web",
+  "No itch.io download is available for this platform.": "No hay una descarga de itch.io disponible para esta plataforma."
 }
