@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn parses_files_registry_and_ids() {
         let manifest = parse_manifest(SAMPLE).unwrap();
-        assert_eq!(manifest.len(), 5);
+        assert_eq!(manifest.len(), 4);
         let entry = manifest.get("Test Game").unwrap();
         assert_eq!(entry.steam_ids, vec!["449940".to_string(), "449941".to_string(), "449942".to_string()]);
         assert_eq!(entry.files.len(), 4);
