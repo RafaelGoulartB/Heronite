@@ -4143,6 +4143,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "heronite-saves"
+version = "2.3.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "log",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "heronite-shortcuts"
 version = "2.3.0"
 dependencies = [
