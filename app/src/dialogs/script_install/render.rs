@@ -214,7 +214,7 @@ impl ScriptInstallDialog {
         let mut rows = vec![toggle_row(
             "si-sandbox",
             tr!("Install and play in a sandbox"),
-            Some(tr!("The script's programs, and later the game, run without network and without your home folder. The game's folder is writable while it installs.")),
+            Some(super::super::settings_panel::sandbox::exception_notice(s).unwrap_or_else(|| tr!("The script's programs, and later the game, run without network and without your home folder. The game's folder is writable while it installs."))),
             s.enabled,
         )
         .on_click(cx.listener(|this, _, _, cx| this.toggle_sandbox(false, cx)))
@@ -406,7 +406,7 @@ impl ScriptInstallDialog {
         body = body.children(self.issues());
         body = body.child(self.game_fields(cx));
         body = body.children(self.wine_field(cx));
-        if heronite_platform::supported(heronite_platform::Feature::Sandbox) {
+        if heronite_launch::sandbox::supported() {
             body = body.child(self.sandbox_field(cx));
         }
         body = body.children(self.files_to_pick(cx));

@@ -10,6 +10,9 @@ use crate::procs::{Procs, SystemProcs};
 
 /// First bubblewrap with `--overlay-src` / `--tmp-overlay` (Winetricks' downloads, see `mounts`).
 pub const OVERLAY_VERSION: (u32, u32, u32) = (0, 10, 0);
+/// First bubblewrap with `--[ro-]bind-fd`, which pins an opened path and closes the
+/// validation-to-mount race for configured filesystem grants.
+pub const BIND_FD_VERSION: (u32, u32, u32) = (0, 10, 0);
 const MIN_VERSION: (u32, u32, u32) = (0, 5, 0);
 
 /// bubblewrap on this machine.
@@ -32,6 +35,10 @@ impl Bwrap {
     /// Whether throwaway layers work (see [`Bwrap::overlay`]).
     pub fn overlay(&self) -> bool {
         self.overlay && self.version >= OVERLAY_VERSION
+    }
+
+    pub fn bind_fd_supported(&self) -> bool {
+        self.version >= BIND_FD_VERSION
     }
 
     pub fn version_text(&self) -> String {
@@ -166,8 +173,8 @@ pub fn join(cmd: &Command, pid: u32) -> Command {
     let cwd = cmd.cwd.as_deref().filter(|d| !d.is_empty()).unwrap_or("/");
     args.extend(["--", "/bin/sh", "-c", r#"cd -- "$0" && exec env "$@""#].map(String::from));
     args.push(cwd.to_string());
-    for var in super::script::UNSET {
-        args.extend(["-u".into(), var.into()]);
+    for var in super::script::UNSET.map(String::from).into_iter().chain(super::mounts::sensitive_env(Some(&cmd.env))) {
+        args.extend(["-u".into(), var]);
     }
     args.push(format!("{}=1", super::ENV_INSIDE));
     args.push(cmd.program.clone());
@@ -183,16 +190,23 @@ mod tests {
     #[test]
     fn the_sandbox_is_the_first_process_in_another_user_namespace() {
         let procs = FakeProcs::new();
-        procs.start(10, "gamescope", None);
-        procs.start(11, "bwrap", Some(10));
-        procs.start(12, "bwrap", Some(11));
-        procs.start(13, "sh", Some(12));
-        procs.set_user_ns(12, "user:[2]");
-        procs.set_user_ns(13, "user:[2]");
-        assert_eq!(find_sandbox(&procs, 10), Some(12));
-        assert_eq!(find_sandbox(&procs, 11), Some(12));
-        procs.start(20, "game", None);
-        assert_eq!(find_sandbox(&procs, 20), None, "not sandboxed");
+        // Keep fake process IDs away from the test process itself, since unknown
+        // IDs in FakeProcs fall back to the host namespace.
+        let root = std::process::id().saturating_add(100_000);
+        let first = root + 1;
+        let sandbox = root + 2;
+        let child = root + 3;
+        let other = root + 10;
+        procs.start(root, "gamescope", None);
+        procs.start(first, "bwrap", Some(root));
+        procs.start(sandbox, "bwrap", Some(first));
+        procs.start(child, "sh", Some(sandbox));
+        procs.set_user_ns(sandbox, "user:[2]");
+        procs.set_user_ns(child, "user:[2]");
+        assert_eq!(find_sandbox(&procs, root), Some(sandbox));
+        assert_eq!(find_sandbox(&procs, first), Some(sandbox));
+        procs.start(other, "game", None);
+        assert_eq!(find_sandbox(&procs, other), None, "not sandboxed");
     }
 
     #[test]
@@ -201,12 +215,14 @@ mod tests {
             Command { program: "/p/GE/proton".into(), args: vec!["runinprefix".into(), "/t/trainer.exe".into()], ..Default::default() };
         cmd.cwd = Some("/t".into());
         cmd.env.insert("PROTON_VERB".into(), "runinprefix".into());
+        cmd.env.insert("EXAMPLE_API_TOKEN".into(), "private".into());
         let j = join(&cmd, 4242);
         assert_eq!(j.program, "nsenter");
         assert_eq!(j.args[..8], ["--target", "4242", "--user", "--mount", "--pid", "--net", "--uts", "--preserve-credentials"]);
         assert_eq!(j.args[8..13], ["--", "/bin/sh", "-c", r#"cd -- "$0" && exec env "$@""#, "/t"]);
         assert!(j.args.windows(2).any(|w| w == ["-u", "DBUS_SESSION_BUS_ADDRESS"]));
         assert_eq!(j.args[j.args.len() - 3..], ["/p/GE/proton", "runinprefix", "/t/trainer.exe"]);
+        assert!(j.args.windows(2).any(|w| w == ["-u", "EXAMPLE_API_TOKEN"]));
         assert_eq!(j.env["PROTON_VERB"], "runinprefix");
     }
 }

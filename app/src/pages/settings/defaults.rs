@@ -8,7 +8,7 @@ use heronite_i18n::tr;
 
 use super::search::Pick;
 use super::{Section, SettingsPage};
-use crate::dialogs::settings_panel::logic::{Section as Category, DEFAULT_SECTIONS};
+use crate::dialogs::settings_panel::logic::{default_sections, Section as Category};
 use crate::dialogs::settings_panel::{PanelEvent, SettingsPanel, Target, View};
 use crate::icons::Icon;
 use crate::theme;
@@ -67,9 +67,9 @@ impl SettingsPage {
     pub(super) fn defaults_lines(&self, mut item: impl FnMut() -> AnyElement, cx: &mut Context<Self>) -> Div {
         let panel = self.defaults.as_ref().map(|p| p.read(cx));
         let on = panel.is_none_or(|p| *p.view() == View::Section);
-        let counts = DEFAULT_SECTIONS.map(|s| panel.map_or(0, |p| p.changed_count(s)));
         let mut lines = div().flex().flex_col().ml(px(19.)).mb(px(6.)).pl(px(6.)).border_l_1().border_color(theme::ink_a(0.1));
-        for (s, changed) in DEFAULT_SECTIONS.into_iter().zip(counts) {
+        for &s in default_sections() {
+            let changed = panel.map_or(0, |p| p.changed_count(s));
             let active = on && self.defaults_section == s;
             lines = lines.child(
                 div()
@@ -139,7 +139,7 @@ impl SettingsPage {
         let shown = (*panel.read(cx).view() == View::Section).then_some(self.defaults_section);
         let bar = self.compact.then(|| {
             let entity = cx.entity().downgrade();
-            let items: Vec<(Option<Category>, &'static str)> = DEFAULT_SECTIONS.iter().map(|s| (Some(*s), s.label())).collect();
+            let items: Vec<(Option<Category>, &'static str)> = default_sections().iter().map(|s| (Some(*s), s.label())).collect();
             tabs("gdef", &items, shown, move |s, window, cx| {
                 entity.update(cx, |this, cx| s.into_iter().for_each(|s| this.show_defaults(s, window, cx))).ok();
             })

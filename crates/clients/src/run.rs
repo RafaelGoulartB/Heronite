@@ -11,7 +11,7 @@ use heronite_data::DataPaths;
 use heronite_i18n::tr;
 use heronite_launch::net::{Net, SystemNet};
 use heronite_launch::procs::{Procs, SystemProcs};
-use heronite_launch::settings::{load_game_settings, GameSettings};
+use heronite_launch::settings::{load_client_settings, GameSettings};
 use heronite_launch::wine_tools::{alongside_command, kill_prefix_command, run_exe_command, UMU_NSENTER};
 use heronite_launch::{Command, PlanContext, Probe, SystemProbe};
 
@@ -29,7 +29,7 @@ fn open_args(client: Client) -> Vec<String> {
 fn setup_of(paths: &DataPaths, client: Client, home: &str, probe: &dyn Probe) -> Result<(PathBuf, PlanContext, GameSettings), String> {
     let prefix = prefix_of(paths, client, home).ok_or_else(|| not_set_up(client))?;
     let ctx = PlanContext::load(paths);
-    let mut settings = load_game_settings(paths, client.config_app(), &ctx.global, probe);
+    let mut settings = load_client_settings(paths, client.config_app(), &ctx.global, probe);
     heronite_launch::shared_folders::add_store_folder(&mut settings, &ctx.global.defaults, client.id(), home, &|f| probe.exists(f));
     Ok((prefix, ctx, settings))
 }
@@ -206,7 +206,8 @@ mod tests {
     #[test]
     fn the_client_is_started_with_its_wine_and_asked_to_keep_its_container() {
         let rig = Rig::new();
-        rig.set_up(Client::BattleNet, json!({}));
+        std::fs::write(rig.paths.global_config(), r#"{"defaultSettings":{"heroniteSandbox":{"enabled":true,"network":true}}}"#).unwrap();
+        rig.set_up(Client::BattleNet, json!({"heroniteSandbox": {"network": false}}));
         let exe = rig.install(Client::BattleNet);
         let command = command_with(&rig.paths, Client::BattleNet, "/home/u", &rig.probe(&exe), &FakeProcs::new()).unwrap();
         let exe = exe.to_string_lossy().into_owned();
@@ -216,6 +217,14 @@ mod tests {
         assert_eq!(command.env[UMU_NSENTER], "1");
         assert_eq!(command.env["WINEPREFIX"], rig.prefix().to_string_lossy());
         assert_eq!(command.cwd.as_deref(), Some(Path::new(&exe).parent().unwrap().to_str().unwrap()));
+
+        rig.set_up(Client::BattleNet, json!({"heroniteSandbox": {"enabled": true}}));
+        let launch = command_with(&rig.paths, Client::BattleNet, "/home/u", &rig.probe(Path::new(&exe)), &FakeProcs::new());
+        if heronite_launch::sandbox::supported() {
+            assert!(launch.unwrap_err().contains("The sandbox does not run Battle.net"));
+        } else {
+            assert_eq!(launch.unwrap().program, rig.umu());
+        }
 
         rig.set_up(Client::Rockstar, json!({}));
         let exe = rig.install(Client::Rockstar);

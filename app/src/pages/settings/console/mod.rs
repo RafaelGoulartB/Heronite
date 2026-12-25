@@ -15,7 +15,7 @@ use crate::console::kit::{self, u};
 use crate::console::list::{Outcome, Row, RowStyle};
 use crate::console::motion::{Axis, Glide};
 use crate::console::{hint, Btn, Hint, Pad, PadTarget};
-use crate::dialogs::settings_panel::logic::Section as HSection;
+use crate::dialogs::settings_panel::logic::{default_sections, Section as HSection};
 use crate::dialogs::settings_panel::{GlobalView, SettingsPanel};
 use crate::icons::Icon;
 use crate::theme;
@@ -38,6 +38,7 @@ const GROUPS: [(&str, &[CSec]); 7] = [
             CSec::Defaults(HSection::Compatibility),
             CSec::Defaults(HSection::Graphics),
             CSec::Defaults(HSection::Performance),
+            CSec::Defaults(HSection::Sandbox),
         ],
     ),
     (n_!("Collection"), &[CSec::Rows(Section::Library), CSec::Rows(Section::Metadata)]),
@@ -60,7 +61,7 @@ impl CSec {
     fn available(self) -> bool {
         match self {
             CSec::Panel(s) | CSec::Rows(s) => s.available(),
-            CSec::Defaults(_) => Section::GameDefaults.available(),
+            CSec::Defaults(h) => Section::GameDefaults.available() && default_sections().contains(&h),
             CSec::Extras => true,
         }
     }

@@ -299,14 +299,14 @@ impl AddGameDialog {
             .text_size(px(13.))
             .text_color(theme::text_muted())
             .hover(|s| s.text_color(theme::text_primary()))
-            .tooltip(tooltip(tr!(
+            .tooltip(tooltip(self.sandbox_notice().unwrap_or_else(|| tr!(
                 "An isolated environment: the game and its installer start without network and without your home folder. For apps from sources you do not trust. Allow what it needs later in the game's settings, Sandbox tab."
-            )))
+            ))))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.sandbox = !this.sandbox;
+                this.sandbox.enabled = !this.sandbox.enabled;
                 cx.notify();
             }))
-            .child(mini_checkbox("ag-sandbox-sw", self.sandbox, false).mt(px(0.)))
+            .child(mini_checkbox("ag-sandbox-sw", self.sandbox.enabled, false).mt(px(0.)))
             .child(tr!("Run in a sandbox"))
             .child(icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
     }

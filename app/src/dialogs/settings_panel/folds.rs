@@ -41,6 +41,9 @@ impl SettingsPanel {
 
     /// Opens what is under `setting`.
     pub(super) fn unfold(&mut self, setting: Setting) {
+        if setting == Setting::Sandbox {
+            self.sandbox_advanced_open = true;
+        }
         if let Some(id) = of(setting) {
             self.set_open(id, true);
         }

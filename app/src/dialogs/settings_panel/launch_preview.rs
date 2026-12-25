@@ -73,16 +73,17 @@ impl SettingsPanel {
     fn build_preview(&mut self, cx: &mut Context<Self>) {
         let Some(game) = self.facts().and_then(|f| f.game.clone()) else { return };
         let (paths, home, settings) = (self.paths.clone(), self.home.clone(), self.settings.clone());
+        let sandbox_override = self.sandbox_local.get("enabled").and_then(serde_json::Value::as_bool);
         // A client's game: what it sets of its client's start, as shown here (maybe not saved yet).
         let own = self.client().and(self.inherited.as_ref()).map(|base| heronite_launch::client_game::own_of(&settings, base));
         // Debug captures only keep the first frames: build in place there.
         if crate::env::flag("HERONITE_DEBUG_DIALOG") {
-            self.preview.preview = Some(compute(&paths, &home, settings, own, &game));
+            self.preview.preview = Some(compute(&paths, &home, settings, own, sandbox_override, &game));
             return;
         }
         self.preview.busy = true;
         cx.spawn(async move |this, cx| {
-            let preview = cx.background_spawn(async move { compute(&paths, &home, settings, own, &game) }).await;
+            let preview = cx.background_spawn(async move { compute(&paths, &home, settings, own, sandbox_override, &game) }).await;
             this.update(cx, |this, cx| {
                 this.preview.busy = false;
                 this.preview.preview = Some(preview);
@@ -225,13 +226,15 @@ fn compute(
     home: &str,
     settings: heronite_data::game_config::Settings,
     client_own: Option<heronite_data::game_config::Settings>,
+    sandbox_override: Option<bool>,
     game: &heronite_data::collection::Game,
 ) -> Preview {
     let ctx = PlanContext::load(paths);
     // As a launch reads them: every global default under the game's values.
     let mut merged = ctx.global.defaults.clone();
     merged.extend(settings);
-    let s = GameSettings::from_map(&merged, home);
+    let mut s = GameSettings::from_map(&merged, home);
+    s.sandbox_override = sandbox_override;
     let opts = LaunchOptions { client_own, ..Default::default() };
     let plan = heronite_launch::build_plan_with_settings(&ctx, &SystemProbe, &game.game, game.meta.as_deref(), &s, &opts);
     describe(&plan, &s)

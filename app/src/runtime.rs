@@ -335,7 +335,13 @@ impl GameRuntime {
             LaunchPlan::Emulator { rom, .. } => rom.clone(),
             _ => None,
         };
-        log::info!("launching {} ({}): {plan:?}", game.title, game.app_name);
+        log::info!(
+            "launching {} ({}): kind={}, sandboxed={}",
+            game.title,
+            game.app_name,
+            plan.kind(),
+            plan.process().is_some_and(|p| p.sandboxed)
+        );
         // Registered before the launch so the events find it; an "already running" refusal must not disturb the session that is there.
         let mut info = session_info(game, played_rom.clone());
         // A GOG game handed to a store client is one GOG Galaxy starts.

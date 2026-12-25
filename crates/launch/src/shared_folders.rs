@@ -117,7 +117,7 @@ pub fn map_for(settings: &crate::settings::GameSettings) {
     if settings.wine_version.kind == "crossover" {
         return;
     }
-    for (letter, folder) in map_drive_letters(&settings.wine_prefix, &settings.shared_folders) {
+    for (letter, folder) in map_drive_letters(&settings.wine_prefix, settings.visible_shared_folders()) {
         log::info!("{folder} is drive {letter}: in {}", settings.wine_prefix);
     }
 }
@@ -129,7 +129,7 @@ pub fn create_prefix_first(
     probe: &dyn crate::probe::Probe,
     settings: &crate::settings::GameSettings,
 ) -> Result<bool, String> {
-    if settings.shared_folders.is_empty() || settings.wine_version.kind == "crossover" || settings.wine_prefix.trim().is_empty() {
+    if settings.visible_shared_folders().is_empty() || settings.wine_version.kind == "crossover" || settings.wine_prefix.trim().is_empty() {
         return Ok(false);
     }
     if dosdevices(&settings.wine_prefix).is_some() {

@@ -3,7 +3,7 @@ use heronite_i18n::tr;
 use heronite_metadata::sources::builtin_descriptors;
 
 use super::{Section, Topic};
-use crate::dialogs::settings_panel::logic::Section as Tab;
+use crate::dialogs::settings_panel::logic::{default_sections, Section as Tab};
 use crate::overlay::labels;
 
 const SHOWN: usize = 3;
@@ -551,6 +551,19 @@ const DEFAULTS_INDEX: &[(Tab, &[&str])] = &[
             "Bigger shader cache",
         ],
     ),
+    (
+        Tab::Sandbox,
+        &[
+            "Sandbox",
+            "Run in a sandbox",
+            "Advanced sandbox settings",
+            "Use system home directory",
+            "Internet and local network",
+            "Write to the game's folder",
+            "Every device",
+            "Additional paths",
+        ],
+    ),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -587,7 +600,11 @@ impl Hit {
 /// Every indexed setting of `section`.
 fn settings_of(section: Section) -> Vec<Setting> {
     if section == Section::GameDefaults {
-        return DEFAULTS_INDEX.iter().flat_map(|(tab, labels)| labels.iter().map(|&label| Setting { label, tab: Some(*tab) })).collect();
+        return DEFAULTS_INDEX
+            .iter()
+            .filter(|(tab, _)| default_sections().contains(tab))
+            .flat_map(|(tab, labels)| labels.iter().map(|&label| Setting { label, tab: Some(*tab) }))
+            .collect();
     }
     let mut settings: Vec<Setting> = INDEX
         .iter()
@@ -710,6 +727,18 @@ mod tests {
         assert_eq!(labels("mako", Section::GameDefaults)[0], "MAKO FG");
         assert!(sections("geração de quadros").contains(&Section::GameDefaults));
         assert!(search("a").iter().all(|h| h.settings.len() <= SHOWN));
+    }
+
+    #[test]
+    fn finds_sandbox_defaults_only_on_supported_hosts() {
+        use super::{search, Pick, Section, Setting, Tab};
+        if !heronite_launch::sandbox::supported() {
+            assert!(super::settings_of(Section::GameDefaults).iter().all(|s| s.tab != Some(Tab::Sandbox)));
+            return;
+        }
+        for (query, label) in [("sandbox", "Sandbox"), ("system home", "Use system home directory")] {
+            assert_eq!(search(query)[0].pick(), Pick::Setting(Section::GameDefaults, Setting { label, tab: Some(Tab::Sandbox) }));
+        }
     }
 
     #[test]
