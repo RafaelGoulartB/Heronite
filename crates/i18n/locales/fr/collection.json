@@ -315,7 +315,6 @@
   "{n} games edited": "{n} jeux modifiés",
   "Could not change the games: {err}": "Impossible de modifier les jeux : {err}",
   "Could not undo: {err}": "Impossible d’annuler : {err}",
-  "Selection": "Sélection",
   "Edit {n} game": "Modifier {n} jeu",
   "Edit {n} games": "Modifier {n} jeux",
   "Mixed: {n} values": "Mixte : {n} valeurs",

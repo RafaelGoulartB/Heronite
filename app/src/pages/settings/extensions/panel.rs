@@ -1008,7 +1008,7 @@ impl ExtensionSettingsPanel {
                         .items_center()
                         .justify_end()
                         .gap(px(8.))
-                        .child(button_sm("ext-remove-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                        .child(button_sm("ext-remove-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                             this.confirm_remove = false;
                             cx.notify();
                         })))

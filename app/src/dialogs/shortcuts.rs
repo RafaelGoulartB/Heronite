@@ -3,8 +3,9 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{caption, kbd};
+use crate::ui::controls::{caption, card_box, kbd};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 
 struct Line {
@@ -99,15 +100,7 @@ impl ShortcutsDialog {
 
 fn group(title: &'static str, lines: Vec<Line>) -> Div {
     let mut col = div().flex().flex_col().child(caption(title));
-    let mut card = div()
-        .flex()
-        .flex_col()
-        .px(px(14.))
-        .py(px(4.))
-        .rounded(px(theme::R_CARD))
-        .bg(theme::card_fill())
-        .border_1()
-        .border_color(theme::card_border());
+    let mut card = card_box();
     for (i, l) in lines.into_iter().enumerate() {
         let mut keys = div().flex().flex_none().flex_wrap().justify_end().items_center().gap(px(5.)).max_w(px(190.));
         for (j, k) in l.keys.into_iter().enumerate() {
@@ -161,12 +154,13 @@ impl Render for ShortcutsDialog {
         let entity = cx.entity().downgrade();
         let height = (f32::from(crate::ui::content_size(window).height) * 0.82).min(720.);
         dialog_scrolled(
-            DialogProps {
-                id: "shortcuts".into(),
-                title: tr!("Keyboard shortcuts").into(),
-                width: 960f32.min(f32::from(crate::ui::content_size(window).width) * 0.92),
-                height: Some(height),
-            },
+            DialogProps::new(
+                "shortcuts",
+                Icon::Keyboard,
+                tr!("Keyboard shortcuts"),
+                960f32.min(f32::from(crate::ui::content_size(window).width) * 0.92),
+            )
+            .height(height),
             &self.scroll,
             body.into_any_element(),
             None,

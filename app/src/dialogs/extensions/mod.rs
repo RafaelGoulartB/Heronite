@@ -21,6 +21,7 @@ pub use state::{ExtensionsState, Offer, OfferState, Snapshot, SourcesRequest};
 
 use super::metadata_wizard::{hub, MetadataHub};
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::ui::dialog::{dialog, dialog_scrolled_with_back, DialogProps};
 use crate::ui::fields::new_input;
 
@@ -166,15 +167,17 @@ impl Render for ExtensionsDialog {
                     SOURCES_GUIDE,
                     tr!("A metadata source is a source.toml and a script that finds a game and gives its details. The guide shows how."),
                 ));
-                let body = div().flex().flex_col().gap(px(14.)).child(top).child(crate::ui::dialog::addons_tab_area(vh, gallery));
+                let body = crate::ui::dialog::addons_tab_area(vh, gallery);
                 let footer = self.render_gallery_footer(cx);
                 dialog(
-                    DialogProps {
-                        id: "extensions".into(),
-                        title: tr!("Get more sources").into(),
-                        width: crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
-                        height: None,
-                    },
+                    DialogProps::new(
+                        "extensions",
+                        Icon::TravelExplore,
+                        tr!("Get more sources"),
+                        crate::ui::dialog::ADDONS_DIALOG_WIDTH.min(vw * 0.96),
+                    )
+                    .lead(tr!("Sources made by the community. Once installed, a source sits in your lists like any other."))
+                    .bar(top),
                     body.into_any_element(),
                     Some(footer.into_any_element()),
                     on_close,
@@ -185,7 +188,7 @@ impl Render for ExtensionsDialog {
                 let title = self.confirm_title();
                 let body = self.render_confirm(cx);
                 let footer = self.render_confirm_footer(cx);
-                let props = DialogProps { id: "extension-install".into(), title: title.into(), width: 640f32.min(vw * 0.96), height: None };
+                let props = DialogProps::new("extension-install", Icon::Extension, title, 640f32.min(vw * 0.96));
                 if back {
                     let entity = cx.entity().downgrade();
                     dialog_scrolled_with_back(

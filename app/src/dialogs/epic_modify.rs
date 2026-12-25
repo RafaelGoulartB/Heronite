@@ -13,8 +13,8 @@ use crate::icons::Icon;
 use crate::services::downloads::{library_entry, Downloads, DownloadsEvent, QueueState};
 use crate::services::{self, widgets::fmt_percent};
 use crate::theme;
-use crate::ui::controls::{button, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::controls::{button, error_box, ButtonKind};
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{meta_text, paragraph};
 use crate::ui::icon;
 
@@ -281,8 +281,7 @@ impl Render for EpicModifyDialog {
         }
         let mut body = div().flex().flex_col().gap(px(8.));
         if let Some(err) = &self.error {
-            body =
-                body.child(div().text_size(px(14.)).text_color(theme::danger_text()).child(err.lines().next().unwrap_or("").to_string()));
+            body = body.child(error_box(err.lines().next().unwrap_or("").to_string()));
         } else if !self.loaded {
             body = body.child(
                 div()
@@ -361,15 +360,10 @@ impl Render for EpicModifyDialog {
             }
         }
         let footer =
-            button("epic-modify-done", ButtonKind::Primary, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
+            button("epic-modify-done", ButtonKind::Glass, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "epic-modify".into(),
-                title: tr!("Modify installation - {title}", title = self.title).into(),
-                width: 680.,
-                height: None,
-            },
+            DialogProps::new("epic-modify", Icon::Tune, title_of(tr!("Modify installation"), &self.title), 680.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

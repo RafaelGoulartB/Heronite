@@ -14,8 +14,9 @@ use crate::icons::Icon;
 use crate::pages::{status_pill, tag_pill};
 use crate::services::themes::{ThemeOffer, ThemeOfferState};
 use crate::theme;
-use crate::ui::controls::{action_button, button, icon_action_button, tabs, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box_with, icon_action_button, tabs, ButtonKind};
 use crate::ui::fields::{field_label, meta_text, search_box};
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 const PANEL_W: f32 = 360.;
@@ -233,7 +234,7 @@ impl ThemesDialog {
             .border_1()
             .cursor_pointer()
             .when(picked, |d| d.bg(theme::accent_alpha(0.07)).border_color(theme::accent_alpha(0.45)))
-            .when(!picked, |d| d.bg(theme::ink_a(0.03)).border_color(theme::ink_a(0.08)).hover(|s| s.bg(theme::ink_a(0.05))))
+            .when(!picked, |d| d.bg(theme::card_fill()).border_color(theme::card_border()).hover(|s| s.bg(theme::button_fill())))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.picked = Some(id.clone());
                 cx.notify();
@@ -357,14 +358,8 @@ impl ThemesDialog {
                 .child(icon(Icon::OpenInNew, px(13.), theme::readable(theme::accent())))
                 .tooltip(crate::ui::tooltip(shown))
         });
-        let error = self.entry_error.as_ref().filter(|(id, _)| *id == e.id).map(|(_, err)| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(div().text_size(px(12.5)).line_height(px(17.)).text_color(theme::danger_text()).child(words::error(err)))
-                .children(words::detail(err).map(|d| div().text_size(px(11.5)).text_color(theme::text_dim()).child(d)))
-        });
+        let error =
+            self.entry_error.as_ref().filter(|(id, _)| *id == e.id).map(|(_, err)| error_box_with(words::error(err), words::detail(err)));
         let act = act_of(o, in_use);
         let use_default = (act == Act::Active).then(|| {
             button("theme-use-default", ButtonKind::Glass, tr!("Use default theme"))
@@ -430,10 +425,10 @@ impl ThemesDialog {
         div()
             .flex()
             .flex_col()
-            .rounded(px(16.))
-            .bg(theme::ink_a(0.03))
+            .rounded(px(theme::r_card()))
+            .bg(theme::card_fill())
             .border_1()
-            .border_color(theme::ink_a(0.08))
+            .border_color(theme::card_border())
             .overflow_hidden()
             .child(content)
             .child(foot)
@@ -441,7 +436,6 @@ impl ThemesDialog {
 
     fn render_empty(&self, copies: &[ThemeListCopy], reading: bool, cx: &mut Context<Self>) -> Div {
         let col = div().flex().flex_col().items_center().justify_center().gap(px(10.)).size_full().px(px(40.));
-        let title = |t: String| div().text_size(px(16.)).text_color(theme::text_primary()).child(t);
         let none_read = copies.iter().all(|c| c.index.is_none());
         if (reading && none_read) || copies.is_empty() {
             return col.child(meta_text(tr!("Reading the lists\u{2026}")));
@@ -450,18 +444,18 @@ impl ThemesDialog {
             let error = copies.iter().find_map(|c| c.error.as_ref());
             let detail = error.and_then(words::list_detail);
             return col
-                .child(icon(Icon::WifiOff, px(28.), theme::text_dim()))
-                .child(title(tr!("Could not read the list").into()))
-                .children(error.map(|e| meta_text(words::list_error(e))))
+                .child(empty_state(Icon::WifiOff, tr!("Could not read the list"), error.map(words::list_error).unwrap_or_default()))
                 .children(detail.map(|d| div().text_size(px(11.5)).text_color(theme::text_dim()).child(d)))
                 .child(meta_text(tr!("You can still install a theme from a file.")))
                 .child(div().flex().gap(px(8.)).mt(px(6.)).child(
                     button("theme-retry", ButtonKind::Glass, tr!("Try again")).on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 ));
         }
-        col.child(icon(Icon::Inbox, px(28.), theme::text_dim()))
-            .child(title(tr!("No themes here yet").into()))
-            .child(meta_text(tr!("The lists in use offer no theme. Themes show here once someone adds them to a list.")))
+        col.child(empty_state(
+            Icon::Inbox,
+            tr!("No themes here yet"),
+            tr!("The lists in use offer no theme. Themes show here once someone adds them to a list."),
+        ))
     }
 
     pub(super) fn render_gallery(&mut self, height: f32, cx: &mut Context<Self>) -> Div {
@@ -535,9 +529,12 @@ impl ThemesDialog {
         div()
             .flex()
             .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme::text_dim()).children(line))
+            .child(div().flex_1().min_w(px(90.)).truncate().text_size(px(12.)).text_color(theme::text_dim()).children(line))
             .child(
                 icon_action_button(
                     "theme-refresh",

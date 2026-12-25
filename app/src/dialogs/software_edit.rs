@@ -7,8 +7,8 @@ use heronite_data::software::{Launch, Tool};
 use heronite_i18n::tr;
 
 use super::{text_of, DialogEvent};
-use crate::theme;
-use crate::ui::controls::{button, help_text, ButtonKind};
+use crate::icons::Icon;
+use crate::ui::controls::{button, card_box, error_box, help_text, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{choose_path, new_input, path_field, text_field};
 
@@ -116,7 +116,7 @@ impl SoftwareEditDialog {
 
 impl Render for SoftwareEditDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = div().flex().flex_col().gap(px(14.)).child(text_field(tr!("Name"), &self.name));
+        let mut body = card_box().py(px(14.)).gap(px(14.)).child(text_field(tr!("Name"), &self.name));
         if self.of_the_store() {
             body = body.child(help_text(tr!("An app from the Microsoft Store: Windows knows how to open it, only its name can change.")));
         } else {
@@ -145,12 +145,12 @@ impl Render for SoftwareEditDialog {
             );
             body = body.child(program).child(text_field(tr!("Arguments (optional)"), &self.arguments)).child(folder);
         }
-        let body = body.children(self.error.clone().map(|e| div().text_size(px(12.5)).text_color(theme::danger_text()).child(e)));
+        let body = div().flex().flex_col().gap(px(12.)).child(body).children(self.error.clone().map(error_box));
         let title = if self.tool.is_some() { tr!("Edit software") } else { tr!("Add a program") };
         let save = if self.tool.is_some() { tr!("Save") } else { tr!("Add") };
         let footer = div()
             .flex()
-            .gap(px(8.))
+            .gap(px(10.))
             .child(
                 button("software-cancel", ButtonKind::Ghost, tr!("Cancel"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
@@ -158,7 +158,7 @@ impl Render for SoftwareEditDialog {
             .child(button("software-save", ButtonKind::Primary, save).on_click(cx.listener(|this, _, _, cx| this.save(cx))));
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "software-edit".into(), title: title.into(), width: 540., height: None },
+            DialogProps::new("software-edit", Icon::Build, title, 540.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

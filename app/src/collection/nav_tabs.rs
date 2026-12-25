@@ -567,7 +567,7 @@ impl CollectionView {
 
     /// The user's software tools, under the Software tab.
     fn software_tab_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let panel = div().relative().occlude().child(self.software_panel(cx).on_mouse_down_out(cx.listener(|this, _, _, cx| {
+        let panel = div().relative().occlude().child(self.software_panel(true, cx).on_mouse_down_out(cx.listener(|this, _, _, cx| {
             // A press on the tab itself: its click closes the menu.
             if !std::mem::take(&mut this.pages.software_tab_press) && this.open_menu == Some(Menu::Software) {
                 this.open_menu = None;

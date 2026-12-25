@@ -14,6 +14,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::kbd;
 use crate::ui::glass::glass_panel;
+use crate::ui::heading::group_label;
 use crate::ui::icon;
 
 impl PaletteView {
@@ -237,18 +238,7 @@ impl Render for PaletteView {
         let mut n = 0;
         let groups: Vec<_> = self.results.groups.iter().map(|g| (g.caption.clone(), g.items.clone())).collect();
         for (caption, items) in groups {
-            list = list.child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_end()
-                    .h(px(CAPTION_H))
-                    .px(px(12.))
-                    .pb(px(4.))
-                    .text_size(px(12.))
-                    .text_color(theme::text_muted())
-                    .child(caption),
-            );
+            list = list.child(group_label(caption).flex_none().h(px(CAPTION_H)).pt(px(6.)).px(px(12.)));
             for item in items {
                 list = list.child(self.row(n, item, window, cx));
                 n += 1;

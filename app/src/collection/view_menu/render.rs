@@ -9,7 +9,9 @@ use super::super::CollectionView;
 use super::choices::{self, Kind, Row};
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::controls::{seg_item, seg_track, tick};
 use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
+use crate::ui::heading::group_label;
 use crate::ui::icon;
 
 #[derive(Clone, Copy)]
@@ -74,10 +76,10 @@ impl CollectionView {
                     .child(self.vm_sort(d, cx))
                     .child(self.vm_group(d, cx))
             });
-        menu_panel(d.w)
+        crate::ui::glass::glass_panel(theme::R_POPOVER)
+            .flex()
+            .flex_col()
             .w(px(d.w))
-            .p(px(0.))
-            .gap(px(0.))
             .max_h(px(self.view_menu.room))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 // The "More" list may reach past the panel.
@@ -132,10 +134,10 @@ impl CollectionView {
             .min_h(px(if self.view_menu.compact { 38. } else { 44. }))
             .px(px(10.))
             .py(px(6.))
-            .rounded(px(theme::R_TILE))
-            .bg(theme::card_fill())
+            .rounded(px(theme::r_input()))
+            .bg(theme::input_fill())
             .border_1()
-            .border_color(if self.view_menu.focused { theme::input_border_focus() } else { theme::card_border() })
+            .border_color(if self.view_menu.focused { theme::input_border_focus() } else { theme::input_border() })
             .cursor_text()
             .on_click(cx.listener(|this, _, window, cx| this.focus_view_search(window, cx)))
             .child(icon(Icon::FaSearch, px(13.), theme::text_dim()))
@@ -168,20 +170,8 @@ impl CollectionView {
         let highlight = self.view_menu.highlight;
         let mut n = 0;
         for (i, f) in found.into_iter().enumerate() {
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .px(px(10.))
-                    .pt(px(8.))
-                    .pb(px(4.))
-                    .text_size(px(11.5))
-                    .text_color(theme::text_dim())
-                    .child(icon(f.kind.icon(), px(13.), theme::text_dim()))
-                    .child(div().flex_1().child(f.kind.label().to_uppercase()))
-                    .when(i == 0, |d| d.child(self.vm_results_close(cx))),
-            );
+            list = list
+                .child(group_label(f.kind.label()).px(px(10.)).pt(px(8.)).pb(px(4.)).when(i == 0, |d| d.child(self.vm_results_close(cx))));
             for row in f.rows {
                 let lit = n == highlight;
                 list = list.child(self.vm_result_row(n, row, lit, cx));
@@ -220,7 +210,7 @@ impl CollectionView {
         let el = plain_row(("vm-row", n), lit);
         let el = match &row {
             Row::Choice(c) => el
-                .child(check(c.on))
+                .child(tick(c.on))
                 .children(c.color.map(dot))
                 .child(div().flex_1().min_w_0().truncate().when(c.on, |d| d.text_color(theme::text_bright())).child(c.label.clone()))
                 .children(c.count.map(count_label))
@@ -247,7 +237,7 @@ impl CollectionView {
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(div().flex().flex_col().gap(px(d.head_gap)).child(section_head(tr!("Presets"))).child(presets))
+                .child(div().flex().flex_col().gap(px(d.head_gap)).child(group_label(tr!("Presets")).px(px(4.))).child(presets))
                 .children(naming);
         }
         let done = div()
@@ -262,7 +252,7 @@ impl CollectionView {
                 this.view_menu.renaming = None;
                 cx.notify();
             }));
-        div().flex().flex_col().gap(px(d.head_gap)).child(section_head(tr!("Presets")).child(done)).child(self.vm_views_edit(cx))
+        div().flex().flex_col().gap(px(d.head_gap)).child(group_label(tr!("Presets")).px(px(4.)).child(done)).child(self.vm_views_edit(cx))
     }
 
     fn vm_views_select(&self, d: Density, cx: &mut Context<Self>) -> (Div, Option<Div>) {
@@ -275,21 +265,21 @@ impl CollectionView {
             .items_center()
             .gap(px(8.))
             .h(px(d.row_h))
-            .pl(px(12.))
-            .pr(px(9.))
-            .rounded_full()
-            .map(control)
-            .when(open, |s| s.bg(control_hover()))
+            .pl(px(14.))
+            .pr(px(10.))
+            .rounded(px(theme::r_input()))
+            .bg(theme::input_fill())
+            .border_1()
+            .border_color(if open { theme::input_border_focus() } else { theme::input_border() })
             .cursor_pointer()
-            .hover(|s| s.bg(control_hover()))
-            .text_size(px(d.text))
+            .text_size(px(14.))
             .text_color(theme::text_primary())
             .children(current.map(|i| dot(cards[i].color)))
             .child(div().flex_1().min_w_0().truncate().child(match current {
                 Some(i) => SharedString::from(cards[i].name.clone()),
                 None => tr!("Custom").into(),
             }))
-            .child(icon(Icon::ExpandMore, px(16.), if open { theme::text_primary() } else { theme::text_dim() }))
+            .child(icon(Icon::ExpandMore, px(18.), theme::text_muted()))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.view_menu.select_open = !this.view_menu.select_open;
                 this.view_menu.more = None;
@@ -393,7 +383,7 @@ impl CollectionView {
                 .h(px(40.))
                 .pl(px(10.))
                 .pr(px(4.))
-                .rounded(px(9.))
+                .rounded(px(theme::r_item()))
                 .hover(|s| s.bg(theme::menu_item_hover()))
                 .child(dot(v.color));
             match &renaming {
@@ -402,7 +392,7 @@ impl CollectionView {
                         .on_click(cx.listener(|this, _, window, cx| this.commit_view_rename(window, cx))),
                 ),
                 _ => row
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.5)).text_color(theme::text_primary()).child(v.name))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(14.)).text_color(theme::text_primary()).child(v.name))
                     .child(
                         icon_button(("vm-view-up", i), Icon::ArrowUpward, i > 0)
                             .on_click(cx.listener(move |this, _, _, cx| this.move_view(i, true, cx))),
@@ -450,8 +440,10 @@ impl CollectionView {
                     .flex()
                     .flex_col()
                     .p(px(4.))
-                    .rounded(px(12.))
-                    .map(control)
+                    .rounded(px(theme::r_card()))
+                    .bg(theme::card_fill())
+                    .border_1()
+                    .border_color(theme::card_border())
                     .children(rows)
                     .when(len == 0, |d| d.child(hint_text(tr!("No presets. Save one from the current filters.")).p(px(8.)))),
             )
@@ -478,7 +470,8 @@ impl CollectionView {
         let hidden = self.vm_include_hidden(cx);
         let segments = items.into_iter().map(|(f, label, n)| {
             let on = self.ui.install_filter == f;
-            seg_item(("vm-show", f as usize), on, d)
+            seg_item(("vm-show", f as usize), on)
+                .px(px(d.seg_px))
                 .child(label)
                 .child(div().text_size(px(11.)).text_color(if on { theme::text_muted() } else { theme::text_dim() }).child(n.to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_install_filter(f, cx)))
@@ -488,7 +481,7 @@ impl CollectionView {
             .flex_col()
             .gap(px(d.head_gap))
             .child(section_head(tr!("Show")).child(hidden))
-            .child(seg_track("vm-show", d).children(segments))
+            .child(seg_track("vm-show", d.row_h).children(segments))
     }
 
     fn vm_footer(&self, cx: &mut Context<Self>) -> Div {
@@ -504,7 +497,7 @@ impl CollectionView {
             .px(px(16.))
             .py(px(if self.view_menu.compact { 9. } else { 12. }))
             .border_t_1()
-            .border_color(theme::ink_a(0.08))
+            .border_color(theme::row_separator())
             .text_size(px(12.5))
             .text_color(theme::text_muted())
             .child(div().flex_1().child(tr!("{shown} of {total} games", shown, total).to_string()))
@@ -523,19 +516,27 @@ impl CollectionView {
     }
 }
 
+/// The look of the panel's pills and small buttons: a Glass button's.
 pub(super) fn control<E: Styled>(el: E) -> E {
-    el.bg(theme::card_fill()).border_1().border_color(theme::card_border())
+    el.bg(theme::button_fill()).border_1().border_color(theme::button_border())
 }
 
-/// Hover fill of the panel's controls (a Glass button's).
 pub(super) fn control_hover() -> Hsla {
-    theme::button_fill()
+    theme::button_fill_hover()
 }
 
-/// A section's label row (room for an action on the right).
+/// The name of a control over it, as a form's (room for an action on the right).
 pub(super) fn section_head(label: impl Into<SharedString>) -> Div {
-    let label: SharedString = label.into();
-    div().flex().items_center().justify_between().px(px(4.)).text_size(px(11.5)).text_color(theme::text_dim()).child(label.to_uppercase())
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(10.))
+        .px(px(4.))
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .text_color(theme::nav_text())
+        .child(label.into())
 }
 
 pub(super) fn hint_text(text: &'static str) -> Div {
@@ -589,7 +590,7 @@ pub(super) fn pill(id: impl Into<ElementId>, d: Density) -> Stateful<Div> {
         .text_color(theme::text_primary())
 }
 
-/// Results row (checkbox, label, count); `lit`: picked by Enter.
+/// Results row (its tick, label, count); `lit`: picked by Enter.
 fn plain_row(id: impl Into<ElementId>, lit: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -599,26 +600,12 @@ fn plain_row(id: impl Into<ElementId>, lit: bool) -> Stateful<Div> {
         .w_full()
         .px(px(10.))
         .py(px(7.))
-        .rounded(px(9.))
-        .text_size(px(13.5))
+        .rounded(px(theme::r_item()))
+        .text_size(px(14.))
         .text_color(theme::text_primary())
         .cursor_pointer()
         .when(lit, |d| d.bg(theme::ink_a(0.07)))
         .hover(|s| s.bg(theme::menu_item_hover()))
-}
-
-/// Square checkbox of a results row (the row takes the click).
-pub(super) fn check(on: bool) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(17.))
-        .rounded(px(5.))
-        .border_1()
-        .when(on, |d| d.bg(theme::accent()).border_color(theme::accent()).child(icon(Icon::Check, px(13.), theme::on_accent())))
-        .when(!on, |d| d.border_color(theme::ink_a(0.28)))
 }
 
 pub(super) fn count_label(n: usize) -> Div {
@@ -627,30 +614,6 @@ pub(super) fn count_label(n: usize) -> Div {
 
 pub(super) fn dot(color: Rgba) -> Div {
     div().flex_none().size(px(8.)).rounded_full().bg(color)
-}
-
-/// Segmented control: parts on a pill, as tall as the other controls.
-pub(super) fn seg_track(id: &'static str, d: Density) -> Stateful<Div> {
-    div().id(id).flex().gap(px(2.)).h(px(d.row_h)).p(px(3.)).rounded_full().map(control)
-}
-
-pub(super) fn seg_item(id: impl Into<ElementId>, on: bool, d: Density) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .flex_1()
-        .min_w_0()
-        .items_center()
-        .justify_center()
-        .gap(px(5.))
-        .px(px(d.seg_px))
-        .rounded_full()
-        .text_size(px(d.text))
-        .whitespace_nowrap()
-        .cursor_pointer()
-        .text_color(if on { theme::text_bright() } else { theme::seg_text().into() })
-        .when(on, |d| d.bg(theme::seg_active()))
-        .when(!on, |d| d.hover(|s| s.text_color(theme::text_bright())))
 }
 
 fn distinct<T: std::hash::Hash + Eq>(items: impl Iterator<Item = T>) -> usize {

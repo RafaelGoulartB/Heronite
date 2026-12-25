@@ -8,8 +8,8 @@ use super::{text_of, EpicInstallDialog, Mode};
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, checkbox, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::controls::{action_button, button, card_box, checkbox, error_box, ButtonKind};
+use crate::ui::dialog::{dialog, title_of, DialogProps};
 use crate::ui::fields::{choose_path, meta_text, path_field, select_field};
 use crate::ui::icon;
 
@@ -33,9 +33,7 @@ impl EpicInstallDialog {
                 file_size_local(self.disk_bytes()),
             ));
         } else if let Some(err) = &self.info_error {
-            row = row.child(
-                div().w_full().text_size(px(14.)).text_color(theme::danger_text()).child(err.lines().next().unwrap_or("").to_string()),
-            );
+            row = row.child(error_box(err.lines().next().unwrap_or("").to_string()));
         } else {
             row = row.child(
                 div()
@@ -206,10 +204,8 @@ impl Render for EpicInstallDialog {
                     .child(notice.flex_1().min_w_0()),
             );
         } else if importing {
-            body =
-                body.child(meta_text(tr!("Choose the folder where the game is already installed (the folder that holds the game files).")));
             let has = !text_of(&self.import_path, cx).is_empty();
-            body = body.child(path_field(
+            body = body.child(card_box().py(px(16.)).child(path_field(
                 "epic-import-pick",
                 Some(tr!("Select game folder")),
                 &self.import_path,
@@ -226,11 +222,10 @@ impl Render for EpicInstallDialog {
                         });
                     }
                 }),
-            ));
+            )));
         } else {
-            body = body.child(self.size_row());
             let has = !text_of(&self.path, cx).is_empty();
-            body = body.child(path_field(
+            let place = path_field(
                 "epic-path-pick",
                 Some(tr!("Select install path")),
                 &self.path,
@@ -243,8 +238,8 @@ impl Render for EpicInstallDialog {
                         cx.notify();
                     });
                 }),
-            ));
-            body = body.children(self.space_line(cx));
+            );
+            body = body.child(card_box().py(px(16.)).gap(px(14.)).child(self.size_row()).child(place).children(self.space_line(cx)));
 
             if !self.sdl.is_empty() || !self.dlcs.is_empty() {
                 body = body.child(crate::ui::controls::caption(tr!("Components to install")));
@@ -327,8 +322,13 @@ impl Render for EpicInstallDialog {
         );
         let footer = div().flex().gap(px(10.)).when(self.third_party.is_none(), |d| d.child(switch)).child(primary).into_any_element();
         let entity = cx.entity().downgrade();
+        let what = if importing { tr!("Import game") } else { tr!("Install") };
         dialog(
-            DialogProps { id: "epic-install".into(), title: self.title.clone().into(), width: 600., height: None },
+            DialogProps::new("epic-install", Icon::Download, title_of(what, &self.title), 600.).lead(if importing {
+                crate::dialogs::import_folder_text()
+            } else {
+                Default::default()
+            }),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

@@ -13,6 +13,7 @@ use crate::icons::Icon;
 use crate::services::widgets::{cover_box, progress_bar};
 use crate::theme;
 use crate::ui::controls::{button, button_sm, icon_button_sm, ButtonKind};
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 const ROW_H: f32 = 48.;
@@ -240,7 +241,7 @@ impl MetadataUpdate {
                 )));
         }
         if p.job == 0 {
-            return div().py(px(24.)).text_size(px(13.)).text_color(theme::text_dim()).child(tr!("No update has run yet."));
+            return empty_state(Icon::History, "", tr!("No update has run yet."));
         }
         self.refresh_cache(&p);
         let running = p.is_running();
@@ -307,7 +308,7 @@ impl MetadataUpdate {
             .children(self.render_now(&p, window))
             .child(
                 div()
-                    .rounded(px(theme::R_CARD))
+                    .rounded(px(theme::r_card()))
                     .bg(theme::card_fill())
                     .border_1()
                     .border_color(theme::card_border())
@@ -404,6 +405,6 @@ impl MetadataUpdate {
                 this.started = None;
                 this.go(Step::What, cx);
             })))
-            .child(button("mu-done", ButtonKind::Primary, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.hide(cx))))
+            .child(button("mu-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|this, _, _, cx| this.hide(cx))))
     }
 }

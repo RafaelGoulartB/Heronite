@@ -315,7 +315,6 @@
   "{n} games edited": "Изменено {n} игр",
   "Could not change the games: {err}": "Не удалось изменить игры: {err}",
   "Could not undo: {err}": "Не удалось отменить действие: {err}",
-  "Selection": "Выделение",
   "Edit {n} game": "Редактировать {n} игру",
   "Edit {n} games": "Редактировать {n} игр",
   "Mixed: {n} values": "Разные значения ({n})",

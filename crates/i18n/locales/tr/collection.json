@@ -315,7 +315,6 @@
   "{n} games edited": "{n} oyun düzenlendi",
   "Could not change the games: {err}": "Oyunlar değiştirilemedi: {err}",
   "Could not undo: {err}": "Geri alınamadı: {err}",
-  "Selection": "Seçim",
   "Edit {n} game": "{n} oyunu düzenle",
   "Edit {n} games": "{n} oyunu düzenle",
   "Mixed: {n} values": "Karma: {n} değer",

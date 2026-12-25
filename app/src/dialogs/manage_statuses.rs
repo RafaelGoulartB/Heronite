@@ -10,7 +10,7 @@ use heronite_i18n::{tr, trn};
 use super::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{button, button_sm, help_text, ButtonKind};
+use crate::ui::controls::{button, button_sm, card_box, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::input_box;
 
@@ -187,7 +187,7 @@ impl Render for ManageStatusesDialog {
         let mut list = div().flex().flex_col().gap(px(6.));
         for (i, row) in self.rows.iter().enumerate() {
             let id = row.status.id.clone();
-            let dot = div().flex_none().size(px(7.)).rounded_full().opacity(0.9).bg(theme::status_color(&row.status.slug));
+            let dot = div().flex_none().size(px(8.)).rounded_full().bg(theme::status_color(&row.status.slug));
             if self.confirm.as_ref() == Some(&id) {
                 list = list.child(
                     div()
@@ -218,15 +218,15 @@ impl Render for ManageStatusesDialog {
                     .child(dot)
                     .child(field(&row.input))
                     .child(
-                        icon_btn(SharedString::from(format!("st-up-{i}")), Icon::FaChevronUp, i > 0)
+                        icon_btn(SharedString::from(format!("st-up-{i}")), Icon::ArrowUpward, i > 0)
                             .on_click(cx.listener(move |this, _, w, cx| this.move_row(i, true, w, cx))),
                     )
                     .child(
-                        icon_btn(SharedString::from(format!("st-down-{i}")), Icon::FaChevronDown, i + 1 < n)
+                        icon_btn(SharedString::from(format!("st-down-{i}")), Icon::ArrowDownward, i + 1 < n)
                             .on_click(cx.listener(move |this, _, w, cx| this.move_row(i, false, w, cx))),
                     )
                     .child(
-                        icon_btn(SharedString::from(format!("st-del-{i}")), Icon::FaTrash, n > 1)
+                        icon_btn(SharedString::from(format!("st-del-{i}")), Icon::DeleteOutline, n > 1)
                             .on_click(cx.listener(move |this, _, _, cx| this.ask_delete(id.clone(), cx))),
                     ),
             );
@@ -234,9 +234,8 @@ impl Render for ManageStatusesDialog {
         let body = div()
             .flex()
             .flex_col()
-            .gap(px(16.))
-            .child(help_text(tr!("Rename, reorder, or remove statuses. Games on a removed status move to another one.")))
-            .child(list)
+            .gap(px(12.))
+            .child(card_box().py(px(10.)).child(list))
             .child(
                 div()
                     .flex()
@@ -245,13 +244,14 @@ impl Render for ManageStatusesDialog {
                     .child(field(&self.new_name))
                     .child(button("st-add", ButtonKind::Glass, tr!("Add")).on_click(cx.listener(|this, _, w, cx| this.add(w, cx)))),
             )
-            .children(self.error.clone().map(|e| div().text_color(theme::danger_text()).text_size(px(13.)).child(e)));
-        let footer = button("st-close", ButtonKind::Primary, tr!("Done"))
+            .children(self.error.clone().map(error_box));
+        let footer = button("st-close", ButtonKind::Glass, tr!("Done"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)))
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "manage-statuses".into(), title: tr!("Manage statuses").into(), width: 520., height: None },
+            DialogProps::new("manage-statuses", Icon::Flag, tr!("Manage statuses"), 520.)
+                .lead(tr!("Rename, reorder, or remove statuses. Games on a removed status move to another one.")),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

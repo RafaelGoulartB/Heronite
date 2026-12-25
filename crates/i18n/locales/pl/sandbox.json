@@ -26,6 +26,7 @@
   "Open its home folder": "Otwórz folder domowy gry",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "Poza piaskownicą, tak jak wcześniej, działają Twoje skrypty wykonywane przed uruchomieniem gry i po jej zamknięciu, synchronizacja zapisów w chmurze oraz narzędzia sklepu (legendary, gogdl, nile).",
   "Risk: {risk}": "Ryzyko: {risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "Dla aplikacji z niezaufanych źródeł: bez sieci i bez twojego katalogu domowego.",
   "Run in a sandbox": "Uruchamiaj w piaskownicy",
   "Sandbox": "Piaskownica",
   "Saves, settings and caches the game writes to its home stay here between runs. The first runs build its shader cache again, so it may stutter for a while.": "Zapisy, ustawienia i pliki pamięci podręcznej, które gra zapisuje w swoim folderze domowym, pozostają tu między uruchomieniami. Przy pierwszych uruchomieniach gra odbudowuje pamięć podręczną shaderów i może przez pewien czas się zacinać.",

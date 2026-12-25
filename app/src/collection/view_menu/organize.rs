@@ -8,9 +8,10 @@ use heronite_data::ui_state::EXT_SORT_LISTED;
 use super::super::data::group_icon;
 use super::super::ext_views::ExtOrder;
 use super::super::CollectionView;
-use super::render::{control, control_hover, hint_text, section_head, seg_item, seg_track, Density};
+use super::render::{control, control_hover, hint_text, section_head, Density};
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::controls::{seg_item, seg_track};
 use crate::ui::dropdown::menu_item;
 use crate::ui::icon;
 
@@ -193,7 +194,8 @@ impl CollectionView {
         let compact = self.view_menu.compact;
         let quick = QUICK_GROUPS.into_iter().map(|by| {
             let on = current == by;
-            seg_item(("vm-group", by as usize), on, d)
+            seg_item(("vm-group", by as usize), on)
+                .px(px(d.seg_px))
                 .flex_auto()
                 .children(quick_group_icon(by).filter(|_| !compact).map(|ic| icon(ic, px(15.), seg_color(on))))
                 .child(group_label(by))
@@ -222,7 +224,7 @@ impl CollectionView {
             .flex_col()
             .gap(px(d.head_gap))
             .child(section_head(tr!("Group by")))
-            .child(div().relative().child(seg_track("vm-group", d).children(quick).child(more)).children(list))
+            .child(div().relative().child(seg_track("vm-group", d.row_h).children(quick).child(more)).children(list))
             .children(hint)
     }
 
@@ -233,7 +235,8 @@ impl CollectionView {
         let compact = self.view_menu.compact;
         let quick = QUICK_SORTS.into_iter().map(|mode| {
             let on = current == mode && ext.is_none();
-            seg_item(("vm-sort", mode as usize), on, d)
+            seg_item(("vm-sort", mode as usize), on)
+                .px(px(d.seg_px))
                 .flex_auto()
                 .when(!compact, |s| s.child(icon(sort_icon(mode), px(15.), seg_color(on))))
                 .child(sort_short(mode))
@@ -313,7 +316,7 @@ impl CollectionView {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(div().flex_1().min_w_0().child(seg_track("vm-sort", d).children(quick).child(more)))
+                .child(div().flex_1().min_w_0().child(seg_track("vm-sort", d.row_h).children(quick).child(more)))
                 .child(dir)
                 .children(list),
         )
@@ -331,7 +334,8 @@ impl CollectionView {
         let on = extra.is_some();
         let open = self.view_menu.more == Some(which);
         let compact = self.view_menu.compact;
-        seg_item(id, on, d)
+        seg_item(id, on)
+            .px(px(d.seg_px))
             .flex_auto()
             .when(open && !on, |s| s.bg(control_hover()).text_color(theme::text_bright()))
             .map(|s| match extra {
@@ -357,16 +361,7 @@ impl CollectionView {
         for o in options {
             if section.as_ref() != Some(&o.section) {
                 section = Some(o.section.clone());
-                list = list.child(
-                    div()
-                        .px(px(10.))
-                        .pt(px(6.))
-                        .pb(px(2.))
-                        .text_size(px(11.))
-                        .font_weight(theme::W_BOLD)
-                        .text_color(theme::text_muted())
-                        .child(o.section.to_uppercase()),
-                );
+                list = list.child(crate::ui::heading::group_label(o.section.clone()).px(px(10.)).pt(px(8.)).pb(px(4.)));
             }
             let pick = o.id;
             list = list.child(

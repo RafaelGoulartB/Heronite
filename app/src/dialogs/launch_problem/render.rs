@@ -7,7 +7,7 @@ use super::{At, LaunchProblemDialog, State};
 use crate::diagnosis::{text, was_tried};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, caption, card, help_text, ButtonKind};
+use crate::ui::controls::{action_button, button, caption, card, error_box, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
 use crate::ui::icon;
 
@@ -53,7 +53,7 @@ fn code_block(lines: impl IntoIterator<Item = String>, wrap: bool) -> Div {
 impl LaunchProblemDialog {
     pub(super) fn render_desktop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let report = self.report.clone();
-        let mut body = div().flex().flex_col().gap(px(14.)).child(help_text(text::how_it_ended(&report)));
+        let mut body = div().flex().flex_col().gap(px(14.));
         match report.findings.split_first() {
             Some((main, rest)) => {
                 body = body.child(self.main_card(main, cx));
@@ -74,7 +74,7 @@ impl LaunchProblemDialog {
         }
         let entity = cx.entity().downgrade();
         dialog_scrolled(
-            DialogProps { id: "launch-problem".into(), title: self.title().into(), width: 620., height: None },
+            DialogProps::new("launch-problem", Icon::Build, self.title(), 620.).lead(text::how_it_ended(&report)),
             &self.scroll,
             body.into_any_element(),
             Some(self.footer(cx).into_any_element()),
@@ -128,7 +128,7 @@ impl LaunchProblemDialog {
             .w_full()
             .px(px(18.))
             .py(px(16.))
-            .rounded(px(theme::R_CARD))
+            .rounded(px(theme::r_card()))
             .bg(theme::card_fill())
             .border_1()
             .border_color(if blocked(f) { tint(theme::danger(), 0.45).into() } else { theme::card_border() })
@@ -215,17 +215,7 @@ impl LaunchProblemDialog {
                         .when(!lines.is_empty(), |d| d.child(code_block(lines.clone(), false))),
                 )
             }
-            State::Failed { at, message } if at.0 == i => Some(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(8.))
-                    .text_size(px(12.5))
-                    .line_height(px(17.))
-                    .text_color(theme::danger_text())
-                    .child(icon(Icon::Warning, px(15.), theme::danger_text()))
-                    .child(div().min_w_0().child(message.clone())),
-            ),
+            State::Failed { at, message } if at.0 == i => Some(error_box(message.clone())),
             _ => None,
         }
     }

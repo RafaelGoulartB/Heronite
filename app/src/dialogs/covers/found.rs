@@ -17,7 +17,7 @@ use crate::dialogs::steamgrid_styles as styles;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::fields::search_box;
 use crate::ui::icon;
 
@@ -323,11 +323,12 @@ impl CoversDialog {
         }
         let head = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap(px(12.))
             .child(self.found_title())
-            .child(div().w(px(260.)).flex_none().child(search_box(&self.query)));
+            .child(div().w(px(260.)).max_w_full().child(search_box(&self.query)));
         let w = tile_w(self.slot);
         let h = (w / self.slot.aspect()).round();
         let shown = self.source_shown();
@@ -377,16 +378,7 @@ impl CoversDialog {
                 })),
             ));
         }
-        let error = (!self.error.is_empty()).then(|| {
-            div()
-                .px(px(14.))
-                .py(px(10.))
-                .rounded(px(theme::R_INPUT))
-                .bg(theme::danger_fill())
-                .text_size(px(13.))
-                .text_color(theme::danger_text())
-                .child(self.error.clone())
-        });
+        let error = (!self.error.is_empty()).then(|| error_box(self.error.clone()));
         let pills = self.source_pills(cx);
         let style_pills = self.style_pills(cx);
         // An animated picture picked while they are off: it will show still.

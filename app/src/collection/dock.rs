@@ -200,7 +200,13 @@ impl CollectionView {
             DockPop::Categories => paper.w(px(320.)).child(self.batch_categories_body(games, "dock", cx)),
             DockPop::Metadata => paper.child(self.dock_metadata_menu(games.len(), cx)),
         };
-        div().absolute().bottom(px(BTN_H + 12.)).left(px(-6.)).child(body)
+        let place = div().absolute().bottom(px(BTN_H + 12.)).child(body);
+        // The last button is near the edge of a narrow window.
+        if pop == DockPop::Metadata {
+            place.right(px(-6.))
+        } else {
+            place.left(px(-6.))
+        }
     }
 
     fn dock_pop_button(

@@ -98,7 +98,7 @@ impl Render for ModInstallerDialog {
             ));
 
         dialog(
-            DialogProps { id: "mod-installer".into(), title: self.name.clone().into(), width: 960., height: Some(BODY_H) },
+            DialogProps::new("mod-installer", Icon::AutoAwesome, self.name.clone(), 960.).height(BODY_H),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {
@@ -159,7 +159,7 @@ impl ModInstallerDialog {
                 div()
                     .flex()
                     .flex_col()
-                    .rounded(px(theme::R_CARD))
+                    .rounded(px(theme::r_card()))
                     .bg(theme::card_fill())
                     .border_1()
                     .border_color(theme::card_border())

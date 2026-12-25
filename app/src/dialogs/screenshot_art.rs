@@ -15,7 +15,7 @@ use super::web_image::ArtEvent;
 use super::DialogCtx;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, help_text, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::icon;
 
@@ -210,16 +210,7 @@ impl Render for ScreenshotArtDialog {
             }
         }
 
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(help_text(if self.kind == ArtKind::Hero {
-                tr!("Pick a screenshot of this game to use as the background.")
-            } else {
-                tr!("Pick a screenshot of this game to use as the cover.")
-            }))
-            .child(grid);
+        let mut body = div().flex().flex_col().gap(px(12.)).child(grid);
         if !self.loading && self.visible < self.items.len() {
             body = body.child(div().flex().justify_center().child(
                 button("sa-more", ButtonKind::Glass, tr!("Load more")).min_w(px(192.)).on_click(cx.listener(|this, _, _, cx| {
@@ -230,20 +221,11 @@ impl Render for ScreenshotArtDialog {
             ));
         }
         if !self.error.is_empty() {
-            body = body.child(
-                div()
-                    .px(px(14.))
-                    .py(px(10.))
-                    .rounded(px(theme::R_INPUT))
-                    .bg(theme::danger_fill())
-                    .text_size(px(13.))
-                    .text_color(theme::danger_text())
-                    .child(self.error.clone()),
-            );
+            body = body.child(error_box(self.error.clone()));
         }
         let footer = div()
             .flex()
-            .gap(px(16.))
+            .gap(px(10.))
             .child(action_button(
                 "sa-cancel",
                 ButtonKind::Ghost,
@@ -261,12 +243,13 @@ impl Render for ScreenshotArtDialog {
         let entity = cx.entity().downgrade();
         let vw = f32::from(crate::ui::content_size(window).width);
         dialog(
-            DialogProps {
-                id: "collection-screenshot-art".into(),
-                title: tr!("Select screenshot").into(),
-                width: 960f32.min(vw * 0.96),
-                height: None,
-            },
+            DialogProps::new("collection-screenshot-art", Icon::PhotoCamera, tr!("Select screenshot"), 960f32.min(vw * 0.96)).lead(
+                if self.kind == ArtKind::Hero {
+                    tr!("Pick a screenshot of this game to use as the background.")
+                } else {
+                    tr!("Pick a screenshot of this game to use as the cover.")
+                },
+            ),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

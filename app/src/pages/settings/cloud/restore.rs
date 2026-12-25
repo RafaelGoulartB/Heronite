@@ -9,7 +9,7 @@ use crate::pages::settings::SettingsPage;
 use crate::services::sync::{Bring, Step};
 use crate::services::widgets::progress_bar;
 use crate::theme;
-use crate::ui::controls::{action_button, button_sm, row, ButtonKind};
+use crate::ui::controls::{action_button, button_sm, error_box, row, ButtonKind};
 use crate::ui::fields::{meta_text, select_field};
 
 /// When a backup was made, in words.
@@ -203,7 +203,7 @@ pub(super) fn render(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) -> Di
     );
     let mut card = div().flex().flex_col().child(head);
     match listed {
-        Some(Err(e)) => card = card.child(div().pb(px(8.)).text_size(px(12.5)).text_color(theme::danger_text()).child(e)),
+        Some(Err(e)) => card = card.child(error_box(e).mb(px(10.))),
         Some(Ok(listed)) => card = card.child(separator()).child(listed_body(d, &listed, bringing.is_some(), cx)),
         None => {}
     }

@@ -159,7 +159,7 @@ impl CollectionView {
     pub(super) fn view_options_panel(&mut self, w: f32, max_h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let body = self.view_options_body(window, cx);
         // Apart from the rows, so it can fade and leave one of them.
-        let surface = glass::glass_menu_surface(theme::R_MENU).absolute().inset_0();
+        let surface = glass::glass_panel(theme::R_POPOVER).absolute().inset_0();
         div()
             .relative()
             .flex()
@@ -207,7 +207,7 @@ impl CollectionView {
             .bottom_0()
             .w(relative(1. / n))
             .px(px(1.))
-            .child(div().size_full().rounded(px(theme::R_ITEM)).bg(theme::ink_a(0.14)));
+            .child(div().size_full().rounded(px(theme::R_MENU)).bg(theme::seg_active()));
         let mark = if theme::animations() {
             mark.with_spring("view-tab-slide", SpringAnimation::new(SLIDE).to(at).with_epsilon(0.002), place).into_any_element()
         } else {
@@ -230,8 +230,8 @@ impl CollectionView {
                     .gap(px(3.))
                     .h(px(TAB_H))
                     .px(px(3.))
-                    .text_size(px(11.5))
-                    .line_height(px(14.))
+                    .text_size(px(12.))
+                    .line_height(px(15.))
                     .text_color(if on { theme::text_bright() } else { theme::text_muted().into() })
                     .when(!on, |d| d.cursor_pointer().hover(|s| s.text_color(theme::text_bright())))
                     .child(icon(tab.icon(grid), px(17.), ink))
@@ -242,7 +242,7 @@ impl CollectionView {
                     })),
             );
         }
-        self.look_row("tabs", None, div().p(px(TABS_PAD)).rounded(px(13.)).bg(theme::ink_a(0.06)).child(lane))
+        self.look_row("tabs", None, div().p(px(TABS_PAD)).rounded(px(theme::R_MENU + TABS_PAD)).bg(theme::seg_track()).child(lane))
     }
 
     fn options_footer(&mut self, cx: &mut Context<Self>) -> AnyElement {

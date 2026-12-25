@@ -1,5 +1,5 @@
 {
-  "! Author changed: this package was published by a different author than the previous install.": "! El autor cambió: este paquete fue publicado por un autor diferente al de la instalación anterior.",
+  "Author changed: this package was published by a different author than the previous install.": "El autor cambió: este paquete fue publicado por un autor diferente al de la instalación anterior.",
   "+ Added permissions": "+ Permisos añadidos",
   "- Removed permissions": "- Permisos eliminados",
   "A metadata source is a source.toml and a script that finds a game and gives its details. The guide shows how.": "Una fuente de metadatos es un source.toml y un script que encuentra un juego y da sus detalles. La guía explica cómo.",

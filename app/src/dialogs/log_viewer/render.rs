@@ -9,9 +9,11 @@ use heronite_i18n::tr;
 use heronite_launch::log_reader::LogEntry;
 
 use super::LogViewer;
+use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, ButtonKind};
+use crate::ui::controls::{action_button, error_box, ButtonKind};
 use crate::ui::fields::meta_text;
+use crate::ui::heading::{empty_state, group_label};
 
 fn when(t: SystemTime) -> String {
     heronite_data::text::DateLocale::current().date_time(t.into())
@@ -51,10 +53,8 @@ impl LogViewer {
                         .children(crate::ui::find::flash(header, 4.))
                         .px(px(8.))
                         .pt(px(if i == 0 { 2. } else { 10. }))
-                        .pb(px(2.))
-                        .text_size(px(12.))
-                        .text_color(theme::text_muted())
-                        .child(header),
+                        .pb(px(4.))
+                        .child(group_label(header)),
                 );
             }
             let active = self.selected == Some(i);
@@ -99,7 +99,7 @@ impl LogViewer {
             .max_w(px(240.))
             .flex_none()
             .h(px(height))
-            .rounded(px(theme::R_CARD))
+            .rounded(px(theme::r_card()))
             .bg(theme::card_fill())
             .border_1()
             .border_color(theme::card_border())
@@ -221,16 +221,18 @@ impl LogViewer {
         let lines = c.lines.clone();
         let mono = self.mono.clone();
         let body = if let Some(err) = self.error.clone() {
-            div().p(px(12.)).text_color(theme::danger_text()).child(err).into_any_element()
+            div().p(px(12.)).child(error_box(err)).into_any_element()
         } else if lines.is_empty() {
-            let text = if self.busy {
-                tr!("Reading...")
-            } else if self.selected.is_none() {
-                tr!("Nothing to show. Logs appear here after a game is launched.")
+            if self.busy {
+                div().p(px(12.)).child(meta_text(tr!("Reading..."))).into_any_element()
             } else {
-                tr!("This log is empty.")
-            };
-            div().p(px(12.)).child(meta_text(text)).into_any_element()
+                let text = if self.selected.is_none() {
+                    tr!("Nothing to show. Logs appear here after a game is launched.")
+                } else {
+                    tr!("This log is empty.")
+                };
+                div().size_full().flex().items_center().justify_center().child(empty_state(Icon::Description, "", text)).into_any_element()
+            }
         } else {
             list(self.list_state.clone(), move |ix, _, _| {
                 let line = lines[ix].clone();

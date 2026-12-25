@@ -315,7 +315,6 @@
   "{n} games edited": "已编辑 {n} 个游戏",
   "Could not change the games: {err}": "无法更改游戏：{err}",
   "Could not undo: {err}": "无法撤销：{err}",
-  "Selection": "所选内容",
   "Edit {n} game": "编辑 {n} 个游戏",
   "Edit {n} games": "编辑 {n} 个游戏",
   "Mixed: {n} values": "混合：{n} 个值",

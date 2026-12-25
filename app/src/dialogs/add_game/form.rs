@@ -10,29 +10,29 @@ use crate::dialogs::settings_panel::logic::{default_wine, display_wine_name, win
 use crate::icons::Icon;
 use crate::pages::{status_pill, tag_pill};
 use crate::theme;
-use crate::ui::controls::{button_sm, card, card_box, checkbox, icon_button_sm, mini_checkbox, tabs, toggle_row, ButtonKind};
+use crate::ui::controls::{
+    button_sm, card, card_box, checkbox, error_box, help_text, icon_button_sm, icon_tabs, toggle_row, toggle_row_info, ButtonKind,
+};
 use crate::ui::fields::{choose_path, field_label, input_box, input_box_with, labeled, meta_text, panel, path_field, select_field};
 use crate::ui::{icon, tooltip};
 
 impl AddGameDialog {
     /// The platforms, and "No files yet" (only the name) where it is offered.
-    fn platform_tabs(&self, cx: &mut Context<Self>) -> Div {
-        let mut items: Vec<(Option<SideloadPlatform>, &'static str)> = platforms().iter().map(|p| (Some(*p), platform_label(*p))).collect();
+    pub(super) fn platform_tabs(&self, cx: &mut Context<Self>) -> Div {
+        let mut items: Vec<(Option<SideloadPlatform>, &'static str, Icon)> =
+            platforms().iter().map(|p| (Some(*p), platform_label(*p), platform_icon(*p))).collect();
         if self.offers_name_only() {
-            items.push((None, tr!("No files yet")));
+            items.push((None, tr!("No files yet"), Icon::BookmarkBorder));
         }
         let active = if self.name_only { None } else { Some(self.platform) };
         let weak = cx.entity().downgrade();
-        labeled(
-            tr!("Platform"),
-            tabs("ag-platform", &items, active, move |choice, _, cx| {
-                weak.update(cx, |this, cx| match choice {
-                    Some(platform) => this.set_platform(platform, cx),
-                    None => this.set_name_only(cx),
-                })
-                .ok();
-            }),
-        )
+        icon_tabs("ag-platform", &items, active, move |choice, _, cx| {
+            weak.update(cx, |this, cx| match choice {
+                Some(platform) => this.set_platform(platform, cx),
+                None => this.set_name_only(cx),
+            })
+            .ok();
+        })
     }
 
     fn note(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -238,10 +238,9 @@ impl AddGameDialog {
         Some(row)
     }
 
-    /// The form of a game added by its name alone: its title, and for a new
-    /// one the status and favourite it starts with.
-    fn name_only_fields(&self, title_field: Div, cx: &mut Context<Self>) -> Div {
-        let mut col = div().flex().flex_col().gap(px(16.)).child(title_field);
+    /// What the form of a game added by its name alone has under its title:
+    /// for a new one, the status and favourite it starts with.
+    fn name_only_fields(&self, mut col: Div, cx: &mut Context<Self>) -> Div {
         if !self.is_edit() {
             let shown =
                 self.statuses.iter().find(|s| s.id == self.status_id).map(|s| status_label(&s.name).to_string()).unwrap_or_default();
@@ -268,47 +267,30 @@ impl AddGameDialog {
                         cx.notify();
                     },
                 ))
-                .child(card([checkbox("ag-favourite", self.favourite, tr!("Favourite"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.favourite = !this.favourite;
-                        cx.notify();
-                    }))
-                    .into_any_element()]));
+                .child(checkbox("ag-favourite", self.favourite, tr!("Favourite")).on_click(cx.listener(|this, _, _, cx| {
+                    this.favourite = !this.favourite;
+                    cx.notify();
+                })));
         }
-        col.child(
-            panel()
-                .flex_row()
-                .items_center()
-                .gap(px(12.))
-                .py(px(10.))
-                .pr(px(14.))
-                .child(icon(Icon::BookmarkBorder, px(18.), theme::accent()))
-                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_primary()).child(tr!(
-                    "The game goes to your library as not installed: a way to keep the games you want to play. When you have it, Install on its page asks for its files."
-                ))),
-        )
+        col.child(help_text(tr!(
+            "The game goes to your library as not installed: a way to keep the games you want to play. When you have it, Install on its page asks for its files."
+        )))
     }
 
     fn sandbox_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        div()
-            .id("ag-sandbox")
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .cursor_pointer()
-            .text_size(px(13.))
-            .text_color(theme::text_muted())
-            .hover(|s| s.text_color(theme::text_primary()))
-            .tooltip(tooltip(tr!(
+        toggle_row_info(
+            "ag-sandbox",
+            tr!("Run in a sandbox"),
+            tr!("For apps from sources you do not trust: without network and without your home folder."),
+            tr!(
                 "An isolated environment: the game and its installer start without network and without your home folder. For apps from sources you do not trust. Allow what it needs later in the game's settings, Sandbox tab."
-            )))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.sandbox = !this.sandbox;
-                cx.notify();
-            }))
-            .child(mini_checkbox("ag-sandbox-sw", self.sandbox, false).mt(px(0.)))
-            .child(tr!("Run in a sandbox"))
-            .child(icon(Icon::InfoOutlined, px(14.), theme::text_dim()))
+            ),
+            self.sandbox,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.sandbox = !this.sandbox;
+            cx.notify();
+        }))
     }
 
     pub(super) fn form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -318,7 +300,7 @@ impl AddGameDialog {
         let preview_hero = if hero_url.trim().is_empty() { square_url.clone() } else { hero_url.clone() };
         let left = self.art_column(&square_url, &preview_hero, cx);
 
-        let mut right = div().flex().flex_col().flex_1().min_w_0().gap(px(16.));
+        let mut right = div().flex().flex_col().flex_1().min_w_0().gap(px(12.));
         if let Some(note) = self.note(cx) {
             right = right.child(note);
         }
@@ -334,27 +316,28 @@ impl AddGameDialog {
         // How the game starts comes first: the executable names the game, its
         // platform and its art (`reactions.rs`); the title follows.
         let title_field = labeled(tr!("Title"), input_box_with(&self.title, find.into_any_element()));
-        right = right.child(self.platform_tabs(cx));
+        // What the game is and how it starts, on one card.
+        let mut form = card_box().py(px(14.)).gap(px(14.));
+        let mut wine = None;
         if self.name_only {
-            right = right.child(self.name_only_fields(title_field, cx));
+            form = self.name_only_fields(form.child(title_field), cx);
         } else if self.platform == SideloadPlatform::Browser {
-            right = right
+            form = form
                 .child(labeled(tr!("BrowserURL"), input_box(&self.url, false)))
                 .child(title_field)
                 .child(labeled(tr!("Custom User Agent"), input_box(&self.user_agent, false)))
-                .child(card([checkbox("ag-fullscreen", self.fullscreen, tr!("Launch Fullscreen (F11 to exit)"))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                .child(checkbox("ag-fullscreen", self.fullscreen, tr!("Launch Fullscreen (F11 to exit)")).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.fullscreen = !this.fullscreen;
                         cx.notify();
-                    }))
-                    .into_any_element()]));
+                    },
+                )));
         } else if self.platform == SideloadPlatform::Linux {
-            right =
-                right.child(self.linux_start(cx)).children(self.install_row(&title, false, cx).map(|r| r.mt(px(-6.)))).child(title_field);
+            form = form.child(self.linux_start(cx)).children(self.install_row(&title, false, cx).map(|r| r.mt(px(-6.)))).child(title_field);
         } else {
             let exe = text_of(&self.exe, cx);
             let has = !exe.is_empty();
-            right = right
+            form = form
                 .child(path_field(
                     "ag-exe-pick",
                     Some(tr!("Executable")),
@@ -374,16 +357,17 @@ impl AddGameDialog {
                 .children(self.install_row(&title, true, cx).map(|r| r.mt(px(-6.))))
                 .child(title_field);
             if !self.is_edit() && uses_wine() {
-                right = right.child(self.wine_section(cx));
+                wine = Some(self.wine_section(cx));
             }
         }
 
+        right = right.child(form).children(wine);
         if self.offers_sandbox() {
-            right = right.child(div().flex().child(self.sandbox_switch(cx)));
+            right = right.child(card([self.sandbox_switch(cx).into_any_element()]));
         }
 
         if !self.error.is_empty() {
-            right = right.child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::danger_text()).child(self.error.clone()));
+            right = right.child(error_box(self.error.clone()));
         } else if !self.notice.is_empty() {
             right = right.child(div().text_size(px(14.)).line_height(px(20.)).text_color(theme::success()).child(self.notice.clone()));
         }
@@ -394,7 +378,7 @@ impl AddGameDialog {
     fn linux_start(&mut self, cx: &mut Context<Self>) -> Div {
         let folder = text_of(&self.folder, cx);
         let has_folder = !folder.trim().is_empty();
-        let mut col = div().flex().flex_col().gap(px(16.)).child(path_field(
+        let mut col = div().flex().flex_col().gap(px(14.)).child(path_field(
             "ag-folder-pick",
             Some(tr!("Game folder")),
             &self.folder,
@@ -470,7 +454,7 @@ impl AddGameDialog {
                 .child(meta_text(tr!("{prefix}  (saves and settings inside it will be lost)", prefix)));
         }
         if !self.error.is_empty() {
-            col = col.child(div().text_size(px(14.)).text_color(theme::danger_text()).child(self.error.clone()));
+            col = col.child(error_box(self.error.clone()));
         }
         col
     }

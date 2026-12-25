@@ -256,11 +256,18 @@ impl GameSettingsDialog {
             .track_scroll(&scroll)
             .flex()
             .flex_col()
-            .pl(px(14.))
-            .pr(px(4.))
+            .px(px(12.))
             .py(px(14.))
             .children(search.map(|s| div().flex().flex_none().mb(px(8.)).child(s)))
             .children(items);
-        with_scrollbar(div().flex_none().w(px(W)).h_full().child(list), "gs-menu-scrollbar", &scroll, 0., 0.).into_any_element()
+        let list = div()
+            .flex_none()
+            .w(px(W))
+            .h_full()
+            .bg(if theme::is_light() { theme::white_a(0.38) } else { theme::black_a(0.16) })
+            .border_r_1()
+            .border_color(theme::row_separator())
+            .child(list);
+        with_scrollbar(list, "gs-menu-scrollbar", &scroll, 0., 0.).into_any_element()
     }
 }

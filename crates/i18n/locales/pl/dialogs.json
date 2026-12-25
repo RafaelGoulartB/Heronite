@@ -61,7 +61,6 @@
   "Cover · Square": "Okładka · Kwadratowa",
   "Cover · Tall": "Okładka · Wysoka",
   "Cover · Wide": "Okładka · Szeroka",
-  "Covers · {game}": "Okładki · {game}",
   "Critic score": "Ocena krytyków",
   "Cropped from the background": "Przycięte z tła",
   "Cropped from the tall cover": "Przycięte z wysokiej okładki",
@@ -171,7 +170,6 @@
   "Lock this field": "Zablokuj to pole",
   "Locked: later updates leave this field as it is. Click to unlock.": "Zablokowane: późniejsze aktualizacje nie zmienią tego pola. Kliknij, aby odblokować.",
   "Logos found": "Znaleziono logo",
-  "Logs - {title}": "Dzienniki - {title}",
   "Looking for logs...": "Szukanie logów...",
   "Looking for logs…": "Szukanie logów…",
   "Low resolution": "Niska rozdzielczość",
@@ -247,7 +245,7 @@
   "Own shape": "Własny format",
   "Pick a screenshot of this game to use as the background.": "Wybierz zrzut ekranu tej gry, który ma służyć jako tło.",
   "Pick a screenshot of this game to use as the cover.": "Wybierz zrzut ekranu tej gry, który ma służyć jako okładka.",
-  "Pick an image from the web. Collection saves it like a file you selected yourself. {kind_label}": "Wybierz obraz z internetu. Kolekcja zapisze go tak samo jak plik wybrany z dysku. {kind_label}",
+  "Pick an image from the web. Collection saves it like a file you selected yourself.": "Wybierz obraz z internetu. Kolekcja zapisze go tak samo jak plik wybrany z dysku.",
   "Pick this game's page to get its details from there.": "Wybierz stronę tej gry, aby pobrać z niej szczegóły.",
   "Pinned: every update uses this game": "Przypięte: każda aktualizacja metadanych używa tego dopasowania",
   "Play as a PC game": "Uruchom jako grę na PC",
@@ -590,6 +588,7 @@
   "• and {n} more": "• i jeszcze {n}",
   "Imported by an extension": "Zaimportowano przez rozszerzenie",
   "Install it later from its page": "Zainstaluj później ze strony gry",
+  "A game or an app from outside your stores, from its files or by its name alone.": "Gra lub aplikacja spoza twoich sklepów: z plików albo z samej nazwy.",
   "No files yet": "Na razie bez plików",
   "The game goes to your library as not installed: a way to keep the games you want to play. When you have it, Install on its page asks for its files.": "Gra trafi do biblioteki jako niezainstalowana, dzięki czemu zachowasz gry, w które chcesz zagrać. Gdy będziesz mieć grę, wybierz „Zainstaluj” na jej stronie, aby wskazać pliki."
 }

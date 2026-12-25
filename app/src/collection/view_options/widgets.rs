@@ -9,6 +9,7 @@ use super::{Dropdown, Held};
 use crate::collection::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::controls::{seg_item, seg_track};
 use crate::ui::dropdown::{menu_item, menu_panel};
 use crate::ui::icon;
 
@@ -26,17 +27,19 @@ pub(super) fn faded(id: impl Into<ElementId>, hidden: bool, el: Div) -> AnyEleme
         .into_any_element()
 }
 
-/// Uppercase label of a group of options, with `right` at its end.
-pub(super) fn kicker(text: &str, right: Option<String>) -> Div {
+/// The name of a control as wide as the menu, over it, with `right` at its end.
+pub(super) fn over(text: &'static str, right: Option<String>) -> Div {
     div()
         .flex()
         .items_center()
         .justify_between()
         .gap(px(8.))
-        .text_size(px(11.5))
-        .text_color(theme::text_dim())
-        .child(text.to_uppercase())
-        .children(right.map(|r| div().text_color(theme::text_muted()).child(r)))
+        .mb(px(-4.))
+        .text_size(px(14.))
+        .line_height(px(20.))
+        .text_color(theme::text_primary())
+        .child(text)
+        .children(right.map(|r| div().text_size(px(12.5)).text_color(theme::text_muted()).child(r)))
 }
 
 /// A label on the left, its control on the right.
@@ -46,8 +49,8 @@ pub(super) fn option_row(label: impl Into<SharedString>, control: impl IntoEleme
         .items_center()
         .justify_between()
         .gap(px(10.))
-        .min_h(px(28.))
-        .text_size(px(13.))
+        .min_h(px(30.))
+        .text_size(px(14.))
         .text_color(theme::text_primary())
         .child(div().min_w_0().child(label.into()))
         .child(control)
@@ -70,25 +73,19 @@ pub(super) fn segments<T: Copy + PartialEq + 'static>(
     let buttons = items.iter().enumerate().map(|(i, (value, label))| {
         let (value, on) = (*value, *value == current);
         let pick = pick.clone();
-        let fg: Hsla = if on { theme::text_bright() } else { theme::text_muted().into() };
-        div()
-            .id((id, i))
-            .flex()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .h(px(24.))
-            .px(px(8.))
-            .rounded(px(7.))
-            .text_size(px(12.))
-            .whitespace_nowrap()
-            .text_color(fg)
-            .when(on, |d| d.bg(theme::ink_a(0.14)))
-            .when(!on, |d| d.cursor_pointer().hover(|s| s.text_color(theme::text_bright())))
+        // Beside its name each choice is as wide as its text.
+        seg_item((id, i), on)
+            .when(!full, |d| d.flex_none())
+            .text_size(px(12.5))
             .child(*label)
             .on_click(cx.listener(move |this, _, _, cx| pick(this, value, cx)))
     });
-    div().flex().flex_none().p(px(2.)).gap(px(2.)).rounded(px(9.)).bg(theme::ink_a(0.06)).when(full, |d| d.w_full()).children(buttons)
+    let buttons: Vec<_> = buttons.collect();
+    div()
+        .flex()
+        .flex_none()
+        .when(full, |d| d.w_full())
+        .child(seg_track(SharedString::from(format!("{id}-track")), 30.).when(full, |d| d.w_full()).children(buttons))
 }
 
 /// A rounded chip, filled with the accent while `on`.
@@ -98,11 +95,11 @@ pub(super) fn chip(on: bool) -> Div {
         .flex_none()
         .items_center()
         .gap(px(5.))
-        .h(px(26.))
-        .px(px(9.))
+        .h(px(28.))
+        .px(px(10.))
         .rounded_full()
         .border_1()
-        .text_size(px(12.))
+        .text_size(px(12.5))
         .whitespace_nowrap()
         .border_color(if on { theme::accent_tint_border() } else { theme::ink_a(0.14) })
         .when(on, |d| d.bg(theme::accent_tint()).text_color(theme::text_bright()))
@@ -225,13 +222,11 @@ impl CollectionView {
         let menu = (self.view_look.dropdown == Some(which)).then(|| {
             let mut menu = menu_panel(150.);
             for (i, (label, on, pick)) in items.into_iter().enumerate() {
-                menu = menu.child(menu_item(("look-choice", i), on).text_size(px(13.)).child(label).on_click(cx.listener(
-                    move |this, _, window, cx| {
-                        this.view_look.dropdown = None;
-                        pick(this, window, cx);
-                        cx.notify();
-                    },
-                )));
+                menu = menu.child(menu_item(("look-choice", i), on).child(label).on_click(cx.listener(move |this, _, window, cx| {
+                    this.view_look.dropdown = None;
+                    pick(this, window, cx);
+                    cx.notify();
+                })));
             }
             // Under the list: a click anywhere else only closes it.
             let catcher = div().id("look-catcher").w(px(20000.)).h(px(20000.)).occlude().on_mouse_down(
@@ -268,15 +263,17 @@ pub(super) fn select_button(id: &'static str, value: impl Into<SharedString>) ->
         .flex()
         .items_center()
         .gap(px(3.))
-        .h(px(28.))
-        .pl(px(10.))
-        .pr(px(6.))
-        .rounded(px(9.))
-        .bg(theme::ink_a(0.06))
-        .hover(|s| s.bg(theme::ink_a(0.12)))
-        .text_size(px(12.5))
+        .h(px(30.))
+        .pl(px(12.))
+        .pr(px(8.))
+        .rounded(px(theme::r_input()))
+        .bg(theme::input_fill())
+        .border_1()
+        .border_color(theme::input_border())
+        .hover(|s| s.border_color(theme::input_border_focus()))
+        .text_size(px(13.))
         .whitespace_nowrap()
         .text_color(theme::text_primary())
         .child(value.into())
-        .child(icon(Icon::ExpandMore, px(15.), theme::text_muted()))
+        .child(icon(Icon::ExpandMore, px(16.), theme::text_muted()))
 }

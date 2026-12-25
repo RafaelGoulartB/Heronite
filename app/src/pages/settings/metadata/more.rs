@@ -77,7 +77,7 @@ pub(super) fn row(cx: &mut Context<SettingsPage>) -> Div {
         .gap(px(12.))
         .px(px(14.))
         .py(px(10.))
-        .rounded(px(theme::R_CARD))
+        .rounded(px(theme::r_card()))
         .border_1()
         .border_dashed()
         .border_color(theme::ink_a(0.18))

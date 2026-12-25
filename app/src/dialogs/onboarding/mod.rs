@@ -25,7 +25,7 @@ use super::art_images::DialogImages;
 use super::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{button, close_button, kbd, kicker, ButtonKind};
+use crate::ui::controls::{button, close_button, error_box, kbd, kicker, ButtonKind};
 use crate::ui::{glass, icon};
 
 const CARD_W: f32 = 1180.;
@@ -347,7 +347,7 @@ impl Render for OnboardingDialog {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.render_header(cx))
             .child(div().id("onb-body").flex_1().min_h_0().mt(px(22.)).overflow_y_scroll().child(body))
-            .children(self.error.clone().map(|e| div().mt(px(10.)).text_size(px(12.5)).text_color(theme::danger_text()).child(e)))
+            .children(self.error.clone().map(|e| error_box(e).mt(px(10.)).flex_none()))
             .child(self.render_footer(cx))
             .child(
                 div()

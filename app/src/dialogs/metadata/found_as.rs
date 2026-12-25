@@ -10,7 +10,7 @@ use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::pages::settings::metadata_labels as labels;
 use crate::theme;
-use crate::ui::controls::{icon_button_sm, ButtonKind};
+use crate::ui::controls::{error_box, icon_button_sm, ButtonKind};
 use crate::ui::icon;
 
 const ROW_H: f32 = 30.;
@@ -330,7 +330,7 @@ impl MetadataDialog {
                 .text_color(theme::caution_text())
         });
         let attribution = preview.as_ref().filter(|p| shows_gamedb_data(p)).map(|_| line(labels::gamedb_attribution()).px(px(4.)));
-        let error = self.error.clone().map(|e| line(e).px(px(4.)).text_color(theme::danger_text()));
+        let error = self.error.clone().map(error_box);
         let again = icon_button_sm(
             "md-again",
             ButtonKind::Glass,

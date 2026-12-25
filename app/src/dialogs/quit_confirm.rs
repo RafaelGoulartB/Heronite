@@ -3,6 +3,7 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::paragraph;
@@ -115,7 +116,7 @@ impl Render for QuitConfirmDialog {
         })));
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "quit-confirm".into(), title: self.title().into(), width: 560., height: None },
+            DialogProps::new("quit-confirm", Icon::PowerSettingsNew, self.title(), 560.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

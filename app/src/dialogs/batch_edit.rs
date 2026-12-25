@@ -10,8 +10,8 @@ use heronite_metadata::edit::{BatchDetails, ListDelta, ListField};
 use super::DialogEvent;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, close_button, dialog_title, help_text, kicker, ButtonKind};
-use crate::ui::dialog::{drawer, DrawerProps};
+use crate::ui::controls::{action_button, button, close_button, ButtonKind};
+use crate::ui::dialog::{drawer, drawer_header, drawer_icon, DrawerProps};
 use crate::ui::fields::{field_label, input_box, new_input};
 use crate::ui::icon;
 
@@ -336,22 +336,18 @@ impl Render for BatchEditDialog {
                 entity.update(cx, |this, cx| this.request_close(cx)).ok();
             }
         };
-        let header = div()
-            .flex()
-            .items_start()
-            .gap(px(14.))
-            .px(px(20.))
-            .pt(px(20.))
-            .pb(px(6.))
-            .child(div().flex().flex_col().flex_1().min_w_0().gap(px(1.)).child(kicker(tr!("Selection"))).child(dialog_title(trn!(
-                self.total,
-                "Edit {n} game",
-                "Edit {n} games"
-            ))))
-            .child(close_button("be-close-x").on_click({
+        let header = drawer_header(
+            drawer_icon(Icon::Edit),
+            trn!(self.total, "Edit {n} game", "Edit {n} games"),
+            tr!(
+                "Only what you change is written. Empty fields differ between the games and stay as they are. A dashed tag is on some of them: click it to give it to all; × takes a tag out of all of them."
+            ),
+            [],
+            close_button("be-close-x").on_click({
                 let close = close.clone();
                 move |_, w, cx| close(w, cx)
-            }));
+            }),
+        );
         let series = Self::field(
             tr!("Series").into(),
             self.series_edited,
@@ -363,14 +359,7 @@ impl Render for BatchEditDialog {
             }),
         )
         .child(input_box(&self.series, false));
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(18.))
-            .child(help_text(tr!(
-                "Only what you change is written. Empty fields differ between the games and stay as they are. A dashed tag is on some of them: click it to give it to all; × takes a tag out of all of them."
-            )))
-            .child(series);
+        let mut body = div().flex().flex_col().gap(px(18.)).child(series);
         for li in 0..self.lists.len() {
             body = body.child(self.tag_field(li, cx));
         }
@@ -419,7 +408,7 @@ impl Render for BatchEditDialog {
                         .items_center()
                         .gap(px(8.))
                         .child(
-                            button("be-cancel", ButtonKind::Glass, tr!("Cancel"))
+                            button("be-cancel", ButtonKind::Ghost, tr!("Cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| this.request_close(cx))),
                         )
                         .child(action_button(

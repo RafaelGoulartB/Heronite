@@ -25,6 +25,7 @@
   "Open its home folder": "Открыть домашнюю папку песочницы",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "Вне песочницы выполняются: ваши скрипты до и после запуска, облачные сохранения и утилиты магазинов (legendary, gogdl, nile).",
   "Risk: {risk}": "Риск: {risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "Для приложений из ненадёжных источников: без сети и без доступа к домашней папке.",
   "Run in a sandbox": "Запускать в песочнице",
   "Sandbox": "Песочница",
   "Saves, settings and caches the game writes to its home stay here between runs. The first runs build its shader cache again, so it may stutter for a while.": "Сохранения, настройки и кэш, записываемые игрой в домашнюю папку, сохраняются здесь между запусками. При первых запусках заново соберётся кэш шейдеров, возможны кратковременные подтормаживания.",

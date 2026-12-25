@@ -5,9 +5,10 @@ use heronite_data::collection::filter_games_organized;
 use heronite_i18n::tr;
 
 use super::super::CollectionView;
-use super::render::{check, count_label, section_head, seg_item, seg_track};
+use super::render::{count_label, section_head};
 use super::Pick;
 use crate::theme;
+use crate::ui::controls::{seg_item, seg_track, tick};
 
 impl CollectionView {
     pub(super) fn vm_age(&self, cx: &mut Context<Self>) -> Div {
@@ -22,7 +23,7 @@ impl CollectionView {
                 None => tr!("Any").to_string(),
                 Some(a) => a.to_string(),
             };
-            seg_item(("vm-age", i), on, d)
+            seg_item(("vm-age", i), on)
                 .child(label)
                 .children(counts.get(i).filter(|_| max.is_some()).map(|n| {
                     div().text_size(px(11.)).text_color(if on { theme::text_muted() } else { theme::text_dim() }).child(n.to_string())
@@ -49,7 +50,7 @@ impl CollectionView {
                 .hover(|s| s.bg(theme::menu_item_hover()))
                 .text_size(px(d.text))
                 .text_color(theme::text_primary())
-                .child(check(age.unrated))
+                .child(tick(age.unrated))
                 .child(div().flex_1().min_w_0().child(tr!("Also show games with no rating")))
                 .child(count_label(self.unrated_count()))
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&pick, cx)))
@@ -59,7 +60,7 @@ impl CollectionView {
             .flex_col()
             .gap(px(d.head_gap))
             .child(section_head(tr!("Ages up to")).children(board))
-            .child(seg_track("vm-age", d).children(segments))
+            .child(seg_track("vm-age", d.row_h).children(segments))
             .children(unrated)
     }
 

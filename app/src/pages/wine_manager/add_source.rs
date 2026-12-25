@@ -8,7 +8,7 @@ use super::{View, WineManagerPage};
 use crate::icons::Icon;
 use crate::pages::side_nav;
 use crate::theme;
-use crate::ui::controls::{button_sm, card_box, ButtonKind};
+use crate::ui::controls::{button_sm, card_box, error_box, ButtonKind};
 use crate::ui::fields;
 
 pub(super) struct AddSourceState {
@@ -273,7 +273,7 @@ impl WineManagerPage {
         let mut panel = card_box().mt(px(14.)).py(px(16.)).gap(px(12.)).child(url_row);
 
         if let Some(err) = &st.error {
-            panel = panel.child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::danger_text()).child(err.clone()));
+            panel = panel.child(error_box(err.clone()));
         }
 
         if let Some(probe) = &st.probe {
@@ -346,7 +346,7 @@ impl WineManagerPage {
                     .gap(px(8.))
                     .pt(px(2.))
                     .justify_end()
-                    .child(button_sm("wine-add-source-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                    .child(button_sm("wine-add-source-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                         this.close_add_source(cx);
                     })))
                     .child(

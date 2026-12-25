@@ -7,8 +7,8 @@ use heronite_i18n::tr;
 use heronite_launch::SystemProbe;
 
 use super::{DialogCtx, DialogEvent};
-use crate::theme;
-use crate::ui::controls::{button, ButtonKind};
+use crate::icons::Icon;
+use crate::ui::controls::{button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::paragraph;
 
@@ -107,18 +107,18 @@ impl Render for LudusaviBackupDialog {
             let message = if is_error { String::new() } else { text };
             return crate::console::list::simple_dialog(&mut self.console_list, "console-ludusavi", title(), &message, error, &rows);
         }
-        let body = div().flex().flex_col().child(paragraph(text).when(is_error, |d| d.text_color(theme::danger_text())));
+        let body = if is_error { error_box(text) } else { paragraph(text) };
         let mut footer = div().flex().gap(px(10.));
         if let Some(path) = path {
             footer = footer
                 .child(button("ludusavi-show", ButtonKind::Glass, tr!("Show in folder")).on_click(move |_, _, _| show_in_folder(&path)));
         }
         footer = footer.child(
-            button("ludusavi-close", ButtonKind::Primary, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
+            button("ludusavi-close", ButtonKind::Glass, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
         );
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "ludusavi-backup".into(), title: title().into(), width: 560., height: None },
+            DialogProps::new("ludusavi-backup", Icon::Save, title(), 560.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

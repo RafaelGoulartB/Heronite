@@ -310,7 +310,6 @@
   "{n} games edited": "{n} 件のゲームを編集しました",
   "Could not change the games: {err}": "ゲームを変更できませんでした: {err}",
   "Could not undo: {err}": "元に戻せませんでした: {err}",
-  "Selection": "選択",
   "Edit {n} game": "{n} 件のゲームを編集",
   "Edit {n} games": "{n} 件のゲームを編集",
   "Mixed: {n} values": "混在：{n} 個の値",

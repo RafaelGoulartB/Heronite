@@ -9,6 +9,7 @@ use crate::console::layers::{open_osk, HasLayer};
 use crate::console::list::{ListNav, Outcome, Row};
 use crate::console::{hint, Btn, Hint, Layer, Pad, PadTarget};
 use crate::dialogs::DialogEvent;
+use crate::icons::Icon;
 use crate::services::extensions::{self, ExtensionsEvent, Reply};
 use crate::theme;
 use crate::ui::controls::{button, ButtonKind};
@@ -318,7 +319,7 @@ impl Render for ExtQuestionDialog {
         }
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "ext-question".into(), title: self.question.title.clone().into(), width: 520., height: None },
+            DialogProps::new("ext-question", Icon::Extension, self.question.title.clone(), 520.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

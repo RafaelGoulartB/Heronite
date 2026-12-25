@@ -240,12 +240,5 @@ fn dot(color: Rgba) -> Div {
 }
 
 fn group_heading(text: SharedString, first: bool) -> Div {
-    div()
-        .px(px(10.))
-        .pt(px(if first { 4. } else { 10. }))
-        .pb(px(2.))
-        .text_size(px(11.))
-        .font_weight(theme::W_BOLD)
-        .text_color(theme::text_muted())
-        .child(text)
+    crate::ui::heading::group_label(text).px(px(10.)).pt(px(if first { 4. } else { 10. })).pb(px(4.))
 }

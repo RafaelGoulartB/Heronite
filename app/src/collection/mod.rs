@@ -830,8 +830,8 @@ impl CollectionView {
     fn render_desktop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let _timer = RenderTimer(Instant::now());
         // Before any colour is read: console mode, Statistics and the
-        // screenshots (gallery and viewer) stay dark.
-        let media = self.shots.gallery || self.shots.view.is_some();
+        // screenshots' viewer stay dark.
+        let media = self.shots.view.is_some();
         theme::set_dark_only(crate::console::active() || self.page == crate::pages::Page::Statistics || media);
         if !self.first_frame_logged {
             self.first_frame_logged = true;

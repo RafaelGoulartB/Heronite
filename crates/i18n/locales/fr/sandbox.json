@@ -25,6 +25,7 @@
   "Open its home folder": "Ouvrir son dossier personnel",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "Hors du sandbox, comme auparavant : vos scripts avant et après le lancement, les sauvegardes cloud et les outils propres aux boutiques (legendary, gogdl, nile).",
   "Risk: {risk}": "Risque : {risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "Pour les applications de sources auxquelles vous ne faites pas confiance : sans réseau ni accès à votre dossier personnel.",
   "Run in a sandbox": "Exécuter dans un sandbox",
   "Sandbox": "Sandbox",
   "Saves, settings and caches the game writes to its home stay here between runs. The first runs build its shader cache again, so it may stutter for a while.": "Les sauvegardes, paramètres et caches que le jeu écrit dans son dossier personnel sont conservés entre les sessions. Les premières sessions reconstruisent son cache de shaders et peuvent donc présenter des saccades.",

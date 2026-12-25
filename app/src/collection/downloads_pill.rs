@@ -14,7 +14,8 @@ use crate::services::widgets::{duration_text, eta_secs, fmt_percent, progress_ba
 use crate::theme;
 use crate::ui::controls::{icon_button_sm, ButtonKind};
 use crate::ui::dropdown::Align;
-use crate::ui::{glass, icon};
+use crate::ui::heading::{group_label, popover_panel};
+use crate::ui::icon;
 
 const POPOVER_NEXT: usize = 3;
 const TITLE_CHARS: usize = 16;
@@ -262,9 +263,9 @@ fn queue_popover(q: QueueView, cx: &mut Context<CollectionView>) -> AnyElement {
                 .child(progress_bar(q.percent.map(|p| p as f32), 4., if running { theme::success() } else { color })),
         )
         .child(toggle);
-    let mut panel = glass::glass_panel(theme::R_POPOVER).w(px(360.)).p(px(14.)).flex().flex_col().gap(px(4.)).child(current);
+    let mut panel = popover_panel().gap(px(4.)).child(current);
     if !q.next.is_empty() {
-        panel = panel.child(div().mt(px(10.)).mb(px(2.)).text_size(px(12.)).text_color(theme::text_dim()).child(tr!("Up next")));
+        panel = panel.child(group_label(tr!("Up next")).mt(px(10.)).mb(px(2.)));
         for (i, (el, cover)) in q.next.into_iter().enumerate() {
             panel = panel.child(
                 div()

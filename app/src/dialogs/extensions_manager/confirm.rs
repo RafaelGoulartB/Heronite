@@ -11,7 +11,7 @@ use crate::pages::settings::extensions::{
 };
 use crate::pages::tag_pill;
 use crate::theme;
-use crate::ui::controls::{action_button, button, card, checkbox, ButtonKind};
+use crate::ui::controls::{action_button, button, card, checkbox, error_box, ButtonKind};
 use crate::ui::fields::{field_label, meta_text};
 use crate::ui::icon;
 
@@ -53,17 +53,7 @@ impl ExtensionsManagerDialog {
         let Some(insp) = &c.inspected else {
             if let Some(err) = &c.error {
                 return col
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(10.))
-                            .p(px(12.))
-                            .rounded(px(12.))
-                            .bg(Hsla { a: 0.1, ..theme::danger().into() })
-                            .child(icon(Icon::Warning, px(18.), theme::danger_text()))
-                            .child(div().flex_1().min_w_0().text_size(px(13.)).text_color(theme::danger_text()).child(err.clone())),
-                    )
+                    .child(error_box(err.clone()))
                     .child(meta_text(tr!("Nothing was installed. Check the package or choose another file.")));
             }
             return col.child(meta_text(tr!("Reading and checking the package\u{2026}")));
@@ -180,7 +170,7 @@ impl ExtensionsManagerDialog {
         );
 
         if let Some(err) = &c.error {
-            col = col.child(div().text_size(px(12.5)).text_color(theme::danger_text()).child(err.clone()));
+            col = col.child(error_box(err.clone()));
         }
 
         col
@@ -209,16 +199,8 @@ impl ExtensionsManagerDialog {
             );
 
         if diff.author_changed {
-            box_div = box_div.child(
-                div()
-                    .p(px(10.))
-                    .rounded(px(10.))
-                    .bg(Hsla { a: 0.14, ..theme::danger().into() })
-                    .text_size(px(12.5))
-                    .font_weight(theme::W_500)
-                    .text_color(theme::danger_text())
-                    .child(tr!("! Author changed: this package was published by a different author than the previous install.")),
-            );
+            box_div = box_div
+                .child(error_box(tr!("Author changed: this package was published by a different author than the previous install.")));
         }
 
         if !diff.added.is_empty() {
@@ -272,7 +254,9 @@ impl ExtensionsManagerDialog {
 
     pub(super) fn render_confirm_footer(&self, cx: &mut Context<Self>) -> Div {
         let Face::Confirm(c) = &self.face else { return div() };
-        let cancel = button("ext-confirm-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+        let failed = c.inspected.is_none() && c.error.is_some();
+        let (kind, label) = if failed { (ButtonKind::Glass, tr!("Close")) } else { (ButtonKind::Ghost, tr!("Cancel")) };
+        let cancel = button("ext-confirm-cancel", kind, label).on_click(cx.listener(|this, _, _, cx| {
             this.on_escape(cx);
         }));
         let mut row = div().flex().flex_1().items_center().justify_end().gap(px(8.)).child(cancel);

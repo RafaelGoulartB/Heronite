@@ -10,10 +10,10 @@ use crate::pages::emulators::icon::of_definition;
 use crate::pages::{status_pill, tag_pill};
 use crate::services::emulator_installs::{Job, JobState};
 use crate::theme;
-use crate::ui::controls::{button, button_sm, button_sm_enabled, card_box, ButtonKind};
-use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::controls::{button, button_sm, button_sm_enabled, card_box, error_box, ButtonKind};
+use crate::ui::dialog::{dialog, DialogProps, CHROME_H, LEAD_H};
 use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
-use crate::ui::fields::{meta_text, paragraph, search_box};
+use crate::ui::fields::{meta_text, search_box};
 use crate::ui::icon;
 
 /// The width of the method menu's button, so the Install buttons line up.
@@ -52,8 +52,10 @@ impl EmulatorInstallDialog {
         // Room for the lines around it: the downloads folder line, an error (three lines at most)
         // and the lead paragraph's second line in a narrower dialog stay in view without
         // scrolling the dialog.
-        let above = 310.
-            + if self.shows_downloads() { 24. } else { 0. }
+        let above = CHROME_H
+            + LEAD_H
+            + 128.
+            + if self.shows_downloads() { 36. } else { 0. }
             + if self.error.is_some() { 66. } else { 0. }
             + if width < 800. { 22. } else { 0. };
         let list_h = (f32::from(area.height) * 0.95 - above).clamp(200., 640.);
@@ -86,15 +88,10 @@ impl EmulatorInstallDialog {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(paragraph(tr!("Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.")))
             .child(div().flex().child(search_box(&self.search)))
             .child(div().flex().flex_col().gap(px(6.)).child(system).children(self.render_downloads(cx)))
             .child(card_box().py(px(6.)).child(list))
-            .children(
-                self.error
-                    .clone()
-                    .map(|e| div().text_color(theme::danger_text()).text_size(px(13.)).line_clamp(3).text_ellipsis().child(e)),
-            );
+            .children(self.error.clone().map(error_box));
 
         let running = self.installs.read(cx).running().count() > 0;
         let footer = div()
@@ -114,7 +111,8 @@ impl EmulatorInstallDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "emulator-install".into(), title: tr!("Install emulators").into(), width, height: None },
+            DialogProps::new("emulator-install", Icon::Download, tr!("Install emulators"), width)
+                .lead(tr!("Heronite downloads or installs the emulator for you, then adds it here, ready for its ROM folders.")),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

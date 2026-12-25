@@ -9,7 +9,7 @@ use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridGap, Gr
 use heronite_i18n::{tr, trc};
 
 use super::sliders::LookField;
-use super::widgets::{kicker, option_row, segments, select_button, tile, Pick};
+use super::widgets::{option_row, over, segments, select_button, tile, Pick};
 use super::Dropdown;
 use crate::collection::CollectionView;
 use crate::pages::settings::appearance::label_items;
@@ -36,7 +36,7 @@ impl CollectionView {
                     .on_click(cx.listener(|this, _, _, cx| this.set_focus_list(false, cx))),
             )
             .child(list_option("list-rows", tr!("List"), true, rows).on_click(cx.listener(|this, _, _, cx| this.set_focus_list(true, cx))));
-        let mut out = vec![self.look_row("list-kicker", None, kicker(tr!("Game list"), None)), self.look_row("list-kinds", None, kinds)];
+        let mut out = vec![self.look_row("list-kicker", None, over(tr!("Game list"), None)), self.look_row("list-kinds", None, kinds)];
         if !rows {
             let size = segments("focus-size", &sizes, self.ui.focus_cover_size, false, cx, |this, size, cx| {
                 this.ui.focus_cover_size = size;
@@ -107,11 +107,11 @@ impl CollectionView {
             }));
         let mut out = vec![
             size,
-            self.look_row("columns-kicker", None, kicker(tr!("Columns"), None)),
+            self.look_row("columns-kicker", None, over(tr!("Columns"), None)),
             self.look_row("columns", None, columns),
             self.look_row("gap", None, option_row(tr!("Spacing"), gap)),
             self.density_row(cx),
-            self.look_row("label-kicker", None, kicker(tr!("Under the cover"), None)),
+            self.look_row("label-kicker", None, over(tr!("Under the cover"), None)),
             self.look_row("label", None, label),
         ];
         if self.ui.grid_label.info() {

@@ -11,10 +11,10 @@ use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 
 use super::{text_of, DialogCtx, DialogEvent};
-use crate::theme;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::icons::Icon;
+use crate::ui::controls::{action_button, button, card, card_box, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{new_input, on_commit, paragraph};
+use crate::ui::fields::{new_input, on_commit};
 use scan::Scan;
 
 pub struct ScanFolderDialog {
@@ -197,20 +197,17 @@ impl Render for ScanFolderDialog {
             can_scan,
             cx.listener(|this, _, _, cx| this.scan(cx)),
         );
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(paragraph(tr!(
-                "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add."
-            )))
-            .child(self.render_folder(&dir_value, cx))
-            .child(div().flex().items_center().gap(px(12.)).child(scan_button).children(self.render_truncated(&dir_value, busy, cx)))
-            .children(self.render_results(cx))
-            .children(self.render_prefix_option(cx))
-            .children(
-                (!self.error.is_empty()).then(|| div().text_color(theme::danger_text()).text_size(px(13.33)).child(self.error.clone())),
-            );
+        let body =
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(card_box().py(px(14.)).gap(px(12.)).child(self.render_folder(&dir_value, cx)).child(
+                    div().flex().items_center().gap(px(12.)).child(scan_button).children(self.render_truncated(&dir_value, busy, cx)),
+                ))
+                .children(self.render_results(cx))
+                .children(self.render_prefix_option(cx).map(|row| card([row.into_any_element()])))
+                .children((!self.error.is_empty()).then(|| error_box(self.error.clone())));
 
         let footer = div()
             .flex()
@@ -226,12 +223,15 @@ impl Render for ScanFolderDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "scan-folder".into(),
-                title: tr!("Add games from a folder").into(),
-                width: 760f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "scan-folder",
+                Icon::FolderOpen,
+                tr!("Add games from a folder"),
+                760f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(tr!(
+                "Choose the folder your games are in. Heronite looks for the programs that start them, and you choose the games to add."
+            )),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

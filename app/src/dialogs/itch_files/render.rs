@@ -8,9 +8,9 @@ use crate::dialogs::store_install::file_note;
 use crate::dialogs::DialogEvent;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{button, button_sm, button_sm_enabled, caption, card, icon_button_sm, ButtonKind};
+use crate::ui::controls::{button, button_sm, button_sm_enabled, caption, card, error_box, icon_button_sm, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
-use crate::ui::fields::{meta_text, paragraph};
+use crate::ui::fields::meta_text;
 use crate::ui::icon;
 
 /// A file's row: its name and note, then `right`.
@@ -119,11 +119,7 @@ impl ItchFilesDialog {
                 .child(icon(Icon::FaSpinner, px(16.), theme::text_primary()))
                 .child(meta_text(tr!("Asking itch.io for the game's files\u{2026}")))
                 .into_any_element(),
-            Some(Err(err)) => div()
-                .text_size(px(13.))
-                .text_color(theme::danger_text())
-                .child(err.lines().next().unwrap_or("").to_string())
-                .into_any_element(),
+            Some(Err(err)) => error_box(err.lines().next().unwrap_or("").to_string()).into_any_element(),
             Some(Ok(files)) if files.is_empty() => meta_text(tr!("Every file for this system is installed.")).into_any_element(),
             Some(Ok(files)) => {
                 let rows: Vec<AnyElement> = files.iter().map(|f| self.available_row(f, free, cx).into_any_element()).collect();
@@ -141,14 +137,12 @@ impl Render for ItchFilesDialog {
         let (free, running) = (!self.busy(cx), self.running(cx));
         let installed: Vec<AnyElement> =
             self.installed.iter().enumerate().map(|(i, f)| self.installed_row(i, f, free, running, cx).into_any_element()).collect();
-        let mut body = div().flex().flex_col().child(paragraph(tr!(
-            "Play starts the main file. You can keep several installed, and they share the game's settings and play time."
-        )));
+        let mut body = div().flex().flex_col();
         if let Some(note) = self.busy_note(cx) {
             body = body.child(div().mt(px(10.)).text_size(px(13.)).text_color(theme::caution_text()).child(note));
         }
         if let Some(err) = &self.error {
-            body = body.child(div().mt(px(10.)).text_size(px(13.)).text_color(theme::danger_text()).child(err.clone()));
+            body = body.child(error_box(err.clone()).mt(px(4.)));
         }
         if !installed.is_empty() {
             body = body.child(caption(tr!("Installed"))).child(card(installed));
@@ -158,7 +152,8 @@ impl Render for ItchFilesDialog {
             button("itch-files-close", ButtonKind::Glass, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close)));
         let entity = cx.entity().downgrade();
         dialog_scrolled(
-            DialogProps { id: "itch-files".into(), title: self.title.clone().into(), width: 640., height: None },
+            DialogProps::new("itch-files", Icon::Download, self.title.clone(), 640.)
+                .lead(tr!("Play starts the main file. You can keep several installed, and they share the game's settings and play time.")),
             &self.scroll,
             body.into_any_element(),
             Some(close.into_any_element()),

@@ -25,6 +25,7 @@
   "Open its home folder": "Ev klasörünü aç",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "Önceden olduğu gibi sandbox dışında çalışanlar: başlatma öncesi ve sonrası betikleriniz, bulut kayıtları ve mağazanın kendi araçları (legendary, gogdl, nile).",
   "Risk: {risk}": "Risk: {risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "Güvenmediğin kaynaklardan gelen uygulamalar için: ağ ve ev klasörün olmadan.",
   "Run in a sandbox": "Sandbox içinde çalıştır",
   "Sandbox": "Sandbox",
   "Saves, settings and caches the game writes to its home stay here between runs. The first runs build its shader cache again, so it may stutter for a while.": "Oyunun ev dizinine yazdığı kayıtlar, ayarlar ve önbellekler çalıştırmalar arasında burada saklanır. Oyun ilk çalıştırmalarda shader önbelleğini yeniden oluşturur, bu nedenle bir süre takılabilir.",

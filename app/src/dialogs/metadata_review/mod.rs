@@ -18,7 +18,7 @@ use crate::theme;
 use crate::ui::controls::{action_button, button, kbd, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::new_input;
-use crate::ui::icon;
+use crate::ui::heading::empty_state;
 
 /// A game of the review, as the Collection hands it over.
 #[derive(Clone, Debug)]
@@ -216,33 +216,15 @@ impl MetadataReview {
         } else {
             (tr!("All reviewed"), parts.join(" \u{b7} "))
         };
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(10.))
-            .h(px(END_H))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(52.))
-                    .rounded_full()
-                    .bg(Hsla { a: 0.16, ..theme::success().into() })
-                    .child(icon(Icon::Check, px(26.), theme::success())),
-            )
-            .child(div().text_size(px(17.)).font_weight(theme::W_BOLD).text_color(theme::text_bright()).child(title))
-            .child(div().text_size(px(13.)).text_color(theme::text_muted()).child(line))
+        empty_state(Icon::Check, title, line).justify_center().h(px(END_H))
     }
 
     fn render_footer(&self, cx: &mut Context<Self>) -> Div {
-        let row = div().flex().flex_1().items_center().gap(px(10.));
+        let row = div().flex().flex_1().min_w_0().flex_wrap().justify_end().items_center().gap(px(10.));
         if self.finished {
-            return row.child(div().flex_1()).child(
-                button("rv-done", ButtonKind::Primary, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))),
-            );
+            return row
+                .child(div().flex_1())
+                .child(button("rv-done", ButtonKind::Glass, tr!("Done")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))));
         }
         let free = self.busy.is_none() && !self.loading;
         let can_use = free && self.picked.and_then(|i| self.choices.get(i)).is_some_and(|c| !c.picks().is_empty());
@@ -252,7 +234,6 @@ impl MetadataReview {
         let keys = div()
             .flex()
             .flex_1()
-            .min_w_0()
             .items_center()
             .gap(px(5.))
             .when(!nothing, |d| {
@@ -310,12 +291,7 @@ impl Render for MetadataReview {
         let entity = cx.entity().downgrade();
         let area = crate::ui::content_size(window);
         dialog(
-            DialogProps {
-                id: "metadata-review".into(),
-                title: tr!("Review matches").into(),
-                width: 900f32.min(f32::from(area.width) * 0.94),
-                height: None,
-            },
+            DialogProps::new("metadata-review", Icon::Checklist, tr!("Review matches"), 900f32.min(f32::from(area.width) * 0.94)),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

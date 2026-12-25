@@ -5,7 +5,7 @@ use heronite_i18n::tr;
 use super::{words, Face, Package, Tab, ThemesDialog};
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box_with, ButtonKind};
 use crate::ui::fields::{input_box, meta_text};
 use crate::ui::icon;
 
@@ -58,20 +58,7 @@ impl ThemesDialog {
     }
 
     pub(super) fn render_repo(&self) -> Div {
-        let error = self.repo_error.as_ref().map(|e| {
-            div().flex().items_start().gap(px(10.)).child(div().pt(px(1.)).child(icon(Icon::Warning, px(16.), theme::danger_text()))).child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .min_w_0()
-                    .child(div().text_size(px(13.)).line_height(px(18.)).text_color(theme::danger_text()).child(words::repo_error(e)))
-                    .children(
-                        words::repo_detail(e)
-                            .map(|d| div().text_size(px(11.5)).line_height(px(15.)).text_color(theme::text_dim()).child(d)),
-                    ),
-            )
-        });
+        let error = self.repo_error.as_ref().map(|e| error_box_with(words::repo_error(e), words::repo_detail(e)));
         div()
             .flex()
             .flex_col()
@@ -103,7 +90,7 @@ impl ThemesDialog {
             .items_center()
             .justify_end()
             .gap(px(8.))
-            .child(button("theme-repo-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+            .child(button("theme-repo-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                 this.on_escape(cx);
             })))
             .child(action_button(

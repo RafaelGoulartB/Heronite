@@ -10,8 +10,8 @@ use heronite_i18n::{tr, trn};
 use heronite_launch::emulators::UserEmulator;
 
 use super::DialogEvent;
-use crate::theme;
-use crate::ui::controls::{button, ButtonKind};
+use crate::icons::Icon;
+use crate::ui::controls::{button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::paragraph;
 
@@ -149,12 +149,7 @@ impl Render for EmulatorConfirmDialog {
         if crate::console::active() {
             return self.render_console();
         }
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(paragraph(self.message.clone()))
-            .children(self.error.clone().map(|e| div().text_color(theme::danger_text()).child(e)));
+        let body = div().flex().flex_col().gap(px(14.)).child(paragraph(self.message.clone())).children(self.error.clone().map(error_box));
         let footer = div()
             .flex()
             .gap(px(10.))
@@ -167,7 +162,7 @@ impl Render for EmulatorConfirmDialog {
             );
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "emulator-confirm".into(), title: self.title.clone().into(), width: 520., height: None },
+            DialogProps::new("emulator-confirm", Icon::DeleteOutline, self.title.clone(), 520.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

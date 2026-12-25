@@ -9,11 +9,13 @@ use super::super::view_filters::{category_label, Only};
 use super::super::CollectionView;
 use super::choices::{self, Kind};
 use super::organize::More;
-use super::render::{check, control, control_hover, count_label, dot, hint_text, pill, section_head};
+use super::render::{control, control_hover, count_label, dot, hint_text, pill, section_head};
 use super::Pick;
 use crate::icons::Icon;
 use crate::theme;
+use crate::ui::controls::inline_switch;
 use crate::ui::dropdown::{menu_item, menu_panel, menu_separator};
+use crate::ui::heading::group_label;
 use crate::ui::icon;
 
 /// Kinds with a pill of their own in "Filter by"; the others are in its "More" list.
@@ -55,18 +57,9 @@ fn rows_cut(bounds: &[Bounds<Pixels>], rows: usize) -> Option<RowsCut> {
 }
 
 impl CollectionView {
-    /// A block's title: a short bold word and a line to the panel's edge.
+    /// A block's title.
     pub(super) fn vm_block_head(&self, label: &'static str) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(4.))
-            .text_size(px(12.5))
-            .font_weight(theme::W_BOLD)
-            .text_color(theme::text_primary())
-            .child(label)
-            .child(div().flex_1().h(px(1.)).bg(theme::ink_a(0.08)))
+        group_label(label).px(px(4.)).mt(px(2.))
     }
 
     pub(super) fn vm_categories(&self, cx: &mut Context<Self>) -> Div {
@@ -191,18 +184,7 @@ impl CollectionView {
     /// "Include hidden", in the Show row's title.
     pub(super) fn vm_include_hidden(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = self.ui.show_hidden;
-        div()
-            .id("vm-hidden")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .cursor_pointer()
-            .text_size(px(12.))
-            .text_color(if on { theme::text_bright() } else { theme::text_muted().into() })
-            .hover(|s| s.text_color(theme::text_bright()))
-            .child(check(on).size(px(15.)))
-            .child(tr!("Include hidden"))
-            .on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::Hidden, cx)))
+        inline_switch("vm-hidden", on, tr!("Include hidden")).on_click(cx.listener(|this, _, _, cx| this.apply_pick(&Pick::Hidden, cx)))
     }
 
     /// The "Only" switches, one pill each (accent while on).

@@ -11,7 +11,8 @@ use crate::pages::tag_pill;
 use crate::theme;
 use crate::ui::controls::{action_button, button, card_box, checkbox, icon_button, mini_checkbox, ButtonKind};
 use crate::ui::dropdown::{menu_item, menu_panel};
-use crate::ui::fields::{choose_path, input_box, meta_text, panel, path_field};
+use crate::ui::fields::{choose_path, input_box, meta_text, path_field};
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 /// Lists this long or shorter are laid out whole. A longer one fills the
@@ -79,15 +80,15 @@ impl ScanFolderDialog {
     pub(super) fn render_results(&self, cx: &mut Context<Self>) -> Option<Div> {
         let scan = self.scan.as_ref()?;
         if scan.games.is_empty() {
-            return Some(
-                panel()
-                    .child(div().text_size(px(14.)).text_color(theme::text_primary()).child(tr!("No games were found in this folder.")))
-                    .child(meta_text(if heronite_platform::supported(heronite_platform::Feature::Wine) {
-                        tr!("Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.")
-                    } else {
-                        tr!("Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.")
-                    })),
-            );
+            return Some(empty_state(
+                Icon::FolderOpen,
+                tr!("No games were found in this folder."),
+                if heronite_platform::supported(heronite_platform::Feature::Wine) {
+                    tr!("Games are found by the programs that start them: Windows programs (.exe), AppImages, start scripts and Linux programs. Try the folder of one game, or the one that holds them.")
+                } else {
+                    tr!("Games are found by the programs that start them (.exe). Try the folder of one game, or the one that holds them.")
+                },
+            ));
         }
         let root = Path::new(&self.scanned);
         let shown = self.list_rows.len();

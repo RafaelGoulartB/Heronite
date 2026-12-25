@@ -25,6 +25,7 @@
   "Open its home folder": "そのホームフォルダーを開く",
   "Outside the sandbox, as before: your scripts before and after launch, cloud saves and the store's own tools (legendary, gogdl, nile).": "以前どおりサンドボックスの外:起動前後のスクリプト、クラウドセーブ、ストア独自のツール(legendary、gogdl、nile)。",
   "Risk: {risk}": "リスク:{risk}",
+  "For apps from sources you do not trust: without network and without your home folder.": "信頼できない入手元のアプリ向け：ネットワークもホームフォルダーも使えません。",
   "Run in a sandbox": "サンドボックスで実行",
   "Sandbox": "サンドボックス",
   "Saves, settings and caches the game writes to its home stay here between runs. The first runs build its shader cache again, so it may stutter for a while.": "ゲームがホームに書き込むセーブ、設定、キャッシュは実行間にここに保持されます。最初のうちはシェーダーキャッシュを再構築するため、しばらくカクつくことがあります。",

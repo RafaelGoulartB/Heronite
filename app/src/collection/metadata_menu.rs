@@ -12,6 +12,7 @@ use crate::dialogs::metadata_update::hub::{hub, HubGlobal};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::kbd;
+use crate::ui::heading::group_label;
 use crate::ui::icon;
 
 /// The counts of the selection, kept while it and the data do not change.
@@ -253,11 +254,7 @@ impl CollectionView {
             .flex_col()
             .gap(px(2.))
             .w(px(300.))
-            .child(div().px(px(12.)).pt(px(6.)).pb(px(4.)).text_size(px(12.)).text_color(theme::text_dim()).child(trn!(
-                n,
-                "{n} game",
-                "{n} games"
-            )))
+            .child(group_label(trn!(n, "{n} game", "{n} games")).px(px(12.)).pt(px(6.)).pb(px(4.)))
             .children(self.metadata_rows("dock", true, cx))
     }
 }

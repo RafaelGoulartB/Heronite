@@ -10,10 +10,12 @@ use heronite_metadata::MetadataService;
 
 use super::metadata_wizard::hub;
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, help_text, ButtonKind};
+use crate::ui::controls::{action_button, button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{input_box, new_input};
+use crate::ui::heading::empty_state;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Busy {
@@ -190,31 +192,17 @@ impl Render for HltbMatchDialog {
         for (i, hit) in self.hits.iter().enumerate() {
             list = list.child(self.render_hit(i, hit, cx));
         }
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(help_text(tr!("Pick the game the times are of. Your pick is kept when the times are refreshed.")))
-            .child(search_row);
+        let mut body = div().flex().flex_col().gap(px(14.)).child(search_row);
         if self.searched && self.hits.is_empty() && self.error.is_empty() {
-            body = body.child(div().text_size(px(13.)).text_color(theme::ink_a(0.6)).child(tr!("No games found. Try another name.")));
+            body = body.child(empty_state(Icon::FaSearch, "", tr!("No games found. Try another name.")));
         }
         body = body.child(list);
         if !self.error.is_empty() {
-            body = body.child(
-                div()
-                    .px(px(14.))
-                    .py(px(10.))
-                    .rounded(px(theme::R_INPUT))
-                    .bg(theme::danger_fill())
-                    .text_size(px(13.))
-                    .text_color(theme::danger_text())
-                    .child(self.error.clone()),
-            );
+            body = body.child(error_box(self.error.clone()));
         }
         let footer = div()
             .flex()
-            .gap(px(16.))
+            .gap(px(10.))
             .child(action_button(
                 "hltb-none",
                 ButtonKind::Glass,
@@ -231,17 +219,14 @@ impl Render for HltbMatchDialog {
                     cx.listener(|this, _, _, cx| this.automatic(cx)),
                 ))
             })
-            .child(button("hltb-close", ButtonKind::Glass, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))));
+            .child(button("hltb-close", ButtonKind::Ghost, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))));
         let entity = cx.entity().downgrade();
         let area = crate::ui::content_size(window);
         let (vw, vh) = (f32::from(area.width), f32::from(area.height));
         dialog(
-            DialogProps {
-                id: "hltb-match".into(),
-                title: tr!("HowLongToBeat match").into(),
-                width: 640f32.min(vw * 0.9) + 64.,
-                height: Some(560f32.min(vh * 0.75)),
-            },
+            DialogProps::new("hltb-match", Icon::AccessTime, tr!("HowLongToBeat match"), 640f32.min(vw * 0.9) + 64.)
+                .lead(tr!("Pick the game the times are of. Your pick is kept when the times are refreshed."))
+                .height(560f32.min(vh * 0.75)),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

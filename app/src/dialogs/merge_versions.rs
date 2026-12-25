@@ -5,12 +5,13 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_i18n::{tr, trn};
 
-use super::manage_fields::select_mark;
 use super::DialogEvent;
-use crate::pages::{empty_row, tag_pill};
+use crate::icons::Icon;
+use crate::pages::tag_pill;
 use crate::theme;
-use crate::ui::controls::{action_button, button, button_sm, card, help_text, ButtonKind};
+use crate::ui::controls::{action_button, button, button_sm, card, tick, ButtonKind};
 use crate::ui::dialog::{dialog_scrolled, DialogProps};
+use crate::ui::heading::empty_state;
 
 /// A game and the ROMs that look like its versions.
 pub struct VersionsRow {
@@ -79,7 +80,7 @@ impl MergeVersionsDialog {
                     cx.notify();
                 }
             }))
-            .child(select_mark(on))
+            .child(tick(on))
             .child(
                 div()
                     .flex()
@@ -108,16 +109,13 @@ impl MergeVersionsDialog {
 impl Render for MergeVersionsDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows: Vec<AnyElement> = self.rows.iter().enumerate().map(|(i, (row, on))| self.render_row(i, row, *on, cx)).collect();
-        let list = if rows.is_empty() { empty_row(tr!("No ROM versions to group.")) } else { card(rows) };
+        let list = if rows.is_empty() { empty_state(Icon::CallMerge, "", tr!("No ROM versions to group.")) } else { card(rows) };
         let n = self.picked();
         let all = n == self.rows.len();
         let body = div()
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(help_text(tr!(
-                "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime."
-            )))
             .when(self.rows.len() > 1, |body| {
                 let label = if all { tr!("Select none") } else { tr!("Select all") };
                 body.child(div().flex().child(button_sm("versions-all", ButtonKind::Glass, label).on_click(cx.listener(
@@ -150,7 +148,9 @@ impl Render for MergeVersionsDialog {
         }
         let entity = cx.entity().downgrade();
         dialog_scrolled(
-            DialogProps { id: "merge-versions".into(), title: tr!("Group ROM versions").into(), width: 640., height: None },
+            DialogProps::new("merge-versions", Icon::CallMerge, tr!("Group ROM versions"), 640.).lead(tr!(
+                "Versions of the same game share one card. Choose a version when you play. Your ROM files stay unchanged, and each version keeps its own saves and playtime."
+            )),
             &self.scroll,
             body.into_any_element(),
             Some(footer.into_any_element()),

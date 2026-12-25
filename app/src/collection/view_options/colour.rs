@@ -6,7 +6,7 @@ use heronite_data::appearance::{Accent, Appearance, InterfaceMode, SolidTint, Th
 use heronite_i18n::tr;
 
 use super::sliders::LookField;
-use super::widgets::{dot, dot_divider, kicker, note, option_row, tile};
+use super::widgets::{dot, dot_divider, note, option_row, over, tile};
 use crate::collection::CollectionView;
 use crate::icons::Icon;
 use crate::pages::settings::appearance::accent_label;
@@ -26,7 +26,7 @@ impl CollectionView {
             None if a.theme != Theme::Custom => out.push(self.accent_row(cx)),
             None => {}
         }
-        out.push(self.look_row("panels-kicker", None, kicker(tr!("Panels"), None)));
+        out.push(self.look_row("panels-kicker", None, over(tr!("Panels"), None)));
         out.push(self.panel_tiles(window.scale_factor(), cx));
         match a.interface_mode {
             InterfaceMode::Transparent => {

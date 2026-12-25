@@ -11,10 +11,11 @@ use heronite_launch::emulators::{UserEmulator, UserEmulatorProfile};
 use super::scan_roms::profile_label;
 use super::text_of;
 use super::DialogEvent;
+use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{action_button, button, button_sm, checkbox, ButtonKind};
+use crate::ui::controls::{action_button, button, button_sm, card_box, checkbox, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
-use crate::ui::fields::{choose_path, meta_text, new_input, panel, paragraph, path_field, select_field, text_field};
+use crate::ui::fields::{choose_path, meta_text, new_input, panel, path_field, select_field, text_field};
 
 /// What saving did (read by the page once the dialog closes).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -338,15 +339,9 @@ impl Render for RomFolderDialog {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(paragraph(tr!("Games found in this folder are added to the Collection and launched with the chosen emulator profile.")))
-            .child(emu_select)
-            .child(profile_select)
-            .child(folder)
-            .child(glob_section)
+            .child(card_box().py(px(14.)).gap(px(14.)).child(emu_select).child(profile_select).child(folder).child(glob_section))
             .child(toggles)
-            .children(
-                (!self.error.is_empty()).then(|| div().text_color(theme::danger_text()).text_size(px(13.33)).child(self.error.clone())),
-            );
+            .children((!self.error.is_empty()).then(|| error_box(self.error.clone())));
         let footer = div()
             .flex()
             .gap(px(10.))
@@ -371,12 +366,13 @@ impl Render for RomFolderDialog {
             .into_any_element();
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps {
-                id: "rom-folder".into(),
-                title: if edit { tr!("Edit ROM folder") } else { tr!("Add ROM folder") }.into(),
-                width: 640f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
-                height: None,
-            },
+            DialogProps::new(
+                "rom-folder",
+                Icon::FolderOpen,
+                if edit { tr!("Edit ROM folder") } else { tr!("Add ROM folder") },
+                640f32.min(f32::from(crate::ui::content_size(window).width) * 0.9) + 64.,
+            )
+            .lead(tr!("Games found in this folder are added to the Collection and launched with the chosen emulator profile.")),
             body.into_any_element(),
             Some(footer),
             move |_, cx| {

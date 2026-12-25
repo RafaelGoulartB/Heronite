@@ -8,6 +8,7 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, button_sm, caption, card_box, ButtonKind};
 use crate::ui::fields;
+use crate::ui::heading::empty_state;
 use crate::ui::icon;
 
 impl ModsDialog {
@@ -69,33 +70,16 @@ impl ModsDialog {
             button("mods-empty-file", file_kind, tr!("Add from file\u{2026}"))
                 .on_click(cx.listener(|this, _, window, cx| this.choose_mod(false, window, cx))),
         );
-        div()
-            .flex()
-            .flex_col()
+        card_box()
             .items_center()
-            .gap(px(8.))
-            .px(px(28.))
-            .py(px(36.))
-            .rounded(px(theme::R_CARD))
-            .bg(theme::card_fill())
-            .border_1()
-            .border_color(theme::card_border())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(56.))
-                    .rounded_full()
-                    .bg(theme::accent_tint())
-                    .child(icon(Icon::Extension, px(28.), theme::accent())),
-            )
-            .child(div().mt(px(6.)).text_size(px(18.)).font_family(theme::font_heading()).font_weight(theme::W_BOLD).child(tr!("No mods yet")))
-            .child(
-                div().max_w(px(460.)).text_center().text_size(px(13.5)).line_height(px(19.)).text_color(theme::text_muted()).child(tr!(
+            .pb(px(28.))
+            .child(empty_state(
+                Icon::AutoAwesome,
+                tr!("No mods yet"),
+                tr!(
                     "Mods are added here and applied only when you play from Heronite: the game's own files are never changed. Find some online, or drop an archive on this window."
-                )),
-            )
+                ),
+            ))
             .child(actions)
     }
 

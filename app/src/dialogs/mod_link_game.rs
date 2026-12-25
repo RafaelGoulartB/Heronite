@@ -4,11 +4,13 @@ use gpui_kit::*;
 use heronite_i18n::tr;
 
 use super::{DialogCtx, DialogEvent};
+use crate::icons::Icon;
 use crate::services::mods::{self, LinkRequest};
 use crate::theme;
 use crate::ui::controls::{button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields;
+use crate::ui::heading::empty_state;
 
 struct Choice {
     key: String,
@@ -116,20 +118,13 @@ impl Render for ModLinkGameDialog {
             );
         }
         if shown == 0 {
-            list =
-                list.child(div().py(px(30.)).text_center().text_size(px(13.)).text_color(theme::text_dim()).child(tr!("No game matches.")));
+            list = list.child(empty_state(Icon::FaSearch, "", tr!("No game matches.")));
         }
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.5)).line_height(px(19.)).text_color(theme::text_muted()).child(intro))
-            .child(div().flex().child(fields::search_box(&self.search)))
-            .child(list);
+        let body = div().flex().flex_col().gap(px(12.)).child(div().flex().child(fields::search_box(&self.search))).child(list);
         let footer =
             button("mod-link-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| this.answer(None, cx)));
         dialog(
-            DialogProps { id: "mod-link-game".into(), title: tr!("Which game is this mod for?").into(), width: 520., height: None },
+            DialogProps::new("mod-link-game", Icon::AutoAwesome, tr!("Which game is this mod for?"), 520.).lead(intro),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

@@ -27,6 +27,7 @@ use super::art_images::DialogImages;
 use super::script_install::{BackToForm, ScriptInstallDialog};
 use super::settings_panel::logic::wine_of;
 use super::{DialogCtx, DialogEvent};
+use crate::icons::Icon;
 use crate::ui::controls::{action_button, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{meta_text, new_input};
@@ -491,6 +492,15 @@ impl AddGameDialog {
         missing_hint(&text_of(&self.title, cx), self.platform, self.start(&exe, &folder, &command), &url)
     }
 
+    fn dialog_icon(&self) -> Icon {
+        match self.mode {
+            _ if self.confirm_remove => Icon::DeleteOutline,
+            Mode::Add => Icon::Add,
+            Mode::Edit(_) => Icon::Edit,
+            Mode::Install(_) => Icon::Download,
+        }
+    }
+
     fn dialog_title(&self) -> &'static str {
         match self.mode {
             Mode::Add => tr!("Add game"),
@@ -511,6 +521,7 @@ impl Render for AddGameDialog {
             return div().absolute().inset_0().child(script.clone()).into_any_element();
         }
         let edit = self.is_edit();
+        let asking = self.confirm_discard || self.confirm_remove;
         let entity = cx.entity().downgrade();
         let vw = f32::from(crate::ui::content_size(window).width);
 
@@ -606,19 +617,17 @@ impl Render for AddGameDialog {
             (self.dialog_title(), self.form(window, cx), footer)
         };
 
-        let main = dialog(
-            DialogProps {
-                id: "add-game".into(),
-                title: title.into(),
-                width: 860f32.min(vw * 0.96),
-                height: super::settings_panel::debug_dialog_height(),
-            },
-            body.into_any_element(),
-            Some(footer.into_any_element()),
-            move |_, cx| {
-                entity.update(cx, |this, cx| this.request_close(cx)).ok();
-            },
-        );
+        let mut props = DialogProps::new("add-game", self.dialog_icon(), title, 860f32.min(vw * 0.96))
+            .height(super::settings_panel::debug_dialog_height());
+        if !asking {
+            if matches!(self.mode, Mode::Add) {
+                props = props.lead(tr!("A game or an app from outside your stores, from its files or by its name alone."));
+            }
+            props = props.bar(self.platform_tabs(cx));
+        }
+        let main = dialog(props, body.into_any_element(), Some(footer.into_any_element()), move |_, cx| {
+            entity.update(cx, |this, cx| this.request_close(cx)).ok();
+        });
         let nested = self.picker.as_ref().map(|(p, _)| AnyView::from(p.clone()));
         div().absolute().inset_0().child(main).children(nested).into_any_element()
     }

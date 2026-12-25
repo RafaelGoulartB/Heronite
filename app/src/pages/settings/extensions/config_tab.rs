@@ -94,7 +94,7 @@ impl ExtensionSettingsPanel {
                             .flex()
                             .flex_none()
                             .gap(px(8.))
-                            .child(button_sm("ext-act-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                            .child(button_sm("ext-act-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                                 this.pending_confirm_action = None;
                                 cx.notify();
                             })))

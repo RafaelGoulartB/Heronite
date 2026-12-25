@@ -1,3 +1,4 @@
+use crate::icons::Icon;
 use std::path::Path;
 
 use heronite_data::sideload::SideloadPlatform;
@@ -206,6 +207,14 @@ pub fn platform_label(p: SideloadPlatform) -> &'static str {
         SideloadPlatform::Linux => "Linux",
         SideloadPlatform::Windows => "Windows",
         SideloadPlatform::Browser => tr!("Browser"),
+    }
+}
+
+pub fn platform_icon(p: SideloadPlatform) -> Icon {
+    match p {
+        SideloadPlatform::Linux => Icon::Terminal,
+        SideloadPlatform::Windows => Icon::Computer,
+        SideloadPlatform::Browser => Icon::Language,
     }
 }
 

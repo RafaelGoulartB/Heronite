@@ -9,8 +9,8 @@ use heronite_metadata::remove::{remove_collection_game, RemoveOutcome, ShortcutD
 
 use super::metadata_update::hub::{hub, HubGlobal};
 use super::{DialogCtx, DialogEvent};
-use crate::theme;
-use crate::ui::controls::{button, ButtonKind};
+use crate::icons::Icon;
+use crate::ui::controls::{button, error_box, ButtonKind};
 use crate::ui::dialog::{dialog, DialogProps};
 use crate::ui::fields::{meta_text, paragraph};
 
@@ -288,7 +288,7 @@ impl Render for RemoveGameDialog {
                         .children(lines.map(|l| meta_text(l.to_string()).text_size(px(13.)).line_height(px(19.)))),
                 )
             })
-            .children(self.error.clone().map(|e| div().text_color(theme::danger_text()).child(e)));
+            .children(self.error.clone().map(error_box));
         let footer = div()
             .flex()
             .gap(px(10.))
@@ -296,7 +296,7 @@ impl Render for RemoveGameDialog {
             .child(button("remove-yes", ButtonKind::Danger, self.remove_label()).on_click(cx.listener(|this, _, _, cx| this.confirm(cx))));
         let entity = cx.entity().downgrade();
         dialog(
-            DialogProps { id: "remove-game".into(), title: title().into(), width: 520., height: None },
+            DialogProps::new("remove-game", Icon::DeleteOutline, title(), 520.),
             body.into_any_element(),
             Some(footer.into_any_element()),
             move |_, cx| {

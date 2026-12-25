@@ -21,9 +21,10 @@ use super::steam_pill::soft_pill;
 use super::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
-use crate::ui::controls::{button_sm, ButtonKind};
+use crate::ui::controls::{button_sm, error_box, help_text, ButtonKind};
 use crate::ui::dropdown::Align;
-use crate::ui::{glass, icon};
+use crate::ui::heading::{popover_panel, popover_title};
+use crate::ui::icon;
 
 /// Whether ffmpeg is downloaded here when it is missing (Windows).
 fn can_download() -> bool {
@@ -64,16 +65,9 @@ impl CollectionView {
 
     /// Why, and the two ways out: install ffmpeg or turn the setting off.
     fn ffmpeg_popover(&self, cx: &mut Context<Self>) -> AnyElement {
-        let title = |text: &str| {
-            div()
-                .font_family(theme::font_heading())
-                .text_size(px(17.))
-                .font_weight(theme::W_BOLD)
-                .text_color(theme::text_primary())
-                .child(text.to_string())
-        };
-        let detail = |text: &str| div().text_size(px(13.)).line_height(px(18.)).text_color(theme::text_muted()).child(text.to_string());
-        let panel = glass::glass_panel(theme::R_POPOVER).w(px(360.)).p(px(16.)).flex().flex_col().gap(px(8.));
+        let title = |text: &str| popover_title(text.to_string());
+        let detail = |text: &str| help_text(text.to_string());
+        let panel = popover_panel();
         if self.live.getting_ffmpeg {
             return panel
                 .child(title(tr!("Installing ffmpeg")))
@@ -101,8 +95,7 @@ impl CollectionView {
         } else {
             button_sm("ffmpeg-check", ButtonKind::Primary, tr!("Check again")).on_click(act(Self::live_check_ffmpeg))
         };
-        let error =
-            self.live.ffmpeg_error.clone().map(|e| div().text_size(px(12.)).line_height(px(16.)).text_color(theme::danger_text()).child(e));
+        let error = self.live.ffmpeg_error.clone().map(error_box);
         let (needs, why) = if self.live.wants_ffmpeg {
             (
                 tr!("Animated backgrounds need ffmpeg"),

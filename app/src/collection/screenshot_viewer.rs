@@ -9,8 +9,12 @@ use super::CollectionView;
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{button, ButtonKind};
+use crate::ui::dialog::{dialog, DialogProps};
+use crate::ui::fields::paragraph;
 use heronite_i18n::tr;
 
+/// The viewer is over the gallery, which is a dialog.
+const VIEWER_LAYER: usize = 60;
 const MIN_ZOOM: f32 = 1.;
 const MAX_ZOOM: f32 = 5.;
 const ZOOM_STEP: f32 = 1.12;
@@ -319,7 +323,7 @@ impl CollectionView {
             let name = self.shots.items.get(ci).map(|s| s.name.clone()).unwrap_or_default();
             overlay = overlay.child(Self::delete_confirm(&name, cx));
         }
-        Some(deferred(overlay).with_priority(60).into_any_element())
+        Some(deferred(overlay).with_priority(VIEWER_LAYER).into_any_element())
     }
 
     /// The full-resolution image at its zoom and pan, once decoded.
@@ -443,46 +447,30 @@ impl CollectionView {
     }
 
     /// "Move to the trash?" confirmation over the viewer.
-    fn delete_confirm(name: &str, cx: &mut Context<Self>) -> Div {
-        div()
-            .absolute()
-            .inset_0()
+    fn delete_confirm(name: &str, cx: &mut Context<Self>) -> AnyElement {
+        let footer = div()
             .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme::black_a(0.35))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .gap(px(10.))
+            .child(button("shot-confirm-cancel", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                this.shots.confirm = None;
+                cx.notify();
+            })))
             .child(
-                div()
-                    .id("shot-confirm")
-                    .occlude()
-                    .flex()
-                    .flex_col()
-                    .gap(px(20.))
-                    .w(px(420.))
-                    .p(px(24.))
-                    .rounded(px(10.))
-                    .bg(theme::background())
-                    .text_color(rgb(0xcaf3fd))
-                    .text_size(px(16.))
-                    .child(tr!("Move “{name}” to the trash?", name))
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap(px(12.))
-                            .child(button("shot-confirm-cancel", ButtonKind::Glass, tr!("Cancel")).on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.shots.confirm = None;
-                                    cx.notify();
-                                },
-                            )))
-                            .child(button("shot-confirm-ok", ButtonKind::Primary, tr!("Move to trash")).on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.shots_delete(cx);
-                                },
-                            ))),
-                    ),
-            )
+                button("shot-confirm-ok", ButtonKind::Primary, tr!("Move to trash"))
+                    .on_click(cx.listener(|this, _, _, cx| this.shots_delete(cx))),
+            );
+        let view = cx.entity().downgrade();
+        dialog(
+            DialogProps::new("shot-confirm", Icon::DeleteOutline, tr!("Move to trash"), 480.).priority(VIEWER_LAYER + 1),
+            paragraph(tr!("Move “{name}” to the trash?", name)).into_any_element(),
+            Some(footer.into_any_element()),
+            move |_, cx| {
+                view.update(cx, |this, cx| {
+                    this.shots.confirm = None;
+                    cx.notify();
+                })
+                .ok();
+            },
+        )
     }
 }
