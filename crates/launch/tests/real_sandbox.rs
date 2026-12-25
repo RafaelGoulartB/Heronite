@@ -206,7 +206,8 @@ fn native_linux_game_checks_allowed_and_denied_paths() {
     let game_dir = dir.path().join("game");
     let ro = dir.path().join("custom-ro");
     let rw = dir.path().join("custom-rw");
-    let denied = dir.path().join("custom-denied");
+    let denied = ro.join("custom-denied");
+    let single_file = dir.path().join("single-file.txt");
     let data = dir.path().join("data");
     for path in [&game_dir, &ro, &rw, &denied] {
         std::fs::create_dir_all(path).unwrap();
@@ -214,6 +215,7 @@ fn native_linux_game_checks_allowed_and_denied_paths() {
     std::fs::write(game_dir.join("readable.txt"), "game-readable").unwrap();
     std::fs::write(ro.join("readable.txt"), "custom-ro-readable").unwrap();
     std::fs::write(denied.join("secret.txt"), "denied").unwrap();
+    std::fs::write(&single_file, "readable-file").unwrap();
     let host_secret = dir.path().join("host-secret.txt");
     std::fs::write(&host_secret, "host-secret").unwrap();
 
@@ -227,6 +229,8 @@ if touch should-not-write.txt 2>/dev/null; then exit 11; fi
 [ "$(cat "$TEST_RO/readable.txt")" = custom-ro-readable ]
 if touch "$TEST_RO/should-not-write.txt" 2>/dev/null; then exit 12; fi
 touch "$TEST_RW/write-allowed.txt"
+[ "$(cat "$TEST_FILE")" = readable-file ]
+if printf 'unexpected' >> "$TEST_FILE" 2>/dev/null; then exit 13; fi
 [ ! -e "$TEST_DENIED/secret.txt" ]
 [ ! -e "$TEST_HOST_PATH" ]
 mkdir -p "$HOME/state-test"
@@ -251,7 +255,8 @@ echo SANDBOX_MATRIX_OK
             "additionalPaths": [
                 { "path": ro, "access": "readOnly" },
                 { "path": rw, "access": "readWrite" },
-                { "path": denied, "access": "denied" }
+                { "path": denied, "access": "denied" },
+                { "path": single_file, "access": "readOnly" }
             ]
         },
         "enviromentOptions": [
@@ -259,6 +264,7 @@ echo SANDBOX_MATRIX_OK
             { "key": "TEST_RW", "value": rw },
             { "key": "TEST_DENIED", "value": denied },
             { "key": "TEST_HOST_PATH", "value": host_secret },
+            { "key": "TEST_FILE", "value": single_file },
             { "key": "TEST_API_TOKEN", "value": "sensitive-test-value" }
         ]
     });
@@ -284,6 +290,8 @@ echo SANDBOX_MATRIX_OK
     assert!(rw.join("write-allowed.txt").is_file());
     assert!(!game_dir.join("should-not-write.txt").exists());
     assert!(!ro.join("should-not-write.txt").exists());
+    assert_eq!(std::fs::read_to_string(single_file).unwrap(), "readable-file");
+    assert_eq!(std::fs::read_to_string(denied.join("secret.txt")).unwrap(), "denied");
 }
 
 #[test]

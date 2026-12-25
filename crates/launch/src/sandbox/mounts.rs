@@ -4,6 +4,7 @@
 use heronite_i18n::tr;
 use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 
 use super::filesystem::{Access as FsAccess, Resource};
 use super::{private_home, Bwrap, Owner, Request};
@@ -28,7 +29,7 @@ pub(super) struct Bind {
     /// Where it is, inside and outside.
     pub path: String,
     pub access: Access,
-    /// Must exist (created first): `--bind`, not `--bind-try`.
+    /// Must exist when bubblewrap starts. Managed directories are created first.
     pub required: bool,
     /// Where it comes from when not from `path`.
     pub source: Option<String>,
@@ -71,17 +72,21 @@ impl Mounts {
         req: &Request,
         bwrap: &Bwrap,
     ) -> Result<Self, String> {
+        let policy = &s.filesystem;
+        if let Some(error) = policy.error() {
+            return Err(error.into());
+        }
         let home = clean(&probe.home()).unwrap_or_default();
         if s.sandbox.system_home && home.is_empty() {
             return Err(tr!("The system home directory could not be determined.").into());
         }
         let private_home = if s.sandbox.system_home { home.clone() } else { private_home(&ctx.paths, owner) };
-        let home_access = if s.sandbox.system_home { Access::ReadWrite } else { access(s.filesystem.access(Resource::GameHome)) };
+        let home_access = if s.sandbox.system_home { Access::ReadWrite } else { access(policy.access(Resource::GameHome)) };
         let mut m = Mounts {
             home: home.clone(),
             private_home: private_home.clone(),
             home_access,
-            temporary: access(s.filesystem.access(Resource::Temporary)),
+            temporary: access(policy.access(Resource::Temporary)),
             unset_env: std::env::vars_os()
                 .filter_map(|(name, _)| name.into_string().ok())
                 .chain(req.env.into_iter().flat_map(|env| env.keys().cloned()))
@@ -92,6 +97,17 @@ impl Mounts {
             make: vec![private_home.clone()],
             ..Default::default()
         };
+        let runtime = wine_root(&s.wine_version.bin, &s.wine_version.kind);
+        let tools = ctx.tools_dir();
+        let fixed_read_only = SYSTEM
+            .iter()
+            .copied()
+            .chain(["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", runtime.as_str(), tools.as_str()])
+            .flat_map(protected_locations)
+            .collect::<Vec<_>>();
+        let game_folder = req.folder.and_then(clean);
+        let game_paths = game_folder.as_deref().into_iter().flat_map(protected_locations).collect::<Vec<_>>();
+        let game_access = policy.installation_access(s.sandbox.game_folder);
         let mut add = |path: &str, access: Access, required: bool| -> Result<(), String> {
             let Some(path) = clean(path) else { return Ok(()) };
             if too_wide(&path, &home) {
@@ -99,6 +115,10 @@ impl Mounts {
                     "The sandbox cannot share {path}: it would show your whole home folder. Move the game or the prefix into a folder of its own.",
                     path
                 ));
+            }
+            if access == Access::ReadWrite {
+                let locations = protected_locations(&path);
+                check_read_only(&locations, &fixed_read_only, &path)?;
             }
             // Already there, read-only, for every sandbox.
             if access == Access::ReadOnly && SYSTEM.iter().any(|d| inside(&path, d)) {
@@ -109,20 +129,20 @@ impl Mounts {
         };
 
         if let Owner::Prefix(prefix) = owner {
-            if s.filesystem.access(Resource::WinePrefix) != FsAccess::ReadWrite {
+            if policy.access(Resource::WinePrefix) != FsAccess::ReadWrite {
                 return Err(tr!("The Wine prefix must be read/write for Wine or Proton to run.").into());
             }
             add(prefix, Access::ReadWrite, true)?;
         }
         if let Some(folder) = req.folder {
-            let folder_access = s.filesystem.installation_access(s.sandbox.game_folder);
-            if folder_access == FsAccess::Denied {
+            if game_access == FsAccess::Denied {
                 return Err(tr!("The game installation is denied, so the game cannot start.").into());
             }
-            add(folder, access(folder_access), false)?;
+            add(folder, access(game_access), false)?;
         }
         if s.sandbox.shared_folders && matches!(owner, Owner::Prefix(_)) {
             for f in &s.shared_folders {
+                check_game_mount(&protected_locations(f), &game_paths, game_access != FsAccess::ReadWrite, f)?;
                 add(f, Access::ReadWrite, false)?;
             }
         }
@@ -133,10 +153,10 @@ impl Mounts {
         for c in &s.companions {
             add(&crate::emulators::node_dirname(&c.path), Access::ReadOnly, false)?;
         }
-        add(&wine_root(&s.wine_version.bin, &s.wine_version.kind), Access::ReadOnly, false)?;
+        add(&runtime, Access::ReadOnly, false)?;
         // Also MAKO's `mako-launch`, which runs inside (its `current` link is
         // relative, so it resolves there too).
-        add(&ctx.tools_dir(), Access::ReadOnly, false)?;
+        add(&tools, Access::ReadOnly, false)?;
         if let Some(env) = req.env {
             for key in ["LSFGVK_DLL_PATH", "LSFG_DLL_PATH"] {
                 if let Some(dll) = env.get(key).filter(|v| v.starts_with('/')) {
@@ -174,24 +194,22 @@ impl Mounts {
             });
         }
 
-        if s.filesystem.access(Resource::HostHome) != FsAccess::Denied {
+        if policy.access(Resource::HostHome) != FsAccess::Denied {
             return Err(tr!("Use the system home directory switch to share your home.").into());
         }
-        if s.filesystem.access(Resource::SystemLibraries) != FsAccess::ReadOnly {
+        if policy.access(Resource::SystemLibraries) != FsAccess::ReadOnly {
             return Err(tr!("System libraries are available read-only; that permission cannot be changed.").into());
         }
-        if s.filesystem.access(Resource::Runtime) == FsAccess::ReadWrite {
+        if policy.access(Resource::Runtime) == FsAccess::ReadWrite {
             return Err(tr!("Wine and Proton runtimes must stay read-only.").into());
         }
-        if matches!(owner, Owner::Prefix(_)) {
-            if s.filesystem.access(Resource::Runtime) != FsAccess::ReadOnly {
-                return Err(tr!("The selected Wine or Proton runtime must be available read-only.").into());
-            }
+        if matches!(owner, Owner::Prefix(_)) && policy.access(Resource::Runtime) != FsAccess::ReadOnly {
+            return Err(tr!("The selected Wine or Proton runtime must be available read-only.").into());
         }
         if home_access == Access::Denied
             && [Resource::GameSaves, Resource::GameConfig, Resource::GameData, Resource::GameCache]
                 .iter()
-                .any(|r| s.filesystem.access(*r) != FsAccess::Denied)
+                .any(|r| policy.access(*r) != FsAccess::Denied)
         {
             return Err(tr!("Game saves, configuration, data, and cache need the private game home to be available.").into());
         }
@@ -201,7 +219,7 @@ impl Mounts {
             (Resource::GameData, ".local/share"),
             (Resource::GameCache, ".cache"),
         ] {
-            let configured = access(s.filesystem.access(resource));
+            let configured = access(policy.access(resource));
             let source = join(&m.private_home, relative);
             let path = join(&home, relative);
             if configured != home_access && !home.is_empty() {
@@ -209,47 +227,53 @@ impl Mounts {
                 m.binds.push(Bind { path, access: configured, required: false, source: Some(source), directory: true, pinned: None });
             }
         }
+        let protected = [
+            join(&home, ".ssh"),
+            join(&home, ".gnupg"),
+            join(&home, ".aws"),
+            join(&home, ".config/heronite"),
+            join(&home, ".local/share/heronite"),
+            join(&home, ".config/itch"),
+            join(&home, ".config/legendary"),
+            join(&home, ".local/share/Steam"),
+            join(&home, ".steam"),
+            heronite_data::AppPaths::for_data(&ctx.paths).config.to_string_lossy().into_owned(),
+            ctx.paths.root.to_string_lossy().into_owned(),
+        ]
+        .iter()
+        .flat_map(|path| protected_locations(path))
+        .collect::<Vec<_>>();
+        let reserved = ["/dev", "/proc", "/sys", "/run"].iter().flat_map(|path| protected_locations(path)).collect::<Vec<_>>();
+        let home_locations = protected_locations(&home);
         let mut custom_paths = std::collections::HashSet::new();
-        for (index, custom) in s.filesystem.additional_paths.iter().enumerate() {
+        for (index, custom) in policy.additional_paths.iter().enumerate() {
             if !bwrap.bind_fd_supported() {
                 return Err(tr!("Additional paths need bubblewrap 0.10 or newer so the selected path can be pinned safely.").into());
             }
-            let canonical = std::fs::canonicalize(&custom.path)
-                .map_err(|_| tr!("The additional path {path} is missing or inaccessible.", path = custom.path))?;
-            let path = canonical.to_string_lossy().into_owned();
+            let unavailable = || tr!("The additional path {path} is missing or inaccessible.", path = custom.path);
+            let canonical = std::fs::canonicalize(&custom.path).map_err(|_| unavailable())?;
+            let path = canonical.to_str().ok_or_else(unavailable)?.to_owned();
             if !custom_paths.insert(path.clone()) {
-                return Err(tr!("The additional path {path} is listed more than once.", path).into());
+                return Err(tr!("The additional path {path} is listed more than once.", path));
             }
-            if too_wide(&path, &home) {
-                return Err(tr!("The additional path {path} is too broad to share safely.", path).into());
+            let locations = [PathBuf::from(&custom.path), canonical.clone()];
+            if locations.iter().any(|p| p == Path::new("/") || home_locations.iter().any(|home| home.starts_with(p))) {
+                return Err(tr!("The additional path {path} is too broad to share safely.", path));
             }
-            let metadata =
-                std::fs::metadata(&canonical).map_err(|_| tr!("The additional path {path} is missing or inaccessible.", path))?;
+            let metadata = std::fs::metadata(&canonical).map_err(|_| unavailable())?;
             let directory = metadata.is_dir();
-            let protected = [
-                join(&home, ".ssh"),
-                join(&home, ".gnupg"),
-                join(&home, ".aws"),
-                join(&home, ".config/heronite"),
-                join(&home, ".local/share/heronite"),
-                join(&home, ".config/itch"),
-                join(&home, ".config/legendary"),
-                join(&home, ".local/share/Steam"),
-                join(&home, ".steam"),
-                heronite_data::AppPaths::for_data(&ctx.paths).config.to_string_lossy().into_owned(),
-                ctx.paths.root.to_string_lossy().into_owned(),
-            ];
-            if protected.iter().any(|p| inside(&path, p) || (directory && inside(p, &path))) {
-                return Err(tr!("The additional path {path} overlaps launcher data or credentials and cannot be shared.", path).into());
+            if !directory && !metadata.is_file() {
+                return Err(unavailable());
             }
-            if let Some(folder) = req.folder.and_then(clean) {
-                if custom.access == FsAccess::ReadWrite && directory && path != folder && inside(&folder, &path) {
-                    return Err(tr!(
-                        "The writable additional folder {path} contains the game installation; choose a narrower folder.",
-                        path
-                    )
-                    .into());
-                }
+            if overlaps(&locations, &reserved) || locations.iter().any(|p| p == Path::new("/tmp")) {
+                return Err(tr!("The additional path {path} overlaps a system-managed sandbox path.", path));
+            }
+            if custom.access != FsAccess::Denied && overlaps(&locations, &protected) {
+                return Err(tr!("The additional path {path} overlaps launcher data or credentials and cannot be shared.", path));
+            }
+            if custom.access == FsAccess::ReadWrite {
+                check_read_only(&locations, &fixed_read_only, &path)?;
+                check_game_mount(&locations, &game_paths, game_access != FsAccess::ReadWrite, &path)?;
             }
             let fd = 100u32
                 .checked_add(index as u32)
@@ -268,9 +292,48 @@ impl Mounts {
             m.make.extend(SHADER_CACHES.iter().map(|(_, dir)| join(&m.private_home, dir)));
         }
         m.binds = order(std::mem::take(&mut m.binds));
-        m.make.extend(m.binds.iter().filter(|b| b.required).map(|b| b.path.clone()));
+        m.make.extend(m.binds.iter().filter(|b| b.required && b.pinned.is_none() && b.directory).map(|b| b.path.clone()));
         Ok(m)
     }
+}
+
+// Compare the configured path and its resolved location. Either can refer to a
+// protected mount, and configuration may name a directory not created yet.
+fn protected_locations(path: &str) -> Vec<PathBuf> {
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return Vec::new();
+    }
+    let mut locations = vec![path.to_path_buf()];
+    if let Ok(resolved) = path.canonicalize() {
+        locations.push(resolved);
+    }
+    locations
+}
+
+fn overlaps(locations: &[PathBuf], protected: &[PathBuf]) -> bool {
+    locations.iter().any(|path| protected.iter().any(|root| path.starts_with(root) || root.starts_with(path)))
+}
+
+fn check_read_only(locations: &[PathBuf], fixed: &[PathBuf], path: &str) -> Result<(), String> {
+    if overlaps(locations, fixed) {
+        return Err(tr!("The writable path {path} overlaps a read-only system, runtime or launcher tools folder.", path));
+    }
+    Ok(())
+}
+
+fn check_game_mount(locations: &[PathBuf], game: &[PathBuf], read_only: bool, path: &str) -> Result<(), String> {
+    for location in locations {
+        for folder in game {
+            if location == folder && read_only {
+                return Err(tr!("Enable writing to the game's folder before sharing {path} as read/write.", path));
+            }
+            if location != folder && folder.starts_with(location) {
+                return Err(tr!("The writable additional folder {path} contains the game installation; choose a narrower folder.", path));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn sensitive_env_name(name: &str) -> bool {

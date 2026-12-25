@@ -12,7 +12,7 @@ use heronite_epic::third_party::{self, Provider};
 use heronite_i18n::tr;
 use heronite_launch::net::{Net, SystemNet};
 use heronite_launch::procs::{Procs, SystemProcs};
-use heronite_launch::settings::{load_game_settings, GameSettings, GlobalSettings};
+use heronite_launch::settings::{load_client_settings, GameSettings, GlobalSettings};
 use heronite_launch::wine::{valid_wine, CREATING_MARKER};
 use heronite_launch::wine_tools::{create_prefix_commands, run_exe_command, wine_command, UMU_NSENTER};
 use heronite_launch::{PlanContext, Probe, SystemProbe, WineRuntime};
@@ -126,7 +126,7 @@ fn install_under_wine_with(
     check_cancel(cancel)?;
 
     let ctx = PlanContext::load(paths);
-    let mut settings = load_game_settings(paths, client.config_app(), &ctx.global, probe);
+    let mut settings = load_client_settings(paths, client.config_app(), &ctx.global, probe);
     // The installer may start the client, which then sees its games folder.
     heronite_launch::shared_folders::add_store_folder(&mut settings, &ctx.global.defaults, client.id(), home, &|f| probe.exists(f));
     let installed = find_exe(client, &Place::Prefix(prefix.clone())).is_some();

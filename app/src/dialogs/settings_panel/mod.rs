@@ -26,6 +26,7 @@ mod protondb;
 mod replay;
 mod reshade;
 mod sandbox;
+mod sandbox_paths;
 mod saves;
 mod shared_folders;
 mod steam;

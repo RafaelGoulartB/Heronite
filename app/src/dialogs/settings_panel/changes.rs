@@ -103,7 +103,7 @@ const GROUPS: &[Group] = &[
     g("enviromentOptions", &["enviromentOptions"]),
     g("shared-folders", &[heronite_launch::shared_folders::KEY]),
     g(heronite_launch::mangohud::steam::KEY, &[heronite_launch::mangohud::steam::KEY]),
-    g("sandbox", &[heronite_launch::sandbox::KEY]),
+    g("sandbox", &[heronite_launch::sandbox::KEY, heronite_launch::sandbox::filesystem::KEY]),
     g("autoSyncSaves", &["autoSyncSaves"]),
     g("enableQuickSavesMenu", &["enableQuickSavesMenu"]),
 ];
@@ -158,6 +158,11 @@ fn print(group: &Group, m: &Map<String, Value>) -> String {
     match group.id {
         // The FPS limit also reads Heroic's old limiters.
         "fps" => format!("{:?}", fps_limit::FpsLimit::from_map(m)),
+        "sandbox" => format!(
+            "{:?} {:?}",
+            heronite_launch::sandbox::Sandbox::from_map(m),
+            heronite_launch::sandbox::filesystem::FilesystemPolicy::from_value(m.get(heronite_launch::sandbox::filesystem::KEY))
+        ),
         "frame-gen" => format!("{:?} {:?}", lsfg::Lsfg::from_map(m), mako::Mako::from_map(m)),
         "gpu-device" => {
             let g = gpu::Gpu::from_map(m);
@@ -261,8 +266,13 @@ impl SettingsPanel {
         let resets = |key: &str| groups.iter().any(|g| g.keys.contains(&key));
         let under = GROUPS.iter().filter(|g| parent(g.id).is_some_and(resets) && self.differs(g));
         let groups: Vec<&Group> = groups.iter().copied().chain(under).collect();
+        if groups.iter().any(|group| group.id == "sandbox") {
+            self.inherit_sandbox(cx);
+            self.inherit_filesystem(cx);
+        }
         let mut plain = Vec::new();
-        for (key, value) in self.reset_values(&groups) {
+        let other: Vec<_> = groups.into_iter().filter(|group| group.id != "sandbox").collect();
+        for (key, value) in self.reset_values(&other) {
             if super::wine::prefix_tool(key).is_some() {
                 if value.as_bool().unwrap_or(false) != self.flag(key, false) {
                     self.toggle(key, false, cx);

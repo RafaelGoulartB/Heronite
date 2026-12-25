@@ -478,8 +478,21 @@ fn an_emulator_with_an_explicit_sandbox_request_fails_closed() {
     };
     let probe = FakeProbe::new("/h").with_path("/emu/pcsx2.AppImage").with_path("/roms/a.iso");
     let game = sideload("g", "/emu/pcsx2.AppImage", "linux");
-    let settings = settings(json!({ "heroniteSandbox": { "enabled": true } }));
-    let plan = build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&emu_meta(&["/roms/a.iso"])), &settings, &Default::default());
+    let dir = tempfile::tempdir().unwrap();
+    let mut context = emu_ctx(emu);
+    context.paths = DataPaths::at(dir.path());
+    context.global =
+        GlobalSettings::from_defaults(json!({"heroniteSandbox": {"enabled": true, "network": true}}).as_object().unwrap().clone());
+    let meta = emu_meta(&["/roms/a.iso"]);
+    let path = context.paths.game_config(&game.app_name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    for local in [json!({}), json!({"network": true}), json!({"enabled": false})] {
+        std::fs::write(&path, json!({ (game.app_name.clone()): { "heroniteSandbox": local } }).to_string()).unwrap();
+        let plan = build_plan(&context, &probe, &game, Some(&meta), &Default::default());
+        assert!(matches!(plan, LaunchPlan::Emulator { ref process, .. } if !process.sandboxed), "{plan:?}");
+    }
+    std::fs::write(path, json!({ (game.app_name.clone()): { "heroniteSandbox": { "enabled": true } } }).to_string()).unwrap();
+    let plan = build_plan(&context, &probe, &game, Some(&meta), &Default::default());
     assert!(matches!(plan, LaunchPlan::Unavailable(ref reason) if reason.contains("sandbox does not run emulators")), "{plan:?}");
 }
 

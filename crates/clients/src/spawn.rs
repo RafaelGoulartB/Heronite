@@ -290,6 +290,7 @@ pub(crate) mod tests {
         let mut proton = GameSettings {
             wine_version: WineVersion { bin: "/p/GE/proton".into(), name: "GE".into(), kind: "proton".into(), ..Default::default() },
             wine_prefix: "/pfx".into(),
+            sandbox: heronite_launch::sandbox::Sandbox { enabled: false, ..Default::default() },
             ..Default::default()
         };
         let probe = FakeProbe::new("/h").with_path("/p/GE/proton");

@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use heronite_i18n::tr;
 use serde_json::{json, Map, Value};
 
-pub const KEY: &str = "heroniteSandboxFilesystem";
+pub use heronite_data::game_config::SANDBOX_FILESYSTEM_KEY as KEY;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -103,6 +104,7 @@ pub struct FilesystemPolicy {
     defaults: BTreeMap<Resource, Access>,
     pub additional_paths: Vec<AdditionalPath>,
     extra: Map<String, Value>,
+    malformed: Option<Value>,
 }
 
 impl Default for FilesystemPolicy {
@@ -111,39 +113,47 @@ impl Default for FilesystemPolicy {
             defaults: Resource::ALL.into_iter().map(|r| (r, r.default_access())).collect(),
             additional_paths: Vec::new(),
             extra: Map::new(),
+            malformed: None,
         }
     }
 }
 
 impl FilesystemPolicy {
     pub fn from_value(value: Option<&Value>) -> Self {
-        let Some(object) = value.and_then(Value::as_object) else { return Self::default() };
+        let Some(value) = value.filter(|value| !value.is_null()) else { return Self::default() };
+        Self::parse(value).unwrap_or_else(|| Self { malformed: Some(value.clone()), ..Self::default() })
+    }
+
+    fn parse(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
         let mut policy = Self::default();
-        if let Some(defaults) = object.get("defaults").and_then(Value::as_object) {
+        if let Some(defaults) = object.get("defaults") {
+            let defaults = defaults.as_object()?;
             for resource in Resource::ALL {
-                if let Some(access) = defaults.get(resource.key()).and_then(Access::parse) {
-                    policy.defaults.insert(resource, access);
+                if let Some(value) = defaults.get(resource.key()) {
+                    policy.defaults.insert(resource, Access::parse(value)?);
                 }
             }
         }
-        if let Some(paths) = object.get("additionalPaths").and_then(Value::as_array) {
-            policy.additional_paths = paths
-                .iter()
-                .filter_map(|entry| {
-                    Some(AdditionalPath {
-                        path: entry.get("path")?.as_str()?.trim().to_string(),
-                        access: Access::parse(entry.get("access")?)?,
-                    })
-                })
-                .filter(|entry| !entry.path.is_empty())
-                .collect();
+        if let Some(paths) = object.get("additionalPaths") {
+            for entry in paths.as_array()? {
+                let path = entry.get("path")?.as_str()?;
+                if path.is_empty() || path.contains('\0') || !std::path::Path::new(path).is_absolute() {
+                    return None;
+                }
+                policy.additional_paths.push(AdditionalPath { path: path.to_owned(), access: Access::parse(entry.get("access")?)? });
+            }
         }
         policy.extra = object
             .iter()
             .filter(|(k, _)| !matches!(k.as_str(), "defaults" | "additionalPaths"))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        policy
+        Some(policy)
+    }
+
+    pub fn error(&self) -> Option<&'static str> {
+        self.malformed.as_ref().map(|_| tr!("Sandbox filesystem permissions are invalid. Correct or reset them before launching."))
     }
 
     pub fn access(&self, resource: Resource) -> Access {
@@ -163,6 +173,9 @@ impl FilesystemPolicy {
     }
 
     pub fn to_value(&self) -> Value {
+        if let Some(value) = &self.malformed {
+            return value.clone();
+        }
         let mut object = self.extra.clone();
         let defaults: Map<String, Value> = Resource::ALL.into_iter().map(|r| (r.key().into(), self.access(r).value())).collect();
         object.insert("defaults".into(), Value::Object(defaults));

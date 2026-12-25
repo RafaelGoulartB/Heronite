@@ -310,6 +310,58 @@ fn custom_grants_that_include_heronite_data_are_rejected() {
 
 #[cfg(unix)]
 #[test]
+fn protected_directories_and_their_aliases_remain_protected() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("launcher-data");
+    let home = dir.path().join("home");
+    let runtime = dir.path().join("runtimes/proton");
+    let library = runtime.join("lib");
+    let private = dir.path().join("private");
+    for path in [&data, &home, &library, &private] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    symlink(&private, home.join(".ssh")).unwrap();
+    let runtime_link = dir.path().join("runtime-link");
+    symlink(&runtime, &runtime_link).unwrap();
+
+    let context = PlanContext::load(&DataPaths::at(&data));
+    let probe = FakeProbe::new(&home.to_string_lossy());
+    let bwrap = self::probe().bwrap().unwrap();
+    for (path, access, expected) in [
+        (library.as_path(), "readWrite", "read-only"),
+        (runtime.parent().unwrap(), "readWrite", "read-only"),
+        (private.as_path(), "readOnly", "credentials"),
+    ] {
+        let s = settings(json!({
+            KEY: { "enabled": true },
+            "wineVersion": { "bin": runtime_link.join("proton"), "name": "Proton", "type": "proton" },
+            "heroniteSandboxFilesystem": { "additionalPaths": [{ "path": path, "access": access }] }
+        }));
+        let message = Mounts::build(&context, &probe, &s, Owner::Game("g1"), &Request::default(), &bwrap).unwrap_err();
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn malformed_child_rule_stops_launch_instead_of_dropping_the_denial() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = settings(json!({
+        KEY: { "enabled": true },
+        "heroniteSandboxFilesystem": { "additionalPaths": [
+            { "path": dir.path(), "access": "readOnly" },
+            { "path": dir.path().join("child"), "access": "unrecognized" }
+        ] }
+    }));
+    let p = probe().with_file("/home/u/Games/lin/run.sh", b"#!/bin/sh\n");
+    let plan = plan(&p, &s, &game("/home/u/Games/lin/run.sh", "linux"));
+    assert!(matches!(plan, LaunchPlan::Unavailable(ref why) if why.contains("filesystem permissions are invalid")), "{plan:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn read_only_custom_parent_may_contain_the_game_but_writable_parent_may_not() {
     let dir = tempfile::tempdir().unwrap();
     let parent = dir.path().join("library");

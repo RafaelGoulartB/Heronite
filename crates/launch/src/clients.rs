@@ -13,7 +13,7 @@ use crate::env::join;
 use crate::host::{run_mode, Os, RunMode};
 use crate::plan::{ClientHandoff, Command, Handoff, LaunchPlan, PlanContext, ProcessPlan, StopSpec, WineRuntime};
 use crate::probe::Probe;
-use crate::settings::{game_map, GameSettings, JsonMap};
+use crate::settings::{client_settings_map, GameSettings, JsonMap};
 use crate::wine_tools::{alongside_command, kill_prefix_command, UMU_NSENTER};
 
 /// The plan of a game the client named in `meta.source` starts. `own`: what the game sets of how
@@ -131,7 +131,7 @@ fn wine_plan(
     let Some(exe) = client_exe(probe, client, &prefix.to_string_lossy()) else { return not_set_up(client) };
 
     // The game gets the environment its client was started with.
-    let mut map = game_map(&ctx.paths, client.config_app(), &ctx.global);
+    let mut map = client_settings_map(&ctx.paths, client.config_app(), &ctx.global);
     let own = match own {
         Some(own) => own.clone(),
         None => crate::client_game::own(&heronite_data::game_config::game_overrides(&ctx.paths, &game.app_name), &map),
@@ -264,7 +264,7 @@ mod tests {
     use super::*;
     use crate::plan::{build_plan_with_settings, LaunchOptions};
     use crate::probe::FakeProbe;
-    use crate::settings::{GameSettings, GlobalSettings};
+    use crate::settings::GameSettings;
     use heronite_data::DataPaths;
     use serde_json::{json, Value};
 
@@ -282,8 +282,7 @@ mod tests {
         std::fs::create_dir_all(paths.games_config_dir()).unwrap();
         let app = Client::BattleNet.config_app();
         std::fs::write(paths.game_config(app), json!({ app: client_settings, "version": "v0" }).to_string()).unwrap();
-        let mut ctx = PlanContext::load(&paths);
-        ctx.global = GlobalSettings::from_defaults(json!({"heroniteSandbox": {"enabled": false}}).as_object().unwrap().clone());
+        let ctx = PlanContext::load(&paths);
         Rig { _dir: dir, ctx }
     }
 
@@ -347,7 +346,9 @@ mod tests {
 
     #[test]
     fn the_client_runs_under_wine_on_linux_and_as_it_is_on_windows() {
-        let r = rig(set_up());
+        let mut r = rig(set_up());
+        std::fs::write(r.ctx.paths.global_config(), r#"{"defaultSettings":{"heroniteSandbox":{"enabled":true,"network":true}}}"#).unwrap();
+        r.ctx.global = crate::settings::GlobalSettings::load(&r.ctx.paths);
         let (game, meta) = wow();
         let probe = on_this_pc(r.probe());
         let plan = build_plan_with_settings(&r.ctx, &probe, &game, Some(&meta), &game_settings(json!({})), &LaunchOptions::default());

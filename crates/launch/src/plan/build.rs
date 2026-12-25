@@ -34,10 +34,9 @@ pub fn build_plan_with_settings(
         return crate::software::plan(m);
     }
     let mut effective_settings = settings.clone();
-    if meta.is_some_and(|m| m.launch_kind == "emulator") && !settings.sandbox_configured {
-        // Emulator processes are user-installed and not launched through a runtime that can join
-        // Heronite's sandbox. Keep them usable by default while still refusing explicit requests.
-        effective_settings.sandbox.enabled = false;
+    if meta.is_some_and(|m| m.launch_kind == "emulator") {
+        // A global game default cannot confine an emulator. Explicit requests still fail closed.
+        effective_settings.sandbox.enabled = settings.sandbox_override.unwrap_or(false);
     }
     if meta.is_some_and(|m| m.launch_kind == "steam-uri") {
         // Steam starts these games itself, outside Heronite's process tree.
