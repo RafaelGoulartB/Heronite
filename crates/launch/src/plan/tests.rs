@@ -304,7 +304,8 @@ fn another_launcher_starts_its_games_and_the_session_can_follow_them() {
     let mut game = sideload("lutris_12", "", "windows");
     game.install.install_path = Some("/games/celeste".into());
     let probe = FakeProbe::new("/h").with_bin("lutris", "/usr/bin/lutris").with_path("/games/celeste");
-    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &game, Some(&m), &settings(json!({})), &Default::default());
+    let s = GameSettings::default();
+    let plan = build_plan_with_settings(&ctx(json!({})), &probe, &game, Some(&m), &s, &Default::default());
     let LaunchPlan::Native(p) = plan else { panic!("{plan:?}") };
     assert_eq!((p.command.program.as_str(), p.command.args.as_slice()), ("lutris", &["lutris:rungameid/12".to_string()][..]));
     assert_eq!(p.command.cwd.as_deref(), Some("/games/celeste"));
@@ -313,6 +314,11 @@ fn another_launcher_starts_its_games_and_the_session_can_follow_them() {
     assert!(handoff.client.is_none(), "a launcher's game is followed by its processes, not by a client's");
     let plan = build_plan_with_settings(&ctx(json!({})), &FakeProbe::new("/h"), &game, Some(&m), &settings(json!({})), &Default::default());
     assert_eq!(plan, LaunchPlan::Unavailable("Lutris was not found on this PC".into()));
+    if heronite_platform::supported(heronite_platform::Feature::Sandbox) {
+        let explicit = settings(json!({"heroniteSandbox": {"enabled": true}}));
+        let denied = build_plan_with_settings(&ctx(json!({})), &probe, &game, Some(&m), &explicit, &Default::default());
+        assert!(matches!(denied, LaunchPlan::Unavailable(ref why) if why.contains("cannot run in the sandbox")), "{denied:?}");
+    }
 }
 
 fn emu_ctx(emu: UserEmulator) -> PlanContext {
@@ -531,7 +537,7 @@ fn a_steam_address_opens_through_steam() {
         FakeProbe::new("/h").with_bin("steam", "/usr/bin/steam")
     };
     let plan = |probe: &FakeProbe, game: &GameInfo| {
-        build_plan_with_settings(&ctx(json!({})), probe, game, Some(&m), &settings(json!({})), &Default::default())
+        build_plan_with_settings(&ctx(json!({})), probe, game, Some(&m), &GameSettings::default(), &Default::default())
     };
     let opened = LaunchPlan::SteamUri { app_id: "620".into(), uri: "steam://rungameid/620".into(), extras: Default::default() };
     assert_eq!(plan(&with_steam, &game), opened);
