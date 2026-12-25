@@ -64,6 +64,7 @@ impl OverlayPanel {
             Tab::Audio => self.audio_rows(),
             Tab::Controller => self.controller_rows(),
             Tab::Achievements => self.achievement_rows(),
+            Tab::FrameGen => self.frame_gen_rows(),
         }
     }
 
@@ -118,7 +119,6 @@ impl OverlayPanel {
             let index = self.data.statuses.iter().position(|s| &s.id == id).unwrap_or(0);
             rows.push(Row::choice("status", tr!("Status"), options, index).icon(Icon::Flag));
         }
-        rows.extend(self.achievements_home_row());
         // Only while another window has the focus (after "Back to Heronite", say).
         if self.data.game_away {
             rows.push(Row::action("game", tr!("Back to game")).icon(Icon::SportsEsports).desc(tr!("Brings its window to the front")));
@@ -263,7 +263,7 @@ impl OverlayPanel {
             "game" => self.back_to_game(cx),
             "quit" => self.ask(Confirm::Quit),
             id if self.notes_activate(id, cx) => {}
-            id if self.achievements_activate(id, cx) => {}
+            id if self.frame_gen_activate(id, cx) => {}
             _ => {
                 let Some(i) = id.strip_prefix("disconnect-").and_then(|n| n.parse::<usize>().ok()) else { return };
                 if let Some((c, _)) = self.data.controllers.get(i) {
@@ -277,6 +277,9 @@ impl OverlayPanel {
 
     fn changed(&mut self, id: &str, value: Value, cx: &mut Context<Self>) {
         self.error = None;
+        if self.frame_gen_changed(id, &value, cx) {
+            return;
+        }
         let pid = self.game.as_ref().and_then(|g| g.game.pid);
         match (id, value) {
             ("replay-on", Value::Toggle(on)) => {
