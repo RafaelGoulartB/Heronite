@@ -31,6 +31,23 @@ pub(super) enum ListSurface {
     ThemedGlass,
 }
 
+/// A card in the list: a game with several genres, categories... has one in the
+/// group of each, all in sight at once.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct CardSpot {
+    group: SharedString,
+    key: SharedString,
+}
+
+impl CardSpot {
+    /// Tells apart the elements of a game's cards, whose own ids only have its
+    /// key: GPUI keeps the pointer and the animations of an element by its id,
+    /// and two with the same one flip each other's hover at every move.
+    fn element_id(&self) -> ElementId {
+        ElementId::Name(format!("spot-{}-{}", self.group, self.key).into())
+    }
+}
+
 impl CollectionView {
     pub(super) fn list_column_width(viewport_w: f32) -> (f32, usize) {
         if viewport_w <= 780. {
@@ -120,7 +137,9 @@ impl CollectionView {
                 div().pl(px(m.pad_l)).pr(px(m.pad_r)).when(stuck, |d| d.opacity(0.)).child(header).into_any_element()
             }
             ListItem::Row { group, start } if self.focus_rows() => {
-                let c = self.groups[group].cards[start].clone();
+                let g = &self.groups[group];
+                let c = g.cards[start].clone();
+                let spot = CardSpot { group: g.id.clone(), key: c.key.clone() };
                 let (pt, pb) = self.row_padding(group, start);
                 let m = self.list_metrics();
                 div()
@@ -128,13 +147,13 @@ impl CollectionView {
                     .pr(px(m.pad_r - ROW_INSET))
                     .pt(px(pt))
                     .pb(px(pb))
-                    .child(self.render_row(c, window.scale_factor(), cx))
+                    .child(self.render_row(c, spot, window.scale_factor(), cx))
                     .into_any_element()
             }
             ListItem::Row { group, start } => {
-                let cards: Vec<Arc<CardVm>> = {
+                let (gid, cards): (SharedString, Vec<Arc<CardVm>>) = {
                     let g = &self.groups[group];
-                    g.cards[start..(start + self.columns).min(g.cards.len())].to_vec()
+                    (g.id.clone(), g.cards[start..(start + self.columns).min(g.cards.len())].to_vec())
                 };
                 let (pt, pb) = self.row_padding(group, start);
                 let m = self.list_metrics();
@@ -153,7 +172,8 @@ impl CollectionView {
                 let has_theme_card = self.theme_card_cache.sync(self.card_w, vw, self.ui.grid_view, card_look().radius);
                 for (c, (cover, no_art)) in cards.into_iter().zip(arts) {
                     let cover_box = shelf.map_or((self.card_w, self.cover_h()), |s| s.cover_box(cover.as_ref()));
-                    row = row.child(self.render_card(c, cover, no_art, cover_box, scale, has_theme_card.then_some(vw), cx));
+                    let spot = CardSpot { group: gid.clone(), key: c.key.clone() };
+                    row = row.child(self.render_card(c, spot, cover, no_art, cover_box, scale, has_theme_card.then_some(vw), cx));
                 }
                 row.into_any_element()
             }
@@ -177,6 +197,7 @@ impl CollectionView {
     fn render_card(
         &mut self,
         c: Arc<CardVm>,
+        spot: CardSpot,
         cover: Option<ImageSource>,
         no_art: bool,
         cover_box: (f32, f32),
@@ -196,7 +217,7 @@ impl CollectionView {
             look.stores_inset = FOCUS_STORES_INSET;
             a.cover_label == CoverLabel::Title
         };
-        let (on_select, on_hover, on_play) = self.card_listeners(&key, cx);
+        let (on_select, on_hover, on_play) = self.card_listeners(&spot, cx);
         let selected = self.selected.as_ref() == Some(&key);
         let state = card::CardState {
             vm: &c,
@@ -207,8 +228,8 @@ impl CollectionView {
             cover_box,
             title,
             selected,
-            hovered: self.hovered.as_ref() == Some(&key),
-            leaving: self.leaving.as_ref() == Some(&key),
+            hovered: self.hovered.as_ref() == Some(&spot),
+            leaving: self.leaving.as_ref() == Some(&spot),
             grey_uninstalled: self.grey_uninstalled,
             pick: self.sel.active().then(|| self.sel.contains(&key)),
             epic: self.epic_card(&key, cx),
@@ -240,7 +261,7 @@ impl CollectionView {
             }
             None => card::card(state, on_select, on_hover, on_play),
         };
-        self.with_context_menu(key, el, cx)
+        self.with_context_menu(spot, el, cx)
     }
 
     fn card_status_colour(&self, key: &str) -> Option<Hsla> {
@@ -266,11 +287,11 @@ impl CollectionView {
         icons
     }
 
-    fn render_row(&mut self, c: Arc<CardVm>, scale: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn render_row(&mut self, c: Arc<CardVm>, spot: CardSpot, scale: f32, cx: &mut Context<Self>) -> AnyElement {
         let key = c.key.clone();
         let (rw, rh) = self.cover_request();
         let cover = self.cover(&c.cover_key, rw, rh, scale, 100);
-        let (on_select, on_hover, on_play) = self.card_listeners(&key, cx);
+        let (on_select, on_hover, on_play) = self.card_listeners(&spot, cx);
         let el = list_row::row(
             list_row::RowState {
                 vm: &c,
@@ -278,7 +299,7 @@ impl CollectionView {
                 width: self.card_w,
                 thumb_h: rh,
                 selected: self.selected.as_ref() == Some(&key),
-                hovered: self.hovered.as_ref() == Some(&key),
+                hovered: self.hovered.as_ref() == Some(&spot),
                 grey_uninstalled: self.grey_uninstalled,
                 pick: self.sel.active().then(|| self.sel.contains(&key)),
                 epic: self.epic_card(&key, cx),
@@ -288,11 +309,11 @@ impl CollectionView {
             on_hover,
             on_play,
         );
-        self.with_context_menu(key, el, cx)
+        self.with_context_menu(spot, el, cx)
     }
 
-    fn card_listeners(&self, key: &SharedString, cx: &mut Context<Self>) -> (OnClick, OnHover, OnClick) {
-        let (k1, k2, k3) = (key.clone(), key.clone(), key.clone());
+    fn card_listeners(&self, spot: &CardSpot, cx: &mut Context<Self>) -> (OnClick, OnHover, OnClick) {
+        let (k1, spot, k3) = (spot.key.clone(), spot.clone(), spot.key.clone());
         (
             Box::new(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 this.card_clicked(k1.clone(), ev, window, cx);
@@ -300,10 +321,10 @@ impl CollectionView {
             })),
             Box::new(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
-                    this.hovered = Some(k2.clone());
-                } else if this.hovered.as_ref() == Some(&k2) {
+                    this.hovered = Some(spot.clone());
+                } else if this.hovered.as_ref() == Some(&spot) {
                     this.hovered = None;
-                    this.leaving = Some(k2.clone());
+                    this.leaving = Some(spot.clone());
                 }
                 cx.notify();
             })),
@@ -314,13 +335,14 @@ impl CollectionView {
         )
     }
 
-    /// `el` with the game's context menu on a right click.
-    fn with_context_menu(&self, key: SharedString, el: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    /// The card `el` in its place, with the game's context menu on a right click.
+    fn with_context_menu(&self, spot: CardSpot, el: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         div()
+            .id(spot.element_id())
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                    this.open_context_menu(key.clone(), ev.position, cx);
+                    this.open_context_menu(spot.key.clone(), ev.position, cx);
                 }),
             )
             .child(el)
