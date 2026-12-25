@@ -87,6 +87,12 @@ pub struct ProcessPlan {
     /// Another launcher or a store client starts the game and may hand it to its own running
     /// instance (see [`Handoff`]).
     pub handoff: Option<Handoff>,
+    /// The game's own folder: once `command` and what it started are gone, a program running from it
+    /// is still the game (its launcher or its store started it again). `None`: not known, or shared
+    /// with other games.
+    pub game_folder: Option<String>,
+    /// Ubisoft Connect starts the game again after its program closes.
+    pub reopened_by_store: bool,
     /// The game runs in the sandbox (see [`crate::sandbox`]): the programs alongside it join that
     /// sandbox.
     pub sandboxed: bool,

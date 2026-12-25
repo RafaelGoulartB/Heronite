@@ -7,11 +7,14 @@ use std::time::{Duration, Instant};
 use heronite_i18n::tr;
 
 use super::companions::Companions;
+use super::epic::Asked;
+use super::reopened::{self, Followed, Rules, Wanted};
 use super::sandboxed::Sandboxed;
 use super::session::{add_env, apply_mods, fail, finish};
 use super::spawner::ProcessHandle;
 use super::state::{Control, Shared};
 use super::{ExitInfo, LaunchEvent, LaunchRequest};
+use crate::bystanders::is_bystander;
 use crate::gpu::preference::{self, Applied, Preference, Registry, Restored};
 use crate::keep_awake::Hold;
 use crate::log_writer::{self, GameLog};
@@ -19,6 +22,16 @@ use crate::plan::{Command, ProcessPlan};
 use crate::prepare::{Flow, Notice, Prep};
 use crate::probe::Probe;
 use crate::record;
+
+/// Waits until the game's Wine prefix is closed (`wineserver --wait`), unless only a store's client
+/// is left open there: that would be waited for until the user closes it.
+pub(super) fn wait_for_the_prefix(shared: &Shared, control: &Control, wait: Option<&Command>, log: &Arc<GameLog>) {
+    let Some(cmd) = wait else { return };
+    let left = cmd.env.get("WINEPREFIX").map(|prefix| shared.procs.prefix_programs(prefix, None)).unwrap_or_default();
+    if left.is_empty() || left.iter().any(|p| !is_bystander(&*shared.procs, p.pid)) {
+        run_to_completion(shared, control, cmd, Some(log));
+    }
+}
 
 /// Runs a command to completion (prefix creation, scripts, wineserver --wait).
 pub(super) fn run_to_completion(shared: &Shared, control: &Control, cmd: &Command, log: Option<&Arc<GameLog>>) -> bool {
@@ -195,11 +208,27 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let mut gpu_target: Option<String> = None;
     if plan.ask_legendary {
         match super::epic::ask_legendary(shared, log, req, control, &command, &status) {
-            Some((game, target_exe)) => {
+            Asked::Game(game, target_exe) => {
                 command = game;
                 gpu_target = Some(target_exe);
             }
-            None => return,
+            Asked::Client(command, handoff) => {
+                // A mod tool open in the game's folder is not the game.
+                let plan = ProcessPlan { command, handoff: Some((*handoff).clone()), ask_legendary: true, ..plan.clone() };
+                let Some(client) = handoff.client.as_ref() else { return };
+                let session = super::client::Session {
+                    shared,
+                    log,
+                    req,
+                    control,
+                    plan: &plan,
+                    probe: &*services.probe,
+                    prep: &prep,
+                    status: &status,
+                };
+                return session.run(&handoff, client);
+            }
+            Asked::Ended => return,
         }
     }
     // GOG Galaxy's service, listening before the game looks for it.
@@ -219,6 +248,8 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         .and_then(|p| set_gpu_preference(shared, &*services.gpu_registry, log, gpu_target.as_deref().unwrap_or(&command.program), p));
     log.info(&format!("Launching {}: {}\n", req.title, log_writer::command_line_for_log(&command)));
     log.info("Game Output:");
+    let mark = (cfg!(target_os = "linux") && !plan.sandboxed).then(|| reopened::session_mark(control.since_ticks));
+    command.env.extend(mark.clone().map(|mark| (reopened::SESSION_VAR.to_string(), mark)));
     let mut handle = match shared.spawner.spawn_logged(&command, Some(log.clone())) {
         Ok(h) => match plan.sandboxed {
             true => Box::new(Sandboxed::new(h, shared.procs.clone())),
@@ -239,12 +270,15 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     };
     control.pid.store(handle.pid(), Ordering::SeqCst);
     let spawned = Instant::now();
+    // The sandbox ends with everything it runs.
+    let since = shared.procs.start_ticks(handle.pid()).unwrap_or(control.since_ticks);
+    let rules = if plan.sandboxed { Rules::default() } else { Rules::new(plan, mark, since) };
     // The session clock starts here, not at the launch request.
     let started_at = control.set_playing();
     let _ = record::mark_started(&shared.paths, &req.app_name, started_at);
     // Written down so the next run of the app can pick the game up if this
     // one quits or crashes first.
-    if let Some(tracked) = super::adopt::process_entry(shared, handle.pid(), plan, gpu_exe.clone()) {
+    if let Some(tracked) = super::adopt::process_entry(shared, handle.pid(), plan, gpu_exe.clone(), rules.clone()) {
         super::adopt::remember(shared, control, req, tracked);
     }
     shared.send(LaunchEvent::Running { app_name: req.app_name.clone(), pid: handle.pid() });
@@ -262,13 +296,25 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let mut terminated_at: Option<Instant> = None;
     let mut exit: Option<ExitInfo> = None;
     let mut aborted = false;
+    let mut left_looked = Instant::now();
     loop {
         match handle.poll() {
             Ok(Some(info)) => {
                 exit = Some(info);
                 break;
             }
-            Ok(None) => {}
+            Ok(None) => {
+                let left =
+                    handle.leader_exit().filter(|_| terminated_at.is_none() && left_looked.elapsed() >= shared.cfg.handoff.left_look);
+                if let Some(info) = left {
+                    left_looked = Instant::now();
+                    if reopened::only_bystanders_left(&*shared.procs, handle.pid()) {
+                        log.info("The game's program is gone; what it left open is not the game");
+                        exit = Some(info);
+                        break;
+                    }
+                }
+            }
             Err(e) => {
                 log::error!("polling {}: {e}", req.app_name);
                 break;
@@ -324,22 +370,36 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
             aborted = follow_the_prefix(shared, control, &mut companions, &prefix, &*services.probe, log, &status);
         }
     }
-    // Only a launcher that took the request (exit 0) handed the game on; one
-    // that failed is a failed launch, not a game to wait for.
+    // Only a launcher that took the request (exit 0) handed the game on; one that failed is a failed
+    // launch, not a game to wait for, though what it left running may still be the game.
     let handed_on = exit.is_some_and(|e| e.code == Some(0));
-    // Waiting for a game that never showed up is not play time.
-    let mut unseen = Duration::ZERO;
-    if let Some(handoff) = plan.handoff.as_ref().filter(|_| handed_on && !aborted && !control.kill.load(Ordering::SeqCst)) {
-        if spawned.elapsed() < shared.cfg.handoff.soon {
-            match follow_handoff(shared, control, handoff, log) {
-                Followed::Aborted => aborted = true,
-                Followed::Ended => {}
+    let soon = spawned.elapsed() < shared.cfg.handoff.soon;
+    let asked = plan.handoff.as_ref().filter(|_| handed_on && soon);
+    if exit.is_some() && !aborted && !control.kill.load(Ordering::SeqCst) && (asked.is_some() || rules.tell_the_game()) {
+        let cfg = shared.cfg.handoff;
+        let wait = match asked {
+            _ if plan.reopened_by_store && soon => cfg.store_wait,
+            Some(h) if h.package.is_some() => cfg.package_wait,
+            Some(_) => cfg.wait,
+            None if handed_on && soon => cfg.reopened,
+            None => Duration::ZERO,
+        };
+        let wanted = Wanted {
+            app_name: &req.app_name,
+            rules: &rules,
+            asked: asked.is_some(),
+            wait,
+            known: Vec::new(),
+            first: Some((handle.pid(), since)),
+        };
+        match reopened::follow(shared, control, log, wanted) {
+            Followed::Aborted => aborted = true,
+            // How the launcher exited says nothing about the game.
+            Followed::Ended => exit = exit.filter(|e| e.code == Some(0)),
+            Followed::Unseen(waited) => {
                 // A stop while waiting is the user's doing, not a game Heronite lost.
-                Followed::Unseen(waited) if control.kill.load(Ordering::SeqCst) || !(handoff.exit_ignored || handoff.package.is_some()) => {
-                    unseen = waited
-                }
-                Followed::Unseen(waited) => {
-                    unseen = waited;
+                let expected = asked.is_some_and(|h| h.exit_ignored || h.package.is_some());
+                if expected && !control.kill.load(Ordering::SeqCst) {
                     status(Notice::warn(
                         format!("The game did not show up within {} s: this session's play time is not counted", waited.as_secs()),
                         tr!("Heronite could not find {title} running, so this session's play time was not counted", title = req.title),
@@ -367,12 +427,10 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         put_back_gpu_preference(shared, &*services.gpu_registry, log, exe);
     }
     if !aborted && !control.kill.load(Ordering::SeqCst) {
-        if let Some(cmd) = &plan.wait_after_exit {
-            run_to_completion(shared, control, cmd, Some(log));
-        }
+        wait_for_the_prefix(shared, control, plan.wait_after_exit.as_ref(), log);
     }
     // The session ends here; saving to the cloud is not playtime.
-    let elapsed = control.stop_clock().saturating_sub(unseen);
+    let elapsed = control.stop_clock();
     if !aborted {
         if let Some(script) = &plan.after_script {
             run_script(shared, control, &*services.probe, script, log, &status);
@@ -466,66 +524,6 @@ impl Steps {
         } else {
             format!("Prepared in {:.2} s ({})", total.as_secs_f64(), slow.join(", "))
         }
-    }
-}
-
-enum Followed {
-    /// Tracking was aborted meanwhile.
-    Aborted,
-    /// The game ran and is gone, or a stop ended it.
-    Ended,
-    /// The game never showed up: given up, or stopped, after this long.
-    Unseen(Duration),
-}
-
-fn follow_handoff(shared: &Shared, control: &Control, handoff: &crate::plan::Handoff, log: &Arc<GameLog>) -> Followed {
-    let started = Instant::now();
-    let wait = if handoff.package.is_some() { shared.cfg.handoff.package_wait } else { shared.cfg.handoff.wait };
-    let mut seen = false;
-    let mut gone_since: Option<Instant> = None;
-    let mut terminated_at: Option<Instant> = None;
-    loop {
-        if control.abort.load(Ordering::SeqCst) {
-            return Followed::Aborted;
-        }
-        let mut pids = shared.procs.game_pids(handoff.prefix.as_deref(), handoff.folder.as_deref());
-        if let Some(family) = handoff.package.as_deref() {
-            pids.extend(shared.procs.package_pids(family));
-            pids.sort_unstable();
-            pids.dedup();
-        }
-        control.set_found_pids(&pids);
-        if control.kill.load(Ordering::SeqCst) {
-            let sig = match terminated_at {
-                None => {
-                    terminated_at = Some(Instant::now());
-                    Some(crate::procs::Sig::Term)
-                }
-                Some(t) if t.elapsed() > shared.cfg.kill_grace => Some(crate::procs::Sig::Kill),
-                _ => None,
-            };
-            for pid in &pids {
-                if let Some(sig) = sig {
-                    shared.procs.signal(*pid, sig);
-                }
-            }
-            if pids.is_empty() || sig == Some(crate::procs::Sig::Kill) {
-                return if seen { Followed::Ended } else { Followed::Unseen(started.elapsed()) };
-            }
-        } else if !pids.is_empty() {
-            if !seen {
-                log.info("The launcher handed the game to its open window; following the game");
-            }
-            seen = true;
-            gone_since = None;
-        } else if seen {
-            if gone_since.get_or_insert_with(Instant::now).elapsed() >= shared.cfg.handoff.gone {
-                return Followed::Ended;
-            }
-        } else if started.elapsed() > wait {
-            return Followed::Unseen(started.elapsed());
-        }
-        control.wake.wait_while(shared.cfg.poll_interval, || !control.abort.load(Ordering::SeqCst) && !control.kill.load(Ordering::SeqCst));
     }
 }
 

@@ -21,6 +21,13 @@ impl heronite_launch::first_launch::EpicSetup for EpicLaunchSetup {
         Legendary::locate(&self.0).map(|lg| eos_overlay::is_enabled(&lg, Some(prefix))).unwrap_or(false)
     }
 
+    fn managed_folder(&self, title: &str, uri: &str) -> Option<String> {
+        use heronite_clients::{games, linked_game, Client, Place};
+        let client = if uri.starts_with("uplay:") { Client::Ubisoft } else { Client::Ea };
+        let folder = linked_game(games(client, &Place::machine()), title, uri)?;
+        Some(folder.to_string_lossy().into_owned())
+    }
+
     fn eos_overlay_enable(&self, prefix: &str) -> Result<(), String> {
         let lg = Legendary::locate(&self.0).map_err(|e| format!("{e:#}"))?;
         let r = eos_overlay::enable(&lg, Some(prefix));

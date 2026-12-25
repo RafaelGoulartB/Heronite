@@ -35,6 +35,12 @@ pub trait EpicSetup: Send + Sync {
     fn eos_overlay_enabled(&self, prefix: &str) -> bool;
     /// `eos_overlay.enable(appName)` for a valid prefix folder.
     fn eos_overlay_enable(&self, prefix: &str) -> Result<(), String>;
+    /// Windows: the folder of the game `title` that the EA app or Ubisoft Connect starts from the
+    /// link `uri`, when the store's app knows it.
+    fn managed_folder(&self, title: &str, uri: &str) -> Option<String> {
+        let _ = (title, uri);
+        None
+    }
 }
 
 /// What the setup needs from the GOG side (redistributables, the game's install scripts),

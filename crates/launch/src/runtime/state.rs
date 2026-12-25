@@ -151,12 +151,14 @@ impl Control {
         pids
     }
 
-    /// The game's processes, as a hand-off's tracking just found them.
-    pub(super) fn set_found_pids(&self, pids: &[u32]) {
+    /// The game's processes, as a hand-off's tracking just found them; whether they changed.
+    pub(super) fn set_found_pids(&self, pids: &[u32]) -> bool {
         let mut found = self.found_pids.lock().unwrap_or_else(|e| e.into_inner());
-        if found.len() != pids.len() || !pids.iter().all(|p| found.contains(p)) {
+        let changed = found.len() != pids.len() || !pids.iter().all(|p| found.contains(p));
+        if changed {
             *found = pids.iter().copied().collect();
         }
+        changed
     }
 
     /// The user stopped the session (stop, or force clear).

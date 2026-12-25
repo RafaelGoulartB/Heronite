@@ -18,13 +18,15 @@ fn fast_cfg() -> LauncherConfig {
         poll_interval: Duration::from_millis(10),
         kill_grace: Duration::from_millis(150),
         min_session_seconds: 0,
-        steam: SteamWaitConfig::default(),
+        // What ran for longer was the game, not a launcher.
+        steam: SteamWaitConfig { pre_launcher: Duration::from_millis(400), ..Default::default() },
         record: true,
         handoff: HandoffConfig {
             client_wait: Duration::from_millis(900),
             client_gone: Duration::from_millis(100),
             client_settle: Duration::from_millis(300),
             client_close: Duration::from_millis(700),
+            store_wait: Duration::from_millis(1500),
             ..Default::default()
         },
         focus: Default::default(),
@@ -186,6 +188,71 @@ fn a_client_that_already_runs_is_asked_instead_of_started() {
     assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
     r.procs.exit(900);
     assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
+}
+
+/// An Epic game another store starts: a mod tool open in its folder is not the game.
+#[test]
+fn a_program_of_the_folder_open_before_a_linked_game_is_not_the_game() {
+    let r = rig();
+    let plan = ProcessPlan { ask_legendary: true, ..client_plan() };
+    running(&r, &[(850, "modtool.exe")]);
+    launch(&r, plan);
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    r.spawner.finish(0, 0);
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(nothing_played(&r));
+    running(&r, &[(850, "modtool.exe"), (900, "game.exe")]);
+    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
+    r.procs.exit(900);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { stopped: false, .. }));
+}
+
+/// The same game: its store starts it again some time after its first program closed, and it leaves its
+/// crash reporter open.
+#[test]
+fn a_linked_game_its_store_starts_again_is_one_session_without_the_wait() {
+    let r = rig();
+    let mut plan = ProcessPlan { ask_legendary: true, ..client_plan() };
+    plan.handoff.as_mut().unwrap().folder = Some("/games/FC3".into());
+    launch(&r, plan);
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    r.spawner.finish(0, 0);
+    running(&r, &[(900, "farcry3.exe")]);
+    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
+    let began = Instant::now();
+    r.procs.exit(900);
+    // Longer than a game that closed is waited for.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(r.launcher.is_running("wow"));
+    running(&r, &[(901, "farcry3.exe"), (902, "CrashReportClient.exe")]);
+    let found = |r: &Rig| {
+        let file = json_store::read_value(&r.paths.local_library().join("running.json")).unwrap();
+        file["sessions"]["wow"]["tracked"]["found"][0][0].as_u64()
+    };
+    wait_until("the new program written down", || found(&r) == Some(901));
+    std::thread::sleep(Duration::from_millis(500));
+    r.procs.exit(901);
+    let LaunchEvent::Exited { elapsed, .. } = next(&r.rx) else { panic!() };
+    assert!(elapsed >= Duration::from_millis(300) && elapsed + Duration::from_millis(400) < began.elapsed(), "{elapsed:?}");
+}
+
+/// Nor is a mod editor opened from its folder while it was played.
+#[test]
+fn a_mod_editor_opened_beside_a_linked_game_is_not_the_game() {
+    let r = rig();
+    let mut plan = ProcessPlan { ask_legendary: true, ..client_plan() };
+    plan.handoff.as_mut().unwrap().folder = Some("/games/FC3".into());
+    launch(&r, plan);
+    wait_until("the request", || !r.spawner.spawned().is_empty());
+    r.spawner.finish(0, 0);
+    running(&r, &[(900, "farcry3.exe")]);
+    assert!(matches!(next_after_waiting(&r.rx), LaunchEvent::Running { pid: 900, .. }));
+    std::thread::sleep(Duration::from_millis(500));
+    running(&r, &[(900, "farcry3.exe"), (901, "editor.exe")]);
+    std::thread::sleep(Duration::from_millis(200));
+    r.procs.exit(900);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
+    assert!(r.procs.signals().is_empty());
 }
 
 #[test]

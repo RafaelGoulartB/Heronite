@@ -45,6 +45,9 @@ fn fast_cfg() -> LauncherConfig {
             wait: Duration::from_millis(400),
             package_wait: Duration::from_secs(2),
             gone: Duration::from_millis(60),
+            reopened: Duration::from_millis(100),
+            store_wait: Duration::from_secs(4),
+            left_look: Duration::from_millis(20),
             ..Default::default()
         },
         focus: Default::default(),
@@ -61,6 +64,17 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_with(fast_cfg())
+}
+
+/// A rig where what ran for longer than 200 ms was the game, not a launcher.
+fn rig_soon_played() -> Rig {
+    let mut cfg = fast_cfg();
+    cfg.steam.pre_launcher = Duration::from_millis(200);
+    rig_with(cfg)
+}
+
+fn rig_with(cfg: LauncherConfig) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let paths = DataPaths::at(dir.path().join("heroic"));
     let home = dir.path().join("home");
@@ -73,7 +87,7 @@ fn rig() -> Rig {
     let (tx, rx) = channel();
     let spawner = Arc::new(FakeSpawner::new());
     let procs = Arc::new(FakeProcs::new());
-    let launcher = Launcher::new(paths.clone(), steam, spawner.clone(), procs.clone(), fast_cfg(), tx);
+    let launcher = Launcher::new(paths.clone(), steam, spawner.clone(), procs.clone(), cfg, tx);
     Rig { _dir: dir, paths, launcher, rx, spawner, procs }
 }
 
@@ -181,7 +195,7 @@ fn a_game_another_launcher_hands_to_its_open_window_is_followed() {
     assert!(r.launcher.is_running("lutris_12"), "the game is followed past the wait for it");
     r.procs.exit(900);
     let LaunchEvent::Exited { elapsed, .. } = next(&r.rx) else { panic!() };
-    assert!(elapsed >= Duration::from_millis(600));
+    assert!(elapsed >= Duration::from_millis(450), "without the wait for it: {elapsed:?}");
 
     r.launcher.launch(request("lutris_12", LaunchPlan::Native(plan.clone()))).unwrap();
     assert_eq!(next(&r.rx), LaunchEvent::Launching { app_name: "lutris_12".into() });
@@ -201,6 +215,213 @@ fn a_game_another_launcher_hands_to_its_open_window_is_followed() {
     r.spawner.finish(2, 1);
     assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
     assert!(!r.launcher.is_running("lutris_12"));
+}
+
+/// A program of `folder` that started after the launch.
+fn start_in(r: &Rig, folder: &str, pid: u32, name: &str) {
+    r.procs.start(pid, name, None);
+    r.procs.set_start_ticks(pid, u64::MAX / 2);
+    r.procs.add_game_pid_in(folder, pid);
+}
+
+/// Assassin's Creed Syndicate: its program closes, whatever its exit code, and Ubisoft Connect starts
+/// it again from the same folder some time later.
+#[test]
+fn a_game_its_store_starts_again_is_followed_and_the_wait_is_not_play_time() {
+    let r = rig();
+    let mut plan = process_plan("ACS.exe", &[]);
+    plan.game_folder = Some("/games/AC".into());
+    plan.reopened_by_store = true;
+    r.launcher.launch(request("ac", LaunchPlan::Native(plan))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+    // A mod tool open since before, and another game's program.
+    r.procs.start(800, "ModTool.exe", None);
+    r.procs.add_game_pid_in("/games/AC", 800);
+    start_in(&r, "/games/AC2", 801, "AC2.exe");
+    r.spawner.finish(0, 7);
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(r.launcher.is_running("ac"));
+    let (played, _) = r.launcher.played("ac").unwrap();
+    assert!(played < Duration::from_millis(400), "{played:?}");
+    start_in(&r, "/games/AC/bin", 900, "ACS.exe");
+    wait_until("the game", || r.launcher.pid_of("ac") == Some(900));
+    std::thread::sleep(Duration::from_millis(300));
+    r.procs.exit(900);
+    let LaunchEvent::Exited { elapsed, exit, .. } = next(&r.rx) else { panic!() };
+    assert_eq!(exit, None, "the first program's exit code is not the game's");
+    assert!(elapsed >= Duration::from_millis(300) && elapsed < Duration::from_millis(900), "{elapsed:?}");
+}
+
+/// Whoever starts the game: what it leaves open beside it does not keep the session, nor makes the
+/// next run of the app follow it.
+#[test]
+fn what_a_game_leaves_open_does_not_keep_the_session() {
+    // Another launcher (Lutris) asked for the game leaves its crash reporter in the folder, and a
+    // browser in the prefix.
+    let r = rig();
+    let mut plan = process_plan("lutris", &[]);
+    plan.handoff = Some(Handoff { folder: Some("/games/G".into()), ..Default::default() });
+    let mut wait = process_plan("wineserver", &["--wait"]).command;
+    wait.env.insert("WINEPREFIX".into(), "/pfx".into());
+    plan.wait_after_exit = Some(wait);
+    r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+    start_in(&r, "/games/G", 900, "game.exe");
+    start_in(&r, "/games/G", 901, "UnityCrashHandler64.exe");
+    start_in(&r, "/games/G", 903, "GameUpdater.exe");
+    r.procs.start(902, "chrome.exe", None);
+    r.procs.set_prefix_programs(&[(902, "chrome.exe")]);
+    r.spawner.finish(0, 0);
+    wait_until("the game", || r.launcher.pid_of("g") == Some(900));
+    r.procs.exit(900);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
+    assert_eq!(r.spawner.spawned().len(), 1, "the prefix is not waited for");
+
+    // Heronite starts the game, which leaves a browser in its group.
+    let r = rig();
+    r.procs.start(40_001, "game.exe", None);
+    r.launcher.launch(request("g", LaunchPlan::Native(process_plan("game.exe", &[])))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&r.rx), LaunchEvent::Running { pid: 40_001, .. }));
+    let (again, rx) = restarted(&r);
+    assert_eq!(again.adopt(&mut |_| {}), 1);
+    assert!(matches!(next(&rx), LaunchEvent::Running { .. }));
+    r.procs.start(902, "chrome.exe", None);
+    r.procs.set_group(902, 40_001);
+    let saved = fs::read(r.paths.local_library().join("running.json")).unwrap();
+    r.procs.exit(40_001);
+    assert!(matches!(next(&rx), LaunchEvent::Exited { .. }));
+    // The game ended while the app was closed: the hours since are not play time.
+    fs::write(r.paths.local_library().join("running.json"), saved).unwrap();
+    assert_eq!(restarted(&r).0.adopt(&mut |_| {}), 0);
+}
+
+/// After the game, only what it started goes on: not the mod editor the user opened from its folder.
+#[test]
+fn a_mod_editor_opened_beside_a_game_does_not_go_on_after_it() {
+    let r = rig_soon_played();
+    let mut plan = process_plan("game.exe", &[]);
+    plan.game_folder = Some("/games/G".into());
+    r.procs.start(40_001, "game.exe", None);
+    r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+    for (pid, name, parent) in [(900, "editor.exe", None), (901, "game-dx12.exe", Some(40_001))] {
+        r.procs.start(pid, name, parent);
+        r.procs.add_game_pid_in("/games/G", pid);
+    }
+    std::thread::sleep(Duration::from_millis(400));
+    r.procs.exit(40_001);
+    r.spawner.finish(0, 0);
+    wait_until("the game's own process", || r.launcher.pid_of("g") == Some(901));
+    r.procs.exit(901);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
+    assert!(r.procs.is_alive(900) && r.procs.signals().is_empty());
+}
+
+/// The same for a game its store started again, which is followed from its folder.
+#[test]
+fn a_mod_editor_opened_beside_a_reopened_game_does_not_go_on_after_it() {
+    let r = rig_soon_played();
+    let mut plan = process_plan("ACS.exe", &[]);
+    plan.game_folder = Some("/games/AC".into());
+    plan.reopened_by_store = true;
+    // Ticks before now, for programs that started a while ago.
+    let ago = |ticks: u64| heronite_launch::procs::boot_ticks_now().saturating_sub(ticks);
+    r.procs.start(40_001, "ACS.exe", None);
+    r.procs.set_start_ticks(40_001, ago(200_000));
+    r.launcher.launch(request("ac", LaunchPlan::Native(plan))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+    r.procs.exit(40_001);
+    r.spawner.finish(0, 7);
+    start_in(&r, "/games/AC", 900, "ACS.exe");
+    wait_until("the game", || r.launcher.pid_of("ac") == Some(900));
+    std::thread::sleep(Duration::from_millis(400));
+    // Open for long when the game ends.
+    r.procs.start(901, "editor.exe", None);
+    r.procs.set_start_ticks(901, ago(100_000));
+    r.procs.add_game_pid_in("/games/AC", 901);
+    r.procs.exit(900);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
+    assert!(r.procs.is_alive(901) && r.procs.signals().is_empty());
+}
+
+/// Ubisoft Connect left open in the prefix does not keep a game that a trainer runs with.
+#[test]
+fn a_store_client_left_open_does_not_keep_a_game_with_companions() {
+    let r = rig();
+    let trainer = r._dir.path().join("trainer.exe");
+    fs::write(&trainer, "").unwrap();
+    let trainer = trainer.to_string_lossy().into_owned();
+    let mut plan = process_plan("umu-run", &["game.exe"]);
+    plan.prep.wine = Some(heronite_launch::settings::GameSettings { wine_prefix: "/pfx".into(), ..Default::default() });
+    plan.companions = vec![CompanionPlan {
+        path: trainer.clone(),
+        command: Command { program: trainer, ..Default::default() },
+        delay: Duration::ZERO,
+        ..Default::default()
+    }];
+    r.procs.start(900, "game.exe", None);
+    r.procs.start(901, "upc.exe", None);
+    r.procs.set_program_path(901, r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe");
+    r.procs.set_prefix_programs(&[(900, "game.exe"), (901, "upc.exe")]);
+    r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+    wait_until("the trainer", || r.spawner.spawned().len() == 2);
+    r.procs.exit(900);
+    r.spawner.finish(0, 0);
+    assert!(matches!(next(&r.rx), LaunchEvent::Exited { .. }));
+}
+
+#[test]
+fn a_game_that_just_ends_is_not_waited_for() {
+    // Closed well: a moment for a launcher that asked something else to start the game. Failed: none.
+    for (code, at_least) in [(0, 100), (1, 0)] {
+        let r = rig();
+        let mut plan = process_plan("game.exe", &[]);
+        plan.game_folder = Some("/games/Game".into());
+        r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
+        assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+        assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
+        start_in(&r, "/games/Game", 900, "UnityCrashHandler64.exe");
+        let ended = Instant::now();
+        r.spawner.finish(0, code);
+        let LaunchEvent::Exited { exit, elapsed, .. } = next(&r.rx) else { panic!() };
+        assert_eq!(exit.unwrap().code, Some(code));
+        assert!(ended.elapsed() >= Duration::from_millis(at_least) && ended.elapsed() < Duration::from_secs(2));
+        assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+    }
+}
+
+#[test]
+fn a_reopened_game_is_followed_after_a_restart_and_stopped_alone() {
+    let r = rig();
+    let mut plan = process_plan("launcher.exe", &[]);
+    plan.game_folder = Some("/games/Game".into());
+    // The fake spawner's first process.
+    r.procs.start(40_001, "launcher.exe", None);
+    r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
+    assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
+    let LaunchEvent::Running { pid, .. } = next(&r.rx) else { panic!() };
+    assert_eq!(pid, 40_001);
+    r.spawner.finish(0, 0);
+    start_in(&r, "/games/Game", 900, "game.exe");
+    wait_until("the game", || r.launcher.pid_of("g") == Some(900));
+    let (again, rx) = restarted(&r);
+    if again.adopt(&mut |_| {}) == 0 {
+        panic!("not picked up: {}", running_file(&r.paths));
+    }
+    assert!(matches!(next(&rx), LaunchEvent::Running { .. }));
+    r.procs.exit(pid);
+    wait_until("the game again", || again.pid_of("g") == Some(900));
+    r.procs.start(950, "other.exe", None);
+    assert!(again.stop("g"));
+    wait_until("the game asked to close", || r.procs.signals().iter().any(|(pid, _)| *pid == 900));
+    assert!(r.procs.signals().iter().all(|(pid, _)| *pid != 950));
 }
 
 #[test]
@@ -938,6 +1159,109 @@ fn real_stop_kills_the_whole_tree() {
     assert!(matches!(next(&rx), LaunchEvent::Exited { .. }));
     assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
     wait_until("both dead", || !procs.is_alive(pid) && !procs.is_alive(grandchild));
+}
+
+/// A copy of the shell called `name`, which waits until the test writes to a pipe.
+#[cfg(target_os = "linux")]
+fn waiting_program(dir: &std::path::Path, name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (program, pipe) = (dir.join(name), dir.join(format!("{name}.pipe")));
+    fs::copy("/bin/sh", &program).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    (program, pipe)
+}
+
+/// Hookshot: its launcher starts the game from another folder, in a session of its own, and closes.
+#[cfg(target_os = "linux")]
+#[test]
+fn real_game_a_launcher_starts_apart_and_leaves_is_followed() {
+    let (dir, _paths, launcher, rx) = real_rig();
+    let (game, pipe) = waiting_program(dir.path(), "hookshot");
+    let start = format!("setsid '{}' -c 'read x < {}' & exit 3", game.display(), pipe.display());
+    launcher.launch(request("zelda", LaunchPlan::Native(process_plan("sh", &["-c", &start])))).unwrap();
+    assert!(matches!(next(&rx), LaunchEvent::Launching { .. }));
+    let LaunchEvent::Running { pid: first, .. } = next(&rx) else { panic!() };
+    wait_until("the game", || {
+        launcher.pid_of("zelda").is_some_and(|pid| pid != first && SystemProcs.program_path(pid) == Some(game.display().to_string()))
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(launcher.is_running("zelda"));
+    fs::write(&pipe, "\n").unwrap();
+    let LaunchEvent::Exited { elapsed, exit, .. } = next(&rx) else { panic!() };
+    assert!(elapsed >= Duration::from_millis(500), "{elapsed:?}");
+    assert_eq!(exit, None);
+}
+
+/// A browser the game opened, in its own process group, does not keep the session.
+#[cfg(target_os = "linux")]
+#[test]
+fn real_browser_a_game_leaves_open_does_not_keep_the_session() {
+    let (dir, _paths, launcher, rx) = real_rig();
+    let (browser, pipe) = waiting_program(dir.path(), "firefox");
+    let start = format!("'{}' -c 'read x < {}' & sleep 0.3", browser.display(), pipe.display());
+    launcher.launch(request("g", LaunchPlan::Native(process_plan("sh", &["-c", &start])))).unwrap();
+    assert!(matches!(next(&rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&rx), LaunchEvent::Running { .. }));
+    let LaunchEvent::Exited { exit, .. } = next(&rx) else { panic!() };
+    assert_eq!(exit.unwrap().code, Some(0));
+    // It is left alone: it still reads the pipe.
+    fs::write(&pipe, "\n").unwrap();
+}
+
+/// A copy of `cmd` in `dir` called `name`, and a script with which it waits until `release` exists.
+#[cfg(windows)]
+fn waiting_program(dir: &std::path::Path, name: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    fs::create_dir_all(dir).unwrap();
+    let cmd = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
+    let (program, script, release) = (dir.join(name), dir.join(format!("{name}.bat")), dir.join(format!("{name}.release")));
+    fs::copy(cmd, &program).unwrap();
+    let wait = format!("@for /L %%i in (1,1,60) do @if not exist \"{}\" ping -n 2 127.0.0.1 >nul\r\n", release.display());
+    fs::write(&script, wait).unwrap();
+    (program, script, release)
+}
+
+/// Ubisoft Connect, a program of its own, starts the game again after the one Heronite started closed.
+#[cfg(windows)]
+#[test]
+fn real_game_its_store_starts_again_is_followed() {
+    let (dir, _paths, launcher, rx) = real_rig();
+    let folder = dir.path().join("Assassin's Creed Syndicate");
+    let (game, script, release) = waiting_program(&folder, "ACS.exe");
+    let mut plan = process_plan(&game.to_string_lossy(), &["/C", "exit", "5"]);
+    plan.game_folder = Some(folder.to_string_lossy().into_owned());
+    plan.reopened_by_store = true;
+    launcher.launch(request("ac", LaunchPlan::Native(plan))).unwrap();
+    assert!(matches!(next(&rx), LaunchEvent::Launching { .. }));
+    let LaunchEvent::Running { pid: first, .. } = next(&rx) else { panic!() };
+    wait_until("the first one gone", || !SystemProcs.is_alive(first));
+    let mut again = std::process::Command::new(&game).arg("/C").arg(&script).stdin(std::process::Stdio::null()).spawn().unwrap();
+    wait_until("the game", || launcher.pid_of("ac") == Some(again.id()));
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(launcher.is_running("ac"));
+    fs::write(release, "").unwrap();
+    again.wait().unwrap();
+    let LaunchEvent::Exited { elapsed, exit, .. } = next_within(&rx, Duration::from_secs(20)) else { panic!() };
+    assert!(elapsed >= Duration::from_secs(1), "{elapsed:?}");
+    assert_eq!(exit, None);
+}
+
+/// What a game leaves open in its job (a browser, Ubisoft Connect in the tray) does not keep the
+/// session.
+#[cfg(windows)]
+#[test]
+fn real_client_a_game_leaves_open_does_not_keep_the_session() {
+    let (dir, _paths, launcher, rx) = real_rig();
+    let folder = dir.path().join("Ubisoft Game Launcher");
+    fs::create_dir_all(&folder).unwrap();
+    // Runs for some 14 s alone.
+    let client = folder.join("upc.exe");
+    fs::copy(std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("ping.exe"), &client).unwrap();
+    let start = dir.path().join("game.bat");
+    fs::write(&start, format!("@start \"\" /B \"{}\" -n 15 127.0.0.1\r\n@ping -n 2 127.0.0.1 >nul\r\n", client.display())).unwrap();
+    launcher.launch(request("g", LaunchPlan::Native(process_plan(&start.to_string_lossy(), &[])))).unwrap();
+    assert!(matches!(next(&rx), LaunchEvent::Launching { .. }));
+    assert!(matches!(next(&rx), LaunchEvent::Running { .. }));
+    let LaunchEvent::Exited { .. } = next_within(&rx, Duration::from_secs(20)) else { panic!() };
+    assert!(SystemProcs.prefix_programs("", None).iter().any(|p| p.name == "upc.exe"), "it is left alone, and was not waited for");
 }
 
 #[test]

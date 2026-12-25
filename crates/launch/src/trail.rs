@@ -23,6 +23,10 @@ impl Trail {
         self.0.insert(pid, ticks);
     }
 
+    pub(crate) fn has(&self, pid: u32, ticks: u64) -> bool {
+        self.0.get(&pid) == Some(&ticks)
+    }
+
     /// Those of `pids` that go on with the game: its own, what they started, and what started about
     /// when the last of them ended (`gone_since`; while one runs, or when nobody saw it, nothing did).
     pub(crate) fn going_on(&self, pids: Vec<u32>, gone_since: Option<Instant>, procs: &dyn Procs) -> Vec<u32> {
@@ -31,7 +35,7 @@ impl Trail {
         let as_it_ended = |ticks: u64| gone_since.is_some_and(|gone| ticks_age(ticks).saturating_sub(gone.elapsed()) <= OVERLAP);
         let mut goes_on = |pid: &u32| {
             let Some(ticks) = procs.start_ticks(*pid) else { return false };
-            self.0.get(pid) == Some(&ticks) || as_it_ended(ticks) || started.get_or_insert_with(|| self.started(procs)).contains(pid)
+            self.has(*pid, ticks) || as_it_ended(ticks) || started.get_or_insert_with(|| self.started(procs)).contains(pid)
         };
         pids.into_iter().filter(|pid| goes_on(pid)).collect()
     }

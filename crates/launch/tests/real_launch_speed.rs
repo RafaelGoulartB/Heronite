@@ -45,7 +45,7 @@ fn close(prefix: &str) {
     if let Some(pid) = notepad_pid(prefix) {
         unsafe { libc::kill(pid as i32, libc::SIGTERM) };
     }
-    assert!(wait_for(60, || !SystemProcs.windows_programs(prefix).iter().any(|n| n == "notepad.exe")));
+    assert!(wait_for(60, || !SystemProcs.prefix_programs(prefix, None).iter().any(|p| p.name == "notepad.exe")));
     std::thread::sleep(Duration::from_secs(4));
 }
 

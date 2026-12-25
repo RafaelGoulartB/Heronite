@@ -131,6 +131,17 @@ pub fn games(client: Client, place: &Place) -> Vec<ClientGame> {
     }
 }
 
+/// The folder of the game among `games` that a store page's link `uri` starts (`uplay://launch/<id>/0`),
+/// or whose title is `title` when the link names no game of the client's.
+pub fn linked_game(games: Vec<ClientGame>, title: &str, uri: &str) -> Option<PathBuf> {
+    let id = uri.strip_prefix("uplay://launch/").map(|rest| rest.split('/').next().unwrap_or(rest));
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let title = plain(title);
+    let by_id = games.iter().position(|g| id == Some(g.id.as_str()));
+    let at = by_id.or_else(|| games.iter().position(|g| !title.is_empty() && plain(&g.title) == title))?;
+    games.into_iter().nth(at)?.folder
+}
+
 /// The games the account signed in to `client` owns, from the client's own
 /// files in `place` (Ubisoft Connect's cache).
 pub fn owned_games(client: Client, place: &Place) -> Option<Vec<owned::OwnedGame>> {
@@ -225,5 +236,20 @@ mod tests {
         std::fs::write(&exe, "MZ").unwrap();
         let found = find_exe(Client::Ubisoft, &dir.path().into()).unwrap();
         assert_eq!(found.canonicalize().unwrap(), exe.canonicalize().unwrap());
+    }
+
+    #[test]
+    fn a_link_names_a_game_by_its_id_or_else_by_its_title() {
+        let game = |id: &str, title: &str| ClientGame {
+            id: id.into(),
+            title: title.into(),
+            folder: Some(PathBuf::from(format!("/games/{id}"))),
+            launch: String::new(),
+        };
+        let games = || vec![game("1875", "Assassin's Creed® Syndicate"), game("410", "Watch Dogs")];
+        let folder = |title: &str, uri: &str| linked_game(games(), title, uri).map(|f| f.to_string_lossy().into_owned());
+        assert_eq!(folder("Other", "uplay://launch/410/0").as_deref(), Some("/games/410"));
+        assert_eq!(folder("Assassins Creed Syndicate", "link2ea://launchgame/abc").as_deref(), Some("/games/1875"));
+        assert_eq!(folder("", "link2ea://launchgame/abc"), None);
     }
 }

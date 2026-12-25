@@ -48,13 +48,20 @@ pub trait Procs: Send + Sync {
     /// [`Procs::children`] makes one per process).
     fn parents(&self) -> HashMap<u32, u32>;
     fn signal(&self, pid: u32, sig: Sig);
-    /// File names (lowercase, `game.exe`) of the Windows programs running in the Wine prefix
-    /// `prefix`.
-    fn windows_programs(&self, prefix: &str) -> Vec<String>;
     /// When the process started, in clock ticks since boot (see [`boot_ticks_now`]).
     fn start_ticks(&self, pid: u32) -> Option<u64>;
     /// Whether any process of group `pgid` is left.
     fn group_alive(&self, pgid: u32) -> bool;
+    /// The processes left of group `pgid`; on Windows, of the job of a game started here.
+    fn group_pids(&self, pgid: u32) -> Vec<u32>;
+    /// The full path of the program `pid` runs: a Windows path under Wine too.
+    fn program_path(&self, pid: u32) -> Option<String>;
+    /// The programs started with the variable `name` set to `mark` that may be a game's (Linux): not
+    /// the system's, nor what Wine and its containers run beside it.
+    fn session_pids(&self, name: &str, mark: &str) -> Vec<u32> {
+        let _ = (name, mark);
+        Vec::new()
+    }
     /// Signals every process of group `pgid`.
     fn signal_group(&self, pgid: u32, sig: Sig);
     /// The leader of the process group `pid` is in (on Windows, of the job of a game started here);
@@ -95,7 +102,7 @@ pub trait Procs: Send + Sync {
     /// The user namespace of a process (`user:[4026531837]`), which tells a sandboxed one (see
     /// [`crate::sandbox::find_sandbox`]).
     fn user_ns(&self, pid: u32) -> Option<String>;
-    /// The Windows programs (not Wine's own, see [`WINE_SERVICES`]) running in the Wine prefix
+    /// The Windows programs (not Wine's own) running in the Wine prefix
     /// `prefix` or from `folder`.
     fn prefix_programs(&self, prefix: &str, folder: Option<&str>) -> Vec<WinProgram>;
     /// The variable `name` of the environment `pid` was started with (Linux).
@@ -144,6 +151,7 @@ pub fn windows_path_under(win: &str, prefix: &str, folder: &str) -> bool {
 
 /// Wine's own programs, running in every prefix in use, and Proton's `steam.exe`, which starts the
 /// game and stays after it.
+#[cfg(target_os = "linux")]
 pub(crate) const WINE_SERVICES: &[&str] = &[
     "steam.exe",
     "services.exe",
@@ -237,13 +245,12 @@ struct FakeState {
     parents: HashMap<u32, u32>,
     signals: Vec<(u32, Sig)>,
     group_signals: Vec<(u32, Sig)>,
-    windows: HashMap<String, Vec<String>>,
-    windows_asked: usize,
     ticks: HashMap<u32, u64>,
     groups: HashMap<u32, u32>,
     boot: Option<String>,
     game: Vec<(u32, Option<String>)>,
     running_app: Option<u32>,
+    paths: HashMap<u32, String>,
     scans: usize,
     packages: HashMap<String, Vec<u32>>,
     user_ns: HashMap<u32, String>,
@@ -285,14 +292,17 @@ impl FakeProcs {
     pub fn set_steam_running_app(&self, app: Option<u32>) {
         self.inner.lock().unwrap().running_app = app;
     }
-    /// How many times [`Procs::windows_programs`] was asked: a test can wait for a look at a prefix
-    /// before it changes.
-    pub fn windows_asked(&self) -> usize {
-        self.inner.lock().unwrap().windows_asked
-    }
     /// How many times every process was looked through ([`Procs::parents`], [`Procs::game_pids`]).
     pub fn scans(&self) -> usize {
         self.inner.lock().unwrap().scans
+    }
+    /// What [`Procs::program_path`] answers for `pid`.
+    pub fn set_program_path(&self, pid: u32, path: &str) {
+        self.inner.lock().unwrap().paths.insert(pid, path.to_string());
+    }
+    /// Puts `pid` in the process group `pgid`.
+    pub fn set_group(&self, pid: u32, pgid: u32) {
+        self.inner.lock().unwrap().groups.insert(pid, pgid);
     }
     pub fn set_start_ticks(&self, pid: u32, ticks: u64) {
         self.inner.lock().unwrap().ticks.insert(pid, ticks);
@@ -368,11 +378,6 @@ impl Procs for FakeProcs {
     fn signal(&self, pid: u32, sig: Sig) {
         self.inner.lock().unwrap().signals.push((pid, sig));
     }
-    fn windows_programs(&self, prefix: &str) -> Vec<String> {
-        let mut s = self.inner.lock().unwrap();
-        s.windows_asked += 1;
-        s.windows.get(prefix).cloned().unwrap_or_default()
-    }
     fn start_ticks(&self, pid: u32) -> Option<u64> {
         let s = self.inner.lock().unwrap();
         s.alive.contains(&pid).then(|| s.ticks.get(&pid).copied().unwrap_or(0))
@@ -380,6 +385,18 @@ impl Procs for FakeProcs {
     fn group_alive(&self, pgid: u32) -> bool {
         let s = self.inner.lock().unwrap();
         s.alive.iter().any(|p| s.groups.get(p).copied().unwrap_or(*p) == pgid)
+    }
+    fn group_pids(&self, pgid: u32) -> Vec<u32> {
+        let s = self.inner.lock().unwrap();
+        s.alive.iter().copied().filter(|p| s.groups.get(p).copied().unwrap_or(*p) == pgid).collect()
+    }
+    fn program_path(&self, pid: u32) -> Option<String> {
+        self.inner.lock().unwrap().paths.get(&pid).cloned()
+    }
+    fn session_pids(&self, name: &str, mark: &str) -> Vec<u32> {
+        let s = self.inner.lock().unwrap();
+        let marked = s.env.iter().filter(|((pid, var), value)| var == name && *value == mark && s.alive.contains(pid));
+        marked.map(|((pid, _), _)| *pid).collect()
     }
     fn signal_group(&self, pgid: u32, sig: Sig) {
         self.inner.lock().unwrap().group_signals.push((pgid, sig));

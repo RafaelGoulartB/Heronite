@@ -8,11 +8,12 @@ use heronite_i18n::tr;
 
 use super::spawner::ProcessHandle;
 use super::state::Shared;
+use crate::bystanders::is_bystander;
 use crate::log_writer::{self, GameLog};
 use crate::plan::{Command, CompanionPlan};
 use crate::prepare::Notice;
 use crate::probe::Probe;
-use crate::procs::{Procs, WINE_SERVICES};
+use crate::procs::Procs;
 
 const GONE_FOR: Duration = Duration::from_secs(3);
 
@@ -129,7 +130,8 @@ impl<'a> Companions<'a> {
             .filter_map(|p| p.rsplit('/').next())
             .map(str::to_lowercase)
             .collect();
-        procs.windows_programs(prefix).iter().any(|name| !WINE_SERVICES.contains(&name.as_str()) && !ours.contains(name))
+        // A store's client left open is not the game.
+        procs.prefix_programs(prefix, None).iter().any(|p| !ours.contains(&p.name) && !is_bystander(procs, p.pid))
     }
 
     /// How long until the next one is due (`None`: none left to start).

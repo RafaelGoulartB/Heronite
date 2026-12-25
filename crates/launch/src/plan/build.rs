@@ -74,6 +74,11 @@ pub fn build_plan_with_settings(
     if settings.sandbox.enabled && heronite_platform::supported(Feature::Sandbox) && outside {
         return LaunchPlan::Unavailable(tr!("This game cannot run in the sandbox. Turn it off for this game.").into());
     }
+    // A launcher that is asked for a game keeps to what it is asked for.
+    // An emulator's folder is shared by its games (one for Windows runs through Wine).
+    if !meta.is_some_and(|m| m.launch_kind == heronite_data::launchers::LAUNCH_KIND || m.launch_kind == "emulator") {
+        crate::game_folder::attach(&mut plan, probe, game);
+    }
     // Before the companions: they join the game's container with its GAMEID.
     let keys = crate::umu_ids::GameKeys {
         runner: &game.runner,

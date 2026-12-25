@@ -90,6 +90,13 @@ pub struct HandoffConfig {
     /// The same for a Microsoft Store game (`plan::Handoff::package`): its launcher and anti-cheat
     /// can take longer before the game runs.
     pub package_wait: Duration,
+    /// A game whose program closed at once, and that nobody else was asked for: how long another
+    /// program of its folder may take to show up.
+    pub reopened: Duration,
+    /// The same when Ubisoft Connect starts it again: it may update and sign in first.
+    pub store_wait: Duration,
+    /// How often what a game's program left running is looked at.
+    pub left_look: Duration,
     /// Gone this long: the game is over (a game restarting itself shows up again within it).
     pub gone: Duration,
     /// A game a store client starts (`plan::ClientHandoff`): how long it has to show up.
@@ -109,6 +116,10 @@ impl Default for HandoffConfig {
             soon: Duration::from_secs(20),
             wait: Duration::from_secs(45),
             package_wait: Duration::from_secs(90),
+            // On Linux what a launcher starts is told by its environment, and runs already.
+            reopened: Duration::from_secs(if cfg!(windows) { 10 } else { 0 }),
+            store_wait: Duration::from_secs(90),
+            left_look: Duration::from_secs(3),
             gone: Duration::from_secs(5),
             client_wait: Duration::from_secs(600),
             client_gone: Duration::from_secs(10),

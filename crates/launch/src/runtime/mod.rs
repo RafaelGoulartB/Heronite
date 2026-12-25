@@ -8,6 +8,7 @@ mod epic;
 mod fake;
 mod galaxy;
 mod process;
+mod reopened;
 mod sandboxed;
 mod session;
 mod spawner;
@@ -23,10 +24,10 @@ use std::time::{Duration, Instant};
 
 use heronite_data::DataPaths;
 
+use crate::bystanders::is_bystander;
 use crate::first_launch::{EpicSetup, StoreSetup};
 use crate::galaxy::GalaxyAccount;
 use crate::plan::LaunchPlan;
-use crate::playtime_watch::never_a_launcher;
 use crate::procs::{signal_tree_but, Procs, Sig, SystemProcs};
 use crate::record::Checkpointer;
 use crate::steam::SteamLocator;
@@ -228,7 +229,7 @@ impl Launcher {
             let apart = control.steam_app.as_deref().map(|app| steam::flatpak_game_pids(procs, &steam_pids, app)).unwrap_or_default();
             // While only the game's own launcher is open, a browser it opened is the user's.
             let in_launcher = control.gone_since().is_some();
-            let left_open = |pid: u32| in_launcher && never_a_launcher(pid, procs);
+            let left_open = |pid: u32| in_launcher && is_bystander(procs, pid);
             for pid in steam_pids.iter().chain(&apart) {
                 signal_tree_but(procs, *pid, Sig::Term, &left_open);
             }

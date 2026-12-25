@@ -22,8 +22,8 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JobObjectBasicAccountingInformation, QueryInformationJobObject,
-    TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+    QueryInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{
@@ -129,6 +129,37 @@ pub(super) fn signal_group(leader: u32, sig: Signal) {
             TerminateJobObject(job.0, 1);
         },
         None => signal(leader, sig),
+    }
+}
+
+/// The processes of the group `leader` started here (its job).
+pub fn group_pids(leader: u32) -> Vec<u32> {
+    const ROOM: usize = 512;
+    let jobs = jobs().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(job) = jobs.get(&leader) else { return Vec::new() };
+    let head = std::mem::size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>().div_ceil(std::mem::size_of::<usize>());
+    let mut buf = vec![0usize; head + ROOM];
+    // SAFETY: the buffer is aligned for the struct (its ids are `usize`) and as long as said.
+    let ok = unsafe {
+        QueryInformationJobObject(
+            job.0,
+            JobObjectBasicProcessIdList,
+            buf.as_mut_ptr().cast(),
+            std::mem::size_of_val(buf.as_slice()) as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        // Also with more processes than there is room for: no game has.
+        return Vec::new();
+    }
+    let list = buf.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+    // SAFETY: the call filled the struct and `NumberOfProcessIdsInList` ids after its two counts,
+    // within the buffer.
+    unsafe {
+        let ids = std::ptr::addr_of!((*list).ProcessIdList).cast::<usize>();
+        let n = ((*list).NumberOfProcessIdsInList as usize).min(ROOM);
+        std::slice::from_raw_parts(ids, n).iter().map(|id| *id as u32).collect()
     }
 }
 

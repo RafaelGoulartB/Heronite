@@ -3,16 +3,18 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use heronite_i18n::tr;
 
 use super::companions::Companions;
 use super::process::{finish_aborted, hold_awake, run_script};
+use super::reopened::{self, Rules};
 use super::session::{fail, finish};
 use super::spawner::ProcessHandle;
 use super::state::{Control, Shared};
 use super::{ExitInfo, LaunchEvent, LaunchRequest};
+use crate::bystanders::stays_after_a_game;
 use crate::keep_awake::Hold;
 use crate::log_writer::{self, GameLog};
 use crate::plan::{ClientHandoff, Handoff, ProcessPlan};
@@ -20,6 +22,7 @@ use crate::prepare::{Notice, Prep};
 use crate::probe::Probe;
 use crate::procs::{windows_path_under, Procs, Sig};
 use crate::record;
+use crate::trail::Trail;
 
 /// A launch that has run every preparation step (`run_process`).
 pub(super) struct Session<'a> {
@@ -55,6 +58,8 @@ struct Watch<'a> {
     handoff: &'a Handoff,
     client: &'a ClientHandoff,
     ours: Vec<String>,
+    /// Programs of the game's folder that ran before the client was asked: not the game.
+    before: Vec<u32>,
 }
 
 impl Watch<'_> {
@@ -72,7 +77,7 @@ impl Watch<'_> {
             } else if match folder {
                 // With the game's folder known, only what runs from it: the
                 // client may run installers (redistributables) first.
-                Some(f) => p.from_folder || windows_path_under(&p.path, prefix, f),
+                Some(f) => (p.from_folder || windows_path_under(&p.path, prefix, f)) && !stays_after_a_game(procs, p.pid),
                 // Without it, any program of the prefix; with no prefix either (Windows: every
                 // program of the PC) nothing tells the game apart.
                 None => !prefix.is_empty(),
@@ -80,6 +85,7 @@ impl Watch<'_> {
                 seen.game.push(p.pid);
             }
         }
+        seen.game.retain(|pid| !self.before.contains(pid));
         seen.game.sort_unstable();
         seen
     }
@@ -107,6 +113,7 @@ impl Watch<'_> {
 }
 
 struct Play<'a> {
+    since: Instant,
     companions: Companions<'a>,
     awake: Option<Box<dyn ProcessHandle>>,
     held: Option<Hold>,
@@ -118,7 +125,11 @@ impl Session<'_> {
         let cfg = shared.cfg.handoff;
         let name = client.name.as_str();
         let ours = plan.companions.iter().filter_map(|c| c.file_name()).collect();
-        let watch = Watch { handoff, client, ours };
+        let mut watch = Watch { handoff, client, ours, before: Vec::new() };
+        // An entry of the client's own may be a game that runs already, asked for its window.
+        if plan.ask_legendary {
+            watch.before = watch.look(&*shared.procs).game;
+        }
         if control.stopped() {
             return finish_aborted(shared, log, self.req);
         }
@@ -157,9 +168,9 @@ impl Session<'_> {
 
         let mut play: Option<Play> = None;
         let mut exit: Option<ExitInfo> = None;
-        let mut gone_since: Option<Instant> = None;
         let mut stopping: Option<Instant> = None;
         let mut termed = BTreeSet::new();
+        let mut trail = Trail::default();
         let end = loop {
             if control.abort.load(Ordering::SeqCst) {
                 break End::Aborted;
@@ -177,8 +188,19 @@ impl Session<'_> {
                     }
                 }
             }
-            let seen = watch.look(&*shared.procs);
-            control.set_found_pids(&seen.game);
+            let mut seen = watch.look(&*shared.procs);
+            // Nor is a mod editor the user opens from the folder of a linked game, once that was played.
+            if plan.ask_legendary {
+                let runs = seen.game.iter().any(|pid| shared.procs.start_ticks(*pid).is_some_and(|t| trail.has(*pid, t)));
+                if reopened::tells_others(shared, control, runs) {
+                    seen.game = trail.going_on(seen.game, control.gone_since(), &*shared.procs);
+                }
+                seen.game.iter().filter_map(|pid| Some((*pid, shared.procs.start_ticks(*pid)?))).for_each(|(pid, t)| trail.add(pid, t));
+            }
+            let changed = control.set_found_pids(&seen.game);
+            if changed && play.is_some() {
+                super::adopt::refresh(shared, control, &control.ledger.lock().unwrap());
+            }
             if play.is_none() && !seen.game.is_empty() {
                 play = Some(self.game_started(seen.game[0]));
             }
@@ -200,20 +222,27 @@ impl Session<'_> {
                 }
             } else if let Some(play) = play.as_mut() {
                 if seen.game.is_empty() {
-                    if gone_since.get_or_insert_with(Instant::now).elapsed() >= cfg.client_gone {
+                    // The time without the game is not play time, whether it shows up again or not.
+                    let gone_since = control.gone_since().unwrap_or_else(Instant::now);
+                    control.away_clock().set_gone(Some(gone_since));
+                    // A game its store starts again may take it a while.
+                    let reopens = plan.ask_legendary && gone_since.duration_since(play.since) < cfg.soon;
+                    if gone_since.elapsed() >= if reopens { cfg.store_wait } else { cfg.client_gone } {
                         log.info("The game closed");
                         break End::Closed;
                     }
                 } else {
-                    gone_since = None;
+                    control.away_clock().set_gone(None);
                     play.companions.start_due(shared, self.probe, log, self.status);
                 }
             } else if let Some(notice) = self.given_up(name, spawned, exit, &seen) {
                 break End::GaveUp(notice);
             }
             let kill_pending = stopping.is_none();
+            // Without the game none of them is started, however due.
             let wait = play
                 .as_ref()
+                .filter(|_| kill_pending && !seen.game.is_empty())
                 .and_then(|p| p.companions.next_due(Instant::now()))
                 .map_or(shared.cfg.poll_interval, |d| d.min(shared.cfg.poll_interval));
             control
@@ -238,10 +267,8 @@ impl Session<'_> {
             h.terminate();
         }
         play.held = None;
-        // The session ends when the game did, not when its grace ran out;
-        // saving to the cloud is not playtime either.
-        let gone = gone_since.filter(|_| !aborted).map_or(Duration::ZERO, |t| t.elapsed());
-        let elapsed = control.stop_clock().saturating_sub(gone);
+        // Saving to the cloud is not playtime.
+        let elapsed = control.stop_clock();
         if !aborted {
             if let Some(script) = &plan.after_script {
                 run_script(shared, control, self.probe, script, log, self.status);
@@ -298,7 +325,7 @@ impl Session<'_> {
         let _ = record::mark_started(&shared.paths, &self.req.app_name, started_at);
         // The next run of the app can pick the game up if this one quits
         // first. It follows one process, the game's oldest.
-        if let Some(tracked) = super::adopt::process_entry(shared, pid, plan, None) {
+        if let Some(tracked) = super::adopt::process_entry(shared, pid, plan, None, self.rules(pid)) {
             super::adopt::remember(shared, control, self.req, tracked);
         }
         shared.send(LaunchEvent::Running { app_name: self.req.app_name.clone(), pid });
@@ -310,7 +337,15 @@ impl Session<'_> {
             }
         });
         let held = plan.hold_awake.then(|| hold_awake(log, &self.req.title)).flatten();
-        Play { companions: Companions::new(&plan.companions, Instant::now(), None), awake, held }
+        let since = Instant::now();
+        Play { since, companions: Companions::new(&plan.companions, since, None), awake, held }
+    }
+
+    /// How the next run of the app finds the game's other programs: from its folder.
+    fn rules(&self, pid: u32) -> Rules {
+        let folder = self.plan.handoff.as_ref().and_then(|h| h.folder.clone());
+        let plan = ProcessPlan { game_folder: folder, companions: self.plan.companions.clone(), ..Default::default() };
+        Rules::new(&plan, None, self.shared.procs.start_ticks(pid).unwrap_or(self.control.since_ticks))
     }
 
     fn given_up(&self, name: &str, spawned: Instant, exit: Option<ExitInfo>, seen: &Seen) -> Option<Notice> {
