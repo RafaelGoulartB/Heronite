@@ -15,7 +15,7 @@ use crate::archive::{self, LocalZip};
 use crate::butler::{self, Butler, Daemon, OnCancel};
 use crate::db::{self, Cave};
 use crate::files::{self, GameFile, Picks, System, Update};
-use crate::library;
+use crate::{library, user};
 
 /// Install and update jobs of the download queue.
 pub struct ItchJob {
@@ -54,7 +54,9 @@ impl ItchJob {
                     let windows = el.params.platform_to_install.eq_ignore_ascii_case("windows");
                     return install_zip(&self.paths, &mut daemon, game_id, upload, &local, folder, windows, cancel, on_progress);
                 }
+                let profile = user::profile_lock(&self.paths)?;
                 let (queued, kept) = queue_install(&self.paths, &mut daemon, game_id, account.profile_id, folder, el.params.upload)?;
+                drop(profile);
                 if let Err(err) = download(&mut daemon, &queued, cancel, on_progress) {
                     remove_unfinished(&self.paths, game_id, &queued, folder);
                     return Err(err);
@@ -111,12 +113,23 @@ fn install_zip(
         selected.as_ref().is_none_or(|path| folder.path().join(path).is_file()),
         tr!("The selected program is missing from the ZIP")
     );
+    #[cfg(unix)]
+    if !windows {
+        if let Some(relative) = &selected {
+            use std::os::unix::fs::PermissionsExt as _;
+            let program = folder.path().join(relative);
+            let permissions = std::fs::metadata(&program)?.permissions();
+            std::fs::set_permissions(program, std::fs::Permissions::from_mode(permissions.mode() | 0o100))?;
+        }
+    }
+    let _profile = user::profile_lock(paths)?;
     anyhow::ensure!(!cancel.is_requested(), "archive extraction was canceled");
     anyhow::ensure!(
-        db::account(paths).is_some_and(|account| account.profile_id == local.profile_id),
+        db::account(paths).is_some_and(|account| account.profile_id == local.profile_id) && user::profiles(daemon)? == [local.profile_id],
         tr!("The itch.io sign-in changed. Choose the file again.")
     );
     let name = folder.path().file_name().context("missing install folder name")?.to_string_lossy();
+    files::save_local(paths, folder.path(), selected, windows)?;
     let result = daemon.call(
         "Install.Adopt",
         json!({
@@ -133,16 +146,23 @@ fn install_zip(
             adopted
         }
         Err(err) => {
-            // Only remove files when the helper explicitly rejected the install.
-            if err.downcast_ref::<butler::RpcError>().is_none() {
+            // A transport failure or an unreadable database leaves adoption ambiguous.
+            // Butler may also report an error after committing the cave.
+            let registered = files::caves_of(paths, game_id).map_or(true, |caves| caves.iter().any(|cave| cave.folder == folder.path()));
+            if registered || err.downcast_ref::<butler::RpcError>().is_none() {
                 let folder = folder.keep();
-                return Err(err).with_context(|| format!("the extracted files are at {}", folder.display()));
+                return Err(err).with_context(|| tr!("The extracted files are at {path}", path = folder.display()));
+            }
+            if let Err(cleanup) = files::forget_local(paths, folder.path()) {
+                log::warn!("itch: forgetting the failed ZIP install: {cleanup:#}");
             }
             return Err(err);
         }
     };
     let cave = adopted.pointer("/cave/id").and_then(Value::as_str).context("missing adopted itch.io installation ID")?;
-    files::pick_local(paths, game_id, cave, selected, windows)?;
+    if let Err(err) = files::pick(paths, game_id, cave, true) {
+        log::warn!("itch: setting the adopted ZIP as the main install: {err:#}");
+    }
     Ok(())
 }
 
@@ -205,7 +225,7 @@ fn queue_install(
     }
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let location = install_location(daemon, folder)?;
-    let found = files::fetch(paths, daemon, game_id, profile_id)?;
+    let found = files::fetch_locked(paths, daemon, game_id, profile_id)?;
     let game = found.get("game").filter(|g| !g.is_null()).cloned().context("itch.io has no such game")?;
     let uploads = files::candidates(&found, cfg!(windows));
     let picked = find_file(&uploads, upload)?;
@@ -251,8 +271,9 @@ pub struct InstallInfo {
 pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>) -> Result<InstallInfo> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let butler = Butler::locate_or_install(paths)?;
-    let (mut daemon, account) = library::signed_in(paths, &butler)?;
-    let uploads = files::candidates(&files::fetch(paths, &mut daemon, game_id, account.profile_id)?, cfg!(windows));
+    let _profile = user::profile_lock(paths)?;
+    let (mut daemon, account) = library::signed_in_locked(paths, &butler)?;
+    let uploads = files::candidates(&files::fetch_locked(paths, &mut daemon, game_id, account.profile_id)?, cfg!(windows));
     let upload = find_file(&uploads, file)?;
     let id = files::id_of(upload).context("itch.io gave a file without an id")?;
     let external = cfg!(target_os = "linux")
@@ -304,7 +325,7 @@ fn install_location(daemon: &mut Daemon, folder: &Path) -> Result<String> {
 /// The updates itch.io has for `caves` (none: up to date).
 fn find_updates(paths: &DataPaths, daemon: &mut Daemon, caves: &[Cave]) -> Result<Vec<Update>> {
     let picks = Picks::read(paths);
-    let ids: Vec<&str> = caves.iter().filter(|c| !picks.is_local(&c.id)).map(|c| c.id.as_str()).collect();
+    let ids: Vec<&str> = caves.iter().filter(|c| !picks.is_local(c)).map(|c| c.id.as_str()).collect();
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -404,7 +425,7 @@ pub fn check_updates(paths: &DataPaths, butler: &Butler) -> Result<Vec<String>> 
     let mut games: Vec<String> = find_updates(paths, &mut daemon, &caves)?.iter().map(|u| u.game_id.to_string()).collect();
     games.sort();
     games.dedup();
-    let _one = library::account_lock();
+    let _profile = user::profile_lock(paths)?;
     // Signed out while itch.io was asked: no update is known then.
     if db::account(paths).is_none_or(|a| a.profile_id != account.profile_id) {
         return Ok(Vec::new());
