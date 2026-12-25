@@ -144,9 +144,10 @@ impl<K: StoreKind> StorePage<K> {
     fn render_login(&mut self, state: &StoreState, cx: &mut Context<Self>) -> Div {
         let store = self.store();
         let busy = self.window_open || self.fetching_url || state.logging_in;
+        let itch_oauth = store == Store::Itch && heronite_itch::user::oauth_client_id().is_some();
         let login = row(
             tr!("Log in with {store}", store = store.name()),
-            Some(&tr!("Opens a window where you sign in to {store}.", store = store.name())),
+            (store != Store::Itch).then(|| tr!("Opens a window where you sign in to {store}.", store = store.name())).as_deref(),
             action_button(
                 self.id("login-window"),
                 ButtonKind::Primary,
@@ -156,6 +157,8 @@ impl<K: StoreKind> StorePage<K> {
                     tr!("Logging in...")
                 } else if state.account.expired {
                     tr!("Log in again")
+                } else if itch_oauth {
+                    tr!("Open in browser")
                 } else {
                     tr!("Log in")
                 },
@@ -164,8 +167,10 @@ impl<K: StoreKind> StorePage<K> {
             ),
         );
         let mut column = div();
-        if store != Store::Itch {
+        if store != Store::Itch || itch_oauth {
             column = column.child(caption(tr!("Account"))).child(card([login.into_any_element()]));
+        }
+        if store != Store::Itch {
             column = column.child(stores::browser_toggle(self.browser_login).on_click(cx.listener(|d, _, _, cx| {
                 d.browser_login = !d.browser_login;
                 cx.notify();

@@ -15,7 +15,7 @@ fn file_name() -> String {
 
 fn entry_text(exe: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=Heronite\nComment=Every game you own, on Linux, in one native launcher\nExec={} %U\nIcon={APP_ID}\nTerminal=false\nNoDisplay=true\nStartupWMClass={APP_ID}\n{GENERATED}\n",
+        "[Desktop Entry]\nType=Application\nName=Heronite\nComment=Every game you own, on Linux, in one native launcher\nExec={} %U\nIcon={APP_ID}\nTerminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/heronite;x-scheme-handler/heronite-rs;\nStartupWMClass={APP_ID}\n{GENERATED}\n",
         quote_exec_arg(&exe.to_string_lossy())
     )
 }
@@ -83,6 +83,18 @@ pub fn sync(data_paths: &DataPaths) {
         Ok(Change::Removed) => log::info!("removed the hidden menu entry in {}: an installed one exists", user_dir.display()),
         Err(e) => log::warn!("menu entry in {}: {e}", user_dir.display()),
     }
+    // A portable launch may have no registered callback handler yet. Respect
+    // any handler the desktop or user already selected.
+    if !installed && heronite_itch::user::oauth_client_id().is_some() {
+        let handler = "x-scheme-handler/heronite";
+        let unset = std::process::Command::new("xdg-mime")
+            .args(["query", "default", handler])
+            .output()
+            .is_ok_and(|out| out.status.success() && out.stdout.iter().all(u8::is_ascii_whitespace));
+        if unset {
+            let _ = std::process::Command::new("xdg-mime").args(["default", &name, handler]).status();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -97,6 +109,7 @@ mod tests {
         assert_eq!(apply_in(&apps, false, exe).unwrap(), Change::Written);
         let text = std::fs::read_to_string(apps.join("app.heronite.Heronite.desktop")).unwrap();
         assert!(text.contains("Exec=\"/home/me/My Apps/Heronite.AppImage\" %U\n"), "{text}");
+        assert!(text.contains("MimeType=x-scheme-handler/heronite;x-scheme-handler/heronite-rs;\n"), "{text}");
         assert!(text.contains("NoDisplay=true\n") && text.contains("X-Heronite-Generated=true\n"), "{text}");
         assert_eq!(apply_in(&apps, false, exe).unwrap(), Change::None);
         assert_eq!(apply_in(&apps, false, Path::new("/opt/Heronite.AppImage")).unwrap(), Change::Written);

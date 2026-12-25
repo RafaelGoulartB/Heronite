@@ -47,6 +47,9 @@ pub enum UrlAction {
     Screenshot,
     QuickLaunch,
     Ext(ExtUri),
+    /// itch.io OAuth callback. This value is forwarded only to the running
+    /// instance and is redacted from logs.
+    ItchOAuth(heronite_itch::user::OAuthCallback),
     Ping,
 }
 
@@ -65,6 +68,7 @@ pub struct Cli {
     pub quick_launch: bool,
     /// `heronite://ext/...`: for a general extension.
     pub ext_uri: Option<ExtUri>,
+    pub itch_oauth: Option<heronite_itch::user::OAuthCallback>,
     /// `--no-gui`.
     pub no_gui: bool,
     /// `--console`: switch to console mode.
@@ -522,6 +526,27 @@ pub fn parse_url(url: &str) -> Option<UrlAction> {
         Some(i) => (&before_query[..i], &before_query[i..]),
         None => (before_query, ""),
     };
+    if host.eq_ignore_ascii_case("itch-auth") {
+        if !scheme.eq_ignore_ascii_case(SCHEME) || !matches!(path, "" | "/") || query.len() > 4096 {
+            return None;
+        }
+        let mut state = None;
+        let mut code = None;
+        let mut error = None;
+        for (name, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            let slot = match name.as_ref() {
+                "state" => &mut state,
+                "code" => &mut code,
+                "error" => &mut error,
+                _ => continue,
+            };
+            if slot.replace(value).is_some() {
+                return None;
+            }
+        }
+        return heronite_itch::user::OAuthCallback::from_parts(state.as_deref(), code.as_deref(), error.as_deref())
+            .map(UrlAction::ItchOAuth);
+    }
     let params: Vec<(String, String)> = query
         .split('&')
         .filter(|p| !p.is_empty())
@@ -684,6 +709,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
                     Some(UrlAction::Screenshot) => cli.screenshot = true,
                     Some(UrlAction::QuickLaunch) => cli.quick_launch = true,
                     Some(UrlAction::Ext(uri)) => cli.ext_uri = Some(uri),
+                    Some(UrlAction::ItchOAuth(callback)) => cli.itch_oauth = Some(callback),
                     _ => {}
                 }
             }
@@ -751,6 +777,28 @@ mod tests {
         let long = format!("heronite://ext/backloggd/cb?code={}", "x".repeat(MAX_EXT_URI));
         assert_eq!(parse_url(&long), None);
         assert_eq!(p(&["heronite://ext/../x"]).ext_uri, None);
+    }
+
+    #[test]
+    fn itch_oauth_callback_is_validated_and_forwardable() {
+        let Some(UrlAction::ItchOAuth(callback)) = parse_url("heronite://itch-auth?code=auth%2D123&state=csrf-456") else { panic!() };
+        assert_eq!(callback.code.as_deref(), Some("auth-123"));
+        assert_eq!(callback.state.as_deref(), Some("csrf-456"));
+        assert_eq!(callback.error, None);
+        assert_eq!(
+            p(&["heronite://itch-auth?error=access_denied&state=csrf-456"]).itch_oauth.unwrap().error.as_deref(),
+            Some("access_denied")
+        );
+        for bad in [
+            "heronite://itch-auth?code=x",
+            "heronite://itch-auth?state=x",
+            "heronite://itch-auth/path?code=x&state=y",
+            "heronite://itch-auth?code=x&state=y&state=z",
+            "heronite://itch-auth?code=x&error=access_denied&state=y",
+            "heronite-rs://itch-auth?code=x&state=y",
+        ] {
+            assert_eq!(parse_url(bad), None, "{bad}");
+        }
     }
 
     #[test]

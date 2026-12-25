@@ -79,6 +79,7 @@ pub struct Downloads {
     itch: StoreState,
     /// The Amazon sign-in in progress (nile's verifier, needed to register).
     amazon_login: Option<heronite_amazon::user::LoginRequest>,
+    itch_oauth: Option<heronite_itch::user::OAuthLoginRequest>,
     /// What the extensions were told of the queue last (`downloads.changed`).
     ext_told: ext::Told,
     /// The queue as the extensions see it, kept while one observes it.
@@ -163,6 +164,7 @@ impl Downloads {
             amazon: StoreState::default(),
             itch: StoreState::default(),
             amazon_login: None,
+            itch_oauth: None,
             ext_told: Default::default(),
             ext_view: None,
             ext_pause: Default::default(),

@@ -9,4 +9,5 @@ Terminal=false
 Categories=Game;
 Keywords=games;launcher;steam;epic;wine;proton;emulator;
 StartupWMClass=app.heronite.Heronite
+MimeType=x-scheme-handler/heronite;x-scheme-handler/heronite-rs;
 X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2

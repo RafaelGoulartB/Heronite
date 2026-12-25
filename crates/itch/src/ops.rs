@@ -132,7 +132,7 @@ fn queue_install(
     }
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let location = install_location(daemon, folder)?;
-    let found = files::fetch(daemon, game_id, profile_id)?;
+    let found = files::fetch(paths, daemon, game_id, profile_id)?;
     let game = found.get("game").filter(|g| !g.is_null()).cloned().context("itch.io has no such game")?;
     let uploads = files::candidates(&found, cfg!(windows));
     let picked = find_file(&uploads, upload)?;
@@ -176,7 +176,7 @@ pub fn install_info(paths: &DataPaths, app_name: &str, file: Option<i64>) -> Res
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     let butler = Butler::locate_or_install(paths)?;
     let (mut daemon, account) = library::signed_in(paths, &butler)?;
-    let uploads = files::candidates(&files::fetch(&mut daemon, game_id, account.profile_id)?, cfg!(windows));
+    let uploads = files::candidates(&files::fetch(paths, &mut daemon, game_id, account.profile_id)?, cfg!(windows));
     let id = files::id_of(find_file(&uploads, file)?).context("itch.io gave a file without an id")?;
     let plan = daemon.call("Install.PlanUpload", json!({ "uploadId": id }));
     Ok(plan_info(files::game_files(&uploads), id, plan))
