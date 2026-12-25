@@ -9,6 +9,7 @@ mod launch;
 mod menu;
 mod own_play;
 mod sessions;
+mod tracking;
 mod width;
 
 use std::sync::Arc;
@@ -40,6 +41,7 @@ use actions::ActionsState;
 use details::{form_from, Details, Form};
 use launch::LaunchState;
 use sessions::SessionsState;
+use tracking::TrackingState;
 
 /// What the drawer shows: the game's details, or a category of its settings.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,6 +110,7 @@ pub struct GameSettingsDialog {
     sessions: SessionsState,
     launch: Option<LaunchState>,
     actions: ActionsState,
+    tracking: TrackingState,
     /// The drawer's width as dragged (`None`: the default), and while it is
     /// dragged, where the border was taken.
     width: Option<f32>,
@@ -171,6 +174,7 @@ impl GameSettingsDialog {
         let details = Self::build_details(&ctx, &initial, game.playtime_minutes, window, cx);
         let launch = Self::build_launch(&game, window, cx);
         let actions = Self::build_actions(&game, &ctx.data_paths, window, cx);
+        let tracking = Self::build_tracking(&game, &ctx.data_paths, window, cx);
         let facts = GameFacts::of(&game);
         let sections = facts.sections();
         let panel = (!sections.is_empty()).then(|| {
@@ -231,6 +235,7 @@ impl GameSettingsDialog {
             sessions: SessionsState::new(game.sessions.as_deref().map_or(&[], Vec::as_slice)),
             launch,
             actions,
+            tracking,
             panel,
             backups,
             game,

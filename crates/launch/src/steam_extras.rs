@@ -49,6 +49,7 @@ pub fn attach(plan: &mut LaunchPlan, probe: &dyn Probe, game: &GameInfo, setting
         before_script: script_command(probe, game, settings, ScriptKind::Before),
         after_script: script_command(probe, game, settings, ScriptKind::After),
         companions,
+        tracking: std::mem::take(&mut extras.tracking),
     };
 }
 

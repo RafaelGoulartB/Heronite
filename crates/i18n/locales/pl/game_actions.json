@@ -42,5 +42,13 @@
   "Web page": "Strona WWW",
   "What it opens": "Co otwiera",
   "console action|Type": "Typ",
-  "{title} is already running.": "Gra {title} jest już uruchomiona."
+  "{title} is already running.": "Gra {title} jest już uruchomiona.",
+  "How to tell the game is running": "Jak rozpoznać, że gra działa",
+  "Only the program Steam starts": "Tylko program uruchamiany przez Steam",
+  "Only the program Heronite starts": "Tylko program uruchamiany przez Heronite",
+  "A program or folder I choose": "Wybrany przeze mnie program lub folder",
+  "Change this if Play comes back while the game is still open, or if the time played is wrong.": "Zmień to, jeśli przycisk Graj wraca, gdy gra jest nadal otwarta, albo jeśli czas gry jest błędny.",
+  "The session ends when that program closes, even if it left something else open.": "Sesja kończy się, gdy ten program się zamknie, nawet jeśli zostawił coś otwartego.",
+  "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "Czas liczy się, gdy działa. Jeśli gra ma własny launcher, wybierz program gry, a nie launchera.",
+  "Program or folder": "Program lub folder"
 }

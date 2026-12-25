@@ -42,5 +42,13 @@
   "Start with {name} again": "Снова запускать через {name}",
   "The Play button starts this instead of the game's usual way.": "Кнопка «Играть» запускает это вместо обычного способа запуска игры.",
   "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "Чтобы запускать иначе, например другим клиентом Steam, добавьте действие и включите «Основное действие».",
-  "What it opens": "Что открывает"
+  "What it opens": "Что открывает",
+  "How to tell the game is running": "Как определять, что игра запущена",
+  "Only the program Steam starts": "Только программа, которую запускает Steam",
+  "Only the program Heronite starts": "Только программа, которую запускает Heronite",
+  "A program or folder I choose": "Программа или папка по моему выбору",
+  "Change this if Play comes back while the game is still open, or if the time played is wrong.": "Измените, если кнопка «Играть» возвращается, пока игра ещё открыта, или если время в игре неверное.",
+  "The session ends when that program closes, even if it left something else open.": "Сеанс завершается, когда эта программа закрывается, даже если она оставила открытым что-то ещё.",
+  "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "Время считается, пока она работает. Если у игры свой лаунчер, выберите программу игры, а не лаунчера.",
+  "Program or folder": "Программа или папка"
 }

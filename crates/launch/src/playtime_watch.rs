@@ -21,7 +21,7 @@ use crate::wake::Wake;
 mod follow;
 mod own_launcher;
 
-pub use follow::{follow_steam_session, HandOn, SteamTick};
+pub use follow::{follow_steam_session, HandOn, Others, SteamTick};
 
 pub const LOG_TAIL_BYTES: u64 = 64 * 1024;
 
@@ -695,6 +695,8 @@ pub struct SteamWaitConfig {
     /// How long the game may take to start while such a launcher is open. The user can take
     /// minutes there, but it may also stay open for hours, or not be a launcher at all.
     pub launcher_wait: Duration,
+    /// How long the program the user chose may take to show up once what Steam started is gone.
+    pub chosen: Duration,
 }
 
 impl Default for SteamWaitConfig {
@@ -710,6 +712,7 @@ impl Default for SteamWaitConfig {
             pre_launcher: Duration::from_secs(120),
             helper: Duration::from_secs(30),
             launcher_wait: Duration::from_secs(600),
+            chosen: Duration::from_secs(90),
         }
     }
 }
@@ -718,6 +721,8 @@ impl Default for SteamWaitConfig {
 pub enum SteamWaitOutcome {
     /// The game ran and all its processes are gone.
     Finished,
+    /// What Steam started ran and is gone, and the program the user chose never ran.
+    Unseen,
     /// No game process appeared before the timeout.
     NotStarted,
     /// Tracking was stopped (stop / force clear).
@@ -991,6 +996,7 @@ mod tests {
             pre_launcher: Duration::from_secs(10),
             helper: Duration::from_millis(30),
             launcher_wait: Duration::from_secs(10),
+            chosen: Duration::from_secs(10),
         }
     }
 

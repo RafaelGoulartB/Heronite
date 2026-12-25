@@ -193,7 +193,7 @@ pub(super) struct Shared {
     /// Milliseconds between playtime checkpoints.
     pub(super) checkpoint_ms: AtomicU64,
     pub(super) tx: Mutex<Sender<LaunchEvent>>,
-    pub(super) sessions: Mutex<HashMap<String, Arc<Control>>>,
+    pub(super) sessions: Arc<Mutex<HashMap<String, Arc<Control>>>>,
 }
 
 impl Shared {

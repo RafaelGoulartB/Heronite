@@ -42,5 +42,13 @@
   "Start with {name} again": "{name} で再起動",
   "The Play button starts this instead of the game's usual way.": "Playボタンは通常の起動方法ではなくこれを開始します。",
   "To start it another way, such as with another Steam client, add an action and turn on “Main action”.": "別のSteamクライアントなどで起動するには、アクションを追加して「メインアクション」をオンにしてください。",
-  "console action|Type": "種類"
+  "console action|Type": "種類",
+  "How to tell the game is running": "ゲームが実行中かどうかの見分け方",
+  "Only the program Steam starts": "Steam が起動するプログラムのみ",
+  "Only the program Heronite starts": "Heronite が起動するプログラムのみ",
+  "A program or folder I choose": "自分で選ぶプログラムまたはフォルダー",
+  "Change this if Play comes back while the game is still open, or if the time played is wrong.": "ゲームがまだ開いているのに「プレイ」に戻る場合や、プレイ時間が正しくない場合に変更してください。",
+  "The session ends when that program closes, even if it left something else open.": "そのプログラムが閉じるとセッションは終了します。ほかに開いたままのものがあっても同じです。",
+  "Time counts while it runs. If the game has its own launcher, choose the game's program, not the launcher's.": "実行中の時間が加算されます。ゲームに専用ランチャーがある場合は、ランチャーではなくゲームのプログラムを選んでください。",
+  "Program or folder": "プログラムまたはフォルダー"
 }

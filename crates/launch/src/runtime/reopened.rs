@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::state::{Control, Shared};
-use crate::bystanders::{is_bystander, is_one_of, stays_after_a_game};
+use crate::bystanders::{chosen_pids, is_bystander, is_one_of, stays_after_a_game};
 use crate::log_writer::GameLog;
 use crate::plan::ProcessPlan;
-use crate::procs::{Procs, Sig};
+use crate::procs::{signal_tree, Procs, Sig};
 use crate::trail::Trail;
+use heronite_data::game_actions::TrackBy;
 
 /// Marks everything a launch starts, whatever group or session it moves to (Linux, where the
 /// environment of a process can be read).
@@ -42,6 +43,12 @@ pub(super) struct Rules {
     /// The game's own folder ([`ProcessPlan::game_folder`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     folder: Option<String>,
+    /// The program or folder the user chose: that alone is the game.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chosen: Option<String>,
+    /// The user's choice too: the first process alone is the game.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    only_started: bool,
     /// The launch's [`SESSION_VAR`].
     #[serde(skip_serializing_if = "Option::is_none")]
     session: Option<String>,
@@ -54,6 +61,17 @@ pub(super) struct Rules {
 
 impl Rules {
     pub(super) fn new(plan: &ProcessPlan, session: Option<String>, since: u64) -> Self {
+        let companions = plan.companions.iter().filter_map(|c| c.file_name()).collect();
+        if plan.tracking.by == TrackBy::Started {
+            return Self { only_started: true, ..Default::default() };
+        }
+        if let Some(chosen) = plan.tracking.chosen() {
+            return Self { chosen: Some(chosen.to_string()), companions, ..Default::default() };
+        }
+        // The sandbox ends with everything it runs.
+        if plan.sandboxed {
+            return Self::default();
+        }
         // An Epic game's folder is its own: Heronite starts it, not a launcher asked for it.
         let asked = plan.handoff.as_ref().filter(|_| !plan.ask_legendary);
         Self {
@@ -62,20 +80,46 @@ impl Rules {
             asked_package: asked.and_then(|h| h.package.clone()),
             folder: plan.game_folder.clone(),
             session,
-            companions: plan.companions.iter().filter_map(|c| c.file_name()).collect(),
+            companions,
             since,
+            ..Default::default()
         }
     }
 
     /// Whether the game can be told from other programs without another launcher asked for it.
     pub(super) fn tell_the_game(&self) -> bool {
-        self.folder.is_some() || self.session.is_some()
+        self.folder.is_some() || self.session.is_some() || self.chosen.is_some()
+    }
+
+    pub(super) fn only_started(&self) -> bool {
+        self.only_started
+    }
+
+    /// Whether the user said what the game is: nothing else is waited for.
+    pub(super) fn by_user(&self) -> bool {
+        self.only_started || self.chosen.is_some()
+    }
+
+    /// What runs of the program or folder the user chose.
+    pub(super) fn chosen_pids(&self, procs: &dyn Procs) -> Vec<u32> {
+        self.chosen().map(|target| chosen_pids(procs, std::path::Path::new(target), &self.companions)).unwrap_or_default()
+    }
+
+    /// The program or folder the user chose.
+    pub(super) fn chosen(&self) -> Option<&str> {
+        self.chosen.as_deref()
     }
 
     /// `after`: the game was played, and only what goes on with these processes of it is the game
     /// again, among those told by its folder alone.
     fn look(&self, shared: &Shared, app_name: &str, asked: bool, after: Option<(&Trail, Option<Instant>)>) -> Vec<u32> {
         let procs = &*shared.procs;
+        if self.chosen.is_some() {
+            let others = OtherGames::of(&shared.sessions, app_name);
+            let mut pids = self.chosen_pids(procs);
+            pids.retain(|pid| !others.have(*pid, procs));
+            return pids;
+        }
         let mut own = self.folder.as_deref().map(|f| procs.game_pids(None, Some(f))).unwrap_or_default();
         if let Some((trail, gone_since)) = after {
             own = trail.going_on(own, gone_since, procs);
@@ -91,7 +135,7 @@ impl Rules {
             own.extend(procs.package_pids(family));
         }
         if !own.is_empty() {
-            let others = OtherGames::of(shared, app_name);
+            let others = OtherGames::of(&shared.sessions, app_name);
             own.retain(|pid| self.may_be_the_game(*pid, procs, &others));
         }
         own.sort_unstable();
@@ -104,17 +148,24 @@ impl Rules {
     }
 }
 
+pub(super) type Sessions = std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<Control>>>;
+
 /// The processes of the other games that run.
-struct OtherGames(BTreeSet<u32>);
+pub(super) struct OtherGames(BTreeSet<u32>);
 
 impl OtherGames {
-    fn of(shared: &Shared, app_name: &str) -> Self {
-        let sessions = shared.sessions.lock().unwrap();
-        let others = sessions.iter().filter(|(name, _)| *name != app_name);
+    pub(super) fn of(sessions: &Sessions, app_name: &str) -> Self {
+        Self::but(sessions, |name, _| name == app_name)
+    }
+
+    /// Of every session but those `ours` tells.
+    pub(super) fn but(sessions: &Sessions, ours: impl Fn(&str, &Control) -> bool) -> Self {
+        let sessions = sessions.lock().unwrap();
+        let others = sessions.iter().filter(|(name, control)| !ours(name, control));
         Self(others.flat_map(|(_, c)| c.known_pids().into_iter().chain([c.pid.load(Ordering::SeqCst)])).filter(|p| *p > 1).collect())
     }
 
-    fn have(&self, pid: u32, procs: &dyn Procs) -> bool {
+    pub(super) fn have(&self, pid: u32, procs: &dyn Procs) -> bool {
         self.0.contains(&pid) || procs.pgid(pid).is_some_and(|leader| self.0.contains(&leader))
     }
 }
@@ -136,6 +187,92 @@ pub(super) enum Followed {
     Unseen(Duration),
 }
 
+/// The game's processes found so far.
+#[derive(Default)]
+struct Running {
+    list: Vec<(u32, u64)>,
+    /// Those that ended too.
+    trail: Trail,
+    last_look: Option<Instant>,
+}
+
+impl Running {
+    /// Forgets those that ended and, now and then, looks for others.
+    fn refresh(&mut self, shared: &Shared, control: &Control, rules: &Rules, (app_name, asked): (&str, bool)) {
+        let procs = &*shared.procs;
+        self.list.retain(|(pid, ticks)| procs.is_alive(*pid) && procs.start_ticks(*pid) == Some(*ticks));
+        if self.list.is_empty() || self.last_look.is_none_or(|t| t.elapsed() >= LOOK_AGAIN) {
+            self.last_look = Some(Instant::now());
+            let gone_since = self.list.is_empty().then(|| control.gone_since().unwrap_or_else(Instant::now));
+            let after = tells_others(shared, control, !self.list.is_empty()).then_some((&self.trail, gone_since));
+            for pid in rules.look(shared, app_name, asked, after) {
+                if let Some(ticks) = procs.start_ticks(pid).filter(|t| !self.list.contains(&(pid, *t))) {
+                    self.list.push((pid, ticks));
+                    self.trail.add(pid, ticks);
+                }
+            }
+        }
+    }
+
+    fn pids(&self) -> Vec<u32> {
+        self.list.iter().map(|(pid, _)| *pid).collect()
+    }
+
+    /// The game runs: its time counts, and its process is the session's.
+    fn show(&self, shared: &Shared, control: &Control, log: &GameLog, seen: &mut bool) {
+        let Some((first, _)) = self.list.first() else { return };
+        if !std::mem::replace(seen, true) {
+            let name = shared.procs.comm(*first).unwrap_or_else(|| "a program".into());
+            log.info(&format!("The game goes on as {name} (pid {first}); following it"));
+        }
+        control.away_clock().set_gone(None);
+        let pid = control.pid.load(Ordering::SeqCst);
+        if !self.list.iter().any(|(p, _)| *p == pid) {
+            control.pid.store(*first, Ordering::SeqCst);
+        }
+    }
+}
+
+/// The program or folder the user chose, followed while what the launch started runs too: the
+/// session is that program's, however long the launcher stays open.
+pub(super) struct Chosen<'a> {
+    app_name: &'a str,
+    rules: &'a Rules,
+    running: Running,
+    pub(super) seen: bool,
+}
+
+impl<'a> Chosen<'a> {
+    /// `None` when the user chose none.
+    pub(super) fn new(app_name: &'a str, rules: &'a Rules) -> Option<Self> {
+        rules.chosen.as_ref()?;
+        Some(Self { app_name, rules, running: Running::default(), seen: false })
+    }
+
+    /// Looks at it; true once it ran and is gone.
+    pub(super) fn poll(&mut self, shared: &Shared, control: &Control, log: &GameLog) -> bool {
+        self.running.refresh(shared, control, self.rules, (self.app_name, false));
+        let mut changed = control.set_found_pids(&self.running.pids());
+        let mut over = false;
+        if self.running.list.is_empty() {
+            let gone_since = control.gone_since().unwrap_or_else(Instant::now);
+            // Written down too: the wait is not play time for the next run of the app either.
+            changed |= control.away_clock().set_gone(Some(gone_since));
+            over = self.seen && gone_since.elapsed() >= shared.cfg.handoff.gone;
+        } else {
+            self.running.show(shared, control, log, &mut self.seen);
+        }
+        if changed {
+            super::adopt::refresh(shared, control, &control.ledger.lock().unwrap());
+        }
+        over
+    }
+
+    pub(super) fn into_known(self) -> Vec<(u32, u64)> {
+        self.running.list
+    }
+}
+
 /// What to follow: the game may take `wait` to show up; `known` runs already (a session picked up
 /// again).
 pub(super) struct Wanted<'a> {
@@ -147,6 +284,10 @@ pub(super) struct Wanted<'a> {
     pub(super) known: Vec<(u32, u64)>,
     /// The process Heronite started, which ended.
     pub(super) first: Option<(u32, u64)>,
+    /// The game ran before.
+    pub(super) seen: bool,
+    /// What the launch started, when it still runs: the wait only begins after it.
+    pub(super) group: Option<(u32, u64)>,
 }
 
 /// A game still starts its programs for this long.
@@ -163,31 +304,20 @@ pub(super) fn tells_others(shared: &Shared, control: &Control, runs: bool) -> bo
 /// Follows the game until it is gone. The time without it is not play time: the session's clock
 /// stands still.
 pub(super) fn follow(shared: &Shared, control: &Control, log: &GameLog, wanted: Wanted) -> Followed {
-    let Wanted { app_name, rules, asked, wait, known, first } = wanted;
+    let Wanted { app_name, rules, asked, wait, known, first, seen, group } = wanted;
     let procs = &*shared.procs;
     let started = Instant::now();
-    let mut seen = !known.is_empty();
-    let mut trail = Trail::of(known.iter().copied().chain(first));
-    let mut running = known;
-    let mut last_look: Option<Instant> = None;
+    let mut waiting_since = started;
+    let mut seen = seen || !known.is_empty();
+    let mut running = Running { trail: Trail::of(known.iter().copied().chain(first)), list: known, last_look: None };
     let mut terminated_at: Option<Instant> = None;
     loop {
         if control.abort.load(Ordering::SeqCst) {
             return Followed::Aborted;
         }
-        running.retain(|(pid, ticks)| procs.is_alive(*pid) && procs.start_ticks(*pid) == Some(*ticks));
-        if running.is_empty() || last_look.is_none_or(|t| t.elapsed() >= LOOK_AGAIN) {
-            last_look = Some(Instant::now());
-            let gone_since = running.is_empty().then(|| control.gone_since().unwrap_or_else(Instant::now));
-            let after = tells_others(shared, control, !running.is_empty()).then_some((&trail, gone_since));
-            for pid in rules.look(shared, app_name, asked, after) {
-                if let Some(ticks) = procs.start_ticks(pid).filter(|t| !running.contains(&(pid, *t))) {
-                    running.push((pid, ticks));
-                    trail.add(pid, ticks);
-                }
-            }
-        }
-        let pids: Vec<u32> = running.iter().map(|(pid, _)| *pid).collect();
+        running.refresh(shared, control, rules, (app_name, asked));
+        let group = group.filter(|(pid, ticks)| super::adopt::group_running(procs, *pid, *ticks)).map(|(pid, _)| pid);
+        let pids = running.pids();
         let changed = control.set_found_pids(&pids);
         if control.kill.load(Ordering::SeqCst) {
             let sig = match terminated_at {
@@ -198,31 +328,33 @@ pub(super) fn follow(shared: &Shared, control: &Control, log: &GameLog, wanted: 
                 Some(t) if t.elapsed() > shared.cfg.kill_grace => Some(Sig::Kill),
                 _ => None,
             };
-            for (pid, sig) in pids.iter().filter_map(|pid| Some((*pid, sig?))) {
-                procs.signal(pid, sig);
+            if let Some(sig) = sig {
+                pids.iter().for_each(|pid| procs.signal(*pid, sig));
+                if let Some(group) = group {
+                    signal_tree(procs, group, sig);
+                    procs.signal_group(group, sig);
+                }
             }
-            if pids.is_empty() || sig == Some(Sig::Kill) {
-                return if seen { Followed::Ended } else { Followed::Unseen(started.elapsed()) };
+            if (pids.is_empty() && group.is_none()) || sig == Some(Sig::Kill) {
+                return if seen { Followed::Ended } else { Followed::Unseen(waiting_since.elapsed()) };
             }
-        } else if let Some(first) = pids.first() {
-            if !seen {
-                let name = procs.comm(*first).unwrap_or_else(|| "a program".into());
-                log.info(&format!("The game goes on as {name} (pid {first}); following it"));
-            }
-            seen = true;
-            control.away_clock().set_gone(None);
-            if !pids.contains(&control.pid.load(Ordering::SeqCst)) {
-                control.pid.store(*first, Ordering::SeqCst);
-            }
+        } else if !pids.is_empty() {
+            running.show(shared, control, log, &mut seen);
         } else {
             let limit = if seen { shared.cfg.handoff.gone } else { wait };
-            if limit.is_zero() {
+            if limit.is_zero() && group.is_none() {
                 return Followed::Unseen(Duration::ZERO);
             }
             let gone_since = control.gone_since().unwrap_or_else(Instant::now);
             control.away_clock().set_gone(Some(gone_since));
-            if gone_since.elapsed() >= limit {
-                return if seen { Followed::Ended } else { Followed::Unseen(started.elapsed()) };
+            if group.is_some() {
+                waiting_since = Instant::now();
+            }
+            if seen && gone_since.elapsed() >= limit {
+                return Followed::Ended;
+            }
+            if !seen && group.is_none() && waiting_since.elapsed() >= limit {
+                return Followed::Unseen(waiting_since.elapsed());
             }
         }
         if changed {

@@ -327,7 +327,7 @@ impl GameRuntime {
     }
 
     /// Starts `plan` as `game`'s session; the ROM it runs, for emulated games.
-    fn start(&self, game: &CollectionGame, plan: LaunchPlan) -> Result<Option<String>, String> {
+    fn start(&self, game: &CollectionGame, mut plan: LaunchPlan) -> Result<Option<String>, String> {
         if let LaunchPlan::Unavailable(reason) = &plan {
             return Err(reason.clone());
         }
@@ -335,6 +335,7 @@ impl GameRuntime {
             LaunchPlan::Emulator { rom, .. } => rom.clone(),
             _ => None,
         };
+        plan.track(heronite_data::game_actions::tracking_of(&self.paths, &game.key));
         log::info!(
             "launching {} ({}): kind={}, sandboxed={}",
             game.title,

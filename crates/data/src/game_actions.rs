@@ -65,6 +65,35 @@ pub struct PlaySetup {
     pub main: Option<String>,
 }
 
+/// How a game's session is told to go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackBy {
+    #[default]
+    Automatic,
+    /// The program Heronite (or Steam) starts, and nothing after it.
+    Started,
+    /// The program, or any program of the folder, in [`Tracking::target`].
+    Chosen,
+}
+
+/// What the user says of how to tell the game is running.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Tracking {
+    pub by: TrackBy,
+    /// Full path of a program or a folder.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub target: String,
+}
+
+impl Tracking {
+    /// The program or folder to follow, once one is chosen.
+    pub fn chosen(&self) -> Option<&str> {
+        Some(self.target.trim()).filter(|t| self.by == TrackBy::Chosen && !t.is_empty())
+    }
+}
+
 fn is_zero(n: &usize) -> bool {
     *n == 0
 }
@@ -94,6 +123,9 @@ struct ActionsFile {
     /// Each game's [`PlaySetup`] that is not the default.
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     play: IndexMap<String, Value>,
+    /// Each game's [`Tracking`] that is not automatic.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    tracking: IndexMap<String, Value>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -136,6 +168,24 @@ pub fn load_play(paths: &DataPaths) -> HashMap<String, PlaySetup> {
         .filter_map(|(key, v)| serde_json::from_value::<PlaySetup>(v).ok().map(|p| (key, p)))
         .filter(|(_, p)| *p != PlaySetup::default())
         .collect()
+}
+
+/// How the game under `key` is told to be running.
+pub fn tracking_of(paths: &DataPaths, key: &str) -> Tracking {
+    let file: ActionsFile = json_store::read(&paths.game_actions()).unwrap_or_default();
+    file.tracking.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+/// Sets how the game under `key` is told to be running.
+pub fn set_tracking(paths: &DataPaths, key: &str, tracking: &Tracking) -> Result<()> {
+    json_store::update::<ActionsFile, _>(&paths.game_actions(), |file| {
+        if tracking.by == TrackBy::Automatic {
+            file.tracking.shift_remove(key);
+        } else {
+            file.tracking.insert(key.to_owned(), serde_json::to_value(tracking)?);
+        }
+        Ok(())
+    })
 }
 
 /// The action Play of the game under `key` starts instead of the game's own way.
@@ -247,6 +297,21 @@ mod tests {
         save(&p, "h", &[action("9", ActionKind::Open, "/x")]).unwrap();
         let raw: Value = serde_json::from_str(&std::fs::read_to_string(p.game_actions()).unwrap()).unwrap();
         assert_eq!(raw["note"], 1);
+    }
+
+    #[test]
+    fn how_a_game_is_tracked_is_kept_unless_automatic() {
+        let (_d, p) = paths();
+        assert_eq!(tracking_of(&p, "g"), Tracking::default());
+        let chosen = Tracking { by: TrackBy::Chosen, target: "/games/w3/witcher3.exe".into() };
+        set_tracking(&p, "g", &chosen).unwrap();
+        save(&p, "g", &[action("1", ActionKind::Open, "/x")]).unwrap();
+        assert_eq!(tracking_of(&p, "g"), chosen);
+        assert_eq!(chosen.chosen(), Some("/games/w3/witcher3.exe"));
+        assert_eq!(Tracking { by: TrackBy::Chosen, target: " ".into() }.chosen(), None);
+        set_tracking(&p, "g", &Tracking { by: TrackBy::Automatic, target: "x".into() }).unwrap();
+        let raw = std::fs::read_to_string(p.game_actions()).unwrap();
+        assert!(!raw.contains("tracking") && raw.contains("games"), "{raw}");
     }
 
     #[test]

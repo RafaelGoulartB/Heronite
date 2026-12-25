@@ -152,6 +152,22 @@ impl Procs for SystemProcs {
             .collect()
     }
 
+    fn chosen_pids(&self, target: &Path) -> Vec<u32> {
+        if target.is_dir() {
+            return self.game_pids(None, Some(&target.to_string_lossy()));
+        }
+        let Some(name) = target.file_name().map(|n| n.to_string_lossy().into_owned()) else { return Vec::new() };
+        let paths = folder_and_real(&target.to_string_lossy());
+        let me = std::process::id();
+        os::snapshot()
+            .into_iter()
+            .filter(|p| p.pid > 4 && p.pid != me && p.name.eq_ignore_ascii_case(&name))
+            // A program that hides its path is told by its name.
+            .filter(|p| os::exe_path(p.pid).is_none_or(|exe| under_any(&exe, &paths)))
+            .map(|p| p.pid)
+            .collect()
+    }
+
     fn package_pids(&self, family: &str) -> Vec<u32> {
         let me = std::process::id();
         os::snapshot()

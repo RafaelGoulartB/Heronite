@@ -143,6 +143,9 @@ impl GameSettingsDialog {
             rows.extend(self.console_own_rows(cx));
         }
         rows.extend(self.console_action_rows(cx));
+        if self.actions.editor.is_none() && self.has_tracking() {
+            rows.extend(self.console_tracking_rows(cx));
+        }
         rows
     }
 
@@ -460,11 +463,14 @@ impl GameSettingsDialog {
                 }
                 self.refresh_launch(&exe);
             }
+            Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "track" => self.set_tracking_way(index, cx),
             Outcome::Changed(id, Value::Choice { index, .. }) if id.as_ref() == "start" => self.set_launch_by_command(index == 1, cx),
             Outcome::Activate(id) => match id.as_ref() {
                 "exe" => self.pick_executable(window, cx),
                 "folder" => self.pick_launch_folder(window, cx),
                 "command" => self.edit_launch_command(window, cx),
+                "track:program" => self.console_pick_tracking(false, window, cx),
+                "track:folder" => self.console_pick_tracking(true, window, cx),
                 "save-launch" => self.save_launch(cx),
                 "save-details" => self.save_details(cx),
                 id => self.activate_detail(id, window, cx),
