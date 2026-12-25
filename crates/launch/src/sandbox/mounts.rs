@@ -103,13 +103,21 @@ impl Mounts {
         let game_folder = req.folder.and_then(clean);
         let game_paths = game_folder.as_deref().into_iter().flat_map(protected_locations).collect::<Vec<_>>();
         let game_access = policy.installation_access(s.sandbox.game_folder);
-        // With the real home mounted, its symlinks already exist inside
-        // the sandbox. Bubblewrap requires the resolved mount destination.
+        // Bubblewrap mounts the real home at $HOME, even on systems
+        // where /home itself points to /var/home. Resolve links inside
+        // it, then put restrictions under the same mount as the files.
+        let real_home = s.sandbox.system_home.then(|| Path::new(&home).canonicalize().ok()).flatten();
         let destination = |path: String| {
-            if s.sandbox.system_home && inside(&path, &home) {
-                return resolved_destination(&path).unwrap_or(path);
+            let Some(root) = &real_home else { return path };
+            if !inside(&path, &home) && !Path::new(&path).starts_with(root) {
+                return path;
             }
-            path
+            let resolved = resolved_destination(&path).unwrap_or(path);
+            match Path::new(&resolved).strip_prefix(root) {
+                Ok(relative) if relative.as_os_str().is_empty() => home.clone(),
+                Ok(relative) => Path::new(&home).join(relative).to_string_lossy().into_owned(),
+                Err(_) => resolved,
+            }
         };
         let mut add = |path: &str, access: Access, required: bool| -> Result<(), String> {
             let Some(path) = clean(path) else { return Ok(()) };
@@ -292,7 +300,7 @@ impl Mounts {
                     .filter(|fd| *fd < 1024)
                     .ok_or_else(|| tr!("Too many additional paths are configured for one sandbox."))?;
                 m.binds.push(Bind {
-                    path: path.clone(),
+                    path: destination(path.clone()),
                     access: access(custom.access),
                     required: true,
                     source: Some(path),

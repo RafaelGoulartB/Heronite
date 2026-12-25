@@ -172,12 +172,14 @@ fn program(bwrap: &Bwrap, sandbox: &Sandbox, m: &Mounts) -> String {
         }
     }
     let unset: std::collections::BTreeSet<&str> = UNSET.into_iter().chain(m.unset_env.iter().map(String::as_str)).collect();
+    // The PID 1 bubblewrap supervisor retains its initial environment
+    // in /proc. Strip sensitive variables before that process starts.
+    s += "exec env ";
     for var in unset {
-        a.extend(["--unsetenv".into(), var.into()]);
+        s += &format!("-u {} ", q(var));
     }
     a.extend(["--setenv".into(), super::ENV_INSIDE.into(), "1".into()]);
     a.extend(["--".into(), "/bin/sh".into(), "-c".into(), q(WAIT_ALL), "sh".into(), "\"$@\"".into()]);
-    s += "exec ";
     s += &a.join(" ");
     s
 }
@@ -238,14 +240,15 @@ mod tests {
         assert!(s.starts_with(
             "for d in '/home/u/.local/share/heronite/sandbox/prefix-My Game-0000abcd' '/home/u/Games/My Game/pfx'; do mkdir -p"
         ));
-        assert!(s.contains("exec /usr/bin/bwrap --unshare-user --unshare-pid"));
+        assert!(s.contains("exec env -u "));
+        assert!(s.contains(" /usr/bin/bwrap --unshare-user --unshare-pid"));
         assert!(s.contains("--unshare-net --new-session"));
         assert!(s.contains("--bind '/home/u/.local/share/heronite/sandbox/prefix-My Game-0000abcd' /home/u"));
         assert!(s.contains("--overlay-src /home/u/.cache/winetricks --tmp-overlay /home/u/.cache/winetricks"));
         assert!(s.contains("--ro-bind-try '/home/u/Games/My Game' '/home/u/Games/My Game'"));
         assert!(s.contains("--bind '/home/u/Games/My Game/pfx' '/home/u/Games/My Game/pfx'"));
-        assert!(s.contains("--unsetenv DBUS_SESSION_BUS_ADDRESS"));
-        assert!(s.contains("--unsetenv MY_API_TOKEN"));
+        assert!(s.contains("-u DBUS_SESSION_BUS_ADDRESS"));
+        assert!(s.contains("-u MY_API_TOKEN"));
         assert!(s.contains("--dev /dev --dev-bind-try /dev/dri /dev/dri $v"));
         assert!(s.contains("--tmpfs /run --ro-bind-try /run/udev /run/udev --ro-bind-try /run/opengl-driver /run/opengl-driver --ro-bind-try /run/opengl-driver-32 /run/opengl-driver-32 --ro-bind-try /run/current-system/sw /run/current-system/sw"));
         assert!(s.ends_with(r#"sh "$@""#));

@@ -236,6 +236,7 @@ if printf 'unexpected' >> "$TEST_FILE" 2>/dev/null; then exit 13; fi
 mkdir -p "$HOME/state-test"
 touch "$HOME/state-test/write-allowed.txt"
 [ -z "${TEST_API_TOKEN-}" ]
+if grep -aq 'TEST_API_TOKEN=' /proc/1/environ; then exit 14; fi
 echo SANDBOX_MATRIX_OK
 "#,
     )
@@ -354,4 +355,54 @@ fn system_home_resolves_steam_links_and_keeps_prefix_helpers_writable() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert!(game.join("state").is_file());
     assert!(game.join("tools/state").is_file());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn restrictions_follow_the_home_mount_when_home_is_a_symlink() {
+    use heronite_launch::probe::{FakeProbe, Probe};
+    use heronite_launch::sandbox::{prelude, Owner, Request};
+    use heronite_launch::SystemProbe;
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home/user");
+    let real = dir.path().join("var/home/user");
+    for folder in ["Game", ".config", "Backup"] {
+        std::fs::create_dir_all(real.join(folder)).unwrap();
+        std::fs::write(real.join(folder).join("file"), "private").unwrap();
+    }
+    symlink(real.parent().unwrap(), home.parent().unwrap()).unwrap();
+    let mut probe = FakeProbe::new(home.to_str().unwrap());
+    probe.bwrap = SystemProbe.bwrap();
+    probe.bins.insert("bash".into(), SystemProbe.which("bash").unwrap());
+    let ctx = PlanContext::load(&DataPaths::at(dir.path().join("data")));
+    let config = json!({
+        "heroniteSandbox": {"enabled": true, "systemHome": true},
+        "heroniteSandboxFilesystem": {
+            "defaults": {"gameConfig": "denied"},
+            "additionalPaths": [{"path": home.join("Backup"), "access": "denied"}]
+        }
+    });
+    let s = GameSettings::from_map(config.as_object().unwrap(), home.to_str().unwrap());
+    let game = home.join("Game");
+    let req = Request { folder: game.to_str(), ..Default::default() };
+    let args = prelude(&ctx, &probe, &s, Owner::Game("test"), &req).unwrap().unwrap();
+    let result = std::process::Command::new(&args[0])
+        .args(&args[1..])
+        .args([
+            "/bin/sh",
+            "-ec",
+            r#"
+            test -f "$HOME/Game/file"
+            if touch "$HOME/Game/write" 2>/dev/null; then exit 15; fi
+            test ! -e "$HOME/.config/file"
+            test ! -e "$HOME/Backup/file"
+            touch "$HOME/writable"
+        "#,
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{:?} {}", result.status, String::from_utf8_lossy(&result.stderr));
+    assert!(real.join("writable").is_file());
 }
