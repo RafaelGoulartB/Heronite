@@ -308,6 +308,21 @@ fn a_companion_beside_the_game_preserves_write_access() {
 
 #[cfg(unix)]
 #[test]
+fn a_shared_library_can_contain_a_writable_game_and_its_helpers() {
+    let s = settings(json!({
+        KEY: {"enabled": true, "gameFolder": true, "sharedFolders": true},
+        "heroniteSharedFolders": ["/games"],
+        "heroniteCompanions": [{"path": "/games/example/tools/helper.exe"}]
+    }));
+    let p = probe();
+    let req = Request { folder: Some("/games/example"), ..Default::default() };
+    let m = Mounts::build(&ctx(), &p, &s, Owner::Prefix("/pfx"), &req, &p.bwrap().unwrap()).unwrap();
+    assert!(m.binds.iter().any(|b| b.path == "/games" && b.access == mounts::Access::ReadWrite));
+    assert!(!m.binds.iter().any(|b| b.path == "/games/example/tools"));
+}
+
+#[cfg(unix)]
+#[test]
 fn custom_path_is_pinned_and_permission_is_applied_in_the_game_plan() {
     let dir = tempfile::tempdir().unwrap();
     let grant = dir.path().join("mods folder");

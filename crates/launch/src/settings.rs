@@ -157,6 +157,16 @@ fn parse_wine_version(v: Option<&Value>) -> WineVersion {
 }
 
 impl GameSettings {
+    /// Apply the exception after the launch method has decided whether
+    /// it runs in the sandbox (notably for emulators using Wine).
+    pub fn visible_shared_folders(&self) -> &[String] {
+        if self.sandbox.enabled && !self.sandbox.shared_folders {
+            &[]
+        } else {
+            &self.shared_folders
+        }
+    }
+
     /// Builds settings from an already merged JSON map.
     pub fn from_map(m: &JsonMap, home: &str) -> Self {
         let b = |k: &str| truthy(m.get(k));
@@ -206,12 +216,7 @@ impl GameSettings {
         // hosts where the launcher cannot use its sandbox.
         let sandbox = if crate::sandbox::supported() { crate::sandbox::Sandbox::from_map(m) } else { Default::default() };
         let filesystem = crate::sandbox::filesystem::FilesystemPolicy::from_value(m.get(crate::sandbox::filesystem::KEY));
-        // In the sandbox the shared folders are an exception: hidden, they
-        // are not mounted in the runtime's container nor given drive letters.
-        let shared_folders = match sandbox.enabled && !sandbox.shared_folders {
-            true => Vec::new(),
-            false => crate::shared_folders::parse(m.get(crate::shared_folders::KEY)),
-        };
+        let shared_folders = crate::shared_folders::parse(m.get(crate::shared_folders::KEY));
         let steam_runtime = match m.get("steamRuntime") {
             Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
             _ => None,

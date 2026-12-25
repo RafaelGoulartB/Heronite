@@ -88,13 +88,7 @@ impl Mounts {
             private_home: private_home.clone(),
             home_access,
             temporary: access(policy.access(Resource::Temporary)),
-            unset_env: std::env::vars_os()
-                .filter_map(|(name, _)| name.into_string().ok())
-                .chain(req.env.into_iter().flat_map(|env| env.keys().cloned()))
-                .filter(|name| sensitive_env_name(name))
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
+            unset_env: sensitive_env(req.env).into_iter().collect(),
             make: vec![private_home.clone()],
             ..Default::default()
         };
@@ -109,8 +103,17 @@ impl Mounts {
         let game_folder = req.folder.and_then(clean);
         let game_paths = game_folder.as_deref().into_iter().flat_map(protected_locations).collect::<Vec<_>>();
         let game_access = policy.installation_access(s.sandbox.game_folder);
+        // With the real home mounted, its symlinks already exist inside
+        // the sandbox. Bubblewrap requires the resolved mount destination.
+        let destination = |path: String| {
+            if s.sandbox.system_home && inside(&path, &home) {
+                return resolved_destination(&path).unwrap_or(path);
+            }
+            path
+        };
         let mut add = |path: &str, access: Access, required: bool| -> Result<(), String> {
             let Some(path) = clean(path) else { return Ok(()) };
+            let path = destination(path);
             if too_wide(&path, &home) {
                 return Err(tr!(
                     "The sandbox cannot share {path}: it would show your whole home folder. Move the game or the prefix into a folder of its own.",
@@ -143,7 +146,9 @@ impl Mounts {
         }
         if s.sandbox.shared_folders && matches!(owner, Owner::Prefix(_)) {
             for f in &s.shared_folders {
-                check_game_mount(&protected_locations(f), &game_paths, game_access != FsAccess::ReadWrite, f)?;
+                if game_access != FsAccess::ReadWrite {
+                    check_game_mount(&protected_locations(f), &game_paths, true, f)?;
+                }
                 add(f, Access::ReadWrite, false)?;
             }
         }
@@ -184,7 +189,7 @@ impl Mounts {
         let source = join(&cache, "winetricks");
         // `--overlay-src` must exist.
         if !home.is_empty() && bwrap.overlay() && probe.exists(&source) {
-            let path = join(&home, ".cache/winetricks");
+            let path = destination(join(&home, ".cache/winetricks"));
             m.binds.push(Bind {
                 source: (source != path).then_some(source),
                 path,
@@ -222,7 +227,7 @@ impl Mounts {
         ] {
             let configured = access(policy.access(resource));
             let source = join(&m.private_home, relative);
-            let path = join(&home, relative);
+            let path = destination(join(&home, relative));
             if configured != home_access && !home.is_empty() {
                 m.make.push(source.clone());
                 m.binds.push(Bind { path, access: configured, required: false, source: Some(source), directory: true, pinned: None });
@@ -305,6 +310,17 @@ impl Mounts {
     }
 }
 
+// A new Wine prefix may not exist yet. Resolve the existing parent
+// before appending the missing components.
+fn resolved_destination(path: &str) -> Option<String> {
+    let path = Path::new(path);
+    let ancestor = path.ancestors().find(|p| p.exists())?;
+    let resolved = ancestor.canonicalize().ok()?;
+    let suffix = path.strip_prefix(ancestor).ok()?;
+    let dest = if suffix.as_os_str().is_empty() { resolved } else { resolved.join(suffix) };
+    dest.into_os_string().into_string().ok()
+}
+
 // Compare the configured path and its resolved location. Either can refer to a
 // protected mount, and configuration may name a directory not created yet.
 fn protected_locations(path: &str) -> Vec<PathBuf> {
@@ -342,6 +358,14 @@ fn check_game_mount(locations: &[PathBuf], game: &[PathBuf], read_only: bool, pa
         }
     }
     Ok(())
+}
+
+pub(super) fn sensitive_env(env: Option<&crate::env::Env>) -> BTreeSet<String> {
+    std::env::vars_os()
+        .filter_map(|(name, _)| name.into_string().ok())
+        .chain(env.into_iter().flat_map(|env| env.keys().cloned()))
+        .filter(|name| sensitive_env_name(name))
+        .collect()
 }
 
 fn sensitive_env_name(name: &str) -> bool {
@@ -392,12 +416,15 @@ fn too_wide(path: &str, home: &str) -> bool {
 fn order(binds: Vec<Bind>) -> Vec<Bind> {
     let mut out: Vec<Bind> = Vec::new();
     for b in binds {
+        // Implicit reads for helpers and installed programs must not
+        // downgrade a writable prefix or game. Explicit path rules win.
+        if b.access == Access::ReadOnly
+            && b.source.is_none()
+            && out.iter().any(|o| o.access == Access::ReadWrite && inside(&b.path, &o.path))
+        {
+            continue;
+        }
         if let Some(existing) = out.iter_mut().find(|o| o.path == b.path) {
-            // An implicit read for a helper in the game folder (or prefix)
-            // must not downgrade a writable mount. Explicit path rules win.
-            if existing.access == Access::ReadWrite && b.access == Access::ReadOnly && b.source.is_none() {
-                continue;
-            }
             *existing = b;
         } else {
             out.push(b);
@@ -451,7 +478,10 @@ mod tests {
     #[test]
     fn nested_rules_are_kept_and_applied_from_broad_to_specific() {
         for (parent, child) in [(Access::ReadWrite, Access::ReadOnly), (Access::ReadOnly, Access::ReadWrite)] {
-            let out = order(vec![bind("/h/Games/Game/pfx", child), bind("/h/Games/Game", parent)]);
+            let mut rule = bind("/h/Games/Game/pfx", child);
+            rule.source = Some(rule.path.clone());
+            rule.pinned = Some((100, 1, 1));
+            let out = order(vec![bind("/h/Games/Game", parent), rule]);
             let paths: Vec<(&str, Access)> = out.iter().map(|b| (b.path.as_str(), b.access)).collect();
             assert_eq!(paths, [("/h/Games/Game", parent), ("/h/Games/Game/pfx", child)]);
         }

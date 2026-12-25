@@ -516,11 +516,15 @@ fn exe_emulators_run_through_wine() {
     let probe = proton_probe().with_path("/roms/a.iso");
     let m = emu_meta(&["/roms/a.iso"]);
     let game = sideload("g", "/games/win/game.exe", "Windows");
-    let LaunchPlan::Wine { process, .. } =
-        build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&m), &proton_settings(), &Default::default())
-    else {
+    let mut s = settings(json!({
+        "wineVersion": {"bin": "/p/GE/proton", "name": "GE-Proton9", "type": "proton"},
+        "winePrefix": "/pfx", "heroniteSandbox": {"enabled": true}, "heroniteSharedFolders": ["/roms"]
+    }));
+    s.sandbox_override = None;
+    let LaunchPlan::Wine { process, .. } = build_plan_with_settings(&emu_ctx(emu), &probe, &game, Some(&m), &s, &Default::default()) else {
         panic!()
     };
+    assert_eq!(process.command.env[crate::shared_folders::ENV_KEY], "/roms");
     assert_eq!(process.command.args, ["/games/win/game.exe", "-fullscreen", "/roms/a.iso"]);
 }
 

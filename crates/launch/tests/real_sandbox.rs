@@ -305,3 +305,53 @@ fn a_game_in_the_sandbox_sees_only_what_it_is_given() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn system_home_resolves_steam_links_and_keeps_prefix_helpers_writable() {
+    use heronite_launch::probe::{FakeProbe, Probe};
+    use heronite_launch::sandbox::{prelude, Owner, Request};
+    use heronite_launch::SystemProbe;
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let library = dir.path().join("library");
+    let prefix = home.join("Games/prefix");
+    let game = prefix.join("drive_c/Game");
+    let sdk = home.join("Steam/sdk64");
+    for folder in [home.join(".steam"), sdk.clone(), library.join("prefix/drive_c/Game/tools")] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    symlink(&sdk, home.join(".steam/sdk64")).unwrap();
+    symlink(&library, home.join("Games")).unwrap();
+    std::fs::write(sdk.join("client"), "steam").unwrap();
+    let mut probe = FakeProbe::new(home.to_str().unwrap());
+    probe.bwrap = SystemProbe.bwrap();
+    let ctx = PlanContext::load(&DataPaths::at(dir.path().join("data")));
+    let config = json!({
+        "heroniteSandbox": {"enabled": true, "systemHome": true},
+        "heroniteCompanions": [{"path": game.join("tools/helper.exe")}],
+        "winePrefix": prefix
+    });
+    let s = GameSettings::from_map(config.as_object().unwrap(), home.to_str().unwrap());
+    let env = [("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), home.join("Steam").to_str().unwrap().into())].into();
+    let req = Request { folder: game.to_str(), env: Some(&env), ..Default::default() };
+    let args = prelude(&ctx, &probe, &s, Owner::Prefix(&s.wine_prefix), &req).unwrap().unwrap();
+    let result = std::process::Command::new(&args[0])
+        .args(&args[1..])
+        .args([
+            "/bin/sh",
+            "-ec",
+            r#"
+            test "$(cat "$HOME/.steam/sdk64/client")" = steam
+            touch "$HOME/Games/prefix/drive_c/Game/state"
+            touch "$HOME/Games/prefix/drive_c/Game/tools/state"
+        "#,
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(game.join("state").is_file());
+    assert!(game.join("tools/state").is_file());
+}

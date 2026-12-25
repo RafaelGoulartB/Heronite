@@ -173,8 +173,8 @@ pub fn join(cmd: &Command, pid: u32) -> Command {
     let cwd = cmd.cwd.as_deref().filter(|d| !d.is_empty()).unwrap_or("/");
     args.extend(["--", "/bin/sh", "-c", r#"cd -- "$0" && exec env "$@""#].map(String::from));
     args.push(cwd.to_string());
-    for var in super::script::UNSET {
-        args.extend(["-u".into(), var.into()]);
+    for var in super::script::UNSET.map(String::from).into_iter().chain(super::mounts::sensitive_env(Some(&cmd.env))) {
+        args.extend(["-u".into(), var]);
     }
     args.push(format!("{}=1", super::ENV_INSIDE));
     args.push(cmd.program.clone());
@@ -215,12 +215,14 @@ mod tests {
             Command { program: "/p/GE/proton".into(), args: vec!["runinprefix".into(), "/t/trainer.exe".into()], ..Default::default() };
         cmd.cwd = Some("/t".into());
         cmd.env.insert("PROTON_VERB".into(), "runinprefix".into());
+        cmd.env.insert("EXAMPLE_API_TOKEN".into(), "private".into());
         let j = join(&cmd, 4242);
         assert_eq!(j.program, "nsenter");
         assert_eq!(j.args[..8], ["--target", "4242", "--user", "--mount", "--pid", "--net", "--uts", "--preserve-credentials"]);
         assert_eq!(j.args[8..13], ["--", "/bin/sh", "-c", r#"cd -- "$0" && exec env "$@""#, "/t"]);
         assert!(j.args.windows(2).any(|w| w == ["-u", "DBUS_SESSION_BUS_ADDRESS"]));
         assert_eq!(j.args[j.args.len() - 3..], ["/p/GE/proton", "runinprefix", "/t/trainer.exe"]);
+        assert!(j.args.windows(2).any(|w| w == ["-u", "EXAMPLE_API_TOKEN"]));
         assert_eq!(j.env["PROTON_VERB"], "runinprefix");
     }
 }
