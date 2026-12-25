@@ -148,6 +148,7 @@ impl CollectionView {
             self.view_look.base = None;
             self.view_look.held = None;
             self.view_look.dropdown = None;
+            scroll_of("view-options", cx).set_offset(point(px(0.), px(0.)));
         }
     }
 
@@ -281,7 +282,8 @@ impl CollectionView {
             .child(icon(Icon::ChevronRight, px(15.), theme::accent()))
             .on_click(cx.listener(|this, _, window, cx| this.open_appearance(window, cx)));
         let reset = self.reset_menu(cx);
-        self.look_row("footer", Some(Held::Compare), div().flex().items_center().gap(px(4.)).child(more).child(compare).child(reset))
+        let footer = div().flex().items_center().gap(px(4.)).pt(px(9.)).border_t_1().border_color(theme::row_separator());
+        self.look_row("footer", Some(Held::Compare), footer.child(more).child(compare).child(reset))
     }
 
     /// The button that puts the tab, or the whole menu, back to the defaults.

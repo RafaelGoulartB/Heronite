@@ -58,7 +58,7 @@ impl CollectionView {
                 .on_click(cx.listener(move |this, _, _, cx| this.apply_pick(&pick, cx)))
         });
         let control = div().flex().flex_col().gap(px(d.head_gap)).child(seg_track("vm-age", d.row_h).children(segments)).children(unrated);
-        menu_line(d, Icon::AccountCircle, tr!("Ages up to"), board, control)
+        menu_line(d, Icon::Shield, tr!("Ages up to"), board, control)
     }
 
     fn age_counts(&self) -> Vec<usize> {

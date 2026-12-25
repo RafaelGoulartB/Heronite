@@ -13,6 +13,9 @@ use crate::ui::controls::{seg_item, seg_track};
 use crate::ui::dropdown::{menu_item, menu_panel, press_catcher};
 use crate::ui::icon;
 
+/// Height of a button with a list.
+const BUTTON_H: f32 = 30.;
+
 /// The rows out of the way of a control in hand (about 150ms).
 pub(super) const FADE: SpringConfig = SpringConfig::new(900., 60., 1.);
 
@@ -247,15 +250,16 @@ impl CollectionView {
                 this.view_look.dropdown = None;
                 cx.notify();
             });
-            div().absolute().top(px(30.)).right_0().child(press_catcher("look-catcher", move |w, cx| close(&(), w, cx))).child(
-                deferred(
-                    anchored()
-                        .anchor(Anchor::TopRight)
-                        .snap_to_window_with_margin(px(8.))
-                        .child(div().occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu)),
-                )
-                .with_priority(40),
-            )
+            let list = div().py(px(3.)).occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu);
+            // Under the button, or over it when the window ends before: never
+            // on it, where a second click would pick something.
+            let list = anchored().anchor(Anchor::TopRight).offset(point(px(0.), px(BUTTON_H))).child(list);
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .child(press_catcher("look-catcher", move |w, cx| close(&(), w, cx)))
+                .child(deferred(list).with_priority(40))
         });
         div().relative().flex_none().child(button).children(menu)
     }

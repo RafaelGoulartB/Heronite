@@ -190,6 +190,7 @@ impl CollectionView {
 
     pub(super) fn vm_group(&self, d: Density, cx: &mut Context<Self>) -> Div {
         let current = self.ui.group_by;
+        let hint = current.many_per_game().then(|| tr!("A game with several values shows in each of their groups."));
         let quick = QUICK_GROUPS.into_iter().map(|by| {
             let on = current == by;
             seg_item(("vm-group", by as usize), on)
@@ -199,11 +200,13 @@ impl CollectionView {
                 .when(on, |s| s.flex_shrink_0())
                 .children(quick_group_icon(by).filter(|_| d.side).map(|ic| option_icon(ic, on)))
                 .child(div().min_w_0().truncate().child(group_label(by)))
+                .when_some(hint.filter(|_| on), |s, hint| s.tooltip(crate::ui::tooltip(hint)))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_group_by(by, cx)))
         });
         let quick: Vec<_> = quick.collect();
         let extra = (!QUICK_GROUPS.contains(&current)).then_some(current);
         let more = self.more_segment("vm-group-more", More::Group, extra.map(|by| (group_icon(by), group_short(by).into())), d, cx);
+        let more = more.when_some(hint.filter(|_| extra.is_some()), |s, hint| s.tooltip(crate::ui::tooltip(hint)));
         let options = GroupBy::ALL.into_iter().filter(|by| !QUICK_GROUPS.contains(by)).map(|by| MoreOption {
             id: by as usize,
             label: group_label(by).into(),
@@ -218,9 +221,7 @@ impl CollectionView {
                 }
             })
         });
-        let hint = current.many_per_game().then(|| tr!("A game with several values shows in each of their groups."));
-        let track =
-            seg_track("vm-group", d.row_h).children(quick).child(more).when_some(hint, |s, hint| s.tooltip(crate::ui::tooltip(hint)));
+        let track = seg_track("vm-group", d.row_h).children(quick).child(more);
         menu_line(d, Icon::ViewAgenda, tr!("Group by"), None, div().relative().child(track).children(list))
     }
 

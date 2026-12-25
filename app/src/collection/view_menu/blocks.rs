@@ -249,7 +249,7 @@ impl CollectionView {
         let ages_on = self.view_menu.ages_open || self.ui.age.is_active();
         list = list.child(menu_separator()).child(
             list_item("vm-filter-ages", ages_on)
-                .child(icon(Icon::AccountCircle, px(16.), theme::text_muted()))
+                .child(icon(Icon::Shield, px(16.), theme::text_muted()))
                 .child(div().flex_1().child(tr!("Ages up to")))
                 .when(ages_on, |d| d.child(icon(Icon::Check, px(15.), theme::accent())))
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -380,7 +380,6 @@ impl CollectionView {
                             // The results of a search are in the presets' place.
                             this.set_view_query("", window, cx);
                             this.view_menu.editing = true;
-                            this.view_menu.body_scroll.set_offset(point(px(0.), px(0.)));
                             cx.notify();
                         })),
                 );

@@ -48,6 +48,10 @@ pub(super) struct ViewMenu {
     more_scroll: ScrollHandle,
     /// The scroll of the menu's lines or of the results.
     body_scroll: ScrollHandle,
+    /// The scroll of the filters in the search box, and how many it had: the
+    /// box shows its end, where one types, when that changes.
+    tokens_scroll: ScrollHandle,
+    tokens_seen: std::cell::Cell<usize>,
     /// The result the arrow keys went to is to be brought into view.
     reveal: std::rc::Rc<std::cell::Cell<bool>>,
     /// Name box of the view being renamed (its index).
@@ -81,7 +85,7 @@ impl ViewMenu {
                     if value != menu.query {
                         menu.query = value;
                         menu.highlight = 0;
-                        menu.body_scroll.set_offset(point(px(0.), px(0.)));
+                        menu.to_top();
                     }
                 }
                 InputEvent::Focus => menu.focused = true,
@@ -105,6 +109,8 @@ impl ViewMenu {
             more_fits: Default::default(),
             more_scroll: ScrollHandle::new(),
             body_scroll: ScrollHandle::new(),
+            tokens_scroll: ScrollHandle::new(),
+            tokens_seen: Default::default(),
             reveal: Default::default(),
             renaming: None,
             room: 600.,
@@ -139,6 +145,11 @@ impl ViewMenu {
     /// The presets' list or a "More" list is open over the menu.
     fn list_open(&self) -> bool {
         self.select_open || self.more.is_some()
+    }
+
+    /// Its first line, or the first result, in view.
+    fn to_top(&self) {
+        self.body_scroll.set_offset(point(px(0.), px(0.)));
     }
 
     fn close_list(&mut self) {
@@ -405,6 +416,8 @@ impl CollectionView {
         });
         self.view_menu.query = text.to_string();
         self.view_menu.highlight = 0;
+        // The input tells of no change made here.
+        self.view_menu.to_top();
         cx.notify();
     }
 
@@ -460,6 +473,7 @@ impl CollectionView {
             self.view_menu.select_open = false;
             self.view_menu.more = None;
             self.view_menu.ages_open = false;
+            self.view_menu.to_top();
         }
         let with_tokens = self.filters_on() > 0 || self.ui.show_hidden;
         if with_tokens != self.view_menu.with_tokens {

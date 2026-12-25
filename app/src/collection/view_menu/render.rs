@@ -99,6 +99,9 @@ const NAME_PAD: f32 = 4.;
 /// What a name says under it.
 const NOTE: f32 = 11.5;
 
+/// Three lines of filters in the search box.
+const QUERY_MAX_H: f32 = 3. * 26. + 2. * 6. + 14.;
+
 /// The two columns of the menu, in the language in use.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Columns {
@@ -221,8 +224,13 @@ impl CollectionView {
             .into_any_element()
     }
 
-    fn vm_query_box(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let tokens = self.view_tokens().into_iter().enumerate().map(|(i, (kind, c))| {
+    fn vm_query_box(&self, cx: &mut Context<Self>) -> Div {
+        let tokens = self.view_tokens();
+        let menu = &self.view_menu;
+        if menu.tokens_seen.replace(tokens.len()) != tokens.len() {
+            menu.tokens_scroll.scroll_to_bottom();
+        }
+        let tokens = tokens.into_iter().enumerate().map(|(i, (kind, c))| {
             let pick = c.pick.clone();
             div()
                 .id(("vm-tok", i))
@@ -249,16 +257,18 @@ impl CollectionView {
                     this.focus_view_search(window, cx);
                 }))
         });
-        div()
+        let query = div()
             .id("vm-query")
-            .m(px(self.vm_density().pad))
-            .mb(px(0.))
             .flex()
             .flex_none()
             .flex_wrap()
             .items_center()
             .gap(px(6.))
             .min_h(px(if self.view_menu.compact { 38. } else { 44. }))
+            // Many filters: three lines of them, and the others scroll.
+            .max_h(px(QUERY_MAX_H))
+            .overflow_y_scroll()
+            .track_scroll(&menu.tokens_scroll)
             .px(px(10.))
             .py(px(6.))
             .rounded(px(theme::r_input()))
@@ -276,7 +286,9 @@ impl CollectionView {
                     .text_size(px(14.))
                     .text_color(theme::text_bright())
                     .child(Input::new(&self.view_menu.input).appearance(false)),
-            )
+            );
+        let area = div().flex().flex_col().flex_none().m(px(self.vm_density().pad)).mb_0().child(query);
+        crate::ui::with_scrollbar(area, "vm-query-scrollbar", &menu.tokens_scroll, 4., 8.)
     }
 
     fn vm_results(&self, cx: &mut Context<Self>) -> Div {
