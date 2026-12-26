@@ -918,18 +918,19 @@ impl Library {
         } else {
             HashMap::new()
         };
+        let purchased: HashMap<&str, i64> = owned.games.iter().filter_map(|g| Some((g.app_id.as_str(), g.purchased?))).collect();
         let mut games: Vec<Arc<CollectionGame>> = Vec::with_capacity(kept.len().saturating_sub(joins.gone.len()));
-        for game in kept {
+        for mut game in kept {
             let key = format!("{}_{}", game.runner, game.app_name);
             if joins.gone.contains(&key) {
                 continue;
             }
             let app = game.app_name.clone();
             let runner = game.runner.clone();
-            let family = (!family_shares.is_empty())
-                .then(|| steam_entry_id(&game, metas.get(&app).map(|m| &**m)))
-                .flatten()
-                .and_then(|id| family_shares.get(id).copied().cloned());
+            let steam_id = steam_entry_id(&game, metas.get(&app).map(|m| &**m));
+            let family = steam_id.and_then(|id| family_shares.get(id).copied().cloned());
+            let bought = steam_id.and_then(|id| purchased.get(id)).and_then(|at| steam_owned::unix_to_iso(*at));
+            game.acquired = game.acquired.or(bought);
             let built = CollectionGame::build_with(
                 BuildInputs {
                     steam: joins.links.get(&key).cloned(),
@@ -1418,6 +1419,48 @@ mod tests {
         let lib = Library::load_with(&paths, true).unwrap();
         assert!(lib.get("legendary_ctl").is_some_and(|g| g.hidden && g.steam_link.is_some()));
         assert!(lib.get("sideload_steam_1").is_none());
+    }
+
+    #[test]
+    fn steam_entries_get_the_purchase_time_and_games_linked_to_steam_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let w = |p: PathBuf, s: &str| {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, s).unwrap();
+        };
+        w(
+            paths.sideload_library(),
+            r#"{"games":[
+              {"runner":"sideload","app_name":"steam_1","title":"Hades","install":{}},
+              {"runner":"sideload","app_name":"steam_2","title":"Celeste","install":{}},
+              {"runner":"sideload","app_name":"portal","title":"Portal","install":{}}]}"#,
+        );
+        w(
+            paths.legendary_library(),
+            r#"{"library":[{"runner":"legendary","app_name":"ctl","title":"Control","install":{},"acquired":"2022-06-01T12:00:00Z"}],
+                "__timestamp":{"library":"x"}}"#,
+        );
+        w(
+            paths.local_meta(),
+            r#"{"games":{
+              "steam_1":{"appName":"steam_1","runner":"sideload","launchKind":"steam-uri","steamAppId":"1"},
+              "steam_2":{"appName":"steam_2","runner":"sideload","launchKind":"steam-uri","steamAppId":"2"}}}"#,
+        );
+        w(
+            paths.steam_owned(),
+            r#"{"games":[{"appId":"1","name":"Hades","purchased":1303214400},{"appId":"2","name":"Celeste"},
+                         {"appId":"3","name":"Portal","purchased":1303214400},{"appId":"4","name":"Control","purchased":1303214400}],
+                "updatedAt":"2026-10-13T00:00:00Z"}"#,
+        );
+        let lib = Library::load(&paths).unwrap();
+        let acquired = |key: &str| lib.get(key).unwrap().game.acquired.as_deref();
+        assert_eq!(acquired("sideload_steam_1"), Some("2011-04-19T12:00:00.000Z"));
+        assert_eq!(acquired("sideload_steam_2"), None, "cached without a purchase time");
+        for (key, own) in [("sideload_portal", None), ("legendary_ctl", Some("2022-06-01T12:00:00Z"))] {
+            assert!(lib.get(key).unwrap().steam_link.is_some(), "{key}");
+            assert_eq!(acquired(key), own, "{key}");
+        }
     }
 
     #[test]

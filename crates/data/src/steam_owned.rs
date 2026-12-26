@@ -67,6 +67,9 @@ pub struct SteamOwnedGame {
     pub playtime_minutes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_played: Option<i64>,
+    /// When the account got the game (Unix seconds): never set on a shared game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchased: Option<i64>,
     /// Who shares the game: only set on the games of [`SteamOwnedFile::family`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share: Option<FamilyShare>,
@@ -343,7 +346,7 @@ mod tests {
         let old = r#"{"games":[{"appId":"620","name":"Portal 2","installed":true,"playtimeMinutes":5}],"updatedAt":"x","zz":1}"#;
         let f: SteamOwnedFile = serde_json::from_str(old).unwrap();
         assert!(f.family.is_empty());
-        assert_eq!((&f.games[0].share, f.games[0].hidden), (&None, false));
+        assert_eq!((&f.games[0].share, f.games[0].hidden, f.games[0].purchased), (&None, false, None));
         let back: serde_json::Value = serde_json::to_value(&f).unwrap();
         assert_eq!(back, serde_json::from_str::<serde_json::Value>(old).unwrap());
     }
