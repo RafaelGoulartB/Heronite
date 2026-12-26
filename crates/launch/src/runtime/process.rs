@@ -191,6 +191,9 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
         return finish_aborted(shared, log, req);
     }
     steps.done("mods");
+    #[cfg(target_os = "linux")]
+    let _profile =
+        heronite_input::Game::start(heronite_data::AppPaths::for_data(&shared.paths), format!("{}_{}", req.runner, req.app_name));
     log.info(&steps.summary());
     // A store client starts the game: the session follows the game, not the command.
     if let Some((handoff, client)) = plan.handoff.as_ref().and_then(|h| Some((h, h.client.as_ref()?))) {

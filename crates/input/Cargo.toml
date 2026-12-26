@@ -1,0 +1,24 @@
+[package]
+name = "heronite-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Controller profiles, diagnostics and optional InputPlumber integration"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+anyhow.workspace = true
+heronite-data = { path = "../data" }
+heronite-i18n = { path = "../i18n" }
+evdev = "0.13"
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+sha2.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

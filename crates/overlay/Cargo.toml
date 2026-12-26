@@ -6,6 +6,7 @@ license.workspace = true
 description = "In-game overlay backend for Heronite: controller input (Guide button, grabs), system audio, controller status, media players and the replay buffer"
 
 [dependencies]
+heronite-platform = { path = "../platform" }
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
 # A player's cover sent as a `data:` URI (mpv), kept as a file (`media`).
@@ -23,9 +24,6 @@ x11rb = { version = "0.13", default-features = false, features = ["res"] }
 # The media players' MPRIS (`media`). Already in the tree through ashpd;
 # blocking, because the panel reads them off the UI thread.
 zbus = { workspace = true }
-
-[target.'cfg(windows)'.dependencies]
-heronite-platform = { path = "../platform" }
 
 [dev-dependencies]
 tempfile = { workspace = true }

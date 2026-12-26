@@ -58,6 +58,9 @@ pub(super) fn run_steam(
         Ok(m) => m,
         Err(notice) => return fail(shared, log, req, notice),
     };
+    #[cfg(target_os = "linux")]
+    let _profile =
+        heronite_input::Game::start(heronite_data::AppPaths::for_data(&shared.paths), format!("{}_{}", req.runner, req.app_name));
     log.info(&format!("Opening {uri}"));
     shared.send(LaunchEvent::Preparing {
         app_name: req.app_name.clone(),

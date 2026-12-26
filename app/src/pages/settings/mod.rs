@@ -972,6 +972,15 @@ impl Render for SettingsPage {
         // On a short window the header leaves the room to the form.
         let height = crate::ui::content_size(window).height;
         let description = (!studio).then(|| help_text(section.blurb()));
+        #[cfg(target_os = "linux")]
+        let (title, description) = if section == Section::Controls {
+            match controls::devices::header(self, window, cx) {
+                Some(toolbar) => (toolbar, None),
+                None => (title, description),
+            }
+        } else {
+            (title, description)
+        };
         let (pinned, inline) = if height < px(640.) { (None, description) } else { (description, None) };
         let tabs = match section {
             Section::MangoHud => mangohud::header(self, window, cx),

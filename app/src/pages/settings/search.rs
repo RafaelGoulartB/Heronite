@@ -270,6 +270,14 @@ const INDEX: &[(Section, &[&str])] = &[
     (
         Section::Controls,
         &[
+            #[cfg(target_os = "linux")]
+            "Controller profiles",
+            #[cfg(target_os = "linux")]
+            "Install InputPlumber",
+            #[cfg(target_os = "linux")]
+            "Emulate as",
+            #[cfg(target_os = "linux")]
+            "Test buttons",
             "Buttons drawn as",
             "Confirm button",
             "Use the controller on the desktop",
@@ -722,6 +730,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn finds_the_settings_inside_a_section() {
+        assert_eq!(labels("inputplumber", Section::Controls), ["Install InputPlumber"]);
         let language = search("language");
         assert_eq!(language[0].section, Section::General);
         assert_eq!(

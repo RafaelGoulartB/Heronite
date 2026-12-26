@@ -78,6 +78,7 @@ signal-hook.workspace = true
 gilrs = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+heronite-input = { path = "../crates/input" }
 # Hiding and showing the cursor (console mode) and handing a window an
 # xdg-activation token (the quick launcher), which GPUI has no API for.
 gpui-pre-linux = "=0.3.8"
