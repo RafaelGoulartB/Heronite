@@ -625,6 +625,10 @@ impl CollectionView {
         let controls = controls.map(|c| {
             div().relative().flex().flex_none().child(watch(self.nav_tab_room.controls.clone(), cx.entity_id())).child(c).into_any_element()
         });
+        if controls.is_none() {
+            // Nothing is left to measure: the last width would stay reserved.
+            self.nav_tab_room.controls.set(0.);
+        }
         let bar = match self.nav_tab_room.bar.get() {
             0. => f32::from(crate::ui::content_size(window).width),
             w => w,

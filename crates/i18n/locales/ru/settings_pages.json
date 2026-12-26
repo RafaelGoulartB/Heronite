@@ -630,6 +630,8 @@
   "Data from IGDB via LizardByte GameDB": "Данные IGDB через LizardByte GameDB",
   "Top bar tabs": "Вкладки верхней панели",
   "The pages you pin in the ☰ menu, beside its button.": "Страницы, закреплённые в меню ☰, рядом с его кнопкой.",
+  "Window buttons": "Кнопки окна",
+  "Minimize, maximize and close, at the end of the top bar. Turn them off if your desktop draws its own title bar, or if you close windows with a shortcut.": "Свернуть, развернуть и закрыть — в конце верхней панели. Отключите их, если рабочий стол рисует собственный заголовок окна или вы закрываете окна сочетанием клавиш.",
   "Icon and name": "Значок и название",
   "Icons only": "Только значки",
   "Screenshots and replay": "Скриншоты и повтор",

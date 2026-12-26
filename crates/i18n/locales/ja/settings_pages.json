@@ -620,6 +620,8 @@
   "Data from IGDB via LizardByte GameDB": "IGDB のデータ（LizardByte GameDB 経由）",
   "Top bar tabs": "トップバーのタブ",
   "The pages you pin in the ☰ menu, beside its button.": "☰ メニューで固定したページ。ボタン横に表示されます。",
+  "Window buttons": "ウィンドウボタン",
+  "Minimize, maximize and close, at the end of the top bar. Turn them off if your desktop draws its own title bar, or if you close windows with a shortcut.": "トップバーの端にある最小化、最大化、閉じるボタンです。デスクトップが独自のタイトルバーを表示する場合や、ショートカットでウィンドウを閉じる場合はオフにしてください。",
   "Icon and name": "アイコンと名前",
   "Icons only": "アイコンのみ",
   "Screenshots and replay": "スクリーンショットとリプレイ",

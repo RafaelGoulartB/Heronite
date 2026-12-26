@@ -630,6 +630,8 @@
   "Data from IGDB via LizardByte GameDB": "LizardByte GameDB aracılığıyla IGDB’den gelen veriler",
   "Top bar tabs": "Üst çubuk sekmeleri",
   "The pages you pin in the ☰ menu, beside its button.": "☰ menüsünde sabitlediğin sayfalar, düğmesinin yanında.",
+  "Window buttons": "Pencere düğmeleri",
+  "Minimize, maximize and close, at the end of the top bar. Turn them off if your desktop draws its own title bar, or if you close windows with a shortcut.": "Üst çubuğun sonundaki simge durumuna küçült, büyüt ve kapat düğmeleri. Masaüstün kendi başlık çubuğunu çiziyorsa veya pencereleri kısayolla kapatıyorsan bunları kapat.",
   "Icon and name": "Simge ve ad",
   "Icons only": "Yalnızca simgeler",
   "Screenshots and replay": "Ekran görüntüleri ve replay",

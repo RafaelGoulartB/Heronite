@@ -98,6 +98,7 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Layout",
             "Quick toolbar controls",
             "Top bar tabs",
+            "Window buttons",
             "Open the Collection in",
             "Open with the last game selected",
             "Switch with the window's width",
