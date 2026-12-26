@@ -1,6 +1,6 @@
 # Code signing policy
 
-> Draft for review. SignPath signing has not yet been configured.
+> SignPath signing has not yet been configured.
 
 ## Signing provider
 
