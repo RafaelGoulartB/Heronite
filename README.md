@@ -87,18 +87,12 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 
 ## Recomp launcher
 
-Search [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/) together for fan-made recompilations and native PC ports of console games. Play them alongside your Steam, Epic, and GOG games on Linux and Windows.
+Search [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/) together for fan-made recompilations and native PC ports. You’ll need your own copy of each game.
 
-Press <kbd>Ctrl</kbd> <kbd>K</kbd> and choose an action.
-
-- **[Browse recomps](https://heronite.app/features/recomp-launcher/)** to search by game or project, filter by console, and install a compatible build. On Linux, turn on **Only with a Linux version** to see native builds.
-- **[Import recomps](https://heronite.app/guides/import-recomps/)** to add existing installations and their recorded play time to your Collection. Your game files and saves stay in place.
-- **Update all recomps** when updates are available. The first time you update an imported game in Heronite, it takes over updates for that game from the original launcher.
-
-You need your own copy of each game. On first launch, the port asks for the original game files or tells you where to put them.
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heronite.app/features/recomp-launcher/), [import games and play time](https://heronite.app/guides/import-recomps/), or **update all recomps**. Imported games and saves stay in their original folders.
 
 <p align="center">
-  <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="100%" alt="Heronite’s Recomps page with a grid of PC ports from both catalogs, a search box, a console filter, and the option to show only Linux builds" /></a>
+  <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="680" alt="Heronite’s recomp catalog with game covers, console filters, and a Linux build filter" /></a>
 </p>
 
 ## Configure and play
