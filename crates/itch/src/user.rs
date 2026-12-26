@@ -163,7 +163,8 @@ fn finish_login(paths: &DataPaths, mut daemon: Daemon, profile: &Value) -> Resul
         log::warn!("itch: clearing what butler keeps of the last account: {err:#}");
     }
     drop(daemon);
-    // Without the last account's games, should the refresh that follows fail.
+    // Without the last account's games and updates, should the refresh that follows fail.
+    crate::ops::forget_updates(paths);
     if let Err(err) = library::write_library(paths) {
         log::warn!("itch: rebuilding the library: {err:#}");
     }
