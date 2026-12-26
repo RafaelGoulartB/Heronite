@@ -736,6 +736,16 @@ impl UiState {
         changed
     }
 
+    /// Drops the values `gone` accepts from the filters on screen and from the
+    /// saved views. True when one was there.
+    pub fn forget_facet_values(&mut self, kind: FacetKind, gone: &dyn Fn(&str) -> bool) -> bool {
+        let mut changed = self.facet_filters.forget_values(kind, gone);
+        for view in &mut self.saved_views {
+            changed |= view.filters.facet_filters.forget_values(kind, gone);
+        }
+        changed
+    }
+
     /// Drops the statuses `keep` rejects (removed ones) from the filter on
     /// screen and from the saved views. True when one changed.
     pub fn prune_statuses(&mut self, keep: impl Fn(&str) -> bool) -> bool {

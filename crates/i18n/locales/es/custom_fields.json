@@ -1,0 +1,22 @@
+{
+  "Custom field": "Campo personalizado",
+  "Custom fields": "Campos personalizados",
+  "Custom fields…": "Campos personalizados…",
+  "Add a field…": "Añadir un campo…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Añade campos propios, como el motor del juego o lo que pagaste por él. Todos los juegos los reciben, y los que rellenes aparecen en Detalles.",
+  "Add your own fields to every game, like its engine or its price": "Añade tus propios campos a todos los juegos, como el motor o el precio",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Campos que añades a todos los juegos, como el motor o lo que pagaste. Rellénalos en los ajustes de cada juego.",
+  "Your own fields": "Tus propios campos",
+  "Manage…": "Gestionar…",
+  "No custom fields yet": "Aún no hay campos personalizados",
+  "New field, like Game engine or Price paid": "Nuevo campo, como Motor o Precio pagado",
+  "Give the field a name.": "Ponle un nombre al campo.",
+  "There is already a field called “{name}”.": "Ya hay un campo llamado “{name}”.",
+  "Remove “{name}” and its value in {n} game?": "¿Quitar “{name}” y su valor en {n} juego?",
+  "Remove “{name}” and its values in {n} games?": "¿Quitar “{name}” y sus valores en {n} juegos?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Todos los juegos tienen estos campos. Los que rellenes aquí aparecen en los Detalles de este juego y sirven de filtro.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Todos los juegos tienen estos campos. Rellénalos en los ajustes de un juego, en Detalles: aparecen en su página y sirven de filtro.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Ponle nombre al primero aquí abajo. Todos los juegos lo reciben, para rellenarlo o dejarlo vacío.",
+  "Field": "Campo",
+  "Type a value": "Escribe un valor"
+}

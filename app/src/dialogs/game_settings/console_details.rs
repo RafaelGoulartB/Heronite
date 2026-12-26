@@ -22,6 +22,7 @@ enum Field {
     Description,
     Notes,
     Tag(usize),
+    Custom(usize),
 }
 
 impl GameSettingsDialog {
@@ -50,6 +51,12 @@ impl GameSettingsDialog {
             let values = d.tags[i].read(cx).values().join(", ");
             rows.push(Row::text(SharedString::from(format!("f:tag{i}")), tr(label), values));
         }
+        if !d.custom.is_empty() {
+            rows.push(Row::header(tr!("Custom fields")));
+        }
+        for (i, (field, (_, value))) in self.custom_fields.fields.iter().zip(&form.custom).enumerate() {
+            rows.push(Row::text(SharedString::from(format!("f:custom{i}")), field.name.clone(), value.clone()));
+        }
         rows.push(Row::header(""));
         rows.push(
             Row::action("save-details", if self.busy.is_some() { tr!("Saving…") } else { tr!("Save") })
@@ -70,6 +77,7 @@ impl GameSettingsDialog {
             Field::Description => d.description.read(cx).value().to_string(),
             Field::Notes => d.notes.read(cx).value().to_string(),
             Field::Tag(i) => d.tags[i].read(cx).values().join(", "),
+            Field::Custom(i) => d.custom[i].1.read(cx).value(),
         }
     }
 
@@ -93,6 +101,7 @@ impl GameSettingsDialog {
                         let values = t.split([',', ';']).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
                         d.tags[i].update(cx, |tf, cx| tf.set_values(values, cx));
                     }
+                    Field::Custom(i) => d.custom[i].1.update(cx, |tf, cx| tf.set_values(vec![t], cx)),
                 }
             }
             cx.notify();
@@ -127,6 +136,13 @@ impl GameSettingsDialog {
             "f:websites" => self.edit_field(Field::Websites, tr!("Websites"), window, cx),
             "f:description" => self.edit_field(Field::Description, tr!("Description"), window, cx),
             "f:notes" => self.edit_field(Field::Notes, tr!("Notes"), window, cx),
+            id if id.starts_with("f:custom") => {
+                let field =
+                    id["f:custom".len()..].parse::<usize>().ok().and_then(|i| Some((i, self.custom_fields.fields.get(i)?.name.clone())));
+                if let Some((i, name)) = field {
+                    self.edit_field(Field::Custom(i), &name, window, cx);
+                }
+            }
             id => {
                 if let Some(i) = id.strip_prefix("f:tag").and_then(|n| n.parse::<usize>().ok()) {
                     self.edit_field(Field::Tag(i), tr(TAG_FIELDS[i].1), window, cx);

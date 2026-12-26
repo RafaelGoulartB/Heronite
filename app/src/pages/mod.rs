@@ -238,6 +238,7 @@ pub enum PageEvent {
     ShowHidden(bool),
     HiddenPin(crate::dialogs::hidden_pin::PinMode),
     RestoreRemoved,
+    CustomFields,
     OpenStores,
     ShowGame(String),
     /// The Collection with only the games of a page's shelf.

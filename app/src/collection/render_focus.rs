@@ -432,8 +432,8 @@ impl CollectionView {
     /// The section titles that are menus, into the view.
     pub(super) fn on_title(&self, cx: &mut Context<Self>) -> focus::OnTitle {
         let weak = cx.entity().downgrade();
-        Rc::new(move |action, _, cx| {
-            weak.update(cx, |this, cx| this.on_title_action(action, cx)).ok();
+        Rc::new(move |action, window, cx| {
+            weak.update(cx, |this, cx| this.on_title_action(action, window, cx)).ok();
         })
     }
 

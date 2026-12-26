@@ -29,6 +29,8 @@ pub enum Icon {
     /// A heading in a text.
     Title,
     FormatListBulleted,
+    /// The user's own fields.
+    ListAlt,
     ExpandMore,
     ExpandLess,
     Favorite,
@@ -245,6 +247,7 @@ impl Icon {
             Strikethrough => "icons/strikethrough.svg",
             Title => "icons/title.svg",
             FormatListBulleted => "icons/format-list-bulleted.svg",
+            ListAlt => "icons/list-alt.svg",
             Notes => "icons/notes.svg",
             Bookmark => "icons/bookmark.svg",
             BookmarkBorder => "icons/bookmark-border.svg",

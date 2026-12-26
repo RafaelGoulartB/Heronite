@@ -725,6 +725,7 @@ impl CollectionView {
             PageEvent::ShowHidden(on) => self.set_show_hidden(*on, cx),
             PageEvent::HiddenPin(mode) => self.open_hidden_pin(*mode, cx),
             PageEvent::RestoreRemoved => self.open_restore_removed(cx),
+            PageEvent::CustomFields => self.open_custom_fields(None, window, cx),
             PageEvent::ShowGame(key) => self.show_game(key, window, cx),
             PageEvent::ShowGames(of) => self.show_games(of, window, cx),
             PageEvent::Play(key) => {

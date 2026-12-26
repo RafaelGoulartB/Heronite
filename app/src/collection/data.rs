@@ -303,6 +303,18 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
     if !boards.is_empty() {
         rows.push(DetailRow { field: DetailField::AgeRating, label: tr!("Age rating").into(), value: chips(&boards, None), split: true });
     }
+    for (i, (field, value)) in lib.custom_fields.of_game(&g.key).enumerate() {
+        rows.push(DetailRow {
+            field: DetailField::Custom,
+            label: field.name.clone().into(),
+            value: DetailValue::Custom {
+                id: field.id.clone(),
+                value: value.to_owned().into(),
+                filter: heronite_data::custom_fields::filter_value(&field.id, value).map(Into::into),
+            },
+            split: i == 0,
+        });
+    }
     if let Some(notes) = d.notes.as_ref().filter(|n| !n.is_empty()) {
         rows.push(DetailRow { field: DetailField::Notes, label: tr!("Notes").into(), value: text(notes), split: true });
     }

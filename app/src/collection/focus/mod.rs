@@ -196,14 +196,23 @@ fn hltb_section(vm: &FocusVm, titles: TitleState, on: &OnHltb, on_title: &OnTitl
 
 /// "Details": the rows the user keeps on; its title opens "Edit rows…".
 fn details_section(details: Div, titles: TitleState, on_title: &OnTitle) -> Div {
-    let edit = on_title.clone();
-    let entries = vec![MenuEntry {
-        id: "edit",
-        icon: Icon::Edit,
-        label: tr!("Edit rows…").into(),
-        run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDetails, w, cx)),
-        separated: false,
-    }];
+    let (edit, custom) = (on_title.clone(), on_title.clone());
+    let entries = vec![
+        MenuEntry {
+            id: "edit",
+            icon: Icon::Edit,
+            label: tr!("Edit rows…").into(),
+            run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDetails, w, cx)),
+            separated: false,
+        },
+        MenuEntry {
+            id: "custom",
+            icon: Icon::ListAlt,
+            label: tr!("Custom fields…").into(),
+            run: Rc::new(move |w: &mut Window, cx: &mut App| custom(TitleAction::CustomFields, w, cx)),
+            separated: false,
+        },
+    ];
     let title = section_title(TitleMenu::Details, tr!("Details"), titles, entries, on_title);
     div().flex().flex_col().child(hover_section("focus-details", TitleMenu::Details, on_title).child(title).child(details))
 }
@@ -228,7 +237,7 @@ fn shown_rows(
     hidden: &BTreeSet<String>,
     extra: impl IntoIterator<Item = (SharedString, DetailValue)>,
 ) -> Vec<DetailRow> {
-    let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.field.key())).cloned().collect();
+    let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.key().as_ref())).cloned().collect();
     for (i, (label, value)) in extra.into_iter().enumerate() {
         shown.push(DetailRow { field: DetailField::Extension, label, value, split: i == 0 });
     }

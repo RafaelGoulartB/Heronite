@@ -59,6 +59,7 @@ pub(super) fn field_name(field: Field) -> &'static str {
             FacetKind::Feature => tr!("Feature"),
             FacetKind::GameMode => tr!("Game mode"),
             FacetKind::Tag => tr!("Steam tag"),
+            FacetKind::Custom => tr!("Custom field"),
         },
     }
 }
@@ -175,6 +176,10 @@ impl SmartGroupDialog {
                 .map(|n| (n.to_owned(), n.to_owned(), None))
                 .chain([(UNCATEGORIZED.to_owned(), tr!("Uncategorized").to_owned(), None)])
                 .collect(),
+            Field::Facet(FacetKind::Custom) => {
+                let label = |v: &str| self.ctx.lib.custom_fields.filter_label(v);
+                self.options.get(FacetKind::Custom).iter().map(|o| (o.value.clone(), label(&o.value), Some(o.count))).collect()
+            }
             Field::Facet(kind) => self.options.get(kind).iter().map(|o| (o.value.clone(), o.value.clone(), Some(o.count))).collect(),
             Field::System => counted(self.facts.extras.systems.values()),
             Field::Emulator => counted(self.facts.extras.emulators.values()),
@@ -185,6 +190,7 @@ impl SmartGroupDialog {
     fn value_label(&self, field: Field, value: &str) -> String {
         match field {
             Field::Status => self.ctx.lib.statuses.iter().find(|s| s.id == value).map_or(value, |s| status_label(&s.name)).to_string(),
+            Field::Facet(FacetKind::Custom) => self.ctx.lib.custom_fields.filter_label(value),
             Field::Category if value == UNCATEGORIZED => tr!("Uncategorized").to_string(),
             _ => value.to_owned(),
         }

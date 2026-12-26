@@ -154,6 +154,9 @@ impl CollectionView {
         if !crate::console::active() {
             self.console.clear_sources();
         }
+        if let Some(before) = self.lib.clone() {
+            self.forget_removed_fields(&before.custom_fields, &lib.custom_fields);
+        }
         self.prune_category_filter();
         self.prune_smart_group_filter();
         if self.groups_need_updates() {

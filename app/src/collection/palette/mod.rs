@@ -257,7 +257,7 @@ impl CollectionView {
         let Some(lib) = self.lib.clone() else { return v };
         v.extend(self.random_entries());
         let smart: Vec<(String, String)> = self.smart_groups.groups.iter().map(|g| (g.id.clone(), g.name.clone())).collect();
-        v.extend(sources::view_entries(&self.ui, &collect_facet_options(&lib.games), &self.categories, &smart));
+        v.extend(sources::view_entries(&self.ui, &collect_facet_options(&lib.games), &lib.custom_fields, &self.categories, &smart));
         v.extend(ext_views::entries(&self.ui, &self.ext_views));
         let (systems, emulators) = (&self.game_extras.systems, &self.game_extras.emulators);
         v.extend(sources::emulated_filter_entries(
@@ -364,6 +364,7 @@ impl CollectionView {
             Act::Shortcuts => self.open_shortcuts(cx),
             Act::ManageStatuses => self.open_manage_statuses(window, cx),
             Act::ManageFields => self.open_manage_fields(None, window, cx),
+            Act::CustomFields => self.open_custom_fields(None, window, cx),
             Act::MergeVersions => self.open_merge_versions(cx),
             Act::UpdateMetadata => {
                 self.open_metadata_update(true, window, cx);

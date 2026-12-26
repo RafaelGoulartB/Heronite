@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui_kit::{Hsla, Pixels, Rgba, SharedString};
@@ -136,6 +137,13 @@ pub(super) enum DetailValue {
     },
     /// The names of the game's DLC; the row opens all of them.
     Dlc(Vec<SharedString>),
+    /// One of the user's own fields.
+    Custom {
+        id: String,
+        value: SharedString,
+        /// What the chip filters by; a long text is no chip.
+        filter: Option<SharedString>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +164,8 @@ pub(super) enum DetailField {
     Notes,
     /// Switched in Settings → Game sections, outside `ALL`.
     Dlc,
+    /// Each has its own switch ([`custom_row_key`]), outside `ALL`.
+    Custom,
     /// Each has its own switch in Extensions → UI & Activity, outside `ALL`.
     Extension,
 }
@@ -197,6 +207,7 @@ impl DetailField {
             Self::AgeRating => "ageRating",
             Self::Notes => "notes",
             Self::Dlc => "dlc",
+            Self::Custom => "custom",
             Self::Extension => "extensions",
         }
     }
@@ -218,6 +229,7 @@ impl DetailField {
             Self::AgeRating => tr!("Age rating"),
             Self::Notes => tr!("Notes"),
             Self::Dlc => tr!("DLC"),
+            Self::Custom => tr!("Custom fields"),
             Self::Extension => tr!("Extensions"),
         }
     }
@@ -230,6 +242,21 @@ pub(super) struct DetailRow {
     pub value: DetailValue,
     /// Border-top separator (`.is-split`).
     pub split: bool,
+}
+
+impl DetailRow {
+    /// Its name in `UiState::detail_rows_hidden`.
+    pub fn key(&self) -> Cow<'static, str> {
+        match &self.value {
+            DetailValue::Custom { id, .. } => custom_row_key(id).into(),
+            _ => self.field.key().into(),
+        }
+    }
+}
+
+/// [`DetailRow::key`] of the user's field `id`.
+pub(super) fn custom_row_key(id: &str) -> String {
+    format!("custom:{id}")
 }
 
 #[derive(Clone, Default)]

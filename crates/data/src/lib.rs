@@ -29,6 +29,7 @@ pub mod console_art;
 pub mod console_theme;
 pub mod copies;
 pub mod cover_family;
+pub mod custom_fields;
 pub mod details_url;
 pub mod field_names;
 pub mod focus;

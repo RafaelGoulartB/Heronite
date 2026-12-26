@@ -39,6 +39,8 @@ pub(in crate::collection) enum TitleAction {
     /// A click outside the menu, or an item was picked.
     Close,
     EditDetails,
+    /// The user's own fields: what they are called, and new ones.
+    CustomFields,
 }
 
 pub(in crate::collection) type OnTitle = Rc<dyn Fn(TitleAction, &mut Window, &mut App)>;
