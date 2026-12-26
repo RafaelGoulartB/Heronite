@@ -221,9 +221,14 @@ fn remove(paths: &DataPaths, app_name: &str) {
 }
 
 /// Writes the session down once the game really runs (right after [`Control::set_playing`]).
-pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, tracked: Tracked) {
+pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, mut tracked: Tracked) {
     let Some(boot_id) = shared.procs.boot_id() else { return };
-    let Some(started_at) = control.started_at() else { return };
+    let Some(&(started_at, start)) = control.clock.get() else { return };
+    let mono_start_ms = ms_of(start);
+    if let Tracked::Process { gone_ms, .. } = &mut tracked {
+        // A restart before the first poll must preserve the wait for the chosen program.
+        *gone_ms = control.gone_since().map(|_| mono_start_ms);
+    }
     let mut ledger = control.ledger.lock().unwrap();
     // The base is read now, not at the first checkpoint: a crash before that
     // checkpoint must not leave the next run guessing it.
@@ -236,7 +241,7 @@ pub(super) fn remember(shared: &Shared, control: &Control, req: &LaunchRequest, 
         title: req.title.clone(),
         boot_id,
         started_at: iso(started_at),
-        mono_start_ms: monotonic_ms().saturating_sub(control.times().0.as_millis() as u64),
+        mono_start_ms,
         base_total: ledger.cp.base_total(),
         left_at: ledger.cp.left_at(),
         base_away: ledger.cp.base_away(),

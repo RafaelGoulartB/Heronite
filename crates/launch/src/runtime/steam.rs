@@ -130,7 +130,7 @@ pub(super) fn run_steam(
             control.pid.store(pid, Ordering::SeqCst);
             // Only now do we know the game is really running: the session
             // clock starts here, not when Steam was asked to open it.
-            let started_at = control.set_playing();
+            let started_at = control.set_playing(false);
             let _ = record::mark_started(&shared.paths, &req.app_name, started_at);
             super::adopt::remember(
                 shared,

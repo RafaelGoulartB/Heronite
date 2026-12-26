@@ -278,7 +278,7 @@ pub(super) fn run_process(shared: &Shared, log: &Arc<GameLog>, req: &LaunchReque
     let since = shared.procs.start_ticks(handle.pid()).unwrap_or(control.since_ticks);
     let rules = Rules::new(plan, mark, since);
     // The session clock starts here, not at the launch request.
-    let started_at = control.set_playing();
+    let started_at = control.set_playing(rules.chosen().is_some());
     let _ = record::mark_started(&shared.paths, &req.app_name, started_at);
     // Written down so the next run of the app can pick the game up if this
     // one quits or crashes first.

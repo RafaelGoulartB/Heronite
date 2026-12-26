@@ -382,8 +382,14 @@ fn a_store_client_left_open_does_not_keep_a_game_with_companions() {
 #[test]
 fn a_game_that_just_ends_is_not_waited_for() {
     // Closed well: a moment for a launcher that asked something else to start the game. Failed: none.
-    for (code, at_least) in [(0, 100), (1, 0)] {
-        let r = rig();
+    for code in [0, 1] {
+        let mut cfg = fast_cfg();
+        if code != 0 {
+            // A failed launch must skip this wait entirely.
+            cfg.handoff.reopened = Duration::from_secs(10);
+        }
+        let wait = if code == 0 { cfg.handoff.reopened } else { Duration::ZERO };
+        let r = rig_with(cfg);
         let mut plan = process_plan("game.exe", &[]);
         plan.game_folder = Some("/games/Game".into());
         r.launcher.launch(request("g", LaunchPlan::Native(plan))).unwrap();
@@ -391,11 +397,14 @@ fn a_game_that_just_ends_is_not_waited_for() {
         assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
         start_in(&r, "/games/Game", 900, "UnityCrashHandler64.exe");
         let ended = Instant::now();
+        let (played, _) = r.launcher.played("g").unwrap();
         r.spawner.finish(0, code);
         let LaunchEvent::Exited { exit, elapsed, .. } = next(&r.rx) else { panic!() };
         assert_eq!(exit.unwrap().code, Some(code));
-        assert!(ended.elapsed() >= Duration::from_millis(at_least) && ended.elapsed() < Duration::from_secs(2));
-        assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+        let after = ended.elapsed();
+        assert!(after >= wait && after < Duration::from_secs(2), "{after:?}");
+        // Time already played before finish includes writing the launch to disk.
+        assert!(elapsed <= played + (after - wait), "{elapsed:?} with {played:?} before exit and {after:?} after");
     }
 }
 
@@ -1522,7 +1531,7 @@ fn the_program_the_user_chose_is_the_session_whatever_the_launcher_does() {
         }
         std::thread::sleep(Duration::from_millis(300));
         let (played, _) = r.launcher.played("g").unwrap();
-        assert!(played < Duration::from_millis(150), "waiting is not play time: {played:?}");
+        assert_eq!(played, Duration::ZERO, "waiting is not play time");
         start_at(&r, 900, "/elsewhere/game.exe");
         wait_until("the game", || r.launcher.pid_of("g") == Some(900));
         std::thread::sleep(Duration::from_millis(300));
@@ -1546,7 +1555,7 @@ fn a_chosen_program_that_never_runs_ends_the_session_and_says_so() {
     r.spawner.finish(0, 0);
     assert!(matches!(next(&r.rx), LaunchEvent::Status { warning: true, .. }));
     let LaunchEvent::Exited { elapsed, .. } = next(&r.rx) else { panic!() };
-    assert!(elapsed < Duration::from_millis(200), "{elapsed:?}");
+    assert_eq!(elapsed, Duration::ZERO);
 }
 
 #[test]
@@ -1562,6 +1571,8 @@ fn a_chosen_program_is_followed_after_a_restart_and_stopped_wherever_it_runs() {
     assert!(matches!(next(&r.rx), LaunchEvent::Launching { .. }));
     assert!(matches!(next(&r.rx), LaunchEvent::Running { .. }));
     // The launcher is open for a while: the next run of the app does not count it either.
+    let session = &running_file(&r.paths)["sessions"]["g"];
+    assert_eq!(session["tracked"]["goneMs"], session["monoStartMs"]);
     std::thread::sleep(Duration::from_millis(400));
     let (again, rx) = restarted(&r);
     assert_eq!(again.adopt(&mut |_| {}), 1);

@@ -86,9 +86,13 @@ impl Control {
         self.wake.notify();
     }
 
-    /// The game is really running now: starts the session clock and returns when it started.
-    pub(super) fn set_playing(&self) -> chrono::DateTime<Utc> {
-        let (started_at, _) = *self.clock.get_or_init(|| (Utc::now(), Instant::now()));
+    /// Start the session. When only the launcher is known to be running, keep the clock
+    /// paused from the outset, including while the session is saved to disk.
+    pub(super) fn set_playing(&self, waiting_for_game: bool) -> chrono::DateTime<Utc> {
+        let (started_at, start) = *self.clock.get_or_init(|| (Utc::now(), Instant::now()));
+        if waiting_for_game {
+            self.away_clock().set_gone(Some(start));
+        }
         self.playing.store(true, Ordering::SeqCst);
         self.wake.notify();
         started_at
