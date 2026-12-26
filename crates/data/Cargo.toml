@@ -12,6 +12,7 @@ log.workspace = true
 dirs.workspace = true
 heronite-i18n = { path = "../i18n" }
 heronite-platform = { path = "../platform" }
+heronite-saves = { path = "../saves" }
 parking_lot.workspace = true
 chrono = { workspace = true, features = ["serde"] }
 indexmap = { workspace = true, features = ["serde"] }

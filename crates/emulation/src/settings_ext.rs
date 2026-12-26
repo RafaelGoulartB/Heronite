@@ -120,15 +120,7 @@ pub fn set_saves_game_paths(paths: &DataPaths, runner: &str, app_name: &str, lis
     })
 }
 
-/// One location observed by the session snapshot diff.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LearnedObservation {
-    pub root: String,
-    pub path: String,
-    pub verified: bool,
-    /// ISO time of the session; `None` = now.
-    pub at: Option<String>,
-}
+pub use heronite_saves::host::LearnedObservation;
 
 fn valid_learned_root(root: &str) -> Option<String> {
     let root = root.trim().to_ascii_lowercase();

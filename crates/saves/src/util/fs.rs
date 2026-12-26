@@ -10,12 +10,17 @@ fn next_tmp_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// A temporary sibling of `path` in the same folder, for atomic replacement.
+pub fn temp_sibling(path: &Path) -> std::path::PathBuf {
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    path.with_file_name(format!(".{file_name}.tmp-{}-{}", std::process::id(), next_tmp_id()))
+}
+
 /// Writes `bytes` to `path` through a temporary file in the same folder.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
     fs::create_dir_all(parent)?;
-    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp = parent.join(format!(".{file_name}.tmp-{}-{}", std::process::id(), next_tmp_id()));
+    let tmp = temp_sibling(path);
     if let Err(e) = fs::write(&tmp, bytes) {
         let _ = fs::remove_file(&tmp);
         return Err(e);

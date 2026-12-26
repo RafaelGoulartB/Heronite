@@ -276,22 +276,17 @@ pub fn copy_file_hashing(src: &Path, dst: &Path) -> io::Result<(u64, String, u64
     Ok((total, hex(&hasher.finalize()), mtime_ns(&meta)))
 }
 
-fn temp_sibling(path: &Path) -> PathBuf {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
-    path.with_file_name(format!(".{name}.heronite-tmp-{}", uuid::Uuid::new_v4().simple()))
-}
-
 /// Writes bytes to `path` through a temporary file next to it.
 pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = temp_sibling(path);
+    let tmp = crate::util::fs::temp_sibling(path);
     let written = (|| {
         let mut f = fs::File::create(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        heronite_platform::fs::rename_replacing(&tmp, path)
+        crate::util::fs::replace_file(&tmp, path)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -304,14 +299,14 @@ pub fn copy_file_atomic(src: &Path, path: &Path) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = temp_sibling(path);
+    let tmp = crate::util::fs::temp_sibling(path);
     let written = (|| {
         let mut input = fs::File::open(src)?;
         let mut output = fs::File::create(&tmp)?;
         io::copy(&mut input, &mut output)?;
         output.sync_all()?;
         drop(output);
-        heronite_platform::fs::rename_replacing(&tmp, path)
+        crate::util::fs::replace_file(&tmp, path)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -341,6 +336,7 @@ pub fn modified(dir: &Path) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::collections::BTreeSet;
 
     #[test]

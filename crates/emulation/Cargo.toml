@@ -7,6 +7,7 @@ description = "ROM scanning, emulator manager, disc ids, save states and save ba
 
 [dependencies]
 heronite-data = { path = "../data" }
+heronite-saves = { path = "../saves" }
 heronite-launch = { path = "../launch" }
 heronite-platform = { path = "../platform" }
 heronite-i18n = { path = "../i18n" }

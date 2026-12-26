@@ -298,7 +298,7 @@ impl Session {
         let _ = std::thread::Builder::new().name("save-snapshot".into()).spawn(move || {
             let probe = SystemProbe;
             let env = SavesEnv::new(&paths, &probe);
-            let game = SavesGame::of_session(&paths, &info.app_name, &info.title, &info.runner);
+            let game = SavesGame::of_session(&env, &info.app_name, &info.title, &info.runner);
             let roots = save_roots::game_roots(&env, &game);
             let cfg = heronite_data::settings::load(&paths).map(|s| s.saves).unwrap_or_default();
             let snap = capture_snapshot(&env, &game, &roots, &cfg);
@@ -353,7 +353,9 @@ impl Session {
                             return None;
                         }
                     };
-                    let game = SavesGame::of_session(&paths, &info.app_name, &info.title, &info.runner);
+                    let probe = SystemProbe;
+                    let env = SavesEnv::new(&paths, &probe);
+                    let game = SavesGame::of_session(&env, &info.app_name, &info.title, &info.runner);
                     Some((interval, game, paths))
                 })
                 .await;
@@ -442,7 +444,7 @@ impl Session {
             let spawned = std::thread::Builder::new().name("save-learn".into()).spawn(move || {
                 let probe = SystemProbe;
                 let env = SavesEnv::new(&learn_paths, &probe);
-                let game = SavesGame::of_session(&learn_paths, &learn_app, &learn_title, &learn_runner);
+                let game = SavesGame::of_session(&env, &learn_app, &learn_title, &learn_runner);
                 let learned = finish_session_after(&env, &game, before_snapshot, watcher, AFTER_SESSION_GRACE);
                 if learned > 0 {
                     log::info!("learned {learned} save location(s) of {learn_title}");

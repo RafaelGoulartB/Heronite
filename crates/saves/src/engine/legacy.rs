@@ -183,6 +183,7 @@ pub fn extract_to(backup: &LegacyBackup, file: &LegacyFile, dst: &Path) -> io::R
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::io::Write;
 
     #[test]

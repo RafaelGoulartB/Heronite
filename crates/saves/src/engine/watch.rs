@@ -14,7 +14,7 @@ use notify::{EventKind, RecursiveMode, Watcher};
 
 use super::backup::SavesGame;
 use super::roots::{self, GameRoots};
-use super::SavesEnv;
+use crate::host::SavesHost;
 
 /// Stops before joining the watcher thread.
 const POLL: Duration = Duration::from_millis(150);
@@ -74,8 +74,8 @@ fn watch_dirs(roots: &GameRoots) -> Vec<PathBuf> {
 impl SessionWatcher {
     /// Starts watching the game's folders on a background thread. `None`
     /// when there is nothing to watch or inotify refuses every folder.
-    pub fn start(env: &SavesEnv, game: &SavesGame) -> Option<Self> {
-        let roots = roots::game_roots(env, game);
+    pub fn start(host: &dyn SavesHost, game: &SavesGame) -> Option<Self> {
+        let roots = roots::game_roots(host, game);
         Self::start_for_roots(&roots)
     }
 
@@ -159,8 +159,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let save = dir.path().join("prefix/drive_c/users/steamuser/Documents/Game");
         fs::create_dir_all(&save).unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
-        let _ = (&paths, SavesEnv::new(&paths, &heronite_launch::SystemProbe));
         let roots = GameRoots {
             prefix: Some(dir.path().join("prefix").to_string_lossy().into_owned()),
             install: None,

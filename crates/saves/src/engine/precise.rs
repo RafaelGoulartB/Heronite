@@ -5,13 +5,11 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use heronite_data::game_config;
-
 use super::backup::SavesGame;
 use super::roots::{self, GameRoots};
 use super::scan::{insert_found, normalize_rel, walk_dir, walk_matching, Found, SaveSource};
 use super::wine;
-use super::SavesEnv;
+use crate::host::SavesHost;
 
 /// A cleaned absolute path (no `.` / `..` segments).
 fn clean(path: &Path) -> Option<PathBuf> {
@@ -106,27 +104,15 @@ fn add_raw(out: &mut Found, roots: &GameRoots, raw: &str, source: SaveSource) {
     }
 }
 
-fn scan_epic(env: &SavesEnv, game: &SavesGame, roots: &GameRoots, out: &mut Found) {
-    let file = env.paths.legendary_config_dir().join("installed.json");
-    let Ok(text) = fs::read_to_string(&file) else { return };
-    let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) else { return };
-    let Some(entry) = doc.get(&game.app_name) else { return };
-    let Some(path) = entry.get("save_path").and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty()) else { return };
-    add_raw(out, roots, path, SaveSource::StoreExact);
+fn scan_epic(host: &dyn SavesHost, game: &SavesGame, roots: &GameRoots, out: &mut Found) {
+    let Some(path) = host.epic_save_path(&game.app_name).filter(|s| !s.trim().is_empty()) else { return };
+    add_raw(out, roots, &path, SaveSource::StoreExact);
 }
 
-fn scan_game_config(env: &SavesEnv, game: &SavesGame, roots: &GameRoots, out: &mut Found) {
-    let settings = game_config::load_game(env.paths, &game.app_name, &roots.home);
-    if let Some(serde_json::Value::String(path)) = settings.get("savesPath") {
+fn scan_game_config(host: &dyn SavesHost, game: &SavesGame, roots: &GameRoots, out: &mut Found) {
+    for path in host.game_config_save_locations(&game.app_name, &roots.home) {
         if !path.trim().is_empty() {
-            add_raw(out, roots, path, SaveSource::StoreExact);
-        }
-    }
-    if let Some(serde_json::Value::Array(list)) = settings.get("gogSaves") {
-        for entry in list {
-            if let Some(path) = entry.get("location").and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty()) {
-                add_raw(out, roots, path, SaveSource::StoreExact);
-            }
+            add_raw(out, roots, &path, SaveSource::StoreExact);
         }
     }
 }
@@ -162,7 +148,7 @@ pub(crate) fn steam_userdata_noise(rel: &str) -> bool {
     name.ends_with(".vdf")
 }
 
-fn scan_steam(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, out: &mut Found) {
+fn scan_steam(game: &SavesGame, roots: &GameRoots, out: &mut Found) {
     let (Some(userdata), Some(id)) = (roots.userdata.as_deref(), game.steam_app_id.as_deref()) else { return };
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
         return;
@@ -176,7 +162,7 @@ fn scan_steam(_env: &SavesEnv, game: &SavesGame, roots: &GameRoots, out: &mut Fo
         }
         let file = account.path().join(id).join("remotecache.vdf");
         let Ok(text) = fs::read_to_string(&file) else { continue };
-        let Ok(vdf) = heronite_launch::vdf::Vdf::parse(&text) else {
+        let Ok(vdf) = super::vdf::Vdf::parse(&text) else {
             log::warn!("saves: ignoring unreadable Steam remotecache {}", file.display());
             continue;
         };
@@ -234,16 +220,19 @@ fn scan_wine_shell_folders(game: &SavesGame, roots: &GameRoots, out: &mut Found)
 }
 
 /// Adds every exact save location known for `game` to `out`.
-pub fn scan_precise(env: &SavesEnv, game: &SavesGame, roots: &GameRoots, out: &mut Found) {
-    scan_epic(env, game, roots, out);
-    scan_game_config(env, game, roots, out);
-    scan_steam(env, game, roots, out);
+pub fn scan_precise(host: &dyn SavesHost, game: &SavesGame, roots: &GameRoots, out: &mut Found) {
+    scan_epic(host, game, roots, out);
+    scan_game_config(host, game, roots, out);
+    scan_steam(game, roots, out);
     scan_wine_shell_folders(game, roots, out);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::config::SavesSettings;
+    use crate::host::{BackupRecord, LearnedObservation, LocalMetaInfo, SideloadInfo, SteamData};
 
     fn roots(dir: &Path) -> GameRoots {
         GameRoots {
@@ -302,46 +291,91 @@ mod tests {
 }
 "#;
         fs::write(ud.join("remotecache.vdf"), vdf).unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
-        let probe = heronite_launch::SystemProbe;
-        let env = SavesEnv::new(&paths, &probe);
         let game = SavesGame { app_name: "g".into(), title: "Game".into(), runner: "steam".into(), steam_app_id: Some("1749630".into()) };
         let mut out = Found::new();
-        scan_steam(&env, &game, &r, &mut out);
+        scan_steam(&game, &r, &mut out);
         let keys: Vec<(&str, &str)> = out.keys().map(|(r, rel)| (r.as_str(), rel.as_str())).collect();
         assert!(keys.contains(&("userdata", "237614787/1749630/remote/world.wld")));
         assert!(keys.contains(&("install", "Game_Data/Saves/0/prefs.bin")));
         assert!(!keys.iter().any(|(_, rel)| rel.contains("achievements")));
     }
 
+    struct StubHost {
+        epic: Option<String>,
+        game_config: Vec<String>,
+    }
+
+    impl SavesHost for StubHost {
+        fn home(&self) -> String {
+            String::new()
+        }
+        fn exists(&self, _path: &str) -> bool {
+            false
+        }
+        fn data_root(&self) -> PathBuf {
+            PathBuf::new()
+        }
+        fn load_saves_settings(&self) -> anyhow::Result<SavesSettings> {
+            Ok(SavesSettings::default())
+        }
+        fn local_meta(&self, _app_name: &str) -> LocalMetaInfo {
+            LocalMetaInfo::default()
+        }
+        fn sideload(&self, _game: &SavesGame) -> Option<SideloadInfo> {
+            None
+        }
+        fn legendary_install_path(&self, _game: &SavesGame) -> Option<String> {
+            None
+        }
+        fn steam_data(&self, _steam_app_id: &str) -> SteamData {
+            SteamData::default()
+        }
+        fn configured_wine_prefix(&self, _app_name: &str) -> Option<String> {
+            None
+        }
+        fn shared_wine_prefixes(&self, _home: &str) -> Vec<String> {
+            Vec::new()
+        }
+        fn epic_save_path(&self, _app_name: &str) -> Option<String> {
+            self.epic.clone()
+        }
+        fn game_config_save_locations(&self, _app_name: &str, _home: &str) -> Vec<String> {
+            self.game_config.clone()
+        }
+        fn record_saves_backup(&self, _record: &BackupRecord) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn cleanup_learned_noise(&self) -> anyhow::Result<usize> {
+            Ok(0)
+        }
+        fn record_learned_saves(&self, _runner: &str, _app_name: &str, _observations: &[LearnedObservation]) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn import_learned_saves(&self, _runner: &str, _app_name: &str, _observations: &[LearnedObservation]) -> anyhow::Result<usize> {
+            Ok(0)
+        }
+    }
+
     #[test]
     fn reads_epic_save_path_and_game_config_locations() {
         let dir = tempfile::tempdir().unwrap();
         let r = roots(dir.path());
-        let data = heronite_data::DataPaths::at(dir.path().join("data"));
-        fs::create_dir_all(data.legendary_config_dir()).unwrap();
         let save_dir = dir.path().join("prefix/drive_c/save");
         fs::create_dir_all(&save_dir).unwrap();
         fs::write(save_dir.join("a.sav"), b"a").unwrap();
-        fs::write(
-            data.legendary_config_dir().join("installed.json"),
-            serde_json::json!({ "epicgame": { "save_path": format!("{}/prefix/drive_c/save", dir.path().display()) } }).to_string(),
-        )
-        .unwrap();
         let gog_dir = dir.path().join("prefix/drive_c/gog");
         fs::create_dir_all(&gog_dir).unwrap();
         fs::write(gog_dir.join("b.sav"), b"b").unwrap();
-        let cfg = serde_json::json!({ "goggame": { "gogSaves": [{"name": "__default", "location": format!("{}/prefix/drive_c/gog", dir.path().display())}], "savesPath": "" } });
-        fs::create_dir_all(data.games_config_dir()).unwrap();
-        fs::write(data.game_config("goggame"), cfg.to_string()).unwrap();
-        let probe = heronite_launch::SystemProbe;
-        let env = SavesEnv::new(&data, &probe);
+        let host = StubHost {
+            epic: Some(format!("{}/prefix/drive_c/save", dir.path().display())),
+            game_config: vec![format!("{}/prefix/drive_c/gog", dir.path().display())],
+        };
         let mut out = Found::new();
         let game = SavesGame { app_name: "epicgame".into(), title: "Epic".into(), runner: "legendary".into(), steam_app_id: None };
-        scan_epic(&env, &game, &r, &mut out);
+        scan_epic(&host, &game, &r, &mut out);
         assert!(out.contains_key(&("prefix".to_string(), "drive_c/save/a.sav".into())));
         let game = SavesGame { app_name: "goggame".into(), title: "Gog".into(), runner: "gog".into(), steam_app_id: None };
-        scan_game_config(&env, &game, &r, &mut out);
+        scan_game_config(&host, &game, &r, &mut out);
         assert!(out.contains_key(&("prefix".to_string(), "drive_c/gog/b.sav".into())));
         assert_eq!(out.values().next().map(|(_, s)| *s), Some(SaveSource::StoreExact));
     }

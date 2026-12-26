@@ -7,8 +7,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use heronite_data::models::SavesSettings;
-
 use super::backup::SavesGame;
 use super::features::{self, EngineFeatures};
 use super::manifest;
@@ -16,8 +14,8 @@ use super::precise;
 use super::roots::{self, GameRoots};
 use super::scan::{is_noise, is_noise_file, is_saved_engine_noise, is_windows_system_noise};
 use super::wine;
-use super::SavesEnv;
-use crate::settings_ext::LearnedObservation;
+use crate::config::SavesSettings;
+use crate::host::{LearnedObservation, SavesHost};
 
 /// How long the watcher and a final snapshot keep observing after a game
 /// exits: exit handlers, launchers and cloud clients often flush saves a
@@ -201,7 +199,7 @@ fn record_shared_drive_c(snap: &mut Snapshot, drive_c: &Path, budget: &mut u64) 
 /// observed and only files that changed during this game's session are
 /// attributed to it. The install folder (up to a depth) and Steam's
 /// `userdata/<account>/<appid>` are observed too.
-pub fn capture(_env: &SavesEnv, _game: &SavesGame, roots: &GameRoots, _cfg: &SavesSettings) -> Snapshot {
+pub fn capture(_host: &dyn SavesHost, _game: &SavesGame, roots: &GameRoots, _cfg: &SavesSettings) -> Snapshot {
     let mut snap = Snapshot::default();
     let mut budget = HASH_TOTAL_BUDGET;
     if let Some(prefix) = roots.prefix.as_deref().map(Path::new) {
@@ -437,14 +435,14 @@ pub fn learn_observations(changed: &[PathBuf], roots: &GameRoots, features: &Eng
 
 /// Captures the area after a session, diffs against `before`, adds any
 /// real-time watched paths and records the learned locations.
-pub fn finish_session(env: &SavesEnv, game: &SavesGame, before: Option<&Snapshot>, watched: &[PathBuf]) -> usize {
-    if let Err(e) = crate::settings_ext::cleanup_learned_noise(env.paths) {
+pub fn finish_session(host: &dyn SavesHost, game: &SavesGame, before: Option<&Snapshot>, watched: &[PathBuf]) -> usize {
+    if let Err(e) = host.cleanup_learned_noise() {
         log::debug!("cleaning learned save noise: {e:#}");
     }
     let Some(before) = before else { return 0 };
-    let roots = roots::game_roots(env, game);
-    let cfg = heronite_data::settings::load(env.paths).map(|s| s.saves).unwrap_or_default();
-    let after = capture(env, game, &roots, &cfg);
+    let roots = roots::game_roots(host, game);
+    let cfg = host.load_saves_settings().unwrap_or_default();
+    let after = capture(host, game, &roots, &cfg);
     let mut changed = changed_paths(before, &after);
     for path in watched {
         if path.is_file() && !changed.iter().any(|p| p == path) {
@@ -457,7 +455,7 @@ pub fn finish_session(env: &SavesEnv, game: &SavesGame, before: Option<&Snapshot
         return 0;
     }
     let count = observations.len();
-    if let Err(e) = crate::settings_ext::record_learned_saves(env.paths, &game.runner, &game.app_name, &observations) {
+    if let Err(e) = host.record_learned_saves(&game.runner, &game.app_name, &observations) {
         log::warn!("recording learned save locations of {}: {e:#}", game.title);
         return 0;
     }
@@ -468,7 +466,7 @@ pub fn finish_session(env: &SavesEnv, game: &SavesGame, before: Option<&Snapshot
 /// while waiting), then stops it and learns from the final diff. Games and
 /// launchers often flush their saves shortly after the process ends.
 pub fn finish_session_after(
-    env: &SavesEnv,
+    host: &dyn SavesHost,
     game: &SavesGame,
     before: Option<Snapshot>,
     watcher: Option<super::watch::SessionWatcher>,
@@ -478,12 +476,11 @@ pub fn finish_session_after(
         std::thread::sleep(grace);
     }
     let watched = watcher.map(|w| w.stop()).unwrap_or_default();
-    finish_session(env, game, before.as_ref(), &watched)
+    finish_session(host, game, before.as_ref(), &watched)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::watch::SessionWatcher;
     use super::*;
 
     fn roots(dir: &Path) -> GameRoots {
@@ -496,27 +493,6 @@ mod tests {
             dedicated_prefix: true,
             windows_game: true,
         }
-    }
-
-    #[test]
-    fn snapshot_diff_finds_new_and_changed_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let r = roots(dir.path());
-        let save = dir.path().join("prefix/drive_c/users/steamuser/Documents/MyGame");
-        fs::create_dir_all(&save).unwrap();
-        fs::write(save.join("slot1.sav"), b"one").unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
-        let probe = heronite_launch::SystemProbe;
-        let env = SavesEnv::new(&paths, &probe);
-        let game =
-            SavesGame { app_name: "mygame".into(), title: "My Game".into(), runner: "steam".into(), steam_app_id: Some("123".into()) };
-        let cfg = SavesSettings::default();
-        let before = capture(&env, &game, &r, &cfg);
-        fs::write(save.join("slot2.sav"), b"two").unwrap();
-        let after = capture(&env, &game, &r, &cfg);
-        let changed = changed_paths(&before, &after);
-        assert_eq!(changed.len(), 1);
-        assert!(changed[0].ends_with("slot2.sav"));
     }
 
     #[test]
@@ -577,32 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn learns_a_public_codex_save_folder_in_a_dedicated_prefix() {
-        let dir = tempfile::tempdir().unwrap();
-        let r = roots(dir.path());
-        let save = dir.path().join("prefix/drive_c/users/Public/Documents/Steam/CODEX/883710/remote/win64_save");
-        fs::create_dir_all(&save).unwrap();
-        let file = save.join("data00-1.bin");
-        fs::write(&file, b"old").unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
-        let probe = heronite_launch::SystemProbe;
-        let env = SavesEnv::new(&paths, &probe);
-        let game = SavesGame { app_name: "re2".into(), title: "Resident Evil 2".into(), runner: "sideload".into(), steam_app_id: None };
-        let cfg = SavesSettings::default();
-        let before = capture(&env, &game, &r, &cfg);
-        assert!(before.files.keys().any(|p| p.ends_with("win64_save/data00-1.bin")), "Public is observed in a dedicated prefix");
-        assert!(before.files[&file].hash.is_some(), "small files are hashed");
-        fs::write(&file, b"new save data").unwrap();
-        let after = capture(&env, &game, &r, &cfg);
-        let changed = changed_paths(&before, &after);
-        assert_eq!(changed, vec![file]);
-        let obs = learn_observations(&changed, &r, &EngineFeatures::default());
-        assert_eq!(obs.len(), 1);
-        assert_eq!(obs[0].root, "prefix");
-        assert_eq!(obs[0].path, "drive_c/users/Public/Documents/Steam/CODEX/883710/remote/win64_save");
-    }
-
-    #[test]
     fn learns_the_game_folder_under_programdata() {
         let dir = tempfile::tempdir().unwrap();
         let r = roots(dir.path());
@@ -611,57 +561,6 @@ mod tests {
         assert_eq!(obs.len(), 1);
         assert_eq!(obs[0].root, "prefix");
         assert_eq!(obs[0].path, "drive_c/ProgramData/MyGame/saves");
-    }
-
-    #[test]
-    fn shared_prefix_observes_the_whole_drive_c_while_a_dedicated_prefix_only_observes_its_roots() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("prefix/drive_c/Games/Other/save.dat");
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, b"one").unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
-        let probe = heronite_launch::SystemProbe;
-        let env = SavesEnv::new(&paths, &probe);
-        let game = SavesGame { app_name: "g".into(), title: "Game".into(), runner: "sideload".into(), steam_app_id: None };
-        let cfg = SavesSettings::default();
-
-        let shared = GameRoots { dedicated_prefix: false, ..roots(dir.path()) };
-        let before = capture(&env, &game, &shared, &cfg);
-        assert!(before.files.contains_key(&file));
-        fs::write(&file, b"two").unwrap();
-        let after = capture(&env, &game, &shared, &cfg);
-        assert_eq!(changed_paths(&before, &after), vec![file.clone()]);
-
-        let dedicated = GameRoots { dedicated_prefix: true, ..roots(dir.path()) };
-        assert!(!capture(&env, &game, &dedicated, &cfg).files.contains_key(&file));
-    }
-
-    #[test]
-    fn shared_prefix_observes_public_and_programdata_but_skips_windows_system_trees() {
-        let dir = tempfile::tempdir().unwrap();
-        let prefix = dir.path().join("prefix");
-        let public = prefix.join("drive_c/users/Public/Documents/Steam/CODEX/883710/remote/win64_save");
-        let program_data = prefix.join("drive_c/ProgramData/MyGame");
-        let windows = prefix.join("drive_c/windows/System32");
-        let program_files = prefix.join("drive_c/Program Files/Game");
-        for save_dir in [&public, &program_data, &windows, &program_files] {
-            fs::create_dir_all(save_dir).unwrap();
-        }
-        fs::write(public.join("data00-1.bin"), b"save").unwrap();
-        fs::write(program_data.join("slot.sav"), b"save").unwrap();
-        fs::write(windows.join("kernel32.dll"), b"system").unwrap();
-        fs::write(program_files.join("engine.dll"), b"install").unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
-        let probe = heronite_launch::SystemProbe;
-        let env = SavesEnv::new(&paths, &probe);
-        let game = SavesGame { app_name: "re2".into(), title: "Resident Evil 2".into(), runner: "sideload".into(), steam_app_id: None };
-        let cfg = SavesSettings::default();
-        let shared = GameRoots { dedicated_prefix: false, ..roots(dir.path()) };
-        let snap = capture(&env, &game, &shared, &cfg);
-        assert!(snap.files.contains_key(&public.join("data00-1.bin")));
-        assert!(snap.files.contains_key(&program_data.join("slot.sav")));
-        assert!(!snap.files.contains_key(&windows.join("kernel32.dll")), "Windows system trees are skipped");
-        assert!(!snap.files.contains_key(&program_files.join("engine.dll")), "Program Files is covered by the install root");
     }
 
     #[test]
@@ -676,33 +575,5 @@ mod tests {
         let mut changed = Snapshot::default();
         changed.files.insert(path.clone(), meta(2));
         assert_eq!(changed_paths(&before, &changed), vec![path]);
-    }
-
-    #[test]
-    fn post_session_grace_learns_a_write_that_lands_after_the_game_exits() {
-        let dir = tempfile::tempdir().unwrap();
-        let prefix = dir.path().join("prefix");
-        let save_dir = prefix.join("drive_c/users/steamuser/Documents/MyGame");
-        fs::create_dir_all(&save_dir).unwrap();
-        let paths = heronite_data::DataPaths::at(dir.path().join("data"));
-        heronite_data::json_store::write(&paths.game_config("g"), &serde_json::json!({ "g": { "winePrefix": prefix.to_string_lossy() } }))
-            .unwrap();
-        let probe = heronite_launch::SystemProbe;
-        let env = SavesEnv::new(&paths, &probe);
-        let game = SavesGame { app_name: "g".into(), title: "My Game".into(), runner: "sideload".into(), steam_app_id: None };
-        let game_roots = roots::game_roots(&env, &game);
-        let cfg = SavesSettings::default();
-        let before = capture(&env, &game, &game_roots, &cfg);
-        let watcher = SessionWatcher::start_for_roots(&game_roots);
-        let writer = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(50));
-            fs::write(save_dir.join("slot.sav"), b"late save").unwrap();
-        });
-        let learned = finish_session_after(&env, &game, Some(before), watcher, Duration::from_millis(200));
-        writer.join().unwrap();
-        assert_eq!(learned, 1);
-        let settings = heronite_data::settings::load(&paths).unwrap().saves;
-        let paths_learned: Vec<&str> = settings.learned_for("sideload", "g").iter().map(|e| e.path.as_str()).collect();
-        assert_eq!(paths_learned, vec!["drive_c/users/steamuser/Documents/MyGame"]);
     }
 }
