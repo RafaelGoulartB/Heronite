@@ -26,7 +26,7 @@
 
 Heronite brings your games from Steam, Epic Games, GOG, Amazon Games, itch.io, Xbox and PC Game Pass, Battle.net, EA app, Ubisoft Connect, and Rockstar Games, plus emulated, native Linux, and Windows games, into one Collection. It launches them natively, through Wine/Proton on Linux, or through an emulator, records every session, and [stays light on your PC](#light-on-your-pc) as a native Rust app (GPUI, GPU rendered).
 
-Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your games from them.
+Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your games from them. You can also [import games and play time from RecompLauncher and Quiver Launcher](#recomp-launcher).
 
 ## 📥 Download
 
@@ -85,6 +85,22 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 - **Games you already have:** add one by hand, or a whole folder at once.
 - **Software:** keep OBS, a mod manager, or a controller mapper one click away in the ☰ menu. Pick them from the programs Heronite finds on your PC (Start menu and Microsoft Store apps on Windows; `.desktop` entries, Flatpak and Snap included, on Linux) or add any other, and list them in the library too if you want.
 
+## Recomp launcher
+
+Search [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/) together for fan-made recompilations and native PC ports of console games. Play them alongside your Steam, Epic, and GOG games on Linux and Windows.
+
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> and choose an action.
+
+- **[Browse recomps](https://heronite.app/features/recomp-launcher/)** to search by game or project, filter by console, and install a compatible build. On Linux, turn on **Only with a Linux version** to see native builds.
+- **[Import recomps](https://heronite.app/guides/import-recomps/)** to add existing installations and their recorded play time to your Collection. Your game files and saves stay in place.
+- **Update all recomps** when updates are available. The first time you update an imported game in Heronite, it takes over updates for that game from the original launcher.
+
+You need your own copy of each game. On first launch, the port asks for the original game files or tells you where to put them.
+
+<p align="center">
+  <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="100%" alt="Heronite’s Recomps page with a grid of PC ports from both catalogs, a search box, a console filter, and the option to show only Linux builds" /></a>
+</p>
+
 ## Configure and play
 
 - **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free, downloaded by Heronite when you pick it and changed from the in-game overlay while you play, or Lossless Scaling through lsfg-vk.
@@ -93,7 +109,6 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 - **Hooks:** your own scripts or programs when Heronite opens, closes, comes to the front or leaves it, and when any game starts or ends (Settings → Hooks).
 - **Sandbox (Linux):** run untrusted games without network or access to your home folder.
 - **Emulators:** detected by themselves, installed from inside Heronite (AppImage, Flatpak, your distribution's packages, winget or Scoop), or added with RetroArch cores, with ROM scanning and save states.
-- **Recomps:** browse the fan recompilations and ports of console games listed by [RecompLauncher](https://recomplauncher.com) and [Quiver Launcher](https://quiverlauncher.com), install them into your Collection with one click, and update them when a new version comes out. The ones you already installed with those launchers can be imported where they are, with their play time. You bring your own copy of each game.
 - **GOG achievements without GOG Galaxy:** [Comet](https://github.com/imLinguin/comet) runs beside GOG games on Windows and Linux, so what they unlock counts on your GOG account and shows over the game as it happens.
 - **[Controller profiles on Linux](docs/CONTROLLERS.md)** let you emulate an Xbox controller, remap buttons and switch layouts automatically for each game with InputPlumber.
 - **In-game overlay:** volume, screenshots and notes over the game, with the tabs you choose; Linux also has live FPS limits and frame generation (MAKO) and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
