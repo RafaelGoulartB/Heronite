@@ -201,6 +201,8 @@ pub fn init(
     let (paths, stays) = (data_paths.clone(), !exit_when_idle && !crate::env::flag("HERONITE_DISABLE_IDLE_JOBS"));
     cx.spawn(async move |cx| {
         let runtime = picked_up.await;
+        #[cfg(target_os = "linux")]
+        cx.update(|cx| crate::services::controllers::start(heronite_data::AppPaths::for_data(&paths), cx));
         if stays {
             cx.update(|cx| crate::services::outside_games::init(cx, paths, runtime));
         }

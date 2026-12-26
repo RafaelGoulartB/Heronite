@@ -33,6 +33,8 @@ finish-args:
   - --talk-name=org.mpris.MediaPlayer2.*
   - --system-talk-name=org.freedesktop.UDisks2
   - --system-talk-name=org.freedesktop.UPower
+  - --system-talk-name=org.shadowblip.InputPlumber
+  - --system-talk-name=org.freedesktop.PolicyKit1
   - --filesystem=home
   - --filesystem=/mnt
   - --filesystem=/media

@@ -700,6 +700,10 @@ fn adopted_control(entry: &RunningEntry, procs: &dyn Procs, focus: crate::focus:
 }
 
 fn run_adopted(shared: Arc<Shared>, entry: RunningEntry, control: Arc<Control>) {
+    #[cfg(target_os = "linux")]
+    let _profile = (!entry.outside).then(|| {
+        heronite_input::Game::start(heronite_data::AppPaths::for_data(&shared.paths), format!("{}_{}", entry.runner, entry.app_name))
+    });
     let _end = SessionEnd::new(shared.clone(), &entry.app_name, &entry.title, control.clone());
     spawn_checkpointer(shared.clone(), entry.app_name.clone(), control.clone());
     // `finish` only reads the names.

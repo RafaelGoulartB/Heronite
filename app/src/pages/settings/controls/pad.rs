@@ -9,7 +9,7 @@ mod model;
 
 use model::Model;
 
-use super::{console_button, glyph, shares_guide, toggle_selected, Show};
+use super::{console_button, shares_guide, toggle_selected, Show};
 use crate::overlay::labels;
 use crate::pages::settings::{overlay, SettingsPage};
 use crate::theme;
@@ -84,14 +84,48 @@ pub(super) struct Callout {
     cap: String,
     title: String,
     off: bool,
+    /// Drawn quieter: the button does what it always did.
+    quiet: bool,
+    remapped: bool,
+    /// A click opens a menu.
+    edits: bool,
+    /// Pressed right now.
+    lit: bool,
     vertical: bool,
 }
 
-fn callout(part: Part, cap: impl Into<String>, title: impl Into<String>) -> Callout {
-    Callout { part, also: None, cap: cap.into(), title: title.into(), off: false, vertical: false }
+pub(super) fn callout(part: Part, cap: impl Into<String>, title: impl Into<String>) -> Callout {
+    Callout {
+        part,
+        also: None,
+        cap: cap.into(),
+        title: title.into(),
+        off: false,
+        quiet: false,
+        remapped: false,
+        edits: false,
+        lit: false,
+        vertical: false,
+    }
 }
 
 impl Callout {
+    #[cfg(target_os = "linux")]
+    pub(super) fn editable(mut self, changed: bool) -> Self {
+        self.quiet = !changed;
+        self.remapped = changed;
+        self.edits = true;
+        self
+    }
+
+    /// What the button sends now, while it is tested.
+    #[cfg(target_os = "linux")]
+    pub(super) fn live(mut self, on: bool) -> Self {
+        self.quiet = !on;
+        self.lit = on;
+        self
+    }
+
     fn off(mut self, off: bool) -> Self {
         self.off = off;
         self
@@ -487,10 +521,12 @@ fn place(model: Model, parts: &[Part]) -> Vec<Placed> {
             out.push(Placed { index: *j, x: split + CALLOUT_GAP / 2., y: 0., w: CALLOUT_W, rank: 1 });
         }
         more => {
-            let total = more.len() as f32 * (CALLOUT_W + CALLOUT_GAP) - CALLOUT_GAP;
-            for (n, (i, _)) in more.iter().enumerate() {
-                let x = BOX_W / 2. - total / 2. + n as f32 * (CALLOUT_W + CALLOUT_GAP);
-                out.push(Placed { index: *i, x, y: 0., w: CALLOUT_W, rank: n });
+            // Between the side ones, which start as high.
+            let n = more.len() as f32;
+            let w = ((BOX_W - 2. * (CALLOUT_W + CALLOUT_GAP) - (n - 1.) * CALLOUT_GAP) / n).min(CALLOUT_W);
+            for (rank, (i, _)) in more.iter().enumerate() {
+                let x = CALLOUT_W + CALLOUT_GAP + rank as f32 * (w + CALLOUT_GAP);
+                out.push(Placed { index: *i, x, y: 0., w, rank });
             }
         }
     }
@@ -510,7 +546,8 @@ fn routes(model: Model, parts: &[Part], placed: &[Placed]) -> Vec<Vec<(f32, f32)
                 if a.0 > pl.x && a.0 < pl.x + pl.w {
                     return vec![a, (a.0, CALLOUT_H)];
                 }
-                let mid = CALLOUT_H + 12.;
+                // Above the triggers' lines.
+                let mid = CALLOUT_H + 7.;
                 let cx = pl.x + pl.w / 2.;
                 return vec![a, (a.0, mid), (cx, mid), (cx, CALLOUT_H)];
             }
@@ -534,12 +571,24 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
     let show = d.controls.show;
     let picked = d.controls.selected;
     let lines = callouts(d, show);
+    draw(picked, lines, None, crate::console::look::pad_glyphs(), cx)
+}
+
+/// The drawing with `lines` around it. `popover` hangs from its button's callout.
+pub(super) fn draw(
+    picked: Option<Part>,
+    lines: Vec<Callout>,
+    popover: Option<(Part, Div)>,
+    style: heronite_data::console_theme::Glyphs,
+    cx: &mut Context<SettingsPage>,
+) -> Div {
+    let picked = picked.or(popover.as_ref().map(|(part, _)| *part));
     // Places in box units, as fractions of the drawing (it keeps its shape
     // at any width).
     let fx = |v: f32| relative(v / BOX_W);
     let fy = |v: f32| relative(v / BOX_H);
     let look_of = |part: Part| {
-        if picked == Some(part) {
+        if picked == Some(part) || lines.iter().any(|c| c.lit && c.part == part) {
             Look::Picked
         } else if lines.iter().any(|c| !c.off && (c.part == part || c.also == Some(part))) {
             Look::Used
@@ -547,14 +596,13 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
             Look::Idle
         }
     };
-    let style = crate::console::look::pad_glyphs();
     let model = Model::of(style);
     let parts: Vec<Part> = lines.iter().map(|c| c.part).collect();
     let placed = place(model, &parts);
     let leads: Vec<Lead> = routes(model, &parts, &placed)
         .into_iter()
         .zip(&lines)
-        .map(|(points, c)| Lead { points, dashed: c.off, picked: picked == Some(c.part) })
+        .map(|(points, c)| Lead { points, dashed: c.off, picked: c.lit || picked == Some(c.part) })
         .collect();
     let dpad_vertical = lines.iter().any(|c| c.part == Part::DPad && c.vertical && !c.off)
         && !lines.iter().any(|c| c.part == Part::DPad && !c.vertical && !c.off);
@@ -642,13 +690,13 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
                 .w(wd)
                 .h(ht)
                 .cursor_pointer()
-                .on_click(cx.listener(move |d, _, _, cx| toggle_selected(d, part, cx))),
+                .on_click(cx.listener(move |d, _, window, cx| toggle_selected(d, part, window, cx))),
         );
     }
     let callout_el = |i: usize, c: &Callout, cx: &mut Context<SettingsPage>| {
-        let on = picked == Some(c.part);
+        let on = c.lit || picked == Some(c.part);
         let part = c.part;
-        let full = format!("{} · {}", super::shown_name(&c.cap), c.title);
+        let full = format!("{} · {}", super::styled_name(&c.cap, style), c.title);
         let b = div()
             .id(SharedString::from(format!("controls-callout-{i}")))
             .flex()
@@ -659,30 +707,40 @@ pub(super) fn map(d: &SettingsPage, cx: &mut Context<SettingsPage>) -> Div {
             .rounded(px(10.))
             .border_1()
             .cursor_pointer()
-            .tooltip(crate::ui::tooltip(full))
-            .on_click(cx.listener(move |d, _, _, cx| toggle_selected(d, part, cx)))
-            .child(glyph(&c.cap))
+            .when(!c.title.is_empty() && !(on && c.edits), |b| b.tooltip(crate::ui::tooltip(full)))
+            .on_click(cx.listener(move |d, _, window, cx| toggle_selected(d, part, window, cx)))
+            .child(super::styled_glyph(&c.cap, style))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .text_size(px(12.5))
-                    .text_color(if c.off { theme::text_dim() } else { theme::text_primary() })
+                    .text_color(match (c.off, c.quiet) {
+                        (true, _) => theme::text_dim(),
+                        (_, true) => theme::text_muted(),
+                        _ => theme::text_primary(),
+                    })
                     .whitespace_nowrap()
                     .truncate()
                     .child(c.title.clone()),
-            );
+            )
+            .when(c.edits, |b| b.child(crate::ui::icon(crate::icons::Icon::ExpandMore, px(14.), theme::text_dim())));
         if on {
             b.bg(theme::accent_tint()).border_color(theme::accent())
+        } else if c.remapped {
+            b.bg(theme::accent_tint()).border_color(theme::ink_a(0.10))
         } else if c.off {
             b.border_dashed().border_color(theme::ink_a(0.16)).opacity(0.7)
         } else {
             b.bg(theme::opaque_card()).border_color(theme::ink_a(0.10))
         }
     };
+    let mut popover = popover;
     for p in &placed {
-        let el = callout_el(p.index, &lines[p.index], cx);
-        root = root.child(div().absolute().left(fx(p.x)).top(fy(p.y)).w(fx(p.w)).h(fy(CALLOUT_H)).child(el));
+        let line = &lines[p.index];
+        let el = callout_el(p.index, line, cx);
+        let hanging = popover.take_if(|(part, _)| *part == line.part).map(|(_, layer)| layer);
+        root = root.child(div().absolute().left(fx(p.x)).top(fy(p.y)).w(fx(p.w)).h(fy(CALLOUT_H)).child(el).children(hanging));
     }
     let empty = lines.is_empty();
     div()
@@ -738,6 +796,7 @@ mod tests {
             &[Guide, LB, RB, LStick, DPad, A, B, Y],
             &[LT, LB, LStick, DPad, RT, RB, Y, X, B, A, Menu],
             &[LT, LB, LStick, DPad, RT, RB, Y, X, A, B, Menu],
+            &[LT, LB, LStick, DPad, RT, RB, Y, X, A, B, RStick, View, Guide, Menu],
         ];
         for (model, parts) in Model::ALL.iter().flat_map(|m| tabs.iter().map(move |t| (*m, *t))) {
             let placed = place(model, parts);

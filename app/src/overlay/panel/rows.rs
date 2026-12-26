@@ -232,6 +232,13 @@ impl OverlayPanel {
             }
             .to_string();
             rows.push(Row::info(SharedString::from(format!("link-{i}")), tr!("Connection"), link).icon(Icon::SportsEsports));
+            #[cfg(target_os = "linux")]
+            if let Some((_, _, paused)) = self.data.profiles.get(&i) {
+                rows.push(
+                    Row::toggle(format!("profile-{i}"), tr!("Game profile"), !*paused)
+                        .desc(tr!("Changing the output reconnects the controller.")),
+                );
+            }
             if c.bluetooth.is_some() {
                 rows.push(
                     Row::action(SharedString::from(format!("disconnect-{i}")), tr!("Turn off controller"))
@@ -282,6 +289,23 @@ impl OverlayPanel {
         }
         let pid = self.game.as_ref().and_then(|g| g.game.pid);
         match (id, value) {
+            #[cfg(target_os = "linux")]
+            (key, Value::Toggle(on)) if key.starts_with("profile-") => {
+                let Some((id, game, _)) = key[8..].parse::<usize>().ok().and_then(|i| self.data.profiles.get(&i)).cloned() else { return };
+                let app = heronite_data::AppPaths::for_data(&self.paths);
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_spawn(async move { heronite_input::pause(&app, &id, &game, !on) }).await;
+                    this.update(cx, |panel, cx| {
+                        if let Err(e) = result {
+                            panel.error = Some(e.to_string().into());
+                        }
+                        panel.load_batteries(cx);
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            }
             ("replay-on", Value::Toggle(on)) => {
                 OverlayService::set_replay_on(on, cx);
                 if let Some(r) = self.replay.as_mut() {

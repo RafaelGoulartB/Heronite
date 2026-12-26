@@ -1,6 +1,8 @@
 pub mod achievements;
 pub mod clients;
 pub mod compression;
+#[cfg(target_os = "linux")]
+pub mod controllers;
 pub mod downloads;
 pub mod emulator_installs;
 pub mod extensions;

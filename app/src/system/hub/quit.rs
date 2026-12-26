@@ -200,6 +200,8 @@ pub(super) fn graceful_quit(cx: &mut App) {
     if let Some(t) = tray {
         t.shutdown();
     }
+    #[cfg(target_os = "linux")]
+    let controller_paths = heronite_data::AppPaths::for_data(&hub.0.borrow().data_paths);
     // Stops the current encode at once; the next start resumes the queue.
     crate::services::compression::shutdown(cx);
     // The replay recorder ends (it saves nothing).
@@ -237,6 +239,8 @@ pub(super) fn graceful_quit(cx: &mut App) {
             cx.background_spawn(async move { heronite_overlay::mangohud::restore_recorded(&record) }).await;
         }
         let saved = cx.background_spawn(async move { runtime.checkpoint_all() }).await;
+        #[cfg(target_os = "linux")]
+        cx.background_spawn(async move { heronite_input::shutdown(&controller_paths) }).await;
         if let Some(manager) = extensions {
             cx.background_spawn(async move { crate::services::extensions::shutdown_blocking(&manager) }).await;
         }

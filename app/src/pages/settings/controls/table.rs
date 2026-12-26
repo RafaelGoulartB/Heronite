@@ -35,6 +35,9 @@ pub(super) enum Edit {
     ConsoleX,
     Glyphs,
     Confirm(&'static str),
+    /// What a button sends, in the controller profiles.
+    #[cfg(target_os = "linux")]
+    Button(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -188,7 +191,7 @@ pub(super) fn chip(id: &'static str, content: Div, st: ChipState, edit: Edit, cx
 }
 
 /// Opens `edit`'s popover, or closes it when it is the one open.
-fn open_edit(d: &mut SettingsPage, edit: Edit, window: &mut Window, cx: &mut Context<SettingsPage>) {
+pub(super) fn open_edit(d: &mut SettingsPage, edit: Edit, window: &mut Window, cx: &mut Context<SettingsPage>) {
     let c = &mut d.controls;
     c.key_error = None;
     if c.edit == Some(edit) {
@@ -211,6 +214,11 @@ pub(super) fn close_edit(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) {
 /// with a catcher behind that closes it.
 pub(super) fn with_popover(d: &SettingsPage, chip: Stateful<Div>, popover: Option<Div>, cx: &mut Context<SettingsPage>) -> AnyElement {
     let Some(popover) = popover else { return chip.into_any_element() };
+    div().relative().child(chip).child(popover_layer(d, popover, cx)).into_any_element()
+}
+
+/// The open popover of an element 32px tall, to add inside it.
+pub(super) fn popover_layer(d: &SettingsPage, popover: Div, cx: &mut Context<SettingsPage>) -> Div {
     let focus = d.controls.pop_focus.clone();
     let catcher = deferred(
         anchored().position(point(px(0.), px(0.))).child(
@@ -235,12 +243,16 @@ pub(super) fn with_popover(d: &SettingsPage, chip: Stateful<Div>, popover: Optio
                         cx.stop_propagation();
                         close_edit(d, cx);
                     }
+                    #[cfg(target_os = "linux")]
+                    if super::devices::typed(d, &ev.keystroke.key, cx) {
+                        cx.stop_propagation();
+                    }
                 }))
                 .child(popover),
         ),
     )
     .with_priority(40);
-    div().relative().child(chip).child(div().absolute().top(px(36.)).left_0().child(catcher).child(panel)).into_any_element()
+    div().absolute().top(px(36.)).left_0().child(catcher).child(panel)
 }
 
 /// A popover's frame: the title, what it says, its body and a footer.
@@ -338,9 +350,9 @@ fn line_el(i: usize, l: Line, picked: Option<Part>, narrow: bool, cx: &mut Conte
         .border_color(theme::row_separator())
         .when(on, |r| r.bg(theme::accent_tint()))
         .when(part.is_some(), |r| r.cursor_pointer().hover(|s| s.bg(theme::ink_a(0.03))))
-        .on_click(cx.listener(move |d, _, _, cx| {
+        .on_click(cx.listener(move |d, _, window, cx| {
             if let Some(part) = part {
-                toggle_selected(d, part, cx);
+                toggle_selected(d, part, window, cx);
             }
         }))
         .child(row)
