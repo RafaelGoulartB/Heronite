@@ -18,12 +18,14 @@ pub(super) fn render_html(blocks: &[crate::collection::html::Block], images: &dy
         for s in spans {
             let start = text.len();
             text.push_str(&s.text);
-            if s.bold || s.italic {
+            if !s.is_plain() {
                 highlights.push((
                     start..text.len(),
                     HighlightStyle {
                         font_weight: s.bold.then_some(theme::W_BOLD),
                         font_style: s.italic.then_some(FontStyle::Italic),
+                        underline: s.underline.then_some(UnderlineStyle { thickness: px(1.), color: None, wavy: false }),
+                        strikethrough: s.strike.then_some(StrikethroughStyle { thickness: px(1.), color: None }),
                         ..Default::default()
                     },
                 ));

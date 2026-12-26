@@ -23,7 +23,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | Crate | Role |
 |---|---|
 | `heronite-platform` | OS abstraction (Linux vs Windows): processes, paths, features (`Feature::*`), Flatpak detection, portals/keyring, Windows Win32/WinRT helpers, static SDL3 controller input. |
-| `heronite-data` | Base domain layer: `DataPaths`/`AppPaths`, atomic `json_store` (preserves unknown keys, tab-indented), `temps`, process guards, library/collection/sideload/settings/playtime/sessions/stats/journal/smart groups/appearance models. |
+| `heronite-data` | Base domain layer: `DataPaths`/`AppPaths`, atomic `json_store` (preserves unknown keys, tab-indented), `temps`, process guards, library/collection/sideload/settings/playtime/sessions/stats/journal/smart groups/appearance models, and the formatting of the descriptions the user writes (`rich_text`). |
 | `heronite-i18n` | Interface localization (`tr!`, `trn!`, `trc!`, `n_!`). English is the source key; embedded JSON locales in `crates/i18n/locales/` (`pt-BR`, `es`, `de`, `fr`, `zh-CN`, `ru`, `tr`, `pl`). Polish plural forms are in `crates/i18n/plurals/pl.json`. `tests/coverage.rs` enforces full key and placeholder parity. |
 | `heronite-images` | Decode/resize/blur pipeline, thumbnail cache, and public-only image fetching for extensions. |
 | `heronite-launch` | Pure `LaunchPlan` builder, process-group `Launcher`, session/playtime/focus-only tracking, launch diagnostics, frame generation (`mako`, `lsfg`), ReShade, bubblewrap sandbox, Comet (GOG Galaxy shim), and the user's MangoHud config file and installing MangoHud (`mangohud`). |

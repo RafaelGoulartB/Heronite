@@ -146,7 +146,7 @@ impl GameSettingsDialog {
         let details = Details {
             name: new_input(window, cx, &initial.title, ""),
             sort_name: new_input(window, cx, &initial.sort_name, tr!("Same as the name")),
-            description: new_textarea(window, cx, &initial.description, 6),
+            description: new_textarea(window, cx, &initial.description, 8),
             release: new_input(window, cx, &format_timestamp(&initial.release_date, release_locale), ""),
             release_locale,
             original_release: initial.release_date.clone(),
@@ -418,7 +418,7 @@ impl GameSettingsDialog {
                     .child(labeled(tr!("Sorting name"), input_box(&d.sort_name, false)))
                     .child(help_text(tr!("Only orders the games A–Z: the name shown stays the same."))),
             ),
-            block(labeled(tr!("Description"), textarea_box(&d.description, 6))),
+            block(self.description_field(cx)),
             block(
                 div()
                     .flex()

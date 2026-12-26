@@ -321,7 +321,12 @@ pub(super) fn focus_vm(lib: &Library, wiki: &WikiCache, g: &CollectionGame, play
         .collect();
 
     let overview = if !d.description.trim().is_empty() { Some(d.description.clone().into()) } else { None };
-    let overview_html = d.description_html.as_deref().map(super::html::parse).filter(|b| !b.is_empty()).map(Arc::new);
+    let overview_html = d
+        .description_rich
+        .clone()
+        .or_else(|| d.description_html.as_deref().map(super::html::parse))
+        .filter(|b| !b.is_empty())
+        .map(Arc::new);
 
     FocusVm {
         key: g.key.clone().into(),

@@ -3,6 +3,7 @@ mod actions;
 mod console;
 mod console_actions;
 mod console_details;
+mod description;
 mod details;
 mod images;
 mod launch;

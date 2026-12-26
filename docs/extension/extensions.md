@@ -1404,7 +1404,7 @@ text or list.
 | --- | --- |
 | `title` | a text: the name shown |
 | `sortName` | a text: the name the A–Z order uses |
-| `description` | a text, line breaks allowed |
+| `description` | a text, line breaks allowed. It shows with the formatting of the Details tab: `**bold**`, `*italic*`, `<u>underline</u>`, `~~strikethrough~~`, `# heading` and `- list` |
 | `releaseDate` | a text (`"2023-11-04"`) |
 | `series` | a text |
 | `developers`, `publishers`, `genres`, `themes`, `gameModes`, `platforms`, `features` | a list of names |
