@@ -137,6 +137,7 @@ fn source_label(meta: Option<&LocalGameMeta>, runner: &str) -> &'static str {
             "playnite" => return "Playnite",
             "itch" => return "itch.io",
             crate::software::SOURCE => return tr!("Software"),
+            crate::sideload::RECOMP_SOURCE => return tr!("Recomps"),
             "manual" => return tr!("Local"),
             "other" => return tr!("Other"),
             other => {

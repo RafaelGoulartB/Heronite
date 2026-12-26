@@ -135,6 +135,7 @@ pub enum Icon {
     InfoOutlined,
     Link,
     Computer,
+    DeveloperBoard,
     Trophy,
     Lock,
     /// Multi-colour 32px circle buttons (rendered with `img`, not `svg`).
@@ -241,6 +242,7 @@ impl Icon {
             InfoOutlined => "icons/info-outlined.svg",
             Link => "icons/link.svg",
             Computer => "icons/computer.svg",
+            DeveloperBoard => "icons/developer-board.svg",
             ExpandMore => "icons/expand-more.svg",
             ExpandLess => "icons/expand-less.svg",
             MoreHoriz => "icons/more-horiz.svg",

@@ -177,6 +177,7 @@ pub fn init(
         crate::services::compression::init(cx, data_paths.clone());
         crate::services::update::init(cx, heronite_data::AppPaths::for_data(&data_paths));
         crate::services::upkeep::init(cx, data_paths.clone());
+        crate::services::recomps::init(cx);
         crate::services::sync::init(cx, data_paths.clone());
         // The extension lists (their revocations) are read from the network now and then.
         crate::services::extensions::init(cx, true);

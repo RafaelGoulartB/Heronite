@@ -44,6 +44,7 @@ fn icon_of(item: &str) -> Icon {
         "wine-manager" => Page::WineManager.icon(),
         "stores" => Icon::Storefront,
         "emulators" => Page::Emulators.icon(),
+        "recomps" => Page::Recomps.icon(),
         "software" => Page::Software.icon(),
         "statistics" => Page::Statistics.icon(),
         "add-game" => Icon::Add,
