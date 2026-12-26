@@ -381,7 +381,7 @@ fn sentence(e: &str) -> String {
 }
 
 /// The modes as MAKO names them, from the best looking to the lightest.
-pub(super) fn quality_label(q: Quality) -> &'static str {
+pub fn quality_label(q: Quality) -> &'static str {
     match q {
         Quality::Quality => tr!("Quality"),
         Quality::Balanced => tr!("Balanced"),

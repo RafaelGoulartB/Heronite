@@ -672,6 +672,8 @@ fn gog_windows_games_run_their_primary_task_in_wine() {
 const MAKO_LAUNCH: &str = "/hr/tools/mako/current/bin/mako-launch";
 #[cfg(unix)]
 const MAKO_CONF: &str = "/hr/tools/mako/launcher.conf";
+#[cfg(unix)]
+const MAKO_LIVE: &str = "/hr/tools/mako/bin/mako-launch";
 
 #[cfg(unix)]
 fn proton_with(extra: Value) -> GameSettings {
@@ -694,7 +696,7 @@ fn mako_ctx() -> PlanContext {
 #[test]
 fn mako_launch_starts_umu_with_the_frame_generation_variables() {
     let game = sideload("g", "/games/win/game.exe", "Windows");
-    let probe = proton_probe().with_path(MAKO_LAUNCH).with_path(MAKO_CONF);
+    let probe = proton_probe().with_path(MAKO_LAUNCH).with_path(MAKO_CONF).with_path(MAKO_LIVE);
     let s = proton_with(json!({"heroniteMako": true, "heroniteMakoMultiplier": 3}));
     let plan = build_plan_with_settings(&mako_ctx(), &probe, &game, Some(&meta("executable")), &s, &Default::default());
     let LaunchPlan::Wine { process, runtime: WineRuntime::Umu, .. } = plan else { panic!("{plan:?}") };

@@ -4,6 +4,7 @@
 
 pub mod audio;
 pub mod controller;
+pub mod frame_gen;
 pub mod game_window;
 pub mod gamescope;
 pub mod input;

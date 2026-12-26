@@ -230,7 +230,12 @@ impl SettingsPage {
             CSec::Rows(Section::Launchers) => launchers::console_apply(self, outcome, cx),
             CSec::Rows(Section::Storage) => storage::console_apply(self, outcome, cx),
             CSec::Rows(Section::Mods) => mods::console_apply(self, outcome, window, cx),
-            CSec::Rows(Section::Overlay) => overlay::console_apply(self, outcome, cx),
+            CSec::Rows(Section::Overlay) => {
+                if let Some(id) = overlay::console_apply(self, outcome, cx) {
+                    let rows = overlay::console_rows(self, cx);
+                    self.console.list.focus_id(&rows, &id);
+                }
+            }
             CSec::Rows(Section::Replay) => replay::console_apply(self, outcome, cx),
             CSec::Rows(Section::About) => about::console_apply(self, outcome, cx),
             CSec::Rows(Section::Logs) => logs::console_apply(self, outcome, cx),

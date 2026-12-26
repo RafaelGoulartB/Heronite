@@ -188,7 +188,7 @@ pub(super) fn build(settings: &Settings, g: &GameSettings) -> (Vec<(String, Stri
                 return (Vec::new(), None);
             };
             let vars = mako::env_for_dir(&g.mako, dir);
-            (lead_first(vars, &["MAKO_ENV"]), Some(mako::launcher_in(dir).to_string_lossy().into_owned()))
+            (lead_first(vars, &["MAKO_ENV"]), Some(mako::live::launcher_in(dir).to_string_lossy().into_owned()))
         }
     }
 }
@@ -218,7 +218,7 @@ mod tests {
     }
 
     fn launcher(dir: &str) -> String {
-        quote(&mako::launcher_in(Path::new(dir)).to_string_lossy())
+        quote(&mako::live::launcher_in(Path::new(dir)).to_string_lossy())
     }
 
     fn config(dir: &str, hdr: bool) -> String {
@@ -231,6 +231,15 @@ mod tests {
         s.insert(mako::KEY_DIR.into(), json!(DIR));
         s.extend(extra.as_object().unwrap().clone());
         s
+    }
+
+    #[test]
+    fn options_with_makos_own_launcher_move_to_the_one_with_live_settings() {
+        let new = build(&mako_on(json!({"heroniteMakoMultiplier": 3})), WRAP);
+        let old = new.replace(&launcher(DIR), &quote(&mako::launcher_in(Path::new(DIR)).to_string_lossy()));
+        assert_ne!(old, new);
+        assert_eq!(parse(&old).settings, parse(&new).settings);
+        assert_eq!(roundtrip(&old), new);
     }
 
     #[test]
