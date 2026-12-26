@@ -11,7 +11,9 @@ use std::collections::HashMap;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use heronite_data::categories::UNCATEGORIZED;
-use heronite_data::collection::{collect_facet_options, collect_name_options, contains_name, runs_offline, FacetOption, FACET_KINDS};
+use heronite_data::collection::{
+    collect_facet_options, collect_name_options, contains_name, runs_offline, FacetKind, FacetOption, FACET_KINDS,
+};
 use heronite_data::status::{resolve_status_id, status_label};
 use heronite_data::{InstallFilter, Library};
 use heronite_i18n::tr;
@@ -249,7 +251,13 @@ impl CollectionView {
                 Kind::Facet(facet) => options
                     .get(facet)
                     .iter()
-                    .map(|o| choice(Pick::Facet(facet, o.value.clone()), o, ui.facet_filters.contains(facet, &o.value)))
+                    .map(|o| {
+                        let mut c = choice(Pick::Facet(facet, o.value.clone()), o, ui.facet_filters.contains(facet, &o.value));
+                        if facet == FacetKind::Custom {
+                            c.label = lib.custom_fields.filter_label(&o.value);
+                        }
+                        c
+                    })
                     .collect(),
                 Kind::System => {
                     systems.iter().map(|o| choice(Pick::System(o.value.clone()), o, contains_name(&ui.systems, &o.value))).collect()
@@ -358,7 +366,12 @@ impl CollectionView {
         }
         for kind in FACET_KINDS {
             for value in ui.facet_filters.get(kind) {
-                out.push((Some(facet_label(kind)), token(Pick::Facet(kind, value.clone()), value.clone(), None)));
+                // A custom field's value says which field it is of.
+                let (label, text) = match (kind, &self.lib) {
+                    (FacetKind::Custom, Some(lib)) => (None, lib.custom_fields.filter_label(value)),
+                    _ => (Some(facet_label(kind)), value.clone()),
+                };
+                out.push((label, token(Pick::Facet(kind, value.clone()), text, None)));
             }
         }
         for name in &ui.systems {

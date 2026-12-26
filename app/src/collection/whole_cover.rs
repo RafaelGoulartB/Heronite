@@ -69,7 +69,7 @@ pub(super) fn whole_box(src: Option<&ImageSource>, w: f32, h: f32) -> (f32, f32)
 }
 
 /// A decoded picture's size, px.
-fn size_of(src: Option<&ImageSource>) -> Option<(u32, u32)> {
+pub(super) fn size_of(src: Option<&ImageSource>) -> Option<(u32, u32)> {
     match src {
         Some(ImageSource::Render(img)) => {
             let s = img.size(0);

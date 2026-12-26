@@ -118,10 +118,15 @@ pub enum FacetKind {
     #[serde(rename = "gameMode")]
     GameMode,
     Tag,
+    /// The user's own fields, as `<field id>:<value>` ([`crate::custom_fields::filter_value`]).
+    Custom,
 }
 
+/// How many kinds there are.
+pub(crate) const FACET_COUNT: usize = 11;
+
 /// `FACET_KINDS`, in the order the filter menu lists them.
-pub const FACET_KINDS: [FacetKind; 10] = [
+pub const FACET_KINDS: [FacetKind; FACET_COUNT] = [
     FacetKind::Store,
     FacetKind::Series,
     FacetKind::Developer,
@@ -132,6 +137,7 @@ pub const FACET_KINDS: [FacetKind; 10] = [
     FacetKind::GameMode,
     FacetKind::Tag,
     FacetKind::Platform,
+    FacetKind::Custom,
 ];
 
 impl FacetKind {
@@ -151,6 +157,7 @@ impl FacetKind {
             Self::Feature => "feature",
             Self::GameMode => "gameMode",
             Self::Tag => "tag",
+            Self::Custom => "custom",
         }
     }
 
@@ -175,6 +182,7 @@ pub struct FacetFilters {
     #[serde(rename = "gameMode")]
     pub game_mode: Vec<String>,
     pub tag: Vec<String>,
+    pub custom: Vec<String>,
 }
 
 impl FacetFilters {
@@ -190,6 +198,7 @@ impl FacetFilters {
             FacetKind::Feature => &self.feature,
             FacetKind::GameMode => &self.game_mode,
             FacetKind::Tag => &self.tag,
+            FacetKind::Custom => &self.custom,
         }
     }
 
@@ -205,6 +214,7 @@ impl FacetFilters {
             FacetKind::Feature => &mut self.feature,
             FacetKind::GameMode => &mut self.game_mode,
             FacetKind::Tag => &mut self.tag,
+            FacetKind::Custom => &mut self.custom,
         }
     }
 
@@ -250,6 +260,14 @@ impl FacetFilters {
         }
         *slot = next;
         true
+    }
+
+    /// Drops the selected values of `kind` that `gone` accepts. True when one was.
+    pub fn forget_values(&mut self, kind: FacetKind, gone: &dyn Fn(&str) -> bool) -> bool {
+        let slot = self.slot(kind);
+        let before = slot.len();
+        slot.retain(|v| !gone(v));
+        slot.len() != before
     }
 
     /// The same values per kind, in any order or spelling.
@@ -327,20 +345,20 @@ impl FacetInterner {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameFacets {
     items: Box<[FacetItem]>,
-    ends: [u16; 10],
+    ends: [u16; FACET_COUNT],
 }
 
 impl Default for GameFacets {
     fn default() -> Self {
-        Self { items: Box::new([]), ends: [0; 10] }
+        Self { items: Box::new([]), ends: [0; FACET_COUNT] }
     }
 }
 
 impl GameFacets {
-    pub(crate) fn from_lists(lists: [Vec<FacetItem>; 10]) -> Self {
+    pub(crate) fn from_lists(lists: [Vec<FacetItem>; FACET_COUNT]) -> Self {
         let total: usize = lists.iter().map(Vec::len).sum();
         let mut flat = Vec::with_capacity(total);
-        let mut ends = [0u16; 10];
+        let mut ends = [0u16; FACET_COUNT];
         for (i, list) in lists.into_iter().enumerate() {
             let room = usize::from(u16::MAX).saturating_sub(flat.len());
             flat.extend(list.into_iter().take(room));
@@ -351,7 +369,7 @@ impl GameFacets {
 
     pub(crate) fn set(&mut self, kind: FacetKind, replacement: Vec<FacetItem>) {
         let idx = kind.index();
-        let mut lists: [Vec<FacetItem>; 10] = std::array::from_fn(|i| self[i].to_vec());
+        let mut lists: [Vec<FacetItem>; FACET_COUNT] = std::array::from_fn(|i| self[i].to_vec());
         lists[idx] = replacement;
         *self = Self::from_lists(lists);
     }
@@ -382,7 +400,7 @@ pub(crate) fn game_facet_lists(
     game: &GameInfo,
     metadata: Option<&CollectionGameMetadata>,
     interner: &mut FacetInterner,
-) -> [Vec<FacetItem>; 10] {
+) -> [Vec<FacetItem>; FACET_COUNT] {
     let series: Vec<String> =
         metadata.and_then(|m| m.series.as_deref()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).into_iter().collect();
     let developers = match metadata.filter(|m| !m.developers.is_empty()) {
@@ -418,6 +436,8 @@ pub(crate) fn game_facet_lists(
         interner.items(listed(|m| &m.features)),
         interner.items(listed(|m| &m.game_modes)),
         // Filled from the Steam tags cache at load (`steam_tags`).
+        Vec::new(),
+        // Filled from `custom_fields` at load.
         Vec::new(),
     ]
 }
@@ -503,6 +523,7 @@ pub struct FacetOptions {
     pub feature: Vec<FacetOption>,
     pub game_mode: Vec<FacetOption>,
     pub tag: Vec<FacetOption>,
+    pub custom: Vec<FacetOption>,
 }
 
 impl FacetOptions {
@@ -518,13 +539,14 @@ impl FacetOptions {
             FacetKind::Feature => &self.feature,
             FacetKind::GameMode => &self.game_mode,
             FacetKind::Tag => &self.tag,
+            FacetKind::Custom => &self.custom,
         }
     }
 }
 
 /// `collectFacetOptions`: first spelling wins, sorted with `localeCompare`.
 pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
-    let mut buckets: [HashMap<&str, (usize, &str)>; 10] = Default::default();
+    let mut buckets: [HashMap<&str, (usize, &str)>; FACET_COUNT] = Default::default();
     // Preserve first-seen order only for the spelling; the output is sorted.
     for game in games {
         for kind in FACET_KINDS {
@@ -552,6 +574,7 @@ pub fn collect_facet_options(games: &[Game]) -> FacetOptions {
         feature: finish(&buckets[7]),
         game_mode: finish(&buckets[8]),
         tag: finish(&buckets[9]),
+        custom: finish(&buckets[10]),
     }
 }
 
@@ -1039,7 +1062,7 @@ mod tests {
         assert!(Arc::ptr_eq(&a.value, &b.value));
         assert!(Arc::ptr_eq(&a.key, &b.key));
 
-        let mut lists: [Vec<FacetItem>; 10] = Default::default();
+        let mut lists: [Vec<FacetItem>; FACET_COUNT] = Default::default();
         lists[FacetKind::Genre.index()] = vec![interner.get("Action"), interner.get("RPG")];
         lists[FacetKind::Tag.index()] = vec![a.clone()];
         let mut packed = GameFacets::from_lists(lists);

@@ -6,6 +6,7 @@ use crate::hltb::{HltbEntry, WikiCache, WikiEntry};
 use crate::library::{CollectionGame, Library};
 use crate::models::{CollectionGameMetadata, GameInfo, LocalGameMeta};
 use crate::paths::DataPaths;
+use crate::rich_text;
 use crate::text::{format_timestamp, split_names, to_plain_paragraphs, DateLocale};
 
 /// `local_library/steam-details/{appId}.{lang}.json` (the `CollectionSteamDetails`
@@ -102,6 +103,8 @@ pub struct Details {
     pub critic_score: Option<f64>,
     pub description: String,
     pub description_html: Option<String>,
+    /// The description the user wrote, when it has formatting ([`rich_text`]).
+    pub description_rich: Option<Vec<rich_text::Block>>,
     pub notes: Option<String>,
     pub install_path: Option<String>,
     pub install_size: Option<String>,
@@ -156,12 +159,24 @@ impl Details {
             .or_else(|| non_empty(extra_about(extra, "description")))
             .or_else(|| non_empty(steam.map(|s| s.short_description.as_str())))
             .or_else(|| non_empty(game.description.as_deref()));
-        let description = description_source.map(to_plain_paragraphs).unwrap_or_default();
 
         let metadata_description = metadata.and_then(|m| m.description.as_deref()).unwrap_or("");
         let uses_steam_html = metadata.map(|m| m.field_sources.get("description").map(String::as_str) == Some("steam")).unwrap_or(false)
             || metadata_description.is_empty();
         let description_html = steam.filter(|s| uses_steam_html && !s.description_html.is_empty()).map(|s| s.description_html.clone());
+        // Only in what the user wrote: a source's text may have a `*` of its own.
+        let written = metadata
+            .filter(|m| m.field_sources.get("description").map(String::as_str) == Some("manual"))
+            .and_then(|m| non_empty(m.description.as_deref()));
+        let (description_html, description_rich) = match written {
+            Some(text) if rich_text::is_html(text) => (Some(text.to_owned()), None),
+            Some(text) => (None, rich_text::parse(text)),
+            None => (description_html, None),
+        };
+        let description = match &description_rich {
+            Some(blocks) => rich_text::plain(blocks),
+            None => description_source.map(to_plain_paragraphs).unwrap_or_default(),
+        };
 
         let metadata_genres = metadata.filter(|m| !m.genres.is_empty()).map(|m| m.genres.clone());
         let genres: Vec<String> = metadata_genres
@@ -232,6 +247,7 @@ impl Details {
             critic_score: metadata.and_then(|m| m.critic_score).map(|n| n.get()),
             description,
             description_html,
+            description_rich,
             notes,
             install_path,
             install_size,
@@ -307,6 +323,26 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_description_of_the_users_has_formatting() {
+        let of = |text: &str, source: &str| {
+            let md = CollectionGameMetadata {
+                description: Some(text.into()),
+                field_sources: [("description".to_owned(), source.to_owned())].into_iter().collect(),
+                ..Default::default()
+            };
+            Details::compute(&GameInfo::default(), None, Some(&md), None, None)
+        };
+        let mine = of("A **bold** idea", "manual");
+        assert_eq!(mine.description, "A bold idea", "the places with one style read it without its marks");
+        assert_eq!(mine.description_rich.unwrap().len(), 1);
+        assert!(of("A plain idea", "manual").description_rich.is_none());
+        let pasted = of("<p>A <b>bold</b> idea</p>", "manual");
+        assert_eq!((pasted.description.as_str(), pasted.description_html.is_some()), ("A bold idea", true));
+        let fetched = of("A **bold** idea", "igdb");
+        assert_eq!((fetched.description.as_str(), fetched.description_rich), ("A **bold** idea", None));
+    }
 
     #[test]
     fn steam_details_are_used_only_for_games_without_metadata() {

@@ -178,6 +178,10 @@ impl DataPaths {
     pub fn ratings(&self) -> PathBuf {
         self.j("local_library/ratings.json")
     }
+    /// The user's own fields and their values ([`crate::custom_fields`]).
+    pub fn custom_fields(&self) -> PathBuf {
+        self.j("local_library/custom-fields.json")
+    }
     pub fn journal(&self) -> PathBuf {
         self.j("local_library/journal.json")
     }

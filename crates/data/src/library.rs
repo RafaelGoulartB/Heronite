@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::age_rating::{self, AgeRating, RatingSystem};
 use crate::collection::{game_facet_lists, store_facet_interned, FacetInterner, FacetKind, GameFacets};
 use crate::copies::{CopiesFile, CopyGroups, Totals};
+use crate::custom_fields::CustomFields;
 use crate::field_names::NameRules;
 use crate::focus::Details;
 use crate::json_store;
@@ -82,6 +83,8 @@ pub(crate) struct BuildInputs<'a> {
     pub hidden: bool,
     pub statuses: &'a [CompletionStatus],
     pub age_order: &'a [RatingSystem],
+    /// What it has in the user's own fields ([`CustomFields::filters_of`]).
+    pub custom: Vec<String>,
 }
 
 /// Library and Store of a game the Steam Family shares (Valve's name, kept
@@ -188,6 +191,7 @@ impl CollectionGame {
             hidden,
             statuses,
             age_order,
+            custom,
         } = input;
         let title = display_title(&game, overrides.as_ref(), metadata.as_deref());
         let status_raw = meta.as_deref().and_then(|m| m.completion_status_id.clone()).filter(|s| !s.is_empty());
@@ -233,6 +237,7 @@ impl CollectionGame {
         if let Some(names) = names {
             names.apply_facet_lists(&mut facet_lists, interner);
         }
+        facet_lists[FacetKind::Custom.index()] = interner.items(custom);
         let facets = GameFacets::from_lists(facet_lists);
         let minutes = timestamp.map(|t| t.total_played.get()).filter(|m| *m > 0.0).unwrap_or(0.0);
         let non_empty_owned = |s: &Option<String>| s.clone().filter(|v| !v.is_empty());
@@ -613,6 +618,7 @@ fn stamp_files(paths: &DataPaths) -> Vec<PathBuf> {
         paths.steam_owned(),
         paths.copies(),
         paths.steam_tags(),
+        paths.custom_fields(),
     ]
 }
 
@@ -629,6 +635,8 @@ pub struct Library {
     pub settings: EffectiveSettings,
     pub copies: CopyGroups,
     pub age_order: Vec<RatingSystem>,
+    /// The user's own fields and what each game has in them.
+    pub custom_fields: CustomFields,
     index: HashMap<String, usize>,
     files: Vec<PathBuf>,
     stamp: FileStamp,
@@ -889,6 +897,7 @@ impl Library {
         }
 
         let names = NameRules::load(paths);
+        let custom_fields = CustomFields::load(paths);
         let mut interner = FacetInterner::default();
         let tags = SteamTags::load_interned(
             paths,
@@ -936,6 +945,7 @@ impl Library {
                     hidden: hidden.contains(app.as_str()),
                     statuses: &statuses,
                     age_order: &age_order,
+                    custom: custom_fields.filters_of(&key),
                     game,
                 },
                 &mut interner,
@@ -959,6 +969,7 @@ impl Library {
             statuses,
             settings,
             age_order,
+            custom_fields,
             index,
             files,
             stamp,
@@ -1122,6 +1133,7 @@ pub(crate) mod tests_support {
             hidden: false,
             statuses: &statuses,
             age_order: &crate::age_rating::board_order(crate::age_rating::AUTO, heronite_i18n::Lang::En),
+            custom: Vec::new(),
         }))
     }
 
@@ -1209,6 +1221,7 @@ pub(crate) mod tests_support {
             hidden: false,
             statuses: &statuses,
             age_order: &crate::age_rating::board_order(crate::age_rating::AUTO, heronite_i18n::Lang::En),
+            custom: Vec::new(),
         }))
     }
 }

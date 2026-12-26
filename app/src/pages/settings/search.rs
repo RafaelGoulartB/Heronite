@@ -188,6 +188,8 @@ pub(super) const TOPICS: &[(Section, Topic, &[&str])] = &[
             "Clear recent games",
             "Ratings",
             "Your rating",
+            "Custom fields",
+            "Your own fields",
             "Removed games",
             "Games removed from the Collection",
         ],

@@ -692,6 +692,23 @@ pub fn rename_category(groups: &mut [SmartGroup], old: &str, new: Option<&str>) 
     groups.iter_mut().fold(false, |acc, g| walk(&mut g.rule, old, new) | acc)
 }
 
+/// Takes the names `gone` accepts out of the list conditions on `field`. True when one was.
+pub fn forget_names(groups: &mut [SmartGroup], field: Field, gone: &dyn Fn(&str) -> bool) -> bool {
+    fn walk(rule: &mut Rule, field: Field, gone: &dyn Fn(&str) -> bool) -> bool {
+        match rule {
+            Rule::All(list) | Rule::Any(list) => list.iter_mut().fold(false, |acc, r| walk(r, field, gone) | acc),
+            Rule::Not(inner) => walk(inner, field, gone),
+            Rule::Cond(Cond { field: f, op: Op::In(names), .. }) if *f == field => {
+                let before = names.len();
+                names.retain(|n| !gone(n));
+                names.len() != before
+            }
+            _ => false,
+        }
+    }
+    groups.iter_mut().fold(false, |acc, g| walk(&mut g.rule, field, gone) | acc)
+}
+
 /// The names `rule`'s list conditions on `field` hold (statuses, categories,
 /// values of a library field), each once.
 pub fn names_used(rule: &Rule, field: Field) -> Vec<&str> {

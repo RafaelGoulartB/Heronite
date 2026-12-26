@@ -1,0 +1,22 @@
+{
+  "Custom field": "Özel alan",
+  "Custom fields": "Özel alanlar",
+  "Custom fields…": "Özel alanlar…",
+  "Add a field…": "Alan ekle…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Oyunun motoru veya ona ödediğiniz tutar gibi kendi alanlarınızı ekleyin. Her oyun bu alanları alır, doldurduklarınız Ayrıntılar'da görünür.",
+  "Add your own fields to every game, like its engine or its price": "Her oyuna motoru veya fiyatı gibi kendi alanlarınızı ekleyin",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Her oyuna eklediğiniz alanlar, örneğin motoru veya ödediğiniz tutar. Bunları her oyunun ayarlarından doldurun.",
+  "Your own fields": "Kendi alanlarınız",
+  "Manage…": "Yönet…",
+  "No custom fields yet": "Henüz özel alan yok",
+  "New field, like Game engine or Price paid": "Yeni alan, örneğin Oyun motoru veya Ödenen tutar",
+  "Give the field a name.": "Alana bir ad verin.",
+  "There is already a field called “{name}”.": "“{name}” adlı bir alan zaten var.",
+  "Remove “{name}” and its value in {n} game?": "“{name}” ve {n} oyundaki değeri kaldırılsın mı?",
+  "Remove “{name}” and its values in {n} games?": "“{name}” ve {n} oyundaki değerleri kaldırılsın mı?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Her oyunda bu alanlar bulunur. Burada doldurduklarınız bu oyunun Ayrıntılar bölümünde görünür ve filtre olarak çalışır.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Her oyunda bu alanlar bulunur. Bunları bir oyunun ayarlarında, Ayrıntılar altında doldurun: oyunun sayfasında görünür ve filtre olarak çalışırlar.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "İlkine aşağıda bir ad verin. Her oyuna eklenir; doldurabilir veya boş bırakabilirsiniz.",
+  "Field": "Alan",
+  "Type a value": "Bir değer yazın"
+}

@@ -19,7 +19,7 @@ pub(super) const W: f32 = 196.;
 
 /// What the details have, as shown and then in English, for the search.
 fn details_words() -> Vec<&'static str> {
-    const WORDS: [&str; 11] = [
+    const WORDS: [&str; 12] = [
         n_!("Name"),
         n_!("Description"),
         n_!("Cover"),
@@ -31,6 +31,7 @@ fn details_words() -> Vec<&'static str> {
         n_!("Sessions"),
         n_!("Websites"),
         n_!("Notes"),
+        n_!("Custom fields"),
     ];
     let words: Vec<&str> = WORDS.into_iter().chain(TAG_FIELDS.map(|(_, label, _)| label)).collect();
     words.iter().map(|w| tr(w)).chain(words.iter().copied()).collect()

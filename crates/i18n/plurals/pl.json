@@ -2422,5 +2422,13 @@
       "{n} recompów do zaimportowania",
       "{n} recompa do zaimportowania"
     ]
+  },
+  "Remove “{name}” and its value in {n} game?": {
+    "Remove “{name}” and its values in {n} games?": [
+      "Usunąć „{name}” i jego wartość w {n} grze?",
+      "Usunąć „{name}” i jego wartości w {n} grach?",
+      "Usunąć „{name}” i jego wartości w {n} grach?",
+      "Usunąć „{name}” i jego wartości w {n} gry?"
+    ]
   }
 }

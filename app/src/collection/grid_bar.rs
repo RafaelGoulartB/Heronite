@@ -30,6 +30,15 @@ const NUMBER_W: f32 = 96.;
 /// Narrower windows leave the numbers out.
 const NUMBERS_MIN_VW: f32 = 900.;
 
+/// The expanded bar's share of the Collection's height, and the most it takes.
+const EXPANDED: f32 = 0.72;
+const EXPANDED_MAX_H: f32 = 780.;
+
+/// The expanded bar's height, its foot included, in a Collection of `body` px.
+pub(super) fn expanded_h(body: f32) -> f32 {
+    (body * EXPANDED).min(EXPANDED_MAX_H)
+}
+
 impl CollectionView {
     /// The grid's game bar, or `None` with no game selected.
     pub(super) fn render_grid_bar(&mut self, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -69,8 +78,8 @@ impl CollectionView {
                     .flex()
                     .justify_center()
                     .items_end()
-                    .h(relative(0.72))
-                    .max_h(px(780.))
+                    .h(relative(EXPANDED))
+                    .max_h(px(EXPANDED_MAX_H))
                     .pb(px(DRAWER_INSET))
                     .child(panel)
                     .into_any_element(),

@@ -6,7 +6,7 @@ mod section_title;
 pub(super) use arrangement::{block_key, Arrangement};
 pub(super) use section_title::{section_title, MenuEntry, OnTitle, TitleAction, TitleMenu, TitleState};
 
-pub use description::html_image_size;
+pub use description::{description_preview, html_image_size};
 pub(in crate::collection) use panels::{format_hours as hltb_hours, hltb_marker, hltb_note_text, HLTB_COLOURS};
 pub(super) use panels::{RELATED_COVER_H, RELATED_COVER_W};
 
@@ -33,7 +33,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{Block, ExtSections, Section};
 
-use self::description::render_html;
+use self::description::{plain_text, render_html};
 use self::panels::{details_panel, hltb_missing_panel, hltb_panel, related_panel};
 use super::vm::{DetailField, DetailRow, DetailValue, FocusVm};
 use crate::icons::Icon;
@@ -196,14 +196,23 @@ fn hltb_section(vm: &FocusVm, titles: TitleState, on: &OnHltb, on_title: &OnTitl
 
 /// "Details": the rows the user keeps on; its title opens "Edit rows…".
 fn details_section(details: Div, titles: TitleState, on_title: &OnTitle) -> Div {
-    let edit = on_title.clone();
-    let entries = vec![MenuEntry {
-        id: "edit",
-        icon: Icon::Edit,
-        label: tr!("Edit rows…").into(),
-        run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDetails, w, cx)),
-        separated: false,
-    }];
+    let (edit, custom) = (on_title.clone(), on_title.clone());
+    let entries = vec![
+        MenuEntry {
+            id: "edit",
+            icon: Icon::Edit,
+            label: tr!("Edit rows…").into(),
+            run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDetails, w, cx)),
+            separated: false,
+        },
+        MenuEntry {
+            id: "custom",
+            icon: Icon::ListAlt,
+            label: tr!("Custom fields…").into(),
+            run: Rc::new(move |w: &mut Window, cx: &mut App| custom(TitleAction::CustomFields, w, cx)),
+            separated: false,
+        },
+    ];
     let title = section_title(TitleMenu::Details, tr!("Details"), titles, entries, on_title);
     div().flex().flex_col().child(hover_section("focus-details", TitleMenu::Details, on_title).child(title).child(details))
 }
@@ -228,7 +237,7 @@ fn shown_rows(
     hidden: &BTreeSet<String>,
     extra: impl IntoIterator<Item = (SharedString, DetailValue)>,
 ) -> Vec<DetailRow> {
-    let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.field.key())).cloned().collect();
+    let mut shown: Vec<DetailRow> = rows.iter().filter(|r| !hidden.contains(r.key().as_ref())).cloned().collect();
     for (i, (label, value)) in extra.into_iter().enumerate() {
         shown.push(DetailRow { field: DetailField::Extension, label, value, split: i == 0 });
     }
@@ -369,7 +378,7 @@ pub(super) fn focus_panel(props: FocusProps, actions: FocusActions) -> AnyElemen
     );
     let sections = Sections {
         screenshots,
-        overview: overview(&vm, &html_images, main_column_width(panel_w)),
+        overview: overview(&vm, &html_images, main_column_width(panel_w), details_ui.titles, &actions.on_title),
         timeline,
         related: (!vm.related.is_empty())
             .then(|| related_panel(&vm.related, related_ui, &cover_for, actions.on_select, actions.on_related)),
@@ -490,7 +499,7 @@ pub(super) fn stacked_details(props: StackedProps, actions: FocusActions) -> Div
         &lay,
         Sections {
             screenshots,
-            overview: overview(&vm, &html_images, width),
+            overview: overview(&vm, &html_images, width, details_ui.titles, &actions.on_title),
             timeline,
             related: (!vm.related.is_empty())
                 .then(|| related_panel(&vm.related, related_ui, &cover_for, actions.on_select, actions.on_related)),
@@ -537,8 +546,11 @@ pub(super) fn theme_parts(
 ) -> ThemeParts {
     let look = crate::ui::hidden_parts::sections(theme::appearance().sections);
     let vm = p.vm;
-    let overview = (wanted("game.overview") && look.shown(Section::Overview))
-        .then(|| with_bare_panels(bare("game.overview"), || self::overview(vm, &p.html_images, p.overview_w).into_any_element()));
+    let overview = (wanted("game.overview") && look.shown(Section::Overview)).then(|| {
+        with_bare_panels(bare("game.overview"), || {
+            self::overview(vm, &p.html_images, p.overview_w, p.details_ui.titles, &actions.on_title).into_any_element()
+        })
+    });
     let details = (wanted("game.details") && look.shown(Section::Details)).then(|| {
         with_bare_panels(bare("game.details"), || {
             let rows = p.details_ui.rows(vm);
@@ -619,16 +631,21 @@ struct Sections {
 }
 
 /// `column_w`: width the description images are sized for.
-fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32) -> Div {
-    div().flex().flex_col().child(h3(tr!("Overview"))).child(match &vm.overview_html {
-        Some(blocks) => render_html(blocks, &**html_images, column_w).into_any_element(),
-        None => div()
-            .text_size(px(15.2))
-            .line_height(px(15.2 * 1.65))
-            .text_color(theme::ink_a(0.92))
-            .child(vm.overview.clone().unwrap_or_else(|| tr!("No description available").into()))
-            .into_any_element(),
-    })
+fn overview(vm: &FocusVm, html_images: &CoverFor, column_w: f32, titles: TitleState, on_title: &OnTitle) -> Div {
+    let edit = on_title.clone();
+    let entries = vec![MenuEntry {
+        id: "edit",
+        icon: Icon::Edit,
+        label: tr!("Edit description…").into(),
+        run: Rc::new(move |w: &mut Window, cx: &mut App| edit(TitleAction::EditDescription, w, cx)),
+        separated: false,
+    }];
+    let title = section_title(TitleMenu::Overview, tr!("Overview"), titles, entries, on_title);
+    let text = match &vm.overview_html {
+        Some(blocks) => render_html(blocks, &**html_images, column_w),
+        None => plain_text(vm.overview.clone().unwrap_or_else(|| tr!("No description available").into())),
+    };
+    div().flex().flex_col().child(hover_section("focus-overview", TitleMenu::Overview, on_title).child(title).child(text))
 }
 
 /// The page's own sections of the side column.

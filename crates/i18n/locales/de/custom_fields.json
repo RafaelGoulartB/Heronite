@@ -1,0 +1,22 @@
+{
+  "Custom field": "Eigenes Feld",
+  "Custom fields": "Eigene Felder",
+  "Custom fields…": "Eigene Felder…",
+  "Add a field…": "Feld hinzufügen…",
+  "Add fields of your own, like the game's engine or what you paid for it. Every game gets them, and the ones you fill in show in Details.": "Füge eigene Felder hinzu, etwa die Engine des Spiels oder was du dafür bezahlt hast. Jedes Spiel bekommt sie, und ausgefüllte erscheinen in den Details.",
+  "Add your own fields to every game, like its engine or its price": "Gib jedem Spiel eigene Felder, etwa für Engine oder Preis",
+  "Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.": "Felder, die du jedem Spiel gibst, etwa die Engine oder was du bezahlt hast. Ausgefüllt werden sie in den Einstellungen des Spiels.",
+  "Your own fields": "Deine eigenen Felder",
+  "Manage…": "Verwalten…",
+  "No custom fields yet": "Noch keine eigenen Felder",
+  "New field, like Game engine or Price paid": "Neues Feld, etwa Engine oder Kaufpreis",
+  "Give the field a name.": "Gib dem Feld einen Namen.",
+  "There is already a field called “{name}”.": "Es gibt schon ein Feld namens „{name}“.",
+  "Remove “{name}” and its value in {n} game?": "„{name}“ und den Wert in {n} Spiel entfernen?",
+  "Remove “{name}” and its values in {n} games?": "„{name}“ und die Werte in {n} Spielen entfernen?",
+  "Every game has these fields. The ones you fill in here show in this game's Details and work as filters.": "Jedes Spiel hat diese Felder. Was du hier ausfüllst, erscheint in den Details dieses Spiels und dient als Filter.",
+  "Every game has these fields. Fill them in from a game's settings, under Details: they show on its page and work as filters.": "Jedes Spiel hat diese Felder. Fülle sie in den Einstellungen eines Spiels unter Details aus: Sie erscheinen auf seiner Seite und dienen als Filter.",
+  "Name the first one below. Every game gets it, to fill in or leave empty.": "Gib dem ersten unten einen Namen. Jedes Spiel bekommt es, zum Ausfüllen oder Leerlassen.",
+  "Field": "Feld",
+  "Type a value": "Wert eingeben"
+}

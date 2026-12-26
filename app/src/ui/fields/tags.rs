@@ -49,6 +49,8 @@ pub struct TagField {
     options: Vec<String>,
     input: Entity<InputState>,
     focused: bool,
+    /// Drawn without its label: what is around it says what it is.
+    bare: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -107,8 +109,20 @@ impl TagField {
             options,
             input,
             focused: false,
+            bare: false,
             _subs: vec![sub],
         }
+    }
+
+    /// Without its label, and saying `placeholder` while empty.
+    pub fn bare(mut self, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        self.bare = true;
+        self.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+        self
+    }
+
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |s, cx| s.focus(window, cx));
     }
 
     /// Replaces the values (console mode edits a field as one list).
@@ -261,6 +275,9 @@ impl Render for TagField {
                 let place = if up { place.bottom(relative(1.)).pb(px(MENU_GAP)) } else { place.top(relative(1.)).pt(px(MENU_GAP)) };
                 wrap = wrap.child(deferred(place.child(menu_panel(120.).child(list))).with_priority(40));
             }
+        }
+        if self.bare {
+            return wrap;
         }
         labeled(self.label.clone(), wrap)
     }

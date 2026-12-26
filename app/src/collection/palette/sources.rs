@@ -1,6 +1,7 @@
 use gpui_kit::SharedString;
 use heronite_data::categories::{Categories, UNCATEGORIZED};
 use heronite_data::collection::{contains_name, FacetOption, FacetOptions, FACET_KINDS};
+use heronite_data::custom_fields::CustomFields;
 use heronite_data::ui_state::UiState;
 use heronite_data::{FacetKind, GroupBy, InstallFilter, SortMode};
 use heronite_i18n::{tr, trn};
@@ -41,6 +42,8 @@ pub(crate) enum Act {
     ManageStatuses,
     /// The library fields manager (genres, companies...).
     ManageFields,
+    /// The user's own fields.
+    CustomFields,
     /// "Group ROM versions".
     MergeVersions,
     /// "Update metadata" (the selection's games, else the games on screen).
@@ -480,6 +483,14 @@ pub(super) fn static_entries() -> Vec<Entry> {
         "fields names duplicates merge rename genres companies developers publishers series themes features platforms clean campos nomes duplicados mesclar renomear generos empresas plataformas limpar",
     ));
     v.push(action(
+        Act::CustomFields,
+        "custom-fields",
+        tr!("Custom fields…"),
+        tr!("Add your own fields to every game, like its engine or its price"),
+        Icon::ListAlt,
+        "custom fields own engine price extra details campos personalizados proprios motor preco detalhes",
+    ));
+    v.push(action(
         Act::MergeVersions,
         "merge-versions",
         tr!("Group ROM versions…"),
@@ -543,6 +554,7 @@ fn facet_label(k: FacetKind) -> &'static str {
         FacetKind::Feature => tr!("Feature"),
         FacetKind::GameMode => tr!("Game mode"),
         FacetKind::Tag => tr!("Steam tag"),
+        FacetKind::Custom => tr!("Custom field"),
     }
 }
 
@@ -559,10 +571,17 @@ fn facet_keywords(k: FacetKind) -> &'static str {
         FacetKind::Feature => "feature mode recurso modo",
         FacetKind::GameMode => "game mode modes co-op coop multiplayer split screen modo jogo multijogador cooperativo",
         FacetKind::Tag => "steam tag tags user tags popular etiqueta etiquetas marcador marcadores schlagwort",
+        FacetKind::Custom => "custom field own campo personalizado proprio",
     }
 }
 
-pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Categories, smart: &[(String, String)]) -> Vec<Entry> {
+pub(super) fn view_entries(
+    ui: &UiState,
+    facets: &FacetOptions,
+    custom: &CustomFields,
+    categories: &Categories,
+    smart: &[(String, String)],
+) -> Vec<Entry> {
     let mut v = Vec::new();
     let cmd = |c: ViewCmd, id: String, title: &str, sub: &str, icon: Icon, kw: &str| {
         Entry::new(Kind::Action, Act::View(c), id, title, sub, icon, kw)
@@ -793,10 +812,11 @@ pub(super) fn view_entries(ui: &UiState, facets: &FacetOptions, categories: &Cat
         let label = facet_label(kind);
         for o in facets.get(kind) {
             let on = ui.facet_filters.contains(kind, &o.value);
+            let value = if kind == FacetKind::Custom { custom.filter_label(&o.value) } else { o.value.clone() };
             let title = if on {
-                tr!("Remove filter {kind}: {value}", kind = label, value = o.value)
+                tr!("Remove filter {kind}: {value}", kind = label, value)
             } else {
-                tr!("Filter {kind}: {value}", kind = label, value = o.value)
+                tr!("Filter {kind}: {value}", kind = label, value)
             };
             let sub = trn!(o.count, "{n} game", "{n} games");
             let id = format!("view:facet:{}:{}", kind.as_str(), o.value);
@@ -1142,7 +1162,7 @@ mod tests {
         assert_eq!(get("view:emulator:RetroArch").act, Act::View(ViewCmd::Emulator("RetroArch".into())));
         assert_eq!(get("view:emulator:RetroArch").subtitle.as_ref(), "3 games");
         assert!(v.iter().all(|e| e.search_only));
-        let clear = view_entries(&ui, &FacetOptions::default(), &Categories::default(), &[]);
+        let clear = view_entries(&ui, &FacetOptions::default(), &CustomFields::default(), &Categories::default(), &[]);
         assert!(clear.iter().find(|e| e.id.as_ref() == "view:clear").unwrap().disabled.is_none(), "a system filters");
     }
 

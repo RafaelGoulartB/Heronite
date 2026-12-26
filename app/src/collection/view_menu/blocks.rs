@@ -356,6 +356,15 @@ impl CollectionView {
                         this.open_manage_fields(None, window, cx);
                     })),
             );
+            list = list.child(
+                list_item("vm-custom-fields", false)
+                    .child(icon(Icon::ListAlt, px(16.), theme::text_muted()))
+                    .child(tr!("Custom fields…"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        close(this);
+                        this.open_custom_fields(None, window, cx);
+                    })),
+            );
             let versions = self.lib.as_ref().map_or(0, |l| l.copies.versions.len());
             if versions > 0 && self.ui.group_copies {
                 list = list.child(

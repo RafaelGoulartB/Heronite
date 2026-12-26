@@ -30,6 +30,7 @@ mod extras;
 mod family_art;
 mod ffmpeg_pill;
 mod focus;
+pub use focus::description_preview;
 mod focus_left;
 mod folder_size;
 pub(crate) mod game_actions;

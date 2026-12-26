@@ -6,6 +6,7 @@ use heronite_i18n::{tr, trn};
 use super::{removed_summary, List, SettingsPage, Snapshot};
 use crate::icons::Icon;
 use crate::pages::settings::Topic;
+use crate::pages::PageEvent;
 use crate::theme;
 use crate::ui::controls::{action_button, button_sm, caption, card, icon_badge, row, row_lead, tabs, toggle_row, ButtonKind};
 use crate::ui::fields::select_field;
@@ -24,6 +25,8 @@ impl SettingsPage {
                 .child(self.render_recent(&snap, window, cx))
                 .child(caption(tr!("Ratings")))
                 .child(self.render_ratings(cx))
+                .child(caption(tr!("Custom fields")))
+                .child(self.render_custom_fields(cx))
                 .child(caption(tr!("Removed games")))
                 .child(self.render_removed(&snap, cx)),
         };
@@ -85,6 +88,18 @@ impl SettingsPage {
             }
         });
         card([row(tr!("Your rating"), Some(super::scale_help()), scale).into_any_element()])
+    }
+
+    fn render_custom_fields(&self, cx: &mut Context<Self>) -> Div {
+        let open = action_button(
+            "lib-custom-fields",
+            ButtonKind::Glass,
+            tr!("Manage\u{2026}"),
+            true,
+            cx.listener(|_, _, _, cx| cx.emit(PageEvent::CustomFields)),
+        );
+        let what = tr!("Fields you add to every game, like its engine or what you paid. Fill them in from each game's settings.");
+        card([row(tr!("Your own fields"), Some(what), open).into_any_element()])
     }
 
     /// The switches of the hidden games over their covers; behind a PIN not

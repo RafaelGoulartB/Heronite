@@ -325,6 +325,10 @@ impl CollectionView {
             }
             w if w.starts_with("mod") && self.mods_debug_dialog(w, window, cx) => {}
             "statuses" => self.open_manage_statuses(window, cx),
+            "custom-fields" => self.open_custom_fields(None, window, cx),
+            "custom-fields:game" => self.on_title_action(super::focus::TitleAction::CustomFields, window, cx),
+            "edit-description" => self.on_title_action(super::focus::TitleAction::EditDescription, window, cx),
+            "detail-rows" => self.on_title_action(super::focus::TitleAction::EditDetails, window, cx),
             "restore-removed" => self.open_restore_removed(cx),
             // hidden-pin:<unlock|set|change|remove>
             w if w.starts_with("hidden-pin:") => {

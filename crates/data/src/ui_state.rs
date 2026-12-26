@@ -72,6 +72,7 @@ pub struct UiState {
     pub grid_gap: GridGap,
     /// Where a row of the grid that has room left puts its covers.
     pub grid_align: GridAlign,
+    pub grid_art: GridArt,
     /// None inherits the theme or extension. An explicit Push overrides both.
     pub grid_drawer_mode: Option<DrawerMode>,
     /// User ordering and visibility overrides for extension UI slots, by slot id.
@@ -181,6 +182,50 @@ impl GridAlign {
 
     pub fn parse(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|a| a.as_str() == value)
+    }
+}
+
+/// The shape of the picture at the top of the grid's game details.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridArt {
+    /// A low banner, lower on a short window.
+    #[default]
+    Auto,
+    /// 21:9.
+    Cinema,
+    /// 16:9.
+    Wide,
+    /// 16:10.
+    Screen,
+    /// Each picture in its own shape, never cropped.
+    Whole,
+}
+
+impl GridArt {
+    pub const ALL: [GridArt; 5] = [Self::Auto, Self::Cinema, Self::Wide, Self::Screen, Self::Whole];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Cinema => "21:9",
+            Self::Wide => "16:9",
+            Self::Screen => "16:10",
+            Self::Whole => "whole",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.as_str() == value)
+    }
+
+    /// Width / height; `None` for the ones that depend on the window or the picture.
+    pub fn aspect(self) -> Option<f32> {
+        match self {
+            Self::Auto | Self::Whole => None,
+            Self::Cinema => Some(21. / 9.),
+            Self::Wide => Some(16. / 9.),
+            Self::Screen => Some(16. / 10.),
+        }
     }
 }
 
@@ -391,6 +436,7 @@ impl Default for UiState {
             grid_columns: None,
             grid_gap: GridGap::default(),
             grid_align: GridAlign::default(),
+            grid_art: GridArt::default(),
             grid_drawer_mode: None,
             ext_slots: BTreeMap::new(),
             focus_list: false,
@@ -468,6 +514,7 @@ impl UiState {
         state.grid_columns = value.get(GRID_COLUMNS_KEY).and_then(Value::as_u64).map(clamp_grid_columns_u64);
         state.grid_gap = value.get(GRID_GAP_KEY).and_then(Value::as_str).and_then(GridGap::parse).unwrap_or_default();
         state.grid_align = value.get(GRID_ALIGN_KEY).and_then(Value::as_str).and_then(GridAlign::parse).unwrap_or_default();
+        state.grid_art = value.get(GRID_ART_KEY).and_then(Value::as_str).and_then(GridArt::parse).unwrap_or_default();
         state.grid_drawer_mode = value.get(GRID_DRAWER_MODE_KEY).and_then(Value::as_str).and_then(DrawerMode::parse);
         if let Some(slots) = value.get(EXT_SLOTS_KEY).and_then(Value::as_object) {
             state.ext_slots = slots
@@ -538,6 +585,9 @@ impl UiState {
         }
         if self.grid_align != GridAlign::default() {
             doc[GRID_ALIGN_KEY] = json!(self.grid_align.as_str());
+        }
+        if self.grid_art != GridArt::default() {
+            doc[GRID_ART_KEY] = json!(self.grid_art.as_str());
         }
         if let Some(mode) = self.grid_drawer_mode {
             doc[GRID_DRAWER_MODE_KEY] = json!(mode.as_str());
@@ -642,6 +692,7 @@ impl UiState {
                 GRID_COLUMNS_KEY,
                 GRID_GAP_KEY,
                 GRID_ALIGN_KEY,
+                GRID_ART_KEY,
                 GRID_DRAWER_MODE_KEY,
                 EXT_SLOTS_KEY,
                 EXT_SORT_BEFORE_LISTED_KEY,
@@ -681,6 +732,16 @@ impl UiState {
             for view in &mut self.saved_views {
                 changed |= view.filters.facet_filters.rename_values(*kind, from, to);
             }
+        }
+        changed
+    }
+
+    /// Drops the values `gone` accepts from the filters on screen and from the
+    /// saved views. True when one was there.
+    pub fn forget_facet_values(&mut self, kind: FacetKind, gone: &dyn Fn(&str) -> bool) -> bool {
+        let mut changed = self.facet_filters.forget_values(kind, gone);
+        for view in &mut self.saved_views {
+            changed |= view.filters.facet_filters.forget_values(kind, gone);
         }
         changed
     }
@@ -1127,6 +1188,7 @@ const CATEGORY_LOOKS: &str = "categoryLooks";
 const GRID_COLUMNS_KEY: &str = "gridColumns";
 const GRID_GAP_KEY: &str = "gridGap";
 const GRID_ALIGN_KEY: &str = "gridAlign";
+const GRID_ART_KEY: &str = "gridArt";
 const GRID_DRAWER_MODE_KEY: &str = "gridDrawerMode";
 const EXT_SLOTS_KEY: &str = "extSlots";
 const PINNED_TABS_KEY: &str = "pinnedTabs";
@@ -1702,7 +1764,7 @@ mod tests {
         let default = UiState::default();
         default.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_ART_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
             assert!(on_disk.get(key).is_none(), "{key} must be omitted when default");
         }
         assert_eq!(default.grid_policy(), GridPolicy::default());
@@ -1721,6 +1783,7 @@ mod tests {
             grid_columns: Some(6),
             grid_gap: GridGap::Loose,
             grid_align: GridAlign::Centre,
+            grid_art: GridArt::Screen,
             grid_drawer_mode: Some(DrawerMode::Overlay),
             ext_slots: BTreeMap::from([(
                 "focus_panels".into(),
@@ -1736,11 +1799,12 @@ mod tests {
         state.grid_columns = None;
         state.grid_gap = GridGap::Normal;
         state.grid_align = GridAlign::Start;
+        state.grid_art = GridArt::Auto;
         state.grid_drawer_mode = None;
         state.ext_slots.clear();
         state.save(&paths).unwrap();
         let on_disk = json_store::read_value(&paths.ui_state()).unwrap();
-        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
+        for key in [GRID_COLUMNS_KEY, GRID_GAP_KEY, GRID_ALIGN_KEY, GRID_ART_KEY, GRID_DRAWER_MODE_KEY, EXT_SLOTS_KEY] {
             assert!(on_disk.get(key).is_none(), "{key} removed when reset to default");
         }
     }
