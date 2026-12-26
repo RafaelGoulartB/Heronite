@@ -36,8 +36,6 @@ const UPGRADE: &str = "fg-upgrade";
 /// MAKO in the running game.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FrameGen {
-    /// The game started without it.
-    Off,
     /// It read its settings once: nothing changes until it starts again.
     Fixed,
     /// It follows `file`.
@@ -66,15 +64,14 @@ fn write(file: &Path, now: &Mako, change: u64) -> Result<(), String> {
     live::write(file, now)
 }
 
-/// Looks at the game's processes, then reads the file they follow (blocking).
-fn look(paths: &DataPaths, pid: u32, steam_app_id: Option<&str>) -> FrameGen {
-    match find(pid, steam_app_id) {
-        None => FrameGen::Off,
-        Some(Found::Fixed) => FrameGen::Fixed,
+/// Looks at the game's processes, then reads the file they follow; `None` when the game runs without MAKO (blocking).
+fn look(paths: &DataPaths, pid: u32, steam_app_id: Option<&str>) -> Option<FrameGen> {
+    Some(match find(pid, steam_app_id)? {
+        Found::Fixed => FrameGen::Fixed,
         // A file of the user's own is theirs to change.
-        Some(Found::File(file)) if !live::is_ours(paths, &file) => FrameGen::Fixed,
-        Some(Found::File(file)) => of_file(file),
-    }
+        Found::File(file) if !live::is_ours(paths, &file) => FrameGen::Fixed,
+        Found::File(file) => of_file(file),
+    })
 }
 
 fn of_file(file: PathBuf) -> FrameGen {
@@ -215,18 +212,18 @@ impl OverlayPanel {
         by_name.or_else(|| game.info.as_ref().filter(|i| i.runner == "steam").and_then(|i| i.steam_app_id.clone()))
     }
 
-    /// Whether the running game has MAKO, and its settings now.
+    /// Looks for MAKO in the running game, until found: the tab shows from then on.
     pub(super) fn load_frame_gen(&mut self, cx: &mut Context<Self>) {
-        if !self.tabs().contains(&Tab::FrameGen) {
+        if self.data.frame_gen.is_some() || !self.chosen_tabs.contains(&Tab::FrameGen) {
             return;
         }
         // `HERONITE_DEBUG_OVERLAY_MAKO`: `off`, `fixed`, or the settings file the debug game pretends to follow (it is written).
         if let Some(v) = crate::env::value("HERONITE_DEBUG_OVERLAY_MAKO") {
-            self.data.frame_gen = Some(match v.as_str() {
-                "off" => FrameGen::Off,
-                "fixed" => FrameGen::Fixed,
-                file => of_file(file.into()),
-            });
+            self.data.frame_gen = match v.as_str() {
+                "off" => None,
+                "fixed" => Some(FrameGen::Fixed),
+                file => Some(of_file(file.into())),
+            };
             return;
         }
         let Some(pid) = self.game.as_ref().and_then(|g| g.game.pid) else { return };
@@ -234,7 +231,10 @@ impl OverlayPanel {
         cx.spawn(async move |this, cx| {
             let found = cx.background_spawn(async move { look(&paths, pid, steam.as_deref()) }).await;
             this.update(cx, |this, cx| {
-                this.data.frame_gen = Some(found);
+                // The tab takes its place among the others: stay on the one shown.
+                let tab = this.tab();
+                this.data.frame_gen = found;
+                this.tab = this.tabs().iter().position(|t| *t == tab).unwrap_or(0);
                 cx.notify();
             })
             .ok();
@@ -260,10 +260,6 @@ impl OverlayPanel {
     pub(super) fn render_frame_gen_note(&self) -> Option<Div> {
         let (title, text) = match self.data.frame_gen.as_ref()? {
             FrameGen::Live { .. } => return None,
-            FrameGen::Off => (
-                tr!("This game runs without MAKO"),
-                tr!("Turn on MAKO FG in the game's settings, under Performance → Frame generation, and start the game again. Its settings then change here while you play."),
-            ),
             FrameGen::Fixed if self.steam_app_id().is_none() => {
                 (tr!("Not while this game is open"), tr!("It read MAKO's settings when it started. Start it again to change them here."))
             }

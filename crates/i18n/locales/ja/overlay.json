@@ -144,7 +144,6 @@
   "Allow changes from here": "ここからの変更を許可",
   "Always multiplies": "常に倍率どおり",
   "Battery and connection of each controller": "各コントローラーのバッテリーと接続",
-  "Change MAKO's settings while the game runs: multiplier, quality, flow scale": "ゲーム中に MAKO の設定を変更：乗算倍率、品質、フロースケール",
   "Could not change frame generation: {err}": "フレーム生成を変更できませんでした：{err}",
   "Could not save: {err}": "保存できませんでした：{err}",
   "Drag a tab to put it in another place. A tab with nothing to show for a game stays out.": "タブをドラッグして並べ替えられます。ゲームで表示するものがないタブは出ません。",
@@ -169,10 +168,9 @@
   "Take a screenshot and look at the game's latest ones": "スクリーンショットを撮り、最近のものを見る",
   "The volume of each app, the output and the microphone": "各アプリの音量、出力先、マイク",
   "The real and the generated FPS": "実際の FPS と生成後の FPS",
-  "This game runs without MAKO": "このゲームは MAKO なしで動作中です",
-  "Turn on MAKO FG in the game's settings, under Performance → Frame generation, and start the game again. Its settings then change here while you play.": "ゲームの設定の「パフォーマンス」→「フレーム生成」で MAKO FG をオンにし、ゲームをもう一度起動してください。その後はプレイ中にここで設定を変更できます。",
   "Until then, only for this session": "それまでは今回のセッションのみ",
   "Volume, music, capture, frame rate and quitting the game. Always first.": "音量、音楽、キャプチャ、フレームレート、ゲーム終了。常に先頭です。",
   "Your progress, in games that have achievements": "実績のあるゲームでの進み具合",
-  "Buttons and keys": "ボタンとキー"
+  "Buttons and keys": "ボタンとキー",
+  "Change MAKO's settings while you play. Shows only in games running with MAKO.": "プレイ中に MAKO の設定を変更。MAKO で動作中のゲームでのみ表示されます。"
 }

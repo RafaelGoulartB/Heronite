@@ -224,7 +224,12 @@ impl OverlayPanel {
         // The clock and the session time.
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(20)).await;
-            if this.update(cx, |_, cx| cx.notify()).is_err() {
+            let tick = this.update(cx, |this, cx| {
+                // The panel may have opened while the game was still starting.
+                this.load_frame_gen(cx);
+                cx.notify();
+            });
+            if tick.is_err() {
                 break;
             }
         })
@@ -242,8 +247,10 @@ impl OverlayPanel {
         let shows = |t: &Tab| match t {
             Tab::Home | Tab::Audio | Tab::Controller => true,
             // Without a game there is nothing to capture.
-            Tab::Shots | Tab::Notes | Tab::FrameGen => self.game.is_some(),
+            Tab::Shots | Tab::Notes => self.game.is_some(),
             Tab::Achievements => self.achievements.is_some(),
+            // Only in a game that runs with MAKO.
+            Tab::FrameGen => self.data.frame_gen.is_some(),
         };
         std::iter::once(Tab::Home).chain(self.chosen_tabs.iter().copied().filter(shows)).collect()
     }
@@ -253,11 +260,8 @@ impl OverlayPanel {
     }
 
     fn tab_shown(&mut self, cx: &mut Context<Self>) {
-        match self.tab() {
-            Tab::Achievements => self.refresh_achievements(cx),
-            // The panel may have opened while the game was still starting.
-            Tab::FrameGen if !matches!(self.data.frame_gen, Some(frame_gen::FrameGen::Live { .. })) => self.load_frame_gen(cx),
-            _ => {}
+        if self.tab() == Tab::Achievements {
+            self.refresh_achievements(cx);
         }
     }
 

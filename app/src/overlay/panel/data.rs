@@ -35,7 +35,7 @@ pub struct Data {
     pub game_away: bool,
     /// MangoHud's HUD in a game whose MangoHud config is the user's own (a Steam game's, say): shown and hidden through that file.
     pub watched_hud: Option<WatchedHud>,
-    /// MAKO in the game (`None` until looked for).
+    /// MAKO in the game (`None`: not found).
     pub frame_gen: Option<FrameGen>,
     pub frame_gen_saving: Saving,
 }

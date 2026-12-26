@@ -59,7 +59,7 @@ fn about(tab: Tab) -> &'static str {
         Tab::Audio => tr!("The volume of each app, the output and the microphone"),
         Tab::Controller => tr!("Battery and connection of each controller"),
         Tab::Achievements => tr!("Your progress, in games that have achievements"),
-        Tab::FrameGen => tr!("Change MAKO's settings while the game runs: multiplier, quality, flow scale"),
+        Tab::FrameGen => tr!("Change MAKO's settings while you play. Shows only in games running with MAKO."),
     }
 }
 
