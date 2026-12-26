@@ -8,7 +8,7 @@ use heronite_data::console_theme::presets;
 use heronite_data::paths::AppPaths;
 use heronite_i18n::tr;
 use heronite_themes::console::{
-    self, ConsoleIndexEntry, ConsoleListCopy, ConsoleLists, ConsoleThemeInfo, PreparedConsoleTheme, HERONITE_CONSOLE_THEMES_LIST,
+    self, ConsoleIndexEntry, ConsoleLists, ConsoleThemeInfo, PreparedConsoleTheme, HERONITE_CONSOLE_THEMES_LIST,
 };
 use heronite_themes::lists::{ListLocation, Origin};
 use heronite_themes::store::InstallAction;
@@ -19,6 +19,7 @@ use super::{column_width, SettingsPage, View};
 use crate::console::theme_rows::{self, Arg, Command, PACKAGE};
 use crate::dialogs::themes::words;
 use crate::icons::Icon;
+use crate::services::addon_updates::{checkout_index, console_catalog};
 use crate::theme;
 use crate::ui::controls::{button_sm, card_box, icon_button_sm, ButtonKind};
 use crate::ui::fields::meta_text;
@@ -41,40 +42,12 @@ pub(in crate::pages::settings) struct Installing {
 
 #[derive(Default)]
 pub(in crate::pages::settings) struct Online {
-    pub lists: Option<ConsoleLists>,
-    pub copy: Option<ConsoleListCopy>,
-    pub reading: bool,
+    subscription: Option<Subscription>,
     pub previews: HashMap<String, PathBuf>,
     pub loading: HashSet<String>,
     pub failed: HashSet<String>,
     pub preparing: Option<String>,
     pub error: Option<(String, String)>,
-}
-
-fn own_list() -> String {
-    if let Some(text) = crate::env::value("HERONITE_CONSOLE_THEMES_INDEX") {
-        return match ListLocation::of(&text) {
-            ListLocation::File(path) => ListLocation::File(std::path::absolute(&path).unwrap_or(path)).key(),
-            address => address.key(),
-        };
-    }
-    match checkout_index() {
-        Some(index) => ListLocation::File(index).key(),
-        None => HERONITE_CONSOLE_THEMES_LIST.to_owned(),
-    }
-}
-
-/// `heronite-addons/mirror/themes/console/index.json` beside the folder of
-/// the repository this build was made from (never in a release build).
-#[cfg(debug_assertions)]
-fn checkout_index() -> Option<PathBuf> {
-    let addons = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.parent()?.join("heronite-addons");
-    Some(addons.join("mirror").join("themes").join("console").join("index.json")).filter(|p| p.is_file())
-}
-
-#[cfg(not(debug_assertions))]
-fn checkout_index() -> Option<PathBuf> {
-    None
 }
 
 /// Where the list's entries come from.
@@ -197,10 +170,7 @@ fn install(d: &mut SettingsPage, use_it: bool, cx: &mut Context<SettingsPage>) {
     let data = d.ctx.data_paths.clone();
     let job = match &inst.source {
         Source::File(path) => Job::File(path.clone(), inst.info.sha256.clone()),
-        Source::List(prepared) => match s.online.lists.clone() {
-            Some(lists) => Job::List(Box::new(lists), prepared.clone()),
-            None => return,
-        },
+        Source::List(prepared) => Job::List(Box::new(console_catalog(cx).read(cx).lists.clone()), prepared.clone()),
     };
     cx.notify();
     cx.spawn(async move |this, cx| {
@@ -213,6 +183,9 @@ fn install(d: &mut SettingsPage, use_it: bool, cx: &mut Context<SettingsPage>) {
                 outcome.map(|o| (o, console::installed_looks(&data)))
             })
             .await;
+        if res.is_ok() {
+            cx.update(|cx| console_catalog(cx).update(cx, |catalog, cx| catalog.reload(cx)));
+        }
         this.update(cx, |d, cx| {
             match res {
                 Ok((outcome, looks)) => {
@@ -269,6 +242,9 @@ pub(super) fn uninstall(d: &mut SettingsPage, id: &str, cx: &mut Context<Setting
         let res = cx
             .background_spawn(async move { console::remove(&data, &id).map(|_| console::installed_looks(&data)).map_err(|e| (id, e)) })
             .await;
+        if res.is_ok() {
+            cx.update(|cx| console_catalog(cx).update(cx, |catalog, cx| catalog.reload(cx)));
+        }
         this.update(cx, |d, cx| {
             let Some(s) = d.console_mode.as_mut() else { return };
             match res {
@@ -456,53 +432,12 @@ pub(super) fn open_online(d: &mut SettingsPage, cx: &mut Context<SettingsPage>) 
     let Some(s) = d.console_mode.as_mut() else { return };
     s.view = View::Online;
     s.theme.notice = None;
-    if s.online.lists.is_none() {
-        s.online.lists = Some(ConsoleLists::new(own_list(), heronite_metadata::http::Http::default()));
+    let catalog = console_catalog(cx);
+    if s.online.subscription.is_none() {
+        s.online.subscription = Some(cx.observe(&catalog, |_, _, cx| cx.notify()));
     }
-    let first = s.online.copy.is_none();
+    catalog.update(cx, |c, cx| c.refresh(cx));
     cx.notify();
-    if first {
-        read_list(d, false, cx);
-    }
-    read_list(d, true, cx);
-}
-
-/// Reads the list: the copy kept, or (`network`) from the network.
-fn read_list(d: &mut SettingsPage, network: bool, cx: &mut Context<SettingsPage>) {
-    let Some(s) = d.console_mode.as_mut() else { return };
-    let Some(lists) = s.online.lists.clone() else { return };
-    if network {
-        if s.online.reading {
-            return;
-        }
-        s.online.reading = true;
-    }
-    let data = d.ctx.data_paths.clone();
-    cx.spawn(async move |this, cx| {
-        let copy = cx
-            .background_spawn(async move {
-                if network {
-                    lists.refresh(&data)
-                } else {
-                    lists.cached(&data)
-                }
-            })
-            .await;
-        this.update(cx, |d, cx| {
-            if let Some(s) = d.console_mode.as_mut() {
-                if network {
-                    s.online.reading = false;
-                }
-                // The copy kept never replaces what the network gave.
-                if network || s.online.copy.as_ref().is_none_or(|c| c.read_at.is_none()) {
-                    s.online.copy = Some(copy);
-                }
-            }
-            cx.notify();
-        })
-        .ok();
-    })
-    .detach();
 }
 
 /// Fetches the preview of `entry` unless it is fetched, being fetched, or failed.
@@ -513,7 +448,7 @@ fn want_preview(d: &mut SettingsPage, entry: &ConsoleIndexEntry, cx: &mut Contex
     if o.previews.contains_key(&key) || o.loading.contains(&key) || o.failed.contains(&key) {
         return;
     }
-    let Some(lists) = o.lists.clone() else { return };
+    let lists = console_catalog(cx).read(cx).lists.clone();
     o.loading.insert(key.clone());
     let (data, entry) = (d.ctx.data_paths.clone(), entry.clone());
     cx.spawn(async move |this, cx| {
@@ -544,7 +479,7 @@ fn prepare(d: &mut SettingsPage, entry: ConsoleIndexEntry, cx: &mut Context<Sett
     if s.online.preparing.is_some() {
         return;
     }
-    let Some(lists) = s.online.lists.clone() else { return };
+    let lists = console_catalog(cx).read(cx).lists.clone();
     s.online.preparing = Some(entry.id.clone());
     s.online.error = None;
     let (app, data) = (d.ctx.app.clone(), d.ctx.data_paths.clone());
@@ -609,9 +544,11 @@ pub(super) fn render_online(d: &mut SettingsPage, window: &mut Window, cx: &mut 
     let col_w = column_width(window);
     let Some(s) = d.console_mode.as_ref() else { return div() };
     let o = &s.online;
-    let (copy, reading, preparing, entry_error) = (o.copy.clone(), o.reading, o.preparing.clone(), o.error.clone());
+    let catalog = console_catalog(cx);
+    let catalog = catalog.read(cx);
+    let (copy, reading, preparing, entry_error) = (catalog.copy.clone(), catalog.reading, o.preparing.clone(), o.error.clone());
     let installed = s.theme.data.installed.clone();
-    let list = o.lists.as_ref().map(|l| l.list.clone()).unwrap_or_default();
+    let list = catalog.lists.list.clone();
 
     let back = icon_button_sm("cm-online-back", ButtonKind::Ghost, Icon::ChevronLeft, tr!("Console mode"), true, {
         let entity = cx.entity().downgrade();
@@ -629,10 +566,7 @@ pub(super) fn render_online(d: &mut SettingsPage, window: &mut Window, cx: &mut 
         }
     });
     let refresh = icon_button_sm("cm-online-refresh", ButtonKind::Ghost, Icon::Refresh, tr!("Refresh"), !reading, {
-        let entity = cx.entity().downgrade();
-        move |_, _, cx| {
-            entity.update(cx, |d, cx| read_list(d, true, cx)).ok();
-        }
+        move |_, _, cx| console_catalog(cx).update(cx, |c, cx| c.refresh(cx))
     });
     let from_file = icon_button_sm("cm-online-file", ButtonKind::Ghost, Icon::Download, tr!("Install from a file…"), true, {
         let entity = cx.entity().downgrade();
@@ -697,9 +631,11 @@ pub(super) fn render_online(d: &mut SettingsPage, window: &mut Window, cx: &mut 
         }),
     };
     body = body.children(status);
-    let entries = copy.and_then(|c| c.index).map(|i| i.entries).unwrap_or_default();
+    let index = copy.and_then(|c| c.index);
+    let has_index = index.is_some();
+    let entries = index.map(|i| i.entries).unwrap_or_default();
     if entries.is_empty() {
-        if !reading && d.console_mode.as_ref().is_some_and(|s| s.online.copy.as_ref().is_some_and(|c| c.index.is_some())) {
+        if !reading && has_index {
             body = body.child(card_box().p(px(16.)).child(meta_text(tr!("There are no console themes in the list yet."))));
         }
         return body;
