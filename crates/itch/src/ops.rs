@@ -312,10 +312,15 @@ pub fn check_updates(paths: &DataPaths, butler: &Butler) -> Result<Vec<String>> 
         json_store::write(&updates_file(paths), &json!([]))?;
         return Ok(Vec::new());
     }
-    let (mut daemon, _) = library::signed_in(paths, butler)?;
+    let (mut daemon, account) = library::signed_in(paths, butler)?;
     let mut games: Vec<String> = find_updates(paths, &mut daemon, &caves)?.iter().map(|u| u.game_id.to_string()).collect();
     games.sort();
     games.dedup();
+    let _one = library::account_lock();
+    // Signed out while itch.io was asked: no update is known then.
+    if db::account(paths).is_none_or(|a| a.profile_id != account.profile_id) {
+        return Ok(Vec::new());
+    }
     json_store::write(&updates_file(paths), &json!(games))?;
     Ok(games)
 }

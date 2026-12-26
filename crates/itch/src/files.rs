@@ -157,6 +157,9 @@ pub(crate) fn game_files(uploads: &[Value]) -> Vec<GameFile> {
 /// Scoped browser credentials can list uploads but cannot call the game
 /// details endpoint used by Install.GetUploads.
 pub(crate) fn fetch(paths: &DataPaths, daemon: &mut Daemon, game_id: i64, profile_id: i64) -> Result<Value> {
+    // butler keeps the answer for whoever asks next: not one of an account that signed out meanwhile.
+    let _one = library::account_lock();
+    anyhow::ensure!(db::account(paths).is_some_and(|a| a.profile_id == profile_id), tr!("You are not signed in to itch.io"));
     let reply = daemon.call("Install.GetUploads", json!({ "gameId": game_id, "profileId": profile_id }));
     let err = match reply {
         Ok(listing) => return Ok(listing),
@@ -169,17 +172,11 @@ pub(crate) fn fetch(paths: &DataPaths, daemon: &mut Daemon, game_id: i64, profil
     if crate::user::profiles(daemon)? != [profile_id] {
         return Err(err);
     }
-    let account = db::account(paths).filter(|a| a.profile_id == profile_id).context("The itch.io sign-in changed")?;
     // The owned-key and collection RPCs both save game records in Butler.
     let game = daemon.call("Fetch.Game", json!({ "gameId": game_id, "fresh": false }))?["game"].clone();
     anyhow::ensure!(game.get("id").and_then(Value::as_i64) == Some(game_id), "itch.io game metadata is not cached");
     let result = daemon.call("Fetch.GameUploads", json!({ "gameId": game_id, "fresh": true, "compatible": false }))?;
     anyhow::ensure!(result.get("stale").and_then(Value::as_bool) != Some(true), "Butler returned stale itch.io uploads");
-    anyhow::ensure!(
-        db::account(paths).is_some_and(|current| current.profile_id == profile_id && current.user_id == account.user_id)
-            && crate::user::profiles(daemon)? == [profile_id],
-        "The itch.io sign-in changed"
-    );
     let uploads = match result.get("uploads") {
         Some(Value::Array(uploads)) => uploads.as_slice(),
         Some(Value::Null) => &[],
