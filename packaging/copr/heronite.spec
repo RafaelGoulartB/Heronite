@@ -13,7 +13,7 @@
 %undefine _auto_set_build_flags
 
 Name:           heronite
-Version:        2.4.0
+Version:        2.5.0
 Release:        1%{?dist}
 Summary:        Fast native game launcher for Steam, Epic, GOG, emulators and more
 
@@ -116,6 +116,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/app.heronite.H
 %{_bindir}/heronite-epic-login
 
 %changelog
+* Sat Dec 26 2026 RafaGoulartB <rafagoulartb@gmail.com> - 2.5.0-1
+- Update to 2.5.0
+
 * Wed Dec 23 2026 RafaGoulartB <rafagoulartb@gmail.com> - 2.4.0-1
 - Update to 2.4.0
 
