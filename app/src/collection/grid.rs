@@ -34,6 +34,9 @@ pub(super) struct GridUi {
     pub drawer_closed: bool,
     /// Transient: closing the bar or leaving its layout returns it to compact mode.
     pub bar_expanded: bool,
+    /// Measured while compact, including the space below the card. Keep
+    /// the exact same footer when its details float over the grid.
+    pub bar_height: std::rc::Rc<std::cell::Cell<Pixels>>,
     pub menu_press: bool,
     /// Scroll the selected card into view once the new columns are laid out.
     pub reveal: bool,

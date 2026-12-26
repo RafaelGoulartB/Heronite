@@ -504,15 +504,15 @@ impl CollectionView {
 
     pub(super) fn reveal_selected(&mut self) {
         if let Some(ix) = self.row_of_selected() {
-            // Expanding the bar shrinks the grid before the next layout. The
-            // old viewport may still report this row as entirely visible.
-            if self.grid.bar_expanded {
-                self.list_state.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
-                return;
-            }
-            let viewport = self.list_state.viewport_bounds();
-            if viewport.size.height > px(0.) && self.list_state.bounds_for_item(ix).is_some() {
-                self.list_state.scroll_to_reveal_item(ix);
+            let h = self.visible_list_height();
+            if let Some(row) = self.list_state.bounds_for_item(ix).filter(|_| h > 0.) {
+                // A cover can be taller than the strip above the expanded
+                // panel. Show the top of that row, including its selection.
+                if self.ui.grid_view && self.grid.bar_expanded && row.size.height > px(h) {
+                    self.list_state.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+                } else {
+                    self.list_state.scroll_to_reveal_item(ix);
+                }
             } else {
                 // Not laid out yet: put the row (and its group header when it
                 // is the group's first row) at the top.

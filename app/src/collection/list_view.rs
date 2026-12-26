@@ -396,12 +396,17 @@ impl CollectionView {
         let themed = surface != ListSurface::Default;
         // The list's padding lives inside each row: GPUI clips list content to
         // the list bounds, and the selection ring sits 2px outside the cover.
-        let list_el = div().size_full().child(list(self.list_state.clone(), cx.processor(Self::render_item)).size_full());
+        // GPUI uses the list's trailing padding for both its scroll limit
+        // and scroll_to_reveal_item, while still painting the rows behind
+        // the overlay. Opening the panel does not request a reveal.
+        let overlap = self.grid_bar_overlap();
+        let rows = list(self.list_state.clone(), cx.processor(Self::render_item)).size_full().when(overlap > px(0.), |l| l.pb(overlap));
+        let list_el = div().size_full().child(rows);
         let wheel_layer = self.wheel_layer(cx);
         let list_scrollbar = crate::ui::scrollbar_draggable(
             "list-scrollbar",
             self.list_state.scroll_px_offset_for_scrollbar().y,
-            self.list_state.max_offset_for_scrollbar().y,
+            self.list_scroll_max(),
             self.list_state.viewport_bounds().size.height,
             {
                 let (state, weak) = (self.list_state.clone(), cx.entity().downgrade());

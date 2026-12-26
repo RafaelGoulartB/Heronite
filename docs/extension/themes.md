@@ -173,7 +173,8 @@ expanded_width = 1200   # API 2, whole logical px from 480 to 1600
 
 `reflow` moves the covers to make space for a side panel. `overlay` floats
 it over them. `bar` puts the selected game at the bottom. Expanding the bar
-opens `drawer.xml` over the covers without moving the grid. Keyboard
+opens `drawer.xml` over the covers and reserves the compact bar's full row,
+so the grid keeps the same height and scroll position. Keyboard
 navigation keeps the selected row in view above the panel. The panel grows
 up to `expanded_width` (804 by default), leaving a margin inside the window.
 The collapsed bar keeps its own width.

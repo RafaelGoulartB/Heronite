@@ -39,7 +39,25 @@ pub(super) fn expanded_h(body: f32) -> f32 {
     (body * EXPANDED).min(EXPANDED_MAX_H)
 }
 
+/// Only the part of the panel above the reserved footer covers the list.
+/// The actual viewport accounts for a theme's header, padding and borders.
+fn overlap(list: Pixels, footer: Pixels) -> Pixels {
+    (px(expanded_h((list + footer).into())) - footer).max(px(0.))
+}
+
 impl CollectionView {
+    pub(super) fn grid_bar_overlap(&self) -> Pixels {
+        if self.ui.grid_view && self.grid.bar_expanded {
+            overlap(self.list_state.viewport_bounds().size.height, self.grid.bar_height.get())
+        } else {
+            px(0.)
+        }
+    }
+
+    pub(super) fn visible_list_height(&self) -> f32 {
+        f32::from(self.list_state.viewport_bounds().size.height - self.grid_bar_overlap())
+    }
+
     /// The grid's game bar, or `None` with no game selected.
     pub(super) fn render_grid_bar(&mut self, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let width = vw - 2. * DRAWER_INSET;
@@ -50,6 +68,7 @@ impl CollectionView {
             let panel = crate::ui::glass::glass_panel(theme::R_DRAWER)
                 .id("grid-bar-details")
                 .occlude()
+                .shadow_lg()
                 .relative()
                 .flex()
                 .flex_col()
@@ -59,8 +78,7 @@ impl CollectionView {
                 .text_color(theme::text_primary())
                 .children(content)
                 .child(self.bar_controls(cx).absolute().top(px(12.)).right(px(10.)));
-            // Reserve the final grid height right away so the selected row
-            // stays in view while the panel slides up from the bottom.
+            // Animate the panel alone. Neither the grid nor its scroll position moves.
             let panel = if theme::animations() {
                 panel
                     .with_animation(
@@ -74,7 +92,9 @@ impl CollectionView {
             };
             return Some(
                 div()
-                    .flex_none()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
                     .w_full()
                     .flex()
                     .justify_center()
@@ -119,13 +139,26 @@ impl CollectionView {
             .child(self.bar_controls(cx).self_start());
         let card = if theme::animations() {
             card.with_animation("grid-bar-in", Animation::new(std::time::Duration::from_millis(200)).with_easing(ease_in_out), |el, t| {
-                el.opacity(t).mt(px(12. * (1. - t)))
+                el.opacity(t).relative().top(px(12. * (1. - t)))
             })
             .into_any_element()
         } else {
             card.into_any_element()
         };
-        Some(div().flex_none().w_full().flex().justify_center().px(px(DRAWER_INSET)).pb(px(DRAWER_INSET)).child(card).into_any_element())
+        let height = self.grid.bar_height.clone();
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .w_full()
+                .flex()
+                .justify_center()
+                .px(px(DRAWER_INSET))
+                .pb(px(DRAWER_INSET))
+                .child(card)
+                .child(canvas(move |bounds, _, _| height.set(bounds.size.height), |_, _, _, _| {}).absolute().inset_0())
+                .into_any_element(),
+        )
     }
 
     fn bar_controls(&self, cx: &mut Context<Self>) -> Div {
@@ -136,7 +169,6 @@ impl CollectionView {
             .tooltip(crate::ui::tooltip(label))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.grid.bar_expanded = !this.grid.bar_expanded;
-                this.grid.reveal = true;
                 cx.notify();
             }));
         let close = close_button("grid-bar-close")
@@ -192,5 +224,21 @@ impl CollectionView {
             .child(number(tr!("Last played"), last))
             .child(rule())
             .child(number(tr!("Sessions"), sessions))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{overlap, px};
+
+    #[test]
+    fn only_the_part_of_the_panel_above_the_compact_footer_covers_rows() {
+        // 72% of the 950 px body includes the 110 px footer once.
+        assert_eq!(overlap(px(840.), px(110.)), px(574.));
+        assert_eq!(overlap(px(830.), px(120.)), px(564.));
+        // A tall window caps the panel at 780, and a very short list
+        // can have the whole panel inside the footer.
+        assert_eq!(overlap(px(1250.), px(110.)), px(670.));
+        assert_eq!(overlap(px(25.), px(110.)), px(0.));
     }
 }

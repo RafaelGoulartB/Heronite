@@ -29,15 +29,24 @@ const BODY_MIN: f32 = 240.;
 impl CollectionView {
     /// The grid across the body, with the drawer over its right side.
     pub(super) fn render_grid_body(&mut self, grid_w: f32, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
-        let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
         let bar_mode = self.drawer_is_bar();
         if !bar_mode || !self.drawer_open() {
             self.grid.bar_expanded = false;
         }
+        let list = self.render_list_column(grid_w, super::list_view::ListSurface::Default, cx);
         if bar_mode {
-            // The bar takes its height from the grid, the whole width left to the covers.
+            // Keep the compact bar's row even while its panel is absolute.
+            // The sides of the footer and the grid's clip never change.
             let bar = if self.drawer_open() { self.render_grid_bar(vw, vh, scale, cx) } else { None };
-            return div().size_full().flex().flex_col().child(div().flex_1().min_h_0().flex().child(list)).children(bar).into_any_element();
+            return div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(div().flex_1().min_h_0().flex().child(list))
+                .when(self.grid.bar_expanded, |d| d.child(div().flex_none().h(self.grid.bar_height.get())))
+                .children(bar)
+                .into_any_element();
         }
         let (drawer, edge) = if self.drawer_open() {
             let drawer = self.render_grid_drawer(self.panel_width(Panel::Drawer, vw), vw, vh, scale, cx);
