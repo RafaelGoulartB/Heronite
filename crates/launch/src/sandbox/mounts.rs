@@ -271,7 +271,8 @@ impl Mounts {
             .iter()
             .flat_map(|path| protected_locations(path))
             .collect::<Vec<_>>();
-            let reserved = ["/dev", "/proc", "/sys", "/run"].iter().flat_map(|path| protected_locations(path)).collect::<Vec<_>>();
+            let reserved = ["/dev", "/proc", "/sys"].iter().flat_map(|path| protected_locations(path)).collect::<Vec<_>>();
+            let runtime_paths = protected_locations("/run");
             let home_locations = protected_locations(&home);
             let mut custom_paths = std::collections::HashSet::new();
             let mut fd = 100u32;
@@ -304,7 +305,9 @@ impl Mounts {
                 if !directory && !metadata.is_file() {
                     return Err(unavailable());
                 }
-                if overlaps(&locations, &reserved) || locations.iter().any(|p| p == Path::new("/tmp")) {
+                if overlaps(&locations, &reserved)
+                    || locations.iter().any(|p| p == Path::new("/tmp") || overlaps_runtime(p, &runtime_paths))
+                {
                     return Err(tr!("The additional path {path} overlaps a system-managed sandbox path.", path));
                 }
                 if custom.access != FsAccess::Denied && overlaps(&locations, &protected) {
@@ -373,6 +376,19 @@ fn protected_locations(path: &str) -> Vec<PathBuf> {
 
 fn overlaps(locations: &[PathBuf], protected: &[PathBuf]) -> bool {
     locations.iter().any(|path| protected.iter().any(|root| path.starts_with(root) || root.starts_with(path)))
+}
+
+#[cfg(unix)]
+fn overlaps_runtime(path: &Path, runtime_paths: &[PathBuf]) -> bool {
+    runtime_paths.iter().any(|root| {
+        if root.starts_with(path) {
+            return true;
+        }
+        // Desktop mounts use /run/media/<user>/<volume>. A specific volume or
+        // a path inside it can be pinned without sharing the host runtime tree.
+        path.strip_prefix(root)
+            .is_ok_and(|relative| relative.strip_prefix("media").map_or(true, |media| media.components().nth(1).is_none()))
+    })
 }
 
 fn check_read_only(locations: &[PathBuf], fixed: &[PathBuf], path: &str) -> Result<(), String> {
@@ -488,6 +504,23 @@ mod tests {
         assert!(too_wide("/home/u", "/home/u"));
         assert!(!too_wide("/home/u/Games", "/home/u"));
         assert!(!too_wide("/home/user2", "/home/u"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_individual_media_volumes_can_be_shared_under_the_runtime_root() {
+        let roots = [PathBuf::from("/run"), PathBuf::from("/srv/runtime")];
+        for path in ["/run", "/run/user/1000", "/run/udev", "/run/media", "/run/media/player", "/srv", "/srv/runtime/user"] {
+            assert!(overlaps_runtime(Path::new(path), &roots), "{path} must stay reserved");
+        }
+        for path in [
+            "/run/media/player/Games",
+            "/run/media/player/Games/ROMs/game.rvz",
+            "/srv/runtime/media/player/Games/game.rvz",
+            "/media/Games/game.rvz",
+        ] {
+            assert!(!overlaps_runtime(Path::new(path), &roots), "{path} may be pinned by an explicit rule");
+        }
     }
 
     #[test]
