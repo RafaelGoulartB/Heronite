@@ -90,6 +90,11 @@ text = pattern.sub(
     lambda m: m.group(0) + "".join(f"{m.group(1)}{k}: '{v}'\n" for k, v in overrides.items()),
     text,
 )
+build = "cargo --offline build --release "
+if text.count(build) != 1:
+    sys.exit(f"{src}: expected one `{build}` command")
+# The app has codegen units of its own in Cargo.toml, which no variable changes.
+text = text.replace(build, build + "--config profile.release.package.heronite.codegen-units=256 ")
 modules = {m["name"]: m for m in yaml.safe_load(text)["modules"] if isinstance(m, dict)}
 env = modules["heronite"]["build-options"]["env"]
 if env.get("CARGO_NET_OFFLINE") != "true" or any(env.get(k) != v for k, v in overrides.items()):

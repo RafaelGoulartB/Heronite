@@ -12,6 +12,8 @@ name: Release
 # packages are built and checked on clean containers (job appimage), the
 # Flatpak bundle is built (job flatpak), and the Windows installer and
 # portable zip are built and checked (job windows).
+# Windows is the slowest to compile, so its job takes the crates of Cargo.lock
+# compiled from GitHub's cache when they are there (release-cache.yml).
 # The publish job gathers them, signs them (secret MINISIGN_SECRET_KEY, see
 # scripts/sign-release.sh) and publishes them as one GitHub release. The
 # Flatpak bundle is not published until Heronite is on Flathub (a bundle
@@ -124,7 +126,6 @@ jobs:
       - name: System packages
         run: scripts/ci-deps.sh
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked -p heronite -p heronite-epic-login -p heronite-ext-host
       - name: appimagetool and nfpm
@@ -202,7 +203,8 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # The crates, compiled by release-cache.yml.
+      - uses: ./.github/actions/release-cache
       - name: Inno Setup
         run: |
           # Preinstalled on windows-latest (6.7.1 on the Windows Server 2025

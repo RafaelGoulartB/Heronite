@@ -62,17 +62,26 @@ codegen-units = 256
 incremental = true
 strip = false
 
+[profile.quick.package.heronite]
+codegen-units = 256
+
 [profile.release]
 opt-level = 3
-lto = "fat"
+lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
 
+# The app itself, most of a release build's time, on every core. Fat LTO with 1
+# unit runs on one core: a release takes twice as long, for downloads 1 to 2 MB
+# smaller and the same cost per frame. The other crates stay at 1 unit: with 16
+# they build no faster and a frame costs ~4% more.
+[profile.release.package.heronite]
+codegen-units = 16
+
 # Code that is cold for a launcher (D-Bus, codecs we never decode, TLS,
 # SVG icons rasterised once, markdown) is optimised for size. Rendering,
-# images, JSON and regex stay at -O3. With fat LTO the binary went from 50 to
-# 44 MB with the same startup time (release builds take ~9 min instead of ~3).
+# images, JSON and regex stay at -O3.
 [profile.release.package.zbus]
 opt-level = "s"
 [profile.release.package.zvariant]
