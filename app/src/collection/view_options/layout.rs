@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::appearance::{CoverLabel, Density};
-use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridGap, GridLabel};
+use heronite_data::ui_state::{DrawerMode, FocusCoverSize, GridAlign, GridArt, GridGap, GridLabel};
 use heronite_i18n::{tr, trc};
 
 use super::sliders::LookField;
@@ -98,6 +98,18 @@ impl CollectionView {
             this.save_ui();
             this.relayout_cards(cx);
         });
+        let arts = [
+            (GridArt::Auto, tr!("Banner")),
+            (GridArt::Cinema, "21:9"),
+            (GridArt::Wide, "16:9"),
+            (GridArt::Screen, "16:10"),
+            (GridArt::Whole, trc!("a picture, not cropped", "Whole")),
+        ];
+        let art = segments("grid-art", &arts, self.ui.grid_art, false, cx, |this, art, cx| {
+            this.ui.grid_art = art;
+            this.save_ui();
+            cx.notify();
+        });
         let open = option_row(tr!("Open details on select"), toggle("grid-open-sw", self.ui.grid_open_on_select, false))
             .id("grid-open")
             .cursor_pointer()
@@ -119,6 +131,7 @@ impl CollectionView {
         }
         out.push(self.look_row("line-2", None, menu_separator().my_0()));
         out.push(self.look_row("drawer", None, option_row(tr!("Details drawer"), drawer)));
+        out.push(self.look_row("art", None, option_row(tr!("Details picture"), art)));
         out.push(self.look_row("align", None, option_row(tr!("Alignment"), align)));
         out.push(self.look_row("open", None, open));
         out.push(self.group_copies_row(cx));

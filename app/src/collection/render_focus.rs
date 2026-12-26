@@ -298,7 +298,7 @@ impl CollectionView {
                 "game.dlc" if shown => focus::with_bare_panels(s.styled_box, || self.dlc_section(p.scale, cx)),
                 "game.media" if shown => focus::with_bare_panels(s.styled_box, || self.store_media_section(s.w, p.scale, cx)),
                 "game.links" if shown => focus::with_bare_panels(s.styled_box, || self.links_section(&vm.key, cx)),
-                "drawer.head" => Some(self.drawer_head(vm, s.w, p.hero_h, p.scale, cx).into_any_element()),
+                "drawer.head" => Some(self.drawer_head(vm, (s.w, p.vh), p.hero_h, p.scale, cx).into_any_element()),
                 "game.open_page_button" => Some(
                     div()
                         .flex()
