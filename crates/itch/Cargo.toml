@@ -3,13 +3,14 @@ name = "heronite-itch"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "itch.io through butler (sign-in with an API key, library, install, update, uninstall)"
+description = "itch.io through butler (OAuth/PKCE sign-in, library, install, update, uninstall)"
 
 [dependencies]
 heronite-data = { path = "../data" }
 heronite-i18n = { path = "../i18n" }
 heronite-launch = { path = "../launch" }
 heronite-epic = { path = "../epic" }
+heronite-platform = { path = "../platform" }
 serde.workspace = true
 serde_json.workspace = true
 anyhow = { workspace = true }
@@ -19,6 +20,9 @@ chrono = { workspace = true }
 rusqlite = { workspace = true }
 # butler's download is a zip, checked against its hash.
 sha2 = { workspace = true }
+base64.workspace = true
+getrandom.workspace = true
+url.workspace = true
 zip = { workspace = true }
 
 [dev-dependencies]

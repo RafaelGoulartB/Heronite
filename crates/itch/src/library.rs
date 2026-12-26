@@ -1,5 +1,6 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard};
 
 use anyhow::{anyhow, Result};
 use heronite_data::models::OTHER_INSTALLS;
@@ -21,8 +22,16 @@ fn store(paths: &DataPaths) -> CacheStore<'_> {
     CacheStore::new(paths, CACHE, None)
 }
 
+/// One at a time: checking the account's key saves its profile again, which would bring back one a sign-out or another sign-in just
+/// removed.
+pub(crate) fn account_lock() -> MutexGuard<'static, ()> {
+    static ACCOUNT: Mutex<()> = Mutex::new(());
+    ACCOUNT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Starts butler with the account's key checked: a key itch.io refuses is an expired sign-in.
 pub(crate) fn signed_in(paths: &DataPaths, butler: &Butler) -> Result<(Daemon, Account)> {
+    let _one = account_lock();
     let account = db::account(paths).ok_or_else(|| anyhow!(SessionExpired).context(tr!("You are not signed in to itch.io")))?;
     let mut daemon = butler.start(paths)?;
     if let Err(err) = daemon.call("Profile.UseSavedLogin", json!({ "profileId": account.profile_id })) {

@@ -226,6 +226,10 @@ pub fn init(
     if let Some(uri) = cli.ext_uri {
         super::events::open_ext_uri(cx, uri);
     }
+    if let Some(callback) = cli.itch_oauth.clone() {
+        let downloads = crate::services::downloads(cx);
+        downloads.update(cx, |service, cx| service.itch_oauth_callback(callback, cx));
+    }
     if let Some(client) = cli.open_client {
         open_client(cx, client, true);
     }

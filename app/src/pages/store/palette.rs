@@ -32,7 +32,13 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
             PageCommand::new(
                 "login",
                 tr!("Log in to {store}", store = name),
-                if store == Store::Itch { tr!("Opens itch.io's API keys page") } else { tr!("Opens the login window") },
+                match store {
+                    Store::Itch if heronite_itch::user::oauth_available() => {
+                        tr!("Opens itch.io in your browser, where you approve Heronite.")
+                    }
+                    Store::Itch => tr!("Opens itch.io's API keys page"),
+                    _ => tr!("Opens the login window"),
+                },
                 Icon::AccountCircle,
             )
             .keywords(keywords(store))

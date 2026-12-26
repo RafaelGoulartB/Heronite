@@ -211,10 +211,76 @@ impl Downloads {
         .detach();
     }
 
+    /// Returns the browser URL and keeps the verifier in this process.
+    pub fn itch_begin_oauth(&mut self) -> anyhow::Result<String> {
+        let request = heronite_itch::user::begin_oauth()?;
+        let url = request.url.clone();
+        self.itch_oauth = Some(request);
+        Ok(url)
+    }
+
+    /// Whether a sign-in opened in the browser has not come back yet.
+    pub fn itch_oauth_pending(&self) -> bool {
+        self.itch_oauth.as_ref().is_some_and(|r| !r.expired())
+    }
+
+    pub fn itch_oauth_callback(&mut self, callback: heronite_itch::user::OAuthCallback, cx: &mut Context<Self>) {
+        if self.itch.logging_in {
+            return;
+        }
+        let Some(request) = self.itch_oauth.take_if(|r| r.matches_state(&callback)) else {
+            // Of a sign-in started before the app was, or replaced by a newer one.
+            if !self.itch.account.logged_in {
+                self.toast(cx, tr!("This itch.io sign-in has expired: log in again"), true);
+            }
+            return;
+        };
+        self.itch.logging_in = true;
+        self.itch.last_error = None;
+        let paths = self.data_paths.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let butler = Butler::locate_or_install(&paths)?;
+                    let account = heronite_itch::user::complete_oauth(&paths, &butler, &request, &callback)?;
+                    let (local, sync_error) = match refresh_blocking(&paths, Store::Itch) {
+                        Ok(local) => (local, None),
+                        Err(err) => (read_local(&paths, Store::Itch), Some(format!("{err:#}"))),
+                    };
+                    anyhow::Ok((account.name().to_owned(), local, sync_error))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.itch.logging_in = false;
+                match result {
+                    Ok((name, local, sync_error)) => {
+                        this.itch.account.expired = false;
+                        this.apply_local(Store::Itch, local);
+                        this.itch.last_error = sync_error;
+                        this.toast(cx, tr!("Logged in as {name}", name), false);
+                        this.emit(cx, DownloadsEvent::LibraryChanged);
+                    }
+                    Err(err) => {
+                        let msg = format!("{err:#}");
+                        this.itch.last_error = Some(msg.clone());
+                        this.toast(cx, msg, true);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Logs in with the code the login window returned or the user pasted (Amazon: after [`amazon_begin_login`](Self::amazon_begin_login)), then refreshes the library.
     pub fn store_login(&mut self, store: Store, input: String, cx: &mut Context<Self>) {
         if self.store(store).logging_in {
             return;
+        }
+        if store == Store::Itch {
+            self.itch_oauth = None;
         }
         let request = match store {
             Store::Gog | Store::Itch => None,
@@ -289,6 +355,14 @@ impl Downloads {
     }
 
     pub fn store_logout(&mut self, store: Store, cx: &mut Context<Self>) {
+        if store == Store::Itch {
+            if self.itch.logging_in {
+                return;
+            }
+            self.itch_oauth = None;
+            self.itch.logging_in = true;
+            cx.notify();
+        }
         let paths = self.data_paths.clone();
         cx.spawn(async move |this, cx| {
             let res = cx
@@ -304,6 +378,9 @@ impl Downloads {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                if store == Store::Itch {
+                    this.itch.logging_in = false;
+                }
                 match res {
                     Ok(()) => {
                         *this.store_mut(store) = StoreState::default();
@@ -322,7 +399,7 @@ impl Downloads {
 
     pub fn store_refresh(&mut self, store: Store, quiet: bool, auto_update: bool, cx: &mut Context<Self>) {
         let st = self.store_mut(store);
-        if st.refreshing || !st.account.logged_in {
+        if st.refreshing || !st.account.logged_in || (store == Store::Itch && st.logging_in) {
             return;
         }
         st.refreshing = true;
