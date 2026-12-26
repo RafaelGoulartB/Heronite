@@ -18,9 +18,20 @@ use crate::theme;
 use crate::ui::controls::{button_sm, ButtonKind};
 use crate::ui::icon;
 
+/// A scale previews an option locally. Only a click sends the value to the extension.
+#[derive(Clone, PartialEq)]
+pub struct ScalePreview {
+    pub name: String,
+    pub index: usize,
+    pub label: String,
+    pub tone: Tone,
+}
+
 /// Callbacks emitted by interactive HUI nodes back to the surface host.
 #[derive(Clone)]
 pub struct HuiCallbacks {
+    pub preview: Option<ScalePreview>,
+    pub hover_scale: Rc<dyn Fn(&ScalePreview, bool, &mut App)>,
     /// Sends a structured JSON message to `onSurface(phase = "update")`.
     pub send: Rc<dyn Fn(Value, &mut Window, &mut App)>,
     /// Local tab selection change for a `HuiNode::Tabs` (node id, tab id).
@@ -88,6 +99,15 @@ pub(super) fn size_image_px(s: Size) -> f32 {
         Size::Sm => 48.,
         Size::Md => 96.,
         Size::Lg => 180.,
+    }
+}
+
+pub(super) fn scale_color(tone: Tone) -> Hsla {
+    match tone {
+        Tone::Success => theme::scale_success().into(),
+        Tone::Warning => theme::scale_warning().into(),
+        Tone::Danger => theme::scale_danger().into(),
+        _ => tone_colors(tone).0,
     }
 }
 
@@ -188,7 +208,43 @@ pub fn render_node(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
             let (fg, _, _) = tone_colors(*tone);
             icon(ext_icon(name), size_icon_px(*size), fg).into_any_element()
         }
-        HuiNode::Badge { text, tone, icon: ic, .. } => render_badge(text, *tone, ic.as_deref()),
+        HuiNode::Badge { text, tone, icon: ic, size, preview_for, .. } => {
+            let preview = st.cb.as_ref().and_then(|cb| cb.preview.as_ref()).filter(|p| preview_for.as_ref() == Some(&p.name));
+            let (text, tone, ic) = match preview {
+                Some(p) => (p.label.as_str(), p.tone, None),
+                None => (text.as_str(), *tone, ic.as_deref()),
+            };
+            if *size == Size::Lg {
+                let fg = scale_color(tone);
+                let (_, bg, border) = tone_colors(tone);
+                let bg = match tone {
+                    Tone::Success | Tone::Warning | Tone::Danger => Hsla { a: 0.18, ..fg },
+                    _ => bg,
+                };
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .min_w(px(60.))
+                    .max_w_full()
+                    .overflow_hidden()
+                    .h(px(52.))
+                    .px(px(8.))
+                    .gap(px(4.))
+                    .rounded(px(7.))
+                    .bg(bg)
+                    .when(matches!(tone, Tone::Neutral | Tone::Muted), |d| d.border_1().border_color(border))
+                    .text_color(fg)
+                    .font_weight(theme::W_BOLD)
+                    .text_size(px(if text.chars().count() > 3 { 16. } else { 20. }))
+                    .children(ic.map(|name| icon(ext_icon(name), px(20.), fg)))
+                    .child(text.to_owned())
+                    .into_any_element()
+            } else {
+                render_badge(text, tone, ic)
+            }
+        }
         HuiNode::Kv { id, items } => {
             let rows = items.iter().map(|kv| {
                 let (fg, _, _) = tone_colors(kv.tone);

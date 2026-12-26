@@ -212,6 +212,19 @@ pub struct DiffItem {
 pub struct SelectOption {
     pub value: String,
     pub label: String,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SegmentVariant {
+    #[default]
+    Default,
+    Compact,
+    Scale,
 }
 
 /// Validated semantic HUI node. Every `id` is namespaced as `ext:<ext_id>:<surface>:<node>`.
@@ -289,6 +302,10 @@ pub enum HuiNode {
     },
     Badge {
         id: String,
+        #[serde(default)]
+        size: Size,
+        #[serde(default)]
+        preview_for: Option<String>,
         text: String,
         tone: Tone,
         icon: Option<String>,
@@ -401,6 +418,8 @@ pub enum HuiNode {
     },
     Segmented {
         id: String,
+        #[serde(default)]
+        variant: SegmentVariant,
         name: String,
         label: Option<String>,
         value: Option<String>,
@@ -568,6 +587,11 @@ const ALLOWED_ICONS: &[&str] = &[
     "bell",
     "bookmark",
     "box",
+    "brand-epic-games",
+    "brand-gog",
+    "brand-igdb",
+    "brand-metacritic",
+    "brand-steam",
     "calendar",
     "cast",
     "check",
@@ -795,11 +819,14 @@ impl<'a> Validator<'a> {
                 }
             }
             "icon" => {
-                let name = req_icon(obj.get("name"))?;
+                let fallback = req_icon(obj.get("name"))?;
+                let name = opt_icon(obj.get("preferred"))?.unwrap_or(fallback);
                 HuiNode::Icon { id, name, tone: opt_tone(obj.get("tone"))?, size: opt_size(obj.get("size"))? }
             }
             "badge" => HuiNode::Badge {
                 id,
+                size: opt_size(obj.get("size"))?,
+                preview_for: opt_ident(obj, "previewFor")?,
                 text: req_text(obj, "text", 64, false)?,
                 tone: opt_tone(obj.get("tone"))?,
                 icon: opt_icon(obj.get("icon"))?,
@@ -1003,16 +1030,23 @@ impl<'a> Validator<'a> {
                 name: req_ident(obj, "name")?,
                 label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
                 value: opt_text(obj, "value", 128, false)?,
-                options: parse_select_options(obj.get("options"))?,
+                options: parse_select_options(obj.get("options"), false)?,
                 disabled: opt_bool(obj, "disabled", false),
                 on_change: opt_ident(obj, "onChange")?,
             },
             "segmented" => HuiNode::Segmented {
                 id,
+                variant: match obj.get("variant") {
+                    None | Some(Value::Null) => SegmentVariant::Default,
+                    Some(Value::String(v)) if v == "default" => SegmentVariant::Default,
+                    Some(Value::String(v)) if v == "compact" => SegmentVariant::Compact,
+                    Some(Value::String(v)) if v == "scale" => SegmentVariant::Scale,
+                    _ => return Err(ExtError::Hui("segmented variant must be default, compact or scale".into())),
+                },
                 name: req_ident(obj, "name")?,
                 label: opt_text(obj, "label", MAX_TITLE_CHARS, false)?,
                 value: opt_text(obj, "value", 128, false)?,
-                options: parse_select_options(obj.get("options"))?,
+                options: parse_select_options(obj.get("options"), true)?,
                 disabled: opt_bool(obj, "disabled", false),
                 on_change: opt_ident(obj, "onChange")?,
             },
@@ -1507,17 +1541,18 @@ fn opt_icon(val: Option<&Value>) -> Result<Option<String>, ExtError> {
     }
 }
 
-fn parse_select_options(val: Option<&Value>) -> Result<Vec<SelectOption>, ExtError> {
+fn parse_select_options(val: Option<&Value>, segmented: bool) -> Result<Vec<SelectOption>, ExtError> {
     let arr = val.and_then(Value::as_array).ok_or_else(|| ExtError::Hui("options must be an array".into()))?;
     let mut out = Vec::with_capacity(arr.len());
     for opt in arr {
         if let Some(s) = opt.as_str() {
             let clean = clean_text("option", s, 128, false)?;
-            out.push(SelectOption { value: clean.clone(), label: clean });
+            out.push(SelectOption { value: clean.clone(), label: clean, icon: None, tone: Tone::Neutral });
         } else if let Some(o) = opt.as_object() {
             let value = req_text(o, "value", 128, false)?;
             let label = opt_text(o, "label", 128, false)?.unwrap_or_else(|| value.clone());
-            out.push(SelectOption { value, label });
+            let (icon, tone) = if segmented { (opt_icon(o.get("icon"))?, opt_tone(o.get("tone"))?) } else { (None, Tone::Neutral) };
+            out.push(SelectOption { value, label, icon, tone });
         } else {
             return Err(ExtError::Hui("select option must be a string or { value, label }".into()));
         }
@@ -1530,6 +1565,31 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn scale_options_and_previews_are_validated() {
+        let parse = |body: Value| parse_hui_surface("demo", "test", json!({"kind":"widget", "body":body}));
+        let body = json!([
+            {"type":"badge","text":"—","size":"lg","previewFor":"level"},
+            {"type":"segmented","name":"level","variant":"scale","options":[{"value":"low","label":"1","tone":"danger"},"high"]},
+            {"type":"segmented","name":"source","variant":"compact","options":[{"value":"s","icon":"brand-steam"}]},
+            {"type":"segmented","name":"size","options":["M","L"]},
+            {"type":"icon","name":"award","preferred":"brand-igdb"}
+        ]);
+        let HuiSurface::Widget { body: nodes, .. } = parse(body.clone()).unwrap() else { panic!() };
+        assert!(matches!(&nodes[0], HuiNode::Badge { size: Size::Lg, preview_for: Some(name), .. } if name == "level"));
+        assert!(matches!(&nodes[1], HuiNode::Segmented { variant: SegmentVariant::Scale, options, .. }
+            if options[0].tone == Tone::Danger && options[1].tone == Tone::Neutral));
+        assert!(matches!(&nodes[2], HuiNode::Segmented { variant: SegmentVariant::Compact, options, .. }
+            if options[0].icon.as_deref() == Some("brand-steam")));
+        assert!(matches!(&nodes[3], HuiNode::Segmented { variant: SegmentVariant::Default, .. }));
+        assert!(matches!(&nodes[4], HuiNode::Icon { name, .. } if name == "brand-igdb"));
+        for path in ["/0/previewFor", "/0/size", "/1/variant", "/1/options/0/tone", "/2/options/0/icon", "/4/preferred"] {
+            let mut invalid = body.clone();
+            *invalid.pointer_mut(path).unwrap() = json!("not allowed");
+            assert!(parse(invalid).is_err(), "{path}");
+        }
+    }
 
     fn frame_with(effects: Value) -> Result<HuiFrame, ExtError> {
         parse_hui_frame("ext-a", "home", json!({ "surface": { "kind": "widget", "body": [] }, "effects": effects }))

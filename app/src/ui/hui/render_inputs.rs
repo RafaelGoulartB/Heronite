@@ -1,11 +1,11 @@
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use heronite_ext::hui::{ButtonVariant, HuiNode};
+use heronite_ext::hui::{ButtonVariant, HuiNode, SegmentVariant};
 use heronite_i18n::tr;
 use serde_json::json;
 
 use super::ext_icon;
-use super::render::{PickRequest, RenderState};
+use super::render::{PickRequest, RenderState, ScalePreview};
 use crate::icons::Icon;
 use crate::theme;
 use crate::ui::controls::{action_button, button_sm, checkbox, icon_action_button, toggle, ButtonKind};
@@ -202,17 +202,24 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 .children(menu)
                 .into_any_element()
         }
-        HuiNode::Segmented { id, name, value, options, disabled, on_change, .. } => {
+        HuiNode::Segmented { id, name, value, options, disabled, on_change, variant, .. } => {
             let off = *disabled;
+            let compact = *variant == SegmentVariant::Compact;
+            let scale = *variant == SegmentVariant::Scale;
+            let preview = st.cb.as_ref().and_then(|cb| cb.preview.as_ref()).filter(|p| p.name == *name && !off);
+            let end = preview.map(|p| p.index).or_else(|| options.iter().position(|o| Some(&o.value) == value.as_ref()));
             let mut track = div()
                 .id(SharedString::from(format!("{id}-seg")))
                 .flex()
-                .flex_wrap()
                 .items_center()
-                .gap(px(2.))
-                .p(px(4.))
-                .rounded(px(18.))
-                .bg(theme::seg_track())
+                .when(scale, |d| d.w_full().gap(px(3.)))
+                .when(!scale, |d| {
+                    d.flex_wrap()
+                        .gap(px(2.))
+                        .p(px(if compact { 2. } else { 4. }))
+                        .rounded(px(if compact { 14. } else { 18. }))
+                        .bg(theme::seg_track())
+                })
                 .when(off, |d| d.opacity(0.45));
             for (i, opt) in options.iter().enumerate() {
                 let active = value.as_deref() == Some(opt.value.as_str());
@@ -220,27 +227,56 @@ pub(super) fn render_input(node: &HuiNode, st: &RenderState<'_>) -> AnyElement {
                 let act = on_change.clone().unwrap_or_else(|| name.clone());
                 let name = name.clone();
                 let cb = st.cb.clone();
-                track = track.child(
-                    div()
-                        .id(SharedString::from(format!("{id}-s-{i}")))
-                        .px(px(12.))
-                        .py(px(6.))
-                        .rounded_full()
-                        .text_size(px(13.))
-                        .whitespace_nowrap()
-                        .text_color(if active { theme::text_bright() } else { Hsla::from(theme::seg_text()) })
-                        .when(active, |d| d.bg(theme::seg_active()))
-                        .when(!off, |d| {
-                            d.cursor_pointer().on_click(move |_, w, cx| {
-                                if let Some(cb) = &cb {
-                                    (cb.send)(json!({ "action": act, "name": name, "value": val }), w, cx);
-                                }
+                let item = div().id(SharedString::from(format!("{id}-s-{i}"))).when(!off, |d| {
+                    let field = name.clone();
+                    d.cursor_pointer().on_click(move |_, w, cx| {
+                        if let Some(cb) = &cb {
+                            (cb.send)(json!({ "action": act, "name": field, "value": val }), w, cx);
+                        }
+                    })
+                });
+                if scale {
+                    let color = super::render::scale_color(opt.tone);
+                    let lit = end.is_some_and(|n| i <= n);
+                    let option = ScalePreview { name, index: i, label: opt.label.clone(), tone: opt.tone };
+                    let cb = st.cb.clone();
+                    track = track.child(
+                        item.flex_1()
+                            .py(px(5.))
+                            .when(!off, |d| {
+                                d.on_hover(move |over, _, cx| {
+                                    if let Some(cb) = &cb {
+                                        (cb.hover_scale)(&option, *over, cx);
+                                    }
+                                })
                             })
-                        })
-                        .child(opt.label.clone()),
-                );
+                            .child(div().w_full().h(px(12.)).rounded(px(4.)).bg(if lit { color } else { Hsla { a: 0.38, ..color } })),
+                    );
+                } else {
+                    let fg = if active { theme::text_bright() } else { Hsla::from(theme::seg_text()) };
+                    track = track.child(
+                        item.flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .px(px(if compact { 10. } else { 12. }))
+                            .py(px(if compact { 3. } else { 6. }))
+                            .rounded_full()
+                            .text_size(px(if compact { 12. } else { 13. }))
+                            .whitespace_nowrap()
+                            .text_color(fg)
+                            .when(active, |d| d.bg(theme::seg_active()))
+                            .children(opt.icon.as_deref().map(|ic| icon(ext_icon(ic), px(14.), fg)))
+                            .child(opt.label.clone()),
+                    );
+                }
             }
-            div().flex().min_w_0().child(track).into_any_element()
+            div()
+                .flex()
+                .min_w_0()
+                .when(scale, |d| d.w_full())
+                .when(compact, |d| d.flex_none().max_w(relative(0.65)))
+                .child(track)
+                .into_any_element()
         }
         HuiNode::FolderPicker { id, name, label, pick_id, display, on_pick, .. } => {
             render_picker(id, label.as_deref(), display.as_deref(), true, &[], pick_id, on_pick.as_deref().unwrap_or(name), st)

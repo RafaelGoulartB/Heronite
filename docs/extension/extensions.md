@@ -2317,6 +2317,39 @@ export function onSurface({ surface, phase, state, msg }, ctx) {
   then revokes it (see `grant = "parent"` above). At most 8 per answer. If the extension is turned off during a copy, the copy
   is removed and the source stays whole.
 
+### Compact choices and scales
+
+On the desktop, a `segmented` input with `variant: "compact"` fits a
+short row of choices next to a heading. Options can carry an `icon`.
+The `scale` variant draws equal segments in option order, using each
+option's `tone`. The selected option and those before it are filled.
+A `badge` with `size: "lg"` gives a short value extra space. Set its
+`previewFor` to the scale's `name` to show the hovered option's label and
+tone until the pointer leaves. Hovering stays local. Only a click sends
+the usual `{ action, name, value }` message.
+
+```js
+const body = [
+  { type: "badge", size: "lg", text: "2", tone: "warning", previewFor: "level" },
+  {
+    type: "segmented", variant: "scale", name: "level", label: "Level",
+    value: "2", onChange: "choose",
+    options: [
+      { value: "1", tone: "danger" },
+      { value: "2", tone: "warning" },
+      { value: "3", tone: "success" },
+    ],
+  },
+];
+```
+
+Console mode keeps the choices as text. Earlier desktop versions ignore
+the extra fields, so give every option a readable label or value.
+An `icon` node can use a new icon with a fallback, for example
+`{ type: "icon", name: "gamepad", preferred: "brand-steam" }`. This
+version also accepts `brand-epic-games`, `brand-gog`, `brand-igdb` and
+`brand-metacritic`. Both icon names must be on the allowlist.
+
 ## Store extensions
 
 A store extension brings the games of a store into the library, under the

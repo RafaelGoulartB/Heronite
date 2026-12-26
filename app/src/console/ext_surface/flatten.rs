@@ -450,7 +450,7 @@ fn node_row(out: &mut Out, node: &HuiNode) {
             let lbl = label.clone().unwrap_or_else(|| name.clone());
             choice(out, id, name, &lbl, value.as_deref(), options, *disabled, on_change.as_deref());
         }
-        HuiNode::Segmented { id, name, label, value, options, disabled, on_change } => {
+        HuiNode::Segmented { id, name, label, value, options, disabled, on_change, .. } => {
             let lbl = label.clone().unwrap_or_else(|| name.clone());
             choice(out, id, name, &lbl, value.as_deref(), options, *disabled, on_change.as_deref());
         }

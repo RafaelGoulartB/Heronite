@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::effects::{drain_pending_effects, trigger_path_pick_with};
 use super::pictures;
-use super::render::{render_nodes, HuiCallbacks, RenderState};
+use super::render::{render_nodes, HuiCallbacks, RenderState, ScalePreview};
 use super::walk::each_surface_node;
 use super::{ext_display_name, host_badge, surface_title, tone_colors};
 use crate::dialogs::DialogEvent;
@@ -48,6 +48,7 @@ pub struct HuiSurfaceView {
     debounce: HashMap<String, Task<()>>,
     /// Local active tab overrides for `HuiNode::Tabs`.
     tabs: HashMap<String, String>,
+    scale_preview: Option<ScalePreview>,
     /// Open `HuiNode::Select` popups.
     open_selects: HashSet<String>,
     /// Last message sent (used by the crash-isolation Retry banner).
@@ -138,6 +139,7 @@ impl HuiSurfaceView {
             input_subs: HashMap::new(),
             debounce: HashMap::new(),
             tabs: HashMap::new(),
+            scale_preview: None,
             open_selects: HashSet::new(),
             last_msg: None,
             confirm: None,
@@ -481,7 +483,19 @@ impl HuiSurfaceView {
         let weak_sel = cx.entity().downgrade();
         let weak_pick = cx.entity().downgrade();
         let weak_conf = cx.entity().downgrade();
+        let weak_scale = cx.entity().downgrade();
         HuiCallbacks {
+            preview: self.scale_preview.clone(),
+            hover_scale: Rc::new(move |option, hovering, cx| {
+                weak_scale
+                    .update(cx, |this, cx| {
+                        if hovering || this.scale_preview.as_ref() == Some(option) {
+                            this.scale_preview = hovering.then(|| option.clone());
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+            }),
             send: Rc::new(move |msg, _, cx| {
                 weak_send.update(cx, |this, cx| this.dispatch(msg, cx)).ok();
             }),
