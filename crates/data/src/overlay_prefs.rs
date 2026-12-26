@@ -253,10 +253,10 @@ impl PadCombo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PanelTab {
     Screenshots,
-    Notes,
-    Audio,
-    Controller,
     Achievements,
+    Audio,
+    Notes,
+    Controller,
     /// MAKO's settings, changed while the game runs.
     FrameGen,
 }
@@ -264,7 +264,7 @@ pub enum PanelTab {
 impl PanelTab {
     /// In the order they have unless changed.
     pub const ALL: [PanelTab; 6] =
-        [PanelTab::Screenshots, PanelTab::Notes, PanelTab::Audio, PanelTab::Controller, PanelTab::Achievements, PanelTab::FrameGen];
+        [PanelTab::Screenshots, PanelTab::Achievements, PanelTab::Audio, PanelTab::Notes, PanelTab::Controller, PanelTab::FrameGen];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -281,9 +281,9 @@ impl PanelTab {
         Self::ALL.into_iter().find(|t| t.as_str() == value)
     }
 
-    /// Whether it shows unless changed: frame generation is for who uses it.
+    /// Whether it shows unless changed.
     fn default_on(self) -> bool {
-        self != PanelTab::FrameGen
+        !matches!(self, PanelTab::Controller | PanelTab::FrameGen)
     }
 }
 
@@ -490,8 +490,9 @@ mod tests {
     fn the_tabs_keep_their_order_and_a_new_one_comes_last() {
         let dir = tempfile::tempdir().unwrap();
         let paths = AppPaths::for_data(&crate::DataPaths::at(dir.path().join("heroic")));
+        use PanelTab::*;
         let mut prefs = OverlayPrefs::load(&paths);
-        assert!(!prefs.tabs.shows(PanelTab::FrameGen) && prefs.tabs.shows(PanelTab::Achievements));
+        assert_eq!(prefs.tabs.shown().collect::<Vec<_>>(), [Screenshots, Achievements, Audio, Notes]);
         prefs.tabs.show(PanelTab::Notes, false);
         prefs.tabs.show(PanelTab::FrameGen, true);
         prefs.tabs.move_to(PanelTab::FrameGen, PanelTab::Screenshots);
@@ -499,14 +500,13 @@ mod tests {
         prefs.save(&paths).unwrap();
         let tabs = OverlayPrefs::load(&paths).tabs;
         assert_eq!(tabs, prefs.tabs);
-        use PanelTab::*;
-        assert_eq!(tabs.shown().collect::<Vec<_>>(), [FrameGen, Audio, Screenshots, Controller, Achievements]);
+        assert_eq!(tabs.shown().collect::<Vec<_>>(), [FrameGen, Achievements, Audio, Screenshots]);
 
         let odd = r#"{"tabs": [{"id": "audio", "on": false}, {"id": "later"}, {"id": "audio", "on": true}, 3, {"id": "notes"}]}"#;
         std::fs::write(paths.overlay_prefs(), odd).unwrap();
         let tabs = OverlayPrefs::load(&paths).tabs;
-        assert_eq!(tabs.iter().map(|(t, _)| t).collect::<Vec<_>>(), [Audio, Notes, Screenshots, Controller, Achievements, FrameGen]);
-        assert_eq!(tabs.shown().collect::<Vec<_>>(), [Notes, Screenshots, Controller, Achievements]);
+        assert_eq!(tabs.iter().map(|(t, _)| t).collect::<Vec<_>>(), [Audio, Notes, Screenshots, Achievements, Controller, FrameGen]);
+        assert_eq!(tabs.shown().collect::<Vec<_>>(), [Notes, Screenshots, Achievements]);
     }
 
     #[test]
