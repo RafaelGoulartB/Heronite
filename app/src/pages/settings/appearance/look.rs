@@ -782,6 +782,14 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
         choice("tab-style", &tab_style_items(), a.tab_style, cx, |a, v| a.tab_style = v),
     )
     .into_any_element();
+    let window_buttons = toggle_row(
+        "window-buttons",
+        tr!("Window buttons"),
+        Some(tr!("Minimize, maximize and close, at the end of the top bar. Turn them off if your desktop draws its own title bar, or if you close windows with a shortcut.")),
+        a.window_buttons,
+    )
+    .on_click(cx.listener(move |d, _, _, cx| set_look(d, cx, |a| a.window_buttons = !a.window_buttons)))
+    .into_any_element();
     let start = row(tr!("Open the Collection in"), None, choice("start-view", &start_items(), a.start_view, cx, |a, v| a.start_view = v))
         .into_any_element();
     let with_game = toggle_row(
@@ -821,5 +829,14 @@ pub(super) fn layout_group(d: &SettingsPage, window_w: f32, cx: &mut Context<Set
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::ResetPanelWidths))),
     )
     .into_any_element();
-    card([toolbar, tab_style, start, with_game, with_sub_rows(switch, width), widths, super::sections::game_sections(d, cx)])
+    card([
+        toolbar,
+        tab_style,
+        window_buttons,
+        start,
+        with_game,
+        with_sub_rows(switch, width),
+        widths,
+        super::sections::game_sections(d, cx),
+    ])
 }

@@ -630,6 +630,8 @@
   "Data from IGDB via LizardByte GameDB": "Données d’IGDB via LizardByte GameDB",
   "Top bar tabs": "Onglets de la barre du haut",
   "The pages you pin in the ☰ menu, beside its button.": "Les pages que vous épinglez dans le menu ☰, à côté de son bouton.",
+  "Window buttons": "Boutons de la fenêtre",
+  "Minimize, maximize and close, at the end of the top bar. Turn them off if your desktop draws its own title bar, or if you close windows with a shortcut.": "Réduire, agrandir et fermer, au bout de la barre du haut. Désactivez-les si votre bureau affiche sa propre barre de titre ou si vous fermez les fenêtres avec un raccourci.",
   "Icon and name": "Icône et nom",
   "Icons only": "Icônes seules",
   "Screenshots and replay": "Captures et replay",

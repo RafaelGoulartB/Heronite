@@ -630,6 +630,8 @@
   "{wine} Wine, {proton} Proton": "Wine: {wine}, Proton: {proton}",
   "Top bar tabs": "Karty górnego paska",
   "The pages you pin in the ☰ menu, beside its button.": "Strony przypięte w menu ☰, obok jego przycisku.",
+  "Window buttons": "Przyciski okna",
+  "Minimize, maximize and close, at the end of the top bar. Turn them off if your desktop draws its own title bar, or if you close windows with a shortcut.": "Minimalizuj, maksymalizuj i zamknij na końcu górnego paska. Wyłącz je, jeśli środowisko pulpitu rysuje własny pasek tytułu albo zamykasz okna skrótem.",
   "Icon and name": "Ikona i nazwa",
   "Icons only": "Tylko ikony",
   "Screenshots and replay": "Zrzuty ekranu i powtórka",

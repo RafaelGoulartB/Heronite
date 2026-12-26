@@ -218,6 +218,8 @@ pub struct Appearance {
     pub quick_toolbar_controls: bool,
     /// How the header's tabs look.
     pub tab_style: TabStyle,
+    /// Minimize, maximize and close in the top bar. Off, the desktop's own title bar or shortcuts do it.
+    pub window_buttons: bool,
     pub sections: Sections,
     /// How the "DLC" section shows, when it does.
     pub dlc_view: DlcView,
@@ -267,6 +269,7 @@ impl Appearance {
         auto_view: AutoView::DEFAULT,
         quick_toolbar_controls: false,
         tab_style: TabStyle::DEFAULT,
+        window_buttons: true,
         sections: Sections::DEFAULT,
         dlc_view: DlcView::DEFAULT,
     };
@@ -322,6 +325,7 @@ impl Appearance {
             interface_scale: other.interface_scale,
             quick_toolbar_controls: other.quick_toolbar_controls,
             tab_style: other.tab_style,
+            window_buttons: other.window_buttons,
             theme: other.theme,
             custom: other.custom,
             ..self
@@ -378,6 +382,7 @@ impl Appearance {
             auto_view: AutoView { on: flag("autoView", d.auto_view.on), width: num("autoViewWidth", d.auto_view.width) },
             quick_toolbar_controls: flag("quickToolbarControls", d.quick_toolbar_controls),
             tab_style: name("tabStyle").and_then(TabStyle::parse).unwrap_or_default(),
+            window_buttons: flag("windowButtons", d.window_buttons),
             sections: Sections::from_names(names("sections"), names("hiddenSections")),
             dlc_view: name("dlcView").and_then(DlcView::parse).unwrap_or_default(),
         }
@@ -425,6 +430,7 @@ impl Appearance {
             "autoViewWidth": self.auto_view.width,
             "quickToolbarControls": self.quick_toolbar_controls,
             "tabStyle": self.tab_style.as_str(),
+            "windowButtons": self.window_buttons,
             "sections": self.sections.order().iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             "hiddenSections": self.sections.hidden_names(),
             "dlcView": self.dlc_view.as_str(),
@@ -532,6 +538,7 @@ mod tests {
             auto_view: AutoView { on: true, width: 1600. },
             quick_toolbar_controls: true,
             tab_style: TabStyle::Labels,
+            window_buttons: false,
             sections: Sections::DEFAULT.moved(Section::Related, -10).toggled(Section::Timeline).toggled(Section::Media),
             dlc_view: DlcView::Card,
         };
@@ -550,6 +557,7 @@ mod tests {
         assert_eq!(on_disk["customPalette"]["accent"], "#010203");
         assert_eq!(on_disk["homeBackground"], "random-screenshot");
         assert_eq!(on_disk["tabStyle"], "labels");
+        assert_eq!(on_disk["windowButtons"], false);
         assert_eq!(on_disk["openWithGame"], false);
         assert_eq!(on_disk["interfaceSolidColour"], "#280a14");
         assert_eq!(on_disk["interfaceSolidColourLight"], Value::Null);
@@ -580,5 +588,6 @@ mod tests {
         assert_eq!(a.sections, Sections::DEFAULT);
         assert_eq!(a.dlc_view, DlcView::Line);
         assert_eq!(a.motion, Motion::Full);
+        assert!(a.window_buttons);
     }
 }
