@@ -1,0 +1,50 @@
+name: Release cache
+
+# Compiles the crates of Cargo.lock the way a Windows release does and keeps
+# them in GitHub's cache, so that the release only compiles Heronite itself
+# there. Runs on main, whose caches every release can read, when the crates or
+# the release profile change. GitHub drops what nobody read for a week, and
+# Rust's stable moves: the schedule reads the cache again, or makes it again.
+# Publishes nothing. A release without this cache only takes longer.
+# Only Windows, the slowest to compile: a second cache would not make a release
+# shorter, and the 10 GB that GitHub gives are nearly full.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "app/Cargo.toml"
+      - "crates/*/Cargo.toml"
+      - "vendor/*/Cargo.toml"
+      - ".cargo/**"
+      - ".github/actions/release-cache/**"
+      - ".github/workflows/release-cache.yml"
+  schedule:
+    - cron: "17 4 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+
+env:
+  # The same as release.yml's: rust-cache's key has the CARGO_* variables.
+  CARGO_TERM_COLOR: always
+
+jobs:
+  crates:
+    name: Crates (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/release-cache
+        id: cache
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build
+        if: steps.cache.outputs.hit != 'true'
+        run: cargo build --release --locked -p heronite -p heronite-epic-login -p heronite-ext-host

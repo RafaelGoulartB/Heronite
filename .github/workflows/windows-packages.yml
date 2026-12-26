@@ -81,7 +81,7 @@ jobs:
           $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/ALLUSERS' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Inno Setup installer failed ($($p.ExitCode))" }
       - name: Package
-        # The `quick` profile: the release build without fat LTO and with
+        # The `quick` profile: the release build without cross-crate LTO and with
         # many codegen units, the same program for checking the packages in a
         # fraction of the time. Releases (release.yml) build with `release`.
         run: ./scripts/windows/package.ps1 -CargoProfile quick

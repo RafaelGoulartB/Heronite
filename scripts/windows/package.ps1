@@ -30,7 +30,7 @@
   target\<profile> (target\release by default).
 .PARAMETER CargoProfile
   The Cargo profile to build and package: release (the default, what
-  releases ship) or quick (release without fat LTO, much faster to build;
+  releases ship) or quick (release without cross-crate LTO, much faster to build;
   the packaging CI of pull requests uses it).
 .PARAMETER Iscc
   Path to ISCC.exe.
