@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: December 18, 2026
+Last updated: December 25, 2026
 
 Heronite is a game launcher that runs on your PC. It has no Heronite account, no server, no ads and no telemetry, so the Heronite project receives none of your data. This policy applies to Heronite on Linux and Windows.
 
@@ -39,6 +39,8 @@ A few things are typed into Heronite itself:
 
 Steam needs no sign-in. Heronite reads the files Steam keeps on your PC. With **Count games started outside Heronite** on, it also follows Steam's log on your PC to know when a game runs; nothing is sent.
 
+The **Recomps** page reads the lists of installed recomps that RecompLauncher and Quiver Launcher keep on your PC, to offer to import them. Nothing of them is sent.
+
 ## What Heronite sends, and where
 
 Heronite's own features connect to the services below. Each one sees your IP address and has its own privacy policy. Add-ons can contact other sites (see [Add-ons](#add-ons)).
@@ -52,6 +54,7 @@ Heronite's own features connect to the services below. Each one sees your IP add
 | RetroAchievements | Only if you connect your account | Your username, your token and the games you look up |
 | Nexus Mods and Thunderstore | When you browse or install mods | Your Nexus Mods key goes to Nexus Mods only |
 | GitHub | Update checks (at start and every few hours; turn off in **Settings → About**), downloading updates, Wine and Proton builds, tools and the add-on catalog | A normal download request |
+| RecompLauncher, Quiver Launcher, and the sites that host their pictures and downloads (mostly GitHub) | When you open **Recomps** or install from it, and every few hours for new versions while a recomp is installed | A normal download request; which recomps you have is not sent |
 | Lutris, umu, ReShade, rclone.org and the Battle.net, EA, Ubisoft and Rockstar installers | When a feature needs that download | A normal download request |
 | Your Sunshine server | Only if you set it up | Your Sunshine username and password, and the games you add to it |
 | The cloud account or server you choose (through [rclone](https://rclone.org/)) | Only if you set up sync or cloud backups | What is listed under [Backups and sync](#backups-and-sync) |

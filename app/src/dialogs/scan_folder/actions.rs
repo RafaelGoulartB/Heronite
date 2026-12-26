@@ -7,14 +7,12 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_data::game_actions::{self, Action, ActionKind};
 use heronite_data::sideload::{self, SideloadPlatform, SideloadSpec};
-use heronite_data::{game_config, scan_hidden, DataPaths, Library};
+use heronite_data::{scan_hidden, DataPaths, Library};
 use heronite_i18n::tr;
-use serde_json::Value;
 
 use super::scan::{self, FoundGame, Kind, KnownGames};
 use super::{text_of, ScanFolderDialog};
-use crate::dialogs::add_game::{clean_title, default_wine, install_folder, suggested_prefix};
-use crate::dialogs::settings_panel::logic::{wine_of, wine_to_value};
+use crate::dialogs::add_game::{clean_title, init_wine, install_folder};
 use crate::dialogs::DialogEvent;
 
 impl ScanFolderDialog {
@@ -245,19 +243,9 @@ fn spec_for(g: &FoundGame) -> SideloadSpec {
 fn add_games(paths: &DataPaths, games: &[FoundGame], own_prefixes: bool) -> anyhow::Result<()> {
     let specs: Vec<SideloadSpec> = games.iter().map(spec_for).collect();
     sideload::save_games(paths, &specs)?;
-    let home = crate::env::home().unwrap_or_else(|| "/".into());
-    let windows: Vec<&SideloadSpec> = specs.iter().filter(|s| s.platform == SideloadPlatform::Windows).collect();
-    if !windows.is_empty() && heronite_platform::supported(heronite_platform::Feature::Wine) {
-        let global = game_config::load_global(paths, &home);
-        let current = global.get("wineVersion").is_some().then(|| wine_of(&global));
-        let wine = default_wine(current.as_ref(), &heronite_wine::list_installations(paths)).map(|w| wine_to_value(&w));
-        let prefix_dir = global.get("defaultWinePrefixDir").and_then(Value::as_str).unwrap_or("");
-        for s in windows {
-            // No prefix of its own: the default (shared) one.
-            let prefix = if own_prefixes { suggested_prefix(prefix_dir, &s.title, &s.app_name) } else { String::new() };
-            sideload::init_game_config(paths, &home, &s.app_name, &prefix, wine.clone(), "")?;
-        }
-    }
+    let windows: Vec<(&str, &str)> =
+        specs.iter().filter(|s| s.platform == SideloadPlatform::Windows).map(|s| (s.app_name.as_str(), s.title.as_str())).collect();
+    init_wine(paths, &windows, own_prefixes)?;
     for s in &specs {
         let outcome = crate::system::shortcuts::on_game_added(paths, "sideload", &s.app_name);
         for m in outcome.messages.iter().filter(|m| m.error) {

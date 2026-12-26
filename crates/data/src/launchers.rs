@@ -174,6 +174,21 @@ pub fn managed_paths(paths: &DataPaths, home: &str) -> Vec<Managed> {
             keep(&prefix.to_string_lossy(), client.name(), "", client.name());
         }
     }
+    // A recomp another launcher installed: its folder until it is updated here, its prefix for good.
+    let recomps = json_store::read_value(&paths.recomps()).unwrap_or(Value::Null);
+    for recomp in recomps["recomps"].as_array().into_iter().flatten() {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let brought = &recomp["brought"];
+        let owner = match brought["launcher"].as_str() {
+            Some("recomplauncher") => "RecompLauncher",
+            Some("quiver") => "Quiver Launcher",
+            _ => continue,
+        };
+        let folder = (brought["handedOver"] != Value::Bool(true)).then_some(&recomp["folder"]);
+        for path in folder.into_iter().chain([&brought["prefix"]]) {
+            keep(&text(path), owner, &text(&recomp["appName"]), &text(&recomp["name"]));
+        }
+    }
     if theirs.is_empty() {
         return out;
     }
@@ -259,6 +274,23 @@ mod tests {
         );
         assert_eq!(managed_by(&managed, Path::new("/home/u/Games/heroes/drive_c")).map(|m| m.owner), Some("Lutris"));
         assert_eq!(managed_by(&managed, Path::new("/home/u/Games/other")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_recomp_is_its_launchers_until_it_is_updated_here_and_its_prefix_always() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let recomp = |name: &str, brought: Value| serde_json::json!({"appName": name, "name": name, "folder": format!("/g/{name}"), "brought": brought});
+        let list = [
+            recomp("a", serde_json::json!({"launcher": "recomplauncher", "prefix": "/pfx/a"})),
+            recomp("b", serde_json::json!({"launcher": "quiver", "prefix": "/pfx/b", "handedOver": true})),
+            recomp("c", Value::Null),
+        ];
+        json_store::write(&paths.recomps(), &serde_json::json!({"recomps": list})).unwrap();
+        let managed = managed_paths(&paths, "/home/u");
+        let kept: Vec<_> = managed.iter().map(|m| (m.path.to_str().unwrap(), m.owner)).collect();
+        assert_eq!(kept, [("/g/a", "RecompLauncher"), ("/pfx/a", "RecompLauncher"), ("/pfx/b", "Quiver Launcher")]);
     }
 
     #[cfg(windows)]

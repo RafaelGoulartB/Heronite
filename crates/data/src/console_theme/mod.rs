@@ -824,10 +824,12 @@ impl ConsoleTheme {
             anyhow::bail!("this theme needs a newer version of Heronite (theme format {format}, this app reads {FORMAT})");
         }
         let mut theme = lenient::<ConsoleTheme>(value).ok_or_else(|| anyhow::anyhow!("not a console theme"))?;
-        // Same as `upgrade_software`, or a theme in use would differ from its
-        // own file. The editor switches a row off but never drops it, so a
-        // file without the row is from before it.
-        add_software(&mut theme);
+        // Same as `upgrade_menu`, or a theme in use would differ from its own
+        // file. The editor switches a row off but never drops it, so a file
+        // without the row is from before it.
+        for (page, _) in NEW_PAGES {
+            add_page(&mut theme, page);
+        }
         Ok(theme.normalized())
     }
 
@@ -930,7 +932,7 @@ impl ConsolePrefs {
                 p.theme = p.theme.normalized();
                 // Before `upgrade_cinema`: it compares with whole presets,
                 // which have today's menu and sounds.
-                upgrade_software(&mut p);
+                upgrade_menu(&mut p);
                 upgrade_sounds(&mut p);
                 upgrade_pulse(&mut p);
                 upgrade_minimal(&mut p);
@@ -996,7 +998,8 @@ fn upgrade_cinema(p: &mut ConsolePrefs) {
 
 const MIGRATED: &str = "migrated";
 /// Once-only migrations: prefs that start from the defaults are already on today's presets.
-const MIGRATIONS: [&str; 5] = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds", "software-menu"];
+const MIGRATIONS: [&str; 6] =
+    ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds", "software-menu", "recomps-menu"];
 
 fn first_time(p: &mut ConsolePrefs, name: &str) -> bool {
     let done = p.extra.entry(MIGRATED).or_insert_with(|| Value::Array(Vec::new()));
@@ -1049,21 +1052,27 @@ fn upgrade_sounds(p: &mut ConsolePrefs) {
     p.theme.controls.sound_style = SoundStyle::Classic;
 }
 
-fn upgrade_software(p: &mut ConsolePrefs) {
-    if first_time(p, "software-menu") {
-        add_software(&mut p.theme);
+/// The pages that joined the menu after its first version, the oldest first, and their migration.
+const NEW_PAGES: [(&str, &str); 2] = [("software", "software-menu"), ("recomps", "recomps-menu")];
+
+fn upgrade_menu(p: &mut ConsolePrefs) {
+    for (page, migration) in NEW_PAGES {
+        if first_time(p, migration) {
+            add_page(&mut p.theme, page);
+        }
     }
 }
 
-/// Puts Software after Emulators, its place in [`presets::default_menu`]. A
-/// menu without Emulators was written by hand and is left as it is.
-fn add_software(theme: &mut ConsoleTheme) {
+/// Puts `page` after Emulators: the place of each one of [`NEW_PAGES`] in
+/// [`presets::default_menu`] when they are added in their order. A menu
+/// without Emulators was written by hand and is left as it is.
+fn add_page(theme: &mut ConsoleTheme, page: &str) {
     let items = &mut theme.menu.items;
-    if items.iter().any(|m| m.item == "software") {
+    if items.iter().any(|m| m.item == page) {
         return;
     }
     if let Some(at) = items.iter().position(|m| m.item == "emulators") {
-        items.insert(at + 1, MenuItemSpec::new("software"));
+        items.insert(at + 1, MenuItemSpec::new(page));
     }
 }
 
