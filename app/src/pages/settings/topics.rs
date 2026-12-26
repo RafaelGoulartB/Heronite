@@ -26,6 +26,8 @@ pub(super) enum Topic {
     Options,
     Favourites,
     Hidden,
+    Panel,
+    Shortcuts,
 }
 
 impl Topic {
@@ -47,6 +49,8 @@ impl Topic {
             Self::Options => (tr!("Options"), Icon::Tune),
             Self::Favourites => (tr!("Favourites"), Icon::Star),
             Self::Hidden => (tr!("Hidden games"), Icon::VisibilityOff),
+            Self::Panel => (tr!("Panel"), Icon::ViewSidebar),
+            Self::Shortcuts => (tr!("Buttons and keys"), Icon::Keyboard),
         }
     }
 

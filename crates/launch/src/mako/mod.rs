@@ -3,6 +3,7 @@
 //! VKD3D-Proton.
 
 mod install;
+pub mod live;
 mod release;
 
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use crate::env::Env;
 
 /// What [`install_or_update`] did.
 pub use crate::tools::Updated;
-pub use install::{ensure, install_or_update, installed, update_available, Installed};
+pub use install::{ensure, install_or_update, installed, refresh, update_available, Installed};
 pub use release::{latest, Release};
 
 /// On/off.
@@ -180,11 +181,14 @@ pub fn launcher_in(dir: &Path) -> PathBuf {
     dir.join("current/bin/mako-launch")
 }
 
-/// The MAKO folder of a [`launcher_in`] path; `None` for any other path (one without a folder in
-/// front included).
+/// The MAKO folder of a launcher Steam's launch options name: [`live::launcher_in`], or MAKO's own
+/// ([`launcher_in`]) in options from before that one. `None` for any other path (one without a
+/// folder in front included).
 pub fn dir_of_launcher(launcher: &Path) -> Option<&Path> {
-    let dir = launcher.parent()?.parent()?.parent()?;
-    (!dir.as_os_str().is_empty() && launcher_in(dir) == launcher).then_some(dir)
+    let above = launcher.parent()?.parent()?;
+    let dir = if above.ends_with("current") { above.parent()? } else { above };
+    let known = launcher_in(dir) == launcher || live::launcher_in(dir) == launcher;
+    (known && !dir.as_os_str().is_empty()).then_some(dir)
 }
 
 /// The launcher settings file Heronite owns (`MAKO_LAUNCH_CONFIG`): never the user's own

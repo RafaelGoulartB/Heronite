@@ -34,6 +34,8 @@ mod steam_mangohud;
 mod wine;
 mod winetricks;
 
+pub use mako::quality_label;
+
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
