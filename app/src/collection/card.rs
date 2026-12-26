@@ -136,7 +136,7 @@ pub fn card(
     let show_bar = show_bar_now(&s);
     let cover_img = cover_picture(vm, s.cover, s.no_art, grey, r);
 
-    // Hover bar: slides up from translateY(100%) in 200ms.
+    // Hover bar: its button slides up in 200ms.
     let bar_id = format!("bar-{}-{}", vm.key, s.hovered);
     let play_icon = if vm.playing {
         Icon::StopCircle
@@ -147,34 +147,17 @@ pub fn card(
     };
     let hovered = s.hovered;
     let left_out = s.pick == Some(false) && !s.hovered;
-    let bar = div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .flex()
-        .justify_end()
-        .p(px(PLAY_BAR_PAD))
-        .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.55), 1.)))
-        .child(
-            div()
-                .id(SharedString::from(format!("play-{}", vm.key)))
-                .size(px(PLAY_SIZE))
-                .cursor_pointer()
-                .on_click(move |e, w, cx| {
-                    cx.stop_propagation();
-                    on_play(e, w, cx)
-                })
-                .child(img(play_icon.path()).size(px(PLAY_SIZE))),
-        )
-        .with_animation(
-            ElementId::Name(bar_id.into()),
-            Animation::new(Duration::from_millis(200)).with_easing(ease_in_out),
-            move |el, t| {
-                let shown = if hovered { t } else { 1. - t };
-                el.bottom(px(-PLAY_BAR_H * (1. - shown)))
-            },
-        );
+    let play_button = div()
+        .id(SharedString::from(format!("play-{}", vm.key)))
+        .size(px(PLAY_SIZE))
+        .cursor_pointer()
+        .on_click(move |e, w, cx| {
+            cx.stop_propagation();
+            on_play(e, w, cx)
+        })
+        .child(img(play_icon.path()).size(px(PLAY_SIZE)));
+    let slide = Animation::new(Duration::from_millis(200)).with_easing(ease_in_out);
+    let bar = div().absolute().left_0().right_0().bottom_0().child(play_bar(bar_id, hovered, r, slide, play_button));
 
     div()
         .id(ElementId::Name(format!("card-{}", vm.key).into()))
@@ -365,6 +348,8 @@ pub(super) fn theme_card(
     let store_chip = if installing { None } else { stores::chip(&s.stores) };
     let copies_told = store_chip.is_some() && s.stores.len() > 1 && s.stores.len() >= vm.copies;
     let mut store_chip = store_chip;
+    // The corners at the cover's foot, for the strips laid there.
+    let foot_r = if plan.cover_corners.1 { 0. } else { plan.cover_corners.0 };
     let mut on_play = Some(on_play);
     let mut cover = Some(s.cover.clone());
     let mut widgets: HashMap<&str, AnyElement> = HashMap::with_capacity(contents.widgets.len());
@@ -397,7 +382,10 @@ pub(super) fn theme_card(
                                 .when(vm.hidden && !s.hovered, |d| d.opacity(0.62))
                                 .child(picture),
                         )
-                        .when(glow, |d| d.child(div().absolute().inset_0().bg(theme::white_a(0.07))))
+                        .when(glow, |d| {
+                            let wash = div().absolute().inset_0().bg(theme::white_a(0.07));
+                            d.child(if top_only { wash.rounded_t(px(cr)) } else { wash.rounded(px(cr)) })
+                        })
                         .when(vm.hidden || vm.family.is_some(), |d| d.child(top_badges(vm.hidden, false, vm.family.is_some())))
                         // The layout did not place the extensions' badges: they go on the cover.
                         .children(
@@ -461,24 +449,8 @@ pub(super) fn theme_card(
                         on_play(e, w, cx)
                     })
                     .child(div().pl(px(nudge_l)).child(icon(ic, px(sz), fg)));
-                let hovered = s.hovered;
-                div()
-                    .relative()
-                    .w_full()
-                    .flex()
-                    .justify_end()
-                    .p(px(PLAY_BAR_PAD))
-                    .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.55), 1.)))
-                    .child(button)
-                    .with_animation(
-                        ElementId::Name(format!("theme-bar-{}-{hovered}", vm.key).into()),
-                        Animation::new(Duration::from_millis(200)).with_easing(ease_in_out).with_max_fps(60.),
-                        move |el, t| {
-                            let shown = if hovered { t } else { 1. - t };
-                            el.top(px(PLAY_BAR_H * (1. - shown)))
-                        },
-                    )
-                    .into_any_element()
+                let slide = Animation::new(Duration::from_millis(200)).with_easing(ease_in_out).with_max_fps(60.);
+                play_bar(format!("theme-bar-{}-{}", vm.key, s.hovered), s.hovered, foot_r, slide, button)
             }),
             "card.store_badges" => store_chip.take().map(IntoElement::into_any_element),
             "card.category_badges" => (look.categories.is_some() && !s.categories.is_empty()).then(|| inline_categories(&s.categories)),
@@ -496,6 +468,7 @@ pub(super) fn theme_card(
                     .px(px(6.))
                     .pt(px(14.))
                     .pb(px(6.))
+                    .rounded_b(px(foot_r))
                     .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.78), 1.)))
                     .child(div().text_size(px(11.5)).font_weight(theme::W_BOLD).text_color(white()).child(e.label.clone()))
                     .child(crate::services::widgets::progress_bar(e.percent, 3., theme::accent()))
@@ -534,6 +507,29 @@ pub(super) fn theme_card(
         .child(body)
         .children(ring.map(|color| ring_box(2.).border_2().border_color(color)))
         .when_some(ring.filter(|_| halo), |d, color| d.child(ring_box(5.).border(px(3.)).border_color(Rgba { a: 0.14, ..color })))
+        .into_any_element()
+}
+
+/// The bar with the play button at the foot of a cover. GPUI clips children to a rectangle, not to rounded corners, so the
+/// shade rounds itself (`r`) and fades in place; only the button slides.
+fn play_bar(id: String, hovered: bool, r: f32, slide: Animation, button: impl IntoElement) -> AnyElement {
+    let shown = move |t: f32| if hovered { t } else { 1. - t };
+    let button =
+        div().relative().child(button).with_animation(ElementId::Name(format!("{id}-button").into()), slide.clone(), move |el, t| {
+            el.top(px(PLAY_BAR_H * (1. - shown(t))))
+        });
+    div()
+        .w_full()
+        .flex()
+        .justify_end()
+        .overflow_hidden()
+        .p(px(PLAY_BAR_PAD))
+        .rounded_b(px(r))
+        .child(button)
+        .with_animation(ElementId::Name(id.into()), slide, move |el, t| {
+            let shade = theme::black_a(0.55 * shown(t));
+            el.bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(shade, 1.)))
+        })
         .into_any_element()
 }
 
