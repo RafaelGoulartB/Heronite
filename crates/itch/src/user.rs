@@ -105,6 +105,7 @@ pub fn begin_oauth() -> Result<OAuthLoginRequest> {
 /// state value. Butler owns the resulting OAuth credentials.
 pub fn complete_oauth(paths: &DataPaths, butler: &Butler, request: &OAuthLoginRequest, callback: &OAuthCallback) -> Result<Account> {
     let code = callback_code(request, callback)?;
+    let _one = library::account_lock();
     let mut daemon = butler.start(paths)?;
     let params = json!({
         "code": code,
@@ -113,9 +114,7 @@ pub fn complete_oauth(paths: &DataPaths, butler: &Butler, request: &OAuthLoginRe
         "clientId": OAUTH_CLIENT_ID,
     });
     let profile = daemon.call("Profile.LoginWithOAuthCode", params).map_err(|e| e.context(tr!("itch.io did not complete the sign-in")))?;
-    let account = finish_login(paths, daemon, &profile)?.context(tr!("itch.io did not complete the sign-in"))?;
-    library::write_library(paths)?;
-    Ok(account)
+    finish_login(paths, daemon, &profile)?.context(tr!("itch.io did not complete the sign-in"))
 }
 
 fn callback_code<'a>(request: &OAuthLoginRequest, callback: &'a OAuthCallback) -> Result<&'a str> {
@@ -145,6 +144,7 @@ fn clean_key(text: &str) -> String {
 pub fn login(paths: &DataPaths, butler: &Butler, key: &str) -> Result<Account> {
     let key = clean_key(key);
     anyhow::ensure!(!key.is_empty(), tr!("Paste your itch.io API key"));
+    let _one = library::account_lock();
     let mut daemon = butler.start(paths)?;
     let profile = daemon
         .call("Profile.LoginWithAPIKey", json!({ "apiKey": key }))
@@ -158,6 +158,10 @@ fn finish_login(paths: &DataPaths, mut daemon: Daemon, profile: &Value) -> Resul
     for other in profiles(&mut daemon)?.into_iter().filter(|p| *p != id) {
         daemon.call("Profile.Forget", json!({ "profileId": other }))?;
     }
+    // butler keeps the files of a game for a while whoever asked: another account can have other ones.
+    if let Err(err) = daemon.call("Fetch.ExpireAll", json!({})) {
+        log::warn!("itch: clearing what butler keeps of the last account: {err:#}");
+    }
     drop(daemon);
     Ok(db::account(paths).filter(|account| account.profile_id == id))
 }
@@ -169,6 +173,7 @@ pub(crate) fn profiles(daemon: &mut Daemon) -> Result<Vec<i64>> {
 
 /// Signs out: butler forgets the key, and the library keeps only the installed games (their files stay), with no updates.
 pub fn logout(paths: &DataPaths) -> Result<()> {
+    let _one = library::account_lock();
     if db::account(paths).is_some() {
         let butler = Butler::locate_or_install(paths)?;
         let mut daemon = butler.start(paths)?;

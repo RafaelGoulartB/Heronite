@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use heronite_data::DataPaths;
 use heronite_shortcuts::desktop::quote_exec_arg;
@@ -79,22 +80,28 @@ pub fn sync(data_paths: &DataPaths) {
     let installed = system_dirs(std::env::var_os("XDG_DATA_DIRS")).iter().any(|d| *d != user_dir && d.join(&name).is_file());
     match apply_in(&user_dir, installed, &super::shortcuts::own_exe()) {
         Ok(Change::None) => {}
-        Ok(Change::Written) => log::info!("wrote a hidden menu entry in {} (the desktop portal names the app by it)", user_dir.display()),
+        Ok(Change::Written) => {
+            log::info!("wrote a hidden menu entry in {} (the desktop portal names the app by it)", user_dir.display());
+            handle_links(&user_dir, &name);
+        }
         Ok(Change::Removed) => log::info!("removed the hidden menu entry in {}: an installed one exists", user_dir.display()),
         Err(e) => log::warn!("menu entry in {}: {e}", user_dir.display()),
     }
-    // A portable launch may have no registered callback handler yet. Respect
-    // any handler the desktop or user already selected.
-    if !installed && heronite_itch::user::oauth_available() {
-        let handler = "x-scheme-handler/heronite";
-        let unset = std::process::Command::new("xdg-mime")
-            .args(["query", "default", handler])
-            .output()
-            .is_ok_and(|out| out.status.success() && out.stdout.iter().all(u8::is_ascii_whitespace));
-        if unset {
-            let _ = std::process::Command::new("xdg-mime").args(["default", &name, handler]).status();
-        }
+}
+
+/// Makes the entry just written in `user_dir` open `heronite://` links (the browser sign-in of itch.io comes back with one), unless the
+/// desktop or the user chose another. `xdg-mime` may name ours before it is the default: it also looks in the entries themselves.
+fn handle_links(user_dir: &Path, name: &str) {
+    const SCHEME: &str = "x-scheme-handler/heronite";
+    let run = |cmd: &mut Command| cmd.stdin(Stdio::null()).stderr(Stdio::null()).output();
+    let Ok(out) = run(Command::new("xdg-mime").args(["query", "default", SCHEME])) else { return };
+    let current = String::from_utf8_lossy(&out.stdout);
+    if !current.trim().is_empty() && current.trim() != name {
+        return;
     }
+    let _ = run(Command::new("xdg-mime").args(["default", name, SCHEME]));
+    // Updates the desktop's cache of types; not every system has the tool.
+    let _ = run(Command::new("update-desktop-database").arg(user_dir));
 }
 
 #[cfg(test)]
