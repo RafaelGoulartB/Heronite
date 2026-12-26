@@ -44,8 +44,8 @@ Coming from Heroic, Lutris, Bottles, Faugus, or Playnite? Heronite imports your 
 |:---|:---|
 | 🪟 Windows | [Scoop](docs/INSTALL.md#windows) |
 | 🐧 Arch Linux | [Pacman](docs/INSTALL.md#arch-linux) · [.pkg.tar.zst](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#downloaded-files) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
-| 🐧 Fedora | [COPR](docs/INSTALL.md#fedora) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Debian / Ubuntu | [APT](docs/INSTALL.md#debian-and-ubuntu) · [.deb](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
+| 🐧 Fedora | [DNF](docs/INSTALL.md#fedora) · [COPR](docs/INSTALL.md#fedora-copr) · [.rpm](https://github.com/RafaelGoulartB/Heronite/releases/latest) |
 | ❄️ NixOS / Nix | [Nix flake](docs/INSTALL.md#nixos-and-nix) |
 
 [Installation guide](docs/INSTALL.md)
