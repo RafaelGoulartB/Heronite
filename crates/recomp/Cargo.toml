@@ -1,0 +1,35 @@
+[package]
+name = "heronite-recomp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Recomps (native PC versions of console games): the community catalogues that list them, downloading and updating one, and the ones installed"
+
+[dependencies]
+heronite-data = { path = "../data" }
+heronite-emulation = { path = "../emulation" }
+heronite-i18n = { path = "../i18n" }
+# Play time and sessions of the recomps another launcher installed.
+heronite-import = { path = "../import" }
+heronite-launch = { path = "../launch" }
+heronite-platform = { path = "../platform" }
+anyhow.workspace = true
+chrono.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[features]
+# Opt-in test against the real catalogues: `cargo test -p heronite-recomp --features manual-tests`.
+manual-tests = []
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true
+
+[[test]]
+name = "real_catalogues"
+required-features = ["manual-tests"]
+
+[lints]
+workspace = true

@@ -19,6 +19,7 @@ use crate::ui::icon;
 pub enum Owner {
     Store(&'static str, &'static str),
     Client(Client),
+    Recomps,
 }
 
 impl Owner {
@@ -26,6 +27,7 @@ impl Owner {
         match self {
             Owner::Store(key, _) => key,
             Owner::Client(c) => c.id(),
+            Owner::Recomps => store_folders::RECOMPS,
         }
     }
 
@@ -33,6 +35,7 @@ impl Owner {
         match self {
             Owner::Store(_, name) => name,
             Owner::Client(c) => c.name(),
+            Owner::Recomps => tr!("Recomps"),
         }
     }
 }
@@ -160,7 +163,7 @@ impl StoreFolder {
     fn current(&self) -> Option<&str> {
         let f = self.folder.as_ref()?;
         match self.owner {
-            Owner::Store(..) => Some(f.own.as_deref().unwrap_or(&f.default)),
+            Owner::Store(..) | Owner::Recomps => Some(f.own.as_deref().unwrap_or(&f.default)),
             Owner::Client(_) => f.own.as_deref(),
         }
     }
@@ -196,7 +199,9 @@ impl StoreFolder {
         let Some(f) = &self.folder else { return ("\u{2026}".into(), String::new()) };
         match (self.owner, &f.own) {
             (_, Some(own)) => (tilde(own, &home), tr!("Only for {store}", store = name)),
-            (Owner::Store(..), None) => (tilde(&f.default, &home), tr!("Default install folder, from Settings → General").to_string()),
+            (Owner::Store(..) | Owner::Recomps, None) => {
+                (tilde(&f.default, &home), tr!("Default install folder, from Settings → General").to_string())
+            }
             (Owner::Client(_), None) => (tr!("Inside its Wine prefix").to_string(), tr!("{client}'s own folder", client = name)),
         }
     }
@@ -205,6 +210,9 @@ impl StoreFolder {
     fn hint(&self) -> String {
         let name = self.owner.name();
         match (self.owner, self.own()) {
+            (Owner::Recomps, _) => {
+                tr!("Each new recomp gets a folder of its own here. The ones already installed stay where they are.").into()
+            }
             (Owner::Store(..), _) => {
                 tr!("New {store} games are installed here. The install dialog can still put one somewhere else.", store = name)
             }

@@ -54,9 +54,9 @@ fn the_built_in_classic_and_first_cinema_become_cinema_unless_changed() {
     }
 }
 
-/// `theme` as an app from before Software wrote it.
+/// `theme` as an app from before Software (and Recomps, which came later) wrote it.
 fn without_software(mut theme: ConsoleTheme) -> Value {
-    theme.menu.items.retain(|m| m.item != "software");
+    theme.menu.items.retain(|m| m.item != "software" && m.item != "recomps");
     serde_json::to_value(theme).unwrap()
 }
 
@@ -96,13 +96,31 @@ fn a_theme_file_of_2_3_0_gets_software_like_the_theme_in_use() {
     json_store::write_indented(&paths.console_themes_dir().join("mine.json"), &old, b"  ").unwrap();
     let theme = ConsolePrefs::load(&paths).theme;
     let items: Vec<&str> = theme.menu.items.iter().map(|m| m.item.as_str()).collect();
-    assert_eq!(items[..3], ["emulators", "software", "downloads"]);
+    assert_eq!(items[..4], ["emulators", "recomps", "software", "downloads"]);
     assert_eq!(store::list(&paths), std::slice::from_ref(&theme));
 
     let mut hidden = theme;
-    hidden.menu.items[1].on = false;
+    hidden.menu.items[2].on = false;
     store::save(&paths, &hidden).unwrap();
     assert_eq!(store::list(&paths), [hidden]);
+}
+
+#[test]
+fn recomps_joins_the_menu_that_has_software_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths { config: dir.path().join("config"), cache: dir.path().join("cache") };
+    for preset in presets::all() {
+        let mut old = preset.clone();
+        old.menu.items.retain(|m| m.item != "recomps");
+        let migrated = ["minimal-showcase", "arcade-covers", "living-room-badges", "classic-sounds", "software-menu"];
+        let prefs = json!({ "theme": old, "basedOn": preset.id, "migrated": migrated });
+        json_store::write_indented(&paths.console_prefs(), &prefs, b"  ").unwrap();
+        assert_eq!(ConsolePrefs::load(&paths).theme, preset);
+    }
+    let mut p = ConsolePrefs::load(&paths);
+    p.theme.menu.items.retain(|m| m.item != "recomps");
+    p.save(&paths).unwrap();
+    assert_eq!(ConsolePrefs::load(&paths).theme, p.theme, "removed stays removed");
 }
 
 #[test]

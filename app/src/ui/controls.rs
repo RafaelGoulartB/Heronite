@@ -174,7 +174,7 @@ fn row_with(label: SharedString, description: Option<&str>, after_label: Option<
                         .gap(px(6.))
                         .text_size(px(14.))
                         .text_color(theme::text_primary())
-                        .child(label)
+                        .child(div().min_w_0().whitespace_normal().child(label))
                         .children(after_label),
                 )
                 .children(description.map(|d| {

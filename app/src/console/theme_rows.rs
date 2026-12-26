@@ -510,6 +510,7 @@ pub fn menu_item_name(item: &str) -> &'static str {
         "wine-manager" => tr!("Wine Manager"),
         "stores" => crate::pages::stores::title(),
         "emulators" => tr!("Emulators"),
+        "recomps" => tr!("Recomps"),
         "software" => tr!("Software"),
         "statistics" => tr!("Statistics"),
         "add-game" => tr!("Add game"),

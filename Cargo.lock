@@ -3604,6 +3604,7 @@ dependencies = [
  "heronite-overlay",
  "heronite-package",
  "heronite-platform",
+ "heronite-recomp",
  "heronite-shortcuts",
  "heronite-software",
  "heronite-steam",
@@ -4142,6 +4143,25 @@ dependencies = [
  "windows-core 0.62.2",
  "windows-sys 0.61.2",
  "zbus",
+]
+
+[[package]]
+name = "heronite-recomp"
+version = "2.4.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "heronite-data",
+ "heronite-emulation",
+ "heronite-i18n",
+ "heronite-import",
+ "heronite-launch",
+ "heronite-platform",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

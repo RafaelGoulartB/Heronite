@@ -12,6 +12,8 @@ pub const EPIC: &str = "epic";
 pub const GOG: &str = "gog";
 pub const AMAZON: &str = "amazon";
 pub const ITCH: &str = "itch";
+/// The recomps, which come from no store.
+pub const RECOMPS: &str = "recomps";
 
 /// The stores whose games Heronite downloads itself.
 pub const INSTALLED_BY_HERONITE: [&str; 4] = [EPIC, GOG, AMAZON, ITCH];

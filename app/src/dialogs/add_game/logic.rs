@@ -1,12 +1,15 @@
 use crate::icons::Icon;
 use std::path::Path;
 
-use heronite_data::sideload::SideloadPlatform;
+use heronite_data::sideload::{self, SideloadPlatform};
 use heronite_data::text::remove_special_characters;
+use heronite_data::{game_config, DataPaths};
 use heronite_i18n::tr;
 use heronite_launch::native::{detect_executable_kind, ExecutableKind};
 use heronite_launch::Probe;
 use heronite_wine::WineInstallation;
+
+use crate::dialogs::settings_panel::logic::{wine_of, wine_to_value};
 
 /// Heroic's title field is limited to 40 characters.
 pub const TITLE_MAX: usize = 40;
@@ -131,6 +134,25 @@ pub fn default_wine(current: Option<&WineInstallation>, list: &[WineInstallation
         Some(w) => list.iter().find(|l| l.name.replace(' ', "-").eq_ignore_ascii_case(&w.name.replace(' ', "-"))).or(list.first()).cloned(),
         None => list.first().cloned(),
     }
+}
+
+/// Gives the Windows games `(app_name, title)` just added their Wine settings: the Wine version
+/// the form would pick, and a prefix of their own when `own_prefixes`, else the shared one.
+/// Nothing where Windows programs run as they are.
+pub fn init_wine(paths: &DataPaths, games: &[(&str, &str)], own_prefixes: bool) -> anyhow::Result<()> {
+    if games.is_empty() || !heronite_platform::supported(heronite_platform::Feature::Wine) {
+        return Ok(());
+    }
+    let home = crate::env::home().unwrap_or_else(|| "/".into());
+    let global = game_config::load_global(paths, &home);
+    let current = global.get("wineVersion").is_some().then(|| wine_of(&global));
+    let wine = default_wine(current.as_ref(), &heronite_wine::list_installations(paths)).map(|w| wine_to_value(&w));
+    let prefix_dir = global.get("defaultWinePrefixDir").and_then(serde_json::Value::as_str).unwrap_or("");
+    for (app_name, title) in games {
+        let prefix = if own_prefixes { suggested_prefix(prefix_dir, title, app_name) } else { String::new() };
+        sideload::init_game_config(paths, &home, app_name, &prefix, wine.clone(), "")?;
+    }
+    Ok(())
 }
 
 /// What the form still needs before it can be saved.

@@ -42,6 +42,7 @@ When `HERONITE_DATA_DIR` points outside the default folder, `AppPaths::for_data`
 | `heronite-xbox` | Microsoft Store and PC Game Pass games on Windows (`Feature::XboxStore`). |
 | `heronite-clients` | Third-party store clients (Battle.net, EA app, Ubisoft Connect, Rockstar Games Launcher): native on Windows, managed Wine prefixes on Linux. |
 | `heronite-emulation` | Emulator detection/management, ROM scanning, disc IDs, save states, and Ludusavi save backups. |
+| `heronite-recomp` | Fan recompilations and ports of console games (recomps): the RecompLauncher and Quiver catalogues merged by project, choosing the build for the PC, installing and updating it (over `heronite-emulation`'s downloads), the record of the installed ones, and importing those RecompLauncher and Quiver Launcher installed (`import/`). |
 | `heronite-import` | Read-only/synced library imports from Heroic, Lutris, Bottles, Faugus (Linux), and Heroic/Playnite (Windows). |
 | `heronite-installer` | Installs local games from YAML/JSON install scripts. |
 
@@ -94,14 +95,14 @@ New optional features, extra metadata sources, and visual overhauls usually fit 
 | `runtime.rs` | Bridge between `heronite-launch` events and UI state. |
 | `assets.rs`, `icons.rs`, `images.rs`, `language.rs` | Embedded assets, SVG icon registry, GPU texture cache (`ImageStore`), live language switching. |
 | `system/` | Window/quit/launch lifecycle (`hub/`), CLI, single instance, tray icon/menu, notifications, shortcuts, UI scaling, desktop colours, extension start guard. |
-| `services/` | Long-lived GPUI global entities shared across views: store/download queues (`downloads/`, `clients/`, `steam_library/`, `xbox_library`, `launcher_imports`), launch & media (`session`, `replay`, `compression`, `proton_setup`), library/system (`achievements/`, `sync/`, `mods/`, `update/`, `upkeep`, `sunshine/`, `install_health`, `game_folders`, `hooks`), and add-ons (`extensions/`, `themes`). |
+| `services/` | Long-lived GPUI global entities shared across views: store/download queues (`downloads/`, `clients/`, `steam_library/`, `xbox_library`, `launcher_imports`), launch & media (`session`, `replay`, `compression`, `proton_setup`), library/system (`recomps/`, `achievements/`, `sync/`, `mods/`, `update/`, `upkeep`, `sunshine/`, `install_health`, `game_folders`, `hooks`), and add-ons (`extensions/`, `themes`). |
 | `collection/` | Main library view (`CollectionView`): list, Focus and Grid views, View/filter menu, smart groups, multi-select dock, journal, context menu, command palette, welcome/onboarding, and desktop controller navigation. Extensions add header tabs (`nav_tabs`), keyboard shortcuts tried after Heronite's own (`ext_keys`), collections, filters and sort orders gathered once per change of their published data (`ext_views`), and palette searches behind a keyword (`palette/ext_search`). |
 | `console/` | Controller-first TV/couch mode: themes, layouts, shelves, gamepad input, and summon-from-anywhere flow. |
 | `overlay/` | In-game overlay panel, media/audio/notes/achievements tabs, toast notices, and platform surfaces (Wayland layer-shell / Windows topmost window). |
 | `quick_launch/` | Standalone command-palette launcher window (`--quick-launch` / global hotkey). |
 | `diagnosis/` | Launch failure diagnosis gathering, fix application, and user-facing explanations. |
 | `dialogs/` | Modal dialogs and right-hand drawers (`DialogEvent`), including game settings, metadata tools, covers, add-ons gallery/installer, mods, save backups, and onboarding. |
-| `pages/` | Full-screen `☰` pages (`PageEvent`): Settings, Statistics, Downloads, Stores, Store Clients, Wine Manager, Emulators, and extension-provided pages. |
+| `pages/` | Full-screen `☰` pages (`PageEvent`): Settings, Statistics, Downloads, Stores, Store Clients, Wine Manager, Emulators, Recomps, and extension-provided pages. |
 | `ui/` | Shared glass UI primitives (`controls`, `fields`, `dialog`, `dropdown`, `glass`, `scrollbar`, `colour_picker`, `window_area`, `hui/`), plus `hidden_parts` (what a theme's `[interface] hide` and the running extensions' `[[contributes.hide]]` take away, less what the user showed again: a 64-bit set read with one atomic load) and `replaced_pages` (an extension's page standing in for one of Heronite's). |
 | `theme/` | Colour, font, layout, and glass tokens; dark/light/custom/system schemes and runtime appearance state. |
 
