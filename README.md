@@ -85,16 +85,6 @@ The Windows files are not code-signed yet, so SmartScreen may warn about them: c
 - **Games you already have:** add one by hand, or a whole folder at once.
 - **Software:** keep OBS, a mod manager, or a controller mapper one click away in the ☰ menu. Pick them from the programs Heronite finds on your PC (Start menu and Microsoft Store apps on Windows; `.desktop` entries, Flatpak and Snap included, on Linux) or add any other, and list them in the library too if you want.
 
-## Recomp launcher
-
-Search [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/) together for fan-made recompilations and native PC ports. You’ll need your own copy of each game.
-
-Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heronite.app/features/recomp-launcher/), [import games and play time](https://heronite.app/guides/import-recomps/), or **update all recomps**. Imported games and saves stay in their original folders.
-
-<p align="center">
-  <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="680" alt="Heronite’s recomp catalog with game covers, console filters, and a Linux build filter" /></a>
-</p>
-
 ## Configure and play
 
 - **Wine and Proton (Linux):** per-game version and prefix, DXVK, gamescope, FPS limit, DLSS/FSR upgrades, Winetricks, and frame generation: [MAKO FG](https://github.com/eugeniosegala/MAKO), free, downloaded by Heronite when you pick it and changed from the in-game overlay while you play, or Lossless Scaling through lsfg-vk.
@@ -147,6 +137,16 @@ A controller-first layout for the couch or a TV. Turn it on from the ☰ menu, t
     <td width="50%" align="center"><a href="assets/screenshots/console-game.webp"><img src="assets/screenshots/console-game.webp" width="100%" alt="Console game page for ELDEN RING with Play, Status, Favourite, Game settings, Playtime, and Ludusavi backup rows next to its details" /></a><br /><sub><b>Game page</b></sub></td>
   </tr>
 </table>
+
+## Recomp launcher
+
+Search [RecompLauncher](https://recomplauncher.com/) and [Quiver Launcher](https://quiverlauncher.com/) together for fan-made recompilations and native PC ports. You’ll need your own copy of each game.
+
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> to [browse and install recomps](https://heronite.app/features/recomp-launcher/), [import games and play time](https://heronite.app/guides/import-recomps/), or **update all recomps**. Imported games and saves stay in their original folders.
+
+<p align="center">
+  <a href="assets/screenshots/recomps.webp"><img src="assets/screenshots/recomps.webp" width="680" alt="Heronite’s recomp catalog with game covers, console filters, and a Linux build filter" /></a>
+</p>
 
 ## Make it yours
 
