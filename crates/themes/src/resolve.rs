@@ -84,6 +84,7 @@ pub struct ResolvedGlass {
     pub highlight_alpha: f32,
     pub shadow_alpha: f32,
     pub art_dim_bias: f32,
+    pub layout_opacity: Option<f32>,
 }
 
 impl ResolvedGlass {
@@ -177,6 +178,7 @@ pub struct ResolvedTheme {
     pub glass: ResolvedGlass,
     /// 0..=1.5.
     pub radius_scale: f32,
+    pub control_radius: Option<f32>,
     pub fonts: ResolvedFonts,
     pub layouts: ResolvedLayouts,
     pub background: ResolvedBackground,
@@ -288,7 +290,7 @@ pub fn derived_token(id: TokenId, s: &ResolvedScheme) -> Rgba8 {
         T::PlayFill => s.play,
         T::PlayFillHover => mixed(s.play, toward, 0.14),
         T::PlayText => s.play_text,
-        T::PlayNote => s.muted,
+        T::PlayNote => s.play_text,
         T::FocusCard => s.panel.with_alpha(0.8),
         T::FocusCardDense => s.panel.with_alpha(0.92),
         T::FocusChip => ink(0.08),
@@ -320,7 +322,8 @@ pub fn derived_token(id: TokenId, s: &ResolvedScheme) -> Rgba8 {
         T::ToastFill => s.lift,
         T::PageTitle => s.text,
         T::DrawerFade => s.page.with_alpha(0.94),
-        T::ArtButtonFill => Rgba8::BLACK.with_alpha(0.45),
+        T::ArtButtonFill if s.is_light() => s.lift.with_alpha(0.92),
+        T::ArtButtonFill => Rgba8::BLACK.with_alpha(0.55),
         // Round buttons and the status pill: dark glass by night; by day a
         // faint wash of the scheme's ink, which shows on the page and on a
         // `$lift` tile alike, with the scheme's text on it.
@@ -444,6 +447,7 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         highlight_alpha: g.highlight_alpha.unwrap_or(0.08),
         shadow_alpha: g.shadow_alpha.unwrap_or(0.5),
         art_dim_bias: g.art_dim_bias.unwrap_or(0.),
+        layout_opacity: g.layout_opacity,
     };
 
     let font = |spec: &Option<crate::manifest::FontSpec>| {
@@ -487,6 +491,7 @@ pub fn resolve(pkg: &ThemePackage, choices: &ThemeOptionsState, root_dir: Option
         light,
         glass,
         radius_scale: m.geometry.radius_scale.unwrap_or(1.),
+        control_radius: m.geometry.control_radius,
         fonts,
         layouts,
         background,

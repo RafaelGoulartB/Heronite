@@ -878,6 +878,7 @@ impl CollectionView {
         // loses its frame (`ui::content_bounds`).
         let area = crate::ui::content_size(window);
         let vw = f32::from(area.width);
+        let vh = f32::from(area.height);
         let scale = window.scale_factor();
         self.sync_auto_view(vw, cx);
         let page_el = self.render_page(window, cx);
@@ -885,7 +886,7 @@ impl CollectionView {
         let (mut list_w, mut columns) = self.list_layout(vw);
         // The desktop theme's shell gives the library its own width (skipped
         // while another page is on screen).
-        let shell = if on_page { None } else { self.theme_shell(vw) };
+        let shell = if on_page { None } else { self.theme_shell(vw, vh, scale) };
         if let Some(sh) = &shell {
             if let Some(s) = sh.slots.get("library.body") {
                 (list_w, columns) = self.list_layout(s.w);
@@ -910,7 +911,6 @@ impl CollectionView {
             None if self.stage_enabled && self.stage_is_solid() => stage::solid(self.scrim),
             None => stage::stage(None, self.scrim, 1.),
         };
-        let vh = f32::from(area.height);
         // Under a page only the stage shows: the library side is not built
         // (every frame of the page would build and throw it away).
         let library = if on_page {
@@ -1031,7 +1031,7 @@ impl CollectionView {
         self.open_dialog(view, cx);
     }
 
-    fn theme_shell(&self, vw: f32) -> Option<ThemeShell> {
+    fn theme_shell(&self, vw: f32, vh: f32, scale: f32) -> Option<ThemeShell> {
         use heronite_themes::LayoutTarget;
         if !self.lib.as_ref().is_some_and(|lib| !lib.games.is_empty()) {
             return None;
@@ -1042,8 +1042,7 @@ impl CollectionView {
             None => drawn,
         };
         let mut root = {
-            let mut ctx = drawn.eval_ctx();
-            ctx.window_width = vw;
+            let mut ctx = drawn.eval_ctx((vw, vh), vw);
             ctx.is_grid = self.ui.grid_view;
             ctx.game_selected = self.focus.is_some();
             if let Some(f) = &self.focus {
@@ -1051,6 +1050,7 @@ impl CollectionView {
                 ctx.game_playing = f.playing;
                 ctx.game_favourite = f.favourite;
                 ctx.game_has_hero = self.art.has_stage(&f.key);
+                ctx.game_has_cover = self.theme_has_cover(&tree, f, scale);
             }
             tree.evaluate(&ctx)
         };

@@ -56,7 +56,7 @@ my-theme/
 id = "my-theme"          # lowercase letters, digits and dashes; never change it
 name = "My Theme"        # 40 characters at most
 version = "0.1.0"        # raise it for each release: 0.1.1, 0.2.0, 1.0.0
-api = 1
+api = 2
 kind = "desktop"
 author = "Your name"
 license = "MIT"          # required to be in a list
@@ -66,6 +66,12 @@ tags = ["dark", "minimal"]   # optional, 6 at most
 base = "dark"            # used when the user's scheme is one the theme lacks
 schemes = ["dark", "light"]  # the schemes the theme supports
 ```
+
+`api` tells Heronite which desktop theme features the package needs. New
+themes use API 2. Heronite still loads API 1 themes. Use `api = 2` if
+any layout, including a conditional branch, uses a feature marked API 2.
+Older builds can list these themes but cannot install them. Raise
+`version` when publishing an update, even when the API stays the same.
 
 ### Colours
 
@@ -150,6 +156,28 @@ another), the views it set go back to what they had:
 view = "focus"   # focus or grid
 list = "rows"    # covers or rows
 ```
+
+### Grid and game panel
+
+The optional `[grid]` table suggests the layout for Grid view. The user's
+column and drawer choices and a non-default gap take precedence. If the
+covers would be too small, the app fits fewer columns.
+
+```toml
+[grid]
+columns = 8             # 2 to 16, or omit to fit automatically
+gap = "tight"           # tight, normal or loose
+drawer = "bar"          # reflow, overlay or bar
+expanded_width = 1200   # API 2, whole logical px from 480 to 1600
+```
+
+`reflow` moves the covers to make space for a side panel. `overlay` floats
+it over them. `bar` puts the selected game at the bottom. Expanding the bar
+opens `drawer.xml` over the covers without moving the grid. Keyboard
+navigation keeps the selected row in view above the panel. The panel grows
+up to `expanded_width` (804 by default), leaving a margin inside the window.
+The collapsed bar keeps its own width.
+Use `panel.width` in the layout to switch to two columns when they fit.
 
 ### Hiding parts of Heronite
 
@@ -245,6 +273,26 @@ vignette = 0.3                     # darkens the edges, 0 to 1
   (`border_alpha`, `highlight_alpha`, `shadow_alpha`). `[geometry]
   radius_scale` (0 to 1.5) makes every corner sharper or rounder.
 
+API 2 adds two optional settings for layouts.
+
+```toml
+[geometry]
+radius_scale = 0.75
+control_radius = 6       # logical px, 0 to 24
+
+[glass]
+layout_opacity = 0.6     # 0.25 to 1
+```
+
+`control_radius` sets the corners of desktop controls such as Play, the
+status picker and the view switch. Leave it out for their usual shapes.
+The value is independent of `radius_scale`.
+
+`layout_opacity` sets the tint of `<glass>` elements at the default
+interface opacity. The user's opacity slider still works. High contrast,
+solid panels and missing background art give a solid fill. Menus and
+dialogs keep the app's own opacity.
+
 ## Layouts
 
 Without a `layouts/` folder, the theme uses Heronite's own layout with your
@@ -303,6 +351,13 @@ A layout arranges pieces the app draws. These pieces are called widgets:
 - **Look**: `bg`, `border`, `border-top`…, `border-color`, `radius`,
   `opacity`, `clip="true"`, `shadow` (sm, md, lg).
 
+In API 2, `<widget id="game.title" size="36" />` sets the title's font
+size in logical px (16 to 72). Without `size`, it follows the window.
+Titles wrap up to three lines. Allow room for a long title and a translated
+status in a banner. When using `game.logo`, the app trims transparent
+margins and adapts monochrome artwork to the scheme. Use `game.has_logo`
+to fall back to the title.
+
 **Colours** are your palette: `$page`, `$panel`, `$lift`, `$text`,
 `$muted`, `$accent`, `$play`, `$border`, plus `$ink` (the text colour, for
 faint lines) and `$bright` (white on dark, black on light). Add a
@@ -321,27 +376,85 @@ setting.
 
 | Name | Value |
 | --- | --- |
-| `window.width` | The window's width in px |
+| `window.width` | The window's content width in logical px |
+| `window.height` | The window's content height in logical px, including the app's header and excluding the window frame (API 2) |
+| `panel.width` | Width available to this layout in logical px (API 2). The game page in `focus.xml`, drawer or expanded bottom bar in `drawer.xml`, one card in `card.xml` and whole window in `shell.xml`. |
 | `scheme` | `'dark'` or `'light'` |
 | `view.mode` | `'grid'` or `'list'` |
 | `variant` | The variant's id, `''` for none |
 | `option.<id>` | Your option's value |
 | `game.selected`, `game.installed`, `game.playing`, `game.favourite` | true or false |
 | `game.has_logo`, `game.has_hero` | The game has a logo, or hero art |
+| `game.has_cover` | A cover is available or still loading (API 2) |
 | `ext.<extension id>.installed` | The extension is installed and turned on (see [Using what extensions add](#using-what-extensions-add)) |
 | `ext.<extension id>.<key>` | A value the extension publishes: true or false, a number or a text; nothing when it has none |
 
 Combine them with `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!` and
 parentheses. In XML, write `&&` as `&amp;&amp;` and `<` as `&lt;`.
 
+All four layouts see the same `window.height`. In `focus.xml` you can
+shorten the banner on a laptop to keep the Play button in view.
+
+```xml
+<col>
+  <when expr="game.has_hero &amp;&amp; window.height &lt; 800">
+    <image source="game.hero" height="180" />
+  </when>
+  <when expr="game.has_hero &amp;&amp; window.height >= 800">
+    <image source="game.hero" height="300" />
+  </when>
+  <widget id="game.play_button" />
+</col>
+```
+
+Use `panel.width` to let the game page switch to one column when the user
+widens the library. It accounts for the shell's spacing and borders and
+stays the same inside nested rows and panels. Allow for the padding you
+add in `focus.xml` itself.
+
+```xml
+<scroll flex="1">
+  <when expr="panel.width >= 900">
+    <row gap="24">
+      <widget id="game.overview" flex="1" />
+      <widget id="game.details" width="360" />
+    </row>
+  </when>
+  <when expr="panel.width &lt; 900">
+    <col gap="16">
+      <widget id="game.overview" />
+      <widget id="game.details" />
+    </col>
+  </when>
+</scroll>
+```
+
+Wrap the entire cover column in `<when expr="game.has_cover">` to give
+its space back to the other columns when the game has no artwork or all
+sources have failed. The shell, Focus and drawer check the selected
+game's `game.cover` image, including fallback artwork. A card checks
+its own cover in the user's chosen shape. The placeholder never counts.
+Testing the condition alone does not start a download.
+
 ### Widgets
 
 | File | Widgets |
 | --- | --- |
 | `shell.xml` | `header.bar` (or its parts: `nav.menu_button`, `nav.tabs` (the [tabs](#tabs-in-the-header), nothing without any), `search.box`, `view.filter_button`, `view.quick_toolbar`, `view.filter_chips`, `view.mode_switch`, `status.pills`, `ext.header_actions` (the extensions' buttons and header widgets), `window.controls` (nothing while the user has the window buttons off)), `library.panel`, `focus.panel` |
-| `focus.xml` | `game.title`, `game.logo`, `game.meta_line`, `game.cover`, `game.hero_banner`, `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links`; `game.left_column` is the app's whole left column; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.focus_panels` for the extensions' widgets you do not name |
+| `focus.xml` | `game.title`, `game.logo`, `game.meta_line`, `game.cover`, `game.hero_banner`, `game.play_button`, `game.install_health`, `game.play_stats`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.media`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.links`; `game.left_column` is the app's whole left column; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.focus_panels` for the extensions' widgets you do not name |
 | `card.xml` | `card.cover`, `card.title`, `card.caption`, `card.play_overlay`, `card.store_badges`, `card.category_badges`, `card.favourite_star`, `card.status_dot`, `card.install_progress`, `card.copies_badge`, `card.ext_badges` (the extensions' badges) |
-| `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.open_page_button`; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.drawer_panels` for the extensions' widgets you do not name |
+| `drawer.xml` | `drawer.head` (the art, title and close button), `game.play_button`, `game.install_health`, `game.play_stats`, `game.status_picker`, `game.action_buttons`, `game.rating`, `game.quick_facts`, `game.left_off`, `game.copies`, `game.overview`, `game.screenshots`, `game.details`, `game.dlc`, `game.hltb`, `game.achievements`, `game.timeline`, `game.related`, `game.media`, `game.links`, `game.open_page_button`; an extension's widget `ext:<extension id>.<widget id>`, and `ext.region.drawer_panels` for the extensions' widgets you do not name |
+
+The `game.hero_banner` widget defaults to 340 logical pixels high. Set its
+`height` to choose a different crop, or set both vertical edges in a stack.
+The height stays the same when a game's only artwork is a portrait cover.
+Without any artwork it leaves a 120 px placeholder by default.
+
+In API 2 both game layouts can show `game.play_stats` (time played, last
+played and session count) and `game.install_health` (a warning and actions
+when the installation needs attention). Put the latter near Play.
+The drawer can also show `game.media` and `game.links`, available in Focus
+since API 1.
 
 `card.play_overlay` is the bar that slides up under the pointer with Play
 at its right, as on Heronite's own covers: place it along the cover's foot,
@@ -349,7 +462,10 @@ at its right, as on Heronite's own covers: place it along the cover's foot,
 
 A widget with nothing to show (no achievements, no screenshots…) takes no
 room. A box you style on the widget itself (`<widget id="game.details"
-bg="$lift" padding="16"/>`) disappears with it.
+bg="$lift" padding="16"/>`) disappears with it. A tab whose widgets are all
+unavailable drops out, and the remaining tab fills the area without a tab
+bar when only one remains. If the selected tab disappears, Heronite uses
+the default tab when available, then the first one with content.
 
 Look at Heronite's own themes in
 [heronite-addons-official](https://github.com/RafaelGoulartB/heronite-addons-official/tree/main/themes/desktop) for

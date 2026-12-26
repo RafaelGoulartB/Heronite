@@ -82,7 +82,7 @@ impl CollectionView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .map(theme::control_corners)
                 .cursor_pointer()
                 .bg(theme::round_fill(0.72))
                 .hover(|s| s.bg(theme::round_fill_hover()))

@@ -44,7 +44,8 @@ impl CollectionView {
     pub(super) fn render_grid_bar(&mut self, vw: f32, vh: f32, scale: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let width = vw - 2. * DRAWER_INSET;
         if self.grid.bar_expanded {
-            let width = BAR_W.min(width);
+            let max_width = theme::pack::active().and_then(|t| t.grid.expanded_width).map_or(BAR_W, f32::from);
+            let width = max_width.min(width);
             let content = self.grid_drawer_content(width, vw, vh, scale, cx)?;
             let panel = crate::ui::glass::glass_panel(theme::R_DRAWER)
                 .id("grid-bar-details")

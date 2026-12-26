@@ -166,14 +166,15 @@ impl CollectionView {
                 // "Whole cover": the row's covers of a family share a height.
                 let shelf =
                     whole_cover::on().then(|| whole_cover::Shelf::of(arts.iter().map(|a| a.0.as_ref()), self.card_w, self.cover_h()));
-                // The desktop theme's card plan, cached per (theme, width, flags and, for a
+                // The desktop theme's card plan, cached per (theme, geometry, flags and, for a
                 // layout that reads extension data, the game's signature).
-                let vw = f32::from(crate::ui::content_size(window).width);
-                let has_theme_card = self.theme_card_cache.sync(self.card_w, vw, self.ui.grid_view, card_look().radius);
+                let area = crate::ui::content_size(window);
+                let viewport = (f32::from(area.width), f32::from(area.height));
+                let has_theme_card = self.theme_card_cache.sync(self.card_w, viewport, self.ui.grid_view, card_look().radius);
                 for (c, (cover, no_art)) in cards.into_iter().zip(arts) {
                     let cover_box = shelf.map_or((self.card_w, self.cover_h()), |s| s.cover_box(cover.as_ref()));
                     let spot = CardSpot { group: gid.clone(), key: c.key.clone() };
-                    row = row.child(self.render_card(c, spot, cover, no_art, cover_box, scale, has_theme_card.then_some(vw), cx));
+                    row = row.child(self.render_card(c, spot, cover, no_art, cover_box, scale, has_theme_card.then_some(viewport), cx));
                 }
                 row.into_any_element()
             }
@@ -192,7 +193,7 @@ impl CollectionView {
         (cover, failed)
     }
 
-    /// `theme_vw`: `Some(vw)` when the active desktop theme provides a card layout.
+    /// `theme_viewport`: the window's content size when the theme provides a card layout.
     #[allow(clippy::too_many_arguments, reason = "the card's picture and place, as the row has them")]
     fn render_card(
         &mut self,
@@ -202,7 +203,7 @@ impl CollectionView {
         no_art: bool,
         cover_box: (f32, f32),
         scale: f32,
-        theme_vw: Option<f32>,
+        theme_viewport: Option<(f32, f32)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = c.key.clone();
@@ -238,8 +239,19 @@ impl CollectionView {
             look,
             scale,
         };
-        let el = match theme_vw.and_then(|vw| {
-            self.theme_card_cache.plan(&key, self.card_w, vw, self.ui.grid_view, look.radius, selected, c.installed, c.playing, c.favourite)
+        let el = match theme_viewport.and_then(|viewport| {
+            self.theme_card_cache.plan(
+                &key,
+                self.card_w,
+                viewport,
+                self.ui.grid_view,
+                look.radius,
+                selected,
+                c.installed,
+                c.playing,
+                c.favourite,
+                !no_art,
+            )
         }) {
             Some((drawn, plan)) => {
                 let status = if plan.has_status_dot { self.card_status_colour(&key) } else { None };
@@ -571,7 +583,7 @@ pub(super) fn card_aspect(shape: CoverAspect) -> f32 {
 }
 
 /// Image id of a cover at a size (one texture per size), cropped or `whole`.
-fn cover_id(key: &SharedString, w: f32, h: f32, scale: f32, whole: bool) -> SharedString {
+pub(super) fn cover_id(key: &SharedString, w: f32, h: f32, scale: f32, whole: bool) -> SharedString {
     let (pw, ph) = ((w * scale).round() as u32, (h * scale).round() as u32);
     format!("c:{key}:{pw}x{ph}{}", whole_cover::variant(whole).1).into()
 }

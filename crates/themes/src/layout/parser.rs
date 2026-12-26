@@ -100,7 +100,7 @@ fn own_attrs(tag: &str) -> &'static [&'static str] {
     match tag {
         "tabs" => &["default"],
         "tab" => &["id", "label"],
-        "widget" => &["id"],
+        "widget" => &["id", "size"],
         "image" => &["source", "fit"],
         "text" => &["value", "size", "weight", "color"],
         "when" => &["expr"],
@@ -288,6 +288,12 @@ impl<'i> Reader<'_, 'i, '_> {
                 if !self.target.allows_widget(id) {
                     return Err(self.err(node, format!("\"{id}\" is not a {} widget", self.target.as_str())));
                 }
+                if let Some(size) = get("size") {
+                    if id != "game.title" {
+                        return Err(self.err(node, "only game.title accepts a size"));
+                    }
+                    style.title_size = Some(ranged(size, "size", 16., 72.).map_err(|e| self.err(node, e))?);
+                }
                 LayoutNode::Widget { id: id.to_owned(), style }
             }
             "image" => {
@@ -363,6 +369,19 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn only_the_game_title_supports_a_type_size() {
+        for size in ["16", "32.5", "72"] {
+            let xml = format!(r#"<col><widget id="game.title" size="{size}"/></col>"#);
+            assert!(parse(LayoutTarget::Focus, &xml).unwrap().needs_api_2());
+        }
+        for size in ["0", "73", "nan", "large"] {
+            let xml = format!(r#"<col><widget id="game.title" size="{size}"/></col>"#);
+            assert!(parse(LayoutTarget::Focus, &xml).is_err());
+        }
+        assert!(parse(LayoutTarget::Focus, r#"<col><widget id="game.play_button" size="24"/></col>"#).is_err());
+    }
+
     fn parse(target: LayoutTarget, xml: &str) -> Result<LayoutTree, String> {
         parse_layout(target, xml, &["compact", "corner"]).map(|(t, _)| t)
     }
@@ -408,6 +427,32 @@ mod tests {
         ] {
             assert!(parse(LayoutTarget::Card, bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_cover_condition_can_reclaim_space_and_only_affects_cards_that_read_it() {
+        let focus = parse(
+            LayoutTarget::Focus,
+            r#"<row>
+            <when expr="game.has_cover"><widget id="game.cover"/></when>
+            <when expr="!game.has_cover"><widget id="game.title"/></when>
+        </row>"#,
+        )
+        .unwrap();
+        assert!(focus.reads_var(&WhenVar::GameHasCover));
+        let options = Default::default();
+        let mut ctx = EvalCtx::new(&options);
+        for (has_cover, visible) in [(false, "game.title"), (true, "game.cover")] {
+            ctx.game_has_cover = has_cover;
+            let page = LayoutTree { target: LayoutTarget::Focus, root: focus.evaluate(&ctx) };
+            assert_eq!(page.widgets(), BTreeSet::from([visible]));
+        }
+        let plain = card(r#"<widget id="card.cover"/>"#).unwrap();
+        assert!(!plain.reads_var(&WhenVar::GameHasCover));
+        assert_eq!(plain.card_flag_mask(), 0);
+        let guarded = card(r#"<when expr="game.installed &amp;&amp; !game.has_cover"><widget id="card.title"/></when>"#).unwrap();
+        assert!(guarded.reads_var(&WhenVar::GameHasCover));
+        assert_eq!(guarded.card_flag_mask(), (1 << 1) | (1 << 4));
     }
 
     #[test]
