@@ -15,6 +15,7 @@
   "Generate a key on itch.io's API keys page, then enter it here": "Générez une clé sur la page des clés d’API d’itch.io, puis saisissez-la ici",
   "Install with itch.io": "Installer avec itch.io",
   "itch.io did not accept the API key": "itch.io n’a pas accepté la clé d’API",
+  "itch.io did not complete the sign-in": "itch.io n’a pas terminé la connexion",
   "itch.io games cannot be downloaded on this system": "Les jeux itch.io ne peuvent pas être téléchargés sur ce système",
   "itch.io games cannot be imported": "Les jeux itch.io ne peuvent pas être importés",
   "itch.io games cannot be moved": "Les jeux itch.io ne peuvent pas être déplacés",
@@ -26,6 +27,7 @@
   "On itch.io's API keys page, generate a new key (any name), then copy it.": "Sur la page des clés d’API d’itch.io, générez une nouvelle clé (avec n’importe quel nom), puis copiez-la.",
   "Open itch.io's API keys page": "Ouvrir la page des clés d’API d’itch.io",
   "Opens itch.io's API keys page": "Ouvre la page des clés d’API d’itch.io",
+  "Opens itch.io in your browser, where you approve Heronite.": "Ouvre itch.io dans votre navigateur, où vous autorisez Heronite.",
   "Other files on itch.io": "Autres fichiers sur itch.io",
   "Paste your API key": "Collez votre clé d’API",
   "Paste your itch.io API key": "Collez votre clé d’API itch.io",
@@ -39,6 +41,7 @@
   "This file is for ARM processors: it does not run on this PC.": "Ce fichier est destiné aux processeurs ARM : il ne fonctionne pas sur ce PC.",
   "This game has no download for this system": "Ce jeu n’a pas de téléchargement pour ce système",
   "This itch.io game is not installed": "Ce jeu itch.io n’est pas installé",
+  "This itch.io sign-in has expired: log in again": "Cette connexion à itch.io a expiré : reconnectez-vous",
   "Uninstall this file? Its folder is deleted.": "Désinstaller ce fichier ? Son dossier est supprimé.",
   "You are not signed in to itch.io": "Vous n’êtes pas connecté à itch.io"
 }

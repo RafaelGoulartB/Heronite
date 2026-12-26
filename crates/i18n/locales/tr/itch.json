@@ -15,6 +15,7 @@
   "Generate a key on itch.io's API keys page, then enter it here": "itch.io’nun API anahtarları sayfasında bir anahtar oluşturup buraya girin",
   "Install with itch.io": "itch.io ile yükle",
   "itch.io did not accept the API key": "itch.io API anahtarını kabul etmedi",
+  "itch.io did not complete the sign-in": "itch.io giriş işlemini tamamlamadı",
   "itch.io games cannot be downloaded on this system": "itch.io oyunları bu sistemde indirilemiyor",
   "itch.io games cannot be imported": "itch.io oyunları içe aktarılamıyor",
   "itch.io games cannot be moved": "itch.io oyunları taşınamıyor",
@@ -26,6 +27,7 @@
   "On itch.io's API keys page, generate a new key (any name), then copy it.": "itch.io’nun API anahtarları sayfasında dilediğiniz adla yeni bir anahtar oluşturup kopyalayın.",
   "Open itch.io's API keys page": "itch.io’nun API anahtarları sayfasını aç",
   "Opens itch.io's API keys page": "itch.io’nun API anahtarları sayfasını açar",
+  "Opens itch.io in your browser, where you approve Heronite.": "Tarayıcınızda itch.io’yu açar; Heronite’ı orada onaylarsınız.",
   "Other files on itch.io": "itch.io'daki diğer dosyalar",
   "Paste your API key": "API anahtarınızı yapıştırın",
   "Paste your itch.io API key": "itch.io API anahtarınızı yapıştırın",
@@ -39,6 +41,7 @@
   "This file is for ARM processors: it does not run on this PC.": "Bu dosya ARM işlemciler içindir: bu bilgisayarda çalışmaz.",
   "This game has no download for this system": "Bu oyun bu sistem için indirilemiyor",
   "This itch.io game is not installed": "Bu itch.io oyunu yüklü değil",
+  "This itch.io sign-in has expired: log in again": "Bu itch.io girişinin süresi doldu: tekrar giriş yapın",
   "Uninstall this file? Its folder is deleted.": "Bu dosya kaldırılsın mı? Klasörü silinir.",
   "You are not signed in to itch.io": "itch.io oturumunuz açık değil"
 }

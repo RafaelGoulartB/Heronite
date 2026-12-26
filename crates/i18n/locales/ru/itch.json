@@ -15,6 +15,7 @@
   "Generate a key on itch.io's API keys page, then enter it here": "Создайте ключ на странице API-ключей itch.io и вставьте его сюда",
   "Install with itch.io": "Установить через itch.io",
   "itch.io did not accept the API key": "itch.io отклонил ключ API",
+  "itch.io did not complete the sign-in": "itch.io не завершил вход",
   "itch.io games cannot be downloaded on this system": "Игры itch.io невозможно загрузить в этой системе",
   "itch.io games cannot be imported": "Игры itch.io нельзя импортировать",
   "itch.io games cannot be moved": "Игры itch.io нельзя перемещать",
@@ -26,6 +27,7 @@
   "On itch.io's API keys page, generate a new key (any name), then copy it.": "На странице API-ключей itch.io создайте новый ключ (с любым названием) и скопируйте его.",
   "Open itch.io's API keys page": "Открыть страницу API-ключей itch.io",
   "Opens itch.io's API keys page": "Открывает страницу API-ключей itch.io",
+  "Opens itch.io in your browser, where you approve Heronite.": "Открывает itch.io в браузере, где вы разрешаете доступ Heronite.",
   "Other files on itch.io": "Другие файлы на itch.io",
   "Paste your API key": "Вставьте ваш ключ API",
   "Paste your itch.io API key": "Вставьте ваш ключ API от itch.io",
@@ -39,6 +41,7 @@
   "This file is for ARM processors: it does not run on this PC.": "Этот файл предназначен для процессоров ARM: на этом ПК он не запустится.",
   "This game has no download for this system": "Для этой игры нет версии под вашу ОС",
   "This itch.io game is not installed": "Эта игра из itch.io не установлена",
+  "This itch.io sign-in has expired: log in again": "Срок этого входа в itch.io истёк: войдите снова",
   "Uninstall this file? Its folder is deleted.": "Удалить этот файл? Его папка будет стёрта.",
   "You are not signed in to itch.io": "Вы не вошли в аккаунт itch.io"
 }

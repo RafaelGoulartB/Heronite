@@ -85,7 +85,7 @@ pub fn sync(data_paths: &DataPaths) {
     }
     // A portable launch may have no registered callback handler yet. Respect
     // any handler the desktop or user already selected.
-    if !installed && heronite_itch::user::oauth_client_id().is_some() {
+    if !installed && heronite_itch::user::oauth_available() {
         let handler = "x-scheme-handler/heronite";
         let unset = std::process::Command::new("xdg-mime")
             .args(["query", "default", handler])

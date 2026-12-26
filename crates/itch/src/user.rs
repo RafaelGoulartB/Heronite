@@ -15,15 +15,17 @@ use crate::library;
 /// Where the user makes an API key.
 pub const KEYS_URL: &str = "https://itch.io/user/settings/api-keys";
 
-pub const OAUTH_REDIRECT_URI: &str = "heronite://itch-auth";
+/// Heronite's OAuth application on itch.io. The ID is public: the sign-in uses PKCE and no client secret.
+const OAUTH_CLIENT_ID: &str = "a8d12b6b60c9cc3f2cca90ccd516ccfc";
+/// The address registered for that application.
+const OAUTH_REDIRECT_URI: &str = "heronite://itch-auth";
 const OAUTH_REQUEST_LIFETIME: Duration = Duration::from_secs(15 * 60);
 /// Read-only scopes for account, owned games, collections and downloads.
 /// Existing tokens must be reauthorized to obtain newly requested scopes.
-pub const OAUTH_SCOPES: &str = "profile:me profile:owned profile:collections collection:view game:view:uploads";
+const OAUTH_SCOPES: &str = "profile:me profile:owned profile:collections collection:view game:view:uploads";
 
 pub struct OAuthLoginRequest {
     pub url: String,
-    client_id: String,
     verifier: String,
     state: String,
     started: Instant,
@@ -53,6 +55,10 @@ impl OAuthCallback {
 }
 
 impl OAuthLoginRequest {
+    pub fn expired(&self) -> bool {
+        self.started.elapsed() >= OAUTH_REQUEST_LIFETIME
+    }
+
     pub fn matches_state(&self, callback: &OAuthCallback) -> bool {
         callback.state.as_deref() == Some(self.state.as_str())
     }
@@ -68,21 +74,14 @@ impl std::fmt::Debug for OAuthCallback {
     }
 }
 
-pub fn oauth_client_id() -> Option<String> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let configured = |id: &str| (!id.trim().is_empty()).then(|| id.trim().to_owned());
-    std::env::var("HERONITE_ITCH_CLIENT_ID")
-        .ok()
-        .as_deref()
-        .and_then(configured)
-        .or_else(|| option_env!("HERONITE_ITCH_CLIENT_ID").and_then(configured))
+/// Whether the browser can hand `heronite://itch-auth` to the running app. Not in a Flatpak: a second instance does not see the first
+/// one's socket there.
+pub fn oauth_available() -> bool {
+    cfg!(target_os = "linux") && !heronite_platform::flatpak::active()
 }
 
 /// Creates itch.io's official OAuth 2.0 Authorization Code + PKCE request.
-pub fn begin_oauth(client_id: &str) -> Result<OAuthLoginRequest> {
-    anyhow::ensure!(!client_id.trim().is_empty(), "itch.io browser sign-in is not configured (missing OAuth client ID)");
+pub fn begin_oauth() -> Result<OAuthLoginRequest> {
     let mut verifier_bytes = [0u8; 32];
     let mut state_bytes = [0u8; 32];
     getrandom::fill(&mut verifier_bytes).map_err(|e| anyhow::anyhow!("creating itch.io PKCE verifier: {e}"))?;
@@ -92,14 +91,14 @@ pub fn begin_oauth(client_id: &str) -> Result<OAuthLoginRequest> {
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let mut url = Url::parse("https://itch.io/user/oauth")?;
     url.query_pairs_mut()
-        .append_pair("client_id", client_id)
+        .append_pair("client_id", OAUTH_CLIENT_ID)
         .append_pair("scope", OAUTH_SCOPES)
         .append_pair("redirect_uri", OAUTH_REDIRECT_URI)
         .append_pair("response_type", "code")
         .append_pair("state", &state)
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256");
-    Ok(OAuthLoginRequest { url: url.to_string(), client_id: client_id.to_string(), verifier, state, started: Instant::now() })
+    Ok(OAuthLoginRequest { url: url.to_string(), verifier, state, started: Instant::now() })
 }
 
 /// Completes a browser callback only for the in-flight request that issued its
@@ -107,25 +106,23 @@ pub fn begin_oauth(client_id: &str) -> Result<OAuthLoginRequest> {
 pub fn complete_oauth(paths: &DataPaths, butler: &Butler, request: &OAuthLoginRequest, callback: &OAuthCallback) -> Result<Account> {
     let code = callback_code(request, callback)?;
     let mut daemon = butler.start(paths)?;
-    let profile = daemon.call(
-        "Profile.LoginWithOAuthCode",
-        json!({
-            "code": code,
-            "codeVerifier": request.verifier,
-            "redirectUri": OAUTH_REDIRECT_URI,
-            "clientId": request.client_id,
-        }),
-    )?;
-    let account = finish_login(paths, daemon, &profile)?;
+    let params = json!({
+        "code": code,
+        "codeVerifier": request.verifier,
+        "redirectUri": OAUTH_REDIRECT_URI,
+        "clientId": OAUTH_CLIENT_ID,
+    });
+    let profile = daemon.call("Profile.LoginWithOAuthCode", params).map_err(|e| e.context(tr!("itch.io did not complete the sign-in")))?;
+    let account = finish_login(paths, daemon, &profile)?.context(tr!("itch.io did not complete the sign-in"))?;
     library::write_library(paths)?;
     Ok(account)
 }
 
 fn callback_code<'a>(request: &OAuthLoginRequest, callback: &'a OAuthCallback) -> Result<&'a str> {
     anyhow::ensure!(request.matches_state(callback), "itch.io sign-in callback did not match the pending login request");
-    anyhow::ensure!(request.started.elapsed() < OAUTH_REQUEST_LIFETIME, "The itch.io sign-in request expired. Open it again to continue.");
-    anyhow::ensure!(callback.error.is_none(), "itch.io sign-in was declined or could not be completed");
-    callback.code.as_deref().filter(|s| !s.is_empty()).context("itch.io sign-in callback did not include an authorization code")
+    anyhow::ensure!(!request.expired(), tr!("This itch.io sign-in has expired: log in again"));
+    // Declined in the browser: there is an error instead of a code.
+    callback.code.as_deref().context(tr!("itch.io did not complete the sign-in"))
 }
 
 /// Whether an account is signed in. Reads the database, runs nothing.
@@ -152,16 +149,17 @@ pub fn login(paths: &DataPaths, butler: &Butler, key: &str) -> Result<Account> {
     let profile = daemon
         .call("Profile.LoginWithAPIKey", json!({ "apiKey": key }))
         .map_err(|e| e.context(tr!("itch.io did not accept the API key")))?;
-    finish_login(paths, daemon, &profile)
+    finish_login(paths, daemon, &profile)?.context(tr!("itch.io did not accept the API key"))
 }
 
-fn finish_login(paths: &DataPaths, mut daemon: Daemon, profile: &Value) -> Result<Account> {
+/// Forgets the other accounts of butler; the one signed in, when butler saved it.
+fn finish_login(paths: &DataPaths, mut daemon: Daemon, profile: &Value) -> Result<Option<Account>> {
     let id = profile.pointer("/profile/id").and_then(Value::as_i64).context("butler gave no profile")?;
     for other in profiles(&mut daemon)?.into_iter().filter(|p| *p != id) {
         daemon.call("Profile.Forget", json!({ "profileId": other }))?;
     }
     drop(daemon);
-    db::account(paths).filter(|account| account.profile_id == id).context("Butler did not save the authenticated itch.io profile")
+    Ok(db::account(paths).filter(|account| account.profile_id == id))
 }
 
 pub(crate) fn profiles(daemon: &mut Daemon) -> Result<Vec<i64>> {
@@ -196,12 +194,12 @@ mod tests {
     }
     #[test]
     fn browser_login_uses_pkce_s256_and_a_custom_callback() {
-        let request = begin_oauth("public-client-123").unwrap();
+        let request = begin_oauth().unwrap();
         let url = Url::parse(&request.url).unwrap();
         let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(request.verifier.as_bytes()));
         assert_eq!(url.path(), "/user/oauth");
-        assert_eq!(query["client_id"], "public-client-123");
+        assert_eq!(query["client_id"], OAUTH_CLIENT_ID);
         assert_eq!(query["scope"], OAUTH_SCOPES);
         assert!(query["scope"].split_whitespace().any(|scope| scope == "collection:view"));
         assert!(!query["scope"].split_whitespace().any(|scope| scope == "collection:edit"));
@@ -214,7 +212,7 @@ mod tests {
 
     #[test]
     fn callback_state_is_bound_to_the_login_request() {
-        let request = begin_oauth("public-client-123").unwrap();
+        let request = begin_oauth().unwrap();
         let good = OAuthCallback { code: Some("not-a-real-code".into()), state: Some(request.state.clone()), error: None };
         assert_eq!(callback_code(&request, &good).unwrap(), "not-a-real-code");
         let wrong = OAuthCallback { state: Some("another-login".into()), ..good };
@@ -226,7 +224,7 @@ mod tests {
         assert!(OAuthCallback::from_parts(Some("state"), Some("code"), Some("error")).is_none());
         assert!(OAuthCallback::from_parts(Some("bad\nstate"), None, Some("error")).is_none());
 
-        let mut request = begin_oauth("public-client-123").unwrap();
+        let mut request = begin_oauth().unwrap();
         let callback = OAuthCallback::from_parts(Some(&request.state), Some("private-code-fixture"), None).unwrap();
         assert!(!format!("{callback:?}").contains("private-code-fixture"));
         assert!(!format!("{callback:?}").contains(&request.state));

@@ -287,9 +287,9 @@ impl<K: StoreKind> StorePage<K> {
     /// needs a keyboard).
     fn start_window_login(&mut self, cx: &mut Context<Self>) {
         if self.store() == Store::Itch {
-            if let Some(client_id) = heronite_itch::user::oauth_client_id() {
-                let url = self.svc.update(cx, |s, _| s.itch_begin_oauth(&client_id));
-                match url {
+            if heronite_itch::user::oauth_available() {
+                self.notice = None;
+                match self.svc.update(cx, |s, _| s.itch_begin_oauth()) {
                     Ok(url) => self.open_browser(&url, cx),
                     Err(err) => self.notice = Some((format!("{err:#}").into(), true)),
                 }

@@ -15,6 +15,7 @@
   "Generate a key on itch.io's API keys page, then enter it here": "Erstelle einen Schlüssel auf der Seite für API-Schlüssel von itch.io und gib ihn hier ein",
   "Install with itch.io": "Mit itch.io installieren",
   "itch.io did not accept the API key": "itch.io hat den API-Schlüssel nicht akzeptiert",
+  "itch.io did not complete the sign-in": "itch.io hat die Anmeldung nicht abgeschlossen",
   "itch.io games cannot be downloaded on this system": "itch.io-Spiele können auf diesem System nicht heruntergeladen werden",
   "itch.io games cannot be imported": "itch.io-Spiele können nicht importiert werden",
   "itch.io games cannot be moved": "itch.io-Spiele können nicht verschoben werden",
@@ -26,6 +27,7 @@
   "On itch.io's API keys page, generate a new key (any name), then copy it.": "Erstelle auf der Seite für API-Schlüssel von itch.io einen neuen Schlüssel (beliebiger Name) und kopiere ihn.",
   "Open itch.io's API keys page": "Seite für API-Schlüssel von itch.io öffnen",
   "Opens itch.io's API keys page": "Öffnet die Seite für API-Schlüssel von itch.io",
+  "Opens itch.io in your browser, where you approve Heronite.": "Öffnet itch.io in deinem Browser, wo du Heronite freigibst.",
   "Other files on itch.io": "Weitere Dateien auf itch.io",
   "Paste your API key": "Füge deinen API-Schlüssel ein",
   "Paste your itch.io API key": "Füge deinen itch.io-API-Schlüssel ein",
@@ -39,6 +41,7 @@
   "This file is for ARM processors: it does not run on this PC.": "Diese Datei ist für ARM-Prozessoren: Sie läuft nicht auf diesem PC.",
   "This game has no download for this system": "Dieses Spiel hat keinen Download für dieses System",
   "This itch.io game is not installed": "Dieses itch.io-Spiel ist nicht installiert",
+  "This itch.io sign-in has expired: log in again": "Diese Anmeldung bei itch.io ist abgelaufen: melde dich erneut an",
   "Uninstall this file? Its folder is deleted.": "Diese Datei deinstallieren? Ihr Ordner wird gelöscht.",
   "You are not signed in to itch.io": "Du bist nicht bei itch.io angemeldet"
 }

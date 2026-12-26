@@ -212,20 +212,29 @@ impl Downloads {
     }
 
     /// Returns the browser URL and keeps the verifier in this process.
-    pub fn itch_begin_oauth(&mut self, client_id: &str) -> anyhow::Result<String> {
-        anyhow::ensure!(!self.itch.logging_in, "An itch.io account change is already in progress");
-        let request = heronite_itch::user::begin_oauth(client_id)?;
+    pub fn itch_begin_oauth(&mut self) -> anyhow::Result<String> {
+        let request = heronite_itch::user::begin_oauth()?;
         let url = request.url.clone();
         self.itch_oauth = Some(request);
         Ok(url)
     }
 
+    /// Whether a sign-in opened in the browser has not come back yet.
+    pub fn itch_oauth_pending(&self) -> bool {
+        self.itch_oauth.as_ref().is_some_and(|r| !r.expired())
+    }
+
     pub fn itch_oauth_callback(&mut self, callback: heronite_itch::user::OAuthCallback, cx: &mut Context<Self>) {
-        let Some(request) = self.itch_oauth.as_ref() else { return };
-        if !request.matches_state(&callback) || self.itch.logging_in {
+        if self.itch.logging_in {
             return;
         }
-        let Some(request) = self.itch_oauth.take() else { return };
+        let Some(request) = self.itch_oauth.take_if(|r| r.matches_state(&callback)) else {
+            // Of a sign-in started before the app was, or replaced by a newer one.
+            if !self.itch.account.logged_in {
+                self.toast(cx, tr!("This itch.io sign-in has expired: log in again"), true);
+            }
+            return;
+        };
         self.itch.logging_in = true;
         self.itch.last_error = None;
         let paths = self.data_paths.clone();

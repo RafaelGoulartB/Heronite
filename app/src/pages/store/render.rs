@@ -144,10 +144,14 @@ impl<K: StoreKind> StorePage<K> {
     fn render_login(&mut self, state: &StoreState, cx: &mut Context<Self>) -> Div {
         let store = self.store();
         let busy = self.window_open || self.fetching_url || state.logging_in;
-        let itch_oauth = store == Store::Itch && heronite_itch::user::oauth_client_id().is_some();
+        let itch_oauth = store == Store::Itch && heronite_itch::user::oauth_available();
+        let hint = match store {
+            Store::Itch => self.itch_browser_hint(cx).to_string(),
+            _ => tr!("Opens a window where you sign in to {store}.", store = store.name()),
+        };
         let login = row(
             tr!("Log in with {store}", store = store.name()),
-            (store != Store::Itch).then(|| tr!("Opens a window where you sign in to {store}.", store = store.name())).as_deref(),
+            Some(&hint),
             action_button(
                 self.id("login-window"),
                 ButtonKind::Primary,
@@ -157,8 +161,6 @@ impl<K: StoreKind> StorePage<K> {
                     tr!("Logging in...")
                 } else if state.account.expired {
                     tr!("Log in again")
-                } else if itch_oauth {
-                    tr!("Open in browser")
                 } else {
                     tr!("Log in")
                 },
@@ -228,6 +230,15 @@ impl<K: StoreKind> StorePage<K> {
             Store::Itch => Some(heronite_itch::user::KEYS_URL.to_string()),
         };
         column.children(shown.map(stores::browser_url))
+    }
+
+    /// What logging in to itch.io with the browser does, or waits for.
+    pub(super) fn itch_browser_hint(&self, cx: &App) -> &'static str {
+        if self.svc.read(cx).itch_oauth_pending() {
+            tr!("Waiting for you to sign in in the browser\u{2026}")
+        } else {
+            tr!("Opens itch.io in your browser, where you approve Heronite.")
+        }
     }
 
     /// Under the title: before the login, how the store works here.

@@ -3961,6 +3961,7 @@ dependencies = [
  "heronite-epic",
  "heronite-i18n",
  "heronite-launch",
+ "heronite-platform",
  "log",
  "rusqlite",
  "serde",

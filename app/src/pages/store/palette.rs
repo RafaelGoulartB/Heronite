@@ -33,7 +33,9 @@ impl<K: StoreKind> PaletteCommands for StorePage<K> {
                 "login",
                 tr!("Log in to {store}", store = name),
                 match store {
-                    Store::Itch if heronite_itch::user::oauth_client_id().is_some() => tr!("Open in browser"),
+                    Store::Itch if heronite_itch::user::oauth_available() => {
+                        tr!("Opens itch.io in your browser, where you approve Heronite.")
+                    }
                     Store::Itch => tr!("Opens itch.io's API keys page"),
                     _ => tr!("Opens the login window"),
                 },
