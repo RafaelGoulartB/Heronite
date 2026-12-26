@@ -138,9 +138,14 @@ pub fn to_plain_text(value: &str) -> String {
                 no_tags.push(' ');
                 rest = &after[end + 1..];
             }
-            _ => {
+            Some(_) => {
                 no_tags.push('<');
                 rest = after;
+            }
+            // No tag ends from here on.
+            None => {
+                rest = &rest[start..];
+                break;
             }
         }
     }
@@ -364,6 +369,12 @@ pub fn decimal(value: f64, digits: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tag_that_never_ends_is_text_once() {
+        assert_eq!(to_plain_text("Press <Enter"), "Press <Enter");
+        assert_eq!(to_plain_paragraphs("<b>Press</b> <Enter now"), "Press <Enter now");
+    }
 
     #[test]
     fn locale_compare_matches_icu_expectations() {

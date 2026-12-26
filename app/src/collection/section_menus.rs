@@ -8,6 +8,7 @@ use super::vm::{custom_row_key, DetailField};
 use super::CollectionView;
 use crate::dialogs::custom_fields::OfGame;
 use crate::dialogs::detail_rows::DetailRowsDialog;
+use crate::dialogs::edit_description::EditDescriptionDialog;
 
 impl CollectionView {
     pub(super) fn on_title_action(&mut self, action: TitleAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -24,6 +25,10 @@ impl CollectionView {
                 t.open = None;
                 t
             }
+            TitleAction::EditDescription => {
+                self.open_edit_description(window, cx);
+                titles
+            }
             TitleAction::EditDetails => {
                 self.open_detail_rows(cx);
                 titles
@@ -37,6 +42,20 @@ impl CollectionView {
         if self.facts.titles != titles {
             cx.notify();
         }
+    }
+
+    fn open_edit_description(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(vm) = self.focus.clone() else { return };
+        let Some(game) = self.lib.as_ref().and_then(|l| l.get(&vm.key)).cloned() else { return };
+        // What was fetched or written, else what the page shows of the store's own.
+        let own = game.metadata.as_ref().and_then(|m| m.description.clone()).filter(|d| !d.trim().is_empty());
+        let shown = || match &vm.overview_html {
+            Some(blocks) => heronite_data::rich_text::to_text(blocks),
+            None => vm.overview.clone().unwrap_or_default().to_string(),
+        };
+        let text = own.unwrap_or_else(shown);
+        let view = cx.new(|cx| EditDescriptionDialog::new(game, text, window, cx));
+        self.open_dialog(view, cx);
     }
 
     fn open_detail_rows(&mut self, cx: &mut Context<Self>) {

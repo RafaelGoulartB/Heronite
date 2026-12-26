@@ -20,7 +20,7 @@ use crate::dialogs::{DialogCtx, DialogEvent};
 use crate::icons::Icon;
 use crate::pages::caption_button;
 use crate::ui::controls::{caption, card, help_text, icon_button_sm, row, ButtonKind};
-use crate::ui::fields::{duration_field, input_box, labeled, new_input, new_textarea, textarea_box, TagEvent, TagField};
+use crate::ui::fields::{duration_field, formatted_field, input_box, labeled, new_input, new_textarea, textarea_box, TagEvent, TagField};
 
 #[derive(Clone, PartialEq, Default)]
 pub(super) struct Form {
@@ -526,6 +526,14 @@ impl GameSettingsDialog {
 
     pub(super) fn details_tab(&mut self, cx: &mut Context<Self>) -> Div {
         let d = &self.details;
+        let weak = cx.entity().downgrade();
+        let description = formatted_field(tr!("Description"), &d.description, 8, move |_, cx| {
+            weak.update(cx, |this, cx| {
+                this.schedule_save(cx);
+                cx.notify();
+            })
+            .ok();
+        });
         let general = card([
             block(labeled(tr!("Name"), input_box(&d.name, false))),
             block(
@@ -536,7 +544,7 @@ impl GameSettingsDialog {
                     .child(labeled(tr!("Sorting name"), input_box(&d.sort_name, false)))
                     .child(help_text(tr!("Only orders the games A–Z: the name shown stays the same."))),
             ),
-            block(self.description_field(cx)),
+            block(description),
             block(
                 div()
                     .flex()
