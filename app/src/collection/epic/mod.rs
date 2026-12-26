@@ -185,6 +185,7 @@ pub(super) fn card_overlay(e: &CardEpic, radius: f32) -> Div {
                 .px(px(6.))
                 .pt(px(14.))
                 .pb(px(6.))
+                .rounded_b(px(radius))
                 .bg(linear_gradient(180., linear_color_stop(theme::black_a(0.), 0.), linear_color_stop(theme::black_a(0.78), 1.)))
                 .child(div().text_size(px(11.5)).font_weight(theme::W_BOLD).text_color(white()).child(e.label.clone()))
                 .child(progress_bar(e.percent, 3., theme::accent())),
