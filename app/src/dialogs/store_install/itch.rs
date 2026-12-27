@@ -26,14 +26,14 @@ impl StoreInstallDialog {
     }
 
     pub(super) fn itch_upload_matches_platform(&self) -> bool {
-        self.files.get(self.file_index()).is_some_and(|file| file.download_system() == self.itch_system())
+        self.files.get(self.file_index()).is_some_and(|file| file.download_supports(self.itch_system()))
     }
 
     pub(super) fn select_itch_upload(&mut self, cx: &mut Context<Self>) -> bool {
         if self.use_local_zip() || self.itch_platform.is_none() || self.itch_upload_matches_platform() {
             return false;
         }
-        let Some(file) = self.files.iter().find(|file| file.download_system() == self.itch_system()) else { return false };
+        let Some(file) = self.files.iter().find(|file| file.download_supports(self.itch_system())) else { return false };
         self.file = Some(file.id);
         self.load_info(cx);
         true

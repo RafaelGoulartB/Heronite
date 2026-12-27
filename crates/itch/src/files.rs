@@ -62,6 +62,10 @@ impl GameFile {
     pub fn download_system(&self) -> System {
         self.system.unwrap_or(System::Linux)
     }
+
+    pub fn download_supports(&self, system: System) -> bool {
+        self.download_system() == system || self.supports_both
+    }
 }
 
 /// Associates a local archive with an upload when its name matches uniquely
@@ -105,6 +109,10 @@ pub(crate) fn id_of(upload: &Value) -> Option<i64> {
 
 fn tagged(upload: &Value, os: &str) -> bool {
     upload.pointer(&format!("/platforms/{os}")).is_some_and(|v| !v.is_null() && v != "")
+}
+
+pub(crate) fn dual_platform(upload: &Value) -> bool {
+    tagged(upload, "linux") && tagged(upload, "windows")
 }
 
 /// The system `upload` runs as on this one; `None` without any system.
@@ -192,7 +200,7 @@ fn game_file(upload: &Value, windows: bool) -> Option<GameFile> {
         version: version.map(str::to_string),
         size: upload.get("size").and_then(Value::as_f64).filter(|v| *v > 0.).unwrap_or(0.) as u64,
         system: system_of(upload, windows),
-        supports_both: tagged(upload, "linux") && tagged(upload, "windows"),
+        supports_both: dual_platform(upload),
         foreign: foreign(upload),
         demo: upload.get("demo").and_then(Value::as_bool).unwrap_or(false),
     })
@@ -291,6 +299,9 @@ pub(crate) struct Picks {
     kept: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     local: BTreeMap<PathBuf, LocalProgram>,
+    /// Managed installs of a dual-platform upload set to run with Wine, by cave ID.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    windows: BTreeSet<String>,
     #[serde(flatten)]
     extra: Extra,
 }
@@ -328,6 +339,13 @@ fn picks_file(paths: &DataPaths) -> PathBuf {
 /// `caves` with the install Play starts first of its game's.
 pub(crate) fn main_first(mut caves: Vec<Cave>, picks: &Picks) -> Vec<Cave> {
     for cave in &mut caves {
+        if picks.windows.contains(&cave.id) {
+            cave.tagged_windows = Some(true);
+            if cave.program.as_ref().is_some_and(|program| !program.windows) {
+                // Butler configures managed installs for the host. The library will look for the Windows executable.
+                cave.program = None;
+            }
+        }
         let Some(local) = picks.local_program(cave) else { continue };
         cave.tagged_windows = Some(local.windows);
         let selected = local.relative.as_deref().and_then(|relative| {
@@ -357,7 +375,7 @@ pub(crate) fn caves_of(paths: &DataPaths, game_id: i64) -> Result<Vec<Cave>> {
 pub fn set_main(paths: &DataPaths, app_name: &str, cave: &str) -> Result<()> {
     let game_id: i64 = app_name.parse().context("not an itch.io game")?;
     anyhow::ensure!(caves_of(paths, game_id)?.iter().any(|c| c.id == cave), tr!("The game is not installed"));
-    pick(paths, game_id, cave, false)?;
+    pick(paths, game_id, cave, false, false)?;
     library::write_library(paths)?;
     Ok(())
 }
@@ -371,12 +389,15 @@ pub(crate) fn save_local(paths: &DataPaths, folder: &Path, relative: Option<Path
     })
 }
 
-/// Saves `cave` as the install Play starts; `kept`: see [`Picks::kept`].
-pub(crate) fn pick(paths: &DataPaths, game_id: i64, cave: &str, kept: bool) -> Result<()> {
+/// Saves `cave` as the install Play starts and keeps a chosen upload or runtime across updates.
+pub(crate) fn pick(paths: &DataPaths, game_id: i64, cave: &str, kept: bool, windows: bool) -> Result<()> {
     json_store::update::<Picks, _>(&picks_file(paths), |picks| {
         picks.main.insert(game_id.to_string(), cave.to_string());
-        if kept {
+        if kept || windows {
             picks.kept.insert(cave.to_string());
+        }
+        if windows {
+            picks.windows.insert(cave.to_string());
         }
         Ok(())
     })
@@ -392,6 +413,7 @@ pub(crate) fn unpick(paths: &DataPaths, caves: &[Cave]) {
         picks.main.retain(|_, id| !gone(id));
         picks.kept.retain(|id| !gone(id));
         picks.local.retain(|folder, _| !caves.iter().any(|c| c.folder == *folder));
+        picks.windows.retain(|id| !gone(id));
         Ok(())
     });
     if let Err(err) = saved {
@@ -489,13 +511,39 @@ mod tests {
         let upload = |platforms| game_file(&json!({ "id": 1, "platforms": platforms }), false).unwrap();
         let dual = upload(json!({ "linux": "all", "windows": "all" }));
         assert!(dual.supports(System::Linux) && dual.supports(System::Windows));
+        assert!(dual.download_supports(System::Linux) && dual.download_supports(System::Windows));
         assert_eq!(dual.download_system(), System::Linux);
         let untagged = upload(json!({}));
         assert!(untagged.supports(System::Linux) && untagged.supports(System::Windows));
+        assert!(untagged.download_supports(System::Linux) && !untagged.download_supports(System::Windows));
         assert_eq!(untagged.download_system(), System::Linux);
         let windows = upload(json!({ "windows": "all" }));
         assert!(windows.supports(System::Windows) && !windows.supports(System::Linux));
+        assert!(windows.download_supports(System::Windows) && !windows.download_supports(System::Linux));
         assert_eq!(windows.download_system(), System::Windows);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_managed_windows_install_overrides_the_native_verdict_and_keeps_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = DataPaths::at(dir.path());
+        let mut cave = cave("dual", 21);
+        cave.folder = dir.path().join("game");
+        cave.program = Some(db::Program { path: cave.folder.join("game.sh"), windows: false });
+        pick(&paths, cave.game_id, &cave.id, false, true).unwrap();
+
+        let picks = Picks::read(&paths);
+        let installed = main_first(vec![cave], &picks).pop().unwrap();
+        assert!(installed.windows());
+        assert!(installed.program.is_none());
+        assert!(!picks.is_local(&installed));
+        let found = json!({"updates": [{"caveId": "dual", "choices": [{"upload": {"id": 22}}, {"upload": {"id": 21}}]}]});
+        let updates = updates(&found, std::slice::from_ref(&installed), &picks);
+        assert_eq!(updates[0].upload["id"], 21);
+
+        unpick(&paths, &[installed]);
+        assert!(!Picks::read(&paths).windows.contains("dual"));
     }
 
     #[test]
@@ -506,7 +554,7 @@ mod tests {
         std::fs::create_dir(&local_folder).unwrap();
         std::fs::write(local_folder.join("Game.exe"), b"fixture").unwrap();
         save_local(&paths, &local_folder, Some(PathBuf::from("Game.exe")), true).unwrap();
-        pick(&paths, 51, "local", true).unwrap();
+        pick(&paths, 51, "local", true, false).unwrap();
         let picks = Picks::read(&paths);
         let cave = |id: &str| Cave {
             id: id.into(),
@@ -618,7 +666,7 @@ mod tests {
         let order =
             |picks: &Picks| main_first(vec![cave("new", 1), cave("old", 2)], picks).iter().map(|c| c.id.clone()).collect::<Vec<_>>();
         assert_eq!(order(&Picks::read(&paths)), ["new", "old"]);
-        pick(&paths, 10, "old", true).unwrap();
+        pick(&paths, 10, "old", true, false).unwrap();
         let picks = Picks::read(&paths);
         assert_eq!(order(&picks), ["old", "new"]);
         assert!(picks.keeps("old") && !picks.keeps("new"));

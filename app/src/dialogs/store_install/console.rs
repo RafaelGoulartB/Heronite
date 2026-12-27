@@ -131,7 +131,7 @@ impl StoreInstallDialog {
                             tr!("Free space: {space} (may not be writable)", space = s.message)
                         }
                     })
-                    .unwrap_or_default(),
+                    .unwrap_or_else(|| self.zip_path_notice(cx).unwrap_or_default().into()),
             ),
         );
         if !self.dlcs.is_empty() {
@@ -196,7 +196,9 @@ impl StoreInstallDialog {
             if let BrowserEvent::Picked(p) = ev {
                 let v = p.display().to_string();
                 input.update(cx, |s, cx| s.set_value(v, window, cx));
-                this.check_space(cx);
+                if input == this.path {
+                    this.check_space(cx);
+                }
             }
             this.layer.close();
             cx.notify();

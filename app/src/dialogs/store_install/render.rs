@@ -66,7 +66,10 @@ impl StoreInstallDialog {
         row
     }
 
-    fn space_line(&self) -> Option<Div> {
+    fn space_line(&self, cx: &App) -> Option<Div> {
+        if let Some(notice) = self.zip_path_notice(cx) {
+            return Some(meta_text(notice));
+        }
         let space = self.space.as_ref()?;
         let after = self.free_after_queue()? - self.disk_bytes();
         let enough = self.info.is_none() || self.free_after_queue()? >= self.disk_need();
@@ -318,12 +321,11 @@ impl StoreInstallDialog {
         if shared {
             col = col.child(meta_text(tr!("Only use this option if you know what you are doing. Sharing the same prefix for multiple games can create problems if their dependencies are incompatible.")));
         }
-        let has_prefix = !text_of(&self.prefix, cx).is_empty();
         col = col.child(path_field(
             "store-prefix-pick",
             Some(tr!("WinePrefix")),
             &self.prefix,
-            has_prefix,
+            false,
             shared,
             cx.listener(move |_, _, window, cx| {
                 choose_path(window, cx, true, tr!("Select WinePrefix folder"), |this: &mut Self, p, window, cx| {
@@ -506,12 +508,11 @@ impl StoreInstallDialog {
         if !self.itch_platform_options() || self.info.is_none() || self.use_local_zip() || self.itch_upload_matches_platform() {
             form = form.child(self.size_row());
         }
-        let has = !text_of(&self.path, cx).is_empty();
         form = form.child(path_field(
             "store-path-pick",
             Some(tr!("Select install path")),
             &self.path,
-            has,
+            false,
             false,
             cx.listener(move |_, _, window, cx| {
                 choose_path(window, cx, true, tr!("Select install path"), |this: &mut Self, p, window, cx| {
@@ -521,7 +522,7 @@ impl StoreInstallDialog {
                 });
             }),
         ));
-        form = form.children(self.space_line());
+        form = form.children(self.space_line(cx));
         div().flex().flex_col().gap(px(14.)).child(form).children(self.dlc_list(cx))
     }
 

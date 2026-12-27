@@ -32,6 +32,7 @@
   "Copied, but the old folder could not be removed: {error}": "Скопировано, но не удалось удалить старую папку: {error}",
   "Copy link": "Копировать ссылку",
   "Could not back up {path}: {error}": "Не удалось создать резервную копию {path}: {error}",
+  "Could not check the install folder.": "Не удалось проверить папку установки.",
   "Could not create {path}: {error}": "Не удалось создать {path}: {error}",
   "Could not download the checksums: {error}": "Не удалось загрузить контрольные суммы: {error}",
   "Could not download the signature: {error}": "Не удалось загрузить цифровую подпись: {error}",

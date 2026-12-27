@@ -32,6 +32,7 @@
   "Copied, but the old folder could not be removed: {error}": "已复制，但无法移除旧文件夹：{error}",
   "Copy link": "复制链接",
   "Could not back up {path}: {error}": "无法备份 {path}：{error}",
+  "Could not check the install folder.": "无法检查安装文件夹。",
   "Could not create {path}: {error}": "无法创建 {path}：{error}",
   "Could not download the checksums: {error}": "无法下载校验和：{error}",
   "Could not download the signature: {error}": "无法下载签名：{error}",

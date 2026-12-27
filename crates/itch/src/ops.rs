@@ -67,15 +67,17 @@ impl ItchJob {
         match el.kind {
             ElementKind::Install => {
                 let folder = Path::new(&el.params.path);
+                let windows = cfg!(target_os = "linux") && el.params.platform_to_install.eq_ignore_ascii_case("windows");
                 let profile = user::profile_lock(&self.paths)?;
-                let (queued, kept) = queue_install(&self.paths, &mut daemon, game_id, account.profile_id, folder, el.params.upload)?;
+                let (queued, kept, force_windows) =
+                    queue_install(&self.paths, &mut daemon, game_id, account.profile_id, folder, el.params.upload, windows)?;
                 drop(profile);
                 if let Err(err) = download(&mut daemon, &queued, cancel, on_progress) {
                     remove_unfinished(&self.paths, game_id, &queued, folder);
                     return Err(err);
                 }
                 let cave = queued.get("caveId").and_then(Value::as_str).unwrap_or_default();
-                if let Err(err) = files::pick(&self.paths, game_id, cave, kept) {
+                if let Err(err) = files::pick(&self.paths, game_id, cave, kept, force_windows) {
                     log::warn!("itch: saving the installed file as the main one: {err:#}");
                 }
                 Ok(())
@@ -148,7 +150,8 @@ fn queue_install(
     profile_id: i64,
     folder: &Path,
     upload: Option<i64>,
-) -> Result<(Value, bool)> {
+    windows: bool,
+) -> Result<(Value, bool, bool)> {
     let caves = files::caves_of(paths, game_id)?;
     if upload.is_some_and(|id| caves.iter().any(|c| c.upload_id == id)) {
         bail!(tr!("This file is already installed"));
@@ -159,13 +162,14 @@ fn queue_install(
     let game = found.get("game").filter(|g| !g.is_null()).cloned().context("itch.io has no such game")?;
     let uploads = files::candidates(&found, cfg!(windows));
     let picked = find_file(&uploads, upload)?;
+    let force_windows = windows && files::dual_platform(picked);
     let kept = !caves.is_empty() || files::id_of(picked) != uploads.first().and_then(files::id_of);
     // Without a build, butler takes the file's latest one.
     let queued = daemon.call(
         "Install.Queue",
         json!({ "game": game, "upload": picked, "installLocationId": location, "reason": "install", "profileId": profile_id }),
     )?;
-    Ok((queued, kept))
+    Ok((queued, kept, force_windows))
 }
 
 /// The file `id` of `uploads`, else the suggested one.

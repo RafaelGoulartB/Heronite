@@ -32,6 +32,7 @@
   "Copied, but the old folder could not be removed: {error}": "Copiado, mas não foi possível remover a pasta antiga: {error}",
   "Copy link": "Copiar link",
   "Could not back up {path}: {error}": "Não foi possível fazer backup de {path}: {error}",
+  "Could not check the install folder.": "Não foi possível verificar a pasta de instalação.",
   "Could not create {path}: {error}": "Não foi possível criar {path}: {error}",
   "Could not download the checksums: {error}": "Não foi possível baixar os checksums: {error}",
   "Could not download the signature: {error}": "Não foi possível baixar a assinatura: {error}",

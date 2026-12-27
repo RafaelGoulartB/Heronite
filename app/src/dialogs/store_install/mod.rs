@@ -2,7 +2,10 @@ mod console;
 mod itch;
 mod render;
 
-use gpui_kit::base::input::InputState;
+use std::path::Path;
+use std::time::Duration;
+
+use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_amazon::cmd::Nile;
@@ -21,7 +24,7 @@ use serde_json::Value;
 use super::{text_of, DialogEvent};
 use crate::services;
 use crate::services::downloads::{InstallRequest, Store};
-use crate::ui::fields::{new_input, on_commit};
+use crate::ui::fields::new_input;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum StoreInstallMode {
@@ -70,6 +73,7 @@ pub struct StoreInstallDialog {
     zip_program_open: bool,
     zip_token: u64,
     path: Entity<InputState>,
+    space_check: Option<Task<()>>,
     space: Option<DiskSpace>,
     reserved: u64,
     wine_list: Vec<WineInstallation>,
@@ -204,7 +208,12 @@ impl StoreInstallDialog {
         let default_wine = own.get("wineVersion").or_else(|| global.get("wineVersion")).filter(|v| v.get("bin").is_some()).cloned();
 
         let path = new_input(window, cx, &default_install, &default_install);
-        on_commit(&path, window, cx, |this: &mut Self, _, _, cx| this.check_space(cx));
+        cx.subscribe_in(&path, window, |this: &mut Self, _, event, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.check_space(cx);
+            }
+        })
+        .detach();
         let prefix = new_input(window, cx, &suggested_prefix, "");
         let import_path = new_input(window, cx, "", "");
         let platform = if store == Store::Gog { "windows" } else { "Windows" };
@@ -242,6 +251,7 @@ impl StoreInstallDialog {
             zip_program_open: false,
             zip_token: 0,
             path,
+            space_check: None,
             space: None,
             reserved: 0,
             wine_list: Vec::new(),
@@ -269,10 +279,7 @@ impl StoreInstallDialog {
             this.load_info(cx);
         }
         this.load_wine(cx);
-        let path = text_of(&this.path, cx);
-        let queued = services::downloads_started(cx).map(|s| s.read(cx).queued_needs(&this.app_name)).unwrap_or_default();
-        this.space = disk::check(&path);
-        this.reserved = disk::reserved_on(&path, &queued);
+        this.check_space(cx);
         this
     }
 
@@ -411,10 +418,17 @@ impl StoreInstallDialog {
     }
 
     fn check_space(&mut self, cx: &mut Context<Self>) {
+        self.space_check = None;
         self.space = None;
+        self.reserved = 0;
         let path = text_of(&self.path, cx);
+        cx.notify();
+        if path.is_empty() || (self.use_local_zip() && !Path::new(&path).is_absolute()) {
+            return;
+        }
         let queued = services::downloads_started(cx).map(|s| s.read(cx).queued_needs(&self.app_name)).unwrap_or_default();
-        cx.spawn(async move |this, cx| {
+        self.space_check = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(150)).await;
             let checked_path = path.clone();
             let (space, reserved) =
                 cx.background_spawn(async move { (disk::check(&checked_path), disk::reserved_on(&checked_path, &queued)) }).await;
@@ -422,13 +436,13 @@ impl StoreInstallDialog {
                 if path != text_of(&this.path, cx) {
                     return;
                 }
+                this.space_check = None;
                 this.space = space;
                 this.reserved = reserved;
                 cx.notify();
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn set_platform(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -454,7 +468,7 @@ impl StoreInstallDialog {
 
     fn set_file(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(file) = self.files.get(index).filter(|file| self.file != Some(file.id)) else { return };
-        if self.itch_platform_options() && file.download_system() != self.itch_system() {
+        if self.itch_platform_options() && !file.download_supports(self.itch_system()) {
             self.itch_platform = None;
         }
         self.file = Some(file.id);
@@ -506,6 +520,21 @@ impl StoreInstallDialog {
         self.space.as_ref().map(|s| s.free.saturating_sub(self.reserved) as f64)
     }
 
+    fn zip_path_notice(&self, cx: &App) -> Option<&'static str> {
+        if !self.use_local_zip() {
+            return None;
+        }
+        if !Path::new(&text_of(&self.path, cx)).is_absolute() {
+            Some(tr!("Choose the install folder to continue."))
+        } else if self.space_check.is_some() {
+            Some(tr!("Checking…"))
+        } else if self.space.is_none() {
+            Some(tr!("Could not check the install folder."))
+        } else {
+            None
+        }
+    }
+
     fn languages(&self) -> &[String] {
         match &self.info {
             Some(Loaded::Gog(i)) => &i.languages,
@@ -526,10 +555,12 @@ impl StoreInstallDialog {
     }
 
     fn can_install(&self, cx: &App) -> bool {
-        !text_of(&self.path, cx).is_empty()
+        let path = text_of(&self.path, cx);
+        !path.is_empty()
             && match &self.info {
                 Some(Loaded::Itch(_)) if self.use_local_zip() => {
-                    self.zip_programs().is_some()
+                    Path::new(&path).is_absolute()
+                        && self.zip_programs().is_some()
                         && self.zip_upload_id().is_some()
                         && self.space.as_ref().is_some_and(|space| space.writable)
                         && self.free_after_queue().is_some_and(|free| free >= self.disk_need())

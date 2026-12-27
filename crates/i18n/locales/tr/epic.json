@@ -32,6 +32,7 @@
   "Copied, but the old folder could not be removed: {error}": "Kopyalandı ancak eski klasör kaldırılamadı: {error}",
   "Copy link": "Bağlantıyı kopyala",
   "Could not back up {path}: {error}": "{path} yedeklenemedi: {error}",
+  "Could not check the install folder.": "Kurulum klasörü denetlenemedi.",
   "Could not create {path}: {error}": "{path} oluşturulamadı: {error}",
   "Could not download the checksums: {error}": "Sağlama toplamları indirilemedi: {error}",
   "Could not download the signature: {error}": "İmza indirilemedi: {error}",

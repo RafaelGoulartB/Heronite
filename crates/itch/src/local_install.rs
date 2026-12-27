@@ -207,7 +207,7 @@ fn complete(paths: &DataPaths, journal: &Path, pending: &Pending, cave: &db::Cav
     let result = (|| {
         ensure!(cave.folder == pending.folder && provenance::is_adopted(cave), "Butler registration needs reconciliation");
         ensure!(provenance::local_program(cave).is_some(), "the ZIP launch record could not be read");
-        files::pick(paths, cave.game_id, &cave.id, true)?;
+        files::pick(paths, cave.game_id, &cave.id, true, false)?;
         fs::remove_file(journal)?;
         Ok(())
     })();
