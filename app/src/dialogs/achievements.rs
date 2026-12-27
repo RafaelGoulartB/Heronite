@@ -56,17 +56,14 @@ pub struct AchievementsDialog {
 impl EventEmitter<DialogEvent> for AchievementsDialog {}
 
 impl AchievementsDialog {
-    pub fn new(
-        ctx: DialogCtx,
-        game: Arc<CollectionGame>,
-        files: bool,
-        host_focus: FocusHandle,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(ctx: DialogCtx, game: Arc<CollectionGame>, files: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // A search field behind the dialog must stop receiving typed text.
+        window.focus(&ctx.host_focus, cx);
         let images = cx.new(|cx| DialogImages::new(&ctx, cx));
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
         let svc = service::get(cx);
+        // Game settings can open this dialog before the game has been selected.
+        svc.update(cx, |s, cx| s.want(&game, cx));
         cx.observe(&svc, |_, _, cx| cx.notify()).detach();
         let search = new_input(window, cx, "", tr!("Search achievements"));
         cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| match ev {
@@ -77,10 +74,10 @@ impl AchievementsDialog {
         .detach();
         Self {
             key: service::key_of(&game.runner, &game.app_name),
-            can_scan: heronite_achievements::target::local_target(&game).is_some(),
+            can_scan: crate::ui::achievements::can_find_files(&game),
             game,
             tab: files.then_some(Tab::Files),
-            host_focus,
+            host_focus: ctx.host_focus,
             files: None,
             images,
             search,
@@ -98,6 +95,12 @@ impl AchievementsDialog {
             searching: false,
             confirm_remove: false,
         }
+    }
+
+    fn close(&self, window: &mut Window, cx: &mut Context<Self>) {
+        // A focused search or folder input is about to leave the event path.
+        window.focus(&self.host_focus, cx);
+        cx.emit(DialogEvent::Close);
     }
 
     fn search_games(&mut self, cx: &mut Context<Self>) {
@@ -461,8 +464,8 @@ impl Render for AchievementsDialog {
             cx.notify();
         }
         let entity = cx.entity().downgrade();
-        dialog_scrolled(props, &self.scroll, body.into_any_element(), footer, move |_, cx| {
-            entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
+        dialog_scrolled(props, &self.scroll, body.into_any_element(), footer, move |window, cx| {
+            entity.update(cx, |this, cx| this.close(window, cx)).ok();
         })
     }
 }

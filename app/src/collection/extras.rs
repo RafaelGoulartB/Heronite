@@ -223,17 +223,17 @@ impl CollectionView {
                     .palette_only(),
             );
         }
-        if !crate::console::active()
-            && crate::services::achievements::enabled()
-            && heronite_achievements::target::local_target(game).is_some()
-        {
-            v.push(item(
-                A::LocalAchievements,
-                "local-achievements",
-                tr!("Local achievements"),
-                Icon::Trophy,
-                "achievements game files scan folder steam app id goldberg gse json ini codex rune conquistas locais pasta procurar",
-            ));
+        if crate::ui::achievements::can_find_files(game) {
+            v.push(
+                item(
+                    A::LocalAchievements,
+                    "local-achievements",
+                    tr!("Local achievements"),
+                    Icon::Trophy,
+                    "achievements find files game files scan folder steam app id goldberg gse json ini codex rune conquistas locais pasta procurar",
+                )
+                .palette_only(),
+            );
         }
         if heronite_platform::supported(heronite_platform::Feature::SaveBackups) {
             v.push(item(A::Ludusavi, "ludusavi", tr!("Backup save"), Icon::Save, "saves backup ludusavi salvamentos jogos salvos"));
@@ -434,7 +434,18 @@ impl CollectionView {
                 weak.update(cx, |this, cx| this.confirm_remove_imported(&k, window, cx)).ok();
             }),
         };
-        extras.achievements = Some(achievements::view(body, actions));
+        let files = crate::ui::achievements::can_find_files(&game).then(|| {
+            let weak = cx.entity().downgrade();
+            let key = game.key.clone();
+            achievements::FileMenu {
+                titles: self.facts.titles,
+                on_title: self.on_title(cx),
+                open: Rc::new(move |window, cx| {
+                    weak.update(cx, |this, cx| this.open_achievement_files(&key, window, cx)).ok();
+                }),
+            }
+        });
+        extras.achievements = Some(achievements::view(body, actions, files));
         extras
     }
 
@@ -481,10 +492,7 @@ impl CollectionView {
     fn achievements_dialog(&mut self, key: &str, files: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(game) = self.lib.as_ref().and_then(|lib| lib.get(key)).cloned() else { return };
         let Some(ctx) = self.dialog_ctx() else { return };
-        // A context menu can target a game the focus panel never loaded.
-        crate::services::achievements::get(cx).update(cx, |s, cx| s.want(&game, cx));
-        let view =
-            cx.new(|cx| crate::dialogs::achievements::AchievementsDialog::new(ctx, game, files, self.focus_handle.clone(), window, cx));
+        let view = cx.new(|cx| crate::dialogs::achievements::AchievementsDialog::new(ctx, game, files, window, cx));
         self.open_dialog(view, cx);
     }
 

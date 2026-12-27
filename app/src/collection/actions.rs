@@ -14,7 +14,12 @@ use crate::services::launch_blocker::{launch_blocker, Blocker};
 
 impl CollectionView {
     pub(super) fn dialog_ctx(&self) -> Option<crate::dialogs::DialogCtx> {
-        Some(crate::dialogs::DialogCtx { data_paths: self.data_paths.clone(), app: self.app_paths.clone(), lib: self.lib.clone()? })
+        Some(crate::dialogs::DialogCtx {
+            data_paths: self.data_paths.clone(),
+            app: self.app_paths.clone(),
+            lib: self.lib.clone()?,
+            host_focus: self.focus_handle.clone(),
+        })
     }
 
     /// Hosts `view` as the open dialog and reacts to its events.

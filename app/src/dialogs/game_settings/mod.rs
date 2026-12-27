@@ -25,6 +25,7 @@ use heronite_i18n::tr;
 use heronite_images::ImageRef;
 use heronite_metadata::{ArtKind, MetadataService};
 
+use super::achievements::AchievementsDialog;
 use super::art_images::{picture, DialogImages};
 use super::covers::CoversDialog;
 use super::custom_fields::CustomFieldsDialog;
@@ -77,6 +78,7 @@ enum Busy {
 }
 
 enum Nested {
+    Achievements(Entity<AchievementsDialog>, #[allow(dead_code)] Subscription),
     Web(Entity<WebImageDialog>, #[allow(dead_code)] Subscription),
     Screenshot(Entity<ScreenshotArtDialog>, #[allow(dead_code)] Subscription),
     Metadata(Entity<MetadataDialog>, #[allow(dead_code)] Subscription),
@@ -139,6 +141,26 @@ pub struct GameSettingsDialog {
 impl EventEmitter<DialogEvent> for GameSettingsDialog {}
 
 impl GameSettingsDialog {
+    fn open_achievement_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| AchievementsDialog::new(self.ctx.clone(), self.game.clone(), true, window, cx));
+        let sub = cx.subscribe(&view, |this, _, ev: &DialogEvent, cx| {
+            if matches!(ev, DialogEvent::Close | DialogEvent::ChangedAndClose) {
+                this.nested = None;
+                cx.notify();
+            }
+        });
+        self.nested = Some(Nested::Achievements(view, sub));
+        cx.notify();
+    }
+
+    pub fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(Nested::Achievements(view, _)) = &self.nested {
+            return view.update(cx, |v, cx| v.on_key(ev, window, cx));
+        }
+        let m = &ev.keystroke.modifiers;
+        ev.keystroke.key == "f" && m.control && !m.alt && !m.shift && self.focus_search(window, cx)
+    }
+
     fn cancel_reset_question(&mut self, cx: &mut Context<Self>) -> bool {
         self.panel.as_ref().is_some_and(|p| p.update(cx, |p, cx| p.cancel_reset(cx)))
     }
@@ -147,6 +169,10 @@ impl GameSettingsDialog {
     /// question about resetting the category, leaves the search or "Changed",
     /// else closes once the details saved what they have pending.
     pub fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(Nested::Achievements(view, _)) = &self.nested {
+            view.update(cx, |v, cx| v.on_escape(window, cx));
+            return true;
+        }
         if let Some(Nested::Covers(view, _)) = &self.nested {
             if !view.update(cx, |v, cx| v.on_escape(cx)) {
                 self.nested = None;
@@ -438,6 +464,7 @@ impl Render for GameSettingsDialog {
             },
         );
         let nested: Option<AnyView> = match &self.nested {
+            Some(Nested::Achievements(v, _)) => Some(v.clone().into()),
             Some(Nested::Web(v, _)) => Some(v.clone().into()),
             Some(Nested::Screenshot(v, _)) => Some(v.clone().into()),
             Some(Nested::Metadata(v, _)) => Some(v.clone().into()),

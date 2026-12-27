@@ -217,7 +217,7 @@
   "Local achievements": "本地成就",
   "No Steam App ID found. Enter the number from the game’s Steam URL or select its numbered save folder.": "未找到 Steam App ID。请输入游戏 Steam 网页地址中的编号，或选择以该编号命名的存档文件夹。",
   "Read achievements.json (GSE/Goldberg) or achievements.ini (CODEX/RUNE) without changing the files. Heronite may send the App ID to Steam for names, icons and rarity.": "只读访问 achievements.json（GSE/Goldberg）或 achievements.ini（CODEX/RUNE）。Heronite 可能会向 Steam 发送 App ID 以获取名称、图标和稀有度。",
-  "Right-click a game and choose Local achievements to scan, set its Steam App ID or choose a save folder before the first unlock. On Linux, Heronite also checks the game's Wine or Proton prefix.": "右键点击游戏并选择“本地成就”，即可在首次解锁前扫描、设置 Steam App ID 或选择存档文件夹。在 Linux 上，Heronite 还会检查游戏的 Wine 或 Proton 前缀。",
+  "On the game page, click the Achievements heading and choose Find files, or go to Game settings → Saves. On Linux, Heronite also checks the game’s Wine or Proton prefix.": "在游戏页面点击“成就”标题并选择“查找文件”，也可以前往“游戏设置”→“存档”。在 Linux 上，Heronite 还会检查游戏的 Wine 或 Proton 前缀。",
   "Save and scan": "保存并扫描",
   "Save folder": "存档文件夹",
   "Save found, but the achievement list is unavailable. Check the Steam App ID and connection, or add steam_settings/achievements.json.": "已找到存档，但无法获取成就列表。请检查 Steam App ID 和网络连接，或添加 steam_settings/achievements.json。",

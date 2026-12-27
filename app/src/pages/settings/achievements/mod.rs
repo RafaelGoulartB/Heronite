@@ -320,7 +320,7 @@ fn files(prefs: &Prefs, cx: &mut Context<SettingsPage>) -> Div {
         .into_any_element(),
         row(
             tr!("Local achievements"),
-            Some(tr!("Right-click a game and choose Local achievements to scan, set its Steam App ID or choose a save folder before the first unlock. On Linux, Heronite also checks the game's Wine or Proton prefix.")),
+            Some(tr!("On the game page, click the Achievements heading and choose Find files, or go to Game settings → Saves. On Linux, Heronite also checks the game’s Wine or Proton prefix.")),
             div(),
         ).into_any_element()]))
         .child(caption(tr!("Emulator trophies")))

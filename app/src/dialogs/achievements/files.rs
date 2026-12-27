@@ -6,7 +6,7 @@ use gpui_kit::*;
 use heronite_achievements::{LocalPin, Source};
 use heronite_i18n::tr;
 
-use super::{results, AchievementsDialog, DialogEvent, Filter, Pick, Tab};
+use super::{results, AchievementsDialog, Filter, Pick, Tab};
 use crate::icons::Icon;
 use crate::services::achievements::{self as service, GameEntry, LocalAction};
 use crate::ui::achievements::source_name;
@@ -174,13 +174,13 @@ impl AchievementsDialog {
         cx.notify();
     }
 
-    pub fn on_escape(&mut self, cx: &mut Context<Self>) -> bool {
+    pub fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(f) = self.files.as_mut().filter(|f| f.confirm) {
             f.confirm = false;
             cx.notify();
-            return true;
+        } else {
+            self.close(window, cx);
         }
-        false
     }
 
     pub fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -306,9 +306,10 @@ impl AchievementsDialog {
         let mut footer = div().w_full().flex().flex_wrap().justify_end().items_center().gap(px(8.));
         if fields.confirm {
             footer = footer
-                .child(button("ach-keep", ButtonKind::Ghost, tr!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
-                    this.on_escape(cx);
-                })))
+                .child(
+                    button("ach-keep", ButtonKind::Ghost, tr!("Cancel"))
+                        .on_click(cx.listener(|this, _, window, cx| this.on_escape(window, cx))),
+                )
                 .child(
                     button("ach-confirm-forget", ButtonKind::Danger, tr!("Forget"))
                         .on_click(cx.listener(|this, _, window, cx| this.forget(window, cx))),
@@ -331,7 +332,9 @@ impl AchievementsDialog {
                 );
             }
             footer = footer
-                .child(button("ach-done", ButtonKind::Ghost, tr!("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(DialogEvent::Close))))
+                .child(
+                    button("ach-done", ButtonKind::Ghost, tr!("Close")).on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                )
                 .child(
                     action_button(
                         "ach-scan",

@@ -217,7 +217,7 @@
   "Local achievements": "ローカル実績",
   "No Steam App ID found. Enter the number from the game’s Steam URL or select its numbered save folder.": "Steam App ID が見つかりません。Steam のゲームページの URL にある番号を入力するか、その番号のセーブフォルダーを選択してください。",
   "Read achievements.json (GSE/Goldberg) or achievements.ini (CODEX/RUNE) without changing the files. Heronite may send the App ID to Steam for names, icons and rarity.": "achievements.json（GSE/Goldberg）または achievements.ini（CODEX/RUNE）を変更せずに読み取ります。名前、アイコン、レア度の取得のため、Heronite が Steam に App ID を送信することがあります。",
-  "Right-click a game and choose Local achievements to scan, set its Steam App ID or choose a save folder before the first unlock. On Linux, Heronite also checks the game's Wine or Proton prefix.": "ゲームを右クリックして「ローカル実績」を選ぶと、初めて実績を解除する前でも、スキャンや Steam App ID の設定、セーブフォルダーの選択ができます。Linux ではゲームの Wine または Proton プレフィックスも調べます。",
+  "On the game page, click the Achievements heading and choose Find files, or go to Game settings → Saves. On Linux, Heronite also checks the game’s Wine or Proton prefix.": "ゲームページの「実績」の見出しをクリックして「ファイルを探す」を選ぶか、「ゲーム設定」→「セーブデータ」を開きます。Linux ではゲームの Wine または Proton プレフィックスも調べます。",
   "Save and scan": "保存してスキャン",
   "Save folder": "セーブフォルダー",
   "Save found, but the achievement list is unavailable. Check the Steam App ID and connection, or add steam_settings/achievements.json.": "セーブデータは見つかりましたが、実績一覧を取得できません。Steam App ID と接続を確認するか、steam_settings/achievements.json を追加してください。",

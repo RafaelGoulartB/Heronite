@@ -7,6 +7,14 @@ use crate::theme;
 use crate::ui::icon;
 use heronite_i18n::tr;
 
+/// Let an eligible desktop game open setup even when the reader is still off.
+pub fn can_find_files(game: &heronite_data::CollectionGame) -> bool {
+    !crate::console::active()
+        && crate::services::achievements::enabled()
+        && !crate::ui::hidden_parts::hidden(heronite_package::ui_parts::UiPart::Achievements)
+        && heronite_achievements::target::supports_local(game)
+}
+
 /// An achievement's icon; a locked one is dimmed and gets a small lock.
 pub fn badge(image: Option<ImageSource>, unlocked: bool, grey: bool, size: f32) -> Div {
     let radius = px((size * 0.22).round());

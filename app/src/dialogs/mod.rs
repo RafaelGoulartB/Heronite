@@ -86,7 +86,8 @@ pub enum DialogEvent {
 /// a question) or asked before throwing away what was typed.
 pub fn handle_escape(view: &AnyView, window: &mut Window, cx: &mut App) -> bool {
     if let Ok(d) = view.clone().downcast::<achievements::AchievementsDialog>() {
-        return d.update(cx, |d, cx| d.on_escape(cx));
+        d.update(cx, |d, cx| d.on_escape(window, cx));
+        return true;
     }
     if let Ok(d) = view.clone().downcast::<extensions_manager::ExtQuestionDialog>() {
         return d.update(cx, |d, cx| d.on_escape(cx));
@@ -175,8 +176,7 @@ pub fn handle_key(view: &AnyView, ev: &KeyDownEvent, window: &mut Window, cx: &m
         return d.update(cx, |d, cx| d.on_key(ev, window, cx));
     }
     if let Ok(d) = view.clone().downcast::<game_settings::GameSettingsDialog>() {
-        let m = &ev.keystroke.modifiers;
-        return ev.keystroke.key == "f" && m.control && !m.alt && !m.shift && d.update(cx, |d, cx| d.focus_search(window, cx));
+        return d.update(cx, |d, cx| d.on_key(ev, window, cx));
     }
     if let Ok(d) = view.clone().downcast::<play_choice::PlayChoiceDialog>() {
         return d.update(cx, |d, cx| d.on_key(ev, cx));
@@ -193,6 +193,8 @@ pub struct DialogCtx {
     pub data_paths: DataPaths,
     pub app: AppPaths,
     pub lib: Arc<Library>,
+    /// Where keyboard events go when a dialog leaves one of its fields.
+    pub host_focus: FocusHandle,
 }
 
 /// What the stores' dialogs say when they import a game instead of installing it.
