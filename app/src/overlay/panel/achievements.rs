@@ -81,7 +81,7 @@ impl OverlayPanel {
         let Some(app_name) = self.game.as_ref().map(|g| g.game.app_name.as_str()) else { return };
         let entry = service.read(cx).entry_of_app(app_name).filter(|e| e.primary().is_some());
         let same = match (&self.achievements, entry) {
-            (Some(a), Some(e)) => Arc::ptr_eq(&a.game, &e.game),
+            (Some(a), Some(e)) => Arc::ptr_eq(&a.game, &e.game) && a.order == e.order,
             (None, None) => true,
             _ => false,
         };

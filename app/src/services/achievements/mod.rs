@@ -1,5 +1,8 @@
 mod emulators;
+mod local;
 mod moments;
+
+pub use local::{LocalAction, LocalStatus};
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -46,9 +49,12 @@ pub struct GameEntry {
     pub loaded: bool,
     /// A refresh runs (shown: "Updating…").
     pub refreshing: bool,
+    pub local: LocalStatus,
     /// A live check reads it (not shown: it comes every few seconds while the game runs).
     live_reading: bool,
     refreshed_at: Option<Instant>,
+    /// A source became available while the game was already in the cache.
+    new_source: bool,
     /// The refresh after the game ended came while it was being read: it runs once that read is done.
     refresh_after: bool,
     /// The session that ended, for that refresh.
@@ -79,6 +85,33 @@ impl AfterSession {
 }
 
 impl GameEntry {
+    /// Installing a game or changing the enabled sources must not release
+    /// the entry's writer while a store or live read is still in flight.
+    fn set_order(&mut self, order: Vec<Source>) {
+        if self.order == order {
+            return;
+        }
+        self.new_source |= order.iter().any(|s| s.is_read() && !self.order.contains(s));
+        self.problems.retain(|(s, _)| order.contains(s));
+        if !order.contains(&Source::Local) {
+            self.local.cancel_pending();
+        }
+        self.order = order;
+        self.refreshed_at = None;
+    }
+
+    fn refresh_new_source(&mut self) -> bool {
+        if !self.new_source {
+            return false;
+        }
+        self.refreshed_at = None;
+        if self.busy() {
+            self.refresh_after = true;
+            return false;
+        }
+        true
+    }
+
     /// One read at a time: a refresh or a live check.
     fn busy(&self) -> bool {
         self.refreshing || self.live_reading
@@ -103,7 +136,33 @@ struct Known {
     runner: String,
     app_name: String,
     title: String,
-    targets: Vec<SourceTarget>,
+    /// Potential sources only. Apply the current preferences at dispatch,
+    /// even for a game queued before the user changed them.
+    available: Vec<SourceTarget>,
+}
+
+impl Known {
+    fn of(game: &CollectionGame) -> Self {
+        let all = Prefs { game_files: true, emulator_trophies: true, ..Prefs::default() };
+        Self {
+            runner: game.runner.clone(),
+            app_name: game.app_name.clone(),
+            title: game.title.clone(),
+            available: heronite_achievements::targets_with(game, &all),
+        }
+    }
+
+    fn targets(&self, prefs: Prefs) -> Vec<SourceTarget> {
+        self.available
+            .iter()
+            .filter(|target| match target {
+                SourceTarget::Local(_) => prefs.game_files,
+                SourceTarget::Trophies(_) => prefs.emulator_trophies,
+                _ => true,
+            })
+            .cloned()
+            .collect()
+    }
 }
 
 /// Which session authorized a read. Its notification window may include
@@ -147,6 +206,8 @@ pub struct Achievements {
     writing_prefs: Option<Task<()>>,
     games: HashMap<String, GameEntry>,
     known: HashMap<String, Known>,
+    /// Launch events and the overlay carry only the app name.
+    by_app: HashMap<String, String>,
     queue: VecDeque<String>,
     pub bulk: Bulk,
     /// What each emulator's RetroAchievements login looks like, at the last write or check.
@@ -252,6 +313,7 @@ impl Achievements {
             writing_prefs: None,
             games: HashMap::new(),
             known: HashMap::new(),
+            by_app: HashMap::new(),
             queue: VecDeque::new(),
             bulk: Bulk::default(),
             emulators: Vec::new(),
@@ -278,27 +340,40 @@ impl Achievements {
         &self.accounts
     }
 
+    fn remember(&mut self, known: Known) -> String {
+        let key = key_of(&known.runner, &known.app_name);
+        if let Some(entry) = self.games.get_mut(&key) {
+            entry.set_order(order_of(&known.targets(self.prefs)));
+        }
+        self.by_app.insert(known.app_name.clone(), key.clone());
+        self.known.insert(key.clone(), known);
+        key
+    }
+
+    fn known_for_app(&self, app: &str) -> Option<&Known> {
+        let key = self.lives.get(app).map(|l| &l.key).or_else(|| self.by_app.get(app))?;
+        self.known.get(key)
+    }
+
     /// The Collection shows `game`: read its copy, and refresh it when old.
     pub fn want(&mut self, game: &CollectionGame, cx: &mut Context<Self>) {
         if !enabled() {
             return;
         }
         // A game with no source of its own is read too: an extension may have imported its achievements.
-        let targets = heronite_achievements::targets_with(game, &self.prefs);
-        let key = key_of(&game.runner, &game.app_name);
-        self.known.insert(
-            game.app_name.clone(),
-            Known { runner: game.runner.clone(), app_name: game.app_name.clone(), title: game.title.clone(), targets },
-        );
-        if self.games.contains_key(&key) {
-            return;
+        let key = self.remember(Known::of(game));
+        if let Some(entry) = self.games.get_mut(&key) {
+            if entry.refresh_new_source() {
+                self.refresh(&key, cx);
+            }
+        } else {
+            self.read_copy(key, false, cx);
         }
-        self.read_copy(key, false, cx);
     }
 
     /// The entry of a game by its app name (how the overlay knows the game that runs).
     pub fn entry_of_app(&self, app_name: &str) -> Option<&GameEntry> {
-        let k = self.known.get(app_name)?;
+        let k = self.known_for_app(app_name)?;
         self.games.get(&key_of(&k.runner, &k.app_name))
     }
 
@@ -307,7 +382,7 @@ impl Achievements {
         if !enabled() {
             return;
         }
-        if let Some(known) = self.known.get(app_name) {
+        if let Some(known) = self.known_for_app(app_name) {
             let key = key_of(&known.runner, &known.app_name);
             if !self.games.contains_key(&key) {
                 self.read_copy(key, refresh, cx);
@@ -320,8 +395,7 @@ impl Achievements {
         cx.spawn(async move |this, cx| {
             let Some(known) = cx.background_spawn(async move { find_game(&paths, &name, &prefs) }).await else { return };
             this.update(cx, |this, cx| {
-                let key = key_of(&known.runner, &known.app_name);
-                this.known.insert(known.app_name.clone(), known);
+                let key = this.remember(known);
                 if !this.games.contains_key(&key) {
                     this.read_copy(key, refresh, cx);
                 }
@@ -333,13 +407,16 @@ impl Achievements {
 
     /// Reads the copy of a known game, then refreshes it when it is old (or with `refresh`).
     fn read_copy(&mut self, key: String, refresh: bool, cx: &mut Context<Self>) {
-        let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key) else { return };
+        let Some(known) = self.known.get(&key) else { return };
         let (paths, runner, app_name) = (self.data_paths.clone(), known.runner.clone(), known.app_name.clone());
-        self.games.insert(key.clone(), GameEntry { order: order_of(&known.targets), ..Default::default() });
+        self.games.insert(key.clone(), GameEntry { order: order_of(&known.targets(self.prefs)), ..Default::default() });
         cx.spawn(async move |this, cx| {
             let copy = cx.background_spawn(async move { store::read(&paths, &runner, &app_name) }).await;
             this.update(cx, |this, cx| {
                 let Some(entry) = this.games.get_mut(&key) else { return };
+                if entry.loaded {
+                    return;
+                }
                 let now = Utc::now();
                 let lang = heronite_i18n::current().code();
                 let stale = is_stale(&copy, &entry.order, lang, now);
@@ -365,15 +442,16 @@ impl Achievements {
         if !enabled() {
             return;
         }
-        let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
+        let Some(known) = self.known.get(key).cloned() else { return };
+        let targets = known.targets(self.prefs);
         // A refresh asked right after the game ended (the Refresh button) tells what the session's live check missed, as the one `AFTER_EXIT` later would.
         let after = after.or_else(|| self.ended.get(&known.app_name).filter(|(_, at)| at.elapsed() <= ENDED_FOR).map(|(a, _)| a.clone()));
-        let entry =
-            self.games.entry(key.to_string()).or_insert_with(|| GameEntry { order: order_of(&known.targets), ..Default::default() });
+        let entry = self.games.entry(key.to_string()).or_insert_with(|| GameEntry { order: order_of(&targets), ..Default::default() });
         if entry.busy() || entry.refreshed_at.is_some_and(|t| t.elapsed() < MIN_GAP) {
             return;
         }
         entry.refreshing = true;
+        entry.new_source = false;
         cx.notify();
         // The game runs: its live sources are read as its live check reads them (from the start of the session that just ended, when it started again within `AFTER_EXIT`).
         let read = self.lives.values().find(|l| l.key == key).map(|l| {
@@ -396,10 +474,10 @@ impl Achievements {
                     let out = match (&session, after_since) {
                         (Some((sources, since)), _) => {
                             let session = sync::Session { sources, since: *since };
-                            sync::refresh_in_session(&ctx, &known.runner, &known.app_name, &known.targets, session)
+                            sync::refresh_in_session(&ctx, &known.runner, &known.app_name, &targets, session)
                         }
-                        (None, Some(since)) => sync::refresh_after_session(&ctx, &known.runner, &known.app_name, &known.targets, since),
-                        (None, None) => sync::refresh(&ctx, &known.runner, &known.app_name, &known.targets),
+                        (None, Some(since)) => sync::refresh_after_session(&ctx, &known.runner, &known.app_name, &targets, since),
+                        (None, None) => sync::refresh(&ctx, &known.runner, &known.app_name, &targets),
                     };
                     (out, known.title)
                 })
@@ -420,10 +498,17 @@ impl Achievements {
     ) {
         let Some(entry) = self.games.get_mut(key) else { return };
         entry.game = Arc::new(out.game);
-        entry.problems = out.problems;
         entry.loaded = true;
         entry.refreshing = false;
-        entry.refreshed_at = Some(Instant::now());
+        if entry.local.finish(out.local) {
+            // The local scan did not ask any of the game's other sources.
+            entry.problems.retain(|(source, _)| *source != Source::Local);
+            entry.problems.extend(out.problems);
+            entry.refreshed_at = None;
+        } else {
+            entry.problems = out.problems;
+            entry.refreshed_at = Some(Instant::now());
+        }
         // A refresh while the game runs (the overlay's panel asked) may find the session's unlocks before its live check does; one after it ended, what its live check missed (to the desktop, the game is gone).
         let in_it = match (&session, &after) {
             (Some(read), _) => in_session(&out.new_unlocks, read.since, &read.sources),
@@ -449,6 +534,10 @@ impl Achievements {
     /// The refresh after the game ended waited for the read that just ended: it runs now.
     fn run_waiting_refresh(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(entry) = self.games.get_mut(key) else { return };
+        if entry.local.pending() {
+            self.run_local(key, cx);
+            return;
+        }
         if !std::mem::take(&mut entry.refresh_after) {
             return;
         }
@@ -488,7 +577,7 @@ impl Achievements {
     /// Finds the running game (the Collection may never have shown it), then starts its check.
     fn start_live(&mut self, app_name: String, cx: &mut Context<Self>) {
         let armed_at = Utc::now();
-        if let Some(known) = self.known.get(&app_name).cloned() {
+        if let Some(known) = self.known_for_app(&app_name).cloned() {
             self.begin_live(app_name, Some(known), armed_at, cx);
             return;
         }
@@ -511,18 +600,17 @@ impl Achievements {
         if !self.sessions.is_watched(&app_name) || self.lives.contains_key(&app_name) {
             return;
         }
-        let sources = known.as_ref().map(|k| live::sources_of(&self.prefs, &k.targets)).unwrap_or_default();
+        let sources = known.as_ref().map(|k| live::sources_of(&self.prefs, &k.targets(self.prefs))).unwrap_or_default();
         let Some(known) = known.filter(|_| !sources.is_empty()) else {
             log::debug!("achievements: {app_name} has no source to check while it runs");
             self.sessions.not_watched(&app_name);
             return;
         };
-        let key = key_of(&known.runner, &known.app_name);
+        let key = self.remember(known.clone());
         let since = self.started_at.get(&app_name).copied().unwrap_or_else(Utc::now);
         let labels: Vec<&str> = sources.iter().map(|s| s.label()).collect();
         log::info!("achievements: checking {key} while it runs ({})", labels.join(", "));
-        self.known.insert(app_name.clone(), known.clone());
-        let targets: Vec<SourceTarget> = known.targets.iter().filter(|t| sources.contains(&t.source())).cloned().collect();
+        let targets = known.available.iter().filter(|t| sources.contains(&t.source())).cloned().collect();
         let task = self.poll_files(app_name.clone(), known, targets, cx);
         let polled = live::polled(&sources);
         let moments = moments::Session::new(since.max(armed_at), &key, &app_name, &self.prefs, cx);
@@ -623,12 +711,14 @@ impl Achievements {
 
     /// Reads `wanted` of the live sources of a running game, or after the read of it that runs now.
     fn live_check(&mut self, app_name: &str, wanted: &[Source], cx: &mut Context<Self>) {
-        let (Some(live), Some(known)) = (self.lives.get_mut(app_name), self.known.get(app_name).cloned()) else { return };
+        let Some(live) = self.lives.get_mut(app_name) else { return };
         let key = live.key.clone();
+        let Some(known) = self.known.get(&key).cloned() else { return };
         if key_of(&known.runner, &known.app_name) != key {
             return;
         }
-        let entry = self.games.entry(key.clone()).or_insert_with(|| GameEntry { order: order_of(&known.targets), ..Default::default() });
+        let targets = known.targets(self.prefs);
+        let entry = self.games.entry(key.clone()).or_insert_with(|| GameEntry { order: order_of(&targets), ..Default::default() });
         if entry.busy() {
             for source in wanted {
                 if !live.pending.contains(source) {
@@ -652,7 +742,7 @@ impl Achievements {
             let out = cx
                 .background_spawn(async move {
                     let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang };
-                    let out = sync::refresh_live(&ctx, &known.runner, &known.app_name, &known.targets, &sources, since);
+                    let out = sync::refresh_live(&ctx, &known.runner, &known.app_name, &targets, &sources, since);
                     (out, known.title)
                 })
                 .await;
@@ -676,10 +766,11 @@ impl Achievements {
         let mut changed = false;
         if let Some(entry) = self.games.get_mut(key) {
             entry.live_reading = false;
+            let diagnostics_changed = entry.local.update(out.local);
             // The other sources' problems stay: they were not read.
             let mut problems: Vec<(Source, Problem)> = entry.problems.iter().filter(|(s, _)| !read.contains(s)).cloned().collect();
             problems.extend(out.problems.iter().cloned());
-            changed = out.changed || !entry.loaded || problems != entry.problems;
+            changed = out.changed || diagnostics_changed || !entry.loaded || problems != entry.problems;
             if changed {
                 entry.game = game.clone();
                 entry.problems = problems;
@@ -766,6 +857,9 @@ impl Achievements {
             _ => return,
         }
         let LaunchEvent::Exited { app_name, .. } = ev else { return };
+        // Capture the runner before stopping the live check. A different
+        // store can use the same app name during the post-exit delay.
+        let finished = self.known_for_app(app_name).map(|k| key_of(&k.runner, &k.app_name));
         self.session_end(app_name);
         let change = self.sessions.ended(app_name);
         self.apply(change.into_iter().collect(), cx);
@@ -777,7 +871,7 @@ impl Achievements {
         let exited = Instant::now();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(AFTER_EXIT).await;
-            let known = this.update(cx, |this, _| this.known.get(&app_name).cloned()).ok().flatten();
+            let known = this.update(cx, |this, _| finished.as_ref().and_then(|key| this.known.get(key)).cloned()).ok().flatten();
             let known = match known {
                 Some(k) => Some(k),
                 // The Collection never showed it (closed to the tray): find it.
@@ -790,7 +884,6 @@ impl Achievements {
             };
             let Some(known) = known else { return };
             this.update(cx, |this, cx| {
-                let key = key_of(&known.runner, &known.app_name);
                 // A later session that ended meanwhile (the game started and closed again) keeps the entry for its own refresh.
                 let later = this.ended.get(&known.app_name).is_some_and(|(_, at)| *at > exited);
                 let after = if later {
@@ -798,7 +891,7 @@ impl Achievements {
                 } else {
                     this.ended.remove(&known.app_name).filter(|(_, at)| at.elapsed() <= ENDED_FOR).map(|(a, _)| a)
                 };
-                this.known.insert(known.app_name.clone(), known);
+                let key = this.remember(known);
                 if let Some(e) = this.games.get_mut(&key) {
                     e.refreshed_at = None;
                     // A read still runs (a last live check): this one follows it instead of being dropped.
@@ -837,11 +930,7 @@ impl Achievements {
             this.update(cx, |this, cx| {
                 this.bulk.total = games.len();
                 for k in games {
-                    let key = key_of(&k.runner, &k.app_name);
-                    this.known.insert(k.app_name.clone(), k);
-                    if let Some(e) = this.games.get_mut(&key) {
-                        e.refreshed_at = None;
-                    }
+                    let key = this.remember(k);
                     this.queue.push_back(key);
                 }
                 cx.notify();
@@ -859,6 +948,10 @@ impl Achievements {
         }
         while let Some(key) = self.queue.pop_front() {
             self.bulk.done += 1;
+            // A read may have finished since the queue was built.
+            if let Some(e) = self.games.get_mut(&key) {
+                e.refreshed_at = None;
+            }
             self.refresh(&key, cx);
             if self.games.get(&key).is_some_and(|e| e.refreshing) {
                 cx.notify();
@@ -944,9 +1037,13 @@ impl Achievements {
             self.sync_emulators(user, cx);
         }
         if sources_changed {
-            // Every game's sources change: the Collection asks for them again.
-            self.known.clear();
-            self.games.clear();
+            // Keep the per-game writer and its queue, including a scan that
+            // is waiting for the store read that preceded the preference change.
+            for (key, entry) in &mut self.games {
+                if let Some(known) = self.known.get(key) {
+                    entry.set_order(order_of(&known.targets(prefs)));
+                }
+            }
         }
         if live_changed {
             self.restart_live(cx);
@@ -967,7 +1064,7 @@ impl Achievements {
 
     /// A search of RetroAchievements games for the ROM of `key` (its consoles first), to run off the UI thread.
     pub fn retro_search(&self, key: &str, query: String) -> Option<impl FnOnce() -> Vec<retro::GameHit> + Send + 'static> {
-        let target = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key)?.targets.iter().find_map(|t| match t {
+        let target = self.known.get(key)?.available.iter().find_map(|t| match t {
             SourceTarget::Retro(r) => Some(r.clone()),
             _ => None,
         })?;
@@ -981,7 +1078,8 @@ impl Achievements {
 
     /// Pins the RetroAchievements game of a ROM (`None` = by its hash again).
     pub fn pin_retro_game(&mut self, key: &str, game_id: Option<u32>, cx: &mut Context<Self>) {
-        let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
+        let Some(known) = self.known.get(key).cloned() else { return };
+        let order = order_of(&known.targets(self.prefs));
         let paths = self.data_paths.clone();
         let accounts = self.accounts.clone();
         let key = key.to_string();
@@ -990,7 +1088,7 @@ impl Achievements {
                 .background_spawn(async move {
                     let http = Http::new(Endpoints::default());
                     let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
-                    sync::pin_retro_game(&ctx, &known.runner, &known.app_name, game_id, &order_of(&known.targets))
+                    sync::pin_retro_game(&ctx, &known.runner, &known.app_name, game_id, &order)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -1010,7 +1108,7 @@ impl Achievements {
     /// An extension imported achievements for these games, or an undo took them back: their loaded copies are read again (their sources are not asked).
     pub fn reload(&mut self, keys: &[String], cx: &mut Context<Self>) {
         for key in keys {
-            let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == *key) else { continue };
+            let Some(known) = self.known.get(key) else { continue };
             if !self.games.contains_key(key) {
                 continue;
             }
@@ -1031,13 +1129,12 @@ impl Achievements {
 
     /// The user removes the achievements an extension imported for a game (whichever extension did; its own sources stay as they are).
     pub fn remove_imported(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
+        let Some(known) = self.known.get(key).cloned() else { return };
+        let order = order_of(&known.targets(self.prefs));
         let (paths, key) = (self.data_paths.clone(), key.to_string());
         cx.spawn(async move |this, cx| {
             let removed = cx
-                .background_spawn(async move {
-                    heronite_achievements::imported::remove(&paths, &known.runner, &known.app_name, &order_of(&known.targets))
-                })
+                .background_spawn(async move { heronite_achievements::imported::remove(&paths, &known.runner, &known.app_name, &order) })
                 .await;
             match removed {
                 Ok(Some(set)) => log::info!("achievements of {key}: removed the {} that {} imported", set.total(), set.external_id),
@@ -1045,32 +1142,6 @@ impl Achievements {
                 Err(e) => log::warn!("removing the imported achievements of {key}: {e:#}"),
             }
             this.update(cx, |this, cx| this.reload(std::slice::from_ref(&key), cx)).ok();
-        })
-        .detach();
-    }
-
-    /// Sets the game-files choice of a game (a folder, an app id, or off; `None` = found by itself again), or with `forget` starts its game-files set over.
-    pub fn pin_local(&mut self, key: &str, pin: Option<heronite_achievements::LocalPin>, forget: bool, cx: &mut Context<Self>) {
-        let Some(known) = self.known.values().find(|k| key_of(&k.runner, &k.app_name) == key).cloned() else { return };
-        let (paths, accounts, key) = (self.data_paths.clone(), self.accounts.clone(), key.to_string());
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let http = Http::new(Endpoints::default());
-                    let ctx = Ctx { paths: &paths, http: &http, accounts: &accounts, lang: "en" };
-                    sync::pin_local(&ctx, &known.runner, &known.app_name, pin, forget, &order_of(&known.targets))
-                })
-                .await;
-            this.update(cx, |this, cx| {
-                if let Err(e) = result {
-                    log::warn!("choosing the game files: {e:#}");
-                }
-                if let Some(e) = this.games.get_mut(&key) {
-                    e.refreshed_at = None;
-                }
-                this.refresh(&key, cx);
-            })
-            .ok();
         })
         .detach();
     }
@@ -1173,13 +1244,8 @@ fn find_game(paths: &DataPaths, app_name: &str, prefs: &Prefs) -> Option<Known> 
 }
 
 fn known_of(game: &CollectionGame, prefs: &Prefs) -> Option<Known> {
-    let targets = heronite_achievements::targets_with(game, prefs);
-    (!targets.is_empty()).then(|| Known {
-        runner: game.runner.clone(),
-        app_name: game.app_name.clone(),
-        title: game.title.clone(),
-        targets,
-    })
+    let known = Known::of(game);
+    (!known.targets(*prefs).is_empty()).then_some(known)
 }
 
 fn every_game(paths: &DataPaths, prefs: &Prefs) -> Vec<Known> {
@@ -1195,11 +1261,49 @@ fn every_game(paths: &DataPaths, prefs: &Prefs) -> Vec<Known> {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` macro would shadow `#[test]`.
-    use super::{after_poll, for_the_desktop, in_session, is_stale, over_game, AfterSession, Unlock};
+    use super::{after_poll, for_the_desktop, in_session, is_stale, over_game, AfterSession, GameEntry, Known, Prefs, Unlock};
     use chrono::{TimeZone, Utc};
     use heronite_achievements::live::{NETWORK_POLL, NETWORK_POLL_MAX};
     use heronite_achievements::Problem;
     use heronite_achievements::{Achievement, AchievementGroup, AchievementSet, GameAchievements, Source};
+
+    #[test]
+    fn installing_a_game_adds_local_files_to_an_already_loaded_entry() {
+        let mut entry = GameEntry {
+            order: vec![Source::Epic, Source::Extension],
+            loaded: true,
+            refreshed_at: Some(std::time::Instant::now()),
+            ..Default::default()
+        };
+        assert!(!entry.refresh_new_source());
+        entry.set_order(vec![Source::Epic, Source::Local, Source::Extension]);
+        assert!(entry.refresh_new_source());
+        assert!(entry.refreshed_at.is_none());
+        assert!(entry.order.contains(&Source::Local));
+    }
+
+    #[test]
+    fn enabling_files_waits_for_a_running_store_read_and_rechecks_the_current_options() {
+        let known = Known {
+            runner: "gog".into(),
+            app_name: "480".into(),
+            title: "Game".into(),
+            available: vec![super::SourceTarget::Gog { product_id: "480".into() }, super::SourceTarget::Local(Default::default())],
+        };
+        let mut prefs = Prefs::default();
+        let order = |prefs| super::order_of(&known.targets(prefs));
+        let mut entry = GameEntry { order: order(prefs), loaded: true, refreshing: true, ..Default::default() };
+        assert_eq!(entry.order, [Source::Gog, Source::Extension]);
+        prefs.game_files = true;
+        entry.set_order(order(prefs));
+        assert_eq!(entry.order, [Source::Gog, Source::Local, Source::Extension]);
+        assert!(!entry.refresh_new_source());
+        assert!(entry.busy() && entry.refresh_after);
+        prefs.game_files = false;
+        entry.set_order(order(prefs));
+        assert_eq!(entry.order, [Source::Gog, Source::Extension]);
+        assert!(entry.busy());
+    }
 
     fn unlock(id: &str, minute: u32) -> Achievement {
         let at = Utc.with_ymd_and_hms(2026, 9, 19, 12, minute, 0).unwrap();

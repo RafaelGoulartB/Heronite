@@ -11,13 +11,23 @@ use heronite_i18n::tr;
 pub fn badge(image: Option<ImageSource>, unlocked: bool, grey: bool, size: f32) -> Div {
     let radius = px((size * 0.22).round());
     let mut d = div().relative().flex_none().size(px(size)).rounded(radius).bg(theme::ink_a(0.08));
+    let art = match image {
+        Some(src) => img(src).size_full().rounded(radius).object_fit(ObjectFit::Cover).grayscale(grey).into_any_element(),
+        None => {
+            let tint = if unlocked { theme::achievement_gold() } else { theme::text_muted() };
+            icon(Icon::Trophy, px(size * 0.55), tint).into_any_element()
+        }
+    };
     d = d.child(
         div()
+            .flex()
+            .items_center()
+            .justify_center()
             .size_full()
             .rounded(radius)
             .overflow_hidden()
             .when(!unlocked, |d| d.opacity(0.55))
-            .children(image.map(|src| img(src).size_full().rounded(radius).object_fit(ObjectFit::Cover).grayscale(grey))),
+            .child(art),
     );
     if !unlocked && size >= 26. {
         let lock = (size * 0.44).min(18.);

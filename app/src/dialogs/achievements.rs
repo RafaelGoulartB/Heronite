@@ -1,12 +1,16 @@
+mod files;
 mod listing;
+mod results;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use heronite_achievements::sources::retro::GameHit;
 use heronite_achievements::{Achievement, AchievementSet, Kind, Problem, Section, Source};
+use heronite_data::CollectionGame;
 use heronite_i18n::tr;
 
 use self::listing::{listed, Filter, Pick, Sort};
@@ -23,9 +27,19 @@ use crate::ui::heading::empty_state;
 
 const ICON: f32 = 44.;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    List(Source),
+    Files,
+}
+
 pub struct AchievementsDialog {
+    game: Arc<CollectionGame>,
+    tab: Option<Tab>,
+    host_focus: FocusHandle,
+    can_scan: bool,
+    files: Option<files::Fields>,
     key: String,
-    title: String,
     images: Entity<DialogImages>,
     search: Entity<InputState>,
     pick: Pick,
@@ -42,7 +56,14 @@ pub struct AchievementsDialog {
 impl EventEmitter<DialogEvent> for AchievementsDialog {}
 
 impl AchievementsDialog {
-    pub fn new(ctx: DialogCtx, key: String, title: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        ctx: DialogCtx,
+        game: Arc<CollectionGame>,
+        files: bool,
+        host_focus: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let images = cx.new(|cx| DialogImages::new(&ctx, cx));
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
         let svc = service::get(cx);
@@ -55,8 +76,12 @@ impl AchievementsDialog {
         })
         .detach();
         Self {
-            key,
-            title,
+            key: service::key_of(&game.runner, &game.app_name),
+            can_scan: heronite_achievements::target::local_target(&game).is_some(),
+            game,
+            tab: files.then_some(Tab::Files),
+            host_focus,
+            files: None,
             images,
             search,
             // `HERONITE_DEBUG_ACH_SET=<group id>|other` opens on that set.
@@ -273,17 +298,22 @@ impl AchievementsDialog {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(10.))
                     .text_size(px(12.))
                     .text_color(theme::ink_a(0.55))
                     .child(set_chip(set))
-                    .children(set.title.clone().filter(|t| *t != self.title).map(|t| div().truncate().child(t)))
-                    .child(if refreshing { tr!("Updating…").to_string() } else { synced_label(set.fetched_at) })
+                    .children(set.title.clone().filter(|t| *t != self.game.title).map(|t| div().truncate().child(t)))
+                    .child(if refreshing && set.source.is_read() { tr!("Updating…").to_string() } else { synced_label(set.fetched_at) })
                     .child(div().flex_1())
-                    .child(button_sm("ach-dialog-refresh", ButtonKind::Glass, tr!("Refresh")).on_click(cx.listener(move |_, _, _, cx| {
-                        service::get(cx).update(cx, |s, cx| s.refresh(&key, cx));
-                    }))),
+                    .when(set.source.is_read(), |d| {
+                        d.child(button_sm("ach-dialog-refresh", ButtonKind::Glass, tr!("Refresh")).on_click(cx.listener(
+                            move |_, _, _, cx| {
+                                service::get(cx).update(cx, |s, cx| s.refresh(&key, cx));
+                            },
+                        )))
+                    }),
             )
             .child(
                 div()
@@ -299,6 +329,7 @@ impl AchievementsDialog {
                     .flex()
                     .items_center()
                     .gap(px(10.))
+                    .flex_wrap()
                     .child(tabs(
                         "ach-filter",
                         &[
@@ -360,54 +391,11 @@ pub(crate) fn kind_label(kind: Kind) -> &'static str {
 }
 
 impl AchievementsDialog {
-    fn game_files_footer(&self, app_id: &str, pin: Option<heronite_achievements::LocalPin>, cx: &mut Context<Self>) -> Div {
-        let link = |id: &'static str, text: String| div().id(id).cursor_pointer().text_color(theme::accent()).child(text);
-        let (key, key2, key3) = (self.key.clone(), self.key.clone(), self.key.clone());
-        let line = match pin.as_ref().and_then(|p| p.folder.as_ref()) {
-            Some(folder) => {
-                tr!("From the game's files in {folder} · Steam app id {id}", folder = folder.display().to_string(), id = app_id)
-            }
-            None => tr!("From the game's files · Steam app id {id}", id = app_id),
-        };
-        let mut links = div().flex().flex_wrap().gap(px(14.)).child(link("ach-local-folder", tr!("Choose the folder…").into()).on_click(
-            cx.listener(move |_, _, _, cx| {
-                let rx = cx.prompt_for_paths(PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: false,
-                    prompt: Some(tr!("Select").into()),
-                });
-                let key = key.clone();
-                cx.spawn(async move |_, cx| {
-                    let Ok(Ok(Some(paths))) = rx.await else { return };
-                    let Some(folder) = paths.into_iter().next() else { return };
-                    cx.update(|cx| {
-                        let pin = heronite_achievements::LocalPin { folder: Some(folder), ..Default::default() };
-                        service::get(cx).update(cx, |s, cx| s.pin_local(&key, Some(pin), false, cx));
-                    });
-                })
-                .detach();
-            }),
-        ));
-        if pin.is_some() {
-            links =
-                links.child(link("ach-local-auto", tr!("Find them by itself again").into()).on_click(cx.listener(move |_, _, _, cx| {
-                    service::get(cx).update(cx, |s, cx| s.pin_local(&key2, None, false, cx));
-                })));
-        }
-        links = links.child(link("ach-local-forget", tr!("Forget these achievements").into()).on_click(cx.listener(move |_, _, _, cx| {
-            service::get(cx).update(cx, |s, cx| s.pin_local(&key3, pin.clone(), true, cx));
-        })));
-        div().flex().flex_col().gap(px(6.)).text_size(px(12.)).text_color(theme::ink_a(0.5)).child(line).child(links)
-    }
-}
-
-impl AchievementsDialog {
     /// Who imported the set shown, and the way to remove it (asked twice).
     fn imported_footer(&self, set: &AchievementSet, cx: &mut Context<Self>) -> Div {
         let name = crate::ui::hui::ext_display_name(&set.external_id);
         let line = tr!(
-            "Imported by {name} on {date}. Heronite shows them while none of the game's own sources has achievements.",
+            "Imported by {name} on {date}.",
             name = name.as_str(),
             date = long_day(set.fetched_at.with_timezone(&chrono::Local).date_naive())
         );
@@ -450,10 +438,46 @@ impl Render for AchievementsDialog {
             let svc = svc.read(cx);
             (svc.entry(&self.key).cloned(), svc.prefs().hide_secrets)
         };
-        let set = entry.as_ref().and_then(|e| e.primary()).cloned();
-        let refreshing = entry.as_ref().is_some_and(|e| e.refreshing);
+        let tabs = self.available_tabs(entry.as_ref());
+        if self.tab.is_none_or(|t| !tabs.contains(&t)) {
+            self.tab = tabs.first().copied();
+        }
+        let title = if self.tab == Some(Tab::Files) && tabs.len() == 1 { tr!("Local achievements") } else { tr!("Achievements") };
+        let mut props = DialogProps::new("achievements", Icon::Trophy, title_of(title, &self.game.title), 760.)
+            .height((self.tab != Some(Tab::Files)).then_some(620.));
+        if tabs.len() > 1 {
+            props = props.bar(self.source_tabs(&tabs, cx));
+        }
+        let (body, footer) = if self.tab == Some(Tab::Files) {
+            self.file_setup(entry.as_ref(), window, cx)
+        } else {
+            let set = match self.tab {
+                Some(Tab::List(source)) => entry.as_ref().and_then(|e| e.game.set(source)),
+                _ => None,
+            };
+            (self.list(entry.as_ref(), set, hide_secrets, cx), None)
+        };
+        if self.scroll.bounds().size.height <= px(0.) {
+            cx.notify();
+        }
+        let entity = cx.entity().downgrade();
+        dialog_scrolled(props, &self.scroll, body.into_any_element(), footer, move |_, cx| {
+            entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
+        })
+    }
+}
+
+impl AchievementsDialog {
+    fn list(
+        &mut self,
+        entry: Option<&service::GameEntry>,
+        set: Option<&AchievementSet>,
+        hide_secrets: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let refreshing = entry.is_some_and(|e| e.refreshing);
         let mut body = div().flex().flex_col().gap(px(14.)).text_color(theme::text_primary());
-        match &set {
+        match set {
             Some(set) => {
                 let query = self.search.read(cx).value().to_string();
                 let sections = set.sections();
@@ -473,7 +497,7 @@ impl Render for AchievementsDialog {
                 }
                 body = body.child(rows);
             }
-            None => match entry.as_ref().and_then(|e| e.problem()).cloned() {
+            None => match entry.and_then(|e| e.problem()).cloned() {
                 Some((_, Problem::Unmatched { file, hash })) => body = body.child(self.picker(&file, hash.as_deref(), cx)),
                 problem => {
                     let text = match problem {
@@ -487,8 +511,7 @@ impl Render for AchievementsDialog {
                 }
             },
         }
-        let pinned = entry.as_ref().is_some_and(|e| e.game.retro_game_id.is_some())
-            && set.as_ref().is_some_and(|s| s.source == Source::RetroAchievements);
+        let pinned = entry.is_some_and(|e| e.game.retro_game_id.is_some()) && set.is_some_and(|s| s.source == Source::RetroAchievements);
         if pinned {
             let key = self.key.clone();
             body = body.child(
@@ -501,27 +524,9 @@ impl Render for AchievementsDialog {
                 ),
             );
         }
-        if set.as_ref().is_some_and(|s| s.source == Source::Local) {
-            let app_id = set.as_ref().map(|s| s.external_id.clone()).unwrap_or_default();
-            let pin = entry.as_ref().and_then(|e| e.game.local.clone());
-            body = body.child(self.game_files_footer(&app_id, pin, cx));
-        }
-        if let Some(set) = set.as_ref().filter(|s| s.source == Source::Extension) {
+        if let Some(set) = set.filter(|s| s.source == Source::Extension) {
             body = body.child(self.imported_footer(set, cx));
         }
-        if self.scroll.bounds().size.height <= px(0.) {
-            cx.notify();
-        }
-        let entity = cx.entity().downgrade();
-        let title = title_of(tr!("Achievements"), &self.title);
-        dialog_scrolled(
-            DialogProps::new("achievements", Icon::Trophy, title, 760.).height(620.),
-            &self.scroll,
-            body.into_any_element(),
-            None,
-            move |_, cx| {
-                entity.update(cx, |_, cx| cx.emit(DialogEvent::Close)).ok();
-            },
-        )
+        body
     }
 }

@@ -458,6 +458,11 @@ impl CollectionView {
                     self.open_achievements(&key, window, cx);
                 }
             }
+            "achievement-files" => {
+                if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {
+                    self.open_achievement_files(&key, window, cx);
+                }
+            }
             // The confirmation of "Remove…" of the selected game's imported achievements (none when it has none).
             "remove-imported" => {
                 if let Some(key) = self.selected.as_ref().map(|k| k.to_string()) {

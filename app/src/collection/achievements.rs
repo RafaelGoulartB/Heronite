@@ -63,6 +63,8 @@ pub(super) enum Body<'a> {
     },
     /// The copy is being read for the first time.
     Loading,
+    /// Keep setup reachable before detection, including after a forget.
+    Local,
     /// A ROM, and no RetroAchievements account yet.
     Connect,
     /// A ROM whose hash no set knows.
@@ -95,11 +97,10 @@ pub(super) fn body_of<'a>(
         Some((Source::RetroAchievements, Problem::Unmatched { hash, file })) => {
             Some(Body::Unmatched { file: file.clone().into(), hash: hash.clone().map(Into::into) })
         }
-        // Only while a game is read for the first time: one checked before
-        // and found without achievements shows nothing.
         _ if entry.refreshing && entry.problems.is_empty() && entry.order.iter().all(|s| entry.game.checked_at(*s).is_none()) => {
             Some(Body::Loading)
         }
+        _ if entry.loaded && entry.order.contains(&Source::Local) => Some(Body::Local),
         _ => None,
     }
 }
@@ -114,6 +115,15 @@ pub(super) fn view(body: Body<'_>, actions: Actions) -> AnyElement {
         Body::Loading => section(
             None,
             panel(false).child(div().text_size(px(12.5)).text_color(theme::ink_a(0.52)).child(tr!("Reading the achievements…"))),
+        ),
+        Body::Local => notice(
+            Source::Local,
+            tr!("Choose a save folder or check what Heronite found for this game."),
+            None,
+            button_sm("ach-local", ButtonKind::Glass, tr!("Local achievements")).on_click({
+                let open = actions.view_all.clone();
+                move |_, w, cx| open(w, cx)
+            }),
         ),
         Body::Connect => notice(
             Source::RetroAchievements,

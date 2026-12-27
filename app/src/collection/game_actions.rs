@@ -39,6 +39,7 @@ pub(crate) enum GameAction {
     Favourite,
     OpenFolder,
     Settings,
+    LocalAchievements,
     Mods,
     /// The game settings on the ReShade section.
     Reshade,
@@ -425,6 +426,7 @@ impl CollectionView {
         use GameAction as A;
         let installed = |key: &str| self.lib.as_ref().and_then(|l| l.get(key)).is_some_and(|g| g.installed);
         match action {
+            A::LocalAchievements => Some(UiPart::Achievements),
             A::Primary if playing => None,
             A::Primary if game.installed => Some(UiPart::Play),
             A::Primary => Some(UiPart::Install),
@@ -467,6 +469,7 @@ impl CollectionView {
                 let view = cx.new(|cx| crate::dialogs::game_settings::GameSettingsDialog::new(ctx, g, tab, window, cx));
                 self.open_dialog(view, cx);
             }
+            A::LocalAchievements => self.open_achievement_files(key, window, cx),
             A::Mods => self.open_mods(key, window, cx),
             A::Reshade => self.open_reshade(key, window, cx),
             A::EditGame => {

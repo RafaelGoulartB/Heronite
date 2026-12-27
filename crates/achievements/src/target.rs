@@ -213,10 +213,14 @@ fn plays_its_own_files(source: &str, launch_kind: &str, via_steam: bool) -> bool
     !(via_steam || matches!(source, "steam" | "emulator") || matches!(launch_kind, "steam-uri" | "emulator"))
 }
 
-fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
+/// Local files this game can use, independently of the global option
+/// and whether any saves have been detected yet.
+pub fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
     let meta = game.meta.as_deref();
     let source = meta.map(|m| m.source.as_str()).unwrap_or("");
-    if !plays_its_own_files(source, game.launch_kind.as_deref().unwrap_or(""), game.via_steam) {
+    if game.game.install.platform.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("browser"))
+        || !plays_its_own_files(source, game.launch_kind.as_deref().unwrap_or(""), game.via_steam)
+    {
         return None;
     }
     let exe = [
@@ -239,7 +243,7 @@ fn local_target(game: &CollectionGame) -> Option<LocalTarget> {
             folders.push(f);
         }
     }
-    if folders.is_empty() {
+    if folders.is_empty() && !game.installed {
         return None;
     }
     let launcher_prefix = meta

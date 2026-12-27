@@ -52,8 +52,8 @@ pub struct Prefs {
     /// The emulators play in hardcore mode (no save states, rewind or
     /// cheats; hardcore points).
     pub hardcore: bool,
-    /// Achievements that games keep in their own files (the open-source
-    /// Steam API emulators' saves), for DRM-free and offline copies.
+    /// Read existing achievements.json or achievements.ini saves. Disabled
+    /// by default, since the App ID can be used to ask Steam for metadata.
     pub game_files: bool,
     /// Comet stands in for GOG Galaxy's service while a GOG game runs, so
     /// its achievements unlock on the GOG account (`heronite_launch::galaxy`),

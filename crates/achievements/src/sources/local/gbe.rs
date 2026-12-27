@@ -1,5 +1,5 @@
 //! The files of the open-source Steam API emulators (Goldberg's and its
-//! maintained fork, gbe_fork), read only:
+//! maintained fork, gbe_fork), read only.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -7,7 +7,7 @@ use std::path::Path;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::sources::steam::local::{language_keys, Entry, Schema, Unlocks};
+use crate::sources::steam::local::{language_keys, Entry, Schema};
 
 /// What the state file says of one achievement.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -21,7 +21,9 @@ pub struct Earned {
 fn number(v: Option<&Value>) -> Option<f64> {
     match v? {
         Value::Number(n) => n.as_f64(),
-        Value::String(s) => s.trim().parse().ok(),
+        Value::String(s) if s.trim().eq_ignore_ascii_case("true") => Some(1.),
+        Value::String(s) if s.trim().eq_ignore_ascii_case("false") => Some(0.),
+        Value::String(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
         Value::Bool(b) => Some(f64::from(u8::from(*b))),
         _ => None,
     }
@@ -33,41 +35,25 @@ fn flag(v: Option<&Value>) -> bool {
 
 /// The unlock state, by API name.
 pub fn parse_state(bytes: &[u8]) -> Result<HashMap<String, Earned>, String> {
-    let doc: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let doc: Value = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).map_err(|e| e.to_string())?;
     let obj = doc.as_object().ok_or("not an object")?;
     let mut out = HashMap::new();
     for (api, v) in obj {
+        if api.is_empty() || (number(v.get("earned")).is_none() && number(v.get("progress")).is_none()) {
+            continue;
+        }
         let earned = flag(v.get("earned"));
-        let at =
-            number(v.get("earned_time")).filter(|t| *t > 0.).and_then(|t| DateTime::<Utc>::from_timestamp(t as i64, 0)).filter(|_| earned);
+        let at = number(v.get("earned_time")).filter(|_| earned).and_then(|t| super::timestamp(t as i64));
         let progress = match (number(v.get("progress")), number(v.get("max_progress"))) {
-            (Some(cur), Some(max)) if max > 0. => Some((cur.clamp(0., max) as u32, max as u32)),
+            (Some(cur), Some(max)) if max >= 1. => Some((cur.clamp(0., max) as u32, max as u32)),
             _ => None,
         };
         out.insert(api.clone(), Earned { earned, at, progress });
     }
+    if !obj.is_empty() && out.is_empty() {
+        return Err("no achievement flags or progress".into());
+    }
     Ok(out)
-}
-
-/// What is unlocked, by the schema's API names: an exact match first, then
-/// one that only differs in case.
-pub fn unlocks(state: &HashMap<String, Earned>, schema: &Schema) -> Unlocks {
-    let lower: HashMap<String, &Earned> = state.iter().map(|(k, v)| (k.to_lowercase(), v)).collect();
-    let mut out = Unlocks::default();
-    for entry in &schema.entries {
-        let Some(e) = state.get(&entry.api).or_else(|| lower.get(&entry.api.to_lowercase()).copied()) else { continue };
-        if e.earned {
-            out.done.insert(entry.api.clone(), e.at);
-        }
-        if let (Some((stat, _)), Some((current, _))) = (&entry.progress, e.progress) {
-            out.stats.insert(stat.clone(), i64::from(current));
-        }
-    }
-    let unknown = state.keys().filter(|k| !schema.entries.iter().any(|e| e.api.eq_ignore_ascii_case(k))).count();
-    if unknown > 0 {
-        log::debug!("game files: {unknown} unlocks the list of achievements does not have");
-    }
-    out
 }
 
 fn text(v: Option<&Value>, lang: &str) -> String {
@@ -109,7 +95,7 @@ fn icon(v: Option<&Value>, settings: &Path) -> String {
 /// The emulator's list of the game's achievements, and the share of players
 /// of each when it has it.
 pub fn parse_schema(bytes: &[u8], lang: &str, settings: &Path) -> Result<(Schema, HashMap<String, f32>), String> {
-    let doc: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let doc: Value = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes)).map_err(|e| e.to_string())?;
     let list = doc.as_array().ok_or("not a list")?;
     let mut entries = Vec::new();
     let mut rarity = HashMap::new();
