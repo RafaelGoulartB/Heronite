@@ -106,9 +106,9 @@ In **Stores and apps**, select a store and click the gear in the upper-right cor
 - **GOG achievements without GOG Galaxy:** [Comet](https://github.com/imLinguin/comet) runs beside GOG games on Windows and Linux, so what they unlock counts on your GOG account and shows over the game as it happens.
 - **[Controller profiles on Linux](docs/CONTROLLERS.md)** let you emulate an Xbox controller, remap buttons and switch layouts automatically for each game with InputPlumber.
 - **In-game overlay:** volume, screenshots and notes over the game, with the tabs you choose; Linux also has live FPS limits and frame generation (MAKO) and can show or hide MangoHud. Windows supports windowed/borderless games, with Ctrl+Shift+G or an XInput controller's Back+Start ([limits](docs/WINDOWS-MIGRATION.md#-in-game-overlay)).
-- **Audio mixer** in Settings → Overlay lets you assign existing outputs and microphones to channels such as Game, Chat and Media, rename or reorder them, and hide individual apps. The automatic mixer stays on by default.
+- **[Audio mixer](docs/AUDIO.md)** lets you assign existing devices to Game, Chat, Media and other channels, rename or reorder them and hide individual apps. Automatic detection stays on by default.
 - **MangoHud (Linux):** choose what its HUD shows over every game (frame rate, frame times, temperatures, load) and how it looks, with a live preview and presets (Settings → MangoHud). When MangoHud is missing, Heronite installs it with your distribution's package manager or shows the command. Game defaults → MangoHud → Also in Steam games puts it in Steam games too, whose launch options Steam keeps: each gets it once, and starting hidden or shown follows the defaults.
-- **Replay (Linux):** save the last seconds of play with Guide + X, recorded by [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/). In Settings → Replay, set Sound to Custom to mix outputs and microphones into separate tracks. For example, put Game, Chat and your mic on the first track and Game alone on the second. If a selected device disconnects, Heronite discards the buffer and waits for all sources to return before recording again.
+- **[Replay on Linux](docs/AUDIO.md#record-two-tracks-on-linux)** saves the last seconds of play with Guide + X using [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/). Mix game audio, chat and your microphone on one track and keep game audio alone on another.
 
 <table>
   <tr>
@@ -157,7 +157,7 @@ To keep the original proportions of mixed box art, choose [**Customize → Cover
 
 Whenever the [on-screen keyboard](assets/screenshots/console-keyboard.webp) opens, you can also type on a physical keyboard. Press Enter to confirm or Esc to cancel. In notes and game descriptions, Shift+Enter starts a new line.
 
-- **Captures** brings each game’s screenshots and replays together. Filter by type and play, pause or resume a clip with the controller.
+- The **[Captures](docs/AUDIO.md#watch-from-the-controller)** tab brings each game’s screenshots and replays together. Filter by type and play, pause or resume a clip with the controller.
 - **Themes:** eight layouts (Shelves, Spotlight, Cinema, Grid, Wheel, and more), with your own covers, colours, fonts, and menus.
 - **Share them:** seven built-in themes, or export yours as a `.heronite-theme.json` file.
 - **Light when off:** nothing loads until you turn it on. It can open at startup or when a controller connects.
